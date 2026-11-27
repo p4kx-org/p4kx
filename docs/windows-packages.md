@@ -1025,3 +1025,20 @@ cancellation and supplied no job logs or final receipts. The recurrence
 across both wait implementations leaves the blocking operation unresolved.
 [Bounded AMD64 wait](https://github.com/p4kx-org/p4kx/actions/runs/45857680191/job/140065082705) ·
 [Bounded ARM64 wait](https://github.com/p4kx-org/p4kx/actions/runs/45857680191/job/140065082751)
+
+### Native Windows execution on bc1465597
+
+Release run 46076469309 tested merge
+`3c2e867554916ad7e11235ba3413d9afc35fa734`. The CI run for this PR head
+completed with 39 successful jobs. The native Apple Silicon suite ran in
+its build job, with the separate archive-consumer job skipped.
+
+The AMD64 execution job completed on attempt 1. Its final artifact binds
+the original native Lifecycle result to the merge and target. The
+journal closed sequence 200 after 112.772 seconds. Its result reports
+native completion, and the archive retains the live checkpoint, terminal
+checkpoint and Wait receipt. The verified artifact SHA-256 is
+`7a410a27517055b3544311d5921d5ae329b3494c5143500da8f8d770bbe18fea`.
+[CI](https://github.com/p4kx-org/p4kx/actions/runs/46076469352) ·
+[AMD64 job](https://github.com/p4kx-org/p4kx/actions/runs/46076469309/job/140779444723) ·
+[AMD64 final evidence](https://github.com/p4kx-org/p4kx/actions/runs/46076469309/artifacts/15237442358)
