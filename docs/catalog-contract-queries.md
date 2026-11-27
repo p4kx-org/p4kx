@@ -177,6 +177,32 @@ peaks were close. The release retains per-attempt admission. The paired
 measurement receipt SHA-256 is
 `97baadb338f7fee9db6a34be06e894726833ad160c30b3809c8343c15062e1cc`.
 
+### Shared location publication comparison
+
+A Windows AMD64 trial registered each physical location record once per
+successful Contract query. The baseline was signed `d0f2a83a0`. The
+six fresh processes used LIVE `13220821`, English, MarkersOnly, one worker
+and the same Rust 1.100.0 test profile.
+
+| Count order | Query excluding callback (s) | Whole process (s) | Peak private commit (B) |
+| --- | ---: | ---: | ---: |
+| Baseline | 80.495 | 85.362 | 1,161,375,744 |
+| Trial | 81.181 | 85.844 | 1,161,056,256 |
+| Trial | 80.394 | 85.208 | 1,159,245,824 |
+| Baseline | 80.539 | 85.165 | 1,162,285,056 |
+
+Every process returned 5,188 summaries, 1,886 location rows and matching
+coverage. Both digest trials returned
+`83fad819cc043aea7a0511527a400150a81f81784fee6511c66029a8f83e39e6`.
+Peak private commit across all six was 1,162,825,728 B. Peak working set was
+1,150,271,488 B.
+
+The paired count runs showed no repeatable query-time improvement. The
+trial averaged 0.34% longer in the query and 1.68 MB lower private commit.
+The release registers location text within each successful selected
+transaction. The paired private measurement receipt SHA-256 is
+`d10271f422c2149756cae610415b7c8ae67e63a064689e1d8d1fa17207441870`.
+
 ## Coverage and cache updates
 
 The result separates selected-owner coverage, reverse-survey scope, related Generator owners,
