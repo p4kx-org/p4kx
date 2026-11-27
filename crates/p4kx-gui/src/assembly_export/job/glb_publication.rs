@@ -25,13 +25,19 @@ pub(super) enum Scene<'a> {
     },
 }
 
+pub(super) struct Publication {
+    pub(super) summary: GlbSummary,
+    pub(super) receipt: PathBuf,
+    pub(super) contains_encrypted_source: Option<bool>,
+}
+
 pub(super) fn publish(
     index: &EntryIndex,
     request: &Request,
     scene: Scene<'_>,
     archive_models: &ArchiveModels<'_>,
     (cancel, shared): (&CancelToken, &Shared),
-) -> Result<(GlbSummary, PathBuf), ConversionError> {
+) -> Result<Publication, ConversionError> {
     let protection = ArchiveWriteProtection::new(index.path(), cancel.flag()).map_err(|error| {
         if error.is_cancelled() {
             ConversionError::Cancelled
@@ -48,7 +54,7 @@ pub(super) fn publish(
         cancel,
     };
     let committed = Cell::new(false);
-    let (summary, _) = receipt
+    let (summary, origins) = receipt
         .publish_observing_commit(
             |writer| {
                 let mut observed = Observed {
@@ -72,7 +78,11 @@ pub(super) fn publish(
                 conversion_error(request, cancel, error)
             }
         })?;
-    Ok((summary, receipt.path().to_path_buf()))
+    Ok(Publication {
+        summary,
+        receipt: receipt.path().to_path_buf(),
+        contains_encrypted_source: origins.artifact_contains_encrypted_source(),
+    })
 }
 
 impl Scene<'_> {

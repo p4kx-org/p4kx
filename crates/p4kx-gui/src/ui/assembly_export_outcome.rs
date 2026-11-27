@@ -12,6 +12,7 @@ use super::assembly_export_progress::stage_share;
 use super::extraction_outcome::decorate;
 use super::model_export_outcome::no_record;
 use super::record_export_outcome::{list, outcome_window};
+use super::source_origin;
 use crate::model_info::printable;
 use crate::theme::desktop::{MODAL_WIDTH, SPINNER_INLINE};
 use crate::theme::palette;
@@ -60,7 +61,7 @@ pub(super) fn show(ui: &Ui, model: &mut Model) {
             let laid = Laid::get(ui, texts, (run.id(), summary));
             let title = titles(run.is_container(), run.form()).1;
             close = outcome_window(ui, texts, (OUTCOME, title.into(), Tone::Normal), |ui| {
-                finished(ui, &laid);
+                finished(ui, texts, &laid, summary);
             });
         }
         AssemblyExportStatus::Cancelled => {
@@ -288,9 +289,17 @@ pub(super) fn number(texts: &Texts, value: usize) -> String {
     format::number(u64::try_from(value).unwrap_or(u64::MAX), texts.language())
 }
 
-fn finished(ui: &mut Ui, laid: &Laid) {
+fn finished(ui: &mut Ui, texts: &Texts, laid: &Laid, summary: &AssemblyExportSummary) {
     for (note, colour) in &laid.notes {
         ui.colored_label(*colour, note);
+    }
+    if summary.origin_receipt().is_some() {
+        source_origin::row_marker(
+            ui,
+            texts,
+            T::SummaryGlbOrigin,
+            summary.glb_contains_encrypted_source(),
+        );
     }
     list(
         ui,

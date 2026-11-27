@@ -1308,6 +1308,7 @@ assembly-export-summary-interior = Interior: object containers { $containers }, 
 assembly-export-summary-cancelled-title = Export cancelled
 assembly-export-summary-cancelled = The export was cancelled. No file was written.
 assembly-export-summary-file = Written to { $path }
+assembly-export-summary-glb-origin = GLB source data
 assembly-export-summary-mismatch = { $entity } does not fit the port { $port }, written all the same: { $reason }
 assembly-export-summary-counts = Parts { $parts } ({ $modelled } with a model), nodes { $nodes }, meshes { $meshes }, materials { $materials }, vertices { $vertices }, triangles { $triangles }, size { $size }
 assembly-export-summary-images = { $images ->

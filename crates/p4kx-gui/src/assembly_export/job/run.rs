@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use std::path::PathBuf;
-
 use p4kx_assembly::{
     ArchiveModels, Assembly, AssemblyError, AssemblyOptions, EntityInterior, EntityNode,
     ForgePalettes, Interior, InteriorForge, InteriorOptions, InteriorProgress, InteriorWatch,
@@ -12,7 +10,7 @@ use p4kx_extraction::{
     Archive, CancelToken, ConversionError, DataForge, DataForgeEntry, GlbSummary, Guid, PathIndex,
 };
 
-use super::glb_publication::{self, Scene};
+use super::glb_publication::{self, Publication, Scene};
 use super::stop::Stoppable;
 use super::{AssemblyExportStage, Ended, Request, Shared, Subject, failure_of, package};
 use crate::assembly_export::{AssemblyExportForm, AssemblyExportSummary};
@@ -342,13 +340,14 @@ fn open_in(
 
 fn ended(
     index: &EntryIndex,
-    written: Result<(GlbSummary, PathBuf), ConversionError>,
+    written: Result<Publication, ConversionError>,
     summary: impl FnOnce(GlbSummary) -> AssemblyExportSummary,
 ) -> Ended {
     match written {
-        Ok((written, receipt)) => {
-            Ended::Written(Box::new(summary(written).with_origin_receipt(receipt)))
-        }
+        Ok(written) => Ended::Written(Box::new(
+            summary(written.summary)
+                .with_glb_origin(written.receipt, written.contains_encrypted_source),
+        )),
         Err(ConversionError::Cancelled) => Ended::Cancelled,
         Err(error) => failed(index, &error),
     }

@@ -1308,6 +1308,7 @@ assembly-export-summary-interior = Interior: Objekt-Container { $containers }, T
 assembly-export-summary-cancelled-title = Export abgebrochen
 assembly-export-summary-cancelled = Der Export wurde abgebrochen. Es wurde keine Datei geschrieben.
 assembly-export-summary-file = Geschrieben nach { $path }
+assembly-export-summary-glb-origin = GLB-Quelldaten
 assembly-export-summary-mismatch = { $entity } passt nicht zum Port { $port } und wurde trotzdem geschrieben: { $reason }
 assembly-export-summary-counts = Teile { $parts } ({ $modelled } mit Modell), Knoten { $nodes }, Meshes { $meshes }, Materialien { $materials }, Vertices { $vertices }, Dreiecke { $triangles }, Größe { $size }
 assembly-export-summary-images = { $images ->

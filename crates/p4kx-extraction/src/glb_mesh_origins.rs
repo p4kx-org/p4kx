@@ -156,6 +156,12 @@ pub struct FrozenGlbMeshOrigins {
 }
 
 impl FrozenGlbMeshOrigins {
+    /// Returns the immediate encryption marker of the observed GLB payload.
+    #[must_use]
+    pub fn artifact_contains_encrypted_source(&self) -> Option<bool> {
+        self.artifact.contains_encrypted_source()
+    }
+
     /// Writes a digest-bound companion containing the observed fields.
     ///
     /// # Errors
