@@ -1042,3 +1042,13 @@ checkpoint and Wait receipt. The verified artifact SHA-256 is
 [CI](https://github.com/p4kx-org/p4kx/actions/runs/46076469352) ·
 [AMD64 job](https://github.com/p4kx-org/p4kx/actions/runs/46076469309/job/140779444723) ·
 [AMD64 final evidence](https://github.com/p4kx-org/p4kx/actions/runs/46076469309/artifacts/15237442358)
+
+ARM64 completed the local launch observation at 23:13:17 UTC on November 27.
+The verified launch receipt binds the collection cutoff at 23:26:02.988 UTC.
+GitHub still reported Wait as active when it cancelled the job at 00:05:00 UTC
+on November 28. The sole annotation cited the 45-minute job limit. CollectFinish
+and final evidence stayed pending, and the individual log endpoint returned
+HTTP 404. Both native builds and the detached synthetic controls passed.
+[ARM64 job](https://github.com/p4kx-org/p4kx/actions/runs/46076469309/job/140779444768) ·
+[Launch binding](https://github.com/p4kx-org/p4kx/actions/runs/46076469309/artifacts/15237426579) ·
+[Pre-Finish checkpoint](https://github.com/p4kx-org/p4kx/actions/runs/46076469309/artifacts/15236432698)
