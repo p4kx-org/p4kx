@@ -196,13 +196,13 @@ limits separately. Retain the complete single-file Export.
 
 ## Consumer reference limits
 
-Basetool at `470f3bc` admits LIVE Catalog v2 with a 64,000,000-byte upload limit.
+Basetool at `f19ff0ce` admits LIVE Catalog v2 with a 64,000,000-byte upload limit.
 Its default decoded limit is 1,000,000,000 bytes. The separate 128,000,000-byte default
-limits the aggregate JSON spans the reader retains for known kinds. These are reference
-values for the v3 sizing work. Basetool's v3 importer and its acceptance run are tracked
-in its own repository. Its issue lists P4KX 0.5.0 as a prerequisite and keeps the LIVE
-channel policy. Use a revision-bound LIVE release candidate for the positive import
-and verify the expected PTU channel refusal separately.
+limits the aggregate JSON spans the reader retains for known kinds. The P4KX
+0.5.0 reduced-export verification uses the compressed and decoded limits.
+Basetool will implement the v3 import and run its own acceptance after the P4KX
+release. Verify ingestion with the revision-bound LIVE artifact and test the
+expected PTU channel refusal.
 
 ### Local consumer refresh
 

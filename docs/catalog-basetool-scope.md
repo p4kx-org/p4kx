@@ -441,18 +441,21 @@ for other board variants.
 
 ## Acceptance
 
-#1177 tracks the wire contract, generation and import for
-`p4kx-basetool-catalog` format v1. Record the verified scope and importer
-revision before publication.
-
-Produce from scoped reads and verify at most 40,000,000,000 bytes of peak
-memory, including helper processes. Estimate headroom on a 64 GiB system.
-Record the Build, elapsed time, peak private commit and working set, temporary
-storage and minimum available host memory. Verify a LIVE `.json.zst` upload within
-64,000,000 compressed and 1,000,000,000 decoded bytes. Test the actual importer,
-including expected refusal for an ineligible Channel or incomplete selected
-data. Compare ordered selected values, reference closure, source states and
+#1177 tracks the wire contract and generation for `p4kx-basetool-catalog`
+format v1. Before the P4KX 0.5.0 release, produce from scoped reads and
+verify at most 40,000,000,000 bytes of peak memory, including helper
+processes. Estimate headroom on a 64 GiB system. Record the exact producer
+and Build, elapsed time, peak private commit and working set, temporary
+storage and minimum available host memory. Verify the LIVE `.json.zst`
+against the 64,000,000 compressed and 1,000,000,000 decoded byte limits.
+Compare ordered selected values, reference closure, source states and
 encryption markers against the complete same-Build Catalog and SDK.
+
+The Basetool project will implement and validate its import after the P4KX
+0.5.0 release. Record the exact consumer revision and test the published
+wire format with the sealed LIVE artifact. The import tests cover
+successful LIVE ingestion and refusal for an ineligible Channel or
+incomplete selected data.
 
 ### LIVE archive coverage
 
