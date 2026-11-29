@@ -53,6 +53,9 @@ acceptance. Delivery requires the evidence below.
   DMG, identify that mode and its reason in release evidence, and describe the first-launch
   approval in the Release notes. Report a signing or notarization validation failure as a failure.
   PR package dry runs must work with ad-hoc signatures and without signing secrets.
+  For the signed image, `hdiutil verify` can retry twice after the exact
+  `Resource temporarily unavailable` verification failure. The retry uses the
+  same DMG and retains the failure if verification never succeeds.
 - Store the bounded distribution identity in `Contents/Resources/p4kx-distribution.json`. All
   three binaries use the shared update selector with their running target and package identity.
   Cover a compatible DMG, a missing or incompatible asset, malformed identity, and Release-page

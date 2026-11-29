@@ -15,6 +15,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'macho-image.ps1')
 . (Join-Path $PSScriptRoot 'macos-bundle.ps1')
 . (Join-Path $PSScriptRoot 'macos-resources.ps1')
+. (Join-Path $PSScriptRoot 'macos-dmg-verify.ps1')
 $platform = Get-P4kxPlatform -Target $Target
 Assert-P4kxNativeHost -Platform $platform
 if ($platform.os -cne 'macos') { throw 'The DMG builder requires a native macOS target.' }
@@ -52,7 +53,7 @@ Invoke-P4kxMacTool /usr/bin/hdiutil @('create', '-srcfolder', $imageRoot, '-voln
 Set-P4kxMacSignature -Path $dmg -Plan $plan -Identifier 'io.github.p4kx-org.p4kx.dmg'
 $notarization = Complete-P4kxMacNotarization -Dmg $dmg -Plan $plan -Keychain $NotaryKeychain
 Assert-P4kxMacSignature -Path $dmg -Plan $plan
-Invoke-P4kxMacTool /usr/bin/hdiutil @('verify', $dmg) | Out-Host
+Assert-P4kxMacDmgImage -Dmg $dmg
 [ordered]@{
     package = 'dmg'
     mode = $plan.mode
