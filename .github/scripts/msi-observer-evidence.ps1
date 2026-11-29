@@ -115,6 +115,86 @@ function Wait-P4kxMsiOriginalBoundary {
     return $ParentState
 }
 
+function Read-P4kxMsiInstalledRuntime([string]$Path, [string]$Target) {
+    $events = [Collections.Generic.List[hashtable]]::new()
+    $journal = Read-P4kxMsiPhaseJournal $Path -ObservedEvents $events
+    $platform = Get-P4kxPlatform -Target $Target
+    $runtime = $null
+    $leaf = $null
+    $leafNames = @('runtime/installed/inventory','runtime/installed/cli','runtime/installed/mcp',
+        'runtime/installed/gui','runtime/installed/receipt','runtime/installed/profile')
+    foreach ($event in $events) {
+        if ($event.target -cne $Target -or $event.process_arch -ine $platform.runner_arch) { throw 'Installed runtime journal CPU or target differs.' }
+        if ($event.phase -ceq 'runtime/installed') {
+            if ($event.status -ceq 'begin') {
+                if ($null -ne $runtime) { throw 'Initial installed runtime phase repeats.' }
+            } elseif ($runtime.status -cne 'begin' -or $event.id -ne $runtime.id -or $event.parent -ne $runtime.parent -or $leaf.status -ceq 'begin') {
+                throw 'Installed runtime phase completion differs from its open scopes.'
+            }
+            $runtime = $event
+        } elseif ($event.phase -cin $leafNames) {
+            if ($runtime.status -cne 'begin' -or $event.parent -ne $runtime.id) { throw 'Installed runtime child has a different parent.' }
+            if ($event.status -ceq 'begin') {
+                if ($leaf.status -ceq 'begin') { throw 'Installed runtime checks overlap.' }
+            } elseif ($leaf.status -cne 'begin' -or $event.id -ne $leaf.id -or $event.phase -cne $leaf.phase) {
+                throw 'Installed runtime child completion differs from its begin.'
+            }
+            $leaf = $event
+        }
+    }
+    return @{runtime=$runtime;last_leaf=$leaf;journal_events=$journal.events;worker_terminal=$journal.terminal}
+}
+
+function Save-P4kxMsiInstalledRuntimeObservation {
+    param($Request, [string]$Snapshot, [string]$ProgressDirectory)
+    try {
+        $checkpointPath = Join-Path $Snapshot 'checkpoint.json'
+        $checkpoint = Read-P4kxDetachedReceipt $checkpointPath
+        if ($checkpoint.original_install_phase -cne 'reached') { return }
+        $sourcePath = Join-Path $Request.output_directory 'diagnostics/phase-journal.jsonl'
+        $sample = Join-Path $ProgressDirectory 'installed-runtime-sample.jsonl'
+        if ([IO.File]::Exists($sample)) { throw 'Installed runtime observation requires a fresh journal sample.' }
+        $cutoff = ConvertFrom-P4kxMsiBudgetTimestamp $Request.observer_deadline_utc
+        $maximumMilliseconds = 5000
+        $timer = [Diagnostics.Stopwatch]::StartNew()
+        $observation = $null
+        $sampledLength = -1
+        while ([DateTimeOffset]::UtcNow -lt $cutoff -and $timer.ElapsedMilliseconds -lt $maximumMilliseconds) {
+            $source = [IO.FileInfo]::new($sourcePath)
+            if ($source.Exists -and $source.Length -ne $sampledLength) {
+                try {
+                    $copy = Copy-P4kxMsiObserverFile $sourcePath $sample 1MB
+                    if ($copy.status -ceq 'unreadable') { throw 'Could not copy the installed runtime journal.' }
+                    if ($copy.status -ceq 'captured') {
+                        $observed = Read-P4kxMsiInstalledRuntime $sample $Request.target
+                        $sampledLength = $copy.bytes
+                        if ($observed.journal_events -ge $checkpoint.journal.events -and $null -ne $observed.runtime) {
+                            $observation = $observed
+                            $observation.observed_utc = [DateTimeOffset]::UtcNow.ToString('o')
+                        }
+                        if ($observed.runtime.status -cin @('end','error') -or $observed.worker_terminal) { break }
+                    }
+                } finally { [IO.File]::Delete($sample) }
+            }
+            if ($checkpoint.parent.lifetime_ended) { break }
+            $remaining = [Math]::Min($maximumMilliseconds-$timer.ElapsedMilliseconds, ($cutoff-[DateTimeOffset]::UtcNow).TotalMilliseconds)
+            if ($remaining -le 0) { break }
+            Start-Sleep -Milliseconds ([int][Math]::Min(100, $remaining))
+        }
+        if ($null -eq $observation) { return }
+        Write-P4kxDetachedReceipt (Join-Path $Snapshot 'installed-runtime.json') @{
+            schema=1;role='native-msi-installed-runtime-observation';sequence=3
+            revision=$checkpoint.revision;run=$checkpoint.run;attempt=$checkpoint.attempt;target=$checkpoint.target
+            request_sha256=$checkpoint.request_sha256;checkpoint_sha256=(Get-P4kxDetachedReceiptDigest $checkpointPath)
+            observed_utc=$observation.observed_utc;journal_events=$observation.journal_events
+            runtime=$observation.runtime;last_leaf=$observation.last_leaf
+            completed_success=$false;native_completion_unproven=$true;mutation_authority=$false
+        }
+    } catch {
+        Write-Warning 'Could not capture supplemental installed runtime phase metadata.' -WarningAction Continue
+    }
+}
+
 function Save-P4kxMsiObserverCheckpoint {
     param($Request, $Handle, [int]$Sequence, $ParentState,
         [ValidateSet('preamble/original-raw','lifecycle/install')][string]$OriginalBoundary)

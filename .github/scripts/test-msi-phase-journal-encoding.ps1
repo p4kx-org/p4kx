@@ -4,6 +4,7 @@ param(
 )
 $ErrorActionPreference='Stop'
 . (Join-Path $SourceDirectory 'msi-observer-evidence.ps1')
+. (Join-Path $SourceDirectory 'msi-snapshot-console.ps1')
 if(Test-Path -LiteralPath $Directory){throw 'Journal encoding fixture directory must be new.'}
 New-Item -ItemType Directory -Path $Directory -Force | Out-Null
 $utf8=[Text.UTF8Encoding]::new($false,$true)
@@ -169,6 +170,58 @@ $cases=@(
                 Stop-P4kxMsiPhase $context $worker
             }
         }
+    }},
+    @{name='supplemental-installed-runtime';action={
+        $root=Join-Path $Directory 'installed-runtime'
+        $originalDirectory=Join-Path $root 'original'
+        $diagnostics=Join-Path $originalDirectory 'diagnostics'
+        $progress=Join-Path $root 'snapshots/03'
+        New-Item -ItemType Directory -Force -Path $diagnostics,$progress | Out-Null
+        $context=New-P4kxMsiPhaseContext $diagnostics $target
+        $worker=Start-P4kxMsiPhase $context 'worker'
+        $install=Start-P4kxMsiPhase $context 'lifecycle/install'
+        Stop-P4kxMsiPhase $context $install
+        $runtime=Start-P4kxMsiPhase $context 'runtime/installed'
+        $request=@{directory=$root;output_directory=$originalDirectory;target=$target;mode='Lifecycle'
+            revision='synthetic';run='1';attempt='1';observer_deadline_utc=[DateTimeOffset]::UtcNow.AddMinutes(1).ToString('o')}
+        $handle=@{request_sha256='synthetic-runtime-fixture'}
+        $state=@{state='absent';lifetime_ended=$true}
+        $frame=[string](& { Save-P4kxMsiObserverCheckpoint $request $handle 3 $state -OriginalBoundary 'lifecycle/install' | Out-Null } 6>&1)
+        $checkpoint=Join-Path $root 'checkpoints/03'
+        $checkpointPath=Join-Path $checkpoint 'checkpoint.json'
+        $checkpointDigest=Get-P4kxDetachedReceiptDigest $checkpointPath
+        $frameState=@{install_boundary=$true;sequence=3;revision=$request.revision;run=$request.run;attempt=$request.attempt;
+            target=$target;request_sha256=$handle.request_sha256}
+        $gui=Start-P4kxMsiPhase $context 'runtime/installed/gui'
+        Save-P4kxMsiInstalledRuntimeObservation $request $checkpoint $progress
+        $supplementPath=Join-Path $checkpoint 'installed-runtime.json'
+        $actual=Read-P4kxDetachedReceipt $supplementPath
+        Assert-JournalEncoding ($actual.checkpoint_sha256 -ceq $checkpointDigest -and $actual.sequence -eq 3 -and
+            $actual.runtime.status -ceq 'begin' -and $actual.last_leaf.id -eq $gui.id -and
+            $actual.last_leaf.parent -eq $runtime.id -and $actual.last_leaf.phase -ceq 'runtime/installed/gui' -and
+            $actual.last_leaf.status -ceq 'begin' -and $actual.journal_events -eq 5 -and
+            $actual.completed_success -eq $false -and $actual.native_completion_unproven -eq $true -and
+            $actual.mutation_authority -eq $false) 'The supplemental sample must capture the open check without granting completion or mutation authority.'
+        Move-Item -LiteralPath $supplementPath -Destination (Join-Path $root 'moved-supplement.json')
+        Stop-P4kxMsiPhase $context $gui
+        Stop-P4kxMsiPhase $context $runtime
+        $later=Start-P4kxMsiPhase $context 'runtime/repaired'
+        $terminal=Read-P4kxMsiInstalledRuntime $context.journal $target
+        Assert-JournalEncoding ($terminal.runtime.status -ceq 'end' -and $terminal.last_leaf.status -ceq 'end' -and
+            $terminal.last_leaf.id -eq $gui.id -and $terminal.journal_events -eq 8) 'Later lifecycle scopes must not displace the completed installed runtime.'
+        [IO.File]::WriteAllText($supplementPath,'invalid optional evidence',$utf8)
+        $sampleWarnings=@(Save-P4kxMsiInstalledRuntimeObservation $request $checkpoint $progress 3>&1)
+        Assert-JournalEncoding ($sampleWarnings.Count -eq 1 -and [IO.File]::ReadAllText($supplementPath,$utf8) -ceq 'invalid optional evidence') 'An unwritable supplemental path must not replace its existing contents.'
+        foreach ($artifactState in @('invalid','missing')) {
+            if ($artifactState -ceq 'missing') { [IO.File]::Delete($supplementPath) }
+            $original=Read-P4kxDetachedReceipt $checkpointPath
+            $console=Read-P4kxMsiInstallCheckpointFrame $frameState $frame
+            Assert-JournalEncoding ((Get-P4kxDetachedReceiptDigest $checkpointPath) -ceq $checkpointDigest -and
+                $original.original_install_phase -ceq 'reached' -and $original.journal.events -eq 4 -and
+                $console.install_outcome -ceq 'reached' -and $console.journal_events -eq 4) "The $artifactState supplement must not affect the immutable original checkpoint or console control."
+        }
+        Stop-P4kxMsiPhase $context $later
+        Stop-P4kxMsiPhase $context $worker
     }},
     @{name='exact-one-mib-cap';action={
         $source=New-JournalEncodingFixture 'cap-original' 1023

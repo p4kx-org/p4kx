@@ -120,10 +120,21 @@ function Assert-ProfilePreserved {
 }
 function Test-InstalledPayload([string]$Name) {
     $payloadPhase=Start-P4kxMsiPhase $diagnostics ('runtime/'+$Name)
+    $runtimeParameters = @{}
+    if ($Target -ceq 'aarch64-pc-windows-msvc' -and $Name -ceq 'installed') {
+        $runtimeParameters.MsiPhaseContext = $diagnostics
+    }
     try {
-    & (Join-Path $PSScriptRoot 'check-package-runtime.ps1') -Target $Target -BinaryDirectory $folder -FixtureDirectory $FixtureDirectory -OutputDirectory (Join-Path $logs $Name) -Package msi
-    Assert-ProfilePreserved
-    Stop-P4kxMsiPhase $diagnostics $payloadPhase
+        & (Join-Path $PSScriptRoot 'check-package-runtime.ps1') -Target $Target -BinaryDirectory $folder -FixtureDirectory $FixtureDirectory -OutputDirectory (Join-Path $logs $Name) -Package msi @runtimeParameters
+        $profilePhase = if ($runtimeParameters.Count) { Start-P4kxMsiPhase $diagnostics 'runtime/installed/profile' }
+        try {
+            Assert-ProfilePreserved
+        } catch {
+            Stop-P4kxMsiPhase $diagnostics $profilePhase -Failure $_.Exception
+            throw
+        }
+        Stop-P4kxMsiPhase $diagnostics $profilePhase
+        Stop-P4kxMsiPhase $diagnostics $payloadPhase
     } catch { Stop-P4kxMsiPhase $diagnostics $payloadPhase -Failure $_.Exception; throw }
 }
 function Invoke-LifecycleMsi([string[]]$Arguments,[string]$Name,[int]$Code=0) {

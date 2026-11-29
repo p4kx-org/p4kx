@@ -57,6 +57,9 @@ try {
     if ($OriginalBoundary) { $parameters.OriginalBoundary = $OriginalBoundary }
     $snapshot=Save-P4kxMsiObserverCheckpoint @parameters
     Write-P4kxMsiObserverProgress saveCheckpoint end -Directory $progress -RequestDigest $handle.request_sha256
+    if ($OriginalBoundary -ceq 'lifecycle/install' -and $request.target -ceq 'aarch64-pc-windows-msvc') {
+        Save-P4kxMsiInstalledRuntimeObservation $request $snapshot $progress
+    }
     if ($Finish) {
         Write-P4kxMsiObserverProgress validateResult begin -Directory $progress -RequestDigest $handle.request_sha256
         if (-not $state.lifetime_ended -or $state.state -ceq 'stoppedAfterDeadline' -or [IO.File]::Exists((Join-Path $root 'deadline-stop.json'))) {

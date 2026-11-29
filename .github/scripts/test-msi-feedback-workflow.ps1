@@ -134,6 +134,7 @@ $expectedPreFinishPaths=@(
     '${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/checkpoints/01/checkpoint.json',
     '${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/checkpoints/02/checkpoint.json',
     '${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/checkpoints/03/checkpoint.json',
+    '${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/checkpoints/03/installed-runtime.json',
     '${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/snapshots/01/caller-result.json',
     '${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/snapshots/02/caller-result.json',
     '${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/snapshots/03/caller-result.json'
