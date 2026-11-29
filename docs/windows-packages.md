@@ -218,10 +218,13 @@ After launching the original Finish supervisor, the Windows consumer takes one
 read-only checkpoint on the runner. The one-minute capture binds the original
 request, launch, bounded phase journal and live process identities. It also
 records any observed receipt hashes and allowlisted runner image values.
-Wait and CollectFinish follow the capture with their existing allowances. The
-final lifecycle artifact carries the six allowlisted checkpoint paths alongside
-the original terminal evidence. If the runner exits before that upload, the
-earlier phase and launch artifacts remain available when already published.
+Before Wait, the one-minute Finish launch upload preserves the launch receipt
+and the available sequence 04 observation and checkpoint receipts. The archived
+checkpoint lets readers verify the observation's recorded digest. If the
+observation fails and the runner reaches the upload, the launch receipt is enough
+to publish it. A runner interruption before the upload can leave only the earlier
+phase evidence. The final lifecycle artifact includes the six allowlisted
+checkpoint paths and the original terminal evidence.
 
 The native AMD64 checkpoint passively follows the current product uninstall
 after the historical upgrade for up to 15 seconds within the original observer

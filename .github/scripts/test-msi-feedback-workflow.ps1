@@ -68,13 +68,23 @@ $finishStart=Get-FeedbackWorkflowStep $verify 'Start the isolated original MSI F
 $finishWait=Get-FeedbackWorkflowStep $verify 'Wait for the original MSI Finish receipt'
 $observerFinish=Get-FeedbackWorkflowStep $verify 'Finish the original native MSI lifecycle'
 $finishLaunchEvidence=Get-FeedbackWorkflowStep $verify 'Preserve the original MSI Finish launch binding'
+$uploadPathPattern='(?m)^            ([^\r\n]+)\r?$'
+$finishLaunchPaths=@([regex]::Matches($finishLaunchEvidence,$uploadPathPattern) | ForEach-Object { $_.Groups[1].Value })
+$expectedFinishLaunchPaths=@(
+    '${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/finish-supervision/launch.json',
+    '${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/checkpoints/04/post-launch.json',
+    '${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/checkpoints/04/checkpoint.json'
+)
+$finishLaunchGate='        if: ${{ always() && !cancelled() && steps.msi-finish-start.outcome == ''success'' }}'
 Assert-FeedbackWorkflow (-not $verify.Contains('-Stage ProbeFinish') -and
     $finishLaunchEvidence.Contains('name: windows-msi-observer-${{ github.run_id }}-${{ github.run_attempt }}-${{ env.P4KX_TARGET }}-finish-launch') -and
-    $finishLaunchEvidence.Contains('path: ${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/finish-supervision/launch.json') -and
-    $finishLaunchEvidence.Contains("always() && !cancelled() && steps.msi-finish-start.outcome == 'success'") -and
+    [string]::Join([char]10,$finishLaunchPaths) -ceq [string]::Join([char]10,$expectedFinishLaunchPaths) -and
+    [regex]::Match($finishLaunchEvidence,'(?m)^        if: [^\r\n]+').Value -ceq $finishLaunchGate -and
     $finishLaunchEvidence.Contains('actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9') -and
+    $finishLaunchEvidence.Contains('if-no-files-found: error') -and
     $finishLaunchEvidence.Contains('overwrite: false') -and
-    $finishLaunchEvidence -cmatch '(?m)^        timeout-minutes: 1\r?$') 'The original launch binding must survive the mandatory terminal wait as an immutable checkpoint.'
+    $finishLaunchEvidence -cmatch '(?m)^        continue-on-error: true\r?$' -and
+    $finishLaunchEvidence -cmatch '(?m)^        timeout-minutes: 1\r?$') 'The bounded immutable upload must preserve the original launch and available live receipts before Wait.'
 
 $prepare=Get-Content -Raw -LiteralPath (Join-Path $Repository '.github/scripts/prepare-msi-feedback.ps1')
 $observerRequest=Get-Content -Raw -LiteralPath (Join-Path $Repository '.github/scripts/msi-observer-request.ps1')
@@ -116,7 +126,7 @@ Assert-FeedbackWorkflow ($waitNotice.Success -and $waitInvocation -ge 0 -and
 Assert-FeedbackWorkflow (-not ($verify -match 'msi-finish-(observer-start|ready)|waiter-ready\.json|invoke-msi-finish-observation\.ps1')) 'The native consumer must observe the bound supervisor directly without the detached readiness handshake.'
 $liveCheckpoint=Get-FeedbackWorkflowStep $verify 'Observe the original MSI after Finish launch'
 Assert-FeedbackWorkflow (-not $finishWait.Contains('msi-finish-live')) 'Wait must not depend on the optional live checkpoint.'
-Assert-FeedbackWorkflow ($verify.Contains($liveCheckpoint + $finishWait + $observerFinish)) 'Live capture, Wait and CollectFinish must run consecutively.'
+Assert-FeedbackWorkflow ($verify.Contains($liveCheckpoint + $finishLaunchEvidence + $finishWait + $observerFinish)) 'Live capture and its upload must precede consecutive Wait and CollectFinish steps.'
 Assert-FeedbackWorkflow (-not $verify.Contains('name: windows-msi-observer-${{ github.run_id }}-${{ github.run_attempt }}-${{ env.P4KX_TARGET }}-finish-live')) 'The final lifecycle artifact must carry the live checkpoint.'
 Assert-FeedbackWorkflow ($liveCheckpoint.Contains("always() && !cancelled() && steps.msi-finish-start.outcome == 'success'") -and
     $liveCheckpoint.Contains('observe-msi-finish-launch.ps1') -and
@@ -139,7 +149,7 @@ $expectedPreFinishPaths=@(
     '${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/snapshots/02/caller-result.json',
     '${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/snapshots/03/caller-result.json'
 )
-$preFinishPaths=@([regex]::Matches($preFinishUpload,'(?m)^            ([^\r\n]+)\r?$') | ForEach-Object { $_.Groups[1].Value })
+$preFinishPaths=@([regex]::Matches($preFinishUpload,$uploadPathPattern) | ForEach-Object { $_.Groups[1].Value })
 Assert-FeedbackWorkflow ($preFinishUpload.Contains("always() && !cancelled() && steps.msi-launch.outcome == 'success'") -and
     -not $preFinishUpload.Contains('matrix.') -and
     $preFinishUpload.Contains('actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9') -and
@@ -179,7 +189,7 @@ Assert-FeedbackWorkflow ($observerFinish.Contains('id: msi-finish') -and
     -not $finalUpload.Contains('continue-on-error')) 'Original lifecycle evidence requires a bounded upload even when the terminal wait fails.'
 Assert-FeedbackWorkflow ($finalUpload.Contains('actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9') -and
     -not ($finalUpload -match '(?m)^        (run|env):')) 'Terminal original evidence must use the pinned upload action.'
-$finalPaths=@([regex]::Matches($finalUpload,'(?m)^            ([^\r\n]+)\r?$') | ForEach-Object { $_.Groups[1].Value })
+$finalPaths=@([regex]::Matches($finalUpload,$uploadPathPattern) | ForEach-Object { $_.Groups[1].Value })
 $expectedLivePaths=@(
     'post-launch.json','checkpoint.json','phase-journal.jsonl','original-diagnostic-inputs.json',
     'finish-result.json','finish-wait-result.json'
@@ -191,7 +201,7 @@ $expectedFinalPaths=$expectedLivePaths + @(
     '${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/observer-result.json'
 )
 Assert-FeedbackWorkflow ([string]::Join([char]10,$finalPaths) -ceq [string]::Join([char]10,$expectedFinalPaths)) 'Final compact proof must contain exactly the allowlisted live checkpoint, original terminal checkpoint, bounded Finish progress and observer verdict.'
-$localStages=@($installer,$firstCheckpoint,$passive,$install,$preFinishUpload,$finishStart,$finishLaunchEvidence,$liveCheckpoint,$finishWait,$observerFinish,$finalUpload)
+$localStages=@($installer,$firstCheckpoint,$passive,$install,$preFinishUpload,$finishStart,$liveCheckpoint,$finishLaunchEvidence,$finishWait,$observerFinish,$finalUpload)
 $positions=@($localStages | ForEach-Object { $verify.IndexOf($_,[StringComparison]::Ordinal) })
 for ($index=1; $index -lt $positions.Count; $index++) {
     Assert-FeedbackWorkflow ($positions[$index-1] -lt $positions[$index]) 'Capture phase diagnostics before starting Finish and validate the lifecycle before the final evidence transfer.'
