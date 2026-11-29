@@ -1052,3 +1052,30 @@ HTTP 404. Both native builds and the detached synthetic controls passed.
 [ARM64 job](https://github.com/p4kx-org/p4kx/actions/runs/46076469309/job/140779444768) ·
 [Launch binding](https://github.com/p4kx-org/p4kx/actions/runs/46076469309/artifacts/15237426579) ·
 [Pre-Finish checkpoint](https://github.com/p4kx-org/p4kx/actions/runs/46076469309/artifacts/15236432698)
+
+### Native Windows execution on c22fdc770
+
+Release run 46268852356 tested merge
+`ac8cc76dc49149f42330b32755eaa501f5f83d06`. AMD64 completed the native
+MSI lifecycle at journal sequence 200 after 83.283 seconds and
+published its tested packages. The final evidence SHA-256 is
+`c018ae722646c50a9670827dd83b85f7fc1704858acad71b6f40c10bcbad4839`.
+[AMD64 final evidence](https://github.com/p4kx-org/p4kx/actions/runs/46268852356/artifacts/15314599447) ·
+[AMD64 tested packages](https://github.com/p4kx-org/p4kx/actions/runs/46268852356/artifacts/15315501316)
+
+The verified ARM64 checkpoint entered installed runtime checks at
+sequence 44 after 6.201 seconds. A successful comparison run entered
+the same phase at sequence 44 after 6.164 seconds.
+The checkpoint SHA-256 is
+`5869c575ae528ef57a25ed017074a39bd90e50ec463394b726937556132c19c1`.
+[ARM64 pre-Finish checkpoint](https://github.com/p4kx-org/p4kx/actions/runs/46268852356/artifacts/15314619385) ·
+[Successful ARM64 comparison](https://github.com/p4kx-org/p4kx/actions/runs/46008246999/artifacts/15206067925)
+
+GitHub cancelled ARM64 at 15:26:48 UTC on November 29 with a
+45-minute job-limit annotation. The launch receipt set the collection
+cutoff at 14:47:54.444 UTC. GitHub still showed Wait as active at
+cancellation. The job log endpoint returned HTTP 404 and no original
+terminal receipt or tested ARM64 package was available. The blocking
+operation remains unresolved.
+[ARM64 job](https://github.com/p4kx-org/p4kx/actions/runs/46268852356/job/141378884721) ·
+[ARM64 launch binding](https://github.com/p4kx-org/p4kx/actions/runs/46268852356/artifacts/15314764111)

@@ -1064,7 +1064,25 @@ The shared projector preserves each root `tags[]` occurrence in authored order,
 including repeated, null and unresolved references. The Entity Record owns the
 occurrence. A readable physical Tag Record supplies its own target-header
 evidence. The query uses DataForge and resolves these original headers directly.
+It releases each Entity Record tree after projecting its declarations.
 See the [Tag contract](catalog-tags.md) for the declaration shape.
+
+### Installed Entity tag SDK measurements
+
+The Windows one-worker SDK verifier uses the Entity tag reader from
+`810bdef55b9098446ec8bd8dcdd35ece574102f2`. Each cold run uses
+`MarkersOnly`, starts in a fresh process and includes opening and parsing the
+Archive. The Archive identity remained stable in both runs. Every admitted
+Record had complete header, body and selected field coverage.
+
+| Build | Rows | Elapsed (s) | Peak private commit (B) | Peak working set (B) |
+| --- | ---: | ---: | ---: | ---: |
+| LIVE 13220821 | 25,086 | 44.919 | 1,091,538,944 | 1,020,792,832 |
+| PTU 13284307 | 25,936 | 46.964 | 1,114,574,848 | 1,030,529,024 |
+
+The cold receipt SHA-256 values are
+`2ed046e747bc5ef75c05c0e04ad2689b236f64f16f8703200e4b2629764422ce` for LIVE and
+`767dbb36d50fc6a60ddd3019c7818fcb0ecd05352ce1ada83aebedd049a7854e` for PTU.
 
 ## Mission type definitions
 
