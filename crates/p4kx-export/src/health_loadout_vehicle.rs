@@ -2,7 +2,10 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_assembly::{LoadoutDocumentKind, LoadoutFileObservation, VehicleXmlSite};
-use p4kx_extraction::{InputScope, SourceInput, SourceLocation, SourceUseRole, SourceValue};
+use p4kx_extraction::{
+    FieldOrigin, InputScope, SourceCoordinateOmission, SourceInput, SourceLocation, SourceScope,
+    SourceUseRole, SourceUses, SourceValue,
+};
 
 use super::{AuthoredEntryPath, FileGraph};
 use crate::build::original_input::OriginalCatalogInput;
@@ -259,6 +262,20 @@ impl EntryCapture<'_> {
         site: &VehicleXmlSite,
         role: SourceUseRole,
     ) -> Result<OriginalDatum<()>, CatalogError> {
+        self.vehicle_xml_inputs(site)?
+            .recorded(site.location(), role)
+    }
+
+    pub(crate) fn vehicle_xml_marker(
+        &self,
+        site: &VehicleXmlSite,
+        role: SourceUseRole,
+    ) -> Result<FieldOrigin, CatalogError> {
+        self.vehicle_xml_inputs(site)?
+            .marker(self.source_uses(), site.location(), role)
+    }
+
+    fn vehicle_xml_inputs(&self, site: &VehicleXmlSite) -> Result<VehicleXmlInputs, CatalogError> {
         let file = site.file();
         if file.read_outcome().is_err() || !matches!(file.projection_outcome(), Some(Ok(()))) {
             return Err(ExportAccountingError::UnobservedFailure.into());
@@ -269,28 +286,74 @@ impl EntryCapture<'_> {
             .ok_or(ExportAccountingError::UnboundHealthSubject)?;
         self.check_origin(origin)?;
         let sources = self.source_uses();
-        let path = sources
-            .observe(
+        Ok(VehicleXmlInputs {
+            directory: sources.observe(
                 SourceInput::Archive(origin),
                 InputScope::ArchiveDirectoryMetadata,
-            )?
-            .at(
-                SourceLocation::Metadata {
-                    field: "path".to_owned(),
-                },
-                SourceUseRole::Selector,
-            )?;
-        let payload = sources.observe(SourceInput::Archive(origin), InputScope::Payload)?;
-        let original = match site.location() {
-            Some(location) => payload.at(location.clone(), role)?,
-            None => {
-                payload.at_opaque(role, p4kx_extraction::SourceCoordinateOmission::Unavailable)?
-            }
-        };
+            )?,
+            payload: sources.observe(SourceInput::Archive(origin), InputScope::Payload)?,
+        })
+    }
+}
+
+struct VehicleXmlInputs {
+    directory: SourceScope,
+    payload: SourceScope,
+}
+
+impl VehicleXmlInputs {
+    fn recorded(
+        &self,
+        location: Option<&SourceLocation>,
+        role: SourceUseRole,
+    ) -> Result<OriginalDatum<()>, CatalogError> {
+        let path = self
+            .directory
+            .at(Self::path_location(), SourceUseRole::Selector)?;
+        let original = self.payload.at(Self::payload_location(location), role)?;
         Ok(OriginalDatum::observed(
             SourceValue::Present(()),
             vec![path, original],
-            site.location().is_some(),
+            location.is_some(),
         ))
     }
+
+    fn marker(
+        &self,
+        sources: &SourceUses,
+        location: Option<&SourceLocation>,
+        role: SourceUseRole,
+    ) -> Result<FieldOrigin, CatalogError> {
+        let path = sources.value_at(
+            &self.directory,
+            Self::path_location(),
+            SourceUseRole::Selector,
+            SourceValue::Present(()),
+            true,
+        )?;
+        let original = sources.value_at(
+            &self.payload,
+            Self::payload_location(location),
+            role,
+            SourceValue::Present(()),
+            location.is_some(),
+        )?;
+        Ok(sources.origin_with_origins([path.origin(), original.origin()], true)?)
+    }
+
+    fn path_location() -> SourceLocation {
+        SourceLocation::Metadata {
+            field: "path".to_owned(),
+        }
+    }
+
+    fn payload_location(location: Option<&SourceLocation>) -> SourceLocation {
+        location.cloned().unwrap_or(SourceLocation::Opaque {
+            reason: SourceCoordinateOmission::Unavailable,
+        })
+    }
 }
+
+#[cfg(test)]
+#[path = "health_loadout_vehicle_marker_tests.rs"]
+mod marker_tests;

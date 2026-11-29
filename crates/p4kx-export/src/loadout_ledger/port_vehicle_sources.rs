@@ -5,10 +5,12 @@ use p4kx_assembly::{
     LoadoutDocumentKind, LoadoutFailurePath, VehicleAttributeEvidence, VehicleImplementation,
     VehicleItemType, VehiclePortSelection, VehicleXmlSite,
 };
-use p4kx_extraction::{Archive, SourceUseRole, SourceUses, SourceValue, SourcedValue};
+use p4kx_extraction::{Archive, FieldOrigin, SourceUseRole, SourceUses, SourceValue, SourcedValue};
 
 #[path = "port_vehicle_absence.rs"]
 mod absence;
+#[path = "port_vehicle_attribute_markers.rs"]
+mod attribute_markers;
 
 #[path = "vehicle_port_prefix.rs"]
 mod prefix;
@@ -70,6 +72,10 @@ impl<'scope> VehiclePortSources<'scope> {
         evidence: Option<&VehicleAttributeEvidence>,
         role: SourceUseRole,
     ) -> Result<SourcedValue<T>, CatalogError> {
+        if let PortSelectorOrigin::Markers(shared) = &self.shared {
+            let local = self.attribute_marker(evidence, role)?;
+            return Ok(self.sources.value_with_origins(value, &[shared, &local])?);
+        }
         let mut local = Contributions::default();
         self.retain_attribute(evidence, role, &mut local)?;
         self.sourced_value(value, local)
@@ -82,12 +88,8 @@ impl<'scope> VehiclePortSources<'scope> {
         local: &mut Contributions,
     ) -> Result<(), CatalogError> {
         if let Some(evidence) = evidence {
-            let role = if evidence.original().checked_absence() {
-                SourceUseRole::Selector
-            } else {
-                role
-            };
-            self.files.retain(evidence.original(), role, local)?;
+            self.files
+                .retain(evidence.original(), attribute_role(evidence, role), local)?;
             for selector in evidence.selectors() {
                 self.files
                     .retain(selector, SourceUseRole::Selector, local)?;
@@ -154,6 +156,14 @@ impl<'scope> VehiclePortSources<'scope> {
     }
 }
 
+const fn attribute_role(evidence: &VehicleAttributeEvidence, role: SourceUseRole) -> SourceUseRole {
+    if evidence.original().checked_absence() {
+        SourceUseRole::Selector
+    } else {
+        role
+    }
+}
+
 impl Capture<'_> {
     pub(crate) fn port_visibility(
         &self,
@@ -189,7 +199,7 @@ impl Capture<'_> {
         record_index: u32,
         missing: &LoadoutFailurePath,
         archive: &Archive,
-    ) -> Result<p4kx_extraction::FieldOrigin, CatalogError> {
+    ) -> Result<FieldOrigin, CatalogError> {
         let state = self.lock()?;
         let input = self
             .input
@@ -212,7 +222,7 @@ impl Capture<'_> {
         record_index: u32,
         vehicle: &VehicleImplementation,
         archive: &Archive,
-    ) -> Result<p4kx_extraction::FieldOrigin, CatalogError> {
+    ) -> Result<FieldOrigin, CatalogError> {
         let state = self.lock()?;
         let files = VehicleFiles {
             entries: self.input.map(EntryCapture::for_input),
@@ -358,6 +368,15 @@ impl VehicleFiles<'_> {
         site: &VehicleXmlSite,
         role: SourceUseRole,
     ) -> Result<Option<OriginalDatum<()>>, CatalogError> {
+        self.site_entries(site)?
+            .map(|entries| entries.vehicle_xml_site(site, role))
+            .transpose()
+    }
+
+    fn site_entries(
+        &self,
+        site: &VehicleXmlSite,
+    ) -> Result<Option<&EntryCapture<'_>>, CatalogError> {
         let Some(entries) = &self.entries else {
             return Ok(None);
         };
@@ -367,15 +386,14 @@ impl VehicleFiles<'_> {
         if site.file().source().entry_origin().is_none() {
             return Ok(None);
         }
-        if let Some(call) = self.call {
-            let file = call
+        if let Some(call) = self.call
+            && !call
                 .files
                 .iter()
-                .find(|file| file.matches(site.file(), &call.caller))
-                .ok_or(ExportAccountingError::UnobservedFailure)?;
-            Ok(Some(file.site(entries, site, role)?))
-        } else {
-            Ok(Some(entries.vehicle_xml_site(site, role)?))
+                .any(|file| file.matches(site.file(), &call.caller))
+        {
+            return Err(ExportAccountingError::UnobservedFailure.into());
         }
+        Ok(Some(entries))
     }
 }
