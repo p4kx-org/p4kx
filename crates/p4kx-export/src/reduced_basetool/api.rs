@@ -89,7 +89,7 @@ impl BasetoolCatalogError {
 
 /// Stages a compressed Basetool Catalog with the fixed selected scope and locales.
 ///
-/// Verified missing vehicle files are represented on affected Ship cells and Loadout port lists.
+/// Affected rows carry verified vehicle-file gaps and original unresolved attachments.
 /// Supply an existing writable scratch directory outside the game installation.
 /// The callback runs after selection and decoded-size checks pass. Commit the returned
 /// file with an Archive watch created before calling this function.

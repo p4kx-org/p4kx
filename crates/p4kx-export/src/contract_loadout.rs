@@ -37,7 +37,7 @@ pub struct Loadout {
     #[serde(skip)]
     pub(crate) port_inventory_complete: bool,
     #[serde(skip)]
-    pub(crate) missing_vehicle_ports: Option<crate::loadout::ledger::MissingVehicleSource>,
+    pub(crate) reportable_issues: Option<crate::loadout::issue_reporting::ReportableLoadoutIssues>,
     /// The owning Record GUID used to join the Loadout to `ships` or `items`.
     #[schemars(with = "SourcedValue<CatalogGuid>")]
     pub(crate) entity_guid: LoadoutOwnerValue<CatalogGuid>,

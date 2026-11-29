@@ -32,7 +32,7 @@ fn resolved(want: Wanted) -> Loadout {
         root_record_index: want.record_index,
         source_record_index: crate::contract_loadout::fixture_record_index(want.record_index),
         port_inventory_complete: true,
-        missing_vehicle_ports: None,
+        reportable_issues: None,
         entity_guid: crate::loadout_owner_value::LoadoutOwnerValue::fixture(want.guid),
         entity_kind: crate::loadout_owner_value::LoadoutOwnerValue::fixture(want.kind),
         issues: Vec::new(),

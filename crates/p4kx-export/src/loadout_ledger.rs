@@ -51,6 +51,7 @@ mod vehicle_source_absence;
 #[path = "loadout_ledger/vehicle_stage.rs"]
 mod vehicle_stage;
 
+pub(super) use attachment_values::AttachmentValues;
 pub(crate) use port_vehicle_sources::{VehiclePortRead, structure_binding};
 pub(crate) use vehicle_result::{ShipAggregateValues, ShipVehicleValues};
 pub(crate) use vehicle_source_absence::{MissingVehicleSource, ShipVehicleField};

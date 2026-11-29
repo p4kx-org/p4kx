@@ -15,6 +15,8 @@ use crate::{BasetoolCatalogOptions, CatalogError, CatalogFile, CatalogOptions};
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
+#[path = "document_attachment_tests.rs"]
+mod unresolved_attachments;
 #[path = "document_vehicle_tests.rs"]
 mod vehicle_sources;
 

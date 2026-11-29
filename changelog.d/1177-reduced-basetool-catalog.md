@@ -6,4 +6,6 @@
   markers. Publication verifies the selected dependencies and enforces separate
   compressed and decoded size limits. Affected Ship cells and Loadout port lists
   identify verified absent vehicle implementation and modification files. Ship
-  cells retain their canonical state, value and encryption marker.
+  cells retain their canonical state, value and encryption marker. Loadout
+  ports retain verified unknown-class, dangling-reference and cycle diagnostics
+  with the original target data.

@@ -33,6 +33,7 @@ const READABLE_IMPLEMENTATION: &str =
 const MISSING_PATCH: &str =
     "Scripts/Entities/Vehicles/Implementations/Xml/Modifications/UnbuiltPatch.xml";
 const PORT_NAME: &str = "FixtureDataForgePort";
+const ATTACHMENT_CLASS: &str = "FixtureUnresolvedPart";
 const PRECEDING: &[u8] = b"preceding generation";
 const BASE: &[u8] = br#"<Vehicle><Parts>
     <Part name="hull" class="Animated" mass="12" damageMax="8"/>
@@ -46,7 +47,7 @@ const WITH_PATCH: &[u8] = br#"<Vehicle><Parts>
 fn missing_vehicle_implementation_is_marked_without_dropping_ships() -> TestResult {
     let scratch = tempfile::tempdir()?;
     let folder = scratch.path();
-    let archive = open_pair(folder, &missing_ship(), readable_entry(BASE))?;
+    let archive = open_pair(folder, &missing_ship(), readable_entry(BASE), &[])?;
     let session = CatalogQuerySession::open(
         &archive,
         CatalogLanguageSelection::Selected(&super::plan::LOCALES),
@@ -112,7 +113,7 @@ fn check_missing_implementation_loadouts(catalog: &Value, absent: &Value) -> Tes
         readable_loadout.pointer("/sourceRecordIndex/value"),
         Some(&json!(1))
     );
-    verify_marked_port_inventory(missing_loadout, absent);
+    verify_marked_port_inventory(missing_loadout, absent, &["vehicle_implementation"]);
     assert!(readable_loadout.get("portInventoryMissingSource").is_none());
     assert_eq!(readable_loadout.get("issues"), Some(&json!([])));
     Ok(())
@@ -157,6 +158,7 @@ fn missing_explicit_patch_marks_kind_and_preserves_proved_base_measurements() ->
     verify_marked_port_inventory(
         loadout,
         &json!({"kind": "vehiclePatch", "paths": [MISSING_PATCH]}),
+        &["vehicle_implementation"],
     );
     Ok(())
 }
@@ -169,26 +171,51 @@ fn verified_absence_does_not_admit_an_unreadable_sibling() -> TestResult {
     ] {
         let scratch = tempfile::tempdir()?;
         let folder = scratch.path();
-        let archive = open_pair(folder, &missing_ship(), existing)?;
+        let archive = open_pair(folder, &missing_ship(), existing, &[])?;
         assert_refused(folder, &archive, "the selected data is incomplete at ships")?;
     }
     Ok(())
 }
 
 #[test]
-fn missing_vehicle_source_does_not_admit_an_unresolved_loadout_attachment() -> TestResult {
+fn missing_vehicle_source_preserves_an_unresolved_class_attachment() -> TestResult {
     let scratch = tempfile::tempdir()?;
     let folder = scratch.path();
-    let ship = missing_ship().loadout(TestLoadout::Manual(vec![TestLoadoutEntry::class(
-        PORT_NAME,
-        "FixtureUnresolvedPart",
-    )]));
-    let archive = open_pair(folder, &ship, readable_entry(BASE))?;
-    assert_refused(
+    let archive = open_pair(
         folder,
-        &archive,
-        "the selected data is incomplete at loadouts",
-    )
+        &ship_with_class_attachment(),
+        readable_entry(BASE),
+        &[],
+    )?;
+    let catalog = publish(folder, &archive)?;
+    let [loadout, _] = loadouts_in_catalog(&catalog)? else {
+        return Err("expected both physical Loadout rows".into());
+    };
+    verify_marked_port_inventory(
+        loadout,
+        &json!({"kind": "vehicleImplementation", "paths": MISSING_ALIASES}),
+        &["unknown_class", "vehicle_implementation"],
+    );
+    let port = &loadout["ports"][0];
+    assert_eq!(port["unresolved"], "unknown_class");
+    assert_eq!(port["source"], "loadout");
+    assert_eq!(
+        port["itemClassName"],
+        json!({"state": "present", "value": ATTACHMENT_CLASS, "containsEncryptedSource": false})
+    );
+    Ok(())
+}
+
+#[test]
+fn missing_vehicle_source_does_not_admit_an_ambiguous_attachment() -> TestResult {
+    let scratch = tempfile::tempdir()?;
+    let folder = scratch.path();
+    let parts = [(3, "part_one"), (4, "part_two")]
+        .map(|(id, stem)| TestEntity::new(id, ATTACHMENT_CLASS, format!("synthetic/{stem}.xml")));
+    let ship = ship_with_class_attachment();
+    let archive = open_pair(folder, &ship, readable_entry(BASE), &parts)?;
+    let expected = "the selected data is incomplete at loadouts";
+    assert_refused(folder, &archive, expected)
 }
 
 fn assert_refused(folder: &Path, archive: &Archive, expected: &str) -> TestResult {
@@ -258,15 +285,12 @@ fn loadouts_in_catalog(catalog: &Value) -> TestResult<&[Value]> {
         .ok_or("selected Loadouts")?)
 }
 
-fn verify_marked_port_inventory(loadout: &Value, missing_source: &Value) {
+fn verify_marked_port_inventory(loadout: &Value, missing_source: &Value, issues: &[&str]) {
     assert_eq!(
         loadout.get("portInventoryMissingSource"),
         Some(missing_source)
     );
-    assert_eq!(
-        loadout.get("issues"),
-        Some(&json!(["vehicle_implementation"]))
-    );
+    assert_eq!(loadout.get("issues"), Some(&json!(issues)));
     assert_eq!(
         loadout.pointer("/ports/0/name/value"),
         Some(&json!(PORT_NAME)),
@@ -290,14 +314,21 @@ fn verify_clean_measurements(ship: &Value, encrypted: bool) {
     }
 }
 
-fn open_pair(folder: &Path, missing: &TestEntity, existing: TestEntry) -> TestResult<Archive> {
-    let database = p4kx_testkit::entity_schema(DataForgeBuilder::new().version(8))
+fn open_pair(
+    folder: &Path,
+    missing: &TestEntity,
+    existing: TestEntry,
+    parts: &[TestEntity],
+) -> TestResult<Archive> {
+    let mut database = p4kx_testkit::entity_schema(DataForgeBuilder::new().version(8))
         .record(missing.record())
-        .record(readable_ship("").record())
-        .build();
+        .record(readable_ship("").record());
+    for part in parts {
+        database = database.record(part.record());
+    }
     let input = folder.join("Data.p4k");
     ArchiveBuilder::new()
-        .entry(TestEntry::stored("Data/Game2.dcb", database))
+        .entry(TestEntry::stored("Data/Game2.dcb", database.build()))
         .entry(existing)
         .write_to(&input)?;
     Ok(Archive::open_with_key(input, None)?)
@@ -307,6 +338,13 @@ fn missing_ship() -> TestEntity {
     TestEntity::new(1, "FixtureShip", format!("{SHIP_PATH}.xml"))
         .vehicle(MISSING_IMPLEMENTATION, "")
         .port(TestPort::new(PORT_NAME))
+}
+
+fn ship_with_class_attachment() -> TestEntity {
+    missing_ship().loadout(TestLoadout::Manual(vec![TestLoadoutEntry::class(
+        PORT_NAME,
+        ATTACHMENT_CLASS,
+    )]))
 }
 
 fn readable_ship(modification: &str) -> TestEntity {

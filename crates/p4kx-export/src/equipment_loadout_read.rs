@@ -19,6 +19,7 @@ use crate::contract_loadout::Loadout;
 use crate::export_ledger::ExportLedger;
 use crate::loadout::Wanted;
 use crate::loadout::alignment::direct::DirectAlignment;
+use crate::loadout::issue_reporting::LoadoutIssueReporting;
 use crate::loadout::resolution::{self, ResolverEvidence, UseCompaction};
 use crate::texts::{TextSources, Texts};
 use crate::{CatalogError, Kind};
@@ -96,17 +97,28 @@ impl<'source> ResolverInputs<'source> {
 
 pub(super) enum LoadoutCoverage<'coverage> {
     Strict(&'coverage mut CatalogRecordCoverage),
-    ReportMissingVehicle(&'coverage mut CatalogRecordCoverage),
+    Reduced {
+        coverage: &'coverage mut CatalogRecordCoverage,
+        class_headers_complete: bool,
+    },
 }
 
 impl LoadoutCoverage<'_> {
-    const fn reports_missing_vehicle(&self) -> bool {
-        matches!(self, Self::ReportMissingVehicle(_))
+    const fn issue_reporting(&self) -> LoadoutIssueReporting {
+        match self {
+            Self::Strict(_) => LoadoutIssueReporting::Strict,
+            Self::Reduced {
+                class_headers_complete,
+                ..
+            } => LoadoutIssueReporting::Reduced {
+                class_headers_complete: *class_headers_complete,
+            },
+        }
     }
 
     const fn coverage(&mut self) -> &mut CatalogRecordCoverage {
         match self {
-            Self::Strict(coverage) | Self::ReportMissingVehicle(coverage) => coverage,
+            Self::Strict(coverage) | Self::Reduced { coverage, .. } => coverage,
         }
     }
 }
@@ -207,7 +219,7 @@ impl Query<'_> {
     ) -> Result<LoadoutDependencyCoverage, CatalogError> {
         let mut resolver = EquipmentDependencyCoverage::default();
         let seed = ExportLedger::default();
-        let report_missing_vehicle_ports = coverage.reports_missing_vehicle();
+        let issue_reporting = coverage.issue_reporting();
         let coverage = coverage.coverage();
         let read = resolution::read_rows(
             &sources.files,
@@ -218,13 +230,13 @@ impl Query<'_> {
                 alignment,
                 record_reader: sources.record_reader(),
                 use_compaction: UseCompaction::AtProjectionEnd,
-                report_missing_vehicle_ports,
+                issue_reporting,
             },
             input,
             self.cancel,
             |row| {
                 if (!row.port_inventory_complete || !row.issues.is_empty())
-                    && row.missing_vehicle_ports.is_none()
+                    && row.reportable_issues.is_none()
                 {
                     coverage.incomplete_fields.push(row.root_record_index);
                 }

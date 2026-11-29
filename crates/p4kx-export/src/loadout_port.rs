@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use p4kx_assembly::{
-    Attachment, EntityNode, LoadoutError, PortDefinition, PortNode, PortSource,
+    Attachment, Entities, EntityNode, LoadoutError, PortDefinition, PortNode, PortSource,
     VehiclePortSelection,
 };
 use p4kx_extraction::{Archive, SourcedValue};
@@ -14,7 +14,8 @@ use crate::catalog_read::original::AuthoredEntryPath;
 use crate::contract_loadout::LoadoutPort;
 use crate::loadout::{
     alignment::{AlignmentLookup, LoadoutAlignment},
-    ledger::{Capture, MissingVehicleSource, VehiclePortRead},
+    issue_reporting::{LoadoutIssueReporting, ReducedIssueCollector, ReportableLoadoutIssues},
+    ledger::{Capture, VehiclePortRead},
 };
 
 const VEHICLE_SOURCE: &str = "vehicle";
@@ -24,7 +25,7 @@ pub(crate) struct PortReader<'rows> {
     issues: BTreeSet<&'static str>,
     alignment: Option<&'rows mut dyn AlignmentLookup>,
     archive: Option<&'rows Archive>,
-    report_missing_vehicle_ports: bool,
+    reduced_issues: Option<ReducedIssueCollector<'rows>>,
 }
 
 impl<'rows> PortReader<'rows> {
@@ -34,34 +35,36 @@ impl<'rows> PortReader<'rows> {
             issues: BTreeSet::new(),
             alignment: None,
             archive: None,
-            report_missing_vehicle_ports: false,
+            reduced_issues: None,
         }
     }
 
     pub(crate) const fn with_alignment(
         alignment: &'rows mut dyn AlignmentLookup,
         archive: &'rows Archive,
-        report_missing_vehicle_ports: bool,
+        entities: &'rows Entities<'rows>,
+        issue_reporting: LoadoutIssueReporting,
     ) -> Self {
         Self {
             issues: BTreeSet::new(),
             alignment: Some(alignment),
             archive: Some(archive),
-            report_missing_vehicle_ports,
+            reduced_issues: ReducedIssueCollector::for_reporting(entities, issue_reporting),
         }
     }
 
-    pub(crate) fn missing_vehicle_ports(
-        &self,
+    pub(crate) fn reportable_issues(
+        &mut self,
         node: &EntityNode,
         capture: &Capture<'_>,
-    ) -> Result<Option<MissingVehicleSource>, CatalogError> {
-        self.archive
-            .filter(|_| self.report_missing_vehicle_ports)
-            .map_or_else(
-                || Ok(None),
-                |archive| capture.missing_vehicle_port_source(node, archive),
-            )
+    ) -> Result<Option<ReportableLoadoutIssues>, CatalogError> {
+        if self.issues.is_empty() {
+            return Ok(None);
+        }
+        self.reduced_issues.as_mut().zip(self.archive).map_or_else(
+            || Ok(None),
+            |(reduced, archive)| reduced.finish(node, archive, capture),
+        )
     }
 
     /// Returns the codes of the issues found so far, sorted, and forgets them.
@@ -156,6 +159,9 @@ impl<'rows> PortReader<'rows> {
                 shape.docked_vehicle = child.is_docked_vehicle();
                 shape.attachment_port_inventory_complete = child.issues().is_empty();
                 if child.is_expanded() {
+                    if let Some(reduced) = &mut self.reduced_issues {
+                        reduced.observe_child(child);
+                    }
                     shape.ports = self.ports(child, capture)?;
                 }
             }
@@ -163,6 +169,9 @@ impl<'rows> PortReader<'rows> {
                 self.issues.insert(unresolved.error().kind());
                 shape.unresolved = Some(unresolved.error().kind());
                 let values = capture.unresolved_attachment_values(unresolved)?;
+                if let Some(reduced) = &mut self.reduced_issues {
+                    reduced.observe_attachment(unresolved, &values);
+                }
                 shape.item_guid = values.guid;
                 shape.item_class_name = values.class_name;
             }

@@ -93,12 +93,19 @@ scope and unaffected cells omit `missingSource`.
 
 A Ship Loadout whose port inventory has the same verified root vehicle gap
 carries `portInventoryMissingSource` with the same shape. Its `ports` list
-retains all known ports and default equipment, and its `issues` remain
-canonical. Treat that list as partial even when it is empty. Cargo placements
-and freight keep their existing rules for unresolved Loadouts. Existing
-unreadable or malformed files, other incomplete inputs and unresolved required
-joins still prevent publication. The SDK and Normal Catalog retain their
-canonical states and coverage.
+retains all known ports and default equipment. Treat that list as partial even
+when it is empty.
+
+The reduced producer also retains ports with canonical `unresolved` codes
+`unknown_class`, `dangling_reference` and `cycle` when it can verify the
+original target. Class lookups require readable Entity class headers. A
+class-based cycle also requires one matching physical Entity. The Loadout
+retains its canonical `issues` and the authored class name or GUID, including
+the original encryption marker. A port with `unresolved` has no resolved
+attachment. Cargo placements and freight use the canonical unresolved Loadout
+state. Unreadable or malformed inputs, ambiguous matches, other incomplete
+sources and unresolved required joins prevent publication. The SDK continues
+to report its canonical coverage for these Loadouts.
 
 ## Configurations
 
@@ -457,3 +464,13 @@ vehicle implementation that is absent from the Archive. Its selected `mass`,
 remains present with incomplete source evidence. These four rows exercise the
 field-scoped exception. The installed acceptance requires a completed artifact
 with those rows and diagnostics.
+
+A separate Loadout scan of the same LIVE Build at `c22fdc770` resolved all
+1,033 physical owners in 245.300 s with 1,091,829,760 bytes of peak private
+commit. It found 67 rows with original issues and complete resolver and
+alignment coverage. Three Starfarer rows qualified for the verified file
+marker in that revision. The other 64 rows had unresolved attachments via
+unknown classes, dangling references or cycles. The Hunter was in this group
+and also had a verified missing vehicle implementation. These findings cover
+the selected Loadout scan. Artifact production and import have separate
+acceptance gates.

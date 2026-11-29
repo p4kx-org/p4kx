@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{CancelToken, Guid};
+use p4kx_assembly::ENTITY_TYPE;
+use p4kx_extraction::{CancelToken, DataForge, Guid};
 
 use super::read::{LoadoutCoverage, Query};
 use super::{LoadoutVisitSummary, scope, visit as loadout_visit};
@@ -55,6 +56,7 @@ fn project<E: From<CatalogError>>(
         missing_record_indices: Vec::new(),
         dependencies_complete: true,
     };
+    let class_headers_complete = class_headers_complete(query.forge, query.cancel)?;
     let mut reads = CatalogRecordCoverage::default();
     let admission = loadout_visit::visit_ship_roots(query, |inputs, texts, want| {
         let ((owner, placements), _) = loadout_visit::with_resolved_owner(
@@ -62,7 +64,10 @@ fn project<E: From<CatalogError>>(
             inputs,
             texts,
             want,
-            LoadoutCoverage::ReportMissingVehicle(&mut reads),
+            LoadoutCoverage::Reduced {
+                coverage: &mut reads,
+                class_headers_complete,
+            },
             |input, _, owner| {
                 let placements = owner.row.as_ref().map_or_else(
                     || Ok(Vec::new()),
@@ -93,4 +98,19 @@ fn project<E: From<CatalogError>>(
     summary.coverage = reads;
     summary.availability = query.availability(summary.row_count);
     Ok(summary)
+}
+
+fn class_headers_complete(
+    forge: &DataForge<'_>,
+    cancel: Option<&CancelToken>,
+) -> Result<bool, CatalogError> {
+    for record in forge.records() {
+        checkpoint(cancel)?;
+        match record.type_name() {
+            Ok(ENTITY_TYPE) if record.name().is_err() => return Ok(false),
+            Err(_) => return Ok(false),
+            Ok(_) => {}
+        }
+    }
+    Ok(true)
 }

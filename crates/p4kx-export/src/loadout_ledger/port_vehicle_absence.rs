@@ -1,23 +1,22 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_assembly::EntityNode;
+use p4kx_assembly::{EntityNode, LoadoutFailurePath};
 use p4kx_extraction::Archive;
 
 use super::{Capture, Contributions, VehicleFiles};
 use crate::catalog_read::original::EntryCapture;
-use crate::loadout::ledger::{MissingVehicleSource, typed};
+use crate::loadout::ledger::MissingVehicleSource;
 use crate::{CatalogError, ExportAccountingError};
 
 impl Capture<'_> {
     pub(crate) fn missing_vehicle_port_source(
         &self,
         node: &EntityNode,
+        path: &LoadoutFailurePath,
         archive: &Archive,
     ) -> Result<Option<MissingVehicleSource>, CatalogError> {
-        let Some((path, record_index)) =
-            typed::only_root_vehicle_path(node).zip(node.record_index())
-        else {
+        let Some(record_index) = node.record_index() else {
             return Ok(None);
         };
         let input = self

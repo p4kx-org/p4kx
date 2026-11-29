@@ -27,7 +27,10 @@ impl<'source> From<&'source Loadout> for ShipLoadout<'source> {
             entity_guid: Cell::from(&loadout.source_entity_guid()).map(|guid| CatalogGuid(*guid)),
             entity_kind: Cell::from(&loadout.source_entity_kind()).map(|kind| *kind),
             issues: loadout.issues(),
-            port_inventory_missing_source: loadout.missing_vehicle_ports.as_ref(),
+            port_inventory_missing_source: loadout
+                .reportable_issues
+                .as_ref()
+                .and_then(|issues| issues.missing_vehicle.as_ref()),
             ports: loadout.ports().iter().map(Port::from).collect(),
         }
     }
