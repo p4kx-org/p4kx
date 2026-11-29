@@ -120,25 +120,23 @@ fn project<T>(
     cancel: Option<&CancelToken>,
     inspect: impl FnOnce(EntityTagSnapshot<'_>) -> T,
 ) -> Result<T, CatalogError> {
-    let Plan {
-        owners,
-        mut coverage,
-    } = Plan::read_entities(forge, selection, cancel, None)?;
     let origins = entry.records(archive)?;
     let input = OriginalCatalogInput::new(forge, &origins);
-    let mut rows = Vec::with_capacity(owners.len());
-    for owner in owners {
-        checkpoint(cancel)?;
-        let admission = RecordObservation::capture(&input, &owner.record)?;
-        let (row, notes) = tag_catalog::entity(&owner.tree, &input, &admission, cancel)?;
-        if notes
-            .iter()
-            .any(|note| note.description().issue.blocks_projection())
-        {
-            coverage.incomplete_fields.push(owner.record.index());
-        }
-        rows.push(row);
-    }
+    let mut rows = Vec::new();
+    let coverage =
+        Plan::visit_entities::<CatalogError>(forge, selection, None, cancel, |owner, coverage| {
+            checkpoint(cancel)?;
+            let admission = RecordObservation::capture(&input, &owner.record)?;
+            let (row, notes) = tag_catalog::entity(&owner.tree, &input, &admission, cancel)?;
+            if notes
+                .iter()
+                .any(|note| note.description().issue.blocks_projection())
+            {
+                coverage.incomplete_fields.push(owner.record.index());
+            }
+            rows.push(row);
+            Ok(())
+        })?;
     rows.sort_unstable_by_key(EntityTags::order_key);
     let table = CatalogTable::new(forge, &[ENTITY_TYPE], rows);
     let source_inventory = origins.uses.finish_with(|| checkpoint(cancel))?;
