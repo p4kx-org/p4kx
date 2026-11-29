@@ -87,6 +87,6 @@ pub(super) fn read() -> TestResult<Route> {
     Route::queried_rows(
         FACILITY_INTERIOR_COVERAGE,
         &sdk.rows,
-        "installed cold memory, producer parity, source-use closure and scope enumeration are unverified",
+        "complete LIVE and PTU scope, producer parity and source-use closure verified; independent all-owner cold memory measurement open",
     )
 }

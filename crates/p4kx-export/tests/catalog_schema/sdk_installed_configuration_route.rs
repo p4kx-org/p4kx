@@ -57,11 +57,7 @@ pub(super) fn read() -> TestResult<Route> {
     refuse_non_ship(&archive, &entry)?;
     let queries = full_proof::from_entry(&archive, &entry, full_proof::NO_LANGUAGES, None)?;
     fleet::check_fleet(&queries.parsed(None)?, &catalog)?;
-    Route::queried_rows(
-        DATASET,
-        &snapshot.rows,
-        "synthetic whole-fleet parity and selected installed Ship evidence are verified; installed fleet parity and cold memory remain open",
-    )
+    Route::queried_rows(DATASET, &snapshot.rows, None)
 }
 
 fn flight_database() -> DataForgeBuilder {

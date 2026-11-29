@@ -4165,6 +4165,39 @@ The comparison matched 688,154 contributing source uses from one physical
 source. It took 3,980.811 seconds with peaks of 1,349,705,728 bytes of private
 commit and 1,343,963,136 bytes of working set.
 
+### Loot and Harvest PTU comparison
+
+The Windows AMD64 verifier from test overlay `0fa1508a72556a978c788d9694396b7f96f19359`
+ran the seven isolated cold queries and the combined readback on installed
+PTU `13284307`. The query and proof code matched the owning source blobs in the
+integration tree. Each process used one Rayon worker and observed a stable
+Archive. The cold queries took 5.736 to 12.785 seconds, with lifetime peaks
+of 1,330,765,824 bytes private commit and 1,313,624,064 bytes working set.
+The cold multi-config query returned 106 slot preset rows and verified
+613,494 source uses across those rows and their definitions.
+
+The complete Normal Catalog from producer `8e2ab5df97cf7c08bd6378606ed232930875586e`
+matched the following ordered rows and 742,618 contributing uses from one
+physical source. The finished readback recorded five excluded Loot Table
+leftovers and verified the retained frame's SHA-256 before replay.
+
+| Dataset | Matched rows |
+| --- | ---: |
+| Hierarchical contextual data presets | 11 |
+| Sub-harvestable configurations | 122 |
+| Sub-harvestable multi-config definitions | 106 |
+| Loot tables | 59 |
+| Loot archetypes | 37 |
+| Legacy loot tables | 161 |
+| Legacy loot archetypes | 233 |
+| Sub-harvestable slot preset projection | 106 |
+
+The readback took 2,151.075 seconds with lifetime peaks of 1,427,066,880 bytes
+private commit and 1,415,700,480 bytes working set. SHA-256 of the readback
+receipt is `80b6f772979807d5387822e98ad9153f81388c1a747cc421131d10f7dbf0f937`.
+The batch receipt SHA-256 is
+`e30449beb54a5a0fc51dac8165a6b68f96542abc368383897ef9b7788ac4b527`.
+
 ### Component definition cold queries
 
 The Windows AMD64 cold verifier ran each of five standalone SDK queries
@@ -4214,25 +4247,22 @@ The ordinary schema suite rejects any canonical dataset without a typed query wi
 any unclassified schema boundary and any incompatible row shape. The explicit release
 audit also requires complete selection and same-Build parity evidence.
 
-The audit ran natively on Windows AMD64 with Rust 1.100.0 and the SDK
-sources from `d0f2a83a0`. The ordinary canonical witness test passed.
-All canonical boundaries have a typed witness of the compatible shape.
-The strict test reports 85 routes with outstanding acceptance. The
-installed definitions, roots and paths of Tags passed paired LIVE and
-PTU parity. The Entity Tag declaration comparison on both Builds is
-recorded under [Original Entity tag declarations](#original-entity-tag-declarations).
+The Windows AMD64 audit ran with Rust 1.100.0 and the SDK source from
+`66c13d266`. All 122 ordinary schema tests passed. The strict test reports 75
+routes with outstanding acceptance. Paired LIVE and PTU evidence covers
+[Entity Tags](#original-entity-tag-declarations), [Loot and Harvest](#loot-and-harvest-ptu-comparison)
+and the [complete Flight fleet](#complete-flight-fleet-verification).
 
 | Catalog boundary | Routes with pending acceptance |
 | --- | ---: |
-| Definitions | 30 |
+| Definitions | 27 |
 | Configurations | 7 |
-| Declarations | 4 |
-| Placements | 10 |
+| Declarations | 3 |
+| Placements | 9 |
 | Projections | 11 |
 | Texts | 3 |
-| Standalone top-level datasets, including provenance | 20 |
+| Standalone top-level datasets, including provenance | 15 |
 
-Of these, 83 require installed or same-Build producer parity. Harvestable
-locations require the integrated memory check after the existing logical
-comparison. The provenance witness covers the canonical Item inventory.
-The strict test reports the specific outstanding evidence for each route.
+The strict test reports the missing evidence for each route. For Harvestable
+Locations that is the integrated memory check. For Facility Interior coverage
+it is the independent all-owner cold measurement.

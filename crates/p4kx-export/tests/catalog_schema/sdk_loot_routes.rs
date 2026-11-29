@@ -17,8 +17,6 @@ const TABLES: &str = "/lootTables";
 const ARCHETYPES: &str = "/lootArchetypes";
 const LEGACY_TABLES: &str = "/legacyLootTables";
 const LEGACY_ARCHETYPES: &str = "/legacyLootArchetypes";
-const REMAINING: &str =
-    "physical selection and synthetic catalog parity available; installed producer parity open";
 
 struct Fixture {
     family: LootDefinitionKind,
@@ -96,19 +94,6 @@ const fn fixture(
     }
 }
 
-const fn definition_remaining(family: LootDefinitionKind) -> Option<&'static str> {
-    match family {
-        LootDefinitionKind::Table
-        | LootDefinitionKind::Archetype
-        | LootDefinitionKind::PoolFilter
-        | LootDefinitionKind::SecondaryChoiceSingleLayer
-        | LootDefinitionKind::SecondaryChoiceMultiLayer
-        | LootDefinitionKind::Theme
-        | LootDefinitionKind::GlobalParams => None,
-        _ => Some(REMAINING),
-    }
-}
-
 pub(super) fn read() -> TestResult<Vec<Route>> {
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("Data.p4k");
@@ -140,17 +125,14 @@ pub(super) fn read() -> TestResult<Vec<Route>> {
             CatalogRecordSelection::All,
             None,
             |snapshot| {
-                let remaining = definition_remaining(row.family);
-                routes.push(Route::queried_rows(row.path, &snapshot.rows, remaining)?);
+                routes.push(Route::queried_rows(row.path, &snapshot.rows, None)?);
                 match row.family {
                     LootDefinitionKind::Table => {
-                        routes.push(Route::queried_rows(TABLES, &snapshot.tables, REMAINING)?);
+                        routes.push(Route::queried_rows(TABLES, &snapshot.tables, None)?);
                     }
-                    LootDefinitionKind::Archetype => routes.push(Route::queried_rows(
-                        ARCHETYPES,
-                        &snapshot.archetypes,
-                        REMAINING,
-                    )?),
+                    LootDefinitionKind::Archetype => {
+                        routes.push(Route::queried_rows(ARCHETYPES, &snapshot.archetypes, None)?)
+                    }
                     _ => {}
                 }
                 Ok::<_, Box<dyn std::error::Error>>(())
@@ -159,11 +141,11 @@ pub(super) fn read() -> TestResult<Vec<Route>> {
     }
     let selection = CatalogRecordSelection::All;
     routes.push(parsed.with_legacy_loot_tables(selection, None, |snapshot| {
-        Route::queried_rows(LEGACY_TABLES, &snapshot.rows, REMAINING)
+        Route::queried_rows(LEGACY_TABLES, &snapshot.rows, None)
     })??);
     routes.push(
         parsed.with_legacy_loot_archetypes(selection, None, |snapshot| {
-            Route::queried_rows(LEGACY_ARCHETYPES, &snapshot.rows, REMAINING)
+            Route::queried_rows(LEGACY_ARCHETYPES, &snapshot.rows, None)
         })??,
     );
     routes.push(multi_configs::read()?);

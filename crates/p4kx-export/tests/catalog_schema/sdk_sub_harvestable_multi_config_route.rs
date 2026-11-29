@@ -99,11 +99,7 @@ fn assert_producer_parity(
     origins::assert_local_origins(snapshot)?;
     origins::assert_dependency_origins(snapshot)?;
     origins::assert_normal_source_closure(snapshot, sources)?;
-    Route::queried_rows(
-        DATASET,
-        rows,
-        "synthetic physical selection and field origins witnessed, with installed parity on the final candidate open",
-    )
+    Route::queried_rows(DATASET, rows, None)
 }
 
 fn assert_physical_selection(parsed: &ParsedCatalogQueries<'_>) -> TestResult {

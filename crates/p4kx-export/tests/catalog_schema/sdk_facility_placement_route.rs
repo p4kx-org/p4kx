@@ -90,7 +90,7 @@ fn read_facilities() -> TestResult<Route> {
     Route::queried_rows(
         FACILITY_INSTANCES,
         &snapshot.rows,
-        "Complete Loadout visitor and selected Interior queries have synthetic parity. Complete installed producer parity remains open.",
+        "complete LIVE and PTU Interior placement parity verified; complete installed Loadout placement parity and cold memory measurements open",
     )
 }
 
