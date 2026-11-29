@@ -3,7 +3,7 @@
 
 use p4kx_extraction::{Archive, Build, CancelToken, DataForgeEntry, SourceValueState};
 
-use super::super::read::{Query, ResolverInputs};
+use super::super::read::{LoadoutCoverage, Query, ResolverInputs};
 use super::super::{scope, visit as loadout_visit};
 use super::{InstalledConfigurationSnapshot, ProjectedConfigurations, read_placements};
 use crate::CatalogError;
@@ -152,7 +152,7 @@ fn read_owner<'source>(
             inputs,
             texts,
             want,
-            &mut loadout_coverage,
+            LoadoutCoverage::Strict(&mut loadout_coverage),
             |input, _, owner| {
                 let (state, configurations) = match owner.row.as_ref() {
                     Some(row) => (

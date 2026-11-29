@@ -5,7 +5,7 @@
 
 use p4kx_extraction::{Archive, Build, CancelToken, DataForgeEntry, Guid, SourceInventory};
 
-use super::read::{Query, ResolverInputs};
+use super::read::{LoadoutCoverage, Query, ResolverInputs};
 use super::{Loadout, LoadoutDependencyCoverage, LoadoutOwnerKind, LoadoutOwnerSelection, scope};
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_projection::{CatalogProjection, CatalogTextRegistry};
@@ -303,10 +303,14 @@ fn read_owner(
     want: Wanted,
     coverage: &mut CatalogRecordCoverage,
 ) -> Result<LoadoutOwnerSnapshot, CatalogError> {
-    let (loadout, source_inventory) =
-        with_resolved_owner(query, inputs, texts, want, coverage, |_, _, loadout| {
-            Ok(loadout)
-        })?;
+    let (loadout, source_inventory) = with_resolved_owner(
+        query,
+        inputs,
+        texts,
+        want,
+        LoadoutCoverage::Strict(coverage),
+        |_, _, loadout| Ok(loadout),
+    )?;
     Ok(LoadoutOwnerSnapshot {
         record_index: want.record_index,
         entity_guid: want.guid.0,
@@ -327,7 +331,7 @@ pub(super) fn with_resolved_owner<'source, T>(
     inputs: &ResolverInputs<'_>,
     texts: &Texts<'_>,
     want: Wanted,
-    coverage: &mut CatalogRecordCoverage,
+    coverage: LoadoutCoverage<'_>,
     project: impl FnOnce(
         &OriginalCatalogInput<'_, 'source>,
         &mut DirectAlignment<'_>,

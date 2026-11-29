@@ -91,6 +91,19 @@ impl<'n> Iterator for Issues<'n> {
     }
 }
 
+pub(super) fn only_root_vehicle_path(
+    node: &EntityNode,
+) -> Option<&p4kx_assembly::LoadoutFailurePath> {
+    let [LoadoutError::MissingVehicleImplementation { path }] = node.issues() else {
+        return None;
+    };
+    let mut issues = Issues {
+        stack: vec![Frame::Node(node)],
+    };
+    issues.next()?;
+    (!issues.any(|issue| !issue.error.is_note())).then_some(path)
+}
+
 const fn target(error: &LoadoutError) -> Option<Guid> {
     match error {
         LoadoutError::DanglingReference { guid }

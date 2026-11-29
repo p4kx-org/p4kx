@@ -12,7 +12,7 @@ use crate::catalog_v3::authored_fields::ship_presentation::{
 use crate::catalog_v3::authored_fields::ship_source_read::{ShipPlayabilityInputs, ShipSourceRead};
 use crate::contract::Ship;
 use crate::contract_insurance::ShipInsurance;
-use crate::loadout::ledger::ShipAggregateValues;
+use crate::loadout::ledger::{MissingVehicleSource, ShipAggregateValues, ShipVehicleField};
 use crate::resource_number::ResourceNumber;
 use crate::ship_base::ShipCargoSource;
 use crate::variant_decision::VariantDecision;
@@ -25,20 +25,23 @@ pub struct ShipSource<'source> {
     ship: Ship<'source>,
     base_facts: ShipBaseFacts,
     has_variant: bool,
+    missing_vehicle_source: Option<Box<MissingVehicleSource>>,
 }
 
 impl<'source> ShipSource<'source> {
     pub(crate) fn from_read(
         mut source: ShipSourceRead<'_, 'source>,
-        aggregates: ShipAggregateValues,
+        mut aggregates: ShipAggregateValues,
         playability: SourcedValue<Playability>,
     ) -> Result<Self, CatalogError> {
         let base_facts = ShipBaseFacts::new(&source.header, aggregates.cargo);
         source.numbers = Vec::new();
+        let missing_vehicle_source = aggregates.vehicle.missing_source.take();
         Ok(Self {
             ship: Ship::from_read(source, aggregates.vehicle, playability)?,
             base_facts,
             has_variant: false,
+            missing_vehicle_source,
         })
     }
 
@@ -166,6 +169,16 @@ impl<'source> ShipSource<'source> {
     #[must_use]
     pub const fn hull_health(&self) -> &SourcedValue<f64> {
         &self.ship.hull_health
+    }
+
+    pub(crate) fn missing_vehicle_source<T>(
+        &self,
+        field: ShipVehicleField,
+        cell: &SourcedValue<T>,
+    ) -> Option<&MissingVehicleSource> {
+        self.missing_vehicle_source
+            .as_deref()
+            .filter(|source| source.affects(field, cell))
     }
 
     /// Borrows the canonical cargo projection and its positive mount evidence.

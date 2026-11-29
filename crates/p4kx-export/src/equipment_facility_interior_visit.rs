@@ -3,7 +3,7 @@
 
 use p4kx_extraction::{Archive, Build, CancelToken, DataForgeEntry, PathKeys, SourceValueState};
 
-use super::super::read::{Query, ResolverInputs};
+use super::super::read::{LoadoutCoverage, Query, ResolverInputs};
 use super::super::visit;
 use super::FacilityInteriorPlacementSnapshot;
 use super::read_scope::{ResolvedLoadout, finish_scope, read_room_scope};
@@ -173,7 +173,7 @@ fn read_owner(
         inputs,
         texts,
         want,
-        &mut coverage,
+        LoadoutCoverage::Strict(&mut coverage),
         |input, alignment, owner| {
             let rooms = read_room_scope(
                 query,

@@ -104,7 +104,7 @@ fn collect_ships(
     manufacturer_targets: &RecordTargets,
 ) -> Result<StagedShips, ReducedError> {
     let mapping = StoreSlugs::embedded()?;
-    parsed.with_ships(CatalogRecordSelection::All, cancel, |snapshot| {
+    parsed.with_reduced_ships(cancel, |snapshot| {
         let sources = snapshot.sources();
         completeness::all_fields(SHIPS, sources.availability(), sources.coverage())?;
         if !sources.dependency_coverage().is_complete() {

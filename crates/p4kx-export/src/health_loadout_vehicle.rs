@@ -131,6 +131,16 @@ impl VehicleFileSelection {
         self.original.source().is_missing_archive()
     }
 
+    pub(crate) fn missing_archive_path(&self, kind: LoadoutDocumentKind) -> Option<&str> {
+        (self.original.kind() == kind
+            && self.original.source().is_missing_archive()
+            && matches!(
+                self.original.read_outcome(),
+                Err(p4kx_assembly::LoadoutFileError::NotFound)
+            ))
+        .then(|| self.original.source().identity().path)
+    }
+
     pub(crate) fn matches(
         &self,
         original: &LoadoutFileObservation,

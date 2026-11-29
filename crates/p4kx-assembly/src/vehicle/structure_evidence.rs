@@ -64,6 +64,19 @@ impl<'vehicle> VehicleStructureEvidence<'vehicle> {
             && self.has_original_structure_inputs()
     }
 
+    /// Reports whether an explicitly missing patch is the only gap in the rolling decision.
+    /// The caller must separately bind the original lookup.
+    #[must_use]
+    pub fn missing_explicit_patch_is_only_rolling_gap(&self) -> bool {
+        let origins = &self.vehicle.declarations;
+        self.missing_explicit_patch_is_only_gap()
+            && origins.rolling_documents.is_some()
+            && origins
+                .rolling_parts
+                .as_ref()
+                .is_some_and(VehicleAggregateEvidence::has_complete_coordinates)
+    }
+
     fn has_original_structure_inputs(&self) -> bool {
         let origins = &self.vehicle.declarations;
         origins.structure_base.is_some()

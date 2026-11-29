@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use p4kx_extraction::SourcedValue;
 use serde::Serialize;
 
 use super::ReducedError;
@@ -11,6 +12,7 @@ use super::record_identity::{self, RecordIdentity, Variant};
 use super::selected_texts::TextRefs;
 use crate::catalog_text_contract::{GameTextRef, PublicNameRef};
 use crate::contract_insurance::{ShipInsurance, ShipInsuranceParams};
+use crate::loadout::ledger::{MissingVehicleSource, ShipVehicleField};
 use crate::ship::ShipSource;
 use crate::source_value_catalog::SourceRecordReference;
 use crate::{MassBasis, Playability, VehicleKind};
@@ -27,11 +29,11 @@ pub(super) struct Ship<'source> {
     role: Cell<&'source PublicNameRef>,
     career: Cell<&'source PublicNameRef>,
     crew_size: Cell<Number<'source>>,
-    mass: Cell<&'source f64>,
-    mass_basis: Cell<&'source MassBasis>,
-    hull_health: Cell<&'source f64>,
+    mass: VehicleCell<'source, f64>,
+    mass_basis: VehicleCell<'source, MassBasis>,
+    hull_health: VehicleCell<'source, f64>,
     size: Cell<Number<'source>>,
-    vehicle_kind: Cell<&'source VehicleKind>,
+    vehicle_kind: VehicleCell<'source, VehicleKind>,
     playability: Cell<&'source Playability>,
     variant_of: Cell<Variant<'source>>,
     vehicle_manufacturer: Manufacturer<'source>,
@@ -65,11 +67,11 @@ impl<'source> Ship<'source> {
             role: row.role().into(),
             career: row.career().into(),
             crew_size: Cell::from(row.crew_size()).map(Number::from),
-            mass: row.mass().into(),
-            mass_basis: row.mass_basis().into(),
-            hull_health: row.hull_health().into(),
+            mass: VehicleCell::new(row, row.mass(), ShipVehicleField::Metric),
+            mass_basis: VehicleCell::new(row, row.mass_basis(), ShipVehicleField::Metric),
+            hull_health: VehicleCell::new(row, row.hull_health(), ShipVehicleField::Metric),
             size: Cell::from(row.size()).map(Number::from),
-            vehicle_kind: row.vehicle_kind().into(),
+            vehicle_kind: VehicleCell::new(row, row.vehicle_kind(), ShipVehicleField::Kind),
             playability: row.playability().into(),
             variant_of: record_identity::variant(variant),
             vehicle_manufacturer: Manufacturer::vehicle(
@@ -84,6 +86,28 @@ impl<'source> Ship<'source> {
             )?,
             insurance: Cell::from(row.insurance()).map(|value| Insurance::from(value.as_ref())),
         })
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct VehicleCell<'source, T> {
+    #[serde(flatten)]
+    cell: Cell<&'source T>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    missing_source: Option<&'source MissingVehicleSource>,
+}
+
+impl<'source, T> VehicleCell<'source, T> {
+    fn new(
+        row: &'source ShipSource<'_>,
+        cell: &'source SourcedValue<T>,
+        field: ShipVehicleField,
+    ) -> Self {
+        Self {
+            cell: cell.into(),
+            missing_source: row.missing_vehicle_source(field, cell),
+        }
     }
 }
 

@@ -7,6 +7,7 @@ use p4kx_extraction::{
 
 use super::Capture;
 use super::vehicle_capture;
+use super::vehicle_source_absence::{self, MissingVehicleSource};
 use super::vehicle_stage::{Contributions, PendingVehicle};
 use crate::catalog_read::original::{EntryCapture, RecordSubjectKey, VehicleFileSelection};
 use crate::ship_base::{
@@ -31,6 +32,7 @@ pub(crate) struct ShipVehicleValues {
     pub(crate) mass_basis: SourcedValue<MassBasis>,
     pub(crate) hull_health: SourcedValue<f64>,
     pub(crate) physics_used: bool,
+    pub(crate) missing_source: Option<Box<MissingVehicleSource>>,
 }
 
 struct MeasuredVehicle<'read> {
@@ -157,7 +159,8 @@ fn bind_values(
         physics_used,
     } = *measurement;
     let uses = capture.source_uses();
-    let selected_inputs = vehicle_inputs(pending, capture, archive)?;
+    let inputs = vehicle_inputs(pending, capture, archive, physics_used)?;
+    let selected_inputs = inputs.origin;
     let membership = pending
         .selected
         .as_ref()
@@ -195,6 +198,7 @@ fn bind_values(
         mass_basis,
         hull_health,
         physics_used,
+        missing_source: inputs.missing_source,
     })
 }
 
@@ -262,11 +266,17 @@ fn bind_mass(
     }
 }
 
+struct VehicleInputs {
+    origin: FieldOrigin,
+    missing_source: Option<Box<MissingVehicleSource>>,
+}
+
 fn vehicle_inputs(
     pending: &PendingVehicle,
     capture: &EntryCapture<'_>,
     archive: &Archive,
-) -> Result<FieldOrigin, CatalogError> {
+    physics_used: bool,
+) -> Result<VehicleInputs, CatalogError> {
     capture.check_archive(archive.input_origin())?;
     let uses = capture.source_uses();
     let needs_directory = pending
@@ -307,10 +317,22 @@ fn vehicle_inputs(
         origins.extend([&caller, operands.modification.origin()]);
         complete &= vehicle_capture::known(&operands.modification);
     }
+    let missing_source = if directory.is_some()
+        && directory_complete
+        && complete
+        && origins.iter().all(|origin| origin.source_set_complete())
+    {
+        vehicle_source_absence::read(pending, physics_used).map(Box::new)
+    } else {
+        None
+    };
     if pending.selected.is_none() && !known_empty_vehicle(pending) {
         complete = false;
     }
-    Ok(uses.origin_with_origins(origins, complete)?)
+    Ok(VehicleInputs {
+        origin: uses.origin_with_origins(origins, complete)?,
+        missing_source,
+    })
 }
 
 fn known_empty_vehicle(pending: &PendingVehicle) -> bool {

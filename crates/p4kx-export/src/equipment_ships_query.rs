@@ -4,7 +4,7 @@
 use p4kx_extraction::{Archive, CancelToken, DataForgeEntry};
 
 use super::read::Query;
-use super::{ShipSource, ShipSourceSnapshot};
+use super::{Scope, ShipSource, ShipSourceSnapshot};
 use crate::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ParsedCatalogQueries,
 };
@@ -105,6 +105,24 @@ impl ParsedCatalogQueries<'_> {
         cancel: Option<&CancelToken>,
         inspect: impl FnOnce(ShipSnapshot<'_>) -> T,
     ) -> Result<T, CatalogError> {
+        self.ship_query(selection, cancel, Scope::Canonical, inspect)
+    }
+
+    pub(crate) fn with_reduced_ships<T>(
+        &self,
+        cancel: Option<&CancelToken>,
+        inspect: impl FnOnce(ShipSnapshot<'_>) -> T,
+    ) -> Result<T, CatalogError> {
+        self.ship_query(CatalogRecordSelection::All, cancel, Scope::Reduced, inspect)
+    }
+
+    fn ship_query<T>(
+        &self,
+        selection: CatalogRecordSelection,
+        cancel: Option<&CancelToken>,
+        scope: Scope,
+        inspect: impl FnOnce(ShipSnapshot<'_>) -> T,
+    ) -> Result<T, CatalogError> {
         self.project(cancel, |archive, entry, forge| {
             Query {
                 archive,
@@ -114,7 +132,7 @@ impl ParsedCatalogQueries<'_> {
                 languages: self.languages(),
                 cancel,
             }
-            .run_ships(inspect)
+            .run_ships(scope, inspect)
         })
     }
 }

@@ -94,6 +94,23 @@ impl<'source> ResolverInputs<'source> {
     }
 }
 
+pub(super) enum LoadoutCoverage<'coverage> {
+    Strict(&'coverage mut CatalogRecordCoverage),
+    ReportMissingVehicle(&'coverage mut CatalogRecordCoverage),
+}
+
+impl LoadoutCoverage<'_> {
+    const fn reports_missing_vehicle(&self) -> bool {
+        matches!(self, Self::ReportMissingVehicle(_))
+    }
+
+    const fn coverage(&mut self) -> &mut CatalogRecordCoverage {
+        match self {
+            Self::Strict(coverage) | Self::ReportMissingVehicle(coverage) => coverage,
+        }
+    }
+}
+
 impl Query<'_> {
     pub(super) fn run(
         self,
@@ -169,7 +186,7 @@ impl Query<'_> {
             input,
             &inputs,
             wanted.into_iter(),
-            coverage,
+            LoadoutCoverage::Strict(coverage),
             alignment,
             |row| {
                 rows.push(row);
@@ -184,12 +201,14 @@ impl Query<'_> {
         input: &OriginalCatalogInput<'_, '_>,
         sources: &ResolverInputs<'_>,
         wanted: impl Iterator<Item = Wanted>,
-        coverage: &mut CatalogRecordCoverage,
+        mut coverage: LoadoutCoverage<'_>,
         alignment: &mut DirectAlignment<'_>,
         mut accept: impl FnMut(Loadout) -> Result<(), CatalogError>,
     ) -> Result<LoadoutDependencyCoverage, CatalogError> {
         let mut resolver = EquipmentDependencyCoverage::default();
         let seed = ExportLedger::default();
+        let report_missing_vehicle_ports = coverage.reports_missing_vehicle();
+        let coverage = coverage.coverage();
         let read = resolution::read_rows(
             &sources.files,
             &sources.entities,
@@ -199,11 +218,14 @@ impl Query<'_> {
                 alignment,
                 record_reader: sources.record_reader(),
                 use_compaction: UseCompaction::AtProjectionEnd,
+                report_missing_vehicle_ports,
             },
             input,
             self.cancel,
             |row| {
-                if !row.port_inventory_complete || !row.issues.is_empty() {
+                if (!row.port_inventory_complete || !row.issues.is_empty())
+                    && row.missing_vehicle_ports.is_none()
+                {
                     coverage.incomplete_fields.push(row.root_record_index);
                 }
                 accept(row)

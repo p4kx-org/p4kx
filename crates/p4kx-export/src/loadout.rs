@@ -70,6 +70,7 @@ pub(crate) fn loadouts<'f>(
     let mut alignment = AlignmentIndex::new(sources.alignment)?;
     let evidence = resolution::ResolverEvidence {
         record_reader: None,
+        report_missing_vehicle_ports: false,
         seed: sources.ledger,
         alignment: &mut alignment,
         use_compaction: if input.origins().uses.provenance_mode() == ProvenanceMode::Full {

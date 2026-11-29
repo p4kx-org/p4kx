@@ -14,7 +14,7 @@ use crate::catalog_read::original::AuthoredEntryPath;
 use crate::contract_loadout::LoadoutPort;
 use crate::loadout::{
     alignment::{AlignmentLookup, LoadoutAlignment},
-    ledger::{Capture, VehiclePortRead},
+    ledger::{Capture, MissingVehicleSource, VehiclePortRead},
 };
 
 const VEHICLE_SOURCE: &str = "vehicle";
@@ -24,6 +24,7 @@ pub(crate) struct PortReader<'rows> {
     issues: BTreeSet<&'static str>,
     alignment: Option<&'rows mut dyn AlignmentLookup>,
     archive: Option<&'rows Archive>,
+    report_missing_vehicle_ports: bool,
 }
 
 impl<'rows> PortReader<'rows> {
@@ -33,18 +34,34 @@ impl<'rows> PortReader<'rows> {
             issues: BTreeSet::new(),
             alignment: None,
             archive: None,
+            report_missing_vehicle_ports: false,
         }
     }
 
     pub(crate) const fn with_alignment(
         alignment: &'rows mut dyn AlignmentLookup,
         archive: &'rows Archive,
+        report_missing_vehicle_ports: bool,
     ) -> Self {
         Self {
             issues: BTreeSet::new(),
             alignment: Some(alignment),
             archive: Some(archive),
+            report_missing_vehicle_ports,
         }
+    }
+
+    pub(crate) fn missing_vehicle_ports(
+        &self,
+        node: &EntityNode,
+        capture: &Capture<'_>,
+    ) -> Result<Option<MissingVehicleSource>, CatalogError> {
+        self.archive
+            .filter(|_| self.report_missing_vehicle_ports)
+            .map_or_else(
+                || Ok(None),
+                |archive| capture.missing_vehicle_port_source(node, archive),
+            )
     }
 
     /// Returns the codes of the issues found so far, sorted, and forgets them.

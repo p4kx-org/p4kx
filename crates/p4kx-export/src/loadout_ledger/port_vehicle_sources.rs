@@ -2,11 +2,13 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_assembly::{
-    LoadoutDocumentKind, LoadoutError, LoadoutFailurePath, LoadoutFileError,
-    VehicleAttributeEvidence, VehicleImplementation, VehicleItemType, VehiclePortSelection,
-    VehicleXmlSite,
+    LoadoutDocumentKind, LoadoutFailurePath, VehicleAttributeEvidence, VehicleImplementation,
+    VehicleItemType, VehiclePortSelection, VehicleXmlSite,
 };
 use p4kx_extraction::{Archive, SourceUseRole, SourceUses, SourceValue, SourcedValue};
+
+#[path = "port_vehicle_absence.rs"]
+mod absence;
 
 #[path = "vehicle_port_prefix.rs"]
 mod prefix;
@@ -17,6 +19,7 @@ use prefix::PortSelectorOrigin;
 pub(crate) use prefix::VehiclePortRead;
 
 use super::port_vehicle_calls::PortVehicleCall;
+use super::vehicle_source_absence;
 use super::vehicle_stage::Contributions;
 use super::{Capture, State};
 use crate::catalog_read::original::{
@@ -218,8 +221,9 @@ impl Capture<'_> {
         };
         let mut proof = Contributions::default();
         let directory_complete = files.select_files(Some(archive), &mut proof)?;
-        let explicit_patch_absent =
-            files.verified_explicit_patch_absence(vehicle, directory_complete);
+        let explicit_patch_absent = files
+            .missing_explicit_patch_path(vehicle, directory_complete)
+            .is_some();
         files.paint_contents(&mut proof)?;
         for selection in vehicle.item_ports_with_selection() {
             let port = selection.port();
@@ -286,27 +290,17 @@ impl VehicleFiles<'_> {
         Ok(())
     }
 
-    fn verified_explicit_patch_absence(
+    fn missing_explicit_patch_path(
         &self,
         vehicle: &VehicleImplementation,
         directory_complete: bool,
-    ) -> bool {
-        let Some(call) = self.call.filter(|_| directory_complete) else {
-            return false;
-        };
-        let [LoadoutError::MissingVehicleImplementation { path }] = vehicle.issues() else {
-            return false;
-        };
-        let [attempt] = path.attempts() else {
-            return false;
-        };
-        attempt.kind() == LoadoutDocumentKind::VehiclePatch
-            && attempt.source().is_missing_archive()
-            && matches!(attempt.read_outcome(), Err(LoadoutFileError::NotFound))
-            && call
-                .files
-                .iter()
-                .any(|file| file.matches(attempt, &call.caller))
+    ) -> Option<&str> {
+        let call = self.call.filter(|_| directory_complete)?;
+        let attempt = vehicle_source_absence::explicit_patch(vehicle)?;
+        call.files
+            .iter()
+            .find(|file| file.matches(attempt, &call.caller))?
+            .missing_archive_path(LoadoutDocumentKind::VehiclePatch)
     }
 
     fn select_files(

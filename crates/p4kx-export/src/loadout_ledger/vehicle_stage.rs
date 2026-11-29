@@ -33,6 +33,7 @@ pub(super) struct SelectedVehicle {
     pub(super) membership: Contributions,
     pub(super) rolling: Option<Contributions>,
     pub(super) unavailable_inputs: bool,
+    pub(super) missing_patch: Option<p4kx_assembly::LoadoutFileObservation>,
 }
 
 #[derive(Default)]

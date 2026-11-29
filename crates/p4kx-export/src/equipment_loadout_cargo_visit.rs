@@ -3,7 +3,7 @@
 
 use p4kx_extraction::{CancelToken, Guid};
 
-use super::read::Query;
+use super::read::{LoadoutCoverage, Query};
 use super::{LoadoutVisitSummary, scope, visit as loadout_visit};
 use crate::CatalogError;
 use crate::catalog_queries::{CatalogRecordCoverage, DatasetAvailability, ParsedCatalogQueries};
@@ -62,7 +62,7 @@ fn project<E: From<CatalogError>>(
             inputs,
             texts,
             want,
-            &mut reads,
+            LoadoutCoverage::ReportMissingVehicle(&mut reads),
             |input, _, owner| {
                 let placements = owner.row.as_ref().map_or_else(
                     || Ok(Vec::new()),

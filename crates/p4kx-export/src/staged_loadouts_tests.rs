@@ -22,6 +22,7 @@ fn row(identity: u32, kind: EntityKind) -> Loadout {
         root_record_index: identity,
         source_record_index: crate::contract_loadout::fixture_record_index(identity),
         port_inventory_complete: true,
+        missing_vehicle_ports: None,
         entity_guid: crate::loadout_owner_value::LoadoutOwnerValue::fixture(CatalogGuid(
             Guid::from_stored(u128::from(identity).to_le_bytes()),
         )),

@@ -109,6 +109,22 @@ impl<'vehicle> VehiclePortSelection<'vehicle> {
 }
 
 impl VehicleImplementation {
+    /// Reports whether a missing explicit patch is the only gap in the original port inventory.
+    /// The caller must bind and verify the original lookup.
+    #[must_use]
+    pub fn missing_explicit_patch_is_only_port_inventory_gap(&self) -> bool {
+        let origins = &self.declarations;
+        origins
+            .aggregate
+            .as_ref()
+            .zip(origins.port_documents)
+            .is_some_and(|(documents, end)| documents.prefix_has_only_missing_explicit_patch(end))
+            && origins
+                .port_parts
+                .as_ref()
+                .is_some_and(VehicleAggregateEvidence::has_complete_coordinates)
+    }
+
     /// Returns the first item port of the given name with its optional original XML selectors.
     #[must_use]
     pub fn item_port_with_selection(&self, name: &str) -> Option<VehiclePortSelection<'_>> {

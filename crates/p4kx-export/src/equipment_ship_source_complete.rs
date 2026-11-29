@@ -3,15 +3,17 @@
 
 use p4kx_extraction::{SourceValueState, SourcedValue};
 
+use super::Scope;
 use crate::catalog_v3::authored_fields::authored_manufacturer::ManufacturerValue;
 use crate::contract_insurance::{ShipInsurance, ShipInsuranceParams};
+use crate::loadout::ledger::ShipVehicleField;
 use crate::ship::ShipSource;
 use crate::source_value_catalog::SourceRecordReference;
 
 #[path = "equipment_ship_source_arena_complete.rs"]
 mod arena;
 
-pub(super) fn complete(row: &ShipSource<'_>) -> bool {
+pub(super) fn complete(row: &ShipSource<'_>, scope: Scope) -> bool {
     let header = row.source();
     let guid = header.guid();
     let origins = [
@@ -33,11 +35,11 @@ pub(super) fn complete(row: &ShipSource<'_>) -> bool {
         && known(row.career())
         && known(row.crew_size())
         && known(row.vehicle_definition())
-        && known(row.vehicle_kind())
+        && vehicle(row, scope, ShipVehicleField::Kind, row.vehicle_kind())
         && known(row.size())
-        && known(row.mass())
-        && known(row.mass_basis())
-        && known(row.hull_health())
+        && vehicle(row, scope, ShipVehicleField::Metric, row.mass())
+        && vehicle(row, scope, ShipVehicleField::Metric, row.mass_basis())
+        && vehicle(row, scope, ShipVehicleField::Metric, row.hull_health())
         && known(row.vehicle_manufacturer().component_ordinal())
         && manufacturer(row.vehicle_manufacturer().manufacturer())
         && known(row.attachment_manufacturer().component_ordinal())
@@ -53,6 +55,16 @@ pub(super) fn complete(row: &ShipSource<'_>) -> bool {
             .crew_manifest()
             .value()
             .is_none_or(|value| reference(value))
+}
+
+fn vehicle<T>(
+    row: &ShipSource<'_>,
+    scope: Scope,
+    field: ShipVehicleField,
+    cell: &SourcedValue<T>,
+) -> bool {
+    known(cell)
+        || matches!(scope, Scope::Reduced) && row.missing_vehicle_source(field, cell).is_some()
 }
 
 fn known<T>(cell: &SourcedValue<T>) -> bool {

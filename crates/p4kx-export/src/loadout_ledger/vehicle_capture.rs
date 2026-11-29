@@ -10,6 +10,7 @@ use p4kx_assembly::{
 use p4kx_extraction::{Record, SourceUseRole, SourceValueState};
 
 use super::path_proofs::PathProofs;
+use super::vehicle_source_absence;
 use super::vehicle_stage::{Contributions, MetricContributions, PendingVehicle, SelectedVehicle};
 use super::{Capture, State};
 use crate::build::original_input::OriginalCatalogInput;
@@ -172,6 +173,7 @@ impl Capture<'_> {
                 membership,
                 rolling,
                 unavailable_inputs,
+                missing_patch: vehicle_source_absence::only_missing_patch(implementation).cloned(),
             });
             drop(state);
             Ok::<_, CatalogError>(())

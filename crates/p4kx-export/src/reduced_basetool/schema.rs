@@ -4,12 +4,16 @@
 use std::collections::BTreeMap;
 
 use p4kx_extraction::SourceValueState;
+use schemars::Schema;
 use schemars::generate::SchemaSettings;
 use serde_json::{Map, Value, json};
 
+use super::entities::SHIPS;
 use super::plan;
 use super::selected_tables::{Selection, is_staged_dataset};
+use super::ship_equipment::LOADOUTS;
 use crate::contract::{SCHEMA_VERSION, Source};
+use crate::loadout::ledger::MissingVehicleSource;
 use crate::ship_store_pledge::ShipStorePledges;
 
 #[path = "schema_texts.rs"]
@@ -32,28 +36,32 @@ pub fn basetool_catalog_schema() -> Value {
     let source = generator.subschema_for::<Source<'static>>();
     let pledges = generator.subschema_for::<ShipStorePledges>();
     let state = generator.subschema_for::<SourceValueState>();
+    let missing_source = generator.subschema_for::<MissingVehicleSource>();
     let mut definitions = generator.definitions().clone();
     definitions.insert("BasetoolDatasetTable".to_owned(), dataset_table());
 
-    let catalog = catalog([
-        ("schemaVersion", json!({"const": SCHEMA_VERSION})),
-        (
-            "source",
-            json!({"allOf": [source], "unevaluatedProperties": false}),
-        ),
-        (
-            "shipStorePledges",
-            json!({"allOf": [pledges], "unevaluatedProperties": false}),
-        ),
-        ("texts", texts::schema(&state)),
-        ("exportHealth", health()),
-        ("completeness", completeness()),
-    ]);
+    let catalog = catalog(
+        &missing_source,
+        [
+            ("schemaVersion", json!({"const": SCHEMA_VERSION})),
+            (
+                "source",
+                json!({"allOf": [source], "unevaluatedProperties": false}),
+            ),
+            (
+                "shipStorePledges",
+                json!({"allOf": [pledges], "unevaluatedProperties": false}),
+            ),
+            ("texts", texts::schema(&state)),
+            ("exportHealth", health()),
+            ("completeness", completeness()),
+        ],
+    );
     json!({
         "$schema": DRAFT,
         "$defs": definitions,
         "title": "P4KX reduced Basetool Catalog structure",
-        "description": "Validates the versioned envelope, source metadata, required selected datasets, coverage shape and selected text containers. Dataset row fields are not validated.",
+        "description": "Validates the versioned envelope, source metadata, required selected datasets, coverage shape, selected text containers and any missing Ship or Loadout vehicle source diagnostics. Other dataset row interiors follow the selected-field contract.",
         "type": "object",
         "additionalProperties": false,
         "required": ["format", "formatVersion", "catalog"],
@@ -65,7 +73,10 @@ pub fn basetool_catalog_schema() -> Value {
     })
 }
 
-fn catalog(metadata: impl IntoIterator<Item = (&'static str, Value)>) -> Value {
+fn catalog(
+    missing_source: &Schema,
+    metadata: impl IntoIterator<Item = (&'static str, Value)>,
+) -> Value {
     let mut properties = BTreeMap::from_iter(metadata);
     let mut sections = BTreeMap::<&str, BTreeMap<&str, Value>>::new();
     for path in plan::SELECTION
@@ -77,6 +88,10 @@ fn catalog(metadata: impl IntoIterator<Item = (&'static str, Value)>) -> Value {
                 .entry(section)
                 .or_default()
                 .insert(dataset, json!({"$ref": TABLE}));
+        } else if path == SHIPS {
+            properties.insert(path, ship_rows(missing_source));
+        } else if path == LOADOUTS {
+            properties.insert(path, loadout_rows(missing_source));
         } else {
             properties.insert(path, rows());
         }
@@ -127,6 +142,38 @@ fn dataset_table() -> Value {
                 "then": {"properties": {"rows": {"maxItems": 0}}}
             }
         ]
+    })
+}
+
+fn ship_rows(missing_source: &Schema) -> Value {
+    let cell = json!({
+        "if": {"type": "object", "required": ["missingSource"]},
+        "then": {
+            "required": ["state", "value", "containsEncryptedSource"],
+            "properties": {"missingSource": missing_source}
+        }
+    });
+    json!({
+        "type": "array",
+        "items": {
+            "type": "object",
+            "properties": {
+                "vehicleKind": cell,
+                "mass": cell,
+                "massBasis": cell,
+                "hullHealth": cell
+            }
+        }
+    })
+}
+
+fn loadout_rows(missing_source: &Schema) -> Value {
+    json!({
+        "type": "array",
+        "items": {
+            "type": "object",
+            "properties": {"portInventoryMissingSource": missing_source}
+        }
     })
 }
 

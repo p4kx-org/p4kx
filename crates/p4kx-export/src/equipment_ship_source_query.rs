@@ -19,6 +19,13 @@ mod ships;
 #[path = "equipment_ship_variants.rs"]
 mod variants;
 pub use ships::{ShipSnapshot, with_ships, with_ships_from};
+
+#[derive(Clone, Copy)]
+enum Scope {
+    Sources,
+    Canonical,
+    Reduced,
+}
 #[path = "equipment_ship_store_slug_query.rs"]
 pub(super) mod store_slugs;
 

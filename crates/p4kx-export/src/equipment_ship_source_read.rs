@@ -8,7 +8,7 @@ use p4kx_extraction::{Archive, CancelToken, DataForge, DataForgeError, Language}
 
 use super::super::dependency_coverage::EquipmentCoverageFold;
 use super::ShipSourceDependencyCoverage;
-use super::{ShipSnapshot, ShipSourceSnapshot, complete};
+use super::{Scope, ShipSnapshot, ShipSourceSnapshot, complete};
 use crate::build::catalog_queries::unlocalized_record_query::plan::{Owner, Plan};
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_projection::{CatalogProjection, CatalogTextRegistry};
@@ -38,16 +38,27 @@ pub(super) struct Query<'query> {
     pub(super) cancel: Option<&'query CancelToken>,
 }
 
-#[derive(Clone, Copy)]
-enum Scope {
-    Sources,
-    Canonical,
-}
-
 struct SelectedShips<'source> {
     rows: Vec<ShipSource<'source>>,
     coverage: CatalogRecordCoverage,
     dependencies: ShipSourceDependencyCoverage,
+}
+
+impl<'source> SelectedShips<'source> {
+    fn project_variants(
+        &mut self,
+        scope: Scope,
+        archive: &'source Archive,
+        input: &'source OriginalCatalogInput<'source, 'source>,
+        cancel: Option<&CancelToken>,
+    ) -> Result<VariantSourceUseSets, CatalogError> {
+        match scope {
+            Scope::Sources => Ok(VariantSourceUseSets::default()),
+            Scope::Canonical | Scope::Reduced => {
+                super::variants::project(archive, input, &mut self.rows, &mut self.coverage, cancel)
+            }
+        }
+    }
 }
 
 impl<'query> Query<'query> {
@@ -74,11 +85,12 @@ impl<'query> Query<'query> {
 
     pub(super) fn run_ships<T>(
         &self,
+        scope: Scope,
         inspect: impl FnOnce(ShipSnapshot<'_>) -> T,
     ) -> Result<T, CatalogError> {
         checkpoint(self.cancel)?;
         let owners = self.owners()?;
-        self.project_plan(owners, Scope::Canonical, |snapshot, variant_sets| {
+        self.project_plan(owners, scope, |snapshot, variant_sets| {
             inspect(ShipSnapshot::new(snapshot, variant_sets))
         })
     }
@@ -105,17 +117,16 @@ impl<'query> Query<'query> {
         let registry = CatalogTextRegistry::default();
         let projection = CatalogProjection::new(&texts, &input, &registry).for_kind(Kind::Ships);
         let files = ArchiveFiles::new(self.archive);
-        let mut selected = project(groups, owners, &input, &projection, &files, self.cancel)?;
-        let variant_sets = match scope {
-            Scope::Sources => VariantSourceUseSets::default(),
-            Scope::Canonical => super::variants::project(
-                self.archive,
-                &input,
-                &mut selected.rows,
-                &mut selected.coverage,
-                self.cancel,
-            )?,
-        };
+        let mut selected = project(
+            groups,
+            owners,
+            &input,
+            &projection,
+            &files,
+            self.cancel,
+            scope,
+        )?;
+        let variant_sets = selected.project_variants(scope, self.archive, &input, self.cancel)?;
         let rows = projection.finish_rows()?;
         let source_inventory = origins.uses.finish_with(|| checkpoint(self.cancel))?;
         checkpoint(self.cancel)?;
@@ -194,6 +205,7 @@ fn project<'source>(
     projection: &CatalogProjection<'_, 'source>,
     files: &'source ArchiveFiles<'source>,
     cancel: Option<&CancelToken>,
+    scope: Scope,
 ) -> Result<SelectedShips<'source>, CatalogError> {
     checkpoint(cancel)?;
     let entities = Arc::new(Entities::new(input.forge()));
@@ -216,6 +228,7 @@ fn project<'source>(
             pool: &pool,
             playability: playability.evidence(),
             cancel,
+            scope,
         };
         for owner in &owners {
             if let Some(row) = projector.project_owner(
@@ -245,6 +258,7 @@ struct ShipQueryProjector<'context, 'source> {
     pool: &'context ShipPool<'source>,
     playability: &'context Evidence,
     cancel: Option<&'context CancelToken>,
+    scope: Scope,
 }
 
 impl<'source> ShipQueryProjector<'_, 'source> {
@@ -295,7 +309,7 @@ impl<'source> ShipQueryProjector<'_, 'source> {
             self.input,
         )?;
         let row = ShipSource::from_read(projected.source, aggregates, playability)?;
-        if !complete::complete(&row) {
+        if !complete::complete(&row, self.scope) {
             coverage.incomplete_fields.push(owner.record.index());
             dependencies.source_incomplete(owner.record.index());
         }

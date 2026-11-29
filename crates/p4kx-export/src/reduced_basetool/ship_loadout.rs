@@ -6,6 +6,7 @@ use serde::Serialize;
 use super::cell::Cell;
 use crate::contract_loadout::{EntityKind, Loadout, LoadoutPort, PortType};
 use crate::guid_text::CatalogGuid;
+use crate::loadout::ledger::MissingVehicleSource;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -14,6 +15,8 @@ pub(super) struct ShipLoadout<'source> {
     entity_guid: Cell<CatalogGuid>,
     entity_kind: Cell<EntityKind>,
     issues: &'source [&'static str],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    port_inventory_missing_source: Option<&'source MissingVehicleSource>,
     ports: Vec<Port<'source>>,
 }
 
@@ -24,6 +27,7 @@ impl<'source> From<&'source Loadout> for ShipLoadout<'source> {
             entity_guid: Cell::from(&loadout.source_entity_guid()).map(|guid| CatalogGuid(*guid)),
             entity_kind: Cell::from(&loadout.source_entity_kind()).map(|kind| *kind),
             issues: loadout.issues(),
+            port_inventory_missing_source: loadout.missing_vehicle_ports.as_ref(),
             ports: loadout.ports().iter().map(Port::from).collect(),
         }
     }

@@ -90,7 +90,9 @@ fn bind(
             let directory_complete = files.observe_file_choices(Some(archive), &mut proof)?;
             let operands_complete = sourced_definition && configured && sourced_modification;
             let decision = if operands_complete
-                && files.verified_explicit_patch_absence(&vehicle, directory_complete)
+                && files
+                    .missing_explicit_patch_path(&vehicle, directory_complete)
+                    .is_some()
             {
                 Decision::MissingExplicitPatch
             } else {

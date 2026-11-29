@@ -24,8 +24,8 @@ The outer document contains `format: "p4kx-basetool-catalog"`,
 select the wire contract by the outer format and version. Generate the
 structural schema with `p4kx catalog schema --profile basetool` or Rust's
 `p4kx_export::basetool_catalog_schema()`. It validates the envelope, source
-metadata, required selected datasets, coverage entries and text containers.
-The per-dataset field shapes and reference joins are specified below and
+metadata, required selected datasets, coverage entries, text containers and
+optional missing vehicle source diagnostics. The per-dataset field shapes and reference joins are specified below and
 exercised by the projection tests.
 
 The producer identifies the Channel and Build when available. The importer
@@ -77,6 +77,28 @@ checks LIVE eligibility and selected completeness before applying the upload.
 | `shipStoreSlugs` | Slug, RSI ID, store name, class name, Ship GUID and retirement state. |
 | `shops` | Shop key, entity and starmap identities, system, entity and registry names, location, kind, brand, commodity exchange, inventory and container links. Omit `body` and `defaultValue`. |
 | `contractScenarios` | Reputation faction and reward tiers with Blueprint Pool links. |
+
+An affected Ship `vehicleKind`, `mass`, `massBasis` or `hullHealth` cell may
+also carry `missingSource` in format version 1. Its `kind` is
+`vehicleImplementation` for the authored implementation and `vehiclePatch`
+for an explicitly authored Modification patch. Its nonempty `paths` lists
+the original lookup paths in order. An exhausted implementation names its
+consulted candidates. A missing patch names the exact authored patch path.
+
+The producer requires a readable original caller and a complete Archive path
+survey with a recorded `NotFound` for each reported path. The cell keeps its
+canonical `state`, `value` and `containsEncryptedSource`, including a present
+value supported by the remaining inputs. Every physical Ship row remains in
+scope and unaffected cells omit `missingSource`.
+
+A Ship Loadout whose port inventory has the same verified root vehicle gap
+carries `portInventoryMissingSource` with the same shape. Its `ports` list
+retains all known ports and default equipment, and its `issues` remain
+canonical. Treat that list as partial even when it is empty. Cargo placements
+and freight keep their existing rules for unresolved Loadouts. Existing
+unreadable or malformed files, other incomplete inputs and unresolved required
+joins still prevent publication. The SDK and Normal Catalog retain their
+canonical states and coverage.
 
 ## Configurations
 
@@ -431,5 +453,7 @@ wreck Records, the authored vehicle modification is absent from the Archive.
 Their base measurements remain available, while the missing modification leaves
 `vehicleKind` evidence incomplete. The `VNCL_Hunter_AI_VAN` Record names a
 vehicle implementation that is absent from the Archive. Its selected `mass`,
-`massBasis` and `hullHealth` are unreadable. The reduced producer requires those
-selected dependencies before publication.
+`massBasis` and `hullHealth` are unreadable, and its fallback `vehicleKind`
+remains present with incomplete source evidence. These four rows exercise the
+field-scoped exception. The installed acceptance requires a completed artifact
+with those rows and diagnostics.

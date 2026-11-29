@@ -1,16 +1,20 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_archive::{Archive, SourceEncryption};
-use p4kx_extraction::SourceLocation;
+use std::ops::ControlFlow;
+use std::sync::Arc;
 
-use super::support::{self, TestResult};
+use p4kx_archive::{Archive, SourceEncryption};
 use p4kx_dataforge::{DataForge, TreeBuilder};
+use p4kx_extraction::SourceLocation;
 use p4kx_testkit::{ArchiveBuilder, DataForgeBuilder, TestEntity, TestEntry};
+
+use super::VehicleAggregateIssue;
+use super::support::{self, TestResult};
 
 use crate::{
     ArchiveFiles, LoadoutDocumentKind, LoadoutError, LoadoutFileError, LoadoutFiles,
-    VehicleStructureEvidence, read_observed_vehicle_tree,
+    LoadoutReadEvent, LoadoutReadObserver, VehicleStructureEvidence, read_observed_vehicle_tree,
 };
 
 const BASE: &[u8] = br#"<Vehicle><Parts><Part id="target" mass="2"/></Parts><Modifications>
@@ -151,6 +155,100 @@ fn an_unreadable_selected_patch_does_not_become_an_applied_document() -> TestRes
 }
 
 #[test]
+fn explicit_patch_absence_does_not_cover_missing_rolling_evidence() -> TestResult {
+    let base = br#"<Vehicle><Parts><Part id="target" class="Animated"/></Parts>
+        <Modifications><Modification name="Observed" patchFile="Modifications/absent.xml"/>
+        </Modifications></Vehicle>"#;
+    let (_directory, archive) = support::archive(base, None)?;
+    let files = ArchiveFiles::new(&archive);
+    let database = support::database("Observed");
+    let forge = DataForge::open(&database)?;
+    let record = forge.record(0).ok_or("synthetic physical owner")?;
+    let tree = TreeBuilder::new().build(&record)?;
+    let observer = Arc::new(support::Observer::new(true));
+    let vehicle = read_observed_vehicle_tree(&forge, &record, &tree, &files, observer)?
+        .ok_or("observed vehicle")?;
+    let mut vehicle = Arc::into_inner(vehicle).ok_or("unshared synthetic vehicle")?;
+
+    assert!(
+        vehicle
+            .structure_evidence()
+            .ok_or("structural evidence")?
+            .missing_explicit_patch_is_only_rolling_gap(),
+        "the explicit missing patch is the sole gap when rolling inputs are positioned"
+    );
+    let rolling = vehicle
+        .declarations
+        .rolling_parts
+        .as_mut()
+        .ok_or("original rolling selectors")?;
+    rolling
+        .issues
+        .push(VehicleAggregateIssue::OriginalEvidenceUnavailable);
+
+    let evidence = vehicle.structure_evidence().ok_or("structural evidence")?;
+    assert!(
+        evidence.missing_explicit_patch_is_only_gap(),
+        "the document-choice and compared Elem evidence are intact"
+    );
+    assert!(
+        !evidence.missing_explicit_patch_is_only_rolling_gap(),
+        "the missing file does not cover an independently unretained rolling input"
+    );
+    Ok(())
+}
+
+struct ObservePorts;
+
+impl LoadoutReadObserver for ObservePorts {
+    fn observe(&self, _event: LoadoutReadEvent<'_, '_>) -> ControlFlow<()> {
+        ControlFlow::Continue(())
+    }
+
+    fn observes_vehicle_port_attributes(&self) -> bool {
+        true
+    }
+}
+
+#[test]
+fn explicit_patch_absence_does_not_cover_missing_port_inventory_evidence() -> TestResult {
+    let base = br#"<Vehicle><Parts>
+        <Part name="port" class="ItemPort"><ItemPort/></Part>
+        <Part name="last" class="Animated"/>
+        </Parts><Modifications>
+        <Modification name="Observed" patchFile="Modifications/absent.xml"/>
+        </Modifications></Vehicle>"#;
+    let (_directory, archive) = support::archive(base, None)?;
+    let files = ArchiveFiles::new(&archive);
+    let database = support::database("Observed");
+    let forge = DataForge::open(&database)?;
+    let record = forge.record(0).ok_or("synthetic physical owner")?;
+    let tree = record.tree()?;
+    let vehicle =
+        read_observed_vehicle_tree(&forge, &record, &tree, &files, Arc::new(ObservePorts))?
+            .ok_or("observed vehicle")?;
+    let mut vehicle = Arc::into_inner(vehicle).ok_or("unshared synthetic vehicle")?;
+    assert!(vehicle.missing_explicit_patch_is_only_port_inventory_gap());
+    let traversal = vehicle
+        .declarations
+        .port_parts
+        .as_mut()
+        .ok_or("observed port traversal")?;
+    traversal
+        .issues
+        .push(VehicleAggregateIssue::OriginalEvidenceUnavailable);
+    let mut selections = vehicle.item_ports_with_selection();
+    let port = selections.next().ok_or("observed port")?;
+    assert!(selections.next().is_none());
+    assert!(
+        port.missing_explicit_patch_is_only_gap(),
+        "the unrelated gap is outside the present port's selector prefix"
+    );
+    assert!(!vehicle.missing_explicit_patch_is_only_port_inventory_gap());
+    Ok(())
+}
+
+#[test]
 fn unconfigured_and_missing_base_have_different_original_read_outcomes() -> TestResult {
     let directory = tempfile::tempdir()?;
     let path = directory.path().join("Data.p4k");
@@ -171,7 +269,7 @@ fn unconfigured_and_missing_base_have_different_original_read_outcomes() -> Test
         )
         .build();
     let forge = DataForge::open(&input)?;
-    let observer = std::sync::Arc::new(support::Observer::new(true));
+    let observer = Arc::new(support::Observer::new(true));
     let unconfigured = forge.record(0).ok_or("the unconfigured physical owner")?;
     let unconfigured_tree = TreeBuilder::new().build(&unconfigured)?;
     assert!(
@@ -199,7 +297,7 @@ fn unconfigured_and_missing_base_have_different_original_read_outcomes() -> Test
 fn check_missing_base(
     forge: &DataForge<'_>,
     files: &ArchiveFiles<'_>,
-    observer: std::sync::Arc<support::Observer>,
+    observer: Arc<support::Observer>,
 ) -> TestResult {
     let configured = forge.record(1).ok_or("the configured physical owner")?;
     let configured_tree = TreeBuilder::new().build(&configured)?;

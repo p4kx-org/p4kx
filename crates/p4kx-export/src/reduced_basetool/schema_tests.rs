@@ -81,6 +81,61 @@ fn rejects_wrong_profile_metadata_scope_and_unavailable_tables() -> TestResult {
     Ok(())
 }
 
+#[test]
+fn validates_optional_missing_vehicle_source_diagnostics() -> TestResult {
+    let schema = basetool_catalog_schema();
+    let validator = jsonschema::validator_for(&schema)?;
+    let mut document = fixture()?;
+    let ships = document
+        .pointer_mut("/catalog/ships")
+        .ok_or("fixture ships")?;
+    *ships = json!([{"mass": {
+        "state": "unreadable", "value": null, "containsEncryptedSource": null,
+        "missingSource": {"kind": "vehicleImplementation", "paths": ["Vehicles/fixture.xml"]}
+    }}]);
+    assert!(
+        validator.is_valid(&document),
+        "the diagnostic is an optional cell member"
+    );
+    for invalid in [
+        json!({"kind": "vehicleImplementation", "paths": []}),
+        json!({"kind": "unreadable", "paths": ["Vehicles/fixture.xml"]}),
+        json!({"kind": "vehiclePatch", "paths": ["Vehicles/fixture.xml"], "unsupported": true}),
+    ] {
+        *document
+            .pointer_mut("/catalog/ships/0/mass/missingSource")
+            .ok_or("fixture vehicle diagnostic")? = invalid;
+        assert!(
+            !validator.is_valid(&document),
+            "the diagnostic has a known source and paths"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn validates_the_optional_loadout_port_inventory_diagnostic() -> TestResult {
+    let validator = jsonschema::validator_for(&basetool_catalog_schema())?;
+    let mut document = fixture()?;
+    let loadouts = document
+        .pointer_mut("/catalog/loadouts")
+        .ok_or("fixture loadouts")?;
+    *loadouts = json!([
+        {"ports": []},
+        {"ports": [], "portInventoryMissingSource": {
+            "kind": "vehiclePatch", "paths": ["Vehicles/fixture.xml"]
+        }}
+    ]);
+    assert!(validator.is_valid(&document));
+    for invalid in [Value::Null, json!({"kind": "vehiclePatch", "paths": []})] {
+        *document
+            .pointer_mut("/catalog/loadouts/1/portInventoryMissingSource")
+            .ok_or("fixture port inventory diagnostic")? = invalid;
+        assert!(!validator.is_valid(&document));
+    }
+    Ok(())
+}
+
 fn coverage_selection(path: &str) -> TestResult<String> {
     let position = plan::SELECTION
         .into_iter()

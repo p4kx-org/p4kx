@@ -46,11 +46,14 @@ mod vehicle_capture;
 mod vehicle_fields;
 #[path = "loadout_ledger/vehicle_result.rs"]
 mod vehicle_result;
+#[path = "loadout_ledger/vehicle_source_absence.rs"]
+mod vehicle_source_absence;
 #[path = "loadout_ledger/vehicle_stage.rs"]
 mod vehicle_stage;
 
 pub(crate) use port_vehicle_sources::{VehiclePortRead, structure_binding};
 pub(crate) use vehicle_result::{ShipAggregateValues, ShipVehicleValues};
+pub(crate) use vehicle_source_absence::{MissingVehicleSource, ShipVehicleField};
 
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, HashSet};

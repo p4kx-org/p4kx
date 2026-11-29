@@ -42,6 +42,7 @@ pub(crate) fn read_rows<'source>(
         alignment,
         record_reader,
         use_compaction,
+        report_missing_vehicle_ports,
     } = sources;
     let capture = Arc::new(Capture::for_input(input, seed, cancel, Kind::Loadouts));
     let mut resolver =
@@ -51,7 +52,8 @@ pub(crate) fn read_rows<'source>(
     if let Some(reader) = record_reader {
         resolver = resolver.with_record_cache(reader);
     }
-    let mut reader = PortReader::with_alignment(alignment, files.archive());
+    let mut reader =
+        PortReader::with_alignment(alignment, files.archive(), report_missing_vehicle_ports);
     let failures = resolve_ordered(
         wanted,
         cancel,
@@ -87,6 +89,7 @@ pub(crate) struct ResolverEvidence<'scope> {
     pub(crate) alignment: &'scope mut dyn AlignmentLookup,
     pub(crate) record_reader: Option<&'scope dyn LoadoutRecordReader>,
     pub(crate) use_compaction: UseCompaction,
+    pub(crate) report_missing_vehicle_ports: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -180,6 +183,17 @@ pub(super) fn read_with<'f: 'worker, 'worker>(
             return Ok(None);
         }
     };
+    let missing_vehicle_ports = if want.kind == EntityKind::Ship {
+        match reader.missing_vehicle_ports(&node, capture) {
+            Ok(gap) => gap,
+            Err(error) => {
+                capture.record_error(error);
+                return Ok(None);
+            }
+        }
+    } else {
+        None
+    };
     let issues = reader.take_issues();
     if want.kind == EntityKind::Item && ports.is_empty() {
         return Ok(None);
@@ -195,6 +209,7 @@ pub(super) fn read_with<'f: 'worker, 'worker>(
         root_record_index: want.record_index,
         source_record_index: root.index,
         port_inventory_complete: node.issues().is_empty(),
+        missing_vehicle_ports,
         entity_guid: root.guid,
         entity_kind: root.kind,
         issues,
