@@ -137,7 +137,7 @@ to report its canonical coverage for these Loadouts.
 | --- | --- |
 | `blueprintRewardSources` | Contract identity and title reference, chance and Blueprint Pool GUID. |
 | `resourceGroupMembers` | Ordered member Resource Types and child groups. |
-| `shopInventoryResolution` | Per-Shop status, preserving resolved, placeholder, ambiguous and missing outcomes. |
+| `shopInventoryResolution` | Per-Shop status, including a diagnostic for a fully surveyed Shop without an observed inventory declaration. |
 
 ## Definitions
 
@@ -242,6 +242,14 @@ over the available canonical results before checking reduced size.
   linked to that file retains its canonical `emptySource` resolution. An
   unreadable selected inventory blocks Normal export. Shop resolution
   coverage and inventory coverage are checked separately.
+- A format version 1 Shop resolution row can carry the
+  `noObservedDeclaration` diagnostic alongside its canonical `unscanned` status.
+  The complete registry, declaration and inventory-directory surveys must
+  establish its original Shop key and yield neither a matching component,
+  a rejected declaration, nor a physical inventory target. The Shop row
+  keeps the canonical states and encryption markers for its inventory and
+  item GUIDs. Required read, projection, dependency and selection failures
+  prevent publication.
 
 ## Internal Shop producer slice
 

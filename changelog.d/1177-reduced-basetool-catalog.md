@@ -9,4 +9,6 @@
   cells retain their canonical state, value and encryption marker. Loadout
   ports retain verified unknown-class, dangling-reference and cycle diagnostics
   with the original target data. Verified empty Shop inventory files retain
-  their original absent document state.
+  their original absent document state. A complete Shop survey retains
+  canonical unscanned resolutions with a diagnostic when it observes no
+  matching inventory declaration.

@@ -18,6 +18,13 @@ type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 const REGISTRY: &str = "Data/Libs/CosmoTools/LayerRecovery/LayerBackups.xml";
 const INVENTORY: &str = "Data/Scripts/ShopInventories/shop.json";
 const ITEM: &str = "00000000-0000-4000-8000-000000000003";
+const REGISTRY_XML: &str = r#"<BackupData><LayerBackups><LayerBackup PlatformName="FixtureSystem"><ShopBackups>
+        <ShopBackup ID="00000000-0000-4000-8000-000000000001,00000000-0000-4000-8000-000000000002" SuperName="Fixture,Shop"/>
+    </ShopBackups></LayerBackup></LayerBackups></BackupData>"#;
+const SHOP_PREFAB_PATH: &str = "Data/Prefabs/Shops/shop.xml";
+const PREFAB_XML: &str = r#"<PrefabsLibrary><Prefab><Objects><Object Type="Entity" Id="{00004000-0000-0000-0200-000000000080}">
+        <PropertiesDataCore><EntityComponentShop offlineInventoryJSON="Scripts/ShopInventories/shop.json"/></PropertiesDataCore>
+    </Object></Objects></Prefab></PrefabsLibrary>"#;
 
 #[test]
 fn plan_requires_the_complete_fixed_scope() -> TestResult {
@@ -205,6 +212,84 @@ fn verified_empty_inventory_keeps_its_canonical_absence() -> TestResult {
 }
 
 #[test]
+fn complete_survey_retains_a_shop_without_an_observed_declaration() -> TestResult {
+    let scratch = tempfile::tempdir()?;
+    let archive_path = scratch.path().join("Data.p4k");
+    ArchiveBuilder::new()
+        .entry(TestEntry::stored(REGISTRY, REGISTRY_XML))
+        .write_to(&archive_path)?;
+    let archive = Archive::open(archive_path)?;
+    let target = scratch.path().join("unobserved-shop.json.zst");
+    let (file, _) = prepare_shop_slice(&archive, scratch.path(), None, Limits::default(), || {
+        CatalogFile::create(&target)
+    })?;
+    file.commit()?;
+
+    let packed = fs::read(&target)?;
+    let decoded = zstd::stream::decode_all(packed.as_slice())?;
+    let output: Value = serde_json::from_slice(&decoded)?;
+    let row = at(&output, "/declarations/shopInventoryResolution/rows/0")?;
+    let shop = at(&output, "/shops/0")?;
+    assert_eq!(at(row, "/shopKey")?, at(shop, "/key")?);
+    assert_eq!(at(row, "/status/value")?, "unscanned");
+    assert_eq!(at(row, "/status/containsEncryptedSource")?, &Value::Null);
+    assert_eq!(at(row, "/diagnostic")?, "noObservedDeclaration");
+    for field in ["/inventory", "/itemGuids"] {
+        assert_eq!(
+            at(shop, field)?,
+            &serde_json::json!({
+                "state": "unreadable",
+                "value": null,
+                "containsEncryptedSource": null
+            })
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_rejected_shop_declaration_cannot_be_reported_as_unobserved() -> TestResult {
+    use crate::catalog_queries::shops::{
+        ResolutionStatus, ShopResolutionSelection, read_shop_inventory_resolutions,
+    };
+
+    let scratch = tempfile::tempdir()?;
+    let archive_path = scratch.path().join("Data.p4k");
+    let invalid_prefab = PREFAB_XML.replace("shop.json", "shop.csv");
+    ArchiveBuilder::new()
+        .entry(TestEntry::stored(REGISTRY, REGISTRY_XML))
+        .entry(TestEntry::stored(SHOP_PREFAB_PATH, invalid_prefab))
+        .write_to(&archive_path)?;
+    let archive = Archive::open(archive_path)?;
+    let snapshot = read_shop_inventory_resolutions(&archive, ShopResolutionSelection::All, None)?;
+    let [row] = snapshot.rows.as_slice() else {
+        return Err("the physical registry row must be retained".into());
+    };
+    assert_eq!(row.status().value(), Some(&ResolutionStatus::Unscanned));
+    assert!(!row.has_verified_no_observed_declaration());
+    assert_ne!(
+        row.candidates()
+            .value()
+            .ok_or("rejected declaration")?
+            .len(),
+        0
+    );
+
+    let target = scratch.path().join("rejected-shop.json.zst");
+    let result = prepare_shop_slice(&archive, scratch.path(), None, Limits::default(), || {
+        CatalogFile::create(&target)
+    });
+    assert!(matches!(
+        result,
+        Err(ReducedError::IncompleteScope(
+            "shops" | "declarations.shopInventoryResolution"
+        ))
+    ));
+    assert!(!target.exists());
+    Ok(())
+}
+
+#[test]
 fn unreadable_selected_inventory_refuses_even_to_create_the_output() -> TestResult {
     let scratch = tempfile::tempdir()?;
     let archive = fixture(scratch.path(), false)?;
@@ -292,15 +377,9 @@ fn fixture(path: &Path, with_key: bool) -> TestResult<Archive> {
 
 fn inventory_fixture(path: &Path, with_key: bool, inventory: TestEntry) -> TestResult<Archive> {
     let output = path.join("Data.p4k");
-    let registry = r#"<BackupData><LayerBackups><LayerBackup PlatformName="FixtureSystem"><ShopBackups>
-        <ShopBackup ID="00000000-0000-4000-8000-000000000001,00000000-0000-4000-8000-000000000002" SuperName="Fixture,Shop"/>
-    </ShopBackups></LayerBackup></LayerBackups></BackupData>"#;
-    let prefab = r#"<PrefabsLibrary><Prefab><Objects><Object Type="Entity" Id="{00004000-0000-0000-0200-000000000080}">
-        <PropertiesDataCore><EntityComponentShop offlineInventoryJSON="Scripts/ShopInventories/shop.json"/></PropertiesDataCore>
-    </Object></Objects></Prefab></PrefabsLibrary>"#;
     ArchiveBuilder::v2()
-        .entry(TestEntry::stored(REGISTRY, registry).with_encryption_field(0))
-        .entry(TestEntry::stored("Data/Prefabs/Shops/shop.xml", prefab).with_encryption_field(0))
+        .entry(TestEntry::stored(REGISTRY, REGISTRY_XML).with_encryption_field(0))
+        .entry(TestEntry::stored(SHOP_PREFAB_PATH, PREFAB_XML).with_encryption_field(0))
         .entry(inventory)
         .entry(
             TestEntry::stored("Data/Game2.dcb", "unselected invalid file").with_encryption_field(0),

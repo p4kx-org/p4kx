@@ -86,6 +86,14 @@ impl<'source> From<&'source Shop> for ShopRow<'source> {
 struct Resolution<'source> {
     shop_key: Cell<&'source String>,
     status: Cell<&'source ResolutionStatus>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    diagnostic: Option<ResolutionDiagnostic>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+enum ResolutionDiagnostic {
+    NoObservedDeclaration,
 }
 
 pub(super) fn collect(
@@ -228,21 +236,42 @@ fn read_resolutions(
     {
         return Err(ReducedError::IncompleteScope(PATH));
     }
+    let entries = snapshot.coverage.entries;
+    let survey_complete = snapshot.coverage.discovery.is_some()
+        && entries.failed_required_reads == 0
+        && entries.failed_projections == 0
+        && entries.failed_dependencies == 0
+        && entries.failed_selection_candidates == 0;
     let mut staged = StagedCatalogRows::new(scratch, cancel);
     for (row, key) in snapshot.rows.iter().zip(keys) {
         checkpoint(cancel)?;
-        let status = row.status();
-        let covered = match status.value() {
-            Some(ResolutionStatus::EmptySource) => status.origin().source_set_complete(),
-            None | Some(ResolutionStatus::Unreadable | ResolutionStatus::Unscanned) => false,
-            Some(_) => true,
-        };
-        if row.shop_key().value() != Some(key) || !covered {
+        if row.shop_key().value() != Some(key) {
             return Err(ReducedError::IncompleteScope(PATH));
         }
+        let status = row.status();
+        let diagnostic = match status.value() {
+            Some(ResolutionStatus::EmptySource) if status.origin().source_set_complete() => None,
+            Some(ResolutionStatus::Unscanned)
+                if survey_complete
+                    && row.has_verified_no_observed_declaration()
+                    && row.shop_key().origin().source_set_complete()
+                    && row.candidates().value().is_some_and(Vec::is_empty)
+                    && row.physical_targets().value().is_some_and(Vec::is_empty) =>
+            {
+                Some(ResolutionDiagnostic::NoObservedDeclaration)
+            }
+            None
+            | Some(
+                ResolutionStatus::Unreadable
+                | ResolutionStatus::Unscanned
+                | ResolutionStatus::EmptySource,
+            ) => return Err(ReducedError::IncompleteScope(PATH)),
+            Some(_) => None,
+        };
         staged.append(&Resolution {
             shop_key: row.shop_key().into(),
             status: status.into(),
+            diagnostic,
         })?;
     }
     Ok(staged.finish(snapshot.availability)?)

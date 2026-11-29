@@ -30,6 +30,8 @@ pub struct ShopInventoryResolution {
     status: SourcedValue<ResolutionStatus>,
     candidates: SourcedValue<Vec<SourcedValue<InventoryCandidate>>>,
     physical_targets: SourcedValue<Vec<SourcedValue<PhysicalEntryRef>>>,
+    #[serde(skip)]
+    verified_no_observed_declaration: bool,
 }
 
 impl ShopInventoryResolution {
@@ -55,6 +57,11 @@ impl ShopInventoryResolution {
     #[must_use]
     pub const fn physical_targets(&self) -> &SourcedValue<Vec<SourcedValue<PhysicalEntryRef>>> {
         &self.physical_targets
+    }
+
+    /// Reports a registry owner with no observation in the complete declaration survey.
+    pub(crate) const fn has_verified_no_observed_declaration(&self) -> bool {
+        self.verified_no_observed_declaration
     }
 }
 
@@ -169,13 +176,20 @@ impl<'read, 'input> InventoryResolver<'read, 'input> {
         let observation = self.containers.inventory_observations(entity_guid);
         let mut captured =
             CapturedCandidates::read(observation, self.capture, self.declaration_complete)?;
-        if let Some(rejected) = self.prefabs.rejected.get(entity_guid) {
+        let rejected = self.prefabs.rejected.get(entity_guid);
+        if let Some(rejected) = rejected {
             captured.rejected(rejected, self.capture)?;
         }
         let (key_uses, key_complete) = key.contributions();
         candidates::extend(&mut captured.uses, key_uses)?;
         let basis = sources.shared_origin(&captured.uses, captured.complete && key_complete);
         let decision = self.decide(entity_guid, observation.map(|(components, _)| components));
+        let verified_no_observed_declaration = decision.status == ResolutionStatus::Unscanned
+            && self.declaration_complete
+            && self.inventories.complete_directory()
+            && key_complete
+            && observation.is_none()
+            && rejected.is_none();
         let Targets {
             references,
             mut uses,
@@ -209,6 +223,7 @@ impl<'read, 'input> InventoryResolver<'read, 'input> {
                 true,
             )?,
             physical_targets,
+            verified_no_observed_declaration,
         })
     }
 
