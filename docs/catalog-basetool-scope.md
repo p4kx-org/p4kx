@@ -237,9 +237,11 @@ over the available canonical results before checking reduced size.
   absent translations and the marker derived from the selected contributions.
 - Resolve Shop inventory value addresses within each original file before
   discarding its raw value arena. Preserve inventory order, physical candidates,
-  cell states and price/stock values. An unreadable selected inventory blocks
-  Normal export. Shop resolution coverage cannot stand in for the full
-  selected inventory coverage.
+  cell states and price/stock values. A verified zero-byte inventory retains
+  its physical Entry row and the canonical `absent` document state. A Shop
+  linked to that file retains its canonical `emptySource` resolution. An
+  unreadable selected inventory blocks Normal export. Shop resolution
+  coverage and inventory coverage are checked separately.
 
 ## Internal Shop producer slice
 

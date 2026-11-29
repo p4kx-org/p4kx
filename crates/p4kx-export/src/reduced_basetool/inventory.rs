@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{DecimalU64, SourcedValue};
+use p4kx_extraction::{DecimalU64, SourceValueState, SourcedValue};
 use serde::Serialize;
 use serde_json::value::RawValue;
 
@@ -55,15 +55,19 @@ impl<'source> Inventory<'source> {
     ) -> Result<Self, ReducedError> {
         let identity = definition.identity();
         let entry_index = identity.entry_index();
-        let document = Cell::from(definition.document()).try_map(Document::project)?;
-        if document.value.is_none() {
+        let source = definition.document();
+        if !matches!(
+            source.state(),
+            SourceValueState::Present | SourceValueState::Absent
+        ) || !source.origin().source_set_complete()
+        {
             return Err(ReducedError::UnreadableInventory(entry_index));
         }
         Ok(Self {
             entry_index,
             source_path: identity.source_path().into(),
             normalized_path: identity.normalized_path().into(),
-            document,
+            document: Cell::from(source).try_map(Document::project)?,
         })
     }
 }

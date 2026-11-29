@@ -8,4 +8,5 @@
   identify verified absent vehicle implementation and modification files. Ship
   cells retain their canonical state, value and encryption marker. Loadout
   ports retain verified unknown-class, dangling-reference and cycle diagnostics
-  with the original target data.
+  with the original target data. Verified empty Shop inventory files retain
+  their original absent document state.

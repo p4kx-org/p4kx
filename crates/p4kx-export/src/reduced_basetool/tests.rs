@@ -167,6 +167,44 @@ fn at<'value>(json: &'value Value, pointer: &str) -> TestResult<&'value Value> {
 }
 
 #[test]
+fn verified_empty_inventory_keeps_its_canonical_absence() -> TestResult {
+    let scratch = tempfile::tempdir()?;
+    let empty = TestEntry::stored(INVENTORY, b"").with_encryption_field(0);
+    let archive = inventory_fixture(scratch.path(), true, empty)?;
+    let target = scratch.path().join("empty-inventory.json.zst");
+    let (file, _) = prepare_shop_slice(&archive, scratch.path(), None, Limits::default(), || {
+        CatalogFile::create(&target)
+    })?;
+    file.commit()?;
+
+    let packed = fs::read(&target)?;
+    let decoded = zstd::stream::decode_all(packed.as_slice())?;
+    let output: Value = serde_json::from_slice(&decoded)?;
+    let rows = at(&output, "/definitions/shopInventories/rows")?
+        .as_array()
+        .ok_or("inventory rows")?;
+    let [row] = rows.as_slice() else {
+        return Err("the empty physical Entry must remain in the reduced inventory".into());
+    };
+    assert_eq!(
+        at(row, "/document")?,
+        &serde_json::json!({
+            "state": "absent",
+            "value": null,
+            "containsEncryptedSource": false
+        })
+    );
+    assert_eq!(
+        at(
+            &output,
+            "/declarations/shopInventoryResolution/rows/0/status/value",
+        )?,
+        "emptySource"
+    );
+    Ok(())
+}
+
+#[test]
 fn unreadable_selected_inventory_refuses_even_to_create_the_output() -> TestResult {
     let scratch = tempfile::tempdir()?;
     let archive = fixture(scratch.path(), false)?;
@@ -242,6 +280,17 @@ fn decoded_and_compressed_limits_preserve_the_previous_output() -> TestResult {
 }
 
 fn fixture(path: &Path, with_key: bool) -> TestResult<Archive> {
+    let data = format!(
+        r#"{{"ShopID":"desk","Inventory":[{{"ID":{{"ID":["{ITEM}"]}},"BuyPrice":12.5,"SellPrice":0,"CurrentInventory":3,"MaxInventory":10}}]}}"#
+    );
+    inventory_fixture(
+        path,
+        with_key,
+        TestEntry::stored(INVENTORY, data).encrypted(),
+    )
+}
+
+fn inventory_fixture(path: &Path, with_key: bool, inventory: TestEntry) -> TestResult<Archive> {
     let output = path.join("Data.p4k");
     let registry = r#"<BackupData><LayerBackups><LayerBackup PlatformName="FixtureSystem"><ShopBackups>
         <ShopBackup ID="00000000-0000-4000-8000-000000000001,00000000-0000-4000-8000-000000000002" SuperName="Fixture,Shop"/>
@@ -249,13 +298,10 @@ fn fixture(path: &Path, with_key: bool) -> TestResult<Archive> {
     let prefab = r#"<PrefabsLibrary><Prefab><Objects><Object Type="Entity" Id="{00004000-0000-0000-0200-000000000080}">
         <PropertiesDataCore><EntityComponentShop offlineInventoryJSON="Scripts/ShopInventories/shop.json"/></PropertiesDataCore>
     </Object></Objects></Prefab></PrefabsLibrary>"#;
-    let data = format!(
-        r#"{{"ShopID":"desk","Inventory":[{{"ID":{{"ID":["{ITEM}"]}},"BuyPrice":12.5,"SellPrice":0,"CurrentInventory":3,"MaxInventory":10}}]}}"#
-    );
     ArchiveBuilder::v2()
         .entry(TestEntry::stored(REGISTRY, registry).with_encryption_field(0))
         .entry(TestEntry::stored("Data/Prefabs/Shops/shop.xml", prefab).with_encryption_field(0))
-        .entry(TestEntry::stored(INVENTORY, data).encrypted())
+        .entry(inventory)
         .entry(
             TestEntry::stored("Data/Game2.dcb", "unselected invalid file").with_encryption_field(0),
         )

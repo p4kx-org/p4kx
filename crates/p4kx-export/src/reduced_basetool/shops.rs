@@ -231,21 +231,18 @@ fn read_resolutions(
     let mut staged = StagedCatalogRows::new(scratch, cancel);
     for (row, key) in snapshot.rows.iter().zip(keys) {
         checkpoint(cancel)?;
-        if row.shop_key().value() != Some(key)
-            || matches!(
-                row.status().value(),
-                None | Some(
-                    ResolutionStatus::Unreadable
-                        | ResolutionStatus::EmptySource
-                        | ResolutionStatus::Unscanned
-                )
-            )
-        {
+        let status = row.status();
+        let covered = match status.value() {
+            Some(ResolutionStatus::EmptySource) => status.origin().source_set_complete(),
+            None | Some(ResolutionStatus::Unreadable | ResolutionStatus::Unscanned) => false,
+            Some(_) => true,
+        };
+        if row.shop_key().value() != Some(key) || !covered {
             return Err(ReducedError::IncompleteScope(PATH));
         }
         staged.append(&Resolution {
             shop_key: row.shop_key().into(),
-            status: row.status().into(),
+            status: status.into(),
         })?;
     }
     Ok(staged.finish(snapshot.availability)?)
