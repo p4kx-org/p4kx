@@ -1084,12 +1084,19 @@ The cold receipt SHA-256 values are
 `2ed046e747bc5ef75c05c0e04ad2689b236f64f16f8703200e4b2629764422ce` for LIVE and
 `767dbb36d50fc6a60ddd3019c7818fcb0ecd05352ce1ada83abebdd049a7854e` for PTU.
 
-The LIVE Full SDK verifier also matched the ordered rows, marker digest,
-323,270 contributing source uses and one physical source against the retained
-Normal Full frame from the packaged producer. The 1,701.119-second measurement
-includes the frame scan. Peak private commit was 1,127,006,208 B and peak working
-set was 1,122,861,056 B. The retained receipt SHA-256 is
-`cb58efbfe6039f6b696fe7eaf742dfbb1ea952e9869a6ef27311437ca2648bc2`.
+The Full SDK verifier matched both retained Normal Full frames from the
+packaged producer. The comparison verified the physical owners, ordered rows,
+immediate markers and contributing sources. Each measurement includes the frame
+scan. The LIVE and PTU comparisons also ran alongside independent local checks.
+
+| Build | Rows | Contributing source uses | Physical sources | Elapsed (s) | Peak private commit (B) | Peak working set (B) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| LIVE 13220821 | 25,086 | 323,270 | 1 | 1,701.119 | 1,127,006,208 | 1,122,861,056 |
+| PTU 13284307 | 25,936 | 321,740 | 1 | 2,240.539 | 1,139,515,392 | 1,135,865,856 |
+
+The retained receipt SHA-256 values are
+`cb58efbfe6039f6b696fe7eaf742dfbb1ea952e9869a6ef27311437ca2648bc2` for LIVE and
+`80d460491c5b31ea900764848d6c8f80080e7f201b468d76bb001a71390dfe70` for PTU.
 
 ## Mission type definitions
 
@@ -4212,7 +4219,8 @@ sources from `d0f2a83a0`. The ordinary canonical witness test passed.
 All canonical boundaries have a typed witness of the compatible shape.
 The strict test reports 85 routes with outstanding acceptance. The
 installed definitions, roots and paths of Tags passed paired LIVE and
-PTU parity. Entity Tag declarations retain their own acceptance check.
+PTU parity. The Entity Tag declaration comparison on both Builds is
+recorded under [Original Entity tag declarations](#original-entity-tag-declarations).
 
 | Catalog boundary | Routes with pending acceptance |
 | --- | ---: |

@@ -9,11 +9,7 @@ use super::{Route, TestResult};
 
 pub(super) fn entities(archive: &Archive) -> TestResult<Route> {
     tags::with_entity_tags(archive, CatalogRecordSelection::All, None, |snapshot| {
-        Route::queried_rows(
-            ENTITY_TAGS,
-            &snapshot.rows,
-            "synthetic source and Catalog parity available; installed producer parity open",
-        )
+        Route::queried_rows(ENTITY_TAGS, &snapshot.rows, None)
     })?
 }
 

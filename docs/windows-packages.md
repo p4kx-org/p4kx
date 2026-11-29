@@ -1079,3 +1079,23 @@ terminal receipt or tested ARM64 package was available. The blocking
 operation remains unresolved.
 [ARM64 job](https://github.com/p4kx-org/p4kx/actions/runs/46268852356/job/141378884721) ·
 [ARM64 launch binding](https://github.com/p4kx-org/p4kx/actions/runs/46268852356/artifacts/15314764111)
+
+### Native Windows execution on 7a2b13e11
+
+Release run 46278539085 tested merge
+`4fe8d4700a3aed04aae6154a847ee929d359d961`. The portable and MSI payload
+builds and the detached controls passed on both architectures.
+
+The verified ARM64 pre-Finish artifact 15318287913 records the successful
+CLI, MCP, GUI, runtime receipt and profile checks. The installed runtime
+phase closed at sequence 57 after 11.021 seconds. The artifact SHA-256 is
+`4771bda75e75a112325f43ef7d78027b41d27e301a2f07fce1750ec5bc1effde`.
+GitHub kept the supervisor launch step active in job 141406295906. The launch
+artifact was absent and the Wait step stayed pending.
+
+AMD64 job 141406295871 completed the Wait step at 16:08:59 UTC on November
+29. Its subsequent Finish receipt collection remained active in GitHub's
+record. GitHub cancelled both jobs at 17:01:00 UTC, about 55 minutes after
+their start, and annotated the 45-minute job limit. Both raw job log requests
+returned HTTP 404. The final lifecycle and executed-package artifacts were
+absent.
