@@ -145,7 +145,7 @@ pub enum AssemblyExportText {
 
 impl AssemblyExportText {
     /// Every text, for checks of the Fluent files.
-    pub(crate) const ALL: [Self; 64] = [
+    pub(crate) const ALL: [Self; 65] = [
         Self::FormHeading,
         Self::FormGlb,
         Self::FormPackage,
@@ -200,6 +200,7 @@ impl AssemblyExportText {
         Self::SummaryCancelledTitle,
         Self::SummaryCancelled,
         Self::SummaryFile,
+        Self::SummaryGlbOrigin,
         Self::SummaryMismatch,
         Self::SummaryCounts,
         Self::SummaryImages,
