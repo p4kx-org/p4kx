@@ -1082,7 +1082,14 @@ Record had complete header, body and selected field coverage.
 
 The cold receipt SHA-256 values are
 `2ed046e747bc5ef75c05c0e04ad2689b236f64f16f8703200e4b2629764422ce` for LIVE and
-`767dbb36d50fc6a60ddd3019c7818fcb0ecd05352ce1ada83aebedd049a7854e` for PTU.
+`767dbb36d50fc6a60ddd3019c7818fcb0ecd05352ce1ada83abebdd049a7854e` for PTU.
+
+The LIVE Full SDK verifier also matched the ordered rows, marker digest,
+323,270 contributing source uses and one physical source against the retained
+Normal Full frame from the packaged producer. The 1,701.119-second measurement
+includes the frame scan. Peak private commit was 1,127,006,208 B and peak working
+set was 1,122,861,056 B. The retained receipt SHA-256 is
+`cb58efbfe6039f6b696fe7eaf742dfbb1ea952e9869a6ef27311437ca2648bc2`.
 
 ## Mission type definitions
 
