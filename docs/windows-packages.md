@@ -1153,3 +1153,31 @@ GitHub cancelled the ARM64 execution at 07:53:55 UTC on November 30,
 the collection cutoff. The raw job log returned HTTP 404. The final
 lifecycle and executed-package artifacts were absent for this target.
 The operation that prevented completion remains unresolved.
+
+### Native Windows execution on 2e14fa3e7
+
+Release run 46377518713 tested merge
+`4b3ae6bbcd7648e53356f5b992f2a3e63ebc320d`. Both native producers uploaded the
+MSI and portable ZIP inputs. Both detached controls passed.
+
+The last published original checkpoint showed AMD64 entering
+`msiexec/pre-capture` after 24.181 seconds and ARM64 entering
+`msiexec/post-capture` after 15.126 seconds. Both original workers and their
+Finish supervisors were still running at their observations. The AMD64
+launch archive SHA-256 is
+`4c0af475ef0d41145d5383efebbc47f896acccff7d3bc961826067a756fd8e28`.
+The ARM64 launch archive SHA-256 is
+`c04289037751871e29afb7307b0f14b319688d82b9df01565fd48a73b568473e`.
+[AMD64 launch observation](https://github.com/p4kx-org/p4kx/actions/runs/46377518713/artifacts/15360432616) ·
+[ARM64 launch observation](https://github.com/p4kx-org/p4kx/actions/runs/46377518713/artifacts/15358944992)
+
+The original collection cutoffs were 09:07:34.674 UTC for AMD64 and
+09:08:03.391 UTC for ARM64 on November 30. GitHub cancelled both jobs at
+09:46:32 UTC, 55 minutes after their recorded start. Each job's sole
+annotation cited the 45-minute execution limit. GitHub kept Wait marked as
+active with the Finish collection pending. Both raw job log requests
+returned HTTP 404. The final lifecycle evidence and executed Windows
+package artifacts were absent. The operation that prevented completion
+remains unresolved.
+[AMD64 job](https://github.com/p4kx-org/p4kx/actions/runs/46377518713/job/141733963757) ·
+[ARM64 job](https://github.com/p4kx-org/p4kx/actions/runs/46377518713/job/141733963747)
