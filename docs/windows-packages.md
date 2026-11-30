@@ -1447,3 +1447,21 @@ responsible for the delay remains unconfirmed.
 [ARM64 terminal evidence](https://github.com/p4kx-org/p4kx/actions/runs/46508754540/artifacts/15427360037) ·
 [AMD64 pre-Finish evidence](https://github.com/p4kx-org/p4kx/actions/runs/46508754540/artifacts/15425119865) ·
 [Cancelled AMD64 job](https://github.com/p4kx-org/p4kx/actions/runs/46508754540/job/142200541933)
+
+### Original AMD64 lifecycle on 5f20c3c6f
+
+Release run `46528081267` exercised merge `f80e9a92d` from signed branch
+head `5f20c3c6f`. The native AMD64 consumer completed the MSI lifecycle.
+The original supervisor exited at 23:19:34.1616139 UTC, Wait observed the
+bound receipt at 23:19:34.2757038 UTC, and Collect returned at
+23:19:35.3923968 UTC. The collection cutoff was 23:30:54.4174533 UTC.
+
+The hosted activity artifact recorded journal event 200 closing the
+original worker and observed the bound terminal receipts. The final
+observer archive separately verifies the original launch, supervisor
+result, Wait receipt and native observer result. The AMD64 consumer
+published its executed package payload and finished successfully.
+[AMD64 native job](https://github.com/p4kx-org/p4kx/actions/runs/46528081267/job/142258099986) ·
+[AMD64 activity](https://github.com/p4kx-org/p4kx/actions/runs/46528081267/artifacts/15434935650) ·
+[AMD64 terminal evidence](https://github.com/p4kx-org/p4kx/actions/runs/46528081267/artifacts/15432679295) ·
+[AMD64 executed payload](https://github.com/p4kx-org/p4kx/actions/runs/46528081267/artifacts/15435245131)
