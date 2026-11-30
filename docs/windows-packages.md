@@ -1412,3 +1412,21 @@ workflow retained no terminal MSI receipt or executed Windows payload.
 [AMD64 checkpoint](https://github.com/p4kx-org/p4kx/actions/runs/46489459522/artifacts/15417330167) ·
 [ARM64 Sample entry](https://github.com/p4kx-org/p4kx/actions/runs/46489459522/artifacts/15415548414) ·
 [ARM64 checkpoint](https://github.com/p4kx-org/p4kx/actions/runs/46489459522/artifacts/15415002714)
+
+### Original ARM64 lifecycle on 6d44016f
+
+Release run 46508754540 exercised PR #1117 merge
+`fe5332e8e3db5698d5558763af54bd0cfd91618a`. Both package producers passed.
+The native ARM64 installer completed and published its executed package
+payload. The original caller returned exit 0 at 21:40:58.1379314 UTC, the
+bound Wait observed its result at 21:40:58.1939993 UTC and Collect returned
+at 21:40:59.3910489 UTC before the 21:52:27.4342694 UTC cutoff. The final
+observer archive binds the native disposition and original receipts.
+
+The AMD64 pre-Finish journal reached the second historical 0.2.0 MSI
+installation's client wait. Its later independent stamps prove that the
+original caller started and the Wait worker entered receipt polling.
+The remaining AMD64 lifecycle result requires its own terminal receipt.
+[ARM64 native job](https://github.com/p4kx-org/p4kx/actions/runs/46508754540/job/142200542031) ·
+[ARM64 terminal evidence](https://github.com/p4kx-org/p4kx/actions/runs/46508754540/artifacts/15427360037) ·
+[AMD64 pre-Finish evidence](https://github.com/p4kx-org/p4kx/actions/runs/46508754540/artifacts/15425119865)
