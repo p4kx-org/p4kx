@@ -536,3 +536,23 @@ unknown classes, dangling references or cycles. The Hunter was in this group
 and also had a verified missing vehicle implementation. These findings cover
 the selected Loadout scan. Artifact production and import have separate
 acceptance gates.
+
+### Completed LIVE generation
+
+The native Windows AMD64 producer from release rehearsal merge
+149878f54861f93cb0fcae85b8e31771249d8adc exported LIVE Build 13220821 in
+346.613 seconds. One process generated a format v1 archive of 5,686,906 bytes
+compressed and 522,194,804 bytes decoded. The artifact SHA-256 is
+3132072c9b92909e547b71af20c3f8bbdd195fd382e3ab0b94aa5cb0a0b95015.
+[Native producer](https://github.com/p4kx-org/p4kx/actions/runs/46429621984/job/141886098755)
+
+The process and job reached 3,315,937,280 bytes of private commit. Peak
+working set was 3,249,565,696 bytes and sampled temporary storage peaked at
+30,179,407 bytes. Host available physical memory stayed at or above
+46,509,547,520 bytes and commit headroom stayed at or above 58,313,400,320
+bytes. Subtracting the measured job peak from 64 GiB leaves about 60.91 GiB
+before accounting for the system and other applications.
+
+These measurements cover generation and the two size limits. The ordered
+content, source states, encryption markers and reference closure require
+the independent same-Build readback.
