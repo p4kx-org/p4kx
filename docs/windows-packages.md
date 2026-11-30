@@ -1280,3 +1280,14 @@ The job uploaded the native ARM64 executed payload.
 [ARM64 job](https://github.com/p4kx-org/p4kx/actions/runs/46449576582/job/141992797685) ·
 [ARM64 final evidence](https://github.com/p4kx-org/p4kx/actions/runs/46449576582/artifacts/15399860060) ·
 [ARM64 executed payload](https://github.com/p4kx-org/p4kx/actions/runs/46449576582/artifacts/15398611084)
+
+The AMD64 pre-Finish evidence captured the original worker at 16:18:37.844 UTC
+in `legacy-calibration-install`. Its last event was sequence 41, the start
+of the client wait for the historical 0.2.0 MSI. The earlier successful AMD64
+journal on `2745c65bd` closed the same wait 1.748 seconds later at sequence
+42. The checkpoint captures a pending historical MSI result. It precedes
+the installation of the candidate package and cannot locate a later blockage
+in the worker or in Finish. The verified pre-Finish archive has SHA-256
+`3b635a7fe49609e837122739a20cb73ac33b62e33e985b06244c9ce2f2f0491a`.
+[Current AMD64 pre-Finish evidence](https://github.com/p4kx-org/p4kx/actions/runs/46449576582/artifacts/15398251353) ·
+[Previous AMD64 final evidence](https://github.com/p4kx-org/p4kx/actions/runs/46364674558/artifacts/15354112477)
