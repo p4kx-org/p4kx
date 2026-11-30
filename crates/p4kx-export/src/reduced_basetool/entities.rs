@@ -32,6 +32,10 @@ use crate::source_value_catalog::SourceRecordReference;
 #[path = "paint_fleet_tests.rs"]
 mod paint_fleet_tests;
 
+#[cfg(test)]
+#[path = "paint_installed_witness.rs"]
+mod paint_installed_witness;
+
 pub(super) const ITEMS: &str = "items";
 pub(super) const SHIPS: &str = "ships";
 pub(super) const PAINTS: &str = "paints";
