@@ -111,13 +111,15 @@ Assert-FeedbackWorkflow ($finishBody.Contains('. .github/scripts/msi-observer-fi
     $finishBody -cnotmatch 'Invoke-P4kxMsiHostedFinishWait|Invoke-P4kxMsiHostedFinishWatchdog|-MonitorPid|-Stage WaitFinish|check-msi\.ps1' -and
     $finishBody -cnotmatch 'observe-msi-finish-launch\.ps1|-Phase sample|\$stamps [45] sample|\bcatch\b' -and
     [regex]::Matches($finishBody,'\bfinally\b').Count -eq 1) 'The original bound Wait and strict CollectFinish must run without a synchronous Sample or suppressed failure.'
-$relay=Get-FeedbackWorkflowStep $verify 'Start the independent Finish evidence relay'
+$relay=Get-FeedbackWorkflowStep $verify 'Start independent MSI diagnostics'
 Assert-FeedbackWorkflow ($relay.Contains('uses: ./.github/actions/msi-finish-relay') -and
-    $relay.Contains("steps.msi-launch.outcome == 'success'") -and
+    $relay.Contains("steps.msi-finish-relay-deps.outcome == 'success'") -and
+    -not $relay.Contains('msi-launch') -and
+    $verify.IndexOf($relay,[StringComparison]::Ordinal) -lt $verify.IndexOf($installer,[StringComparison]::Ordinal) -and
     $relay.Contains('continue-on-error: true') -and
     $relay.Contains('timeout-minutes: 1') -and
     -not $observerFinish.Contains('steps.msi-finish-relay') -and
-    -not $finishBody.Contains('uploadArtifact')) 'Phase diagnostics must not gate or perform network operations in the original Finish step.'
+    -not $finishBody.Contains('uploadArtifact')) 'Start optional MSI diagnostics before the original installer without network operations in the Finish step.'
 $phaseAdapter=Get-Content -Raw -LiteralPath (Join-Path $Repository '.github/scripts/msi-observer-finish-phase.ps1')
 Assert-FeedbackWorkflow ($phaseAdapter.Contains('[ValidateRange(1001,60000)][int]$Milliseconds=60000') -and
     $phaseAdapter.Contains('$Milliseconds - $cleanupMilliseconds - $clock.ElapsedMilliseconds') -and

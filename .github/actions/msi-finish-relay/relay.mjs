@@ -6,6 +6,9 @@ import { mkdir, open, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import process from 'node:process';
 import { setTimeout as delay } from 'node:timers/promises';
+import { isMainThread, parentPort, workerData } from 'node:worker_threads';
+
+import { relayLifecycleActivity, startFinishWorker, uploadActivityInWorker } from './activity-relay.mjs';
 
 const WINDOWS_TARGETS = ['x86_64-pc-windows-msvc', 'aarch64-pc-windows-msvc'];
 const IDENTITY_FIELDS = ['revision', 'run', 'attempt', 'target'];
@@ -48,6 +51,7 @@ const RETRYABLE_READ_ERRORS = new Set(['EACCES', 'EPERM', 'EBUSY']);
 const MAX_STAMP_BYTES = 1024;
 const MAX_RECEIPT_BYTES = 16 * 1024;
 const MAX_RELAY_MILLISECONDS = 35 * 60_000;
+const ACTIVITY_AFTER_NATIVE_MILLISECONDS = 20 * 60_000;
 const COLLECTION_MILLISECONDS = 60_000;
 const POLL_MILLISECONDS = 250;
 const ARTIFACT_OPTIONS = { retentionDays: 1, skipArchive: true };
@@ -123,7 +127,7 @@ async function originalRequest(observer, identity, deadline) {
       parsed.deadline_utc !== deadline || parsed.mutation_authority !== false) return null;
   const prepared = utcMilliseconds(parsed.prepared_at_utc);
   if (!Number.isFinite(prepared) || prepared > Date.now()) return null;
-  return { digest, prepared };
+  return { digest, prepared, parsed };
 }
 
 async function originalLaunch(observer, request, end) {
@@ -250,6 +254,7 @@ async function queueProgressUploads(
 
 export async function relayFinishStamps({
   task, identity, deadline, upload, pollMilliseconds = POLL_MILLISECONDS, shortenDeadline = () => {},
+  onCollectReturn = () => {},
 }) {
   const observer = join(task, 'installer-check', 'observer');
   const output = join(task, 'finish-relay', 'stamps');
@@ -280,6 +285,7 @@ export async function relayFinishStamps({
         if (Date.now() >= end || !incoming ||
             !isStamp(incoming.parsed, sequence, identity, request, launch, end)) continue;
         sent.add(sequence);
+        if (sequence === STEPS.length) onCollectReturn();
         if (sequence === WAIT_ENTER_SEQUENCE) waitEntered = utcMilliseconds(incoming.parsed.at_utc);
         if (sequence === WAIT_EXIT_SEQUENCE) waitExited = utcMilliseconds(incoming.parsed.at_utc);
         uploads.push(uploadOutcome(
@@ -332,7 +338,7 @@ export async function runWithinDeadline(deadline, run) {
   }
 }
 
-async function main() {
+async function runFinishStampWorker() {
   const options = environmentOptions();
   await runWithinDeadline(options.deadline, async (shortenDeadline) => {
     const { DefaultArtifactClient } = await import('@actions/artifact');
@@ -340,15 +346,47 @@ async function main() {
     const results = await relayFinishStamps({
       ...options,
       shortenDeadline,
+      onCollectReturn: () => parentPort.postMessage('collect-return'),
       upload: (...args) => client.uploadArtifact(...args),
     });
     if (results.some((entry) => !entry.uploaded)) process.exitCode = 1;
   });
 }
 
-if (process.argv[2] === '--run-relay') {
+async function main() {
+  const options = environmentOptions();
+  const stampDeadline = utcMilliseconds(options.deadline);
+  if (!Number.isFinite(stampDeadline) || stampDeadline - Date.now() > MAX_RELAY_MILLISECONDS) {
+    throw new Error('The diagnostic deadline is invalid.');
+  }
+  const end = stampDeadline + ACTIVITY_AFTER_NATIVE_MILLISECONDS;
+  if (end <= Date.now()) return;
+  const expire = setTimeout(() => process.exit(124), end - Date.now());
+  const { state, done } = startFinishWorker(new URL(import.meta.url));
+  const observer = join(options.task, 'installer-check', 'observer');
   try {
-    await main();
+    const activity = relayLifecycleActivity({
+      ...options,
+      end,
+      readRequest: () => originalRequest(observer, options.identity, options.deadline),
+      readActivity: async (request) => {
+        const { readLifecycleActivity } = await import('./lifecycle-activity.mjs');
+        return readLifecycleActivity(options.task, options.identity, request);
+      },
+      getFinishState: () => state,
+      upload: uploadActivityInWorker,
+    }).catch(() => { process.exitCode = 1; });
+    await Promise.all([done, activity]);
+    if (state.status !== 'finished') process.exitCode = 1;
+  } finally {
+    clearTimeout(expire);
+  }
+}
+
+if ((!isMainThread && workerData?.role === 'finish-stamps') ||
+    (isMainThread && process.argv[2] === '--run-relay')) {
+  try {
+    await (isMainThread ? main() : runFinishStampWorker());
   } catch {
     process.exitCode = 1;
   }

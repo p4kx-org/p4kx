@@ -43,18 +43,23 @@ jobs:
           . .github/scripts/native-package-task.ps1
           $task = New-P4kxNativePackageTask -Directory $env:RUNNER_TEMP -RunId $env:GITHUB_RUN_ID -Attempt $env:GITHUB_RUN_ATTEMPT -Target $env:P4KX_TARGET -Role consumer
           "P4KX_PACKAGE_TASK=$task" >> $env:GITHUB_ENV
-      - name: Stage the optional Finish evidence relay
+      - name: Stage the optional MSI diagnostic relay
         id: msi-finish-relay-deps
         timeout-minutes: 2
         continue-on-error: true
         run: |
           $relay = Join-Path $env:P4KX_PACKAGE_TASK 'finish-relay'
           $null = New-Item -ItemType Directory -Path $relay
-          foreach ($file in @('package.json','package-lock.json','relay.mjs')) {
+          foreach ($file in @('package.json','package-lock.json','relay.mjs','lifecycle-activity.mjs','activity-relay.mjs','msi-engine-activity.mjs')) {
             Copy-Item -LiteralPath (Join-Path '.github/actions/msi-finish-relay' $file) -Destination $relay
           }
           npm ci --prefix $relay --ignore-scripts --no-audit --no-fund
           if ($LASTEXITCODE -ne 0) { throw 'Finish evidence relay dependencies could not be staged.' }
+      - name: Start independent MSI diagnostics
+        if: steps.msi-finish-relay-deps.outcome == 'success'
+        timeout-minutes: 1
+        continue-on-error: true
+        uses: ./.github/actions/msi-finish-relay
       - uses: ./.github/actions/install-rust
         with:
           target: ${{ matrix.target }}
@@ -226,11 +231,6 @@ jobs:
             ${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/snapshots/03/caller-result.json
           if-no-files-found: warn
           overwrite: false
-      - name: Start the independent Finish evidence relay
-        if: ${{ always() && !cancelled() && steps.msi-launch.outcome == 'success' && steps.msi-finish-relay-deps.outcome == 'success' }}
-        timeout-minutes: 1
-        continue-on-error: true
-        uses: ./.github/actions/msi-finish-relay
       - name: Finish the original native MSI lifecycle
         id: msi-finish
         if: ${{ always() && !cancelled() && steps.msi-launch.outcome == 'success' }}

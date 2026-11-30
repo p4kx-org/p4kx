@@ -1,0 +1,218 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-FileCopyrightText: 2026 the P4KX contributors
+
+import assert from 'node:assert/strict';
+import { access, copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
+import test from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import { pathToFileURL } from 'node:url';
+
+import { relayLifecycleActivity, startFinishWorker } from './activity-relay.mjs';
+
+const identity = {
+  revision: 'a'.repeat(40),
+  run: '46449576582',
+  attempt: '2',
+  target: 'x86_64-pc-windows-msvc',
+};
+
+async function fixture(context) {
+  const { P4KX_MSI_RELAY_TEST_ROOT: base } = process.env;
+  assert.ok(base, 'set P4KX_MSI_RELAY_TEST_ROOT to an existing scratch directory');
+  const root = resolve(base);
+  const task = await mkdtemp(join(root, 'activity-'));
+  assert.equal(dirname(task), root, 'cleanup is confined to the requested scratch directory');
+  context.after(() => rm(task, { recursive: true }));
+  await mkdir(join(task, 'finish-relay'));
+  const published = [];
+  return {
+    task, identity, published,
+    pollMilliseconds: 5,
+    changeMilliseconds: 15,
+    heartbeatMilliseconds: 35,
+    readMilliseconds: 20,
+    uploadMilliseconds: 150,
+    readRequest: async () => null,
+    readActivity: async () => null,
+    getFinishState: () => ({ status: 'pending', collectReturned: false }),
+    upload: async (name, paths, output, options) => {
+      assert.equal(paths[0], join(output, name));
+      assert.deepEqual(options, { retentionDays: 7, skipArchive: true });
+      const wire = await readFile(paths[0], 'utf8');
+      published.push({ name, wire, snapshot: JSON.parse(wire) });
+    },
+  };
+}
+
+function activity(stage, resultStatus = 'missing') {
+  return {
+    journal: { active: stage },
+    receipts: { observer_result: { status: resultStatus } },
+  };
+}
+
+test('retains the pre-request heartbeat, later changes and unchanged progress past the native cutoff', async (context) => {
+  const source = await fixture(context);
+  const oldCutoff = Date.now() + 180;
+  const digest = 'b'.repeat(64);
+  const result = await relayLifecycleActivity({
+    ...source,
+    end: oldCutoff + 340,
+    readRequest: async () => Date.now() >= oldCutoff
+      ? { digest, parsed: { script: 'C:/PRIVATE/path.ps1', secret: 'private-test-token' } }
+      : null,
+    readActivity: async (request) => request ? activity('finishWaitPoll') : null,
+    getFinishState: () => ({
+      status: Date.now() >= oldCutoff ? 'deadline' : 'active',
+      collectReturned: false,
+    }),
+  });
+  const first = source.published[0];
+  assert.equal(first.snapshot.request_status, 'pending');
+  assert.equal(first.snapshot.activity, null);
+  const progress = source.published.filter(({ snapshot }) => snapshot.activity?.journal.active === 'finishWaitPoll');
+  assert.ok(progress.some(({ snapshot }) => snapshot.reason === 'change'));
+  assert.ok(progress.some(({ snapshot }) => snapshot.reason === 'heartbeat'));
+  for (const { name, wire, snapshot } of progress) {
+    assert.ok(Date.parse(snapshot.observed_utc) >= oldCutoff);
+    assert.ok(name.startsWith('windows-msi-activity-46449576582-2-x86_64-pc-windows-msvc-'));
+    assert.equal(snapshot.request_sha256, digest);
+    assert.equal(snapshot.finish_relay_status, 'deadline');
+    assert.equal(snapshot.terminal_observed, false);
+    assert.equal(snapshot.diagnostic_only, true);
+    assert.equal(snapshot.native_completion_unproven, true);
+    assert.equal(snapshot.mutation_authority, false);
+    assert.doesNotMatch(wire, /private-test-token|PRIVATE[/]path[.]ps1/u);
+  }
+  assert.equal(result.terminal, false);
+});
+
+test('one stalled read emits a timeout and subsequent bounded heartbeats', async (context) => {
+  const source = await fixture(context);
+  let observations = 0;
+  const result = await relayLifecycleActivity({
+    ...source,
+    end: Date.now() + 500,
+    maxArtifacts: 4,
+    readActivity: () => {
+      observations++;
+      return new Promise(() => {});
+    },
+  });
+  assert.equal(observations, 1);
+  assert.deepEqual(result, { attempts: 4, failedUploads: 0, terminal: false });
+  assert.deepEqual(source.published.map(({ snapshot }) => snapshot.sequence), [1, 2, 3, 4]);
+  assert.equal(source.published[1].snapshot.activity_status, 'timed-out');
+  assert.equal(source.published[3].snapshot.reason, 'heartbeat');
+});
+
+test('an expired or rejected upload permits a later safely observed terminal diagnostic', async (context) => {
+  const source = await fixture(context);
+  let uploadCalls = 0;
+  let hadTimeout = false;
+  const result = await relayLifecycleActivity({
+    ...source,
+    end: Date.now() + 1_000,
+    uploadMilliseconds: 45,
+    readActivity: async () => activity('finishWaitReceipt', 'observed'),
+    getFinishState: () => ({ status: 'failed', collectReturned: uploadCalls >= 2 }),
+    upload: async (name, paths, output, options, signal) => {
+      uploadCalls++;
+      if (uploadCalls === 1) {
+        signal.addEventListener('abort', () => { hadTimeout = true; }, { once: true });
+        return new Promise(() => {});
+      }
+      if (uploadCalls === 2) throw new Error('injected upload failure');
+      await source.upload(name, paths, output, options);
+    },
+  });
+  assert.ok(hadTimeout);
+  assert.deepEqual(result, { attempts: 3, failedUploads: 2, terminal: true });
+  assert.equal(source.published[0].snapshot.sequence, 3);
+  assert.equal(source.published[0].snapshot.failed_uploads, 2);
+  assert.equal(source.published[0].snapshot.finish_relay_status, 'failed');
+  assert.equal(source.published[0].snapshot.collect_return_observed, true);
+  assert.equal(source.published[0].snapshot.terminal_observed, true);
+  assert.equal(source.published[0].snapshot.native_completion_unproven, true);
+});
+
+test('oversized activity is omitted from bounded status and heartbeat artifacts', async (context) => {
+  const source = await fixture(context);
+  const result = await relayLifecycleActivity({
+    ...source,
+    end: Date.now() + 600,
+    maxArtifacts: 4,
+    readActivity: async () => activity('x'.repeat(16 * 1024)),
+  });
+  assert.deepEqual(result, { attempts: 4, failedUploads: 0, terminal: false });
+  assert.equal(source.published.length, 4);
+  const statuses = source.published.filter(({ snapshot }) => snapshot.activity_status === 'oversized');
+  assert.ok(statuses.some(({ snapshot }) => snapshot.reason === 'heartbeat'));
+  assert.ok(statuses.every(({ snapshot, wire }) => snapshot.activity === null && Buffer.byteLength(wire) < 16 * 1024));
+  assert.equal((await readdir(join(source.task, 'finish-relay', 'activity'))).length, 4);
+});
+
+test('the original Finish deadline ends only its worker while activity keeps publishing', async (context) => {
+  const source = await fixture(context);
+  const oldCutoff = Date.now() + 450;
+  const entry = join(source.task, 'phase-worker.mjs');
+  await writeFile(entry, [
+    'import { runWithinDeadline } from ' + JSON.stringify(import.meta.resolve('./relay.mjs')) + ';',
+    'await runWithinDeadline(' + JSON.stringify(new Date(oldCutoff).toISOString()) + ', async () => {',
+    '  await new Promise(() => setInterval(() => {}, 1_000));',
+    '});',
+  ].join('\n'));
+  const { state, done } = startFinishWorker(pathToFileURL(entry));
+  await Promise.all([
+    done,
+    relayLifecycleActivity({
+      ...source,
+      end: oldCutoff + 280,
+      getFinishState: () => state,
+    }),
+  ]);
+  assert.equal(state.status, 'deadline');
+  assert.ok(source.published.some(({ snapshot }) =>
+    snapshot.finish_relay_status === 'deadline' && Date.parse(snapshot.observed_utc) >= oldCutoff));
+});
+
+async function waitForEntry(path) {
+  for (let count = 0; count < 100; count++) {
+    if (await access(path).then(() => true, () => false)) return;
+    await delay(20);
+  }
+  assert.fail('the staged artifact upload worker did not run');
+}
+
+test('the staged worker can be terminated mid-upload and a fresh worker can finish', async (context) => {
+  const { task } = await fixture(context);
+  const stage = join(task, 'finish-relay');
+  const entry = join(stage, 'activity-relay.mjs');
+  await copyFile(new URL('./activity-relay.mjs', import.meta.url), entry);
+  const packageDir = join(stage, 'node_modules', '@actions', 'artifact');
+  await mkdir(packageDir, { recursive: true });
+  await writeFile(join(packageDir, 'package.json'), JSON.stringify({ type: 'module', exports: './index.mjs' }));
+  await writeFile(join(packageDir, 'index.mjs'), [
+    "import { writeFile } from 'node:fs/promises';",
+    "import { join } from 'node:path';",
+    'export class DefaultArtifactClient {',
+    '  async uploadArtifact(name, paths, output) {',
+    '    await writeFile(join(output, name), String(paths.length));',
+    "    if (name === 'blocked-upload') await new Promise(() => setInterval(() => {}, 1_000));",
+    '  }',
+    '}',
+  ].join('\n'));
+  const { uploadActivityInWorker } = await import(pathToFileURL(entry).href);
+  const controller = new AbortController();
+  const blocked = uploadActivityInWorker('blocked-upload', [], stage, {}, controller.signal);
+  try {
+    await waitForEntry(join(stage, 'blocked-upload'));
+    await assert.rejects(uploadActivityInWorker('overlap', [], stage, {}, AbortSignal.timeout(2_000)), /still exiting/u);
+  } finally {
+    controller.abort();
+    await assert.rejects(blocked, /upload expired/u);
+  }
+  await uploadActivityInWorker('next-upload', [], stage, {}, AbortSignal.timeout(2_000));
+  assert.equal(await readFile(join(stage, 'next-upload'), 'utf8'), '0');
+});

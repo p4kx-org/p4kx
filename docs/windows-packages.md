@@ -1227,7 +1227,7 @@ deadline. Separate log files keep inherited output handles out of the
 caller-exit condition. Cleanup signals only the owned caller. The combined
 step retains the original collection minute after the receipt cutoff.
 
-An optional relay starts before the combined Finish step. It publishes a
+The independent relay starts before installer admission. Its Finish worker publishes a
 separate small JSON artifact for each observed phase transition, named
 `windows-msi-finish-relay-{run}-{attempt}-{target}-{sequence}.json`.
 Each stamp binds the original request and uses the verified supervisor launch
@@ -1252,6 +1252,31 @@ request, process ID and exact process start time against the admitted launch
 receipt and attaches that receipt digest. This preserves bound phases recorded
 before the Wait caller starts.
 
+### Installer activity artifacts
+
+In the Release run's **Artifacts** list, select the last
+`windows-msi-activity-{run}-{attempt}-{target}-{sequence}.json` for the
+affected target. Sequence numbers order the available observations.
+`observed_utc` gives the runner's time for that snapshot.
+
+The diagnostic relay publishes an initial snapshot while the original request
+is pending. It samples for changes every five seconds, limits changed
+snapshots to one per 15 seconds, and publishes a heartbeat about once a
+minute while the observed state stays the same. It can observe for up to
+20 minutes beyond the original diagnostic deadline, subject to runner
+lifetime. The installer, receipt wait and job retain their original limits.
+Each target is bounded to 224 immutable activity artifacts of at most 16 KiB
+and each upload has a 20-second allowance. The artifacts are retained for seven days.
+
+The snapshots include the active installer phases, the last 32 admitted
+journal events, and the states of the original worker, supervisor and Wait
+receipts. If the original MSI operation has a verbose log, the snapshot
+includes its byte count, recent known actions and numeric returns from the
+bounded log tail. File paths and free-form log messages remain in the runner.
+The publisher can report a bounded status when a read stalls or a snapshot
+exceeds the byte limit. Use the activity timeline to locate the last
+verified operation. Native package admission still requires the separate
+terminal receipts and verification.
 Both native Windows detached controls in Release run 46471120720 passed the
 seven relay tests. An isolated TLS fixture also exercised the pinned artifact
 client's create, direct upload and finalize operations for both target labels.

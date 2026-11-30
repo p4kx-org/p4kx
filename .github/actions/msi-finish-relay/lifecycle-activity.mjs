@@ -1,0 +1,406 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-FileCopyrightText: 2026 the P4KX contributors
+
+import { createHash } from 'node:crypto';
+import { open, realpath } from 'node:fs/promises';
+import { join } from 'node:path';
+import process from 'node:process';
+
+import { MSI_LIFECYCLE_PHASES, readMsiEngineActivity } from './msi-engine-activity.mjs';
+
+const MAX_JOURNAL_BYTES = 1024 * 1024;
+const MAX_EVENT_BYTES = 1024;
+const MAX_EVENTS = 2048;
+const MAX_RECENT_EVENTS = 32;
+const MAX_RECEIPT_BYTES = 16 * 1024;
+const IDENTITY_FIELDS = ['revision', 'run', 'attempt', 'target'];
+const EVENT_FIELDS = ['schema', 'sequence', 'id', 'parent', 'phase', 'status', 'utc_ms', 'elapsed_ms', 'target', 'process_arch'];
+const TARGET_ARCH = new Map([
+  ['x86_64-pc-windows-msvc', 'X64'], ['aarch64-pc-windows-msvc', 'Arm64'],
+]);
+const PHASES = new Set([
+  'worker', 'source-binding', 'input-binding', 'raw-path-cases', 'foreign-edit-probe', 'final-cleanup',
+  'preamble/imports', 'preamble/guards', 'preamble/resolve-inputs', 'preamble/current-metadata',
+  'preamble/next-metadata', 'preamble/opposite-metadata', 'preamble/transport', 'preamble/helper-binding',
+  'preamble/current-embedded-helper', 'preamble/next-embedded-helper', 'preamble/fixture-create',
+  'preamble/original-path', 'preamble/original-raw', 'preamble/preconditions', 'preamble/historical-metadata',
+  'runtime/historical-upgrade', 'runtime/installed', 'runtime/repaired', 'runtime/rollback-restored',
+  'runtime/upgraded', 'runtime/native-replacement', 'runtime/installed/profile', 'runtime/installed/inventory',
+  'runtime/installed/cli', 'runtime/installed/mcp', 'runtime/installed/gui', 'runtime/installed/receipt',
+  ...MSI_LIFECYCLE_PHASES, 'restore/baseline',
+  'msiexec/pre-capture', 'msiexec/start', 'msiexec/wait', 'msiexec/post-capture',
+]);
+const FILES = {
+  observer_handle: ['observer/handle.json', 'native-msi-observer-handle'],
+  parent_start: ['observer/parent-start.json', 'native-msi-observer-parent-start'],
+  parent_result: ['observer/parent-result.json', 'native-msi-observer-parent-result'],
+  diagnostic_start: ['diagnostics/diagnostic-start.json', 'native-msi-diagnostic-start'],
+  diagnostic_result: ['diagnostics/diagnostic-result.json', 'native-msi-diagnostic-result'],
+  finish_launch: ['observer/finish-supervision/launch.json', 'native-msi-finish-supervisor-launch'],
+  finish_result: ['observer/finish-supervision/result.json', 'native-msi-finish-supervisor-result'],
+  wait_result: ['observer/finish-supervision/wait-result.json', 'native-msi-finish-receipt-wait'],
+  caller_start: ['observer/snapshots/09/caller-start.json', 'native-msi-finish-caller'],
+  caller_result: ['observer/snapshots/09/caller-result.json', 'native-msi-finish-return'],
+  observer_result: ['observer/observer-result.json', 'native-msi-observer-result'],
+};
+const SHA256 = /^[0-9a-f]{64}$/u;
+const UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,7})?(?:Z|\+00:00)$/u;
+const UNIX_EPOCH_TICKS = 621355968000000000n;
+const TICKS_PER_MILLISECOND = 10_000n;
+const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+
+function utc(value) {
+  if (typeof value !== 'string' || !UTC.test(value)) return NaN;
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) && new Date(parsed).toISOString().slice(0, 19) === value.slice(0, 19)
+    ? parsed : NaN;
+}
+
+function integer(value, minimum, maximum = Number.MAX_SAFE_INTEGER) {
+  return Number.isSafeInteger(value) && value >= minimum && value <= maximum;
+}
+
+function pid(value) {
+  return integer(value, 1, 0xffffffff);
+}
+
+function isObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isBoolean(value) {
+  return typeof value === 'boolean';
+}
+
+function isDigest(value) {
+  return typeof value === 'string' && SHA256.test(value);
+}
+
+function failureStatus(error) {
+  return error.code === 'ENOENT' ? 'missing' : 'unreadable';
+}
+
+function samePath(actual, expected) {
+  return process.platform === 'win32' ? actual.toLowerCase() === expected.toLowerCase() : actual === expected;
+}
+
+async function boundedFile(path, maximum, journal = false) {
+  let file;
+  try {
+    if (!samePath(await realpath(path), path)) return { status: 'invalid' };
+    file = await open(path, 'r');
+    const info = await file.stat();
+    if (!info.isFile()) return { status: 'invalid' };
+    if (info.size > maximum) return { status: 'bounded' };
+    const bytes = Buffer.alloc(info.size);
+    for (let offset = 0; offset < bytes.length;) {
+      const { bytesRead } = await file.read(bytes, offset, bytes.length - offset, offset);
+      if (bytesRead === 0) return { status: 'unreadable' };
+      offset += bytesRead;
+    }
+    const end = (await file.stat()).size;
+    if (end > maximum) return { status: 'bounded' };
+    if (end < info.size || (!journal && end !== info.size)) return { status: 'unreadable' };
+    return { status: 'read', bytes };
+  } catch (error) {
+    return { status: failureStatus(error) };
+  } finally {
+    await file?.close().catch(() => {});
+  }
+}
+
+function parseJson(bytes, reviver) {
+  try {
+    const value = JSON.parse(decoder.decode(bytes), reviver);
+    return isObject(value) ? value : null;
+  } catch (error) {
+    if (error instanceof SyntaxError || error instanceof RangeError ||
+        error.code === 'ERR_ENCODING_INVALID_ENCODED_DATA') return null;
+    throw error;
+  }
+}
+
+function readTicks(key, value, context) {
+  if (key.endsWith('_utc_ticks') && typeof value === 'number' && /^[1-9]\d{0,18}$/u.test(context.source)) {
+    return BigInt(context.source);
+  }
+  return value;
+}
+
+async function readReceipt(base, [relative, role]) {
+  const { status, bytes } = await boundedFile(join(base, ...relative.split('/')), MAX_RECEIPT_BYTES);
+  if (status !== 'read') return { status };
+  const value = parseJson(bytes, readTicks);
+  if (value?.schema !== 1 || value.role !== role ||
+      (role !== FILES.observer_handle[1] && value.mutation_authority !== false)) return { status: 'invalid' };
+  return { status: 'read', value, digest: createHash('sha256').update(bytes).digest('hex') };
+}
+
+function assess(receipt, validate, project = () => ({})) {
+  if (receipt.status !== 'read') return receipt;
+  const status = validate(receipt.value);
+  return status === 'observed' ? { status, ...project(receipt.value) } : { status };
+}
+
+function binding(valid, bound) {
+  return valid ? (bound ? 'observed' : 'unbound') : 'invalid';
+}
+
+function matchesIdentity(value, identity) {
+  return IDENTITY_FIELDS.every((field) => value[field] === identity[field]);
+}
+
+function observedTime(value, since, now) {
+  const time = utc(value);
+  return time >= since && time <= now;
+}
+
+function startedInWindow(ticks, request, now) {
+  return !!request && typeof ticks === 'bigint' &&
+    ticks >= UNIX_EPOCH_TICKS + BigInt(request.prepared) * TICKS_PER_MILLISECOND &&
+    ticks < UNIX_EPOCH_TICKS + BigInt(now + 1) * TICKS_PER_MILLISECOND;
+}
+
+function sameProcess(value, launch, prefix = '') {
+  return launch && value[prefix + 'pid'] === launch[prefix + 'pid'] &&
+    value[prefix + 'started_utc_ticks'] === launch[prefix + 'started_utc_ticks'];
+}
+
+function workerObservation(worker) {
+  if (!isObject(worker) || worker.signal_contract !== 'direct-process-only' ||
+      !isBoolean(worker.started) || !isBoolean(worker.timed_out)) return null;
+  const { started, timed_out } = worker;
+  if (!started) return { started, timed_out };
+  if (!pid(worker.pid) || !isBoolean(worker.exited) ||
+      (worker.exited && !integer(worker.exit_code, -0x80000000, 0xffffffff))) return null;
+  return {
+    started, timed_out, pid: worker.pid, exited: worker.exited,
+    exit_code: worker.exited ? worker.exit_code : null,
+  };
+}
+
+function summarizeJournal(original, start, identity, request, now) {
+  const empty = {
+    events: 0, active: [], recent: [], last_event: null, terminal: null, trailing_incomplete: false, process_arch: null,
+  };
+  if (original.status !== 'read') return { status: original.status, ...empty };
+  if (!start) return { status: 'unbound', ...empty };
+  const { bytes } = original;
+  const active = [];
+  const recent = [];
+  let latestId = 0;
+  let last = null;
+  let latestLifecyclePhase = null;
+  let terminal = null;
+  let events = 0;
+  let offset = 0;
+  const earliest = Math.max(request.prepared, utc(start.worker_deadline_utc) - start.budget_ms);
+
+  for (let end = bytes.indexOf(10, offset); end !== -1; end = bytes.indexOf(10, offset)) {
+    if (events === MAX_EVENTS || end - offset + 1 > MAX_EVENT_BYTES) return { status: 'bounded', ...empty };
+    const event = parseJson(bytes.subarray(offset, end));
+    if (!validEvent(event, events, last, earliest, now, identity.target, start.process_arch) || terminal) {
+      return { status: 'invalid', ...empty };
+    }
+    const { id, parent, phase, status } = event;
+    if (status === 'begin') {
+      if (id <= latestId || parent !== (active.at(-1)?.id ?? 0) ||
+          (events === 0 ? phase !== 'worker' : phase === 'worker')) return { status: 'invalid', ...empty };
+      latestId = id;
+      active.push(event);
+      if (phase.startsWith('lifecycle/')) latestLifecyclePhase = phase;
+    } else {
+      const index = active.findIndex((entry) => entry.id === id);
+      if (index === -1 || active[index].phase !== phase || active[index].parent !== parent ||
+          (status === 'end' && index !== active.length - 1)) return { status: 'invalid', ...empty };
+      active.splice(index, 1);
+      if (phase === 'worker') terminal = status;
+    }
+    events++;
+    last = event;
+    recent.push(projectEvent(event));
+    if (recent.length > MAX_RECENT_EVENTS) recent.shift();
+    offset = end + 1;
+  }
+
+  if (bytes.length - offset >= MAX_EVENT_BYTES || (events === MAX_EVENTS && offset < bytes.length)) {
+    return { status: 'bounded', ...empty };
+  }
+  return {
+    status: 'observed', events, active: [...new Set(active.map((entry) => entry.phase))],
+    recent, last_event: recent.at(-1) ?? null,
+    terminal, trailing_incomplete: offset < bytes.length, process_arch: start.process_arch,
+    currentLifecyclePhase: active.findLast((event) => event.phase.startsWith('lifecycle/'))?.phase ?? latestLifecyclePhase,
+  };
+}
+
+function projectEvent({ sequence, id, parent, phase, status, utc_ms, elapsed_ms }) {
+  return { sequence, id, parent, phase, status, utc_ms, elapsed_ms };
+}
+
+function validEvent(value, events, last, earliest, now, target, arch) {
+  return value && Object.keys(value).length === EVENT_FIELDS.length &&
+    EVENT_FIELDS.every((key) => Object.hasOwn(value, key)) &&
+    value.schema === 1 && value.sequence === events + 1 &&
+    integer(value.id, 1, MAX_EVENTS) && integer(value.parent, 0, MAX_EVENTS) &&
+    PHASES.has(value.phase) && ['begin', 'end', 'error'].includes(value.status) &&
+    integer(value.utc_ms, Math.max(earliest, last?.utc_ms ?? 0), now) &&
+    integer(value.elapsed_ms, last?.elapsed_ms ?? 0) &&
+    value.target === target && value.process_arch === arch;
+}
+
+function parentReceipts(original, request, now) {
+  const handle = assess(original.observer_handle, (value) => binding(
+    pid(value.pid) && typeof value.started_utc_ticks === 'bigint' && isDigest(value.request_sha256),
+    value.request_sha256 === request?.digest && startedInWindow(value.started_utc_ticks, request, now),
+  ), (value) => ({ pid: value.pid }));
+  const owned = handle.status === 'observed' ? original.observer_handle.value : null;
+  const validateParent = (value) => binding(
+    pid(value.pid) && typeof value.started_utc_ticks === 'bigint' &&
+      isDigest(value.request_sha256) && isDigest(value.tracking_sha256) &&
+      value.mode === 'Lifecycle' && value.completed_success === false && value.native_completion_unproven === true,
+    sameProcess(value, owned) && value.request_sha256 === request?.digest &&
+      value.tracking_sha256 === request?.parsed?.tracking_sha256,
+  );
+  const start = assess(original.parent_start, validateParent, (value) => ({ pid: value.pid }));
+  const returned = assess(original.parent_result, (value) => {
+    if (!isBoolean(value.invocation_succeeded) || !Number.isFinite(utc(value.returned_utc))) return 'invalid';
+    const status = validateParent(value);
+    if (status !== 'observed') return status;
+    return binding(true, observedTime(value.returned_utc, request.prepared, now));
+  }, (value) => ({ invocation_succeeded: value.invocation_succeeded, returned_utc: value.returned_utc }));
+  return { observer_handle: handle, parent_start: start, parent_result: returned };
+}
+
+function diagnosticReceipts(original, parent, identity, request, now) {
+  const start = assess(original.diagnostic_start, (value) => {
+    const workerDeadline = utc(value.worker_deadline_utc);
+    const deadline = utc(value.deadline_utc);
+    return binding(
+      pid(value.parent_pid) && value.worker_script === 'check-msi.ps1' && isDigest(value.worker_sha256) &&
+        value.completed_success === false && value.native_completion_unproven === true &&
+        TARGET_ARCH.get(identity.target) === value.process_arch && integer(value.budget_ms, 1, 600_000) &&
+        workerDeadline <= deadline,
+      parent.parent_start.status === 'observed' && value.parent_pid === parent.parent_start.pid &&
+        matchesIdentity(value, identity) && value.deadline_utc === request?.parsed?.deadline_utc &&
+        value.worker_script === request?.parsed?.script && value.worker_sha256 === request?.parsed?.script_sha256 &&
+        workerDeadline - value.budget_ms >= request.prepared && workerDeadline - value.budget_ms <= now,
+    );
+  }, (value) => ({
+    process_arch: value.process_arch, parent_pid: value.parent_pid, worker_deadline_utc: value.worker_deadline_utc,
+  }));
+  const owned = start.status === 'observed' ? original.diagnostic_start.value : null;
+  const result = assess(original.diagnostic_result, (value) => binding(
+    integer(value.elapsed_ms, 0) && isBoolean(value.completed_success) &&
+      value.native_completion_unproven === !value.completed_success &&
+      isBoolean(value.worker_result_returned) && isBoolean(value.journal_invalid),
+    !!owned && matchesIdentity(value, identity) && value.deadline_utc === owned.deadline_utc &&
+      value.worker_deadline_utc === owned.worker_deadline_utc && value.budget_ms === owned.budget_ms,
+  ), (value) => ({
+    reported_success: value.completed_success, worker_returned: value.worker_result_returned,
+    journal_invalid: value.journal_invalid, elapsed_ms: value.elapsed_ms, worker: workerObservation(value.worker),
+  }));
+  return { diagnostic_start: start, diagnostic_result: result };
+}
+
+function finishReceipts(original, identity, request, now) {
+  const launch = assess(original.finish_launch, (value) => {
+    const cutoff = utc(value.cutoff_utc);
+    const collectionCutoff = utc(value.collection_cutoff_utc);
+    return binding(
+      pid(value.supervisor_pid) && typeof value.supervisor_started_utc_ticks === 'bigint' &&
+        isDigest(value.request_sha256) && collectionCutoff - cutoff === 3000,
+      value.request_sha256 === request?.digest && startedInWindow(value.supervisor_started_utc_ticks, request, now) &&
+        Number.isFinite(cutoff) &&
+        value.supervisor_started_utc_ticks < UNIX_EPOCH_TICKS + BigInt(cutoff) * TICKS_PER_MILLISECOND &&
+        cutoff === utc(request.parsed?.observer_deadline_utc) + 55_000,
+    );
+  }, (value) => ({
+    supervisor_pid: value.supervisor_pid, cutoff_utc: value.cutoff_utc, collection_cutoff_utc: value.collection_cutoff_utc,
+  }));
+  const owned = launch.status === 'observed' ? original.finish_launch.value : null;
+  const supervisor = (value) => value.request_sha256 === request?.digest && sameProcess(value, owned, 'supervisor_');
+  const result = assess(original.finish_result, (value) => binding(
+    (value.caller_pid === null || pid(value.caller_pid)) && isBoolean(value.caller_exited) &&
+      (value.caller_exited ? integer(value.caller_exit_code, -0x80000000, 0xffffffff) : value.caller_exit_code === null) &&
+      (value.observed_exit_utc === null || Number.isFinite(utc(value.observed_exit_utc))) &&
+      (value.caller_result_sha256 === null || isDigest(value.caller_result_sha256)) && isBoolean(value.timed_out),
+    supervisor(value) && (value.observed_exit_utc === null || observedTime(value.observed_exit_utc, request.prepared, now)),
+  ), (value) => ({
+    caller_pid: value.caller_pid, caller_exited: value.caller_exited, caller_exit_code: value.caller_exit_code,
+    observed_exit_utc: value.observed_exit_utc, timed_out: value.timed_out,
+  }));
+  const wait = assess(original.wait_result, (value) => binding(
+    (value.result_sha256 === null || isDigest(value.result_sha256)) && isDigest(value.launch_sha256) &&
+      Number.isFinite(utc(value.observed_utc)),
+    supervisor(value) && value.launch_sha256 === original.finish_launch.digest &&
+      value.deadline_utc === owned.collection_cutoff_utc && observedTime(value.observed_utc, request.prepared, now) &&
+      (value.result_sha256 === null || utc(value.observed_utc) <= utc(value.deadline_utc)),
+  ), (value) => ({
+    observed_utc: value.observed_utc, within_deadline: utc(value.observed_utc) <= utc(value.deadline_utc),
+    result_seen: value.result_sha256 !== null,
+    result_digest_matches: value.result_sha256 && result.status === 'observed'
+      ? value.result_sha256 === original.finish_result.digest : null,
+  }));
+
+  const validateCaller = (value) => binding(
+    value.sequence === 9 && Number.isFinite(utc(value.started_utc)) &&
+      value.binding_unproven === true && value.completed_success === false && value.native_completion_unproven === true,
+    !!request && matchesIdentity(value, identity) && value.deadline_utc === request.parsed?.deadline_utc &&
+      observedTime(value.started_utc, request.prepared, now) &&
+      (owned === null || utc(value.started_utc) <= utc(owned.cutoff_utc)),
+  );
+  const callerStart = assess(original.caller_start, validateCaller, (value) => ({ started_utc: value.started_utc }));
+  const caller = assess(original.caller_result, (value) => {
+    if (!integer(value.elapsed_ms, 0) || !isBoolean(value.finish_returned)) return 'invalid';
+    const status = validateCaller(value);
+    if (status !== 'observed') return status;
+    const supervisorDigest = result.status === 'observed' ? original.finish_result.value.caller_result_sha256 : null;
+    return binding(true, callerStart.status === 'observed' && value.started_utc === callerStart.started_utc &&
+      (supervisorDigest === null || supervisorDigest === original.caller_result.digest));
+  }, (value) => ({
+    finish_returned: value.finish_returned, elapsed_ms: value.elapsed_ms, worker: workerObservation(value.worker),
+  }));
+  const observer = assess(original.observer_result, (value) => binding(
+    value.mode === 'Lifecycle' && isBoolean(value.completed_success) && value.control_passed === false &&
+      value.native_completion_unproven === !value.completed_success && isDigest(value.request_sha256),
+    matchesIdentity(value, identity) && value.request_sha256 === request?.digest,
+  ), (value) => ({ reported_success: value.completed_success }));
+  return {
+    finish_launch: launch, finish_result: result, wait_result: wait,
+    caller_start: callerStart, caller_result: caller, observer_result: observer,
+  };
+}
+
+/** Reads bounded progress evidence from the original installer lifecycle. */
+export async function readLifecycleActivity(task, identity, request) {
+  let base;
+  try {
+    base = join(await realpath(task), 'installer-check');
+  } catch (error) {
+    const status = failureStatus(error);
+    if (status === 'missing') return null;
+    return {
+      journal: summarizeJournal({ status }),
+      receipts: Object.fromEntries(Object.keys(FILES).map((name) => [name, { status }])),
+      engine: null,
+    };
+  }
+  const [original, journal] = await Promise.all([
+    Promise.all(Object.entries(FILES).map(async ([name, file]) => [name, await readReceipt(base, file)])),
+    boundedFile(join(base, 'diagnostics', 'phase-journal.jsonl'), MAX_JOURNAL_BYTES, true),
+  ]);
+  if (journal.status === 'missing' && original.every(([, receipt]) => receipt.status === 'missing')) return null;
+  const originals = Object.fromEntries(original);
+  const now = Date.now();
+  const parent = parentReceipts(originals, request, now);
+  const diagnostic = diagnosticReceipts(originals, parent, identity, request, now);
+  const finish = finishReceipts(originals, identity, request, now);
+  const start = diagnostic.diagnostic_start.status === 'observed' ? originals.diagnostic_start.value : null;
+  const { currentLifecyclePhase, ...summary } = summarizeJournal(journal, start, identity, request, now);
+  return {
+    journal: summary,
+    receipts: { ...parent, ...diagnostic, ...finish },
+    engine: currentLifecyclePhase ? await readMsiEngineActivity(task, currentLifecyclePhase) : null,
+  };
+}

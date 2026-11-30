@@ -4,10 +4,9 @@ function Open-P4kxMsiFinishStamps {
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$Observer)
 
-    $directory = Join-Path $Observer 'finish-stamps'
-    if (-not [IO.Directory]::Exists($directory)) { return }
+    $request = Join-Path $Observer 'request.json'
+    if (-not [IO.File]::Exists($request)) { return }
     try {
-        $request = Join-Path $Observer 'request.json'
         $original = Read-P4kxDetachedReceipt $request
         if ($original.schema -ne 1 -or $original.role -cne 'native-msi-observer-request' -or
             $original.mode -cne 'Lifecycle' -or $original.revision -cne $env:GITHUB_SHA -or
@@ -15,6 +14,8 @@ function Open-P4kxMsiFinishStamps {
             $original.target -cne $env:P4KX_TARGET) {
             throw 'Finish stamps require the original native MSI request.'
         }
+        $directory = Join-Path $Observer 'finish-stamps'
+        $null = [IO.Directory]::CreateDirectory($directory)
         return @{
             directory=$directory; launch_sha256=$null; collection_cutoff_utc=$null;
             binding=@{

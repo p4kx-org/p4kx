@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { access, mkdir, mkdtemp, readFile, rm, rmdir, stat, unlink, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, rm, rmdir, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import process from 'node:process';
 import test from 'node:test';
@@ -424,8 +424,12 @@ test('supervisor progress needs a launch with an exact native process identity',
 
 test('the detached relay continues after its launcher returns', async (context) => {
   const source = await fixture(context);
-  const stampDirectory = join(source.task, 'installer-check', 'observer', 'finish-stamps');
-  await rmdir(stampDirectory);
+  const observer = join(source.task, 'installer-check', 'observer');
+  await unlink(source.launchPath);
+  await unlink(join(observer, 'request.json'));
+  await rmdir(dirname(source.launchPath));
+  await rmdir(join(observer, 'finish-stamps'));
+  await rmdir(observer);
   const acknowledgment = join(source.task, 'launcher-returned');
   const childProof = join(source.task, 'child-proof');
   const module = [
@@ -452,7 +456,7 @@ test('the detached relay continues after its launcher returns', async (context) 
       RUNNER_TRACKING_ID: 'synthetic-finish-relay-fixture',
     },
   });
-  assert.ok((await stat(stampDirectory)).isDirectory());
+  await assert.rejects(access(observer), { code: 'ENOENT' });
   await writeFile(acknowledgment, 'returned');
   for (let count = 0; count < 100; count++) {
     if (await access(childProof).then(() => true, () => false)) break;

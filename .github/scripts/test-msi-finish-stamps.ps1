@@ -12,16 +12,16 @@ try {
         $previous[$key] = [Environment]::GetEnvironmentVariable($key)
         [Environment]::SetEnvironmentVariable($key, $environment[$key])
     }
-    if (Open-P4kxMsiFinishStamps $Directory) { throw 'Without the optional relay no stamp writer opens.' }
+    if (Open-P4kxMsiFinishStamps $Directory) { throw 'A stamp writer requires the original request.' }
     $stampDir = Join-Path $Directory 'finish-stamps'
-    $null = New-Item -Path $stampDir -ItemType Directory
+    $null = [IO.Directory]::CreateDirectory($Directory)
     $request = Join-Path $Directory 'request.json'
     Write-P4kxDetachedReceipt $request @{
         schema=1; role='native-msi-observer-request'; mode='Lifecycle'; revision=$env:GITHUB_SHA;
         run=$env:GITHUB_RUN_ID; attempt=$env:GITHUB_RUN_ATTEMPT; target=$env:P4KX_TARGET
     }
     $context = Open-P4kxMsiFinishStamps $Directory
-    if ($null -eq $context) { throw 'Expected a bound stamp writer.' }
+    if ($null -eq $context -or -not [IO.Directory]::Exists($stampDir)) { throw 'The verified request must create its stamp directory.' }
     Write-P4kxMsiFinishStamp $context 1 launch enter
     $first = Join-Path $stampDir '01.json'
     $before = Get-P4kxDetachedReceiptDigest $first

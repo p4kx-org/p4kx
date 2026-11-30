@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 import { spawn } from 'node:child_process';
-import { mkdir, stat } from 'node:fs/promises';
+import { stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import process from 'node:process';
 
@@ -24,12 +24,11 @@ async function start() {
     relay.once('spawn', resolve);
   });
   relay.unref();
-  await mkdir(resolve(task, 'installer-check', 'observer', 'finish-stamps'));
 }
 
 try {
   await start();
 } catch {
-  console.error('Could not start the optional native MSI Finish evidence relay.');
+  console.error('Could not start the optional native MSI diagnostic relay.');
   process.exitCode = 1;
 }
