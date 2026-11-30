@@ -577,6 +577,16 @@ reconstructed against 1,033 physical Ship Records. The offline check took
 The old equipment witness reached the paint comparison after checking the
 physical Item and Ship rows and manufacturer links. One canonical paint
 lists nine compatible Ships and the corresponding reduced row lists zero.
-The current ATLS paint change needs a fresh same-Build readback. The scoped
-Store result covers this frame pair. SDK and end-to-end comparisons remain
-open for the updated producer.
+A targeted recheck on LIVE 13220821 used the signed test revision
+`a1b8a0b4f`. The SDK query and the actual reduced Item and Paint stage
+matched the same ordered nine physical Ship identities from the retained
+complete Catalog. Separate processes ran with the unoptimized Rust test
+profile. The SDK took 69.077 seconds and peaked at 1,091,829,760 bytes of
+private commit. The reduced stage took 533.600 seconds and its two-process
+job peaked at 3,313,569,792 bytes of commit. The observer initially
+required one process in that stage. Its captured test result and job peak
+verified the scoped comparison after reviewing the recorded process count.
+
+The scoped Store and Paint results cover the retained inputs. The updated
+complete reduced export and end-to-end SDK comparison still require
+verification.
