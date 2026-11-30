@@ -1294,7 +1294,15 @@ each target, a request-pending snapshot preceded the synthetic installer
 trace. The second snapshot arrived 3.208 seconds after the test's native
 cutoff and retained the active `msiexec/wait` and `InstallFinalize` action.
 The service retained the same bytes after both owned relay processes stopped.
-The hosted native jobs supply the remaining production transport evidence.
+Release run `46528081267` verified the upload from both native Windows
+package consumers. The downloaded startup snapshots match the hosted artifact
+digests and identify PR #1117 merge `f80e9a92d`, attempt 1 and their native
+CPU. The second snapshot on each runner recorded the active relay while the
+original MSI request was still pending. Native package acceptance requires
+subsequent lifecycle and terminal receipts.
+[AMD64 startup snapshot](https://github.com/p4kx-org/p4kx/actions/runs/46528081267/artifacts/15434760171) ·
+[ARM64 startup snapshot](https://github.com/p4kx-org/p4kx/actions/runs/46528081267/artifacts/15434235572)
+
 Both native Windows detached controls in Release run 46471120720 passed the
 seven relay tests. An isolated TLS fixture also exercised the pinned artifact
 client's create, direct upload and finalize operations for both target labels.
