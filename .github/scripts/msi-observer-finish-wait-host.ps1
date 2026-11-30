@@ -20,7 +20,7 @@ function Invoke-P4kxMsiHostedFinishWait {
     Write-P4kxMsiFinishWaitNotice context-binding end -Hosted
 
     $progress = @{Directory=$context.directory; RequestDigest=$context.digest; FileOnly=$true}
-    if ($PSBoundParameters.ContainsKey('LaunchDigest')) { $progress.LaunchDigest = $LaunchDigest }
+    if ($PSBoundParameters.ContainsKey('LaunchDigest') -and $LaunchDigest -cmatch '\A[0-9a-f]{64}\z') { $progress.LaunchDigest = $LaunchDigest }
     Write-P4kxMsiObserverProgress finishWaitBinding begin @progress
     Write-P4kxMsiFinishWaitNotice launch-read begin -Hosted
     $launchParameters = @{Context=$context}

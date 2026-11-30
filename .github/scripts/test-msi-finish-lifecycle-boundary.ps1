@@ -210,7 +210,7 @@ function Assert-P4kxHostedFinishWait($Fixture) {
         foreach ($status in 'begin','end') {
             $progress = Read-P4kxDetachedReceipt (Join-Path $diagnostics "$stage-$status.json")
             if ($progress.stage -cne $stage -or $progress.status -cne $status -or
-                $progress.request_sha256 -cne $Fixture.digest -or $progress.native_completion_unproven -ne $true -or
+                $progress.request_sha256 -cne $Fixture.digest -or $progress.launch_sha256 -cne $launchDigest -or $progress.native_completion_unproven -ne $true -or
                 $progress.completed_success -ne $false -or $progress.mutation_authority -ne $false) {
                 throw 'Hosted Finish lost durable stage and request evidence.'
             }
@@ -230,6 +230,7 @@ function Assert-P4kxDirectFinishLaunchRefused([string]$Root, [string]$ForeignDig
     foreach ($case in @(
         @{name='Bound';suffix='different';digest=('f' * 64);message='Finish launch bytes differ from the original supervisor launch stage.'},
         @{name='Bound';suffix='missing';digest='';message='Finish launch bytes differ from the original supervisor launch stage.'},
+        @{name='Bound';suffix='malformed';digest='invalid';message='Finish launch bytes differ from the original supervisor launch stage.'},
         @{name='Foreign';suffix='foreign';message='Finish supervisor launch differs from the original observer.'}
     )) {
         $fixture = New-P4kxFinishLifecycleFixture (Join-Path $scope $case.suffix) $case.name -ForeignDigest $ForeignDigest
