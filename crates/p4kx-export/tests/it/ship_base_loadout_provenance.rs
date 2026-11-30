@@ -12,6 +12,8 @@ use super::{TestResult, by_id, references};
 
 #[path = "ship_base_loadout_route.rs"]
 mod route;
+#[path = "ship_base_loadout_supplier.rs"]
+mod supplier;
 
 type Uses<'a> = BTreeMap<&'a str, &'a Value>;
 
@@ -27,7 +29,8 @@ pub(super) fn verify_loadout_origins(
     verify_unresolved(row, &uses, &original)?;
     verify_port_default(row, &uses, &original)?;
     verify_xml_origins(rows, &uses)?;
-    route::verify(rows, &uses, forge)
+    route::verify(rows, &uses, forge)?;
+    supplier::verify(rows, &uses, forge)
 }
 
 struct OriginalLoadout {

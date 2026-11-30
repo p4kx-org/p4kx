@@ -70,7 +70,7 @@ impl ClassXmlSelection {
         self.original.is_same_operation(original)
     }
 
-    pub(super) fn paths(&self) -> &[AuthoredEntryPath] {
+    pub(crate) fn paths(&self) -> &[AuthoredEntryPath] {
         &self.paths
     }
 }

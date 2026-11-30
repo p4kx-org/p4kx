@@ -59,6 +59,9 @@ GUID and class name. A resolved name retains the selected Record header. A faile
 retains available selectors for its null result, including any observed XML Include chain. An
 emitted `dockedVehicle` retains the selected Entity's `AttachDef.Type` input. Unobserved precedence
 decisions leave these contributor sets incomplete.
+When the selected supplier is bound, `suppliedBy.file` retains the original Record path or
+XML request. The `kind` and `field` origins retain the selected declaration, including available
+XML Include selectors.
 Each entry has `containsEncryptedSource`, `sourceSetComplete` and exact `sourceUsesRefs`.
 The new `playability` cell carries its own state and origin. `vehicleKindState` distinguishes
 a proved omission from unavailable original evidence while `vehicleKind` keeps its nullable

@@ -40,6 +40,8 @@ mod port_type_attributes;
 mod root_index;
 #[path = "loadout_ledger/standalone_placement.rs"]
 mod standalone_placement;
+#[path = "loadout_ledger/supplier_origins.rs"]
+mod supplier_origins;
 #[path = "loadout_ledger/typed.rs"]
 mod typed;
 #[path = "loadout_ledger/vehicle_capture.rs"]

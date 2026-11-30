@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use p4kx_assembly::LoadoutFileObservation;
 use p4kx_extraction::{InputScope, SourceInput, SourceUse, SourceUseRole, SourceValue};
 
 use super::OriginalDatum;
@@ -17,7 +18,7 @@ pub(super) struct AuthoredEntryText {
     frame: Arc<EntryFrame>,
     text: HealthText,
     inputs: Arc<[EntrySelectionUse]>,
-    xml_operation: Option<p4kx_assembly::LoadoutFileObservation>,
+    xml_operation: Option<LoadoutFileObservation>,
 }
 
 #[derive(Clone, Copy)]
@@ -49,15 +50,16 @@ impl AuthoredEntryText {
         })
     }
 
-    pub(super) fn with_xml_operation(
-        mut self,
-        operation: &p4kx_assembly::LoadoutFileObservation,
-    ) -> Self {
+    pub(super) fn with_xml_operation(mut self, operation: &LoadoutFileObservation) -> Self {
         self.xml_operation = Some(operation.clone());
         self
     }
 
-    pub(super) fn is_from_xml(&self, operation: &p4kx_assembly::LoadoutFileObservation) -> bool {
+    pub(super) const fn xml_operation(&self) -> Option<&LoadoutFileObservation> {
+        self.xml_operation.as_ref()
+    }
+
+    pub(super) fn is_from_xml(&self, operation: &LoadoutFileObservation) -> bool {
         self.xml_operation
             .as_ref()
             .is_some_and(|original| original.is_same_operation(operation))

@@ -85,7 +85,14 @@ impl ShipBaseEvidence {
                 ("className", Some(origin.class_name)),
                 ("dockedVehicle", origin.docked_vehicle),
             ];
-            for (field, origin) in fields {
+            let supplier = origin.supplied_by.into_iter().flat_map(|source| {
+                [
+                    ("suppliedBy/file", Some(source.file)),
+                    ("suppliedBy/kind", Some(source.declaration.clone())),
+                    ("suppliedBy/field", Some(source.declaration)),
+                ]
+            });
+            for (field, origin) in fields.into_iter().chain(supplier) {
                 if let Some(origin) = origin {
                     let path = FieldPath::parse(&format!("/loadout/{index}/{field}"))?;
                     self.field_origins.insert(path, origin)?;

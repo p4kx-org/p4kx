@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use p4kx_assembly::LoadoutFileObservation;
 use p4kx_extraction::SourceUse;
 
 use super::OriginalDatum;
@@ -32,14 +33,15 @@ impl AuthoredEntryPath {
     pub(super) const fn from_text(inner: AuthoredEntryText) -> Self {
         Self { inner }
     }
-    pub(super) fn with_xml_operation(
-        mut self,
-        operation: &p4kx_assembly::LoadoutFileObservation,
-    ) -> Self {
+    pub(super) fn with_xml_operation(mut self, operation: &LoadoutFileObservation) -> Self {
         self.inner = self.inner.with_xml_operation(operation);
         self
     }
-    pub(crate) fn is_from_xml(&self, operation: &p4kx_assembly::LoadoutFileObservation) -> bool {
+    pub(crate) const fn xml_operation(&self) -> Option<&LoadoutFileObservation> {
+        self.inner.xml_operation()
+    }
+
+    pub(crate) fn is_from_xml(&self, operation: &LoadoutFileObservation) -> bool {
         self.inner.is_from_xml(operation)
     }
     pub(crate) fn is_same_recipe(&self, other: &Self) -> bool {
