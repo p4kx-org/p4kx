@@ -42,7 +42,12 @@ jobs:
         with:
           cache-key: test
           target: ${{ inputs.target }}
+          components: ${{ inputs.target == 'aarch64-apple-darwin' && 'rustfmt, clippy' || '' }}
           nextest: "true"
+      - name: Apple Silicon disk space before the native build
+        if: inputs.target == 'aarch64-apple-darwin'
+        shell: pwsh
+        run: df -h . $env:RUNNER_TEMP
       - name: Build all native applications
         shell: pwsh
         run: cargo build --locked --target $env:P4KX_TARGET -p p4kx -p p4kx-gui -p p4kx-mcp
@@ -81,6 +86,24 @@ jobs:
         with:
           partition: '1'
           partition-count: ${{ inputs.count }}
+      - name: Apple Silicon disk space before additional verification
+        if: inputs.target == 'aarch64-apple-darwin'
+        shell: pwsh
+        run: df -h . $env:RUNNER_TEMP
+      - name: Apple Silicon formatting, Clippy and repository checks
+        if: inputs.target == 'aarch64-apple-darwin'
+        uses: ./.github/actions/check-native-rust
+      - name: Doctests, which nextest does not run
+        if: inputs.target == 'aarch64-apple-darwin'
+        shell: pwsh
+        run: cargo test --workspace --target $env:P4KX_TARGET --locked --doc
+      - name: Apple Silicon schemas, concurrency and Blender fixtures
+        if: inputs.target == 'aarch64-apple-darwin'
+        uses: ./.github/actions/check-native-schemas
+      - name: Apple Silicon disk space after verification
+        if: always() && inputs.target == 'aarch64-apple-darwin'
+        shell: pwsh
+        run: df -h . $env:RUNNER_TEMP
 
   test:
     if: inputs.target != 'aarch64-apple-darwin'

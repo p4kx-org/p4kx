@@ -101,7 +101,7 @@ jobs:
     needs: platforms
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(needs.platforms.outputs.matrix) }}
+      matrix: ${{ fromJSON(needs.platforms.outputs.non-macos-matrix) }}
     uses: ./.github/workflows/tests.yml
     with:
       os: ${{ matrix.runner }}
@@ -166,34 +166,21 @@ jobs:
         if: runner.os == 'Linux'
         run: df -h /
 
-  apple-verification:
-    name: Native Apple Silicon lint, doctests and schemas
+  apple-tests:
+    name: Native tests (${{ matrix.target }})
     needs: platforms
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 90
-    env:
-      P4KX_TARGET: ${{ matrix.target }}
     strategy:
       matrix: ${{ fromJSON(needs.platforms.outputs.macos-matrix) }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-rust
-        with:
-          cache-key: native-verification
-          target: ${{ matrix.target }}
-          components: rustfmt, clippy
-          nextest: "true"
-      - uses: ./.github/actions/check-native-rust
-      - name: Doctests, which nextest does not run
-        shell: pwsh
-        run: cargo test --workspace --target $env:P4KX_TARGET --locked --doc
-      - uses: ./.github/actions/check-native-schemas
+    uses: ./.github/workflows/tests.yml
+    with:
+      os: ${{ matrix.runner }}
+      target: ${{ matrix.target }}
+      partitions: ${{ toJSON(matrix.partitions) }}
+      count: ${{ matrix.count }}
 
   blender-addon:
     name: Blender add-on (${{ matrix.target }})
-    needs: [platforms, focused, apple-verification]
+    needs: [platforms, focused, apple-tests]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     env:
@@ -285,7 +272,7 @@ jobs:
 
   check:
     name: Check (${{ matrix.os }})
-    needs: [platforms, lint, tests, doctests, focused, apple-verification, blender-addon, glb-validator]
+    needs: [platforms, lint, tests, doctests, focused, apple-tests, blender-addon, glb-validator]
     if: always()
     runs-on: ubuntu-latest
     strategy:
