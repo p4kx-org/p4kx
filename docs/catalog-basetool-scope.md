@@ -556,3 +556,12 @@ before accounting for the system and other applications.
 These measurements cover generation and the two size limits. The ordered
 content, source states, encryption markers and reference closure require
 the independent same-Build readback.
+
+The independent Cargo readback of these exact LIVE frames matched 1,033
+Loadouts and 1,033 Ship cargo fact rows in 82.647 seconds. Both frames
+have complete coverage and zero selected CargoGrid configurations and
+dependent placements. There were zero physical mounts to reconcile.
+The other readback matched 59 of the 67 expected collections, with four
+Cargo collections assigned to the independent witness and four equipment
+collections awaiting verification. One original paint lists nine compatible
+Ships and the reduced row names none. End-to-end comparison remains open.
