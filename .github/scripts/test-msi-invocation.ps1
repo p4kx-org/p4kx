@@ -22,7 +22,7 @@ try {
     }
     $log = Join-Path $root 'logs with spaces/installer.log'
     $start = New-P4kxMsiexecStartInfo -Arguments @('/i', $resolved) -Log $log
-    $expected = @('/i', $resolved, '/qn', '/norestart', '/l*v', $log)
+    $expected = @('/i', $resolved, '/qn', '/norestart', '/l*v!', $log)
     if ($start.FileName -cne 'msiexec.exe' -or $start.UseShellExecute -or -not $start.CreateNoWindow -or
         $start.WindowStyle -ne [Diagnostics.ProcessWindowStyle]::Hidden -or $start.ArgumentList.Count -ne $expected.Count) {
         throw 'MSI invocation lost its isolated quiet process contract.'

@@ -22,6 +22,6 @@ function New-P4kxMsiexecStartInfo {
     $start.UseShellExecute = $false
     $start.CreateNoWindow = $true
     $start.WindowStyle = [Diagnostics.ProcessWindowStyle]::Hidden
-    foreach ($argument in $Arguments + @('/qn', '/norestart', '/l*v', $Log)) { $start.ArgumentList.Add($argument) }
+    foreach ($argument in $Arguments + @('/qn', '/norestart', '/l*v!', $Log)) { $start.ArgumentList.Add($argument) }
     return $start
 }

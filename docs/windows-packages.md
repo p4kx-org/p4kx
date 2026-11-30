@@ -1278,9 +1278,11 @@ and each upload has a 20-second allowance. The artifacts are retained for seven 
 
 The snapshots include the active installer phases, the last 32 admitted
 journal events, and the states of the original worker, supervisor and Wait
-receipts. If the original MSI operation has a verbose log, the snapshot
-includes its byte count, recent known actions and numeric returns from the
-bounded log tail. File paths and free-form log messages remain in the runner.
+receipts. The native verification invokes Windows Installer with `/l*v!`
+so it flushes each log line as it is written. When the log is readable, the
+snapshot includes its byte count, recent known actions and numeric returns
+from the bounded tail. File paths and free-form log messages remain in the
+runner.
 The publisher can report a bounded status when a read stalls or a snapshot
 exceeds the byte limit. Use the activity timeline to locate the last
 verified operation. Native package admission still requires the separate
