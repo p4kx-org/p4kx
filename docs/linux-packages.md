@@ -460,6 +460,15 @@ The same merge passed the CI X11 and HiDPI Wayland frame checks on each CPU.
 [ARM64 CI receipt](https://github.com/p4kx-org/p4kx/actions/runs/45993359457/artifacts/15195779253)
 [Other CI stages](supported-platforms.md) have their own outcomes.
 
+On PR #1117 head 2745c65bd and tested merge b69111430413a2102276a08b251717b2ef27f7e3,
+both native consumers executed all four package formats at package version 0.4.2.
+Their logs record the launcher checks, software-rendered desktop frames and Documents portal
+grants. The uploaded payload IDs agree with the GitHub artifact metadata.
+[AMD64 job](https://github.com/p4kx-org/p4kx/actions/runs/46364674558/job/141678701229) ·
+[ARM64 job](https://github.com/p4kx-org/p4kx/actions/runs/46364674558/job/141678701203) ·
+[AMD64 payload](https://github.com/p4kx-org/p4kx/actions/runs/46364674558/artifacts/15353302451) ·
+[ARM64 payload](https://github.com/p4kx-org/p4kx/actions/runs/46364674558/artifacts/15353312460)
+
 The tagged v0.5.0 candidate requires its own hosted Linux package evidence on both CPUs.
 
 For a branch-only native Linux validation, dispatch the existing `release.yml` workflow with

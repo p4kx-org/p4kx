@@ -134,6 +134,19 @@ payload.
 [Current guest](https://github.com/p4kx-org/p4kx/actions/runs/45963862816/job/140407671622) ·
 [Assembled payload](https://github.com/p4kx-org/p4kx/actions/runs/45963862816/artifacts/15184537104)
 
+For PR #1117 head `2745c65bd` at merge revision
+`b69111430413a2102276a08b251717b2ef27f7e3`, the hosted producer verified
+the signed DMG on its first `hdiutil verify` call. The synthetic retry checks
+also passed. Both Apple Silicon guests mounted the image read-only, executed
+the relocated bundle and verified the exact add-on ZIP in Blender 5.2.4.
+The minimum guest ran macOS 26.7.2 (25G332) and the current guest ran macOS
+27.0.1 (26A434). Package assembly verified the paired receipts and uploaded
+the PR payload at package version `0.4.2`.
+[Producer](https://github.com/p4kx-org/p4kx/actions/runs/46364674558/job/141667702830) ·
+[Minimum guest](https://github.com/p4kx-org/p4kx/actions/runs/46364674558/job/141686407716) ·
+[Current guest](https://github.com/p4kx-org/p4kx/actions/runs/46364674558/job/141686407773) ·
+[Assembled payload](https://github.com/p4kx-org/p4kx/actions/runs/46364674558/artifacts/15353993957)
+
 ## References
 
 - [Shared native platform contract (ADR-0343)](adr/0343-one-native-platform-contract-and-target-bound-runtime-evidence.md)

@@ -1124,3 +1124,25 @@ the 45-minute job limit. GitHub kept the Wait step active in both job
 records past the original collection cutoff. Both raw log endpoints
 returned HTTP 404. Neither final native lifecycle receipt nor the
 executed-package artifacts were available.
+
+### Native Windows execution on 2745c65bd
+
+Release run 46364674558 tested merge
+`b69111430413a2102276a08b251717b2ef27f7e3`. Both native producers uploaded
+their MSI and portable ZIP inputs. The AMD64 execution job completed the
+original MSI lifecycle at journal sequence 200 after 85.327 seconds.
+Its verified final evidence ZIP contains the matching original request,
+Wait receipt, terminal checkpoint and observer result. The ZIP SHA-256 is
+`a40259f919adf9b9e2cdd3c38f4755965a1a899b5db2ae4ce2b71025bb4e4815`.
+The job then uploaded its executed package payload.
+[AMD64 job](https://github.com/p4kx-org/p4kx/actions/runs/46364674558/job/141685205792) ·
+[AMD64 final evidence](https://github.com/p4kx-org/p4kx/actions/runs/46364674558/artifacts/15354112477) ·
+[AMD64 executed payload](https://github.com/p4kx-org/p4kx/actions/runs/46364674558/artifacts/15353758875)
+
+The verified ARM64 pre-Wait evidence from the same run records the start of
+`runtime/repaired` at journal sequence 88, 16.774 seconds into the original
+worker. Its supervisor and parent were running at the observation. The
+original collection cutoff was 07:15:15.887 UTC on November 30. The ZIP
+SHA-256 is `96c0e5b365721cc7fd39012c3a08852d9a2dbeef337b09d951ffd693123d0c96`.
+[ARM64 job](https://github.com/p4kx-org/p4kx/actions/runs/46364674558/job/141685205802) ·
+[ARM64 pre-Wait evidence](https://github.com/p4kx-org/p4kx/actions/runs/46364674558/artifacts/15354232735)
