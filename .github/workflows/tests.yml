@@ -77,6 +77,7 @@ jobs:
         uses: ./.github/actions/test-native-archive
         env:
           WGPU_BACKEND: metal
+          INSTA_WORKSPACE_ROOT: ${{ github.workspace }}
         with:
           partition: '1'
           partition-count: ${{ inputs.count }}
@@ -104,6 +105,8 @@ jobs:
           name: nextest-archive-${{ inputs.target }}-${{ github.sha }}
       - name: Execute the native test partition
         uses: ./.github/actions/test-native-archive
+        env:
+          INSTA_WORKSPACE_ROOT: ${{ github.workspace }}
         with:
           partition: ${{ matrix.partition }}
           partition-count: ${{ inputs.count }}
