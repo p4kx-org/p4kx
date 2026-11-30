@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_extraction::{
-    FieldOrigin, FieldOrigins, FieldPath, SourceUseRef, SourceValueState, SourcedValue,
+    FieldOrigin, FieldOrigins, FieldPath, SourceUseRef, SourceUses, SourceValueState, SourcedValue,
 };
 use serde::Serialize;
 
@@ -28,6 +28,7 @@ impl ShipBaseEvidence {
         kind: &SourcedValue<VehicleKind>,
         playability: SourcedValue<Playability>,
         values: &ShipAggregateValues,
+        uses: &SourceUses,
     ) -> Result<Self, ShipBaseError> {
         if header.guid().value() != Some(&ship.guid)
             || header.class_name().value().copied() != Some(ship.class_name.as_str())
@@ -52,7 +53,7 @@ impl ShipBaseEvidence {
         ] {
             insert(&mut field_origins, path, origin)?;
         }
-        aggregate_origins(ship, values, &mut field_origins)?;
+        aggregate_origins(ship, values, uses, &mut field_origins)?;
         Ok(Self {
             record_index,
             vehicle_kind_state: kind.state(),
@@ -97,6 +98,7 @@ impl ShipBaseEvidence {
 fn aggregate_origins(
     ship: &ShipBase,
     values: &ShipAggregateValues,
+    uses: &SourceUses,
     fields: &mut FieldOrigins,
 ) -> Result<(), ShipBaseError> {
     let vehicle = &values.vehicle;
@@ -127,7 +129,19 @@ fn aggregate_origins(
         fields,
         "/cargo/gridsWithIssue",
         values.cargo.grids_with_issue().origin(),
-    )
+    )?;
+    for (index, mount) in values.cargo.mounts().iter().enumerate() {
+        let origin = uses.origin_with_origins(
+            [
+                mount.position().origin(),
+                mount.storage().origin(),
+                mount.capacity_scu().origin(),
+            ],
+            true,
+        )?;
+        insert(fields, &format!("/cargo/grids/{index}/scu"), &origin)?;
+    }
+    Ok(())
 }
 
 fn insert(

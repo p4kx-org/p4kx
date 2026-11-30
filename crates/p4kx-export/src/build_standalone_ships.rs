@@ -172,8 +172,14 @@ impl<'source> Reader<'_, 'source> {
         let kind = exosuit_kind
             .as_ref()
             .unwrap_or(&aggregates.vehicle.vehicle_kind);
-        let evidence =
-            ShipBaseEvidence::collect(&base, &inputs.header, kind, playability, &aggregates)?;
+        let evidence = ShipBaseEvidence::collect(
+            &base,
+            &inputs.header,
+            kind,
+            playability,
+            &aggregates,
+            &self.input.origins().uses,
+        )?;
         Ok(Ok((base, evidence)))
     }
 }

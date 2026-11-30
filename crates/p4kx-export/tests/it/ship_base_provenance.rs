@@ -4,8 +4,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::UNIX_EPOCH;
 
-use p4kx_export::{ShipBaseOptions, build_ship_base};
-use p4kx_extraction::Archive;
+use p4kx_export::ShipBaseOptions;
+use p4kx_extraction::{Archive, DataForge, DataForgeEntry, FieldPath};
 use serde_json::Value;
 
 use crate::ship_base_fixture::write_nested_vehicle_provenance_archive;
@@ -22,7 +22,10 @@ fn standalone_formats_keep_legacy_values_and_independent_exact_origins() -> Test
         .first()
         .ok_or("synthetic containing Entry")?;
     let inner = archive.open_container(container)?;
-    let built = build_ship_base(&inner, &ShipBaseOptions::new(UNIX_EPOCH))?;
+    let entry = DataForgeEntry::read(&inner)?;
+    let forge = entry.open()?;
+    let built =
+        p4kx_export::build_ship_base_from(&inner, &entry, &ShipBaseOptions::new(UNIX_EPOCH))?;
     let mut bytes = Vec::new();
     built.write_json(&mut bytes)?;
     let json: Value = serde_json::from_slice(&bytes)?;
@@ -65,10 +68,34 @@ fn standalone_formats_keep_legacy_values_and_independent_exact_origins() -> Test
         }
         verify_line(&line, &local, whole)?;
     }
-    verify_mixed(rows)
+    verify_mixed(rows, whole, &forge)
 }
 
-fn verify_mixed(rows: &[Value]) -> TestResult {
+#[test]
+fn encrypted_capacity_is_marked_when_mount_ancestry_is_incomplete() -> TestResult {
+    let built = crate::ship_base_fixture::build(None)?;
+    let (_, evidence) = built
+        .rows_with_evidence()
+        .find(|(ship, _)| ship.class_name == "ACME_Alpha")
+        .ok_or("vehicle with encrypted cargo inputs")?;
+    let address = FieldPath::parse("/cargo/grids/0/scu")?;
+    let origin = evidence
+        .field_origins()
+        .get(&address)
+        .ok_or("encrypted grid capacity origin")?;
+    assert_eq!(
+        origin.contains_encrypted_source(),
+        Some(true),
+        "an encrypted capacity contributor proves the marker"
+    );
+    assert!(
+        !origin.source_set_complete(),
+        "unobserved ancestors leave the contributor set incomplete"
+    );
+    Ok(())
+}
+
+fn verify_mixed(rows: &[Value], whole: &Value, forge: &DataForge<'_>) -> TestResult {
     let first = rows
         .iter()
         .find(|row| row.get("className").and_then(Value::as_str) == Some("ACME_Alpha"))
@@ -83,7 +110,131 @@ fn verify_mixed(rows: &[Value]) -> TestResult {
         Some(&Value::Bool(true)),
         "the selected encrypted vehicle XML contributes to the original numerical value"
     );
+    verify_grid_capacity_origins(first, whole, forge)?;
+
+    let missing = rows
+        .iter()
+        .find(|row| row.get("className").and_then(Value::as_str) == Some("ACME_NoContainer"))
+        .ok_or("vehicle with a grid but no capacity source")?;
+    assert_eq!(
+        missing.pointer("/cargo/grids/0/scu"),
+        Some(&Value::Null),
+        "a missing InventoryContainer leaves capacity null"
+    );
+    let origin = missing
+        .pointer("/fieldOrigins/~1cargo~1grids~10~1scu")
+        .ok_or("unavailable grid capacity origin")?;
+    assert_eq!(
+        origin.get("containsEncryptedSource"),
+        Some(&Value::Null),
+        "an unavailable capacity without known encrypted contributors keeps the marker unknown"
+    );
+    assert_eq!(
+        origin.get("sourceSetComplete").and_then(Value::as_bool),
+        Some(false),
+        "missing capacity operands keep the contribution set incomplete"
+    );
     Ok(())
+}
+
+fn verify_grid_capacity_origins(row: &Value, whole: &Value, forge: &DataForge<'_>) -> TestResult {
+    let uses = by_id(whole, "uses")?;
+    let cases = [
+        ("InventoryContainer.grid_open", "ACME_Grid_Open", 16.0, 3),
+        ("InventoryContainer.grid_closed", "ACME_Grid_Closed", 2.5, 1),
+    ];
+    for (index, (container, grid, capacity, operand_count)) in cases.into_iter().enumerate() {
+        let address = format!("/cargo/grids/{index}/scu");
+        assert_eq!(
+            row.pointer(&address).and_then(Value::as_f64),
+            Some(capacity),
+            "grid {index} keeps the capacity from its own container"
+        );
+        let origin = row["fieldOrigins"]
+            .get(address.as_str())
+            .ok_or("grid capacity origin")?;
+        assert_eq!(
+            origin.get("containsEncryptedSource"),
+            Some(&Value::Null),
+            "unproved mount ancestry leaves grid {index}'s marker unknown"
+        );
+        assert_eq!(
+            origin.get("sourceSetComplete").and_then(Value::as_bool),
+            Some(false),
+            "unobserved grid {index} mount ancestry keeps the contribution set incomplete"
+        );
+        let container_index = original_record_index(forge, container)?;
+        let grid_index = original_record_index(forge, &format!("EntityClassDefinition.{grid}"))?;
+        verify_grid_source_uses(&uses, origin, &container_index, &grid_index, operand_count)?;
+    }
+    Ok(())
+}
+
+fn verify_grid_source_uses(
+    uses: &BTreeMap<&str, &Value>,
+    origin: &Value,
+    container_index: &str,
+    grid_index: &str,
+    operand_count: usize,
+) -> TestResult {
+    let mut conversions = 0;
+    let mut has_storage_selector = false;
+    let mut has_mount_selector = false;
+    for reference in references(origin)? {
+        let usage = uses.get(reference).ok_or("grid source use")?;
+        let namespace = usage.pointer("/location/namespace").and_then(Value::as_str);
+        let field = usage.pointer("/location/field").and_then(Value::as_str);
+        let record = usage.pointer("/location/indices/0").and_then(Value::as_str);
+        let role = usage.get("role").and_then(Value::as_str);
+        if namespace == Some("dataforgeRecordHeader")
+            && field == Some("recordIndex")
+            && record == Some(grid_index)
+            && role == Some("selector")
+        {
+            has_mount_selector = true;
+        }
+        if namespace != Some("dataforgeValue") || field != Some("$value") {
+            continue;
+        }
+        match role {
+            Some("conversion") => {
+                assert_eq!(
+                    record,
+                    Some(container_index),
+                    "capacity operand of grid Record {grid_index}"
+                );
+                conversions += 1;
+            }
+            Some("selector") if record == Some(grid_index) => {
+                has_storage_selector = true;
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(
+        conversions, operand_count,
+        "capacity operands of grid Record {grid_index}"
+    );
+    assert!(
+        has_storage_selector,
+        "the selected grid supplies its own storage reference"
+    );
+    assert!(
+        has_mount_selector,
+        "the physical installed grid was selected"
+    );
+    Ok(())
+}
+
+fn original_record_index(
+    forge: &DataForge<'_>,
+    name: &str,
+) -> Result<String, Box<dyn std::error::Error>> {
+    let record = forge
+        .records()
+        .find(|record| record.name().is_ok_and(|found| found == name))
+        .ok_or("original fixture Record")?;
+    Ok(record.index().to_string())
 }
 
 fn verify_line(row: &Value, local: &Value, whole: &Value) -> TestResult {

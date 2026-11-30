@@ -45,10 +45,13 @@ its own `provenance` inventory of the source uses and their physical ancestry fo
 The row has the same vehicle fields in both formats. `recordIndex` identifies the physical
 Record within its Build, including when two rows share a GUID and original path.
 
-`fieldOrigins` addresses values with JSON Pointers relative to one vehicle row. The initial
+`fieldOrigins` addresses values with JSON Pointers relative to one vehicle row. The row
 evidence covers `/guid`, `/className`, `/recordPath`, `/recordIndex`, `/vehicleKind`,
-`/vehicleKindState`, `/mass/kg`, `/mass/basis`, `/hull/health`, `/cargo/scu` and
-`/cargo/gridsWithIssue`. A null mass or hull is addressed as `/mass` or `/hull`.
+`/vehicleKindState`, `/mass/kg`, `/mass/basis`, `/hull/health`, `/cargo/scu`,
+`/cargo/gridsWithIssue` and `/cargo/grids/{index}/scu`. A null mass or hull is addressed as
+`/mass` or `/hull`. Each grid capacity retains the installed mount choice, the storage selector
+and the capacity operands of its own InventoryContainer. Unobserved mount ancestry or capacity
+operands leave the contributor set incomplete.
 Each entry has `containsEncryptedSource`, `sourceSetComplete` and exact `sourceUsesRefs`.
 The new `playability` cell carries its own state and origin. `vehicleKindState` distinguishes
 a proved omission from unavailable original evidence while `vehicleKind` keeps its nullable

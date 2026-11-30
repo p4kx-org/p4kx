@@ -66,6 +66,8 @@ const GUN: u128 = 0x23;
 const SNUB: u128 = 0x24;
 const CONTAINER_OPEN: u128 = 0x30;
 const CONTAINER_CLOSED: u128 = 0x31;
+const NO_CONTAINER_SHIP: u128 = 0x1C;
+const GRID_NO_CONTAINER: u128 = 0x28;
 
 const SHIPS: &str = "libs/foundry/records/entities/spaceships";
 const GROUND_VEHICLES: &str = "libs/foundry/records/entities/groundvehicles";
@@ -278,8 +280,22 @@ pub(crate) fn write_encrypted_vehicle_archive(dir: &Path) -> Result<PathBuf, Box
 pub(crate) fn write_nested_vehicle_provenance_archive(
     dir: &Path,
 ) -> Result<PathBuf, Box<dyn Error>> {
+    let database = database()
+        .record(
+            ship(NO_CONTAINER_SHIP, "ACME_NoContainer")
+                .loadout(TestLoadout::Manual(vec![TestLoadoutEntry::class(
+                    "grid_no_container",
+                    "ACME_Grid_NoContainer",
+                )]))
+                .record(),
+        )
+        .record(
+            item(GRID_NO_CONTAINER, "ACME_Grid_NoContainer")
+                .attach_type("CargoGrid")
+                .record(),
+        );
     let inner = ArchiveBuilder::v2()
-        .entry(TestEntry::stored("Data\\Game2.dcb", database().build()))
+        .entry(TestEntry::stored("Data\\Game2.dcb", database.build()))
         .entry(
             TestEntry::stored(format!("{XML_DIR}ACME_Alpha.xml"), ALPHA_XML.as_bytes()).encrypted(),
         );
