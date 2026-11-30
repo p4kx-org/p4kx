@@ -191,6 +191,16 @@ at version `0.4.2` with payload archive SHA-256
 [Current guest](https://github.com/p4kx-org/p4kx/actions/runs/46508754540/job/142189845712) ·
 [Assembled payload](https://github.com/p4kx-org/p4kx/actions/runs/46508754540/artifacts/15425886576)
 
+Release run `46528081267` verified PR #1117 merge `f80e9a92ddd880686eb5921c07f43d4f855db6e0`
+from signed head `5f20c3c6f`. The minimum and current Apple Silicon guests
+mounted the tested DMG and verified the exact add-on ZIP with native Blender
+5.2.4 on macOS 26.7.2 and 27.0.1. Package assembly verified the two runtime
+receipts and uploaded the `0.4.2` rehearsal payload with archive SHA-256
+`8a539b4b058d8afb773087e4b1b6d289396a64b55ccf92e7e3afe581abfc33f8`.
+[Minimum guest](https://github.com/p4kx-org/p4kx/actions/runs/46528081267/job/142261694827) ·
+[Current guest](https://github.com/p4kx-org/p4kx/actions/runs/46528081267/job/142261694919) ·
+[Assembled payload](https://github.com/p4kx-org/p4kx/actions/runs/46528081267/artifacts/15433817515)
+
 ## References
 
 - [Shared native platform contract (ADR-0343)](adr/0343-one-native-platform-contract-and-target-bound-runtime-evidence.md)

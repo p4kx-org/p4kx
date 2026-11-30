@@ -105,6 +105,12 @@ because fixture and binary lookups retained producer paths.
 [Consumer](https://github.com/p4kx-org/p4kx/actions/runs/46489459479/job/142114605106) ·
 [Earlier failure](https://github.com/p4kx-org/p4kx/actions/runs/46449577243/job/141970004504)
 
+The Apple Silicon test and quality job on tested merge `f80e9a92d` ran
+on macOS 26.7.2 (`25G332`). One hosted job executed all 12,933 scheduled
+native Nextest tests, then passed formatting, Clippy, repository checks,
+doctests, schema and concurrency checks and Blender fixture generation.
+[Native Apple Silicon job](https://github.com/p4kx-org/p4kx/actions/runs/46528081328/job/142234819465)
+
 ## Package identity and update links
 
 Each package carries `p4kx-distribution.json` to identify its target and format.
