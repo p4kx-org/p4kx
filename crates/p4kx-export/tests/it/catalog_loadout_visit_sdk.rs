@@ -23,6 +23,12 @@ use crate::loadouts_fixture::{ALPHA, BROKEN, EMPTY_LOADOUT, SNUB};
 use crate::loadouts_support;
 use crate::sdk_full_proof as full_proof;
 
+#[path = "catalog_loadout_consumer_slots.rs"]
+mod consumer_slots;
+
+const UNMOUNTED_PART: &str = "ACME_Unmounted";
+const UNMOUNTED_PORT: &str = "spare_slot";
+
 #[test]
 fn owned_loadout_visits_match_catalog_rows_and_original_sources() -> TestResult {
     let (_folder, archive) = fixture()?;
@@ -176,6 +182,16 @@ fn shared_xml_fixture() -> TestResult<(tempfile::TempDir, Archive)> {
             "libs/foundry/records/entities/scitem/ships/rack.xml",
         )
         .port(TestPort::new("nested"))
+        .record(),
+    );
+    database = database.record(
+        TestEntity::new(
+            0x34,
+            UNMOUNTED_PART,
+            "libs/foundry/records/entities/scitem/ships/unmounted.xml",
+        )
+        .attach_type("WeaponGun")
+        .port(TestPort::new(UNMOUNTED_PORT).sizes(1, 2))
         .record(),
     );
     let folder = tempfile::tempdir()?;
