@@ -28,7 +28,7 @@ fn schemas() -> Result<Vec<(&'static str, Value)>, serde_json::Error> {
 }
 
 fn folder() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../schemas")
+    p4kx_testkit::cargo_manifest_dir(env!("CARGO_MANIFEST_DIR")).join("../../schemas")
 }
 
 #[test]

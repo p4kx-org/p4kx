@@ -7,7 +7,8 @@ use super::support::{self, TestResult};
 
 #[test]
 fn checked_in_media_schemas_match_the_typed_contracts() -> TestResult {
-    let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schemas");
+    let directory =
+        p4kx_testkit::cargo_manifest_dir(env!("CARGO_MANIFEST_DIR")).join("../../schemas");
     for (name, schema) in [
         ("media-index.schema.json", p4kx_media::index_schema()),
         ("media-record.schema.json", p4kx_media::record_schema()),

@@ -8,7 +8,7 @@
 //! checked.
 
 use std::error::Error;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use p4kx_gui::theme::logo::{self, Variant};
 use p4kx_gui::window::LINUX_APP_ID;
@@ -21,7 +21,7 @@ type TestResult = Result<(), Box<dyn Error>>;
 const ICON_SIZES: [u32; 8] = [16, 24, 32, 48, 64, 128, 256, 512];
 
 fn repository() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+    p4kx_testkit::cargo_manifest_dir(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
 fn linux() -> PathBuf {
@@ -119,8 +119,9 @@ fn the_window_runs_on_x11_and_wayland_through_wgpu() -> TestResult {
 
 #[test]
 fn the_system_clipboard_feature_is_enabled_for_windows_and_unix() -> TestResult {
-    let manifest =
-        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"))?;
+    let manifest = std::fs::read_to_string(
+        p4kx_testkit::cargo_manifest_dir(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"),
+    )?;
     let native = manifest
         .split("[target.'cfg(any(unix, windows))'.dependencies]")
         .nth(1)

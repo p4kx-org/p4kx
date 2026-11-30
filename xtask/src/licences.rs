@@ -76,9 +76,11 @@ mod tests {
 
     #[test]
     fn real_licences_match() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .expect("xtask lives in the workspace");
+        let manifest = std::path::PathBuf::from(
+            std::env::var_os("CARGO_MANIFEST_DIR")
+                .unwrap_or_else(|| env!("CARGO_MANIFEST_DIR").into()),
+        );
+        let root = manifest.parent().expect("xtask lives in the workspace");
         assert_eq!(
             check(root).expect("licence files exist"),
             Vec::<String>::new()

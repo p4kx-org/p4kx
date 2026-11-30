@@ -37,7 +37,7 @@ const SOCIAL_WORDMARK: f32 = 190.0;
 const SOCIAL_GAP: f32 = 40.0;
 
 fn repository() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+    p4kx_testkit::cargo_manifest_dir(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
 fn design(name: &str) -> PathBuf {

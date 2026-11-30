@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 type Check = Result<(), Box<dyn std::error::Error>>;
 
 fn command(archive: &Path, output: &Path) -> Command {
-    let mut command = Command::new(assert_cmd::cargo::cargo_bin!("p4kx"));
+    let mut command = Command::new(assert_cmd::cargo::cargo_bin("p4kx"));
     command
         .args(["character", "source"])
         .arg(archive)

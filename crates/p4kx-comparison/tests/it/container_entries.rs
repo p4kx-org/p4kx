@@ -4,7 +4,6 @@
 //! The Entry level over two plain-ZIP containers, whose Entries carry the plain CRC-32.
 
 use std::error::Error;
-use std::path::PathBuf;
 
 use p4kx_comparison::{Archive, ChangeKind, CompareOptions, Levels, compare};
 use p4kx_testkit::{ArchiveBuilder, TestContainer, TestEntry};
@@ -44,7 +43,7 @@ fn open_container(
 }
 
 fn schema_violations(report: &Value) -> Result<Vec<String>, Box<dyn Error>> {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+    let path = p4kx_testkit::cargo_manifest_dir(env!("CARGO_MANIFEST_DIR"))
         .join("../../schemas/comparison-report.schema.json");
     let schema: Value = serde_json::from_slice(&std::fs::read(path)?)?;
     let validator = jsonschema::draft202012::new(&schema)?;

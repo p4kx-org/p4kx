@@ -12,7 +12,9 @@ runs:
   steps:
     - name: Refuse a different source, target or tool archive before execution
       shell: pwsh
-      run: .github/scripts/check-native-platform.ps1 -Target $env:P4KX_TARGET -ArchivePath nextest-archive.tar.zst -MetadataPath nextest-archive.json -ValidateArchive
+      run: |
+        .github/scripts/check-native-platform.ps1 -Target $env:P4KX_TARGET -ArchivePath nextest-archive.tar.zst -MetadataPath nextest-archive.json -ValidateArchive
+        "INSTA_WORKSPACE_ROOT=$((Get-Location).ProviderPath)" >> $env:GITHUB_ENV
     - name: Preserve actual native format layout evidence
       id: format_layout
       if: inputs.partition == '1'

@@ -292,10 +292,10 @@ fn the_hex_tab_copies_the_dump() -> TestResult {
 
 #[test]
 fn the_user_help_states_both_size_limits() -> TestResult {
-    let help = std::fs::read_to_string(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../docs/user-help.md"
-    ))?;
+    let help = std::fs::read_to_string(
+        p4kx_testkit::cargo_manifest_dir(env!("CARGO_MANIFEST_DIR"))
+            .join("../../docs/user-help.md"),
+    )?;
     let mib = |bytes: u64| format!("| {} MiB |", bytes / (1024 * 1024));
 
     assert!(

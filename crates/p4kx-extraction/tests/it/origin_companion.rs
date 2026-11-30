@@ -5,7 +5,6 @@ use std::error::Error;
 use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, Write as _};
-use std::path::Path;
 
 use p4kx_extraction::{
     DecimalU64, FieldPath, InputScope, OriginArtifactBinding, OriginArtifactName,
@@ -20,8 +19,8 @@ type TestResult = Result<(), Box<dyn Error>>;
 fn checked_in_standalone_origin_schema_matches_the_typed_rows() -> TestResult {
     let schema = schemars::schema_for!(OriginCompanionRow<'static>).to_value();
     let generated = serde_json::to_string_pretty(&schema)? + "\n";
-    let path =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schemas/p4kx-source-origin.schema.json");
+    let path = p4kx_testkit::cargo_manifest_dir(env!("CARGO_MANIFEST_DIR"))
+        .join("../../schemas/p4kx-source-origin.schema.json");
     if std::env::var_os("P4KX_BLESS").is_some_and(|value| value == "1") {
         fs::write(&path, &generated)?;
     }

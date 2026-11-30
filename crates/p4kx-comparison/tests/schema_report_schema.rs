@@ -11,7 +11,8 @@ use std::path::PathBuf;
 type TestResult = Result<(), Box<dyn Error>>;
 
 fn schema_file() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../schemas/schema-drift-report.schema.json")
+    p4kx_testkit::cargo_manifest_dir(env!("CARGO_MANIFEST_DIR"))
+        .join("../../schemas/schema-drift-report.schema.json")
 }
 
 #[test]

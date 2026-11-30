@@ -296,7 +296,8 @@ fn an_opaque_background_shows_through_the_body() {
 }
 
 fn reference_path() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/reference/hologram_ship.png")
+    p4kx_testkit::cargo_manifest_dir(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/reference/hologram_ship.png")
 }
 
 fn decode(bytes: &[u8]) -> Option<Picture> {

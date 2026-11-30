@@ -284,10 +284,10 @@ fn a_change_on_disk_takes_the_records_out_of_the_tree() -> TestResult {
 
 #[test]
 fn the_user_help_states_how_many_records_the_tab_lists() -> TestResult {
-    let help = std::fs::read_to_string(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../docs/user-help.md"
-    ))?;
+    let help = std::fs::read_to_string(
+        p4kx_testkit::cargo_manifest_dir(env!("CARGO_MANIFEST_DIR"))
+            .join("../../docs/user-help.md"),
+    )?;
 
     assert!(
         help.contains(&format!("the first {SUMMARY_RECORDS} Records")),

@@ -278,7 +278,7 @@ fn checked_in_player_source_schema_is_current_and_valid() -> TestResult {
     jsonschema::draft202012::meta::validate(&schema).map_err(|error| error.to_string())?;
     let mut generated = serde_json::to_string_pretty(&schema)?;
     generated.push('\n');
-    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+    let path = p4kx_testkit::cargo_manifest_dir(env!("CARGO_MANIFEST_DIR"))
         .join("../../schemas/player-source.schema.json");
     if std::env::var_os("P4KX_BLESS").is_some_and(|value| value == "1") {
         std::fs::write(&path, &generated)?;

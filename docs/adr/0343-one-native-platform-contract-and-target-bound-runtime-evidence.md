@@ -1,21 +1,26 @@
 # ADR-0343: One native platform contract and target-bound runtime evidence
 
-The [v0.5.0 macOS specification](../macos-support.md) extends this decision with an Apple
-Silicon target, Mach-O evidence and the corresponding package, SBOM and runtime requirements.
+The [macOS specification](../macos-support.md) describes the Apple Silicon DMG,
+signing, add-on verification and native runtime requirements.
 
 ## Decision
 
-`.config/platforms.json` declares exactly four native Windows/Linux AMD64/ARM64 targets and the
-required package formats. CI routing, package names and update asset selection consume this
-contract. OS, binary architecture and package kind have distinct typed representations in the
+`.config/platforms.json` declares five native targets, Windows and Linux on AMD64 and ARM64
+and macOS on Apple Silicon, with their required package formats. CI routing, package names
+and update asset selection consume this contract. OS, binary architecture and package kind have distinct typed representations in the
 update library; installer and distribution-specific architecture spellings remain source data.
 
 The compiler is selected with its full native host suffix while retaining the exact compiler
 release pin. Build/test artifacts and cache identities include the Rust target. Consumers compare
 the native archive's recorded target, operating system and architecture with the selected platform
 row. They refuse missing or conflicting platform fields and source, compiler, nextest or digest
-mismatches before running tests. PE/ELF machine inspection establishes binary identity. Native
-CLI/MCP/GUI smoke steps establish executed behavior.
+mismatches before running tests. PE, ELF and Mach-O inspection establishes binary identity.
+Native CLI, MCP and GUI smoke steps establish executed behavior.
+
+Nextest consumers resolve fixture paths through the runtime `CARGO_MANIFEST_DIR` and use
+the mapped workspace as the Insta snapshot root. Test processes use the runtime
+`CARGO_BIN_EXE_*` paths for application binaries built for tests. Direct execution can use compile-time
+paths and sibling executables when the corresponding runtime environment is absent.
 
 Runtime evidence records actual successful GitHub step outcomes. Missing or skipped required
 smoke cases cannot produce a successful artifact. The artifact records native synthetic results
@@ -27,9 +32,9 @@ compiled binary target and package kind, with a Release-page fallback when ident
 are missing, malformed or inconsistent. Release pages and package links are separate fields.
 No asset is fetched or installed by selection, and no architecture/profile/Archive data is sent.
 
-Release assembly refuses an incomplete twelve-package, twelve-SBOM, four-runtime-proof matrix.
-SBOM target/application identity is checked inside the document, not inferred solely from its
-filename. Licence generation reads all four target triples from the same contract.
+Release assembly requires thirteen native packages, fifteen target/application SBOMs
+and five native runtime receipts. SBOM target/application identity is checked inside
+the document. Licence generation reads the five target triples from the same contract.
 
 ## Native tool audit
 

@@ -13,7 +13,7 @@ mod phase_reporting;
 
 use std::error::Error;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use assert_cmd::Command;
 use catalog_support::{EXPORTED_AT, english, origins, write_archive, write_archive_with};
@@ -115,7 +115,8 @@ fn manufacturer_name(
 #[test]
 fn catalog_schema_prints_the_checked_in_schema() -> TestResult {
     let checked_in = fs::read_to_string(
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../schemas/p4kx-catalog.schema.json"),
+        p4kx_testkit::cargo_manifest_dir(env!("CARGO_MANIFEST_DIR"))
+            .join("../../schemas/p4kx-catalog.schema.json"),
     )?;
     assert!(
         printed_schema()? == checked_in,
