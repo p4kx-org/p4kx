@@ -56,8 +56,6 @@ pub(crate) struct Case {
     pub(crate) events: Vec<String>,
     /// The format of the sounds; WAV when `None`.
     pub(crate) format: Option<SoundFormat>,
-    /// A folder below the export folder, to make paths long.
-    pub(crate) folder: Option<String>,
     /// Whether the TXTPs name the files of a second export under the Skip policy.
     pub(crate) reexport: bool,
     /// WEMs that are Entries of their own.
@@ -74,6 +72,15 @@ impl Case {
     /// report and a way to write again to `check`.
     pub(crate) fn run(
         self,
+        check: impl FnOnce(&Path, &TxtpReport, &Rerun<'_>) -> TestResult,
+    ) -> TestResult {
+        let out = tempfile::tempdir()?;
+        self.run_at(out.path(), check)
+    }
+
+    pub(crate) fn run_at(
+        self,
+        folder: &Path,
         check: impl FnOnce(&Path, &TxtpReport, &Rerun<'_>) -> TestResult,
     ) -> TestResult {
         let dir = tempfile::tempdir()?;
@@ -105,28 +112,24 @@ impl Case {
         let archive = Archive::open_with_key(&path, Some(p4kx_testkit::test_key()))?;
         let audio = ArchiveAudio::new(&archive);
         let sounds = audio.resolve_trigger(trigger).ok_or("resolves")?;
-        let out = tempfile::tempdir()?;
-        let folder = self
-            .folder
-            .map_or_else(|| out.path().to_path_buf(), |name| out.path().join(name));
         let options = ExportOptions {
             format: self.format.unwrap_or(SoundFormat::Wav),
             policy: ConflictPolicy::Overwrite,
         };
         let triggers = [&sounds];
-        let first = audio.export_sounds(&triggers, &folder, options)?;
+        let first = audio.export_sounds(&triggers, folder, options)?;
         let exported = if self.reexport {
             let skip = ExportOptions {
                 policy: ConflictPolicy::Skip,
                 ..options
             };
-            audio.export_sounds(&triggers, &folder, skip)?
+            audio.export_sounds(&triggers, folder, skip)?
         } else {
             first
         };
-        let write = |policy| write_txtp(&triggers, &exported, &folder, policy);
+        let write = |policy| write_txtp(&triggers, &exported, folder, policy);
         let report = write(ConflictPolicy::Overwrite);
-        check(&folder, &report, &write)
+        check(folder, &report, &write)
     }
 }
 
