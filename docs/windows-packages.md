@@ -1250,3 +1250,14 @@ The execution job uploaded the verified ARM64 package payload.
 [ARM64 job](https://github.com/p4kx-org/p4kx/actions/runs/46429621984/job/141918274847) ·
 [ARM64 final evidence](https://github.com/p4kx-org/p4kx/actions/runs/46429621984/artifacts/15387817987) ·
 [ARM64 executed payload](https://github.com/p4kx-org/p4kx/actions/runs/46429621984/artifacts/15388772662)
+
+The AMD64 pre-Finish checkpoint at 14:28:33.399 UTC recorded the original
+rename upgrade entering its MSI client wait at journal sequence 73.
+The grouped Finish step stayed active past the collection cutoff derived
+from that checkpoint. GitHub cancelled the job at 15:21:10 UTC, after 55
+minutes, with an annotation citing its 45-minute execution limit. The
+raw log returned HTTP 404. The final lifecycle and executed-package
+artifacts were absent. The recorded checkpoint leaves both the final MSI
+outcome and the blocked Finish operation unresolved.
+[AMD64 job](https://github.com/p4kx-org/p4kx/actions/runs/46429621984/job/141918275174) ·
+[AMD64 pre-Finish evidence](https://github.com/p4kx-org/p4kx/actions/runs/46429621984/artifacts/15387334900)
