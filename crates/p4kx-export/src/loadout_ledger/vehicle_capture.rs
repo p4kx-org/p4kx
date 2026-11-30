@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+#[path = "standalone_patch_origin.rs"]
+mod standalone_patch_origin;
+
 use std::ops::ControlFlow;
 
 use p4kx_assembly::{
@@ -159,6 +162,11 @@ impl Capture<'_> {
             let mut membership =
                 bind_sites(&state, pending, &caller, &entries, original.selectors())?;
             let rolling = rolling_part_proof(&state, pending, &caller, &entries, implementation)?;
+            let patch_path_origin = if self.standalone_loadout {
+                standalone_patch_origin::read(pending, &caller, &entries, implementation)?
+            } else {
+                None
+            };
             let unavailable_inputs = original.issues().iter().copied().any(unreadable_stage);
             if !original.has_complete_coordinates() || unavailable_inputs {
                 membership.incomplete();
@@ -173,6 +181,7 @@ impl Capture<'_> {
                 membership,
                 rolling,
                 unavailable_inputs,
+                patch_path_origin,
                 missing_patch: vehicle_source_absence::only_missing_patch(implementation).cloned(),
             });
             drop(state);

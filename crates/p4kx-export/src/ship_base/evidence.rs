@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::collections::BTreeMap;
+
 use p4kx_extraction::{
     FieldOrigin, FieldOrigins, FieldPath, SourceUseRef, SourceUses, SourceValueState, SourcedValue,
 };
@@ -19,6 +21,8 @@ pub struct ShipBaseEvidence {
     vehicle_kind_state: SourceValueState,
     playability: SourcedValue<Playability>,
     field_origins: FieldOrigins,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    field_read_attempts: BTreeMap<FieldPath, SourceUseRef>,
 }
 
 impl ShipBaseEvidence {
@@ -67,6 +71,7 @@ impl ShipBaseEvidence {
             vehicle_kind_state: kind.state(),
             playability,
             field_origins,
+            field_read_attempts: BTreeMap::new(),
         })
     }
 
@@ -85,7 +90,6 @@ impl ShipBaseEvidence {
                 ("className", Some(origin.class_name)),
                 ("dockedVehicle", origin.docked_vehicle),
                 ("origin", origin.origin),
-                ("unresolved", origin.unresolved),
             ];
             let supplier = origin.supplied_by.into_iter().flat_map(|source| {
                 [
@@ -94,6 +98,13 @@ impl ShipBaseEvidence {
                     ("suppliedBy/field", Some(source.declaration)),
                 ]
             });
+            if let Some(outcome) = origin.unresolved {
+                let path = FieldPath::parse(&format!("/loadout/{index}/unresolved"))?;
+                if let Some(attempt) = outcome.read_attempt {
+                    self.field_read_attempts.insert(path.clone(), attempt);
+                }
+                self.field_origins.insert(path, outcome.origin)?;
+            }
             for (field, origin) in fields.into_iter().chain(supplier) {
                 if let Some(origin) = origin {
                     let path = FieldPath::parse(&format!("/loadout/{index}/{field}"))?;
@@ -128,12 +139,19 @@ impl ShipBaseEvidence {
         &self.field_origins
     }
 
+    /// Borrows failed source reads at their exact field paths.
+    #[must_use]
+    pub const fn field_read_attempts(&self) -> &BTreeMap<FieldPath, SourceUseRef> {
+        &self.field_read_attempts
+    }
+
     pub(super) fn references(&self) -> impl Iterator<Item = &SourceUseRef> {
         self.field_origins
             .iter()
             .map(|(_, origin)| origin)
             .chain(std::iter::once(self.playability.origin()))
             .flat_map(FieldOrigin::source_uses_refs)
+            .chain(self.field_read_attempts.values())
     }
 }
 
@@ -153,6 +171,16 @@ fn aggregate_origins(
         || values.cargo.grids_with_issue().value() != Some(&grids_with_issue)
     {
         return Err(CatalogError::from(ExportAccountingError::ConflictingSourceDatum).into());
+    }
+    if let Some(origin) = &values.patch_path_origin {
+        if ship
+            .implementation
+            .as_ref()
+            .is_none_or(|implementation| implementation.patch_file.is_none())
+        {
+            return Err(CatalogError::from(ExportAccountingError::ConflictingSourceDatum).into());
+        }
+        insert(fields, "/implementation/patchFile", origin)?;
     }
     if ship.mass.is_some() {
         insert(fields, "/mass/kg", vehicle.mass.origin())?;

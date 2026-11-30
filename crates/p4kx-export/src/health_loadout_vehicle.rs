@@ -67,6 +67,10 @@ impl VehicleCaller {
         Ok(())
     }
 
+    pub(crate) const fn modification(&self) -> Option<&AuthoredEntryPath> {
+        self.modification.as_ref()
+    }
+
     pub(crate) fn selection(&self) -> Result<OriginalDatum<()>, CatalogError> {
         let mut inputs = Vec::new();
         let mut complete = true;

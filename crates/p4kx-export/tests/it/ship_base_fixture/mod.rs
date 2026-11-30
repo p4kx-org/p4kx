@@ -76,6 +76,8 @@ const DANGLING_LOADOUT_TARGET: u128 = 0x2C;
 const ROUTE_LOADOUT_SHIP: u128 = 0x2D;
 const ROUTE_LOADOUT_PARENT: u128 = 0x2E;
 const NON_ENTITY_LOADOUT_SHIP: u128 = 0x2F;
+const UNREADABLE_BODY_LOADOUT_SHIP: u128 = 0x34;
+const UNREADABLE_BODY_ATTACHMENT: u128 = 0x35;
 
 const IDENTITY_LOADOUT_FILE: &str = "Data/Synthetic/ship-base-identity.xml";
 const IDENTITY_LOADOUT_ITEMS_FILE: &str = "Data/synthetic/ship-base-identity-items.xml";
@@ -329,9 +331,27 @@ pub(crate) fn write_nested_vehicle_provenance_archive(
     Ok(path)
 }
 
+fn unreadable_body_database() -> DataForgeBuilder {
+    database()
+        .record(
+            ship(UNREADABLE_BODY_LOADOUT_SHIP, "ACME_UnreadableBodyLoadout")
+                .loadout(TestLoadout::Manual(vec![
+                    TestLoadoutEntry::reference("first", UNREADABLE_BODY_ATTACHMENT),
+                    TestLoadoutEntry::reference("second", UNREADABLE_BODY_ATTACHMENT),
+                ]))
+                .record(),
+        )
+        .record(
+            item(UNREADABLE_BODY_ATTACHMENT, "ACME_UnreadableBodyAttachment")
+                .attach_type("WeaponGun")
+                .record()
+                .with_instance_index(u16::MAX),
+        )
+}
+
 fn vehicle_provenance_database() -> DataForgeBuilder {
     let invalid_component = [(u32::MAX - 1).to_le_bytes(), 0_u32.to_le_bytes()].concat();
-    database()
+    unreadable_body_database()
         .record(
             ship(NON_ENTITY_LOADOUT_SHIP, "ACME_NonEntityLoadout")
                 .loadout(TestLoadout::Manual(vec![

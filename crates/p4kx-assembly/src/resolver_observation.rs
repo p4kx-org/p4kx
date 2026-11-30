@@ -222,6 +222,23 @@ impl<'f> Observation<'f> {
         Ok(())
     }
 
+    pub(crate) fn unreadable_record_reference(
+        &self,
+        selection: &LoadoutReferenceSelection,
+        record: &Record<'_>,
+    ) -> Result<(), LoadoutError> {
+        if self.stopped()
+            || self
+                .observer
+                .unreadable_record_reference(selection, record)
+                .is_break()
+        {
+            self.stop();
+            return Err(LoadoutError::ObservationStopped);
+        }
+        Ok(())
+    }
+
     pub(crate) fn derived_path(
         &self,
         selection: &LoadoutSelection,

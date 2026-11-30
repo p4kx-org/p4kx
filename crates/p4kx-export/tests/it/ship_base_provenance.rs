@@ -14,6 +14,8 @@ use super::TestResult;
 
 #[path = "ship_base_loadout_provenance.rs"]
 mod loadout;
+#[path = "ship_base_patch_provenance.rs"]
+mod patch;
 #[path = "ship_base_size_provenance.rs"]
 mod size;
 
@@ -257,6 +259,19 @@ fn verify_line(row: &Value, local: &Value, whole: &Value) -> TestResult {
             "origin addresses an existing value: {address}"
         );
         refs.extend(references(origin)?);
+    }
+    if let Some(attempts) = row.get("fieldReadAttempts") {
+        let attempts = attempts.as_object().ok_or("failed field reads object")?;
+        for (address, reference) in attempts {
+            assert!(
+                row.pointer(address).is_some(),
+                "failed read addresses {address}"
+            );
+            let reference = reference.as_str().ok_or("failed read reference")?;
+            let attempt = local_uses.get(reference).ok_or("original failed read")?;
+            assert_eq!(attempt["role"], "attempted", "failed read at {address}");
+            refs.insert(reference);
+        }
     }
     refs.extend(references(
         row.get("playability").ok_or("sourced playability")?,

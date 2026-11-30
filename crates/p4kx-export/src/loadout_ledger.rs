@@ -5,6 +5,8 @@
 mod alignment;
 #[path = "loadout_ledger/attachment_values.rs"]
 mod attachment_values;
+#[path = "loadout_ledger/body_failure_origin.rs"]
+mod body_failure_origin;
 #[path = "loadout_ledger/cargo_record_effect.rs"]
 mod cargo_record_effect;
 #[path = "loadout_ledger/cargo_storage.rs"]
@@ -89,6 +91,7 @@ struct State {
     port_attributes: port_attributes::RecordPortAttributes,
     references: reference_proofs::ReferenceProofs,
     non_entity_references: Option<Box<outcome_origin::NonEntityReferences>>,
+    body_failures: Option<Box<body_failure_origin::BodyFailureOrigins>>,
     classes: class_proofs::ClassProofs,
     graph: FileGraph,
     vehicles: vehicle_stage::VehicleCapture,
@@ -110,6 +113,7 @@ impl State {
             port_attributes: port_attributes::RecordPortAttributes::default(),
             references: reference_proofs::ReferenceProofs::default(),
             non_entity_references: None,
+            body_failures: None,
             classes: class_proofs::ClassProofs::default(),
             graph: FileGraph::default(),
             vehicles: vehicle_stage::VehicleCapture::default(),

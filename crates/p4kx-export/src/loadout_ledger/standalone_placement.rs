@@ -6,6 +6,7 @@ use p4kx_extraction::{FieldOrigin, SourceUse, SourcedValue};
 
 use super::Capture;
 use super::attachment_values;
+use super::outcome_origin::LoadoutOutcomeEvidence;
 use super::supplier_origins::SupplierOrigins;
 use crate::catalog_query_session;
 use crate::{CatalogError, ExportAccountingError};
@@ -17,7 +18,7 @@ pub(crate) struct LoadoutPlacementOrigins {
     pub(crate) docked_vehicle: Option<FieldOrigin>,
     pub(crate) supplied_by: Option<SupplierOrigins>,
     pub(crate) origin: Option<FieldOrigin>,
-    pub(crate) unresolved: Option<FieldOrigin>,
+    pub(crate) unresolved: Option<LoadoutOutcomeEvidence>,
 }
 
 struct RouteOrigins {

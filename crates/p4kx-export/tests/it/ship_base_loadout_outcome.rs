@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{DataForge, Guid, Step, StructValue, Value as OriginalValue};
+use p4kx_extraction::{DataForge, DataForgeError, Guid, Step, StructValue, Value as OriginalValue};
 use serde_json::{Value, json};
 
 use crate::ship_base_fixture::{IDENTITY_LOADOUT_INCLUDE_XML, IDENTITY_LOADOUT_XML};
@@ -146,7 +146,7 @@ pub(super) fn verify_non_entity(
         .record(owner)
         .ok_or("original rejected loadout owner")?
         .tree()?;
-    let original = non_entity_operands(tree.root());
+    let original = reference_operands(tree.root());
     let [(first, guid), (second, duplicate)] = original.as_slice() else {
         return Err("two actual Reference occurrences to the rejected type".into());
     };
@@ -193,7 +193,93 @@ pub(super) fn verify_non_entity(
     Ok(())
 }
 
-fn non_entity_operands(root: &StructValue<'_>) -> Vec<(usize, Guid)> {
+pub(super) fn verify_unreadable_body(
+    rows: &[Value],
+    uses: &Uses<'_>,
+    forge: &DataForge<'_>,
+) -> TestResult {
+    let row = ship(rows, "ACME_UnreadableBodyLoadout")?;
+    let owner = u32::try_from(row["recordIndex"].as_u64().ok_or("loadout owner")?)?;
+    let tree = forge.record(owner).ok_or("the original root")?.tree()?;
+    let original = reference_operands(tree.root());
+    let [(first, guid), (second, duplicate)] = original.as_slice() else {
+        return Err("two readable Reference tokens to one invalid Record instance".into());
+    };
+    assert_eq!(guid, duplicate, "both physical tokens name the same body");
+    let record = forge
+        .record_by_guid(*guid)
+        .ok_or("the original Reference target")?;
+    let Err(error) = record.tree() else {
+        return Err("the selected Record body must really fail canonical decoding".into());
+    };
+    assert!(
+        matches!(error,
+            DataForgeError::IndexOutOfRange { part: "Record", index, target: "instance", target_index }
+            if index == record.index() as usize && target_index == u64::from(u16::MAX)
+        ),
+        "the original body failed at its root instance, at the exact physical index"
+    );
+    let attempted = json!({
+        "type": "subresource",
+        "namespace": "dataforgeRecordBody",
+        "indices": [record.index().to_string()],
+        "field": "body",
+    });
+    let reason = format!("the Record {guid} cannot be read: {error}");
+    for (slot, (ordinal, other)) in [(first, second), (second, first)].into_iter().enumerate() {
+        let choice = placement(row, slot)?;
+        assert_eq!(
+            choice["unresolved"], reason,
+            "retain the canonical error text"
+        );
+        let evidence = field_uses(uses, row, slot, "unresolved", None)?;
+        let caller = dataforge_location(owner, &ordinal.to_string(), "$value");
+        let foreign = dataforge_location(owner, &other.to_string(), "$value");
+        let pointer = format!("/loadout/{slot}/unresolved");
+        let attempt_ref = row["fieldReadAttempts"]
+            .get(pointer.as_str())
+            .and_then(Value::as_str)
+            .ok_or("addressed failed body attempt")?;
+        let failed_read = uses.get(attempt_ref).ok_or("original failed read use")?;
+        verify_body_attempt(&evidence, failed_read, &attempted, &caller, &foreign);
+    }
+    Ok(())
+}
+
+fn verify_body_attempt(
+    evidence: &[&Value],
+    failed_read: &Value,
+    attempted: &Value,
+    caller: &Value,
+    foreign: &Value,
+) {
+    assert!(
+        evidence
+            .iter()
+            .any(|used| used["role"] == "payload" && used["location"] == *caller),
+        "the emitted reason retains the original GUID from its own Reference"
+    );
+    assert_eq!(
+        failed_read["role"], "attempted",
+        "retain the failed read role"
+    );
+    assert_eq!(
+        failed_read["location"], *attempted,
+        "address the selected physical body"
+    );
+    assert!(
+        evidence.iter().all(|used| used["location"] != *foreign),
+        "references to the same invalid Record do not share the caller operand"
+    );
+    assert!(
+        evidence
+            .iter()
+            .all(|used| used["location"] != *attempted && used["role"] != "attempted"),
+        "the failed body is outside the field contributor set"
+    );
+}
+
+fn reference_operands(root: &StructValue<'_>) -> Vec<(usize, Guid)> {
     let mut original = Vec::new();
     root.visit_owned_values(|visit| {
         if matches!(

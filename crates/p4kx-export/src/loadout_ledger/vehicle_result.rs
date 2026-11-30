@@ -23,6 +23,7 @@ mod scope_tests;
 pub(crate) struct ShipAggregateValues {
     pub(crate) vehicle: ShipVehicleValues,
     pub(crate) cargo: ShipCargoSource,
+    pub(crate) patch_path_origin: Option<Box<FieldOrigin>>,
 }
 
 /// The direct vehicle values with their original implementation and Physics evidence.
@@ -77,7 +78,13 @@ impl Capture<'_> {
             &EntryCapture::for_input(input),
             archive,
         )?;
-        Ok(Some(ShipAggregateValues { vehicle, cargo }))
+        Ok(Some(ShipAggregateValues {
+            vehicle,
+            cargo,
+            patch_path_origin: pending
+                .selected
+                .and_then(|selected| selected.patch_path_origin),
+        }))
     }
 
     #[cfg(test)]

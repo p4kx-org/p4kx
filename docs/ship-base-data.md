@@ -53,6 +53,9 @@ evidence covers `/guid`, `/className`, `/recordPath`, `/recordIndex`, `/vehicleK
 `AttachDef.Size` input. Each grid capacity retains the installed mount choice, the storage selector
 and the capacity operands of its own InventoryContainer. Unobserved mount ancestry or capacity
 operands leave the contributor set incomplete.
+For an explicitly selected XML patch that was applied, `/implementation/patchFile` retains
+the authored attribute, the current Record's Modification selector and the applied patch
+Entry. Unobserved base and Modification choices leave this contributor set incomplete.
 Default Loadout origins retain the actual ordered source name operands at `/loadout/{index}/port`.
 Available ancestor port names and selected attachment targets also contribute as selectors to the
 GUID and class name. A resolved name retains the selected Record header. A failed target lookup
@@ -63,8 +66,11 @@ When the selected supplier is bound, `suppliedBy.file` retains the original Reco
 XML request. The `kind` and `field` origins retain the selected declaration, including available
 XML Include selectors. The `origin` field uses that occurrence's selected declaration. The
 `unresolved` field retains available original operands for a resolved target, a dangling
-Reference, a Reference to a Record of a rejected type, or an unknown class. Unobserved
-alternatives and lookup absences are incomplete.
+Reference, a Reference to a Record of a rejected type, or an unknown class. A selected Record
+whose root instance could not be read retains the caller's GUID operand. The optional
+`fieldReadAttempts` map ties `/loadout/{index}/unresolved` to the original failed body read
+in `provenance.uses`. That observation has role `attempted`. Unobserved alternatives,
+lookup absences and failed body reads leave the contributor set incomplete.
 Each entry has `containsEncryptedSource`, `sourceSetComplete` and exact `sourceUsesRefs`.
 The new `playability` cell carries its own state and origin. `vehicleKindState` distinguishes
 a proved omission from unavailable original evidence while `vehicleKind` keeps its nullable

@@ -212,11 +212,21 @@ impl LoadoutResolver<'_> {
         error: &LoadoutError,
         xml_use: Option<&LoadoutXmlClassUse>,
     ) -> LoadoutError {
-        if let (Some(observation), Some(selection), LoadoutError::NotAnEntity { type_name, .. }) =
-            (self.observation.as_deref(), selected.selection(), error)
-            && let Err(stopped) = observation.non_entity_reference(selection, record, type_name)
+        if let (Some(observation), Some(selection)) =
+            (self.observation.as_deref(), selected.selection())
         {
-            return stopped;
+            let observed = match error {
+                LoadoutError::NotAnEntity { type_name, .. } => {
+                    observation.non_entity_reference(selection, record, type_name)
+                }
+                LoadoutError::UnreadableRecord { .. } => {
+                    observation.unreadable_record_reference(selection, record)
+                }
+                _ => Ok(()),
+            };
+            if let Err(stopped) = observed {
+                return stopped;
+            }
         }
         error.clone().with_target(selected, xml_use)
     }

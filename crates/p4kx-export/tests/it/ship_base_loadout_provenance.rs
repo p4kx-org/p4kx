@@ -35,6 +35,7 @@ pub(super) fn verify_loadout_origins(
     supplier::verify(rows, &uses, forge)?;
     outcome::verify_record(row, &uses, forge, &original)?;
     outcome::verify_non_entity(rows, &uses, forge)?;
+    outcome::verify_unreadable_body(rows, &uses, forge)?;
     outcome::verify_xml(rows, &uses)
 }
 

@@ -7,7 +7,9 @@ use std::collections::hash_map::Entry;
 use p4kx_assembly::{
     Attachment, LoadoutError, LoadoutReferenceSelection, LoadoutTargetGuid, Target, Unresolved,
 };
-use p4kx_extraction::{FieldOrigin, Record, SourceLocation, SourceUse, SourceUseRole};
+use p4kx_extraction::{
+    FieldOrigin, Record, SourceLocation, SourceUse, SourceUseRef, SourceUseRole,
+};
 
 use super::Capture;
 use super::attachment_values::AttachmentValues;
@@ -17,6 +19,11 @@ use crate::{CatalogError, ExportAccountingError};
 
 #[derive(Default)]
 pub(super) struct NonEntityReferences(HashMap<LoadoutReferenceSelection, SourceUse>);
+
+pub(crate) struct LoadoutOutcomeEvidence {
+    pub(crate) origin: FieldOrigin,
+    pub(crate) read_attempt: Option<SourceUseRef>,
+}
 
 impl Capture<'_> {
     pub(super) fn retain_non_entity_reference(
@@ -59,7 +66,8 @@ impl Capture<'_> {
         attachment: &Attachment,
         values: &AttachmentValues,
         placement: &FieldOrigin,
-    ) -> Result<Option<FieldOrigin>, CatalogError> {
+    ) -> Result<Option<LoadoutOutcomeEvidence>, CatalogError> {
+        let mut read_attempt = None;
         let outcome = match attachment {
             Attachment::Entity(child) => {
                 let selectors = self.target_selectors(child)?;
@@ -81,6 +89,14 @@ impl Capture<'_> {
                     };
                     outcome
                 }
+                LoadoutError::UnreadableRecord { guid, .. } => {
+                    let Some((outcome, attempt)) = self.unreadable_body_outcome(target, guid)?
+                    else {
+                        return Ok(None);
+                    };
+                    read_attempt = Some(attempt);
+                    outcome
+                }
                 LoadoutError::UnknownClass { name } if target.class_selection().is_some() => {
                     if values.class_name.value() != Some(name) {
                         return Err(ExportAccountingError::ConflictingSourceDatum.into());
@@ -91,10 +107,12 @@ impl Capture<'_> {
             },
             Attachment::Empty => return Err(ExportAccountingError::ConflictingSourceDatum.into()),
         };
-        Ok(Some(
-            self.name_sources
+        Ok(Some(LoadoutOutcomeEvidence {
+            origin: self
+                .name_sources
                 .origin_with_origins([&outcome, placement], true)?,
-        ))
+            read_attempt,
+        }))
     }
 
     fn non_entity_outcome(

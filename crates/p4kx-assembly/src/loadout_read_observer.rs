@@ -130,6 +130,15 @@ pub trait LoadoutReadObserver: Send + Sync {
         ControlFlow::Continue(())
     }
 
+    /// Captures the Record whose read failure was used by an attachment Reference.
+    fn unreadable_record_reference(
+        &self,
+        _selection: &LoadoutReferenceSelection,
+        _record: &Record<'_>,
+    ) -> ControlFlow<()> {
+        ControlFlow::Continue(())
+    }
+
     /// Captures one concrete candidate builder from its actual private input pairs.
     fn derived_path(
         &self,

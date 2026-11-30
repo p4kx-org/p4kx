@@ -67,8 +67,14 @@ impl Capture<'_> {
             return ControlFlow::Break(());
         }
         state.seen.insert(record.index());
-        if outcome.is_ok() {
-            state.proofs.insert(record.index());
+        match outcome {
+            Ok(_) => {
+                state.proofs.insert(record.index());
+            }
+            Err(error) if self.standalone_loadout => {
+                state.observe_attachment_body_failure(record, error);
+            }
+            Err(_) => {}
         }
         drop(state);
         ControlFlow::Continue(())
@@ -235,6 +241,20 @@ impl LoadoutReadObserver for Capture<'_> {
             return ControlFlow::Continue(());
         }
         match self.retain_non_entity_reference(selection, record, type_name) {
+            Ok(()) => ControlFlow::Continue(()),
+            Err(error) => self.fail(error),
+        }
+    }
+
+    fn unreadable_record_reference(
+        &self,
+        selection: &LoadoutReferenceSelection,
+        record: &Record<'_>,
+    ) -> ControlFlow<()> {
+        if !self.standalone_loadout {
+            return ControlFlow::Continue(());
+        }
+        match self.retain_unreadable_record_reference(selection, record) {
             Ok(()) => ControlFlow::Continue(()),
             Err(error) => self.fail(error),
         }

@@ -61,15 +61,22 @@ impl PartialEq for DeclarationOrigins {
 }
 
 impl VehicleImplementation {
+    /// Borrows the successfully applied explicit patch operation and its original path attribute.
+    #[must_use]
+    pub fn explicit_patch_source(&self) -> Option<(&LoadoutFileObservation, &VehicleXmlSite)> {
+        let route = self.declarations.patch_route.as_ref()?;
+        Some((&route.file, &route.selector))
+    }
+
     pub(crate) fn explicit_patch_selector(
         &self,
         evidence: &VehicleAttributeEvidence,
     ) -> Option<&VehicleXmlSite> {
-        let route = self.declarations.patch_route.as_ref()?;
+        let (file, selector) = self.explicit_patch_source()?;
         std::iter::once(evidence.original())
             .chain(evidence.selectors())
-            .any(|site| site.file().is_same_operation(&route.file))
-            .then_some(&route.selector)
+            .any(|site| site.file().is_same_operation(file))
+            .then_some(selector)
     }
 
     /// Returns the original archive input supplying the effective declaration.
