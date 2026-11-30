@@ -1238,6 +1238,15 @@ commits each local stamp atomically and proceeds without waiting for uploads.
 The last retained stamp gives a lower bound on progress. Native execution
 and package admission still require the original terminal receipts.
 
+Both native Windows detached controls in Release run 46471120720 passed the
+seven relay tests. An isolated TLS fixture also exercised the pinned artifact
+client's create, direct upload and finalize operations for both target labels.
+The service received the exact JSON bytes under two distinct artifact names.
+The real release consumer checks artifact delivery in the hosted runner
+environment.
+[AMD64 detached control](https://github.com/p4kx-org/p4kx/actions/runs/46471120720/job/142033116915) ·
+[ARM64 detached control](https://github.com/p4kx-org/p4kx/actions/runs/46471120720/job/142033117002)
+
 The early checkpoint upload remains separate. The final evidence upload
 carries the original launch and both checkpoint receipts along with the
 terminal proof. A whole-job cancellation before final upload can leave
