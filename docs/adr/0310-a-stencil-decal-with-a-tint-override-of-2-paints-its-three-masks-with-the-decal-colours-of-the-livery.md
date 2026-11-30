@@ -65,6 +65,13 @@ LOD0 uses of the Sticker material. Their UV0 triangles sample none of
 those overlap texels. The examined Sticker placements leave the order
 with measured green coverage unresolved.
 
+A targeted archive read on the same Build checked four additional ARC information-sign
+models. Model Entries 467855, 468492 and 527885 resolve eleven used LOD0 material slots
+across three libraries. None names the Sticker atlas directly. Model Entry 502686
+has four used slots and its authored library,
+`Data/Objects/VFX/Props/ArcCorps/holo_arccorp_infosign_large/holo_arccorp_infomap_mat.mtl`,
+is missing at that path. These slots remain unresolved.
+
 ## Decision
 
 A stencil decal drawn by its stencil map with a `StencilTintOverride` that rounds to 2 paints its
