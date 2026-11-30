@@ -47,9 +47,10 @@ Record within its Build, including when two rows share a GUID and original path.
 
 `fieldOrigins` addresses values with JSON Pointers relative to one vehicle row. The row
 evidence covers `/guid`, `/className`, `/recordPath`, `/recordIndex`, `/vehicleKind`,
-`/vehicleKindState`, `/mass/kg`, `/mass/basis`, `/hull/health`, `/cargo/scu`,
-`/cargo/gridsWithIssue` and `/cargo/grids/{index}/scu`. A null mass or hull is addressed as
-`/mass` or `/hull`. Each grid capacity retains the installed mount choice, the storage selector
+`/vehicleKindState`, `/size/value`, `/mass/kg`, `/mass/basis`, `/hull/health`, `/cargo/scu`,
+`/cargo/gridsWithIssue` and `/cargo/grids/{index}/scu`. A null size, mass or hull is addressed as
+`/size`, `/mass` or `/hull`. Size retains the selected attachment component and its original
+`AttachDef.Size` input. Each grid capacity retains the installed mount choice, the storage selector
 and the capacity operands of its own InventoryContainer. Unobserved mount ancestry or capacity
 operands leave the contributor set incomplete.
 Each entry has `containsEncryptedSource`, `sourceSetComplete` and exact `sourceUsesRefs`.

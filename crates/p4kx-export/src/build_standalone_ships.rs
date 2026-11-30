@@ -176,6 +176,7 @@ impl<'source> Reader<'_, 'source> {
             &base,
             &inputs.header,
             kind,
+            &inputs.size,
             playability,
             &aggregates,
             &self.input.origins().uses,

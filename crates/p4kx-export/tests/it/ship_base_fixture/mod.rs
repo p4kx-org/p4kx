@@ -11,7 +11,7 @@ use p4kx_export::{BuiltShipBase, Filter, ShipBase, ShipBaseOptions};
 use p4kx_extraction::Archive;
 use p4kx_testkit::{
     ArchiveBuilder, DataForgeBuilder, TestCapacity, TestEntity, TestEntry, TestLoadout,
-    TestLoadoutEntry, closed_container_record, entity_schema, open_container_record,
+    TestLoadoutEntry, TestValue, closed_container_record, entity_schema, open_container_record,
 };
 
 /// Builds the standard fixture with the public Ship Base API.
@@ -68,6 +68,7 @@ const CONTAINER_OPEN: u128 = 0x30;
 const CONTAINER_CLOSED: u128 = 0x31;
 const NO_CONTAINER_SHIP: u128 = 0x1C;
 const GRID_NO_CONTAINER: u128 = 0x28;
+const UNREADABLE_SIZE_SHIP: u128 = 0x29;
 
 const SHIPS: &str = "libs/foundry/records/entities/spaceships";
 const GROUND_VEHICLES: &str = "libs/foundry/records/entities/groundvehicles";
@@ -280,7 +281,13 @@ pub(crate) fn write_encrypted_vehicle_archive(dir: &Path) -> Result<PathBuf, Box
 pub(crate) fn write_nested_vehicle_provenance_archive(
     dir: &Path,
 ) -> Result<PathBuf, Box<dyn Error>> {
+    let invalid_component = [(u32::MAX - 1).to_le_bytes(), 0_u32.to_le_bytes()].concat();
     let database = database()
+        .record(
+            ship(UNREADABLE_SIZE_SHIP, "ACME_UnreadableSize")
+                .component(TestValue::Raw(invalid_component))
+                .record(),
+        )
         .record(
             ship(NO_CONTAINER_SHIP, "ACME_NoContainer")
                 .loadout(TestLoadout::Manual(vec![TestLoadoutEntry::class(

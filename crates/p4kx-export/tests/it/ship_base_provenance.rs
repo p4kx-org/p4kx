@@ -12,6 +12,9 @@ use crate::ship_base_fixture::write_nested_vehicle_provenance_archive;
 
 use super::TestResult;
 
+#[path = "ship_base_size_provenance.rs"]
+mod size;
+
 #[test]
 fn standalone_formats_keep_legacy_values_and_independent_exact_origins() -> TestResult {
     let directory = tempfile::tempdir()?;
@@ -68,7 +71,8 @@ fn standalone_formats_keep_legacy_values_and_independent_exact_origins() -> Test
         }
         verify_line(&line, &local, whole)?;
     }
-    verify_mixed(rows, whole, &forge)
+    verify_mixed(rows, whole, &forge)?;
+    size::verify_size_origins(rows, whole, &forge)
 }
 
 #[test]

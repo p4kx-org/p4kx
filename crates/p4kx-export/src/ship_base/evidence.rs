@@ -26,6 +26,7 @@ impl ShipBaseEvidence {
         ship: &ShipBase,
         header: &CanonicalRecordHeader<'_>,
         kind: &SourcedValue<VehicleKind>,
+        size: &SourcedValue<i64>,
         playability: SourcedValue<Playability>,
         values: &ShipAggregateValues,
         uses: &SourceUses,
@@ -34,6 +35,7 @@ impl ShipBaseEvidence {
             || header.class_name().value().copied() != Some(ship.class_name.as_str())
             || header.record_path().value().copied() != Some(ship.record_path.as_str())
             || kind.value().copied() != ship.vehicle_kind
+            || size.value().copied() != ship.size.as_ref().map(|size| size.value)
         {
             return Err(CatalogError::from(ExportAccountingError::ConflictingSourceDatum).into());
         }
@@ -53,6 +55,12 @@ impl ShipBaseEvidence {
         ] {
             insert(&mut field_origins, path, origin)?;
         }
+        let size_path = if ship.size.is_some() {
+            "/size/value"
+        } else {
+            "/size"
+        };
+        insert(&mut field_origins, size_path, size.origin())?;
         aggregate_origins(ship, values, uses, &mut field_origins)?;
         Ok(Self {
             record_index,
