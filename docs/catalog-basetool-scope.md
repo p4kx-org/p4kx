@@ -567,7 +567,16 @@ It checked the two missing-template title diagnostics and four dependent
 is unreadable with a null value, and each diagnostic carries the original
 missing template GUID and its encryption marker.
 
-The other readback matched 59 of the 67 expected collections, with four
-Cargo collections assigned to the independent witness and four equipment
-collections awaiting verification. One original paint lists nine compatible
-Ships and the reduced row names none. End-to-end comparison remains open.
+The general readback matched 59 of the 67 expected collections and left Cargo
+and equipment to the focused witnesses. The independent Store readback fully
+decoded and hash-checked the same two frames. All 227 ordered
+`shipStoreSlugs` rows match the canonical frame and the signed curated mapping
+reconstructed against 1,033 physical Ship Records. The offline check took
+57.837 seconds and peaked at 296,443,904 bytes of private process-tree commit.
+
+The old equipment witness reached the paint comparison after checking the
+physical Item and Ship rows and manufacturer links. One canonical paint
+lists nine compatible Ships and the corresponding reduced row lists zero.
+The current ATLS paint change needs a fresh same-Build readback. The scoped
+Store result covers this frame pair. SDK and end-to-end comparisons remain
+open for the updated producer.
