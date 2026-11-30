@@ -180,6 +180,17 @@ The payload archive SHA-256 is
 [Current guest](https://github.com/p4kx-org/p4kx/actions/runs/46489459522/job/142135216091) ·
 [Assembled payload](https://github.com/p4kx-org/p4kx/actions/runs/46489459522/artifacts/15418706126)
 
+Release run 46508754540 verified PR #1117 merge
+`fe5332e8e3db5698d5558763af54bd0cfd91618a`. The two native consumers
+verified the same ad-hoc-signed DMG and Blender 5.2.4 add-on. Their
+runtime receipts bind macOS 26.7.2 (`25G332`) and macOS 27.0.1
+(`26A434`) to that DMG. The paired assembly uploaded the PR package
+at version `0.4.2` with payload archive SHA-256
+`9137c3956774ba13865f6ec3a181a8f9b681780be0afe545cc8fd22b2d01305c`.
+[Minimum guest](https://github.com/p4kx-org/p4kx/actions/runs/46508754540/job/142189845484) ·
+[Current guest](https://github.com/p4kx-org/p4kx/actions/runs/46508754540/job/142189845712) ·
+[Assembled payload](https://github.com/p4kx-org/p4kx/actions/runs/46508754540/artifacts/15425886576)
+
 ## References
 
 - [Shared native platform contract (ADR-0343)](adr/0343-one-native-platform-contract-and-target-bound-runtime-evidence.md)
