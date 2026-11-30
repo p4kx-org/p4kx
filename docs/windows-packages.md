@@ -2,8 +2,17 @@
 
 The release target is `x86_64-pc-windows-msvc` for AMD64 and `aarch64-pc-windows-msvc` for
 ARM64. For version `<version>` each target produces `P4KX-<version>-<target>.msi` and
-`P4KX-<version>-<target>-portable.zip`. The full Rust target disambiguates both names. Older
-AMD64 releases use their historical `-x86_64` names, supported by the shared update selector.
+`P4KX-<version>-<target>-portable.zip`. The full Rust target disambiguates both names.
+
+On Windows AMD64, the update selector also accepts the historical
+`P4KX-<version>-x86_64.msi` and `P4KX-<version>-x86_64-portable.zip` filenames.
+[v0.4.2 assets](https://github.com/p4kx-org/p4kx/releases/tag/v0.4.2)
+
+For releases that offer only the earlier `P4K-Extractor` package names, the update check
+links to the Release page. The native AMD64 installer verification uses the exact
+v0.2.0 MSI for calibration and the historical rename-upgrade case.
+[v0.2.0 assets](https://github.com/p4kx-org/p4kx/releases/tag/v0.2.0) ·
+[Native verification](#native-verification-and-supported-windows-evidence)
 
 Choose ARM64 on a Windows ARM64 device and AMD64 on an AMD64 device. Both packages contain the
 GUI, CLI and MCP server, licence files, third-party notices, a distribution identity sidecar,
