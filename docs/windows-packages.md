@@ -1146,3 +1146,10 @@ original collection cutoff was 07:15:15.887 UTC on November 30. The ZIP
 SHA-256 is `96c0e5b365721cc7fd39012c3a08852d9a2dbeef337b09d951ffd693123d0c96`.
 [ARM64 job](https://github.com/p4kx-org/p4kx/actions/runs/46364674558/job/141685205802) ·
 [ARM64 pre-Wait evidence](https://github.com/p4kx-org/p4kx/actions/runs/46364674558/artifacts/15354232735)
+
+GitHub cancelled the ARM64 execution at 07:53:55 UTC on November 30,
+55 minutes and 1 second after job start. The only annotation cited the
+45-minute execution limit. GitHub continued to show Wait as active past
+the collection cutoff. The raw job log returned HTTP 404. The final
+lifecycle and executed-package artifacts were absent for this target.
+The operation that prevented completion remains unresolved.
