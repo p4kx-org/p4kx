@@ -208,6 +208,10 @@ pub(crate) enum DefinitionOwner {
     NestedRecord,
     Entry,
     CommodityPresentation,
+    BlueprintTier,
+    BlueprintPresentation,
+    BlueprintPoolWeights,
+    BlueprintReward,
 }
 
 impl DefinitionOwner {
@@ -224,18 +228,27 @@ impl DefinitionOwner {
                 let id = reference.as_str().ok_or("invalid Commodity header use")?;
                 Sha256::digest(id.as_bytes())
             }
-            Self::Record | Self::Loadout | Self::NestedRecord | Self::Entry => {
-                Sha256::digest(self.physical_index(row)?.to_be_bytes())
+            Self::BlueprintTier | Self::BlueprintReward => {
+                let ordinal = self.crafting_ordinal(row)?;
+                let mut digest = Sha256::new();
+                digest.update(self.physical_index(row)?.to_be_bytes());
+                digest.update(ordinal.to_be_bytes());
+                digest.finalize()
             }
+            _ => Sha256::digest(self.physical_index(row)?.to_be_bytes()),
         };
         Ok(digest.into())
     }
 
     pub(crate) fn physical_index(self, row: &Value) -> TestResult<u32> {
         let position = match self {
-            Self::Record => present_index(row.get("recordIndex")),
-            Self::Loadout => present_index(row.get("sourceRecordIndex")),
-            Self::NestedRecord => present_index(row.pointer("/source/recordIndex")),
+            Self::Record | Self::BlueprintReward => present_value(row.get("recordIndex")),
+            Self::Loadout => present_value(row.get("sourceRecordIndex")),
+            Self::NestedRecord => present_value(row.pointer("/source/recordIndex")),
+            Self::BlueprintTier | Self::BlueprintPresentation => {
+                row.pointer("/blueprint/recordIndex")
+            }
+            Self::BlueprintPoolWeights => present_value(row.pointer("/pool/recordIndex")),
             Self::CommodityPresentation => None,
             Self::Entry => row.pointer("/identity/entryIndex"),
         };
@@ -244,9 +257,22 @@ impl DefinitionOwner {
             .and_then(|index| u32::try_from(index).ok())
             .ok_or_else(|| "missing or unreadable physical definition owner index".into())
     }
+
+    fn crafting_ordinal(self, row: &Value) -> TestResult<u64> {
+        let ordinal = match self {
+            Self::BlueprintTier => present_value(row.get("tierIndex"))
+                .and_then(Value::as_u64)
+                .filter(|value| u32::try_from(*value).is_ok()),
+            Self::BlueprintReward => present_value(row.get("sourceOrdinal"))
+                .and_then(Value::as_str)
+                .and_then(|value| value.parse().ok()),
+            _ => None,
+        };
+        ordinal.ok_or_else(|| "missing or unreadable crafting occurrence ordinal".into())
+    }
 }
 
-fn present_index(cell: Option<&Value>) -> Option<&Value> {
+fn present_value(cell: Option<&Value>) -> Option<&Value> {
     cell.filter(|cell| cell.get("state").and_then(Value::as_str) == Some("present"))
         .and_then(|cell| cell.get("value"))
 }
@@ -269,7 +295,7 @@ fn interior_placement_key(row: &Value) -> TestResult<Fingerprint> {
         .pointer("/source/room")
         .and_then(Value::as_object)
         .ok_or("the Interior placement lacks a room identity")?;
-    let position = present_index(row.pointer("/source/position"))
+    let position = present_value(row.pointer("/source/position"))
         .and_then(Value::as_object)
         .ok_or("the Interior placement lacks a present SOC occurrence")?;
     Ok(fingerprint(serde_json::to_value((
