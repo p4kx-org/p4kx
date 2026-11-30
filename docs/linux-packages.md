@@ -487,6 +487,16 @@ for the same test merge in CI.
 [AMD64 CI job](https://github.com/p4kx-org/p4kx/actions/runs/46429621397/job/141893515060) ·
 [ARM64 CI job](https://github.com/p4kx-org/p4kx/actions/runs/46429621397/job/141892810110)
 
+Release run 46489459522 tested PR #1117 merge
+`19f1206aa1d09089fd467f9d8c536a834cb1d6cd` with package version `0.4.2`.
+Both native consumers executed the tar.gz, AppImage, deb and Flatpak launchers
+and passed the software-rendered desktop frames and Documents-portal grants.
+Both jobs uploaded the executed release payload for their target.
+[AMD64 job](https://github.com/p4kx-org/p4kx/actions/runs/46489459522/job/142119526553) ·
+[ARM64 job](https://github.com/p4kx-org/p4kx/actions/runs/46489459522/job/142119526682) ·
+[AMD64 payload](https://github.com/p4kx-org/p4kx/actions/runs/46489459522/artifacts/15414702291) ·
+[ARM64 payload](https://github.com/p4kx-org/p4kx/actions/runs/46489459522/artifacts/15412854000)
+
 The tagged v0.5.0 candidate requires its own hosted Linux package evidence on both CPUs.
 
 For a branch-only native Linux validation, dispatch the existing `release.yml` workflow with

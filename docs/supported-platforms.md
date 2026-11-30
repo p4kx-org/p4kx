@@ -95,6 +95,16 @@ job was skipped because its complete native suite ran inside its build job.
 [Linux AMD64 producer](https://github.com/p4kx-org/p4kx/actions/runs/46008246929/job/140537163639) ·
 [Linux AMD64 consumer](https://github.com/p4kx-org/p4kx/actions/runs/46008246929/job/140543764753)
 
+The Windows ARM64 Nextest archive in CI run 46489459479 was built from merge
+`19f1206aa1d09089fd467f9d8c536a834cb1d6cd` on drive C:. Partition 2 of 2
+validated and extracted the archive on drive D:. Nextest used
+`--workspace-remap .` and Insta used the consuming workspace. All 6,435
+tests in the partition passed. An earlier C:-to-D: run failed 283 tests
+because fixture and binary lookups retained producer paths.
+[Producer](https://github.com/p4kx-org/p4kx/actions/runs/46489459479/job/142098270905) ·
+[Consumer](https://github.com/p4kx-org/p4kx/actions/runs/46489459479/job/142114605106) ·
+[Earlier failure](https://github.com/p4kx-org/p4kx/actions/runs/46449577243/job/141970004504)
+
 ## Package identity and update links
 
 Each package carries `p4kx-distribution.json` to identify its target and format.
