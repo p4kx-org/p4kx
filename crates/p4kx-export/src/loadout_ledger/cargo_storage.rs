@@ -3,15 +3,26 @@
 
 use p4kx_assembly::EntityNode;
 use p4kx_extraction::{
-    Guid, SourceUseRole, SourceValue, SourcedValue, StructValue, Value, ValueError,
+    FieldOrigin, Guid, SourceUse, SourceUseRef, SourceUseRole, SourceUses, SourceValue,
+    SourcedValue, StructValue, Value, ValueError,
 };
 
 use super::Capture;
+
 use crate::catalog_read::original::{
-    OriginalErrorParameter, OriginalFlowFields, OriginalValueFact, OriginalValuePart,
+    self, OriginalErrorParameter, OriginalFlowFields, OriginalValueFact, OriginalValuePart,
 };
 use crate::guid_text::CatalogGuid;
+
 use crate::{CatalogError, ExportAccountingError};
+
+#[derive(PartialEq)]
+/// The original storage reference in the roles used by the cargo readers.
+pub(crate) struct CargoStorageProof {
+    pub(crate) lookup: SourcedValue<CatalogGuid>,
+    pub(crate) container: Option<Box<FieldOrigin>>,
+    pub(crate) attempts: Vec<SourceUseRef>,
+}
 
 impl Capture<'_> {
     pub(super) fn store_cargo_storage(
@@ -25,6 +36,7 @@ impl Capture<'_> {
             .map(|component| owner(fields, component))
             .transpose()?;
         let mut selection = fields.component_selection(owner.map(OriginalValueFact::value))?;
+        let mut container = None;
         let state = if let Some(value) = value {
             let (_, actual) = fields
                 .field(owner, "containerParams")?
@@ -37,6 +49,14 @@ impl Capture<'_> {
             selection
                 .uses
                 .push(actual.observe(OriginalValuePart::FieldName, SourceUseRole::Selector)?);
+            if self.standalone_loadout && matches!(state, SourceValue::Present(_)) {
+                container = Some(Box::new(container_payload(
+                    fields.sources(),
+                    &selection.uses,
+                    selection.complete,
+                    &actual.observe(part, SourceUseRole::Payload)?,
+                )?));
+            }
             selection.uses.push(actual.observe(part, role)?);
             state
         } else if let Some(owner) = owner {
@@ -50,14 +70,31 @@ impl Capture<'_> {
         } else {
             SourceValue::Unreadable
         };
-        let proof = fields
+        let lookup = fields
             .sources()
             .value(state, &selection.uses, selection.complete);
-        if proof.value().map(|guid| guid.0) != guid {
+        if lookup.value().map(|guid| guid.0) != guid {
             return Err(ExportAccountingError::ConflictingSourceDatum.into());
         }
+        let attempts = if self.standalone_loadout {
+            original::attempted_source_refs(fields.sources(), &selection.uses)
+        } else {
+            Vec::new()
+        };
+        let proof = CargoStorageProof {
+            lookup,
+            container,
+            attempts,
+        };
+        self.retain_cargo_storage(fields.record_index(), proof)
+    }
+
+    fn retain_cargo_storage(
+        &self,
+        index: u32,
+        proof: CargoStorageProof,
+    ) -> Result<(), CatalogError> {
         let mut state = self.lock()?;
-        let index = fields.record_index();
         if let Some(prior) = state.cargo_storage_origins.get(&index) {
             if prior != &proof {
                 return Err(ExportAccountingError::ConflictingSourceDatum.into());
@@ -73,18 +110,58 @@ impl Capture<'_> {
         &self,
         node: &EntityNode,
         record: u32,
-    ) -> Result<SourcedValue<CatalogGuid>, CatalogError> {
-        let proof = self
-            .lock()?
+        root: &FieldOrigin,
+    ) -> Result<CargoStorageProof, CatalogError> {
+        let state = self.lock()?;
+        let proof = state
             .cargo_storage_origins
             .get(&record)
-            .cloned()
             .ok_or(ExportAccountingError::UnobservedFailure)?;
-        if proof.value().map(|value| value.0) != node.inventory_container() {
+        if proof.lookup.value().map(|value| value.0) != node.inventory_container() {
             return Err(ExportAccountingError::ConflictingSourceDatum.into());
         }
-        Ok(proof)
+        let lookup = proof.lookup.clone();
+        let container = if self.standalone_loadout {
+            Some(Box::new(self.mounted_container(proof, root)?))
+        } else {
+            None
+        };
+        let attempts = proof.attempts.clone();
+        drop(state);
+        Ok(CargoStorageProof {
+            lookup,
+            container,
+            attempts,
+        })
     }
+
+    fn mounted_container(
+        &self,
+        proof: &CargoStorageProof,
+        root: &FieldOrigin,
+    ) -> Result<FieldOrigin, CatalogError> {
+        let leaf = match proof.container.as_deref() {
+            Some(payload) => payload,
+            None if proof.lookup.value().is_none() => proof.lookup.origin(),
+            None => return Err(ExportAccountingError::UnobservedFailure.into()),
+        };
+        let input = self
+            .input
+            .ok_or(ExportAccountingError::UnboundHealthSubject)?;
+        let sources = &input.origins().uses;
+        Ok(sources.origin_with_origins([root, leaf], true)?)
+    }
+}
+
+fn container_payload(
+    sources: &SourceUses,
+    selectors: &[SourceUse],
+    complete: bool,
+    payload: &SourceUse,
+) -> Result<FieldOrigin, CatalogError> {
+    let selection = sources.origin(selectors, complete);
+    let value = sources.origin(std::slice::from_ref(payload), true);
+    Ok(sources.origin_with_origins([&selection, &value], true)?)
 }
 
 fn storage_value(

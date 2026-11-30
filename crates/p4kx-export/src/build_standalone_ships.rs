@@ -179,12 +179,16 @@ impl<'source> Reader<'_, 'source> {
             &inputs.size,
             playability,
             &aggregates,
-            &self.input.origins().uses,
         )?;
         let loadout_origins = observed
             .loadout_origins
             .ok_or_else(|| CatalogError::from(ExportAccountingError::UnobservedFailure))?;
-        evidence.retain_loadout_origins(base.loadout.len(), loadout_origins)?;
+        evidence.retain_loadout_origins(
+            &base,
+            &aggregates.cargo,
+            loadout_origins,
+            &self.input.origins().uses,
+        )?;
         Ok(Ok((base, evidence)))
     }
 }

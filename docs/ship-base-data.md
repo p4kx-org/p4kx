@@ -53,6 +53,33 @@ evidence covers `/guid`, `/className`, `/recordPath`, `/recordIndex`, `/vehicleK
 `AttachDef.Size` input. Each grid capacity retains the installed mount choice, the storage selector
 and the capacity operands of its own InventoryContainer. Unobserved mount ancestry or capacity
 operands leave the contributor set incomplete.
+`/cargo/grids/{index}/guid` retains the physical grid Record and its mounting selectors.
+`/cargo/grids/{index}/container` retains the selected grid's original container reference,
+including the original GUID of a dangling reference. For a missing declaration, the null
+value retains the available selection evidence.
+Each grid's class name and port retain the sources of its exact Loadout occurrence.
+The grid's identity, storage reference and capacity also retain known mount selectors and
+the original CargoGrid admission inputs. Unobserved mount choices keep the origin incomplete.
+`fieldReadAttempts` maps affected JSON Pointers to nonempty arrays of distinct original
+read-attempt references in stable reference order. It retains failed CargoGrid selection,
+storage and capacity reads separately from the successful contributors in `fieldOrigins`.
+A failed InventoryContainer body read can affect shape, SCU, dimensions and cells. When
+several open dimensions cannot be read, the null dimensions path retains all failed operands.
+A closed grid's null dimensions and cells follow from its kind independently of its capacity
+unit. Cargo totals retain failed attempts that affected grid membership or capacity validity.
+The grid's shape retains the original inventory type and the operands that validated it.
+An open grid retains each original dimension at its own array index. Its cell count reads
+all three dimensions, including when a cell count overflows and becomes null. A grid with
+null dimensions retains the corresponding selection at the dimensions field itself.
+The total at /cargo/cells retains the grid admissions and capacity validity inputs.
+Dimension conversions come from the open grids that the checked sum reaches, including
+the grid at which a missing cell count or sum overflow ends the calculation.
+`/implementation/file` retains the successful normalized request and the Archive Entry that was
+read. A fallback retains the rejected requests and the available Archive directory evidence for
+their absence. A cached read retains the original request and the current Record's cache selectors.
+The contributor set remains incomplete if the original cache key was only partly observed.
+`/implementation/modification` retains the current Record's authored Modification and its trim
+operation. A null result retains the available evidence for the blank, null or absent input.
 For an explicitly selected XML patch that was applied, `/implementation/patchFile` retains
 the authored attribute, the current Record's Modification selector and the applied patch
 Entry. Unobserved base and Modification choices leave this contributor set incomplete.
@@ -69,12 +96,12 @@ XML Include selectors. The `origin` field uses that occurrence's selected declar
 Reference, a Reference to a Record of a rejected type, or an unknown class. A selected Record
 whose root instance could not be read retains the caller's GUID operand. The optional
 `fieldReadAttempts` map ties `/loadout/{index}/unresolved` to the original failed body read
-in `provenance.uses`. That observation has role `attempted`. Unobserved alternatives,
+in `provenance.uses`. The array contains one reference with role `attempted`. Unobserved alternatives,
 lookup absences and failed body reads leave the contributor set incomplete.
 Each entry has `containsEncryptedSource`, `sourceSetComplete` and exact `sourceUsesRefs`.
 The new `playability` cell carries its own state and origin. `vehicleKindState` distinguishes
 a proved omission from unavailable original evidence while `vehicleKind` keeps its nullable
-string representation. Detailed thresholds, cargo dimensions/cells and the other Loadout port
+string representation. Detailed thresholds and the other Loadout port
 fields carry the descriptive sources documented below.
 
 ## Ship

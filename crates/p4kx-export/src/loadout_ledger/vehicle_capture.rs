@@ -13,6 +13,7 @@ use p4kx_assembly::{
 use p4kx_extraction::{Record, SourceUseRole, SourceValueState};
 
 use super::path_proofs::PathProofs;
+use super::standalone_vehicle_path;
 use super::vehicle_source_absence;
 use super::vehicle_stage::{Contributions, MetricContributions, PendingVehicle, SelectedVehicle};
 use super::{Capture, State};
@@ -155,35 +156,19 @@ impl Capture<'_> {
                 return Err(ExportAccountingError::ConflictingSourceDatum.into());
             }
             let caller = caller(&state.paths, input, &pending.subject, request)?;
-            let original = implementation
-                .aggregate_evidence()
-                .ok_or(ExportAccountingError::UnobservedFailure)?;
-            let entries = EntryCapture::for_input(input);
-            let mut membership =
-                bind_sites(&state, pending, &caller, &entries, original.selectors())?;
-            let rolling = rolling_part_proof(&state, pending, &caller, &entries, implementation)?;
-            let patch_path_origin = if self.standalone_loadout {
-                standalone_patch_origin::read(pending, &caller, &entries, implementation)?
-            } else {
-                None
-            };
-            let unavailable_inputs = original.issues().iter().copied().any(unreadable_stage);
-            if !original.has_complete_coordinates() || unavailable_inputs {
-                membership.incomplete();
-            }
+            let selected = self.selected_vehicle(
+                &state,
+                pending,
+                caller,
+                &EntryCapture::for_input(input),
+                implementation,
+            )?;
             state
                 .vehicles
                 .pending
                 .as_mut()
                 .ok_or(ExportAccountingError::UnobservedFailure)?
-                .selected = Some(SelectedVehicle {
-                caller,
-                membership,
-                rolling,
-                unavailable_inputs,
-                patch_path_origin,
-                missing_patch: vehicle_source_absence::only_missing_patch(implementation).cloned(),
-            });
+                .selected = Some(selected);
             drop(state);
             Ok::<_, CatalogError>(())
         })();
@@ -191,6 +176,48 @@ impl Capture<'_> {
             Ok(()) => ControlFlow::Continue(()),
             Err(error) => self.fail(error),
         }
+    }
+
+    fn selected_vehicle(
+        &self,
+        state: &State,
+        pending: &PendingVehicle,
+        caller: VehicleCaller,
+        entries: &EntryCapture<'_>,
+        implementation: &VehicleImplementation,
+    ) -> Result<SelectedVehicle, CatalogError> {
+        let original = implementation
+            .aggregate_evidence()
+            .ok_or(ExportAccountingError::UnobservedFailure)?;
+        let mut membership = bind_sites(state, pending, &caller, entries, original.selectors())?;
+        let rolling = rolling_part_proof(state, pending, &caller, entries, implementation)?;
+        let (base_path, patch_path_origin) = if self.standalone_loadout {
+            (
+                standalone_vehicle_path::capture(
+                    &state.graph,
+                    pending,
+                    &caller,
+                    entries,
+                    implementation,
+                )?,
+                standalone_patch_origin::read(pending, &caller, entries, implementation)?,
+            )
+        } else {
+            (None, None)
+        };
+        let unavailable_inputs = original.issues().iter().copied().any(unreadable_stage);
+        if !original.has_complete_coordinates() || unavailable_inputs {
+            membership.incomplete();
+        }
+        Ok(SelectedVehicle {
+            caller,
+            membership,
+            rolling,
+            unavailable_inputs,
+            base_path,
+            patch_path_origin,
+            missing_patch: vehicle_source_absence::only_missing_patch(implementation).cloned(),
+        })
     }
 }
 

@@ -75,6 +75,7 @@ pub use original_instance_location::OriginalInstanceLocation;
 pub(crate) use original_reference_capture::OriginalReferenceObservation;
 pub(crate) use original_reward_read::RewardRead;
 pub(crate) use original_target_shape::{OriginalReferenceCapture, OriginalTargetShape};
+pub(crate) use original_value_capture::attempted_source_refs;
 pub(crate) use owned::{
     OriginalContainerKind, OriginalErrorParameter, OriginalValueEdge, OriginalValueEvent,
     OriginalValueFact, OriginalValuePart, OriginalValueSite, OwnedValueEvent, OwnedValueVisit,

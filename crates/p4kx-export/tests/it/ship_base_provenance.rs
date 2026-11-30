@@ -12,6 +12,10 @@ use crate::ship_base_fixture::write_nested_vehicle_provenance_archive;
 
 use super::TestResult;
 
+#[path = "ship_base_cargo_identity.rs"]
+mod cargo_identity;
+#[path = "ship_base_implementation_provenance.rs"]
+mod implementation;
 #[path = "ship_base_loadout_provenance.rs"]
 mod loadout;
 #[path = "ship_base_patch_provenance.rs"]
@@ -130,6 +134,7 @@ fn verify_mixed(rows: &[Value], whole: &Value, forge: &DataForge<'_>) -> TestRes
         Some(&Value::Null),
         "a missing InventoryContainer leaves capacity null"
     );
+    cargo_identity::verify_absent_container(missing, &by_id(whole, "uses")?)?;
     let origin = missing
         .pointer("/fieldOrigins/~1cargo~1grids~10~1scu")
         .ok_or("unavailable grid capacity origin")?;
@@ -175,6 +180,8 @@ fn verify_grid_capacity_origins(row: &Value, whole: &Value, forge: &DataForge<'_
         let container_index = original_record_index(forge, container)?;
         let grid_index = original_record_index(forge, &format!("EntityClassDefinition.{grid}"))?;
         verify_grid_source_uses(&uses, origin, &container_index, &grid_index, operand_count)?;
+        cargo_identity::verify_grid_guid_origin(row, &uses, index, &grid_index, &container_index)?;
+        cargo_identity::verify_grid_mount_fields(row, &uses, index, &grid_index)?;
     }
     Ok(())
 }
@@ -260,19 +267,7 @@ fn verify_line(row: &Value, local: &Value, whole: &Value) -> TestResult {
         );
         refs.extend(references(origin)?);
     }
-    if let Some(attempts) = row.get("fieldReadAttempts") {
-        let attempts = attempts.as_object().ok_or("failed field reads object")?;
-        for (address, reference) in attempts {
-            assert!(
-                row.pointer(address).is_some(),
-                "failed read addresses {address}"
-            );
-            let reference = reference.as_str().ok_or("failed read reference")?;
-            let attempt = local_uses.get(reference).ok_or("original failed read")?;
-            assert_eq!(attempt["role"], "attempted", "failed read at {address}");
-            refs.insert(reference);
-        }
-    }
+    include_read_attempts(row, &local_uses, &mut refs)?;
     refs.extend(references(
         row.get("playability").ok_or("sourced playability")?,
     )?);
@@ -304,6 +299,41 @@ fn verify_line(row: &Value, local: &Value, whole: &Value) -> TestResult {
             local_sources.len() >= 2,
             "the source closure includes the enclosing original Entry"
         );
+    }
+    Ok(())
+}
+
+fn include_read_attempts<'row>(
+    row: &'row Value,
+    local_uses: &BTreeMap<&str, &Value>,
+    refs: &mut BTreeSet<&'row str>,
+) -> TestResult {
+    let Some(attempts) = row.get("fieldReadAttempts") else {
+        return Ok(());
+    };
+    let attempts = attempts.as_object().ok_or("failed field reads object")?;
+    for (address, references) in attempts {
+        assert!(
+            row.pointer(address).is_some(),
+            "failed read addresses {address}"
+        );
+        let references = references.as_array().ok_or("failed read references")?;
+        assert!(
+            !references.is_empty(),
+            "read attempts are nonempty at {address}"
+        );
+        let mut previous = None;
+        for reference in references {
+            let reference = reference.as_str().ok_or("failed read reference")?;
+            assert!(
+                previous.is_none_or(|last| last < reference),
+                "distinct read attempts are ordered at {address}"
+            );
+            previous = Some(reference);
+            let attempt = local_uses.get(reference).ok_or("original failed read")?;
+            assert_eq!(attempt["role"], "attempted", "failed read at {address}");
+            refs.insert(reference);
+        }
     }
     Ok(())
 }

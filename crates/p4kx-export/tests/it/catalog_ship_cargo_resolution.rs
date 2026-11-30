@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+#[path = "catalog_ship_cargo_container_origins.rs"]
+mod container_origins;
 #[path = "catalog_ship_cargo_mixed_mounts.rs"]
 mod mixed_mounts;
 
@@ -109,6 +111,7 @@ fn assert_cargo(
         base.cargo.grids_with_issue, expected_issues,
         "one issue per reached mount without a usable capacity"
     );
+    container_origins::verify(&ship_base, entry)?;
     let mut options = common::options();
     options.publication_mode = CatalogPublicationMode::DiagnosticPartial;
     let catalog = p4kx_export::build_catalog_from(archive, entry, options.with_full_provenance())?;

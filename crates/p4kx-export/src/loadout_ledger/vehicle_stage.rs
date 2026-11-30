@@ -3,6 +3,7 @@
 
 use p4kx_extraction::{FieldOrigin, SharedFieldOrigin, SourceUse, SourceUses};
 
+use super::standalone_vehicle_path::VehiclePath;
 use crate::catalog_read::original::{
     AuthoredEntryPath, OriginalDatum, RecordSubject, VehicleCaller, VehicleFileSelection,
 };
@@ -33,6 +34,7 @@ pub(super) struct SelectedVehicle {
     pub(super) membership: Contributions,
     pub(super) rolling: Option<Contributions>,
     pub(super) unavailable_inputs: bool,
+    pub(super) base_path: Option<Box<VehiclePath>>,
     pub(super) patch_path_origin: Option<Box<FieldOrigin>>,
     pub(super) missing_patch: Option<p4kx_assembly::LoadoutFileObservation>,
 }

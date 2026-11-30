@@ -1,22 +1,32 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::sync::Arc;
+
 use p4kx_assembly::{EntityNode, LoadoutEntry};
-use p4kx_extraction::{FieldOrigin, Record, RecordTree, SourceUseRole, SourceValue, SourcedValue};
+use p4kx_extraction::{
+    FieldOrigin, Record, RecordTree, SourceUseRef, SourceUseRole, SourceUses, SourceValue,
+    SourcedValue,
+};
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use super::cargo_admission::CargoAdmission;
-use super::cargo_capacity_origin::{self, CapacitySource};
+use super::CargoAdmission;
+use super::cargo_capacity_origin::{self, CapacityEvidence, CapacitySource};
 use super::cargo_container::MeasuredCapacity;
+use super::cargo_geometry_origin::GeometryOrigin;
+
+#[path = "cargo_mount_source.rs"]
+mod cargo_mount_source;
+use crate::build::original_input;
 use crate::catalog_v3::resource_network_placements::LoadoutPosition;
-use crate::guid_text::CatalogGuid;
-use crate::loadout::alignment::AttachmentIdentity;
 use crate::loadout::ledger::Capture;
 use crate::record_header_field::RecordHeaderField;
 use crate::schema_fields::every_field_required;
 use crate::ship_base::{Cargo, CargoGrid};
 use crate::{CatalogError, ExportAccountingError};
+pub use cargo_mount_source::ShipCargoMountSource;
+use cargo_mount_source::StandaloneCargoMount;
 
 /// Cargo values and the actually reached mounts in the canonical Ship calculation.
 #[derive(Debug, Serialize, JsonSchema)]
@@ -27,9 +37,23 @@ pub struct ShipCargoSource {
     grids_with_issue: SourcedValue<u64>,
     unresolved_loadout: bool,
     mounts: Vec<ShipCargoMountSource>,
+    #[serde(skip)]
+    #[schemars(skip)]
+    cells: Option<Box<CargoCellInputs>>,
+}
+
+#[derive(Debug)]
+pub(in crate::ship_base) struct CargoCellInputs {
+    pub(in crate::ship_base) membership: FieldOrigin,
+    pub(in crate::ship_base) visited: usize,
+    pub(in crate::ship_base) admission_attempts: Vec<SourceUseRef>,
 }
 
 impl ShipCargoSource {
+    pub(in crate::ship_base) fn geometry_inputs(&self) -> Option<&CargoCellInputs> {
+        self.cells.as_deref()
+    }
+
     /// Borrows the known SCU total and its observed positive contributors.
     #[must_use]
     pub const fn scu(&self) -> &SourcedValue<f64> {
@@ -55,63 +79,12 @@ impl ShipCargoSource {
     }
 }
 
-/// A physical contributing attachment and its selected inventory capacity operands.
-#[derive(Debug, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[schemars(transform = every_field_required)]
-pub struct ShipCargoMountSource {
-    #[serde(skip)]
-    #[schemars(skip)]
-    port_path: String,
-    position: SourcedValue<LoadoutPosition>,
-    attachment: AttachmentIdentity,
-    storage: SourcedValue<CatalogGuid>,
-    inventory_record_index: SourcedValue<u32>,
-    capacity_scu: SourcedValue<f64>,
-}
-
-impl ShipCargoMountSource {
-    /// Borrows the resolved Loadout port path for this occurrence.
-    #[must_use]
-    pub fn port_path(&self) -> &str {
-        &self.port_path
-    }
-
-    /// Borrows the resolved physical Loadout and its nested port position.
-    #[must_use]
-    pub const fn position(&self) -> &SourcedValue<LoadoutPosition> {
-        &self.position
-    }
-
-    /// Borrows the selected physical attachment and its original choice.
-    #[must_use]
-    pub const fn attachment(&self) -> &AttachmentIdentity {
-        &self.attachment
-    }
-
-    /// Borrows the authored `InventoryContainer` reference selected on the attachment.
-    #[must_use]
-    pub const fn storage(&self) -> &SourcedValue<CatalogGuid> {
-        &self.storage
-    }
-
-    /// Borrows the first physical inventory Record selected by the canonical calculation.
-    #[must_use]
-    pub const fn inventory_record_index(&self) -> &SourcedValue<u32> {
-        &self.inventory_record_index
-    }
-
-    /// Borrows the grid capacity and its exact capacity operands.
-    #[must_use]
-    pub const fn capacity_scu(&self) -> &SourcedValue<f64> {
-        &self.capacity_scu
-    }
-}
-
 pub(crate) struct Observation<'read, 'source> {
     capture: &'read Capture<'source>,
     mounts: Vec<ShipCargoMountSource>,
     admissions: Vec<FieldOrigin>,
+    admission_attempts: Vec<SourceUseRef>,
+    cells_visited: usize,
     error: Option<CatalogError>,
     root: Option<SourcedValue<u32>>,
     unresolved_loadout: bool,
@@ -123,6 +96,8 @@ impl<'read, 'source> Observation<'read, 'source> {
             capture,
             mounts: Vec::new(),
             admissions: Vec::new(),
+            admission_attempts: Vec::new(),
+            cells_visited: 0,
             error: None,
             root: None,
             unresolved_loadout: false,
@@ -165,12 +140,33 @@ impl<'read, 'source> Observation<'read, 'source> {
         self.capture
     }
 
+    pub(super) const fn note_cell_fold(&mut self, visited: usize) {
+        self.cells_visited = visited;
+    }
+
     pub(super) fn admission(&mut self, node: &EntityNode, admission: CargoAdmission) {
         if self.error.is_none()
-            && let Err(error) = admission.observe(self.capture, node, &mut self.admissions)
+            && let Err(error) = self.capture_admission(node, admission)
         {
             self.error = Some(error);
         }
+    }
+
+    fn capture_admission(
+        &mut self,
+        node: &EntityNode,
+        admission: CargoAdmission,
+    ) -> Result<(), CatalogError> {
+        admission.observe(self.capture, node, &mut self.admissions)?;
+        if self.capture.observes_standalone_loadout() && !matches!(admission, CargoAdmission::Grid)
+        {
+            let index = node
+                .record_index()
+                .ok_or(ExportAccountingError::UnobservedFailure)?;
+            self.admission_attempts
+                .extend(self.capture.cargo_type_attempts(index)?);
+        }
+        Ok(())
     }
 
     pub(super) fn mount(
@@ -208,6 +204,25 @@ impl<'read, 'source> Observation<'read, 'source> {
         }
         let (input, _) = self.capture.cargo_context()?;
         let uses = &input.origins().uses;
+        let cells = if self.capture.observes_standalone_loadout() {
+            let root = self
+                .root
+                .as_ref()
+                .ok_or(ExportAccountingError::UnobservedFailure)?;
+            let membership = uses.origin_with_origins(
+                [membership, root.origin()]
+                    .into_iter()
+                    .chain(self.admissions.iter()),
+                true,
+            )?;
+            Some(Box::new(CargoCellInputs {
+                membership,
+                visited: self.cells_visited,
+                admission_attempts: self.admission_attempts,
+            }))
+        } else {
+            None
+        };
         let mut origins = vec![membership];
         origins.extend(&self.admissions);
         for mount in &self.mounts {
@@ -231,6 +246,7 @@ impl<'read, 'source> Observation<'read, 'source> {
             scu,
             grids_with_issue,
             mounts: self.mounts,
+            cells,
             unresolved_loadout: self.unresolved_loadout,
         })
     }
@@ -249,26 +265,10 @@ fn capture_mount(
         .ok_or(ExportAccountingError::UnobservedFailure)?;
     let (attachment, _) =
         capture.attachment_identity(node.guid(), record_index, node.attachment_target())?;
-    let storage = capture.cargo_storage(node, record_index)?;
+    let storage = capture.cargo_storage(node, record_index, root.origin())?;
     let (input, _) = capture.cargo_context()?;
     let uses = &input.origins().uses;
-    let root_index = root
-        .value()
-        .copied()
-        .ok_or(ExportAccountingError::UnobservedFailure)?;
-    let ordinals = entry
-        .port_ordinals()
-        .ok_or(ExportAccountingError::UnobservedFailure)?;
-    let position = LoadoutPosition::from_port_ordinals(root_index, ordinals)?;
-    let incomplete_ancestors = uses.origin(&[], false);
-    let position = uses.value_with_origins(
-        SourceValue::Present(position),
-        &[
-            root.origin(),
-            attachment.target_record_index().origin(),
-            &incomplete_ancestors,
-        ],
-    )?;
+    let position = mount_position(uses, root, entry, attachment.target_record_index().origin())?;
     let state = grid
         .scu
         .map_or(SourceValue::Unreadable, SourceValue::Present);
@@ -280,11 +280,22 @@ fn capture_mount(
         }
         uses.value(state, &[], false)
     };
+    let standalone = if let Some(container) = storage.container {
+        Some(Box::new(StandaloneCargoMount {
+            container: *container,
+            capacity: capacity.and_then(|source| source.standalone.clone()),
+            storage_attempts: storage.attempts,
+            admission_attempts: capture.cargo_type_attempts(record_index)?,
+        }))
+    } else {
+        None
+    };
     Ok(ShipCargoMountSource {
         port_path: entry.path().to_owned(),
         position,
         attachment,
-        storage,
+        storage: storage.lookup,
+        standalone,
         inventory_record_index: capacity.map_or_else(
             || uses.value(SourceValue::Absent, &[], false),
             |source| source.record_index.clone(),
@@ -293,14 +304,41 @@ fn capture_mount(
     })
 }
 
+fn mount_position(
+    uses: &SourceUses,
+    root: &SourcedValue<u32>,
+    entry: &LoadoutEntry<'_>,
+    target: &FieldOrigin,
+) -> Result<SourcedValue<LoadoutPosition>, CatalogError> {
+    let root_index = root
+        .value()
+        .copied()
+        .ok_or(ExportAccountingError::UnobservedFailure)?;
+    let ordinals = entry
+        .port_ordinals()
+        .ok_or(ExportAccountingError::UnobservedFailure)?;
+    let position = LoadoutPosition::from_port_ordinals(root_index, ordinals)?;
+    let incomplete_ancestors = uses.origin(&[], false);
+    Ok(uses.value_with_origins(
+        SourceValue::Present(position),
+        &[root.origin(), target, &incomplete_ancestors],
+    )?)
+}
+
 pub(super) fn capacity<'source>(
     capture: &Capture<'_>,
     record: &Record<'source>,
     tree: &RecordTree<'source>,
 ) -> Option<(MeasuredCapacity<'source>, CapacitySource)> {
-    let result = capture
-        .cargo_context()
-        .and_then(|(input, cancel)| cargo_capacity_origin::read(input, record, tree, cancel));
+    let result = capture.cargo_context().and_then(|(input, cancel)| {
+        cargo_capacity_origin::read(
+            input,
+            record,
+            tree,
+            cancel,
+            capture.observes_standalone_loadout(),
+        )
+    });
     match result {
         Ok(source) => Some(source),
         Err(error) => {
@@ -316,12 +354,24 @@ pub(super) fn unreadable(capture: &Capture<'_>, record: &Record<'_>) -> Option<C
         let context = input.record_context(record)?;
         let chosen =
             context.observe_header(RecordHeaderField::RecordIndex, SourceUseRole::Selector)?;
+        let standalone = if capture.observes_standalone_loadout() {
+            let attempted = input.origins().dataforge.at(
+                original_input::record_body_location(record.index()),
+                SourceUseRole::Attempted,
+            )?;
+            Some(Arc::new(CapacityEvidence::ReadAttempt(
+                attempted.reference().clone(),
+            )))
+        } else {
+            None
+        };
         Ok(CapacitySource {
             record_index: context.header_selector(
                 RecordHeaderField::RecordIndex,
                 SourceValue::Present(record.index()),
             )?,
             origin: input.origins().uses.origin(&[chosen], false),
+            standalone,
         })
     })();
     match result {

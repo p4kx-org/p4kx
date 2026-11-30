@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::sync::Arc;
+
 use p4kx_extraction::{
-    CancelToken, FieldOrigin, Record, RecordTree, SourceUse, SourceUseRole, SourceValue,
-    SourcedValue, StructValue, Value,
+    CancelToken, FieldOrigin, Record, RecordTree, SourceUse, SourceUseRef, SourceUseRole,
+    SourceValue, SourcedValue, StructValue, Value,
 };
 
 use super::cargo_container::{ContainerInput, MeasuredCapacity, OperandRole};
+use super::cargo_geometry_origin::{GeometryOperands, GeometryOrigin};
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_read::original::{OriginalFlowFields, OriginalValuePart};
 use crate::record_header_field::RecordHeaderField;
@@ -17,6 +20,7 @@ pub(super) fn read<'source>(
     record: &Record<'source>,
     tree: &RecordTree<'source>,
     cancel: Option<&CancelToken>,
+    standalone: bool,
 ) -> Result<(MeasuredCapacity<'source>, CapacitySource), CatalogError> {
     let context = input.record_context(record)?;
     let scope = input.record_scope(record, tree)?;
@@ -25,6 +29,7 @@ pub(super) fn read<'source>(
         vec![context.observe_header(RecordHeaderField::RecordIndex, SourceUseRole::Selector)?];
     let mut complete = true;
     let mut error = None;
+    let mut geometry = standalone.then(GeometryOperands::default);
     let capacity = ContainerInput::select(tree.root(), &mut |parent, name, value, operand| {
         if error.is_some() {
             return;
@@ -32,8 +37,13 @@ pub(super) fn read<'source>(
         if matches!(value, Some(Value::Error(_))) {
             complete = false;
         }
+        let start = evidence.len();
         match observe(&fields, parent, name, value, operand, &mut evidence) {
-            Ok(()) => {}
+            Ok(()) => {
+                if let Some(geometry) = &mut geometry {
+                    geometry.record(operand, start..evidence.len());
+                }
+            }
             Err(failure) => error = Some(failure),
         }
     })
@@ -47,6 +57,10 @@ pub(super) fn read<'source>(
             SourceValue::Present(record.index()),
         )?,
         origin: fields.sources().origin(&evidence, complete),
+        standalone: geometry
+            .map(|operands| operands.finish(input, &capacity, &evidence))
+            .transpose()?
+            .map(|origin| Arc::new(CapacityEvidence::Geometry(origin))),
     };
     Ok((capacity, source))
 }
@@ -55,6 +69,13 @@ pub(super) fn read<'source>(
 pub(super) struct CapacitySource {
     pub(super) record_index: SourcedValue<u32>,
     pub(super) origin: FieldOrigin,
+    pub(super) standalone: Option<Arc<CapacityEvidence>>,
+}
+
+#[derive(Debug)]
+pub(super) enum CapacityEvidence {
+    Geometry(GeometryOrigin),
+    ReadAttempt(SourceUseRef),
 }
 
 fn observe(
@@ -83,10 +104,12 @@ fn observe(
         (Some(value), Some((_, fact))) if std::ptr::addr_eq(value, fact.value()) => {
             let (part, role) = match (operand, value) {
                 (_, Value::Error(_)) => (OriginalValuePart::Value, SourceUseRole::Attempted),
-                (OperandRole::Kind, Value::Struct(_)) => {
+                (OperandRole::InventoryKind | OperandRole::Kind, Value::Struct(_)) => {
                     (OriginalValuePart::ConcreteType, SourceUseRole::Selector)
                 }
-                (OperandRole::Amount, _) => (OriginalValuePart::Value, SourceUseRole::Conversion),
+                (OperandRole::Amount | OperandRole::Dimension(_), _) => {
+                    (OriginalValuePart::Value, SourceUseRole::Conversion)
+                }
                 _ => (OriginalValuePart::Value, SourceUseRole::Selector),
             };
             evidence.push(fact.observe(OriginalValuePart::FieldName, SourceUseRole::Selector)?);

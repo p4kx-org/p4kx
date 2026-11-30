@@ -9,6 +9,8 @@
 //! the library API for catalog kinds built on the same values.
 
 mod cargo;
+mod cargo_admission;
+mod cargo_evidence;
 mod evidence;
 mod loadout_evidence;
 mod model;

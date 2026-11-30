@@ -236,10 +236,14 @@ pub(super) fn verify_unreadable_body(
         let caller = dataforge_location(owner, &ordinal.to_string(), "$value");
         let foreign = dataforge_location(owner, &other.to_string(), "$value");
         let pointer = format!("/loadout/{slot}/unresolved");
-        let attempt_ref = row["fieldReadAttempts"]
+        let attempts = row["fieldReadAttempts"]
             .get(pointer.as_str())
-            .and_then(Value::as_str)
-            .ok_or("addressed failed body attempt")?;
+            .and_then(Value::as_array)
+            .ok_or("addressed failed body attempts")?;
+        let [attempt_ref] = attempts.as_slice() else {
+            return Err("one original failed body attempt".into());
+        };
+        let attempt_ref = attempt_ref.as_str().ok_or("failed read reference")?;
         let failed_read = uses.get(attempt_ref).ok_or("original failed read use")?;
         verify_body_attempt(&evidence, failed_read, &attempted, &caller, &foreign);
     }

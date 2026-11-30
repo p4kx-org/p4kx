@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+#[path = "standalone_implementation_origins.rs"]
+mod standalone_implementation_origins;
+
 use p4kx_extraction::{
     Archive, FieldOrigin, Record, SourceUses, SourceValue, SourceValueState, SourcedValue,
 };
 
+use self::standalone_implementation_origins::ImplementationOrigins;
 use super::Capture;
 use super::vehicle_capture;
 use super::vehicle_source_absence::{self, MissingVehicleSource};
@@ -23,6 +27,7 @@ mod scope_tests;
 pub(crate) struct ShipAggregateValues {
     pub(crate) vehicle: ShipVehicleValues,
     pub(crate) cargo: ShipCargoSource,
+    pub(crate) implementation_origins: Option<Box<ImplementationOrigins>>,
     pub(crate) patch_path_origin: Option<Box<FieldOrigin>>,
 }
 
@@ -53,7 +58,7 @@ impl Capture<'_> {
         physics_used: bool,
         cargo: ShipCargoObservation<'_, '_>,
     ) -> Result<Option<ShipAggregateValues>, CatalogError> {
-        let Some(pending) = self.take_vehicle(record, read.is_some())? else {
+        let Some(mut pending) = self.take_vehicle(record, read.is_some())? else {
             return Ok(None);
         };
         let input = self
@@ -72,15 +77,22 @@ impl Capture<'_> {
             &base.cargo,
             &pending.cargo_membership(input, self.cancel.as_ref())?,
         )?;
-        let vehicle = bind_values(
-            &pending,
-            &measurement,
-            &EntryCapture::for_input(input),
-            archive,
-        )?;
+        let capture = EntryCapture::for_input(input);
+        let vehicle = bind_values(&pending, &measurement, &capture, archive)?;
+        let implementation_origins = if self.standalone_loadout {
+            standalone_implementation_origins::take(
+                &mut pending,
+                base.implementation.as_ref(),
+                &capture,
+                archive,
+            )?
+        } else {
+            None
+        };
         Ok(Some(ShipAggregateValues {
             vehicle,
             cargo,
+            implementation_origins,
             patch_path_origin: pending
                 .selected
                 .and_then(|selected| selected.patch_path_origin),

@@ -44,6 +44,8 @@ mod port_type_attributes;
 mod root_index;
 #[path = "loadout_ledger/standalone_placement.rs"]
 mod standalone_placement;
+#[path = "loadout_ledger/standalone_vehicle_path.rs"]
+mod standalone_vehicle_path;
 #[path = "loadout_ledger/supplier_origins.rs"]
 mod supplier_origins;
 #[path = "loadout_ledger/typed.rs"]
@@ -84,9 +86,8 @@ struct State {
     ledger: ExportLedger,
     inspections: BTreeMap<u32, FieldInspection>,
     files: FileProofs,
-    cargo_type_origins: BTreeMap<u32, p4kx_extraction::FieldOrigin>,
-    cargo_storage_origins:
-        BTreeMap<u32, p4kx_extraction::SourcedValue<crate::guid_text::CatalogGuid>>,
+    cargo_type_origins: BTreeMap<u32, cargo_type::CargoTypeProof>,
+    cargo_storage_origins: BTreeMap<u32, cargo_storage::CargoStorageProof>,
     paths: path_proofs::PathProofs,
     port_attributes: port_attributes::RecordPortAttributes,
     references: reference_proofs::ReferenceProofs,
@@ -177,6 +178,10 @@ impl<'f> Capture<'f> {
     pub(crate) const fn with_standalone_loadout(mut self, enabled: bool) -> Self {
         self.standalone_loadout = enabled;
         self
+    }
+
+    pub(crate) const fn observes_standalone_loadout(&self) -> bool {
+        self.standalone_loadout
     }
 
     pub(crate) fn check_input(

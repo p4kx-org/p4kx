@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{SourceUse, SourceUseRole, SourceValue};
+use p4kx_extraction::{
+    ProvenanceMode, SourceUse, SourceUseRef, SourceUseRole, SourceUses, SourceValue,
+};
 
 use super::{OriginalDatum, OriginalValueFact, OriginalValuePart};
 use crate::{CatalogError, ExportAccountingError};
@@ -36,6 +38,16 @@ impl OriginalValueFact<'_, '_, '_> {
     ) -> Result<SourceUse, CatalogError> {
         Ok(self.scope().dataforge().at(self.location(part), role)?)
     }
+}
+
+pub(crate) fn attempted_source_refs(sources: &SourceUses, uses: &[SourceUse]) -> Vec<SourceUseRef> {
+    if sources.provenance_mode() != ProvenanceMode::Full {
+        return Vec::new();
+    }
+    uses.iter()
+        .filter(|used| used.role() == SourceUseRole::Attempted)
+        .map(|used| used.reference().clone())
+        .collect()
 }
 
 const fn readable<T>(value: &SourceValue<T>) -> Result<bool, ExportAccountingError> {

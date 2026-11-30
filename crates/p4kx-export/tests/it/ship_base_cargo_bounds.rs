@@ -3,14 +3,19 @@
 
 use std::time::UNIX_EPOCH;
 
-use p4kx_export::{ShipBaseOptions, build_ship_base};
-use p4kx_extraction::{DataForge, DataForgeEntry, Value};
+use p4kx_export::{Cargo, ShipBaseOptions, build_ship_base};
+use p4kx_extraction::{DataForge, DataForgeEntry, FieldPath, Value};
 use p4kx_testkit::{
     DataForgeBuilder, TestCapacity, TestEntity, TestLoadout, TestLoadoutEntry, TestPort,
     TestRecord, closed_container_record, entity_schema, open_container_record,
 };
 
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
+
+#[path = "ship_base_cargo_geometry_origins.rs"]
+mod geometry_origins;
+#[path = "ship_base_cargo_read_attempts.rs"]
+mod read_attempts;
 
 const SHIP_BASE: u128 = 0x1063_0600;
 const GRID_BASE: u128 = 0x1063_0700;
@@ -168,42 +173,30 @@ fn verify(cases: &[Case]) -> TestResult {
     let dcb = DataForgeEntry::read(&archive)?;
     let forge = dcb.open()?;
     let bases = build_ship_base(&archive, &ShipBaseOptions::new(UNIX_EPOCH))?;
+    let sources = bases.provenance()?;
     for (index, case) in (0_u32..).zip(cases) {
         verify_source(&forge, index * 3 + 2, &case.input)?;
         let guid = common::guid(SHIP_BASE + u128::from(index));
-        let row = bases
-            .ships()
-            .iter()
-            .find(|ship| ship.guid.to_string() == guid)
+        let (row, evidence) = bases
+            .rows_with_evidence()
+            .find(|(ship, _)| ship.guid.to_string() == guid)
             .ok_or("actual synthetic ShipBase row")?;
-        assert_eq!(
-            row.cargo.scu, case.expected_scu,
-            "capacity of {}",
+        let cell_count = FieldPath::parse("/cargo/cells")?;
+        assert!(
+            evidence.field_origins().get(&cell_count).is_some(),
+            "the aggregate cell count retains its origin for {}",
             case.name
         );
-        assert_eq!(
-            row.cargo.cells, case.expected_cells,
-            "cells of {}",
-            case.name
-        );
-        let count = case.ports.len();
-        assert_eq!(
-            row.cargo.grids.len(),
-            count,
-            "physical grids of {}",
-            case.name
-        );
-        assert_eq!(
-            row.cargo.grids_with_issue,
-            if case.expected_scu.is_some() {
-                0
-            } else {
-                count
-            },
-            "capacity issues of {}",
-            case.name
-        );
-        for grid in &row.cargo.grids {
+        verify_totals(&row.cargo, case);
+        for (grid_index, grid) in row.cargo.grids.iter().enumerate() {
+            geometry_origins::verify_geometry_origins(
+                &forge,
+                grid,
+                grid_index,
+                index * 3 + 2,
+                evidence,
+                &sources,
+            )?;
             assert_eq!(
                 grid.cells, case.expected_grid_cells,
                 "local cells of {}",
@@ -218,6 +211,23 @@ fn verify(cases: &[Case]) -> TestResult {
         }
     }
     Ok(())
+}
+
+fn verify_totals(cargo: &Cargo, case: &Case) {
+    assert_eq!(cargo.scu, case.expected_scu, "capacity of {}", case.name);
+    assert_eq!(cargo.cells, case.expected_cells, "cells of {}", case.name);
+    let count = case.ports.len();
+    assert_eq!(cargo.grids.len(), count, "physical grids of {}", case.name);
+    assert_eq!(
+        cargo.grids_with_issue,
+        if case.expected_scu.is_some() {
+            0
+        } else {
+            count
+        },
+        "capacity issues of {}",
+        case.name
+    );
 }
 
 fn verify_source(forge: &DataForge<'_>, record: u32, input: &Input) -> TestResult {

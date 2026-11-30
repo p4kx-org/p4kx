@@ -8,8 +8,9 @@ use p4kx_extraction::{
 };
 use serde::Serialize;
 
-use super::{ShipBase, ShipBaseError, VehicleKind};
+use super::{ShipBase, ShipBaseError, ShipCargoSource, VehicleKind, cargo_evidence};
 use crate::canonical_record_header::CanonicalRecordHeader;
+
 use crate::loadout::ledger::{LoadoutPlacementOrigins, ShipAggregateValues};
 use crate::{CatalogError, ExportAccountingError, Playability};
 
@@ -22,7 +23,7 @@ pub struct ShipBaseEvidence {
     playability: SourcedValue<Playability>,
     field_origins: FieldOrigins,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    field_read_attempts: BTreeMap<FieldPath, SourceUseRef>,
+    field_read_attempts: BTreeMap<FieldPath, Vec<SourceUseRef>>,
 }
 
 impl ShipBaseEvidence {
@@ -33,7 +34,6 @@ impl ShipBaseEvidence {
         size: &SourcedValue<i64>,
         playability: SourcedValue<Playability>,
         values: &ShipAggregateValues,
-        uses: &SourceUses,
     ) -> Result<Self, ShipBaseError> {
         if header.guid().value() != Some(&ship.guid)
             || header.class_name().value().copied() != Some(ship.class_name.as_str())
@@ -65,7 +65,7 @@ impl ShipBaseEvidence {
             "/size"
         };
         insert(&mut field_origins, size_path, size.origin())?;
-        aggregate_origins(ship, values, uses, &mut field_origins)?;
+        aggregate_origins(ship, values, &mut field_origins)?;
         Ok(Self {
             record_index,
             vehicle_kind_state: kind.state(),
@@ -77,12 +77,22 @@ impl ShipBaseEvidence {
 
     pub(crate) fn retain_loadout_origins(
         &mut self,
-        entry_count: usize,
+        ship: &ShipBase,
+        cargo: &ShipCargoSource,
         origins: Vec<LoadoutPlacementOrigins>,
+        uses: &SourceUses,
     ) -> Result<(), ShipBaseError> {
-        if origins.len() != entry_count {
+        if origins.len() != ship.loadout.len() {
             return Err(CatalogError::from(ExportAccountingError::ConflictingSourceDatum).into());
         }
+        cargo_evidence::retain(
+            ship,
+            cargo,
+            &origins,
+            uses,
+            &mut self.field_origins,
+            &mut self.field_read_attempts,
+        )?;
         for (index, origin) in origins.into_iter().enumerate() {
             let fields = [
                 ("port", Some(origin.port)),
@@ -101,7 +111,10 @@ impl ShipBaseEvidence {
             if let Some(outcome) = origin.unresolved {
                 let path = FieldPath::parse(&format!("/loadout/{index}/unresolved"))?;
                 if let Some(attempt) = outcome.read_attempt {
-                    self.field_read_attempts.insert(path.clone(), attempt);
+                    self.field_read_attempts
+                        .entry(path.clone())
+                        .or_default()
+                        .push(attempt);
                 }
                 self.field_origins.insert(path, outcome.origin)?;
             }
@@ -111,6 +124,11 @@ impl ShipBaseEvidence {
                     self.field_origins.insert(path, origin)?;
                 }
             }
+        }
+        for attempts in self.field_read_attempts.values_mut() {
+            attempts.sort_unstable();
+            attempts.dedup();
+            uses.verify_attempted_uses(attempts)?;
         }
         Ok(())
     }
@@ -139,9 +157,9 @@ impl ShipBaseEvidence {
         &self.field_origins
     }
 
-    /// Borrows failed source reads at their exact field paths.
+    /// Borrows the distinct failed source reads at each affected field path.
     #[must_use]
-    pub const fn field_read_attempts(&self) -> &BTreeMap<FieldPath, SourceUseRef> {
+    pub const fn field_read_attempts(&self) -> &BTreeMap<FieldPath, Vec<SourceUseRef>> {
         &self.field_read_attempts
     }
 
@@ -151,14 +169,13 @@ impl ShipBaseEvidence {
             .map(|(_, origin)| origin)
             .chain(std::iter::once(self.playability.origin()))
             .flat_map(FieldOrigin::source_uses_refs)
-            .chain(self.field_read_attempts.values())
+            .chain(self.field_read_attempts.values().flatten())
     }
 }
 
 fn aggregate_origins(
     ship: &ShipBase,
     values: &ShipAggregateValues,
-    uses: &SourceUses,
     fields: &mut FieldOrigins,
 ) -> Result<(), ShipBaseError> {
     let vehicle = &values.vehicle;
@@ -171,6 +188,14 @@ fn aggregate_origins(
         || values.cargo.grids_with_issue().value() != Some(&grids_with_issue)
     {
         return Err(CatalogError::from(ExportAccountingError::ConflictingSourceDatum).into());
+    }
+    if let Some(origins) = &values.implementation_origins {
+        insert(fields, "/implementation/file", &origins.file)?;
+        insert(
+            fields,
+            "/implementation/modification",
+            &origins.modification,
+        )?;
     }
     if let Some(origin) = &values.patch_path_origin {
         if ship
@@ -200,17 +225,6 @@ fn aggregate_origins(
         "/cargo/gridsWithIssue",
         values.cargo.grids_with_issue().origin(),
     )?;
-    for (index, mount) in values.cargo.mounts().iter().enumerate() {
-        let origin = uses.origin_with_origins(
-            [
-                mount.position().origin(),
-                mount.storage().origin(),
-                mount.capacity_scu().origin(),
-            ],
-            true,
-        )?;
-        insert(fields, &format!("/cargo/grids/{index}/scu"), &origin)?;
-    }
     Ok(())
 }
 

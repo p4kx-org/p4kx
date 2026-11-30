@@ -4,6 +4,9 @@
 use std::ptr;
 
 use p4kx_assembly::{Attachment, EntityNode, LoadoutEntry, PortNode};
+use p4kx_extraction::FieldOrigin;
+
+use super::cargo_admission::CargoAdmission;
 
 use crate::loadout::ledger::{Capture, LoadoutPlacementOrigins};
 use crate::{CatalogError, ExportAccountingError};
@@ -41,8 +44,7 @@ impl<'read, 'source> StandaloneLoadoutCapture<'read, 'source> {
                 return;
             };
             status = self
-                .capture
-                .standalone_placement_origins(entry, route)
+                .placement_origins(entry, route)
                 .map(|origin| origins.push(origin));
         });
         self.origins = status.and_then(|()| {
@@ -51,6 +53,34 @@ impl<'read, 'source> StandaloneLoadoutCapture<'read, 'source> {
             }
             Ok(origins)
         });
+    }
+
+    fn placement_origins(
+        &self,
+        entry: &LoadoutEntry<'_>,
+        route: &[&PortNode],
+    ) -> Result<LoadoutPlacementOrigins, CatalogError> {
+        let admission = self.cargo_grid_admission(entry)?;
+        self.capture
+            .standalone_placement_origins(entry, route, admission)
+    }
+
+    fn cargo_grid_admission(
+        &self,
+        entry: &LoadoutEntry<'_>,
+    ) -> Result<Option<FieldOrigin>, CatalogError> {
+        let Some(node) = entry.entity() else {
+            return Ok(None);
+        };
+        let admission = CargoAdmission::of(node);
+        if !matches!(admission, CargoAdmission::Grid) {
+            return Ok(None);
+        }
+        let mut origins = Vec::new();
+        admission.observe(self.capture, node, &mut origins)?;
+        let (input, _) = self.capture.cargo_context()?;
+        let uses = &input.origins().uses;
+        Ok(Some(uses.origin_with_origins(&origins, true)?))
     }
 
     pub(crate) fn finish(self) -> Result<Vec<LoadoutPlacementOrigins>, CatalogError> {

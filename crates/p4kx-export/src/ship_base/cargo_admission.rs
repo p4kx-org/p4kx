@@ -49,9 +49,7 @@ impl CargoAdmission {
             .ok_or(ExportAccountingError::UnobservedFailure)?;
         origins.push(capture.cargo_type_origin(record_index)?);
         if !matches!(self, Self::Grid) {
-            let (attachment, _) =
-                capture.attachment_identity(node.guid(), record_index, node.attachment_target())?;
-            origins.push(attachment.target_record_index().origin().clone());
+            origins.push(attachment_origin(capture, node, record_index)?);
         }
         if !matches!(self, Self::OtherType) {
             origins.push(self.observe_header(capture, node, record_index)?);
@@ -90,4 +88,19 @@ impl CargoAdmission {
         }
         Ok(context.sources().origin(&uses, true))
     }
+}
+
+fn attachment_origin(
+    capture: &Capture<'_>,
+    node: &EntityNode,
+    index: u32,
+) -> Result<FieldOrigin, CatalogError> {
+    if capture.observes_standalone_loadout() {
+        let (input, _) = capture.cargo_context()?;
+        let selectors = capture.target_selectors(node)?;
+        return Ok(input.origins().uses.origin(&selectors, false));
+    }
+    let (attachment, _) =
+        capture.attachment_identity(node.guid(), index, node.attachment_target())?;
+    Ok(attachment.target_record_index().origin().clone())
 }

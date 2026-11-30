@@ -130,6 +130,9 @@ impl FileGraph {
 }
 
 impl VehicleFileSelection {
+    pub(crate) const fn operation(&self) -> &LoadoutFileObservation {
+        &self.original
+    }
     pub(crate) const fn caller(&self) -> &VehicleCaller {
         &self.caller
     }

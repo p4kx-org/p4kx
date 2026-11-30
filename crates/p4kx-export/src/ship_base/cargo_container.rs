@@ -28,9 +28,30 @@ pub(super) type OperandObserver<'observe, 'read, 'source> = dyn FnMut(&'read Str
 
 #[derive(Clone, Copy)]
 pub(super) enum OperandRole {
+    InventoryKind,
     Kind,
     Field,
     Amount,
+    Dimension(DimensionAxis),
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum DimensionAxis {
+    X,
+    Y,
+    Z,
+}
+
+impl DimensionAxis {
+    pub(super) const ALL: [Self; 3] = [Self::X, Self::Y, Self::Z];
+
+    pub(super) const fn field(self) -> &'static str {
+        match self {
+            Self::X => "x",
+            Self::Y => "y",
+            Self::Z => "z",
+        }
+    }
 }
 
 impl<'read, 'source> ContainerInput<'read, 'source> {
@@ -38,8 +59,12 @@ impl<'read, 'source> ContainerInput<'read, 'source> {
         root: &'read StructValue<'source>,
         observe: &mut OperandObserver<'_, 'read, 'source>,
     ) -> Self {
-        let Some(inventory) = structure(operand(root, "inventoryType", OperandRole::Kind, observe))
-        else {
+        let Some(inventory) = structure(operand(
+            root,
+            "inventoryType",
+            OperandRole::InventoryKind,
+            observe,
+        )) else {
             return Self::Unavailable(CapacityFailure::MissingInventoryType);
         };
         match inventory.type_name() {
@@ -50,8 +75,10 @@ impl<'read, 'source> ContainerInput<'read, 'source> {
                     OperandRole::Field,
                     observe,
                 ));
-                Self::Open(["x", "y", "z"].map(|axis| {
-                    dimensions.and_then(|size| operand(size, axis, OperandRole::Amount, observe))
+                Self::Open(DimensionAxis::ALL.map(|axis| {
+                    dimensions.and_then(|size| {
+                        operand(size, axis.field(), OperandRole::Dimension(axis), observe)
+                    })
                 }))
             }
             cargo_source::CLOSED => Self::select_closed(inventory, observe),

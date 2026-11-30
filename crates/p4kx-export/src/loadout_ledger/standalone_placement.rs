@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_assembly::{Attachment, EntityNode, LoadoutEntry, PortNode};
-use p4kx_extraction::{FieldOrigin, SourceUse, SourcedValue};
+use p4kx_extraction::{FieldOrigin, SourceUse, SourceUseRole, SourcedValue};
 
 use super::Capture;
 use super::attachment_values;
@@ -15,6 +15,7 @@ pub(crate) struct LoadoutPlacementOrigins {
     pub(crate) port: FieldOrigin,
     pub(crate) guid: FieldOrigin,
     pub(crate) class_name: FieldOrigin,
+    pub(crate) cargo_grid_selection: Option<FieldOrigin>,
     pub(crate) docked_vehicle: Option<FieldOrigin>,
     pub(crate) supplied_by: Option<SupplierOrigins>,
     pub(crate) origin: Option<FieldOrigin>,
@@ -31,6 +32,7 @@ impl Capture<'_> {
         &self,
         entry: &LoadoutEntry<'_>,
         route: &[&PortNode],
+        cargo_admission: Option<FieldOrigin>,
     ) -> Result<LoadoutPlacementOrigins, CatalogError> {
         catalog_query_session::checkpoint(self.cancel.as_ref())?;
         let port = entry.port();
@@ -41,6 +43,7 @@ impl Capture<'_> {
             return Err(ExportAccountingError::ConflictingSourceDatum.into());
         }
         let RouteOrigins { name, selection } = self.route_origins(route)?;
+        let cargo_grid_selection = self.cargo_grid_selection(port, &selection, cargo_admission)?;
         let supplied_by = self.standalone_supplier_origins(port, &selection)?;
         let origin = supplied_by
             .as_ref()
@@ -53,6 +56,7 @@ impl Capture<'_> {
             class_name: self
                 .name_sources
                 .origin_with_origins([values.class_name.origin(), &selection], true)?,
+            cargo_grid_selection,
             docked_vehicle: self.docked_vehicle_origin(port, &selection)?,
             supplied_by,
             origin,
@@ -62,6 +66,27 @@ impl Capture<'_> {
                 &selection,
             )?,
         })
+    }
+
+    fn cargo_grid_selection(
+        &self,
+        port: &PortNode,
+        route: &FieldOrigin,
+        admission: Option<FieldOrigin>,
+    ) -> Result<Option<FieldOrigin>, CatalogError> {
+        let Some(admission) = admission else {
+            return Ok(None);
+        };
+        let Attachment::Entity(child) = port.attachment() else {
+            return Err(ExportAccountingError::ConflictingSourceDatum.into());
+        };
+        let target = self
+            .name_sources
+            .origin(&self.target_selectors(child)?, true);
+        Ok(Some(
+            self.name_sources
+                .origin_with_origins([route, &admission, &target], true)?,
+        ))
     }
 
     fn route_origins(&self, route: &[&PortNode]) -> Result<RouteOrigins, CatalogError> {
@@ -97,7 +122,7 @@ impl Capture<'_> {
         })
     }
 
-    pub(super) fn target_selectors(
+    pub(crate) fn target_selectors(
         &self,
         child: &EntityNode,
     ) -> Result<Vec<SourceUse>, CatalogError> {
@@ -109,7 +134,18 @@ impl Capture<'_> {
             .ok_or(ExportAccountingError::UnboundHealthSubject)?;
         let (_, proof) =
             self.attachment_identity(child.guid(), index, child.attachment_target())?;
-        attachment_values::reference_selectors(&input.origins().dataforge, &proof.source_uses)
+        if child
+            .attachment_target()
+            .is_some_and(|target| target.selection().is_some())
+        {
+            attachment_values::reference_selectors(&input.origins().dataforge, &proof.source_uses)
+        } else {
+            Ok(proof
+                .source_uses
+                .into_iter()
+                .filter(|used| used.role() == SourceUseRole::Selector)
+                .collect())
+        }
     }
 
     fn docked_vehicle_origin(

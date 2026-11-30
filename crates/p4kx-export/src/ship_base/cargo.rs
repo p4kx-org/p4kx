@@ -8,11 +8,9 @@ use p4kx_extraction::{DataForge, DataForgeError, Guid, TreeBuilder};
 
 use crate::loadout::ledger::Capture;
 
+use super::cargo_admission::CargoAdmission;
 use super::model::{Cargo, CargoGrid, Source, SourceKind};
 use crate::catalog_v3::cargo_source::round_capacity;
-#[path = "cargo_admission.rs"]
-mod cargo_admission;
-use cargo_admission::CargoAdmission;
 
 #[path = "cargo_container.rs"]
 mod cargo_container;
@@ -20,6 +18,8 @@ use cargo_container::{ContainerInput, MeasuredCapacity};
 
 #[path = "cargo_capacity_origin.rs"]
 mod cargo_capacity_origin;
+#[path = "cargo_geometry_origin.rs"]
+pub(super) mod cargo_geometry_origin;
 #[path = "cargo_observed.rs"]
 mod cargo_observed;
 
@@ -123,9 +123,14 @@ impl<'f> CargoReader<'f> {
         let with_issue = grids.iter().filter(|grid| grid.scu.is_none()).count();
         let known = grids.is_empty() || grids.len() > with_issue;
         let scu = grids.iter().filter_map(|grid| grid.scu).sum::<f64>();
+        let mut visited = 0;
+        let cells = known.then(|| total_cells(&grids, &mut visited)).flatten();
+        if let Some(observation) = observation {
+            observation.note_cell_fold(visited);
+        }
         Cargo {
             scu: known.then(|| round_capacity(scu)),
-            cells: known.then(|| total_cells(&grids)).flatten(),
+            cells,
             grids_with_issue: with_issue,
             grids,
         }
@@ -269,15 +274,18 @@ fn axis_cells(side: f64) -> Option<u64> {
     u64::try_from(whole / divisor + u128::from(within_tolerance)).ok()
 }
 
-fn total_cells(grids: &[CargoGrid]) -> Option<u64> {
-    grids.iter().try_fold(0_u64, |total, grid| {
+fn total_cells(grids: &[CargoGrid], visited: &mut usize) -> Option<u64> {
+    let mut remaining = grids.iter();
+    let result = remaining.try_fold(0_u64, |total, grid| {
         let cells = if grid.dimensions.is_some() {
             grid.cells?
         } else {
             0
         };
         total.checked_add(cells)
-    })
+    });
+    *visited = grids.len() - remaining.len();
+    result
 }
 
 /// Rounds a sum to four decimals.
