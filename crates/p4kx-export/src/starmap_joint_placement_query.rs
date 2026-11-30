@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::num::NonZeroUsize;
+
 use p4kx_extraction::{Archive, CancelToken, DataForge, Guid};
 
 use super::super::object_placements::StarmapObjectPlacementCoverage;
@@ -18,6 +20,7 @@ use crate::{CatalogError, ExportAccountingError, Kind, StarmapTraversalBudget};
 pub(crate) struct StarmapPlacementInventory {
     pub(crate) objects: CatalogTable<StarmapPlacement>,
     pub(crate) jumps: JumpInventorySnapshot,
+    pub(crate) verified_missing_jump_targets: Option<NonZeroUsize>,
 }
 
 impl ParsedCatalogQueries<'_> {
@@ -61,7 +64,18 @@ fn compose(
         origins,
         cancel,
     )?;
-    Ok(StarmapPlacementInventory { objects, jumps })
+    let verified_missing_jump_targets = NonZeroUsize::new(coverage.verified_missing_containers)
+        .filter(|_| {
+            coverage.is_complete()
+                && jumps.coverage.record_classifications_complete
+                && !jumps.coverage.endpoint_inventory_complete
+                && jumps.coverage.incomplete_partner_occurrences == 0
+        });
+    Ok(StarmapPlacementInventory {
+        objects,
+        jumps,
+        verified_missing_jump_targets,
+    })
 }
 
 fn bound_objects(

@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, btree_map::Entry};
 use serde::Serialize;
 
 use super::ReducedError;
+use super::jump_inventory::{self, JumpInventory, JumpScopeDiagnostic};
 use super::plan;
 use crate::catalog_rows::spool::RowSpoolError;
 use crate::catalog_rows::staged::{StagedCatalogSequence, StagedCatalogTable};
@@ -91,7 +92,15 @@ struct Tables {
     sections: BTreeMap<Section, SectionTables>,
 }
 
-type SectionTables = BTreeMap<&'static str, StagedCatalogTable>;
+type SectionTables = BTreeMap<&'static str, SectionTable>;
+
+#[derive(Serialize)]
+struct SectionTable {
+    #[serde(flatten)]
+    value: StagedCatalogTable,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    diagnostic: Option<JumpScopeDiagnostic>,
+}
 
 impl Tables {
     fn count(&self, position: Position) -> Option<usize> {
@@ -100,7 +109,7 @@ impl Tables {
                 .sections
                 .get(&section)?
                 .get(position.key)
-                .map(StagedCatalogTable::len),
+                .map(|table| table.value.len()),
             None => self
                 .sequences
                 .get(position.key)
@@ -116,7 +125,7 @@ impl Tables {
                 self.sections
                     .values()
                     .flat_map(BTreeMap::values)
-                    .find_map(StagedCatalogTable::take_failure)
+                    .find_map(|table| table.value.take_failure())
             })
     }
 }
@@ -127,18 +136,41 @@ impl SelectedTables {
         path: &'static str,
         value: StagedCatalogTable,
     ) -> Result<(), ReducedError> {
+        self.insert_table(path, value, None)
+    }
+
+    pub(super) fn jumps(&mut self, inventory: JumpInventory) -> Result<(), ReducedError> {
+        self.insert_table(
+            jump_inventory::ENDPOINTS,
+            inventory.endpoints,
+            inventory.diagnostic,
+        )?;
+        self.insert_table(
+            jump_inventory::CONNECTIONS,
+            inventory.connections,
+            inventory.diagnostic,
+        )
+    }
+
+    fn insert_table(
+        &mut self,
+        path: &'static str,
+        value: StagedCatalogTable,
+        diagnostic: Option<JumpScopeDiagnostic>,
+    ) -> Result<(), ReducedError> {
         let position = Position::selected(path)?;
         let section = position
             .section
             .ok_or(ReducedError::IncompleteScope(path))?;
-        if matches!(value.availability(), DatasetAvailability::Unavailable) {
+        if matches!(value.availability(), DatasetAvailability::Unavailable) != diagnostic.is_some()
+        {
             return Err(ReducedError::IncompleteScope(path));
         }
         insert(
             self.tables.sections.entry(section).or_default(),
             position.key,
             path,
-            value,
+            SectionTable { value, diagnostic },
         )
     }
 

@@ -25,8 +25,8 @@ select the wire contract by the outer format and version. Generate the
 structural schema with `p4kx catalog schema --profile basetool` or Rust's
 `p4kx_export::basetool_catalog_schema()`. It validates the envelope, source
 metadata, required selected datasets, coverage entries, text containers and
-optional missing vehicle source diagnostics. The per-dataset field shapes and reference joins are specified below and
-exercised by the projection tests.
+optional verified vehicle and jump source diagnostics. The projection tests
+exercise the selected field shapes and reference joins specified below.
 
 The producer identifies the Channel and Build when available. The importer
 checks LIVE eligibility and selected completeness before applying the upload.
@@ -352,8 +352,26 @@ The jump placement table retains system, physical Starmap Record and
 container-instance identities, world positions, target paths, ordered
 Archive Entry candidates and the original partner state. Repeated physical
 occurrences remain distinct. The connection table preserves the canonical
-survey availability and row count. An incomplete traversal cannot certify
-an empty connection inventory.
+survey availability and row count.
+
+A complete lookup can establish that referenced container targets are
+absent from the Archive. When these proven gaps alone leave the jump
+inventory unavailable, both reduced tables retain their canonical
+`unavailable` availability and carry `diagnostic.kind = "verifiedMissingContainerTargets"`
+with the positive number of affected occurrences in `diagnostic.occurrences`.
+The endpoint table retains every observed row, sourced state and three-state
+encryption marker. The connection table keeps its empty row array and
+unavailable status. Proof requires complete directory and Record
+classification, no other unresolved traversal or dependency, and complete
+selected row fields and joins. Complete export health includes these
+explicitly diagnosed gaps. Check each jump table's availability before
+using it as a complete source. Other incomplete scopes block publication.
+
+The LIVE `13220821` SDK checks found seven observed endpoints, all with
+complete selected evidence. The Starmap placement scan verified three
+referenced container targets were missing and reported zero unverified
+missing targets or failed required source reads. The highest private
+process peak across the three scoped checks was 1,090,772,992 bytes.
 
 The jump configuration table retains the original Entity component ordinal
 and the sourced largest-ship-size link. A null link and an undeclared link

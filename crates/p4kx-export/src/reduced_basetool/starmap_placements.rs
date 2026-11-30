@@ -38,9 +38,8 @@ pub(super) fn collect(
     let placements = stage(&inventory.objects, objects, scratch, cancel)?;
     verify_endpoint_objects(&inventory.jumps.endpoints, objects)?;
     let jumps = jump_inventory::stage(
-        inventory.jumps.endpoint_availability,
-        &inventory.jumps.endpoints,
-        &inventory.jumps.connections,
+        &inventory.jumps,
+        inventory.verified_missing_jump_targets,
         scratch,
         cancel,
     )?;

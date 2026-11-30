@@ -192,11 +192,5 @@ fn assert_unavailable(archive: &p4kx_extraction::Archive, scratch: &Path) -> Tes
 }
 
 fn stage(snapshot: &JumpInventorySnapshot, scratch: &Path) -> Result<JumpInventory, ReducedError> {
-    jump_inventory::stage(
-        snapshot.endpoint_availability,
-        &snapshot.endpoints,
-        &snapshot.connections,
-        scratch,
-        None,
-    )
+    jump_inventory::stage(snapshot, None, scratch, None)
 }

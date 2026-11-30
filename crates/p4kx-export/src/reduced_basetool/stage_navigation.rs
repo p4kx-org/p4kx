@@ -6,7 +6,6 @@ use std::path::Path;
 use p4kx_extraction::CancelToken;
 
 use super::ReducedError;
-use super::jump_inventory::{self, JumpInventory};
 use super::selected_tables::SelectedTables;
 use super::selected_texts::SelectedTexts;
 use super::starmap_objects::Dependencies;
@@ -40,17 +39,11 @@ pub(super) fn stage(
     )?;
     let navigation =
         starmap_placements::collect(parsed, &objects.targets, budget, scratch, cancel)?;
-    let JumpInventory {
-        endpoints,
-        connections,
-    } = navigation.jumps;
-
     tables.table(starmap_definitions::TYPES, types.table)?;
     tables.table(starmap_definitions::AMENITIES, amenities.table)?;
     tables.table(starmap_objects::PATH, objects.table)?;
     tables.table(starmap_placements::PATH, navigation.placements)?;
-    tables.table(jump_inventory::ENDPOINTS, endpoints)?;
-    tables.table(jump_inventory::CONNECTIONS, connections)?;
+    tables.jumps(navigation.jumps)?;
     tables.table(
         "configurations.quantumDrives",
         quantum_drives::collect(parsed, scratch, cancel)?,

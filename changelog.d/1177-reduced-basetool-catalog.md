@@ -11,4 +11,6 @@
   with the original target data. Verified empty Shop inventory files retain
   their original absent document state. A complete Shop survey retains
   canonical unscanned resolutions with a diagnostic when it observes no
-  matching inventory declaration.
+  matching inventory declaration. Jump tables retain unavailable coverage and
+  verified rows when the only gap is a proven missing container target. Both
+  tables report the number of those missing target occurrences.

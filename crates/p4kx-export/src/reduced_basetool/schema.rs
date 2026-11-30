@@ -9,6 +9,7 @@ use schemars::generate::SchemaSettings;
 use serde_json::{Map, Value, json};
 
 use super::entities::SHIPS;
+use super::jump_inventory::{CONNECTIONS, ENDPOINTS};
 use super::plan;
 use super::selected_tables::{Selection, is_staged_dataset};
 use super::ship_equipment::LOADOUTS;
@@ -25,6 +26,7 @@ mod tests;
 
 const DRAFT: &str = "https://json-schema.org/draft/2020-12/schema";
 const TABLE: &str = "#/$defs/BasetoolDatasetTable";
+const JUMP_DIAGNOSTIC: &str = "BasetoolJumpSourceDiagnostic";
 
 /// Returns the structural Draft 2020-12 schema of the reduced Basetool Catalog.
 /// Dataset row interiors are governed by the selected-field contract.
@@ -39,6 +41,7 @@ pub fn basetool_catalog_schema() -> Value {
     let missing_source = generator.subschema_for::<MissingVehicleSource>();
     let mut definitions = generator.definitions().clone();
     definitions.insert("BasetoolDatasetTable".to_owned(), dataset_table());
+    definitions.insert(JUMP_DIAGNOSTIC.to_owned(), jump_source_diagnostic());
 
     let catalog = catalog(
         &missing_source,
@@ -61,7 +64,7 @@ pub fn basetool_catalog_schema() -> Value {
         "$schema": DRAFT,
         "$defs": definitions,
         "title": "P4KX reduced Basetool Catalog structure",
-        "description": "Validates the versioned envelope, source metadata, required selected datasets, coverage shape, selected text containers and any missing Ship or Loadout vehicle source diagnostics. Other dataset row interiors follow the selected-field contract.",
+        "description": "Validates the versioned envelope, source metadata, required selected datasets, coverage shape, selected text containers and specified source diagnostics for Ships, Loadouts, and Jump tables. Other dataset row interiors follow the selected-field contract.",
         "type": "object",
         "additionalProperties": false,
         "required": ["format", "formatVersion", "catalog"],
@@ -87,7 +90,7 @@ fn catalog(
             sections
                 .entry(section)
                 .or_default()
-                .insert(dataset, json!({"$ref": TABLE}));
+                .insert(dataset, table_for(path));
         } else if path == SHIPS {
             properties.insert(path, ship_rows(missing_source));
         } else if path == LOADOUTS {
@@ -128,6 +131,33 @@ fn completeness() -> Value {
         "prefixItems": coverage,
         "items": false
     })
+}
+
+fn table_for(path: &str) -> Value {
+    match path {
+        ENDPOINTS => jump_unavailable_table(rows()),
+        CONNECTIONS => jump_unavailable_table(json!({"type": "array", "maxItems": 0})),
+        _ => json!({"$ref": TABLE}),
+    }
+}
+
+fn jump_unavailable_table(unavailable_rows: Value) -> Value {
+    let unavailable = closed_object([
+        ("availability", json!({"const": "unavailable"})),
+        ("rows", unavailable_rows),
+        (
+            "diagnostic",
+            json!({"$ref": format!("#/$defs/{JUMP_DIAGNOSTIC}")}),
+        ),
+    ]);
+    json!({"oneOf": [{"$ref": TABLE}, unavailable]})
+}
+
+fn jump_source_diagnostic() -> Value {
+    closed_object([
+        ("kind", json!({"const": "verifiedMissingContainerTargets"})),
+        ("occurrences", json!({"type": "integer", "minimum": 1})),
+    ])
 }
 
 fn dataset_table() -> Value {

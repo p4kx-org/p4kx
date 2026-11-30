@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::num::NonZeroUsize;
 use std::path::Path;
 
 use p4kx_extraction::CancelToken;
@@ -9,9 +10,7 @@ use serde::Serialize;
 use super::ReducedError;
 use super::cell::Cell;
 use super::completeness;
-use crate::catalog_queries::starmap::{
-    ContainerInstanceKey, JumpConnectionInventory, JumpEndpoint,
-};
+use crate::catalog_queries::starmap::{ContainerInstanceKey, JumpEndpoint, JumpInventorySnapshot};
 use crate::catalog_rows::staged::{StagedCatalogRows, StagedCatalogTable};
 use crate::catalog_table::DatasetAvailability;
 use crate::guid_text::CatalogGuid;
@@ -22,18 +21,43 @@ pub(super) const CONNECTIONS: &str = "projections.jumpConnections";
 pub(super) struct JumpInventory {
     pub(super) endpoints: StagedCatalogTable,
     pub(super) connections: StagedCatalogTable,
+    pub(super) diagnostic: Option<JumpScopeDiagnostic>,
+}
+
+#[derive(Clone, Copy, Serialize)]
+pub(super) struct JumpScopeDiagnostic {
+    kind: JumpScopeIssue,
+    occurrences: NonZeroUsize,
+}
+
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+enum JumpScopeIssue {
+    VerifiedMissingContainerTargets,
 }
 
 pub(super) fn stage(
-    endpoint_availability: DatasetAvailability,
-    endpoints: &[JumpEndpoint],
-    connection_inventory: &JumpConnectionInventory,
+    source: &JumpInventorySnapshot,
+    verified_missing_targets: Option<NonZeroUsize>,
     scratch: &Path,
     cancel: Option<&CancelToken>,
 ) -> Result<JumpInventory, ReducedError> {
-    require_available_scope(ENDPOINTS, endpoint_availability)?;
-    let connection_availability = connection_inventory.availability();
-    require_available_scope(CONNECTIONS, connection_availability)?;
+    let endpoint_availability = source.endpoint_availability;
+    let connection_availability = source.connections.availability();
+    let diagnostic = verified_missing_targets
+        .filter(|_| {
+            matches!(endpoint_availability, DatasetAvailability::Unavailable)
+                && matches!(connection_availability, DatasetAvailability::Unavailable)
+        })
+        .map(|occurrences| JumpScopeDiagnostic {
+            kind: JumpScopeIssue::VerifiedMissingContainerTargets,
+            occurrences,
+        });
+    if diagnostic.is_none() {
+        require_available_scope(ENDPOINTS, endpoint_availability)?;
+        require_available_scope(CONNECTIONS, connection_availability)?;
+    }
+    let endpoints = &source.endpoints;
     let mut rows = StagedCatalogRows::new(scratch, cancel);
     for endpoint in endpoints {
         rows.append(&Endpoint::read(endpoint)?)?;
@@ -43,12 +67,13 @@ pub(super) fn stage(
     let connections = StagedCatalogRows::new(scratch, cancel).finish(connection_availability)?;
     completeness::rows(
         CONNECTIONS,
-        connection_inventory.rows().len(),
+        source.connections.rows().len(),
         connections.len(),
     )?;
     Ok(JumpInventory {
         endpoints: staged,
         connections,
+        diagnostic,
     })
 }
 
