@@ -6,7 +6,8 @@ function Invoke-P4kxMsiHostedFinishWatchdog {
         [Parameter(Mandatory)][string]$Directory,
         [Parameter(Mandatory)][string]$CollectionCutoffUtc,
         [string]$WorkerScript = (Join-Path $PSScriptRoot 'msi-observer-finish-hosted-worker.ps1'),
-        [long]$MonitorStartedUtcTicks
+        [long]$MonitorStartedUtcTicks,
+        [string]$LaunchDigest
     )
     $cutoff = ConvertFrom-P4kxMsiBudgetTimestamp $CollectionCutoffUtc
     $timer = [Diagnostics.Stopwatch]::StartNew()
@@ -20,6 +21,10 @@ function Invoke-P4kxMsiHostedFinishWatchdog {
         PassThru = $true
         RedirectStandardOutput = [IO.Path]::Combine($privateLogs, 'host-stdout.log')
         RedirectStandardError = [IO.Path]::Combine($privateLogs, 'host-stderr.log')
+    }
+    if ($PSBoundParameters.ContainsKey('LaunchDigest')) {
+        if ($LaunchDigest -cnotmatch '\A[0-9a-f]{64}\z') { throw 'Hosted Finish requires the original launch digest.' }
+        $start.ArgumentList += @('-LaunchDigest',$LaunchDigest)
     }
     if ($MonitorStartedUtcTicks -gt 0) {
         $start.ArgumentList += @('-MonitorPid',$PID,'-MonitorStartedUtcTicks',$MonitorStartedUtcTicks)
@@ -51,4 +56,14 @@ function Invoke-P4kxMsiHostedFinishWatchdog {
             }
         } finally { $owned.Dispose() }
     }
+}
+
+function Invoke-P4kxMsiBoundFinishWait {
+    param(
+        [Parameter(Mandatory)][string]$Directory,
+        [Parameter(Mandatory)][string]$CollectionCutoffUtc,
+        [Parameter(Mandatory)][string]$LaunchDigest
+    )
+    $code = Invoke-P4kxMsiHostedFinishWatchdog -Directory $Directory -CollectionCutoffUtc $CollectionCutoffUtc -LaunchDigest $LaunchDigest
+    if ($code -ne 0) { throw "Hosted Finish bound receipt observer failed with exit code $code." }
 }

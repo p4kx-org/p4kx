@@ -225,24 +225,28 @@ jobs:
           $observerEntry = Join-Path (Get-Location).ProviderPath '.github/scripts/invoke-msi-observer.ps1'
           $sampleEntry = Join-Path (Get-Location).ProviderPath '.github/scripts/observe-msi-finish-launch.ps1'
           $directory = @('-Directory', ('"' + $observer + '"'))
+          Write-Host '::notice title=Native MSI Finish outer Launch::state=enter completion=unproven'
           Invoke-P4kxMsiFinishPhase -Directory $observer -Phase launch -EntryPoint $observerEntry -Arguments (@('-Stage','StartFinish') + $directory)
+          Write-Host '::notice title=Native MSI Finish outer Launch::state=returned completion=unproven'
           $launchPath = Join-Path $observer 'finish-supervision/launch.json'
           $launch = Read-P4kxDetachedReceipt $launchPath
           $launchDigest = Get-P4kxDetachedReceiptDigest $launchPath
           $cutoff = (ConvertFrom-P4kxMsiBudgetTimestamp $launch.collection_cutoff_utc).ToString('o')
           "launch_digest=$launchDigest" >> $env:GITHUB_OUTPUT
+          Write-Host '::notice title=Native MSI Finish outer Binding::state=returned completion=unproven'
           try {
             Invoke-P4kxMsiFinishPhase -Directory $observer -Phase sample -EntryPoint $sampleEntry -Arguments ($directory + @('-CollectionCutoffUtc',$cutoff,'-LaunchDigest',$launchDigest))
           } catch { Write-Warning "Could not retain the optional original Finish observation ($($_.Exception.GetType().Name))." }
           $waitOutcome = 'error'
           Write-Host '::notice title=Native MSI Finish outer Wait::state=enter completion=unproven'
           try {
-            . .github/scripts/msi-observer-finish-wait-host.ps1
-            Invoke-P4kxMsiHostedFinishWait -Directory $observer -CollectionCutoffUtc $cutoff -LaunchDigest $launchDigest
+            . .github/scripts/msi-observer-finish-watchdog.ps1
+            Invoke-P4kxMsiBoundFinishWait -Directory $observer -CollectionCutoffUtc $cutoff -LaunchDigest $launchDigest
             $waitOutcome = 'returned'
           } finally {
             Write-Host "::notice title=Native MSI Finish outer Wait::state=unwind outcome=$waitOutcome completion=unproven"
           }
+          Write-Host '::notice title=Native MSI Finish outer Collect::state=enter completion=unproven'
           Invoke-P4kxMsiFinishPhase -Directory $observer -Phase collect -EntryPoint $observerEntry -Arguments (@('-Stage','CollectFinish') + $directory + @('-LaunchDigest',$launchDigest))
       - name: Upload final original MSI lifecycle evidence
         id: msi-finish-evidence

@@ -8,7 +8,7 @@ if (-not $IsWindows -or [IO.Path]::Exists($root)) { throw 'The hosted Finish wat
 $null = [IO.Directory]::CreateDirectory($root)
 $worker = Join-Path $root 'fixture worker.ps1'
 $workerBody = @'
-param([string]$Directory, [string]$CollectionCutoffUtc)
+param([string]$Directory, [string]$CollectionCutoffUtc, [string]$LaunchDigest)
 $ErrorActionPreference = 'Stop'
 [IO.File]::WriteAllText((Join-Path $Directory 'worker.pid'), [string]$PID)
 [Console]::WriteLine($CollectionCutoffUtc)
@@ -18,12 +18,13 @@ switch (Split-Path -Leaf $Directory) {
     'failure' { exit 7 }
     'hung' { [Threading.Thread]::Sleep(30000) }
     'digest' {
+        if ($LaunchDigest -cne ('a'*64)) { throw 'The stalled watchdog worker did not receive its bound launch digest.' }
         . (Join-Path 'FIXTURE_SCRIPT_DIRECTORY' 'msi-observer-finish-control.ps1')
         function Get-P4kxDetachedReceiptDigest { [Threading.Thread]::Sleep(30000) }
         $private = Join-Path $Directory 'finish-supervision'
         [IO.File]::WriteAllText((Join-Path $private 'result.json'), '{}')
         $cutoff = ConvertFrom-P4kxMsiBudgetTimestamp $CollectionCutoffUtc
-        Wait-P4kxMsiFinishReceipt @{directory=$private;collection_cutoff=$cutoff;digest=('a'*64)} @{} -Hosted
+        Wait-P4kxMsiFinishReceipt @{directory=$private;collection_cutoff=$cutoff;digest=('a'*64)} @{} -Hosted -LaunchDigest $LaunchDigest
     }
     'missing' {
         . (Join-Path 'FIXTURE_SCRIPT_DIRECTORY' 'msi-observer-finish-control.ps1')
@@ -60,7 +61,9 @@ foreach ($case in $cases) {
     $timer = [Diagnostics.Stopwatch]::StartNew()
     $actual = $null
     try {
-        $actual = Invoke-P4kxMsiHostedFinishWatchdog -Directory $folder -CollectionCutoffUtc $cutoff -WorkerScript $worker
+        $binding = @{Directory=$folder; CollectionCutoffUtc=$cutoff; WorkerScript=$worker}
+        if ($case.name -ceq 'digest') { $binding.LaunchDigest = 'a'*64 }
+        $actual = Invoke-P4kxMsiHostedFinishWatchdog @binding
     } catch {
         if ($null -ne $case.code -or $_.Exception.Message -cne 'Hosted Finish observation exceeded its original collection deadline.') { throw }
     }

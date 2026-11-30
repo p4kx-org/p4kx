@@ -1219,10 +1219,13 @@ requires the original Finish receipt and collection evidence.
 The native MSI worker keeps its original admission and absolute deadline.
 The Finish step launches the supervisor, takes its optional observation,
 waits for the original supervisor receipt, and collects the original
-lifecycle result. Launch, observation, and collection each use a bounded
-PowerShell caller. Separate log files keep inherited output handles out
-of the caller-exit condition. Cleanup signals only the owned caller.
-The combined step retains the original collection minute after the receipt cutoff.
+lifecycle result. Launch, observation, waiting, and collection each use an
+owned PowerShell caller. The deadline for the receipt applies to the Wait
+caller, including its source binding, receipt polling, hashing and writes.
+Wait must verify the original launch digest and exit successfully by that
+deadline. Separate log files keep inherited output handles out of the
+caller-exit condition. Cleanup signals only the owned caller. The combined
+step retains the original collection minute after the receipt cutoff.
 
 The early checkpoint upload remains separate. The final evidence upload
 carries the original launch and both checkpoint receipts along with the

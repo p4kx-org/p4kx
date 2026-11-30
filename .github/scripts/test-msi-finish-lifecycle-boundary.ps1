@@ -32,7 +32,7 @@ function Write-P4kxFinishLifecycleFixtureResult([string]$Path, [string]$Digest) 
 }
 
 function New-P4kxFinishLifecycleFixture {
-    param([string]$Root, [ValidateSet('Bound','Foreign','Stale','Hosted','LaunchReadFailure','Absent','Late','Watchdog','WatchdogFailure','AcrossLaunchers')][string]$Case, [string]$ForeignDigest, [switch]$Unpublished)
+    param([string]$Root, [ValidateSet('Bound','Foreign','Stale','Hosted','LaunchReadFailure','Absent','Late','Watchdog','WatchdogFailure','SameStepBound','SameStepForeign','AcrossLaunchers')][string]$Case, [string]$ForeignDigest, [switch]$Unpublished)
 
     $caseRoot = [IO.Directory]::CreateDirectory((Join-Path $Root $Case)).FullName
     $invocation = Join-Path $caseRoot 'invocation.json'
@@ -300,6 +300,29 @@ function Assert-P4kxHostedFinishWatchdogBinding($Fixture, [switch]$WrongCutoff) 
     }
 }
 
+function Assert-P4kxBoundSameStepFinishWait($Fixture, [switch]$WrongDigest) {
+    $diagnostics = Split-Path -Parent $Fixture.wait_path
+    $expected = Get-P4kxDetachedReceiptDigest (Join-Path $diagnostics 'launch.json')
+    $provided = if ($WrongDigest) { '0'*64 } else { $expected }
+    $failure = $null
+    try {
+        Invoke-P4kxMsiBoundFinishWait -Directory $Fixture.observer -CollectionCutoffUtc $Fixture.collection_cutoff.ToString('o') -LaunchDigest $provided
+    } catch { $failure = $_.Exception.Message }
+    if ($WrongDigest) {
+        $stderr = [IO.File]::ReadAllText((Join-Path $diagnostics 'host-stderr.log'))
+        if ($failure -cne 'Hosted Finish bound receipt observer failed with exit code 1.' -or
+            $stderr -cnotmatch 'Finish launch bytes differ from the original supervisor launch stage.' -or
+            [IO.File]::Exists($Fixture.wait_path)) { throw 'The owned same-step Wait accepted a foreign launch digest.' }
+        return
+    }
+    if ($failure) { throw $failure }
+    Assert-P4kxFinishLifecycleWait $Fixture (Get-P4kxDetachedReceiptDigest $Fixture.result_path) -Hosted
+    $wait = Read-P4kxDetachedReceipt $Fixture.wait_path
+    if ($wait.launch_sha256 -cne $expected -or [IO.File]::Exists((Join-Path $diagnostics 'waiter-ready.json'))) {
+        throw 'The owned same-step Wait lost its original launch binding or started a detached readiness handoff.'
+    }
+}
+
 function Assert-P4kxHostedFinishAcrossLaunchers($Fixture) {
     $PSNativeCommandUseErrorActionPreference = $false
     $observer = Join-Path $PSScriptRoot 'invoke-msi-finish-observation.ps1'
@@ -560,6 +583,8 @@ try {
     Assert-P4kxHostedFinishWaitRefused (New-P4kxFinishLifecycleFixture $root Late) ([DateTimeOffset]::UtcNow.AddSeconds(-1))
     Assert-P4kxHostedFinishWatchdogBinding (New-P4kxFinishLifecycleFixture $root Watchdog)
     Assert-P4kxHostedFinishWatchdogBinding (New-P4kxFinishLifecycleFixture $root WatchdogFailure) -WrongCutoff
+    Assert-P4kxBoundSameStepFinishWait (New-P4kxFinishLifecycleFixture $root SameStepBound)
+    Assert-P4kxBoundSameStepFinishWait (New-P4kxFinishLifecycleFixture $root SameStepForeign) -WrongDigest
     Assert-P4kxHostedFinishAcrossLaunchers (New-P4kxFinishLifecycleFixture $root AcrossLaunchers -Unpublished)
     Assert-P4kxDirectFinishLaunchRefused $root $bound.digest
     Assert-P4kxPassiveFinishSamples $root

@@ -96,7 +96,7 @@ $stages=@(
     "Read-P4kxDetachedReceipt `$launchPath",'$launchDigest = Get-P4kxDetachedReceiptDigest $launchPath',
     'ConvertFrom-P4kxMsiBudgetTimestamp $launch.collection_cutoff_utc',
     '"launch_digest=$launchDigest" >> $env:GITHUB_OUTPUT','-Phase sample','catch { Write-Warning',
-    'state=enter completion=unproven','Invoke-P4kxMsiHostedFinishWait -Directory $observer -CollectionCutoffUtc $cutoff -LaunchDigest $launchDigest',
+    'Native MSI Finish outer Wait::state=enter completion=unproven','Invoke-P4kxMsiBoundFinishWait -Directory $observer -CollectionCutoffUtc $cutoff -LaunchDigest $launchDigest',
     '$waitOutcome = ''returned''','state=unwind outcome=$waitOutcome completion=unproven',
     '-Phase collect',"@('-Stage','CollectFinish')", "@('-LaunchDigest',`$launchDigest)"
 )
@@ -106,10 +106,10 @@ foreach ($stage in $stages) {
     Assert-FeedbackWorkflow ($next -gt $offset) "Missing or out of order same-step Finish stage: $stage"
     $offset=$next
 }
-Assert-FeedbackWorkflow ($finishBody.Contains('. .github/scripts/msi-observer-finish-wait-host.ps1') -and
+Assert-FeedbackWorkflow ($finishBody.Contains('. .github/scripts/msi-observer-finish-watchdog.ps1') -and
     $finishBody.Contains('observe-msi-finish-launch.ps1') -and
     $finishBody.Contains("'-CollectionCutoffUtc',`$cutoff,'-LaunchDigest',`$launchDigest") -and
-    $finishBody -cnotmatch 'Invoke-P4kxMsiHostedFinishWatchdog|-MonitorPid|-Stage WaitFinish|check-msi\.ps1' -and
+    $finishBody -cnotmatch 'Invoke-P4kxMsiHostedFinishWait|Invoke-P4kxMsiHostedFinishWatchdog|-MonitorPid|-Stage WaitFinish|check-msi\.ps1' -and
     [regex]::Matches($finishBody,'\bcatch\b').Count -eq 1 -and
     [regex]::Matches($finishBody,'\bfinally\b').Count -eq 1) 'Native Wait and strict CollectFinish must use the original bound receipts; only the live observation is optional.'
 $phaseAdapter=Get-Content -Raw -LiteralPath (Join-Path $Repository '.github/scripts/msi-observer-finish-phase.ps1')
