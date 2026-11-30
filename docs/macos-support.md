@@ -147,6 +147,20 @@ the PR payload at package version `0.4.2`.
 [Current guest](https://github.com/p4kx-org/p4kx/actions/runs/46364674558/job/141686407773) ·
 [Assembled payload](https://github.com/p4kx-org/p4kx/actions/runs/46364674558/artifacts/15353993957)
 
+For PR #1117 head `3c07ccd06` at merge revision
+`82339ac9e75c3c56f87187a992f44868cd92c871`, the Apple Silicon producer
+verified the signed DMG on its first attempt. The current guest ran macOS
+27.0.1 (26A434) and passed read-only mounting, relocated execution and the
+exact add-on ZIP check with native Blender 5.2.4. Its runtime receipt archive
+has SHA-256 `c61a9baada02da7528158d8f5f690ba1b1b8428e3afa9c62a46f19142cbc3e23`.
+The minimum role's `macos-26` job received no hosted runner and was cancelled
+before any step ran. The paired package assembly was skipped and this
+candidate has no minimum-guest runtime receipt.
+[Producer](https://github.com/p4kx-org/p4kx/actions/runs/46449576582/job/141956768738) ·
+[Current guest](https://github.com/p4kx-org/p4kx/actions/runs/46449576582/job/141998107346) ·
+[Current runtime receipt](https://github.com/p4kx-org/p4kx/actions/runs/46449576582/artifacts/15398902139) ·
+[Minimum runner admission](https://github.com/p4kx-org/p4kx/actions/runs/46449576582/job/141998107400)
+
 ## References
 
 - [Shared native platform contract (ADR-0343)](adr/0343-one-native-platform-contract-and-target-bound-runtime-evidence.md)
