@@ -33,6 +33,7 @@ const DURATION: &str = "TimeValue_Partitioned";
 const CONTEXT: &str = "FixtureCostContext";
 const MULTIPLIER: &str = "CraftingCostContext_QuantityMultiplier";
 const INCLUSION: &str = "CraftingCostContext_ResultCompositionInclusion";
+const INCLUSION_OPTION: &str = "FixtureCompositionInclusionOption";
 const MODIFIERS: &str = "CraftingCostContext_ResultGameplayPropertyModifiers";
 const MODIFIER_LIST: &str = "FixtureModifierList";
 const MODIFIER: &str = "FixtureModifier";
@@ -247,6 +248,7 @@ fn pointer(target: &str) -> TestType {
 
 fn recipe_context(builder: DataForgeBuilder) -> DataForgeBuilder {
     builder
+        .enumeration(INCLUSION_OPTION, ["Include", "Exclude"])
         .structure(TestStruct::new("ResourceType"))
         .structure(TestStruct::new("CraftingGameplayPropertyDef"))
         .structure(
@@ -266,7 +268,7 @@ fn recipe_context(builder: DataForgeBuilder) -> DataForgeBuilder {
         .structure(
             TestStruct::new(INCLUSION)
                 .parent(CONTEXT)
-                .field("option", TestType::String),
+                .field("option", TestType::Enum(INCLUSION_OPTION.to_owned())),
         )
         .structure(
             TestStruct::new(MODIFIERS)

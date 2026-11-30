@@ -21,8 +21,15 @@ use crate::source_value_catalog::{SourceArenaOutput, SourcePayload, SourceText, 
 #[serde(rename_all = "camelCase")]
 pub(super) struct Context<'read, 'source> {
     quantity_multiplier: Option<Cell<&'read f32>>,
-    composition_inclusion: Option<Cell<&'read SourceText<'source>>>,
+    composition_inclusion: Option<Cell<CompositionValue<'read, 'source>>>,
     modifiers: Vec<Modifier<'read>>,
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+enum CompositionValue<'read, 'source> {
+    Text(&'read SourceText<'source>),
+    Enum(&'read SourcePayload<'source>),
 }
 
 impl<'read, 'source> Context<'read, 'source> {
@@ -43,7 +50,14 @@ impl<'read, 'source> Context<'read, 'source> {
                 .quantity_multiplier()
                 .map(|value| completeness::cell(PATH, value))
                 .transpose()?,
-            composition_inclusion: text(original, source.composition_inclusion())?,
+            composition_inclusion: authored_value(
+                original,
+                source.composition_inclusion(),
+                |payload| match payload {
+                    value @ SourcePayload::Enum { .. } => Ok(CompositionValue::Enum(value)),
+                    value => text_payload(value).map(CompositionValue::Text),
+                },
+            )?,
             modifiers,
         })
     }
@@ -53,15 +67,29 @@ pub(super) fn text<'read, 'source>(
     original: &'read SourceArenaOutput<'source>,
     reference: Option<SourceValueRef>,
 ) -> Result<Option<Cell<&'read SourceText<'source>>>, ReducedError> {
+    authored_value(original, reference, text_payload)
+}
+
+const fn text_payload<'read, 'source>(
+    source: &'read SourcePayload<'source>,
+) -> Result<&'read SourceText<'source>, ReducedError> {
+    match source {
+        SourcePayload::String { value } | SourcePayload::Locale { value } => Ok(value),
+        _ => Err(ReducedError::IncompleteScope(PATH)),
+    }
+}
+
+fn authored_value<'read, 'source, T>(
+    original: &'read SourceArenaOutput<'source>,
+    reference: Option<SourceValueRef>,
+    project: impl FnOnce(&'read SourcePayload<'source>) -> Result<T, ReducedError>,
+) -> Result<Option<Cell<T>>, ReducedError> {
     reference
         .map(|reference| {
             let source = original
                 .value(reference)
                 .ok_or(ReducedError::IncompleteScope(PATH))?;
-            completeness::cell(PATH, source.value())?.try_map(|value| match value {
-                SourcePayload::String { value } | SourcePayload::Locale { value } => Ok(value),
-                _ => Err(ReducedError::IncompleteScope(PATH)),
-            })
+            completeness::cell(PATH, source.value())?.try_map(project)
         })
         .transpose()
 }

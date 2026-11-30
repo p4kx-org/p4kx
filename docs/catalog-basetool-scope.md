@@ -222,6 +222,9 @@ over the available canonical results before checking reduced size.
   Record index, tier position and cost position to link ingredients, nested
   options and dismantle tiers. Preserve authored order, duplicate Blueprint
   GUIDs and gaps where an original slot has no interpreted cost.
+  A composition-inclusion Enum keeps its authored token as
+  `{"type":"enum","value":"…"}` inside the sourced cell.
+  String and Locale inputs keep their classified source-text values.
 - The v2 `blueprints[].key` is the class name copied from the same Record that
   supplies `blueprints[].className`. Get the reduced value from the sourced
   `className` in `definitions.blueprints`. Join the presentation's

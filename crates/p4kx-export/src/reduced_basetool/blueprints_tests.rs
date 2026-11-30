@@ -338,8 +338,13 @@ fn verify_material(tier: &Value) -> TestResult {
         Some(&json!(1.25))
     );
     assert_eq!(
-        material.pointer("/context/compositionInclusion/value"),
-        Some(&json!({"type":"gameText", "sourceText":"Include"}))
+        material.pointer("/context/compositionInclusion"),
+        Some(&json!({
+            "state": "present",
+            "value": {"type": "enum", "value": "Include"},
+            "containsEncryptedSource": true
+        })),
+        "the authored inclusion enum retains its token and source encryption"
     );
     let modifier = material
         .pointer("/context/modifiers/0")
