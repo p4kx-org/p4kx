@@ -4144,6 +4144,27 @@ bytes of process write transfers, including temporary comparison data.
 These counters include the retained replay. The materialized whole Broker
 table and the current PTU frame are separate measurement scopes.
 
+#### Marker-only cold queries
+
+The Windows AMD64 verifier at `b214073e379cbc721209595a8686f6427700bb1b`
+ran each visitor in a fresh process with one worker and
+`ProvenanceMode::MarkersOnly`. It checked owner order, field marker shapes,
+and the absence of retained source-use registries on every callback. Both
+installed Archive stamps remained stable. Times include the per-owner
+verification work.
+
+| Build | Visitor family | Owners | Excluded leftovers | Elapsed ms | Peak private bytes | Peak working set bytes |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| LIVE `13220821` | Contract Templates | 497 | 0 | 26,779 | 1,091,665,920 | 1,020,416,000 |
+| LIVE `13220821` | Mission Broker Entries | 2,428 | 156 | 151,852 | 1,091,661,824 | 1,020,395,520 |
+| PTU `13284307` | Contract Templates | 611 | 0 | 38,049 | 1,115,070,464 | 1,030,549,504 |
+| PTU `13284307` | Mission Broker Entries | 2,428 | 156 | 122,375 | 1,114,722,304 | 1,030,291,456 |
+
+The verifier executable SHA-256 was
+`8976cd9ab07c46471e633022a99f938dcbf33b47e45a90425cede76f1b2228ba`.
+The current PTU retained Full comparison is still required for dataset
+coverage.
+
 ### Loot and Harvest cold queries
 
 The Windows AMD64 verifier at `56e65a9bbd0370283c0d68f1fd3346f822ea6883`
