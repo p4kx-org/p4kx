@@ -5,7 +5,9 @@ use p4kx_extraction::{Guid, SourceUse, StructValue};
 
 use crate::catalog_origins::CatalogOrigins;
 use crate::catalog_read::original::OriginalFlowFields;
-use crate::contract_facts::{LayeredFacts, Stated};
+use crate::contract_facts::{
+    LayeredFacts, MissingTemplateDefaults, MissingTemplateFields, MissingTemplateTarget, Stated,
+};
 use crate::mission_index::MissionIndex;
 use crate::record_read::ReadError;
 use crate::{CatalogError, ExportAccountingError};
@@ -26,6 +28,7 @@ const HIDE: Field<bool> = Field::flag("hideInMobiGlas");
 pub(crate) struct PreparedFacts<'fields, 'scope, 'read, 'source> {
     reader: Reader<'fields, 'scope, 'read, 'source>,
     parent: Choices,
+    missing_template_target: Option<MissingTemplateTarget>,
 }
 
 struct Choices {
@@ -65,7 +68,11 @@ impl<'fields, 'scope, 'read, 'source> PreparedFacts<'fields, 'scope, 'read, 'sou
             fail: reader.parent(&FAIL, &mut layers)?,
             hide: reader.parent(&HIDE, &mut layers)?,
         };
-        Ok(Self { reader, parent })
+        Ok(Self {
+            reader,
+            parent,
+            missing_template_target: template.caller.and_then(|caller| caller.missing_target),
+        })
     }
 
     pub(crate) fn resolve(
@@ -73,7 +80,11 @@ impl<'fields, 'scope, 'read, 'source> PreparedFacts<'fields, 'scope, 'read, 'sou
         sub: Option<&StructValue<'source>>,
     ) -> Result<LayeredFacts, CatalogError> {
         let layer = sub.map(|sub| self.reader.sub(sub)).transpose()?;
-        self.parent.project(&self.reader, layer.as_ref())
+        self.parent.project(
+            &self.reader,
+            layer.as_ref(),
+            self.missing_template_target.as_ref(),
+        )
     }
 }
 
@@ -82,19 +93,41 @@ impl Choices {
         &self,
         reader: &Reader<'fields, 'scope, 'read, 'source>,
         child: Option<&Layer<'fields, 'scope, 'read, 'source>>,
+        missing_target: Option<&MissingTemplateTarget>,
     ) -> Result<LayeredFacts, CatalogError> {
-        let flag = |field, parent| bind(reader, child, field, parent);
+        let share = bind(reader, child, &SHARE, &self.share)?;
+        let illegal = bind(reader, child, &ILLEGAL, &self.illegal)?;
+        let missing_fields = match (share.missing_template, illegal.missing_template) {
+            (true, true) => Some(MissingTemplateFields::CanBeSharedAndIllegal),
+            (true, false) => Some(MissingTemplateFields::CanBeShared),
+            (false, true) => Some(MissingTemplateFields::Illegal),
+            (false, false) => None,
+        };
+        let missing_template_defaults =
+            missing_fields.zip(missing_target).map(|(fields, target)| {
+                Box::new(MissingTemplateDefaults {
+                    target: target.clone(),
+                    fields,
+                })
+            });
+        let flag = |field, parent| bind(reader, child, field, parent).map(|choice| choice.stated);
         Ok(LayeredFacts {
-            can_be_shared: flag(&SHARE, &self.share)?,
-            illegal: flag(&ILLEGAL, &self.illegal)?,
+            can_be_shared: share.stated,
+            illegal: illegal.stated,
             once_only: flag(&ONCE, &self.once)?,
-            max_players_per_instance: bind(reader, child, &PLAYERS, &self.players)?,
+            max_players_per_instance: bind(reader, child, &PLAYERS, &self.players)?.stated,
             available_in_prison: flag(&PRISON, &self.prison)?,
             can_reaccept_after_abandoning: flag(&ABANDON, &self.abandon)?,
             can_reaccept_after_failing: flag(&FAIL, &self.fail)?,
             hide_in_mobi_glas: flag(&HIDE, &self.hide)?,
+            missing_template_defaults,
         })
     }
+}
+
+struct BoundChoice<T> {
+    stated: Stated<T>,
+    missing_template: bool,
 }
 
 fn bind<'fields, 'scope, 'read, 'source, T: Copy>(
@@ -102,13 +135,18 @@ fn bind<'fields, 'scope, 'read, 'source, T: Copy>(
     child: Option<&Layer<'fields, 'scope, 'read, 'source>>,
     field: &Field<T>,
     parent: &Choice<T>,
-) -> Result<Stated<T>, CatalogError> {
-    let sources = reader.sources();
-    if let Some(child) = child {
-        reader.child(field, child, parent)?.bind(sources)
+) -> Result<BoundChoice<T>, CatalogError> {
+    let resolved;
+    let choice = if let Some(child) = child {
+        resolved = reader.child(field, child, parent)?;
+        &resolved
     } else {
-        parent.bind(sources)
-    }
+        parent
+    };
+    Ok(BoundChoice {
+        stated: choice.bind(reader.sources())?,
+        missing_template: choice.missing_template(),
+    })
 }
 
 #[derive(Clone, Copy)]

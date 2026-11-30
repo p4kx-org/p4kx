@@ -4,30 +4,22 @@
 use std::error::Error;
 use std::path::Path;
 
-use p4kx_extraction::{Archive, Language};
-use p4kx_testkit::{
-    ArchiveBuilder, DataForgeBuilder, GlobalIniBuilder, TestEntry, TestInstance, TestRecord,
-    TestStruct, TestType, TestValue, test_key,
-};
 use serde_json::{Value, json};
 
 use super::super::ReducedError;
 use super::super::contracts;
 use super::super::selected_texts::SelectedTexts;
 use super::{ContractPosition, PATH, collect};
-use crate::catalog_queries::{
-    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
+use crate::catalog_queries::CatalogRecordSelection;
+
+#[path = "mission_title_fixture.rs"]
+mod fixture;
+
+use self::fixture::{
+    archive, archive_with_dangling_title, archive_with_missing_template_defaults, session,
 };
 
 type TestResult<T = ()> = Result<T, Box<dyn Error>>;
-
-const GENERATOR: &str = "ContractGenerator";
-const HANDLER: &str = "ContractGeneratorHandler_List";
-const CONTRACT: &str = "CareerContract";
-const CHILD: &str = "SubContract";
-const PARAMS: &str = "ContractParamOverrides";
-const STRING_PARAM: &str = "ContractStringParam";
-const BOOL_PARAM: &str = "ContractBoolParam";
 
 #[test]
 fn mission_titles_retain_ordered_physical_links_and_protected_bilingual_closure() -> TestResult {
@@ -173,6 +165,125 @@ fn verify_contracts(
     Ok(())
 }
 
+#[test]
+fn keeps_a_title_with_one_verified_missing_template() -> TestResult {
+    let scratch = tempfile::tempdir()?;
+    let archive = archive_with_dangling_title(scratch.path(), false)?;
+    session(&archive)?.parsed(None)?.with_contracts(
+        CatalogRecordSelection::All,
+        None,
+        |input| -> TestResult {
+            let mut texts = SelectedTexts::default();
+            let staged = contracts::stage(&input, scratch.path(), None, &mut texts)?;
+            let contracts = serde_json::to_value(staged.rows)?;
+            let titles = serde_json::to_value(staged.titles)?;
+            let rows = array(&contracts, "rows")?;
+            let title_rows = array(&titles, "rows")?;
+            assert_eq!(rows.len(), 3);
+            assert_eq!(title_rows.len(), 3);
+            let diagnostic = json!({
+                "kind": "verifiedMissingTemplateTarget",
+                "targetGuid": {
+                    "state": "present",
+                    "value": "11111111-1111-1111-1111-111111111111",
+                    "containsEncryptedSource": true
+                }
+            });
+            for ((contract, title), canonical) in
+                rows.iter().zip(title_rows).zip(&input.mission_titles)
+            {
+                assert_eq!(contract["source"], title["contract"]);
+                if canonical.contract.record_index() != 1 {
+                    assert!(contract.get("titleDiagnostic").is_none());
+                    assert!(title.get("titleDiagnostic").is_none());
+                    continue;
+                }
+                let original = serde_json::to_value(canonical)?;
+                assert!(original.get("missing_template_target").is_none());
+                assert_eq!(contract["titleDiagnostic"], diagnostic);
+                assert_eq!(title["titleDiagnostic"], diagnostic);
+                assert_eq!(contract["title"]["state"], "unreadable");
+                assert_eq!(contract["title"]["value"], Value::Null);
+                assert_eq!(contract["title"], title["title"]["key"]);
+                assert_eq!(title["title"]["key"], original["title"]["key"]);
+                assert_eq!(title["title"]["translations"], json!({}));
+                assert_eq!(contract["templateGuid"], Value::Null);
+                assert_eq!(contract["illegal"]["value"]["value"], false);
+                assert!(contract.pointer("/illegal/diagnostic").is_none());
+                assert!(contract.pointer("/canBeShared/diagnostic").is_none());
+            }
+            let selected = serde_json::to_value(texts)?;
+            assert_eq!(array(&selected, "gameTexts")?.len(), 2);
+            Ok(())
+        },
+    )??;
+    Ok(())
+}
+
+#[test]
+fn rejects_a_dangling_template_with_another_failed_title_selector() -> TestResult {
+    let scratch = tempfile::tempdir()?;
+    let archive = archive_with_dangling_title(scratch.path(), true)?;
+    session(&archive)?.parsed(None)?.with_contracts(
+        CatalogRecordSelection::All,
+        None,
+        |input| {
+            assert!(matches!(
+                contracts::stage(&input, scratch.path(), None, &mut SelectedTexts::default()),
+                Err(ReducedError::IncompleteScope(PATH))
+            ));
+        },
+    )?;
+    Ok(())
+}
+
+#[test]
+fn missing_template_retains_both_dependent_contract_choices() -> TestResult {
+    let scratch = tempfile::tempdir()?;
+    let archive = archive_with_missing_template_defaults(scratch.path())?;
+    session(&archive)?.parsed(None)?.with_contracts(
+        CatalogRecordSelection::All,
+        None,
+        |input| -> TestResult {
+            let mut texts = SelectedTexts::default();
+            let staged = contracts::stage(&input, scratch.path(), None, &mut texts)?;
+            let contract_table = serde_json::to_value(staged.rows)?;
+            let title_table = serde_json::to_value(staged.titles)?;
+            let contract_rows = array(&contract_table, "rows")?;
+            let title_rows = array(&title_table, "rows")?;
+            assert_eq!(contract_rows.len(), 3);
+            assert_eq!(title_rows.len(), 3);
+            for ((row, title), canonical) in contract_rows.iter().zip(title_rows).zip(&input.rows) {
+                assert_eq!(row["source"], title["contract"]);
+                if canonical.base.source.record_index() != 1 {
+                    assert!(row.pointer("/illegal/diagnostic").is_none());
+                    assert!(row.pointer("/canBeShared/diagnostic").is_none());
+                    continue;
+                }
+                let key = row.get("titleDiagnostic").ok_or("title diagnosis")?;
+                assert_eq!(title.get("titleDiagnostic"), Some(key));
+                let facts = &canonical.base.facts.layered;
+                for (field, original) in [
+                    ("illegal", &facts.illegal),
+                    ("canBeShared", &facts.can_be_shared),
+                ] {
+                    let choice = row.get(field).ok_or("reduced contract choice")?;
+                    let wire = serde_json::to_value(original)?;
+                    assert_eq!(choice.get("diagnostic"), Some(key));
+                    for member in ["value", "layer"] {
+                        let retained = choice.get(member).ok_or("reduced choice cell")?;
+                        assert_eq!(retained.get("state"), Some(&json!("unreadable")));
+                        assert_eq!(retained.get("value"), Some(&Value::Null));
+                        assert_eq!(Some(retained), wire.get(member), "{field}/{member}");
+                    }
+                }
+            }
+            Ok(())
+        },
+    )??;
+    Ok(())
+}
+
 fn array<'a>(data: &'a Value, name: &str) -> TestResult<&'a [Value]> {
     data.get(name)
         .and_then(Value::as_array)
@@ -229,141 +340,4 @@ fn check_text(
         }
     }
     Ok(())
-}
-
-fn session(archive: &Archive) -> TestResult<CatalogQuerySession<'_>> {
-    Ok(CatalogQuerySession::open(
-        archive,
-        CatalogLanguageSelection::Selected(&[Language::English, Language::German]),
-        None,
-    )?)
-}
-
-fn archive(root: &Path) -> TestResult<Archive> {
-    let path = root.join("Data.p4k");
-    ArchiveBuilder::new()
-        .entry(TestEntry::stored("Data/Game2.dcb", database()).encrypted())
-        .entry(TestEntry::stored(
-            Language::English.global_ini_path(),
-            GlobalIniBuilder::new()
-                .text("fixture_title", "Parent title")
-                .text("fixture_description", "Parent description")
-                .text("fixture_unused", "Unused")
-                .build(),
-        ))
-        .entry(TestEntry::stored(
-            Language::German.global_ini_path(),
-            GlobalIniBuilder::new()
-                .text("fixture_title", "Auftrag")
-                .text("fixture_unused", "Unbenutzt")
-                .build(),
-        ))
-        .write_to(&path)?;
-    Ok(Archive::open_with_key(path, Some(test_key()))?)
-}
-
-fn database() -> Vec<u8> {
-    DataForgeBuilder::new()
-        .version(8)
-        .structure(
-            TestStruct::new(GENERATOR)
-                .array("generators", TestType::StrongPointer(HANDLER.to_owned())),
-        )
-        .structure(TestStruct::new(HANDLER).array("contracts", class(CONTRACT)))
-        .structure(
-            TestStruct::new(CONTRACT)
-                .field("id", TestType::Guid)
-                .field("debugName", TestType::String)
-                .field("paramOverrides", class(PARAMS))
-                .array("subContracts", class(CHILD)),
-        )
-        .structure(
-            TestStruct::new(CHILD)
-                .field("id", TestType::Guid)
-                .field("debugName", TestType::String),
-        )
-        .structure(
-            TestStruct::new(PARAMS)
-                .array("stringParamOverrides", class(STRING_PARAM))
-                .array("boolParamOverrides", class(BOOL_PARAM)),
-        )
-        .structure(
-            TestStruct::new(BOOL_PARAM)
-                .field("param", TestType::String)
-                .field("value", TestType::Bool),
-        )
-        .structure(
-            TestStruct::new(STRING_PARAM)
-                .field("param", TestType::String)
-                .field("value", TestType::Locale),
-        )
-        .record(generator(
-            10,
-            "A",
-            contract(20).value(
-                "subContracts",
-                TestValue::Array(vec![TestValue::Struct(
-                    TestInstance::new(CHILD)
-                        .value("id", TestValue::Guid(30))
-                        .value("debugName", TestValue::text("Child")),
-                )]),
-            ),
-        ))
-        .record(generator(11, "B", contract(21)))
-        .build()
-}
-
-fn class(name: &str) -> TestType {
-    TestType::Class(name.to_owned())
-}
-
-fn generator(id: u128, name: &str, contract: TestInstance) -> TestRecord {
-    let handler = TestInstance::new(HANDLER).value(
-        "contracts",
-        TestValue::Array(vec![TestValue::Struct(contract)]),
-    );
-    TestRecord::new(
-        id,
-        GENERATOR,
-        format!("ContractGenerator.{name}"),
-        format!("libs/foundry/records/contracts/contractgenerator/{name}.xml"),
-    )
-    .value(
-        "generators",
-        TestValue::Array(vec![TestValue::Struct(handler)]),
-    )
-}
-
-fn contract(id: u128) -> TestInstance {
-    let parameters = [
-        ("Title", "@fixture_title"),
-        ("Description", "@fixture_description"),
-    ]
-    .into_iter()
-    .map(|(name, key)| {
-        TestValue::Struct(
-            TestInstance::new(STRING_PARAM)
-                .value("param", TestValue::text(name))
-                .value("value", TestValue::text(key)),
-        )
-    })
-    .collect();
-    TestInstance::new(CONTRACT)
-        .value("id", TestValue::Guid(id))
-        .value("debugName", TestValue::text("Parent"))
-        .value(
-            "paramOverrides",
-            TestValue::Struct(
-                TestInstance::new(PARAMS)
-                    .value("stringParamOverrides", TestValue::Array(parameters))
-                    .value(
-                        "boolParamOverrides",
-                        TestValue::Array(vec![TestValue::Struct(
-                            TestInstance::new(BOOL_PARAM)
-                                .value("param", TestValue::text("CanBeShared"))
-                                .value("value", TestValue::Bool(true)),
-                        )]),
-                    ),
-            ),
-        )
 }

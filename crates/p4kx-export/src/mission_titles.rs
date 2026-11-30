@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{CancelToken, SourceValue, SourcedValue};
+use p4kx_extraction::{CancelToken, SourceUseRole, SourceValue, SourcedValue};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -9,6 +9,7 @@ use crate::CatalogError;
 use crate::catalog_origins::CatalogOrigins;
 use crate::catalog_projection::CatalogProjection;
 use crate::catalog_text_contract::GameTextRef;
+use crate::contract_facts::MissingTemplateTarget;
 use crate::mission_generator::ContractOccurrence;
 use crate::mission_index::MissionIndex;
 use crate::mission_text_inputs::{
@@ -35,6 +36,9 @@ pub struct MissionTitles<'source> {
     /// The description of this projection.
     #[schemars(extend("x-gameText" = true))]
     pub description: ProjectedMissionText<'source>,
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub(crate) missing_template_target: Option<MissingTemplateTarget>,
 }
 
 pub(crate) struct Layers<'read, 'source> {
@@ -80,6 +84,7 @@ pub(crate) fn titles<'read, 'source>(
     let origins = inputs.projection.origins();
     let title = select(layers, dependencies, origins, Kind::Title)?;
     let description = select(layers, dependencies, origins, Kind::Description)?;
+    let missing_template_target = missing_template_for_title(&title, dependencies);
     Ok(MissionTitles {
         contract: occurrence,
         title: mission_title_origin::project(
@@ -94,7 +99,27 @@ pub(crate) fn titles<'read, 'source>(
             &mut resolve,
             inputs.cancel,
         )?,
+        missing_template_target,
     })
+}
+
+fn missing_template_for_title(
+    title: &SelectedMissionText<'_, '_>,
+    dependencies: &Dependencies<'_, '_>,
+) -> Option<MissingTemplateTarget> {
+    let target = dependencies.links.missing_template_target.as_ref()?;
+    if title.key.is_some() || dependencies.template.is_some() {
+        return None;
+    }
+    let mut attempts = title
+        .decisions
+        .iter()
+        .filter(|source| source.role() == SourceUseRole::Attempted);
+    let attempt = attempts.next()?;
+    if attempts.next().is_some() {
+        return None;
+    }
+    target.bind(attempt)
 }
 
 /// Projects the nearest usable Contractor parameter and the inputs deciding its selection.

@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{Guid, SourceUseRole, SourceUses, StructValue, Value};
+use p4kx_extraction::{
+    Guid, InputScope, SourceLocation, SourceUse, SourceUseRole, SourceUses, StructValue, Value,
+};
 
 use super::choice::{Choice, Evidence, Selected};
-use crate::catalog_read::original::{OriginalFlowFields, OriginalValueFact};
-use crate::contract_facts::FactLayer;
+use crate::catalog_read::original::{OriginalFlowFields, OriginalValueFact, OriginalValuePart};
+use crate::contract_facts::{FactLayer, MissingTemplateTarget};
+use crate::guid_text::CatalogGuid;
 use crate::mission_layers::items_value;
 use crate::record_fields::{
     boolean_value, integer_value, record_reference, single_value, text_value,
@@ -125,9 +128,44 @@ impl<'owner, 'source> ParentLayers<'owner, '_, '_, '_, 'source> {
     }
 }
 
+/// The physical scalar reference whose target the DataForge lookup did not find.
+#[derive(Debug)]
+pub(crate) struct MissingTemplateSite {
+    guid: CatalogGuid,
+    location: SourceLocation,
+}
+
+impl MissingTemplateSite {
+    pub(crate) fn read(fact: &OriginalValueFact<'_, '_, '_>) -> Result<Option<Self>, CatalogError> {
+        if fact.field().storage().is_array() {
+            return Ok(None);
+        }
+        Ok(fact.dangling_reference_target()?.map(|guid| Self {
+            guid: CatalogGuid(guid),
+            location: fact.location(OriginalValuePart::Value),
+        }))
+    }
+
+    pub(crate) fn bind(&self, attempt: &SourceUse) -> Option<MissingTemplateTarget> {
+        let observation = attempt.description();
+        if attempt.role() != SourceUseRole::Attempted
+            || observation.scope() != InputScope::Payload
+            || observation.location() != &self.location
+        {
+            return None;
+        }
+        Some(MissingTemplateTarget {
+            guid: self.guid,
+            attempt: attempt.reference().clone(),
+            encryption: observation.effective_encryption(),
+        })
+    }
+}
+
 pub(super) struct TemplateCaller {
     pub(super) guid: Option<Guid>,
     pub(super) evidence: Evidence,
+    pub(super) missing_target: Option<MissingTemplateTarget>,
 }
 
 pub(crate) struct Reader<'fields, 'scope, 'read, 'source> {
@@ -222,11 +260,30 @@ impl<'fields, 'scope, 'read, 'source> Reader<'fields, 'scope, 'read, 'source> {
             .owner_of(contract)?
             .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
         let mut evidence = Evidence::default();
-        let guid = self
-            .field(owner, "template", &mut evidence)?
-            .and_then(|fact| record_reference(fact.value()))
-            .map(|guid| guid.0);
-        Ok(TemplateCaller { guid, evidence })
+        let Some((_, fact)) = self.fields.field(Some(owner), "template")? else {
+            evidence.retain(self.fields.survey(Some(owner))?)?;
+            return Ok(TemplateCaller {
+                guid: None,
+                evidence,
+                missing_target: None,
+            });
+        };
+        let missing_target = if let Some(site) = MissingTemplateSite::read(fact)? {
+            let attempt = fact.observe(OriginalValuePart::Value, SourceUseRole::Attempted)?;
+            let target = site
+                .bind(&attempt)
+                .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
+            evidence.note_missing_template();
+            Some(target)
+        } else {
+            evidence.consult(fact)?;
+            None
+        };
+        Ok(TemplateCaller {
+            guid: record_reference(fact.value()).map(|guid| guid.0),
+            evidence,
+            missing_target,
+        })
     }
 
     pub(crate) fn child<T: Copy>(

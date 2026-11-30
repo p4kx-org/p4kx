@@ -16,3 +16,7 @@
   tables report the number of those missing target occurrences.
   Blueprint presentation rows retain a verified missing product target as a
   diagnostic with the original GUID and encryption marker.
+  Contract and mission title rows retain a verified missing Template target
+  with its original GUID and encryption marker when it is the only failed
+  title selector. Unreadable sharing and legality choices retain the same
+  diagnostic when that original Template target is their sole failed selector.

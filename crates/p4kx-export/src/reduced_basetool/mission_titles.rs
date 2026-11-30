@@ -4,23 +4,29 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use p4kx_extraction::{CancelToken, DecimalU64, Language};
+use p4kx_extraction::{
+    CancelToken, DecimalU64, Language, SourceEncryptionState, SourceValueState, SourcedValue,
+};
 use serde::Serialize;
 
 use super::ReducedError;
 use super::cell::Cell;
 use super::completeness;
 use super::selected_texts::{SelectedTexts, TextRefs};
-use crate::catalog_queries::{ContractOccurrence, ContractSnapshot, ProjectedMissionText};
+use crate::catalog_queries::{
+    ContractOccurrence, ContractSnapshot, MissionTitles, ProjectedMissionText,
+};
 use crate::catalog_query_session::checkpoint;
 use crate::catalog_rows::staged::{StagedCatalogRows, StagedCatalogTable};
 use crate::catalog_text_contract::GameTextRef;
+use crate::contract_facts::MissingTemplateTarget;
+use crate::guid_text::CatalogGuid;
 
 #[cfg(test)]
 #[path = "mission_title_tests.rs"]
 mod tests;
 
-const PATH: &str = "projections.missionTitles";
+pub(super) const PATH: &str = "projections.missionTitles";
 
 /// Stages the title of each canonical contract in the same physical order.
 pub(super) fn collect(
@@ -52,10 +58,14 @@ pub(super) fn collect(
         {
             return Err(ReducedError::IncompleteScope(PATH));
         }
+        let (title, title_diagnostic) = read_title(PATH, titles, &mut refs)?;
+        let description = completeness::cell(PATH, &titles.description.key)?;
+        refs.game_text(description.value);
         staged.append(&Row {
             contract,
-            title: ProjectedText::read(&titles.title, &mut refs)?,
-            description: ProjectedText::read(&titles.description, &mut refs)?,
+            title: ProjectedText::read(&titles.title, title)?,
+            title_diagnostic,
+            description: ProjectedText::read(&titles.description, description)?,
         })?;
     }
     let table = staged.finish(input.availability)?;
@@ -94,6 +104,8 @@ impl From<&ContractOccurrence> for ContractPosition {
 struct Row<'read> {
     contract: ContractPosition,
     title: ProjectedText<'read>,
+    #[serde(rename = "titleDiagnostic", skip_serializing_if = "Option::is_none")]
+    title_diagnostic: Option<TemplateDiagnostic>,
     description: ProjectedText<'read>,
 }
 
@@ -106,9 +118,8 @@ struct ProjectedText<'read> {
 impl<'read> ProjectedText<'read> {
     fn read(
         source: &'read ProjectedMissionText<'_>,
-        refs: &mut TextRefs<'read>,
+        key: Cell<&'read GameTextRef>,
     ) -> Result<Self, ReducedError> {
-        let key = completeness::cell(PATH, &source.key)?;
         let mut translations = BTreeMap::new();
         for (&language, value) in &source.translations {
             translations.insert(
@@ -116,7 +127,65 @@ impl<'read> ProjectedText<'read> {
                 completeness::cell(PATH, value)?.map(AsRef::as_ref),
             );
         }
-        refs.game_text(key.value);
         Ok(Self { key, translations })
     }
+}
+
+#[derive(Serialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub(super) enum TemplateDiagnostic {
+    VerifiedMissingTemplateTarget { target_guid: Cell<CatalogGuid> },
+}
+
+impl TemplateDiagnostic {
+    pub(super) const fn missing(target: &MissingTemplateTarget) -> Self {
+        Self::VerifiedMissingTemplateTarget {
+            target_guid: Cell {
+                state: SourceValueState::Present,
+                value: Some(target.guid),
+                contains_encrypted_source: match target.encryption {
+                    SourceEncryptionState::Encrypted => Some(true),
+                    SourceEncryptionState::Unencrypted => Some(false),
+                    _ => None,
+                },
+            },
+        }
+    }
+}
+
+pub(super) fn unreadable_template_cell<'read, T>(
+    path: &'static str,
+    source: &'read SourcedValue<T>,
+) -> Result<Cell<&'read T>, ReducedError> {
+    if source.state() != SourceValueState::Unreadable
+        || source.origin().source_set_complete()
+        || source.origin().contains_encrypted_source() == Some(false)
+    {
+        return Err(ReducedError::IncompleteScope(path));
+    }
+    Ok(Cell::from(source))
+}
+
+pub(super) fn read_title<'read>(
+    path: &'static str,
+    source: &'read MissionTitles<'_>,
+    refs: &mut TextRefs<'read>,
+) -> Result<(Cell<&'read GameTextRef>, Option<TemplateDiagnostic>), ReducedError> {
+    let title = &source.title;
+    if let Some(target) = &source.missing_template_target {
+        if !title.translations.is_empty() || !title.item_tokens.is_empty() {
+            return Err(ReducedError::IncompleteScope(path));
+        }
+        return Ok((
+            unreadable_template_cell(path, &title.key)?,
+            Some(TemplateDiagnostic::missing(target)),
+        ));
+    }
+    let key = completeness::cell(path, &title.key)?;
+    refs.game_text(key.value);
+    Ok((key, None))
 }

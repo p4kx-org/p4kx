@@ -9,9 +9,11 @@ use super::super::cell::Cell;
 use super::super::completeness;
 use super::super::number::Float;
 use super::PATH;
+use super::mission_titles::{TemplateDiagnostic, unreadable_template_cell};
 use crate::catalog_queries::{
     ContractCooldown, ContractFacts, CooldownLayers, FactLayer, LayeredFacts, Stated,
 };
+use crate::contract_facts::MissingTemplateTarget;
 use crate::resource_integer::ResourceInt64;
 
 #[derive(Serialize)]
@@ -29,13 +31,14 @@ impl<'read> Terms<'read> {
     pub(super) fn read(
         cooldown: &'read ContractCooldown,
         facts: &'read ContractFacts,
+        title_target: Option<&MissingTemplateTarget>,
     ) -> Result<Self, ReducedError> {
         Ok(Self {
             cooldown: Cooldown::read(cooldown)?,
             time_to_complete: duration(&facts.time_to_complete)?,
             buy_in_amount: completeness::cell(PATH, &facts.buy_in_amount)?
                 .map(|value| ResourceInt64::new(*value)),
-            layered: Layered::read(&facts.layered)?,
+            layered: Layered::read(&facts.layered, title_target)?,
         })
     }
 }
@@ -111,10 +114,27 @@ struct Layered<'read> {
 }
 
 impl<'read> Layered<'read> {
-    fn read(value: &'read LayeredFacts) -> Result<Self, ReducedError> {
+    fn read(
+        value: &'read LayeredFacts,
+        title_target: Option<&MissingTemplateTarget>,
+    ) -> Result<Self, ReducedError> {
+        let proof = value
+            .missing_template_defaults
+            .as_deref()
+            .filter(|proof| Some(&proof.target) == title_target);
         Ok(Self {
-            can_be_shared: Choice::read(&value.can_be_shared)?,
-            illegal: Choice::read(&value.illegal)?,
+            can_be_shared: Choice::read_template(
+                &value.can_be_shared,
+                proof
+                    .filter(|proof| proof.fields.includes_can_be_shared())
+                    .map(|proof| &proof.target),
+            )?,
+            illegal: Choice::read_template(
+                &value.illegal,
+                proof
+                    .filter(|proof| proof.fields.includes_illegal())
+                    .map(|proof| &proof.target),
+            )?,
             once_only: Choice::read(&value.once_only)?,
             max_players_per_instance: Choice::read(&value.max_players_per_instance)?,
             available_in_prison: Choice::read(&value.available_in_prison)?,
@@ -129,6 +149,8 @@ impl<'read> Layered<'read> {
 struct Choice<'read, T> {
     value: Cell<&'read T>,
     layer: Cell<&'read FactLayer>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    diagnostic: Option<TemplateDiagnostic>,
 }
 
 impl<'read, T> Choice<'read, T> {
@@ -136,6 +158,21 @@ impl<'read, T> Choice<'read, T> {
         Ok(Self {
             value: completeness::cell(PATH, &value.value)?,
             layer: completeness::cell(PATH, &value.layer)?,
+            diagnostic: None,
+        })
+    }
+
+    fn read_template(
+        value: &'read Stated<T>,
+        missing: Option<&MissingTemplateTarget>,
+    ) -> Result<Self, ReducedError> {
+        let Some(target) = missing else {
+            return Self::read(value);
+        };
+        Ok(Self {
+            value: unreadable_template_cell(PATH, &value.value)?,
+            layer: unreadable_template_cell(PATH, &value.layer)?,
+            diagnostic: Some(TemplateDiagnostic::missing(target)),
         })
     }
 }

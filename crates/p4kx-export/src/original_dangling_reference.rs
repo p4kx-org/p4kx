@@ -16,18 +16,27 @@ impl OriginalValueFact<'_, '_, '_> {
         &self,
         role: SourceUseRole,
     ) -> Result<Option<OriginalDatum<Guid>>, CatalogError> {
+        self.dangling_reference_target()?
+            .map(|guid| {
+                self.bind(
+                    OriginalValuePart::Error(OriginalErrorParameter::Guid),
+                    SourceValue::Present(guid),
+                    role,
+                    true,
+                )
+            })
+            .transpose()
+    }
+
+    /// Returns the authored GUID when the canonical Reference lookup has no target.
+    pub(crate) fn dangling_reference_target(&self) -> Result<Option<Guid>, CatalogError> {
         let Value::Error(ValueError::DanglingReference { guid }) = self.value() else {
             return Ok(None);
         };
         if self.field().storage().data_type() != DataType::Reference {
             return Err(ExportAccountingError::ConflictingSourceDatum.into());
         }
-        Ok(Some(self.bind(
-            OriginalValuePart::Error(OriginalErrorParameter::Guid),
-            SourceValue::Present(*guid),
-            role,
-            true,
-        )?))
+        Ok(Some(*guid))
     }
 
     /// Observes a resolved exclusion for an original link without a Record target.

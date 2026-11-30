@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::SourcedValue;
+use p4kx_extraction::{SourceEncryptionState, SourceUseRef, SourcedValue};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -69,6 +69,36 @@ pub struct ContractFacts {
     pub layered: LayeredFacts,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct MissingTemplateTarget {
+    pub(crate) guid: CatalogGuid,
+    pub(crate) attempt: SourceUseRef,
+    pub(crate) encryption: SourceEncryptionState,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum MissingTemplateFields {
+    CanBeShared,
+    Illegal,
+    CanBeSharedAndIllegal,
+}
+
+impl MissingTemplateFields {
+    pub(crate) const fn includes_can_be_shared(self) -> bool {
+        matches!(self, Self::CanBeShared | Self::CanBeSharedAndIllegal)
+    }
+
+    pub(crate) const fn includes_illegal(self) -> bool {
+        matches!(self, Self::Illegal | Self::CanBeSharedAndIllegal)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct MissingTemplateDefaults {
+    pub(crate) target: MissingTemplateTarget,
+    pub(crate) fields: MissingTemplateFields,
+}
+
 /// The nearest usable overrides and original fallback facts of one contract row.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -95,4 +125,7 @@ pub struct LayeredFacts {
     pub can_reaccept_after_failing: Stated<bool>,
     /// Parameter `HideInMobiGlas`; base: `hideInMobiGlas` of the handler's `defaultAvailability`.
     pub hide_in_mobi_glas: Stated<bool>,
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub(crate) missing_template_defaults: Option<Box<MissingTemplateDefaults>>,
 }

@@ -460,6 +460,24 @@ texts. The selected manufacturer link must resolve in the same generation.
 Purchase and attachment text references use the canonical public-name and
 protected game-text domains, including when a key occurs in both.
 
+## Mission title diagnostics
+
+A scalar authored `template` reference with no matching Record in the
+same DataForge retains the contract and title rows under
+`projections.contracts` and `projections.missionTitles`. Both have the same
+optional `titleDiagnostic.kind = "verifiedMissingTemplateTarget"` and
+`titleDiagnostic.targetGuid` cell with the authored GUID and its encryption
+marker. The title keeps its canonical `unreadable` state and null value,
+with no translations or protected text references. The diagnostic applies
+when the missing Template is the sole failed title selector and no usable
+title was selected. The same verified template can be the sole failed
+default selector for the contract's `canBeShared` or `illegal` choice.
+Each affected choice gets a `diagnostic` equal to its row's
+`titleDiagnostic` and preserves its own unreadable value and layer cells,
+including their independent encryption markers. Other incomplete fields
+prevent complete publication. These diagnostics are additive in reduced
+format version 1.
+
 ## Internal reputation and mission-board producer slice
 
 Read faction reputation, ranks, scopes, contexts and perks in one SDK

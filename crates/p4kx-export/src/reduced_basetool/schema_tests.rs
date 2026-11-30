@@ -322,7 +322,7 @@ fn coverage_selection(path: &str) -> TestResult<String> {
     Ok(format!("/catalog/completeness/{position}/selection"))
 }
 
-fn fixture() -> TestResult<Value> {
+pub(super) fn fixture() -> TestResult<Value> {
     let mut catalog = fixture_metadata()?;
     let content = catalog.as_object_mut().ok_or("fixture catalog members")?;
     let mut coverage = Vec::new();

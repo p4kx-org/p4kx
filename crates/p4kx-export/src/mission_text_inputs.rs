@@ -6,6 +6,7 @@ use p4kx_extraction::{StructValue, Value};
 use crate::CatalogError;
 use crate::catalog_origins::CatalogOrigins;
 use crate::catalog_read::original::{OriginalFlowFields, OriginalValuePart};
+use crate::mission_facts::source::MissingTemplateSite;
 
 #[path = "mission_text_evidence.rs"]
 mod evidence;
@@ -136,6 +137,7 @@ impl<'source> BrokerTexts<'source> {
 pub(crate) struct TextDependencyLinks {
     pub(crate) template: Decisions,
     pub(crate) broker: Decisions,
+    pub(crate) missing_template_target: Option<MissingTemplateSite>,
 }
 
 impl TextDependencyLinks {
@@ -149,10 +151,18 @@ impl TextDependencyLinks {
             .owner(contract)?
             .ok_or(CatalogError::MissionTextPlan)?;
         let mut template = fields.decisions();
-        fields.field(Some(owner), "template", &mut template)?;
+        let missing_template_target = fields
+            .field(Some(owner), "template", &mut template)?
+            .map(MissingTemplateSite::read)
+            .transpose()?
+            .flatten();
         let mut broker = fields.decisions();
         fields.field(Some(owner), "missionBrokerEntry", &mut broker)?;
-        Ok(Self { template, broker })
+        Ok(Self {
+            template,
+            broker,
+            missing_template_target,
+        })
     }
 }
 

@@ -7,10 +7,27 @@ use crate::catalog_read::original::{OriginalValueFact, OriginalValuePart};
 use crate::contract_facts::{FactLayer, Stated};
 use crate::{CatalogError, ExportAccountingError};
 
+#[derive(Clone, Copy, Default)]
+enum DecisionFailure {
+    #[default]
+    None,
+    MissingTemplate,
+    Other,
+}
+
+impl DecisionFailure {
+    const fn merge(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::None, failure) | (failure, Self::None) => failure,
+            _ => Self::Other,
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Evidence {
     selectors: Vec<SourceUse>,
-    attempted: bool,
+    failure: DecisionFailure,
 }
 
 impl Evidence {
@@ -28,7 +45,7 @@ impl Evidence {
 
     pub(super) fn retain(&mut self, used: SourceUse) -> Result<(), CatalogError> {
         if used.role() == SourceUseRole::Attempted {
-            self.attempted = true;
+            self.failure = DecisionFailure::Other;
             return Ok(());
         }
         if used.role() != SourceUseRole::Selector {
@@ -41,9 +58,13 @@ impl Evidence {
         Ok(())
     }
 
+    pub(super) const fn note_missing_template(&mut self) {
+        self.failure = self.failure.merge(DecisionFailure::MissingTemplate);
+    }
+
     pub(super) fn extend(&mut self, other: &Self) -> Result<(), CatalogError> {
         extend(&mut self.selectors, &other.selectors)?;
-        self.attempted |= other.attempted;
+        self.failure = self.failure.merge(other.failure);
         Ok(())
     }
 }
@@ -113,9 +134,13 @@ impl<T: Copy> Choice<T> {
         Ok(Self::new(parent.selected.clone(), evidence))
     }
 
+    pub(super) const fn missing_template(&self) -> bool {
+        self.selected.is_none() && matches!(self.evidence.failure, DecisionFailure::MissingTemplate)
+    }
+
     pub(crate) fn decision(&self) -> (Option<FactLayer>, &[SourceUse], bool) {
         let layer = self.selected.as_ref().map(|selected| selected.layer);
-        let complete = layer.is_some() || !self.evidence.attempted;
+        let complete = layer.is_some() || matches!(self.evidence.failure, DecisionFailure::None);
         (layer, &self.evidence.selectors, complete)
     }
 
@@ -146,5 +171,56 @@ pub(crate) const fn no_value<T>(complete: bool) -> SourceValue<T> {
         SourceValue::Absent
     } else {
         SourceValue::Unreadable
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::error::Error;
+
+    use p4kx_extraction::{
+        InputScope, SourceInput, SourceLocation, SourceUseRole, SourceUses, SourceValueState,
+    };
+
+    use super::{Choice, Evidence};
+
+    #[test]
+    fn unrelated_attempt_clears_sole_missing_template_evidence() -> Result<(), Box<dyn Error>> {
+        let sources = SourceUses::new();
+        let scope = sources.observe(SourceInput::Unknown, InputScope::Payload)?;
+        let unrelated = scope.at(
+            SourceLocation::DataForge {
+                record_index: 0,
+                field: "paramOverrides".into(),
+            },
+            SourceUseRole::Attempted,
+        )?;
+        let mut template = Evidence::default();
+        template.note_missing_template();
+        let choice = Choice::<bool>::new(None, template);
+        assert!(
+            choice.missing_template(),
+            "the template is the only failed input"
+        );
+
+        let mut override_evidence = Evidence::default();
+        override_evidence.retain(unrelated)?;
+        let inherited = Choice::inherit(None, override_evidence, &choice)?;
+        assert!(
+            !inherited.missing_template(),
+            "the failed override is independent of the template"
+        );
+        let stated = inherited.bind(&sources)?;
+        assert_eq!(
+            stated.value.state(),
+            SourceValueState::Unreadable,
+            "the canonical value stays unreadable"
+        );
+        assert_eq!(
+            stated.layer.state(),
+            SourceValueState::Unreadable,
+            "the canonical layer stays unreadable"
+        );
+        Ok(())
     }
 }

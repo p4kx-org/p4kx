@@ -9,7 +9,7 @@ use serde::Serialize;
 use super::ReducedError;
 use super::cell::Cell;
 use super::completeness;
-use super::mission_titles::{self, ContractPosition};
+use super::mission_titles::{self, ContractPosition, TemplateDiagnostic};
 use super::selected_texts::{SelectedTexts, TextRefs};
 use crate::catalog_queries::{
     BlueprintReward, ContractBase, ContractFaction, ContractSnapshot, FixedReward, GiverFaction,
@@ -69,6 +69,8 @@ struct Contract<'read, 'source> {
     debug_name: Option<&'source str>,
     handler: Option<&'source str>,
     title: Text<'read>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    title_diagnostic: Option<TemplateDiagnostic>,
     mission_type_guid: Option<CatalogGuid>,
     mission_type: Option<Text<'read>>,
     contractor: Text<'read>,
@@ -97,13 +99,15 @@ impl<'read, 'source> Contract<'read, 'source> {
         titles: &'read MissionTitles<'_>,
         references: &mut TextRefs<'read>,
     ) -> Result<Self, ReducedError> {
+        let (title, title_diagnostic) = mission_titles::read_title(PATH, titles, references)?;
         Ok(Self {
             source: ContractPosition::from(&row.source),
             guid: completeness::cell(PATH, &row.guid)?,
             sub_contract_guid: completeness::cell(PATH, &row.sub_contract_guid)?,
             debug_name: row.debug_name,
             handler: row.handler,
-            title: text(&titles.title.key, references)?,
+            title,
+            title_diagnostic,
             mission_type_guid: row.mission_type_guid,
             mission_type: optional_text(row.mission_type.as_ref(), references)?,
             contractor: text(&row.contractor, references)?,
@@ -123,7 +127,11 @@ impl<'read, 'source> Contract<'read, 'source> {
             min_standing_guid: row.min_standing_guid,
             max_standing_guid: row.max_standing_guid,
             standing_requirements: &row.standing_requirements,
-            terms: Terms::read(&row.cooldown, &row.facts)?,
+            terms: Terms::read(
+                &row.cooldown,
+                &row.facts,
+                titles.missing_template_target.as_ref(),
+            )?,
             not_for_release: row.not_for_release,
             work_in_progress: row.work_in_progress,
             template_guid: row.template_guid,
