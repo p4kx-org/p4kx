@@ -1274,7 +1274,9 @@ minute while the observed state stays the same. It can observe for up to
 20 minutes beyond the original diagnostic deadline, subject to runner
 lifetime. The installer, receipt wait and job retain their original limits.
 Each target is bounded to 224 immutable activity artifacts of at most 16 KiB
-and each upload has a 20-second allowance. The artifacts are retained for seven days.
+and each upload has a 20-second allowance. Each upload runs in its own
+process. At the deadline the relay stops that process and can attempt a
+subsequent upload. The artifacts are retained for seven days.
 
 The snapshots include the active installer phases, the last 32 admitted
 journal events, and the states of the original worker, supervisor and Wait

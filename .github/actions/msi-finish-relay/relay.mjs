@@ -8,7 +8,7 @@ import process from 'node:process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { isMainThread, parentPort, workerData } from 'node:worker_threads';
 
-import { relayLifecycleActivity, startFinishWorker, uploadActivityInWorker } from './activity-relay.mjs';
+import { relayLifecycleActivity, startFinishWorker, uploadActivityInProcess } from './activity-relay.mjs';
 
 const WINDOWS_TARGETS = ['x86_64-pc-windows-msvc', 'aarch64-pc-windows-msvc'];
 const IDENTITY_FIELDS = ['revision', 'run', 'attempt', 'target'];
@@ -374,7 +374,7 @@ async function main() {
         return readLifecycleActivity(options.task, options.identity, request);
       },
       getFinishState: () => state,
-      upload: uploadActivityInWorker,
+      upload: uploadActivityInProcess,
     }).catch(() => { process.exitCode = 1; });
     await Promise.all([done, activity]);
     if (state.status !== 'finished') process.exitCode = 1;

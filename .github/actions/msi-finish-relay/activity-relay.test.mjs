@@ -185,7 +185,7 @@ async function waitForEntry(path) {
   assert.fail('the staged artifact upload worker did not run');
 }
 
-test('the staged worker can be terminated mid-upload and a fresh worker can finish', async (context) => {
+test('the isolated process can be stopped mid-upload and a fresh process can finish', async (context) => {
   const { task } = await fixture(context);
   const stage = join(task, 'finish-relay');
   const entry = join(stage, 'activity-relay.mjs');
@@ -198,21 +198,27 @@ test('the staged worker can be terminated mid-upload and a fresh worker can fini
     "import { join } from 'node:path';",
     'export class DefaultArtifactClient {',
     '  async uploadArtifact(name, paths, output) {',
-    '    await writeFile(join(output, name), String(paths.length));',
+    '    await writeFile(join(output, name), JSON.stringify({ pid: process.pid, paths: paths.length }));',
     "    if (name === 'blocked-upload') await new Promise(() => setInterval(() => {}, 1_000));",
     '  }',
     '}',
   ].join('\n'));
-  const { uploadActivityInWorker } = await import(pathToFileURL(entry).href);
+  const { uploadActivityInProcess } = await import(pathToFileURL(entry).href);
   const controller = new AbortController();
-  const blocked = uploadActivityInWorker('blocked-upload', [], stage, {}, controller.signal);
+  const blocked = uploadActivityInProcess('blocked-upload', [], stage, {}, controller.signal);
+  let blockedPid;
   try {
     await waitForEntry(join(stage, 'blocked-upload'));
-    await assert.rejects(uploadActivityInWorker('overlap', [], stage, {}, AbortSignal.timeout(2_000)), /still exiting/u);
+    blockedPid = JSON.parse(await readFile(join(stage, 'blocked-upload'), 'utf8')).pid;
+    assert.notEqual(blockedPid, process.pid, 'the uploader is outside the relay process');
+    await assert.rejects(uploadActivityInProcess('overlap', [], stage, {}, AbortSignal.timeout(2_000)), /already in progress/u);
   } finally {
     controller.abort();
     await assert.rejects(blocked, /upload expired/u);
   }
-  await uploadActivityInWorker('next-upload', [], stage, {}, AbortSignal.timeout(2_000));
-  assert.equal(await readFile(join(stage, 'next-upload'), 'utf8'), '0');
+  await uploadActivityInProcess('next-upload', [], stage, {}, AbortSignal.timeout(2_000));
+  const next = JSON.parse(await readFile(join(stage, 'next-upload'), 'utf8'));
+  assert.notEqual(next.pid, process.pid, 'the later upload is isolated from the relay');
+  assert.notEqual(next.pid, blockedPid, 'a new process handled the later upload');
+  assert.equal(next.paths, 0);
 });

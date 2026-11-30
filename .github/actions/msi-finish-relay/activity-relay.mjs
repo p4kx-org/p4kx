@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+import { spawn } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import process from 'node:process';
 import { setTimeout as delay } from 'node:timers/promises';
-import { isMainThread, Worker, workerData } from 'node:worker_threads';
+import { fileURLToPath } from 'node:url';
+import { isMainThread, Worker } from 'node:worker_threads';
 
 const ACTIVITY_OPTIONS = { retentionDays: 7, skipArchive: true };
 const MAX_ARTIFACT_BYTES = 16 * 1024;
@@ -175,45 +178,47 @@ export function startFinishWorker(entry) {
 }
 
 let uploaderActive = false;
+const UPLOAD_MODE = '--upload-activity';
 
-export async function uploadActivityInWorker(name, paths, output, options, signal) {
+export async function uploadActivityInProcess(name, paths, output, options, signal) {
   signal.throwIfAborted();
-  if (uploaderActive) throw new Error('The previous activity upload worker is still exiting.');
+  if (uploaderActive) throw new Error('An activity upload is already in progress.');
   uploaderActive = true;
-  let worker;
   let abort;
   try {
-    worker = new Worker(new URL(import.meta.url), {
-      workerData: { role: 'activity-upload', args: [name, paths, output, options] },
-      stdout: true,
-      stderr: true,
-    });
-    worker.stdout.resume();
-    worker.stderr.resume();
+    const child = spawn(process.execPath, [fileURLToPath(import.meta.url), UPLOAD_MODE, JSON.stringify([
+      name, paths, output, options,
+    ])], { stdio: 'ignore', windowsHide: true });
     await new Promise((resolve, reject) => {
-      abort = () => reject(new Error('The activity upload expired.'));
-      signal.addEventListener('abort', abort, { once: true });
-      worker.once('exit', (code) => {
+      child.once('error', () => reject(new Error('The activity upload process could not run.')));
+      child.once('exit', (code) => {
         if (code === 0) resolve();
-        else reject(new Error('The activity upload worker did not report success.'));
+        else reject(new Error('The activity upload process did not report success.'));
       });
-      worker.once('error', reject);
+      abort = () => {
+        try {
+          child.kill('SIGKILL');
+          reject(new Error('The activity upload expired.'));
+        } catch {
+          reject(new Error('The expired activity upload process could not be stopped.'));
+        } finally {
+          child.unref();
+        }
+      };
+      signal.addEventListener('abort', abort, { once: true });
+      if (signal.aborted) abort();
     });
   } finally {
     if (abort) signal.removeEventListener('abort', abort);
-    try {
-      await worker?.terminate();
-    } finally {
-      uploaderActive = false;
-    }
+    uploaderActive = false;
   }
 }
 
-if (!isMainThread && workerData?.role === 'activity-upload') {
+if (isMainThread && process.argv[2] === UPLOAD_MODE) {
   try {
     const { DefaultArtifactClient } = await import('@actions/artifact');
     const client = new DefaultArtifactClient();
-    await client.uploadArtifact(...workerData.args);
+    await client.uploadArtifact(...JSON.parse(process.argv[3]));
     process.exit(0);
   } catch {
     process.exit(1);
