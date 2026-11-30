@@ -4172,8 +4172,18 @@ verification work.
 
 The verifier executable SHA-256 was
 `8976cd9ab07c46471e633022a99f938dcbf33b47e45a90425cede76f1b2228ba`.
-The current PTU retained Full comparison is still required for dataset
-coverage.
+A separate native Windows AMD64 cold verifier at `0fa1508a` used production
+baseline `810bdef55`, one worker, Full provenance and no localized text
+on PTU `13284307`. It visited 611 Contract Templates in 24.338 seconds at
+1,114,935,296 bytes peak private commit and 2,428 Mission Broker Entries in
+94.323 seconds at 1,114,947,584 bytes. The Broker selection excluded 156
+leftovers. The private peaks measure the individual processes.
+
+The offline census comparison matched both counts and exclusions against
+the complete producer at `8e2ab5df`. The paired PTU Full replay stopped at
+the host physical-memory reserve before completing the comparison. The
+current candidate still requires an end-to-end comparison of rows, order
+and source origins.
 
 ### Loot and Harvest cold queries
 
