@@ -1266,9 +1266,16 @@ In Release run 46471120720 the original native installer jobs each
 published six relay stamps through the hosted artifact service. The bytes
 matched the artifact digests. The bound stamps record launch and sample
 return, then Wait entry at 18:01:00 UTC on AMD64 and 18:03:30 UTC on ARM64.
-This sample ends at Wait entry and leaves the MSI lifecycle status open.
+This sample ends at Wait entry.
 [AMD64 Wait entry](https://github.com/p4kx-org/p4kx/actions/runs/46471120720/artifacts/15405748948) ·
 [ARM64 Wait entry](https://github.com/p4kx-org/p4kx/actions/runs/46471120720/artifacts/15405374495)
+
+GitHub cancelled both jobs at 18:52:39 UTC after 55 minutes and 1 second.
+Each job's annotation cited its 45-minute execution limit. Both log
+downloads returned HTTP 404. The retained relay contains neither a Wait
+outcome nor a Collect entry. The executed package receipts were absent.
+[AMD64 job](https://github.com/p4kx-org/p4kx/actions/runs/46471120720/job/142060970392) ·
+[ARM64 job](https://github.com/p4kx-org/p4kx/actions/runs/46471120720/job/142060970729)
 
 The early checkpoint upload remains separate. The final evidence upload
 carries the original launch and both checkpoint receipts along with the
