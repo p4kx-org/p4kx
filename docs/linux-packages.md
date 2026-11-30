@@ -84,10 +84,12 @@ Exportordner mit Lese- und Schreibzugriff. Dateiexporte verwenden diesen Ordner 
 für temporäre Dateien. Die Installation bleibt durch die Prüfung der Hostpfade
 geschützt. [Flatpak-Freigaben und Befehle](#profiles-audio-and-sandbox-access)
 
-Die Paketprüfung protokolliert CLI, MCP und GUI je CPU. Die synthetische GUI-Prüfung
-zeichnet Frames mit Xvfb und lavapipe. Die gehosteten Linux-Läufe lassen Hardware-GPU,
-hörbare Wiedergabe, interaktive Dateidialoge und Zwischenablage offen. Zur Release-Abnahme
-gehört der physische Nachweis auf dem Windows-AMD64-Desktop des Maintainers.
+Die Paketprüfung protokolliert CLI, MCP und GUI je CPU und zeichnet Frames mit Xvfb
+und lavapipe. Die native CI prüft zusätzlich X11- und HiDPI-Wayland-Frames. Auf beiden
+Linux-CPUs stehen physische Prüfungen für Hardware-GPU, hörbare Wiedergabe,
+Dateidialoge, Zwischenablage, Drag-and-drop, den interaktiven 3D-Viewer sowie das
+Erscheinungsbild von Theme und Lato-Schrift aus. Zur Release-Abnahme gehört der
+physische Nachweis auf dem Windows-AMD64-Desktop des Maintainers.
 [Native Prüfungen](#required-native-checks)
 
 ## Install and start
@@ -244,10 +246,11 @@ positive game-process match is conclusive; a negative sandbox scan produces the 
 status and warning. It never starts a host process to obtain a broader view.
 
 Audio previews use ALSA. A native desktop needs a configured default ALSA device or the
-PipeWire/PulseAudio ALSA bridge. Flatpak uses its runtime and PulseAudio socket. The hosted
-Linux package checks leave audible playback, interactive chooser and clipboard use, and
-hardware GPU behaviour unverified on both CPUs. Release acceptance requires physical
-desktop evidence on the maintainer's Windows AMD64 desktop.
+PipeWire/PulseAudio ALSA bridge. Flatpak uses its runtime and PulseAudio socket. Hosted Linux
+checks cover software-rendered frames and synthetic file grants on both CPUs. Physical Linux
+checks remain open for audible playback, interactive file choosers, clipboard use, drag and
+drop, the interactive 3D viewer, theme and Lato appearance, and hardware GPU behaviour.
+Release acceptance requires physical desktop evidence on the maintainer's Windows AMD64 desktop.
 [Desktop audio verification](supported-platforms.md#desktop-audio-verification)
 
 ## Source, licensing and package identity
@@ -468,6 +471,21 @@ grants. The uploaded payload IDs agree with the GitHub artifact metadata.
 [ARM64 job](https://github.com/p4kx-org/p4kx/actions/runs/46364674558/job/141678701203) ·
 [AMD64 payload](https://github.com/p4kx-org/p4kx/actions/runs/46364674558/artifacts/15353302451) ·
 [ARM64 payload](https://github.com/p4kx-org/p4kx/actions/runs/46364674558/artifacts/15353312460)
+
+At PR #1117 head `3d9cb319a` and tested merge
+`149878f54861f93cb0fcae85b8e31771249d8adc`, both native Linux jobs ran the
+tar.gz, AppImage, deb and Flatpak packages at version `0.4.2`. They exercised
+each packaged application's launcher, software-rendered frames and Documents
+portal grants. Each target published its executed package payload.
+[AMD64 job](https://github.com/p4kx-org/p4kx/actions/runs/46429621984/job/141906091652) ·
+[ARM64 job](https://github.com/p4kx-org/p4kx/actions/runs/46429621984/job/141906091586) ·
+[AMD64 payload](https://github.com/p4kx-org/p4kx/actions/runs/46429621984/artifacts/15385434717) ·
+[ARM64 payload](https://github.com/p4kx-org/p4kx/actions/runs/46429621984/artifacts/15386594400)
+
+The X11 and Weston HiDPI Wayland tests passed on both native Linux targets
+for the same test merge in CI.
+[AMD64 CI job](https://github.com/p4kx-org/p4kx/actions/runs/46429621397/job/141893515060) ·
+[ARM64 CI job](https://github.com/p4kx-org/p4kx/actions/runs/46429621397/job/141892810110)
 
 The tagged v0.5.0 candidate requires its own hosted Linux package evidence on both CPUs.
 

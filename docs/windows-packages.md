@@ -1229,3 +1229,21 @@ carries the original launch and both checkpoint receipts along with the
 terminal proof. A whole-job cancellation before final upload can leave
 the later receipts on the runner. The release gate still requires the
 bound terminal lifecycle, packaged runtime, and executed payload evidence.
+
+### Grouped Finish execution on 3d9cb319a
+
+Release run 46429621984 tested merge
+`149878f54861f93cb0fcae85b8e31771249d8adc`. Both native producers and both
+detached controls passed.
+
+On November 30, ARM64 completed the original lifecycle in the grouped
+Finish step from 14:29:59 to 14:31:19 UTC. The supervisor exited with code
+0 and Wait observed its receipt at 14:31:18.647 UTC. The original
+collection cutoff was 14:42:42.919 UTC. The final evidence binds the
+launch, Wait receipt and observer result to the same native worker. Its
+SHA-256 is
+`a5d97b0efb79b08aca497afb6563039ecdd52bacfb960d5957d16cdcc7964f49`.
+The execution job uploaded the verified ARM64 package payload.
+[ARM64 job](https://github.com/p4kx-org/p4kx/actions/runs/46429621984/job/141918274847) ·
+[ARM64 final evidence](https://github.com/p4kx-org/p4kx/actions/runs/46429621984/artifacts/15387817987) ·
+[ARM64 executed payload](https://github.com/p4kx-org/p4kx/actions/runs/46429621984/artifacts/15388772662)
