@@ -118,6 +118,15 @@ predeclared 70% required to fit and validate the clock. The source supplies
 identical central-lip translation curves for all four candidates. The video
 registration leaves their CAF-to-video clock and rotation selection unresolved.
 
+A native 4K check used four original frames around 581 seconds and withheld
+each of six head-feature groups from registration. The retained anchor and
+the fresh decode agreed within 0.162 native pixels at the 90th percentile
+of held-out casing points. The held-out head residuals ranged from 0.533
+to 1.797 native pixels at that percentile. The nearest candidate pair at
+the planned source probe separated by 0.360 to 0.425 native pixels under
+the two retained camera fits. Unique selection would require registration
+uncertainty below half the separation and an independently bound CAF clock.
+
 The same PTU capture shows Walton Foxwell in two other MFD windows. The
 populated animation database has 143 face fragments and two idle fragments.
 Each face fragment joined through the authored audio events and the installed
