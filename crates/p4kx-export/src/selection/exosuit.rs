@@ -7,7 +7,9 @@ mod controls;
 mod proof;
 
 pub(crate) use controls::{admit as admit_exosuit, supported as exosuit_control_supported};
-pub(crate) use proof::observe as observe_exosuit_control;
+pub(crate) use proof::{
+    observe as observe_exosuit_control, rejection as observe_exosuit_rejection,
+};
 
 use super::starts_with_folder;
 use crate::record_fields::unqualified_class_name;

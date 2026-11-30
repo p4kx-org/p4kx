@@ -173,9 +173,6 @@ mod weapon_projectile_ammo_selections_tests;
 mod wearable_fields_tests;
 
 #[cfg(test)]
-mod paint_fleet_tests;
-
-#[cfg(test)]
 mod tests;
 
 #[derive(Debug, Error)]

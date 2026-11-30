@@ -2,11 +2,11 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_extraction::{
-    DataType, Record, SourceUse, SourceUseRole, SourceValue, SourcedValue, Value,
+    DataType, FieldOrigin, Record, SourceUse, SourceUseRole, SourceValue, SourcedValue, Value,
 };
 
 use super::Exosuit;
-use super::controls::{Control, ControlRead, entry_port, entry_reference};
+use super::controls::{self, Control, ControlRead, entry_port, entry_reference};
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_read::original::{OriginalFlowFields, OriginalValuePart};
 use crate::playability_projection;
@@ -64,6 +64,14 @@ pub(crate) fn observe(
         SourceValue::Unreadable
     };
     Ok(Some(fields.sources().value(state, &uses, complete)))
+}
+
+pub(crate) fn rejection(
+    fields: &OriginalFlowFields<'_, '_, '_>,
+) -> Result<FieldOrigin, CatalogError> {
+    let components = fields.component_selection(None)?;
+    let complete = components.complete && controls::missing_actor_input(fields.root());
+    Ok(fields.sources().origin(&components.uses, complete))
 }
 
 fn observe_control<'source>(

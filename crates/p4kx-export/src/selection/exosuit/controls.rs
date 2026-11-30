@@ -121,6 +121,12 @@ impl<'source> Seat<'source> {
     }
 }
 
+pub(super) fn missing_actor_input(root: &StructValue<'_>) -> bool {
+    ACTOR_INPUTS
+        .iter()
+        .any(|name| component(root, name).is_none())
+}
+
 fn unreadable_components(root: &StructValue<'_>) -> bool {
     match root.field("Components") {
         Some(Value::Error(_)) => true,

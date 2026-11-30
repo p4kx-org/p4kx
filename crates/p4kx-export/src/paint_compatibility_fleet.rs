@@ -20,6 +20,7 @@ use crate::loadout::ledger::Capture;
 use crate::paint::{PaintOwner, PaintRequirements, ShipPaintMatches};
 use crate::paint_port::VehiclePorts;
 use crate::record_header_field::RecordHeaderField;
+use crate::selection::{self, Exosuit};
 use crate::{CatalogError, Kind, ship};
 
 pub(super) struct Fleet {
@@ -62,13 +63,14 @@ pub(super) fn read<'source>(
         checkpoint(cancel)?;
         if record
             .record_path()
-            .is_ok_and(|path| !Kind::Ships.records().matches_path(path))
+            .is_ok_and(|path| !Kind::Ships.matches_record_path(path))
         {
             continue;
         }
         let (selected, header) = owners::admitted(input, &record, Kind::Ships, &mut fleet.records)?;
         fleet.origins.push(header);
         if !selected {
+            fleet.observe_rejected_control(&context, &record)?;
             continue;
         }
         let capture = Arc::new(Capture::for_input(
@@ -107,6 +109,30 @@ struct ShipContext<'context, 'source> {
 }
 
 impl Fleet {
+    fn observe_rejected_control(
+        &mut self,
+        context: &ShipContext<'_, '_>,
+        record: &Record<'_>,
+    ) -> Result<(), CatalogError> {
+        let (Ok(path), Ok(name), Ok(source_type)) =
+            (record.record_path(), record.name(), record.type_name())
+        else {
+            return Ok(());
+        };
+        if Exosuit::from_header(path, name, source_type).is_none() {
+            return Ok(());
+        }
+        let tree = record.tree().map_err(CatalogError::DataForge)?;
+        let scope = context.input.record_scope(record, &tree)?;
+        let fields = OriginalFlowFields::read(&scope, context.cancel)?;
+        let rejected = selection::observe_exosuit_rejection(&fields)?;
+        if !rejected.source_set_complete() {
+            self.records.incomplete_fields.push(record.index());
+        }
+        self.origins.push(rejected);
+        Ok(())
+    }
+
     fn project<'source>(
         &mut self,
         context: &ShipContext<'_, 'source>,
@@ -118,6 +144,12 @@ impl Fleet {
         let scope = context.input.record_scope(record, tree)?;
         let fields = OriginalFlowFields::read(&scope, context.cancel)?;
         let body = record_inputs::observe(tree, &fields)?;
+        let control = selection::observe_exosuit_control(context.input, record, &fields)?;
+        let control_complete = control
+            .as_ref()
+            .is_none_or(|value| value.origin().source_set_complete());
+        self.origins
+            .extend(control.iter().map(|value| value.origin().clone()));
         let origins = context.input.origins();
         let header = origins.record(record.index());
         let guid = header.observe_header(
@@ -129,7 +161,7 @@ impl Fleet {
                 .uses
                 .origin_with_origins([&body.origin, &origins.uses.origin(&[guid], true)], true)?,
         );
-        if !body.origin.source_set_complete() {
+        if !body.origin.source_set_complete() || !control_complete {
             self.records.incomplete_fields.push(record.index());
         }
         let mut ports = ship::paint_ports(tree);

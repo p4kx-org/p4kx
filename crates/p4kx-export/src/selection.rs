@@ -10,6 +10,7 @@ mod names;
 
 pub(crate) use exosuit::{
     Exosuit, admit_exosuit, exosuit_control_supported, observe_exosuit_control,
+    observe_exosuit_rejection,
 };
 mod record_leftovers;
 

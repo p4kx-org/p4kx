@@ -28,6 +28,10 @@ use crate::ship_store_pledge::{ShipStorePledges, ship_store_pledges};
 use crate::ship_store_slugs::StoreSlugs;
 use crate::source_value_catalog::SourceRecordReference;
 
+#[cfg(test)]
+#[path = "paint_fleet_tests.rs"]
+mod paint_fleet_tests;
+
 pub(super) const ITEMS: &str = "items";
 pub(super) const SHIPS: &str = "ships";
 pub(super) const PAINTS: &str = "paints";
