@@ -561,6 +561,12 @@ The independent Cargo readback of these exact LIVE frames matched 1,033
 Loadouts and 1,033 Ship cargo fact rows in 82.647 seconds. Both frames
 have complete coverage and zero selected CargoGrid configurations and
 dependent placements. There were zero physical mounts to reconcile.
+The contract readback matched all 5,188 contract and 5,188 mission-title rows.
+It checked the two missing-template title diagnostics and four dependent
+`illegal` and `canBeShared` diagnostics. Each dependent value and layer
+is unreadable with a null value, and each diagnostic carries the original
+missing template GUID and its encryption marker.
+
 The other readback matched 59 of the 67 expected collections, with four
 Cargo collections assigned to the independent witness and four equipment
 collections awaiting verification. One original paint lists nine compatible
