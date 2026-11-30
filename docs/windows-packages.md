@@ -1261,3 +1261,22 @@ artifacts were absent. The recorded checkpoint leaves both the final MSI
 outcome and the blocked Finish operation unresolved.
 [AMD64 job](https://github.com/p4kx-org/p4kx/actions/runs/46429621984/job/141918275174) ·
 [AMD64 pre-Finish evidence](https://github.com/p4kx-org/p4kx/actions/runs/46429621984/artifacts/15387334900)
+
+### Owned Finish Wait execution on 3c07ccd06
+
+Release run 46449576582 exercised PR merge
+`82339ac9e75c3c56f87187a992f44868cd92c871` with the same source tree as
+signed branch head `3c07ccd06`. Both synthetic detached controls passed.
+
+On November 30, the ARM64 package job completed the original MSI lifecycle.
+The bounded Wait caller exited with code 0 at 16:20:58.395 UTC and recorded
+its receipt at 16:20:58.553 UTC. The original collection cutoff was
+16:32:21.235 UTC. GitHub retained the final diagnostic archive with SHA-256
+`ed2385966774e4ebb53c034c7f2abaeb76319fb0f97515b3b8e8c66e68f54c5e`.
+Replaying the original collector against that archive verified the admitted
+source revision and script hashes, original parent and worker identities,
+launch and Wait bindings, and all 186 entries in the closed native journal.
+The job uploaded the native ARM64 executed payload.
+[ARM64 job](https://github.com/p4kx-org/p4kx/actions/runs/46449576582/job/141992797685) ·
+[ARM64 final evidence](https://github.com/p4kx-org/p4kx/actions/runs/46449576582/artifacts/15399860060) ·
+[ARM64 executed payload](https://github.com/p4kx-org/p4kx/actions/runs/46449576582/artifacts/15398611084)
