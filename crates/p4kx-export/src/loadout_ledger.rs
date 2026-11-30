@@ -26,6 +26,8 @@ mod name_tests;
 mod observer;
 #[path = "loadout_ledger/operation.rs"]
 mod operation;
+#[path = "loadout_ledger/outcome_origin.rs"]
+mod outcome_origin;
 #[path = "loadout_ledger/path_capture.rs"]
 mod path_capture;
 #[path = "loadout_ledger/path_observer.rs"]
@@ -86,6 +88,7 @@ struct State {
     paths: path_proofs::PathProofs,
     port_attributes: port_attributes::RecordPortAttributes,
     references: reference_proofs::ReferenceProofs,
+    non_entity_references: Option<Box<outcome_origin::NonEntityReferences>>,
     classes: class_proofs::ClassProofs,
     graph: FileGraph,
     vehicles: vehicle_stage::VehicleCapture,
@@ -106,6 +109,7 @@ impl State {
             paths: path_proofs::PathProofs::default(),
             port_attributes: port_attributes::RecordPortAttributes::default(),
             references: reference_proofs::ReferenceProofs::default(),
+            non_entity_references: None,
             classes: class_proofs::ClassProofs::default(),
             graph: FileGraph::default(),
             vehicles: vehicle_stage::VehicleCapture::default(),
@@ -144,6 +148,7 @@ pub(crate) struct Capture<'f> {
     input: Option<&'f OriginalCatalogInput<'f, 'f>>,
     name_sources: SourceUses,
     kind: crate::Kind,
+    standalone_loadout: bool,
     state: Mutex<State>,
     cancel: Option<CancelToken>,
 }
@@ -163,6 +168,11 @@ impl<'f> Capture<'f> {
         let mut capture = Self::create(source, cancel, kind, input.origins().uses.clone());
         capture.input = Some(input);
         capture
+    }
+
+    pub(crate) const fn with_standalone_loadout(mut self, enabled: bool) -> Self {
+        self.standalone_loadout = enabled;
+        self
     }
 
     pub(crate) fn check_input(
@@ -205,6 +215,7 @@ impl<'f> Capture<'f> {
             input: None,
             name_sources,
             kind,
+            standalone_loadout: false,
             state: Mutex::new(State::new(source)),
             cancel: cancel.cloned(),
         }

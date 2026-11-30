@@ -164,15 +164,7 @@ impl LoadoutResolver<'_> {
             TargetSpec::ClassName(name) => Target::ClassName(name.value().to_owned()),
         };
         let Some(record) = self.record_of(target) else {
-            let error = match target {
-                TargetSpec::Reference(reference) => LoadoutError::DanglingReference {
-                    guid: LoadoutTargetGuid::from_reference(reference),
-                },
-                _ => LoadoutError::UnknownClass {
-                    name: class_text(target),
-                },
-            };
-            return failure(named, error);
+            return failure(named, missing_target_error(target));
         };
         let selected = match self.selected_target(target, &record) {
             Ok(selected) => selected,
@@ -194,7 +186,12 @@ impl LoadoutResolver<'_> {
         let spec = self.spec_record(&record);
         let spec = match spec.as_ref() {
             Ok(spec) => spec,
-            Err(error) => return failure(named, error.clone().with_target(&selected, xml_use)),
+            Err(error) => {
+                return failure(
+                    named,
+                    self.failed_attachment(&record, &selected, error, xml_use),
+                );
+            }
         };
         walk.ancestors.push(guid);
         let mut child = self.node(spec, loadout, walk);
@@ -206,6 +203,22 @@ impl LoadoutResolver<'_> {
             child.issues.insert(0, ambiguity);
         }
         Attachment::Entity(Box::new(child))
+    }
+
+    fn failed_attachment(
+        &self,
+        record: &Record<'_>,
+        selected: &LoadoutTargetGuid,
+        error: &LoadoutError,
+        xml_use: Option<&LoadoutXmlClassUse>,
+    ) -> LoadoutError {
+        if let (Some(observation), Some(selection), LoadoutError::NotAnEntity { type_name, .. }) =
+            (self.observation.as_deref(), selected.selection(), error)
+            && let Err(stopped) = observation.non_entity_reference(selection, record, type_name)
+        {
+            return stopped;
+        }
+        error.clone().with_target(selected, xml_use)
     }
 
     fn selected_target(
@@ -302,10 +315,17 @@ fn shell(spec: &EntitySpec, docked_vehicle: bool, expanded: bool) -> EntityNode 
     }
 }
 
-fn class_text(target: &TargetSpec) -> String {
+fn missing_target_error(target: &TargetSpec) -> LoadoutError {
     match target {
-        TargetSpec::ClassName(name) => name.value().to_owned(),
-        _ => String::new(),
+        TargetSpec::Reference(reference) => LoadoutError::DanglingReference {
+            guid: LoadoutTargetGuid::from_reference(reference),
+        },
+        TargetSpec::ClassName(name) => LoadoutError::UnknownClass {
+            name: name.value().to_owned(),
+        },
+        _ => LoadoutError::UnknownClass {
+            name: String::new(),
+        },
     }
 }
 

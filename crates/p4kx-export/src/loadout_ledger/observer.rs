@@ -5,8 +5,8 @@ use std::ops::ControlFlow;
 
 use p4kx_assembly::{
     LoadoutClassSelection, LoadoutFileObservation, LoadoutPath, LoadoutPathObserver,
-    LoadoutReadEvent, LoadoutReadObserver, LoadoutSelection, XmlLoadoutClassSite,
-    XmlLoadoutPathSite, XmlPortReplacement,
+    LoadoutReadEvent, LoadoutReadObserver, LoadoutReferenceSelection, LoadoutSelection,
+    XmlLoadoutClassSite, XmlLoadoutPathSite, XmlPortReplacement,
 };
 use p4kx_extraction::{DataForgeError, Record, RecordTree};
 
@@ -223,6 +223,21 @@ impl LoadoutReadObserver for Capture<'_> {
         site: &XmlLoadoutClassSite<'_>,
     ) -> ControlFlow<()> {
         self.class_xml(selection, site)
+    }
+
+    fn non_entity_reference(
+        &self,
+        selection: &LoadoutReferenceSelection,
+        record: &Record<'_>,
+        type_name: &str,
+    ) -> ControlFlow<()> {
+        if !self.standalone_loadout {
+            return ControlFlow::Continue(());
+        }
+        match self.retain_non_entity_reference(selection, record, type_name) {
+            Ok(()) => ControlFlow::Continue(()),
+            Err(error) => self.fail(error),
+        }
     }
 
     fn class_record(

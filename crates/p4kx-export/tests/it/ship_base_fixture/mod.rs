@@ -75,6 +75,7 @@ const XML_LOADOUT_IDENTITY_SHIP: u128 = 0x2B;
 const DANGLING_LOADOUT_TARGET: u128 = 0x2C;
 const ROUTE_LOADOUT_SHIP: u128 = 0x2D;
 const ROUTE_LOADOUT_PARENT: u128 = 0x2E;
+const NON_ENTITY_LOADOUT_SHIP: u128 = 0x2F;
 
 const IDENTITY_LOADOUT_FILE: &str = "Data/Synthetic/ship-base-identity.xml";
 const IDENTITY_LOADOUT_ITEMS_FILE: &str = "Data/synthetic/ship-base-identity-items.xml";
@@ -331,6 +332,14 @@ pub(crate) fn write_nested_vehicle_provenance_archive(
 fn vehicle_provenance_database() -> DataForgeBuilder {
     let invalid_component = [(u32::MAX - 1).to_le_bytes(), 0_u32.to_le_bytes()].concat();
     database()
+        .record(
+            ship(NON_ENTITY_LOADOUT_SHIP, "ACME_NonEntityLoadout")
+                .loadout(TestLoadout::Manual(vec![
+                    TestLoadoutEntry::reference("first", CONTAINER_OPEN),
+                    TestLoadoutEntry::reference("second", CONTAINER_OPEN),
+                ]))
+                .record(),
+        )
         .record(
             ship(LOADOUT_IDENTITY_SHIP, "ACME_LoadoutIdentity")
                 .loadout(TestLoadout::Manual(vec![

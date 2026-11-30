@@ -84,6 +84,8 @@ impl ShipBaseEvidence {
                 ("guid", Some(origin.guid)),
                 ("className", Some(origin.class_name)),
                 ("dockedVehicle", origin.docked_vehicle),
+                ("origin", origin.origin),
+                ("unresolved", origin.unresolved),
             ];
             let supplier = origin.supplied_by.into_iter().flat_map(|source| {
                 [

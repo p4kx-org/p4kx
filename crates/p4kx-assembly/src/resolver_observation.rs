@@ -11,9 +11,10 @@ pub(crate) use crate::resolver_path_read::parse_spec;
 
 use crate::{
     Entities, LoadoutClassSelection, LoadoutError, LoadoutFileObservation, LoadoutPath,
-    LoadoutPathObserver, LoadoutRecordReader, LoadoutRequest, LoadoutResolver, LoadoutSelection,
-    LoadoutTargetGuid, LoadoutXmlRecordSelector, RecordLoadoutEffect, VehicleImplementation,
-    XmlLoadoutClassSite, XmlLoadoutPathSite, XmlPortReplacement,
+    LoadoutPathObserver, LoadoutRecordReader, LoadoutReferenceSelection, LoadoutRequest,
+    LoadoutResolver, LoadoutSelection, LoadoutTargetGuid, LoadoutXmlRecordSelector,
+    RecordLoadoutEffect, VehicleImplementation, XmlLoadoutClassSite, XmlLoadoutPathSite,
+    XmlPortReplacement,
 };
 
 #[path = "loadout_read_event.rs"]
@@ -201,6 +202,24 @@ impl<'f> Observation<'f> {
         } else {
             Ok(())
         }
+    }
+
+    pub(crate) fn non_entity_reference(
+        &self,
+        selection: &LoadoutReferenceSelection,
+        record: &Record<'_>,
+        type_name: &str,
+    ) -> Result<(), LoadoutError> {
+        if self.stopped()
+            || self
+                .observer
+                .non_entity_reference(selection, record, type_name)
+                .is_break()
+        {
+            self.stop();
+            return Err(LoadoutError::ObservationStopped);
+        }
+        Ok(())
     }
 
     pub(crate) fn derived_path(

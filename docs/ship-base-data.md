@@ -61,7 +61,10 @@ emitted `dockedVehicle` retains the selected Entity's `AttachDef.Type` input. Un
 decisions leave these contributor sets incomplete.
 When the selected supplier is bound, `suppliedBy.file` retains the original Record path or
 XML request. The `kind` and `field` origins retain the selected declaration, including available
-XML Include selectors.
+XML Include selectors. The `origin` field uses that occurrence's selected declaration. The
+`unresolved` field retains available original operands for a resolved target, a dangling
+Reference, a Reference to a Record of a rejected type, or an unknown class. Unobserved
+alternatives and lookup absences are incomplete.
 Each entry has `containsEncryptedSource`, `sourceSetComplete` and exact `sourceUsesRefs`.
 The new `playability` cell carries its own state and origin. `vehicleKindState` distinguishes
 a proved omission from unavailable original evidence while `vehicleKind` keeps its nullable

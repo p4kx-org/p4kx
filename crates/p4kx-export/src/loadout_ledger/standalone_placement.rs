@@ -16,6 +16,8 @@ pub(crate) struct LoadoutPlacementOrigins {
     pub(crate) class_name: FieldOrigin,
     pub(crate) docked_vehicle: Option<FieldOrigin>,
     pub(crate) supplied_by: Option<SupplierOrigins>,
+    pub(crate) origin: Option<FieldOrigin>,
+    pub(crate) unresolved: Option<FieldOrigin>,
 }
 
 struct RouteOrigins {
@@ -38,6 +40,10 @@ impl Capture<'_> {
             return Err(ExportAccountingError::ConflictingSourceDatum.into());
         }
         let RouteOrigins { name, selection } = self.route_origins(route)?;
+        let supplied_by = self.standalone_supplier_origins(port, &selection)?;
+        let origin = supplied_by
+            .as_ref()
+            .map(|supplier| supplier.declaration.clone());
         Ok(LoadoutPlacementOrigins {
             port: name,
             guid: self
@@ -47,7 +53,13 @@ impl Capture<'_> {
                 .name_sources
                 .origin_with_origins([values.class_name.origin(), &selection], true)?,
             docked_vehicle: self.docked_vehicle_origin(port, &selection)?,
-            supplied_by: self.standalone_supplier_origins(port, &selection)?,
+            supplied_by,
+            origin,
+            unresolved: self.standalone_unresolved_origin(
+                port.attachment(),
+                &values,
+                &selection,
+            )?,
         })
     }
 
@@ -84,7 +96,10 @@ impl Capture<'_> {
         })
     }
 
-    fn target_selectors(&self, child: &EntityNode) -> Result<Vec<SourceUse>, CatalogError> {
+    pub(super) fn target_selectors(
+        &self,
+        child: &EntityNode,
+    ) -> Result<Vec<SourceUse>, CatalogError> {
         let Some(index) = child.record_index() else {
             return Ok(Vec::new());
         };

@@ -101,12 +101,13 @@ impl<'f> ShipPool<'f> {
     ) -> Result<CatalogRead<'f>, crate::CatalogError> {
         let taken = crate::export_evidence_lock::lock(&self.observed)?.pop();
         let mut observed = taken.unwrap_or_else(|| {
-            let capture = Arc::new(crate::loadout::ledger::Capture::for_input(
+            let capture = crate::loadout::ledger::Capture::for_input(
                 input,
                 sources,
                 cancel,
                 crate::Kind::Ships,
-            ));
+            );
+            let capture = Arc::new(capture.with_standalone_loadout(self.standalone_loadout));
             let reader = ShipReader::with_observed_entities(
                 Arc::clone(&self.entities),
                 self.files,

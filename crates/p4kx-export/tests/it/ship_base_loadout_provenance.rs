@@ -10,6 +10,8 @@ use crate::ship_base_fixture::{IDENTITY_LOADOUT_INCLUDE_XML, IDENTITY_LOADOUT_XM
 
 use super::{TestResult, by_id, references};
 
+#[path = "ship_base_loadout_outcome.rs"]
+mod outcome;
 #[path = "ship_base_loadout_route.rs"]
 mod route;
 #[path = "ship_base_loadout_supplier.rs"]
@@ -30,7 +32,10 @@ pub(super) fn verify_loadout_origins(
     verify_port_default(row, &uses, &original)?;
     verify_xml_origins(rows, &uses)?;
     route::verify(rows, &uses, forge)?;
-    supplier::verify(rows, &uses, forge)
+    supplier::verify(rows, &uses, forge)?;
+    outcome::verify_record(row, &uses, forge, &original)?;
+    outcome::verify_non_entity(rows, &uses, forge)?;
+    outcome::verify_xml(rows, &uses)
 }
 
 struct OriginalLoadout {

@@ -8,8 +8,9 @@ use p4kx_dataforge::{Record, RecordTree};
 use super::LoadoutReadEvent;
 use crate::{
     LoadoutClassSelection, LoadoutFileObservation, LoadoutPath, LoadoutPathObserver,
-    LoadoutRequest, LoadoutSelection, LoadoutXmlRecordSelector, RecordLoadoutEffect,
-    VehicleImplementation, XmlLoadoutClassSite, XmlLoadoutPathSite, XmlPortReplacement,
+    LoadoutReferenceSelection, LoadoutRequest, LoadoutSelection, LoadoutXmlRecordSelector,
+    RecordLoadoutEffect, VehicleImplementation, XmlLoadoutClassSite, XmlLoadoutPathSite,
+    XmlPortReplacement,
 };
 
 /// Observes actual resolver source operations, including concurrent prefetch reads.
@@ -115,6 +116,16 @@ pub trait LoadoutReadObserver: Send + Sync {
         &self,
         _selection: &LoadoutClassSelection,
         _record: &Record<'_>,
+    ) -> ControlFlow<()> {
+        ControlFlow::Continue(())
+    }
+
+    /// Captures the Record type rejected for an actual attachment Reference.
+    fn non_entity_reference(
+        &self,
+        _selection: &LoadoutReferenceSelection,
+        _record: &Record<'_>,
+        _type_name: &str,
     ) -> ControlFlow<()> {
         ControlFlow::Continue(())
     }
