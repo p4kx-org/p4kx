@@ -1707,6 +1707,10 @@ Use `catalog_queries::equipment::with_item_definitions`, `with_attachment_constr
 form and the same-named session/parsed-view method. Select the dataset, all physical declarations
 with a GUID, or a physical Record index. Physical indices are local to the supplied DataForge.
 
+For `with_item_definitions(All)`, the reader decodes at most 32 original Record trees per group.
+It retains the projected rows and one source inventory for the result. The visitor is available
+when a consumer can process its rows incrementally.
+
 Use `catalog_queries::equipment::visit_item_definitions`, `visit_item_bounds` or
 `visit_attachment_constraints` to process one readable physical Record at a time. Each has
 a decoded-Entry `_from` form and a session or parsed-view method. Rows and their original

@@ -150,6 +150,8 @@ pub(super) mod item_port_visit;
 mod item_sources;
 #[path = "equipment_catalog_item_query.rs"]
 mod items;
+#[path = "equipment_owner_groups.rs"]
+mod owner_groups;
 #[path = "equipment_owner_visit.rs"]
 mod owner_visit;
 /// Scoped canonical Paint compatibility.

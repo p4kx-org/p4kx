@@ -7,6 +7,7 @@ use p4kx_extraction::{
     Archive, CancelToken, CanonicalReadObserver, DataForge, DataForgeEntry, Filter, Language,
 };
 
+use super::owner_groups::OwnerGroups;
 use super::rows::{Family, Projector, ReadOptions};
 use super::snapshot::EquipmentSnapshot;
 use crate::CatalogError;
@@ -80,6 +81,11 @@ pub(super) struct Query<'query> {
     pub(super) cancel: Option<&'query CancelToken>,
 }
 
+struct ProjectedRows<Row> {
+    rows: Vec<Row>,
+    coverage: CatalogRecordCoverage,
+}
+
 impl<'query> Query<'query> {
     pub(super) fn run<P: Projector, T>(
         self,
@@ -95,15 +101,13 @@ impl<'query> Query<'query> {
         item_filter: Option<&Filter>,
         inspect: impl for<'source> FnOnce(EquipmentSnapshot<'source, P::Row<'source>>) -> T,
     ) -> Result<T, CatalogError> {
-        let mut plan = self.plan(P::FAMILY, observer, item_filter)?;
+        let mut groups = self.owner_groups(P::FAMILY, observer, item_filter)?;
+        let mut owners = Vec::new();
+        groups.fill(&mut owners, self.cancel)?;
         let requested = self.requested(P::FAMILY);
-        let selected_languages = if plan.owners.is_empty() {
-            &[]
-        } else {
-            requested
-        };
+        let selected_languages = if owners.is_empty() { &[] } else { requested };
         let item_projection = matches!(P::FAMILY, Family::Items | Family::ItemSources);
-        let sources = self.text_sources(P::FAMILY, !plan.owners.is_empty(), selected_languages)?;
+        let sources = self.text_sources(P::FAMILY, !owners.is_empty(), selected_languages)?;
         checkpoint(self.cancel)?;
         let origins = self.entry.with_texts(self.archive, &sources)?;
         let input = OriginalCatalogInput::new(self.forge, &origins);
@@ -112,15 +116,18 @@ impl<'query> Query<'query> {
         let projection =
             CatalogProjection::new(&texts, &input, &registry).for_kind(P::FAMILY.kind());
         let options = self.read_options(P::FAMILY, item_filter)?;
-        let mut rows = project::<P>(
+        let ProjectedRows {
+            mut rows,
+            mut coverage,
+        } = project::<P>(
             self.forge,
-            plan.owners,
+            groups,
+            owners,
             &projection,
             &options,
-            &mut plan.coverage,
             self.cancel,
         )?;
-        P::finish(&input, &mut rows, &mut plan.coverage, self.cancel)?;
+        P::finish(&input, &mut rows, &mut coverage, self.cancel)?;
         let (public_names, game_texts) = (!item_projection)
             .then(|| projection.finish_rows())
             .transpose()?
@@ -143,7 +150,7 @@ impl<'query> Query<'query> {
                 .collect(),
             localization_notes: texts.notes().to_vec(),
             source_inventory,
-            coverage: plan.coverage,
+            coverage,
             dependency_coverage: (),
         }))
     }
@@ -159,6 +166,23 @@ impl<'query> Query<'query> {
         } else {
             TextSources::read_languages(self.archive, languages)
         }
+    }
+
+    fn owner_groups(
+        &self,
+        family: Family,
+        observer: Option<Arc<dyn CanonicalReadObserver>>,
+        item_filter: Option<&Filter>,
+    ) -> Result<OwnerGroups<'query>, CatalogError> {
+        if matches!(family, Family::Definitions)
+            && matches!(self.selection, CatalogRecordSelection::All)
+            && observer.is_none()
+            && item_filter.is_none()
+        {
+            return OwnerGroups::all(self.forge, Kind::Items, self.cancel);
+        }
+        self.plan(family, observer, item_filter)
+            .map(OwnerGroups::in_order)
     }
 
     fn plan(
@@ -306,19 +330,31 @@ fn order(family: Family, owners: &mut [Owner<'_>]) {
 
 fn project<'source, P: Projector>(
     forge: &'source DataForge<'source>,
-    owners: Vec<Owner<'source>>,
+    mut groups: OwnerGroups<'source>,
+    mut owners: Vec<Owner<'source>>,
     projection: &CatalogProjection<'_, 'source>,
     options: &ReadOptions<'_>,
-    coverage: &mut CatalogRecordCoverage,
     cancel: Option<&CancelToken>,
-) -> Result<Vec<P::Row<'source>>, CatalogError> {
+) -> Result<ProjectedRows<P::Row<'source>>, CatalogError> {
     let mut rows = Vec::new();
-    for owner in owners {
-        rows.extend(project_owner::<P>(
-            forge, &owner, projection, options, coverage, cancel,
-        )?);
+    while !owners.is_empty() {
+        for owner in &owners {
+            rows.extend(project_owner::<P>(
+                forge,
+                owner,
+                projection,
+                options,
+                &mut groups.coverage,
+                cancel,
+            )?);
+        }
+        owners.clear();
+        groups.fill(&mut owners, cancel)?;
     }
-    Ok(rows)
+    Ok(ProjectedRows {
+        rows,
+        coverage: groups.finish(),
+    })
 }
 
 pub(super) fn project_owner<'source, P: Projector>(

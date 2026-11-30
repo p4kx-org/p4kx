@@ -6,6 +6,7 @@ use p4kx_testkit::{DataForgeBuilder, TestInstance, TestRecord, TestStruct, TestT
 pub(super) const OWNER: u128 = 0x9650;
 pub(super) const MAKER: u128 = 0x9651;
 pub(super) const ROWS: &str = "/definitions/items/rows";
+pub(super) const GROUPED_ITEM_COUNT: u32 = 38;
 const ENTITY: &str = "EntityClassDefinition";
 const COMPONENT: &str = "DataForgeComponentParams";
 const ATTACHMENT: &str = "SAttachableComponentParams";
@@ -63,14 +64,28 @@ pub(super) fn database(layout: Layout) -> DataForgeBuilder {
             DataForgeBuilder::new().version(8),
             DataForgeBuilder::structure,
         )
-        .record(item("alpha", "@shared", layout))
-        .record(item("beta", "@later_name", layout))
+        .record(item(OWNER, "alpha", "@shared", layout))
+        .record(item(OWNER, "beta", "@later_name", layout))
         .record(TestRecord::new(
             MAKER,
             MANUFACTURER,
             "SCItemManufacturer.Supplier",
             "libs/foundry/records/scitemmanufacturer/fixture/supplier.xml",
         ))
+}
+
+pub(super) fn grouped_database() -> DataForgeBuilder {
+    let layout = Layout::Complete;
+    (1..=GROUPED_ITEM_COUNT - 2)
+        .rev()
+        .fold(database(layout), |database, guid| {
+            database.record(item(
+                u128::from(guid),
+                &format!("grouped{guid}"),
+                "@shared",
+                layout,
+            ))
+        })
 }
 
 fn definition(layout: Layout) -> TestStruct {
@@ -103,14 +118,14 @@ fn purchasable(layout: Layout) -> TestStruct {
     }
 }
 
-fn item(name: &str, key: &str, layout: Layout) -> TestRecord {
+fn item(guid: u128, name: &str, key: &str, layout: Layout) -> TestRecord {
     let mass = if matches!(layout, Layout::Nonfinite) {
         f32::from_bits(MASS_NAN)
     } else {
         -0.0
     };
     TestRecord::new(
-        OWNER,
+        guid,
         ENTITY,
         format!("{ENTITY}.{name}"),
         format!("libs/foundry/records/entities/scitem/fixture/equipment_{name}.xml"),

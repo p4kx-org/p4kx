@@ -16,6 +16,9 @@ use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
 use crate::health_origin_assertions as proof;
 use crate::sdk_full_proof as full_proof;
 
+#[path = "equipment_item_query_owner_groups.rs"]
+mod owner_groups;
+
 #[test]
 fn item_definition_query_getters_match_complete_canonical_cells_for_all_origin_states() -> TestResult
 {

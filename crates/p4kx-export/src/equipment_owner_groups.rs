@@ -29,13 +29,14 @@ enum PendingOwners<'source> {
 impl<'source> OwnerGroups<'source> {
     pub(super) fn all(
         forge: &'source DataForge<'source>,
+        kind: Kind,
         cancel: Option<&CancelToken>,
     ) -> Result<Self, CatalogError> {
         let (records, coverage) = OrderedOwnerPlan::select(
             forge,
             CatalogRecordSelection::All,
             cancel,
-            |record, coverage| unlocalized_record_query::selected(record, Kind::Ships, coverage),
+            |record, coverage| unlocalized_record_query::selected(record, kind, coverage),
         )?
         .into_parts();
         Ok(Self {
@@ -52,6 +53,10 @@ impl<'source> OwnerGroups<'source> {
                 owner.record.index(),
             )
         });
+        Self::in_order(plan)
+    }
+
+    pub(super) fn in_order(plan: Plan<'source>) -> Self {
         Self {
             pending: PendingOwners::Prepared(plan.owners),
             trees: TreeBuilder::new(),

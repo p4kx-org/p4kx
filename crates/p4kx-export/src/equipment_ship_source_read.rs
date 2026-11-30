@@ -7,6 +7,7 @@ use p4kx_assembly::{ArchiveFiles, Entities};
 use p4kx_extraction::{Archive, CancelToken, DataForge, DataForgeError, Language};
 
 use super::super::dependency_coverage::EquipmentCoverageFold;
+use super::super::owner_groups::OwnerGroups;
 use super::ShipSourceDependencyCoverage;
 use super::{Scope, ShipSnapshot, ShipSourceSnapshot, complete};
 use crate::build::catalog_queries::unlocalized_record_query::plan::{Owner, Plan};
@@ -23,11 +24,6 @@ use crate::ship_pool::ShipPool;
 use crate::texts::{TextSources, Texts};
 use crate::variant_use_sets::VariantSourceUseSets;
 use crate::{CatalogError, ExportAccountingError, Kind};
-
-#[path = "equipment_ship_owner_groups.rs"]
-mod owner_groups;
-
-use owner_groups::OwnerGroups;
 
 pub(super) struct Query<'query> {
     pub(super) archive: &'query Archive,
@@ -191,7 +187,7 @@ impl<'query> Query<'query> {
 
     fn owners(&self) -> Result<OwnerGroups<'query>, CatalogError> {
         if matches!(self.selection, CatalogRecordSelection::All) {
-            return OwnerGroups::all(self.forge, self.cancel);
+            return OwnerGroups::all(self.forge, Kind::Ships, self.cancel);
         }
         let plan = Plan::read(self.forge, Kind::Ships, self.selection, self.cancel, None)?;
         Ok(OwnerGroups::prepared(plan))
