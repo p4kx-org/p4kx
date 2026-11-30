@@ -59,6 +59,12 @@ shader and a diffuse image in `TexSlot1`. Both libraries lack `STENCIL_MAP`
 and `StencilTintOverride = 2`. The checked exterior decals cannot supply
 the mixed-green stencil reference.
 
+On PTU 13284307, a separate Sticker atlas has 2,956 texels with red and
+green coverage and zero blue. An exact-library check confirmed two native
+LOD0 uses of the Sticker material. Their UV0 triangles sample none of
+those overlap texels. The examined Sticker placements leave the order
+with measured green coverage unresolved.
+
 ## Decision
 
 A stencil decal drawn by its stencil map with a `StencilTintOverride` that rounds to 2 paints its
