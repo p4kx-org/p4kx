@@ -394,6 +394,63 @@ function Assert-P4kxHistoricalUninstallObservation($Phase) {
     }
 }
 
+function Assert-P4kxPassiveFinishSamples([string]$Root) {
+    . (Join-Path $PSScriptRoot 'msi-native-progress-liveness.ps1')
+    foreach ($target in 'x86_64-pc-windows-msvc','aarch64-pc-windows-msvc') {
+        $platform = Get-P4kxPlatform -Target $target
+        $arch = ([Runtime.InteropServices.Architecture]$platform.runner_arch).ToString()
+        $caseRoot = [IO.Directory]::CreateDirectory((Join-Path $Root "passive-$target")).FullName
+        $first = Join-Path $caseRoot 'first.jsonl'
+        $second = Join-Path $caseRoot 'second.jsonl'
+        $frames = @(
+            @{schema=1;id=1;parent=0;sequence=1;phase='worker';status='begin';utc_ms=1000;elapsed_ms=0;target=$target;process_arch=$arch}
+            @{schema=1;id=2;parent=1;sequence=2;phase='msiexec/wait';status='begin';utc_ms=1001;elapsed_ms=1;target=$target;process_arch=$arch}
+            @{schema=1;id=2;parent=1;sequence=3;phase='msiexec/wait';status='end';utc_ms=1002;elapsed_ms=2;target=$target;process_arch=$arch}
+            @{schema=1;id=1;parent=0;sequence=4;phase='worker';status='end';utc_ms=1003;elapsed_ms=3;target=$target;process_arch=$arch}
+        )
+        $lines = @($frames | ForEach-Object { ($_ | ConvertTo-Json -Compress) + [char]10 })
+        [IO.File]::WriteAllText($first, ($lines[0..1] -join ''))
+        $early = Read-P4kxMsiFinishJournalSample $first $target @{
+            status='captured';bytes=(Get-Item -LiteralPath $first).Length;sha256=(Get-P4kxDetachedDigest $first)
+        }
+        foreach ($count in 2,3,4) {
+            [IO.File]::WriteAllText($second, ($lines[0..($count-1)] -join ''))
+            $late = Read-P4kxMsiFinishJournalSample $second $target @{
+                status='captured';bytes=(Get-Item -LiteralPath $second).Length;sha256=(Get-P4kxDetachedDigest $second)
+            }
+            $change = Get-P4kxMsiFinishJournalChange $early $late $second
+            $expectedChange = if ($count -eq 2) { 'unchanged' } else { 'advanced' }
+            $expectedTerminal = if ($count -eq 4) { 'end' } else { $null }
+            if ($early.events -ne 2 -or $late.events -ne $count -or $change -cne $expectedChange -or
+                $late.terminal_journal_state -cne $expectedTerminal) {
+                throw 'The passive sample misclassified the unchanged, advancing or terminal journal.'
+            }
+        }
+
+        $foreign = if ($arch -ceq 'X64') { 'Arm64' } else { 'X64' }
+        [IO.File]::WriteAllText($second, (($lines -join '').Replace($arch,$foreign)))
+        $capture = @{ status='captured';bytes=(Get-Item -LiteralPath $second).Length;sha256=(Get-P4kxDetachedDigest $second) }
+        $late = Read-P4kxMsiFinishJournalSample $second $target $capture
+        if ($null -ne $late.events -or !$late.failure_type -or (Get-P4kxMsiFinishJournalChange $early $late $second) -cne 'unavailable') {
+            throw 'The passive sample attributed a foreign CPU journal to the original worker.'
+        }
+        [IO.File]::WriteAllText($second, (($lines -join '').Replace('1001','1004')))
+        $capture = @{ status='captured';bytes=(Get-Item -LiteralPath $second).Length;sha256=(Get-P4kxDetachedDigest $second) }
+        $late = Read-P4kxMsiFinishJournalSample $second $target $capture
+        if ((Get-P4kxMsiFinishJournalChange $early $late $second) -cne 'notAppendOnly') {
+            throw 'The passive sample treated a rewritten original journal as advancement.'
+        }
+    }
+
+    $self = [Diagnostics.Process]::GetCurrentProcess()
+    try { $ticks = $self.StartTime.ToUniversalTime().Ticks } finally { $self.Dispose() }
+    if ((Get-P4kxMsiObservedProcess $PID $ticks).state -cne 'running' -or
+        (Get-P4kxMsiObservedProcess $PID ($ticks-1)).state -cne 'pidReused') {
+        throw 'The passive sample failed to distinguish a reused original PID.'
+    }
+    'PASS: Passive Finish samples distinguish unchanged and advancing journals, terminal observations, rewrites and PID reuse on both CPUs.'
+}
+
 function Assert-P4kxFinishLaunchCheckpoint([string]$Root) {
     $caseRoot = [IO.Directory]::CreateDirectory((Join-Path $Root 'live-launch')).FullName
     $fixture = New-P4kxFinishLifecycleFixture $caseRoot Bound
@@ -440,6 +497,12 @@ function Assert-P4kxFinishLaunchCheckpoint([string]$Root) {
         $postLaunch.launch_sha256 -cne $launchDigest -or $postLaunch.ContainsKey('readiness_sha256') -or
         $postLaunch.collection_cutoff_utc -cne $cutoff -or
         $postLaunch.checkpoint_sha256 -cne (Get-P4kxDetachedReceiptDigest (Join-Path $checkpoint 'checkpoint.json')) -or
+        $postLaunch.samples.budget_ms -ne 15000 -or $postLaunch.samples.journal_change -cne 'unchanged' -or
+        $postLaunch.samples.early.journal.events -ne $phase.sequence -or
+        $postLaunch.samples.late.journal.events -ne $phase.sequence -or
+        $postLaunch.samples.late.journal.capture.sha256 -cne $captured.files['phase-journal.jsonl'].sha256 -or
+        $postLaunch.samples.early.supervisor.state -cne 'running' -or
+        $postLaunch.samples.late.supervisor.state -cne 'running' -or
         $postLaunch.processes.Count -ne 1 -or $postLaunch.processes.supervisor.state -cne 'running' -or
         $postLaunch.processes.supervisor.pid -ne $PID -or $postLaunch.processes.supervisor.started_utc_ticks -ne $started -or
         $postLaunch.runner.image_version -cne '20261116.315.1' -or $postLaunch.runner.ContainsKey('runner_version') -or
@@ -499,6 +562,7 @@ try {
     Assert-P4kxHostedFinishWatchdogBinding (New-P4kxFinishLifecycleFixture $root WatchdogFailure) -WrongCutoff
     Assert-P4kxHostedFinishAcrossLaunchers (New-P4kxFinishLifecycleFixture $root AcrossLaunchers -Unpublished)
     Assert-P4kxDirectFinishLaunchRefused $root $bound.digest
+    Assert-P4kxPassiveFinishSamples $root
     Assert-P4kxFinishLaunchCheckpoint $root
     'PASS: Lifecycle WaitFinish verified its bound receipt, refused foreign and stale sources, retained missing or late observations, and exercised the native watchdog child.'
 } finally {

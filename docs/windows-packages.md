@@ -1181,3 +1181,35 @@ package artifacts were absent. The operation that prevented completion
 remains unresolved.
 [AMD64 job](https://github.com/p4kx-org/p4kx/actions/runs/46377518713/job/141733963757) ·
 [ARM64 job](https://github.com/p4kx-org/p4kx/actions/runs/46377518713/job/141733963747)
+
+### Native Windows execution on 27a3965f4
+
+Release run 46395268504 tested merge
+`1ac6eae8ae575b8e3243e56e35f3406162c00083`. Both native producers uploaded their
+inputs, and both detached controls passed.
+
+AMD64 closed the historical uninstall, including its MSI client wait,
+then entered `restore/baseline` at event 90 and 19.827 seconds. ARM64
+closed `lifecycle/repair` at event 87 and 16.181 seconds. The original
+worker and Finish supervisor still ran at each observation. The launch
+archives have SHA-256
+`18f814a109b877b2e37524fb79ee5440de0dafed13cd4309e9762f9ec9d08c72` (AMD64)
+and `e909042e59c9308dc086a3947c947127382777cd931fc8e8cc0fb9644d920443` (ARM64).
+[AMD64 launch observation](https://github.com/p4kx-org/p4kx/actions/runs/46395268504/artifacts/15371551113) ·
+[ARM64 launch observation](https://github.com/p4kx-org/p4kx/actions/runs/46395268504/artifacts/15371471412)
+
+The original Finish collection cutoffs were 10:57:38.463 UTC for AMD64
+and 10:58:37.176 UTC for ARM64 on November 30. GitHub cancelled both
+jobs at 11:37:08 UTC, 55 minutes after their recorded start. Each job's
+sole annotation cited the 45-minute execution limit. Wait remained
+marked active and Finish collection stayed pending. Both raw logs
+returned HTTP 404. Final lifecycle evidence and executed Windows
+packages were absent. The operation that prevented completion remains
+unresolved.
+[AMD64 job](https://github.com/p4kx-org/p4kx/actions/runs/46395268504/job/141792111871) ·
+[ARM64 job](https://github.com/p4kx-org/p4kx/actions/runs/46395268504/job/141792111953)
+
+The pre-Wait artifact records two bounded observations of the original
+journal, parent, and Finish supervisor on each architecture. A verified
+append to the journal shows progress at capture time. Native completion
+requires the original Finish receipt and collection evidence.
