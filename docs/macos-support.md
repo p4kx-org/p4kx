@@ -161,6 +161,20 @@ candidate has no minimum-guest runtime receipt.
 [Current runtime receipt](https://github.com/p4kx-org/p4kx/actions/runs/46449576582/artifacts/15398902139) ·
 [Minimum runner admission](https://github.com/p4kx-org/p4kx/actions/runs/46449576582/job/141998107400)
 
+For PR #1117 head `d35bd1589` at merge revision
+`19f1206aa1d09089fd467f9d8c536a834cb1d6cd`, the Apple Silicon producer
+verified the signed DMG. Both hosted guests mounted the image read-only,
+executed the relocated bundle and verified the exact add-on ZIP with
+native Blender 5.2.4. The minimum guest ran macOS 26.7.2 and the current
+guest ran macOS 27.0.1. Package assembly verified the paired runtime
+receipts and uploaded the PR payload at package version `0.4.2`.
+The payload archive SHA-256 is
+`7d98922893bb55be41c8ea8f7119f9a05b40a871e264965918837f29c66b8456`.
+[Producer](https://github.com/p4kx-org/p4kx/actions/runs/46489459522/job/142098127195) ·
+[Minimum guest](https://github.com/p4kx-org/p4kx/actions/runs/46489459522/job/142135216046) ·
+[Current guest](https://github.com/p4kx-org/p4kx/actions/runs/46489459522/job/142135216091) ·
+[Assembled payload](https://github.com/p4kx-org/p4kx/actions/runs/46489459522/artifacts/15418706126)
+
 ## References
 
 - [Shared native platform contract (ADR-0343)](adr/0343-one-native-platform-contract-and-target-bound-runtime-evidence.md)
