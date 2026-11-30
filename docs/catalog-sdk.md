@@ -868,6 +868,13 @@ states and owner/dependency coverage and publish caches only after outer success
 | Authored port containers and attachment constraints for all admitted Ships and Items | `visit_declared_equipment(CatalogRecordSelection::All, …)`. Use this when the index needs authored types, sizes, tags and restrictions. |
 | Resolved ports, XML overrides and default equipment for standalone Items as well as Ships | `visit_loadouts(CatalogRecordSelection::All, …)`. All selects the canonical Ship and Item Loadout roots, including Items with an authored Loadout or port slots. |
 
+For a slot index keyed by Ship identity, take `record_index`, `entity_guid` and `entity_kind`
+directly from the `visit_loadout_owners` callback. Pair the physical index with the
+bound Archive or the Build from the terminal summary when available. A declared equipment
+visit supplies the class name and Record path through `DeclaredEquipment::source()`.
+Use `with_ship_sources`
+when the consumer needs canonical Ship names or other fields from that snapshot.
+
 A `RecordIndices` batch derived from ship Loadouts contains only the selected physical Items
 reached as default equipment. For a complete parts index, run the all-Item definition visit.
 Compare ordered identities, coverage and the emitted business data before switching a
