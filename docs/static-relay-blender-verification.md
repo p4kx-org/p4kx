@@ -66,5 +66,13 @@ no warnings. The translation-only control preserved position but differed in
 orientation by up to `1.0` per coefficient. The producer and consumer receipt
 SHA-256 is `8ea48e00079acbffc392df930b426a5911f208552e5b99eff5e7cc583dfc2894`.
 
+A consumer-only replay of that sealed four-file package used importer tree
+`8d5c871a1bf5286dd364839a175db0508d5c9225` and Blender 5.2.5 LTS build
+`5f2fd03c4701` on Windows AMD64. The mesh imported without warnings. Both
+matrix comparisons again agreed within 2.220446049250313e-16 per
+coefficient. The translation-only control preserved position and had a
+maximum coefficient error of 1.0. The recorded consumer output SHA-256 is
+`f23cd2fc4ad148909e53bfcb7b8e0777a874cd454e402a8934bcf550eaa40ffe`.
+
 The witness covers static placement. The animation-time interpretation remains
 unresolved under [ADR-0321](adr/0321-a-ports-ang3-offset-is-degrees-with-x-before-z-and-a-loadout-entry-prefers-its-reference.md).
