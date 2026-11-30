@@ -1262,6 +1262,11 @@ affected target. Sequence numbers order the available observations.
 `collect_return_observed` and the original receipt states for progress of
 the installer verification.
 
+If the list has no activity artifact, check the hosted job's **Stage the
+optional MSI diagnostic relay** and **Start independent MSI diagnostics**
+steps. The Start step confirms process creation. The first request-pending
+artifact confirms that the observer can publish on that runner.
+
 The diagnostic relay publishes an initial snapshot while the original request
 is pending. It samples for changes every five seconds, limits changed
 snapshots to one per 15 seconds, and publishes a heartbeat about once a
