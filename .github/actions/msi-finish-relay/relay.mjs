@@ -24,6 +24,17 @@ const STEPS = [
   ['collect', ['enter']],
   ['collect', ['return']],
 ];
+const WORKER_FIELDS = [
+  'schema', 'role', ...IDENTITY_FIELDS, 'request_sha256', 'launch_sha256',
+  'stage', 'status', 'observed_utc', 'binding_unproven', 'completed_success',
+  'native_completion_unproven', 'mutation_authority',
+];
+const WORKER_PHASES = [
+  'finishWaitBinding', 'finishWaitPoll', 'finishWaitDigest', 'finishWaitReceipt',
+].flatMap((stage) => ['begin', 'end'].map((status) => ({ stage, status })));
+const WAIT_ENTER_SEQUENCE = 6;
+const WAIT_EXIT_SEQUENCE = 7;
+const RETRYABLE_READ_ERRORS = new Set(['EACCES', 'EPERM', 'EBUSY']);
 const MAX_STAMP_BYTES = 1024;
 const MAX_RECEIPT_BYTES = 16 * 1024;
 const MAX_RELAY_MILLISECONDS = 35 * 60_000;
@@ -127,13 +138,60 @@ function isStamp(value, sequence, identity, request, launch, end) {
     value.collection_cutoff_utc === launch.text;
 }
 
-async function publish(stamp, directory, filename, upload) {
+async function publish(stamp, fields, directory, filename, upload) {
   const { run, attempt, target } = stamp;
   const name = `windows-msi-finish-relay-${run}-${attempt}-${target}-${filename}`;
   const path = join(directory, name);
-  const admitted = Object.fromEntries(STAMP_FIELDS.map((field) => [field, stamp[field]]));
+  const admitted = Object.fromEntries(fields.map((field) => [field, stamp[field]]));
   await writeFile(path, JSON.stringify(admitted) + '\n', { flag: 'wx' });
   await upload(name, [path], directory, ARTIFACT_OPTIONS);
+}
+
+function uploadOutcome(pending, identity) {
+  return pending.then(
+    () => ({ ...identity, uploaded: true }),
+    () => ({ ...identity, uploaded: false }),
+  );
+}
+
+function isWorkerProgress(value, phase, identity, request, launch, waitEntered, end) {
+  const time = utcMilliseconds(value.observed_utc);
+  return Object.keys(value).length === WORKER_FIELDS.length &&
+    WORKER_FIELDS.every((field) => Object.hasOwn(value, field)) &&
+    value.schema === 1 && value.role === 'native-msi-observer-progress' &&
+    hasIdentity(value, identity) && value.request_sha256 === request.digest &&
+    value.launch_sha256 === launch.digest && value.stage === phase.stage &&
+    value.status === phase.status && Number.isFinite(time) &&
+    time >= waitEntered && time <= end && time <= Date.now() &&
+    value.binding_unproven === true && value.completed_success === false &&
+    value.native_completion_unproven === true && value.mutation_authority === false;
+}
+
+async function queueWorkerUploads({
+  observer, output, identity, request, launch, waitEntered, waitExited, end, sent, readFailures, upload,
+}) {
+  const pending = [];
+  for (const phase of WORKER_PHASES) {
+    if (Date.now() >= end) break;
+    const filename = phase.stage + '-' + phase.status + '.json';
+    if (sent.has(filename)) continue;
+    let incoming;
+    try {
+      incoming = await receipt(join(observer, 'finish-supervision', filename), MAX_STAMP_BYTES);
+      readFailures.delete(filename);
+    } catch (error) {
+      if (!RETRYABLE_READ_ERRORS.has(error.code)) throw error;
+      readFailures.set(filename, { ...phase, uploaded: false, readError: error.code });
+      continue;
+    }
+    if (Date.now() >= end || !incoming ||
+        !isWorkerProgress(incoming.parsed, phase, identity, request, launch,
+          waitEntered, Math.min(waitExited, end))) continue;
+    sent.add(filename);
+    const name = 'worker-' + filename;
+    pending.push(uploadOutcome(publish(incoming.parsed, WORKER_FIELDS, output, name, upload), phase));
+  }
+  return pending;
 }
 
 export async function relayFinishStamps({
@@ -147,6 +205,9 @@ export async function relayFinishStamps({
   let end = stopAt;
   let request = null;
   let launch = null;
+  let waitEntered = NaN;
+  let waitExited = Infinity;
+  const readFailures = new Map();
   const sent = new Set();
   const uploads = [];
 
@@ -165,18 +226,25 @@ export async function relayFinishStamps({
         if (Date.now() >= end || !incoming ||
             !isStamp(incoming.parsed, sequence, identity, request, launch, end)) continue;
         sent.add(sequence);
-        uploads.push(publish(incoming.parsed, output, filename, upload).then(
-          () => ({ sequence, uploaded: true }),
-          () => ({ sequence, uploaded: false }),
+        if (sequence === WAIT_ENTER_SEQUENCE) waitEntered = utcMilliseconds(incoming.parsed.at_utc);
+        if (sequence === WAIT_EXIT_SEQUENCE) waitExited = utcMilliseconds(incoming.parsed.at_utc);
+        uploads.push(uploadOutcome(
+          publish(incoming.parsed, STAMP_FIELDS, output, filename, upload),
+          { sequence },
         ));
       }
-      if (sent.has(STEPS.length)) break;
+      if (launch && Number.isFinite(waitEntered)) {
+        uploads.push(...await queueWorkerUploads({
+          observer, output, identity, request, launch, waitEntered, waitExited, end, sent, readFailures, upload,
+        }));
+      }
+      if (sent.has(STEPS.length) && readFailures.size === 0) break;
     }
     const remaining = end - Date.now();
     if (remaining > 0) await delay(Math.min(pollMilliseconds, remaining));
   }
 
-  return Promise.all(uploads);
+  return [...await Promise.all(uploads), ...readFailures.values()];
 }
 
 export async function runWithinDeadline(deadline, run) {

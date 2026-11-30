@@ -1247,6 +1247,12 @@ commits each local stamp atomically and proceeds without waiting for uploads.
 The last retained stamp gives a lower bound on progress. Native execution
 and package admission still require the original terminal receipts.
 
+The relay also sends the owned Wait worker's bound observations for launch
+binding, receipt polling, digest calculation and Wait receipt writing.
+Each has a fixed phase and status, follows the original outer Wait entry,
+and is tied to the same request and launch digests. The worker observations
+describe progress with native completion still unproven.
+
 Both native Windows detached controls in Release run 46471120720 passed the
 seven relay tests. An isolated TLS fixture also exercised the pinned artifact
 client's create, direct upload and finalize operations for both target labels.

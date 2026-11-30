@@ -16,6 +16,7 @@ function Write-P4kxMsiObserverProgress {
         [Parameter(Mandatory)][ValidateSet('begin','end')][string]$Status,
         [string]$Directory,
         [string]$RequestDigest,
+        [ValidatePattern('\A[0-9a-f]{64}\z')][string]$LaunchDigest,
         [ValidateRange(4,5)][int]$Sequence,
         [switch]$FileOnly
     )
@@ -24,6 +25,7 @@ function Write-P4kxMsiObserverProgress {
         observed_utc=[DateTimeOffset]::UtcNow.ToString('o');request_sha256=$RequestDigest;binding_unproven=$true;
         completed_success=$false;native_completion_unproven=$true;mutation_authority=$false}
     if ($PSBoundParameters.ContainsKey('Sequence')) { $receipt.sequence=$Sequence }
+    if ($PSBoundParameters.ContainsKey('LaunchDigest')) { $receipt.launch_sha256=$LaunchDigest }
     if (-not [string]::IsNullOrEmpty($Directory)) {
         Write-P4kxDetachedReceipt (Join-Path $Directory ($Stage+'-'+$Status+'.json')) $receipt
     }

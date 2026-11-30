@@ -215,6 +215,75 @@ test('accepts phase stamps written by the PowerShell workflow helper', async (co
   assert.deepEqual(results, [1, 9].map((sequence) => ({ sequence, uploaded: true })));
 });
 
+test('publishes only original bound progress from the owned Wait worker', async (context) => {
+  const source = await fixture(context, 10_000);
+  await delay(10);
+  await source.writeStamp(6);
+  const script = join(source.task, 'write-fixture-worker-progress.ps1');
+  const writer = fileURLToPath(new URL('../../scripts/msi-observer-progress.ps1', import.meta.url));
+  const detached = fileURLToPath(new URL('../../scripts/msi-detached-control.ps1', import.meta.url));
+  await writeFile(script, [
+    'param($Writer,$Detached,$Launch)',
+    '$ErrorActionPreference = "Stop"',
+    '. $Detached',
+    '. $Writer',
+    '$requestDigest = (Read-P4kxDetachedReceipt $Launch).request_sha256',
+    '$launchDigest = Get-P4kxDetachedReceiptDigest $Launch',
+    '$binding = @{Directory=(Split-Path -Parent $Launch);RequestDigest=$requestDigest;FileOnly=$true}',
+    'Write-P4kxMsiObserverProgress finishWaitBinding begin @binding -LaunchDigest $launchDigest',
+    'Write-P4kxMsiObserverProgress finishWaitPoll end @binding -LaunchDigest ("b"*64)',
+    'Write-P4kxMsiObserverProgress finishWaitDigest begin @binding',
+    'Write-P4kxMsiObserverProgress finishWaitReceipt end @binding -LaunchDigest $launchDigest',
+    'Write-P4kxMsiObserverProgress finishWaitPoll begin @binding -LaunchDigest $launchDigest',
+  ].join('\n'));
+  await execFileAsync('pwsh', [
+    '-NoProfile', '-NonInteractive', '-File', script, writer, detached, source.launchPath,
+  ], {
+    timeout: 5_000,
+    windowsHide: true,
+    env: {
+      ...process.env,
+      GITHUB_SHA: source.identity.revision,
+      GITHUB_RUN_ID: source.identity.run,
+      GITHUB_RUN_ATTEMPT: source.identity.attempt,
+      P4KX_TARGET: source.identity.target,
+    },
+  });
+  const directory = dirname(source.launchPath);
+  const forgedPath = join(directory, 'finishWaitReceipt-end.json');
+  const forged = JSON.parse(await readFile(forgedPath, 'utf8'));
+  await writeFile(forgedPath, JSON.stringify({ ...forged, completed_success: true }));
+  const stalePath = join(directory, 'finishWaitPoll-begin.json');
+  const stale = JSON.parse(await readFile(stalePath, 'utf8'));
+  const staleTime = new Date(Date.parse(source.deadline) - 10_000).toISOString();
+  await writeFile(stalePath, JSON.stringify({ ...stale, observed_utc: staleTime }));
+  await source.writeStamp(7);
+  await delay(10);
+  await writeFile(join(directory, 'finishWaitDigest-end.json'), JSON.stringify({
+    ...forged, stage: 'finishWaitDigest', observed_utc: new Date().toISOString(),
+  }));
+  await source.writeStamp(9);
+  const worker = new Map();
+  const results = await relayFinishStamps({
+    ...source,
+    upload: async (name, paths) => {
+      if (name.includes('-worker-')) worker.set(name, JSON.parse(await readFile(paths[0], 'utf8')));
+    },
+  });
+  assert.deepEqual(results, [
+    { sequence: 6, uploaded: true },
+    { sequence: 7, uploaded: true },
+    { sequence: 9, uploaded: true },
+    { stage: 'finishWaitBinding', status: 'begin', uploaded: true },
+  ]);
+  const name = 'windows-msi-finish-relay-46449576582-2-x86_64-pc-windows-msvc-worker-finishWaitBinding-begin.json';
+  assert.equal(worker.size, 1);
+  const receipt = worker.get(name);
+  assert.equal(receipt.native_completion_unproven, true);
+  assert.equal(receipt.mutation_authority, false);
+  assert.equal(receipt.launch_sha256, createHash('sha256').update(await readFile(source.launchPath)).digest('hex'));
+});
+
 test('the detached relay continues after its launcher returns', async (context) => {
   const source = await fixture(context);
   const stampDirectory = join(source.task, 'installer-check', 'observer', 'finish-stamps');

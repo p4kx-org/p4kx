@@ -117,6 +117,7 @@ function Wait-P4kxMsiFinishReceipt {
     if ($Hosted) {
         $progress.Directory = $Context.directory
         $progress.FileOnly = $true
+        if ($PSBoundParameters.ContainsKey('LaunchDigest')) { $progress.LaunchDigest = $LaunchDigest }
     }
     Write-P4kxMsiObserverProgress finishWaitPoll begin @progress
     $found = if ($Hosted) {
