@@ -1,0 +1,55 @@
+name: Check native schemas and concurrency
+description: Verify native codec schemas, publish Blender fixtures and test lazy indexes
+
+runs:
+  using: composite
+  steps:
+    - name: Comparison report schema is current
+      shell: pwsh
+      run: cargo nextest run --target $env:P4KX_TARGET --locked -p p4kx-comparison --test report_schema
+    - name: Export deterministic native Blender fixtures
+      shell: pwsh
+      run: .github/scripts/export-blender-fixture.ps1 -Target $env:P4KX_TARGET -Directory (Join-Path $env:RUNNER_TEMP 'p4kx-blender-fixtures') -RunId $env:GITHUB_RUN_ID
+    - name: Blender package schema is current
+      shell: pwsh
+      run: cargo nextest run --target $env:P4KX_TARGET --locked -p p4kx-blender --test schema
+    - name: Native Blender fixtures match the package schema
+      shell: pwsh
+      env:
+        P4KX_BLENDER_FIXTURES: ${{ runner.temp }}/p4kx-blender-fixtures/artifact/packages
+      run: cargo nextest run --target $env:P4KX_TARGET --locked -p p4kx-blender --test portable_fixture_schema --run-ignored only --no-tests fail
+    - name: Upload native Blender fixtures
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: p4kx-blender-package-${{ env.P4KX_TARGET }}
+        path: ${{ runner.temp }}/p4kx-blender-fixtures/artifact
+        if-no-files-found: error
+        overwrite: true
+        retention-days: 14
+    - name: Record JSON schema matches the export
+      shell: pwsh
+      run: cargo nextest run --target $env:P4KX_TARGET --locked -p p4kx-export --test record_json_schema
+    - name: P4KX catalog schema is current
+      shell: pwsh
+      run: cargo nextest run --target $env:P4KX_TARGET --locked -p p4kx-export --test catalog_schema
+    - name: Native Linux disk texture permission failures remain errors
+      shell: pwsh
+      if: runner.os == 'Linux'
+      run: |
+        $permissionRunnerIdentityLines = @(& id -u)
+        if ($LASTEXITCODE -ne 0) { throw 'Could not read the native permission runner user ID.' }
+        [uint32]$permissionRunnerUserId = 0
+        if ($permissionRunnerIdentityLines.Count -ne 1 -or
+            [string]$permissionRunnerIdentityLines[0] -cnotmatch '\A[0-9]+\z' -or
+            -not [uint32]::TryParse([string]$permissionRunnerIdentityLines[0], [ref]$permissionRunnerUserId) -or
+            $permissionRunnerUserId -eq 0) {
+          throw 'Native permission tests require one valid non-root user ID.'
+        }
+        cargo nextest run --target $env:P4KX_TARGET --locked -p p4kx-extraction --lib --run-ignored ignored-only --no-tests fail -E 'test(/^disk_textures::tests::native_/)'
+        if ($LASTEXITCODE -ne 0) { throw 'Native Linux disk texture permission tests failed.' }
+    - name: DataForge lazy indexes survive concurrent lookups
+      shell: pwsh
+      run: cargo nextest run --cargo-profile concurrency --target $env:P4KX_TARGET --locked -p p4kx-dataforge --test lazy_indexes
+    - name: Audio index survives concurrent first use
+      shell: pwsh
+      run: cargo nextest run --cargo-profile concurrency --target $env:P4KX_TARGET --locked -p p4kx-assembly --test audio_lazy_index

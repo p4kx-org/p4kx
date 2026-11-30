@@ -83,6 +83,11 @@ acceptance. Delivery requires the evidence below.
   provenance. Update the supported-platform guide, installation help, Release notes and changelog
   when implementation and evidence are ready.
 
+The Apple Silicon CI verification job runs formatting, Clippy, repository checks,
+doctests, schema and concurrency checks and Blender fixture generation on one native
+runner. The native nextest archive job and the Blender fixture consumer run on their
+own native runners. The exchange retains one fixture artifact per target.
+
 Hosted verification mounts and executes the same DMG on the macOS 26 runner and the native
 macOS 27 runner selected by the xcode-27 label. One target runtime record binds both
 executions to the same DMG and application digests. Both hosted consumers install the exact

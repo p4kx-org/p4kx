@@ -26,6 +26,10 @@ if ($env:GITHUB_OUTPUT) {
         $macos = @{ include = @($include | Where-Object os -CEQ 'macos') } | ConvertTo-Json -Depth 8 -Compress
         $outputs += "macos-matrix=$macos"
     }
+    if (-not $Os) {
+        $nonMacos = @{ include = @($include | Where-Object os -CNE 'macos') } | ConvertTo-Json -Depth 8 -Compress
+        $outputs += "non-macos-matrix=$nonMacos"
+    }
     $outputs | Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8NoBOM
 }
 $matrix
