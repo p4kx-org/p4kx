@@ -13,8 +13,11 @@ shared. A schema keyword outside the supported vocabulary fails the inventory.
 Verified migration dispositions below cover Blueprint Categories, Blueprint Pools, Gameplay
 Properties, Manufacturers and Commodities.
 The rest of the released occurrences still need verified destinations or removal decisions.
-P4KX 0.5.0 writes catalog schema v3. Re-export the original inputs to obtain the physical
-identity and per-value provenance carried by v3.
+P4KX 0.5.0 writes catalog schema v3. Re-export the original inputs to obtain v3 physical identities.
+In the default `p4kx-catalog-markers` document, read the datasets under `catalog`. In a Full
+provenance document, read the datasets from the root. Both formats carry the same `state`, `value`
+and `containsEncryptedSource` for a sourced field. Full provenance also provides `sourceUsesRefs`
+and `sourceSetComplete`. See the [catalog formats](catalog.md).
 
 | Released field | Catalog v3 |
 | --- | --- |

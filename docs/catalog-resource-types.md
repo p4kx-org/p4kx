@@ -89,7 +89,8 @@ invented.
 
 ## Immediate value and origin carrier
 
-Every applicable carrier has all five keys, including explicit nulls:
+The first three keys are required in marker and Full outputs, including explicit nulls.
+The last two are required in Full provenance.
 
 | Key | Contract |
 | --- | --- |
@@ -114,7 +115,7 @@ A standalone DCB file without original P4K lineage stays unknown; a supplied loc
 does not make that DCB an Archive-derived input. Global `source.archiveKey` and unread-entry counts
 are not substitutes for this field marker.
 
-`provenance.sources` retains physical input identity, container ancestry and stored encryption
+In Full provenance, `provenance.sources` retains physical input identity, container ancestry and stored encryption
 declarations. `provenance.uses` identifies each observed source, its payload/directory/file-metadata
 scope, logical position and role. Only actual `payload`, `selector` and `conversion` contributions
 enter a field's `sourceUsesRefs`; `attempted` reads and untouched `reference` targets remain
@@ -155,9 +156,9 @@ satisfy that proof.
 ## Canonical names and protected texts
 
 A resource name references `texts.publicNames`; a description references `texts.gameTexts`.
-Each canonical text row has sourced `id`, original `key` and `translations`. The latter's `value`
-is a language-code map whose individual values have the same five-key carrier. All supported
-languages with an available source Entry are included, using the actual winning Entry for each.
+Each canonical text row has sourced `id`, `key` and `translations` values. Each language in
+`translations.value` carries two sourced forms, `sourceText` and `displayText`. The catalog uses the
+winning Entry for each supported language with an available source. See [TextForms](catalog-text-forms.md).
 An absent language Entry produces no language-map member. Existing duplicate-key and duplicate-
 Entry selection rules remain unchanged.
 

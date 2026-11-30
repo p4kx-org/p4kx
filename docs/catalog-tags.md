@@ -45,9 +45,9 @@ original dangling/wrong-family GUID remains present. Source resolution does not 
 materialized catalog target; shared reference health separately reports ambiguous physical GUIDs,
 failed targets, and selection outcomes.
 
-Arrays and each element use the common `state`, `value`, `containsEncryptedSource`,
-`sourceUsesRefs` and `sourceSetComplete` carrier. An absent array, explicit null, present empty
-array, unreadable array and invalid shape remain distinct. Null slots retain their original
+Arrays and each element use the common
+[sourced-value format](catalog.md#per-value-source-origin-for-canonical-definitions).
+An absent array, explicit null, present empty array, unreadable array and invalid shape remain distinct. Null slots retain their original
 ordinal. A raw unsupported value is diagnosed rather than coerced to an empty successful list.
 
 Entity GUID tags have a separate namespace from `items[].tags` (the whitespace-split words of

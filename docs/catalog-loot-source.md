@@ -69,8 +69,9 @@ target metadata. An inline archetype keeps its owned fields in the table's own a
 
 The existing root `lootTables` and `lootArchetypes` convenience lists supply finite
 weights and the first readable duplicate limit. Join `recordIndex` to
-`definitions.<kind>.rows[].recordIndex.value`. The immediate source cells `weightSource` and `dupeLimitSource` carry the scalar's
-`containsEncryptedSource`, `sourceUsesRefs` and `sourceSetComplete`. When present,
+`definitions.<kind>.rows[].recordIndex.value`. The immediate cells `weightSource` and
+`dupeLimitSource` carry the scalar's `containsEncryptedSource`. Full provenance adds
+`sourceUsesRefs` and `sourceSetComplete`. When present,
 follow `weightSource.value` or `dupeLimitSource.value` to a slot in that definition's
 `values` array. An inline archetype uses the table definition's slots. Duplicate-limit
 origins include the array and the candidates considered through the first readable integer.
@@ -92,8 +93,8 @@ The full Catalog retains the placed-container and harvestable location datasets.
 
 Each node has `value: SourcedValue<SourcePayload>` and required nullable `originalError`. A scalar's
 immediate `node.value` is its one source-backed datum. Its typed scalar encoding inside that cell
-is not wrapped a second time with the identical origin. Consumers can filter that immediate cell
-using `containsEncryptedSource`, `sourceUsesRefs` and `sourceSetComplete`. Distinct source facts,
+carries a single origin. Consumers can filter that immediate cell using `containsEncryptedSource`.
+Full provenance adds `sourceUsesRefs` and `sourceSetComplete`. Distinct source facts,
 such as a declaration name/type/array flag/target, nested concrete type, Reference target metadata
 or original error parameter, retain their own immediate sourced cell. Variant labels, local indices
 and null `originalError` applicability are controls and do not acquire invented source witnesses.

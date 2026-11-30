@@ -21,9 +21,9 @@ or GUID is invented and no first-wins deduplication occurs. A nil authored heade
 present raw fact and receives the existing typed malformed-source identity diagnostic; it blocks
 normal publication and stays inspectable in diagnostic output.
 
-Every field below is an immediate sourced-value carrier with required `state`, `value`,
-`containsEncryptedSource`, `sourceUsesRefs` and `sourceSetComplete`. Non-present source states
-retain a required null value. Present empty strings remain values. The nullable encryption marker
+Every field below follows the common
+[sourced-value format](catalog.md#per-value-source-origin-for-canonical-definitions).
+Non-present source states retain a required null value. Present empty strings remain values. The nullable encryption marker
 is a direct conservative filter index over actual used inputs, independently of text protection.
 
 | Row field | Meaning/source |

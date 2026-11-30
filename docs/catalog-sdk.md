@@ -107,9 +107,12 @@ source uses through each full-provenance result's own inventory.
 
 Selective queries default to `ProvenanceMode::MarkersOnly`. The outputs retain the typed game
 values, canonical text and media references, selection coverage and each sourced value's
-`containsEncryptedSource` marker. The marker is true for a known encrypted contributor, false
-when all contributors are known and unencrypted, and null when the contributors are insufficient
-to reach either conclusion.
+`containsEncryptedSource` marker. In JSON, read each sourced value through `state`, `value` and
+`containsEncryptedSource`. A reader must accept the absence of `sourceUsesRefs` and
+`sourceSetComplete` in this mode. Read a payload when `state` is `present`, including `false`, zero
+and empty values. The encryption marker is true for a known encrypted contributor, false when all
+contributors are known and unencrypted, and null when the contributors are insufficient to reach
+either conclusion.
 
 Use `CatalogQuerySession::with_provenance_mode(ProvenanceMode::Full)` before calling
 `parsed` or a session method to retain contributor references and physical coordinates.

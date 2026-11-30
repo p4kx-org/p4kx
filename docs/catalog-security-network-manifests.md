@@ -25,9 +25,9 @@ The second retains the original owned hostility rule. Unknown value and effect v
 kind `authored`, the original source type, and their complete `additionalFields` arena. Extra
 or invalidly typed fields on known variants also remain in the owner-local arena.
 
-Every sourced value, array slot, and Reference identity has its own `containsEncryptedSource`,
-`sourceUsesRefs` and `sourceSetComplete`. Consumers can resolve current faction and manifest
-links through the catalog's physical identities and inspect filter exclusions in export health.
+Every sourced value, array slot and Reference identity carries `containsEncryptedSource`. Full
+provenance adds `sourceUsesRefs` and `sourceSetComplete`. Consumers can resolve current faction and
+manifest links through the catalog's physical identities and inspect filter exclusions in export health.
 The data describes authored policies and preserves every original occurrence.
 
 ## Joining an objective override

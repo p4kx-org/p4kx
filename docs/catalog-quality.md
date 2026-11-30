@@ -24,9 +24,9 @@ an interpretation. Known fieldless bases are present `emptyBase` declarations. U
 concrete types retain the actual type string with an unsupported payload and blocking coverage
 diagnostics; they are not invented successful union variants.
 
-Every field, wrapper, array and array member uses the ordinary five-key
-`state`/`value`/`containsEncryptedSource`/`sourceUsesRefs`/`sourceSetComplete` carrier. Missing,
-explicit null, present empty, unreadable, unsupported and invalid remain distinct. False and zero
+Every field, wrapper, array and array member follows the common
+[sourced-value format](catalog.md#per-value-source-origin-for-canonical-definitions).
+Missing, explicit null, present empty, unreadable, unsupported and invalid remain distinct. False and zero
 remain present. Location overrides preserve every original nullable position and repeated entry.
 Distribution rows retain the other root declaration as absent when that physical source type
 does not declare it. No name, Locale, description, blueprint link or runtime result is inferred.

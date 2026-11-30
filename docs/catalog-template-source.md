@@ -41,9 +41,9 @@ remain per occurrence, independently of semantic Unreadable.
 
 The shared dataforgeValue namespace uses actual Record index and full-Record DFS ordinal, including
 declaration ordinals for declaration facts. Source coordinates do not use output valueIndex.
-Each game datum exposes containsEncryptedSource, sourceUsesRefs and sourceSetComplete directly;
-text protection remains independent. Exact widths, IEEE bits, false, zero, empty strings, GUID0,
-null/error slots and repeated equal values remain intact. Unknown String/Locale domains use
+Each game value carries `containsEncryptedSource`. Full provenance adds `sourceUsesRefs` and
+`sourceSetComplete`. Text protection remains independent. Exact widths, IEEE bits, false, zero,
+empty strings, GUID0, null/error slots and repeated equal values remain intact. Unknown String/Locale domains use
 the conservative protected Source text carrier; public short facts and approved UI formats keep
 their established domains.
 

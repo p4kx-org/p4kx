@@ -48,8 +48,8 @@ refusal before destination creation. The added source-array, map-insertion and d
 The existing file adapter owns cancellation, atomic publication
 and preservation of the prior complete file.
 
-All header/data/list/link values expose containsEncryptedSource directly with their actual
-sourceUsesRefs and sourceSetComplete. Original DCB inputs, localization Entries and container
+Header, data, list and link values carry `containsEncryptedSource`. Full provenance adds
+`sourceUsesRefs` and `sourceSetComplete`. Original DCB inputs, localization Entries and container
 ancestry use the existing common provenance registry. Source attempts and untouched references are
 observations rather than contributions. Public short names use texts.publicNames; descriptions and
 their owner references use texts.gameTexts and x-gameText. The same key used in both domains stays

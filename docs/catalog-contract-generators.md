@@ -90,8 +90,9 @@ remains in `definitions.contractGenerators`.
 
 The five cooldown fields on `projections.contracts.rows` carry sourced values. Each member of
 `cooldownLayers` carries its own sourced level. `cooldownLayer` carries the nearest level selected
-across those five decisions. Each cell includes `state`, `value`, `containsEncryptedSource`,
-`sourceUsesRefs` and `sourceSetComplete`. Boolean `false` and numeric zero are present values.
+across those five decisions. Each cell follows the common
+[sourced-value format](catalog.md#per-value-source-origin-for-canonical-definitions).
+Boolean `false` and numeric zero are present values.
 
 Each field uses the first usable typed override in sub-contract, contract and handler order.
 Parameter names are matched case-insensitively. The handler's `defaultAvailability` supplies
@@ -221,8 +222,8 @@ retain their bracket form. A readable missing translation has an absent result. 
 language Entry has no map member. Input errors and failed attempts remain independently visible
 in source and export-health metadata.
 
-`containsEncryptedSource`, `sourceUsesRefs` and `sourceSetComplete` are immediate on the
-authored key and every derived language value. Each value uses its own selected original key,
+The authored key and every derived language value carry `containsEncryptedSource`. Full provenance
+adds `sourceUsesRefs` and `sourceSetComplete` to each. Each value uses its own selected original key,
 interpreted decision fields and actual language payloads. Shared canonical text definitions
 may have several authored callers. The projection uses its own contributing occurrences.
 Filter selection applies independently to Template and Broker definition rows. A consulted

@@ -5,11 +5,9 @@ declarations.entityTags, definitions.manufacturers, definitions.resourceGroups,
 definitions.commodities, definitions.resourceTypes, definitions.qualityDistributions,
 definitions.qualityQuantizations, definitions.blueprintCategories, declarations.blueprintCategoryLists,
 and missionLocationTemplates.
-Its eight fields are flattened
-into each
-owning row, with the ordinary required state/value/containsEncryptedSource/sourceUsesRefs/
-sourceSetComplete carrier on each field. This shared contract adds no second flat view or v2
-writer. Minimal membership, parent and convenience-path owner references retain their own scope.
+Its eight fields are flattened into each owning row. Each field follows the common
+[sourced-value format](catalog.md#per-value-source-origin-for-canonical-definitions).
+Minimal membership, parent and convenience-path owner references retain their own scope.
 
 | Field | Exact meaning | Original source and role |
 | --- | --- | --- |

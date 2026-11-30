@@ -353,7 +353,9 @@ cannot establish removal even when a kind's Filter scope is complete.
 
 `definitions.resourceTypes.rows` replaces the root `resourceTypes` array. Commodity facts and choices
 use `definitions.commodities.rows` and `projections.commodityPresentation.rows`; the old root
-`commodities` view is removed. See [Commodity mapping](catalog-commodity-types.md). There is no duplicate legacy view. Its source-backed members and nested authored list elements carry five required keys:
+`commodities` view is removed. See [Commodity mapping](catalog-commodity-types.md). The first
+three keys below are required on source-backed values and authored list elements in both formats.
+The last two are required in Full provenance.
 
 | Key | Meaning |
 | --- | --- |
@@ -370,8 +372,8 @@ reads and untouched reference targets do not. Sources keep distinct physical ide
 paths, GUIDs or decoded bytes are equal. Nested container ancestry affects the result. Directory
 metadata and Entry payload are separate scopes.
 
-Every `provenance.uses` row requires `effectiveEncryption`: `encrypted`, `unencrypted` or
-`unknown`, captured for that original use's byte domain. It includes the applicable containing
+In the Full document, `effectiveEncryption` records `encrypted`, `unencrypted` or `unknown`
+for the original byte domain of every `provenance.uses` row. It includes the applicable containing
 Entries and can differ from the leaf's `storedEncryption`. Consumers can check a value's direct
 marker against these contributing-use facts; the inventory does not replace per-value markers.
 
@@ -1091,9 +1093,9 @@ Structural grouping follows ADR-0066 and compares Record data and vehicle implem
 |-------|---------|
 | `present` | `value.targetRecordIndex` and `value.guid` independently identify the selected physical base in the same Build |
 | `absent` | Proven base, singleton, same-GUID alias of the base, or owner with no comparable key. `value` is null |
-| `unreadable` | Original evidence is insufficient to prove a choice or absence. `value` is null and `sourceSetComplete` is false |
+| `unreadable` | Original evidence is insufficient to prove a choice or absence. `value` is null. Full provenance records `sourceSetComplete: false`. |
 
-Resolve `sourceUsesRefs` and `failedSourceUseRefs` against the result's `provenance.uses`.
+In Full provenance, resolve `sourceUsesRefs` and `failedSourceUseRefs` against the result's `provenance.uses`.
 When `sourceUseSetRef` is an integer, also include `sourceUsesRefs` from the matching `id`
 in `provenance.variantSourceUseSets`. Its ID is the smallest physical Record index in the cohort.
 Any returned decision with additional original comparison uses retains its local references.
@@ -1830,7 +1832,7 @@ The four tag fields are sourced cells. Each list preserves the original slot ord
 null, repeated and dangling entries. Each operand carries a sourced `path` and an optional sourced
 `danglingGuid`. A present path cites its original operand and the Tag graph inputs that produced it.
 When the original operand supplies the fallback GUID because the graph has no readable path,
-the original GUID is the payload. An incomplete lookup retains `sourceSetComplete: false`.
+the original GUID is the payload. Full provenance records `sourceSetComplete: false` for an incomplete lookup.
 Each `producesTags` and `consumesTags` term carries sourced positive and negative operand lists.
 Join each `displayName.value` to `texts.gameTexts[].id.value` to read the original key and the
 available source and display forms. Repeated keys share a text row and retain their individual

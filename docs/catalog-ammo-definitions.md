@@ -36,8 +36,8 @@ distinct. Distance, timing, mass and other inputs stay in the original
 representation. The size is UInt8, bullet type is Int32 and shots per audio loop is UInt32. The export computes no range, damage sum, penetration
 probability or damage per second.
 
-Source-backed fields use the [catalog provenance contract](adr/0357-source-encryption-provenance-is-explicit-per-data-value.md)
-through `containsEncryptedSource`, `sourceUsesRefs` and `sourceSetComplete`.
+Source-backed fields carry `containsEncryptedSource`. Full provenance also carries
+`sourceUsesRefs` and `sourceSetComplete`. See the [catalog sourced-value format](catalog.md#per-value-source-origin-for-canonical-definitions).
 The owning carrier records the concrete type that selects each typed branch.
 Original Singles expose `rawBits` and a nullable `finite` decimal. Stored
 zero and false stay present. Absent, null, unreadable, unsupported and

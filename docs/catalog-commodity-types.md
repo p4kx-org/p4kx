@@ -17,9 +17,10 @@ several presentation `subtypeGuid.value` values for Commodity alternatives.
 
 ## Authored definitions
 
-Every source-backed field and retained authored list member has the common five-key
-`SourcedValue` carrier. Read `state` before `value`; missing, null, unreadable, unsupported and
-invalid remain distinct from present zero, false, empty text or empty lists. Encryption origin
+Every source-backed field and authored list member follows the common
+[sourced-value format](catalog.md#per-value-source-origin-for-canonical-definitions).
+Read `state` before `value` to keep missing, null, unreadable, unsupported and invalid values
+distinct from present zero, false, empty text or empty lists. Encryption origin
 is independent of game-text protection, selection completeness and publication health.
 
 | Definition field | Actual source and scope |

@@ -19,8 +19,8 @@ An empty present array stays distinct from absent/null or failed reading.
 The array and each original `categories[n]` slot use the owning database's actual
 body coordinates. The authored GUID uses that body slot; resolved target index/type
 use the actual target's header selectors, and its record path uses the original
-filename conversion. Each cell immediately carries containsEncryptedSource,
-sourceUsesRefs and sourceSetComplete. An untouched target body contributes nothing.
+filename conversion. Each cell carries `containsEncryptedSource`. Full provenance also carries
+`sourceUsesRefs` and `sourceSetComplete`. An untouched target body contributes nothing.
 A standalone DataForge input remains unknown without original P4K lineage.
 
 These are raw authored references. Source resolution retains its actual status

@@ -29,14 +29,16 @@ established the absence. Archive reads and index failures use the existing error
 ## One lookup, two values
 
 The existing sourced `translations` map contains only actually available supported languages.
-Each language maps directly to this grouping object, without a third sourced wrapper:
+Each language maps directly to a grouping object with two sourced values.
 
 ```text
 translations.value[language] = {
-    sourceText: { state, value, containsEncryptedSource, sourceUsesRefs, sourceSetComplete },
-    displayText: { state, value, containsEncryptedSource, sourceUsesRefs, sourceSetComplete }
+    sourceText: { state, value, containsEncryptedSource },
+    displayText: { state, value, containsEncryptedSource }
 }
 ```
+
+Full provenance adds `sourceUsesRefs` and `sourceSetComplete` to each value.
 
 `sourceText` is the exact winning decoded INI RHS after `=`. It retains edge whitespace, Unicode,
 literal backslash-n and format directives. INI line delimiters and the original encoded byte
