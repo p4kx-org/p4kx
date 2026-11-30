@@ -5,6 +5,7 @@ use p4kx_extraction::{DecimalU64, SourceUseRole, SourceValue, SourcedValue, Stru
 
 use crate::CatalogError;
 use crate::catalog_read::original::{OriginalFlowFields, OriginalValueFact, OriginalValuePart};
+use crate::guid_text::CatalogGuid;
 use crate::resource_integer::ResourceInt64;
 use crate::source_value_catalog::SourceValueRef;
 
@@ -57,6 +58,23 @@ impl<'fields, 'scope, 'read, 'source> BlueprintField<'fields, 'scope, 'read, 'so
 
     pub(super) const fn is_blocked(&self) -> bool {
         self.blocked
+    }
+
+    pub(super) fn missing_record_target(
+        &self,
+    ) -> Result<Option<SourcedValue<CatalogGuid>>, CatalogError> {
+        let Some(fact) = self.fact().filter(|_| !self.blocked) else {
+            return Ok(None);
+        };
+        if fact.field().storage().is_array() {
+            return Ok(None);
+        }
+        let Some(guid) = fact.dangling_guid(SourceUseRole::Payload)? else {
+            return Ok(None);
+        };
+        Ok(Some(
+            guid.map(CatalogGuid)?.into_cell(self.fields.sources()),
+        ))
     }
 
     pub(super) fn reference(&self) -> Option<SourceValueRef> {

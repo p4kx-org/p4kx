@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use p4kx_extraction::{CancelToken, PhysicalSourceRef, SourcedValue};
+use p4kx_extraction::{CancelToken, PhysicalSourceRef, SourceValueState, SourcedValue};
 use serde::Serialize;
 
 use super::ReducedError;
@@ -214,6 +214,8 @@ struct Presentation<'read> {
     ingredients: Vec<Ingredient>,
     default_available: Cell<&'read bool>,
     dismantle: Cell<Dismantle>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    diagnostic: Option<PresentationDiagnostic<'read>>,
 }
 
 impl<'read> Presentation<'read> {
@@ -241,15 +243,27 @@ impl<'read> Presentation<'read> {
                 coordinates.ingredient(ingredient.cost(), ingredient.slot(), tier, cancel)?;
             ingredients.push(Ingredient { cost, slot });
         }
+        let diagnostic = PresentationDiagnostic::read(source)?;
+        let (produced_item, dismantle) = if diagnostic.is_some() {
+            (
+                Cell::from(source.produced_item()),
+                Cell::from(source.dismantle()),
+            )
+        } else {
+            (
+                completeness::cell(PRESENTATIONS, source.produced_item())?,
+                completeness::cell(PRESENTATIONS, source.dismantle())?,
+            )
+        };
         Ok(Self {
             blueprint,
             name,
             category: completeness::cell(PRESENTATIONS, source.category())?,
-            produced_item: completeness::cell(PRESENTATIONS, source.produced_item())?,
+            produced_item,
             first_tier,
             ingredients,
             default_available: completeness::cell(PRESENTATIONS, source.default_available())?,
-            dismantle: completeness::cell(PRESENTATIONS, source.dismantle())?.try_map(|value| {
+            dismantle: dismantle.try_map(|value| {
                 Ok::<_, ReducedError>(Dismantle {
                     process_guid: value.process_guid(),
                     process_record_index: processes.unique_record(value.process_guid())?,
@@ -259,7 +273,42 @@ impl<'read> Presentation<'read> {
                         .transpose()?,
                 })
             })?,
+            diagnostic,
         })
+    }
+}
+
+#[derive(Serialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+enum PresentationDiagnostic<'read> {
+    VerifiedMissingProducedItemTarget {
+        target_guid: Cell<&'read CatalogGuid>,
+    },
+}
+
+impl<'read> PresentationDiagnostic<'read> {
+    fn read(
+        source: &'read BlueprintPresentation<SourcedValue<CatalogGuid>>,
+    ) -> Result<Option<Self>, ReducedError> {
+        let Some(guid) = source.missing_produced_item_target.as_ref() else {
+            return Ok(None);
+        };
+        let product = source.produced_item();
+        let dismantle = source.dismantle();
+        if product.state() != SourceValueState::Unreadable
+            || product.origin().source_set_complete()
+            || dismantle.state() != SourceValueState::Absent
+            || dismantle.origin().source_set_complete()
+        {
+            return Err(ReducedError::IncompleteScope(PRESENTATIONS));
+        }
+        Ok(Some(Self::VerifiedMissingProducedItemTarget {
+            target_guid: completeness::cell(PRESENTATIONS, guid)?,
+        }))
     }
 }
 

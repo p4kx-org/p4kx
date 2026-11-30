@@ -8,12 +8,14 @@ use schemars::Schema;
 use schemars::generate::SchemaSettings;
 use serde_json::{Map, Value, json};
 
+use super::blueprints::PRESENTATIONS;
 use super::entities::SHIPS;
 use super::jump_inventory::{CONNECTIONS, ENDPOINTS};
 use super::plan;
 use super::selected_tables::{Selection, is_staged_dataset};
 use super::ship_equipment::LOADOUTS;
 use crate::contract::{SCHEMA_VERSION, Source};
+use crate::guid_text::CatalogGuid;
 use crate::loadout::ledger::MissingVehicleSource;
 use crate::ship_store_pledge::ShipStorePledges;
 
@@ -27,6 +29,7 @@ mod tests;
 const DRAFT: &str = "https://json-schema.org/draft/2020-12/schema";
 const TABLE: &str = "#/$defs/BasetoolDatasetTable";
 const JUMP_DIAGNOSTIC: &str = "BasetoolJumpSourceDiagnostic";
+const BLUEPRINT_PRODUCT_DIAGNOSTIC: &str = "BasetoolBlueprintProductDiagnostic";
 
 /// Returns the structural Draft 2020-12 schema of the reduced Basetool Catalog.
 /// Dataset row interiors are governed by the selected-field contract.
@@ -39,9 +42,14 @@ pub fn basetool_catalog_schema() -> Value {
     let pledges = generator.subschema_for::<ShipStorePledges>();
     let state = generator.subschema_for::<SourceValueState>();
     let missing_source = generator.subschema_for::<MissingVehicleSource>();
+    let guid = generator.subschema_for::<CatalogGuid>();
     let mut definitions = generator.definitions().clone();
     definitions.insert("BasetoolDatasetTable".to_owned(), dataset_table());
     definitions.insert(JUMP_DIAGNOSTIC.to_owned(), jump_source_diagnostic());
+    definitions.insert(
+        BLUEPRINT_PRODUCT_DIAGNOSTIC.to_owned(),
+        blueprint_product_diagnostic(&guid),
+    );
 
     let catalog = catalog(
         &missing_source,
@@ -64,7 +72,7 @@ pub fn basetool_catalog_schema() -> Value {
         "$schema": DRAFT,
         "$defs": definitions,
         "title": "P4KX reduced Basetool Catalog structure",
-        "description": "Validates the versioned envelope, source metadata, required selected datasets, coverage shape, selected text containers and specified source diagnostics for Ships, Loadouts, and Jump tables. Other dataset row interiors follow the selected-field contract.",
+        "description": "Validates the versioned envelope, source metadata, required selected datasets, coverage shape, selected text containers and specified source diagnostics for Ships, Loadouts, Jump tables, and Blueprint presentations. Other dataset row interiors follow the selected-field contract.",
         "type": "object",
         "additionalProperties": false,
         "required": ["format", "formatVersion", "catalog"],
@@ -137,6 +145,7 @@ fn table_for(path: &str) -> Value {
     match path {
         ENDPOINTS => jump_unavailable_table(rows()),
         CONNECTIONS => jump_unavailable_table(json!({"type": "array", "maxItems": 0})),
+        PRESENTATIONS => blueprint_presentation_table(),
         _ => json!({"$ref": TABLE}),
     }
 }
@@ -157,6 +166,60 @@ fn jump_source_diagnostic() -> Value {
     closed_object([
         ("kind", json!({"const": "verifiedMissingContainerTargets"})),
         ("occurrences", json!({"type": "integer", "minimum": 1})),
+    ])
+}
+
+fn blueprint_presentation_table() -> Value {
+    let produced_item = diagnostic_cell("unreadable", json!({"type": "null"}), &["null"]);
+    let dismantle = diagnostic_cell("absent", json!({"type": "null"}), &["null"]);
+    json!({
+        "allOf": [
+            {"$ref": TABLE},
+            {
+                "properties": {"rows": {
+                    "items": {
+                        "if": {"required": ["diagnostic"]},
+                        "then": {
+                            "required": ["producedItem", "dismantle"],
+                            "properties": {
+                                "diagnostic": {"$ref": format!("#/$defs/{BLUEPRINT_PRODUCT_DIAGNOSTIC}")},
+                                "producedItem": produced_item,
+                                "dismantle": dismantle
+                            }
+                        },
+                        "else": {"not": {
+                            "required": ["producedItem"],
+                            "properties": {"producedItem": {
+                                "type": "object",
+                                "required": ["state"],
+                                "properties": {"state": {"const": "unreadable"}}
+                            }}
+                        }}
+                    }
+                }}
+            }
+        ]
+    })
+}
+
+fn blueprint_product_diagnostic(guid: &Schema) -> Value {
+    closed_object([
+        (
+            "kind",
+            json!({"const": "verifiedMissingProducedItemTarget"}),
+        ),
+        (
+            "targetGuid",
+            diagnostic_cell("present", json!(guid), &["boolean", "null"]),
+        ),
+    ])
+}
+
+fn diagnostic_cell(state: &str, value: Value, encryption_types: &[&str]) -> Value {
+    closed_object([
+        ("state", json!({"const": state})),
+        ("value", value),
+        ("containsEncryptedSource", json!({"type": encryption_types})),
     ])
 }
 

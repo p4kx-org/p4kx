@@ -230,6 +230,89 @@ fn validates_the_optional_loadout_port_inventory_diagnostic() -> TestResult {
     Ok(())
 }
 
+#[test]
+fn accepts_blueprint_rows_with_a_verified_missing_product() -> TestResult {
+    let validator = jsonschema::validator_for(&basetool_catalog_schema())?;
+    let mut document = fixture()?;
+    *document
+        .pointer_mut("/catalog/projections/blueprintPresentation/rows")
+        .ok_or("fixture Blueprint presentations")? = json!([
+        {},
+        {"producedItem": {"name": "existing shape"}},
+        missing_product(None),
+        missing_product(Some(true))
+    ]);
+    assert!(
+        validator.is_valid(&document),
+        "ordinary and diagnosed rows can coexist"
+    );
+    Ok(())
+}
+
+#[test]
+fn requires_a_valid_missing_product_diagnostic_for_an_unreadable_product() -> TestResult {
+    let validator = jsonschema::validator_for(&basetool_catalog_schema())?;
+    let mut document = fixture()?;
+    let rows = "/catalog/projections/blueprintPresentation/rows";
+    for (path, value) in [
+        ("/diagnostic", Value::Null),
+        ("/diagnostic/kind", json!("unreadable")),
+        ("/diagnostic/targetGuid/state", json!("absent")),
+        ("/diagnostic/targetGuid/value", json!("invalid guid")),
+        ("/diagnostic/targetGuid/containsEncryptedSource", json!(0)),
+        ("/producedItem/state", json!("absent")),
+        ("/producedItem/value", json!("unexpected value")),
+        ("/producedItem/containsEncryptedSource", json!("true")),
+        ("/producedItem/containsEncryptedSource", json!(true)),
+        ("/dismantle/state", json!("unreadable")),
+        ("/dismantle/value", json!({})),
+        ("/dismantle/containsEncryptedSource", json!([])),
+        ("/dismantle/containsEncryptedSource", json!(false)),
+    ] {
+        let mut row = missing_product(None);
+        *row.pointer_mut(path)
+            .ok_or("fixture missing product field")? = value;
+        *document.pointer_mut(rows).ok_or("fixture rows")? = json!([row]);
+        assert!(!validator.is_valid(&document), "invalid field {path}");
+    }
+    for (path, key) in [
+        ("", "diagnostic"),
+        ("", "producedItem"),
+        ("", "dismantle"),
+        ("/diagnostic", "targetGuid"),
+        ("/diagnostic/targetGuid", "containsEncryptedSource"),
+        ("/producedItem", "containsEncryptedSource"),
+        ("/dismantle", "containsEncryptedSource"),
+    ] {
+        let mut row = missing_product(None);
+        row.pointer_mut(path)
+            .and_then(Value::as_object_mut)
+            .ok_or("fixture missing product object")?
+            .remove(key)
+            .ok_or("fixture missing product field")?;
+        *document.pointer_mut(rows).ok_or("fixture rows")? = json!([row]);
+        assert!(
+            !validator.is_valid(&document),
+            "required field {path}/{key}"
+        );
+    }
+    Ok(())
+}
+
+fn missing_product(target_encryption: Option<bool>) -> Value {
+    json!({
+        "producedItem": {"state": "unreadable", "value": null, "containsEncryptedSource": null},
+        "dismantle": {"state": "absent", "value": null, "containsEncryptedSource": null},
+        "diagnostic": {
+            "kind": "verifiedMissingProducedItemTarget",
+            "targetGuid": {
+                "state": "present", "value": "50e8a9f6-f956-4000-8ace-7c0ca9a91f5d",
+                "containsEncryptedSource": target_encryption
+            }
+        }
+    })
+}
+
 fn coverage_selection(path: &str) -> TestResult<String> {
     let position = plan::SELECTION
         .into_iter()

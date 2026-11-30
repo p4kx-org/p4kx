@@ -413,6 +413,16 @@ modifier range prevents a complete publication. Selected text references use
 the shared English and German catalogs, with protected debug strings retained
 as game text.
 
+A scalar authored `blueprint.processSpecificData.entityClass` reference with
+no matching Record in the same DataForge keeps its physical presentation row.
+The row has `diagnostic.kind = "verifiedMissingProducedItemTarget"` and a
+`diagnostic.targetGuid` cell with the stored GUID and its encryption marker.
+`producedItem` retains the canonical `unreadable` state. The dependent
+`dismantle` result retains its canonical `absent` state because the product
+cannot be resolved. Both values are null. Other incomplete presentation inputs
+prevent a complete reduced export. The diagnostic is optional in reduced
+format version 1.
+
 ## Internal item health and suit armor producer slice
 
 Keep the original Entity Record and component ordinal for each durability and

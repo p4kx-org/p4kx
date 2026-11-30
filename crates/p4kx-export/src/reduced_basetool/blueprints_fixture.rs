@@ -65,10 +65,29 @@ impl RangeType {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum PrimaryProduct {
+    Reference(u128),
+    UnreadableProcess,
+}
+
+impl PrimaryProduct {
+    pub(super) const MISSING: Self = Self::Reference(0x1177_7338);
+}
+
 pub(super) fn database(range: RangeType) -> DataForgeBuilder {
+    database_with_product(range, PrimaryProduct::Reference(PRODUCT))
+}
+
+pub(super) fn database_with_primary_product(product: PrimaryProduct) -> DataForgeBuilder {
+    database_with_product(RangeType::Linear, product)
+}
+
+fn database_with_product(range: RangeType, product: PrimaryProduct) -> DataForgeBuilder {
+    let resolved_product = PrimaryProduct::Reference(PRODUCT);
     schema()
-        .record(blueprint("FixturePrimary", range))
-        .record(blueprint("FixtureAlias", range))
+        .record(blueprint("FixturePrimary", range, product))
+        .record(blueprint("FixtureAlias", range, resolved_product))
         .record(TestRecord::new(
             CATEGORY,
             "BlueprintCategoryRecord",
@@ -189,10 +208,18 @@ fn declarations() -> DataForgeBuilder {
         .structure(TestStruct::new("EntityClassDefinition"))
 }
 
-fn blueprint(name: &str, range: RangeType) -> TestRecord {
-    let process = TestValue::Struct(
-        TestInstance::new(CREATION_TYPE).value("entityClass", TestValue::Reference(PRODUCT)),
-    );
+fn blueprint(name: &str, range: RangeType, product: PrimaryProduct) -> TestRecord {
+    let process = match product {
+        PrimaryProduct::Reference(guid) => TestValue::Struct(
+            TestInstance::new(CREATION_TYPE).value("entityClass", TestValue::Reference(guid)),
+        ),
+        PrimaryProduct::UnreadableProcess => TestValue::Raw(
+            [u32::MAX, 0]
+                .into_iter()
+                .flat_map(u32::to_le_bytes)
+                .collect(),
+        ),
+    };
     let source = TestInstance::new(SOURCE)
         .value("blueprintName", TestValue::text(format!("@{LOCALE_KEY}")))
         .value("category", TestValue::Reference(CATEGORY))

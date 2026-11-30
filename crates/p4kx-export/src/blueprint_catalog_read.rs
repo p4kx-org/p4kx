@@ -30,6 +30,7 @@ pub(crate) struct PreparedBlueprint<'source> {
     pub(crate) ingredients: Vec<BlueprintIngredient>,
     pub(crate) category: BlueprintChoice<CatalogGuid>,
     pub(crate) produced_item: BlueprintChoice<CatalogGuid>,
+    pub(crate) missing_produced_item_target: Option<SourcedValue<CatalogGuid>>,
     pub(crate) name: SourcedValue<GameTextRef>,
     pub(crate) resources: crate::blueprint_backfill_source::BlueprintResources,
 }
@@ -78,11 +79,7 @@ pub(crate) fn read<'source>(
     let resources = crate::blueprint_backfill_source::read(&interpreted, fields)?;
     let first_tier = crate::blueprint_ingredient_read::first_ref(interpreted.first(), fields)?;
     let ingredients = crate::blueprint_ingredient_read::read(interpreted.first(), fields)?;
-    let AuthoredBlueprint {
-        category,
-        produced_item,
-        name,
-    } = authored(fields, tree, projection)?;
+    let authored = authored(fields, tree, projection)?;
     Ok(BlueprintRead {
         value: PreparedBlueprint {
             record_index: tree.record_index(),
@@ -99,9 +96,10 @@ pub(crate) fn read<'source>(
             unknown_range_types: unknown,
             first_tier,
             ingredients,
-            category,
-            produced_item,
-            name,
+            category: authored.category,
+            produced_item: authored.produced_item,
+            missing_produced_item_target: authored.missing_produced_item_target,
+            name: authored.name,
             resources,
         },
         notes,
@@ -111,6 +109,7 @@ pub(crate) fn read<'source>(
 struct AuthoredBlueprint {
     category: BlueprintChoice<CatalogGuid>,
     produced_item: BlueprintChoice<CatalogGuid>,
+    missing_produced_item_target: Option<SourcedValue<CatalogGuid>>,
     name: SourcedValue<GameTextRef>,
 }
 
@@ -121,15 +120,16 @@ fn authored<'source>(
 ) -> Result<AuthoredBlueprint, CatalogError> {
     let authored = BlueprintField::read(fields, tree.root(), "blueprint")?;
     let category = blueprint_choice_inputs::reference(&authored.child("category")?)?;
-    let produced_item = blueprint_choice_inputs::reference(
-        &authored
-            .child("processSpecificData")?
-            .child("entityClass")?,
-    )?;
+    let product = authored
+        .child("processSpecificData")?
+        .child("entityClass")?;
+    let produced_item = blueprint_choice_inputs::reference(&product)?;
+    let missing_produced_item_target = product.missing_record_target()?;
     let name = crate::blueprint_tier_read::text(&authored.child("blueprintName")?, projection)?;
     Ok(AuthoredBlueprint {
         category,
         produced_item,
+        missing_produced_item_target,
         name,
     })
 }

@@ -152,6 +152,7 @@ fn fixture_row(
                 complete: true,
             },
             produced_item: sources.value(SourceValue::Absent, &[], true),
+            missing_produced_item_target: None,
             first_tier: None,
             ingredients: Vec::new(),
             default_available: sources.value(SourceValue::Present(false), &[], true),

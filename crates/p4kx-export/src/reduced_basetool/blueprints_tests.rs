@@ -12,6 +12,8 @@ use crate::catalog_queries::CatalogRecordSelection;
 
 #[path = "blueprints_fixture.rs"]
 mod fixture;
+#[path = "blueprint_product_tests.rs"]
+mod product;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 

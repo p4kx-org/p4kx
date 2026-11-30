@@ -21,6 +21,9 @@ pub struct BlueprintPresentation<Category> {
     pub(crate) name: SourcedValue<GameTextRef>,
     pub(crate) category: Category,
     pub(crate) produced_item: SourcedValue<CatalogGuid>,
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub(crate) missing_produced_item_target: Option<SourcedValue<CatalogGuid>>,
     pub(crate) first_tier: Option<SourceValueRef>,
     pub(crate) ingredients: Vec<BlueprintIngredient>,
     pub(crate) default_available: SourcedValue<bool>,

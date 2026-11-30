@@ -14,3 +14,5 @@
   matching inventory declaration. Jump tables retain unavailable coverage and
   verified rows when the only gap is a proven missing container target. Both
   tables report the number of those missing target occurrences.
+  Blueprint presentation rows retain a verified missing product target as a
+  diagnostic with the original GUID and encryption marker.
