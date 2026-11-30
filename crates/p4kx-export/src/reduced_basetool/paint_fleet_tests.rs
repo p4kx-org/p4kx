@@ -13,7 +13,9 @@ use serde_json::{Value, json};
 
 use super::super::ReducedError;
 use super::{SHIPS, collect_items};
-use crate::catalog_queries::equipment::paints::{PaintCompatibilityStatus, PaintSelection};
+use crate::catalog_queries::equipment::paints::{
+    PaintCompatibilitySnapshot, PaintCompatibilityStatus, PaintSelection,
+};
 use crate::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession};
 use crate::reduced_basetool::record_targets::RecordTargets;
 use crate::{CatalogError, CatalogOptions, build_catalog};
@@ -65,6 +67,16 @@ fn catalog_reduced_and_sdk_paints_keep_exosuits_and_physical_ship_aliases() -> T
     let exact = parsed.read_paint_compatibility(PaintSelection::RecordIndex(PAINT_RECORD), None)?;
     assert_eq!(exact.status, PaintCompatibilityStatus::Found);
     let paint = serde_json::to_value(exact.row.ok_or("exact Paint compatibility row")?)?;
+    assert!(
+        paint["itemGuid"].is_string(),
+        "Paint owner GUID stays scalar"
+    );
+    let origin = &paint["fieldOrigins"]["/itemGuid"];
+    assert_eq!(
+        origin,
+        &json!({"containsEncryptedSource": false}),
+        "MarkersOnly Paint origin retains the original header marker"
+    );
     assert_eq!(exact.ship_record_indices, [1, 2, ATLS_RECORD]);
     assert_eq!(catalog["paints"], json!([paint]));
 
@@ -81,6 +93,7 @@ fn catalog_reduced_and_sdk_paints_keep_exosuits_and_physical_ship_aliases() -> T
         json!([{
             "itemGuid": paint["itemGuid"],
             "shipGuids": paint["shipGuids"],
+            "fieldOrigins": paint["fieldOrigins"],
             "itemRecordIndex": PAINT_RECORD,
             "shipRecordIndices": exact.ship_record_indices,
         }]),
@@ -102,6 +115,7 @@ fn unreadable_exosuit_driver_leaves_paint_fleet_coverage_partial() -> TestResult
     let exact = parsed.read_paint_compatibility(PaintSelection::RecordIndex(PAINT_RECORD), None)?;
 
     assert_eq!(exact.status, PaintCompatibilityStatus::Partial);
+    check_paint_owner_header(&exact)?;
     let records = exact.ship_records.as_ref().ok_or("Ship coverage")?;
     assert_eq!(records.incomplete_fields, [ATLS_RECORD]);
     let inputs = exact.compatibility_inputs.ok_or("Paint fit evidence")?;
@@ -129,6 +143,36 @@ fn unreadable_exosuit_driver_leaves_paint_fleet_coverage_partial() -> TestResult
         assert!(!complete, "the reduced fleet cannot certify every Ship");
         Ok::<_, CatalogError>(())
     })?;
+    Ok(())
+}
+
+fn check_paint_owner_header(snapshot: &PaintCompatibilitySnapshot) -> TestResult {
+    let paint = snapshot.row.as_ref().ok_or("partial Paint row")?;
+    let origin = paint.item_guid_origin();
+    assert!(
+        origin.source_set_complete(),
+        "the physical Paint header was read"
+    );
+    assert_eq!(
+        origin.source_uses_refs().len(),
+        1,
+        "one raw GUID supplies the value"
+    );
+    let original = snapshot
+        .source_inventory
+        .iter_uses()
+        .find(|used| origin.source_uses_refs().contains(used.id()))
+        .ok_or("the Paint GUID references its original header")?;
+    assert_eq!(
+        original.role(),
+        SourceUseRole::Payload,
+        "the raw GUID is payload"
+    );
+    assert!(
+        matches!(original.location(), SourceLocation::Subresource { namespace, indices, field }
+            if namespace == "dataforgeRecordHeader" && indices.as_slice() == [u64::from(PAINT_RECORD)] && field == "guid"),
+        "the origin references only the selected physical Paint header"
+    );
     Ok(())
 }
 

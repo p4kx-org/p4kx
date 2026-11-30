@@ -338,7 +338,7 @@ impl<'scope> PathRead<'scope> {
         if !self.stopped()
             && self
                 .observation
-                .is_some_and(Observation::observes_record_loadout_effects)
+                .is_some_and(Observation::observes_record_item_types)
             && let Some(observer) = self.observer
             && observer
                 .record_item_type(component, &classification)

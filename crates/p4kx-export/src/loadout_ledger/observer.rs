@@ -160,6 +160,10 @@ impl LoadoutReadObserver for Capture<'_> {
         self.input.is_some() && self.kind == crate::Kind::Ships
     }
 
+    fn observes_record_item_types(&self) -> bool {
+        self.observes_record_loadout_effects() || self.catalog_docking
+    }
+
     fn record_loadout_effect(
         &self,
         effect: &p4kx_assembly::RecordLoadoutEffect<'_>,

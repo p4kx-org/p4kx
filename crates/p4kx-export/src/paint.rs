@@ -4,11 +4,13 @@
 use std::collections::HashSet;
 
 use p4kx_assembly::PaintTagIndex;
-use p4kx_extraction::CancelToken;
+use p4kx_extraction::{CancelToken, FieldOrigin, SourcedValue};
 use rayon::prelude::*;
 
 use crate::catalog_v3::tag_catalog::TagDependencies;
 use crate::contract::{Item, Paint};
+use crate::contract_entities::PaintFieldOrigins;
+use crate::guid_text::CatalogGuid;
 use crate::paint_port::VehicleFacts;
 use crate::{CatalogError, ExportAccountingError, PaintSummary};
 
@@ -112,38 +114,50 @@ pub(crate) fn paints<'f>(
 
 pub(crate) struct PaintCandidate<'item, 'source> {
     owner: PaintOwner,
+    item_guid_origin: &'item FieldOrigin,
     tags: &'item [&'source str],
     required_tags: &'item [&'source str],
 }
 
 impl<'item, 'source> PaintCandidate<'item, 'source> {
-    fn read(item: &'item Item<'source>) -> Result<Self, ExportAccountingError> {
-        let record_index = item
-            .source
-            .source()
+    pub(crate) fn read(item: &'item Item<'source>) -> Result<Self, CatalogError> {
+        let header = item.source().source();
+        let record_index = header
             .record_index()
             .value()
             .copied()
             .ok_or(ExportAccountingError::MissingFieldInspection)?;
-        Ok(Self::from_authored(
+        Self::from_authored(
             record_index,
-            item.identity.guid,
+            &header.guid,
             &item.paint.tags,
             &item.paint.required_tags,
-        ))
+        )
     }
 
-    pub(crate) const fn from_authored(
+    pub(crate) fn from_authored(
         record_index: u32,
-        guid: crate::guid_text::CatalogGuid,
+        guid: &'item SourcedValue<CatalogGuid>,
         tags: &'item [&'source str],
         required_tags: &'item [&'source str],
-    ) -> Self {
-        Self {
-            owner: PaintOwner { record_index, guid },
+    ) -> Result<Self, CatalogError> {
+        let item_guid = guid
+            .value()
+            .copied()
+            .ok_or(ExportAccountingError::MissingFieldInspection)?;
+        Ok(Self {
+            owner: PaintOwner {
+                record_index,
+                guid: item_guid,
+            },
+            item_guid_origin: guid.origin(),
             tags,
             required_tags,
-        }
+        })
+    }
+
+    pub(crate) const fn record_index(&self) -> u32 {
+        self.owner.record_index
     }
 
     pub(crate) fn project_fit(
@@ -170,6 +184,9 @@ impl<'item, 'source> PaintCandidate<'item, 'source> {
         let row = Paint {
             item_guid: self.owner.guid,
             ship_guids: accepted.iter().map(|ship| ship.guid).collect(),
+            field_origins: PaintFieldOrigins {
+                item_guid: self.item_guid_origin.clone(),
+            },
         };
         Ok((row, accepted))
     }

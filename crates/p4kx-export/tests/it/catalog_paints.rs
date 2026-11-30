@@ -288,7 +288,7 @@ fn paints_are_ordered_by_item_guid_and_reference_the_item_only() -> TestResult {
     fields.sort_unstable();
     assert_eq!(
         fields,
-        ["itemGuid", "shipGuids"],
+        ["fieldOrigins", "itemGuid", "shipGuids"],
         "name and record stay on the item; no description, no media"
     );
     Ok(())

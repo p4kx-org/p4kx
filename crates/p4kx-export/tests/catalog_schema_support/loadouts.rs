@@ -22,6 +22,7 @@ pub(super) fn loadouts() -> serde_json::Value {
         "displayNameKey": source(SourceValue::Absent), "visibility": present(json!("visible")),
         "itemGuid": present(json!("30000000-0000-4000-8000-000000000001")),
         "itemClassName": present(json!("POWR_ACAS_S01")), "dockedVehicle": false, "unresolved": null,
+        "fieldOrigins": {"/dockedVehicle": {"containsEncryptedSource": null, "sourceSetComplete": false, "sourceUsesRefs": []}},
         "sourceConstraints": {"portDefinition": null, "attachedItem": null},
         "ports": []
     });
@@ -38,6 +39,7 @@ pub(super) fn loadouts() -> serde_json::Value {
             "displayNameKey": source(SourceValue::Absent), "visibility": present(json!("unspecified")),
             "itemGuid": source(SourceValue::Absent), "itemClassName": source(SourceValue::Absent), "dockedVehicle": false,
             "unresolved": null,
+            "fieldOrigins": {"/dockedVehicle": {"containsEncryptedSource": null, "sourceSetComplete": false, "sourceUsesRefs": []}},
             "sourceConstraints": {"portDefinition": null, "attachedItem": null},
             "ports": [gun]
         }]

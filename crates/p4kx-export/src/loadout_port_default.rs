@@ -3,9 +3,9 @@
 
 use std::sync::OnceLock;
 
-use p4kx_extraction::{ProvenanceMode, SourceUses, SourceValue, SourcedValue};
+use p4kx_extraction::{FieldOrigin, ProvenanceMode, SourceUses, SourceValue, SourcedValue};
 
-use super::{LoadoutPort, PortType};
+use super::{LoadoutPort, LoadoutPortOrigins, PortType};
 use crate::guid_text::CatalogGuid;
 use crate::loadout::alignment::LoadoutAlignment;
 
@@ -17,6 +17,7 @@ struct UnobservedPortFields {
     item_guid: SourcedValue<CatalogGuid>,
     visibility: SourcedValue<&'static str>,
     types: SourcedValue<Vec<PortType>>,
+    docked_vehicle: FieldOrigin,
 }
 
 impl UnobservedPortFields {
@@ -39,6 +40,7 @@ impl UnobservedPortFields {
             item_guid: uses.value(SourceValue::Absent, &[], false),
             visibility: uses.value(SourceValue::Absent, &[], false),
             types: uses.value(SourceValue::Absent, &[], false),
+            docked_vehicle: uses.origin(&[], false),
         }
     }
 }
@@ -52,6 +54,7 @@ impl LoadoutPort {
             item_guid,
             visibility,
             types,
+            docked_vehicle,
         } = UnobservedPortFields::with_mode(name.origin().provenance_mode());
         Self {
             name,
@@ -69,6 +72,7 @@ impl LoadoutPort {
             item_guid,
             item_class_name: name_key,
             docked_vehicle: false,
+            field_origins: LoadoutPortOrigins { docked_vehicle },
             unresolved: None,
             source_constraints: LoadoutAlignment::default(),
             ports: Vec::new(),

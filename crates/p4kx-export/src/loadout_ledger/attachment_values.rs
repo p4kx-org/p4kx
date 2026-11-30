@@ -2,7 +2,9 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_assembly::{Attachment, EntityNode, Target, Unresolved};
-use p4kx_extraction::{SourceScope, SourceUse, SourceUseRole, SourceValue, SourcedValue};
+use p4kx_extraction::{
+    FieldOrigin, SourceScope, SourceUse, SourceUseRole, SourceValue, SourcedValue,
+};
 
 use super::Capture;
 use crate::catalog_read::original::OriginalDatum;
@@ -31,7 +33,8 @@ impl Capture<'_> {
                 self.read_attached_values(child, AttachmentContext::StandalonePlacement)
             }
             Attachment::Unresolved(target) => self
-                .read_unresolved_attachment_values(target, AttachmentContext::StandalonePlacement),
+                .read_unresolved_attachment_values(target, AttachmentContext::StandalonePlacement)
+                .map(|(values, _)| values),
             Attachment::Empty => Err(ExportAccountingError::ConflictingSourceDatum.into()),
         }
     }
@@ -101,7 +104,7 @@ impl Capture<'_> {
     pub(crate) fn unresolved_attachment_values(
         &self,
         unresolved: &Unresolved,
-    ) -> Result<AttachmentValues, CatalogError> {
+    ) -> Result<(AttachmentValues, Option<FieldOrigin>), CatalogError> {
         self.read_unresolved_attachment_values(unresolved, AttachmentContext::CatalogPort)
     }
 
@@ -109,17 +112,18 @@ impl Capture<'_> {
         &self,
         unresolved: &Unresolved,
         context: AttachmentContext,
-    ) -> Result<AttachmentValues, CatalogError> {
+    ) -> Result<(AttachmentValues, Option<FieldOrigin>), CatalogError> {
         let sources = &self.name_sources;
         let standalone = matches!(context, AttachmentContext::StandalonePlacement);
+        let catalog_docking = !standalone && self.catalog_docking;
+        let mut selectors = Vec::new();
         let (guid, class_name) = match unresolved.target() {
             Target::Reference(guid) => {
-                let mut selectors = Vec::new();
                 let value = match self.input.zip(unresolved.reference_selection()) {
                     Some((input, selection)) => {
                         let receipt = self.lock()?.references.get(selection, *guid)?;
                         let original = receipt.retained_for(input)?;
-                        if standalone {
+                        if standalone || catalog_docking {
                             selectors = reference_selectors(
                                 &input.origins().dataforge,
                                 original.contributions().0,
@@ -129,41 +133,51 @@ impl Capture<'_> {
                     }
                     None => sources.value(SourceValue::Present(CatalogGuid(*guid)), &[], false),
                 };
-                (value, sources.value(SourceValue::Absent, &selectors, false))
+                let selection = if standalone {
+                    selectors.as_slice()
+                } else {
+                    &[]
+                };
+                (value, sources.value(SourceValue::Absent, selection, false))
             }
             Target::ClassName(name) => {
-                let mut selectors = Vec::new();
                 let value = match (self.input, unresolved.class_selection()) {
                     (Some(_), Some((selection, usage))) => {
                         let original = self.unresolved_class_datum(selection, name, usage)?;
-                        if standalone {
-                            selectors.extend(
-                                original
-                                    .contributions()
-                                    .0
-                                    .iter()
-                                    .filter(|used| {
-                                        matches!(
-                                            used.role(),
-                                            SourceUseRole::Selector | SourceUseRole::Attempted
-                                        )
-                                    })
-                                    .cloned(),
-                            );
+                        if standalone || catalog_docking {
+                            selectors = class_selectors(original.contributions().0);
                         }
                         original.into_cell(sources)
                     }
                     _ => sources.value(SourceValue::Present(name.clone()), &[], false),
                 };
-                (sources.value(SourceValue::Absent, &selectors, false), value)
+                let selection = if standalone {
+                    selectors.as_slice()
+                } else {
+                    &[]
+                };
+                (sources.value(SourceValue::Absent, selection, false), value)
             }
             Target::Unreadable => (
                 sources.value(SourceValue::Unreadable, &[], false),
                 sources.value(SourceValue::Unreadable, &[], false),
             ),
         };
-        Ok(AttachmentValues { guid, class_name })
+        let docking_origin = catalog_docking.then(|| sources.origin(&selectors, false));
+        Ok((AttachmentValues { guid, class_name }, docking_origin))
     }
+}
+
+pub(super) fn class_selectors(uses: &[SourceUse]) -> Vec<SourceUse> {
+    uses.iter()
+        .filter(|used| {
+            matches!(
+                used.role(),
+                SourceUseRole::Selector | SourceUseRole::Attempted
+            )
+        })
+        .cloned()
+        .collect()
 }
 
 pub(super) fn reference_selectors(

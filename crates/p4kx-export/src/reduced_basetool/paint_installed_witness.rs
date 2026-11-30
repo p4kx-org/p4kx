@@ -109,6 +109,13 @@ fn read_sdk_paint(archive: &Archive) -> TestResult<ExactPaintRow> {
         return Err("the SDK must identify the exact Paint and complete fleet scope".into());
     }
     let paint = observed.row.ok_or("the SDK omitted the exact Paint row")?;
+    let origin = paint.item_guid_origin();
+    if !origin.source_set_complete()
+        || origin.contains_encrypted_source().is_none()
+        || !origin.source_uses_refs().is_empty()
+    {
+        return Err("the exact Paint GUID must retain its original MarkersOnly evidence".into());
+    }
     Ok(ExactPaintRow {
         item_guid: paint.item_guid().to_string(),
         ship_guids: paint.ship_guids().map(|guid| guid.to_string()).collect(),

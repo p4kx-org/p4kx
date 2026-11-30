@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::SourcedValue;
+use p4kx_extraction::{FieldOrigin, SourcedValue};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -32,6 +32,14 @@ pub struct Paint {
     /// The GUIDs of the ships the paint fits, ordered by GUID; empty when it fits none. Each
     /// is the `guid` of an entry of `ships`.
     pub(crate) ship_guids: Vec<CatalogGuid>,
+    /// Original evidence addressed by the projected field path.
+    pub(crate) field_origins: PaintFieldOrigins,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub(crate) struct PaintFieldOrigins {
+    #[serde(rename = "/itemGuid")]
+    pub(crate) item_guid: FieldOrigin,
 }
 
 impl Paint {
@@ -39,6 +47,12 @@ impl Paint {
     #[must_use]
     pub const fn item_guid(&self) -> p4kx_extraction::Guid {
         self.item_guid.get()
+    }
+
+    /// Borrows the original physical Record header evidence for the Paint GUID.
+    #[must_use]
+    pub const fn item_guid_origin(&self) -> &FieldOrigin {
+        &self.field_origins.item_guid
     }
 
     /// Returns compatible Ship GUIDs in canonical order.

@@ -344,6 +344,7 @@ fn the_loadout_fields_accept_additions_and_new_closed_values_but_stay_required()
         ("ports", Some("visibility")),
         ("ports", Some("types")),
         ("ports", Some("dockedVehicle")),
+        ("ports", Some("fieldOrigins")),
         ("ports", Some("unresolved")),
         ("ports", Some("ports")),
         ("ports", Some("requiredTags")),
@@ -358,11 +359,13 @@ fn the_loadout_fields_accept_additions_and_new_closed_values_but_stay_required()
         if let Some(target) = target {
             target.remove(field.unwrap_or(path));
         }
-        assert!(
-            !validator.is_valid(&missing),
-            "{path} {field:?} stays required"
-        );
+        let valid = validator.is_valid(&missing);
+        assert!(!valid, "{path} {field:?} stays required");
     }
+    let mut missing_origin = catalog.clone();
+    missing_origin["loadouts"][0]["ports"][0]["fieldOrigins"] = json!({});
+    let valid = validator.is_valid(&missing_origin);
+    assert!(!valid, "the docking flag requires its origin");
     let mut bare = catalog;
     bare["loadouts"][0]["ports"][0]["itemGuid"] = Value::Null;
     assert!(

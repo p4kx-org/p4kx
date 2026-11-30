@@ -21,7 +21,6 @@ use crate::catalog_queries::{CatalogRecordSelection, ParsedCatalogQueries};
 use crate::catalog_query_session::checkpoint;
 use crate::catalog_rows::staged::{StagedCatalogRows, StagedCatalogSequence, StagedCatalogTable};
 use crate::contract_entities::Paint;
-use crate::guid_text::CatalogGuid;
 use crate::paint::PaintCandidate;
 use crate::ship::ShipIdentity;
 use crate::ship_store_pledge::{ShipStorePledges, ship_store_pledges};
@@ -220,19 +219,7 @@ fn collect_items(
                 return Err(ReducedError::IncompleteScope(PAINTS));
             }
             if crate::paint::is_paint(item) {
-                let index = item
-                    .source()
-                    .source()
-                    .record_index()
-                    .value()
-                    .copied()
-                    .ok_or(ReducedError::IncompleteScope(PAINTS))?;
-                candidates.push(Candidate {
-                    index,
-                    guid: item.identity.guid,
-                    tags: &item.paint.tags,
-                    required_tags: &item.paint.required_tags,
-                });
+                candidates.push(PaintCandidate::read(item)?);
             }
         }
         let items = staged.finish_sequence()?;
@@ -240,13 +227,6 @@ fn collect_items(
         let paints = collect_paints(parsed, &candidates, scratch, cancel, ship_targets)?;
         Ok((items, paints))
     })?
-}
-
-struct Candidate<'source> {
-    index: u32,
-    guid: CatalogGuid,
-    tags: &'source [&'source str],
-    required_tags: &'source [&'source str],
 }
 
 #[derive(Serialize)]
@@ -260,7 +240,7 @@ struct PaintRow<'source> {
 
 fn collect_paints(
     parsed: &ParsedCatalogQueries<'_>,
-    candidates: &[Candidate<'_>],
+    candidates: &[PaintCandidate<'_, '_>],
     scratch: &Path,
     cancel: Option<&CancelToken>,
     ships: &RecordTargets,
@@ -273,13 +253,7 @@ fn collect_paints(
             }
             for paint in candidates {
                 checkpoint(cancel)?;
-                let candidate = PaintCandidate::from_authored(
-                    paint.index,
-                    paint.guid,
-                    paint.tags,
-                    paint.required_tags,
-                );
-                let (row, owners) = candidate.project_fit(matches, index, cancel)?;
+                let (row, owners) = paint.project_fit(matches, index, cancel)?;
                 let mut ship_record_indices = Vec::with_capacity(owners.len());
                 for owner in owners {
                     ships.verify(PAINTS, owner.record_index, owner.guid.get())?;
@@ -287,7 +261,7 @@ fn collect_paints(
                 }
                 staged.append(&PaintRow {
                     compatibility: &row,
-                    item_record_index: paint.index,
+                    item_record_index: paint.record_index(),
                     ship_record_indices,
                 })?;
             }

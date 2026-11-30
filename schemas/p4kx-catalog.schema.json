@@ -29012,6 +29012,18 @@
           "description": "Whether the attached Entity is a docked vehicle, e.g. a snub craft in a hangar port. Its\nports are not listed.",
           "type": "boolean"
         },
+        "fieldOrigins": {
+          "description": "Immediate source evidence addressed by port field.",
+          "properties": {
+            "/dockedVehicle": {
+              "$ref": "#/$defs/FieldOrigin"
+            }
+          },
+          "required": [
+            "/dockedVehicle"
+          ],
+          "type": "object"
+        },
         "flags": {
           "$ref": "#/$defs/SourcedValueOfArray_of_string",
           "description": "The flags split at white space without a leading `$`, and their shared source."
@@ -29078,6 +29090,7 @@
       "required": [
         "displayNameKey",
         "dockedVehicle",
+        "fieldOrigins",
         "flags",
         "itemClassName",
         "itemGuid",
@@ -36342,6 +36355,10 @@
     "Paint": {
       "description": "A paint: an item of the type `Paints` and the ships it fits.",
       "properties": {
+        "fieldOrigins": {
+          "$ref": "#/$defs/PaintFieldOrigins",
+          "description": "Original evidence addressed by the projected field path."
+        },
         "itemGuid": {
           "$ref": "#/$defs/Guid",
           "description": "The `guid` of the paint's entry in `items`, which holds its name and record."
@@ -36355,8 +36372,20 @@
         }
       },
       "required": [
+        "fieldOrigins",
         "itemGuid",
         "shipGuids"
+      ],
+      "type": "object"
+    },
+    "PaintFieldOrigins": {
+      "properties": {
+        "/itemGuid": {
+          "$ref": "#/$defs/FieldOrigin"
+        }
+      },
+      "required": [
+        "/itemGuid"
       ],
       "type": "object"
     },

@@ -15,6 +15,8 @@ mod cargo_storage;
 mod cargo_type;
 #[path = "loadout_ledger/cargo_xml_effect.rs"]
 mod cargo_xml_effect;
+#[path = "loadout_ledger/docking.rs"]
+mod docking;
 #[path = "loadout_ledger/file_dependencies.rs"]
 mod file_dependencies;
 #[path = "loadout_ledger/file_proofs.rs"]
@@ -153,6 +155,7 @@ pub(crate) struct Capture<'f> {
     input: Option<&'f OriginalCatalogInput<'f, 'f>>,
     name_sources: SourceUses,
     kind: crate::Kind,
+    catalog_docking: bool,
     standalone_loadout: bool,
     state: Mutex<State>,
     cancel: Option<CancelToken>,
@@ -177,6 +180,11 @@ impl<'f> Capture<'f> {
 
     pub(crate) const fn with_standalone_loadout(mut self, enabled: bool) -> Self {
         self.standalone_loadout = enabled;
+        self
+    }
+
+    pub(crate) const fn with_catalog_docking(mut self, enabled: bool) -> Self {
+        self.catalog_docking = enabled;
         self
     }
 
@@ -224,6 +232,7 @@ impl<'f> Capture<'f> {
             input: None,
             name_sources,
             kind,
+            catalog_docking: false,
             standalone_loadout: false,
             state: Mutex::new(State::new(source)),
             cancel: cancel.cloned(),

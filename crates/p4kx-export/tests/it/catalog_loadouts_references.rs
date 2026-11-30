@@ -19,6 +19,9 @@ use serde_json::{Value, json};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
+#[path = "catalog_loadout_docking_origin.rs"]
+mod docking_origin;
+
 #[test]
 fn a_docked_vehicle_is_a_ship_reference_whose_ports_are_not_listed() -> TestResult {
     let (_, catalog) = build(None)?;

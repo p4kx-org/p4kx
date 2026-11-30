@@ -88,6 +88,10 @@ fn verify_docking(row: &Loadout) -> TestResult {
             dock.docked_vehicle() && dock.ports().is_empty(),
             "a docked vehicle's own Loadout is deferred"
         );
+        assert!(
+            !dock.docked_vehicle_origin().source_uses_refs().is_empty(),
+            "the SDK retains the docking classifier evidence"
+        );
     }
     if owner == loadouts_support::guid(SNUB) {
         assert!(

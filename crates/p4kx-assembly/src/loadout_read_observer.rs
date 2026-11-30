@@ -23,6 +23,11 @@ pub trait LoadoutReadObserver: Send + Sync {
         false
     }
 
+    /// Enables original item type selections in the resolver's read callbacks.
+    fn observes_record_item_types(&self) -> bool {
+        self.observes_record_loadout_effects()
+    }
+
     /// Receives an actual matched Record Loadout decision during resolution.
     fn record_loadout_effect(&self, _effect: &RecordLoadoutEffect<'_>) -> ControlFlow<()> {
         ControlFlow::Continue(())

@@ -71,11 +71,7 @@ fn scoped_paint_distinguishes_verified_missing_unreadable_and_recovered_vehicle_
             input == VehicleLookupInput::Missing,
             "{input:?}"
         );
-        assert_eq!(
-            serde_json::to_value(snapshot.row.as_ref().ok_or("the original Paint row")?)?,
-            serde_json::json!({"itemGuid": guid(PAINT_ALPHA_RED), "shipGuids": [guid(SHIP_MISSING)]}),
-            "an independent original Record port still supplies the observed fit"
-        );
+        check_alpha_red_fit(&snapshot, "an independent Record port supplies the fit")?;
         if input == VehicleLookupInput::Missing {
             check_missing_origin(&archive, &snapshot)?;
         }
@@ -98,11 +94,10 @@ fn scoped_paint_retains_each_authored_empty_vehicle_modification() -> TestResult
         );
         assert_eq!(snapshot.paint_record_indices, [0], "{input:?}");
         assert_eq!(snapshot.ship_record_indices, [1], "{input:?}");
-        assert_eq!(
-            serde_json::to_value(snapshot.row.as_ref().ok_or("the original Paint row")?)?,
-            serde_json::json!({"itemGuid": guid(PAINT_ALPHA_RED), "shipGuids": [guid(SHIP_MISSING)]}),
-            "either authored text selects the same unmodified vehicle"
-        );
+        check_alpha_red_fit(
+            &snapshot,
+            "the authored text selects the unmodified vehicle",
+        )?;
         let dependencies = snapshot
             .vehicle_dependencies
             .as_ref()
@@ -118,6 +113,21 @@ fn scoped_paint_retains_each_authored_empty_vehicle_modification() -> TestResult
             .select_uses(origin.source_uses_refs())?;
         check_vehicle_selector(&archive, &selected, "modification")?;
     }
+    Ok(())
+}
+
+fn check_alpha_red_fit(snapshot: &PaintCompatibilitySnapshot, context: &str) -> TestResult {
+    let row = serde_json::to_value(snapshot.row.as_ref().ok_or("the original Paint row")?)?;
+    assert_eq!(
+        row.get("itemGuid"),
+        Some(&serde_json::json!(guid(PAINT_ALPHA_RED))),
+        "{context}"
+    );
+    assert_eq!(
+        row.get("shipGuids"),
+        Some(&serde_json::json!([guid(SHIP_MISSING)])),
+        "{context}"
+    );
     Ok(())
 }
 
@@ -202,11 +212,7 @@ fn scoped_paint_accepts_only_proved_explicit_patch_absence() -> TestResult {
             .read_paint_compatibility(PaintSelection::RecordIndex(0), None)?;
         assert_eq!(snapshot.paint_record_indices, [0], "{input:?}");
         assert_eq!(snapshot.ship_record_indices, [1], "{input:?}");
-        assert_eq!(
-            serde_json::to_value(snapshot.row.as_ref().ok_or("the original Paint row")?)?,
-            serde_json::json!({"itemGuid": guid(PAINT_ALPHA_RED), "shipGuids": [guid(SHIP_MISSING)]}),
-            "the observed base XML Paint port supplies the same original fit"
-        );
+        check_alpha_red_fit(&snapshot, "the base XML Paint port supplies the fit")?;
         let complete = input == ExplicitPatchInput::Missing;
         let expected = if complete {
             PaintCompatibilityStatus::Found

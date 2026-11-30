@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{SourcedValue, is_placeholder_key};
+use p4kx_extraction::{FieldOrigin, SourcedValue, is_placeholder_key};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -101,6 +101,8 @@ pub struct LoadoutPort {
     /// Whether the attached Entity is a docked vehicle, e.g. a snub craft in a hangar port. Its
     /// ports are not listed.
     pub(crate) docked_vehicle: bool,
+    /// Immediate source evidence addressed by port field.
+    pub(crate) field_origins: LoadoutPortOrigins,
     /// The code of the error that kept the attachment from being resolved, e.g.
     /// `dangling_reference` or `unknown_class`; `null` otherwise.
     pub(crate) unresolved: Option<&'static str>,
@@ -109,6 +111,13 @@ pub struct LoadoutPort {
     /// The ports of the attached Entity under this Loadout, or the ports of the nested Loadout of
     /// an empty port; empty for a port without either.
     pub(crate) ports: Vec<Self>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+#[schemars(inline)]
+pub(crate) struct LoadoutPortOrigins {
+    #[serde(rename = "/dockedVehicle")]
+    pub(crate) docked_vehicle: FieldOrigin,
 }
 
 /// An item type a port takes.
@@ -274,10 +283,8 @@ impl LoadoutPort {
     /// Borrows a nonempty display name localization key that is not a placeholder.
     #[must_use]
     pub fn display_name_key(&self) -> Option<&str> {
-        self.display_name_key
-            .value()
-            .map(String::as_str)
-            .filter(|key| !key.is_empty() && !is_placeholder_key(key))
+        let key = self.display_name_key.value()?.as_str();
+        (!key.is_empty() && !is_placeholder_key(key)).then_some(key)
     }
 
     /// Borrows the authored display name key with its original evidence and value state.
@@ -329,6 +336,12 @@ impl LoadoutPort {
     #[must_use]
     pub const fn docked_vehicle(&self) -> bool {
         self.docked_vehicle
+    }
+
+    /// Borrows the evidence for the resolved docking flag.
+    #[must_use]
+    pub const fn docked_vehicle_origin(&self) -> &FieldOrigin {
+        &self.field_origins.docked_vehicle
     }
 
     /// Returns the original resolver's unresolved-attachment code.

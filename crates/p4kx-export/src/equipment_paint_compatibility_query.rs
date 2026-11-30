@@ -256,10 +256,10 @@ fn project<'source>(
         sources.origin_with_origins(origins.iter().chain(std::iter::once(paint)), complete)?;
     let candidate = PaintCandidate::from_authored(
         owner.index,
-        owner.inputs.guid,
+        &owner.inputs.guid,
         &owner.inputs.tags,
         &owner.inputs.required_tags,
-    );
+    )?;
     let (row, ordered_ships) = candidate.project_accepted(matches.owners().collect(), cancel)?;
     Ok(Fit {
         ship_record_indices: ordered_ships

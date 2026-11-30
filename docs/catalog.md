@@ -1180,6 +1180,7 @@ no GUID occurs twice among the `guid` fields of the catalog:
 |-------|--------|
 | `itemGuid` | The `guid` of the paint's entry in `items`; paints are ordered by it |
 | `shipGuids` | The `guid` of every ship of `ships` the paint fits, ordered by GUID; empty when it fits none |
+| `fieldOrigins["/itemGuid"]` | The Paint Record header that supplies the owner GUID, with the original encryption marker and Full-mode use references |
 
 A paint is selected like an item (the same record-path prefixes, the same development leftovers
 left out), whose `AttachDef.Type` is `Paints` ignoring case; LIVE holds 1,132 such Records, 1,064
@@ -1288,10 +1289,11 @@ Loadout facility sources, and facilities reached through item rooms.
 | `itemGuid` | The `guid` of the entry in `items` (a docked vehicle: in `ships`) that the port holds by default; `null` for an empty port. For an attachment that cannot be resolved the GUID the Loadout names, or `null` when it names a class name only |
 | `itemClassName` | The class name of the attached entity, or the class name the Loadout names; `null` for an empty port and an unresolved Reference |
 | `dockedVehicle` | `true` when the attached entity is a docked vehicle (`AttachDef.Type` starts with `NOITEM_Vehicle`, ignoring case, e.g. a snub craft in a hangar port). It is a reference to a ship and is not expanded: `ports` stays empty (#305) |
+| `fieldOrigins` | Per-field evidence addressed relative to this port. The `/dockedVehicle` entry carries the marker and, in Full, the source references and completeness. |
 | `unresolved` | The code of the error that kept the attachment from being resolved (`issues` lists the codes), otherwise `null` |
 | `ports` | The ports of the attached entity under the Loadout that attached it, or the ports of the nested Loadout of an empty port; empty otherwise |
 
-The name cell retains the original copied name with its own Payload, Selector and Conversion uses. Missing original proof keeps the resolved spelling present and its origin incomplete/unknown. This does not certify the source choice or membership of the whole port tree; the other resolved-port fields remain separate migration boundaries.
+The name cell retains the original copied name with its own Payload, Selector and Conversion uses. Missing original proof keeps the resolved spelling present and its origin incomplete/unknown. A resolved attachment's docking origin uses the matched physical Record selection and its original `AttachDef.Type` classification. The boolean stays false for empty or unresolved ports. Those origins remain incomplete and retain available original port or target selectors. The reduced Basetool export omits the docking flag.
 
 The size cells distinguish an absent declaration, an explicit DataForge null, an unreadable
 source, and an invalid value. A missing size in a selected DataForge definition stays absent.

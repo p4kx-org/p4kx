@@ -145,6 +145,9 @@ impl<'rows> PortReader<'rows> {
     ) -> Result<(), CatalogError> {
         match port.attachment() {
             Attachment::Empty => {
+                if let Some(origin) = capture.empty_docking_origin(shape.name_proof.as_ref())? {
+                    shape.field_origins.docked_vehicle = origin;
+                }
                 let mut vehicle = VehiclePortRead::new(self.archive, None, None);
                 shape.ports = port
                     .nested()
@@ -157,6 +160,11 @@ impl<'rows> PortReader<'rows> {
                 shape.item_guid = values.guid;
                 shape.item_class_name = values.class_name;
                 shape.docked_vehicle = child.is_docked_vehicle();
+                if let Some(origin) =
+                    capture.attached_docking_origin(child, &shape.source_constraints)?
+                {
+                    shape.field_origins.docked_vehicle = origin;
+                }
                 shape.attachment_port_inventory_complete = child.issues().is_empty();
                 if child.is_expanded() {
                     if let Some(reduced) = &mut self.reduced_issues {
@@ -168,7 +176,10 @@ impl<'rows> PortReader<'rows> {
             Attachment::Unresolved(unresolved) => {
                 self.issues.insert(unresolved.error().kind());
                 shape.unresolved = Some(unresolved.error().kind());
-                let values = capture.unresolved_attachment_values(unresolved)?;
+                let (values, docking_origin) = capture.unresolved_attachment_values(unresolved)?;
+                if let Some(origin) = docking_origin {
+                    shape.field_origins.docked_vehicle = origin;
+                }
                 if let Some(reduced) = &mut self.reduced_issues {
                     reduced.observe_attachment(unresolved, &values);
                 }

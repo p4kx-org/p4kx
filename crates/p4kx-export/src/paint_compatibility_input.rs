@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{FieldOrigin, SourceValueState};
+use p4kx_extraction::{FieldOrigin, SourceValueState, SourcedValue};
 
 use super::inputs::selected_attachment;
 use super::paint_facts::{ItemPaintFacts, read_cell};
@@ -12,7 +12,7 @@ use crate::guid_text::CatalogGuid;
 use crate::{CatalogError, ExportAccountingError};
 
 pub(crate) struct PaintInput<'source> {
-    pub(crate) guid: CatalogGuid,
+    pub(crate) guid: SourcedValue<CatalogGuid>,
     pub(crate) is_paint: bool,
     pub(crate) tags: Vec<&'source str>,
     pub(crate) required_tags: Vec<&'source str>,
@@ -27,12 +27,10 @@ pub(crate) fn read<'source>(
     let attachment_ordinal = ItemSourceSelection::read_attachment(tree, originals)?;
     let attachment = selected_attachment(definition, &attachment_ordinal)?;
     let header = definition.source();
-    let guid = header
-        .guid
-        .value()
-        .copied()
+    let guid = &header.guid;
+    guid.value()
         .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
-    let mut origins = vec![header.guid.origin(), attachment_ordinal.origin()];
+    let mut origins = vec![guid.origin(), attachment_ordinal.origin()];
     let mut complete = read_cell(&attachment_ordinal);
     let mut is_paint = false;
     let mut tags = Vec::new();
@@ -62,7 +60,7 @@ pub(crate) fn read<'source>(
         complete &= attachment_ordinal.state() == SourceValueState::Absent;
     }
     Ok(PaintInput {
-        guid,
+        guid: guid.clone(),
         is_paint,
         tags,
         required_tags,

@@ -2630,6 +2630,11 @@ unresolved class lookup can supply its original name. An unreadable target
 keeps the unreadable state. Empty slots keep the absent state. Their origin
 remains incomplete when resolution has no observation for the empty selector.
 
+`docked_vehicle()` returns the canonical flag. `docked_vehicle_origin()` borrows its
+immediate evidence, serialized at `fieldOrigins["/dockedVehicle"]`. A resolved attachment
+uses its original `AttachDef.Type` and physical selection. Empty and unresolved ports keep
+`false`, with incomplete source evidence.
+
 `source_visibility()` borrows the resolved `visibility` cell. The selected
 vehicle flags take precedence over the DataForge flags. When the resolver has
 no vehicle winner, it retains the available fallback flag evidence and keeps
@@ -3309,6 +3314,9 @@ Record index, or with a GUID when the original Paint owner is unique. The
 query compares that owner with the eligible Ship Records and their effective
 Record and vehicle XML ports. The result keeps the canonical `paints` row,
 physical Ship positions in the same order, and the referenced source inventory.
+`row.item_guid_origin()` describes the Paint's physical Record header. It is
+serialized under `fieldOrigins["/itemGuid"]`, alongside the existing string
+`itemGuid`. Source-use references are included in Full mode.
 
 A `Found` row has complete observed inputs for this scope. A `Partial` row
 contains the matches supported by the inputs read so far. The snapshot reports

@@ -45,7 +45,10 @@ pub(crate) fn read_rows<'source>(
         use_compaction,
         issue_reporting,
     } = sources;
-    let capture = Arc::new(Capture::for_input(input, seed, cancel, Kind::Loadouts));
+    let capture = Arc::new(
+        Capture::for_input(input, seed, cancel, Kind::Loadouts)
+            .with_catalog_docking(matches!(issue_reporting, LoadoutIssueReporting::Strict)),
+    );
     let mut resolver =
         LoadoutResolver::with_observed_entities(Arc::clone(entities), capture.clone())
             .with_files(files)

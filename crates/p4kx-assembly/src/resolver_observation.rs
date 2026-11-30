@@ -59,6 +59,10 @@ impl<'f> Observation<'f> {
         self.observer.observes_record_loadout_effects()
     }
 
+    pub(crate) fn observes_record_item_types(&self) -> bool {
+        self.observer.observes_record_item_types()
+    }
+
     pub(crate) fn record_loadout_effect(&self, effect: &RecordLoadoutEffect<'_>) {
         if !self.stopped() && self.observer.record_loadout_effect(effect).is_break() {
             self.stop();
