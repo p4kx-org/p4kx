@@ -8,6 +8,7 @@ use p4kx_export::catalog_queries::crafting::BlueprintRewardSelection;
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ParsedCatalogQueries,
 };
+use p4kx_extraction::DataForgeEntry;
 use serde_json::{Value, json};
 
 use crate::real_archive_catalog_table_parity::{
@@ -19,7 +20,7 @@ use crate::real_archive_verification::print_line;
 
 #[path = "real_archive_crafting_group_evidence.rs"]
 mod evidence;
-use evidence::{Observation, build_identity};
+use evidence::{Observation, build_identity, crafter_policy_exclusions};
 
 const PRODUCER: &str = "P4KX_CRAFTING_GROUP_CATALOG_PRODUCER_REVISION";
 const SCRATCH: &str = "P4KX_CRAFTING_GROUP_SCRATCH";
@@ -99,6 +100,14 @@ impl Family {
             Self::Rewards => "reward-sources",
             Self::Crafters => "crafters",
             Self::Dismantle => "dismantle",
+        }
+    }
+
+    const fn proved_policy_exclusions(self, crafter_exclusions: usize) -> usize {
+        if matches!(self, Self::Crafters) {
+            crafter_exclusions
+        } else {
+            0
         }
     }
 
@@ -207,8 +216,11 @@ fn installed_crafting_group_matches_one_complete_catalog() -> TestResult {
             let mut retained =
                 StreamedDefinitionDigests::new(scratch.path(), TABLES.map(Table::owner));
             let expected = {
-                let session = equipment_input::full_source_session(
+                let entry = DataForgeEntry::read(archive)?;
+                let crafter_exclusions = crafter_policy_exclusions(&entry)?;
+                let session = equipment_input::full_source_session_from(
                     archive,
+                    &entry,
                     CatalogLanguageSelection::Selected(&[]),
                 )?;
                 let parsed = session.parsed(None)?;
@@ -221,6 +233,7 @@ fn installed_crafting_group_matches_one_complete_catalog() -> TestResult {
                             archive,
                             ProbeMode::Full,
                             Some(&mut retained),
+                            family.proved_policy_exclusions(crafter_exclusions),
                         ),
                     )?);
                 }
@@ -254,11 +267,23 @@ fn installed_crafting_group_marker_cold_query() -> TestResult {
         {
             return Err("the expected crafting evidence has a different Build or family".into());
         }
+        let exclusions = expected
+            .get("provedPolicyExclusions")
+            .and_then(Value::as_u64)
+            .and_then(|count| usize::try_from(count).ok())
+            .filter(|count| *count == family.proved_policy_exclusions(*count))
+            .ok_or("the expected crafting evidence lacks the proved exclusion count")?;
         let session =
             CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
         let actual = family.read(
             &session.parsed(None)?,
-            Observation::new(family.name(), archive, ProbeMode::MarkersOnly, None),
+            Observation::new(
+                family.name(),
+                archive,
+                ProbeMode::MarkersOnly,
+                None,
+                exclusions,
+            ),
         )?;
         if actual != expected {
             return Err(format!(
