@@ -1426,7 +1426,12 @@ observer archive binds the native disposition and original receipts.
 The AMD64 pre-Finish journal reached the second historical 0.2.0 MSI
 installation's client wait. Its later independent stamps prove that the
 original caller started and the Wait worker entered receipt polling.
-The remaining AMD64 lifecycle result requires its own terminal receipt.
+GitHub cancelled the AMD64 job at 22:31:28 UTC, 55 minutes and 1 second
+after its recorded start. The annotation states a 45-minute execution limit.
+The log endpoint returned HTTP 404 `BlobNotFound`. Both the terminal MSI
+receipt and executed AMD64 payload were absent. The native operation
+responsible for the delay remains unconfirmed.
 [ARM64 native job](https://github.com/p4kx-org/p4kx/actions/runs/46508754540/job/142200542031) ·
 [ARM64 terminal evidence](https://github.com/p4kx-org/p4kx/actions/runs/46508754540/artifacts/15427360037) ·
-[AMD64 pre-Finish evidence](https://github.com/p4kx-org/p4kx/actions/runs/46508754540/artifacts/15425119865)
+[AMD64 pre-Finish evidence](https://github.com/p4kx-org/p4kx/actions/runs/46508754540/artifacts/15425119865) ·
+[Cancelled AMD64 job](https://github.com/p4kx-org/p4kx/actions/runs/46508754540/job/142200541933)
