@@ -59,9 +59,16 @@ jobs:
           .github/scripts/test-msi-finish-wait-progress.ps1 -Directory ($env:P4KX_CONTROL_TASK+'-wait-progress')
           .github/scripts/test-msi-finish-lifecycle-boundary.ps1 -Directory ($env:P4KX_CONTROL_TASK+'-lifecycle-finish-boundary')
           .github/scripts/test-msi-finish-phase.ps1 -Directory ($env:P4KX_CONTROL_TASK+'-finish-phase')
+          .github/scripts/test-msi-finish-stamps.ps1 -Directory ($env:P4KX_CONTROL_TASK+'-finish-stamps')
       - name: Check hosted Finish watchdog with harmless workers
         timeout-minutes: 1
         run: .github/scripts/test-msi-finish-hosted-watchdog.ps1 -Directory ($env:P4KX_CONTROL_TASK+'-hosted-finish-watchdog')
+      - name: Verify the independent Finish evidence relay without network
+        timeout-minutes: 1
+        run: |
+          $env:P4KX_MSI_RELAY_TEST_ROOT = ($env:P4KX_CONTROL_TASK + '-relay')
+          $null = New-Item -ItemType Directory -Path $env:P4KX_MSI_RELAY_TEST_ROOT
+          node --test .github/actions/msi-finish-relay/relay.test.mjs
       - name: Observe Finish progress while its harmless worker is held
         timeout-minutes: 2
         run: .github/scripts/test-msi-observer.ps1 -Directory ($env:P4KX_CONTROL_TASK+'-finish-probe') -Case Complete -DetachedFinish -LiveFinishProbe

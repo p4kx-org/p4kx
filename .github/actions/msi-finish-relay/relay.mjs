@@ -1,0 +1,228 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-FileCopyrightText: 2026 the P4KX contributors
+
+import { createHash } from 'node:crypto';
+import { mkdir, open, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import process from 'node:process';
+import { setTimeout as delay } from 'node:timers/promises';
+
+const WINDOWS_TARGETS = ['x86_64-pc-windows-msvc', 'aarch64-pc-windows-msvc'];
+const IDENTITY_FIELDS = ['revision', 'run', 'attempt', 'target'];
+const STAMP_FIELDS = [
+  'schema', 'role', ...IDENTITY_FIELDS, 'request_sha256', 'sequence', 'stage',
+  'status', 'at_utc', 'launch_sha256', 'collection_cutoff_utc',
+];
+const STEPS = [
+  ['launch', ['enter']],
+  ['launch', ['return']],
+  ['binding', ['return']],
+  ['sample', ['enter']],
+  ['sample', ['return', 'error']],
+  ['wait', ['enter']],
+  ['wait', ['return', 'error']],
+  ['collect', ['enter']],
+  ['collect', ['return']],
+];
+const MAX_STAMP_BYTES = 1024;
+const MAX_RECEIPT_BYTES = 16 * 1024;
+const MAX_RELAY_MILLISECONDS = 35 * 60_000;
+const COLLECTION_MILLISECONDS = 60_000;
+const POLL_MILLISECONDS = 250;
+const ARTIFACT_OPTIONS = { retentionDays: 1, skipArchive: true };
+const SHA256 = /^[0-9a-f]{64}$/u;
+const DECIMAL_ID = /^[1-9][0-9]*$/u;
+const UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,7})?(?:Z|\+00:00)$/u;
+
+function utcMilliseconds(text) {
+  if (typeof text !== 'string' || !UTC.test(text)) return NaN;
+  const milliseconds = Date.parse(text);
+  if (!Number.isFinite(milliseconds)) return NaN;
+  return new Date(milliseconds).toISOString().slice(0, 19) === text.slice(0, 19)
+    ? milliseconds
+    : NaN;
+}
+
+function hasIdentity(value, identity) {
+  return IDENTITY_FIELDS.every((field) => value[field] === identity[field]);
+}
+
+function environmentOptions() {
+  const env = process.env;
+  const identity = {
+    revision: env.GITHUB_SHA,
+    run: env.GITHUB_RUN_ID,
+    attempt: env.GITHUB_RUN_ATTEMPT,
+    target: env.P4KX_TARGET,
+  };
+  if (!env.P4KX_PACKAGE_TASK || !/^[0-9a-f]{40}$/u.test(identity.revision) ||
+      !DECIMAL_ID.test(identity.run) || !DECIMAL_ID.test(identity.attempt) ||
+      !WINDOWS_TARGETS.includes(identity.target)) {
+    throw new Error('The relay identity is missing or invalid.');
+  }
+  return { task: env.P4KX_PACKAGE_TASK, identity, deadline: env.P4KX_MSI_DIAGNOSTIC_DEADLINE_UTC };
+}
+
+async function receipt(path, maximum) {
+  let file;
+  try {
+    file = await open(path, 'r');
+    const info = await file.stat();
+    if (!info.isFile()) return null;
+    const { size } = info;
+    if (size === 0 || size > maximum) return null;
+    const buffer = Buffer.alloc(size + 1);
+    const { bytesRead } = await file.read(buffer, 0, buffer.length, 0);
+    if (bytesRead !== size) return null;
+    const bytes = buffer.subarray(0, bytesRead);
+    const parsed = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    return { parsed, digest: createHash('sha256').update(bytes).digest('hex') };
+  } catch (error) {
+    if (error.code === 'ENOENT' || error.code === 'ERR_ENCODING_INVALID_ENCODED_DATA' ||
+        error instanceof SyntaxError) return null;
+    throw error;
+  } finally {
+    await file?.close();
+  }
+}
+
+async function originalRequest(observer, identity, deadline) {
+  const original = await receipt(join(observer, 'request.json'), MAX_RECEIPT_BYTES);
+  if (!original) return null;
+  const { parsed, digest } = original;
+  if (parsed.schema !== 1 || parsed.role !== 'native-msi-observer-request' ||
+      parsed.mode !== 'Lifecycle' || !hasIdentity(parsed, identity) ||
+      parsed.deadline_utc !== deadline || parsed.mutation_authority !== false) return null;
+  const prepared = utcMilliseconds(parsed.prepared_at_utc);
+  if (!Number.isFinite(prepared) || prepared > Date.now()) return null;
+  return { digest, prepared };
+}
+
+async function originalLaunch(observer, request, end) {
+  const original = await receipt(
+    join(observer, 'finish-supervision', 'launch.json'),
+    MAX_RECEIPT_BYTES,
+  );
+  if (!original) return null;
+  const { parsed, digest } = original;
+  const cutoff = utcMilliseconds(parsed.collection_cutoff_utc);
+  if (parsed.schema !== 1 || parsed.role !== 'native-msi-finish-supervisor-launch' ||
+      parsed.request_sha256 !== request.digest || parsed.mutation_authority !== false ||
+      !Number.isFinite(cutoff) || cutoff > end) return null;
+  return { cutoff, digest, text: parsed.collection_cutoff_utc };
+}
+
+function isStamp(value, sequence, identity, request, launch, end) {
+  const [stage, statuses] = STEPS[sequence - 1];
+  const time = utcMilliseconds(value.at_utc);
+  if (Object.keys(value).length !== STAMP_FIELDS.length ||
+      !STAMP_FIELDS.every((field) => Object.hasOwn(value, field)) ||
+      value.schema !== 1 || value.role !== 'native-msi-finish-stamp' ||
+      !hasIdentity(value, identity) || value.sequence !== sequence || value.stage !== stage ||
+      !statuses.includes(value.status) || value.request_sha256 !== request.digest ||
+      !Number.isFinite(time) || time < request.prepared || time > end || time > Date.now()) return false;
+  if (sequence <= 2) return value.launch_sha256 === null && value.collection_cutoff_utc === null;
+  return !!launch && SHA256.test(value.launch_sha256) && value.launch_sha256 === launch.digest &&
+    value.collection_cutoff_utc === launch.text;
+}
+
+async function publish(stamp, directory, filename, upload) {
+  const { run, attempt, target } = stamp;
+  const name = `windows-msi-finish-relay-${run}-${attempt}-${target}-${filename}`;
+  const path = join(directory, name);
+  const admitted = Object.fromEntries(STAMP_FIELDS.map((field) => [field, stamp[field]]));
+  await writeFile(path, JSON.stringify(admitted) + '\n', { flag: 'wx' });
+  await upload(name, [path], directory, ARTIFACT_OPTIONS);
+}
+
+export async function relayFinishStamps({
+  task, identity, deadline, upload, pollMilliseconds = POLL_MILLISECONDS, shortenDeadline = () => {},
+}) {
+  const observer = join(task, 'installer-check', 'observer');
+  const output = join(task, 'finish-relay', 'stamps');
+  const stopAt = utcMilliseconds(deadline);
+  if (!Number.isFinite(stopAt)) throw new Error('The relay deadline is invalid.');
+  await mkdir(output);
+  let end = stopAt;
+  let request = null;
+  let launch = null;
+  const sent = new Set();
+  const uploads = [];
+
+  while (Date.now() < end) {
+    request ??= await originalRequest(observer, identity, deadline);
+    if (request) {
+      launch ??= await originalLaunch(observer, request, stopAt);
+      if (launch) {
+        end = Math.min(stopAt, launch.cutoff + COLLECTION_MILLISECONDS);
+        shortenDeadline(end);
+      }
+      for (let sequence = 1; sequence <= STEPS.length && Date.now() < end; sequence++) {
+        if (sent.has(sequence)) continue;
+        const filename = `${String(sequence).padStart(2, '0')}.json`;
+        const incoming = await receipt(join(observer, 'finish-stamps', filename), MAX_STAMP_BYTES);
+        if (Date.now() >= end || !incoming ||
+            !isStamp(incoming.parsed, sequence, identity, request, launch, end)) continue;
+        sent.add(sequence);
+        uploads.push(publish(incoming.parsed, output, filename, upload).then(
+          () => ({ sequence, uploaded: true }),
+          () => ({ sequence, uploaded: false }),
+        ));
+      }
+      if (sent.has(STEPS.length)) break;
+    }
+    const remaining = end - Date.now();
+    if (remaining > 0) await delay(Math.min(pollMilliseconds, remaining));
+  }
+
+  return Promise.all(uploads);
+}
+
+export async function runWithinDeadline(deadline, run) {
+  const remaining = utcMilliseconds(deadline) - Date.now();
+  if (!Number.isFinite(remaining) || remaining > MAX_RELAY_MILLISECONDS) {
+    throw new Error('The original diagnostic deadline exceeds the relay bound.');
+  }
+  if (remaining <= 0) return;
+
+  const expire = () => process.exit(124);
+  let monotonicEnd = performance.now() + remaining;
+  let timer = setTimeout(expire, remaining);
+  const shortenDeadline = (end) => {
+    const available = Math.max(0, end - Date.now());
+    const earlier = performance.now() + available;
+    if (earlier >= monotonicEnd) return;
+    clearTimeout(timer);
+    monotonicEnd = earlier;
+    timer = setTimeout(expire, available);
+  };
+
+  try {
+    return await run(shortenDeadline);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function main() {
+  const options = environmentOptions();
+  await runWithinDeadline(options.deadline, async (shortenDeadline) => {
+    const { DefaultArtifactClient } = await import('@actions/artifact');
+    const client = new DefaultArtifactClient();
+    const results = await relayFinishStamps({
+      ...options,
+      shortenDeadline,
+      upload: (...args) => client.uploadArtifact(...args),
+    });
+    if (results.some((entry) => !entry.uploaded)) process.exitCode = 1;
+  });
+}
+
+if (process.argv[2] === '--run-relay') {
+  try {
+    await main();
+  } catch {
+    process.exitCode = 1;
+  }
+}

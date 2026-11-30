@@ -43,6 +43,18 @@ jobs:
           . .github/scripts/native-package-task.ps1
           $task = New-P4kxNativePackageTask -Directory $env:RUNNER_TEMP -RunId $env:GITHUB_RUN_ID -Attempt $env:GITHUB_RUN_ATTEMPT -Target $env:P4KX_TARGET -Role consumer
           "P4KX_PACKAGE_TASK=$task" >> $env:GITHUB_ENV
+      - name: Stage the optional Finish evidence relay
+        id: msi-finish-relay-deps
+        timeout-minutes: 2
+        continue-on-error: true
+        run: |
+          $relay = Join-Path $env:P4KX_PACKAGE_TASK 'finish-relay'
+          $null = New-Item -ItemType Directory -Path $relay
+          foreach ($file in @('package.json','package-lock.json','relay.mjs')) {
+            Copy-Item -LiteralPath (Join-Path '.github/actions/msi-finish-relay' $file) -Destination $relay
+          }
+          npm ci --prefix $relay --ignore-scripts --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { throw 'Finish evidence relay dependencies could not be staged.' }
       - uses: ./.github/actions/install-rust
         with:
           target: ${{ matrix.target }}
@@ -214,40 +226,62 @@ jobs:
             ${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/snapshots/03/caller-result.json
           if-no-files-found: warn
           overwrite: false
+      - name: Start the independent Finish evidence relay
+        if: ${{ always() && !cancelled() && steps.msi-launch.outcome == 'success' && steps.msi-finish-relay-deps.outcome == 'success' }}
+        timeout-minutes: 1
+        continue-on-error: true
+        uses: ./.github/actions/msi-finish-relay
       - name: Finish the original native MSI lifecycle
         id: msi-finish
         if: ${{ always() && !cancelled() && steps.msi-launch.outcome == 'success' }}
         timeout-minutes: ${{ fromJSON(steps.msi-budget.outputs.observer_finish_with_collection_minutes) }}
         run: |
           . .github/scripts/msi-observer-finish-phase.ps1
-          . .github/scripts/msi-detached-control.ps1
+          . .github/scripts/msi-observer-finish-stamps.ps1
           $observer = Join-Path $env:P4KX_PACKAGE_TASK 'installer-check/observer'
           $observerEntry = Join-Path (Get-Location).ProviderPath '.github/scripts/invoke-msi-observer.ps1'
           $sampleEntry = Join-Path (Get-Location).ProviderPath '.github/scripts/observe-msi-finish-launch.ps1'
           $directory = @('-Directory', ('"' + $observer + '"'))
+          $stamps = Open-P4kxMsiFinishStamps $observer
+          Write-P4kxMsiFinishStamp $stamps 1 launch enter
           Write-Host '::notice title=Native MSI Finish outer Launch::state=enter completion=unproven'
           Invoke-P4kxMsiFinishPhase -Directory $observer -Phase launch -EntryPoint $observerEntry -Arguments (@('-Stage','StartFinish') + $directory)
+          Write-P4kxMsiFinishStamp $stamps 2 launch return
           Write-Host '::notice title=Native MSI Finish outer Launch::state=returned completion=unproven'
           $launchPath = Join-Path $observer 'finish-supervision/launch.json'
           $launch = Read-P4kxDetachedReceipt $launchPath
           $launchDigest = Get-P4kxDetachedReceiptDigest $launchPath
           $cutoff = (ConvertFrom-P4kxMsiBudgetTimestamp $launch.collection_cutoff_utc).ToString('o')
           "launch_digest=$launchDigest" >> $env:GITHUB_OUTPUT
+          if ($null -ne $stamps) {
+            $stamps.launch_sha256 = $launchDigest
+            $stamps.collection_cutoff_utc = $cutoff
+          }
+          Write-P4kxMsiFinishStamp $stamps 3 binding return
           Write-Host '::notice title=Native MSI Finish outer Binding::state=returned completion=unproven'
+          Write-P4kxMsiFinishStamp $stamps 4 sample enter
           try {
             Invoke-P4kxMsiFinishPhase -Directory $observer -Phase sample -EntryPoint $sampleEntry -Arguments ($directory + @('-CollectionCutoffUtc',$cutoff,'-LaunchDigest',$launchDigest))
-          } catch { Write-Warning "Could not retain the optional original Finish observation ($($_.Exception.GetType().Name))." }
+            Write-P4kxMsiFinishStamp $stamps 5 sample return
+          } catch {
+            Write-P4kxMsiFinishStamp $stamps 5 sample error
+            Write-Warning "Could not retain the optional original Finish observation ($($_.Exception.GetType().Name))."
+          }
           $waitOutcome = 'error'
+          Write-P4kxMsiFinishStamp $stamps 6 wait enter
           Write-Host '::notice title=Native MSI Finish outer Wait::state=enter completion=unproven'
           try {
             . .github/scripts/msi-observer-finish-watchdog.ps1
             Invoke-P4kxMsiBoundFinishWait -Directory $observer -CollectionCutoffUtc $cutoff -LaunchDigest $launchDigest
-            $waitOutcome = 'returned'
+            $waitOutcome = 'return'
           } finally {
+            Write-P4kxMsiFinishStamp $stamps 7 wait $waitOutcome
             Write-Host "::notice title=Native MSI Finish outer Wait::state=unwind outcome=$waitOutcome completion=unproven"
           }
+          Write-P4kxMsiFinishStamp $stamps 8 collect enter
           Write-Host '::notice title=Native MSI Finish outer Collect::state=enter completion=unproven'
           Invoke-P4kxMsiFinishPhase -Directory $observer -Phase collect -EntryPoint $observerEntry -Arguments (@('-Stage','CollectFinish') + $directory + @('-LaunchDigest',$launchDigest))
+          Write-P4kxMsiFinishStamp $stamps 9 collect return
       - name: Upload final original MSI lifecycle evidence
         id: msi-finish-evidence
         if: ${{ always() && !cancelled() && steps.msi-launch.outcome == 'success' && steps.msi-finish.outputs.launch_digest != '' }}

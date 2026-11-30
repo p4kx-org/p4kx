@@ -1,0 +1,255 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-FileCopyrightText: 2026 the P4KX contributors
+
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { access, mkdir, mkdtemp, readFile, rm, rmdir, stat, writeFile } from 'node:fs/promises';
+import { basename, dirname, join, resolve } from 'node:path';
+import process from 'node:process';
+import test from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+
+import { relayFinishStamps } from './relay.mjs';
+
+const identity = {
+  revision: 'a'.repeat(40),
+  run: '46449576582',
+  attempt: '2',
+  target: 'x86_64-pc-windows-msvc',
+};
+const execFileAsync = promisify(execFile);
+const stages = [
+  ['launch', 'enter'], ['launch', 'return'], ['binding', 'return'], ['sample', 'enter'],
+  ['sample', 'error'], ['wait', 'enter'], ['wait', 'return'], ['collect', 'enter'],
+  ['collect', 'return'],
+];
+
+async function fixture(context, milliseconds = 5_000) {
+  const { P4KX_MSI_RELAY_TEST_ROOT: base } = process.env;
+  assert.ok(base, 'set P4KX_MSI_RELAY_TEST_ROOT to an existing scratch directory');
+  const root = resolve(base);
+  const task = await mkdtemp(join(root, 'relay-'));
+  assert.equal(dirname(task), root, 'cleanup is confined to the requested scratch directory');
+  context.after(() => rm(task, { recursive: true }));
+  const observer = join(task, 'installer-check', 'observer');
+  const inbox = join(observer, 'finish-stamps');
+  const launchDirectory = join(observer, 'finish-supervision');
+  await mkdir(inbox, { recursive: true });
+  await mkdir(launchDirectory);
+  await mkdir(join(task, 'finish-relay'));
+
+  const preparedAt = new Date();
+  const deadline = new Date(preparedAt.getTime() + milliseconds).toISOString();
+  const request = {
+    ...identity,
+    schema: 1,
+    role: 'native-msi-observer-request',
+    mode: 'Lifecycle',
+    deadline_utc: deadline,
+    prepared_at_utc: preparedAt.toISOString(),
+    mutation_authority: false,
+  };
+  const requestBytes = JSON.stringify(request);
+  const requestDigest = createHash('sha256').update(requestBytes).digest('hex');
+  await writeFile(join(observer, 'request.json'), requestBytes);
+  const launch = {
+    schema: 1,
+    role: 'native-msi-finish-supervisor-launch',
+    request_sha256: requestDigest,
+    collection_cutoff_utc: deadline,
+    mutation_authority: false,
+  };
+  const launchBytes = JSON.stringify(launch);
+  const launchPath = join(launchDirectory, 'launch.json');
+  const launchDigest = createHash('sha256').update(launchBytes).digest('hex');
+  await writeFile(launchPath, launchBytes);
+
+  function stamp(sequence, overrides = {}) {
+    const [stage, status] = stages[sequence - 1];
+    return {
+      schema: 1,
+      role: 'native-msi-finish-stamp',
+      ...identity,
+      request_sha256: requestDigest,
+      sequence,
+      stage,
+      status,
+      at_utc: new Date().toISOString(),
+      launch_sha256: sequence < 3 ? null : launchDigest,
+      collection_cutoff_utc: sequence < 3 ? null : deadline,
+      ...overrides,
+    };
+  }
+
+  function writeStamp(sequence, overrides) {
+    const filename = `${String(sequence).padStart(2, '0')}.json`;
+    return writeFile(join(inbox, filename), JSON.stringify(stamp(sequence, overrides)));
+  }
+
+  return { task, identity, deadline, launchPath, writeStamp, pollMilliseconds: 5 };
+}
+
+test('publishes each original phase as a small immutable artifact', async (context) => {
+  const source = await fixture(context);
+  for (const [index] of stages.entries()) await source.writeStamp(index + 1);
+  const uploaded = new Map();
+  const results = await relayFinishStamps({
+    ...source,
+    upload: async (name, paths, root, options) => {
+      assert.equal(paths.length, 1);
+      assert.equal(dirname(paths[0]), root);
+      assert.equal(basename(paths[0]), name);
+      assert.deepEqual(options, { retentionDays: 1, skipArchive: true });
+      assert.ok(!uploaded.has(name));
+      uploaded.set(name, JSON.parse(await readFile(paths[0], 'utf8')));
+    },
+  });
+  assert.equal(uploaded.size, 9);
+  assert.ok(results.every((result) => result.uploaded));
+  assert.equal(uploaded.get('windows-msi-finish-relay-46449576582-2-x86_64-pc-windows-msvc-05.json').status, 'error');
+});
+
+test('validates both original bindings and carries later evidence past missing and invalid stamps', async (context) => {
+  const source = await fixture(context);
+  await source.writeStamp(1);
+  await source.writeStamp(2, { attempt: '1' });
+  await source.writeStamp(3, { unexpected: 'fixture private value' });
+  await source.writeStamp(4, { launch_sha256: 'b'.repeat(64) });
+  await source.writeStamp(5);
+  await source.writeStamp(6, { status: 'unwind' });
+  await source.writeStamp(7, { request_sha256: 'b'.repeat(64) });
+  await source.writeStamp(8, { at_utc: '2026-01-01T00:00:00.000Z' });
+  await source.writeStamp(9, { stage: 'collect' });
+
+  const results = await relayFinishStamps({ ...source, upload: async () => {} });
+  assert.deepEqual(results, [1, 5, 9].map((sequence) => ({ sequence, uploaded: true })));
+});
+
+test('rejects a foreign original launch for bound stamps while retaining the earlier phases', async (context) => {
+  const source = await fixture(context, 300);
+  const launch = JSON.parse(await readFile(source.launchPath, 'utf8'));
+  launch.request_sha256 = 'b'.repeat(64);
+  const changed = JSON.stringify(launch);
+  await writeFile(source.launchPath, changed);
+  await source.writeStamp(1);
+  await source.writeStamp(3, { launch_sha256: createHash('sha256').update(changed).digest('hex') });
+  await source.writeStamp(9);
+  const results = await relayFinishStamps({ ...source, upload: async () => {} });
+  assert.deepEqual(results, [{ sequence: 1, uploaded: true }]);
+});
+
+test('one upload rejection does not affect another phase', async (context) => {
+  const source = await fixture(context);
+  await source.writeStamp(1);
+  await source.writeStamp(9);
+  const results = await relayFinishStamps({
+    ...source,
+    upload: async (name) => {
+      if (name.endsWith('-01.json')) throw new Error('fixture failure');
+    },
+  });
+  assert.deepEqual(results, [{ sequence: 1, uploaded: false }, { sequence: 9, uploaded: true }]);
+});
+
+test('deadline stops the owned relay even with an unfinished upload', async (context) => {
+  const source = await fixture(context, 1_500);
+  await source.writeStamp(1);
+  await source.writeStamp(9);
+  const program = `
+    import { relayFinishStamps, runWithinDeadline } from ${JSON.stringify(import.meta.resolve('./relay.mjs'))};
+    const source = JSON.parse(process.argv[1]);
+    await runWithinDeadline(source.deadline, (shortenDeadline) => relayFinishStamps({
+      ...source,
+      shortenDeadline,
+      upload: async () => {
+        console.log('upload-entered');
+        await new Promise(() => setInterval(() => {}, 1_000));
+      },
+    }));
+    process.exitCode = 12;
+  `;
+  await assert.rejects(
+    execFileAsync(
+      process.execPath,
+      ['--input-type=module', '-e', program, JSON.stringify(source)],
+      { timeout: 5_000, windowsHide: true },
+    ),
+    (error) => error.code === 124 && /upload-entered/u.test(error.stdout),
+  );
+});
+
+test('accepts phase stamps written by the PowerShell workflow helper', async (context) => {
+  const source = await fixture(context, 10_000);
+  const script = join(source.task, 'write-fixture-stamps.ps1');
+  const writer = fileURLToPath(new URL('../../scripts/msi-observer-finish-stamps.ps1', import.meta.url));
+  await writeFile(script, [
+    'param($Writer,$Observer)',
+    '$ErrorActionPreference = "Stop"',
+    '. $Writer',
+    '$stamps = Open-P4kxMsiFinishStamps $Observer',
+    'if ($null -eq $stamps) { throw "No original stamp context" }',
+    'Write-P4kxMsiFinishStamp $stamps 1 launch enter',
+    '$launch = Join-Path $Observer "finish-supervision/launch.json"',
+    '$stamps.launch_sha256 = Get-P4kxDetachedReceiptDigest $launch',
+    '$stamps.collection_cutoff_utc = (Read-P4kxDetachedReceipt $launch).collection_cutoff_utc',
+    'Write-P4kxMsiFinishStamp $stamps 9 collect return',
+  ].join('\n'));
+  await execFileAsync('pwsh', [
+    '-NoProfile', '-NonInteractive', '-File', script, writer,
+    join(source.task, 'installer-check', 'observer'),
+  ], {
+    timeout: 5_000,
+    windowsHide: true,
+    env: {
+      ...process.env,
+      GITHUB_SHA: source.identity.revision,
+      GITHUB_RUN_ID: source.identity.run,
+      GITHUB_RUN_ATTEMPT: source.identity.attempt,
+      P4KX_TARGET: source.identity.target,
+    },
+  });
+  const results = await relayFinishStamps({ ...source, upload: async () => {} });
+  assert.deepEqual(results, [1, 9].map((sequence) => ({ sequence, uploaded: true })));
+});
+
+test('the detached relay continues after its launcher returns', async (context) => {
+  const source = await fixture(context);
+  const stampDirectory = join(source.task, 'installer-check', 'observer', 'finish-stamps');
+  await rmdir(stampDirectory);
+  const acknowledgment = join(source.task, 'launcher-returned');
+  const childProof = join(source.task, 'child-proof');
+  const module = [
+    "import { access, writeFile } from 'node:fs/promises';",
+    "import { setTimeout as delay } from 'node:timers/promises';",
+    'for (let count = 0; count < 100; count++) {',
+    `  const ready = await access(${JSON.stringify(acknowledgment)}).then(() => true, () => false);`,
+    '  if (ready) {',
+    `    await writeFile(${JSON.stringify(childProof)}, 'detached');`,
+    '    break;',
+    '  }',
+    '  await delay(20);',
+    '}',
+  ].join('\n');
+  await writeFile(join(source.task, 'finish-relay', 'relay.mjs'), module);
+  const launcher = fileURLToPath(new URL('./launch.mjs', import.meta.url));
+  await execFileAsync(process.execPath, [launcher], {
+    timeout: 3_000,
+    windowsHide: true,
+    env: {
+      ...process.env,
+      P4KX_PACKAGE_TASK: source.task,
+      RUNNER_ENVIRONMENT: 'github-hosted',
+      RUNNER_TRACKING_ID: 'synthetic-finish-relay-fixture',
+    },
+  });
+  assert.ok((await stat(stampDirectory)).isDirectory());
+  await writeFile(acknowledgment, 'returned');
+  for (let count = 0; count < 100; count++) {
+    if (await access(childProof).then(() => true, () => false)) break;
+    await delay(20);
+  }
+  assert.equal(await readFile(childProof, 'utf8'), 'detached');
+});

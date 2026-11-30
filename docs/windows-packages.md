@@ -1227,6 +1227,17 @@ deadline. Separate log files keep inherited output handles out of the
 caller-exit condition. Cleanup signals only the owned caller. The combined
 step retains the original collection minute after the receipt cutoff.
 
+An optional relay starts before the combined Finish step. It publishes a
+separate small JSON artifact for each observed phase transition, named
+`windows-msi-finish-relay-{run}-{attempt}-{target}-{sequence}.json`.
+Each stamp binds the original request and uses the verified supervisor launch
+digest once it is available. The relay submits fixed individual files, expires
+at the existing diagnostic deadline or collection allowance, and can publish
+later valid stamps even when an earlier upload fails. The installer step
+commits each local stamp atomically and proceeds without waiting for uploads.
+The last retained stamp gives a lower bound on progress. Native execution
+and package admission still require the original terminal receipts.
+
 The early checkpoint upload remains separate. The final evidence upload
 carries the original launch and both checkpoint receipts along with the
 terminal proof. A whole-job cancellation before final upload can leave

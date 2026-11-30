@@ -95,9 +95,9 @@ $stages=@(
     'msi-observer-finish-phase.ps1','-Phase launch',"@('-Stage','StartFinish')",
     "Read-P4kxDetachedReceipt `$launchPath",'$launchDigest = Get-P4kxDetachedReceiptDigest $launchPath',
     'ConvertFrom-P4kxMsiBudgetTimestamp $launch.collection_cutoff_utc',
-    '"launch_digest=$launchDigest" >> $env:GITHUB_OUTPUT','-Phase sample','catch { Write-Warning',
+    '"launch_digest=$launchDigest" >> $env:GITHUB_OUTPUT','-Phase sample','Write-P4kxMsiFinishStamp $stamps 5 sample error',
     'Native MSI Finish outer Wait::state=enter completion=unproven','Invoke-P4kxMsiBoundFinishWait -Directory $observer -CollectionCutoffUtc $cutoff -LaunchDigest $launchDigest',
-    '$waitOutcome = ''returned''','state=unwind outcome=$waitOutcome completion=unproven',
+    '$waitOutcome = ''return''','state=unwind outcome=$waitOutcome completion=unproven',
     '-Phase collect',"@('-Stage','CollectFinish')", "@('-LaunchDigest',`$launchDigest)"
 )
 $offset=-1
@@ -112,6 +112,13 @@ Assert-FeedbackWorkflow ($finishBody.Contains('. .github/scripts/msi-observer-fi
     $finishBody -cnotmatch 'Invoke-P4kxMsiHostedFinishWait|Invoke-P4kxMsiHostedFinishWatchdog|-MonitorPid|-Stage WaitFinish|check-msi\.ps1' -and
     [regex]::Matches($finishBody,'\bcatch\b').Count -eq 1 -and
     [regex]::Matches($finishBody,'\bfinally\b').Count -eq 1) 'Native Wait and strict CollectFinish must use the original bound receipts; only the live observation is optional.'
+$relay=Get-FeedbackWorkflowStep $verify 'Start the independent Finish evidence relay'
+Assert-FeedbackWorkflow ($relay.Contains('uses: ./.github/actions/msi-finish-relay') -and
+    $relay.Contains("steps.msi-launch.outcome == 'success'") -and
+    $relay.Contains('continue-on-error: true') -and
+    $relay.Contains('timeout-minutes: 1') -and
+    -not $observerFinish.Contains('steps.msi-finish-relay') -and
+    -not $finishBody.Contains('uploadArtifact')) 'Phase diagnostics must not gate or perform network operations in the original Finish step.'
 $phaseAdapter=Get-Content -Raw -LiteralPath (Join-Path $Repository '.github/scripts/msi-observer-finish-phase.ps1')
 Assert-FeedbackWorkflow ($phaseAdapter.Contains('[ValidateRange(1001,60000)][int]$Milliseconds=60000') -and
     $phaseAdapter.Contains('$Milliseconds - $cleanupMilliseconds - $clock.ElapsedMilliseconds') -and

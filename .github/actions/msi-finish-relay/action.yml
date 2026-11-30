@@ -1,0 +1,5 @@
+name: Start the native MSI Finish evidence relay
+description: Publish bounded original Finish progress independently of the installer step
+runs:
+  using: node24
+  main: launch.mjs
