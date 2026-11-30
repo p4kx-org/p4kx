@@ -1364,6 +1364,9 @@ and had retained no later relay stamp or terminal MSI result. The AMD64
 sample establishes entry into receipt polling. The ARM64 sample establishes
 entry into the optional observation. Neither establishes the final native
 installer outcome or the operation responsible for the delay.
+GitHub cancelled both jobs at 20:39:25 UTC after 55 minutes from job start.
+The two annotations cite the configured 45-minute execution limit. The
+workflow retained no terminal MSI receipt or executed Windows payload.
 [AMD64 worker stamp](https://github.com/p4kx-org/p4kx/actions/runs/46489459522/artifacts/15417545093) ·
 [AMD64 checkpoint](https://github.com/p4kx-org/p4kx/actions/runs/46489459522/artifacts/15417330167) ·
 [ARM64 Sample entry](https://github.com/p4kx-org/p4kx/actions/runs/46489459522/artifacts/15415548414) ·
