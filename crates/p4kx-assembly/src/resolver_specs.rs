@@ -37,6 +37,13 @@ impl<'f> LoadoutResolver<'f> {
         self.specs.len()
     }
 
+    /// Returns how many Record specs were read one at a time outside parallel prefetch.
+    #[doc(hidden)]
+    #[must_use]
+    pub const fn serial_reads(&self) -> usize {
+        self.serial_reads
+    }
+
     pub(crate) fn spec(&mut self, guid: Guid) -> SpecResult {
         self.entities.forge().record_by_guid(guid).map_or_else(
             || {

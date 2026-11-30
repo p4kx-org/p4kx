@@ -388,15 +388,6 @@ pub(crate) fn read_spec<'f>(
     parse_spec(record, &tree, observation, forge_origin)
 }
 
-impl LoadoutResolver<'_> {
-    /// Returns how many Record specs were read one at a time outside parallel prefetch.
-    #[doc(hidden)]
-    #[must_use]
-    pub const fn serial_reads(&self) -> usize {
-        self.serial_reads
-    }
-}
-
 #[cfg(test)]
 #[path = "resolver_observation_tests.rs"]
 mod tests;
