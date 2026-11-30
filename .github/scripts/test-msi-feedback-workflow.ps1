@@ -95,7 +95,8 @@ $stages=@(
     'msi-observer-finish-phase.ps1','-Phase launch',"@('-Stage','StartFinish')",
     "Read-P4kxDetachedReceipt `$launchPath",'$launchDigest = Get-P4kxDetachedReceiptDigest $launchPath',
     'ConvertFrom-P4kxMsiBudgetTimestamp $launch.collection_cutoff_utc',
-    '"launch_digest=$launchDigest" >> $env:GITHUB_OUTPUT','-Phase sample','Write-P4kxMsiFinishStamp $stamps 5 sample error',
+    '"launch_digest=$launchDigest" >> $env:GITHUB_OUTPUT','Write-P4kxMsiFinishStamp $stamps 3 binding return',
+    'Write-P4kxMsiFinishStamp $stamps 6 wait enter',
     'Native MSI Finish outer Wait::state=enter completion=unproven','Invoke-P4kxMsiBoundFinishWait -Directory $observer -CollectionCutoffUtc $cutoff -LaunchDigest $launchDigest',
     '$waitOutcome = ''return''','state=unwind outcome=$waitOutcome completion=unproven',
     '-Phase collect',"@('-Stage','CollectFinish')", "@('-LaunchDigest',`$launchDigest)"
@@ -107,11 +108,9 @@ foreach ($stage in $stages) {
     $offset=$next
 }
 Assert-FeedbackWorkflow ($finishBody.Contains('. .github/scripts/msi-observer-finish-watchdog.ps1') -and
-    $finishBody.Contains('observe-msi-finish-launch.ps1') -and
-    $finishBody.Contains("'-CollectionCutoffUtc',`$cutoff,'-LaunchDigest',`$launchDigest") -and
     $finishBody -cnotmatch 'Invoke-P4kxMsiHostedFinishWait|Invoke-P4kxMsiHostedFinishWatchdog|-MonitorPid|-Stage WaitFinish|check-msi\.ps1' -and
-    [regex]::Matches($finishBody,'\bcatch\b').Count -eq 1 -and
-    [regex]::Matches($finishBody,'\bfinally\b').Count -eq 1) 'Native Wait and strict CollectFinish must use the original bound receipts; only the live observation is optional.'
+    $finishBody -cnotmatch 'observe-msi-finish-launch\.ps1|-Phase sample|\$stamps [45] sample|\bcatch\b' -and
+    [regex]::Matches($finishBody,'\bfinally\b').Count -eq 1) 'The original bound Wait and strict CollectFinish must run without a synchronous Sample or suppressed failure.'
 $relay=Get-FeedbackWorkflowStep $verify 'Start the independent Finish evidence relay'
 Assert-FeedbackWorkflow ($relay.Contains('uses: ./.github/actions/msi-finish-relay') -and
     $relay.Contains("steps.msi-launch.outcome == 'success'") -and
@@ -183,23 +182,18 @@ Assert-FeedbackWorkflow ($observerFinish.Contains('id: msi-finish') -and
 Assert-FeedbackWorkflow ($finalUpload.Contains('actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9') -and
     -not ($finalUpload -match '(?m)^        (run|env):')) 'Terminal original evidence must use the pinned upload action.'
 $finalPaths=@([regex]::Matches($finalUpload,$uploadPathPattern) | ForEach-Object { $_.Groups[1].Value })
-$expectedLivePaths=@(
-    'post-launch.json','checkpoint.json','phase-journal.jsonl','original-diagnostic-inputs.json',
-    'finish-result.json','finish-wait-result.json'
-) | ForEach-Object { '${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/checkpoints/04/' + $_ }
-$expectedFinalPaths=$expectedLivePaths + @(
+$expectedFinalPaths=@(
     '${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/checkpoints/09/*',
     '${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/snapshots/09/*',
     '${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/finish-supervision/*',
     '${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/observer-result.json'
 )
-Assert-FeedbackWorkflow ([string]::Join([char]10,$finalPaths) -ceq [string]::Join([char]10,$expectedFinalPaths)) 'Final compact proof must contain exactly the allowlisted live checkpoint, original terminal checkpoint, bounded Finish progress and observer verdict.'
+Assert-FeedbackWorkflow ([string]::Join([char]10,$finalPaths) -ceq [string]::Join([char]10,$expectedFinalPaths)) 'Final compact proof must contain exactly the original terminal checkpoint, bounded Finish progress and observer verdict.'
 $observerPrefix='${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/'
-$launchReceipt=$observerPrefix + 'finish-supervision/launch.json'
-$launchIsIncluded=@($finalPaths | Where-Object { $launchReceipt -clike $_ })
-Assert-FeedbackWorkflow ($launchIsIncluded.Count -eq 1 -and
-    $finalPaths -ccontains ($observerPrefix + 'checkpoints/04/post-launch.json') -and
-    $finalPaths -ccontains ($observerPrefix + 'checkpoints/04/checkpoint.json')) 'Final evidence must retain the original launch binding and both local checkpoint receipts.'
+foreach ($receipt in 'finish-supervision/launch.json','checkpoints/09/checkpoint.json','snapshots/09/caller-result.json') {
+    $included=@($finalPaths | Where-Object { ($observerPrefix + $receipt) -clike $_ })
+    Assert-FeedbackWorkflow ($included.Count -eq 1) "Final evidence must retain the original $receipt exactly once."
+}
 $localStages=@($installer,$firstCheckpoint,$passive,$install,$preFinishUpload,$observerFinish,$finalUpload)
 $positions=@($localStages | ForEach-Object { $verify.IndexOf($_,[StringComparison]::Ordinal) })
 for ($index=1; $index -lt $positions.Count; $index++) {

@@ -223,24 +223,15 @@ supervisor starts. The upload has a one-minute limit inside the existing job
 budget. Release acceptance still requires the original terminal result and
 native runtime checks.
 
-After launching the original Finish supervisor, the Windows consumer takes one
-read-only checkpoint on the runner. The one-minute capture binds the original
-request, launch, bounded phase journal and live process identities. It also
-records any observed receipt hashes and allowlisted runner image values.
-Before Wait, the one-minute Finish launch upload preserves the launch receipt
-and the available sequence 04 observation and checkpoint receipts. The archived
-checkpoint lets readers verify the observation's recorded digest. If the
-observation fails and the runner reaches the upload, the launch receipt is enough
-to publish it. A runner interruption before the upload can leave only the earlier
-phase evidence. The final lifecycle artifact includes the six allowlisted
-checkpoint paths and the original terminal evidence.
+The hosted Finish step binds the original supervisor launch before waiting for
+its receipt. The independent relay preserves bound phase transitions as they
+arrive. The final lifecycle artifact includes the original launch binding,
+terminal checkpoint, Finish caller receipt and observer verdict.
 
-The native AMD64 checkpoint passively follows the current product uninstall
-after the historical upgrade for up to 15 seconds within the original observer
-allowance. The archived bound journal distinguishes `msiexec/wait` and its
-outer `lifecycle/historical-uninstall` phase. Either can show a begin, an end,
-an error or no observation. Wait and CollectFinish retain the original
-deadline and release acceptance requirements.
+The separate diagnostic sample can capture the live launch binding, bounded
+journal, process identities, observed receipt hashes and runner image values.
+On AMD64 it can follow the historical uninstall for up to 15 seconds and
+record its transaction and client wait. Its observations describe progress.
 
 The hosted Wait shell emits an entry notice before calling the canonical
 receipt check. Its unwind notice reports whether the check returned or raised
@@ -1226,10 +1217,10 @@ requires the original Finish receipt and collection evidence.
 ### Finish collection in one Actions step
 
 The native MSI worker keeps its original admission and absolute deadline.
-The Finish step launches the supervisor, takes its optional observation,
-waits for the original supervisor receipt, and collects the original
-lifecycle result. Launch, observation, waiting, and collection each use an
-owned PowerShell caller. The deadline for the receipt applies to the Wait
+The Finish step launches the supervisor, waits for the original supervisor
+receipt, and collects the original lifecycle result. Launch, waiting, and
+collection each use an owned PowerShell caller. Diagnostic fixtures exercise
+the live sample separately. The deadline for the receipt applies to the Wait
 caller, including its source binding, receipt polling, hashing and writes.
 Wait must verify the original launch digest and exit successfully by that
 deadline. Separate log files keep inherited output handles out of the
@@ -1240,10 +1231,12 @@ An optional relay starts before the combined Finish step. It publishes a
 separate small JSON artifact for each observed phase transition, named
 `windows-msi-finish-relay-{run}-{attempt}-{target}-{sequence}.json`.
 Each stamp binds the original request and uses the verified supervisor launch
-digest once it is available. The relay submits fixed individual files, expires
-at the existing diagnostic deadline or collection allowance, and can publish
-later valid stamps even when an earlier upload fails. The installer step
-commits each local stamp atomically and proceeds without waiting for uploads.
+digest once it is available. The native Finish step emits sequences 1–3 and
+6–9. The relay accepts Sample stamps at sequences 4 and 5. It submits fixed
+individual files and expires at the existing diagnostic deadline or collection
+allowance. A failed upload leaves later stamps eligible for transfer. The
+installer step commits each local stamp atomically and proceeds without waiting
+for uploads.
 The last retained stamp gives a lower bound on progress. Native execution
 and package admission still require the original terminal receipts.
 

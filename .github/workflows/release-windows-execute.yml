@@ -240,7 +240,6 @@ jobs:
           . .github/scripts/msi-observer-finish-stamps.ps1
           $observer = Join-Path $env:P4KX_PACKAGE_TASK 'installer-check/observer'
           $observerEntry = Join-Path (Get-Location).ProviderPath '.github/scripts/invoke-msi-observer.ps1'
-          $sampleEntry = Join-Path (Get-Location).ProviderPath '.github/scripts/observe-msi-finish-launch.ps1'
           $directory = @('-Directory', ('"' + $observer + '"'))
           $stamps = Open-P4kxMsiFinishStamps $observer
           Write-P4kxMsiFinishStamp $stamps 1 launch enter
@@ -259,14 +258,6 @@ jobs:
           }
           Write-P4kxMsiFinishStamp $stamps 3 binding return
           Write-Host '::notice title=Native MSI Finish outer Binding::state=returned completion=unproven'
-          Write-P4kxMsiFinishStamp $stamps 4 sample enter
-          try {
-            Invoke-P4kxMsiFinishPhase -Directory $observer -Phase sample -EntryPoint $sampleEntry -Arguments ($directory + @('-CollectionCutoffUtc',$cutoff,'-LaunchDigest',$launchDigest))
-            Write-P4kxMsiFinishStamp $stamps 5 sample return
-          } catch {
-            Write-P4kxMsiFinishStamp $stamps 5 sample error
-            Write-Warning "Could not retain the optional original Finish observation ($($_.Exception.GetType().Name))."
-          }
           $waitOutcome = 'error'
           Write-P4kxMsiFinishStamp $stamps 6 wait enter
           Write-Host '::notice title=Native MSI Finish outer Wait::state=enter completion=unproven'
@@ -290,12 +281,6 @@ jobs:
         with:
           name: windows-msi-observer-${{ github.run_id }}-${{ github.run_attempt }}-${{ env.P4KX_TARGET }}-final
           path: |
-            ${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/checkpoints/04/post-launch.json
-            ${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/checkpoints/04/checkpoint.json
-            ${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/checkpoints/04/phase-journal.jsonl
-            ${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/checkpoints/04/original-diagnostic-inputs.json
-            ${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/checkpoints/04/finish-result.json
-            ${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/checkpoints/04/finish-wait-result.json
             ${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/checkpoints/09/*
             ${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/snapshots/09/*
             ${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/finish-supervision/*
