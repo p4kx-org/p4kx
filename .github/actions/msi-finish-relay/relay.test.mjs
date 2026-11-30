@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { access, mkdir, mkdtemp, readFile, rm, rmdir, stat, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, rm, rmdir, stat, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import process from 'node:process';
 import test from 'node:test';
@@ -89,7 +89,7 @@ async function fixture(context, milliseconds = 5_000) {
     return writeFile(join(inbox, filename), JSON.stringify(stamp(sequence, overrides)));
   }
 
-  return { task, identity, deadline, launchPath, writeStamp, pollMilliseconds: 5 };
+  return { task, identity, deadline, launchPath, preparedAt, requestDigest, writeStamp, pollMilliseconds: 5 };
 }
 
 test('publishes each original phase as a small immutable artifact', async (context) => {
@@ -282,6 +282,144 @@ test('publishes only original bound progress from the owned Wait worker', async 
   assert.equal(receipt.native_completion_unproven, true);
   assert.equal(receipt.mutation_authority, false);
   assert.equal(receipt.launch_sha256, createHash('sha256').update(await readFile(source.launchPath)).digest('hex'));
+});
+
+test('relays the original PowerShell supervisor before the Wait caller enters', async (context) => {
+  const source = await fixture(context, 10_000);
+  await unlink(source.launchPath);
+  const script = join(source.task, 'write-fixture-supervisor-progress.ps1');
+  const writer = fileURLToPath(new URL('../../scripts/msi-observer-progress.ps1', import.meta.url));
+  const detached = fileURLToPath(new URL('../../scripts/msi-detached-control.ps1', import.meta.url));
+  await writeFile(script, [
+    'param($Writer,$Detached,$Launch,$RequestDigest,$Cutoff)',
+    '$ErrorActionPreference = "Stop"',
+    '. $Detached',
+    '. $Writer',
+    '$self = [Diagnostics.Process]::GetCurrentProcess()',
+    'try { $started = $self.StartTime.ToUniversalTime().Ticks } finally { $self.Dispose() }',
+    '$binding = @{Directory=(Split-Path -Parent $Launch);RequestDigest=$RequestDigest;SupervisorStartedUtcTicks=$started;FileOnly=$true}',
+    'Write-P4kxMsiObserverProgress finishSupervisorBinding begin @binding',
+    'if ([IO.File]::Exists($Launch)) { throw "The binding marker did not precede the launch receipt." }',
+    'Write-P4kxDetachedReceipt $Launch @{schema=1;role="native-msi-finish-supervisor-launch";request_sha256=$RequestDigest;',
+    '    supervisor_pid=$PID;supervisor_started_utc_ticks=$started;collection_cutoff_utc=$Cutoff;mutation_authority=$false}',
+    'Write-P4kxMsiObserverProgress finishSupervisorBinding end @binding',
+    'Write-P4kxMsiObserverProgress finishSupervisorCaller begin @binding',
+    'Write-P4kxMsiObserverProgress finishSupervisorCaller end @binding',
+    'Write-P4kxMsiObserverProgress finishSupervisorReceipt begin @binding',
+    'Write-P4kxMsiObserverProgress finishSupervisorReceipt end @binding',
+  ].join('\n'));
+  await execFileAsync('pwsh', [
+    '-NoProfile', '-NonInteractive', '-File', script, writer, detached, source.launchPath,
+    source.requestDigest, source.deadline,
+  ], {
+    timeout: 5_000,
+    windowsHide: true,
+    env: {
+      ...process.env,
+      GITHUB_SHA: source.identity.revision,
+      GITHUB_RUN_ID: source.identity.run,
+      GITHUB_RUN_ATTEMPT: source.identity.attempt,
+      P4KX_TARGET: source.identity.target,
+    },
+  });
+  const launchDigest = createHash('sha256').update(await readFile(source.launchPath)).digest('hex');
+  await source.writeStamp(9, { launch_sha256: launchDigest });
+  const progress = new Map();
+  const results = await relayFinishStamps({
+    ...source,
+    upload: async (name, paths) => {
+      if (name.includes('-supervisor-')) {
+        const receipt = JSON.parse(await readFile(paths[0], 'utf8'));
+        progress.set(`${receipt.stage}-${receipt.status}`, receipt);
+      }
+    },
+  });
+  assert.equal(results.length, 7);
+  assert.equal(progress.size, 6);
+  assert.ok(results.every((result) => result.uploaded));
+  for (const [phase, receipt] of progress) {
+    const original = JSON.parse(await readFile(join(dirname(source.launchPath), `${phase}.json`), 'utf8'));
+    assert.equal(typeof original.supervisor_started_utc_ticks, 'string');
+    assert.deepEqual(receipt, { ...original, launch_sha256: launchDigest });
+    assert.equal(receipt.completed_success, false);
+    assert.equal(receipt.native_completion_unproven, true);
+    assert.equal(receipt.mutation_authority, false);
+  }
+  assert.equal(progress.get('finishSupervisorBinding-begin').request_sha256, source.requestDigest);
+});
+
+test('rejects stale and foreign supervisor phases without affecting Wait validation', async (context) => {
+  const source = await fixture(context);
+  const launch = JSON.parse(await readFile(source.launchPath, 'utf8'));
+  const started = 621355968000000000n + BigInt(source.preparedAt.getTime()) * 10_000n + 10n;
+  const launchBytes = JSON.stringify({
+    ...launch,
+    supervisor_pid: 123,
+    supervisor_started_utc_ticks: JSON.rawJSON(started.toString()),
+  });
+  await writeFile(source.launchPath, launchBytes);
+  const launchDigest = createHash('sha256').update(launchBytes).digest('hex');
+  const observed = source.preparedAt.toISOString().replace('Z', '0010Z');
+  const progress = {
+    ...identity,
+    schema: 1,
+    role: 'native-msi-observer-progress',
+    request_sha256: source.requestDigest,
+    observed_utc: observed,
+    binding_unproven: true,
+    completed_success: false,
+    native_completion_unproven: true,
+    mutation_authority: false,
+  };
+  const phases = [
+    ['finishSupervisorBinding', 'begin', {}],
+    ['finishSupervisorBinding', 'end', { observed_utc: observed.replace('0010Z', '0009Z') }],
+    ['finishSupervisorCaller', 'begin', { supervisor_pid: 124 }],
+    ['finishSupervisorCaller', 'end', { supervisor_started_utc_ticks: (started + 1n).toString() }],
+    ['finishSupervisorReceipt', 'begin', { request_sha256: 'b'.repeat(64) }],
+    ['finishSupervisorReceipt', 'end', { mutation_authority: true }],
+  ];
+  for (const [stage, status, overrides] of phases) {
+    await writeFile(join(dirname(source.launchPath), `${stage}-${status}.json`), JSON.stringify({
+      ...progress, stage, status, supervisor_pid: 123, supervisor_started_utc_ticks: started.toString(),
+      ...overrides,
+    }));
+  }
+  await source.writeStamp(6, { launch_sha256: launchDigest, at_utc: observed });
+  await writeFile(join(dirname(source.launchPath), 'finishWaitBinding-begin.json'), JSON.stringify({
+    ...progress, stage: 'finishWaitBinding', status: 'begin', launch_sha256: launchDigest,
+  }));
+  await source.writeStamp(9, { launch_sha256: launchDigest });
+  const results = await relayFinishStamps({ ...source, upload: async () => {} });
+  assert.deepEqual(results, [
+    { sequence: 6, uploaded: true },
+    { sequence: 9, uploaded: true },
+    { stage: 'finishSupervisorBinding', status: 'begin', uploaded: true },
+    { stage: 'finishWaitBinding', status: 'begin', uploaded: true },
+  ]);
+});
+
+test('supervisor progress needs a launch with an exact native process identity', async (context) => {
+  const source = await fixture(context, 5_000);
+  const binding = {
+    ...identity,
+    schema: 1,
+    role: 'native-msi-observer-progress',
+    request_sha256: source.requestDigest,
+    supervisor_pid: 123,
+    supervisor_started_utc_ticks: '639317420000000000',
+    stage: 'finishSupervisorBinding',
+    status: 'begin',
+    observed_utc: source.preparedAt.toISOString(),
+    binding_unproven: true,
+    completed_success: false,
+    native_completion_unproven: true,
+    mutation_authority: false,
+  };
+  await writeFile(join(dirname(source.launchPath), 'finishSupervisorBinding-begin.json'), JSON.stringify(binding));
+  await source.writeStamp(9);
+  const results = await relayFinishStamps({ ...source, upload: async () => {} });
+  assert.deepEqual(results, [{ sequence: 9, uploaded: true }]);
 });
 
 test('the detached relay continues after its launcher returns', async (context) => {

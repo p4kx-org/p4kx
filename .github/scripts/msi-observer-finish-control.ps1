@@ -42,7 +42,7 @@ function Start-P4kxMsiFinishSupervision([string]$Directory) {
     New-Item -ItemType Directory -Path $context.directory | Out-Null
     Write-P4kxMsiObserverProgress finishLaunchBinding end -RequestDigest $context.digest
     Write-P4kxMsiObserverProgress finishLaunchProcess begin -RequestDigest $context.digest
-    $process = Start-P4kxMsiFinishProcess $context 'msi-observer-finish-supervisor.ps1' '' @()
+    $process = Start-P4kxMsiFinishProcess $context 'msi-observer-finish-supervisor.ps1' '' @('-ExpectedRequestDigest',$context.digest)
     try {
         Write-P4kxMsiObserverProgress finishLaunchProcess end -RequestDigest $context.digest
         Write-P4kxMsiObserverProgress finishLaunchReceipt begin -RequestDigest $context.digest

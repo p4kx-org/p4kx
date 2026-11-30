@@ -17,6 +17,7 @@ function Write-P4kxMsiObserverProgress {
         [string]$Directory,
         [string]$RequestDigest,
         [ValidatePattern('\A[0-9a-f]{64}\z')][string]$LaunchDigest,
+        [long]$SupervisorStartedUtcTicks,
         [ValidateRange(4,5)][int]$Sequence,
         [switch]$FileOnly
     )
@@ -26,6 +27,13 @@ function Write-P4kxMsiObserverProgress {
         completed_success=$false;native_completion_unproven=$true;mutation_authority=$false}
     if ($PSBoundParameters.ContainsKey('Sequence')) { $receipt.sequence=$Sequence }
     if ($PSBoundParameters.ContainsKey('LaunchDigest')) { $receipt.launch_sha256=$LaunchDigest }
+    if ($PSBoundParameters.ContainsKey('SupervisorStartedUtcTicks')) {
+        if (-not $Stage.StartsWith('finishSupervisor',[StringComparison]::Ordinal) -or $SupervisorStartedUtcTicks -le 0) {
+            throw 'Finish supervisor progress requires an original process start.'
+        }
+        $receipt.supervisor_pid = $PID
+        $receipt.supervisor_started_utc_ticks = $SupervisorStartedUtcTicks.ToString([Globalization.CultureInfo]::InvariantCulture)
+    }
     if (-not [string]::IsNullOrEmpty($Directory)) {
         Write-P4kxDetachedReceipt (Join-Path $Directory ($Stage+'-'+$Status+'.json')) $receipt
     }

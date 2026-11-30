@@ -68,7 +68,7 @@ function Assert-P4kxFinishSupervisorNegativeReceipt([string]$Root) {
         $fixtureCaller.ExitCode = [int]$case.exit
         $failDigest = $case.name -ceq 'digest'
         $failure = $null
-        try { & $entry -Directory $path }
+        try { & $entry -Directory $path -ExpectedRequestDigest $fixtureContext.digest }
         catch { $failure = $_.Exception.Message }
         Assert-P4kxWaitProgress ($null -ne $failure -and $failure.Contains($case.reason) -and $fixtureCaller.Disposed) "Supervisor did not propagate the $($case.name) fixture failure and dispose the owned caller."
 
@@ -80,6 +80,7 @@ function Assert-P4kxFinishSupervisorNegativeReceipt([string]$Root) {
             $case.exit -eq $result.caller_exit_code -and $result.timed_out -eq ($null -eq $case.exit) -and
             $null -eq $result.caller_result_sha256 -and $result.mutation_authority -eq $false) 'Supervisor did not persist the bound negative result and the actual exit observation.'
 
+        Assert-P4kxSupervisorProgress $supervision $result
         $failDigest = $false
         Write-P4kxDetachedReceipt (Join-Path $supervision 'launch.json') @{
             schema=1;role='native-msi-finish-supervisor-launch';request_sha256=$fixtureContext.digest
@@ -99,6 +100,20 @@ function Assert-P4kxFinishSupervisorNegativeReceipt([string]$Root) {
     }
     'PASS: supervisor failures preserve bound negative results and cannot satisfy the native Finish collector.'
 }
+function Assert-P4kxSupervisorProgress([string]$Directory, $Result) {
+    foreach ($stage in @('finishSupervisorBinding','finishSupervisorCaller','finishSupervisorReceipt')) {
+        foreach ($status in @('begin','end')) {
+            $marker = Read-P4kxDetachedReceipt (Join-Path $Directory "$stage-$status.json")
+            Assert-P4kxWaitProgress ($marker.stage -ceq $stage -and $marker.status -ceq $status -and
+                $marker.role -ceq 'native-msi-observer-progress' -and $marker.request_sha256 -ceq $Result.request_sha256 -and
+                $marker.supervisor_pid -eq $Result.supervisor_pid -and $marker.supervisor_started_utc_ticks -is [string] -and
+                $marker.supervisor_started_utc_ticks -ceq $Result.supervisor_started_utc_ticks.ToString([Globalization.CultureInfo]::InvariantCulture) -and
+                $marker.completed_success -eq $false -and $marker.native_completion_unproven -eq $true -and
+                $marker.mutation_authority -eq $false) "The supervisor marker $stage/$status does not retain its exact process and request."
+        }
+    }
+}
+
 function Assert-P4kxFinishWaitSetupBudget([string]$Root) {
     $realFactory = ${function:New-P4kxPackageProcess}
     $factory = @{resume_utc=$null;returned_utc=$null}

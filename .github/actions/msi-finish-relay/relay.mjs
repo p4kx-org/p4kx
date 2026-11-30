@@ -24,14 +24,24 @@ const STEPS = [
   ['collect', ['enter']],
   ['collect', ['return']],
 ];
-const WORKER_FIELDS = [
-  'schema', 'role', ...IDENTITY_FIELDS, 'request_sha256', 'launch_sha256',
+const PROGRESS_IDENTITY_FIELDS = ['schema', 'role', ...IDENTITY_FIELDS, 'request_sha256'];
+const PROGRESS_PHASE_FIELDS = [
   'stage', 'status', 'observed_utc', 'binding_unproven', 'completed_success',
   'native_completion_unproven', 'mutation_authority',
 ];
-const WORKER_PHASES = [
-  'finishWaitBinding', 'finishWaitPoll', 'finishWaitDigest', 'finishWaitReceipt',
-].flatMap((stage) => ['begin', 'end'].map((status) => ({ stage, status })));
+const WAIT_PROGRESS = {
+  prefix: 'worker',
+  fields: [...PROGRESS_IDENTITY_FIELDS, 'launch_sha256', ...PROGRESS_PHASE_FIELDS],
+  phases: progressPhases(['finishWaitBinding', 'finishWaitPoll', 'finishWaitDigest', 'finishWaitReceipt']),
+};
+const SUPERVISOR_FIELDS = [
+  ...PROGRESS_IDENTITY_FIELDS, 'supervisor_pid', 'supervisor_started_utc_ticks', ...PROGRESS_PHASE_FIELDS,
+];
+const SUPERVISOR_PROGRESS = {
+  prefix: 'supervisor',
+  fields: [...SUPERVISOR_FIELDS, 'launch_sha256'],
+  phases: progressPhases(['finishSupervisorBinding', 'finishSupervisorCaller', 'finishSupervisorReceipt']),
+};
 const WAIT_ENTER_SEQUENCE = 6;
 const WAIT_EXIT_SEQUENCE = 7;
 const RETRYABLE_READ_ERRORS = new Set(['EACCES', 'EPERM', 'EBUSY']);
@@ -43,7 +53,13 @@ const POLL_MILLISECONDS = 250;
 const ARTIFACT_OPTIONS = { retentionDays: 1, skipArchive: true };
 const SHA256 = /^[0-9a-f]{64}$/u;
 const DECIMAL_ID = /^[1-9][0-9]*$/u;
-const UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,7})?(?:Z|\+00:00)$/u;
+const UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.(\d{1,7}))?(?:Z|\+00:00)$/u;
+const UNIX_EPOCH_TICKS = 621355968000000000n;
+const TICKS_PER_MILLISECOND = 10_000n;
+
+function progressPhases(stages) {
+  return stages.flatMap((stage) => ['begin', 'end'].map((status) => ({ stage, status })));
+}
 
 function utcMilliseconds(text) {
   if (typeof text !== 'string' || !UTC.test(text)) return NaN;
@@ -74,7 +90,7 @@ function environmentOptions() {
   return { task: env.P4KX_PACKAGE_TASK, identity, deadline: env.P4KX_MSI_DIAGNOSTIC_DEADLINE_UTC };
 }
 
-async function receipt(path, maximum) {
+async function receipt(path, maximum, reviver) {
   let file;
   try {
     file = await open(path, 'r');
@@ -86,7 +102,7 @@ async function receipt(path, maximum) {
     const { bytesRead } = await file.read(buffer, 0, buffer.length, 0);
     if (bytesRead !== size) return null;
     const bytes = buffer.subarray(0, bytesRead);
-    const parsed = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    const parsed = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes), reviver);
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
     return { parsed, digest: createHash('sha256').update(bytes).digest('hex') };
   } catch (error) {
@@ -114,6 +130,7 @@ async function originalLaunch(observer, request, end) {
   const original = await receipt(
     join(observer, 'finish-supervision', 'launch.json'),
     MAX_RECEIPT_BYTES,
+    readSupervisorTicks,
   );
   if (!original) return null;
   const { parsed, digest } = original;
@@ -121,7 +138,25 @@ async function originalLaunch(observer, request, end) {
   if (parsed.schema !== 1 || parsed.role !== 'native-msi-finish-supervisor-launch' ||
       parsed.request_sha256 !== request.digest || parsed.mutation_authority !== false ||
       !Number.isFinite(cutoff) || cutoff > end) return null;
-  return { cutoff, digest, text: parsed.collection_cutoff_utc };
+  return { cutoff, digest, text: parsed.collection_cutoff_utc, supervisor: supervisorIdentity(parsed, request, cutoff) };
+}
+
+function readSupervisorTicks(key, value, context) {
+  if (key === 'supervisor_started_utc_ticks' && typeof value === 'number' &&
+      /^[1-9]\d{0,18}$/u.test(context.source)) return BigInt(context.source);
+  return value;
+}
+
+function ticksAtMilliseconds(milliseconds) {
+  return UNIX_EPOCH_TICKS + BigInt(milliseconds) * TICKS_PER_MILLISECOND;
+}
+
+function supervisorIdentity(launch, request, cutoff) {
+  const { supervisor_pid: pid, supervisor_started_utc_ticks: started } = launch;
+  if (!Number.isInteger(pid) || pid <= 0 || pid > 0xffffffff ||
+      typeof started !== 'bigint' || started < ticksAtMilliseconds(request.prepared) ||
+      started >= ticksAtMilliseconds(cutoff) || started >= ticksAtMilliseconds(Date.now() + 1)) return null;
+  return { pid, started };
 }
 
 function isStamp(value, sequence, identity, request, launch, end) {
@@ -154,24 +189,43 @@ function uploadOutcome(pending, identity) {
   );
 }
 
-function isWorkerProgress(value, phase, identity, request, launch, waitEntered, end) {
-  const time = utcMilliseconds(value.observed_utc);
-  return Object.keys(value).length === WORKER_FIELDS.length &&
-    WORKER_FIELDS.every((field) => Object.hasOwn(value, field)) &&
+function isProgress(value, fields, phase, identity, request) {
+  return Object.keys(value).length === fields.length &&
+    fields.every((field) => Object.hasOwn(value, field)) &&
     value.schema === 1 && value.role === 'native-msi-observer-progress' &&
     hasIdentity(value, identity) && value.request_sha256 === request.digest &&
-    value.launch_sha256 === launch.digest && value.stage === phase.stage &&
-    value.status === phase.status && Number.isFinite(time) &&
-    time >= waitEntered && time <= end && time <= Date.now() &&
+    value.stage === phase.stage && value.status === phase.status &&
     value.binding_unproven === true && value.completed_success === false &&
     value.native_completion_unproven === true && value.mutation_authority === false;
 }
 
-async function queueWorkerUploads({
-  observer, output, identity, request, launch, waitEntered, waitExited, end, sent, readFailures, upload,
-}) {
+function admitWaitProgress(value, phase, identity, request, launch, waitEntered, end) {
+  const time = utcMilliseconds(value.observed_utc);
+  if (!isProgress(value, WAIT_PROGRESS.fields, phase, identity, request) ||
+      value.launch_sha256 !== launch.digest || !Number.isFinite(time) ||
+      time < waitEntered || time > end || time > Date.now()) return null;
+  return value;
+}
+
+function admitSupervisorProgress(value, phase, identity, request, launch, end) {
+  const time = utcMilliseconds(value.observed_utc);
+  if (!isProgress(value, SUPERVISOR_FIELDS, phase, identity, request) ||
+      !Number.isFinite(time) || time > end || time > Date.now()) return null;
+  const { pid, started } = launch.supervisor;
+  const fraction = UTC.exec(value.observed_utc)[1] ?? '';
+  const observedTicks = ticksAtMilliseconds(time) + BigInt(fraction.padEnd(7, '0').slice(3));
+  if (value.supervisor_pid !== pid || value.supervisor_started_utc_ticks !== started.toString() ||
+      observedTicks < started) return null;
+  return { ...value, launch_sha256: launch.digest };
+}
+
+async function queueProgressUploads(
+  { observer, output, end, sent, readFailures, upload },
+  { prefix, fields, phases },
+  admit,
+) {
   const pending = [];
-  for (const phase of WORKER_PHASES) {
+  for (const phase of phases) {
     if (Date.now() >= end) break;
     const filename = phase.stage + '-' + phase.status + '.json';
     if (sent.has(filename)) continue;
@@ -184,12 +238,12 @@ async function queueWorkerUploads({
       readFailures.set(filename, { ...phase, uploaded: false, readError: error.code });
       continue;
     }
-    if (Date.now() >= end || !incoming ||
-        !isWorkerProgress(incoming.parsed, phase, identity, request, launch,
-          waitEntered, Math.min(waitExited, end))) continue;
+    if (Date.now() >= end || !incoming) continue;
+    const progress = admit(incoming.parsed, phase);
+    if (!progress) continue;
     sent.add(filename);
-    const name = 'worker-' + filename;
-    pending.push(uploadOutcome(publish(incoming.parsed, WORKER_FIELDS, output, name, upload), phase));
+    const name = prefix + '-' + filename;
+    pending.push(uploadOutcome(publish(progress, fields, output, name, upload), phase));
   }
   return pending;
 }
@@ -233,10 +287,15 @@ export async function relayFinishStamps({
           { sequence },
         ));
       }
+      const progressQueue = { observer, output, end, sent, readFailures, upload };
+      if (launch?.supervisor) {
+        uploads.push(...await queueProgressUploads(progressQueue, SUPERVISOR_PROGRESS,
+          (stamp, phase) => admitSupervisorProgress(stamp, phase, identity, request, launch, end)));
+      }
       if (launch && Number.isFinite(waitEntered)) {
-        uploads.push(...await queueWorkerUploads({
-          observer, output, identity, request, launch, waitEntered, waitExited, end, sent, readFailures, upload,
-        }));
+        uploads.push(...await queueProgressUploads(progressQueue, WAIT_PROGRESS,
+          (stamp, phase) => admitWaitProgress(stamp, phase, identity, request, launch,
+            waitEntered, Math.min(waitExited, end))));
       }
       if (sent.has(STEPS.length) && readFailures.size === 0) break;
     }

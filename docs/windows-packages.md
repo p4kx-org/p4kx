@@ -1246,6 +1246,12 @@ Each has a fixed phase and status, follows the original outer Wait entry,
 and is tied to the same request and launch digests. The worker observations
 describe progress with native completion still unproven.
 
+The relay also sends the six Finish supervisor boundaries for binding, its owned
+caller and terminal receipt writing. Before publishing, it matches the original
+request, process ID and exact process start time against the admitted launch
+receipt and attaches that receipt digest. This preserves bound phases recorded
+before the Wait caller starts.
+
 Both native Windows detached controls in Release run 46471120720 passed the
 seven relay tests. An isolated TLS fixture also exercised the pinned artifact
 client's create, direct upload and finalize operations for both target labels.
@@ -1341,3 +1347,24 @@ The combined Finish step was still marked active and the next step had not
 started. The raw log returned HTTP 404. The original final receipt and
 executed package payload were absent. The exact blocked subphase is unknown.
 [Cancelled AMD64 job](https://github.com/p4kx-org/p4kx/actions/runs/46449576582/job/141992797512)
+
+### Bound worker observations on d35bd1589
+
+Release run 46489459522 exercised merge
+`19f1206aa1d09089fd467f9d8c536a834cb1d6cd`. Both native package producers
+passed. The validated AMD64 relay reached the bound worker's
+`finishWaitPoll.begin` at 19:48:03.647 UTC. Its pre-Finish journal captured
+the previous-version MSI client wait. The ARM64 relay retained outer
+`Sample.enter`. Its original pre-Finish journal had already reached the
+installed runtime inventory.
+
+The collection cutoffs were 20:00:34.057 UTC on AMD64 and 20:00:37.160 UTC
+on ARM64. At 20:02:53 UTC GitHub still reported both Finish steps active
+and had retained no later relay stamp or terminal MSI result. The AMD64
+sample establishes entry into receipt polling. The ARM64 sample establishes
+entry into the optional observation. Neither establishes the final native
+installer outcome or the operation responsible for the delay.
+[AMD64 worker stamp](https://github.com/p4kx-org/p4kx/actions/runs/46489459522/artifacts/15417545093) ·
+[AMD64 checkpoint](https://github.com/p4kx-org/p4kx/actions/runs/46489459522/artifacts/15417330167) ·
+[ARM64 Sample entry](https://github.com/p4kx-org/p4kx/actions/runs/46489459522/artifacts/15415548414) ·
+[ARM64 checkpoint](https://github.com/p4kx-org/p4kx/actions/runs/46489459522/artifacts/15415002714)
