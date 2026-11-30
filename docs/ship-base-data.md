@@ -53,11 +53,17 @@ evidence covers `/guid`, `/className`, `/recordPath`, `/recordIndex`, `/vehicleK
 `AttachDef.Size` input. Each grid capacity retains the installed mount choice, the storage selector
 and the capacity operands of its own InventoryContainer. Unobserved mount ancestry or capacity
 operands leave the contributor set incomplete.
+Default Loadout origins retain the actual ordered source name operands at `/loadout/{index}/port`.
+Available ancestor port names and selected attachment targets also contribute as selectors to the
+GUID and class name. A resolved name retains the selected Record header. A failed target lookup
+retains available selectors for its null result, including any observed XML Include chain. An
+emitted `dockedVehicle` retains the selected Entity's `AttachDef.Type` input. Unobserved precedence
+decisions leave these contributor sets incomplete.
 Each entry has `containsEncryptedSource`, `sourceSetComplete` and exact `sourceUsesRefs`.
 The new `playability` cell carries its own state and origin. `vehicleKindState` distinguishes
 a proved omission from unavailable original evidence while `vehicleKind` keeps its nullable
-string representation. Detailed thresholds, cargo dimensions/cells and Loadout port
-fields still carry the descriptive sources documented below.
+string representation. Detailed thresholds, cargo dimensions/cells and the other Loadout port
+fields carry the descriptive sources documented below.
 
 ## Ship
 

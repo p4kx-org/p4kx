@@ -38,6 +38,8 @@ mod port_attributes;
 mod port_type_attributes;
 #[path = "loadout_ledger/root_index.rs"]
 mod root_index;
+#[path = "loadout_ledger/standalone_placement.rs"]
+mod standalone_placement;
 #[path = "loadout_ledger/typed.rs"]
 mod typed;
 #[path = "loadout_ledger/vehicle_capture.rs"]
@@ -53,6 +55,7 @@ mod vehicle_stage;
 
 pub(super) use attachment_values::AttachmentValues;
 pub(crate) use port_vehicle_sources::{VehiclePortRead, structure_binding};
+pub(crate) use standalone_placement::LoadoutPlacementOrigins;
 pub(crate) use vehicle_result::{ShipAggregateValues, ShipVehicleValues};
 pub(crate) use vehicle_source_absence::{MissingVehicleSource, ShipVehicleField};
 

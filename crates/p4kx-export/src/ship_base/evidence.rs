@@ -8,7 +8,7 @@ use serde::Serialize;
 
 use super::{ShipBase, ShipBaseError, VehicleKind};
 use crate::canonical_record_header::CanonicalRecordHeader;
-use crate::loadout::ledger::ShipAggregateValues;
+use crate::loadout::ledger::{LoadoutPlacementOrigins, ShipAggregateValues};
 use crate::{CatalogError, ExportAccountingError, Playability};
 
 /// Physical identity and observed field evidence of one standalone vehicle.
@@ -68,6 +68,31 @@ impl ShipBaseEvidence {
             playability,
             field_origins,
         })
+    }
+
+    pub(crate) fn retain_loadout_origins(
+        &mut self,
+        entry_count: usize,
+        origins: Vec<LoadoutPlacementOrigins>,
+    ) -> Result<(), ShipBaseError> {
+        if origins.len() != entry_count {
+            return Err(CatalogError::from(ExportAccountingError::ConflictingSourceDatum).into());
+        }
+        for (index, origin) in origins.into_iter().enumerate() {
+            let fields = [
+                ("port", Some(origin.port)),
+                ("guid", Some(origin.guid)),
+                ("className", Some(origin.class_name)),
+                ("dockedVehicle", origin.docked_vehicle),
+            ];
+            for (field, origin) in fields {
+                if let Some(origin) = origin {
+                    let path = FieldPath::parse(&format!("/loadout/{index}/{field}"))?;
+                    self.field_origins.insert(path, origin)?;
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Returns the original physical position within the originating Build.

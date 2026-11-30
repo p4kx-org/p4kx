@@ -11,7 +11,8 @@ use p4kx_export::{BuiltShipBase, Filter, ShipBase, ShipBaseOptions};
 use p4kx_extraction::Archive;
 use p4kx_testkit::{
     ArchiveBuilder, DataForgeBuilder, TestCapacity, TestEntity, TestEntry, TestLoadout,
-    TestLoadoutEntry, TestValue, closed_container_record, entity_schema, open_container_record,
+    TestLoadoutEntry, TestPort, TestValue, closed_container_record, entity_schema,
+    open_container_record,
 };
 
 /// Builds the standard fixture with the public Ship Base API.
@@ -69,6 +70,25 @@ const CONTAINER_CLOSED: u128 = 0x31;
 const NO_CONTAINER_SHIP: u128 = 0x1C;
 const GRID_NO_CONTAINER: u128 = 0x28;
 const UNREADABLE_SIZE_SHIP: u128 = 0x29;
+const LOADOUT_IDENTITY_SHIP: u128 = 0x2A;
+const XML_LOADOUT_IDENTITY_SHIP: u128 = 0x2B;
+const DANGLING_LOADOUT_TARGET: u128 = 0x2C;
+const ROUTE_LOADOUT_SHIP: u128 = 0x2D;
+const ROUTE_LOADOUT_PARENT: u128 = 0x2E;
+
+const IDENTITY_LOADOUT_FILE: &str = "Data/Synthetic/ship-base-identity.xml";
+const IDENTITY_LOADOUT_ITEMS_FILE: &str = "Data/synthetic/ship-base-identity-items.xml";
+const ROUTE_LOADOUT_FILE: &str = "Data/synthetic/ship-base-route.xml";
+pub(crate) const ROUTE_LOADOUT_XML: &str = r#"<Loadout><Items>
+  <Item portName="parent" itemName="ACME_RouteParent"/>
+</Items></Loadout>"#;
+pub(crate) const IDENTITY_LOADOUT_INCLUDE_XML: &str = r#"<Loadout><Loadouts>
+  <Include loadout="synthetic/ship-base-identity-items.xml"/>
+</Loadouts></Loadout>"#;
+pub(crate) const IDENTITY_LOADOUT_XML: &str = r#"<Loadout><Items>
+  <Item portName="mount" itemName="ACME_Gun"/>
+  <Item portName="missing" itemName="NoSuchXmlIdentityClass"/>
+</Items></Loadout>"#;
 
 const SHIPS: &str = "libs/foundry/records/entities/spaceships";
 const GROUND_VEHICLES: &str = "libs/foundry/records/entities/groundvehicles";
@@ -281,8 +301,65 @@ pub(crate) fn write_encrypted_vehicle_archive(dir: &Path) -> Result<PathBuf, Box
 pub(crate) fn write_nested_vehicle_provenance_archive(
     dir: &Path,
 ) -> Result<PathBuf, Box<dyn Error>> {
+    let inner = ArchiveBuilder::v2()
+        .entry(TestEntry::stored(
+            "Data\\Game2.dcb",
+            vehicle_provenance_database().build(),
+        ))
+        .entry(TestEntry::stored(ROUTE_LOADOUT_FILE, ROUTE_LOADOUT_XML.as_bytes()).encrypted())
+        .entry(
+            TestEntry::stored(
+                IDENTITY_LOADOUT_FILE,
+                IDENTITY_LOADOUT_INCLUDE_XML.as_bytes(),
+            )
+            .encrypted(),
+        )
+        .entry(TestEntry::stored(
+            IDENTITY_LOADOUT_ITEMS_FILE,
+            IDENTITY_LOADOUT_XML.as_bytes(),
+        ))
+        .entry(
+            TestEntry::stored(format!("{XML_DIR}ACME_Alpha.xml"), ALPHA_XML.as_bytes()).encrypted(),
+        );
+    let path = dir.join("Data.p4k");
+    ArchiveBuilder::v2()
+        .entry(TestEntry::stored("nested.pak", inner.build()))
+        .write_to(&path)?;
+    Ok(path)
+}
+
+fn vehicle_provenance_database() -> DataForgeBuilder {
     let invalid_component = [(u32::MAX - 1).to_le_bytes(), 0_u32.to_le_bytes()].concat();
-    let database = database()
+    database()
+        .record(
+            ship(LOADOUT_IDENTITY_SHIP, "ACME_LoadoutIdentity")
+                .loadout(TestLoadout::Manual(vec![
+                    TestLoadoutEntry::reference("first", GUN),
+                    TestLoadoutEntry::reference("second", GUN),
+                    TestLoadoutEntry::class("unknown", "NoSuchIdentityClass"),
+                    TestLoadoutEntry::reference("dangling", DANGLING_LOADOUT_TARGET),
+                ]))
+                .port(TestPort::new("factory").default_item(GUN))
+                .record(),
+        )
+        .record(
+            ship(XML_LOADOUT_IDENTITY_SHIP, "ACME_XmlLoadoutIdentity")
+                .loadout(TestLoadout::Xml(IDENTITY_LOADOUT_FILE.to_owned()))
+                .record(),
+        )
+        .record(
+            ship(ROUTE_LOADOUT_SHIP, "ACME_LoadoutRoute")
+                .loadout(TestLoadout::Xml(ROUTE_LOADOUT_FILE.to_owned()))
+                .record(),
+        )
+        .record(
+            item(ROUTE_LOADOUT_PARENT, "ACME_RouteParent")
+                .loadout(TestLoadout::Manual(vec![
+                    TestLoadoutEntry::reference("child", GUN),
+                    TestLoadoutEntry::reference("dock", SNUB),
+                ]))
+                .record(),
+        )
         .record(
             ship(UNREADABLE_SIZE_SHIP, "ACME_UnreadableSize")
                 .component(TestValue::Raw(invalid_component))
@@ -300,15 +377,5 @@ pub(crate) fn write_nested_vehicle_provenance_archive(
             item(GRID_NO_CONTAINER, "ACME_Grid_NoContainer")
                 .attach_type("CargoGrid")
                 .record(),
-        );
-    let inner = ArchiveBuilder::v2()
-        .entry(TestEntry::stored("Data\\Game2.dcb", database.build()))
-        .entry(
-            TestEntry::stored(format!("{XML_DIR}ACME_Alpha.xml"), ALPHA_XML.as_bytes()).encrypted(),
-        );
-    let path = dir.join("Data.p4k");
-    ArchiveBuilder::v2()
-        .entry(TestEntry::stored("nested.pak", inner.build()))
-        .write_to(&path)?;
-    Ok(path)
+        )
 }

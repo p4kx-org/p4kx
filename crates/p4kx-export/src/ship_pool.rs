@@ -6,7 +6,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use p4kx_assembly::{ArchiveFiles, Entities};
 use p4kx_extraction::{Record, RecordTree};
 
-use crate::ship_base::{ShipCargoObservation, ShipRead, ShipReader};
+use crate::loadout::ledger::LoadoutPlacementOrigins;
+use crate::ship_base::{ShipCargoObservation, ShipRead, ShipReader, StandaloneLoadoutCapture};
 use crate::{CatalogFailure, CatalogReadFailure};
 
 #[cfg(test)]
@@ -21,6 +22,7 @@ pub(crate) struct ShipPool<'f> {
     idle: Mutex<Vec<ShipReader<'f>>>,
     observed: Mutex<Vec<ObservedReader<'f>>>,
     single_pass_fleet: bool,
+    standalone_loadout: bool,
 }
 
 struct ObservedReader<'f> {
@@ -32,6 +34,7 @@ pub(crate) struct CatalogRead<'f> {
     pub(crate) read: Result<ShipRead, CatalogReadFailure<'f>>,
     pub(crate) ledger: crate::export_ledger::ExportLedger,
     pub(crate) aggregates: Option<crate::loadout::ledger::ShipAggregateValues>,
+    pub(crate) loadout_origins: Option<Vec<LoadoutPlacementOrigins>>,
 }
 
 impl<'f> ShipPool<'f> {
@@ -42,7 +45,17 @@ impl<'f> ShipPool<'f> {
             idle: Mutex::new(Vec::new()),
             observed: Mutex::new(Vec::new()),
             single_pass_fleet: false,
+            standalone_loadout: false,
         }
+    }
+
+    pub(crate) const fn for_standalone(
+        entities: Arc<Entities<'f>>,
+        files: &'f ArchiveFiles<'f>,
+    ) -> Self {
+        let mut pool = Self::new(entities, files);
+        pool.standalone_loadout = true;
+        pool
     }
 
     pub(crate) const fn for_sdk_fleet(
@@ -111,6 +124,9 @@ impl<'f> ShipPool<'f> {
         observed.capture.begin_vehicle(record, operands)?;
         let mut physics_used = false;
         let mut cargo = ShipCargoObservation::new(&observed.capture);
+        let mut standalone_loadout = self
+            .standalone_loadout
+            .then(|| StandaloneLoadoutCapture::new(&observed.capture));
         let read = observed.reader.read_with_digest_using(
             record,
             tree,
@@ -120,7 +136,11 @@ impl<'f> ShipPool<'f> {
                 operands.physics.value().copied()
             },
             Some(&mut cargo),
+            standalone_loadout.as_mut(),
         );
+        let loadout_origins = standalone_loadout
+            .map(StandaloneLoadoutCapture::finish)
+            .transpose()?;
         let aggregates = observed.capture.finish_vehicle(
             self.files.archive(),
             record,
@@ -134,6 +154,7 @@ impl<'f> ShipPool<'f> {
             read,
             ledger,
             aggregates,
+            loadout_origins,
         })
     }
 }

@@ -4,10 +4,10 @@
 use std::ops::ControlFlow;
 
 use p4kx_assembly::{LoadoutClassSelection, LoadoutXmlClassUse, XmlLoadoutClassSite};
-use p4kx_extraction::{Guid, Record, SourcedValue};
+use p4kx_extraction::{Guid, Record};
 
 use crate::catalog_read::original::{
-    ExampleBodyReceipt, LoadoutClassNameReceipt, LoadoutTargetReceipt,
+    ExampleBodyReceipt, LoadoutClassNameReceipt, LoadoutTargetReceipt, OriginalDatum,
 };
 use crate::health_diagnostic_observation::ExampleObservation;
 use crate::record_observation::RecordObservation;
@@ -92,12 +92,12 @@ impl Capture<'_> {
         Ok(target)
     }
 
-    pub(super) fn unresolved_class_name(
+    pub(super) fn unresolved_class_datum(
         &self,
         selection: &LoadoutClassSelection,
         name: &str,
         xml_use: Option<&LoadoutXmlClassUse>,
-    ) -> Result<SourcedValue<String>, CatalogError> {
+    ) -> Result<OriginalDatum<String>, CatalogError> {
         let input = self
             .input
             .ok_or(ExportAccountingError::UnboundHealthSubject)?;
@@ -112,7 +112,7 @@ impl Capture<'_> {
         if let Some(selected) = selected {
             original.bind_xml(selected)?;
         }
-        Ok(original.retained_name(input)?.into_cell(&self.name_sources))
+        original.retained_name(input)
     }
 
     pub(super) fn class_example(

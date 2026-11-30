@@ -10,6 +10,7 @@
 
 mod cargo;
 mod evidence;
+mod loadout_evidence;
 mod model;
 mod read;
 mod select;
@@ -32,6 +33,7 @@ use crate::{CatalogFailure, CatalogProgress};
 pub(crate) use cargo::Observation as ShipCargoObservation;
 pub use cargo::{ShipCargoMountSource, ShipCargoSource};
 pub use evidence::ShipBaseEvidence;
+pub(crate) use loadout_evidence::StandaloneLoadoutCapture;
 pub(crate) use model::ShipRead;
 pub use model::{
     Cargo, CargoGrid, Hull, HullThreshold, Implementation, LoadoutPort, Mass, MassBasis,

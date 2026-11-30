@@ -16,7 +16,7 @@ use p4kx_export::{Filter, MassBasis, SourceKind, VehicleKind};
 use serde_json::Value;
 use std::error::Error;
 
-type TestResult = Result<(), Box<dyn Error>>;
+type TestResult<T = ()> = Result<T, Box<dyn Error>>;
 
 fn near(left: f64, right: f64) -> bool {
     (left - right).abs() < 1e-6

@@ -47,7 +47,7 @@ pub(crate) fn read<'source>(
     let input = OriginalCatalogInput::new(forge, &origins);
 
     let files = ArchiveFiles::new(archive);
-    let pool = ShipPool::new(Arc::new(Entities::new(forge)), &files);
+    let pool = ShipPool::for_standalone(Arc::new(Entities::new(forge)), &files);
     let reader = Reader {
         input: &input,
         pool: &pool,
@@ -172,7 +172,7 @@ impl<'source> Reader<'_, 'source> {
         let kind = exosuit_kind
             .as_ref()
             .unwrap_or(&aggregates.vehicle.vehicle_kind);
-        let evidence = ShipBaseEvidence::collect(
+        let mut evidence = ShipBaseEvidence::collect(
             &base,
             &inputs.header,
             kind,
@@ -181,6 +181,10 @@ impl<'source> Reader<'_, 'source> {
             &aggregates,
             &self.input.origins().uses,
         )?;
+        let loadout_origins = observed
+            .loadout_origins
+            .ok_or_else(|| CatalogError::from(ExportAccountingError::UnobservedFailure))?;
+        evidence.retain_loadout_origins(base.loadout.len(), loadout_origins)?;
         Ok(Ok((base, evidence)))
     }
 }

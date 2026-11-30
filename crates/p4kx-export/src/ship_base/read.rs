@@ -13,6 +13,7 @@ use p4kx_assembly::{
 use p4kx_extraction::{Record, RecordTree, TreeBuilder};
 
 use super::cargo::{CargoReader, Observation, rounded};
+use super::loadout_evidence::StandaloneLoadoutCapture;
 use super::model::{
     Cargo, Hull, HullThreshold, Implementation, LoadoutPort, Mass, MassBasis, PartialPartValue,
     ShipBase, ShipRead, Source, SourceKind, SourceShare, Sourced, UnreadablePartValue, VehicleKind,
@@ -99,6 +100,7 @@ impl<'f> ShipReader<'f> {
                 number(physics, "Mass")
             },
             None,
+            None,
         )
     }
 
@@ -109,6 +111,7 @@ impl<'f> ShipReader<'f> {
         mut totals_of: impl FnMut(&VehicleImplementation) -> VehicleTotals,
         physics_mass: impl FnOnce() -> Option<f32>,
         cargo_observation: Option<&mut Observation<'_, 'f>>,
+        loadout_capture: Option<&mut StandaloneLoadoutCapture<'_, 'f>>,
     ) -> Result<ShipRead, CatalogReadFailure<'f>> {
         let node = self
             .resolver
@@ -129,6 +132,9 @@ impl<'f> ShipReader<'f> {
         } else {
             node.loadout()
         };
+        if let Some(capture) = loadout_capture {
+            capture.observe(&node, &entries);
+        }
         let digest = vehicle
             .and_then(|vehicle| vehicle.complete_structure_digest().ok())
             .map(Digest::from_bytes);
