@@ -1,5 +1,5 @@
 $ErrorActionPreference='Stop'
-. (Join-Path $PSScriptRoot 'msi-diagnostic-budget.ps1')
+. (Join-Path $PSScriptRoot 'msi-observer-snapshot-caller.ps1')
 
 function Assert-FeedbackBudget([bool]$Condition,[string]$Message) {
     if(-not $Condition){throw $Message}
@@ -16,8 +16,26 @@ foreach($case in @(@{seconds=2100;minutes=12;finishMinutes=13},@{seconds=719;min
     Assert-FeedbackBudget ($budget.minutes -eq $case.minutes -and $budget.computed_at_utc -ceq $now.ToString('o') -and $budget.deadline_utc -ceq $deadline) 'Pinned preparation changed its original deadline, integer cap or floor.'
     Assert-FeedbackBudget ($budget.observer_finish_minutes -eq $case.finishMinutes) 'The hosted observer must reserve one whole minute for cleanup and evidence.'
     Assert-P4kxMsiStepAdmission $deadline ([string]$budget.minutes) $budget.computed_at_utc $now
-    Assert-FeedbackBudgetFailure {Assert-P4kxMsiStepAdmission $deadline ([string]$budget.observer_finish_minutes) $budget.computed_at_utc $now} 'The hosted cleanup reserve extended installer admission.'
+    Assert-FeedbackBudget ($budget.observer_finish_with_collection_minutes -eq ($case.finishMinutes+1)) 'The combined outer allowance must retain exactly one full minute for collection.'
+    foreach ($outerMinutes in @($budget.observer_finish_minutes,$budget.observer_finish_with_collection_minutes)) {
+        Assert-FeedbackBudgetFailure {Assert-P4kxMsiStepAdmission $deadline ([string]$outerMinutes) $budget.computed_at_utc $now} 'An outer Finish allowance extended installer admission.'
+    }
 }
+$edgeDeadline=$now.AddSeconds(61).ToString('o')
+$edgeBudget=New-P4kxMsiStepBudget $edgeDeadline $now
+$observerDeadline=$now.AddMinutes($edgeBudget.minutes)
+$request=@{deadline_utc=$edgeDeadline;observer_deadline_utc=$observerDeadline.ToString('o');prepared_at_utc=$now.ToString('o')}
+$savedDeadline=$env:P4KX_MSI_DIAGNOSTIC_DEADLINE_UTC
+try {
+    $env:P4KX_MSI_DIAGNOSTIC_DEADLINE_UTC=$edgeDeadline
+    $supervisorCutoff=Get-P4kxMsiFinishCutoff $request $now
+    Assert-FeedbackBudget ($supervisorCutoff -eq $observerDeadline.AddSeconds(55)) 'The outer collector minute changed the supervisor cutoff.'
+    Assert-FeedbackBudgetFailure {Get-P4kxMsiFinishBudget $request 2000 $supervisorCutoff} 'The outer collector minute admitted late supervisor work.'
+    $collectionCutoff=$supervisorCutoff.AddSeconds(3)
+    $collectionEnd=$collectionCutoff.AddMinutes(1)
+    Assert-FeedbackBudget ($collectionEnd -gt $now.AddMinutes($edgeBudget.observer_finish_minutes) -and
+        $collectionEnd -le $now.AddMinutes($edgeBudget.observer_finish_with_collection_minutes)) 'A receipt at the original collection cutoff must leave a full collection minute in the combined runner step.'
+} finally { $env:P4KX_MSI_DIAGNOSTIC_DEADLINE_UTC=$savedDeadline }
 foreach($deadline in @('','invalid',$now.ToString('o'),$now.AddMinutes(-1).ToString('o'),$now.AddMinutes(36).ToString('o'),$now.AddSeconds(59).ToString('o'))){
     Assert-FeedbackBudgetFailure {New-P4kxMsiStepBudget $deadline $now} 'Malformed, expired, inflated or sub-minute allowance was admitted.'
 }

@@ -1213,3 +1213,19 @@ The pre-Wait artifact records two bounded observations of the original
 journal, parent, and Finish supervisor on each architecture. A verified
 append to the journal shows progress at capture time. Native completion
 requires the original Finish receipt and collection evidence.
+
+### Finish collection in one Actions step
+
+The native MSI worker keeps its original admission and absolute deadline.
+The Finish step launches the supervisor, takes its optional observation,
+waits for the original supervisor receipt, and collects the original
+lifecycle result. Launch, observation, and collection each use a bounded
+PowerShell caller. Separate log files keep inherited output handles out
+of the caller-exit condition. Cleanup signals only the owned caller.
+The combined step retains the original collection minute after the receipt cutoff.
+
+The early checkpoint upload remains separate. The final evidence upload
+carries the original launch and both checkpoint receipts along with the
+terminal proof. A whole-job cancellation before final upload can leave
+the later receipts on the runner. The release gate still requires the
+bound terminal lifecycle, packaged runtime, and executed payload evidence.

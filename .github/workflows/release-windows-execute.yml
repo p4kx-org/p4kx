@@ -214,68 +214,39 @@ jobs:
             ${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/snapshots/03/caller-result.json
           if-no-files-found: warn
           overwrite: false
-      - name: Start the isolated original MSI Finish supervisor
-        id: msi-finish-start
+      - name: Finish the original native MSI lifecycle
+        id: msi-finish
         if: ${{ always() && !cancelled() && steps.msi-launch.outcome == 'success' }}
-        timeout-minutes: 1
+        timeout-minutes: ${{ fromJSON(steps.msi-budget.outputs.observer_finish_with_collection_minutes) }}
         run: |
-          $observer = Join-Path $env:P4KX_PACKAGE_TASK 'installer-check/observer'
-          .github/scripts/invoke-msi-observer.ps1 -Stage StartFinish -Directory $observer
+          . .github/scripts/msi-observer-finish-phase.ps1
           . .github/scripts/msi-detached-control.ps1
+          $observer = Join-Path $env:P4KX_PACKAGE_TASK 'installer-check/observer'
+          $observerEntry = Join-Path (Get-Location).ProviderPath '.github/scripts/invoke-msi-observer.ps1'
+          $sampleEntry = Join-Path (Get-Location).ProviderPath '.github/scripts/observe-msi-finish-launch.ps1'
+          $directory = @('-Directory', ('"' + $observer + '"'))
+          Invoke-P4kxMsiFinishPhase -Directory $observer -Phase launch -EntryPoint $observerEntry -Arguments (@('-Stage','StartFinish') + $directory)
           $launchPath = Join-Path $observer 'finish-supervision/launch.json'
           $launch = Read-P4kxDetachedReceipt $launchPath
-          "launch_digest=$(Get-P4kxDetachedReceiptDigest $launchPath)" >> $env:GITHUB_OUTPUT
-          $cutoff = ConvertFrom-P4kxMsiBudgetTimestamp $launch.collection_cutoff_utc
-          "collection_cutoff_utc=$($cutoff.ToString('o'))" >> $env:GITHUB_OUTPUT
-      - name: Observe the original MSI after Finish launch
-        id: msi-finish-live
-        if: ${{ always() && !cancelled() && steps.msi-finish-start.outcome == 'success' }}
-        continue-on-error: true
-        timeout-minutes: 1
-        env:
-          P4KX_MSI_FINISH_COLLECTION_CUTOFF_UTC: ${{ steps.msi-finish-start.outputs.collection_cutoff_utc }}
-          P4KX_MSI_FINISH_LAUNCH_DIGEST: ${{ steps.msi-finish-start.outputs.launch_digest }}
-        run: .github/scripts/observe-msi-finish-launch.ps1 -Directory (Join-Path $env:P4KX_PACKAGE_TASK 'installer-check/observer') -CollectionCutoffUtc $env:P4KX_MSI_FINISH_COLLECTION_CUTOFF_UTC -LaunchDigest $env:P4KX_MSI_FINISH_LAUNCH_DIGEST
-      - name: Preserve the original MSI Finish launch binding
-        if: ${{ always() && !cancelled() && steps.msi-finish-start.outcome == 'success' }}
-        timeout-minutes: 1
-        continue-on-error: true
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: windows-msi-observer-${{ github.run_id }}-${{ github.run_attempt }}-${{ env.P4KX_TARGET }}-finish-launch
-          path: |
-            ${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/finish-supervision/launch.json
-            ${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/checkpoints/04/post-launch.json
-            ${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/checkpoints/04/checkpoint.json
-          if-no-files-found: error
-          overwrite: false
-      - name: Wait for the original MSI Finish receipt
-        id: msi-finish-wait
-        if: ${{ always() && !cancelled() && steps.msi-finish-start.outcome == 'success' }}
-        timeout-minutes: ${{ fromJSON(steps.msi-budget.outputs.observer_finish_minutes) }}
-        env:
-          P4KX_MSI_FINISH_COLLECTION_CUTOFF_UTC: ${{ steps.msi-finish-start.outputs.collection_cutoff_utc }}
-          P4KX_MSI_FINISH_LAUNCH_DIGEST: ${{ steps.msi-finish-start.outputs.launch_digest }}
-        run: |
+          $launchDigest = Get-P4kxDetachedReceiptDigest $launchPath
+          $cutoff = (ConvertFrom-P4kxMsiBudgetTimestamp $launch.collection_cutoff_utc).ToString('o')
+          "launch_digest=$launchDigest" >> $env:GITHUB_OUTPUT
+          try {
+            Invoke-P4kxMsiFinishPhase -Directory $observer -Phase sample -EntryPoint $sampleEntry -Arguments ($directory + @('-CollectionCutoffUtc',$cutoff,'-LaunchDigest',$launchDigest))
+          } catch { Write-Warning "Could not retain the optional original Finish observation ($($_.Exception.GetType().Name))." }
           $waitOutcome = 'error'
           Write-Host '::notice title=Native MSI Finish outer Wait::state=enter completion=unproven'
           try {
             . .github/scripts/msi-observer-finish-wait-host.ps1
-            Invoke-P4kxMsiHostedFinishWait -Directory (Join-Path $env:P4KX_PACKAGE_TASK 'installer-check/observer') -CollectionCutoffUtc $env:P4KX_MSI_FINISH_COLLECTION_CUTOFF_UTC -LaunchDigest $env:P4KX_MSI_FINISH_LAUNCH_DIGEST
+            Invoke-P4kxMsiHostedFinishWait -Directory $observer -CollectionCutoffUtc $cutoff -LaunchDigest $launchDigest
             $waitOutcome = 'returned'
           } finally {
             Write-Host "::notice title=Native MSI Finish outer Wait::state=unwind outcome=$waitOutcome completion=unproven"
           }
-      - name: Finish the original native MSI lifecycle
-        id: msi-finish
-        if: ${{ always() && !cancelled() && steps.msi-finish-wait.outcome == 'success' }}
-        timeout-minutes: 1
-        env:
-          P4KX_MSI_FINISH_LAUNCH_DIGEST: ${{ steps.msi-finish-start.outputs.launch_digest }}
-        run: .github/scripts/invoke-msi-observer.ps1 -Stage CollectFinish -Directory (Join-Path $env:P4KX_PACKAGE_TASK 'installer-check/observer') -LaunchDigest $env:P4KX_MSI_FINISH_LAUNCH_DIGEST
+          Invoke-P4kxMsiFinishPhase -Directory $observer -Phase collect -EntryPoint $observerEntry -Arguments (@('-Stage','CollectFinish') + $directory + @('-LaunchDigest',$launchDigest))
       - name: Upload final original MSI lifecycle evidence
         id: msi-finish-evidence
-        if: ${{ always() && !cancelled() && steps.msi-launch.outcome == 'success' && steps.msi-finish-start.outcome == 'success' }}
+        if: ${{ always() && !cancelled() && steps.msi-launch.outcome == 'success' && steps.msi-finish.outputs.launch_digest != '' }}
         timeout-minutes: 1
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

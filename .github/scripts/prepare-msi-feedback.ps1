@@ -12,5 +12,6 @@ New-Item -ItemType Directory -Path $Directory -Force | Out-Null
     ConvertTo-Json -Compress | Set-Content -LiteralPath (Join-Path $Directory 'step-feedback.json') -Encoding utf8NoBOM
 "minutes=$($budget.minutes)" >> $env:GITHUB_OUTPUT
 "observer_finish_minutes=$($budget.observer_finish_minutes)" >> $env:GITHUB_OUTPUT
+"observer_finish_with_collection_minutes=$($budget.observer_finish_with_collection_minutes)" >> $env:GITHUB_OUTPUT
 "P4KX_MSI_STEP_MINUTES=$($budget.minutes)" >> $env:GITHUB_ENV
 "P4KX_MSI_STEP_COMPUTED_AT_UTC=$($budget.computed_at_utc)" >> $env:GITHUB_ENV
