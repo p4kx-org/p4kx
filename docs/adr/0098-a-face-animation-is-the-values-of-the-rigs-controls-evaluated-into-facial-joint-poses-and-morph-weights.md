@@ -101,6 +101,15 @@ near-neutral video frames projected the tested expression differences to at most
 at the best common focal length. The best held-out anatomical-group RMS residuals across the
 focal sweep were 9.73 and 9.40 pixels.
 
+A phase-only cross-correlation against the matched voice used two fitting windows
+from retained seek extracts. In all five disjoint validation windows, the largest
+forward peak fell on one of the two predicted onsets at the exact 12 kHz sample.
+Each peak exceeded the largest time-reversed control within 50 ms of either
+onset by more than four times. The onsets were 26.92 ms apart, as in the
+sequential stereo decode. Both seek estimates were 8.75 ms earlier than the
+sequential decode, which supplies the recording timeline. This measures voice
+timing. The face CAF still requires an independent clock.
+
 An independent mouth-aperture timing check gated the clock fit on stable head
 registration across two windows. In [554, 560) and [573, 580) seconds, the
 focused head registration admitted 44 of 180 and 33 of 210 frames. A wider head
