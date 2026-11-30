@@ -290,9 +290,31 @@ in [the roster extension](https://github.com/p4kx-org/p4kx/commit/6a7db311544a4d
 | Authored mission location templates | `with_mission_location_templates` |
 | Faction reputation, scopes, standing thresholds and rank names | `with_reputation` with the faction selection and `ReputationSelection::ranks()` |
 | Authored reputation reward amounts | `with_reputation_reward_amounts`, with per-contract gains from `reputation_gains` |
+| Ship values used in the VerseKit slot files and related manufacturer labels | `equipment::with_ship_sources` and `with_manufacturers` |
 | Declared port rules and candidate attachment constraints | `equipment::visit_declared_equipment` for both families with the physical Ship or Item owner |
-| Resolved ship and Item ports with XML overrides and equipped items | `equipment::read_loadouts` for one owner or `visit_loadout_owners` for Ship roots or a batch of physical owners |
-| Item definitions for attached and standalone parts | `equipment::visit_item_definitions` with the physical Record indices needed by the consumer |
+| Resolved Ship and standalone Item ports, including factory equipment | `equipment::visit_loadouts(CatalogRecordSelection::All, …)` for the whole equipment index or `visit_loadout_owners` for a verified batch of physical owners |
+| Item definitions for attached and standalone parts | `equipment::visit_item_definitions(ItemDefinitionSelection::Records(CatalogRecordSelection::All), …)` for the complete parts index |
+
+The published VerseKit 5.6.1 slot writer uses the Ship GUID, class name,
+English name, vehicle manufacturer GUID and label, playability, `cargoScu`,
+and `cargoGridsWithIssue`. The Ship Loadout callback supplies the GUID and
+physical index for the SDK join. Read the other Ship fields through
+`with_ship_sources` and resolve manufacturer labels through
+`with_manufacturers`. The parts file uses each Item's own resolved ports and factory
+equipment. The mining file counts resolved module ports on mining heads.
+Keep standalone Item Loadout owners alongside Ship roots. A batch limited to
+parts fitted to ships would miss standalone Item data.
+
+On LIVE `13220821`, the reported VerseKit trial at SDK revision `75db174a3`
+measured `visit_loadouts(All)` at 82.0 s and 1.04 GB private peak,
+`with_ship_sources(All)` at 10.3 s and 2.04 GB, and the integrated slot
+refresh at 122 s and 2.36 GB. Later isolated, one-worker MarkersOnly release
+witnesses on that Build measured an all-owner Loadout visit at 90.823 s
+on `71275bd43` and the English 1,033-row Ship-source query at 19.351 s
+and 1,785,106,432 B private peak on `04a619da7`. The current release
+candidate still needs an integrated refresh measurement and parity for the
+ship, part and mining files.
+[Resource measurements](catalog-resource-optimization.md#what-the-measurements-establish)
 
 Use a shared `CatalogQuerySession` and parsed view where the routes support it.
 The full and summary results contain the referenced authored rules in `location_queries`. The game
