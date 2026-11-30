@@ -18,15 +18,17 @@ const EVENT_FIELDS = ['schema', 'sequence', 'id', 'parent', 'phase', 'status', '
 const TARGET_ARCH = new Map([
   ['x86_64-pc-windows-msvc', 'X64'], ['aarch64-pc-windows-msvc', 'Arm64'],
 ]);
+const RUNTIME_SCOPES = ['historical-upgrade', 'installed', 'repaired', 'rollback-restored', 'upgraded', 'native-replacement'];
+const RUNTIME_CHECKS = ['inventory', 'cli', 'mcp', 'gui', 'receipt', 'profile'];
 const PHASES = new Set([
   'worker', 'source-binding', 'input-binding', 'raw-path-cases', 'foreign-edit-probe', 'final-cleanup',
   'preamble/imports', 'preamble/guards', 'preamble/resolve-inputs', 'preamble/current-metadata',
   'preamble/next-metadata', 'preamble/opposite-metadata', 'preamble/transport', 'preamble/helper-binding',
   'preamble/current-embedded-helper', 'preamble/next-embedded-helper', 'preamble/fixture-create',
   'preamble/original-path', 'preamble/original-raw', 'preamble/preconditions', 'preamble/historical-metadata',
-  'runtime/historical-upgrade', 'runtime/installed', 'runtime/repaired', 'runtime/rollback-restored',
-  'runtime/upgraded', 'runtime/native-replacement', 'runtime/installed/profile', 'runtime/installed/inventory',
-  'runtime/installed/cli', 'runtime/installed/mcp', 'runtime/installed/gui', 'runtime/installed/receipt',
+  ...RUNTIME_SCOPES.flatMap((scope) => [
+    `runtime/${scope}`, ...RUNTIME_CHECKS.map((check) => `runtime/${scope}/${check}`),
+  ]),
   ...MSI_LIFECYCLE_PHASES, 'restore/baseline',
   'msiexec/pre-capture', 'msiexec/start', 'msiexec/wait', 'msiexec/post-capture',
 ]);

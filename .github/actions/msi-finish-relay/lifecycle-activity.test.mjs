@@ -134,6 +134,25 @@ test('reports the original nested active phase while ignoring an incomplete UTF-
   assert.doesNotMatch(JSON.stringify(activity), /private-path|outside-the-fixed/u, 'raw receipt paths are private');
 });
 
+test('keeps repaired runtime checks observable in the bound journal', async (context) => {
+  const fx = await fixture(context);
+  await fx.startReceipts();
+  await fx.journal([
+    fx.event(1, 1, 0, 'worker', 'begin'),
+    fx.event(2, 2, 1, 'lifecycle/repair', 'begin'),
+    fx.event(3, 2, 1, 'lifecycle/repair', 'end'),
+    fx.event(4, 3, 1, 'runtime/repaired', 'begin'),
+    fx.event(5, 4, 3, 'runtime/repaired/inventory', 'begin'),
+    fx.event(6, 4, 3, 'runtime/repaired/inventory', 'end'),
+    fx.event(7, 5, 3, 'runtime/repaired/gui', 'begin'),
+  ]);
+  const activity = await readLifecycleActivity(fx.task, IDENTITY, fx.request);
+  assert.equal(activity.journal.status, 'observed');
+  assert.deepEqual(activity.journal.active, ['worker', 'runtime/repaired', 'runtime/repaired/gui']);
+  assert.equal(activity.journal.last_event.parent, 3);
+  assert.equal(activity.receipts.finish_result.status, 'missing');
+});
+
 test('distinguishes malformed, out-of-bound, inaccessible, and unbound journal inputs', async (context) => {
   const fx = await fixture(context);
   assert.equal(await readLifecycleActivity(fx.task, IDENTITY, fx.request), null, 'no original files means no activity');

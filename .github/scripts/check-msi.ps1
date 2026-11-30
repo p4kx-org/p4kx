@@ -119,14 +119,11 @@ function Assert-ProfilePreserved {
     foreach($marker in $markers){if((Get-FileHash (Join-Path $profileFolder $marker)).Hash -cne $markerHashes[$marker]){throw 'Installer changed a synthetic profile marker.'}}
 }
 function Test-InstalledPayload([string]$Name) {
-    $payloadPhase=Start-P4kxMsiPhase $diagnostics ('runtime/'+$Name)
-    $runtimeParameters = @{}
-    if ($Target -ceq 'aarch64-pc-windows-msvc' -and $Name -ceq 'installed') {
-        $runtimeParameters.MsiPhaseContext = $diagnostics
-    }
+    $phaseScope = "runtime/$Name"
+    $payloadPhase = Start-P4kxMsiPhase $diagnostics $phaseScope
     try {
-        & (Join-Path $PSScriptRoot 'check-package-runtime.ps1') -Target $Target -BinaryDirectory $folder -FixtureDirectory $FixtureDirectory -OutputDirectory (Join-Path $logs $Name) -Package msi @runtimeParameters
-        $profilePhase = if ($runtimeParameters.Count) { Start-P4kxMsiPhase $diagnostics 'runtime/installed/profile' }
+        & (Join-Path $PSScriptRoot 'check-package-runtime.ps1') -Target $Target -BinaryDirectory $folder -FixtureDirectory $FixtureDirectory -OutputDirectory (Join-Path $logs $Name) -Package msi -MsiPhaseContext $diagnostics -MsiPhaseScope $Name
+        $profilePhase = Start-P4kxMsiPhase $diagnostics "$phaseScope/profile"
         try {
             Assert-ProfilePreserved
         } catch {

@@ -8,11 +8,16 @@ param(
     [string]$ExpectedVersion,
     [string]$MacBundle,
     [object[]]$ExpectedBinaries,
-    [hashtable]$MsiPhaseContext
+    [hashtable]$MsiPhaseContext,
+    [ValidateSet('historical-upgrade','installed','repaired','rollback-restored','upgraded','native-replacement')]
+    [string]$MsiPhaseScope
 )
 
 $ErrorActionPreference = 'Stop'
 
+if (($null -ne $MsiPhaseContext) -ne [bool]$MsiPhaseScope) {
+    throw 'MSI runtime phase scope requires its matching diagnostic context.'
+}
 $runtimePhase = @{token=$null}
 function Move-P4kxPackageRuntimePhase([string]$Name) {
     if ($null -eq $MsiPhaseContext) { return }
@@ -20,7 +25,7 @@ function Move-P4kxPackageRuntimePhase([string]$Name) {
     $runtimePhase.token = $null
     Stop-P4kxMsiPhase $MsiPhaseContext $token
     if ($Name) {
-        $runtimePhase.token = Start-P4kxMsiPhase $MsiPhaseContext ('runtime/installed/'+$Name)
+        $runtimePhase.token = Start-P4kxMsiPhase $MsiPhaseContext "runtime/$MsiPhaseScope/$Name"
     }
 }
 

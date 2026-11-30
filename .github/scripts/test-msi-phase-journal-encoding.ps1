@@ -223,6 +223,36 @@ $cases=@(
         Stop-P4kxMsiPhase $context $later
         Stop-P4kxMsiPhase $context $worker
     }},
+    @{name='installed-and-repaired-runtime-leaves';action={
+        $file = Join-Path $SourceDirectory 'check-package-runtime.ps1'
+        $tokens = $null; $errors = $null
+        $script = [Management.Automation.Language.Parser]::ParseFile($file, [ref]$tokens, [ref]$errors)
+        Assert-JournalEncoding ($errors.Count -eq 0) 'The packaged runtime check does not parse.'
+        $move = $script.Find({param($node)
+            $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -ceq 'Move-P4kxPackageRuntimePhase'
+        }, $true)
+        . ([scriptblock]::Create($move.Extent.Text))
+        $folder = (New-Item -ItemType Directory -Path (Join-Path $Directory 'payload-check-leaves')).FullName
+        $MsiPhaseContext = New-P4kxMsiPhaseContext $folder $target
+        $worker = Start-P4kxMsiPhase $MsiPhaseContext 'worker'
+        $runtimePhase = @{token=$null}
+        foreach ($MsiPhaseScope in @('installed','repaired')) {
+            $runtime = Start-P4kxMsiPhase $MsiPhaseContext "runtime/$MsiPhaseScope"
+            Move-P4kxPackageRuntimePhase 'inventory'
+            Move-P4kxPackageRuntimePhase 'gui'
+            Move-P4kxPackageRuntimePhase
+            Stop-P4kxMsiPhase $MsiPhaseContext $runtime
+        }
+        Stop-P4kxMsiPhase $MsiPhaseContext $worker
+        $events = [Collections.Generic.List[hashtable]]::new()
+        $journal = Read-P4kxMsiPhaseJournal $MsiPhaseContext.journal -ObservedEvents $events
+        Assert-JournalEncoding ($journal.complete -and $journal.events -eq 14 -and $journal.active.Count -eq 0) 'Runtime check transitions did not close the original journal.'
+        foreach ($scope in @('installed','repaired')) {
+            $owner = @($events | Where-Object { $_.phase -ceq "runtime/$scope" -and $_.status -ceq 'begin' })
+            $leaves = @($events | Where-Object { $_.phase -cin @("runtime/$scope/inventory","runtime/$scope/gui") })
+            Assert-JournalEncoding ($owner.Count -eq 1 -and $leaves.Count -eq 4 -and @($leaves | Where-Object { $_.parent -ne $owner[0].id }).Count -eq 0) 'Runtime check leaves moved to a different original scope.'
+        }
+    }},
     @{name='exact-one-mib-cap';action={
         $source=New-JournalEncodingFixture 'cap-original' 1023
         $padded=[Text.StringBuilder]::new(1MB)
