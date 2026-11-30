@@ -1256,6 +1256,14 @@ environment.
 [AMD64 detached control](https://github.com/p4kx-org/p4kx/actions/runs/46471120720/job/142033116915) ·
 [ARM64 detached control](https://github.com/p4kx-org/p4kx/actions/runs/46471120720/job/142033117002)
 
+In Release run 46471120720 the original native installer jobs each
+published six relay stamps through the hosted artifact service. The bytes
+matched the artifact digests. The bound stamps record launch and sample
+return, then Wait entry at 18:01:00 UTC on AMD64 and 18:03:30 UTC on ARM64.
+This sample ends at Wait entry and leaves the MSI lifecycle status open.
+[AMD64 Wait entry](https://github.com/p4kx-org/p4kx/actions/runs/46471120720/artifacts/15405748948) ·
+[ARM64 Wait entry](https://github.com/p4kx-org/p4kx/actions/runs/46471120720/artifacts/15405374495)
+
 The early checkpoint upload remains separate. The final evidence upload
 carries the original launch and both checkpoint receipts along with the
 terminal proof. A whole-job cancellation before final upload can leave
