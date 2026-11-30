@@ -107,25 +107,7 @@ fn reduced_jump_tables_retain_proven_rows_with_verified_missing_targets() -> Tes
     assert_eq!(canonical.endpoints.len(), 1);
     assert_eq!(canonical.coverage.incomplete_partner_occurrences, 0);
 
-    let jump_paths = [jump_inventory::ENDPOINTS, jump_inventory::CONNECTIONS];
-    let mut staged = SelectedTables::default();
-    staged.jumps(reduced.jumps)?;
-    for path in plan::SELECTION {
-        if !is_staged_dataset(path) || jump_paths.contains(&path) {
-            continue;
-        }
-        if path.contains('.') {
-            staged.table(path, StagedCatalogTable::empty(DatasetAvailability::Absent))?;
-        } else {
-            staged.sequence(
-                path,
-                StagedCatalogRows::new(scratch.path(), None).finish_sequence()?,
-            )?;
-        }
-    }
-    let tables = staged.finish()?;
-    let wire = serde_json::to_value(&tables)?;
-    assert!(tables.take_spool_failure().is_none());
+    let wire = stage_jump_fixture(scratch.path(), reduced.jumps)?;
     let diagnostic = json!({"kind": "verifiedMissingContainerTargets", "occurrences": 1});
     let endpoints = wire
         .pointer("/placements/jumpEndpoints")
@@ -155,13 +137,38 @@ fn reduced_jump_tables_retain_proven_rows_with_verified_missing_targets() -> Tes
         .pointer("/completeness")
         .and_then(Value::as_array)
         .ok_or("complete coverage")?;
-    for (path, count) in jump_paths.into_iter().zip([rows.len(), 0]) {
+    let paths = [jump_inventory::ENDPOINTS, jump_inventory::CONNECTIONS];
+    for (path, count) in paths.into_iter().zip([rows.len(), 0]) {
         assert!(
             coverage.contains(&json!({"path": path, "selection": "all", "rows": count})),
             "{path} reports its staged row count"
         );
     }
     Ok(())
+}
+
+fn stage_jump_fixture(scratch: &Path, jumps: jump_inventory::JumpInventory) -> TestResult<Value> {
+    let mut staged = SelectedTables::default();
+    staged.jumps(jumps)?;
+    for path in plan::SELECTION {
+        if !is_staged_dataset(path)
+            || [jump_inventory::ENDPOINTS, jump_inventory::CONNECTIONS].contains(&path)
+        {
+            continue;
+        }
+        if path.contains('.') {
+            staged.table(path, StagedCatalogTable::empty(DatasetAvailability::Absent))?;
+        } else {
+            staged.sequence(
+                path,
+                StagedCatalogRows::new(scratch, None).finish_sequence()?,
+            )?;
+        }
+    }
+    let tables = staged.finish()?;
+    let wire = serde_json::to_value(&tables)?;
+    assert!(tables.take_spool_failure().is_none());
+    Ok(wire)
 }
 
 #[test]

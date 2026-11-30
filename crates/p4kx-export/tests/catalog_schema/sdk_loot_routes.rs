@@ -131,7 +131,7 @@ pub(super) fn read() -> TestResult<Vec<Route>> {
                         routes.push(Route::queried_rows(TABLES, &snapshot.tables, None)?);
                     }
                     LootDefinitionKind::Archetype => {
-                        routes.push(Route::queried_rows(ARCHETYPES, &snapshot.archetypes, None)?)
+                        routes.push(Route::queried_rows(ARCHETYPES, &snapshot.archetypes, None)?);
                     }
                     _ => {}
                 }
