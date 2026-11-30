@@ -1,7 +1,16 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_testkit::{DataForgeBuilder, TestInstance, TestRecord, TestStruct, TestType, TestValue};
+use std::path::Path;
+
+use p4kx_extraction::{Archive, Language};
+use p4kx_testkit::{
+    ArchiveBuilder, DataForgeBuilder, GlobalIniBuilder, TestEntry, TestInstance, TestRecord,
+    TestStruct, TestType, TestValue, test_key,
+};
+
+use super::TestResult;
+use crate::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession, ParsedCatalogQueries};
 
 pub(super) const BLUEPRINT: u128 = 0x1177_7331;
 pub(super) const LOCALE_KEY: &str = "fixture_blueprint_name";
@@ -331,4 +340,31 @@ fn modifiers(range: RangeType) -> TestValue {
     TestValue::Struct(
         TestInstance::new(MODIFIERS).value("gameplayPropertyModifiers", TestValue::Struct(list)),
     )
+}
+
+/// Runs a callback on a parsed session backed by the encrypted Blueprint fixture.
+pub(super) fn with_queries(
+    database: &DataForgeBuilder,
+    inspect: impl FnOnce(&ParsedCatalogQueries<'_>, &Path) -> TestResult,
+) -> TestResult {
+    let scratch = tempfile::tempdir()?;
+    let path = scratch.path().join("Data.p4k");
+    let mut archive = ArchiveBuilder::new()
+        .entry(TestEntry::stored("Data/Game2.dcb", database.build()).encrypted());
+    let languages = [Language::English, Language::German];
+    for (language, text) in languages
+        .into_iter()
+        .zip(["Fixture Blueprint", "Blaupause"])
+    {
+        let ini = GlobalIniBuilder::new().text(LOCALE_KEY, text).build();
+        archive = archive.entry(TestEntry::stored(language.global_ini_path(), ini));
+    }
+    archive.write_to(&path)?;
+    let archive = Archive::open_with_key(path, Some(test_key()))?;
+    let session = CatalogQuerySession::open(
+        &archive,
+        CatalogLanguageSelection::Selected(&languages),
+        None,
+    )?;
+    inspect(&session.parsed(None)?, scratch.path())
 }

@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use std::path::Path;
-
-use p4kx_extraction::{Archive, Language};
-use p4kx_testkit::{ArchiveBuilder, DataForgeBuilder, GlobalIniBuilder, TestEntry, test_key};
 use serde_json::{Value, json};
 
 use super::ReducedError;
@@ -12,9 +8,7 @@ use super::blueprint_catalog;
 use super::blueprint_recipe_coordinates::RecipeCoordinates;
 
 use super::selected_texts::SelectedTexts;
-use crate::catalog_queries::{
-    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ParsedCatalogQueries,
-};
+use crate::catalog_queries::CatalogRecordSelection;
 
 #[path = "blueprints_fixture.rs"]
 mod fixture;
@@ -23,7 +17,7 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
 fn blueprint_presentations_close_physical_wiki_tier_ingredient_and_text_joins() -> TestResult {
-    with_queries(
+    fixture::with_queries(
         &fixture::database(fixture::RangeType::Linear),
         |parsed, scratch| {
             let mut texts = SelectedTexts::default();
@@ -199,7 +193,7 @@ fn verify_texts(texts: &Value) -> TestResult {
 
 #[test]
 fn blueprint_recipe_addresses_include_later_tiers_and_reject_wrong_cost_roles() -> TestResult {
-    with_queries(
+    fixture::with_queries(
         &fixture::database(fixture::RangeType::Linear),
         |parsed, _scratch| {
             parsed.with_blueprints(CatalogRecordSelection::All, None, |snapshot| {
@@ -239,7 +233,7 @@ fn blueprint_recipe_addresses_include_later_tiers_and_reject_wrong_cost_roles() 
 
 #[test]
 fn reduced_blueprint_tiers_refuse_unrepresented_modifier_ranges() -> TestResult {
-    with_queries(
+    fixture::with_queries(
         &fixture::database(fixture::RangeType::Unsupported),
         |parsed, scratch| {
             let unsupported =
@@ -374,32 +368,4 @@ fn rows(table: &Value) -> Result<&[Value], &'static str> {
         .and_then(Value::as_array)
         .map(Vec::as_slice)
         .ok_or("reduced Blueprint rows")
-}
-
-fn with_queries(
-    database: &DataForgeBuilder,
-    inspect: impl FnOnce(&ParsedCatalogQueries<'_>, &Path) -> TestResult,
-) -> TestResult {
-    let scratch = tempfile::tempdir()?;
-    let path = scratch.path().join("Data.p4k");
-    let mut archive = ArchiveBuilder::new()
-        .entry(TestEntry::stored("Data/Game2.dcb", database.build()).encrypted());
-    let languages = [Language::English, Language::German];
-    for (language, text) in languages
-        .into_iter()
-        .zip(["Fixture Blueprint", "Blaupause"])
-    {
-        let ini = GlobalIniBuilder::new()
-            .text(fixture::LOCALE_KEY, text)
-            .build();
-        archive = archive.entry(TestEntry::stored(language.global_ini_path(), ini));
-    }
-    archive.write_to(&path)?;
-    let archive = Archive::open_with_key(path, Some(test_key()))?;
-    let session = CatalogQuerySession::open(
-        &archive,
-        CatalogLanguageSelection::Selected(&languages),
-        None,
-    )?;
-    inspect(&session.parsed(None)?, scratch.path())
 }
