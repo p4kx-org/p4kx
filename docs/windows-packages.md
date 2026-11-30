@@ -1302,3 +1302,10 @@ in the worker or in Finish. The verified pre-Finish archive has SHA-256
 `3b635a7fe49609e837122739a20cb73ac33b62e33e985b06244c9ce2f2f0491a`.
 [Current AMD64 pre-Finish evidence](https://github.com/p4kx-org/p4kx/actions/runs/46449576582/artifacts/15398251353) ·
 [Previous AMD64 final evidence](https://github.com/p4kx-org/p4kx/actions/runs/46364674558/artifacts/15354112477)
+
+GitHub cancelled that AMD64 job at 17:10:59 UTC, 55 minutes and 1 second
+after its recorded start, with a 45-minute execution-limit annotation.
+The combined Finish step was still marked active and the next step had not
+started. The raw log returned HTTP 404. The original final receipt and
+executed package payload were absent. The exact blocked subphase is unknown.
+[Cancelled AMD64 job](https://github.com/p4kx-org/p4kx/actions/runs/46449576582/job/141992797512)
