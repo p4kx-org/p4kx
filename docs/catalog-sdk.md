@@ -3513,6 +3513,20 @@ working set. The time includes the streamed Catalog read. The bound
 producer and replay evidence are recorded in the
 [PTU replay](catalog-partitioning.md#completed-ptu-13284307-replay).
 
+Independent cold `MarkersOnly` runs visited the same owners and matched the
+coverage, placement and incomplete-owner counts for both Builds. Each run
+started a new Windows AMD64 process with one Rayon worker and the existing
+OS page cache. The unoptimized verifier came from hosted artifact `15321699995`
+at source `66c13d266`. Both installed Archive stamps were stable.
+
+| Build | Private commit peak (B) | Working-set peak (B) | Development test time (s) |
+| --- | ---: | ---: | ---: |
+| LIVE `13220821` | 1,450,856,448 | 1,344,917,504 | 1,809.673 |
+| PTU `13284307` | 1,473,286,144 | 1,366,691,840 | 1,713.139 |
+
+The paired measurement receipt SHA-256 is
+`b3191dd9ab02fc7edb1ba9fe43b5f44465ff49095bd28064971a3e7bba1e7fc4`.
+
 ## Installed flight configurations
 
 Use `equipment::read_installed_configurations`, its decoded-Entry form or the equivalent

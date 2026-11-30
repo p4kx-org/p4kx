@@ -84,9 +84,5 @@ pub(super) fn read() -> TestResult<Route> {
         Some(u64::try_from(physical.index())?),
         "the scoped walker opened the exact physical room entry"
     );
-    Route::queried_rows(
-        FACILITY_INTERIOR_COVERAGE,
-        &sdk.rows,
-        "complete LIVE and PTU scope, producer parity and source-use closure verified; independent all-owner cold memory measurement open",
-    )
+    Route::queried_rows(FACILITY_INTERIOR_COVERAGE, &sdk.rows, None)
 }
