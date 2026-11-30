@@ -1102,3 +1102,25 @@ record. GitHub cancelled both jobs at 17:01:00 UTC, about 55 minutes after
 their start, and annotated the 45-minute job limit. Both raw job log requests
 returned HTTP 404. The final lifecycle and executed-package artifacts were
 absent.
+
+### Native Windows execution on 66c13d266
+
+Release run 46289858912 tested merge
+`be340955c4b07565936c649fced7873e56c109a5`. Both native producers built and
+uploaded their portable ZIP and MSI inputs. Both native consumers published
+the original Finish launch binding and completed the local observation
+step before starting Wait.
+
+The ARM64 pre-Finish artifact 15322513797 closed installed runtime at
+sequence 57 after 10.172 seconds. Its SHA-256 is
+`ef6b05d5f7be2d9397ec5eca48ad0c978e544f0c5f0a540699e999df473b8a28`.
+AMD64 artifact 15323430908 recorded the previous-install client wait
+entering at sequence 63 after 7.218 seconds. Its SHA-256 is
+`25a31e80141b3b8c89dbd1bfca1c9dd5337c4e7a0b86198d44bb507aaa82880f`.
+
+GitHub cancelled AMD64 job 141442201668 and ARM64 job 141442201660 at
+19:03:29 UTC on November 29, 55 minutes after start. Each annotation cited
+the 45-minute job limit. GitHub kept the Wait step active in both job
+records past the original collection cutoff. Both raw log endpoints
+returned HTTP 404. Neither final native lifecycle receipt nor the
+executed-package artifacts were available.
