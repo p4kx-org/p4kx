@@ -1257,7 +1257,10 @@ before the Wait caller starts.
 In the Release run's **Artifacts** list, select the last
 `windows-msi-activity-{run}-{attempt}-{target}-{sequence}.json` for the
 affected target. Sequence numbers order the available observations.
-`observed_utc` gives the runner's time for that snapshot.
+`observed_utc` gives the runner's time for that snapshot. The
+`finish_relay_status` describes the receipt reader. Check
+`collect_return_observed` and the original receipt states for progress of
+the installer verification.
 
 The diagnostic relay publishes an initial snapshot while the original request
 is pending. It samples for changes every five seconds, limits changed
@@ -1277,6 +1280,14 @@ The publisher can report a bounded status when a read stalls or a snapshot
 exceeds the byte limit. Use the activity timeline to locate the last
 verified operation. Native package admission still requires the separate
 terminal receipts and verification.
+The staged relay from `c5b2dc167` exercised the pinned artifact client 6.3.1
+against a loopback TLS server. Create, direct upload and finalize delivered
+four byte-identical JSON files for the two Windows target identities. For
+each target, a request-pending snapshot preceded the synthetic installer
+trace. The second snapshot arrived 3.208 seconds after the test's native
+cutoff and retained the active `msiexec/wait` and `InstallFinalize` action.
+The service retained the same bytes after both owned relay processes stopped.
+The hosted native jobs supply the remaining production transport evidence.
 Both native Windows detached controls in Release run 46471120720 passed the
 seven relay tests. An isolated TLS fixture also exercised the pinned artifact
 client's create, direct upload and finalize operations for both target labels.
