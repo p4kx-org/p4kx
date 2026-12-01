@@ -8,7 +8,7 @@ import { dirname, join, resolve } from 'node:path';
 import process from 'node:process';
 import test from 'node:test';
 
-import { readLifecycleActivity } from './lifecycle-activity.mjs';
+import { readFinishLaunchActivity, readLifecycleActivity } from './lifecycle-activity.mjs';
 
 const IDENTITY = {
   revision: 'a'.repeat(40), run: '46449576582', attempt: '2', target: 'x86_64-pc-windows-msvc',
@@ -107,6 +107,44 @@ async function fixture(context) {
     deadline_utc, start, baseReceipt, boundReceipt,
   };
 }
+
+test('recognizes the StartFinish prefix without a supervisor launch receipt', async (context) => {
+  const fx = await fixture(context);
+  const path = 'observer/same-step/launch-stdout.log';
+  const base = {
+    ...IDENTITY, schema: 1, role: 'native-msi-observer-progress', binding_unproven: true,
+    ...COMPLETION_UNPROVEN, mutation_authority: false,
+  };
+  const phases = ['finishLaunchBinding', 'finishLaunchProcess', 'finishLaunchReceipt']
+    .flatMap((stage) => ['begin', 'end'].map((status) => ({ stage, status })));
+  const markers = phases.map((phase, index) => ({
+    ...base, ...phase, observed_utc: iso(fx.start + index), request_sha256: index ? fx.request.digest : null,
+  }));
+  const lines = (values) => values.map((value) => '[P4KX-MSI-OBSERVER]' + JSON.stringify(value) + '\r\n').join('');
+  assert.deepEqual(await readFinishLaunchActivity(fx.task, IDENTITY, fx.request), { status: 'missing' });
+  await fx.raw(path, 'private runner path\r\n' + lines(markers.slice(0, 3)) + '[P4KX-MSI-OBSERVER]{');
+  const launch = await readFinishLaunchActivity(fx.task, IDENTITY, fx.request);
+  assert.deepEqual(launch, {
+    status: 'observed', request_sha256: fx.request.digest, phases: 3, trailing_incomplete: true,
+    last: { ...phases[2], observed_utc: markers[2].observed_utc },
+  });
+  assert.equal(await readLifecycleActivity(fx.task, IDENTITY, fx.request), null,
+    'launcher progress supplies no original lifecycle or supervisor receipt');
+  assert.doesNotMatch(JSON.stringify(launch), /private|tracking_sha256/u);
+  await fx.raw(path, lines(markers));
+  assert.equal((await readFinishLaunchActivity(fx.task, IDENTITY, fx.request)).phases, 6);
+  for (const [invalid, expected] of [
+    [{ target: 'aarch64-pc-windows-msvc' }, 'unbound'],
+    [{ request_sha256: '1'.repeat(64) }, 'unbound'],
+    [{ stage: 'finishSupervisorBinding' }, 'invalid'],
+    [{ completed_success: true }, 'invalid'],
+  ]) {
+    await fx.raw(path, lines([markers[0], { ...markers[1], ...invalid }]));
+    assert.deepEqual(await readFinishLaunchActivity(fx.task, IDENTITY, fx.request), { status: expected });
+  }
+  await fx.raw(path, 'x'.repeat(8193));
+  assert.deepEqual(await readFinishLaunchActivity(fx.task, IDENTITY, fx.request), { status: 'bounded' });
+});
 
 test('reports the original nested active phase while ignoring an incomplete UTF-8 suffix', async (context) => {
   const fx = await fixture(context);

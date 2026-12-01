@@ -13,6 +13,10 @@ const MAX_EVENT_BYTES = 1024;
 const MAX_EVENTS = 2048;
 const MAX_RECENT_EVENTS = 32;
 const MAX_RECEIPT_BYTES = 16 * 1024;
+const MAX_LAUNCH_LOG_BYTES = 8 * 1024;
+const LAUNCH_LOG_PREFIX = Buffer.from('[P4KX-MSI-OBSERVER]');
+const LAUNCH_LOG_PHASES = ['finishLaunchBinding', 'finishLaunchProcess', 'finishLaunchReceipt']
+  .flatMap((stage) => ['begin', 'end'].map((status) => ({ stage, status })));
 const IDENTITY_FIELDS = ['revision', 'run', 'attempt', 'target'];
 const EVENT_FIELDS = ['schema', 'sequence', 'id', 'parent', 'phase', 'status', 'utc_ms', 'elapsed_ms', 'target', 'process_arch'];
 const TARGET_ARCH = new Map([
@@ -371,6 +375,50 @@ function finishReceipts(original, identity, request, now) {
   return {
     finish_launch: launch, finish_result: result, wait_result: wait,
     caller_start: callerStart, caller_result: caller, observer_result: observer,
+  };
+}
+
+/** Projects the original StartFinish caller's fixed progress markers. */
+export async function readFinishLaunchActivity(task, identity, request) {
+  if (!request) return { status: 'unbound' };
+  let path;
+  try {
+    path = join(await realpath(task), 'installer-check', 'observer', 'same-step', 'launch-stdout.log');
+  } catch (error) {
+    return { status: failureStatus(error) };
+  }
+  const original = await boundedFile(path, MAX_LAUNCH_LOG_BYTES, true);
+  if (original.status !== 'read') return { status: original.status };
+
+  const { bytes } = original;
+  const now = Date.now();
+  let offset = 0;
+  let phases = 0;
+  let latest = null;
+  for (let end = bytes.indexOf(10, offset); end !== -1; end = bytes.indexOf(10, offset)) {
+    const line = bytes.subarray(offset, end);
+    offset = end + 1;
+    if (!line.subarray(0, LAUNCH_LOG_PREFIX.length).equals(LAUNCH_LOG_PREFIX)) continue;
+    if (line.length > MAX_EVENT_BYTES) return { status: 'bounded' };
+    const marker = parseJson(line.subarray(LAUNCH_LOG_PREFIX.length));
+    const expected = LAUNCH_LOG_PHASES[phases];
+    if (!marker || !expected || marker.schema !== 1 || marker.role !== 'native-msi-observer-progress' ||
+        marker.stage !== expected.stage || marker.status !== expected.status ||
+        marker.binding_unproven !== true || marker.completed_success !== false ||
+        marker.native_completion_unproven !== true || marker.mutation_authority !== false ||
+        !observedTime(marker.observed_utc, latest ? utc(latest.observed_utc) : request.prepared, now)) {
+      return { status: 'invalid' };
+    }
+    const requestMatches = phases === 0
+      ? marker.request_sha256 === null || marker.request_sha256 === ''
+      : marker.request_sha256 === request.digest;
+    if (!matchesIdentity(marker, identity) || !requestMatches) return { status: 'unbound' };
+    latest = { stage: marker.stage, status: marker.status, observed_utc: marker.observed_utc };
+    phases++;
+  }
+  return {
+    status: latest ? 'observed' : 'empty', request_sha256: latest ? request.digest : null,
+    phases, last: latest, trailing_incomplete: offset < bytes.length,
   };
 }
 

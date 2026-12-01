@@ -373,6 +373,10 @@ async function main() {
         const { readLifecycleActivity } = await import('./lifecycle-activity.mjs');
         return readLifecycleActivity(options.task, options.identity, request);
       },
+      readFinishLaunch: async (request) => {
+        const { readFinishLaunchActivity } = await import('./lifecycle-activity.mjs');
+        return readFinishLaunchActivity(options.task, options.identity, request);
+      },
       getFinishState: () => state,
       upload: uploadActivityInProcess,
     }).catch(() => { process.exitCode = 1; });

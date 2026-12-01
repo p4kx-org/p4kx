@@ -19,7 +19,7 @@ const HEARTBEAT_MILLISECONDS = 60_000;
 const UPLOAD_MILLISECONDS = 20_000;
 const READ_MILLISECONDS = 2_500;
 
-async function readInputs(readRequest, readActivity, request) {
+async function readInputs(readRequest, readActivity, request, observeRequest) {
   let requestStatus = request ? 'bound' : 'pending';
   if (!request) {
     try {
@@ -29,6 +29,7 @@ async function readInputs(readRequest, readActivity, request) {
       requestStatus = 'unreadable';
     }
   }
+  observeRequest(request);
   let activity = null;
   let activityStatus = 'absent';
   try {
@@ -101,14 +102,43 @@ async function withinUploadDeadline(milliseconds, send) {
   }
 }
 
+function sampleFinishLaunch(readFinishLaunch, timeoutMilliseconds) {
+  let request = null;
+  let reading = null;
+  let last = { status: 'pending' };
+  return {
+    bind: (bound) => { request ??= bound; },
+    sample: (now) => {
+      if (!request) return last;
+      if (reading?.result) {
+        last = reading.result;
+        reading = null;
+      }
+      if (last.status === 'observed' && last.last.stage === 'finishLaunchReceipt' && last.last.status === 'end') {
+        return last;
+      }
+      if (!reading) {
+        const pending = { started: now, result: null };
+        reading = pending;
+        void Promise.resolve().then(() => readFinishLaunch(request)).then(
+          (result) => { pending.result = result; },
+          () => { pending.result = { status: 'unreadable' }; },
+        );
+      }
+      return now - reading.started >= timeoutMilliseconds ? { status: 'timed-out' } : last;
+    },
+  };
+}
+
 export async function relayLifecycleActivity({
-  task, identity, end, readRequest, readActivity, getFinishState, upload,
+  task, identity, end, readRequest, readActivity, readFinishLaunch, getFinishState, upload,
   pollMilliseconds = POLL_MILLISECONDS, changeMilliseconds = CHANGE_MILLISECONDS,
   heartbeatMilliseconds = HEARTBEAT_MILLISECONDS, uploadMilliseconds = UPLOAD_MILLISECONDS,
   readMilliseconds = READ_MILLISECONDS, maxArtifacts = MAX_ARTIFACTS,
 }) {
   const output = join(task, 'finish-relay', 'activity');
   await mkdir(output);
+  const launch = readFinishLaunch ? sampleFinishLaunch(readFinishLaunch, readMilliseconds) : null;
   let latest = { request: null, requestStatus: 'pending', activity: null, activityStatus: 'pending' };
   let inputRead = null;
   let lastAttempt = -Infinity;
@@ -125,10 +155,13 @@ export async function relayLifecycleActivity({
     if (!inputRead) {
       const reading = { started: now, result: null };
       inputRead = reading;
-      void readInputs(readRequest, readActivity, latest.request).then((result) => { reading.result = result; });
+      void readInputs(readRequest, readActivity, latest.request, (request) => launch?.bind(request)).then(
+        (result) => { reading.result = result; },
+      );
     }
     const activityStatus = now - inputRead.started >= readMilliseconds ? 'timed-out' : latest.activityStatus;
     const snapshot = snapshotState(latest, activityStatus, getFinishState());
+    if (launch) snapshot.finish_launch_activity = launch.sample(now);
     const fingerprint = JSON.stringify(snapshot);
     const changed = fingerprint !== lastDelivered;
     const remaining = end - now;

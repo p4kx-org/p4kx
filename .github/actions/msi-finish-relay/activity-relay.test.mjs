@@ -107,6 +107,30 @@ test('one stalled read emits a timeout and subsequent bounded heartbeats', async
   assert.equal(source.published[3].snapshot.reason, 'heartbeat');
 });
 
+test('a stalled StartFinish log read does not delay the bound outcome snapshot', async (context) => {
+  const source = await fixture(context);
+  let launchReads = 0;
+  const terminalAt = Date.now() + 180;
+  const result = await relayLifecycleActivity({
+    ...source,
+    end: terminalAt + 500,
+    maxArtifacts: 12,
+    readRequest: async () => ({ digest: 'c'.repeat(64) }),
+    readActivity: async () => activity('finishWaitReceipt', Date.now() < terminalAt ? 'missing' : 'observed'),
+    readFinishLaunch: () => {
+      launchReads++;
+      return new Promise(() => {});
+    },
+    getFinishState: () => ({ status: 'finished', collectReturned: Date.now() >= terminalAt }),
+  });
+  assert.equal(launchReads, 1, 'a timed-out log read is never duplicated');
+  assert.equal(result.terminal, true, 'the bound terminal evidence is retained independently');
+  const terminal = source.published.at(-1).snapshot;
+  assert.equal(terminal.finish_launch_activity.status, 'timed-out');
+  assert.equal(terminal.activity.receipts.observer_result.status, 'observed');
+  assert.equal(terminal.native_completion_unproven, true);
+});
+
 test('an expired or rejected upload permits a later safely observed terminal diagnostic', async (context) => {
   const source = await fixture(context);
   let uploadCalls = 0;

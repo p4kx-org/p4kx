@@ -1291,6 +1291,13 @@ The publisher can report a bounded status when a read stalls or a snapshot
 exceeds the byte limit. Use the activity timeline to locate the last
 verified operation. Native package admission still requires the separate
 terminal receipts and verification.
+
+The `finish_launch_activity` field reports the original caller's binding,
+supervisor start and launch receipt phases from bounded StartFinish progress.
+It can record a partial phase sequence before `launch.json` is available. The
+optional log read has its own sampler so lifecycle receipts remain observable
+while the log read is pending.
+
 The staged relay from `c5b2dc167` exercised the pinned artifact client 6.3.1
 against a loopback TLS server. Create, direct upload and finalize delivered
 four byte-identical JSON files for the two Windows target identities. For
