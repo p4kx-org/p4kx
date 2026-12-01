@@ -3379,8 +3379,23 @@ directory.
 | PTU 13260598 | 1 | 0 | 1,228,677,120 | 1,199,923,200 | 75.721 |
 
 The signed verifier at `5c1602209` bound both original coordinates independently
-and produced the same one-row digest on both Builds. Set `P4KX_DATA_P4K` and
-`P4KX_NEW_SDK_BUILD` for the installed source, then run the scoped witness.
+and produced the same one-row digest on both Builds.
+
+The selected Full query with the typed link origin passed again on LIVE
+`13220821` and PTU `13284307`. The same Windows debug witness binary
+(SHA-256 `89d5932e805e6d1aa74ffa42223d815173afad7d6f30532debf42f25ce708462`)
+preserved both addressed field origins and all 7,154 source uses in the
+selected compatibility link. Of those, 7,116 were vehicle XML selectors
+consulted on the path to the effective port. Both archive manifests were
+unchanged during the measurements.
+
+| Build | Peak private commit (bytes) | Peak working set (bytes) | Seconds |
+| --- | ---: | ---: | ---: |
+| LIVE 13220821 | 1,207,160,832 | 1,178,951,680 | 58.244 |
+| PTU 13284307 | 1,232,224,256 | 1,204,961,280 | 57.972 |
+
+Set `P4KX_DATA_P4K` and `P4KX_NEW_SDK_BUILD` for the installed source,
+then run the scoped witness.
 
 ```powershell
 cargo test --locked -p p4kx-export --test real_archive real_archive_scoped_equipment_sdk::paint_compatibility::installed_paint_compatibility_keeps_original_record_evidence -- --ignored --exact --nocapture --test-threads=1
