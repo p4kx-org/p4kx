@@ -93,6 +93,16 @@ The modeled panel helper stays at its bind orientation throughout both actions.
 The paired channel measurement SHA-256 is
 `2f16fe4852d8964836fdfba9a625a013d0b8aafa0621f4d674601d67a7dec4b4`.
 
+The front-left Hammerhead turret on LIVE 13220821 has an Entity-space
+port `Turret_Side_Front_Left/hardpoint_OC` with `noRotation = true`. The
+port binds the side-turret lighting container and has empty helper and
+offset-helper names. The verified model and its companion retain the
+`turret_rail_helper` and `turret_body_helper` nodes and bones. Neither
+model inventory contains a node or bone named `hardpoint_OC`. The port
+therefore supplies no direct model binding to either rotating helper.
+The private model verification receipt has SHA-256
+`fd75c784856aa9e25870c8e819374db41a6cb880f1c60f6170d3f1eea53ea06a`.
+
 ## Runtime interpretation
 
 The meaning of `no_rotation` during animation is unresolved. A discriminating
