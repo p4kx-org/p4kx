@@ -119,6 +119,10 @@ at source frame 23 on controller `B328DB12`. This comparison nominates
 a discriminating source frame. A runtime reference still needs the bound
 actor rig, actual base time, `ShuffleTime` and a nonzero `ShuffleWeight`.
 
+In both Preview rigs, `RightFoot` is bone 85 with parent 80. The parent
+chain contains no `RightFoot_CADIKTarget` at bone 31. Using a rendered foot
+to observe the Target's rotation requires a verified rig or IK link.
+
 ## Consequences
 
 - `AnimationInfo` has public fields and is `#[non_exhaustive]`; `ModelInfo::of_listing` takes the
