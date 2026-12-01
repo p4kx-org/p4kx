@@ -4533,6 +4533,38 @@ The measurement summary SHA-256 is
 `9a0ab20f7975e2524ab0260e9315b9fac85367d992df2d4721c8f17af8ab0a4c`.
 The matching complete-Catalog comparison for LIVE 13220821 is pending.
 
+### Mission inputs on PTU 13320575
+
+Fresh Windows AMD64 processes from signed SDK revision
+`2f96f9714df44c2e7d27eacc5872292dc5a4fd8f` read the installed PTU Archive in
+Full mode with one worker. Elapsed time includes opening the Archive.
+
+| SDK scope | Seconds | Peak private bytes | Peak working-set bytes |
+| --- | ---: | ---: | ---: |
+| Mission location templates | 5.922 | 1,756,311,552 | 1,731,227,648 |
+| Local generators and scenario requirements | 1.239 | 1,114,697,728 | 1,028,747,264 |
+
+The location query returned 2,101 rows and agreed with the independent
+12-skipped-owner census. The generator facet query returned 339 local
+generators and 3,863 scenario requirements. Both processes stayed below 2 GB.
+The cold receipt SHA-256 digests are
+`992426c75c2d88fca12576d9a1bd4f55bee16f3af73de17cb028241ac46bd7b1` and
+`b80445b89645f7dea3db8694359bfb3d693036fe8d6f1e17148e5768899aafcc` respectively.
+
+The retained comparison matched `/missionLocationTemplates`,
+`/configurations/localContractGenerators` and
+`/declarations/contractScenarioRequirements` against the complete Normal Full
+Catalog from packaged producer merge `ee63dd6d1e5cfb4e969ee5c68764d6784cc54b7a`.
+It compared the ordered rows, availability, linked text scope and 1,691,702
+contributing uses from 12 physical sources. The process included the complete
+frame decoder. It took 694.953 s and peaked at 10,082,500,608 B private commit
+and 9,680,773,120 B working set. Its minimum available physical memory was
+25,316,253,696 B. The encoded frame identity matched before and after the
+comparison.
+
+The retained comparison receipt SHA-256 is
+`37c0a560e833596e1f5dcf3f85c9c95a498ca602eca50e41443933a16ccd60f8`.
+
 ## Verify dataset coverage
 
 The SDK coverage audit checks canonical dataset boundaries against calls to the public typed
