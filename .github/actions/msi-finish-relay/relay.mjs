@@ -9,6 +9,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { isMainThread, parentPort, workerData } from 'node:worker_threads';
 
 import { relayLifecycleActivity, startFinishWorker, uploadActivityInProcess } from './activity-relay.mjs';
+import { createNativeClientSampler } from './msi-native-client-activity.mjs';
 
 const WINDOWS_TARGETS = ['x86_64-pc-windows-msvc', 'aarch64-pc-windows-msvc'];
 const IDENTITY_FIELDS = ['revision', 'run', 'attempt', 'target'];
@@ -417,6 +418,7 @@ async function main() {
   if (end <= Date.now()) return;
   const expire = setTimeout(() => process.exit(124), end - Date.now());
   const { state, done } = startFinishWorker(new URL(import.meta.url));
+  const sampleClient = createNativeClientSampler();
   const observer = join(options.task, 'installer-check', 'observer');
   try {
     const activity = relayLifecycleActivity({
@@ -425,7 +427,7 @@ async function main() {
       readRequest: () => originalRequest(observer, options.identity, options.deadline),
       readActivity: async (request) => {
         const { readLifecycleActivity } = await import('./lifecycle-activity.mjs');
-        return readLifecycleActivity(options.task, options.identity, request);
+        return readLifecycleActivity(options.task, options.identity, request, sampleClient);
       },
       readFinishLaunch: async (request) => {
         const { readFinishLaunchActivity } = await import('./lifecycle-activity.mjs');

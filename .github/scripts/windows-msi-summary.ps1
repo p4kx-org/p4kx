@@ -1,18 +1,11 @@
+. (Join-Path $PSScriptRoot 'windows-job-summary.ps1')
+
 function Get-P4kxMsiSummaryApiPages {
     param([string]$Path)
 
     $response = gh api --method GET --paginate --slurp $Path 2>$null
     if ($LASTEXITCODE -ne 0) { throw 'GitHub Actions metadata is unavailable.' }
     return ($response | ConvertFrom-Json -AsHashtable -DateKind String)
-}
-
-function Find-P4kxMsiSummaryArtifacts {
-    param($Artifacts, [long]$Run, [string]$NamePattern)
-
-    $Artifacts | Where-Object {
-        $_.workflow_run.id -eq $Run -and $_.expired -eq $false -and $_.id -is [long] -and $_.id -gt 0 -and
-            $_.name -cmatch $NamePattern
-    }
 }
 
 function Read-P4kxMsiSummaryActivity {
@@ -195,6 +188,11 @@ function ConvertTo-P4kxMsiSummaryActivity {
             $values += $event.phase + '/' + $event.status
         }
         $values += @(Format-P4kxMsiSummaryClient $journal.recent)
+        $sample = Get-P4kxMsiSummaryActiveClient $Record.activity
+        if ($sample) {
+            $values += "client probe $($sample.state)"
+            if ($null -ne $sample.cpu_ms) { $values += "client CPU $($sample.cpu_ms) ms" }
+        }
         $values += @(Format-P4kxMsiSummaryEngine $Record.activity.engine)
     } elseif ($Record.activity_status -ceq 'observed' -and $journal.status -is [string] -and
         $journal.status -cin @('missing', 'bounded', 'unreadable', 'invalid', 'unbound')) {
@@ -251,57 +249,77 @@ function Test-P4kxMsiSummaryClient {
         (Test-P4kxMsiSummaryNumber $client.exit_code ([int]::MaxValue) ([int]::MinValue)))
 }
 
+function Get-P4kxMsiSummaryActiveClient {
+    param($Activity)
+
+    if ($Activity.journal.status -cne 'observed') { return }
+    $events = $Activity.journal.recent
+    $sample = $Activity.native_client_sample
+    if ($sample -isnot [Collections.IDictionary] -or $sample.Count -ne 4 -or
+        @($sample.Keys | Where-Object { $_ -cnotin @('pid', 'started_utc_ms', 'state', 'cpu_ms') }).Count -gt 0 -or
+        $events -isnot [array] -or $events.Length -gt 32 -or
+        $sample.state -isnot [string] -or $sample.state -cnotin @('running', 'exited', 'missing', 'identity-mismatch', 'unavailable', 'timed-out') -or
+        !(Test-P4kxMsiSummaryNumber $sample.pid ([int]::MaxValue) 1) -or
+        !(Test-P4kxMsiSummaryNumber $sample.started_utc_ms ([DateTimeOffset]::MaxValue.ToUnixTimeMilliseconds()) 1)) { return }
+    if ($null -ne $sample.cpu_ms -and ($sample.state -cnotin @('running', 'exited') -or
+        !(Test-P4kxMsiSummaryNumber $sample.cpu_ms 9007199254740991L))) { return }
+
+    for ($index = $events.Length - 1; $index -ge 0; $index--) {
+        $event = $events[$index]
+        if ($event -isnot [Collections.IDictionary] -or $event.phase -cne 'msiexec/wait') { continue }
+        if ($event.status -ceq 'begin' -and (Test-P4kxMsiSummaryClient $event) -and
+            $event.native_client.pid -eq $sample.pid -and
+            $event.native_client.started_utc_ms -eq $sample.started_utc_ms) { return $sample }
+        return
+    }
+}
+
 function Get-P4kxMsiSummaryRow {
     param([string]$Cpu, [string]$Target, [string]$Revision, [string]$Run, [string]$Attempt,
           [string]$RunUrl, $Jobs, $Artifacts, [scriptblock]$ReadActivity)
 
-    $jobName = "Native Windows packages / Execute Windows packages / Execute native Windows packages ($Target)"
-    $job = @($Jobs | Where-Object {
-        $_.name -ceq $jobName -and $_.run_id -eq [long]$Run -and $_.run_attempt -eq [int]$Attempt -and $_.id -is [long] -and $_.id -gt 0
-    })
+    $job = Get-P4kxWindowsSummaryJob $Jobs "Native Windows packages / Execute Windows packages / Execute native Windows packages ($Target)" $Run $Attempt
     $outcome = 'Unavailable for this attempt'
     $conclusion = $null
     $lastStep = '—'
-    if ($job.Count -eq 1) {
-        $job = $job[0]
-        $conclusion = if ($job.status -ceq 'completed' -and
-            $job.conclusion -cin @('success', 'failure', 'cancelled', 'timed_out', 'skipped', 'neutral', 'action_required', 'startup_failure', 'stale')) {
-            $job.conclusion
-        } else { 'Conclusion unavailable' }
+    if ($job) {
+        $conclusion = Get-P4kxWindowsSummaryConclusion $job
         $outcome = "[$conclusion]($RunUrl/job/$($job.id))"
-        $stepLabels = @{
+        $lastStep = Format-P4kxWindowsSummaryStep $job.steps @{
             'Installer metadata, upgrade, downgrade, rollback, CPU replacement and preservation' = 'Launch lifecycle'
             'Finish the original native MSI lifecycle' = 'Finish lifecycle'
             'Upload final original MSI lifecycle evidence' = 'Upload final evidence'
             'Record executed release payload evidence' = 'Record execution evidence'
         }
-        $step = $job.steps | Where-Object {
-            $_.name -is [string] -and $stepLabels.ContainsKey($_.name) -and $_.status -cin @('in_progress', 'completed') -and
-                $_.conclusion -cne 'skipped'
-        } | Sort-Object -Property number -Descending | Select-Object -First 1
-        if ($step) {
-            $stepStatus = if ($step.conclusion -cin @('success', 'failure', 'cancelled', 'timed_out')) {
-                $step.conclusion
-            } else { $step.status }
-            $lastStep = "$($stepLabels[$step.name]) ($stepStatus)"
-        }
     }
 
     $suffix = "$Run-$Attempt-$Target"
-    $activities = @(Find-P4kxMsiSummaryArtifacts $Artifacts ([long]$Run) "^windows-msi-activity-$suffix-[0-9]{3}\.json\z" |
+    $activities = @(Find-P4kxWindowsSummaryArtifacts $Artifacts ([long]$Run) "^windows-msi-activity-$suffix-[0-9]{3}\.json\z" |
         Sort-Object -Property name -Descending | Select-Object -First 3)
     $observation = 'Unavailable'
     $activityTimestamp = $null
+    $activeClient = $null
     $links = @()
     foreach ($activity in $activities) {
+        if (!$activityTimestamp) { $observation = 'Activity receipt unavailable or unverified' }
         $sequence = [int]($activity.name.Substring($activity.name.Length - 8, 3))
-        $observation = 'Activity receipt unavailable or unverified'
         $record = & $ReadActivity $activity
         $verified = ConvertTo-P4kxMsiSummaryActivity $record $Revision $Run $Attempt $Target $sequence
-        if ($verified) {
+        if (!$verified) { continue }
+
+        $observedAt = ConvertFrom-P4kxMsiSummaryUtc $record.observed_utc
+        $sample = if ($record.activity_status -ceq 'observed') { Get-P4kxMsiSummaryActiveClient $record.activity }
+        if (!$activityTimestamp) {
             $observation = $verified
-            $activityTimestamp = ConvertFrom-P4kxMsiSummaryUtc $record.observed_utc
+            $activityTimestamp = $observedAt
             $links += "[Activity $sequence]($RunUrl/artifacts/$($activity.id))"
+            $activeClient = $sample
+            if ($null -eq $activeClient.cpu_ms) { break }
+        } elseif ($observedAt -lt $activityTimestamp -and
+            $sample.pid -eq $activeClient.pid -and $sample.started_utc_ms -eq $activeClient.started_utc_ms -and
+            $null -ne $sample.cpu_ms -and $sample.cpu_ms -lt $activeClient.cpu_ms) {
+            $observation += ", client CPU advanced by $($activeClient.cpu_ms - $sample.cpu_ms) ms"
+            $links += "[Previous client sample]($RunUrl/artifacts/$($activity.id))"
             break
         }
     }
@@ -310,7 +328,7 @@ function Get-P4kxMsiSummaryRow {
         'Poll-end', 'Digest-begin', 'Digest-end', 'Receipt-begin', 'Receipt-end')
     $waitNames = @($waitStages | ForEach-Object { "windows-msi-finish-relay-$suffix-worker-finishWait$_.json" })
     $waitPattern = '^(?:' + (($waitNames | ForEach-Object { [regex]::Escape($_) }) -join '|') + ')\z'
-    $wait = Find-P4kxMsiSummaryArtifacts $Artifacts ([long]$Run) $waitPattern |
+    $wait = Find-P4kxWindowsSummaryArtifacts $Artifacts ([long]$Run) $waitPattern |
         Sort-Object -Property @{ Expression = { [array]::IndexOf($waitNames, $_.name) } }, id -Descending |
         Select-Object -First 1
     if ($wait) { $links += "[Furthest published Wait phase]($RunUrl/artifacts/$($wait.id))" }
@@ -322,7 +340,7 @@ function Get-P4kxMsiSummaryRow {
     }
     $finalEvidence = $false
     foreach ($entry in $evidenceNames.GetEnumerator()) {
-        $artifact = Find-P4kxMsiSummaryArtifacts $Artifacts ([long]$Run) ('^' + $entry.Value + '\z') |
+        $artifact = Find-P4kxWindowsSummaryArtifacts $Artifacts ([long]$Run) ('^' + $entry.Value + '\z') |
             Sort-Object -Property name -Descending | Select-Object -First 1
         if ($artifact) {
             if ($entry.Key -ceq 'Final evidence') { $finalEvidence = $true }
@@ -379,5 +397,10 @@ function Write-P4kxWindowsMsiSummary {
     $runUrl = "https://github.com/$repository/actions/runs/$run"
     $summary += Get-P4kxMsiSummaryRow AMD64 x86_64-pc-windows-msvc $revision $run $attempt $runUrl $jobs $artifacts $readActivity
     $summary += Get-P4kxMsiSummaryRow ARM64 aarch64-pc-windows-msvc $revision $run $attempt $runUrl $jobs $artifacts $readActivity
+    $summary += @('', '## Native Windows build diagnostics', '',
+        '| CPU | Native build job | Last reported build step | Published evidence |',
+        '| --- | --- | --- | --- |')
+    $summary += Get-P4kxWindowsBuildSummaryRow AMD64 x86_64-pc-windows-msvc $run $attempt $runUrl $jobs $artifacts
+    $summary += Get-P4kxWindowsBuildSummaryRow ARM64 aarch64-pc-windows-msvc $run $attempt $runUrl $jobs $artifacts
     $summary | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8NoBOM
 }

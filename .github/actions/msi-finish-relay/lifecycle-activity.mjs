@@ -239,6 +239,7 @@ function summarizeJournal(original, start, identity, request, now) {
     recent, last_event: recent.at(-1) ?? null,
     terminal, trailing_incomplete: offset < bytes.length, process_arch: start.process_arch,
     currentLifecyclePhase: active.findLast((event) => event.phase.startsWith('lifecycle/'))?.phase ?? latestLifecyclePhase,
+    activeNativeClient: active.findLast((event) => event.phase === 'msiexec/wait')?.native_client,
   };
 }
 
@@ -438,7 +439,7 @@ export async function readFinishLaunchActivity(task, identity, request) {
 }
 
 /** Reads bounded progress evidence from the original installer lifecycle. */
-export async function readLifecycleActivity(task, identity, request) {
+export async function readLifecycleActivity(task, identity, request, sampleClient) {
   let base;
   try {
     base = join(await realpath(task), 'installer-check');
@@ -449,6 +450,7 @@ export async function readLifecycleActivity(task, identity, request) {
       journal: summarizeJournal({ status }),
       receipts: Object.fromEntries(Object.keys(FILES).map((name) => [name, { status }])),
       engine: null,
+      native_client_sample: null,
     };
   }
   const [original, journal] = await Promise.all([
@@ -462,10 +464,12 @@ export async function readLifecycleActivity(task, identity, request) {
   const diagnostic = diagnosticReceipts(originals, parent, identity, request, now);
   const finish = finishReceipts(originals, identity, request, now);
   const start = diagnostic.diagnostic_start.status === 'observed' ? originals.diagnostic_start.value : null;
-  const { currentLifecyclePhase, ...summary } = summarizeJournal(journal, start, identity, request, now);
+  const { currentLifecyclePhase, activeNativeClient, ...summary } = summarizeJournal(journal, start, identity, request, now);
+  const nativeClient = activeNativeClient?.started_utc_ms ? sampleClient?.(activeNativeClient) : null;
   return {
     journal: summary,
     receipts: { ...parent, ...diagnostic, ...finish },
     engine: currentLifecyclePhase ? await readMsiEngineActivity(task, currentLifecyclePhase) : null,
+    native_client_sample: nativeClient ?? null,
   };
 }

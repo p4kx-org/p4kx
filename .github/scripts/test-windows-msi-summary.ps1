@@ -184,6 +184,40 @@ if ($client -cnotmatch 'client PID 4268 wait error, client started 2026-12-01 04
 }
 $journal.Remove('recent')
 
+$activeClient = @{pid = 4268; started_utc_ms = $recordedStart; exit_code = $null}
+$activeWait = @{id = 4; phase = 'msiexec/wait'; status = 'begin'; utc_ms = $waitEventTime; native_client = $activeClient}
+$journal.recent = @($activeWait)
+$receipt.activity.native_client_sample = @{pid = 4268; started_utc_ms = $recordedStart; state = 'running'; cpu_ms = 80}
+$previous = $receipt.Clone()
+$previous.sequence = 5
+$previous.observed_utc = '2026-12-01T04:05:05.601Z'
+$previous.activity = $receipt.activity.Clone()
+$previous.activity.native_client_sample = $receipt.activity.native_client_sample.Clone()
+$previous.activity.native_client_sample.cpu_ms = 30
+$sampled = Get-P4kxMsiSummaryRow AMD64 $target $revision $run $attempt $url $jobs $artifacts {
+    param($Artifact)
+    if ($Artifact.id -eq 202) { return $receipt }
+    if ($Artifact.id -eq 201) { return $previous }
+    throw 'The summary read an unrelated native client sample.'
+}
+if ($sampled -cnotmatch 'client probe running, client CPU 80 ms' -or
+    $sampled -cnotmatch 'client CPU advanced by 50 ms' -or
+    $sampled -cnotmatch '\[Previous client sample\].*/artifacts/201\)') {
+    throw 'The summary must report separately observed CPU progress for the same native process.'
+}
+$previous.activity.native_client_sample.started_utc_ms = $recordedStart - 1
+$stale = Get-P4kxMsiSummaryRow AMD64 $target $revision $run $attempt $url $jobs $artifacts {
+    param($Artifact)
+    if ($Artifact.id -eq 202) { return $receipt }
+    return $previous
+}
+if ($stale -cmatch 'CPU advanced|Previous client sample') { throw 'A foreign process supplied the client CPU comparison.' }
+$receipt.activity.native_client_sample.cpu_ms = 'RAW-CPU-CONTENT'
+$untrusted = ConvertTo-P4kxMsiSummaryActivity $receipt $revision $run $attempt $target 8
+if ($untrusted -cmatch 'client probe|client CPU|RAW-CPU-CONTENT') { throw 'Unapproved process sample data reached the summary.' }
+$receipt.activity.Remove('native_client_sample')
+$journal.Remove('recent')
+
 $receipt.reason = 'UNSTRUCTURED-PUBLISH-REASON'
 $receipt.finish_launch_activity.last.stage = 'UNSTRUCTURED-LAUNCH-PHASE'
 $receipt.activity.journal.last_event.phase = @('msiexec/wait', 'UNSTRUCTURED-JOURNAL-PHASE')
@@ -198,3 +232,25 @@ if ($misbound) { throw 'The summary accepted a receipt from the wrong immutable 
 $receipt.native_completion_unproven = $false
 $assertsCompletion = ConvertTo-P4kxMsiSummaryActivity $receipt $revision $run $attempt $target 8
 if ($assertsCompletion) { throw 'The diagnostic summary accepted a claim of native completion.' }
+
+$producerJob = @{
+    name = "Native Windows packages / Build native Windows ($target)"
+    run_id = [long]$run; run_attempt = 2; id = 102L; status = 'completed'; conclusion = 'cancelled'
+    steps = @(
+        @{number = 9; name = 'Build all shipped native release applications'; status = 'in_progress'; conclusion = $null}
+        @{number = 10; name = 'Publish native application build progress'; status = 'completed'; conclusion = 'skipped'}
+    )
+}
+$producerArtifacts = @(
+    (New-Artifact 214 "windows-build-diagnostics-123-2-$target-admission"),
+    (New-Artifact 215 "windows-build-diagnostics-123-1-$target-progress"),
+    (New-Artifact 216 "windows-build-diagnostics-123-2-$target-progress" 999)
+)
+$producer = Get-P4kxWindowsBuildSummaryRow AMD64 $target $run $attempt $url ($jobs + @($producerJob)) $producerArtifacts
+if ($producer -cnotmatch '\[cancelled\].*/job/102\)' -or $producer -cnotmatch 'Cargo application build \(in_progress\)' -or
+    $producer -cnotmatch '\[Admission\].*/artifacts/214\)' -or $producer -cmatch '/artifacts/(215|216)\)') {
+    throw 'The producer summary must identify the blocked build and link only the original admission receipt.'
+}
+$producerArtifacts += New-Artifact 217 "windows-build-diagnostics-123-2-$target-progress"
+$producer = Get-P4kxWindowsBuildSummaryRow AMD64 $target $run $attempt $url @($producerJob) $producerArtifacts
+if ($producer -cnotmatch '\[Progress\].*/artifacts/217\)') { throw 'The producer summary did not link the current build progress.' }

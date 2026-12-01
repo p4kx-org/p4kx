@@ -50,7 +50,7 @@ jobs:
         run: |
           $relay = Join-Path $env:P4KX_PACKAGE_TASK 'finish-relay'
           $null = New-Item -ItemType Directory -Path $relay
-          foreach ($file in @('package.json','package-lock.json','relay.mjs','lifecycle-activity.mjs','activity-relay.mjs','msi-engine-activity.mjs')) {
+          foreach ($file in @('package.json','package-lock.json','relay.mjs','lifecycle-activity.mjs','activity-relay.mjs','msi-engine-activity.mjs','msi-native-client-activity.mjs','msi-native-client-probe.ps1')) {
             Copy-Item -LiteralPath (Join-Path '.github/actions/msi-finish-relay' $file) -Destination $relay
           }
           npm ci --prefix $relay --ignore-scripts --no-audit --no-fund

@@ -1270,6 +1270,19 @@ before the Wait caller starts.
 
 ### Installer activity artifacts
 
+The Release run's **Artifacts** list separates application build and MSI
+execution diagnostics. A native application build has a 90-minute job limit.
+Its `windows-build-diagnostics-{run}-{attempt}-{target}-admission` artifact
+records the source revision, target and producer deadline before Cargo starts.
+The build log and local `progress.jsonl` record the Cargo PID, elapsed time,
+watchdog outcome and any observed exit code. The optional `-progress` artifact
+is uploaded when the build step returns, including on build failure. A full
+runner interruption may leave only the admission artifact. The watchdog uses
+elapsed time from the original deadline, with two minutes reserved for
+diagnostics and cleanup.
+
+Native MSI execution is a separate 45-minute job.
+
 In the Release run's **Artifacts** list, select the last
 `windows-msi-activity-{run}-{attempt}-{target}-{sequence}.json` for the
 affected target. Sequence numbers order the available observations.
@@ -1277,7 +1290,8 @@ The **Summarize native Windows MSI diagnostics** job runs on Ubuntu after
 both Windows consumers finish. Its job summary links the exact attempt's
 native jobs, the furthest published Wait phase and preserved artifacts. It
 checks up to three activity snapshots per CPU, newest sequence first, and
-displays the first verified snapshot. It uses the published metadata and
+displays the first verified snapshot. It also lists the producer steps and
+artifacts separately by CPU. It uses the published metadata and
 snapshots, so it remains useful when the native job log is unavailable.
 For a cancelled or timed-out job without final evidence, it reports how much
 of the job elapsed after the last verified snapshot. That interval measures
@@ -1323,6 +1337,14 @@ owned client, including when termination itself fails. These events identify
 the client and its wait independently of the Windows Installer service
 messages. The Ubuntu summary displays these events and the most recent
 admitted engine and helper actions separately, along with numeric errors and exit codes.
+A passive process probe samples the currently active installer client using
+the journal's PID and process start time. The `activity.native_client_sample`
+field gives the matching process state and cumulative CPU milliseconds when
+available. The relay can continue reporting the MSI journal while the
+optional probe is pending or unavailable. The summary compares verified CPU
+samples only for the same client. CPU progress concerns that process alone.
+A client sample cannot establish the state of the Windows Installer service
+or recover events after the runner stops reporting.
 
 The native verification invokes Windows Installer with `/l*v!`
 so it flushes each log line as it is written. When the log is readable, the

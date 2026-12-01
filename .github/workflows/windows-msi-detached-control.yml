@@ -70,7 +70,7 @@ jobs:
           $env:P4KX_MSI_RELAY_TEST_ROOT = ($env:P4KX_CONTROL_TASK + '-relay')
           $null = New-Item -ItemType Directory -Path $env:P4KX_MSI_RELAY_TEST_ROOT
           $relay = '.github/actions/msi-finish-relay'
-          node --test "$relay/relay.test.mjs" "$relay/activity-relay.test.mjs" "$relay/lifecycle-activity.test.mjs" "$relay/msi-engine-activity.test.mjs"
+          node --test "$relay/relay.test.mjs" "$relay/activity-relay.test.mjs" "$relay/lifecycle-activity.test.mjs" "$relay/msi-engine-activity.test.mjs" "$relay/msi-native-client-activity.test.mjs"
       - name: Observe Finish progress while its harmless worker is held
         timeout-minutes: 2
         run: .github/scripts/test-msi-observer.ps1 -Directory ($env:P4KX_CONTROL_TASK+'-finish-probe') -Case Complete -DetachedFinish -LiveFinishProbe

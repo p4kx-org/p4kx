@@ -9,6 +9,7 @@ import process from 'node:process';
 import test from 'node:test';
 
 import { readFinishLaunchActivity, readLifecycleActivity } from './lifecycle-activity.mjs';
+import { createNativeClientSampler } from './msi-native-client-activity.mjs';
 
 const IDENTITY = {
   revision: 'a'.repeat(40), run: '46449576582', attempt: '2', target: 'x86_64-pc-windows-msvc',
@@ -371,4 +372,46 @@ test('keeps the original MSI client identity and distinguishes its timeout clean
   }
   await fx.journal([...prior, fx.event(4, 3, 2, 'msiexec/wait', 'error', { native_client: exited })]);
   assert.equal((await readLifecycleActivity(fx.task, IDENTITY, fx.request)).journal.status, 'invalid');
+});
+
+test('samples only a bound, still active native client with a verified start time', async (context) => {
+  const fx = await fixture(context);
+  const client = { pid: 43210, started_utc_ms: fx.start, exit_code: null };
+  const phases = [
+    fx.event(1, 1, 0, 'worker', 'begin'),
+    fx.event(2, 2, 1, 'lifecycle/rollback', 'begin'),
+  ];
+  const waiting = (native_client) => fx.event(3, 3, 2, 'msiexec/wait', 'begin', { native_client });
+  const calls = [];
+  let time = 0;
+  const sample = createNativeClientSampler((input) => {
+    calls.push(input);
+    return new Promise(() => {});
+  }, () => time);
+  const read = () => readLifecycleActivity(fx.task, IDENTITY, fx.request, sample);
+
+  await fx.journal([...phases, waiting(client)]);
+  assert.equal((await read()).native_client_sample, null);
+  await fx.startReceipts();
+  await fx.journal([...phases, waiting({ ...client, started_utc_ms: null })]);
+  assert.equal((await read()).native_client_sample, null);
+  assert.deepEqual(calls, [], 'an unbound journal or unknown process start must not open a process');
+
+  await fx.journal([...phases, waiting(client)]);
+  const active = await read();
+  assert.equal(active.native_client_sample, null, 'the first pending query must not delay the phase evidence');
+  assert.equal(active.journal.last_event.phase, 'msiexec/wait');
+  const bound = { pid: client.pid, started_utc_ms: client.started_utc_ms };
+  assert.deepEqual(calls, [bound], 'the process observation uses the original exact pair');
+
+  time = 2_500;
+  const timedOut = await read();
+  assert.deepEqual(timedOut.native_client_sample, { ...bound, state: 'timed-out', cpu_ms: null });
+  assert.equal(timedOut.journal.last_event.phase, 'msiexec/wait', 'a stuck probe cannot discard bound journal data');
+
+  await fx.journal([...phases, waiting(client),
+    fx.event(4, 3, 2, 'msiexec/wait', 'end', { native_client: { ...client, exit_code: 1603 } }),
+  ]);
+  assert.equal((await read()).native_client_sample, null, 'an inactive process cannot inherit a cached liveness sample');
+  assert.deepEqual(calls, [bound]);
 });

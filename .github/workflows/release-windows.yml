@@ -37,6 +37,9 @@ jobs:
       MSI_VERSION: ${{ inputs.msi-version }}
       NEXT_MSI_VERSION: ${{ inputs.next-msi-version }}
     steps:
+      - name: Reserve native producer diagnostics time
+        id: producer-budget
+        run: '"deadline=$([DateTimeOffset]::UtcNow.AddMinutes(88).ToString(''o''))" >> $env:GITHUB_OUTPUT'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -50,18 +53,57 @@ jobs:
         run: .github/scripts/test-msi-invocation.ps1 -Directory (Join-Path $env:P4KX_PACKAGE_TASK 'contracts/msi-invocation')
       - name: Verify CRT resolution and copy contracts with synthetic PE fixtures
         run: .github/scripts/test-windows-runtime.ps1 -Directory (Join-Path $env:P4KX_PACKAGE_TASK 'contracts/windows-runtime')
+      - name: Verify the native release build watchdog without compiling
+        timeout-minutes: 1
+        run: .github/scripts/test-windows-release-build.ps1 -Directory (Join-Path $env:P4KX_PACKAGE_TASK 'contracts/windows-release-build')
       - uses: ./.github/actions/setup-rust
         with:
           target: ${{ matrix.target }}
           cache-key: release
           cache-on-failure: "true"
           nextest: "true"
-      - name: Build all shipped native release applications
+      - name: Prepare native application build evidence
         run: |
           . .github/scripts/package-source-revision.ps1
+          . .github/scripts/windows-release-build.ps1
+          $directory = Join-Path $env:P4KX_PACKAGE_TASK 'application-build'
+          New-Item -ItemType Directory -Path $directory | Out-Null
+          $deadline = [DateTimeOffset]::Parse($env:BUILD_DEADLINE_UTC, [Globalization.CultureInfo]::InvariantCulture)
+          $evidence = New-P4kxWindowsReleaseBuildEvidence $env:P4KX_TARGET (Get-P4kxPackageSourceRevision) $env:GITHUB_RUN_ID $env:GITHUB_RUN_ATTEMPT $deadline
+          Write-P4kxWindowsReleaseBuildEvent $evidence (Join-Path $directory 'admission.jsonl') admitted 0 $null $null
+        env:
+          BUILD_DEADLINE_UTC: ${{ steps.producer-budget.outputs.deadline }}
+      - name: Publish native application build admission
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-build-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}-${{ env.P4KX_TARGET }}-admission
+          path: ${{ env.P4KX_PACKAGE_TASK }}/application-build/admission.jsonl
+          if-no-files-found: error
+          retention-days: 30
+      - name: Build all shipped native release applications
+        env:
+          BUILD_DEADLINE_UTC: ${{ steps.producer-budget.outputs.deadline }}
+        run: |
+          . .github/scripts/package-source-revision.ps1
+          . .github/scripts/windows-release-build.ps1
           $env:P4KX_SOURCE_REVISION = Get-P4kxPackageSourceRevision
-          cargo build --release --locked --target $env:P4KX_TARGET -p p4kx -p p4kx-gui -p p4kx-mcp
-          if ($LASTEXITCODE -ne 0) { throw 'Native release build failed.' }
+          $deadline = [DateTimeOffset]::Parse($env:BUILD_DEADLINE_UTC, [Globalization.CultureInfo]::InvariantCulture)
+          $evidence = New-P4kxWindowsReleaseBuildEvidence $env:P4KX_TARGET $env:P4KX_SOURCE_REVISION $env:GITHUB_RUN_ID $env:GITHUB_RUN_ATTEMPT $deadline
+          $cargo = (Get-Command cargo -CommandType Application -ErrorAction Stop).Source
+          $arguments = @('build','--release','--locked','--target',$env:P4KX_TARGET,'-p','p4kx','-p','p4kx-gui','-p','p4kx-mcp')
+          Invoke-P4kxWindowsReleaseBuild -Executable $cargo -Arguments $arguments -WorkingDirectory $env:GITHUB_WORKSPACE -EvidenceDirectory (Join-Path $env:P4KX_PACKAGE_TASK 'application-build') -Evidence $evidence
+      - name: Publish native application build progress
+        if: ${{ always() && !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-build-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}-${{ env.P4KX_TARGET }}-progress
+          path: ${{ env.P4KX_PACKAGE_TASK }}/application-build/progress.jsonl
+          if-no-files-found: ignore
+          retention-days: 30
       - name: Write unencrypted synthetic runtime fixture
         run: |
           $fixture = Join-Path $env:P4KX_PACKAGE_TASK 'fixture'

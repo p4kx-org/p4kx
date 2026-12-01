@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-FileCopyrightText: 2026 the P4KX contributors
+
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import process from 'node:process';
+import { setImmediate } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import test from 'node:test';
+
+import { createNativeClientSampler } from './msi-native-client-activity.mjs';
+
+const first = { pid: 111, started_utc_ms: 1000 };
+const replacement = { pid: first.pid, started_utc_ms: 2000 };
+
+test('sample refreshes only the original process identity and discards a replaced process result', async () => {
+  const calls = [];
+  let time = 0;
+  let finish;
+  const sample = createNativeClientSampler((client) => {
+    calls.push(client);
+    return new Promise((resolve) => { finish = resolve; });
+  }, () => time);
+  assert.equal(sample(first), null);
+  time = 2_001;
+  assert.deepEqual(sample(first), { ...first, state: 'timed-out', cpu_ms: null });
+  assert.equal(sample(replacement), null);
+  await setImmediate();
+  assert.deepEqual(calls, [first], 'one unresponsive probe precludes overlapping attempts');
+  finish({ state: 'running', cpu_ms: 10 });
+  await setImmediate();
+
+  assert.equal(sample(replacement), null, 'the same PID with a different creation time cannot use the old sample');
+  await setImmediate();
+  assert.deepEqual(calls, [first, replacement]);
+  finish({ state: 'running', cpu_ms: 20 });
+  await setImmediate();
+  assert.deepEqual(sample(replacement), { ...replacement, state: 'running', cpu_ms: 20 });
+
+  time += 29_999;
+  assert.deepEqual(sample(replacement), { ...replacement, state: 'running', cpu_ms: 20 });
+  await setImmediate();
+  assert.deepEqual(calls, [first, replacement], 'polls between refreshes reuse the sampled CPU time');
+  time++;
+  sample(replacement);
+  await setImmediate();
+  assert.deepEqual(calls, [first, replacement, replacement]);
+  finish({ state: 'missing', cpu_ms: null });
+  await setImmediate();
+  assert.deepEqual(sample(replacement), { ...replacement, state: 'missing', cpu_ms: null });
+  assert.equal(sample({...replacement, started_utc_ms: null}), null);
+});
+
+test('unexpected probe replies expose no fields or diagnostic payload', async () => {
+  const sample = createNativeClientSampler(() => ({ state: 'running', cpu_ms: 42, image: 'private' }));
+  assert.equal(sample(first), null);
+  await setImmediate();
+  assert.deepEqual(sample(first), { ...first, state: 'unavailable', cpu_ms: null });
+});
+
+test('native read-only client probe binds executable, creation timestamp and lifetime', {
+  skip: process.platform !== 'win32',
+}, async () => {
+  const probe = fileURLToPath(new URL('./test-msi-native-client-probe.ps1', import.meta.url));
+  const result = await promisify(execFile)('pwsh.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-File', probe], {
+    windowsHide: true, maxBuffer: 8 * 1024, timeout: 15_000,
+  });
+  assert.equal(result.stdout, '');
+  assert.equal(result.stderr, '');
+});
