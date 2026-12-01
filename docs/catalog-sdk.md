@@ -4449,6 +4449,45 @@ its measurement receipt.
 | LIVE `13220821` | 4,012.130 | 1,235,394,560 | 1,134,284,800 |
 | PTU `13260598` | 4,063.266 | 1,250,463,744 | 1,149,874,176 |
 
+## Paired SDK cold reads on LIVE and a retained PTU
+
+Ten Windows AMD64 release-profile test processes read the installed LIVE
+Archive and a retained, physically bound copy of PTU 13284307. The signed SDK
+revision was `8315866bdb0d86b0646108fb37d1040b55680059` and the test binary
+SHA-256 was `6628d0cb36011dca4817fc4b292efd72698ed7a0a37fe34e62bc35edbbb258ee`.
+Each fresh process included Archive opening and DataForge loading. Timing
+includes process startup. Windows recorded each process's lifetime private
+commit and working-set peaks.
+
+| Build | SDK scope | Seconds | Peak private bytes | Peak working-set bytes |
+| --- | --- | ---: | ---: | ---: |
+| LIVE `13220821` | Paint visitor, MarkersOnly | 18.045 | 1,091,883,008 | 1,021,538,304 |
+| LIVE `13220821` | Paint visitor, Full | 23.294 | 1,430,712,320 | 1,390,424,064 |
+| LIVE `13220821` | Flare libraries, Full | 2.340 | 953,331,712 | 955,572,224 |
+| LIVE `13220821` | Medical tiers, Full | 1.030 | 1,091,911,680 | 1,021,501,440 |
+| LIVE `13220821` | Generator facets, Full | 1.288 | 1,091,891,200 | 1,021,542,400 |
+| PTU `13284307` | Paint visitor, MarkersOnly | 18.980 | 1,114,939,392 | 1,031,323,648 |
+| PTU `13284307` | Paint visitor, Full | 25.538 | 1,461,772,288 | 1,423,122,432 |
+| PTU `13284307` | Flare libraries, Full | 2.196 | 973,713,408 | 975,785,984 |
+| PTU `13284307` | Medical tiers, Full | 1.063 | 1,114,902,528 | 1,031,352,320 |
+| PTU `13284307` | Generator facets, Full | 1.376 | 1,114,894,336 | 1,031,364,608 |
+
+LIVE delivered 1,098 Paint rows and PTU delivered 1,097 in each origin mode.
+The Paint visitor reported identical counts for rows, matches, links and
+leftovers across the two modes on each Build. Full captured 970,165
+contributing uses on LIVE and 989,724 on PTU. Both Builds delivered 69 Flare
+rows and one Medical tier row. The Generator facet query reported Local
+Contract Generators absent on LIVE and available on PTU with 338 rows. It
+returned 3,400 and 3,861 Contract Scenario Requirement rows respectively.
+
+Both native memory counters stayed below 2,000,000,000 bytes for every
+process. The largest was 1,461,772,288 private bytes for the PTU Full Paint
+visitor. The matrix establishes cold resource use and the structural checks
+of these SDK scopes. Same-Build Catalog row and origin comparisons are a
+separate test. The PTU result applies to Build 13284307. The measurement
+summary SHA-256 is
+`ba105f42dbee856bc9be401ad03202073408abab0e401212afdebc784ecce9e7`.
+
 ## Verify dataset coverage
 
 The SDK coverage audit checks canonical dataset boundaries against calls to the public typed
