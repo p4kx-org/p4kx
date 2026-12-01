@@ -530,10 +530,20 @@ packages. The AMD64 consumer completed the package checks and published its
 executed payload. The ARM64 consumer failed during Documents portal teardown
 when a process exited during a `/proc/<pid>/stat` read. The correction handles
 Linux `ESRCH` as a vanished process and keeps other I/O failures visible.
-The corrected teardown is covered by the local synthetic fixture and awaits
-a native package run.
+The local synthetic fixture covers the observed error.
 [AMD64 payload](https://github.com/p4kx-org/p4kx/actions/runs/46605527714/artifacts/15468656468) ·
 [ARM64 consumer](https://github.com/p4kx-org/p4kx/actions/runs/46605527714/job/142517074508)
+
+Release run `46623628285` verified native Linux AMD64 and ARM64 at merge
+`e885e220fbce164c24904ead35258f28a19c3c93` from signed head `a41a41b61`.
+Both consumers exercised tar.gz, AppImage, deb and Flatpak launchers. The
+ARM64 consumer passed the synthetic process-identity regression and the
+real Stock and API 5 Documents portal checks. Its bound teardown receipts
+record process exit, controller exit and FUSE mount removal for both sessions.
+Both consumers published their executed packages at rehearsal version `0.4.2`.
+[AMD64 payload](https://github.com/p4kx-org/p4kx/actions/runs/46623628285/artifacts/15479111748) ·
+[ARM64 payload](https://github.com/p4kx-org/p4kx/actions/runs/46623628285/artifacts/15478612631) ·
+[ARM64 portal receipts](https://github.com/p4kx-org/p4kx/actions/runs/46623628285/artifacts/15479641848)
 
 The tagged v0.5.0 candidate requires its own hosted Linux package evidence on both CPUs.
 
