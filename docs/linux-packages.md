@@ -263,6 +263,9 @@ source versions, ELF machines, hashes and original copyright notices are invento
 embedded static runtime is built natively from the exact type2-runtime source commit, pinned
 libfuse/squashfuse sources and hash-checked signed Alpine packages, including compiler runtime
 archives. A native linker map rejects archives outside this recorded source closure.
+Ubuntu shared-library sources use the installed source package and version. APT allows two
+retries per file and uses 30-second HTTP and HTTPS acquisition timeouts for these downloads.
+A terminal acquisition error stops the package build before the source inventory is published.
 
 Each target additionally releases
 `P4KX-<version>-<target>-appimage-corresponding-source.tar.gz`. It contains original library
@@ -553,6 +556,13 @@ exit and FUSE unmount for the Stock and API 5 sessions.
 [AMD64 payload](https://github.com/p4kx-org/p4kx/actions/runs/46641033155/artifacts/15487837829) ·
 [ARM64 payload](https://github.com/p4kx-org/p4kx/actions/runs/46641033155/artifacts/15487518400) ·
 [ARM64 portal receipts](https://github.com/p4kx-org/p4kx/actions/runs/46641033155/artifacts/15487293457)
+
+Release run `46659099698` at merge `fc0bcf02a65d2a3136e5fd274182693cd2ca1fb2`
+completed native AMD64 application compilation and its Mesa adapter check. The AMD64
+AppImage build stopped after APT lost its connection while retrieving the original and
+Debian archives for `libffi=3.4.6-1build1`. The matching Linux ARM64 producer completed.
+The APT contract verifies the scoped retry arguments and terminal failure handling.
+[AMD64 producer](https://github.com/p4kx-org/p4kx/actions/runs/46659099698/job/142683868838)
 
 The tagged v0.5.0 candidate requires its own hosted Linux package evidence on both CPUs.
 

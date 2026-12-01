@@ -39,7 +39,12 @@ function Export-P4kxLibrarySources {
         foreach ($group in $Packages | Group-Object source_package, source_version) {
             $package = $group.Group[0]
             if (-not $package.source_package -or -not $package.source_version) { throw 'Bundled library lacks corresponding-source identity.' }
-            Invoke-P4kxLinuxTool apt-get @('source', '--download-only', "$($package.source_package)=$($package.source_version)") | Out-Null
+            Invoke-P4kxLinuxTool apt-get @(
+                '-o', 'Acquire::Retries=2',
+                '-o', 'Acquire::http::Timeout=30',
+                '-o', 'Acquire::https::Timeout=30',
+                'source', '--download-only', "$($package.source_package)=$($package.source_version)"
+            ) | Out-Null
         }
     }
     finally { Pop-Location }

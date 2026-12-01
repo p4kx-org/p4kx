@@ -6,6 +6,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'linux-profile-preservation.ps1')
 . (Join-Path $PSScriptRoot 'linux-package-installation.ps1')
 . (Join-Path $PSScriptRoot 'linux-runtime-host-evidence.ps1')
+. (Join-Path $PSScriptRoot 'linux-shared-libraries.ps1')
 New-Item -ItemType Directory -Force -Path $Directory | Out-Null
 $appImage = Join-Path $Directory 'P4KX package.AppImage'
 $mounted = Get-P4kxAppImageLaunchers $appImage Mounted
@@ -20,6 +21,50 @@ foreach ($name in $dispatch.Keys) {
         ($extracted[$name].prefix -join [char]0) -cne ((@('--appimage-extract-and-run') + $suffix) -join [char]0)) {
         throw "AppImage launch mode or dispatch differs for $name."
     }
+}
+& {
+    $package = [pscustomobject]@{source_package='libffi'; source_version='3.4.6-1build1'}
+    $directory = (Resolve-Path -LiteralPath $Directory).ProviderPath
+    $name = 'libffi_3.4.6-1build1.dsc'
+    $sha256 = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'
+    $expectedArgs = @(
+        '-o', 'Acquire::Retries=2', '-o', 'Acquire::http::Timeout=30', '-o', 'Acquire::https::Timeout=30',
+        'source', '--download-only', 'libffi=3.4.6-1build1'
+    ) -join [char]0
+    $calls = [Collections.Generic.List[object]]::new()
+    $aptSourceExit = 0
+    function Invoke-P4kxAptSourceFixture {
+        $calls.Add(@{directory=$PWD.ProviderPath; arguments=$args -join [char]0})
+        [IO.File]::WriteAllText((Join-Path $PWD.ProviderPath $name), 'abc')
+        $global:LASTEXITCODE = $aptSourceExit
+    }
+    Set-Alias -Name 'apt-get' -Value Invoke-P4kxAptSourceFixture
+    if ((Get-Command 'apt-get').ResolvedCommand.Name -cne 'Invoke-P4kxAptSourceFixture') {
+        throw 'APT source fixture did not resolve to the in-memory command.'
+    }
+    $caller = $PWD.ProviderPath
+    $previousExitCode = $global:LASTEXITCODE
+    try {
+        $success = Join-Path $directory 'library-source-success'
+        $sources = @(Export-P4kxLibrarySources -Packages @($package, $package) -OutputDirectory $success)
+        if ($calls.Count -ne 1 -or $calls[0].directory -cne $success -or $calls[0].arguments -cne $expectedArgs -or
+            $sources.Count -ne 1 -or $sources[0].name -cne $name -or $sources[0].sha256 -cne $sha256 -or $PWD.ProviderPath -cne $caller) {
+            throw 'AppImage source acquisition did not request and hash one exact version with bounded APT acquisition.'
+        }
+        $aptSourceExit = 100
+        $failed = Join-Path $directory 'library-source-failure'
+        $published = [Collections.Generic.List[object]]::new()
+        $failure = $null
+        try {
+            Export-P4kxLibrarySources -Packages @($package) -OutputDirectory $failed | ForEach-Object { $published.Add($_) }
+        } catch { $failure = $_.Exception.Message }
+        if ($failure -cne 'Linux package tool failed (100): apt-get' -or $published.Count -ne 0 -or
+            $calls.Count -ne 2 -or $calls[1].directory -cne $failed -or $calls[1].arguments -cne $expectedArgs -or
+            $PWD.ProviderPath -cne $caller) {
+            throw 'Terminal APT failure did not stop AppImage source publication.'
+        }
+    }
+    finally { $global:LASTEXITCODE = $previousExitCode }
 }
 $settings = Get-P4kxLinuxPackaging
 $release = @('NAME="Ubuntu"', 'VERSION="24.04.5 LTS (Noble Numbat)"', 'ID=ubuntu', 'VERSION_ID="24.04"') -join [char]10
@@ -114,4 +159,4 @@ $package = Join-Path $Directory 'package-layout'
 Install-P4kxDebianLintianOverrides -PackageRoot $package
 $rules = @(Get-Content -LiteralPath (Join-Path $package 'usr/share/lintian/overrides/p4kx') | Where-Object { $_.Trim() -and -not $_.TrimStart().StartsWith('#') })
 if ($rules.Count -ne 1 -or $rules[0] -cne 'p4kx: initial-upload-closes-no-bugs [usr/share/doc/p4kx/changelog.Debian.gz:1]') { throw 'Upstream Debian policy rule is missing or broader than its exact tag/context.' }
-'PASS: Linux target/ELF/glibc contracts, effective Flatpak policy and runtime identity, profile preservation and Debian dependencies. No Linux application executed.'
+'PASS: Linux target/ELF/glibc contracts, effective Flatpak policy and runtime identity, profile preservation, Debian dependencies and versioned AppImage source acquisition. No Linux application executed.'
