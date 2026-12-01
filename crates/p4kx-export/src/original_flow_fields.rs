@@ -8,6 +8,7 @@ use std::num::NonZeroUsize;
 
 use p4kx_extraction::{CancelToken, Field, SourceEvidenceError, StructValue, Value};
 
+use super::owned::OriginalIndexEvent;
 use super::{OriginalRecordScope, OriginalValueEdge, OriginalValueEvent, OriginalValueFact};
 use crate::{CatalogError, ExportAccountingError};
 
@@ -22,21 +23,32 @@ pub(crate) struct OriginalFlowFields<'scope, 'read, 'source> {
     first_fields: RefCell<HashMap<Option<u64>, HashMap<&'source str, usize>>>,
 }
 
+type IndexObserver<'scope, 'read, 'source> =
+    fn(&OriginalValueEvent<'_, 'scope, 'read, 'source>) -> Result<(), CatalogError>;
+
 impl<'scope, 'read, 'source> OriginalFlowFields<'scope, 'read, 'source> {
     pub(crate) fn read(
         scope: &'scope OriginalRecordScope<'read, 'source>,
         cancel: Option<&'scope CancelToken>,
     ) -> Result<Self, CatalogError> {
-        Self::read_observed(scope, cancel, |_| Ok(()))
+        Self::collect(scope, cancel, None::<IndexObserver<'scope, 'read, 'source>>)
     }
 
     /// Visits the same actual events while indexing their original facts.
     pub(crate) fn read_observed(
         scope: &'scope OriginalRecordScope<'read, 'source>,
         cancel: Option<&'scope CancelToken>,
-        mut observe: impl FnMut(
-            &OriginalValueEvent<'_, 'scope, 'read, 'source>,
-        ) -> Result<(), CatalogError>,
+        observe: impl FnMut(&OriginalValueEvent<'_, 'scope, 'read, 'source>) -> Result<(), CatalogError>,
+    ) -> Result<Self, CatalogError> {
+        Self::collect(scope, cancel, Some(observe))
+    }
+
+    fn collect(
+        scope: &'scope OriginalRecordScope<'read, 'source>,
+        cancel: Option<&'scope CancelToken>,
+        observe: Option<
+            impl FnMut(&OriginalValueEvent<'_, 'scope, 'read, 'source>) -> Result<(), CatalogError>,
+        >,
     ) -> Result<Self, CatalogError> {
         let mut fields = Self {
             scope,
@@ -47,16 +59,14 @@ impl<'scope, 'read, 'source> OriginalFlowFields<'scope, 'read, 'source> {
             structures: HashMap::new(),
             first_fields: RefCell::new(HashMap::new()),
         };
-        let mut walk = scope.walk(cancel);
-        while let Some(event) = walk.next_event()? {
-            match &event {
-                OriginalValueEvent::Value(site) => fields.retain(site.fact())?,
-                OriginalValueEvent::EndContainer { ordinal, kind } => {
-                    fields.end(*ordinal, *kind)?;
-                }
-            }
-            observe(&event)?;
-        }
+        scope.visit_index(
+            cancel,
+            |event| match event {
+                OriginalIndexEvent::Fact(fact) => fields.retain(fact),
+                OriginalIndexEvent::EndContainer { ordinal, kind } => fields.end(ordinal, kind),
+            },
+            observe,
+        )?;
         for (index, end) in fields.ends.iter().enumerate() {
             fields.check_cancel()?;
             if end.is_none() {

@@ -65,6 +65,15 @@ pub(crate) enum OriginalValueEvent<'visit, 'scope, 'read, 'source> {
     },
 }
 
+/// A retained fact or container completion from the scope's index traversal.
+pub(in super::super) enum OriginalIndexEvent<'scope, 'read, 'source> {
+    Fact(OriginalValueFact<'scope, 'read, 'source>),
+    EndContainer {
+        ordinal: u64,
+        kind: OriginalContainerKind,
+    },
+}
+
 /// A Scope-owned adapter that alone binds its own neutral visits to source authority.
 pub(crate) struct OriginalValueWalk<'scope, 'read, 'source> {
     scope: &'scope OriginalRecordScope<'read, 'source>,
@@ -80,6 +89,41 @@ impl<'read, 'source> OriginalRecordScope<'read, 'source> {
             scope: self,
             owned: OwnedValueWalk::admitted(self.tree(), cancel),
         }
+    }
+
+    /// Retains each index event before delivering it to a path observer when supplied.
+    pub(in super::super) fn visit_index<'scope>(
+        &'scope self,
+        cancel: Option<&'scope CancelToken>,
+        mut retain: impl FnMut(OriginalIndexEvent<'scope, 'read, 'source>) -> Result<(), CatalogError>,
+        mut observe: Option<
+            impl FnMut(&OriginalValueEvent<'_, 'scope, 'read, 'source>) -> Result<(), CatalogError>,
+        >,
+    ) -> Result<(), CatalogError> {
+        let mut walk = if observe.is_some() {
+            self.walk(cancel)
+        } else {
+            OriginalValueWalk {
+                scope: self,
+                owned: OwnedValueWalk::for_index(self.tree(), cancel),
+            }
+        };
+        while let Some(event) = walk.next_event()? {
+            let indexed = match &event {
+                OriginalValueEvent::Value(site) => OriginalIndexEvent::Fact(site.fact()),
+                OriginalValueEvent::EndContainer { ordinal, kind } => {
+                    OriginalIndexEvent::EndContainer {
+                        ordinal: *ordinal,
+                        kind: *kind,
+                    }
+                }
+            };
+            retain(indexed)?;
+            if let Some(observe) = &mut observe {
+                observe(&event)?;
+            }
+        }
+        Ok(())
     }
 }
 

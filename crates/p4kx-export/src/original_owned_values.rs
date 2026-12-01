@@ -21,6 +21,7 @@ pub(crate) use tokens::{
     OriginalContainerKind, OriginalErrorParameter, OriginalValueEdge, OriginalValuePart,
 };
 pub(crate) use visit::OwnedValueVisit;
+pub(super) use walk::OriginalIndexEvent;
 pub(crate) use walk::{OriginalValueEvent, OriginalValueFact, OriginalValueSite};
 
 #[cfg(test)]

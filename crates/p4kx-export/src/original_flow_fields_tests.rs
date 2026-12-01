@@ -47,6 +47,45 @@ fn captured_edges_restore_containers_and_keep_original_null_and_error_occurrence
     })
 }
 
+#[test]
+fn index_without_observer_retains_the_facts_and_paths_of_an_observed_read() -> TestResult {
+    test_support::with_input(&walk_fixture::database(), |forge, input| {
+        let record = forge.record(0).ok_or("actual original Record")?;
+        let tree = record.tree()?;
+        let scope = input.record_scope(&record, &tree)?;
+        let indexed = OriginalFlowFields::read(&scope, None)?;
+        let observed = OriginalFlowFields::read_observed(&scope, None, |event| {
+            if let OriginalValueEvent::Value(site) = event {
+                let fact = indexed.fact(site.value())?;
+                assert_eq!(
+                    (fact.ordinal(), fact.parent_ordinal(), fact.edge()),
+                    (site.ordinal(), site.parent_ordinal(), site.edge()),
+                    "both reads identify the same original value and parent edge"
+                );
+                assert_eq!(
+                    indexed.logical_path(fact)?.as_str(),
+                    site.logical_path(),
+                    "the index reconstructs the complete path delivered to the observer"
+                );
+            }
+            Ok(())
+        })?;
+        assert_eq!(
+            indexed.facts().len(),
+            observed.facts().len(),
+            "both reads retain all original values"
+        );
+        for (fact, original) in indexed.facts().iter().zip(observed.facts()) {
+            assert_eq!(
+                indexed.span(fact)?,
+                observed.span(original)?,
+                "both reads close the same container spans"
+            );
+        }
+        Ok(())
+    })
+}
+
 fn occurrence_positions(fields: &OriginalFlowFields<'_, '_, '_>) -> TestResult {
     let expected = [
         (None, 0),

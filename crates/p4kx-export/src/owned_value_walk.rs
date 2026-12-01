@@ -36,6 +36,11 @@ impl WalkFailure {
     }
 }
 
+enum PathRendering {
+    Render,
+    Omit,
+}
+
 struct AfterValue<'read, 'source> {
     field: &'read Field<'source>,
     value: &'read Value<'source>,
@@ -50,6 +55,7 @@ pub(crate) struct OwnedValueWalk<'read, 'source, 'cancel> {
     cancel: Option<&'cancel CancelToken>,
     frames: Vec<Frame<'read, 'source>>,
     path: OriginalPath,
+    path_rendering: PathRendering,
     after: Option<AfterValue<'read, 'source>>,
     next_ordinal: u64,
     failure: Option<WalkFailure>,
@@ -72,11 +78,27 @@ impl<'read, 'source, 'cancel> OwnedValueWalk<'read, 'source, 'cancel> {
         tree: &'read RecordTree<'source>,
         cancel: Option<&'cancel CancelToken>,
     ) -> Self {
+        Self::with_path_rendering(tree, cancel, PathRendering::Render)
+    }
+
+    pub(super) fn for_index(
+        tree: &'read RecordTree<'source>,
+        cancel: Option<&'cancel CancelToken>,
+    ) -> Self {
+        Self::with_path_rendering(tree, cancel, PathRendering::Omit)
+    }
+
+    fn with_path_rendering(
+        tree: &'read RecordTree<'source>,
+        cancel: Option<&'cancel CancelToken>,
+        path_rendering: PathRendering,
+    ) -> Self {
         let root = tree.root();
         Self {
             cancel,
             frames: vec![Frame::root(root)],
             path: OriginalPath::default(),
+            path_rendering,
             after: None,
             next_ordinal: 0,
             failure: None,
@@ -146,6 +168,9 @@ impl<'read, 'source> OwnedValueWalk<'read, 'source, '_> {
     }
 
     fn extend_path(&mut self, child: &Child<'read, 'source>) -> Result<PathMark, CatalogError> {
+        if matches!(self.path_rendering, PathRendering::Omit) {
+            return Ok(PathMark::default());
+        }
         let restore = self.path.mark();
         match child.edge {
             OriginalValueEdge::Field { .. } => self.path.field(child.field.name()),
