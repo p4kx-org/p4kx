@@ -254,6 +254,16 @@ The published archive SHA-256 is
 [Current runtime receipt](https://github.com/p4kx-org/p4kx/actions/runs/46605527714/artifacts/15470567008) ·
 [Assembled payload](https://github.com/p4kx-org/p4kx/actions/runs/46605527714/artifacts/15470241735)
 
+Release run `46623628285` verified merge
+`e885e220fbce164c24904ead35258f28a19c3c93` from signed head `a41a41b61`.
+Both Apple Silicon guests verified DMG SHA-256
+`ba9bf657323ee1d7a5832d357f78dce9e4ede40804ea709c733fa615d0ee5846` and
+the exact add-on with native Blender 5.2.4. Package assembly published the
+`0.4.2` rehearsal for the paired macOS 26.7.2 and 27.0.1 results.
+[Minimum runtime receipt](https://github.com/p4kx-org/p4kx/actions/runs/46623628285/artifacts/15480700708) ·
+[Current runtime receipt](https://github.com/p4kx-org/p4kx/actions/runs/46623628285/artifacts/15481445052) ·
+[Assembled payload](https://github.com/p4kx-org/p4kx/actions/runs/46623628285/artifacts/15479258899)
+
 ## References
 
 - [Shared native platform contract (ADR-0343)](adr/0343-one-native-platform-contract-and-target-bound-runtime-evidence.md)
