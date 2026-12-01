@@ -1350,6 +1350,22 @@ The snapshot carries protected name rows for the requested locales and the sourc
 inventory for the returned sourced cells. Read the callback's data into consumer-owned
 values and publish them after the query succeeds.
 
+The Full query completed in a separate native AMD64 Windows process for each
+installed Build. Verifier `0c6a32835428872cf8a79305602d4bcd4a9e7c92` used the
+binary SHA-256 `cf42dcf36124b543d5b654313159865249bafb5b1f49da58144adeba7f31869f`.
+Both checks completed with stable Archive stamps. Each reported 12 deliberately
+skipped templates.
+
+| Build | Rows | Source uses | Elapsed (s) | Peak private commit (bytes) | Peak working set (bytes) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| LIVE 13220821 | 2,093 | 2,101,910 | 5.443 | 1,800,241,152 | 1,792,491,520 |
+| PTU 13284307 | 2,101 | 1,970,955 | 5.204 | 1,755,811,840 | 1,730,682,880 |
+
+The 16 GiB estimate leaves 15,379,628,032 bytes on LIVE and 15,424,051,344 bytes
+on PTU after subtracting the larger process peak. The operating system and
+background applications share that remainder. Complete Catalog parity uses
+a separate retained-frame comparison.
+
 ## Law and security definitions
 
 Use `catalog_queries::law::with_law` or `with_law_from` to read the canonical
@@ -1492,6 +1508,11 @@ reference arrays. Join each row to its Generator's raw arena by `input_ref()` an
 occurrences within that arena. Retrieve the arena for that owner through
 `with_contract_generators` when needed. Scenario references retain their original target
 headers for independent lookup.
+
+Facet coverage follows the canonical Catalog's source error policy. A stored
+reference with a missing target keeps its authored identity and resolution
+state. Blocking decoder or projection errors are reported in the selected
+Record coverage.
 
 See [Contract queries](catalog-contract-queries.md) for callback lifetimes, parsed-session reuse,
 global duplicate and intro semantics, complete original views and source-inventory ownership.

@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{
-    Archive, Build, CancelToken, DataForge, DataForgeEntry, SourceInventory, Value,
-};
+use p4kx_extraction::{Archive, Build, CancelToken, DataForge, DataForgeEntry, SourceInventory};
 
 use super::read;
 use crate::CatalogError;
@@ -20,6 +18,7 @@ use crate::catalog_v3::mission_sources::{
     local_contract_generator_configuration,
 };
 use crate::record_observation::RecordObservation;
+use crate::source_value_catalog;
 use crate::template_field_capture::TemplateFieldCapture;
 
 pub use contract_scenario_requirements::ContractScenarioRequirements;
@@ -131,11 +130,7 @@ fn with_parsed<T>(
         let fields = OriginalFlowFields::read(&scope, cancel)?;
         let capture = TemplateFieldCapture::new(&fields, &input, &admission)?;
         let rows = contract_generator_facets::read(&input, tree, &fields, &capture, Vec::new())?;
-        let unreadable = fields
-            .facts()
-            .iter()
-            .any(|fact| matches!(fact.value(), Value::Error(_)));
-        let incomplete = unreadable
+        let incomplete = !source_value_catalog::retained_facts_complete(fields.facts())
             || rows
                 .notes
                 .iter()

@@ -7,8 +7,10 @@ use std::time::UNIX_EPOCH;
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
 };
-use p4kx_export::{CatalogOptions, CatalogPublicationMode, build_catalog_from};
-use p4kx_extraction::{DataForgeEntry, FieldOrigin, InputScope, SourceInventory, SourceValueState};
+use p4kx_export::{CatalogError, CatalogOptions, CatalogPublicationMode, build_catalog_from};
+use p4kx_extraction::{
+    Archive, DataForgeEntry, FieldOrigin, InputScope, SourceInventory, SourceValueState,
+};
 use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -152,4 +154,137 @@ fn generator_facets_stay_within_selected_owner_and_reuse_its_arena_references() 
             Ok(())
         })?
     })?
+}
+
+#[test]
+fn generator_facets_keep_dangling_references_and_flag_decoder_errors() -> TestResult<()> {
+    let (_folder, archive) = fixture::open(fixture::Input::MalformedCoverage)?;
+    let entry = DataForgeEntry::read(&archive)?;
+    let normal = CatalogOptions::new(UNIX_EPOCH);
+    let diagnostic = CatalogOptions {
+        publication_mode: CatalogPublicationMode::DiagnosticPartial,
+        ..normal
+    };
+    let catalog: Value = serde_json::from_slice(
+        build_catalog_from(&archive, &entry, diagnostic.with_full_provenance())?.json(),
+    )?;
+    check_error_facet_wire(&archive, &entry, &catalog, &[fixture::OTHER_INDEX])?;
+    assert_eq!(
+        catalog
+            .pointer("/exportHealth/status")
+            .and_then(Value::as_str),
+        Some("incomplete"),
+        "the invalid Bool still blocks canonical publication"
+    );
+    check_diagnostic(&catalog, "unreadableSource", "error", fixture::OTHER_INDEX)?;
+    assert!(
+        matches!(
+            build_catalog_from(&archive, &entry, normal.with_full_provenance()),
+            Err(CatalogError::IncompleteExport(_))
+        ),
+        "Normal publication must still refuse malformed original data"
+    );
+
+    let (_folder, archive) = fixture::open(fixture::Input::DanglingScenario)?;
+    let entry = DataForgeEntry::read(&archive)?;
+    let catalog: Value = serde_json::from_slice(
+        build_catalog_from(&archive, &entry, normal.with_full_provenance())?.json(),
+    )?;
+    check_error_facet_wire(&archive, &entry, &catalog, &[])?;
+    assert_eq!(
+        catalog
+            .pointer("/exportHealth/status")
+            .and_then(Value::as_str),
+        Some("complete"),
+        "the preserved dangling reference is valid Normal output"
+    );
+    check_diagnostic(
+        &catalog,
+        "danglingReference",
+        "information",
+        fixture::PRIMARY_INDEX,
+    )
+}
+
+fn check_error_facet_wire(
+    archive: &Archive,
+    entry: &DataForgeEntry,
+    catalog: &Value,
+    incomplete: &[u32],
+) -> TestResult<()> {
+    full_proof::from_entry(archive, entry, full_proof::NO_LANGUAGES, None)?
+        .with_contract_generator_facets(CatalogRecordSelection::All, None, |snapshot| {
+            assert_eq!(
+                snapshot.coverage.incomplete_fields, incomplete,
+                "only actual decoder failures make the selected facet scope incomplete"
+            );
+            assert!(
+                snapshot.coverage.unreadable_headers.is_empty()
+                    && snapshot.coverage.unreadable_bodies.is_empty(),
+                "the valid physical Generator records remain readable"
+            );
+            witness(
+                LOCAL_CONTRACT_GENERATORS,
+                snapshot.local_generator_availability,
+                &snapshot.local_generators,
+                catalog,
+            )?;
+            witness(
+                CONTRACT_SCENARIO_REQUIREMENTS,
+                snapshot.scenario_requirement_availability,
+                &snapshot.scenario_requirements,
+                catalog,
+            )?;
+            let requirement = snapshot
+                .scenario_requirements
+                .first()
+                .filter(|row| row.record_index() == fixture::PRIMARY_INDEX)
+                .ok_or("physical owner with the dangling link")?;
+            let slots = requirement
+                .scenarios()
+                .value()
+                .ok_or("authored scenarios")?;
+            let [link, null] = slots.as_slice() else {
+                return Err("both source scenario slots".into());
+            };
+            let target = link.value().ok_or("original dangling reference")?;
+            assert!(
+                target.guid().value().is_some() && target.resolved_index().is_none(),
+                "the unresolved link retains its GUID without a fabricated target"
+            );
+            assert_eq!(
+                null.state(),
+                SourceValueState::Null,
+                "the null slot is retained"
+            );
+            assert_origin(target.guid().origin(), &snapshot.source_inventory);
+            Ok(())
+        })?
+}
+
+fn check_diagnostic(catalog: &Value, code: &str, severity: &str, record: u32) -> TestResult<()> {
+    let diagnostics = catalog
+        .pointer("/exportHealth/diagnostics")
+        .and_then(Value::as_array)
+        .ok_or("canonical diagnostic rows")?;
+    let found = diagnostics.iter().any(|diagnostic| {
+        diagnostic.get("code").and_then(Value::as_str) == Some(code)
+            && diagnostic.get("severity").and_then(Value::as_str) == Some(severity)
+            && diagnostic
+                .get("examples")
+                .and_then(Value::as_array)
+                .is_some_and(|examples| {
+                    examples.iter().any(|example| {
+                        example
+                            .pointer("/recordIndex/value")
+                            .and_then(Value::as_u64)
+                            == Some(u64::from(record))
+                    })
+                })
+    });
+    assert!(
+        found,
+        "canonical {severity} {code} at physical Record {record}"
+    );
+    Ok(())
 }
