@@ -97,6 +97,7 @@ function Format-P4kxMsiSummaryAction {
                 return "$action installer message $($Event.installer_message_code)"
             }
         }
+        'script_action_start' { return "$action script entry" }
         'script_action_registered' { if ($action -cin $Helpers) { return "$action registered" } }
         'deferred_action_reached' { if ($action -cin $Helpers) { return "$action deferred action reached" } }
         'rollback_action_reached' { if ($action -cin $Helpers) { return "$action rollback action reached" } }
@@ -134,6 +135,7 @@ function Format-P4kxMsiSummaryEngine {
         'P4kxClearUpgradeDetected', 'P4kxClearDowngradeDetected', 'P4kxResetBindingSearch', 'P4kxCaptureBinding', 'P4kxClearBindingSearch'
     )
     $action = $null
+    $scriptAction = $null
     $helperAction = $null
     $failure = $null
     $engineExit = $null
@@ -147,13 +149,15 @@ function Format-P4kxMsiSummaryEngine {
         } else {
             $description = Format-P4kxMsiSummaryAction $event $actions $helpers
             if ($description) {
-                if ($event.action -cin $helpers) { $helperAction = $description }
+                if ($event.event -ceq 'script_action_start') { $scriptAction = $description }
+                elseif ($event.action -cin $helpers) { $helperAction = $description }
                 else { $action = $description }
                 if ($event.event -cin @('custom_action_reported_error', 'custom_action_error_note')) { $failure = $description }
             }
         }
     }
     if ($action) { $action }
+    if ($scriptAction) { $scriptAction }
     if ($helperAction) { $helperAction }
     if ($failure -and $failure -cne $helperAction) { $failure }
     if ($engineExit) { $engineExit }

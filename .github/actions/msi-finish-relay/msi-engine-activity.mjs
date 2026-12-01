@@ -38,6 +38,7 @@ const ACTION_START = /^Action start ([0-9]{1,2}:[0-9]{2}:[0-9]{2}): ([A-Za-z_][A
 const ACTION_END = /^Action ended ([0-9]{1,2}:[0-9]{2}:[0-9]{2}): ([A-Za-z_][A-Za-z0-9_.]{0,71})\. Return value ([0-8])\.$/u;
 const ENGINE_LINE = /^MSI \(([cs])\) \([0-9A-Fa-f ]{1,8}:[0-9A-Fa-f ]{1,8}\) \[([0-9]{1,2}:[0-9]{2}:[0-9]{2}):[0-9]{1,3}\]: (.*)$/u;
 const ENGINE_EXIT = /^MainEngineThread is returning ([0-9]{1,10})$/u;
+const SCRIPT_ACTION_START = /^Executing op: ActionStart\(Name=([A-Za-z_][A-Za-z0-9_.]{0,71})(?:,.*)?\)$/u;
 const SCRIPT_ACTION = /^Executing op: (CustomActionSchedule|CustomActionRollback)\(Action=([A-Za-z_][A-Za-z0-9_.]{0,71}),ActionType=([0-9]{1,5}),.*\)$/u;
 const ACTION_ERROR = /^CustomAction ([A-Za-z_][A-Za-z0-9_.]{0,71}) returned actual error code ([0-9]{1,10})(?: \(note this may not be 100% accurate if translation happened inside sandbox\))?$/u;
 const ACTION_ERROR_NOTE = /^Note: 1: (1721|1722) 2: ([A-Za-z_][A-Za-z0-9_.]{0,71}) 3: /u;
@@ -78,6 +79,10 @@ function engineEvent(body) {
   const note = ACTION_ERROR_NOTE.exec(body);
   if (note && PATH_HELPER_TYPES.has(note[2])) {
     return { event: 'custom_action_error_note', action: note[2], installer_message_code: Number(note[1]) };
+  }
+  const scriptStart = SCRIPT_ACTION_START.exec(body);
+  if (scriptStart && ACTIONS.has(scriptStart[1])) {
+    return { event: 'script_action_start', action: scriptStart[1] };
   }
   return scriptAction(body) ?? actionError(body);
 }
