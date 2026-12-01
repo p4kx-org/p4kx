@@ -29,7 +29,7 @@ async function readInputs(readRequest, readActivity, request, observeRequest) {
       requestStatus = 'unreadable';
     }
   }
-  observeRequest(request);
+  observeRequest(request, requestStatus);
   let activity = null;
   let activityStatus = 'absent';
   try {
@@ -38,7 +38,7 @@ async function readInputs(readRequest, readActivity, request, observeRequest) {
   } catch {
     activityStatus = 'unreadable';
   }
-  return { request, requestStatus, activity, activityStatus };
+  return { activity, activityStatus };
 }
 
 function snapshotState(latest, activityStatus, { status, collectReturned }) {
@@ -139,7 +139,7 @@ export async function relayLifecycleActivity({
   const output = join(task, 'finish-relay', 'activity');
   await mkdir(output);
   const launch = readFinishLaunch ? sampleFinishLaunch(readFinishLaunch, readMilliseconds) : null;
-  let latest = { request: null, requestStatus: 'pending', activity: null, activityStatus: 'pending' };
+  const latest = { request: null, requestStatus: 'pending', activity: null, activityStatus: 'pending' };
   let inputRead = null;
   let lastAttempt = -Infinity;
   let lastDelivered = null;
@@ -148,16 +148,18 @@ export async function relayLifecycleActivity({
   let failedUploads = 0;
   while (Date.now() < end && attempts < Math.min(maxArtifacts, MAX_ARTIFACTS)) {
     if (inputRead?.result) {
-      latest = inputRead.result;
+      Object.assign(latest, inputRead.result);
       inputRead = null;
     }
     const now = Date.now();
     if (!inputRead) {
       const reading = { started: now, result: null };
       inputRead = reading;
-      void readInputs(readRequest, readActivity, latest.request, (request) => launch?.bind(request)).then(
-        (result) => { reading.result = result; },
-      );
+      void readInputs(readRequest, readActivity, latest.request, (request, requestStatus) => {
+        latest.request = request;
+        latest.requestStatus = requestStatus;
+        launch?.bind(request);
+      }).then((result) => { reading.result = result; });
     }
     const activityStatus = now - inputRead.started >= readMilliseconds ? 'timed-out' : latest.activityStatus;
     const snapshot = snapshotState(latest, activityStatus, getFinishState());

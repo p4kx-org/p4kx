@@ -118,13 +118,33 @@ test('publishes the stalled launch boundary without relying on the activity publ
   await source.writeStamp(1);
   await source.writeStamp(2, { attempt: '1' });
   const uploaded = new Map();
+  const launch = Promise.withResolvers();
+  let launchReadStarted = false;
+  let launchReadReleased = false;
+  let observationDuringRead = false;
+  const guard = setTimeout(() => {
+    launchReadReleased = true;
+    launch.resolve(null);
+  }, 300);
+  context.after(() => clearTimeout(guard));
   const results = await relayFinishStamps({
     ...source,
+    readLaunch: () => {
+      launchReadStarted = true;
+      return launch.promise;
+    },
     launchObservationMilliseconds: 60,
     upload: async (name, paths) => {
       uploaded.set(name, JSON.parse(await readFile(paths[0], 'utf8')));
+      if (name.endsWith('-launch-observation.json')) {
+        observationDuringRead = launchReadStarted && !launchReadReleased;
+        launchReadReleased = true;
+        clearTimeout(guard);
+        launch.resolve(null);
+      }
     },
   });
+  assert.ok(observationDuringRead, 'a pending launch receipt read must not defer the observation');
   const pending = uploaded.get('windows-msi-finish-relay-46449576582-2-x86_64-pc-windows-msvc-launch-observation.json');
   assert.ok(pending, 'the original Finish worker must report a missing return without any further stamp');
   assert.equal(pending.role, 'native-msi-finish-launch-observation');

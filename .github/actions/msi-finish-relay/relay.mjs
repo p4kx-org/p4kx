@@ -45,6 +45,8 @@ const SUPERVISOR_PROGRESS = {
   fields: [...SUPERVISOR_FIELDS, 'launch_sha256'],
   phases: progressPhases(['finishSupervisorBinding', 'finishSupervisorCaller', 'finishSupervisorReceipt']),
 };
+const LAUNCH_ENTER_SEQUENCE = 1;
+const LAUNCH_RETURN_SEQUENCE = 2;
 const WAIT_ENTER_SEQUENCE = 6;
 const WAIT_EXIT_SEQUENCE = 7;
 const RETRYABLE_READ_ERRORS = new Set(['EACCES', 'EPERM', 'EBUSY']);
@@ -173,7 +175,7 @@ function isStamp(value, sequence, identity, request, launch, end) {
       !hasIdentity(value, identity) || value.sequence !== sequence || value.stage !== stage ||
       !statuses.includes(value.status) || value.request_sha256 !== request.digest ||
       !Number.isFinite(time) || time < request.prepared || time > end || time > Date.now()) return false;
-  if (sequence <= 2) return value.launch_sha256 === null && value.collection_cutoff_utc === null;
+  if (sequence <= LAUNCH_RETURN_SEQUENCE) return value.launch_sha256 === null && value.collection_cutoff_utc === null;
   return !!launch && SHA256.test(value.launch_sha256) && value.launch_sha256 === launch.digest &&
     value.collection_cutoff_utc === launch.text;
 }
@@ -208,7 +210,7 @@ async function observeLaunch(stamp, { output, upload, end, milliseconds, signal,
     role: 'native-msi-finish-launch-observation',
     launch_enter_utc: stamp.at_utc,
     observed_utc: new Date().toISOString(),
-    launch_return_observed: sent.has(2),
+    launch_return_observed: sent.has(LAUNCH_RETURN_SEQUENCE),
     native_completion_unproven: true,
     mutation_authority: false,
   };
@@ -280,6 +282,7 @@ async function queueProgressUploads(
 export async function relayFinishStamps({
   task, identity, deadline, upload, pollMilliseconds = POLL_MILLISECONDS, shortenDeadline = () => {},
   onCollectReturn = () => {}, launchObservationMilliseconds = LAUNCH_OBSERVATION_MILLISECONDS,
+  readLaunch = originalLaunch,
 }) {
   const observer = join(task, 'installer-check', 'observer');
   const output = join(task, 'finish-relay', 'stamps');
@@ -299,12 +302,14 @@ export async function relayFinishStamps({
   while (Date.now() < end) {
     request ??= await originalRequest(observer, identity, deadline);
     if (request) {
-      launch ??= await originalLaunch(observer, request, stopAt);
-      if (launch) {
-        end = Math.min(stopAt, launch.cutoff + COLLECTION_MILLISECONDS);
-        shortenDeadline(end);
-      }
-      for (let sequence = 1; sequence <= STEPS.length && Date.now() < end; sequence++) {
+      for (let sequence = LAUNCH_ENTER_SEQUENCE; sequence <= STEPS.length && Date.now() < end; sequence++) {
+        if (sequence === LAUNCH_RETURN_SEQUENCE + 1 && !launch) {
+          launch = await readLaunch(observer, request, stopAt);
+          if (launch) {
+            end = Math.min(stopAt, launch.cutoff + COLLECTION_MILLISECONDS);
+            shortenDeadline(end);
+          }
+        }
         if (sent.has(sequence)) continue;
         const filename = `${String(sequence).padStart(2, '0')}.json`;
         const incoming = await receipt(join(observer, 'finish-stamps', filename), MAX_STAMP_BYTES);
@@ -316,12 +321,12 @@ export async function relayFinishStamps({
         if (sequence === WAIT_EXIT_SEQUENCE) waitExited = utcMilliseconds(incoming.parsed.at_utc);
         const delivery = uploadOutcome(publish(incoming.parsed, STAMP_FIELDS, output, filename, upload), { sequence });
         uploads.push(delivery);
-        if (sequence === 1 && !launchObservation.signal.aborted) {
+        if (sequence === LAUNCH_ENTER_SEQUENCE && !launchObservation.signal.aborted) {
           uploads.push(observeLaunch(incoming.parsed, {
             output, upload, end, milliseconds: launchObservationMilliseconds, signal: launchObservation.signal, sent,
           }));
         }
-        if (sequence > 1) {
+        if (sequence > LAUNCH_ENTER_SEQUENCE) {
           void delivery.then(({ uploaded }) => { if (uploaded) launchObservation.abort(); });
         }
       }

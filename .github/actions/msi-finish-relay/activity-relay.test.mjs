@@ -90,21 +90,30 @@ test('retains the pre-request heartbeat, later changes and unchanged progress pa
 
 test('one stalled read emits a timeout and subsequent bounded heartbeats', async (context) => {
   const source = await fixture(context);
+  const digest = 'b'.repeat(64);
   let observations = 0;
   const result = await relayLifecycleActivity({
     ...source,
     end: Date.now() + 500,
-    maxArtifacts: 4,
+    maxArtifacts: 5,
+    readRequest: async () => ({ digest }),
     readActivity: () => {
       observations++;
       return new Promise(() => {});
     },
+    readFinishLaunch: async (request) => ({
+      status: 'observed', request_sha256: request.digest,
+      last: { stage: 'finishLaunchProcess', status: 'begin' },
+    }),
   });
   assert.equal(observations, 1);
-  assert.deepEqual(result, { attempts: 4, failedUploads: 0, terminal: false });
-  assert.deepEqual(source.published.map(({ snapshot }) => snapshot.sequence), [1, 2, 3, 4]);
-  assert.equal(source.published[1].snapshot.activity_status, 'timed-out');
-  assert.equal(source.published[3].snapshot.reason, 'heartbeat');
+  assert.deepEqual(result, { attempts: 5, failedUploads: 0, terminal: false });
+  assert.deepEqual(source.published.map(({ snapshot }) => snapshot.sequence), [1, 2, 3, 4, 5]);
+  const observed = source.published.filter(({ snapshot }) => snapshot.finish_launch_activity.status === 'observed');
+  assert.ok(observed.length > 0);
+  assert.ok(observed.every(({ snapshot }) => snapshot.request_status === 'bound' && snapshot.request_sha256 === digest));
+  assert.equal(source.published.at(-1).snapshot.activity_status, 'timed-out');
+  assert.equal(source.published.at(-1).snapshot.reason, 'heartbeat');
 });
 
 test('a stalled StartFinish log read does not delay the bound outcome snapshot', async (context) => {
