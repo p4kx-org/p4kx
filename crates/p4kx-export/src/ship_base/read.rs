@@ -32,6 +32,27 @@ pub(crate) struct VehicleReadParts {
     pub(crate) paint_ports: Option<VehiclePorts>,
 }
 
+/// Controls materialization of the standalone `ShipBase` placements.
+pub(crate) enum ShipLoadoutRead<'read, 'capture, 'source> {
+    Base(Option<&'read mut StandaloneLoadoutCapture<'capture, 'source>>),
+    Omit,
+}
+
+impl<'read, 'capture, 'source> ShipLoadoutRead<'read, 'capture, 'source> {
+    pub(crate) fn for_catalog(
+        capture: Option<&'read mut StandaloneLoadoutCapture<'capture, 'source>>,
+    ) -> Self {
+        capture.map_or(Self::Omit, |capture| Self::Base(Some(capture)))
+    }
+
+    fn placements(self, entries: &[LoadoutEntry<'_>]) -> Vec<LoadoutPort> {
+        match self {
+            Self::Base(_) => loadout(entries),
+            Self::Omit => Vec::new(),
+        }
+    }
+}
+
 const SIZE_FIELD: &str = "Components/SAttachableComponentParams/AttachDef/Size";
 const PHYSICS_MASS_FIELD: &str = "Components/SEntityPhysicsControllerParams/PhysType/Mass";
 const LOADOUT_FIELD: &str = "Components/SEntityComponentDefaultLoadoutParams/loadout";
@@ -108,7 +129,7 @@ impl<'f> ShipReader<'f> {
                 number(physics, "Mass")
             },
             None,
-            None,
+            ShipLoadoutRead::Base(None),
         )
     }
 
@@ -119,7 +140,7 @@ impl<'f> ShipReader<'f> {
         mut measure: impl FnMut(&VehicleImplementation) -> VehicleReadParts,
         physics_mass: impl FnOnce() -> Option<f32>,
         cargo_observation: Option<&mut Observation<'_, 'f>>,
-        loadout_capture: Option<&mut StandaloneLoadoutCapture<'_, 'f>>,
+        mut loadout_read: ShipLoadoutRead<'_, '_, 'f>,
     ) -> Result<ShipRead, CatalogReadFailure<'f>> {
         let node = self
             .resolver
@@ -141,7 +162,7 @@ impl<'f> ShipReader<'f> {
         } else {
             node.loadout()
         };
-        if let Some(capture) = loadout_capture {
+        if let ShipLoadoutRead::Base(Some(capture)) = &mut loadout_read {
             capture.observe(&node, &entries);
         }
         let digest = vehicle
@@ -165,7 +186,7 @@ impl<'f> ShipReader<'f> {
                     field: XML_LOADOUT_FIELD.to_owned(),
                 },
             ),
-            loadout: loadout(&entries),
+            loadout: loadout_read.placements(&entries),
             issues,
         };
         let paint_ports = vehicle_read

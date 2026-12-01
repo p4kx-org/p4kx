@@ -10,8 +10,9 @@ use p4kx_assembly::{
 use p4kx_extraction::{Archive, SourcedValue};
 
 use crate::CatalogError;
-use crate::catalog_read::original::AuthoredEntryPath;
+use crate::catalog_read::original::{AuthoredEntryPath, OriginalDatum};
 use crate::contract_loadout::LoadoutPort;
+use crate::guid_text::CatalogGuid;
 use crate::loadout::{
     alignment::{AlignmentLookup, LoadoutAlignment},
     issue_reporting::{LoadoutIssueReporting, ReducedIssueCollector, ReportableLoadoutIssues},
@@ -123,17 +124,24 @@ impl<'rows> PortReader<'rows> {
                 vehicle,
             )?
         };
+        let (source_constraints, target) = if let Some(index) = self.alignment.as_deref_mut() {
+            let captured = LoadoutAlignment::read(port, index, capture)?;
+            (captured.alignment, captured.target)
+        } else {
+            let target = match port.attachment() {
+                Attachment::Entity(child) => capture.attached_target(child)?,
+                Attachment::Empty | Attachment::Unresolved(_) => None,
+            };
+            (LoadoutAlignment::default(), target)
+        };
         let mut shape = LoadoutPort {
             name_proof,
             source,
             visibility,
-            source_constraints: self.alignment.as_deref_mut().map_or_else(
-                || Ok(LoadoutAlignment::default()),
-                |index| LoadoutAlignment::read(port, index, capture),
-            )?,
+            source_constraints,
             ..shape
         };
-        self.read_attachment(port, &mut shape, capture)?;
+        self.read_attachment(port, &mut shape, capture, target)?;
         Ok(shape)
     }
 
@@ -142,6 +150,7 @@ impl<'rows> PortReader<'rows> {
         port: &PortNode,
         shape: &mut LoadoutPort,
         capture: &Capture<'_>,
+        target: Option<OriginalDatum<CatalogGuid>>,
     ) -> Result<(), CatalogError> {
         match port.attachment() {
             Attachment::Empty => {
@@ -156,7 +165,7 @@ impl<'rows> PortReader<'rows> {
                     .collect::<Result<_, _>>()?;
             }
             Attachment::Entity(child) => {
-                let values = capture.attached_values(child)?;
+                let values = capture.attached_values(child, target)?;
                 shape.item_guid = values.guid;
                 shape.item_class_name = values.class_name;
                 shape.docked_vehicle = child.is_docked_vehicle();

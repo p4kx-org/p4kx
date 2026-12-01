@@ -1,23 +1,43 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_assembly::LoadoutTargetGuid;
+use p4kx_assembly::{EntityNode, LoadoutTargetGuid};
 use p4kx_extraction::{Guid, SourceUseRole, SourceValue};
 
 use super::Capture;
 use crate::catalog_read::original::OriginalDatum;
 use crate::guid_text::CatalogGuid;
-use crate::loadout::alignment::{AttachmentIdentity, AttachmentProof};
+use crate::loadout::alignment::{AttachmentIdentity, AttachmentProof, CapturedAttachment};
 use crate::record_header_field::RecordHeaderField;
 use crate::{CatalogError, ExportAccountingError};
 
 impl Capture<'_> {
+    pub(crate) fn attached_target(
+        &self,
+        child: &EntityNode,
+    ) -> Result<Option<OriginalDatum<CatalogGuid>>, CatalogError> {
+        let Some((_, selection)) = self.input.zip(child.attachment_target()) else {
+            return Ok(None);
+        };
+        self.retained_target(child.guid(), selection)
+    }
+
     pub(crate) fn attachment_identity(
         &self,
         guid: Guid,
         record: u32,
         selection: Option<&LoadoutTargetGuid>,
     ) -> Result<(AttachmentIdentity, AttachmentProof), CatalogError> {
+        let captured = self.capture_attachment(guid, record, selection)?;
+        Ok((captured.identity, captured.proof))
+    }
+
+    pub(crate) fn capture_attachment(
+        &self,
+        guid: Guid,
+        record: u32,
+        selection: Option<&LoadoutTargetGuid>,
+    ) -> Result<CapturedAttachment, CatalogError> {
         let input = self
             .input
             .ok_or(ExportAccountingError::UnboundHealthSubject)?;
@@ -26,17 +46,17 @@ impl Capture<'_> {
             RecordHeaderField::RecordIndex.location(record),
             SourceUseRole::Selector,
         )?;
-        let original = selection
+        let target = selection
             .map(|selection| self.retained_target(guid, selection))
             .transpose()?
             .flatten();
-        let (target_guid, source_uses, source_set_complete) = if let Some(original) = original {
-            let (selected, complete) = original.contributions();
+        let (target_guid, source_uses, source_set_complete) = if let Some(target) = &target {
+            let (selected, complete) = target.contributions();
             let mut inputs = Vec::with_capacity(selected.len() + 1);
             inputs.extend_from_slice(selected);
             inputs.push(index);
             (
-                original.map(CatalogGuid)?.into_cell(sources),
+                sources.value(target.value().clone(), selected, complete),
                 inputs,
                 complete,
             )
@@ -55,20 +75,21 @@ impl Capture<'_> {
                 source_set_complete,
             ),
         };
-        Ok((
+        Ok(CapturedAttachment {
             identity,
-            AttachmentProof {
+            proof: AttachmentProof {
                 source_uses,
                 source_set_complete,
             },
-        ))
+            target,
+        })
     }
 
-    pub(super) fn retained_target(
+    fn retained_target(
         &self,
         guid: Guid,
         selection: &LoadoutTargetGuid,
-    ) -> Result<Option<OriginalDatum<Guid>>, CatalogError> {
+    ) -> Result<Option<OriginalDatum<CatalogGuid>>, CatalogError> {
         let input = self
             .input
             .ok_or(ExportAccountingError::UnboundHealthSubject)?;
@@ -81,6 +102,6 @@ impl Capture<'_> {
             (None, None) => return Ok(None),
             (Some(_), Some(_)) => return Err(ExportAccountingError::ConflictingSourceDatum.into()),
         };
-        receipt.retained_for(input).map(Some)
+        Ok(Some(receipt.retained_for(input)?.map(CatalogGuid)?))
     }
 }

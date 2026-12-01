@@ -9,7 +9,8 @@ use p4kx_extraction::{Record, RecordTree};
 use crate::loadout::ledger::{Capture, LoadoutPlacementOrigins};
 use crate::paint_port::VehiclePorts;
 use crate::ship_base::{
-    ShipCargoObservation, ShipRead, ShipReader, StandaloneLoadoutCapture, VehicleReadParts,
+    ShipCargoObservation, ShipLoadoutRead, ShipRead, ShipReader, StandaloneLoadoutCapture,
+    VehicleReadParts,
 };
 use crate::{CatalogFailure, CatalogReadFailure};
 
@@ -150,7 +151,7 @@ impl<'f> ShipPool<'f> {
                 operands.physics.value().copied()
             },
             Some(&mut cargo),
-            standalone_loadout.as_mut(),
+            ShipLoadoutRead::for_catalog(standalone_loadout.as_mut()),
         );
         let loadout_origins = standalone_loadout
             .map(StandaloneLoadoutCapture::finish)

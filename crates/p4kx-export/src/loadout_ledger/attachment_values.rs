@@ -30,7 +30,8 @@ impl Capture<'_> {
     ) -> Result<AttachmentValues, CatalogError> {
         match attachment {
             Attachment::Entity(child) => {
-                self.read_attached_values(child, AttachmentContext::StandalonePlacement)
+                let target = self.attached_target(child)?;
+                self.read_attached_values(child, AttachmentContext::StandalonePlacement, target)
             }
             Attachment::Unresolved(target) => self
                 .read_unresolved_attachment_values(target, AttachmentContext::StandalonePlacement)
@@ -42,14 +43,16 @@ impl Capture<'_> {
     pub(crate) fn attached_values(
         &self,
         child: &EntityNode,
+        target: Option<OriginalDatum<CatalogGuid>>,
     ) -> Result<AttachmentValues, CatalogError> {
-        self.read_attached_values(child, AttachmentContext::CatalogPort)
+        self.read_attached_values(child, AttachmentContext::CatalogPort, target)
     }
 
     fn read_attached_values(
         &self,
         child: &EntityNode,
         context: AttachmentContext,
+        target: Option<OriginalDatum<CatalogGuid>>,
     ) -> Result<AttachmentValues, CatalogError> {
         let guid = child.guid();
         let sources = &self.name_sources;
@@ -63,11 +66,6 @@ impl Capture<'_> {
                 ),
             });
         };
-        let target = child
-            .attachment_target()
-            .map(|selection| self.retained_target(guid, selection))
-            .transpose()?
-            .flatten();
         let (uses, complete) = target
             .as_ref()
             .map_or((&[][..], false), OriginalDatum::contributions);
@@ -94,10 +92,10 @@ impl Capture<'_> {
             &name_uses,
             complete && child.record_index().is_some(),
         );
-        let guid = match target {
-            Some(target) => target.map(CatalogGuid)?.into_cell(sources),
-            None => sources.value(SourceValue::Present(CatalogGuid(guid)), &[], false),
-        };
+        let guid = target.map_or_else(
+            || sources.value(SourceValue::Present(CatalogGuid(guid)), &[], false),
+            |target| target.into_cell(sources),
+        );
         Ok(AttachmentValues { guid, class_name })
     }
 

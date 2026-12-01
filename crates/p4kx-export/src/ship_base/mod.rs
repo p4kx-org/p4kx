@@ -51,7 +51,7 @@ pub use model::{
 pub use read::ShipReader;
 #[cfg(test)]
 pub(crate) use read::VehicleMeasurements;
-pub(crate) use read::{VehicleKindPath, VehicleReadParts};
+pub(crate) use read::{ShipLoadoutRead, VehicleKindPath, VehicleReadParts};
 pub(crate) use threshold_evidence::{ThresholdFieldOrigins, ThresholdOrigins};
 pub use write::ShipBaseError;
 

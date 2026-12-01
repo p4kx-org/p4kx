@@ -8,6 +8,7 @@ use serde::Serialize;
 
 use super::ledger::Capture;
 use crate::CatalogError;
+use crate::catalog_read::original::OriginalDatum;
 use crate::catalog_v3::catalog_item_alignment::{
     AlignmentIndex, AttachmentDefinitionLink, PhysicalPort, PortDefinitionLink,
 };
@@ -83,6 +84,19 @@ pub(crate) struct AttachmentProof {
     pub(crate) source_set_complete: bool,
 }
 
+/// The bound identity, proof and selected target of one attached Record.
+pub(crate) struct CapturedAttachment {
+    pub(crate) identity: AttachmentIdentity,
+    pub(crate) proof: AttachmentProof,
+    pub(crate) target: Option<OriginalDatum<CatalogGuid>>,
+}
+
+/// The port constraints and the target reused by the port value projection.
+pub(crate) struct CapturedAlignment {
+    pub(crate) alignment: LoadoutAlignment,
+    pub(crate) target: Option<OriginalDatum<CatalogGuid>>,
+}
+
 impl AttachmentIdentity {
     /// Borrows the GUID of the actually resolved attached Entity.
     #[must_use]
@@ -150,27 +164,37 @@ impl LoadoutAlignment {
         port: &PortNode,
         index: &mut (impl AlignmentLookup + ?Sized),
         capture: &Capture<'_>,
-    ) -> Result<Self, CatalogError> {
+    ) -> Result<CapturedAlignment, CatalogError> {
         let port_definition = port
             .definition()
             .map(|definition| index.port(definition.position()))
             .transpose()?;
-        let attached_item = if let Attachment::Entity(child) = port.attachment()
-            && let Some(record) = child.record_index()
-        {
-            let (identity, proof) =
-                capture.attachment_identity(child.guid(), record, child.attachment_target())?;
-            Some(AttachedItem {
-                identity,
-                proof: Some(proof),
-                definition: index.attachment(record, child.attachable_component_ordinal())?,
-            })
-        } else {
-            None
+        let (attached_item, target) = match port.attachment() {
+            Attachment::Entity(child) => match child.record_index() {
+                Some(record) => {
+                    let captured = capture.capture_attachment(
+                        child.guid(),
+                        record,
+                        child.attachment_target(),
+                    )?;
+                    let item = AttachedItem {
+                        identity: captured.identity,
+                        proof: Some(captured.proof),
+                        definition: index
+                            .attachment(record, child.attachable_component_ordinal())?,
+                    };
+                    (Some(item), captured.target)
+                }
+                None => (None, capture.attached_target(child)?),
+            },
+            Attachment::Empty | Attachment::Unresolved(_) => (None, None),
         };
-        Ok(Self {
-            port_definition,
-            attached_item,
+        Ok(CapturedAlignment {
+            alignment: Self {
+                port_definition,
+                attached_item,
+            },
+            target,
         })
     }
 }

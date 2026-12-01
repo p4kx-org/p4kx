@@ -71,6 +71,33 @@ fn only_actual_record_port_comparisons_contribute_to_the_current_cargo_aggregate
     })
 }
 
+#[test]
+fn catalog_cargo_projection_omits_the_owned_base_loadout() -> TestResult {
+    ship_pool_test_input::with_input(&database(), Vec::new(), |_, files, forge, input| {
+        let pool = ShipPool::new(Arc::new(Entities::new(forge)), files);
+        let record = forge.record(CONTROL).ok_or("an actual Ship Record")?;
+        let standalone = pool
+            .read(&record, &record.tree()?)
+            .map_err(|failure| failure.reason)?;
+        let catalog = read_catalog_index(&pool, input, CONTROL)?
+            .read
+            .map_err(|failure| failure.reason().to_owned())?;
+        assert!(
+            !standalone.base.loadout.is_empty(),
+            "the standalone ShipBase retains resolved placements"
+        );
+        assert!(
+            catalog.base.loadout.is_empty(),
+            "the catalog read skips materializing standalone placement rows"
+        );
+        assert_eq!(
+            catalog.base.cargo, standalone.base.cargo,
+            "the standalone placement rows are independent of the cargo projection"
+        );
+        Ok(())
+    })
+}
+
 fn read<'input>(
     pool: &ShipPool<'input>,
     input: &'input OriginalCatalogInput<'input, 'input>,
