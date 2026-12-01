@@ -55,6 +55,20 @@ class CleanupTests(unittest.TestCase):
         self.assertEqual(native.sent, [])
         self.assertEqual(native.closed, [9])
 
+    def test_identity_read_race_requires_exit_on_the_owned_pidfd(self):
+        for error in (FileNotFoundError("missing stat"), ProcessLookupError("exited during stat")):
+            for exited in (True, False):
+                with self.subTest(error=type(error), exited=exited):
+                    native = Fake([False, exited])
+                    with mock.patch.object(native, "identity", side_effect=error):
+                        if exited:
+                            PORTAL.stop_owned(RECORD, native)
+                        else:
+                            with self.assertRaises(type(error)):
+                                PORTAL.stop_owned(RECORD, native)
+                    self.assertEqual(native.sent, [])
+                    self.assertEqual(native.closed, [9])
+
     def test_reused_pid_or_changed_executable_gets_no_signal(self):
         for identity in [("999", RECORD["executable"]), ("456", "/foreign/program")]:
             native = Fake([False], identity)

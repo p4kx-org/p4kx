@@ -10,11 +10,16 @@ function Get-P4kxPortalUserId {
 }
 
 function Get-P4kxPortalProcessStart {
-    param([int]$ProcessId)
+    param([int]$ProcessId, [scriptblock]$ReadStat = { param([string]$Path) [IO.File]::ReadAllText($Path) })
     $file = "/proc/$ProcessId/stat"
-    try { $stat = [IO.File]::ReadAllText($file) }
+    try { $stat = & $ReadStat $file }
     catch [IO.FileNotFoundException] { return $null }
     catch [IO.DirectoryNotFoundException] { return $null }
+    catch [IO.IOException] {
+        $esrch = 3
+        if ($_.Exception.GetBaseException().HResult -eq $esrch) { return $null }
+        throw
+    }
     if ($stat -cnotmatch '^[0-9]+ \(.*\) ([^\r\n]+)$') { throw 'Portal process identity has an invalid proc record.' }
     $fields = $Matches[1] -split ' '
     if ($fields.Count -lt 20 -or $fields[19] -cnotmatch '^[0-9]+$') { throw 'Portal process start identity is missing.' }

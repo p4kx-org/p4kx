@@ -54,7 +54,7 @@ def stop_opened(record, native, fd):
         return
     try:
         actual = native.identity(record["pid"])
-    except FileNotFoundError:
+    except (FileNotFoundError, ProcessLookupError):
         if native.wait(fd, 0):
             return
         raise

@@ -19,6 +19,20 @@ foreach ($bad in @('p4kx-docs-short', 'unix:anonymous', ('p4kx-docs-' + ('a' * 3
 }
 $activation = ConvertTo-P4kxDocumentsActivation 'xdg-document-portal' '/owned/a"b/xdg-document-portal'
 if ($activation -cnotmatch 'Exec="/owned/a\\"b/xdg-document-portal"' -or $activation.Contains('SystemdService=')) { throw 'Private activation escaped into the host service manager or lost argument quoting.' }
+$processStart = Get-P4kxPortalProcessStart 123 -ReadStat {
+    param([string]$Path)
+    if ($Path -cne '/proc/123/stat') { throw 'Incorrect process stat path.' }
+    '123 (child ) name) ' + ((@('S') + ('0 ' * 18).Trim().Split(' ') + @('456', '0')) -join ' ')
+}
+if ($processStart -cne '456') { throw 'Live process start identity was lost.' }
+$endedProcess = Get-P4kxPortalProcessStart 123 -ReadStat { throw [IO.IOException]::new('synthetic removed process', 3) }
+if ($null -ne $endedProcess) { throw 'A vanished process retained a start identity.' }
+$missingFile = Get-P4kxPortalProcessStart 123 -ReadStat { throw [IO.FileNotFoundException]::new('synthetic missing stat') }
+if ($null -ne $missingFile) { throw 'A missing stat retained a start identity.' }
+$unexpected = $null
+try { $null = Get-P4kxPortalProcessStart 123 -ReadStat { throw [IO.IOException]::new('synthetic read error', 5) } }
+catch [IO.IOException] { $unexpected = $_.Exception.GetBaseException() }
+if ($null -eq $unexpected -or $unexpected.HResult -ne 5) { throw 'An unrelated stat error was swallowed.' }
 $realEnd = ${function:Assert-P4kxDocumentsSessionEnded}
 $script:events = [Collections.Generic.List[string]]::new()
 $script:badExit = ''; $script:badEnd = ''; $script:cleanupWritten = $true; $script:badConfig = $false
