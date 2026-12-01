@@ -4,18 +4,22 @@
 #[path = "standalone_implementation_origins.rs"]
 mod standalone_implementation_origins;
 
+#[path = "vehicle_result_inputs.rs"]
+mod vehicle_result_inputs;
+
 use p4kx_extraction::{
     Archive, FieldOrigin, Record, SourceUses, SourceValue, SourceValueState, SourcedValue,
 };
 
 use self::standalone_implementation_origins::ImplementationOrigins;
+use self::vehicle_result_inputs::{known_empty_vehicle, vehicle_inputs};
 use super::Capture;
-use super::vehicle_capture;
-use super::vehicle_source_absence::{self, MissingVehicleSource};
-use super::vehicle_stage::{Contributions, PendingVehicle};
-use crate::catalog_read::original::{EntryCapture, RecordSubjectKey, VehicleFileSelection};
+use super::vehicle_source_absence::MissingVehicleSource;
+use super::vehicle_stage::PendingVehicle;
+use crate::catalog_read::original::{EntryCapture, RecordSubjectKey};
 use crate::ship_base::{
-    Hull, Mass, ShipCargoObservation, ShipCargoSource, ShipRead, VehicleKindPath,
+    Hull, Mass, MeasurementOrigins, ShipCargoObservation, ShipCargoSource, ShipRead,
+    ThresholdOrigins, VehicleKindPath,
 };
 use crate::{CatalogError, ExportAccountingError, MassBasis, VehicleKind};
 
@@ -27,6 +31,10 @@ mod scope_tests;
 pub(crate) struct ShipAggregateValues {
     pub(crate) vehicle: ShipVehicleValues,
     pub(crate) cargo: ShipCargoSource,
+    pub(crate) thresholds: Option<Box<ThresholdOrigins>>,
+    pub(crate) measurement_origins: Option<Box<MeasurementOrigins>>,
+    pub(crate) physics_mass_origin: Option<FieldOrigin>,
+    pub(crate) hull_parts_origin: Option<FieldOrigin>,
     pub(crate) implementation_origins: Option<Box<ImplementationOrigins>>,
     pub(crate) patch_path_origin: Option<Box<FieldOrigin>>,
 }
@@ -39,6 +47,11 @@ pub(crate) struct ShipVehicleValues {
     pub(crate) hull_health: SourcedValue<f64>,
     pub(crate) physics_used: bool,
     pub(crate) missing_source: Option<Box<MissingVehicleSource>>,
+}
+
+struct BoundVehicleValues {
+    values: ShipVehicleValues,
+    selection: FieldOrigin,
 }
 
 struct MeasuredVehicle<'read> {
@@ -79,6 +92,13 @@ impl Capture<'_> {
         )?;
         let capture = EntryCapture::for_input(input);
         let vehicle = bind_values(&pending, &measurement, &capture, archive)?;
+        let hull_parts_origin = if self.standalone_loadout && base.hull.is_some() {
+            let uses = capture.source_uses();
+            let membership = pending.hull.choice.origin(uses);
+            Some(uses.origin_with_origins([&vehicle.selection, &membership], true)?)
+        } else {
+            None
+        };
         let implementation_origins = if self.standalone_loadout {
             standalone_implementation_origins::take(
                 &mut pending,
@@ -90,9 +110,16 @@ impl Capture<'_> {
             None
         };
         Ok(Some(ShipAggregateValues {
-            vehicle,
+            vehicle: vehicle.values,
             cargo,
             implementation_origins,
+            hull_parts_origin,
+            thresholds: pending.thresholds.filter(|_| base.hull.is_some()),
+            measurement_origins: pending
+                .measurements
+                .map(|measured| Box::new(measured.finish(capture.source_uses()))),
+            physics_mass_origin: (self.standalone_loadout && physics_used)
+                .then(|| pending.operands.physics.origin().clone()),
             patch_path_origin: pending
                 .selected
                 .and_then(|selected| selected.patch_path_origin),
@@ -125,6 +152,7 @@ impl Capture<'_> {
             &EntryCapture::for_input(input),
             archive,
         )
+        .map(|bound| bound.values)
     }
 
     fn take_vehicle(
@@ -169,7 +197,7 @@ fn bind_values(
     measurement: &MeasuredVehicle<'_>,
     capture: &EntryCapture<'_>,
     archive: &Archive,
-) -> Result<ShipVehicleValues, CatalogError> {
+) -> Result<BoundVehicleValues, CatalogError> {
     let MeasuredVehicle {
         kind_path,
         kind,
@@ -211,13 +239,16 @@ fn bind_values(
         },
         &[&common, &hull_values],
     )?;
-    Ok(ShipVehicleValues {
-        vehicle_kind,
-        mass: mass_value,
-        mass_basis,
-        hull_health,
-        physics_used,
-        missing_source: inputs.missing_source,
+    Ok(BoundVehicleValues {
+        values: ShipVehicleValues {
+            vehicle_kind,
+            mass: mass_value,
+            mass_basis,
+            hull_health,
+            physics_used,
+            missing_source: inputs.missing_source,
+        },
+        selection: common,
     })
 }
 
@@ -283,80 +314,6 @@ fn bind_mass(
         }
         Ok(uses.value_with_origins(state, &origins)?)
     }
-}
-
-struct VehicleInputs {
-    origin: FieldOrigin,
-    missing_source: Option<Box<MissingVehicleSource>>,
-}
-
-fn vehicle_inputs(
-    pending: &PendingVehicle,
-    capture: &EntryCapture<'_>,
-    archive: &Archive,
-    physics_used: bool,
-) -> Result<VehicleInputs, CatalogError> {
-    capture.check_archive(archive.input_origin())?;
-    let uses = capture.source_uses();
-    let needs_directory = pending
-        .files
-        .iter()
-        .any(VehicleFileSelection::needs_directory);
-    let directory = if needs_directory {
-        uses.observe_root_directory_paths(archive)?
-    } else {
-        None
-    };
-    let directory_complete = crate::export_archive_health::inventory(archive).is_none();
-    let mut attempts = Contributions::default();
-    for file in &pending.files {
-        attempts.add(file.attempt(capture, directory.as_ref(), directory_complete)?);
-    }
-    let attempts = attempts.origin(uses);
-    let operands = &pending.operands;
-    let mut origins = vec![operands.vehicle.origin(), &attempts];
-    let mut complete = vehicle_capture::known(&operands.vehicle);
-    let actual_caller = pending
-        .selected
-        .as_ref()
-        .map(|selected| &selected.caller)
-        .or_else(|| pending.files.first().map(VehicleFileSelection::caller));
-    let caller;
-    if let Some(actual) = actual_caller {
-        if pending
-            .files
-            .iter()
-            .any(|file| !file.caller().is_same_call(actual))
-        {
-            return Err(ExportAccountingError::ConflictingSourceDatum.into());
-        }
-        let mut selected_caller = Contributions::default();
-        selected_caller.add(actual.selection()?);
-        caller = selected_caller.origin(uses);
-        origins.extend([&caller, operands.modification.origin()]);
-        complete &= vehicle_capture::known(&operands.modification);
-    }
-    let missing_source = if directory.is_some()
-        && directory_complete
-        && complete
-        && origins.iter().all(|origin| origin.source_set_complete())
-    {
-        vehicle_source_absence::read(pending, physics_used).map(Box::new)
-    } else {
-        None
-    };
-    if pending.selected.is_none() && !known_empty_vehicle(pending) {
-        complete = false;
-    }
-    Ok(VehicleInputs {
-        origin: uses.origin_with_origins(origins, complete)?,
-        missing_source,
-    })
-}
-
-fn known_empty_vehicle(pending: &PendingVehicle) -> bool {
-    let vehicle = &pending.operands.vehicle;
-    vehicle_capture::known(vehicle) && vehicle.value() != Some(&true)
 }
 
 #[expect(

@@ -14,6 +14,16 @@ use crate::canonical_record_header::CanonicalRecordHeader;
 use crate::loadout::ledger::{LoadoutPlacementOrigins, ShipAggregateValues};
 use crate::{CatalogError, ExportAccountingError, Playability};
 
+pub(crate) struct ShipSize {
+    pub(crate) measure: SourcedValue<i64>,
+    pub(crate) source: Option<SizeSourceOrigins>,
+}
+
+pub(crate) struct SizeSourceOrigins {
+    pub(crate) file: FieldOrigin,
+    pub(crate) descriptor: FieldOrigin,
+}
+
 /// Physical identity and observed field evidence of one standalone vehicle.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -31,7 +41,7 @@ impl ShipBaseEvidence {
         ship: &ShipBase,
         header: &CanonicalRecordHeader<'_>,
         kind: &SourcedValue<VehicleKind>,
-        size: &SourcedValue<i64>,
+        size: &ShipSize,
         playability: SourcedValue<Playability>,
         values: &ShipAggregateValues,
     ) -> Result<Self, ShipBaseError> {
@@ -39,7 +49,7 @@ impl ShipBaseEvidence {
             || header.class_name().value().copied() != Some(ship.class_name.as_str())
             || header.record_path().value().copied() != Some(ship.record_path.as_str())
             || kind.value().copied() != ship.vehicle_kind
-            || size.value().copied() != ship.size.as_ref().map(|size| size.value)
+            || size.measure.value().copied() != ship.size.as_ref().map(|value| value.value)
         {
             return Err(CatalogError::from(ExportAccountingError::ConflictingSourceDatum).into());
         }
@@ -59,13 +69,27 @@ impl ShipBaseEvidence {
         ] {
             insert(&mut field_origins, path, origin)?;
         }
-        let size_path = if ship.size.is_some() {
-            "/size/value"
-        } else {
-            "/size"
-        };
-        insert(&mut field_origins, size_path, size.origin())?;
+        match (&ship.size, &size.source) {
+            (Some(_), Some(source)) => {
+                insert(&mut field_origins, "/size/value", size.measure.origin())?;
+                insert(&mut field_origins, "/size/source/file", &source.file)?;
+                insert(&mut field_origins, "/size/source/kind", &source.descriptor)?;
+                insert(&mut field_origins, "/size/source/field", &source.descriptor)?;
+            }
+            (None, None) => insert(&mut field_origins, "/size", size.measure.origin())?,
+            _ => {
+                return Err(
+                    CatalogError::from(ExportAccountingError::ConflictingSourceDatum).into(),
+                );
+            }
+        }
         aggregate_origins(ship, values, &mut field_origins)?;
+        super::measurement_evidence::retain(ship, values, header, &mut field_origins)?;
+        super::threshold_evidence::retain(
+            ship.hull.as_ref(),
+            values.thresholds.as_deref(),
+            &mut field_origins,
+        )?;
         Ok(Self {
             record_index,
             vehicle_kind_state: kind.state(),
@@ -210,6 +234,7 @@ fn aggregate_origins(
     if ship.mass.is_some() {
         insert(fields, "/mass/kg", vehicle.mass.origin())?;
         insert(fields, "/mass/basis", vehicle.mass_basis.origin())?;
+        insert(fields, "/mass/parts", vehicle.mass_basis.origin())?;
     } else {
         insert(fields, "/mass", vehicle.mass.origin())?;
     }
@@ -219,6 +244,13 @@ fn aggregate_origins(
         "/hull"
     };
     insert(fields, hull, vehicle.hull_health.origin())?;
+    if ship.hull.is_some() {
+        let origin = values
+            .hull_parts_origin
+            .as_ref()
+            .ok_or_else(|| CatalogError::from(ExportAccountingError::MissingFieldInspection))?;
+        insert(fields, "/hull/parts", origin)?;
+    }
     insert(fields, "/cargo/scu", values.cargo.scu().origin())?;
     insert(
         fields,

@@ -142,7 +142,11 @@ fn assignment_evidence(
             .into_iter()
             .chain(["name", "skipPart", ITEM_TYPE_ATTRIBUTE])
             .any(|field| name.eq_ignore_ascii_case(field));
-    if !visibility && !totals && !port && !paint {
+    let threshold = scope.observes_vehicle_thresholds()
+        && ["detachRatio", "damageRatioMin", "name"]
+            .into_iter()
+            .any(|field| name.eq_ignore_ascii_case(field));
+    if !visibility && !totals && !port && !paint && !threshold {
         return None;
     }
     let value = scope.vehicle_site(node, "value", MissingAttribute::Element)?;

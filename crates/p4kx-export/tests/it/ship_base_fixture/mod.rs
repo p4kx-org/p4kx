@@ -83,7 +83,9 @@ pub(crate) const ALPHA_XML: &str = r#"<Vehicle name="ACME_Alpha">
   <Parts>
     <Part name="hull" class="Animated" mass="1000" damageMax="500">
       <DamageBehaviors>
+        <DamageBehavior damageRatioMin="0.1"><Group name="Unrelated"/></DamageBehavior>
         <DamageBehavior damageRatioMin="0.5"><Group name="Destroy"/></DamageBehavior>
+        <DamageBehavior damageRatioMin="0.9"><Group name="Destroy"/></DamageBehavior>
       </DamageBehaviors>
       <Parts>
         <Part name="wing" id="wingId" class="Animated" mass="200" damageMax="100" detachRatio="0.25"/>
@@ -259,6 +261,49 @@ pub(crate) fn write_archive(dir: &Path) -> Result<PathBuf, Box<dyn Error>> {
             format!("{XML_DIR}ACME_Broken.xml"),
             b"CryXmlB\0not really".to_vec(),
         ))
+        .write_to(&path)?;
+    Ok(path)
+}
+
+pub(crate) fn write_threshold_archive(
+    directory: &Path,
+    xml: &str,
+    encrypted: bool,
+) -> Result<PathBuf, Box<dyn Error>> {
+    let path = directory.join("thresholds.p4k");
+    let vehicle = TestEntry::stored(format!("{XML_DIR}ACME_Alpha.xml"), xml.as_bytes());
+    let vehicle = if encrypted {
+        vehicle.encrypted()
+    } else {
+        vehicle
+    };
+    ArchiveBuilder::v2()
+        .entry(TestEntry::stored("Data\\Game2.dcb", database().build()))
+        .entry(vehicle)
+        .write_to(&path)?;
+    Ok(path)
+}
+
+/// Writes the original measurement and diagnostic XML with distinct encryption.
+pub(crate) fn write_measurement_archive(
+    directory: &Path,
+    base: &str,
+    patch_xml: &str,
+) -> Result<PathBuf, Box<dyn Error>> {
+    let path = directory.join("measurements.p4k");
+    ArchiveBuilder::v2()
+        .entry(TestEntry::stored("Data\\Game2.dcb", database().build()))
+        .entry(TestEntry::stored(
+            format!("{XML_DIR}ACME_Alpha.xml"),
+            base.as_bytes(),
+        ))
+        .entry(
+            TestEntry::stored(
+                format!("{XML_DIR}Modifications\\ACME_Alpha_Heavy.xml"),
+                patch_xml.as_bytes(),
+            )
+            .encrypted(),
+        )
         .write_to(&path)?;
     Ok(path)
 }

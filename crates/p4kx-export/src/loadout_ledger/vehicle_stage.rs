@@ -4,11 +4,12 @@
 use p4kx_extraction::{FieldOrigin, SharedFieldOrigin, SourceUse, SourceUses};
 
 use super::standalone_vehicle_path::VehiclePath;
+use super::vehicle_measurement_capture::MeasurementCapture;
 use crate::catalog_read::original::{
     AuthoredEntryPath, OriginalDatum, RecordSubject, VehicleCaller, VehicleFileSelection,
 };
 use crate::catalog_v3::authored_fields::ship_source_read::ShipAggregateOperands;
-use crate::ship_base::VehicleKindPath;
+use crate::ship_base::{ThresholdOrigins, VehicleKindPath};
 
 /// Per-resolution staging, independent of cache-lifetime file proofs.
 #[derive(Default)]
@@ -26,6 +27,8 @@ pub(super) struct PendingVehicle {
     pub(super) selected: Option<SelectedVehicle>,
     pub(super) mass: MetricContributions,
     pub(super) hull: MetricContributions,
+    pub(super) thresholds: Option<Box<ThresholdOrigins>>,
+    pub(super) measurements: Option<Box<MeasurementCapture>>,
     pub(super) totals_seen: bool,
 }
 
@@ -35,6 +38,7 @@ pub(super) struct SelectedVehicle {
     pub(super) rolling: Option<Contributions>,
     pub(super) unavailable_inputs: bool,
     pub(super) base_path: Option<Box<VehiclePath>>,
+    pub(super) threshold_documents: Option<FieldOrigin>,
     pub(super) patch_path_origin: Option<Box<FieldOrigin>>,
     pub(super) missing_patch: Option<p4kx_assembly::LoadoutFileObservation>,
 }
@@ -82,6 +86,11 @@ impl Contributions {
 
     pub(super) fn extend(&mut self, other: Self) {
         self.uses.extend(other.uses);
+        self.complete &= other.complete;
+    }
+
+    pub(super) fn extend_from(&mut self, other: &Self) {
+        self.uses.extend_from_slice(&other.uses);
         self.complete &= other.complete;
     }
 

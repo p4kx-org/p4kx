@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use p4kx_extraction::SourceUseRole;
 
-use crate::{VehicleAttributeEvidence, VehiclePart, VehicleXmlSite};
+use crate::{ValueOrigin, VehicleAttributeEvidence, VehiclePart, VehicleXmlSite};
 
 /// The aggregate that consulted an effective vehicle XML field.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,6 +44,8 @@ pub struct VehicleTotalFieldUse<'vehicle> {
     presence: VehicleTotalFieldPresence,
     evidence: Option<&'vehicle VehicleAttributeEvidence>,
     absent_child_scope: Option<&'vehicle VehicleXmlSite>,
+    summed_source: Option<ValueOrigin>,
+    counted: bool,
 }
 
 impl<'vehicle> VehicleTotalFieldUse<'vehicle> {
@@ -75,11 +77,31 @@ impl<'vehicle> VehicleTotalFieldUse<'vehicle> {
             presence,
             evidence,
             absent_child_scope,
+            summed_source: None,
+            counted: false,
         };
         if field.site().is_none_or(|site| site.location().is_none()) {
             field.role = SourceUseRole::Attempted;
         }
         field
+    }
+
+    const fn for_summand(mut self, source: Option<ValueOrigin>, counted: bool) -> Self {
+        self.summed_source = source;
+        self.counted = counted && source.is_some();
+        self
+    }
+
+    /// Returns the source class of the admitted summand this input helped select or convert.
+    #[must_use]
+    pub const fn summed_source(self) -> Option<ValueOrigin> {
+        self.summed_source
+    }
+
+    /// Reports whether this is the number counted once in that source class.
+    #[must_use]
+    pub const fn is_summand(self) -> bool {
+        self.counted
     }
 
     /// Returns the aggregate for which the field was consulted.
@@ -118,43 +140,20 @@ impl<'vehicle> VehicleTotalFieldUse<'vehicle> {
 
 pub(super) fn observe_mass<'vehicle>(
     part: &'vehicle VehiclePart,
-    summed: bool,
+    group: Option<ValueOrigin>,
     observe: &mut impl FnMut(VehicleTotalFieldUse<'vehicle>),
 ) {
-    let metric = VehicleTotalMetric::Mass;
-    observe(VehicleTotalFieldUse::part_field(
-        part,
-        metric,
-        "mass",
-        numeric_role(summed),
-    ));
-    observe(VehicleTotalFieldUse::part_field(
-        part,
-        metric,
-        "skipPart",
-        SourceUseRole::Selector,
-    ));
+    observe_summand_fields(part, VehicleTotalMetric::Mass, "mass", group, observe);
 }
 
 pub(super) fn observe_hull<'vehicle>(
     part: &'vehicle VehiclePart,
     positive_damage: bool,
-    summed: bool,
+    group: Option<ValueOrigin>,
     observe: &mut impl FnMut(VehicleTotalFieldUse<'vehicle>),
 ) {
     let metric = VehicleTotalMetric::HullHealth;
-    observe(VehicleTotalFieldUse::part_field(
-        part,
-        metric,
-        "damageMax",
-        numeric_role(summed),
-    ));
-    observe(VehicleTotalFieldUse::part_field(
-        part,
-        metric,
-        "skipPart",
-        SourceUseRole::Selector,
-    ));
+    observe_summand_fields(part, metric, "damageMax", group, observe);
     if positive_damage {
         let (presence, evidence, absent_child_scope) = part.item_port.as_ref().map_or_else(
             || {
@@ -172,20 +171,34 @@ pub(super) fn observe_hull<'vehicle>(
                 )
             },
         );
-        observe(VehicleTotalFieldUse::new(
-            metric,
-            SourceUseRole::Selector,
-            presence,
-            evidence,
-            absent_child_scope,
-        ));
+        observe(
+            VehicleTotalFieldUse::new(
+                metric,
+                SourceUseRole::Selector,
+                presence,
+                evidence,
+                absent_child_scope,
+            )
+            .for_summand(group, false),
+        );
     }
 }
 
-const fn numeric_role(summed: bool) -> SourceUseRole {
-    if summed {
+fn observe_summand_fields<'vehicle>(
+    part: &'vehicle VehiclePart,
+    metric: VehicleTotalMetric,
+    name: &str,
+    group: Option<ValueOrigin>,
+    observe: &mut impl FnMut(VehicleTotalFieldUse<'vehicle>),
+) {
+    let role = if group.is_some() {
         SourceUseRole::Conversion
     } else {
         SourceUseRole::Selector
-    }
+    };
+    observe(VehicleTotalFieldUse::part_field(part, metric, name, role).for_summand(group, true));
+    observe(
+        VehicleTotalFieldUse::part_field(part, metric, "skipPart", SourceUseRole::Selector)
+            .for_summand(group, false),
+    );
 }

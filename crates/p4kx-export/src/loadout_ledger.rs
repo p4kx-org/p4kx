@@ -56,6 +56,8 @@ mod typed;
 mod vehicle_capture;
 #[path = "loadout_ledger/vehicle_fields.rs"]
 mod vehicle_fields;
+#[path = "loadout_ledger/vehicle_measurement_capture.rs"]
+mod vehicle_measurement_capture;
 #[path = "loadout_ledger/vehicle_result.rs"]
 mod vehicle_result;
 #[path = "loadout_ledger/vehicle_source_absence.rs"]

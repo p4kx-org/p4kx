@@ -18,7 +18,9 @@ use super::vehicle_source_absence;
 use super::vehicle_stage::{Contributions, MetricContributions, PendingVehicle, SelectedVehicle};
 use super::{Capture, State};
 use crate::build::original_input::OriginalCatalogInput;
-use crate::catalog_read::original::{EntryCapture, RecordSubject, RecordSubjectKey, VehicleCaller};
+use crate::catalog_read::original::{
+    EntryCapture, RecordSubject, RecordSubjectKey, VehicleCaller, VehicleFileSelection,
+};
 use crate::catalog_v3::authored_fields::ship_source_read::ShipAggregateOperands;
 use crate::record_header_field::RecordHeaderInput;
 use crate::ship_base::VehicleKindPath;
@@ -126,6 +128,8 @@ impl Capture<'_> {
             selected: None,
             mass: MetricContributions::default(),
             hull: MetricContributions::default(),
+            thresholds: None,
+            measurements: None,
             totals_seen: false,
         });
         drop(state);
@@ -205,6 +209,26 @@ impl Capture<'_> {
         } else {
             (None, None)
         };
+        let threshold_documents = if self.standalone_loadout {
+            let mut proof = bind_sites(
+                state,
+                pending,
+                &caller,
+                entries,
+                implementation.threshold_document_selectors(),
+            )?;
+            if !implementation.threshold_document_selectors_complete()
+                || pending
+                    .files
+                    .iter()
+                    .any(VehicleFileSelection::needs_directory)
+            {
+                proof.incomplete();
+            }
+            Some(proof.origin(entries.source_uses()))
+        } else {
+            None
+        };
         let unavailable_inputs = original.issues().iter().copied().any(unreadable_stage);
         if !original.has_complete_coordinates() || unavailable_inputs {
             membership.incomplete();
@@ -215,6 +239,7 @@ impl Capture<'_> {
             rolling,
             unavailable_inputs,
             base_path,
+            threshold_documents,
             patch_path_origin,
             missing_patch: vehicle_source_absence::only_missing_patch(implementation).cloned(),
         })

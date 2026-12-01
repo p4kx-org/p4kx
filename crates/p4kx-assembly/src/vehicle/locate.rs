@@ -156,12 +156,14 @@ fn project(
     } else {
         None
     };
-    let parts = super::read::parts(root, totals, ports_observed);
+    let thresholds_observed = observation.is_some_and(Observation::observes_vehicle_thresholds);
+    let parts = super::read::parts(root, totals, ports_observed, thresholds_observed);
     VehicleImplementation {
         structure: super::structure::digest(root),
         declarations: super::origin::DeclarationOrigins {
             aggregate: aggregate.map(VehicleEvidenceCapture::finish),
             totals_observed,
+            threshold_behaviors: parts.threshold_behaviors,
             port_documents,
             port_parts: parts.selectors.map(VehicleEvidenceCapture::finish),
             port_occurrences: parts.port_occurrences,

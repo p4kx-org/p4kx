@@ -7,10 +7,12 @@ use p4kx_extraction::SourceValue;
 use p4kx_foundation::read_text_number;
 
 use super::aggregate_evidence::{Checkpoint, VehicleEvidenceCapture};
+use super::threshold::{self, BehaviorEvidence};
 use super::{
     ITEM_SUBTYPES_ATTRIBUTE, ITEM_TYPE_ATTRIBUTE, PartKind, VehicleItemPort, VehicleItemType,
     VehiclePart,
 };
+use crate::VehicleXmlSite;
 use crate::markup::Element;
 use crate::merge::port_key;
 
@@ -26,6 +28,7 @@ pub(super) struct PartTree {
     pub(super) selectors: Option<VehicleEvidenceCapture>,
     pub(super) port_occurrences: Vec<Checkpoint>,
     pub(super) rolling_parts: bool,
+    pub(super) threshold_behaviors: Vec<Option<BehaviorEvidence>>,
     pub(super) rolling_selectors: Option<VehicleEvidenceCapture>,
 }
 
@@ -33,6 +36,7 @@ pub(super) fn parts(
     vehicle: &Element,
     totals: Option<&mut VehicleEvidenceCapture>,
     observe_ports: bool,
+    observe_thresholds: bool,
 ) -> PartTree {
     let rolling_selectors = totals.is_some().then(VehicleEvidenceCapture::new);
     let mut reader = PartReader {
@@ -45,13 +49,19 @@ pub(super) fn parts(
         path: Vec::new(),
         port_count: 0,
         port_occurrences: Vec::new(),
+        threshold_behaviors: observe_thresholds.then(Vec::new),
+        threshold_path: observe_thresholds.then(Vec::new),
     };
     reader.element(vehicle, "$children");
+    reader.threshold_element(vehicle, "$children");
     let mut parts = Vec::new();
     for child in &vehicle.children {
         reader.element(child, "$name");
         if child.name.eq_ignore_ascii_case("Parts") {
+            let checkpoint = reader.threshold_checkpoint();
+            reader.threshold_element(child, "$name");
             reader.append_parts(child, &mut parts);
+            reader.restore_threshold_path(checkpoint);
         }
     }
     PartTree {
@@ -59,6 +69,7 @@ pub(super) fn parts(
         paths: reader.paths,
         selectors: reader.selectors,
         port_occurrences: reader.port_occurrences,
+        threshold_behaviors: reader.threshold_behaviors.unwrap_or_default(),
         rolling_parts: reader.rolling_parts,
         rolling_selectors: reader.rolling_observation,
     }
@@ -74,6 +85,8 @@ struct PartReader<'scope> {
     path: Vec<usize>,
     port_count: usize,
     port_occurrences: Vec<Checkpoint>,
+    threshold_behaviors: Option<Vec<Option<BehaviorEvidence>>>,
+    threshold_path: Option<Vec<Option<VehicleXmlSite>>>,
 }
 
 impl PartReader<'_> {
@@ -106,10 +119,42 @@ impl PartReader<'_> {
         }
     }
 
+    fn threshold_checkpoint(&self) -> usize {
+        self.threshold_path.as_ref().map_or(0, Vec::len)
+    }
+
+    fn restore_threshold_path(&mut self, checkpoint: usize) {
+        if let Some(path) = &mut self.threshold_path {
+            path.truncate(checkpoint);
+        }
+    }
+
+    fn threshold_element(&mut self, element: &Element, field: &str) {
+        if let Some(path) = &mut self.threshold_path {
+            path.push(element.origins.element().map(|site| site.with_field(field)));
+        }
+    }
+
+    fn threshold_part(&mut self, element: &Element) {
+        if let Some(path) = &mut self.threshold_path {
+            match element.origins.evidence("skipPart") {
+                Some(evidence) => {
+                    path.push(Some(evidence.original().clone()));
+                    path.extend(evidence.selectors().iter().cloned().map(Some));
+                }
+                None => path.push(None),
+            }
+        }
+    }
+
     fn append_parts(&mut self, container: &Element, parts: &mut Vec<VehiclePart>) {
         self.element(container, "$children");
+        let checkpoint = self.threshold_checkpoint();
+        self.threshold_element(container, "$children");
+        let child_checkpoint = self.threshold_checkpoint();
         for child in &container.children {
             self.element(child, "$name");
+            self.threshold_element(child, "$name");
             if child.name.eq_ignore_ascii_case("Part") {
                 self.path.push(parts.len());
                 parts.extend(self.part(child));
@@ -117,7 +162,9 @@ impl PartReader<'_> {
             } else if child.name.eq_ignore_ascii_case("Parts") {
                 self.append_parts(child, parts);
             }
+            self.restore_threshold_path(child_checkpoint);
         }
+        self.restore_threshold_path(checkpoint);
     }
 
     fn part(&mut self, element: &Element) -> Option<VehiclePart> {
@@ -137,6 +184,20 @@ impl PartReader<'_> {
         self.rolling_field(element, "class");
         self.rolling_parts |= matches!(kind, PartKind::Wheel | PartKind::Tread);
         self.found_wheel |= kind == PartKind::Wheel;
+        let damage_max = number(element.attribute("damageMax"));
+        self.threshold_part(element);
+        let threshold_path = self
+            .threshold_path
+            .as_deref()
+            .filter(|_| damage_max.is_some_and(|damage| damage > 0.0));
+        let (destroy_ratio, proof) = threshold::destruction(element, threshold_path);
+        let detach_ratio = number(element.attribute("detachRatio"));
+        if let Some(behaviors) = &mut self.threshold_behaviors {
+            let retained = destroy_ratio
+                .or(detach_ratio)
+                .is_some_and(|ratio| ratio > 0.0);
+            behaviors.push(proof.filter(|_| retained));
+        }
         let port = self.item_port(element, name);
         let mut children = Vec::new();
         self.append_parts(element, &mut children);
@@ -146,9 +207,9 @@ impl PartReader<'_> {
             class: class.to_owned(),
             kind,
             mass: number(element.attribute("mass")),
-            damage_max: number(element.attribute("damageMax")),
-            detach_ratio: number(element.attribute("detachRatio")),
-            destroy_ratio: destroy_ratio(element),
+            damage_max,
+            detach_ratio,
+            destroy_ratio,
             attributes: element.attributes.clone(),
             origins: element.origins.clone(),
             item_port: port,
@@ -272,21 +333,6 @@ fn size(value: Option<&str>) -> SourceValue<u32> {
             .parse()
             .map_or(SourceValue::Invalid, SourceValue::Present)
     })
-}
-
-/// Returns the share of `damageMax` at which the part destroys the vehicle: the `damageRatioMin`
-/// of the first `DamageBehavior` whose `Group` is named `Destroy`, 1 when it states none.
-fn destroy_ratio(part: &Element) -> Option<f64> {
-    let behavior = part
-        .children_named("DamageBehaviors")
-        .flat_map(|behaviors| behaviors.children.iter())
-        .find(|behavior| {
-            behavior
-                .child("Group")
-                .and_then(|group| group.attribute("name"))
-                .is_some_and(|name| name.eq_ignore_ascii_case("Destroy"))
-        })?;
-    Some(number(behavior.attribute("damageRatioMin")).unwrap_or(1.0))
 }
 
 /// Reads the number of an attribute value with the shared tolerant reading; a value that is no

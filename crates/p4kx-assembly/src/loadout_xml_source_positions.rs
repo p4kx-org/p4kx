@@ -140,6 +140,11 @@ impl Scope<'_, '_> {
             .is_some_and(Observation::observes_vehicle_totals)
     }
 
+    pub(crate) fn observes_vehicle_thresholds(&self) -> bool {
+        self.observation
+            .is_some_and(Observation::observes_vehicle_thresholds)
+    }
+
     pub(crate) fn observes_vehicle_port_attributes(&self) -> bool {
         self.observation
             .is_some_and(Observation::observes_vehicle_port_attributes)

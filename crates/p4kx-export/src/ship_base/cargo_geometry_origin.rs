@@ -3,18 +3,24 @@
 
 use std::ops::Range;
 
-use p4kx_extraction::{FieldOrigin, SourceUse, SourceUseRef, SourceUseRole};
+use p4kx_extraction::{FieldOrigin, Record, SourceUse, SourceUseRef, SourceUseRole};
 
 use super::cargo_container::{CapacityFailure, DimensionAxis, MeasuredCapacity, OperandRole};
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_read::original;
 use crate::{CatalogError, ExportAccountingError};
 
+#[path = "cargo_result_origin.rs"]
+mod result;
+use result::CapacityDescriptorOrigins;
+
 #[derive(Debug)]
 pub(in crate::ship_base) struct GeometryOrigin {
     pub(in crate::ship_base) shape: FieldOrigin,
     pub(in crate::ship_base) capacity_validity: FieldOrigin,
     pub(in crate::ship_base) dimensions: DimensionsOrigin,
+    pub(in crate::ship_base) descriptor: Option<CapacityDescriptorOrigins>,
+    pub(in crate::ship_base) issue: Option<FieldOrigin>,
     pub(super) read_attempts: Vec<SourceUseRef>,
 }
 
@@ -33,6 +39,9 @@ pub(in crate::ship_base) enum DimensionsOrigin {
 #[derive(Default)]
 pub(super) struct GeometryOperands {
     kind: Option<Range<usize>>,
+    dimensions: Option<Range<usize>>,
+    unit: Option<Range<usize>>,
+    amount: Option<Range<usize>>,
     axes: [Option<Range<usize>>; 3],
 }
 
@@ -40,6 +49,9 @@ impl GeometryOperands {
     pub(super) const fn record(&mut self, role: OperandRole, range: Range<usize>) {
         match role {
             OperandRole::InventoryKind => self.kind = Some(range),
+            OperandRole::Field => self.dimensions = Some(range),
+            OperandRole::Kind => self.unit = Some(range),
+            OperandRole::Amount => self.amount = Some(range),
             OperandRole::Dimension(axis) => {
                 let [x, y, z] = &mut self.axes;
                 let operand = match axis {
@@ -49,13 +61,13 @@ impl GeometryOperands {
                 };
                 *operand = Some(range);
             }
-            _ => {}
         }
     }
 
     pub(super) fn finish(
         self,
         input: &OriginalCatalogInput<'_, '_>,
+        record: &Record<'_>,
         capacity: &MeasuredCapacity<'_>,
         evidence: &[SourceUse],
     ) -> Result<GeometryOrigin, CatalogError> {
@@ -69,19 +81,40 @@ impl GeometryOperands {
             }
             MeasuredCapacity::Unavailable(_) => None,
         };
-        let capacity_validity = reclassify(input, evidence, None)?;
-        let shape = if shape_input.is_some() {
-            reclassify(input, evidence, shape_input)?
+        let capacity_validity = reclassify(input, evidence, &[])?;
+        let shape = if let Some(operand) = shape_input {
+            reclassify(input, evidence, &[operand])?
         } else {
             capacity_validity.clone()
         };
+        let dimensions = self.dimensions(input, capacity, evidence, kind, &capacity_validity)?;
+        let descriptor = self.descriptor(input, record, capacity, evidence, &capacity_validity)?;
+        let issue = self.issue(input, capacity, evidence)?;
+        Ok(GeometryOrigin {
+            shape,
+            capacity_validity,
+            dimensions,
+            descriptor,
+            issue,
+            read_attempts: original::attempted_source_refs(&input.origins().uses, evidence),
+        })
+    }
+
+    fn dimensions(
+        &self,
+        input: &OriginalCatalogInput<'_, '_>,
+        capacity: &MeasuredCapacity<'_>,
+        evidence: &[SourceUse],
+        kind: &Range<usize>,
+        capacity_validity: &FieldOrigin,
+    ) -> Result<DimensionsOrigin, CatalogError> {
         let dimensions = match capacity {
             MeasuredCapacity::Open { .. } => {
                 let [x, y, z] = self.axes.each_ref().map(|operand| {
                     let range = operand
                         .as_ref()
                         .ok_or(ExportAccountingError::UnobservedFailure)?;
-                    reclassify(input, evidence, Some(value_index(range)?))
+                    reclassify(input, evidence, &[value_index(range)?])
                 });
                 DimensionsOrigin::Open {
                     axes: [x?, y?, z?],
@@ -98,7 +131,7 @@ impl GeometryOperands {
                     .get(..kind.end)
                     .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
                 DimensionsOrigin::Unavailable {
-                    origin: reclassify(input, kind_evidence, None)?,
+                    origin: reclassify(input, kind_evidence, &[])?,
                     uses_capacity_attempts: false,
                 }
             }
@@ -107,12 +140,7 @@ impl GeometryOperands {
                 uses_capacity_attempts: true,
             },
         };
-        Ok(GeometryOrigin {
-            shape,
-            capacity_validity,
-            dimensions,
-            read_attempts: original::attempted_source_refs(&input.origins().uses, evidence),
-        })
+        Ok(dimensions)
     }
 }
 
@@ -127,12 +155,12 @@ fn value_index(range: &Range<usize>) -> Result<usize, CatalogError> {
 fn reclassify(
     input: &OriginalCatalogInput<'_, '_>,
     evidence: &[SourceUse],
-    result: Option<usize>,
+    converted: &[usize],
 ) -> Result<FieldOrigin, CatalogError> {
     let scope = &input.origins().dataforge;
     let mut operands = Vec::with_capacity(evidence.len());
     for (index, used) in evidence.iter().enumerate() {
-        let role = if result == Some(index) {
+        let role = if converted.contains(&index) {
             SourceUseRole::Conversion
         } else if used.role() == SourceUseRole::Conversion {
             SourceUseRole::Selector

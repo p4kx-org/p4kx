@@ -20,8 +20,27 @@ use crate::{CatalogError, ExportAccountingError};
 /// The original storage reference in the roles used by the cargo readers.
 pub(crate) struct CargoStorageProof {
     pub(crate) lookup: SourcedValue<CatalogGuid>,
-    pub(crate) container: Option<Box<FieldOrigin>>,
+    pub(crate) standalone: Option<Box<CargoStorageStandalone>>,
     pub(crate) attempts: Vec<SourceUseRef>,
+}
+
+#[derive(PartialEq)]
+pub(crate) struct CargoStorageStandalone {
+    pub(crate) container: FieldOrigin,
+    pub(crate) reference: Option<CargoStorageReference>,
+}
+
+#[derive(Clone)]
+pub(crate) struct CargoStorageReference {
+    pub(crate) guid: SourceUse,
+    pub(crate) missing_target: Option<FieldOrigin>,
+}
+
+impl PartialEq for CargoStorageReference {
+    fn eq(&self, other: &Self) -> bool {
+        self.guid.reference() == other.guid.reference()
+            && self.missing_target == other.missing_target
+    }
 }
 
 impl Capture<'_> {
@@ -36,7 +55,7 @@ impl Capture<'_> {
             .map(|component| owner(fields, component))
             .transpose()?;
         let mut selection = fields.component_selection(owner.map(OriginalValueFact::value))?;
-        let mut container = None;
+        let mut standalone = None;
         let state = if let Some(value) = value {
             let (_, actual) = fields
                 .field(owner, "containerParams")?
@@ -49,15 +68,18 @@ impl Capture<'_> {
             selection
                 .uses
                 .push(actual.observe(OriginalValuePart::FieldName, SourceUseRole::Selector)?);
+            let observed = actual.observe(part, role)?;
             if self.standalone_loadout && matches!(state, SourceValue::Present(_)) {
-                container = Some(Box::new(container_payload(
+                standalone = Some(Box::new(standalone_storage(
                     fields.sources(),
                     &selection.uses,
                     selection.complete,
-                    &actual.observe(part, SourceUseRole::Payload)?,
+                    actual,
+                    part,
+                    observed.clone(),
                 )?));
             }
-            selection.uses.push(actual.observe(part, role)?);
+            selection.uses.push(observed);
             state
         } else if let Some(owner) = owner {
             if fields.field(Some(owner), "containerParams")?.is_some() {
@@ -83,7 +105,7 @@ impl Capture<'_> {
         };
         let proof = CargoStorageProof {
             lookup,
-            container,
+            standalone,
             attempts,
         };
         self.retain_cargo_storage(fields.record_index(), proof)
@@ -121,8 +143,14 @@ impl Capture<'_> {
             return Err(ExportAccountingError::ConflictingSourceDatum.into());
         }
         let lookup = proof.lookup.clone();
-        let container = if self.standalone_loadout {
-            Some(Box::new(self.mounted_container(proof, root)?))
+        let standalone = if self.standalone_loadout {
+            Some(Box::new(CargoStorageStandalone {
+                container: self.mounted_container(proof, root)?,
+                reference: proof
+                    .standalone
+                    .as_ref()
+                    .and_then(|stored| stored.reference.clone()),
+            }))
         } else {
             None
         };
@@ -130,7 +158,7 @@ impl Capture<'_> {
         drop(state);
         Ok(CargoStorageProof {
             lookup,
-            container,
+            standalone,
             attempts,
         })
     }
@@ -140,8 +168,8 @@ impl Capture<'_> {
         proof: &CargoStorageProof,
         root: &FieldOrigin,
     ) -> Result<FieldOrigin, CatalogError> {
-        let leaf = match proof.container.as_deref() {
-            Some(payload) => payload,
+        let leaf = match &proof.standalone {
+            Some(stored) => &stored.container,
             None if proof.lookup.value().is_none() => proof.lookup.origin(),
             None => return Err(ExportAccountingError::UnobservedFailure.into()),
         };
@@ -151,6 +179,33 @@ impl Capture<'_> {
         let sources = &input.origins().uses;
         Ok(sources.origin_with_origins([root, leaf], true)?)
     }
+}
+
+fn standalone_storage(
+    sources: &SourceUses,
+    selectors: &[SourceUse],
+    complete: bool,
+    actual: &OriginalValueFact<'_, '_, '_>,
+    part: OriginalValuePart,
+    guid: SourceUse,
+) -> Result<CargoStorageStandalone, CatalogError> {
+    let container = container_payload(
+        sources,
+        selectors,
+        complete,
+        &actual.observe(part, SourceUseRole::Payload)?,
+    )?;
+    let mut lookup = Vec::new();
+    let missing_target = actual
+        .observe_dangling_reference(&mut lookup)?
+        .then(|| sources.origin(&lookup, true));
+    Ok(CargoStorageStandalone {
+        container,
+        reference: Some(CargoStorageReference {
+            guid,
+            missing_target,
+        }),
+    })
 }
 
 fn container_payload(

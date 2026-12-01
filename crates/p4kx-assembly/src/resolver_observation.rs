@@ -101,7 +101,11 @@ impl<'f> Observation<'f> {
     }
 
     pub(crate) fn observes_vehicle_totals(&self) -> bool {
-        self.observer.observes_vehicle_totals()
+        self.observer.observes_vehicle_totals() || self.observer.observes_vehicle_thresholds()
+    }
+
+    pub(crate) fn observes_vehicle_thresholds(&self) -> bool {
+        self.observer.observes_vehicle_thresholds()
     }
 
     pub(crate) fn vehicle_used(

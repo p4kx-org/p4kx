@@ -12,8 +12,12 @@ use p4kx_testkit::{
 
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
 
+#[path = "ship_base_cargo_descriptor_origins.rs"]
+mod descriptor_origins;
 #[path = "ship_base_cargo_geometry_origins.rs"]
 mod geometry_origins;
+#[path = "ship_base_cargo_issue_origins.rs"]
+mod issue_origins;
 #[path = "ship_base_cargo_read_attempts.rs"]
 mod read_attempts;
 

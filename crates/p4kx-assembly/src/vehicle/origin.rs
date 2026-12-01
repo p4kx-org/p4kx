@@ -35,6 +35,7 @@ impl ValueOrigin {
 pub(super) struct DeclarationOrigins {
     pub(super) aggregate: Option<VehicleAggregateEvidence>,
     pub(super) totals_observed: bool,
+    pub(super) threshold_behaviors: Vec<Option<super::threshold::BehaviorEvidence>>,
     pub(super) port_documents: Option<Checkpoint>,
     pub(super) port_parts: Option<VehicleAggregateEvidence>,
     pub(super) port_occurrences: Vec<Checkpoint>,

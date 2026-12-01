@@ -10,6 +10,7 @@ mod gear;
 mod item_port;
 mod light_ports;
 mod locate;
+mod number_diagnostic;
 mod origin;
 mod patch;
 mod paths;
@@ -18,6 +19,7 @@ mod read;
 mod request;
 mod structure;
 mod structure_evidence;
+mod threshold;
 mod totals;
 mod xml_evidence;
 
@@ -37,10 +39,12 @@ pub(crate) use item_port::{
 pub use item_port::{VehicleItemPort, VehicleItemType};
 pub use light_ports::{VehicleLightAttachment, VehicleLightPort};
 pub(crate) use locate::{load, load_observed};
+pub use number_diagnostic::{VehicleNumberDiagnostic, VehicleNumberUse};
 pub use origin::ValueOrigin;
 pub use patch::ModificationReport;
 pub use port_selection::VehiclePortSelection;
 pub use structure_evidence::VehicleStructureEvidence;
+pub use threshold::{VehicleThresholdKind, VehicleThresholdUse};
 pub use totals::{OriginTally, PartThreshold, PartialValue, UnreadableValue, VehicleTotals};
 pub use totals::{VehicleTotalFieldPresence, VehicleTotalFieldUse, VehicleTotalMetric};
 pub use xml_evidence::{VehicleAttributeEvidence, VehicleXmlSite};

@@ -51,6 +51,9 @@ pub(super) fn retain(
             placement,
             selection,
         };
+        if observed.has_descriptor() != grid.source.is_some() {
+            return Err(conflicting().into());
+        }
         observed.retain(index, uses, fields)?;
         observed.retain_attempts(index, attempts, &mut total_attempts)?;
         observed.add_cells_inputs(index < cells.visited, &mut total_cells, uses)?;
@@ -108,7 +111,52 @@ impl GridEvidence<'_> {
         ] {
             fields.insert(grid_path(index, field)?, origin)?;
         }
-        self.retain_geometry(index, uses, &capacity, fields)
+        self.retain_geometry(index, uses, &capacity, fields)?;
+        self.retain_results(index, uses, &capacity, fields)
+    }
+
+    fn retain_results(
+        &self,
+        index: usize,
+        uses: &SourceUses,
+        capacity: &FieldOrigin,
+        fields: &mut FieldOrigins,
+    ) -> Result<(), ShipBaseError> {
+        if let Some(geometry) = self.mount.geometry() {
+            if let Some(descriptor) = &geometry.descriptor {
+                for (field, origin) in [
+                    ("source/file", &descriptor.file),
+                    ("source/kind", &geometry.capacity_validity),
+                    ("source/field", &descriptor.field),
+                ] {
+                    fields.insert(grid_path(index, field)?, self.for_container(uses, origin)?)?;
+                }
+            } else {
+                fields.insert(
+                    grid_path(index, "source")?,
+                    self.for_container(uses, &geometry.capacity_validity)?,
+                )?;
+            }
+            let issue = geometry
+                .issue
+                .as_ref()
+                .unwrap_or(&geometry.capacity_validity);
+            fields.insert(grid_path(index, "issue")?, self.for_container(uses, issue)?)?;
+        } else if let Some(unavailable) = self.mount.unavailable() {
+            fields.insert(
+                grid_path(index, "source")?,
+                self.for_container(uses, &unavailable.source)?,
+            )?;
+            fields.insert(
+                grid_path(index, "issue")?,
+                self.for_container(uses, &unavailable.issue)?,
+            )?;
+        } else {
+            for field in ["source", "issue"] {
+                fields.insert(grid_path(index, field)?, capacity.clone())?;
+            }
+        }
+        Ok(())
     }
 
     fn retain_attempts(
@@ -128,6 +176,11 @@ impl GridEvidence<'_> {
             } else {
                 &["dimensions"]
             };
+        let source: &[&str] = if self.has_descriptor() {
+            &["source/file", "source/kind", "source/field"]
+        } else {
+            &["source"]
+        };
         let fields_to_retain: &[(&[&str], &[SourceUseRef])] = &[
             (
                 &[
@@ -138,13 +191,17 @@ impl GridEvidence<'_> {
                     "scu",
                     "shape",
                     "cells",
+                    "issue",
                 ],
                 admission,
             ),
-            (&["container", "scu", "shape", "cells"], storage),
+            (&["container", "scu", "shape", "cells", "issue"], storage),
             (dimensions, admission),
             (dimensions, storage),
-            (&["scu", "shape"], attempts.capacity),
+            (source, admission),
+            (source, storage),
+            (source, attempts.capacity),
+            (&["scu", "shape", "issue"], attempts.capacity),
             (&["dimensions", "cells"], attempts.geometry),
         ];
         for &(fields_to_retain, references) in fields_to_retain {
@@ -221,6 +278,12 @@ impl GridEvidence<'_> {
             inputs.push(cells.clone());
         }
         Ok(())
+    }
+
+    fn has_descriptor(&self) -> bool {
+        self.mount
+            .geometry()
+            .is_some_and(|geometry| geometry.descriptor.is_some())
     }
 
     fn for_container(

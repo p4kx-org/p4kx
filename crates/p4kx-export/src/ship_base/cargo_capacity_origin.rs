@@ -58,7 +58,7 @@ pub(super) fn read<'source>(
         )?,
         origin: fields.sources().origin(&evidence, complete),
         standalone: geometry
-            .map(|operands| operands.finish(input, &capacity, &evidence))
+            .map(|operands| operands.finish(input, record, &capacity, &evidence))
             .transpose()?
             .map(|origin| Arc::new(CapacityEvidence::Geometry(origin))),
     };

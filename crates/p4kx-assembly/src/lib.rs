@@ -347,9 +347,10 @@ pub use vehicle::{
     ElemOverride, LandingGear, ModificationReport, OriginTally, PartKind, PartThreshold,
     PartialValue, PortVisibility, UnreadableValue, ValueOrigin, VehicleAggregateEvidence,
     VehicleAggregateIssue, VehicleAttributeEvidence, VehicleImplementation, VehicleItemPort,
-    VehicleItemType, VehicleLightAttachment, VehicleLightPort, VehiclePart, VehiclePortSelection,
-    VehicleStructureEvidence, VehicleTotalFieldPresence, VehicleTotalFieldUse, VehicleTotalMetric,
-    VehicleTotals, VehicleXmlSite,
+    VehicleItemType, VehicleLightAttachment, VehicleLightPort, VehicleNumberDiagnostic,
+    VehicleNumberUse, VehiclePart, VehiclePortSelection, VehicleStructureEvidence,
+    VehicleThresholdKind, VehicleThresholdUse, VehicleTotalFieldPresence, VehicleTotalFieldUse,
+    VehicleTotalMetric, VehicleTotals, VehicleXmlSite,
 };
 pub use xml_port_replacement::{XmlPortReplacement, XmlPortSelection};
 

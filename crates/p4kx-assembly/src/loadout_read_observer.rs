@@ -114,6 +114,11 @@ pub trait LoadoutReadObserver: Send + Sync {
         false
     }
 
+    /// Enables original XML evidence for retained vehicle damage thresholds.
+    fn observes_vehicle_thresholds(&self) -> bool {
+        false
+    }
+
     /// Captures this Entity's actual vehicle caller, including uses of an existing cache entry.
     fn vehicle_used(
         &self,

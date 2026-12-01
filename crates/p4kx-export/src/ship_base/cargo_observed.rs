@@ -26,7 +26,7 @@ use crate::schema_fields::every_field_required;
 use crate::ship_base::{Cargo, CargoGrid};
 use crate::{CatalogError, ExportAccountingError};
 pub use cargo_mount_source::ShipCargoMountSource;
-use cargo_mount_source::StandaloneCargoMount;
+use cargo_mount_source::{StandaloneCargoMount, UnavailableCargoOrigins};
 
 /// Cargo values and the actually reached mounts in the canonical Ship calculation.
 #[derive(Debug, Serialize, JsonSchema)]
@@ -280,10 +280,20 @@ fn capture_mount(
         }
         uses.value(state, &[], false)
     };
-    let standalone = if let Some(container) = storage.container {
+    let standalone = if let Some(storage_proof) = storage.standalone {
+        let unavailable = match storage_proof.reference {
+            Some(reference) => UnavailableCargoOrigins::observe(
+                input,
+                capacity,
+                &reference.guid,
+                reference.missing_target.as_ref(),
+            )?,
+            None => None,
+        };
         Some(Box::new(StandaloneCargoMount {
-            container: *container,
+            container: storage_proof.container,
             capacity: capacity.and_then(|source| source.standalone.clone()),
+            unavailable,
             storage_attempts: storage.attempts,
             admission_attempts: capture.cargo_type_attempts(record_index)?,
         }))

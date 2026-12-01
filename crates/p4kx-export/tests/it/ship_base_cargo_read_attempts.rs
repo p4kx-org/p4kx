@@ -71,7 +71,7 @@ fn verify_operand_attempts(
         &[Step::Field("inventoryType"), Step::Field("capacity")],
         sources,
     )?;
-    for field in ["scu", "shape", "dimensions", "cells"] {
+    for field in ["scu", "shape", "dimensions", "cells", "source", "issue"] {
         check_field_attempts(
             evidence,
             &format!("/cargo/grids/0/{field}"),
@@ -79,7 +79,7 @@ fn verify_operand_attempts(
         )?;
     }
     for index in 1..=2 {
-        for field in ["scu", "shape"] {
+        for field in ["scu", "shape", "source", "issue"] {
             check_field_attempts(
                 evidence,
                 &format!("/cargo/grids/{index}/{field}"),

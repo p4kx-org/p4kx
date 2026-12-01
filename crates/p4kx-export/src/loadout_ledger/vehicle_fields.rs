@@ -1,6 +1,15 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+#[path = "vehicle_field_binding.rs"]
+mod vehicle_field_binding;
+
+#[path = "vehicle_measurement_fields.rs"]
+mod vehicle_measurement_fields;
+
+#[path = "vehicle_threshold_fields.rs"]
+mod vehicle_threshold_fields;
+
 use p4kx_assembly::{
     VehicleImplementation, VehicleTotalFieldPresence, VehicleTotalFieldUse, VehicleTotalMetric,
     VehicleTotals, VehicleXmlSite,
@@ -38,14 +47,19 @@ impl Capture<'_> {
         if let Err(error) = start {
             self.record_error(error);
         }
-        let totals = vehicle.totals_with_field_uses(|field| {
+        let observe_field = |field| {
             if self.stopped() {
                 return;
             }
             if let Err(error) = self.total_field(record_index, field) {
                 self.record_error(error);
             }
-        });
+        };
+        let totals = if self.standalone_loadout {
+            self.standalone_totals(record_index, vehicle, observe_field)
+        } else {
+            vehicle.totals_with_field_uses(observe_field)
+        };
         if !totals.unreadable().is_empty()
             && !self.stopped()
             && let Err(error) = self.record_invalid_numbers(record_index, &totals)
@@ -53,6 +67,31 @@ impl Capture<'_> {
             self.record_error(error);
         }
         totals
+    }
+
+    fn standalone_totals<'vehicle>(
+        &self,
+        record_index: u32,
+        vehicle: &'vehicle VehicleImplementation,
+        observe_field: impl FnMut(VehicleTotalFieldUse<'vehicle>),
+    ) -> VehicleTotals {
+        vehicle.totals_with_diagnostic_uses(
+            observe_field,
+            |threshold| {
+                if !self.stopped()
+                    && let Err(error) = self.threshold_field(record_index, threshold)
+                {
+                    self.record_error(error);
+                }
+            },
+            |diagnostic| {
+                if !self.stopped()
+                    && let Err(error) = self.number_field(record_index, diagnostic)
+                {
+                    self.record_error(error);
+                }
+            },
+        )
     }
 
     fn record_invalid_numbers(
@@ -113,6 +152,15 @@ impl Capture<'_> {
             .pending
             .as_mut()
             .ok_or(ExportAccountingError::UnobservedFailure)?;
+        if self.standalone_loadout
+            && let Some(source) = field.summed_source()
+        {
+            pending
+                .measurements
+                .get_or_insert_with(Box::default)
+                .metric(field.metric())?
+                .sum(source, field.is_summand(), &contribution);
+        }
         let target = if mass {
             &mut pending.mass
         } else {

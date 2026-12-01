@@ -17,9 +17,9 @@ pub(super) fn original_sites(
     attributes: &[(String, String)],
 ) -> AttributeOrigins {
     let mut origins = AttributeOrigins::default();
-    let totals = scope.observes_vehicle_totals();
-    let selection =
-        totals || scope.observes_vehicle_port_attributes() || scope.observes_vehicle_paint_ports();
+    let selection = scope.observes_vehicle_totals()
+        || scope.observes_vehicle_port_attributes()
+        || scope.observes_vehicle_paint_ports();
     if selection {
         origins.set_element(scope.vehicle_element_site(node));
         retain(
@@ -60,17 +60,35 @@ pub(super) fn original_sites(
             absence_scope(is_part),
         );
     }
-    if totals {
-        let part_absence = absence_scope(is_part);
+    retain_measurement_attributes(&mut origins, node, scope, attributes, is_part);
+    origins
+}
+
+fn retain_measurement_attributes(
+    origins: &mut AttributeOrigins,
+    node: Node<'_, '_>,
+    scope: &Scope<'_, '_>,
+    attributes: &[(String, String)],
+    is_part: bool,
+) {
+    let part_absence = absence_scope(is_part);
+    if scope.observes_vehicle_totals() {
         for (name, missing) in [
             ("class", MissingAttribute::Omit),
             ("mass", part_absence),
             ("damageMax", part_absence),
         ] {
-            retain(&mut origins, node, scope, attributes, name, missing);
+            retain(origins, node, scope, attributes, name, missing);
         }
     }
-    origins
+    if scope.observes_vehicle_thresholds() {
+        for (name, missing) in [
+            ("detachRatio", part_absence),
+            ("damageRatioMin", MissingAttribute::Omit),
+        ] {
+            retain(origins, node, scope, attributes, name, missing);
+        }
+    }
 }
 
 fn retain_port_attributes(

@@ -13,9 +13,11 @@ mod cargo_admission;
 mod cargo_evidence;
 mod evidence;
 mod loadout_evidence;
+mod measurement_evidence;
 mod model;
 mod read;
 mod select;
+mod threshold_evidence;
 mod write;
 
 use std::time::SystemTime;
@@ -35,7 +37,11 @@ use crate::{CatalogFailure, CatalogProgress};
 pub(crate) use cargo::Observation as ShipCargoObservation;
 pub use cargo::{ShipCargoMountSource, ShipCargoSource};
 pub use evidence::ShipBaseEvidence;
+pub(crate) use evidence::{ShipSize, SizeSourceOrigins};
 pub(crate) use loadout_evidence::StandaloneLoadoutCapture;
+pub(crate) use measurement_evidence::{
+    DiagnosticOrigins, MeasurementOrigins, MetricOrigins, ShareOrigins,
+};
 pub(crate) use model::ShipRead;
 pub use model::{
     Cargo, CargoGrid, Hull, HullThreshold, Implementation, LoadoutPort, Mass, MassBasis,
@@ -46,6 +52,7 @@ pub use read::ShipReader;
 #[cfg(test)]
 pub(crate) use read::VehicleMeasurements;
 pub(crate) use read::{VehicleKindPath, VehicleReadParts};
+pub(crate) use threshold_evidence::{ThresholdFieldOrigins, ThresholdOrigins};
 pub use write::ShipBaseError;
 
 /// The version of the ship base data format, raised for a breaking change.

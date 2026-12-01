@@ -22,6 +22,8 @@ mod loadout;
 mod patch;
 #[path = "ship_base_size_provenance.rs"]
 mod size;
+#[path = "ship_base_threshold_provenance.rs"]
+mod thresholds;
 
 #[test]
 fn standalone_formats_keep_legacy_values_and_independent_exact_origins() -> TestResult {
@@ -78,6 +80,7 @@ fn standalone_formats_keep_legacy_values_and_independent_exact_origins() -> Test
             );
         }
         verify_line(&line, &local, whole)?;
+        verify_nested_ground_enclosure(&line, &local, whole)?;
     }
     verify_mixed(rows, whole, &forge)?;
     size::verify_size_origins(rows, whole, &forge)?;
@@ -290,7 +293,13 @@ fn verify_line(row: &Value, local: &Value, whole: &Value) -> TestResult {
         local_sources, expected,
         "line retains only original sources and ancestor closure"
     );
+    Ok(())
+}
+
+fn verify_nested_ground_enclosure(row: &Value, local: &Value, whole: &Value) -> TestResult {
     if row.get("className").and_then(Value::as_str) == Some("ACME_Ground") {
+        let local_sources = by_id(local, "sources")?;
+        let full_sources = by_id(whole, "sources")?;
         assert!(
             local_sources.len() < full_sources.len(),
             "the physics-only row omits unrelated vehicle XML"

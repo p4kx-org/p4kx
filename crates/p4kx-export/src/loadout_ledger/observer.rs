@@ -195,6 +195,10 @@ impl LoadoutReadObserver for Capture<'_> {
         self.input.is_some() && self.kind == crate::Kind::Ships
     }
 
+    fn observes_vehicle_thresholds(&self) -> bool {
+        self.standalone_loadout && self.observes_vehicle_totals()
+    }
+
     fn vehicle_used(
         &self,
         record_index: u32,

@@ -101,8 +101,28 @@ lookup absences and failed body reads leave the contributor set incomplete.
 Each entry has `containsEncryptedSource`, `sourceSetComplete` and exact `sourceUsesRefs`.
 The new `playability` cell carries its own state and origin. `vehicleKindState` distinguishes
 a proved omission from unavailable original evidence while `vehicleKind` keeps its nullable
-string representation. Detailed thresholds and the other Loadout port
-fields carry the descriptive sources documented below.
+string representation. A present `size` has entries for its numeric value and for each member
+of `size.source`. The source description retains the original `AttachDef.Size` selection. Its
+`file` also retains the owning Record path. `/mass/parts` and `/hull/parts` retain the selected
+document and the original conditions that admit a part to each count. The mass count also retains the decision
+to use the physics fallback when no admissible part sum supplies the mass. The fields `part`,
+`health`, `damage` and `origin` of each
+`/hull/destruction/{index}` and `/hull/detach/{index}` threshold have their own
+entries in `fieldOrigins`. They retain the current physical Record and the effective
+part's original XML selectors. Destruction uses the first matching `Destroy` group
+and the selected ratio or its documented default. Detach uses the original absence
+of a matching group and the effective detach ratio. Each damage value retains the
+numeric operands it uses. Unavailable document decisions keep the contributor set
+incomplete.
+
+Each emitted `/mass/sources/{index}` and `/hull/sources/{index}` has origins for `kind`,
+`file`, `field`, and `values`. The `values` origin retains the actual summed fields and the
+admission selectors for that source group. Physics mass retains the selected mass field and its
+physical Record path. Each emitted `unreadable` or `partial` row has origins for `part`,
+`attribute`, and `raw`. A `partial` row also has a `read` origin for the numeric conversion.
+`raw` retains the authored text as a payload, including text that could not be parsed as a
+number. A positive `cleaned` count retains the parsed inputs whose format characters were
+removed. Measurement values, row order and addressed origins agree between JSON and NDJSON.
 
 ## Ship
 
@@ -165,8 +185,9 @@ is not listed.
 `damageMax` (their first damage behaviour in the group `Destroy`); `detach` lists the parts with a
 `detachRatio` and no destroying behaviour, which detach at that share. Each entry has `part`,
 `health`, `damage` and the `origin` of the part's `damageMax`. `unreadable` lists `damageMax` and
-`detachRatio` values with text but no number, `cleaned` the `damageMax` numbers that needed their
-format characters dropped.
+`detachRatio` values with text but no number. `cleaned` counts parsed `damageMax` and
+`detachRatio` values whose format characters were removed, including values excluded from the
+hull sum and thresholds.
 
 ### Cargo
 

@@ -20,26 +20,17 @@ use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
 fn unreadable_cargo_storage_retains_the_selected_body_attempt() -> TestResult {
     let case = Case::open("UnreadableStorage", CELL, None, None);
     let [ship, grid, storage] = records(0, &case);
+    let [_, _, alias] = records(0, &Case::open("ReadableAlias", CELL * 2.0, None, None));
     let database = entity_schema(DataForgeBuilder::new().version(8))
         .record(ship)
         .record(grid)
-        .record(storage.with_instance_index(u16::MAX));
+        .record(storage.with_instance_index(u16::MAX))
+        .record(alias);
     let (_folder, archive) = common::open(&database, DcbOrigin::Plain)?;
     let decoded = DataForgeEntry::read(&archive)?;
     let forge = decoded.open()?;
     let container_guid: Guid = common::guid(STORAGE_BASE).parse()?;
-    let record = forge
-        .record_by_guid(container_guid)
-        .ok_or("selected original InventoryContainer Record")?;
-    assert!(
-        matches!(
-            record.tree(),
-            Err(DataForgeError::IndexOutOfRange {
-                part: "Record", index, target: "instance", target_index,
-            }) if u32::try_from(index).ok() == Some(record.index()) && target_index == u64::from(u16::MAX)
-        ),
-        "the selected Record header resolves but its body read fails"
-    );
+    let record_index = verify_unreadable_selection(&forge, container_guid)?;
     let built = build_ship_base(&archive, &ShipBaseOptions::new(UNIX_EPOCH))?;
     let (ship, evidence) = built
         .rows_with_evidence()
@@ -54,15 +45,53 @@ fn unreadable_cargo_storage_retains_the_selected_body_attempt() -> TestResult {
         "the original reference survives"
     );
     assert_eq!(grid.scu, None, "the unreadable body supplies no capacity");
-    verify_body_attempt(record.index(), evidence, &built.provenance()?)
+    assert!(
+        grid.source.is_none(),
+        "the readable alias cannot supply a descriptor"
+    );
+    let issue = grid.issue.as_deref().ok_or("unreadable body issue")?;
+    assert!(
+        issue.contains(&container_guid.to_string()),
+        "the unreadable issue names the selected original reference"
+    );
+    let sources = built.provenance()?;
+    for field in ["scu", "source", "issue"] {
+        verify_body_attempt(field, record_index, evidence, &sources)?;
+    }
+    Ok(())
+}
+
+fn verify_unreadable_selection(forge: &DataForge<'_>, container_guid: Guid) -> TestResult<u32> {
+    let record = forge
+        .record_by_guid(container_guid)
+        .ok_or("selected original InventoryContainer Record")?;
+    assert!(
+        matches!(
+            record.tree(),
+            Err(DataForgeError::IndexOutOfRange {
+                part: "Record", index, target: "instance", target_index,
+            }) if u32::try_from(index).ok() == Some(record.index()) && target_index == u64::from(u16::MAX)
+        ),
+        "the selected Record header resolves but its body read fails"
+    );
+    let alias = forge
+        .records_by_guid(container_guid)
+        .nth(1)
+        .ok_or("unselected physical InventoryContainer alias")?;
+    assert!(
+        alias.tree().is_ok(),
+        "the unselected alias has a readable body"
+    );
+    Ok(record.index())
 }
 
 fn verify_body_attempt(
+    name: &str,
     record_index: u32,
     evidence: &ShipBaseEvidence,
     sources: &SourceInventorySelection<'_>,
 ) -> TestResult {
-    let field = FieldPath::parse("/cargo/grids/0/scu")?;
+    let field = FieldPath::parse(&format!("/cargo/grids/0/{name}"))?;
     let origin = evidence
         .field_origins()
         .get(&field)
