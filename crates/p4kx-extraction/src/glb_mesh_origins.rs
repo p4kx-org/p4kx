@@ -3,13 +3,17 @@
 
 use std::io;
 
+use p4kx_gltf::MeshVertexMap;
+use p4kx_model::{MaterialStatus, MeshOrigin};
+
+use super::glb_primitive_origins;
+use crate::model_geometry_scope::ModelGeometryScope;
 use crate::{
     Archive, EntryOrigin, FieldOrigin, FieldPath, InputScope, ModelArchiveSource,
     OriginArtifactBinding, OriginOutputAddress, SourceCoordinateOmission, SourceInput,
     SourceInventory, SourceLocation, SourceScope, SourceUse, SourceUseRole, SourceUses,
     write_origin_companion,
 };
-use p4kx_model::MeshOrigin;
 
 /// Collects the original mesh geometry and opened Container inputs of one emitted GLB.
 pub struct GlbMeshOrigins {
@@ -92,21 +96,48 @@ impl GlbMeshOrigins {
         geometry: Option<MeshOrigin>,
         sources: &[ModelArchiveSource],
     ) -> io::Result<()> {
-        let location = geometry.and_then(|geometry| {
-            let entry = sources
-                .iter()
-                .find(|source| source.file() == geometry.file)?
-                .origin()?;
-            let location = SourceLocation::Subresource {
-                namespace: "modelChunk".into(),
-                indices: vec![geometry.chunk as u64],
-                field: "geometry".into(),
-            };
-            Some((entry, location))
-        });
-        let contribution = location
-            .map(|(entry, location)| {
-                self.payload(entry)?
+        let scope = mesh_scope(&self.uses, geometry, sources)?;
+        self.observe_position(accessor, geometry.zip(scope.as_ref()))
+    }
+
+    /// Retains output POSITION and primitive metadata with the placed material library.
+    ///
+    /// # Errors
+    /// Returns an error if an address or original source cannot be registered.
+    pub fn observe_mesh_with_primitives(
+        &mut self,
+        mesh: MeshVertexMap<'_>,
+        materials: &MaterialStatus,
+        sources: &[ModelArchiveSource],
+    ) -> io::Result<()> {
+        let scope = mesh_scope(&self.uses, mesh.origin, sources)?;
+        self.observe_position(mesh.position_accessor, mesh.origin.zip(scope.as_ref()))?;
+        glb_primitive_origins::observe(
+            &self.uses,
+            scope.as_ref(),
+            mesh,
+            materials,
+            |path, origin| {
+                self.fields
+                    .push((OriginOutputAddress::GlbJsonField { path }, origin));
+            },
+        )
+    }
+
+    fn observe_position(
+        &mut self,
+        accessor: usize,
+        geometry: Option<(MeshOrigin, &ModelGeometryScope)>,
+    ) -> io::Result<()> {
+        let contribution = geometry
+            .map(|(geometry, scope)| {
+                let location = SourceLocation::Subresource {
+                    namespace: "modelChunk".into(),
+                    indices: vec![geometry.chunk as u64],
+                    field: "geometry".into(),
+                };
+                scope
+                    .scope()
                     .at(location, SourceUseRole::Conversion)
                     .map_err(io::Error::other)
             })
@@ -145,6 +176,19 @@ impl GlbMeshOrigins {
             fields: self.fields,
         })
     }
+}
+
+fn mesh_scope(
+    uses: &SourceUses,
+    geometry: Option<MeshOrigin>,
+    sources: &[ModelArchiveSource],
+) -> io::Result<Option<ModelGeometryScope>> {
+    geometry
+        .and_then(|geometry| sources.iter().find(|source| source.file() == geometry.file))
+        .map_or_else(
+            || Ok(None),
+            |source| ModelGeometryScope::from_model_read(uses, source),
+        )
 }
 
 /// Observed GLB geometry fields and their shared physical origin inventory.

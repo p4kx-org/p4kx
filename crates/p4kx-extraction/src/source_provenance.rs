@@ -15,6 +15,8 @@ mod entity_material_effects;
 mod entry_directory_origins;
 #[path = "glb_mesh_origins.rs"]
 mod glb_mesh_origins;
+#[path = "glb_primitive_origins.rs"]
+pub(crate) mod glb_primitive_origins;
 #[path = "provenance_mode.rs"]
 pub(crate) mod mode;
 #[path = "model_archive_source.rs"]

@@ -723,11 +723,19 @@ path in the finished export summary. The GLB source data label shows the same en
 as the receipt's opaque payload row. An observed encrypted contributor yields a positive marker.
 A partial set of observed clear contributors leaves the marker unknown. The receipt binds the
 committed GLB bytes, the explicitly opened container chain, and observed POSITION accessor
-counts with their producing Archive geometry chunks. A count keeps
-incomplete coverage when the export has no proof of all contributing values. The
-receipt does not establish complete material, light, transform or container-declaration
-coverage. An origin publication failure after the GLB has been committed is reported
-as a failed export without a stale receipt.
+counts with their producing Archive geometry chunks. It also addresses the emitted
+primitive index accessor count at `/accessors/{index}/count`. When the matching
+original IVO submesh word supplies the written count, the receipt identifies its
+exact byte range. A primitive's `/meshes/{mesh}/primitives/{primitive}/material`
+retains the original IVO material word when it selects a slot in the library
+actually placed in the scene. The dense GLB material index also depends on
+material planning and sharing, so its contributor set stays incomplete. Single
+material libraries and fallback assignments do not use that word as a slot selector.
+
+Counts without all contributing values retain incomplete coverage. Material values,
+lights, transforms and container declarations require separate coverage. An origin
+publication failure after the GLB has been committed is reported as a failed export
+without a stale receipt.
 
 ## GUI Character GLB
 

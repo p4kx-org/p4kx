@@ -2,13 +2,9 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use std::io;
-use std::ops::Range;
 use std::path::{Path, PathBuf};
 
-use p4kx_gltf::{
-    self as gltf, GlbOptions, GlbSummary, GltfError, MeshVertexMap, PrimitiveMaterialSource,
-    TextureLoader,
-};
+use p4kx_gltf::{self as gltf, GlbOptions, GlbSummary, GltfError, MeshVertexMap, TextureLoader};
 use p4kx_model::ModelFile;
 use thiserror::Error;
 
@@ -16,10 +12,10 @@ use crate::model_geometry_scope::ModelGeometryScope;
 use crate::model_observed::Observed;
 use crate::model_source::{ArchiveDefaultMaterial, ModelSource};
 use crate::output_file::write_error;
+use crate::source_provenance::glb_primitive_origins;
 use crate::{
-    AnimationSet, CancelToken, ConversionError, FieldOrigin, FieldPath, FileReceipt,
-    OriginOutputAddress, SourceUse, SourceUseRole, SourceUses, WriteProtectionError,
-    write_origin_companion,
+    AnimationSet, CancelToken, ConversionError, FieldOrigin, FileReceipt, OriginOutputAddress,
+    SourceUses, WriteProtectionError, write_origin_companion,
 };
 
 /// The written standalone GLB summary and its geometry-origin companion.
@@ -98,7 +94,10 @@ impl ModelSource {
                 },
                 || committed = true,
                 |writer, binding, (_, origins)| {
-                    let aggregate = origins.uses.origin(&origins.contributions, false);
+                    let aggregate = origins
+                        .uses
+                        .origin_with_origins(origins.fields.iter().map(|(_, origin)| origin), false)
+                        .map_err(io::Error::other)?;
                     let inventory = origins.uses.freeze().map_err(io::Error::other)?;
                     write_origin_companion(
                         writer,
@@ -175,7 +174,6 @@ struct GeometryOrigins<'model> {
     model: &'model ModelSource,
     uses: SourceUses,
     fields: Vec<(OriginOutputAddress, FieldOrigin)>,
-    contributions: Vec<SourceUse>,
     scopes: Vec<BoundGeometry>,
 }
 
@@ -184,108 +182,52 @@ struct BoundGeometry {
     scope: ModelGeometryScope,
 }
 
-#[derive(Clone, Copy)]
-enum ContributionCoverage {
-    Complete,
-    Partial,
-}
-
 impl<'model> GeometryOrigins<'model> {
     fn new(model: &'model ModelSource) -> Self {
         Self {
             model,
             uses: SourceUses::with_compact_use_refs(),
             fields: Vec::new(),
-            contributions: Vec::new(),
             scopes: Vec::new(),
         }
     }
 
     fn observe(&mut self, mesh: MeshVertexMap<'_>) -> io::Result<()> {
-        let file = mesh.origin.map(|origin| origin.file);
-        let library = self
-            .model
-            .model()
-            .materials
-            .library()
-            .filter(|library| !library.single);
-        for primitive in mesh.primitives() {
-            if let Some(accessor) = primitive.index_accessor {
-                let origin = match (file, primitive.original) {
-                    (Some(file), Some(original)) => self.origin_for_range(
-                        file,
-                        original.index_count_range(),
-                        "indexCount",
-                        SourceUseRole::Payload,
-                        ContributionCoverage::Complete,
-                    )?,
-                    _ => self.uses.origin(&[], false),
-                };
-                self.push_field(&format!("/accessors/{accessor}/count"), origin)?;
-            }
-            if primitive.material_index.is_some() {
-                let origin = match (file, primitive.original, primitive.material_source) {
-                    (Some(file), Some(original), PrimitiveMaterialSource::Library(slot))
-                        if usize::from(original.material()) == slot
-                            && library.is_some_and(|library| {
-                                !library.is_empty_slot(original.material())
-                            }) =>
-                    {
-                        self.origin_for_range(
-                            file,
-                            original.material_range(),
-                            "materialId",
-                            SourceUseRole::Selector,
-                            ContributionCoverage::Partial,
-                        )?
-                    }
-                    _ => self.uses.origin(&[], false),
-                };
-                self.push_field(
-                    &format!(
-                        "/meshes/{}/primitives/{}/material",
-                        mesh.mesh, primitive.primitive
-                    ),
-                    origin,
-                )?;
-            }
-        }
-        Ok(())
-    }
-
-    fn push_field(&mut self, pointer: &str, origin: FieldOrigin) -> io::Result<()> {
-        let path = FieldPath::parse(pointer).map_err(io::Error::other)?;
-        self.fields
-            .push((OriginOutputAddress::GlbJsonField { path }, origin));
-        Ok(())
-    }
-
-    fn origin_for_range(
-        &mut self,
-        file: ModelFile,
-        range: Range<u64>,
-        field: &str,
-        role: SourceUseRole,
-        coverage: ContributionCoverage,
-    ) -> io::Result<FieldOrigin> {
-        let Some(bound) = self.scope(file)? else {
-            return Ok(self.uses.origin(&[], false));
+        let Self {
+            model,
+            uses,
+            fields,
+            scopes,
+        } = self;
+        let scope = if let Some(origin) = mesh.origin {
+            geometry_scope(scopes, uses, model, origin.file)?
+        } else {
+            None
         };
-        let source = bound.scope.word(range, field, role)?;
-        let complete = bound.scope.complete && matches!(coverage, ContributionCoverage::Complete);
-        let origin = self.uses.origin(std::slice::from_ref(&source), complete);
-        self.contributions.push(source);
-        Ok(origin)
+        glb_primitive_origins::observe(
+            uses,
+            scope,
+            mesh,
+            &model.model().materials,
+            |path, origin| {
+                fields.push((OriginOutputAddress::GlbJsonField { path }, origin));
+            },
+        )
     }
+}
 
-    fn scope(&mut self, file: ModelFile) -> io::Result<Option<&BoundGeometry>> {
-        if let Some(index) = self.scopes.iter().position(|bound| bound.file == file) {
-            return Ok(self.scopes.get(index));
-        }
-        let Some(scope) = ModelGeometryScope::capture(&self.uses, self.model, file)? else {
-            return Ok(None);
-        };
-        self.scopes.push(BoundGeometry { file, scope });
-        Ok(self.scopes.last())
+fn geometry_scope<'a>(
+    scopes: &'a mut Vec<BoundGeometry>,
+    uses: &SourceUses,
+    model: &ModelSource,
+    file: ModelFile,
+) -> io::Result<Option<&'a ModelGeometryScope>> {
+    if let Some(index) = scopes.iter().position(|bound| bound.file == file) {
+        return Ok(scopes.get(index).map(|bound| &bound.scope));
     }
+    let Some(scope) = ModelGeometryScope::capture(uses, model, file)? else {
+        return Ok(None);
+    };
+    scopes.push(BoundGeometry { file, scope });
+    Ok(scopes.last().map(|bound| &bound.scope))
 }

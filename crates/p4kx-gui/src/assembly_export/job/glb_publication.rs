@@ -5,7 +5,7 @@ use std::cell::Cell;
 use std::io;
 use std::path::PathBuf;
 
-use p4kx_assembly::{ArchiveModels, Assembly, Interior};
+use p4kx_assembly::{ArchiveModels, Assembly, CreatureAnimations, Interior};
 use p4kx_extraction::{
     Archive, ArchiveWriteProtection, CancelToken, ConversionError, FileReceipt, GlbMeshOrigins,
     GlbOptions, GlbSummary, GltfError, TextureLoader,
@@ -94,26 +94,19 @@ impl Scene<'_> {
         origins: &mut GlbMeshOrigins,
     ) -> Result<GlbSummary, GltfError> {
         match self {
-            Self::Entity(assembly) => assembly.write_glb_with_vertex_origins(
+            Self::Entity(assembly) => assembly.write_glb_animated_with_mesh_origins(
+                &CreatureAnimations::default(),
                 options,
                 textures,
                 writer,
-                &mut |mesh, _, sources| {
-                    origins.observe_mesh(mesh.position_accessor, mesh.origin, sources)
-                },
+                None,
+                origins,
             ),
             Self::Interior { interior, opened } => {
                 origins
                     .observe_containers(opened)
                     .map_err(GltfError::Write)?;
-                interior.write_glb_with_vertex_origins(
-                    options,
-                    textures,
-                    writer,
-                    &mut |mesh, _, sources| {
-                        origins.observe_mesh(mesh.position_accessor, mesh.origin, sources)
-                    },
-                )
+                interior.write_glb_with_mesh_origins(options, textures, writer, origins)
             }
         }
     }

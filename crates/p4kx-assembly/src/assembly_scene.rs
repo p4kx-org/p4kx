@@ -50,7 +50,14 @@ impl Assembly {
         out: &mut impl io::Write,
         visitor: &mut impl FnMut(MeshVertexMap<'_>, &Model, &[ModelArchiveSource]) -> io::Result<()>,
     ) -> Result<GlbSummary, GltfError> {
-        self.write_glb_animated_observed(animations, options, textures, out, None, visitor)
+        self.write_glb_animated_observed(
+            animations,
+            options,
+            textures,
+            out,
+            None,
+            &mut |mesh, part, sources| visitor(mesh, part.model, sources),
+        )
     }
 
     /// Writes the Assembly with its fitted paint and captures emitted mesh origins.
@@ -73,8 +80,8 @@ impl Assembly {
             textures,
             out,
             extras.as_ref(),
-            &mut |mesh, _, sources| {
-                origins.observe_mesh(mesh.position_accessor, mesh.origin, sources)
+            &mut |mesh, part, sources| {
+                origins.observe_mesh_with_primitives(mesh, part.materials, sources)
             },
         )
     }
@@ -86,7 +93,11 @@ impl Assembly {
         textures: &dyn TextureLoader,
         out: &mut impl io::Write,
         extras: Option<&serde_json::Value>,
-        visitor: &mut impl FnMut(MeshVertexMap<'_>, &Model, &[ModelArchiveSource]) -> io::Result<()>,
+        visitor: &mut impl FnMut(
+            MeshVertexMap<'_>,
+            &ScenePart<'_>,
+            &[ModelArchiveSource],
+        ) -> io::Result<()>,
     ) -> Result<GlbSummary, GltfError> {
         let mut sources: Vec<&[ModelArchiveSource]> = Vec::new();
         let scene = self
@@ -102,7 +113,7 @@ impl Assembly {
         } else {
             scene
         };
-        write_scene_with_vertex_origins(&scene, &sources, options, textures, out, visitor)
+        write_scene_observed(&scene, &sources, options, textures, out, visitor)
     }
 
     fn scene_with<'a>(
@@ -144,22 +155,21 @@ impl Assembly {
     }
 }
 
-pub(crate) fn write_scene_with_vertex_origins(
+pub(crate) fn write_scene_observed(
     scene: &Scene<'_>,
     sources: &[&[ModelArchiveSource]],
     options: &GlbOptions,
     textures: &dyn TextureLoader,
     out: &mut impl io::Write,
-    visitor: &mut impl FnMut(MeshVertexMap<'_>, &Model, &[ModelArchiveSource]) -> io::Result<()>,
+    visitor: &mut impl FnMut(MeshVertexMap<'_>, &ScenePart<'_>, &[ModelArchiveSource]) -> io::Result<()>,
 ) -> Result<GlbSummary, GltfError> {
     write_scene_glb_observed(scene, options, Some(textures), out, &mut |map| {
         let owned = map.scene_node.and_then(|node| {
-            let scene_node = scene.nodes().get(node)?;
-            let model = scene_node.part?.model;
-            Some((model, *sources.get(node)?))
+            let part = scene.nodes().get(node)?.part.as_ref()?;
+            Some((part, *sources.get(node)?))
         });
-        let (model, sources) =
+        let (part, sources) =
             owned.ok_or_else(|| io::Error::other("scene mesh lost its producer node"))?;
-        visitor(map, model, sources)
+        visitor(map, part, sources)
     })
 }

@@ -4,7 +4,7 @@
 use std::io::{self, Write};
 use std::sync::Arc;
 
-use p4kx_extraction::{ArchiveDefaultMaterial, ModelArchiveSource};
+use p4kx_extraction::{ArchiveDefaultMaterial, GlbMeshOrigins, ModelArchiveSource};
 use p4kx_gltf::{
     GlbOptions, GlbSummary, GltfError, MeshVertexMap, Scene, SceneNode, ScenePart, TextureLoader,
     write_scene_glb, write_scene_glb_with,
@@ -151,6 +151,38 @@ impl Interior {
         out: &mut impl Write,
         visitor: &mut impl FnMut(MeshVertexMap<'_>, &Model, &[ModelArchiveSource]) -> io::Result<()>,
     ) -> Result<GlbSummary, GltfError> {
+        self.write_glb_observed(options, textures, out, &mut |mesh, part, sources| {
+            visitor(mesh, part.model, sources)
+        })
+    }
+
+    /// Writes the Interior GLB with the original geometry of its emitted primitives.
+    ///
+    /// # Errors
+    /// Returns scene, write, or source observation failures.
+    pub fn write_glb_with_mesh_origins(
+        &self,
+        options: &GlbOptions,
+        textures: &dyn TextureLoader,
+        out: &mut impl Write,
+        origins: &mut GlbMeshOrigins,
+    ) -> Result<GlbSummary, GltfError> {
+        self.write_glb_observed(options, textures, out, &mut |mesh, part, sources| {
+            origins.observe_mesh_with_primitives(mesh, part.materials, sources)
+        })
+    }
+
+    fn write_glb_observed(
+        &self,
+        options: &GlbOptions,
+        textures: &dyn TextureLoader,
+        out: &mut impl Write,
+        visitor: &mut impl FnMut(
+            MeshVertexMap<'_>,
+            &ScenePart<'_>,
+            &[ModelArchiveSource],
+        ) -> io::Result<()>,
+    ) -> Result<GlbSummary, GltfError> {
         let mut scene = Scene::new();
         let mut sources = Vec::with_capacity(self.parts.len());
         self.add_to_scene_observing_models(
@@ -161,6 +193,6 @@ impl Interior {
                 sources.push(origin);
             },
         )?;
-        scene::write_scene_with_vertex_origins(&scene, &sources, options, textures, out, visitor)
+        scene::write_scene_observed(&scene, &sources, options, textures, out, visitor)
     }
 }
