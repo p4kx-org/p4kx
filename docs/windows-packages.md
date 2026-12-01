@@ -1773,7 +1773,13 @@ engine entering `InstallFinalize`. The PATH action sequence returns and
 rollback script registration identify scheduling. Actual deferred helper
 execution, `InstallFinalize` completion and the client result were still
 unobserved at the 12:59:55.059734 UTC collection cutoff. The job remained
-in Finish at the first check after cutoff. The cause of the observation
-loss remains open.
+in Finish at the first check after cutoff. GitHub cancelled it at 13:39:06
+UTC, 55 minutes after admission. The annotation states a 45-minute
+maximum. The raw job log request returned HTTP 404 `BlobNotFound`, and the
+executed AMD64 payload and original terminal receipt were absent. The
+independent Ubuntu summary succeeded at 13:39:40 UTC. Its verified activity
+left a 52-minute gap before cancellation. The cause of the observation loss
+remains open.
 [AMD64 job](https://github.com/p4kx-org/p4kx/actions/runs/46641033155/job/142648055767) ·
-[Last AMD64 activity](https://github.com/p4kx-org/p4kx/actions/runs/46641033155/artifacts/15488942809)
+[Last AMD64 activity](https://github.com/p4kx-org/p4kx/actions/runs/46641033155/artifacts/15488942809) ·
+[Ubuntu summary](https://github.com/p4kx-org/p4kx/actions/runs/46641033155/job/142681728067)
