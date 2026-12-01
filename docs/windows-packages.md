@@ -199,9 +199,12 @@ failure can still prevent delivery; retained partial evidence leaves native comp
 
 `installer-check/diagnostics` retains source/input identities, bounded UTC-millisecond phase
 rows in `phase-journal.jsonl`, captured worker output and `diagnostic-result.json`. Phase rows
-identify actual preamble, lifecycle, runtime, restore and cleanup boundaries. A completed
-operation and a failed cleanup have distinct terminal statuses. Diagnostic persistence failures
-preserve the original operation failure and do not bypass required profile cleanup.
+identify actual preamble, lifecycle, runtime, restore and cleanup boundaries. The first
+installed inventory check records four nested phases for setup, runtime DLL validation,
+distribution identity and executable validation. The relay and the ARM64 installed-runtime
+checkpoint preserve the last observed child and its status. A completed operation and a failed
+cleanup have distinct terminal statuses. Diagnostic persistence failures preserve the original
+operation failure and retain required profile cleanup.
 
 A timeout or incomplete journal leaves native completion unproven. The parent does not uninstall,
 restore Registry values, kill a process tree or infer that the Windows Installer service has
@@ -217,11 +220,13 @@ digest, the original receipt chain and the closed journal. The original terminal
 before package evidence and payload publication. The detached observer
 controls exercise startup and timeout paths with harmless native workers.
 
-On both native Windows targets, a best-effort upload preserves the original phase
-checkpoints and caller results for phases 01 through 03 before the Finish
-supervisor starts. The upload has a one-minute limit inside the existing job
-budget. Release acceptance still requires the original terminal result and
-native runtime checks.
+The installer launch step starts the Finish supervisor after writing the original
+request and process handle. The launcher records the exact supervisor receipt
+digest. On both native Windows targets, a best-effort upload preserves the original
+phase checkpoints, their caller results, the early launch stamps and the supervisor
+launch receipt before the Finish shell. The upload has a one-minute limit inside
+the existing job budget. Release acceptance requires the original terminal result
+and native runtime checks.
 
 The hosted Finish step binds the original supervisor launch before waiting for
 its receipt. The independent relay preserves bound phase transitions as they
@@ -1217,26 +1222,25 @@ requires the original Finish receipt and collection evidence.
 ### Finish collection in one Actions step
 
 The native MSI worker keeps its original admission and absolute deadline.
-The Finish step launches the supervisor, waits for the original supervisor
-receipt, and collects the original lifecycle result. Launch, waiting, and
-collection each use an owned PowerShell caller. Diagnostic fixtures exercise
-the live sample separately. The deadline for the receipt applies to the Wait
-caller, including its source binding, receipt polling, hashing and writes.
-Wait must verify the original launch digest and exit successfully by that
-deadline. Separate log files keep inherited output handles out of the
-caller-exit condition. Cleanup signals only the owned caller. The combined
-step retains the original collection minute after the receipt cutoff.
+The installer step starts the detached Finish supervisor through an owned
+PowerShell caller with a 15-second allowance. The supervisor observes the
+original worker independently of the later Finish shell. Finish validates the
+launch receipt digest produced by the installer step and then waits and
+collects through its own PowerShell callers. The receipt deadline covers the
+Wait caller's source binding, polling, hashing and writes. Cleanup signals
+only the owned caller. The Finish step retains the original collection minute
+after the receipt cutoff.
 
 The independent relay starts before installer admission. Its Finish worker publishes a
 separate small JSON artifact for each observed phase transition, named
 `windows-msi-finish-relay-{run}-{attempt}-{target}-{sequence}.json`.
 Each stamp binds the original request and uses the verified supervisor launch
-digest once it is available. The native Finish step emits sequences 1–3 and
-6–9. The relay accepts Sample stamps at sequences 4 and 5. It submits fixed
-individual files and expires at the existing diagnostic deadline or collection
-allowance. A failed upload leaves later stamps eligible for transfer. The
-installer step commits each local stamp atomically and proceeds without waiting
-for uploads.
+digest once it is available. The installer step emits sequences 1 and 2 at
+launch. The Finish step emits sequence 3 and sequences 6–9. The relay accepts
+Sample stamps at sequences 4 and 5. It submits fixed individual files and
+expires at the existing diagnostic deadline or collection allowance. A failed
+upload leaves later stamps eligible for transfer. Both steps write local stamps
+atomically and proceed independently of relay uploads.
 The last retained stamp gives a lower bound on progress. Native execution
 and package admission still require the original terminal receipts.
 
