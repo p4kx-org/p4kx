@@ -47,14 +47,7 @@ jobs:
         id: msi-finish-relay-deps
         timeout-minutes: 2
         continue-on-error: true
-        run: |
-          $relay = Join-Path $env:P4KX_PACKAGE_TASK 'finish-relay'
-          $null = New-Item -ItemType Directory -Path $relay
-          foreach ($file in @('package.json','package-lock.json','relay.mjs','lifecycle-activity.mjs','activity-relay.mjs','msi-engine-activity.mjs','msi-native-client-activity.mjs','msi-native-client-probe.ps1')) {
-            Copy-Item -LiteralPath (Join-Path '.github/actions/msi-finish-relay' $file) -Destination $relay
-          }
-          npm ci --prefix $relay --ignore-scripts --no-audit --no-fund
-          if ($LASTEXITCODE -ne 0) { throw 'Finish evidence relay dependencies could not be staged.' }
+        run: .github/scripts/stage-msi-finish-relay.ps1 -TaskDirectory $env:P4KX_PACKAGE_TASK
       - name: Start independent MSI diagnostics
         if: steps.msi-finish-relay-deps.outcome == 'success'
         timeout-minutes: 1
