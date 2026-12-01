@@ -507,6 +507,19 @@ portal grants. Each published its executed target payload.
 [AMD64 payload](https://github.com/p4kx-org/p4kx/actions/runs/46543153302/artifacts/15438664832) ·
 [ARM64 payload](https://github.com/p4kx-org/p4kx/actions/runs/46543153302/artifacts/15438808978)
 
+Release run `46566489977` tested PR #1117 head `f4fabc04d` at merge
+`891044b501f39c4ad9e7f1d048d566c5b1a7656a`. Both native Linux consumers passed.
+Their `executed-packages.json` receipts identify the merge, the native target and
+package version `0.4.2`. The jobs exercised tar.gz, AppImage, deb and Flatpak,
+including AppImage direct FUSE launch, software-rendered desktop frames and
+Documents-portal grants. Each target published its executed package payload.
+[AMD64 job](https://github.com/p4kx-org/p4kx/actions/runs/46566489977/job/142380182638) ·
+[ARM64 job](https://github.com/p4kx-org/p4kx/actions/runs/46566489977/job/142380182579) ·
+[AMD64 receipt](https://github.com/p4kx-org/p4kx/actions/runs/46566489977/artifacts/15450596051) ·
+[ARM64 receipt](https://github.com/p4kx-org/p4kx/actions/runs/46566489977/artifacts/15450342023) ·
+[AMD64 payload](https://github.com/p4kx-org/p4kx/actions/runs/46566489977/artifacts/15450706224) ·
+[ARM64 payload](https://github.com/p4kx-org/p4kx/actions/runs/46566489977/artifacts/15450377000)
+
 The tagged v0.5.0 candidate requires its own hosted Linux package evidence on both CPUs.
 
 For a branch-only native Linux validation, dispatch the existing `release.yml` workflow with
