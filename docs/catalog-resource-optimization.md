@@ -241,6 +241,34 @@ includes intervening changes and measures only the isolated Loadout visitor.
 It leaves the integrated VerseKit refresh and other SDK routes to their own
 acceptance runs.
 
+### Latest installed phase attribution
+
+The signed release-profile baseline `399d2d171c0cdf165f40f6048d46f17d12a0af99`
+and a privately instrumented build of the same source each visited 10,955
+owners and emitted 10,812 rows with complete dependency coverage. Both used
+LIVE `13220821`, `MarkersOnly`, one worker, no locales and an empty callback.
+Each ran in a fresh Windows AMD64 process with the normal OS file cache.
+
+| Build | Visit seconds | Process seconds | Peak private bytes | Peak working-set bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Signed baseline | 79.370 | 80.160 | 1,091,792,896 | 1,021,018,112 |
+| Instrumented | 79.606 | 80.629 | 1,091,895,296 | 1,038,307,328 |
+
+| Instrumented interval | Calls | Inclusive seconds |
+| --- | ---: | ---: |
+| Resolver | 10,955 | 50.468 |
+| Entity specification inside resolver | 89,482 | 10.000 |
+| Original field index used by resolver reads | 89,536 | 5.452 |
+| Port preparation | 10,955 | 23.275 |
+| Alignment read inside port preparation | 109,841 | 15.984 |
+| Alignment projection inside alignment read | 108,287 | 15.460 |
+
+The index walks 100,817,703 value occurrences. Resolver and port preparation
+are sequential within each owner. Specification reads also build field indices, so their
+times overlap. These measurements attribute work on this source revision.
+An optimization requires a separate ordinary-build comparison with ordered
+rows, markers, scope and dependency diagnostics checked before comparing times.
+
 A matched Ship-only measurement used the same ignored timing test, LIVE Archive,
 English language and single worker on both signed release-profile Builds.
 An independent Interior parity verifier ran during both measurements. The
