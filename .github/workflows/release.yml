@@ -141,6 +141,28 @@ jobs:
       next-msi-version: ${{ needs.prepare.outputs.next-msi-version }}
       matrix: ${{ needs.prepare.outputs.windows-matrix }}
 
+  windows-msi-summary:
+    name: Summarize native Windows MSI diagnostics
+    needs: windows
+    if: ${{ always() && !cancelled() && needs.windows.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    continue-on-error: true
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Summarize published evidence by native CPU
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          . .github/scripts/windows-msi-summary.ps1
+          Write-P4kxWindowsMsiSummary
+
   linux:
     name: Linux native packages and execution
     if: github.event_name != 'workflow_dispatch' || !inputs.windows-only

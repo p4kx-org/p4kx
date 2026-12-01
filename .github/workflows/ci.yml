@@ -50,6 +50,9 @@ jobs:
       - name: Reject misbound Windows AMD64 desktop receipts
         shell: pwsh
         run: .github/scripts/test-windows-desktop-device-evidence.ps1
+      - name: Native Windows MSI summary regression cases
+        shell: pwsh
+        run: .github/scripts/test-windows-msi-summary.ps1
       - name: Required release scan evidence regression cases
         shell: pwsh
         run: .github/scripts/test-release-scan.ps1 -Directory (Join-Path $env:RUNNER_TEMP 'release-scan-fixtures')

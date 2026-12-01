@@ -1265,6 +1265,13 @@ before the Wait caller starts.
 In the Release run's **Artifacts** list, select the last
 `windows-msi-activity-{run}-{attempt}-{target}-{sequence}.json` for the
 affected target. Sequence numbers order the available observations.
+The **Summarize native Windows MSI diagnostics** job runs on Ubuntu after
+both Windows consumers finish. Its job summary links the exact attempt's
+native jobs and preserved artifacts and shows the latest verified phase per
+CPU. It uses the published metadata and snapshots, so it remains useful
+when the native job log is unavailable. Package admission uses the native
+consumer results and original terminal evidence.
+
 `observed_utc` gives the runner's time for that snapshot. The
 `finish_relay_status` describes the receipt reader. Check
 `collect_return_observed` and the original receipt states for progress of
@@ -1539,6 +1546,7 @@ HTTP 404 `BlobNotFound`. The blocking operation remains unknown.
 [ARM64 pre-Finish checkpoint](https://github.com/p4kx-org/p4kx/actions/runs/46543153302/artifacts/15438953654) ·
 [ARM64 launch entry](https://github.com/p4kx-org/p4kx/actions/runs/46543153302/artifacts/15438983519) ·
 [ARM64 last heartbeat](https://github.com/p4kx-org/p4kx/actions/runs/46543153302/artifacts/15440530337)
+
 ### Original MSI wait on 0e8504136
 
 Release run 46555175944 tested merge 4f59691eefbd485fd6b3179b39f4518d1963163c.
