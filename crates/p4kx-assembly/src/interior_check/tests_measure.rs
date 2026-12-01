@@ -140,6 +140,7 @@ fn container_of(parts: Vec<InteriorPart>) -> EntityContainer {
         placement: moved(0.0, 0.0, 5.0),
         interior: Interior {
             parts,
+            container_sources: Vec::new(),
             issues: Vec::new(),
             lod: 0,
             containers: 1,

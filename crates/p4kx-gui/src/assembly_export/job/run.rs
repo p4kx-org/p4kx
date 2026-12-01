@@ -240,10 +240,9 @@ fn with_classes<T>(
 fn container_interior(
     index: &EntryIndex,
     (layers, entry): (&[&Archive], &str),
-    lod: u32,
+    options: InteriorOptions,
     state: (&CancelToken, &Shared),
 ) -> Result<Interior, Ended> {
-    let options = InteriorOptions::default().with_lod(lod);
     with_classes(index, |classes| {
         with_watch(state, |watch| {
             Interior::build_with(layers, entry, &options, watch, classes)
@@ -273,8 +272,13 @@ fn container(
     };
     let layers: Vec<&Archive> = std::iter::once(archive).chain(opened.iter()).collect();
     let entry = chain.last().map_or("", String::as_str);
-    let interior = match container_interior(index, (&layers, entry), request.lod, (cancel, shared))
-    {
+    let options = InteriorOptions::default().with_lod(request.lod);
+    let options = if request.form == AssemblyExportForm::Package {
+        options
+    } else {
+        options.with_container_sources()
+    };
+    let interior = match container_interior(index, (&layers, entry), options, (cancel, shared)) {
         Ok(interior) => interior,
         Err(ended) => return ended,
     };

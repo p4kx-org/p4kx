@@ -3,10 +3,11 @@
 
 use std::sync::Arc;
 
-use p4kx_extraction::{Archive, EntryOrigin, PathKeys};
+use p4kx_extraction::{Archive, EntryOrigin, PathIndex, PathKeys};
 use p4kx_model::{ChildContainer, IncludedObjects, ObjectContainer, SocEntities, SocEntitiesError};
 use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
 
+use super::container_origins::ChildSources;
 use super::files::{FileFailure, find_first, is_plain, path_key, read_file};
 use super::tile_light::{self, TileDescriptor};
 use crate::{AssemblyError, IssueKind};
@@ -20,59 +21,35 @@ pub(super) struct StreamScan {
 
 pub(super) struct Scan {
     pub(super) children: Vec<ChildContainer>,
+    pub(super) child_sources: Option<ChildSources>,
     pub(super) streams: Vec<StreamScan>,
     pub(super) issues: Vec<IssueKind>,
     pub(super) fatal: Option<AssemblyError>,
     pub(super) descriptor: Option<TileDescriptor>,
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct SourceCapture {
+    pub(super) tile: bool,
+    pub(super) children: bool,
+}
+
 pub(super) fn scan_container(
     archive: &Archive,
     keys: &PathKeys,
     stem: &str,
-    capture_tile: bool,
+    capture: SourceCapture,
 ) -> Scan {
     let index = keys.index(archive);
     let mut scan = Scan {
         children: Vec::new(),
+        child_sources: None,
         streams: Vec::new(),
         issues: Vec::new(),
         fatal: None,
         descriptor: None,
     };
-    let candidates = [format!("{stem}.xml"), format!("{stem}\\{stem}.xml")];
-    let mut names: Vec<String> = Vec::new();
-    match find_first(&index, &candidates) {
-        None => scan.issues.push(IssueKind::FileMissing {
-            file: candidates[0].clone(),
-        }),
-        Some(entry) => match read_file(archive, entry) {
-            Err(FileFailure::Fatal(error)) => scan.fatal = Some(AssemblyError::Provider(error)),
-            Err(failure) => scan.issues.push(IssueKind::FileUnreadable {
-                file: entry.path().to_owned(),
-                reason: failure.reason(),
-            }),
-            Ok(bytes) => {
-                match ObjectContainer::parse(&bytes) {
-                    Ok(container) => {
-                        names = container.streams;
-                        scan.children = container.children;
-                    }
-                    Err(error) => scan.issues.push(IssueKind::FileUnreadable {
-                        file: entry.path().to_owned(),
-                        reason: describe(&error),
-                    }),
-                }
-                if capture_tile && tile_light::unique_descriptor(&index, &candidates) {
-                    scan.descriptor = Some(TileDescriptor {
-                        origin: archive.entry_origin(entry).map(Arc::new),
-                        name: entry.path().to_owned(),
-                        bytes,
-                    });
-                }
-            }
-        },
-    }
+    let mut names = read_descriptor(archive, &index, stem, capture, &mut scan);
     if names.is_empty() && scan.children.is_empty() && index.find(&format!("{stem}.soc")).is_some()
     {
         names.push(format!("{stem}.soc"));
@@ -81,7 +58,7 @@ pub(super) fn scan_container(
     names.retain(|name| seen.insert(path_key(name)));
     let read: Vec<(StreamScan, Vec<IssueKind>, Option<AssemblyError>)> = names
         .par_iter()
-        .map(|name| read_stream(archive, &index, name, capture_tile))
+        .map(|name| read_stream(archive, &index, name, capture.tile))
         .collect();
     for (stream, issues, fatal) in read {
         scan.streams.push(stream);
@@ -91,9 +68,72 @@ pub(super) fn scan_container(
     scan
 }
 
+fn read_descriptor(
+    archive: &Archive,
+    index: &PathIndex<'_>,
+    stem: &str,
+    capture: SourceCapture,
+    scan: &mut Scan,
+) -> Vec<String> {
+    let candidates = [format!("{stem}.xml"), format!("{stem}\\{stem}.xml")];
+    let Some(entry) = find_first(index, &candidates) else {
+        scan.issues.push(IssueKind::FileMissing {
+            file: candidates[0].clone(),
+        });
+        return Vec::new();
+    };
+    let bytes = match read_file(archive, entry) {
+        Ok(bytes) => bytes,
+        Err(FileFailure::Fatal(error)) => {
+            scan.fatal = Some(AssemblyError::Provider(error));
+            return Vec::new();
+        }
+        Err(failure) => {
+            scan.issues.push(IssueKind::FileUnreadable {
+                file: entry.path().to_owned(),
+                reason: failure.reason(),
+            });
+            return Vec::new();
+        }
+    };
+    let parsed = if capture.children {
+        ObjectContainer::parse_with_child_sources(&bytes)
+            .map(|parsed| (parsed.container, parsed.child_sources))
+    } else {
+        ObjectContainer::parse(&bytes).map(|container| (container, None))
+    };
+    let names = match parsed {
+        Ok((container, child_sources)) => {
+            scan.children = container.children;
+            if let Some(rows) = child_sources
+                && !rows.is_empty()
+                && let Some(descriptor) = archive.entry_origin(entry)
+            {
+                scan.child_sources = Some(ChildSources::new(descriptor, rows));
+            }
+            container.streams
+        }
+        Err(error) => {
+            scan.issues.push(IssueKind::FileUnreadable {
+                file: entry.path().to_owned(),
+                reason: describe(&error),
+            });
+            Vec::new()
+        }
+    };
+    if capture.tile && tile_light::unique_descriptor(index, &candidates) {
+        scan.descriptor = Some(TileDescriptor {
+            origin: archive.entry_origin(entry).map(Arc::new),
+            name: entry.path().to_owned(),
+            bytes,
+        });
+    }
+    names
+}
+
 fn read_stream(
     archive: &Archive,
-    index: &p4kx_extraction::PathIndex<'_>,
+    index: &PathIndex<'_>,
     name: &str,
     capture_tile: bool,
 ) -> (StreamScan, Vec<IssueKind>, Option<AssemblyError>) {

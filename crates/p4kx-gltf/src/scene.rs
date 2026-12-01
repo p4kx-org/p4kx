@@ -12,7 +12,7 @@ use crate::GltfError;
 use crate::glb::{GlbOptions, GlbSummary, MaterialMode, write_instances};
 use crate::instance::{Content, Instance, Wrapper};
 use crate::materials::MaterialPlan;
-use crate::mesh_vertex_map::ObserveMesh;
+use crate::scene_glb_observer::OutputVisitor;
 use crate::scene_light::{LIGHT_FRAME, SceneLight};
 use crate::scene_rig::SceneRig;
 use crate::texture_loader::{NoTextures, TextureLoader};
@@ -265,7 +265,7 @@ pub(crate) fn write_scene(
     options: &GlbOptions,
     textures: &dyn TextureLoader,
     out: &mut impl Write,
-    visitor: Option<&mut ObserveMesh<'_>>,
+    visitor: Option<OutputVisitor<'_, '_>>,
 ) -> Result<GlbSummary, GltfError> {
     let nodes = scene.nodes();
     let splits = light_splits(nodes);

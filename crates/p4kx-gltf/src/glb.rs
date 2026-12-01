@@ -18,7 +18,8 @@ use crate::instance::{Content, Instance};
 use crate::layout::Layout;
 use crate::material_index::index_materials;
 use crate::materials::MaterialPlan;
-use crate::mesh_vertex_map::{self, MeshVertexMap, ObserveMesh};
+use crate::mesh_vertex_map::{MeshVertexMap, ObserveMesh};
+use crate::scene_glb_observer::OutputVisitor;
 use crate::scene_rig::SceneRig;
 use crate::texture_loader::{NoTextures, TextureLoader};
 use crate::texture_plan::TextureSet;
@@ -239,7 +240,7 @@ fn write_model(
         textures.unwrap_or(&NoTextures),
         0,
         out,
-        visitor,
+        visitor.map(OutputVisitor::Mesh),
     )
 }
 
@@ -264,7 +265,7 @@ pub(crate) fn write_instances(
     textures: &dyn TextureLoader,
     lod_fallbacks: usize,
     out: &mut impl Write,
-    visitor: Option<&mut ObserveMesh<'_>>,
+    visitor: Option<OutputVisitor<'_, '_>>,
 ) -> Result<GlbSummary, GltfError> {
     let Content {
         wrappers,
@@ -297,7 +298,7 @@ pub(crate) fn write_instances(
     }
     let total = write_file(&root, &layout, &images, options.json_byte_budget, out)?;
     if let Some(visitor) = visitor {
-        mesh_vertex_map::observe(&root, &layout, instances, options.lod, visitor)?;
+        visitor.observe(&root, &layout, instances, options.lod)?;
     }
     let defaulted = instances
         .iter()

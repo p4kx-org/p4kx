@@ -19,6 +19,9 @@ use crate::interior_export::{export, select_socpak, summary};
 use crate::interior_socpak_export::read_glb_origin;
 use crate::viewing::{self, Site, TestResult};
 
+#[path = "assembly_glb_container_origins.rs"]
+mod container_origins;
+
 const ENTITY_GEOMETRY: &str = r"Data\Objects\Test\layered_ship.cgfm";
 const INTERIOR_GEOMETRY: &str = r"Data\Objects\Test\cube.cgfm";
 

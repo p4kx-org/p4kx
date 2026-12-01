@@ -47,6 +47,7 @@ fn an_assembly_without_parts_still_writes_the_interior_at_the_top() {
         Transform::IDENTITY,
         Interior {
             parts: Vec::new(),
+            container_sources: Vec::new(),
             issues: Vec::new(),
             lod: 0,
             containers: 0,

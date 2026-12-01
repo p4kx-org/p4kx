@@ -14,6 +14,7 @@ use crate::Issue;
 mod build;
 mod child_container_path;
 mod classes;
+pub(crate) mod container_origins;
 mod default_material;
 mod files;
 
@@ -67,6 +68,7 @@ pub struct InteriorOptions {
     /// The most containers the Interior opens, the root and every nested one counted, at most
     /// [`MAX_INTERIOR_CONTAINERS`].
     pub max_containers: usize,
+    retain_container_sources: bool,
 }
 
 impl Default for InteriorOptions {
@@ -76,11 +78,19 @@ impl Default for InteriorOptions {
             max_parts: MAX_INTERIOR_PARTS,
             max_vertices: crate::MAX_ASSEMBLY_VERTICES,
             max_containers: MAX_INTERIOR_CONTAINERS,
+            retain_container_sources: false,
         }
     }
 }
 
 impl InteriorOptions {
+    /// Retains original successful child declarations for scene export evidence.
+    #[must_use]
+    pub const fn with_container_sources(mut self) -> Self {
+        self.retain_container_sources = true;
+        self
+    }
+
     /// Returns the options with the level of detail `lod`.
     #[must_use]
     pub const fn with_lod(mut self, lod: u32) -> Self {
@@ -272,6 +282,7 @@ impl InteriorPart {
 #[derive(Debug, Clone)]
 pub struct Interior {
     pub(crate) parts: Vec<InteriorPart>,
+    pub(crate) container_sources: Vec<container_origins::ContainerPlacementSource>,
     pub(crate) issues: Vec<Issue>,
     pub(crate) lod: u32,
     pub(crate) containers: usize,

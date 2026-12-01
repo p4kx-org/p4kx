@@ -164,12 +164,19 @@ pub(crate) fn write_scene_observed(
     visitor: &mut impl FnMut(MeshVertexMap<'_>, &ScenePart<'_>, &[ModelArchiveSource]) -> io::Result<()>,
 ) -> Result<GlbSummary, GltfError> {
     write_scene_glb_observed(scene, options, Some(textures), out, &mut |map| {
-        let owned = map.scene_node.and_then(|node| {
-            let part = scene.nodes().get(node)?.part.as_ref()?;
-            Some((part, *sources.get(node)?))
-        });
-        let (part, sources) =
-            owned.ok_or_else(|| io::Error::other("scene mesh lost its producer node"))?;
+        let (part, sources) = observed_mesh_owner(scene, sources, map.scene_node)?;
         visitor(map, part, sources)
     })
+}
+
+pub(crate) fn observed_mesh_owner<'view, 'source>(
+    scene: &'view Scene<'source>,
+    sources: &[&'source [ModelArchiveSource]],
+    scene_node: Option<usize>,
+) -> io::Result<(&'view ScenePart<'source>, &'source [ModelArchiveSource])> {
+    let owned = scene_node.and_then(|node| {
+        let part = scene.nodes().get(node)?.part.as_ref()?;
+        Some((part, *sources.get(node)?))
+    });
+    owned.ok_or_else(|| io::Error::other("scene mesh lost its producer node"))
 }

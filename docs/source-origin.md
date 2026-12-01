@@ -740,8 +740,20 @@ actually placed in the scene. The dense GLB material index also depends on
 material planning and sharing, so its contributor set stays incomplete. Single
 material libraries and fallback assignments do not use that word as a slot selector.
 
+A standalone Interior export retains admitted child containers' original
+`ChildObjectContainers` section and `Child` declaration. The receipt binds the
+`/nodes/{parent}/children/{slot}` membership, emitted child name, translation,
+and rotation to the same original instance and the physical Entry selected
+by the walk. A successful child-container read also contributes its payload,
+with an explicit unavailable byte coordinate. Translation and rotation reference
+their original `pos` or
+`rot` conversion where emitted. The receipt uses the written wrapper and array
+slots, including when two declarations have the same child name. Omitted
+identity fields receive no address. Repaired descriptors and unobserved lookup
+decisions leave the relevant contributor set incomplete.
+
 Counts without all contributing values retain incomplete coverage. Material values,
-lights, transforms and container declarations require separate coverage. An origin
+lights, model transforms and streamed-SOC declarations require separate coverage. An origin
 publication failure after the GLB has been committed is reported as a failed export
 without a stale receipt.
 

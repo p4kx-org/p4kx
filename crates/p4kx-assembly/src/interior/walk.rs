@@ -9,10 +9,11 @@ use p4kx_model::{ChildContainer, MaterialStatus, SocContainerDescriptor, Transfo
 
 use super::child_container_path::ChildContainerPath;
 use super::classes::ClassLookup;
+use super::container_origins::{ChildDeclaration, ChildSources, ContainerPlacementSource};
 use super::files::{path_key, stem};
 use super::layers::{ChildMatches, Layers};
-use super::scan::{Scan, scan_container};
-use super::tile_light::{TileLightOwner, TileLightPlacement};
+use super::scan::{Scan, SourceCapture, scan_container};
+use super::tile_light::{TileDescriptor, TileLightOwner, TileLightPlacement};
 use super::{
     InteriorOptions, InteriorPart, InteriorPartKind, InteriorWatch, MAX_INTERIOR_CONTAINERS,
     MAX_INTERIOR_DEPTH,
@@ -35,6 +36,7 @@ pub(super) struct Placement {
 /// What the walk found, before any model is read.
 pub(super) struct Walked<'a> {
     pub(super) parts: Vec<InteriorPart>,
+    pub(super) container_sources: Vec<ContainerPlacementSource>,
     pub(super) placements: Vec<Placement>,
     pub(super) issues: Vec<Issue>,
     pub(super) layers: Layers<'a>,
@@ -90,6 +92,7 @@ pub(super) fn walk<'a>(
     let mut walker = Walker {
         layers: Layers::new(given),
         parts: Vec::new(),
+        container_sources: options.retain_container_sources.then(Vec::new),
         placements: Vec::new(),
         issues: Vec::new(),
         full: false,
@@ -129,10 +132,7 @@ pub(super) fn walk<'a>(
             return Err(error);
         }
         walker.report(&todo, scan.issues);
-        let descriptor = scan.descriptor.as_ref().and_then(|source| {
-            let descriptor = SocContainerDescriptor::parse(&source.bytes).ok()?;
-            (!descriptor.document().is_lossy()).then_some((source, descriptor))
-        });
+        let descriptor = scan.descriptor.as_ref().and_then(read_tile_descriptor);
         let tile = direct_owner.map(|owner| {
             TileLightPlacement::new(
                 owner,
@@ -142,16 +142,25 @@ pub(super) fn walk<'a>(
             )
         });
         walker.add_streams(&todo, scan.streams, tile.as_ref());
-        let mut nested = walker.add_children(&todo, scan.children, watch)?;
+        let mut nested =
+            walker.add_children(&todo, scan.children, scan.child_sources.as_ref(), watch)?;
         nested.reverse();
         stack.extend(nested);
     }
     Ok(walker.finish())
 }
 
+fn read_tile_descriptor(
+    source: &TileDescriptor,
+) -> Option<(&TileDescriptor, SocContainerDescriptor<'_>)> {
+    let descriptor = SocContainerDescriptor::parse(&source.bytes).ok()?;
+    (!descriptor.document().is_lossy()).then_some((source, descriptor))
+}
+
 struct Walker<'a> {
     layers: Layers<'a>,
     parts: Vec<InteriorPart>,
+    container_sources: Option<Vec<ContainerPlacementSource>>,
     placements: Vec<Placement>,
     issues: Vec<Issue>,
     full: bool,
@@ -167,6 +176,7 @@ impl<'a> Walker<'a> {
         let containers = self.layers.opened.len() + 1;
         Walked {
             parts: self.parts,
+            container_sources: self.container_sources.unwrap_or_default(),
             placements: self.placements,
             issues: self.issues,
             layers: self.layers,
@@ -207,23 +217,29 @@ impl<'a> Walker<'a> {
         ) else {
             return Scan {
                 children: Vec::new(),
+                child_sources: None,
                 streams: Vec::new(),
                 issues: Vec::new(),
                 fatal: None,
                 descriptor: None,
             };
         };
-        scan_container(archive, keys, &todo.stem, capture_tile)
+        let capture = SourceCapture {
+            tile: capture_tile,
+            children: self.container_sources.is_some(),
+        };
+        scan_container(archive, keys, &todo.stem, capture)
     }
 
     fn add_children(
         &mut self,
         todo: &Todo,
         children: Vec<ChildContainer>,
+        originals: Option<&ChildSources>,
         watch: &InteriorWatch<'_>,
     ) -> Result<Vec<Todo>, AssemblyError> {
         let mut nested = Vec::new();
-        for child in children {
+        for (index, child) in children.into_iter().enumerate() {
             let name = if child.name.is_empty() {
                 child.entity_name.clone()
             } else {
@@ -260,7 +276,8 @@ impl<'a> Walker<'a> {
             if !self.room(todo) {
                 break;
             }
-            if let Some(next) = self.enter(todo, &child, &name, local, watch)? {
+            let original = originals.and_then(|originals| originals.child(index));
+            if let Some(next) = self.enter(todo, &child, &name, (local, original), watch)? {
                 nested.push(next);
             }
         }
@@ -336,18 +353,26 @@ impl<'a> Walker<'a> {
         todo: &Todo,
         child: &ChildContainer,
         name: &str,
-        local: Transform,
+        (local, original): (Transform, Option<ChildDeclaration<'_>>),
         watch: &InteriorWatch<'_>,
     ) -> Result<Option<Todo>, AssemblyError> {
         let Some((archive, entry_path, id)) = self.open_child(todo, child, name, watch)? else {
             return Ok(None);
         };
+        let part = self.parts.len();
+        if let Some(sources) = self.container_sources.as_mut() {
+            sources.push(ContainerPlacementSource::accepted(
+                part,
+                todo.part,
+                archive.container_input_origin(),
+                original,
+            ));
+        }
         let layer = self.layers.push(archive);
         let world = self
             .parts
             .get(todo.part)
             .map_or(local, |parent| parent.world.then(&local));
-        let part = self.parts.len();
         self.parts.push(container_part(
             stem(name).to_owned(),
             Some(todo.part),

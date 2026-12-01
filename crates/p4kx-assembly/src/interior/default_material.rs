@@ -6,11 +6,13 @@ use std::sync::Arc;
 
 use p4kx_extraction::{ArchiveDefaultMaterial, GlbMeshOrigins, ModelArchiveSource};
 use p4kx_gltf::{
-    GlbOptions, GlbSummary, GltfError, MeshVertexMap, Scene, SceneNode, ScenePart, TextureLoader,
-    write_scene_glb, write_scene_glb_with,
+    GlbOptions, GlbSummary, GltfError, MeshVertexMap, Scene, SceneGlbObservation, SceneNode,
+    ScenePart, TextureLoader, write_scene_glb, write_scene_glb_observing_wrappers,
+    write_scene_glb_with,
 };
 use p4kx_model::{MaterialStatus, Model, Transform};
 
+use super::container_origins;
 use super::{Interior, InteriorPart};
 use crate::ModelProvider;
 use crate::assembly::scene;
@@ -156,7 +158,7 @@ impl Interior {
         })
     }
 
-    /// Writes the Interior GLB with the original geometry of its emitted primitives.
+    /// Writes the Interior GLB and retains original primitive and observed container inputs.
     ///
     /// # Errors
     /// Returns scene, write, or source observation failures.
@@ -167,9 +169,39 @@ impl Interior {
         out: &mut impl Write,
         origins: &mut GlbMeshOrigins,
     ) -> Result<GlbSummary, GltfError> {
-        self.write_glb_observed(options, textures, out, &mut |mesh, part, sources| {
-            origins.observe_mesh_with_primitives(mesh, part.materials, sources)
-        })
+        let prepared = self.scene_with_model_sources()?;
+        if self.container_sources.is_empty() {
+            return scene::write_scene_observed(
+                &prepared.scene,
+                &prepared.sources,
+                options,
+                textures,
+                out,
+                &mut |mesh, part, sources| {
+                    origins.observe_mesh_with_primitives(mesh, part.materials, sources)
+                },
+            );
+        }
+        write_scene_glb_observing_wrappers(
+            &prepared.scene,
+            options,
+            Some(textures),
+            out,
+            &mut |observed| match observed {
+                SceneGlbObservation::Mesh(mesh) => {
+                    let (part, sources) = scene::observed_mesh_owner(
+                        &prepared.scene,
+                        &prepared.sources,
+                        mesh.scene_node,
+                    )?;
+                    origins.observe_mesh_with_primitives(mesh, part.materials, sources)
+                }
+                SceneGlbObservation::Wrapper(wrapper) => {
+                    container_origins::write_wrapper(&self.container_sources, wrapper, origins)
+                }
+                _ => Ok(()),
+            },
+        )
     }
 
     fn write_glb_observed(
@@ -183,6 +215,18 @@ impl Interior {
             &[ModelArchiveSource],
         ) -> io::Result<()>,
     ) -> Result<GlbSummary, GltfError> {
+        let prepared = self.scene_with_model_sources()?;
+        scene::write_scene_observed(
+            &prepared.scene,
+            &prepared.sources,
+            options,
+            textures,
+            out,
+            visitor,
+        )
+    }
+
+    fn scene_with_model_sources(&self) -> Result<SceneWithSources<'_>, GltfError> {
         let mut scene = Scene::new();
         let mut sources = Vec::with_capacity(self.parts.len());
         self.add_to_scene_observing_models(
@@ -193,6 +237,11 @@ impl Interior {
                 sources.push(origin);
             },
         )?;
-        scene::write_scene_observed(&scene, &sources, options, textures, out, visitor)
+        Ok(SceneWithSources { scene, sources })
     }
+}
+
+struct SceneWithSources<'a> {
+    scene: Scene<'a>,
+    sources: Vec<&'a [ModelArchiveSource]>,
 }

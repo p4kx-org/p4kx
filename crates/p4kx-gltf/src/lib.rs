@@ -64,6 +64,7 @@ mod rig_animation;
 mod rig_emission;
 mod rig_mount;
 mod scene;
+mod scene_glb_observer;
 mod scene_light;
 mod scene_nodes;
 mod scene_rig;
@@ -110,6 +111,9 @@ pub use rig_emission::{
 };
 pub use rig_mount::RigMount;
 pub use scene::{Scene, SceneNode, ScenePart, write_scene_glb, write_scene_glb_with};
+pub use scene_glb_observer::{
+    EmittedSceneWrapper, SceneGlbObservation, write_scene_glb_observing_wrappers,
+};
 pub use scene_light::{SceneLight, SceneLightKind};
 pub use shading::{Shading, shading};
 pub use texture_loader::{LoadedTexture, TextureLoadError, TextureLoader};

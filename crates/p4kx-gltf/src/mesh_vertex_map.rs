@@ -13,6 +13,7 @@ use crate::layout::Layout;
 use crate::mesh_primitive_map;
 use crate::mesh_primitive_map::MeshPrimitiveMap;
 use crate::scene::{Scene, write_scene};
+use crate::scene_glb_observer::OutputVisitor;
 use crate::texture_loader::{NoTextures, TextureLoader};
 use crate::{GlbOptions, GlbSummary, GltfError};
 
@@ -76,7 +77,7 @@ pub fn write_scene_glb_observed(
         options,
         textures.unwrap_or(&NoTextures),
         out,
-        Some(visitor),
+        Some(OutputVisitor::Mesh(visitor)),
     )
 }
 

@@ -115,6 +115,7 @@ impl Interior {
         let default_material = attach(&mut walked, options, watch, classes, models)?;
         Ok(Self {
             parts: walked.parts,
+            container_sources: walked.container_sources,
             issues: walked.issues,
             lod: options.lod,
             containers: walked.containers,

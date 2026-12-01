@@ -253,8 +253,9 @@ pub use nmc_frames::{NmcFrame, NmcFrameField, NmcFrames};
 pub use nmc_node_tables::{NmcNode, NmcNodeTables, NmcPropertyLine, NmcText};
 pub use nmc_transforms::{NmcFrameProblem, NmcNodeTransforms, NmcTransformError, NmcTransforms};
 pub use object_container::{
-    ChildContainer, ContainerBounds, MAX_CHILD_CONTAINERS, MAX_STREAMED_SOCS, MAX_STREAMING_DEPTH,
-    ObjectContainer, ObjectContainerError, is_external_child_value,
+    ChildContainer, ChildContainerSource, ContainerBounds, MAX_CHILD_CONTAINERS, MAX_STREAMED_SOCS,
+    MAX_STREAMING_DEPTH, ObjectContainer, ObjectContainerError, PositionedObjectContainer,
+    is_external_child_value,
 };
 pub use palette::{PaletteSlot, TintEntry, TintPalette, srgb8_to_linear};
 pub use physics_blob::{
