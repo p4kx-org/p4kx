@@ -545,6 +545,15 @@ Both consumers published their executed packages at rehearsal version `0.4.2`.
 [ARM64 payload](https://github.com/p4kx-org/p4kx/actions/runs/46623628285/artifacts/15478612631) ·
 [ARM64 portal receipts](https://github.com/p4kx-org/p4kx/actions/runs/46623628285/artifacts/15479641848)
 
+Release run `46641033155` also verified both native CPUs at merge
+`0ef8a0fe8233bd2e0af58706e1227691a4f2a644` from signed head `b0e25ae5a`.
+Both consumers published their executed `0.4.2` rehearsal payloads. The
+ARM64 portal receipts again established clean application and controller
+exit and FUSE unmount for the Stock and API 5 sessions.
+[AMD64 payload](https://github.com/p4kx-org/p4kx/actions/runs/46641033155/artifacts/15487837829) ·
+[ARM64 payload](https://github.com/p4kx-org/p4kx/actions/runs/46641033155/artifacts/15487518400) ·
+[ARM64 portal receipts](https://github.com/p4kx-org/p4kx/actions/runs/46641033155/artifacts/15487293457)
+
 The tagged v0.5.0 candidate requires its own hosted Linux package evidence on both CPUs.
 
 For a branch-only native Linux validation, dispatch the existing `release.yml` workflow with

@@ -1752,3 +1752,28 @@ HTTP 404 `BlobNotFound`. The independent Ubuntu summary completed at
 11:53:01 UTC and the Release was cancelled at 11:53:02 UTC. The cause of the
 observation loss and the outcome of subsequent operations remain unknown.
 [Ubuntu summary](https://github.com/p4kx-org/p4kx/actions/runs/46623628285/job/142618548323)
+
+### Native Windows lifecycle on b0e25ae5a
+
+Release run `46641033155` used merge
+`0ef8a0fe8233bd2e0af58706e1227691a4f2a644` for the `0.4.2` rehearsal.
+ARM64 completed the original native MSI lifecycle in 5 minutes 13 seconds.
+Its verified final journal contains 234 events and ends with all spans
+closed. The native parent returned at 12:48:59.226712 UTC, the bound Wait
+observed the return at 12:48:59.870843 UTC and Collect returned at
+12:49:01.260255 UTC. These observations preceded the 13:00:20.406203 UTC
+cutoff. The original job published its executed payload.
+[ARM64 job](https://github.com/p4kx-org/p4kx/actions/runs/46641033155/job/142648055713) ·
+[Final journal](https://github.com/p4kx-org/p4kx/actions/runs/46641033155/artifacts/15489737159) ·
+[Executed payload](https://github.com/p4kx-org/p4kx/actions/runs/46641033155/artifacts/15490131936)
+
+AMD64 activity 005 at 12:47:13.713 UTC captured the successful previous
+installation, the historical rename-upgrade client entering Wait and the
+engine entering `InstallFinalize`. The PATH action sequence returns and
+rollback script registration identify scheduling. Actual deferred helper
+execution, `InstallFinalize` completion and the client result were still
+unobserved at the 12:59:55.059734 UTC collection cutoff. The job remained
+in Finish at the first check after cutoff. The cause of the observation
+loss remains open.
+[AMD64 job](https://github.com/p4kx-org/p4kx/actions/runs/46641033155/job/142648055767) ·
+[Last AMD64 activity](https://github.com/p4kx-org/p4kx/actions/runs/46641033155/artifacts/15488942809)
