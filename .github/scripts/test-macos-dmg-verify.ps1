@@ -1,5 +1,5 @@
 $ErrorActionPreference = 'Stop'
-. (Join-Path $PSScriptRoot 'macos-dmg-verify.ps1')
+. (Join-Path $PSScriptRoot 'macos-dmg-image.ps1')
 
 function /usr/bin/hdiutil {
     $attempt = $script:fixture.attempts++

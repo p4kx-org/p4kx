@@ -53,9 +53,14 @@ acceptance. Delivery requires the evidence below.
   DMG, identify that mode and its reason in release evidence, and describe the first-launch
   approval in the Release notes. Report a signing or notarization validation failure as a failure.
   PR package dry runs must work with ad-hoc signatures and without signing secrets.
-  For the signed image, `hdiutil verify` can retry twice after the exact
-  `Resource temporarily unavailable` verification failure. The retry uses the
-  same DMG and retains the failure if verification never succeeds.
+  `hdiutil create` can retry after exit 1 with the exact final stderr line
+  `hdiutil: create failed - Resource busy`. It waits 500 ms before the first
+  retry and 1 s before the second, clearing only its unsigned staging file
+  before retrying. Successful creation moves the image to the package path
+  without overwriting an existing file. Signing and verification follow.
+  Signed-image verification has the same retry delays for exit 1 with the
+  exact final stderr line `hdiutil: verify failed - Resource temporarily unavailable`.
+  It verifies the same DMG on each attempt and fails if verification never succeeds.
 - Store the bounded distribution identity in `Contents/Resources/p4kx-distribution.json`. All
   three binaries use the shared update selector with their running target and package identity.
   Cover a compatible DMG, a missing or incompatible asset, malformed identity, and Release-page
@@ -200,6 +205,13 @@ receipts and uploaded the `0.4.2` rehearsal payload with archive SHA-256
 [Minimum guest](https://github.com/p4kx-org/p4kx/actions/runs/46528081267/job/142261694827) ·
 [Current guest](https://github.com/p4kx-org/p4kx/actions/runs/46528081267/job/142261694919) ·
 [Assembled payload](https://github.com/p4kx-org/p4kx/actions/runs/46528081267/artifacts/15433817515)
+
+Release run `46543153302` tested the rehearsal merge
+`8f3c46e9c93fbfad4e2e2a07575ffa1ff9f02ca7`. The macOS 26.7.2 producer
+exited during `hdiutil create` with `Resource busy`. The native consumers
+and assembly were skipped, leaving no macOS rehearsal payload for that
+revision.
+[Producer failure](https://github.com/p4kx-org/p4kx/actions/runs/46543153302/job/142287120685)
 
 ## References
 
