@@ -213,6 +213,21 @@ and assembly were skipped, leaving no macOS rehearsal payload for that
 revision.
 [Producer failure](https://github.com/p4kx-org/p4kx/actions/runs/46543153302/job/142287120685)
 
+Release run `46555175944` tested merge
+`4f59691eefbd485fd6b3179b39f4518d1963163c` on macOS 26.7.2. Native
+Metal passed, the unsigned image was created on the first attempt, and
+the final signed DMG's checksum verified. GitHub's artifact creation
+request then failed with `ENOTFOUND` before the producer artifact was
+available. Both native consumers were skipped.
+[Producer and upload status](https://github.com/p4kx-org/p4kx/actions/runs/46555175944/job/142328591005)
+
+The producer allows one repeat of the upload using the same staged files.
+It uses a separate immutable name for the repeat so a lost response from
+the first request cannot cause the second upload to overwrite it. Both
+native consumers and package assembly select the successful producer
+artifact ID and require the artifact digest. An unsuccessful upload
+keeps the package gate closed.
+
 ## References
 
 - [Shared native platform contract (ADR-0343)](adr/0343-one-native-platform-contract-and-target-bound-runtime-evidence.md)

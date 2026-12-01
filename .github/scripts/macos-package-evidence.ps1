@@ -1,5 +1,17 @@
 $ErrorActionPreference = 'Stop'
 
+function Get-P4kxMacosPublishedArtifactId {
+    param([string]$PrimaryOutcome, [string]$PrimaryId, [string]$RetryOutcome, [string]$RetryId)
+
+    [string]$id = if ($PrimaryOutcome -ceq 'success') {
+        $PrimaryId
+    } elseif ($PrimaryOutcome -ceq 'failure' -and $RetryOutcome -ceq 'success') {
+        $RetryId
+    }
+    if ($id -cnotmatch '\A[1-9][0-9]{0,18}\z') { throw 'No successful macOS package upload has a valid artifact ID.' }
+    return $id
+}
+
 function Read-P4kxMacSigningReceipt {
     param(
         [Parameter(Mandatory)][string]$Path,

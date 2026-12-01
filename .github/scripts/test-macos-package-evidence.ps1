@@ -14,6 +14,17 @@ function Assert-P4kxMacFixtureRefusal {
     if (-not $rejected) { throw 'Expected a mismatched macOS package proof to be rejected.' }
 }
 
+if ((Get-P4kxMacosPublishedArtifactId 'success' '1854' 'skipped' '') -cne '1854') {
+    throw 'The verified primary macOS artifact ID was not retained.'
+}
+if ((Get-P4kxMacosPublishedArtifactId 'failure' '1854' 'success' '2428') -cne '2428') {
+    throw 'The verified macOS retry artifact ID was not retained.'
+}
+Assert-P4kxMacFixtureRefusal { Get-P4kxMacosPublishedArtifactId 'failure' '1854' 'failure' '2428' }
+Assert-P4kxMacFixtureRefusal { Get-P4kxMacosPublishedArtifactId 'success' '' 'skipped' '' }
+Assert-P4kxMacFixtureRefusal { Get-P4kxMacosPublishedArtifactId 'failure' '1854' 'success' '2428,2429' }
+Assert-P4kxMacFixtureRefusal { Get-P4kxMacosPublishedArtifactId 'cancelled' '1854' 'success' '2428' }
+
 $null = New-Item -ItemType Directory -Path $Directory
 $platform = Get-P4kxPlatform -Target 'aarch64-apple-darwin'
 $record = [ordered]@{
