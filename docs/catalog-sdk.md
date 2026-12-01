@@ -2772,6 +2772,20 @@ The visit and replay took 4,624.868 s with 1,667,289,088 peak private bytes and
 for typed Loadout rows. An exact synthetic check compared it with the wire
 roundtrip on a nested Full row, including the canonical hash and its source closure.
 
+On installed PTU `13284307`, the Full Loadout visitor at signed SDK base
+`a1b8a0b4fc0ebb125fbfc37d469a758e33abdc44` completed a typed census in a fresh
+Windows AMD64 process with one worker. The diagnostic callback inspected each
+borrowed owner and its source counts. It visited 12,143 owners, delivered 10,358
+rows, reported 1,249 skipped leftovers, and counted 202 rows with issues. Its
+901.443 s wall time included the Archive open and retained Catalog metadata
+admission. Lifetime peaks were 1,114,587,136 private bytes and 1,048,162,304
+working-set bytes.
+
+The retained Full Catalog comparison on the same Build reached 2,024,624,128
+private bytes during its visit and stopped at the exclusive 2,000,000,000-byte
+ceiling. The typed census establishes the SDK visitor's resource use. Complete
+PTU row and origin equality requires the terminal retained Catalog comparison.
+
 ## Direct ammunition definitions
 
 `catalog_queries::equipment::with_ammo_definitions` reads independently admitted physical
