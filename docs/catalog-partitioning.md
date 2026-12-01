@@ -1370,6 +1370,25 @@ The decoded byte count is the producer measurement. Independent readback
 is a separate gate.
 
 
+### Packaged Normal Full attempt on LIVE 13220821
+
+The matching packaged Windows AMD64 producer from merge
+`ee63dd6d1e5cfb4e969ee5c68764d6784cc54b7a` started with 47,714,816,000 B of
+available physical memory. It stopped before publication in
+`project-facility-interiors` after 1,709.833 s. At the final sample the host
+had 11,843,272,704 B of available physical memory and 24,783,056,896 B of
+system commit headroom. The physical memory measurement triggered the
+12 GiB desktop reserve.
+
+The observed process peaks were 35,911,827,456 B private commit and
+33,046,192,128 B working set. The process working set stayed near 32.8 GB
+during the last samples while available host memory fell. Host counters
+cover the whole desktop. These peaks describe the sampled interval.
+The paired LIVE production and independent readback remain pending.
+
+The stopped attempt receipt SHA-256 is
+`917e93b1f907081ade4772c55cd0ed0ab46b3a31d30d6a6295b4f5d15913dfc7`.
+
 ### Independent readback on PTU 13320575
 
 The Windows AMD64 Release verifier from
