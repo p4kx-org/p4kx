@@ -1875,3 +1875,32 @@ unproven on both Windows targets.
 [ARM64 job](https://github.com/p4kx-org/p4kx/actions/runs/46691838697/job/142825417008) ·
 [ARM64 installed-runtime checkpoint](https://github.com/p4kx-org/p4kx/actions/runs/46691838697/artifacts/15516005256) ·
 [Ubuntu summary](https://github.com/p4kx-org/p4kx/actions/runs/46691838697/job/142864180529)
+
+### Early supervisor launch rehearsal
+
+Release run `46714272427` used merge
+`5970165589e83d6faabf2bd5f14ed6a1b752af85` for the `0.4.2` rehearsal. Both
+Windows producers built the native inputs. The launch and return stamps for the
+original MSI supervisor were independently available before the Finish step on
+AMD64 and ARM64. ARM64 also published the bound Wait entry and a checkpoint
+within the installed binary inventory scan.
+
+The AMD64 package consumer completed in 4 minutes 33 seconds on Windows
+Server 2025 x64. The original supervisor observed the worker exit at
+19:15:55.404 UTC. The bound Wait receipt followed at 19:15:55.499 UTC, before
+the 19:27:22.578 UTC collection cutoff. The final receipt retained 278 ordered
+journal events and 139 closed phase pairs, all successful. The consumer
+published the executed native payload after collecting the original result.
+
+The ARM64 activity observation sampled at 19:15:17.855 UTC retained the
+successful repair and installed program checks. Its last journal event was
+`runtime/repaired/end` at 19:15:12.795 UTC. The observation establishes the
+completed repair phase. The ARM64 Finish result was still pending at this
+checkpoint.
+
+[AMD64 job](https://github.com/p4kx-org/p4kx/actions/runs/46714272427/job/142914915830) ·
+[AMD64 terminal evidence](https://github.com/p4kx-org/p4kx/actions/runs/46714272427/artifacts/15528351174) ·
+[AMD64 executed payload](https://github.com/p4kx-org/p4kx/actions/runs/46714272427/artifacts/15529710630) ·
+[ARM64 job](https://github.com/p4kx-org/p4kx/actions/runs/46714272427/job/142914915906) ·
+[ARM64 supervisor binding](https://github.com/p4kx-org/p4kx/actions/runs/46714272427/artifacts/15529821219) ·
+[ARM64 repair observation](https://github.com/p4kx-org/p4kx/actions/runs/46714272427/artifacts/15528486245)

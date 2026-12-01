@@ -564,6 +564,15 @@ Debian archives for `libffi=3.4.6-1build1`. The matching Linux ARM64 producer co
 The APT contract verifies the scoped retry arguments and terminal failure handling.
 [AMD64 producer](https://github.com/p4kx-org/p4kx/actions/runs/46659099698/job/142683868838)
 
+Release run `46714272427` completed both native Linux producer and consumer
+jobs at merge `5970165589e83d6faabf2bd5f14ed6a1b752af85` from signed head
+`8427b19d17`. Both consumers finished the native package, desktop and Documents
+portal checks and published their executed `0.4.2` rehearsal payloads.
+[AMD64 job](https://github.com/p4kx-org/p4kx/actions/runs/46714272427/job/142917710749) ·
+[AMD64 payload](https://github.com/p4kx-org/p4kx/actions/runs/46714272427/artifacts/15530820086) ·
+[ARM64 job](https://github.com/p4kx-org/p4kx/actions/runs/46714272427/job/142917710760) ·
+[ARM64 payload](https://github.com/p4kx-org/p4kx/actions/runs/46714272427/artifacts/15527724127)
+
 The tagged v0.5.0 candidate requires its own hosted Linux package evidence on both CPUs.
 
 For a branch-only native Linux validation, dispatch the existing `release.yml` workflow with
