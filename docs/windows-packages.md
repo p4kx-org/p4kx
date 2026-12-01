@@ -1848,3 +1848,30 @@ in force. The next hosted ARM64 execution must verify the live boundary.
 [ARM64 debug job](https://github.com/p4kx-org/p4kx/actions/runs/46659099698/job/142759300284) ·
 [Pre-Finish journal](https://github.com/p4kx-org/p4kx/actions/runs/46659099698/artifacts/15504968766) ·
 [Ubuntu summary](https://github.com/p4kx-org/p4kx/actions/runs/46659099698/job/142799404185)
+
+### Direct Finish shell rehearsal
+
+Release run `46691838697` used merge
+`7fba1fd74413bd216ec52dbe5dbffeec90bcced4`. Both Windows application and
+package producers completed. The Windows consumers started at 17:03:22 UTC.
+The AMD64 Finish shell reached its first receipt probe and the final relay
+observation recorded the historical uninstall wait. The ARM64 install
+returned successfully and the last installed-runtime checkpoint entered
+inventory. The ARM64 console printed the direct PowerShell invocation.
+An emitted shell-entry notice remained unobserved on ARM64.
+
+GitHub marked both consumers cancelled at 17:58:22 UTC, 55 minutes after
+admission, with the configured 45-minute limit in the annotations.
+Both jobs still showed Finish active at cancellation. Neither direct
+job log was available. Both endpoints returned HTTP 404 `BlobNotFound`.
+The attempt archive retained the independent Ubuntu summary and contained
+neither Windows consumer log nor either consumer's runner diagnostics.
+The release workflow completed in the cancelled state at 17:58:55 UTC.
+Native execution and the cause of the last-observation cutoff remain
+unproven on both Windows targets.
+
+[AMD64 job](https://github.com/p4kx-org/p4kx/actions/runs/46691838697/job/142825417226) ·
+[AMD64 last activity](https://github.com/p4kx-org/p4kx/actions/runs/46691838697/artifacts/15515061380) ·
+[ARM64 job](https://github.com/p4kx-org/p4kx/actions/runs/46691838697/job/142825417008) ·
+[ARM64 installed-runtime checkpoint](https://github.com/p4kx-org/p4kx/actions/runs/46691838697/artifacts/15516005256) ·
+[Ubuntu summary](https://github.com/p4kx-org/p4kx/actions/runs/46691838697/job/142864180529)
