@@ -80,6 +80,12 @@ library `arccorp_brand_a.mtl` names `arccorp_default_b` as its default palette. 
 instance, its effective palette, and the colour source selected by the renderer remain
 unverified.
 
+The same Build's `stanton3.xml` in `stanton3.socpak` names the authored child
+`Area18_City_objectContainer`. The path resolves to one physical Archive entry for
+`Data/ObjectContainers/PU/loc/flagship/stanton/a18/a18_city.socpak`. Its directory
+contains `a18_city.xml` and `a18_city.soc`. The parent declaration and child directory
+identify the source to read for the placement search.
+
 ## Decision
 
 A stencil decal drawn by its stencil map with a `StencilTintOverride` that rounds to 2 paints its
