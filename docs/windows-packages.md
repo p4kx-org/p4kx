@@ -1716,3 +1716,36 @@ HTTP 404 with `BlobNotFound`. The stop cause remains undetermined.
 [ARM64 job](https://github.com/p4kx-org/p4kx/actions/runs/46605527714/job/142525379052) ·
 [ARM64 last activity](https://github.com/p4kx-org/p4kx/actions/runs/46605527714/artifacts/15469895842) ·
 [ARM64 initial receipt probe](https://github.com/p4kx-org/p4kx/actions/runs/46605527714/artifacts/15470785475)
+
+
+### Native Windows lifecycle on a41a41b61
+
+Release run `46623628285` used merge
+`e885e220fbce164c24904ead35258f28a19c3c93`. Both native producers and the
+synthetic detached controls passed. On AMD64, activity 005 at 11:00:53.371
+UTC reported current package metadata. The pre-Finish journal at 11:00:55.639
+UTC records `lifecycle/previous-install` with `msiexec/pre-capture` active.
+An installer client launch was still unconfirmed. The first receipt probe of
+the bound Wait returned at 11:01:04.780 UTC.
+[AMD64 job](https://github.com/p4kx-org/p4kx/actions/runs/46623628285/job/142587677217) ·
+[Activity](https://github.com/p4kx-org/p4kx/actions/runs/46623628285/artifacts/15479725974) ·
+[Pre-Finish journal](https://github.com/p4kx-org/p4kx/actions/runs/46623628285/artifacts/15480280320) ·
+[Wait probe](https://github.com/p4kx-org/p4kx/actions/runs/46623628285/artifacts/15480190410)
+
+On ARM64, activity 004 at 11:00:29.429 UTC preceded the bound request.
+The pre-Finish journal at 11:00:38.164 UTC records `lifecycle/install`
+ending. The next operation and the original Wait entry are unobserved.
+The collection cutoffs passed at 11:13:43.682 UTC on AMD64 and 11:13:27.489
+UTC on ARM64 without a terminal receipt.
+[ARM64 job](https://github.com/p4kx-org/p4kx/actions/runs/46623628285/job/142587677002) ·
+[Activity](https://github.com/p4kx-org/p4kx/actions/runs/46623628285/artifacts/15477874751) ·
+[Pre-Finish journal](https://github.com/p4kx-org/p4kx/actions/runs/46623628285/artifacts/15477879903)
+
+GitHub cancelled both jobs at 11:52:27 UTC, after 55 minutes on AMD64 and
+55 minutes 1 second on ARM64. Both show Finish as active and report the
+configured 45-minute maximum. Final lifecycle receipts, package log archives
+and executed Windows payloads are absent. Both raw log requests returned
+HTTP 404 `BlobNotFound`. The independent Ubuntu summary completed at
+11:53:01 UTC and the Release was cancelled at 11:53:02 UTC. The cause of the
+observation loss and the outcome of subsequent operations remain unknown.
+[Ubuntu summary](https://github.com/p4kx-org/p4kx/actions/runs/46623628285/job/142618548323)
