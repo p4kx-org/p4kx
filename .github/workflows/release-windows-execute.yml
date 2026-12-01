@@ -213,7 +213,11 @@ jobs:
         if: ${{ always() && !cancelled() && steps.msi-launch.outcome == 'success' && env.P4KX_MSI_OBSERVER_FINISHED != 'true' }}
         timeout-minutes: 1
         continue-on-error: true
-        run: .github/scripts/invoke-msi-observer.ps1 -Stage Snapshot -Directory (Join-Path $env:P4KX_PACKAGE_TASK 'installer-check/observer') -Sequence 3 -WaitMilliseconds 0 -OriginalInstallBoundary
+        run: |
+          $observer = Join-Path $env:P4KX_PACKAGE_TASK 'installer-check/observer'
+          try { .github/scripts/write-msi-runner-host.ps1 -Directory $observer }
+          catch { Write-Warning "Native runner identity unavailable ($($_.Exception.GetType().Name))." }
+          .github/scripts/invoke-msi-observer.ps1 -Stage Snapshot -Directory $observer -Sequence 3 -WaitMilliseconds 0 -OriginalInstallBoundary
       - name: Upload original MSI phase diagnostics before Finish
         if: ${{ always() && !cancelled() && steps.msi-launch.outcome == 'success' }}
         timeout-minutes: 1
@@ -222,6 +226,7 @@ jobs:
         with:
           name: windows-msi-observer-${{ github.run_id }}-${{ github.run_attempt }}-${{ env.P4KX_TARGET }}-pre-finish
           path: |
+            ${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/runner-host.json
             ${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/checkpoints/01/checkpoint.json
             ${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/checkpoints/02/checkpoint.json
             ${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/checkpoints/03/checkpoint.json

@@ -10,6 +10,20 @@ function Assert-DiagnosticTest([bool]$Condition, [string]$Message) {
     if (-not $Condition) { throw $Message }
 }
 
+$originalRunner = $env:RUNNER_VERSION
+try {
+    $env:RUNNER_VERSION = '1.2.3'
+    & (Join-Path $PSScriptRoot 'write-msi-runner-host.ps1') -Directory $root
+    $record = Get-Content -LiteralPath (Join-Path $root 'runner-host.json') -Raw | ConvertFrom-Json -AsHashtable
+    Assert-DiagnosticTest ($record.role -ceq 'native-msi-runner-host' -and $record.diagnostic_only -eq $true -and
+        $record.image.runner_version -ceq '1.2.3' -and $record.msiexec_version -cmatch '^\d+\.\d+\.\d+\.\d+\z' -and
+        $record.target -ceq $env:P4KX_TARGET -and $record.revision -ceq $env:GITHUB_SHA) 'Early native host evidence lacks its source or Windows Installer version.'
+    $env:RUNNER_VERSION = 'foreign|value'
+    & (Join-Path $PSScriptRoot 'write-msi-runner-host.ps1') -Directory $root
+    $record = Get-Content -LiteralPath (Join-Path $root 'runner-host.json') -Raw | ConvertFrom-Json -AsHashtable
+    Assert-DiagnosticTest (!$record.image.Contains('runner_version')) 'Unstructured image metadata reached the early host evidence.'
+} finally { $env:RUNNER_VERSION = $originalRunner }
+
 $deadline = [DateTimeOffset]::UtcNow.AddMinutes(20).ToString('o')
 Assert-DiagnosticTest ((Get-P4kxMsiWorkerBudget $deadline) -eq 600000) 'Worker budget is not capped at ten minutes.'
 $shortBudget = Get-P4kxMsiWorkerBudget ([DateTimeOffset]::UtcNow.AddSeconds(30).ToString('o'))

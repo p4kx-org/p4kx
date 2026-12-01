@@ -1282,6 +1282,11 @@ snapshots, so it remains useful when the native job log is unavailable.
 For a cancelled or timed-out job without final evidence, it reports how much
 of the job elapsed after the last verified snapshot. That interval measures
 missing observations and does not establish how long the installer ran.
+
+The `runner-host.json` receipt in the pre-Finish artifact preserves the Windows
+build, Windows Installer and PowerShell versions, native process architecture
+and the hosted image identifiers available on that runner. It is published
+before the Finish wait begins.
 Package admission uses the native
 consumer results and original terminal evidence.
 

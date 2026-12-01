@@ -6,6 +6,7 @@ param(
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'msi-observer-finish-control.ps1')
 . (Join-Path $PSScriptRoot 'msi-native-progress-liveness.ps1')
+. (Join-Path $PSScriptRoot 'msi-runner-image.ps1')
 
 $context = Get-P4kxMsiFinishContext $Directory
 $cutoff = ConvertFrom-P4kxMsiBudgetTimestamp $CollectionCutoffUtc
@@ -83,12 +84,7 @@ $files = @{}
 foreach ($name in @('result.json','wait-result.json')) {
     $files[$name] = Copy-P4kxMsiObserverFile (Join-Path $context.directory $name) (Join-Path $checkpoint "finish-$name") 16KB
 }
-$runner = @{}
-$runnerVariables = @{ image_os='ImageOS';image_version='ImageVersion';runner_version='RUNNER_VERSION' }
-foreach ($key in $runnerVariables.Keys) {
-    $value = [Environment]::GetEnvironmentVariable($runnerVariables[$key])
-    if ($value -cmatch '\A[A-Za-z0-9._-]{1,80}\z') { $runner[$key] = $value }
-}
+$runner = Get-P4kxMsiRunnerImage
 if ([DateTimeOffset]::UtcNow -ge $cutoff) { throw 'The live checkpoint reached the original collection cutoff.' }
 $proof = @{
     schema=1;role='native-msi-finish-launch-checkpoint';revision=$context.request.revision

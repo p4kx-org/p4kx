@@ -143,6 +143,7 @@ $passive=Get-FeedbackWorkflowStep $verify 'Observe the original ARM64 MSI Regist
 $install=Get-FeedbackWorkflowStep $verify 'Observe the first original MSI install outcome'
 $preFinishUpload=Get-FeedbackWorkflowStep $verify 'Upload original MSI phase diagnostics before Finish'
 $expectedPreFinishPaths=@(
+    '${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/runner-host.json',
     '${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/checkpoints/01/checkpoint.json',
     '${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/checkpoints/02/checkpoint.json',
     '${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/checkpoints/03/checkpoint.json',
@@ -170,6 +171,8 @@ Assert-FeedbackWorkflow ($passive.Contains('id: msi-passive-checkpoint') -and
 Assert-FeedbackWorkflow ($install.Contains('id: msi-install-checkpoint') -and
     $install.Contains("always() && !cancelled() && steps.msi-launch.outcome == 'success'") -and
     -not $install.Contains('matrix.arch') -and
+    $install.Contains('.github/scripts/write-msi-runner-host.ps1 -Directory $observer') -and
+    $install.IndexOf('write-msi-runner-host.ps1',[StringComparison]::Ordinal) -lt $install.IndexOf('invoke-msi-observer.ps1',[StringComparison]::Ordinal) -and
     $install.Contains('invoke-msi-observer.ps1 -Stage Snapshot') -and
     $install.Contains('-Sequence 3 -WaitMilliseconds 0 -OriginalInstallBoundary') -and
     $install -cmatch '(?m)^        timeout-minutes: 1\r?$' -and
