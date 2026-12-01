@@ -97,6 +97,17 @@ zero speed and weight. The manual animation controller takes the upper
 layer's playback time and weight from `ShuffleTime` and `ShuffleWeight`
 on scope layer 1.
 
+The retained `playerAnims.adb` contains one direct SubADB link to the
+Motion database and one `MotionIdle` FragmentID selector under that link.
+All twelve scope terms for `MotionIdle` in the same-build
+`playerControllerDefs.xml` resolve to `Char3P`. The two Preview documents
+`Human_Player_Preview.xml` and `Human_Female_Player_Preview.xml` each name
+one enabled `Player` context in `Char3P`, the same root ADB and a model
+selector that matches a single physical directory entry. These selectors
+identify `bhm_skeleton_v7.chr` and `bhf_skeleton_v2.chr` as authored Preview
+rigs. Their controller bindings and the actor's runtime rig selection
+remain unverified.
+
 The two named clips share 29 rotation controllers. Across 307 pairs
 of jointly stored rotation keys at the same source frame, the largest
 angle between the two quaternion products at unit weight was 4.88°
