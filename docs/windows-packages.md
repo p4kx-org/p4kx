@@ -199,10 +199,10 @@ failure can still prevent delivery; retained partial evidence leaves native comp
 
 `installer-check/diagnostics` retains source/input identities, bounded UTC-millisecond phase
 rows in `phase-journal.jsonl`, captured worker output and `diagnostic-result.json`. Phase rows
-identify actual preamble, lifecycle, runtime, restore and cleanup boundaries. The first
-installed inventory check records four nested phases for setup, runtime DLL validation,
-distribution identity and executable validation. The relay and the ARM64 installed-runtime
-checkpoint preserve the last observed child and its status. A completed operation and a failed
+identify actual preamble, lifecycle, runtime, restore and cleanup boundaries. Every MSI runtime
+inventory records four nested phases for setup, runtime DLL validation, distribution identity and
+executable validation. The relay preserves the last observed child and its status for each runtime
+scope. The ARM64 installed-runtime checkpoint observes the first installation separately. A completed operation and a failed
 cleanup have distinct terminal statuses. Diagnostic persistence failures preserve the original
 operation failure and retain required profile cleanup.
 

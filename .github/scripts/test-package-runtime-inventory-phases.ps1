@@ -1,0 +1,214 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# SPDX-FileCopyrightText: 2026 the P4KX contributors
+
+param(
+    [Parameter(Mandatory)][string] $Directory,
+    [string] $SourceDirectory = $PSScriptRoot
+)
+
+$ErrorActionPreference = 'Stop'
+. (Join-Path $SourceDirectory 'msi-diagnostic-phase.ps1')
+
+if ([IO.Path]::Exists($Directory)) {
+    throw 'Runtime inventory phase fixtures require a fresh directory.'
+}
+[void][IO.Directory]::CreateDirectory($Directory)
+
+$tokens = $null
+$errors = $null
+$runtimeSource = Join-Path $SourceDirectory 'check-package-runtime.ps1'
+$runtimeSyntax = [Management.Automation.Language.Parser]::ParseFile($runtimeSource, [ref]$tokens, [ref]$errors)
+if ($errors.Count) {
+    throw 'The packaged runtime check does not parse.'
+}
+
+$scopeParameter = $runtimeSyntax.ParamBlock.Parameters | Where-Object {
+    $_.Name.VariablePath.UserPath -ceq 'MsiPhaseScope'
+}
+$scopeContract = @($scopeParameter.Attributes | Where-Object {
+    $_.TypeName.Name -ceq 'ValidateSet'
+})
+if ($scopeContract.Count -ne 1) {
+    throw 'The runtime scope contract is absent or ambiguous.'
+}
+$runtimeScopes = @($scopeContract[0].PositionalArguments | ForEach-Object Value)
+
+$phaseInitializers = @($runtimeSyntax.EndBlock.Statements | Where-Object {
+    $_ -is [Management.Automation.Language.AssignmentStatementAst] -and
+        $_.Left -is [Management.Automation.Language.VariableExpressionAst] -and
+        $_.Left.VariablePath.UserPath -cin @('runtimePhase', 'inventoryPhase')
+})
+if ($phaseInitializers.Count -ne 2) {
+    throw 'The runtime phase states are absent or ambiguous.'
+}
+
+foreach ($functionName in 'Move-P4kxPackageRuntimePhase', 'Write-P4kxPackageGuiLaunch') {
+    $definitions = @($runtimeSyntax.EndBlock.Statements | Where-Object {
+        $_ -is [Management.Automation.Language.FunctionDefinitionAst] -and $_.Name -ceq $functionName
+    })
+    if ($definitions.Count -ne 1) {
+        throw 'A runtime phase helper is absent or ambiguous.'
+    }
+    . ([scriptblock]::Create($definitions[0].Extent.Text))
+}
+
+$runtimeGuards = @($runtimeSyntax.EndBlock.Statements | Where-Object {
+    $_ -is [Management.Automation.Language.TryStatementAst]
+})
+if ($runtimeGuards.Count -ne 1 -or $runtimeGuards[0].CatchClauses.Count -ne 1) {
+    throw 'The runtime cleanup contract differs.'
+}
+$cleanupBody = $runtimeGuards[0].CatchClauses[0].Body.Extent.Text
+$invokeOriginalCleanup = [scriptblock]::Create('param($ReadFailure) try { throw $ReadFailure } catch ' + $cleanupBody)
+
+$tokens = $null
+$errors = $null
+$summarySource = Join-Path $SourceDirectory 'windows-msi-summary.ps1'
+$summarySyntax = [Management.Automation.Language.Parser]::ParseFile($summarySource, [ref]$tokens, [ref]$errors)
+if ($errors.Count) {
+    throw 'The MSI summary does not parse.'
+}
+$summaryFormatters = @($summarySyntax.EndBlock.Statements | Where-Object {
+    $_ -is [Management.Automation.Language.FunctionDefinitionAst] -and
+        $_.Name -ceq 'Format-P4kxMsiSummaryJournalEvent'
+})
+if ($summaryFormatters.Count -ne 1) {
+    throw 'The fixed summary formatter is absent or ambiguous.'
+}
+. ([scriptblock]::Create($summaryFormatters[0].Extent.Text))
+
+$nativeTarget = if ([Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture -eq 'Arm64') {
+    'aarch64-pc-windows-msvc'
+} else {
+    'x86_64-pc-windows-msvc'
+}
+$inventoryChecks = @('setup', 'runtime-dlls', 'distribution', 'binaries')
+
+foreach ($MsiPhaseScope in $runtimeScopes) {
+    foreach ($injectReadFailure in @($false, $true)) {
+        $caseName = $MsiPhaseScope + '-' + $injectReadFailure.ToString().ToLowerInvariant()
+        $caseDirectory = Join-Path $Directory $caseName
+        [void][IO.Directory]::CreateDirectory($caseDirectory)
+        $MsiPhaseContext = New-P4kxMsiPhaseContext $caseDirectory $nativeTarget
+
+        foreach ($initializer in $phaseInitializers) {
+            . ([scriptblock]::Create($initializer.Extent.Text))
+        }
+        if ($null -eq $inventoryPhase) {
+            throw "Inventory child phases are disabled for $MsiPhaseScope."
+        }
+
+        $workerPhase = Start-P4kxMsiPhase $MsiPhaseContext 'worker'
+        $runtimeOwner = Start-P4kxMsiPhase $MsiPhaseContext "runtime/$MsiPhaseScope"
+        Move-P4kxPackageRuntimePhase 'inventory'
+        $actualFailure = $null
+        $expectedReadFailure = [IO.IOException]::new('synthetic inventory read failure')
+
+        try {
+            foreach ($inventoryCheck in $inventoryChecks) {
+                Move-P4kxPackageRuntimePhase "inventory/$inventoryCheck" $inventoryPhase
+                if ($injectReadFailure -and $inventoryCheck -ceq 'runtime-dlls') {
+                    throw $expectedReadFailure
+                }
+            }
+            Move-P4kxPackageRuntimePhase -State $inventoryPhase
+            Move-P4kxPackageRuntimePhase 'gui'
+            Write-P4kxPackageGuiLaunch 123
+            Move-P4kxPackageRuntimePhase
+        } catch {
+            $caughtFailure = $_.Exception
+            try {
+                & $invokeOriginalCleanup $caughtFailure
+            } catch {
+                $actualFailure = $_.Exception
+            }
+        }
+
+        if (($injectReadFailure -and -not [object]::ReferenceEquals($expectedReadFailure, $actualFailure)) -or
+            (-not $injectReadFailure -and $null -ne $actualFailure)) {
+            throw 'Runtime inventory cleanup changed the original operation outcome.'
+        }
+        Stop-P4kxMsiPhase $MsiPhaseContext $runtimeOwner -Failure $actualFailure
+        Stop-P4kxMsiPhase $MsiPhaseContext $workerPhase -Failure $actualFailure
+
+        $events = [Collections.Generic.List[hashtable]]::new()
+        $journal = Read-P4kxMsiPhaseJournal $MsiPhaseContext.journal -ObservedEvents $events
+        $expectedTerminal = if ($injectReadFailure) { 'error' } else { 'end' }
+        if (-not $journal.complete -or $journal.active.Count -ne 0 -or $journal.terminal -cne $expectedTerminal) {
+            throw 'Runtime inventory phases did not close the original journal.'
+        }
+
+        $inventoryOwners = @($events | Where-Object {
+            $_.phase -ceq "runtime/$MsiPhaseScope/inventory" -and $_.status -ceq 'begin'
+        })
+        if ($inventoryOwners.Count -ne 1) {
+            throw 'The runtime inventory does not have exactly one original owner.'
+        }
+        $expectedChecks = if ($injectReadFailure) { $inventoryChecks[0..1] } else { $inventoryChecks }
+
+        foreach ($inventoryCheck in $expectedChecks) {
+            $phaseName = "runtime/$MsiPhaseScope/inventory/$inventoryCheck"
+            $phasePair = @($events | Where-Object phase -CEQ $phaseName)
+            $expectedEndStatus = if ($injectReadFailure -and $inventoryCheck -ceq 'runtime-dlls') {
+                'error'
+            } else {
+                'end'
+            }
+
+            if ($phasePair.Count -ne 2 -or $phasePair[0].status -cne 'begin' -or
+                $phasePair[1].status -cne $expectedEndStatus -or $phasePair[0].id -ne $phasePair[1].id -or
+                $phasePair[0].parent -ne $inventoryOwners[0].id -or
+                $phasePair[1].parent -ne $inventoryOwners[0].id) {
+                throw 'An inventory check lost its exact owning scope or completion.'
+            }
+            if ((Format-P4kxMsiSummaryJournalEvent $phasePair[0]) -cne "$phaseName/begin" -or
+                (Format-P4kxMsiSummaryJournalEvent $phasePair[1]) -cne "$phaseName/$expectedEndStatus") {
+                throw 'The fixed summary omitted an approved inventory child.'
+            }
+        }
+
+        if (-not $injectReadFailure) {
+            $guiPhases = @($events | Where-Object {
+                $_.phase -ceq "runtime/$MsiPhaseScope/gui" -and $_.status -ceq 'begin'
+            })
+            $launchEvents = @($events | Where-Object phase -CEQ "runtime/$MsiPhaseScope/gui/launched")
+            if ($guiPhases.Count -ne 1 -or $launchEvents.Count -ne 2 -or
+                @($launchEvents | Where-Object parent -NE $guiPhases[0].id).Count -ne 0) {
+                throw 'The GUI launch observation lost its original parent.'
+            }
+        }
+    }
+
+    $existingRuntimeChecks = @('inventory', 'cli', 'mcp', 'gui', 'gui/launched', 'receipt', 'profile')
+    $existingRuntimePhases = @("runtime/$MsiPhaseScope") + @($existingRuntimeChecks | ForEach-Object {
+        "runtime/$MsiPhaseScope/$_"
+    })
+    foreach ($phaseName in $existingRuntimePhases) {
+        foreach ($phaseStatus in 'begin', 'end', 'error') {
+            $event = @{phase = $phaseName; status = $phaseStatus}
+            if ((Format-P4kxMsiSummaryJournalEvent $event) -cne "$phaseName/$phaseStatus") {
+                throw 'The combined summary pattern changed an existing runtime phase.'
+            }
+        }
+    }
+
+    $unapprovedPhases = @("runtime/$MsiPhaseScope/inventory/private-path", 'runtime/private/inventory/setup')
+    foreach ($unapprovedPhase in $unapprovedPhases) {
+        if (Format-P4kxMsiSummaryJournalEvent @{phase = $unapprovedPhase; status = 'begin'}) {
+            throw 'An unapproved inventory phase reached the summary.'
+        }
+    }
+}
+
+$MsiPhaseContext = $null
+$MsiPhaseScope = ''
+foreach ($initializer in $phaseInitializers) {
+    . ([scriptblock]::Create($initializer.Extent.Text))
+}
+if ($null -ne $inventoryPhase) {
+    throw 'A non-MSI runtime allocated inventory diagnostics.'
+}
+Move-P4kxPackageRuntimePhase 'inventory'
+Move-P4kxPackageRuntimePhase 'inventory/setup' $inventoryPhase
+
+'PASS: every declared MSI runtime scope preserves inventory child parentage, closure, error propagation, GUI nesting and fixed summary names; no package application or installer executed.'

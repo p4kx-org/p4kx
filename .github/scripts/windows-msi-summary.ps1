@@ -175,8 +175,9 @@ function ConvertFrom-P4kxMsiSummaryUtc {
 function Format-P4kxMsiSummaryJournalEvent {
     param($Event)
 
-    $runtime = '^runtime/(historical-upgrade|installed|repaired|rollback-restored|upgraded|native-replacement)(/(inventory|cli|mcp|gui(/launched)?|receipt|profile))?\z'
-    $installedInventory = '^runtime/installed/inventory/(setup|runtime-dlls|distribution|binaries)\z'
+    $runtimeScope = '(historical-upgrade|installed|repaired|rollback-restored|upgraded|native-replacement)'
+    $runtimeCheck = '(inventory(/(setup|runtime-dlls|distribution|binaries))?|cli|mcp|gui(/launched)?|receipt|profile)'
+    $runtime = '^runtime/' + $runtimeScope + '(/' + $runtimeCheck + ')?\z'
     $msiexec = '^msiexec/(pre-capture|start|wait|terminate|post-capture)\z'
     $namedPhases = @(
         'preamble/imports', 'preamble/guards', 'preamble/resolve-inputs', 'preamble/current-metadata',
@@ -191,7 +192,7 @@ function Format-P4kxMsiSummaryJournalEvent {
         'lifecycle/amd64-compatibility-install', 'lifecycle/same-version-native-replacement',
         'lifecycle/same-version-amd64-replacement', 'lifecycle/replacement-uninstall'
     )
-    if ($Event.phase -is [string] -and ($Event.phase -cmatch $runtime -or $Event.phase -cmatch $installedInventory -or
+    if ($Event.phase -is [string] -and ($Event.phase -cmatch $runtime -or
         $Event.phase -cmatch $msiexec -or
         $Event.phase -cin $namedPhases) -and
         $Event.status -is [string] -and $Event.status -cin @('begin', 'end', 'error')) {

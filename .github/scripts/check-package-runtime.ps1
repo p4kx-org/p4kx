@@ -19,7 +19,7 @@ if (($null -ne $MsiPhaseContext) -ne [bool]$MsiPhaseScope) {
     throw 'MSI runtime phase scope requires its matching diagnostic context.'
 }
 $runtimePhase = @{token=$null}
-$inventoryPhase = if ($MsiPhaseScope -ceq 'installed') { @{token=$null} }
+$inventoryPhase = if ($null -ne $MsiPhaseContext) { @{token=$null} }
 function Move-P4kxPackageRuntimePhase([string]$Name, [hashtable]$State=$runtimePhase) {
     if ($null -eq $MsiPhaseContext -or $null -eq $State) { return }
     $token = $State.token

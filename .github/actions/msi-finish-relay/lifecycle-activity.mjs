@@ -24,9 +24,9 @@ const TARGET_ARCH = new Map([
 ]);
 const RUNTIME_SCOPES = ['historical-upgrade', 'installed', 'repaired', 'rollback-restored', 'upgraded', 'native-replacement'];
 const RUNTIME_CHECKS = ['inventory', 'cli', 'mcp', 'gui', 'gui/launched', 'receipt', 'profile'];
-const INSTALLED_INVENTORY = 'runtime/installed/inventory';
-const INSTALLED_INVENTORY_LEAVES = new Set(
-  ['setup', 'runtime-dlls', 'distribution', 'binaries'].map((check) => `${INSTALLED_INVENTORY}/${check}`),
+const RUNTIME_INVENTORY_LEAVES = new Map(
+  RUNTIME_SCOPES.flatMap((scope) => ['setup', 'runtime-dlls', 'distribution', 'binaries']
+    .map((check) => [`runtime/${scope}/inventory/${check}`, `runtime/${scope}/inventory`])),
 );
 const PHASES = new Set([
   'worker', 'source-binding', 'input-binding', 'raw-path-cases', 'foreign-edit-probe', 'final-cleanup',
@@ -37,7 +37,7 @@ const PHASES = new Set([
   ...RUNTIME_SCOPES.flatMap((scope) => [
     `runtime/${scope}`, ...RUNTIME_CHECKS.map((check) => `runtime/${scope}/${check}`),
   ]),
-  ...INSTALLED_INVENTORY_LEAVES,
+  ...RUNTIME_INVENTORY_LEAVES.keys(),
   'rollback-prepare/payload-hashes', 'rollback-prepare/probe-database',
   ...MSI_LIFECYCLE_PHASES, 'restore/baseline',
   'msiexec/pre-capture', 'msiexec/start', 'msiexec/wait', 'msiexec/terminate', 'msiexec/post-capture',
@@ -218,7 +218,7 @@ function summarizeJournal(original, start, identity, request, now) {
     if (status === 'begin') {
       const owner = active.at(-1);
       if (id <= latestId || parent !== (owner?.id ?? 0) ||
-          (INSTALLED_INVENTORY_LEAVES.has(phase) && owner?.phase !== INSTALLED_INVENTORY) ||
+          (RUNTIME_INVENTORY_LEAVES.has(phase) && owner?.phase !== RUNTIME_INVENTORY_LEAVES.get(phase)) ||
           (events === 0 ? phase !== 'worker' : phase === 'worker')) return { status: 'invalid', ...empty };
       latestId = id;
       active.push(event);

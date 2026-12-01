@@ -230,23 +230,39 @@ test('relays only fixed rollback preparations without replacing the repair engin
   assert.equal((await read()).journal.status, 'invalid');
 });
 
-test('relays only fixed installed inventory checks under their own phase', async (context) => {
-  const fx = await fixture(context);
-  await fx.startReceipts();
-  const worker = fx.event(1, 1, 0, 'worker', 'begin');
-  const runtime = fx.event(2, 2, 1, 'runtime/installed', 'begin');
-  const inventory = fx.event(3, 3, 2, 'runtime/installed/inventory', 'begin');
-  const binaryRead = fx.event(4, 4, 3, 'runtime/installed/inventory/binaries', 'begin');
-  const read = () => readLifecycleActivity(fx.task, IDENTITY, fx.request);
-  await fx.journal([worker, runtime, inventory, binaryRead]);
-  const activity = await read();
-  assert.equal(activity.journal.status, 'observed');
-  assert.equal(activity.journal.last_event.phase, binaryRead.phase);
-  assert.equal(activity.journal.last_event.parent, inventory.id);
-  await fx.journal([worker, runtime, { ...binaryRead, sequence: 3, parent: runtime.id }]);
-  assert.equal((await read()).journal.status, 'invalid');
-  await fx.journal([worker, runtime, inventory, { ...binaryRead, phase: 'runtime/installed/inventory/private-path' }]);
-  assert.equal((await read()).journal.status, 'invalid');
+test('relays only fixed runtime inventory checks under their own scope', async (context) => {
+  const scopes = ['historical-upgrade', 'installed', 'repaired', 'rollback-restored', 'upgraded', 'native-replacement'];
+  for (const scope of scopes) {
+    await context.test(scope, async (nested) => {
+      const fx = await fixture(nested);
+      await fx.startReceipts();
+      const worker = fx.event(1, 1, 0, 'worker', 'begin');
+      const runtime = fx.event(2, 2, 1, `runtime/${scope}`, 'begin');
+      const inventory = fx.event(3, 3, 2, `runtime/${scope}/inventory`, 'begin');
+      const read = () => readLifecycleActivity(fx.task, IDENTITY, fx.request);
+      for (const check of ['setup', 'runtime-dlls', 'distribution', 'binaries']) {
+        const child = fx.event(4, 4, 3, `${inventory.phase}/${check}`, 'begin');
+        await fx.journal([worker, runtime, inventory, child]);
+        const opened = await read();
+        assert.equal(opened.journal.status, 'observed');
+        assert.equal(opened.journal.last_event.phase, child.phase);
+        for (const status of ['end', 'error']) {
+          await fx.journal([worker, runtime, inventory, child, fx.event(5, 4, 3, child.phase, status)]);
+          const activity = await read();
+          assert.equal(activity.journal.status, 'observed');
+          assert.equal(activity.journal.last_event.parent, inventory.id);
+          assert.equal(activity.journal.last_event.status, status);
+        }
+        await fx.journal([worker, runtime, { ...child, sequence: 3, parent: runtime.id }]);
+        assert.equal((await read()).journal.status, 'invalid');
+        const other = scope === 'installed' ? 'native-replacement' : 'installed';
+        await fx.journal([worker, runtime, { ...inventory, phase: `runtime/${other}/inventory` }, child]);
+        assert.equal((await read()).journal.status, 'invalid');
+        await fx.journal([worker, runtime, inventory, { ...child, phase: `${inventory.phase}/private-path` }]);
+        assert.equal((await read()).journal.status, 'invalid');
+      }
+    });
+  }
 });
 
 test('distinguishes malformed, out-of-bound, inaccessible, and unbound journal inputs', async (context) => {
