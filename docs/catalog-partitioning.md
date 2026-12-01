@@ -1254,3 +1254,43 @@ The PTU terminal receipt SHA-256 is
 The paired terminal receipt binds both producer frames and both completed
 readbacks. Its SHA-256 is
 `4c86d9dc8463682ce6054c9880b2ed825a2c400364699489464bd8d3650f3bde`.
+
+### Packaged Normal Full production on f4fabc04d
+
+The Windows AMD64 producer in Release run 46566489977 tested merge
+`891044b501f39c4ad9e7f1d048d566c5b1a7656a`. The portable executable's
+SHA-256 was `1e3d1ee84ac8f6dcad97b95766572ef225cb0ad2719e795020ce6a958ea445d3`.
+Both runs used Normal Full, the default language selection, one worker
+and Zstandard level 3. They ran sequentially on an AMD Ryzen 9 9950X3D
+host with 32 logical processors, 100,573,523,968 B of RAM and Windows 11
+26H2 build `26300.10075`. Desktop responsiveness was unmeasured.
+[Native package producer](https://github.com/p4kx-org/p4kx/actions/runs/46566489977/job/142366900239) ·
+[Packaged binary](https://github.com/p4kx-org/p4kx/actions/runs/46566489977/artifacts/15450987799)
+
+| Build | Elapsed (s) | Peak private commit (bytes) | Peak working set (bytes) | Compressed frame (bytes) | Producer decoded count (bytes) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| LIVE 13220821 | 1,981.160 | 35,784,028,160 | 33,246,908,416 | 1,582,260,279 | 95,691,830,204 |
+| PTU 13284307 | 2,357.247 | 36,713,590,784 | 34,264,125,440 | 1,631,051,022 | 98,758,185,282 |
+
+Both producers exited 0 with stable Archive stamps and executable hashes.
+Windows lifetime counters placed both process peaks below decimal 40 GB.
+The 64 GiB estimate subtracts the greater process peak before accounting
+for the OS and background workloads. Page counters cover the whole host.
+
+| Build | Available RAM at launch (bytes) | System commit headroom at launch (bytes) | Minimum available RAM (bytes) | Minimum system commit headroom (bytes) | Estimated 64 GiB headroom (bytes) | Host page reads | Host page writes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| LIVE 13220821 | 55,344,070,656 | 75,379,359,744 | 23,623,081,984 | 40,904,110,080 | 32,935,448,576 | 933,569 | 50 |
+| PTU 13284307 | 60,662,325,248 | 77,372,534,784 | 25,147,244,544 | 40,675,971,072 | 32,005,885,952 | 700,097 | 14 |
+
+| Build | Process logical writes (bytes) | Staged row spools (bytes) | Exact writer temporary peak (bytes) |
+| --- | ---: | ---: | ---: |
+| LIVE 13220821 | 2,371,716,111 | 789,446,071 | 2,371,706,350 |
+| PTU 13284307 | 2,479,902,837 | 848,841,743 | 2,479,892,765 |
+
+| Build | Compressed frame SHA-256 | Producer receipt SHA-256 |
+| --- | --- | --- |
+| LIVE 13220821 | `bd9ab8bbb65aaeb16c1f392026462af9954e58044fe32efdf500215be25b98c` | `723cd52fd058e75b02435238bf8b85bc614e71146ea80e8b92c321e5f9f6bb28` |
+| PTU 13284307 | `f55caa12e7ca934cfe32ca305d6368c345850a1cf6f320c34ec5027c0e6bdaf9` | `ab389465dcd24663904a64df453d1a4f9077bf07d068ba203c8678cf1cdd18de` |
+
+The decoded byte counts come from the producer receipts.
+Independent replay of these two specific frames is pending.

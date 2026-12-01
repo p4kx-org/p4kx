@@ -107,6 +107,11 @@ closed during replay. The receipt rechecked the original frame seal after
 the final pass and reconciled 84,336,679,622 decoded bytes, 133,034,573 source
 uses and 96,392,635 sourced cells. [Completed PTU replay and section counts](catalog-partitioning.md#completed-ptu-13284307-replay)
 
+A later [packaged Normal Full production pair](catalog-partitioning.md#packaged-normal-full-production-on-f4fabc04d)
+completed on LIVE 13220821 and PTU 13284307 at 35.784 GB and 36.714 GB
+peak private commit. It records producer timing, memory, scratch and frame
+seals. The independent replay gate applies to those exact frames.
+
 | Fresh process on LIVE 13220821, consumer revision `7526b777` | Seconds | Reported peak private MB |
 | --- | ---: | ---: |
 | Open Archive and DataForge | 0.8 | 1,040 |
