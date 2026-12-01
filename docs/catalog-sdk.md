@@ -1875,6 +1875,27 @@ For cold process peaks, run `installed_medical_tier_cold_query` and
 `installed_flare_libraries_cold_query` separately with the matching Archive and
 `P4KX_NEW_SDK_BUILD`. Record private commit and working set for each process.
 
+The direct original-definition witness at signed verifier revision
+`0c6a32835428872cf8a79305602d4bcd4a9e7c92` matched one physical Record,
+67 addressed cells and three tier slots per Build. It ran in Full mode
+with one worker on native Windows AMD64. Each process checked the installed
+Archive stamp and compared the values to the original DataForge. The
+private-commit and resident peaks both cleared 2,000,000,000 B. The 16 GiB
+estimate subtracts the greater process peak before OS and background usage.
+
+| Build | Process time (s) | Peak private commit (bytes) | Peak working set (bytes) | Estimated 16 GiB headroom (bytes) | Query scratch (bytes) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| LIVE 13220821 | 0.993 | 1,091,792,896 | 1,021,517,824 | 16,088,076,288 | 0 |
+| PTU 13284307 | 1.314 | 1,114,939,392 | 1,031,286,784 | 16,064,929,792 | 0 |
+
+Verifier binary SHA-256
+`cf42dcf36124b543d5b654313159865249bafb5b1f49da58144adeba7f31869f`.
+The corresponding LIVE and PTU receipt hashes are
+`0c5b1a3a86b1fe3cbb0f1e14765baf311f596775aa1b3bd3d5420cd5b306aa6d`
+and `99e23f13a1284ad222050a37b06dece89a8d64602d66797dc5c7cf1b587674b9`.
+The separate current SDK table queries and retained Catalog comparison have
+their own acceptance runs.
+
 ## Direct flight configurations
 
 Use `catalog_queries::equipment::flight` to query `configurations.flightControllers` with
