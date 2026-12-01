@@ -50,13 +50,14 @@ pub(crate) enum ReadEvidence {
     MatchedSpecs,
     UnreadClips,
     SelectedAndUnread,
+    Counts,
 }
 
 impl<'a> Wanted<'a> {
     const fn captures_unread(&self) -> bool {
         matches!(
             self.evidence,
-            ReadEvidence::UnreadClips | ReadEvidence::SelectedAndUnread
+            ReadEvidence::UnreadClips | ReadEvidence::SelectedAndUnread | ReadEvidence::Counts
         )
     }
 
@@ -113,13 +114,20 @@ pub(crate) fn read<T: Described + Send>(
     open: impl Fn(&str) -> Result<ChunkSource, ConversionError> + Sync,
     load: impl Fn(&ChunkSource, &str, Kind, bool) -> Result<Loaded<T>, ConversionError> + Sync,
 ) -> Result<Gathered<T>, ConversionError> {
-    read_observing(sources, choice, open, load, ReadEvidence::Off, |_, _| {})
+    read_observing(
+        sources,
+        choice,
+        |label, _| open(label),
+        load,
+        ReadEvidence::Off,
+        |_, _| {},
+    )
 }
 
 pub(crate) fn read_observing<T: Described + Send>(
     mut sources: Vec<Source>,
     choice: &AnimationChoice,
-    open: impl Fn(&str) -> Result<ChunkSource, ConversionError> + Sync,
+    open: impl Fn(&str, &mut Option<EntryOrigin>) -> Result<ChunkSource, ConversionError> + Sync,
     load: impl Fn(&ChunkSource, &str, Kind, bool) -> Result<Loaded<T>, ConversionError> + Sync,
     evidence: ReadEvidence,
     mut observe: impl FnMut(Option<&EntryOrigin>, &Loaded<T>),
@@ -132,7 +140,7 @@ pub(crate) fn read_observing<T: Described + Send>(
             let kind = kind(&source.label)?;
             wanted.reads(source, kind).then(|| {
                 let mut origin = None;
-                let loaded = open(&source.label).and_then(|file| {
+                let loaded = open(&source.label, &mut origin).and_then(|file| {
                     origin = file.archive_origin().cloned();
                     load(&file, &source.label, kind, source.explicit)
                 });

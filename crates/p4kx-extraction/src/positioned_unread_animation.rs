@@ -51,6 +51,12 @@ impl PositionedUnreadAnimation {
         &self.value
     }
 
+    /// Returns the physical Archive Entry observed by the read.
+    #[must_use]
+    pub const fn origin(&self) -> Option<&EntryOrigin> {
+        self.evidence.origin.as_ref()
+    }
+
     /// Returns the authored name and additive flag sites when observed.
     #[must_use]
     pub const fn coordinates(&self) -> Option<&UnreadClipCoordinates> {

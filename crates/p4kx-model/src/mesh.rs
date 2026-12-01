@@ -50,7 +50,7 @@ pub(crate) fn split_by_node(
         let Some(&(node, _)) = group.first() else {
             continue;
         };
-        let mut builder = MeshBuilder::new(node, skin, group);
+        let mut builder = MeshBuilder::new(node, skin, group, nodes.is_some());
         for &(_, position) in group {
             if let Some(submesh) = skin.submeshes.get(position) {
                 builder.add(position, submesh, &mut remap)?;
@@ -94,7 +94,12 @@ struct MeshBuilder<'s, 'a> {
 }
 
 impl<'s, 'a> MeshBuilder<'s, 'a> {
-    fn new(node: usize, skin: &'s SkinMesh<'a>, group: &[(usize, usize)]) -> Self {
+    fn new(
+        node: usize,
+        skin: &'s SkinMesh<'a>,
+        group: &[(usize, usize)],
+        grouped_by_node: bool,
+    ) -> Self {
         let indices: usize = group
             .iter()
             .filter_map(|&(_, position)| skin.submeshes.get(position))
@@ -109,6 +114,8 @@ impl<'s, 'a> MeshBuilder<'s, 'a> {
                 origin: None,
                 crch_physics: None,
                 index_width: Some(skin.streams.indices.width()),
+                index_stream_header: skin.streams.indices.header_range(),
+                grouped_by_node,
                 original_vertex_order_changed: false,
                 normals: skin.streams.normals.map(|_| Vec::new()),
                 normals_computed: false,

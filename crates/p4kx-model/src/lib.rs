@@ -173,9 +173,9 @@ pub use animation_clip_coordinates::{
 pub use animation_controller::{
     AnimationChannel, AnimationController, DecodedAnimationChannel, RotationIdentityEvidence,
 };
-pub use animation_dba::{Dba, DbaHeaders, SkippedAnimation};
+pub use animation_dba::{Dba, DbaHeaders, PositionedDbaHeaders, SkippedAnimation};
 pub use animation_error::{AnimationError, CorruptAnimation};
-pub use animation_header::AnimationHeader;
+pub use animation_header::{AnimationHeader, PositionedAnimationHeader};
 pub use animation_read::{MAX_ANIMATION_KEYS, MAX_DATABASE_KEYS};
 pub use animation_source::{AnimationMetadata, AnimationSource, AnimationTiming, DbaAnimationName};
 pub use attachment_bone_binding::{
@@ -218,7 +218,7 @@ pub use material_read_observation::{MaterialReadField, MaterialReadObservation, 
 pub use material_request::MaterialRequest;
 pub use mesh_chunk_source::{MeshChunkSource, MeshCounts, MeshSubmeshSource, MeshVertexReference};
 pub use mesh_extra_words::MeshExtraWord;
-pub use mesh_origin::{MeshOrigin, MeshVertexOrigin};
+pub use mesh_origin::{MeshOrigin, MeshSubmeshIndexSource, MeshVertexOrigin};
 pub use mesh_stream_source::{MeshStreamHeader, MeshStreamOccurrence, MeshStreamSource};
 pub use model::{ChunkUsage, Lod, LodSelection, Mesh, Model, ModelChunk, ModelFile, Node, Submesh};
 pub use model_bone_sources::{ModelBoneSource, ModelBoneSources, PrimarySkeletonSelection};

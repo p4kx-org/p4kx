@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::ops::Range;
+
 use p4kx_chunks::{ChunkFile, Container};
 
 use crate::{
@@ -33,6 +35,7 @@ pub(crate) struct ReadCapture<'a> {
 pub struct ModelNodeSources {
     nodes: Vec<ModelNodeSource>,
     selection: Option<ModelNodeSelection>,
+    material_indices: Option<Range<u64>>,
 }
 
 impl ModelNodeSources {
@@ -57,6 +60,16 @@ impl ModelNodeSources {
     #[must_use]
     pub const fn selection(&self) -> Option<&ModelNodeSelection> {
         self.selection.as_ref()
+    }
+
+    /// Returns the original material table retained by the selected node decoder.
+    #[must_use]
+    pub fn material_indices(&self) -> Option<Range<u64>> {
+        self.material_indices.clone()
+    }
+
+    pub(crate) const fn set_material_indices(&mut self, material_indices: Range<u64>) {
+        self.material_indices = Some(material_indices);
     }
 
     /// Returns whether the observed decoder synthesized its fallback root.

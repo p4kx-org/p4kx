@@ -8,6 +8,9 @@ use std::path::Path;
 use p4kx_testkit::{ArchiveBuilder, TestChunkFile, TestCrchModel, TestEntry, TestModel, TestNode};
 use serde_json::{Value, json};
 
+#[path = "model_node_material_indices.rs"]
+mod material_indices;
+
 type TestResult = Result<(), Box<dyn Error>>;
 
 const MODEL: &str = "Data/Objects/Test/nodes.cgf";

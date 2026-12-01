@@ -43,7 +43,7 @@ impl ChunkSource {
     pub fn from_archive(archive: &Archive, path: &str) -> Result<Self, ConversionError> {
         let entry =
             find_entry(archive, path).ok_or_else(|| UnknownEntries(vec![path.to_owned()]))?;
-        Self::from_entry(archive, entry, MAX_CHUNK_FILE_LEN)
+        Self::from_entry(archive, entry, MAX_CHUNK_FILE_LEN, None)
     }
 
     /// Reads the chunk file Entry at `path` found through `index`; see [`Self::from_archive`].
@@ -66,13 +66,45 @@ impl ChunkSource {
         path: &str,
         limit: u64,
     ) -> Result<Self, ConversionError> {
+        Self::from_index_retaining_failure(index, path, limit, None)
+    }
+
+    pub(crate) fn from_index_retaining_failure(
+        index: &PathIndex<'_>,
+        path: &str,
+        limit: u64,
+        failed_origin: Option<&mut Option<EntryOrigin>>,
+    ) -> Result<Self, ConversionError> {
         let entry = index
             .find(path)
             .ok_or_else(|| UnknownEntries(vec![path.to_owned()]))?;
-        Self::from_entry(index.archive(), entry, limit)
+        Self::from_entry(index.archive(), entry, limit, failed_origin)
     }
 
-    fn from_entry(archive: &Archive, entry: &Entry, limit: u64) -> Result<Self, ConversionError> {
+    fn from_entry(
+        archive: &Archive,
+        entry: &Entry,
+        limit: u64,
+        failed_origin: Option<&mut Option<EntryOrigin>>,
+    ) -> Result<Self, ConversionError> {
+        let origin = archive.entry_origin(entry);
+        let mut read = Self::read_archive_chunk(archive, entry, limit);
+        match &mut read {
+            Ok(source) => source.archive_origin = origin,
+            Err(_) => {
+                if let Some(failed) = failed_origin {
+                    *failed = origin;
+                }
+            }
+        }
+        read
+    }
+
+    fn read_archive_chunk(
+        archive: &Archive,
+        entry: &Entry,
+        limit: u64,
+    ) -> Result<Self, ConversionError> {
         let protection = SourceProtection::new(Some(archive.path()));
         let name = entry.path().to_owned();
         let reader = archive.open_entry(entry)?;
@@ -82,9 +114,7 @@ impl ChunkSource {
                 source,
             }
         })?;
-        let mut source = Self::parse(name, None, bytes, limit, protection)?;
-        source.archive_origin = archive.entry_origin(entry);
-        Ok(source)
+        Self::parse(name, None, bytes, limit, protection)
     }
 
     /// Reads the chunk file at `path`.

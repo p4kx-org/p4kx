@@ -180,24 +180,13 @@ impl<'a> RowSites<'a> {
         aggregate: &mut ItemUses,
     ) -> Result<(), EvidenceError> {
         let chunk = coords.data_chunk().ordinal();
-        let block = coords.controller_block();
         let ids = coords.controller_ids();
-        let mut uses = self.with_site(
+        let mut uses = animation_origin_sites::controller_count_sites(
+            self.entry.payload_scope(),
+            self.clip.animation().clip_ordinal(),
+            coords,
             selection,
-            chunk,
-            "controllerBlockHeader",
-            block.start..ids.start,
-            SourceUseRole::Selector,
         )?;
-        let descriptors = ids.end..block.end;
-        if !descriptors.is_empty() {
-            uses.push(self.site(
-                chunk,
-                "controllerDescriptors",
-                descriptors,
-                SourceUseRole::Conversion,
-            )?);
-        }
         let counts = aggregate.origin(self.entry, &uses, selection.complete);
         model_item_page::put(fields, path, "keys", counts.clone())?;
         model_item_page::put(fields, path, "tracks", counts)?;

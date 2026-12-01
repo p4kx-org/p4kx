@@ -298,7 +298,7 @@ impl AnimationSet {
         read_observing(
             sources,
             choice,
-            |label| open_entry(index, label, None),
+            |label, failed| open_entry(index, label, None, Some(failed)),
             |file, label, kind, _| load_with_positions(file, label, kind),
             ReadEvidence::MatchedSpecs,
             |_, _| {},
@@ -337,12 +337,13 @@ impl AnimationSet {
         extra: &[String],
         cancel: Option<&CancelToken>,
     ) -> Result<Gathered<Animation>, ConversionError> {
-        let sources = with_extras(index, sources, choice, extra)?;
-        read(
-            sources,
+        read_observing(
+            with_extras(index, sources, choice, extra)?,
             choice,
-            |label| open_entry(index, label, cancel),
+            |label, failed| open_entry(index, label, cancel, Some(failed)),
             |file, label, kind, _| load(file, label, kind),
+            ReadEvidence::Off,
+            |_, _| {},
         )
     }
 

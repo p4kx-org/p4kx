@@ -59,6 +59,23 @@ impl<'a> ModelBoneOrigins<'a> {
         self.origin_when(&self.selection, self.complete)
     }
 
+    pub(super) fn controller_ids_origin(&self) -> Result<FieldOrigin, SourceEvidenceError> {
+        let mut uses = self.selection.clone();
+        let words = match (self.scope.as_ref(), self.skeleton) {
+            (Some(scope), Some(skeleton)) => {
+                super::animation_origin_sites::skeleton_controller_ids_site(
+                    scope.scope(),
+                    skeleton,
+                    self.count,
+                )?
+            }
+            _ => None,
+        };
+        let complete = self.complete && (self.count == 0 || words.is_some());
+        uses.extend(words);
+        Ok(self.origin_when(&uses, complete))
+    }
+
     /// Writes the origins for one primary bone at the caller's output row path.
     ///
     /// # Errors

@@ -4,8 +4,8 @@
 use std::ops::Range;
 
 use p4kx_extraction::{
-    ArchiveModelAnimations, FieldOrigins, FieldPath, PathIndex, PositionedUnreadAnimation,
-    SourceUse, SourceUseRole, UnreadInfo,
+    ArchiveModelAnimations, FieldOrigins, FieldPath, PositionedUnreadAnimation, SourceUse,
+    SourceUseRole, UnreadInfo,
 };
 
 use crate::content_origin::EntryPageSources;
@@ -25,13 +25,12 @@ pub(crate) fn list(request: &ModelItemPage<'_>, path: &str) -> Result<ModelItems
         .iter()
         .map(|row| serde_json::to_value(UnreadInfo::of(row.value())).map_err(ToolError::from));
     request.publish(unread.len(), values, |range, cursor| {
-        origins(request, &index, &unread, range, cursor)
+        origins(request, &unread, range, cursor)
     })
 }
 
 fn origins(
     request: &ModelItemPage<'_>,
-    index: &PathIndex<'_>,
     unread: &[PositionedUnreadAnimation],
     range: Range<usize>,
     cursor: Option<&str>,
@@ -59,12 +58,11 @@ fn origins(
     path.push_field("items")?;
     for (position, row) in page.iter().enumerate() {
         path.push_index(position)?;
-        // The decoder and page resolve the label in the same immutable path index.
-        let matched = index
-            .find(&row.value().source)
-            .filter(|entry| entry.path() == row.value().source);
-        if let Some(entry) = matched {
-            let entry = EntryPageSources::observe_into(index.archive(), entry, model.uses.clone())?;
+        let selected = row
+            .origin()
+            .filter(|entry| entry.entry().path() == row.value().source);
+        if let Some(origin) = selected {
+            let entry = EntryPageSources::from_origin_into(Some(origin), model.uses.clone())?;
             write_row(&mut fields, &path, &entry, row, &mut aggregate)?;
         } else {
             for field in ["source", "name", "reason"] {

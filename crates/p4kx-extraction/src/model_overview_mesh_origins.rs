@@ -5,7 +5,6 @@ use std::collections::BTreeMap;
 use std::io;
 use std::ops::Range;
 
-use p4kx_chunks::Container;
 use p4kx_model::{CrchMeshSource, Lod, Mesh, ModelChunk, ModelFile};
 
 use super::submesh_origins::{
@@ -14,12 +13,15 @@ use super::submesh_origins::{
 use crate::model_geometry_scope::ModelGeometryScope;
 use crate::source_provenance::ChunkHeaderField;
 use crate::{
-    CancelToken, FieldOrigin, FieldOrigins, FieldPath, ModelSource, SourceLocation, SourceUse,
-    SourceUseRole, SourceUses,
+    CancelToken, FieldOrigin, ModelSource, SourceLocation, SourceUse, SourceUseRole, SourceUses,
 };
 
+#[path = "model_overview_mesh_fields.rs"]
+mod fields;
 #[path = "model_topology_origins.rs"]
 mod topology;
+#[path = "model_overview_vertex_origins.rs"]
+mod vertex;
 
 pub use topology::ModelTopologyOrigins;
 
@@ -70,6 +72,7 @@ impl<'a> ModelOverviewMeshOrigins<'a> {
         let observed = self.observe(MeshObservation {
             material_ids: Some(visible_material_ids),
             cancel: Some(cancel),
+            triangles: TriangleOrigins::Observe,
         })?;
         Ok(ModelMeshSummaryOrigins {
             lod_counts: observed.lod_counts,
@@ -78,62 +81,22 @@ impl<'a> ModelOverviewMeshOrigins<'a> {
         })
     }
 
-    /// Writes exact original word runs at the caller's summary paths.
-    ///
-    /// # Errors
-    /// Returns an invalid path, duplicate field, or source evidence error.
-    pub fn write(
-        &self,
-        root: &FieldPath,
-        material_ids: &[u16],
-        fields: &mut FieldOrigins,
-    ) -> io::Result<()> {
-        let observed = self.observe(MeshObservation::default())?;
-        let mut path = root.clone();
-        path.push_field("lods").map_err(io::Error::other)?;
-        for (index, origins) in observed.lod_counts.into_iter().enumerate() {
-            path.push_index(index).map_err(io::Error::other)?;
-            for (name, origin) in [
-                ("triangles", origins.triangles),
-                ("vertices", origins.vertices),
-            ] {
-                path.push_field(name).map_err(io::Error::other)?;
-                fields
-                    .insert(path.clone(), origin)
-                    .map_err(io::Error::other)?;
-                path.pop();
-            }
-            path.pop();
-        }
-        let materials = observed.materials;
-        path.pop();
-        path.push_field("material_ids").map_err(io::Error::other)?;
-        for (index, material) in material_ids.iter().enumerate() {
-            path.push_index(index).map_err(io::Error::other)?;
-            let uses = materials.get(material).map_or(&[][..], Vec::as_slice);
-            fields
-                .insert(path.clone(), self.uses.origin(uses, false))
-                .map_err(io::Error::other)?;
-            path.pop();
-        }
-        fields
-            .insert(path, material_ids_origin(self.uses, materials))
-            .map_err(io::Error::other)
-    }
-
     fn observe(&self, observation: MeshObservation<'_>) -> io::Result<OverviewUses> {
         observation.check_cancelled()?;
         let mut materials = BTreeMap::new();
+        let mut generated_material = false;
         let mut lod_counts = Vec::with_capacity(self.source.model().lods.len());
         for lod in &self.source.model().lods {
             let counts = self.lod_words(lod, &mut materials, observation)?;
+            generated_material |= counts.generated_material;
             lod_counts.push(ModelLodCountOrigins {
                 vertices: self.uses.origin(&counts.vertices, false),
                 triangles: self.uses.origin(&counts.triangles, false),
             });
         }
         observation.check_cancelled()?;
-        if observation.includes_material(0)
+        if generated_material
+            && observation.includes_material(0)
             && let Some(selector) = self.generated_material_selector()?
         {
             materials.entry(0).or_default().push(selector);
@@ -158,24 +121,30 @@ impl<'a> ModelOverviewMeshOrigins<'a> {
                 if let Some(scope) =
                     ModelGeometryScope::capture(self.uses, self.source, ModelFile::Model)?
                 {
-                    counts.append_crch(&scope, physics)?;
+                    counts.append_crch(&scope, physics, observation.triangles)?;
+                    counts.generated_material |=
+                        mesh.submeshes.iter().any(|row| row.material_id == 0);
                 }
                 continue;
             }
             let Some(chunk) = source_chunk(self.source, mesh) else {
                 continue;
             };
-            let words = MeshWords::capture(mesh, chunk, observation)?;
             let Some(scope) = ModelGeometryScope::capture(self.uses, self.source, chunk.file)?
             else {
                 continue;
             };
-            if covers_mesh_indices(mesh, words.observed_counts) {
+            let words = MeshWords::capture(mesh, chunk, observation)?;
+            words.vertices.append(&mut counts.vertices, &scope, chunk)?;
+            if observation.triangles == TriangleOrigins::Observe
+                && covers_mesh_indices(mesh, words.observed_counts)
+            {
                 append_uses(
                     &mut counts.triangles,
                     &scope,
                     chunk,
                     "indexCount",
+                    SourceUseRole::Conversion,
                     words.counts,
                 )?;
             }
@@ -185,6 +154,7 @@ impl<'a> ModelOverviewMeshOrigins<'a> {
                     &scope,
                     chunk,
                     "materialId",
+                    SourceUseRole::Conversion,
                     runs,
                 )?;
             }
@@ -193,14 +163,6 @@ impl<'a> ModelOverviewMeshOrigins<'a> {
     }
 
     fn generated_material_selector(&self) -> io::Result<Option<SourceUse>> {
-        let model = self.source.model();
-        let crch = model.chunks.iter().any(|chunk| {
-            chunk.file == ModelFile::Model && chunk.chunk_type.container() == Container::CrCh
-        });
-        let has_geometry = model.lods.iter().any(|lod| !lod.meshes.is_empty());
-        if !crch || !has_geometry {
-            return Ok(None);
-        }
         let Some(scope) = ModelGeometryScope::capture(self.uses, self.source, ModelFile::Model)?
         else {
             return Ok(None);
@@ -223,10 +185,17 @@ fn material_ids_origin(uses: &SourceUses, materials: BTreeMap<u16, Vec<SourceUse
     uses.origin(&combined, false)
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TriangleOrigins {
+    Observe,
+    Omit,
+}
+
+#[derive(Clone, Copy)]
 struct MeshObservation<'a> {
     material_ids: Option<&'a [u16]>,
     cancel: Option<&'a CancelToken>,
+    triangles: TriangleOrigins,
 }
 
 impl MeshObservation<'_> {
@@ -246,6 +215,7 @@ impl MeshObservation<'_> {
 struct LodCountUses {
     triangles: Vec<SourceUse>,
     vertices: Vec<SourceUse>,
+    generated_material: bool,
 }
 
 impl LodCountUses {
@@ -253,18 +223,21 @@ impl LodCountUses {
         &mut self,
         scope: &ModelGeometryScope,
         source: CrchMeshSource,
+        triangles: TriangleOrigins,
     ) -> io::Result<()> {
         let primitive = scope.word(
             source.primitive_range(),
             "primitive",
             SourceUseRole::Selector,
         )?;
-        self.triangles.push(primitive.clone());
-        self.triangles.push(scope.word(
-            source.triangle_count_range(),
-            "triangleCount",
-            SourceUseRole::Conversion,
-        )?);
+        if triangles == TriangleOrigins::Observe {
+            self.triangles.push(primitive.clone());
+            self.triangles.push(scope.word(
+                source.triangle_count_range(),
+                "triangleCount",
+                SourceUseRole::Conversion,
+            )?);
+        }
         self.vertices.push(primitive);
         self.vertices.push(scope.word(
             source.vertex_count_range(),
@@ -279,6 +252,7 @@ impl LodCountUses {
 struct MeshWords {
     observed_counts: usize,
     counts: Vec<WordRun>,
+    vertices: vertex::IvoVertexInputs,
     materials: BTreeMap<u16, Vec<WordRun>>,
 }
 
@@ -296,7 +270,12 @@ impl MeshWords {
             };
             let row = original.range();
             let stride = row.end - row.start;
-            if let Some(count) = original_count(Some(original), submesh.index_count) {
+            if let Some(source) = mesh.source_submesh_indices(index, chunk) {
+                words.vertices.record(original, source, stride);
+            }
+            if observation.triangles == TriangleOrigins::Observe
+                && let Some(count) = original_count(Some(original), submesh.index_count)
+            {
                 words.observed_counts += 1;
                 WordRun::push(&mut words.counts, count, stride);
             }
@@ -345,6 +324,7 @@ fn append_uses(
     scope: &ModelGeometryScope,
     chunk: &ModelChunk,
     field: &str,
+    role: SourceUseRole,
     runs: Vec<WordRun>,
 ) -> io::Result<()> {
     for run in runs {
@@ -362,7 +342,7 @@ fn append_uses(
                     ],
                     field: field.into(),
                 },
-                SourceUseRole::Conversion,
+                role,
             )
             .map_err(io::Error::other)?;
         target.push(source_use);

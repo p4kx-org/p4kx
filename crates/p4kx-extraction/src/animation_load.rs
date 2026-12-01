@@ -3,7 +3,7 @@
 
 use p4kx_model::{
     Animation, AnimationDatabaseSelection, AnimationError, AnimationHeader, Dba, DbaHeaders,
-    PositionedAnimation, SkippedAnimation, UnreadClipCoordinates,
+    PositionedAnimation, PositionedAnimationHeader, SkippedAnimation, UnreadClipCoordinates,
 };
 
 use crate::{ChunkSource, ConversionError, PositionedUnreadAnimation, UnreadAnimation};
@@ -99,6 +99,29 @@ impl Described for AnimationHeader {
     }
 }
 
+pub(crate) struct ListedClip {
+    pub(crate) header: PositionedAnimationHeader,
+    pub(crate) decoded: bool,
+}
+
+impl Described for ListedClip {
+    fn name(&self) -> &str {
+        &self.header.header().name
+    }
+
+    fn path(&self) -> &str {
+        &self.header.header().path
+    }
+
+    fn additive(&self) -> bool {
+        self.header.header().additive
+    }
+
+    fn additive_coordinates(&self) -> Option<UnreadClipCoordinates> {
+        self.header.additive_rejection()
+    }
+}
+
 fn skipped(
     label: &str,
     skipped: Vec<SkippedAnimation>,
@@ -168,15 +191,24 @@ pub(crate) fn load_unread_clips(
     load_positioned(source, label, kind, PositionedClipSelection::Additive)
 }
 
+pub(crate) fn load_clip_positions(
+    source: &ChunkSource,
+    label: &str,
+    kind: Kind,
+) -> Result<Loaded<PositionedAnimation>, ConversionError> {
+    load_positioned(source, label, kind, PositionedClipSelection::Metadata)
+}
+
 #[derive(Clone, Copy)]
 enum PositionedClipSelection {
     All,
     Additive,
+    Metadata,
 }
 
 impl PositionedClipSelection {
     fn needs(self, clip: &PositionedAnimation) -> bool {
-        matches!(self, Self::All) || clip.animation().additive()
+        !matches!(self, Self::Additive) || clip.animation().additive()
     }
 }
 
@@ -191,7 +223,9 @@ fn load_positioned(
         Kind::Caf => {
             let read = match selection {
                 PositionedClipSelection::All => Animation::read_caf_with_positions,
-                PositionedClipSelection::Additive => Animation::read_caf_with_clip_positions,
+                PositionedClipSelection::Additive | PositionedClipSelection::Metadata => {
+                    Animation::read_caf_with_clip_positions
+                }
             };
             let clip = read(name, source.file()).map_err(failed(label))?;
             let animations = if selection.needs(&clip) {
@@ -204,7 +238,9 @@ fn load_positioned(
         Kind::Dba => {
             let read = match selection {
                 PositionedClipSelection::All => Dba::read_with_positions,
-                PositionedClipSelection::Additive => Dba::read_with_clip_positions,
+                PositionedClipSelection::Additive | PositionedClipSelection::Metadata => {
+                    Dba::read_with_clip_positions
+                }
             };
             let mut dba = read(name, source.file()).map_err(failed(label))?;
             if matches!(selection, PositionedClipSelection::Additive) {
@@ -260,6 +296,55 @@ pub(crate) fn load_listed(
             .collect(),
         loaded.unread,
     ))
+}
+
+pub(crate) fn load_listed_with_positions(
+    source: &ChunkSource,
+    label: &str,
+    kind: Kind,
+    explicit: bool,
+) -> Result<Loaded<ListedClip>, ConversionError> {
+    if explicit {
+        let read = load_clip_positions(source, label, kind)?;
+        return Ok(Loaded::new(
+            read.animations
+                .iter()
+                .map(|row| ListedClip {
+                    header: PositionedAnimationHeader::of_animation(row),
+                    decoded: true,
+                })
+                .collect(),
+            read.unread,
+        ));
+    }
+    let name = file_name(label);
+    match kind {
+        Kind::Caf => {
+            let clip = AnimationHeader::read_caf_with_positions(name, source.file())
+                .map_err(failed(label))?;
+            Ok(Loaded::new(
+                vec![ListedClip {
+                    header: clip,
+                    decoded: false,
+                }],
+                Vec::new(),
+            ))
+        }
+        Kind::Dba => {
+            let dba =
+                DbaHeaders::read_with_positions(name, source.file()).map_err(failed(label))?;
+            Ok(Loaded::new(
+                dba.animations
+                    .into_iter()
+                    .map(|header| ListedClip {
+                        header,
+                        decoded: false,
+                    })
+                    .collect(),
+                skipped(label, dba.skipped, dba.skipped_coordinates),
+            ))
+        }
+    }
 }
 
 #[cfg(test)]

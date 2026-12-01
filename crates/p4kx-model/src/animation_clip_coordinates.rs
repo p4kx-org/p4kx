@@ -49,6 +49,7 @@ impl AnimationChunkCoordinates {
 pub(crate) struct ClipChunks {
     pub(crate) metadata: AnimationChunkCoordinates,
     pub(crate) data: AnimationChunkCoordinates,
+    pub(crate) database_count: Option<Range<u64>>,
 }
 
 /// The original file coordinates of the latest decoded frame of a clip.
@@ -149,6 +150,12 @@ impl AnimationClipCoordinates {
     #[must_use]
     pub fn database_path(&self) -> Option<Range<u64>> {
         self.name.clone()
+    }
+
+    /// Returns the authored clip-count word of the enclosing database.
+    #[must_use]
+    pub fn database_count(&self) -> Option<Range<u64>> {
+        self.chunks.database_count.clone()
     }
 
     /// Returns the controller block header and authored descriptor tables.

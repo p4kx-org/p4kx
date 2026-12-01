@@ -17,6 +17,9 @@ use crate::{
 #[path = "model_node_origin_fields.rs"]
 mod fields;
 
+#[path = "model_node_material_indices.rs"]
+mod material_indices;
+
 /// Writes the original node selection and row evidence into a caller's inventory.
 pub struct ModelNodeOrigins<'a> {
     entry: NodeEntryOrigins<'a>,

@@ -10,7 +10,9 @@ use p4kx_model::{
     PositionedAnimation,
 };
 
-use crate::animation_load::{Loaded, kind, load_unread_clips, load_with_positions};
+use crate::animation_load::{
+    Loaded, kind, load_clip_positions, load_unread_clips, load_with_positions,
+};
 use crate::animation_select::{self, Gathered, ReadEvidence};
 use crate::animation_set::{MAX_ANIMATION_FILE_LEN, Source, folder_entries, source_of};
 use crate::{AnimationChoice, AnimationSet, CancelToken, ChunkSource, ConversionError, PathIndex};
@@ -21,8 +23,13 @@ mod read;
 #[path = "positioned_unread_animation.rs"]
 mod positioned_unread_animation;
 
+#[path = "animation_model_summary.rs"]
+mod summary;
+
 pub use positioned_unread_animation::PositionedUnreadAnimation;
+pub(crate) use positioned_unread_animation::UnreadClipEvidence;
 pub use read::{ArchiveAnimationRead, ArchiveClipEvidence};
+pub use summary::ArchiveModelAnimationSummary;
 
 /// The selected decoded clip and the physical Archive Entry that supplied it.
 #[derive(Debug)]
@@ -47,7 +54,7 @@ impl ArchivePositionedAnimation {
         let gathered = animation_select::read(
             sources,
             &choice,
-            |label| open_entry(index, label, None),
+            |label| open_entry(index, label, None, None),
             |source, label, kind, _| load_with_positions(source, label, kind),
         )?;
         Ok(Self::gathered(gathered).find(|clip| !clip.animation().animation().additive))
@@ -100,12 +107,7 @@ impl ArchiveModelAnimations {
     pub fn read(index: &PathIndex<'_>, model_entry: &str) -> Result<Self, ConversionError> {
         let mut admissions = Vec::new();
         let gathered = read_model(index, model_entry, ReadEvidence::Off, |origin, loaded| {
-            let authored_empty = loaded.database.is_some()
-                && loaded.animations.is_empty()
-                && loaded.unread.is_empty();
-            if authored_empty || !loaded.animations.is_empty() {
-                admissions.push(ArchiveAnimationAdmission::of(origin, loaded));
-            }
+            admissions.extend(ArchiveAnimationAdmission::retained(origin, loaded));
         })?;
         Ok(Self {
             clips: ArchivePositionedAnimation::gathered(gathered).collect(),
@@ -151,9 +153,10 @@ fn read_model(
     animation_select::read_observing(
         sources,
         &AnimationChoice::All,
-        |label| open_entry(index, label, None),
+        |label, failed| open_entry(index, label, None, Some(failed)),
         |source, label, kind, _| match evidence {
             ReadEvidence::UnreadClips => load_unread_clips(source, label, kind),
+            ReadEvidence::Counts => load_clip_positions(source, label, kind),
             ReadEvidence::Off | ReadEvidence::MatchedSpecs | ReadEvidence::SelectedAndUnread => {
                 load_with_positions(source, label, kind)
             }
@@ -182,6 +185,15 @@ pub struct ArchiveAnimationAdmission {
 }
 
 impl ArchiveAnimationAdmission {
+    fn retained(
+        origin: Option<&EntryOrigin>,
+        loaded: &Loaded<PositionedAnimation>,
+    ) -> Option<Self> {
+        let authored_empty =
+            loaded.database.is_some() && loaded.animations.is_empty() && loaded.unread.is_empty();
+        (authored_empty || !loaded.animations.is_empty()).then(|| Self::of(origin, loaded))
+    }
+
     fn of(origin: Option<&EntryOrigin>, loaded: &Loaded<PositionedAnimation>) -> Self {
         let database = loaded.database.as_ref();
         let first_clip = loaded
@@ -264,11 +276,12 @@ pub(crate) fn open_entry(
     index: &PathIndex<'_>,
     label: &str,
     cancel: Option<&CancelToken>,
+    failed_origin: Option<&mut Option<EntryOrigin>>,
 ) -> Result<ChunkSource, ConversionError> {
     if cancel.is_some_and(CancelToken::is_cancelled) {
         return Err(ConversionError::Cancelled);
     }
-    ChunkSource::from_index_limited(index, label, MAX_ANIMATION_FILE_LEN)
+    ChunkSource::from_index_retaining_failure(index, label, MAX_ANIMATION_FILE_LEN, failed_origin)
 }
 
 impl From<Gathered<Animation>> for AnimationSet {

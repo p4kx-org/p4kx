@@ -2984,6 +2984,17 @@ every retained submesh range. The LOD's `triangles` retains those words across i
 These origins remain incomplete because the fields also depend on geometry and submesh
 selection. An unbound or empty mesh adds no observed count words.
 
+The LOD's `vertices` counts the vertices actually retained by the decoder. IVO
+geometry uses the selected index-stream header, consumed index ranges, physical
+submesh range and page-base words, and node words when they determine the vertex
+partition. The original source-vertex count alone cannot describe this total.
+CrCh physics geometry uses the selected primitive and its stored vertex-count word.
+The `material_ids` collection and its members use the original material words from
+retained submeshes in the selected geometry files. CrCh physics selects a generated
+material ID through its original layout signature. These summary origins retain
+known inputs with incomplete coverage of geometry selection. A loose model has
+unknown original Archive origin.
+
 A selected model checked on LIVE 13220821 and PTU 13260598 had six LODs and 651
 submeshes on each Build. Every material ID and index count had a complete,
 resolvable source-use reference in both outputs. Every rebuilt start index
@@ -3007,6 +3018,13 @@ where stored. Node field origins use the selected primary model Entry for origin
 parent operands, transform and scale words, geometry type and property occurrences. Defaulted
 values identify their original selector evidence. A generated root name can use the model Entry
 path. Loose nodes have incomplete Archive origins.
+
+For `node_material_indices`, the CLI keeps the original table order and duplicate
+occurrences. `/node_material_indices` identifies the selected layout and its
+material index table. Each `/node_material_indices/{index}` also points to its
+own original two-byte word. An observed layout that produces an empty list
+supplies the selector for that result. A standalone file has unknown Archive
+origin.
 
 The `/bones` origin records the primary skeleton selection, including the inspected chunk
 header, chunk-type selectors and original bone count where available. A bone row retains
@@ -3053,6 +3071,24 @@ without decoding a key (ADR-0157): one whose key format the reader refuses is li
 so such an animation in them is unread, as before. The `reason` of an unreadable file starts
 with the Entry path or file, then the cause, e.g. `Data\x\a.caf: the CafData chunk is corrupt`;
 the cause no longer repeats the file name.
+
+`fieldOrigins` addresses `/animations/{index}` and `/unread_animations/{index}`.
+The archived Entry supplies `source` and the file-derived name of a CAF Entry.
+A DBA clip name and path use the selected path entry from
+that database. Timing and the additive flag identify original metadata words.
+`tracks` and `keys` use the controller count and key declarations in the selected
+block. `bound_tracks` includes the skeleton controller IDs when the match uses
+them. A skipped database row can retain its original path and additive selector.
+Incomplete sets preserve the known inputs when block selection or the failure
+lacks exact coordinates. A standalone file has unknown original archive origin.
+
+MCP `get_model_info` uses the decoded `animations` and `unread_animations`
+counts under `structuredContent.counts`. Its `fieldOrigins` references the
+observed clip and directory selection. When a rejected clip was identified
+by its authored additive flag, that word contributes to the unread count.
+An undecodable Entry can supply its directory path. Both count origins stay
+incomplete where admission depends on information the reader has not observed.
+
 `chunks` lists every chunk of actually read model and geometry files. `file` is `model`,
 `geometry`, `lod<n>-geometry` or `lod<n>-model`; the last role identifies a level-specific model
 file read for its skeleton.

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::ops::Range;
+
 use crate::CorruptChunk;
 use crate::streams::{element, u16_at, u32_at};
 
@@ -23,6 +25,11 @@ impl IndexStream<'_> {
 
     pub(crate) const fn word_start(&self, index: u32) -> u64 {
         self.start + index as u64 * self.width() as u64
+    }
+
+    pub(crate) fn header_range(&self) -> Option<Range<u64>> {
+        let start = self.start.checked_sub(size_of::<[u32; 2]>() as u64)?;
+        Some(start..self.start)
     }
 
     pub(crate) const fn width(&self) -> u32 {

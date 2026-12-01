@@ -46,7 +46,7 @@ impl ArchiveAnimationRead {
         animation_select::read_observing(
             sources,
             choice,
-            |label| open_entry(index, label, None),
+            |label, failed| open_entry(index, label, None, Some(failed)),
             |file, label, kind, _| load_with_positions(file, label, kind),
             ReadEvidence::SelectedAndUnread,
             |_, _| {},

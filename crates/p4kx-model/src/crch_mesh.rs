@@ -213,6 +213,8 @@ fn bare_mesh(
         origin: None,
         crch_physics: Some(source),
         index_width: None,
+        index_stream_header: None,
+        grouped_by_node: false,
         original_vertex_order_changed: false,
         node,
         source: (0..u32::try_from(positions.len()).unwrap_or(u32::MAX)).collect(),

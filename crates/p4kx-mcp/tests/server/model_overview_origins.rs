@@ -14,6 +14,9 @@ const LOD: &str = "Data/overview_lod1.cgfm";
 const ROW_STRIDE: u64 = 48;
 const INDEX_COUNT: u32 = 3;
 
+#[path = "model_overview_animation_origins.rs"]
+mod animation_counts;
+
 #[test]
 fn model_overview_tracks_each_original_entry_and_exact_field_paths() -> TestResult {
     for encrypt_base in [false, true] {

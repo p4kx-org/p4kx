@@ -10,20 +10,23 @@ use p4kx_foundation::ByteReader;
 use crate::animation_clip_coordinates::ClipChunks;
 use crate::animation_read::{
     AnimationChunk, Block, MAX_ANIMATION_KEYS, MAX_DATABASE_KEYS, PositionCapture, RECORD_LEN,
-    build, check_budget, chunk_bytes, corrupt, declared_keys, listed_tracks, read_block,
-    read_record, stem,
+    build, check_budget, chunk_bytes, corrupt, declared_keys, read_block, read_record, stem,
 };
 use crate::reader::to_usize;
 use crate::{
     Animation, AnimationClipCoordinates, AnimationDatabaseSelection, AnimationError,
-    AnimationHeader, CorruptAnimation, DbaHeaderDeclarations, PositionedAnimation, PositionedDba,
+    CorruptAnimation, DbaHeaderDeclarations, PositionedAnimation, PositionedDba,
     UnreadClipCoordinates,
 };
 
 #[path = "animation_dba_decode.rs"]
 mod decode;
 
+#[path = "animation_dba_headers.rs"]
+mod headers;
+
 use decode::{DecodedClip, decode_clips};
+pub use headers::{DbaHeaders, PositionedDbaHeaders};
 
 pub(crate) const DBA_DATA_VERSION: u32 = 0x900;
 pub(crate) const DBA_METADATA_VERSION: u32 = 0x902;
@@ -51,31 +54,6 @@ pub struct Dba {
     pub animations: Vec<Animation>,
     /// The animations that could not be read.
     pub skipped: Vec<SkippedAnimation>,
-}
-
-/// The headers of the animations of a `.dba` animation database.
-#[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
-pub struct DbaHeaders {
-    /// The animations whose headers were read, in the database's order.
-    pub animations: Vec<AnimationHeader>,
-    /// The animations whose record or block header is unusable.
-    pub skipped: Vec<SkippedAnimation>,
-}
-
-impl DbaHeaders {
-    /// Reads the headers of the animations of the `.dba` file `file` named `file_name` without
-    /// decoding a key; see [`Dba::read`] for the layout and the errors.
-    ///
-    /// # Errors
-    ///
-    /// As [`Dba::read`], except for errors in the keys themselves.
-    pub fn read<B: AsRef<[u8]>>(
-        file_name: &str,
-        file: &ChunkFile<B>,
-    ) -> Result<Self, AnimationError> {
-        read_header_projection(file_name, file, read_headers)
-    }
 }
 
 impl Dba {
@@ -281,41 +259,6 @@ pub(crate) fn read_declarations(
         read_record(record).map_err(|source| ("DbaMetadata", source))?;
     }
     Ok(layout.declarations)
-}
-
-fn read_headers(metadata: &[u8], data: &[u8]) -> Result<DbaHeaders, ChunkFailure> {
-    let Layout {
-        records,
-        paths,
-        blocks,
-        ..
-    } = layout(metadata, data, Some(MAX_DATABASE_KEYS))?;
-    let mut headers = DbaHeaders {
-        animations: Vec::with_capacity(blocks.len()),
-        skipped: Vec::new(),
-    };
-    for ((DatabasePath { name: path, .. }, block), record) in paths
-        .into_iter()
-        .zip(&blocks)
-        .zip(records.as_chunks::<RECORD_LEN>().0)
-    {
-        let name = stem(&path).to_owned();
-        let read = read_record(record).and_then(|record| {
-            check_budget(declared_keys(data, block)?, MAX_ANIMATION_KEYS)?;
-            let (ids, keys) = listed_tracks(data, block)?;
-            let mut header = AnimationHeader::of(name.clone(), path.clone(), record);
-            header.controller_ids = ids;
-            header.keys = keys;
-            Ok(header)
-        });
-        match read {
-            Ok(header) => headers.animations.push(header),
-            Err(reason) => headers
-                .skipped
-                .push(SkippedAnimation { name, path, reason }),
-        }
-    }
-    Ok(headers)
 }
 
 fn layout<'a>(

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::ops::Range;
+
 use p4kx_chunks::ivo;
 
 use crate::{MeshSubmeshSource, ModelChunk, ModelFile};
@@ -61,21 +63,33 @@ pub struct MeshVertexOrigin {
 impl MeshVertexOrigin {
     /// Returns the original index word's half-open range within the mesh chunk.
     #[must_use]
-    pub const fn index_range(self) -> std::ops::Range<u64> {
+    pub const fn index_range(self) -> Range<u64> {
         self.index_start..self.index_start + self.index_width as u64
     }
 
     /// Returns the original first-index and index-count words within the mesh chunk.
     #[must_use]
-    pub const fn index_selection_range(self) -> std::ops::Range<u64> {
+    pub const fn index_selection_range(self) -> Range<u64> {
         self.submesh_start + 4..self.submesh_start + 12
     }
 
     /// Returns the original page-base word within the mesh chunk.
     #[must_use]
-    pub const fn page_base_range(self) -> std::ops::Range<u64> {
+    pub const fn page_base_range(self) -> Range<u64> {
         self.submesh_start + 16..self.submesh_start + 20
     }
+}
+
+/// Original index traversal inputs that determine which vertices a submesh retains.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct MeshSubmeshIndexSource {
+    /// The chosen stream's tag and stride words in the decoded file.
+    pub header: Range<u64>,
+    /// All original index words consumed by the submesh, including repeats.
+    pub words: Range<u64>,
+    /// The node word when the decoder used it to partition vertices.
+    pub node: Option<Range<u64>>,
 }
 
 impl crate::Mesh {
@@ -89,6 +103,38 @@ impl crate::Mesh {
             && chunk.layout.version == 0x900
             && row.range().end <= chunk.layout.size)
             .then(|| row.with_base(chunk.layout.offset))
+    }
+
+    /// Returns the admitted original index stream and grouping operands of one IVO submesh.
+    #[must_use]
+    pub fn source_submesh_indices(
+        &self,
+        ordinal: usize,
+        chunk: &ModelChunk,
+    ) -> Option<MeshSubmeshIndexSource> {
+        if !self.has_vertex_origin_order() {
+            return None;
+        }
+        let submesh = self.submeshes.get(ordinal)?;
+        let original = self.source_submesh(ordinal, chunk)?;
+        if usize::try_from(original.index_count()).ok()? != submesh.index_count
+            || self.submesh_indices(submesh).is_none()
+        {
+            return None;
+        }
+        let start = submesh.origin?.index_start;
+        let width = u64::from(self.index_width?);
+        let end = start.checked_add(u64::from(original.index_count()).checked_mul(width)?)?;
+        let header = self.index_stream_header.as_ref()?;
+        if header.end > start || end > chunk.layout.size {
+            return None;
+        }
+        let base = chunk.layout.offset;
+        Some(MeshSubmeshIndexSource {
+            header: base.checked_add(header.start)?..base.checked_add(header.end)?,
+            words: base.checked_add(start)?..base.checked_add(end)?,
+            node: self.grouped_by_node.then(|| original.node_range()),
+        })
     }
 
     /// Returns whether the decoded ordering retains its original first-use index coordinates.

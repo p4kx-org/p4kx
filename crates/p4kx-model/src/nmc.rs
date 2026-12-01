@@ -76,7 +76,7 @@ fn read_nodes(data: &[u8], mut sources: Option<NodeMeshSources<'_>>) -> Result<N
         .map(|&pair| u16::from_le_bytes(pair))
         .collect();
     if let Some(sources) = sources.as_mut() {
-        sources.start(layout.names_range(), layout.properties_range());
+        sources.start(&layout);
     }
     let nodes = read_rows(layout.records, layout.names, layout.properties, sources)?;
     let parents: Vec<Option<usize>> = nodes.iter().map(|node| node.parent).collect();
@@ -208,10 +208,17 @@ impl<'a> NodeMeshSources<'a> {
         }
     }
 
-    const fn start(&mut self, names: Range<u64>, properties: Range<u64>) {
+    const fn start(&mut self, layout: &NmcLayout<'_>) {
         self.records = self.base + HEADER_BYTES as u64;
+        let names = layout.names_range();
         self.names = self.base + names.start..self.base + names.end;
+        let properties = layout.properties_range();
         self.properties = self.base + properties.start..self.base + properties.end;
+        if !layout.records.is_empty() {
+            let material = layout.material_range();
+            self.nodes
+                .set_material_indices(self.base + material.start..self.base + material.end);
+        }
     }
 
     fn record(

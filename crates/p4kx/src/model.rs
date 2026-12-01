@@ -52,13 +52,13 @@ pub(crate) fn disk_animations(
 /// Opens the model `source` names and lists its animations from their headers.
 fn open_listing(
     source: &ModelFileSource,
-    with_material_receipt: bool,
+    with_origins: bool,
 ) -> Result<(ModelSource, AnimationListing)> {
     if let Some(entry) = &source.entry {
         let archive = crate::key::open(&source.path)?;
         let index = PathIndex::new(&archive);
         let verdicts = TextureVerdicts::new();
-        let model = if with_material_receipt {
+        let model = if with_origins {
             ModelSource::from_index_with_listing_origins(&index, entry, &verdicts)?
         } else {
             ModelSource::from_index_reading(
@@ -70,10 +70,14 @@ fn open_listing(
                 &verdicts,
             )?
         };
-        let listing = AnimationListing::from_archive(&index, entry, &source.animation_sources)?;
+        let listing = if with_origins {
+            AnimationListing::from_archive_with_origins(&index, entry, &source.animation_sources)?
+        } else {
+            AnimationListing::from_archive(&index, entry, &source.animation_sources)?
+        };
         return Ok((model, listing));
     }
-    let model = if with_material_receipt {
+    let model = if with_origins {
         ModelSource::from_file_with_material_receipt(&source.path)?
     } else {
         ModelSource::from_file_reading(&source.path, LodSelection::All, MaterialReading::Plain)?

@@ -5,8 +5,16 @@ use std::io;
 
 use serde::Serialize;
 
-use super::{ModelBoneOrigins, ModelNodeOrigins, chunk_origins, submesh_origins};
-use crate::{FieldOrigin, FieldOrigins, FieldPath, ModelSource, SourceInventory, SourceUses};
+use super::{
+    ModelBoneOrigins, ModelNodeOrigins, ModelOverviewMeshOrigins, chunk_origins, submesh_origins,
+};
+use crate::{
+    AnimationListing, FieldOrigin, FieldOrigins, FieldPath, ModelSource, SourceInventory,
+    SourceUses,
+};
+
+#[path = "model_animation_listing_origins.rs"]
+mod animation_listing_origins;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -16,7 +24,11 @@ pub(super) struct ModelFieldOrigins {
 }
 
 impl ModelFieldOrigins {
-    pub(super) fn capture(source: &ModelSource) -> io::Result<Self> {
+    pub(super) fn capture(
+        source: &ModelSource,
+        material_ids: &[u16],
+        listing: &AnimationListing,
+    ) -> io::Result<Self> {
         let model = source.model();
         let uses = SourceUses::with_compact_use_refs();
         let mut fields = FieldOrigins::new();
@@ -37,6 +49,8 @@ impl ModelFieldOrigins {
             }
             submesh_origins::write_triangle_origin(&lod_path, &uses, &mut fields, &triangle_uses)?;
         }
+        ModelOverviewMeshOrigins::new(source, &uses)
+            .write_vertices_and_material_ids(material_ids, &mut fields)?;
         for index in 0..model.chunks.len() {
             let path = FieldPath::parse(&format!("/chunks/{index}")).map_err(io::Error::other)?;
             chunk_origins::write_chunk_origins(source, index, &path, &uses, &mut fields)?;
@@ -49,6 +63,7 @@ impl ModelFieldOrigins {
             nodes.collection_origin(),
             |fields, path, index| nodes.write_node(fields, path, index),
         )?;
+        nodes.write_material_indices(&mut fields, &model.material_indices)?;
         let bones = ModelBoneOrigins::capture(source, &uses)?;
         write_rows(
             &mut fields,
@@ -57,6 +72,7 @@ impl ModelFieldOrigins {
             bones.collection_origin(),
             |fields, path, index| bones.write_bone(fields, path, index),
         )?;
+        animation_listing_origins::write(listing, &bones, &uses, &mut fields)?;
         Ok(Self {
             field_origins: fields,
             provenance: uses.freeze().map_err(io::Error::other)?,

@@ -3,8 +3,7 @@
 
 //! Model report shapes and their original field positions.
 
-use std::borrow::Cow;
-use std::io;
+use std::{borrow::Cow, io};
 
 use p4kx_chunks::Chunk;
 use p4kx_model::{Bone, BoneTransform, ChunkUsage, Model, ModelChunk, ModelFile, Node};
@@ -12,8 +11,9 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::model_info_animations::{AnimationInfo, UnreadInfo};
-use crate::model_info_materials::receipt::MaterialFieldReceipt;
-use crate::model_info_materials::{DefaultMaterialInfo, LibraryInfo, MaterialInfo};
+use crate::model_info_materials::{
+    DefaultMaterialInfo, LibraryInfo, MaterialInfo, receipt::MaterialFieldReceipt,
+};
 use crate::{AnimationListing, AnimationSet, ModelSource};
 
 #[path = "animation_origin_sites.rs"]
@@ -30,7 +30,6 @@ mod glb_animation_origins;
 mod mesh_info;
 #[path = "model_node_origins.rs"]
 mod node_origins;
-
 #[path = "model_overview_mesh_origins.rs"]
 mod overview_mesh_origins;
 #[path = "model_submesh_origins.rs"]
@@ -110,7 +109,7 @@ impl<'a> ModelInfo<'a> {
         )
     }
 
-    /// Describes the model with original node, bone, mesh and chunk evidence.
+    /// Describes the model with original node, bone, mesh, chunk and animation evidence.
     ///
     /// # Errors
     /// Returns invalid evidence positions or an invalid source inventory.
@@ -119,7 +118,8 @@ impl<'a> ModelInfo<'a> {
         listing: &AnimationListing,
     ) -> io::Result<Self> {
         let mut info = Self::of_listing(source, listing);
-        info.field_origins = Some(ModelFieldOrigins::capture(source)?);
+        let origins = ModelFieldOrigins::capture(source, &info.material_ids, listing)?;
+        info.field_origins = Some(origins);
         Ok(info)
     }
 

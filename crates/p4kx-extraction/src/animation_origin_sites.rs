@@ -5,7 +5,9 @@
 
 use std::ops::Range;
 
-use p4kx_model::{AnimationChunkCoordinates, AnimationClipCoordinates, AnimationFrameChannel};
+use p4kx_model::{
+    AnimationChunkCoordinates, AnimationClipCoordinates, AnimationFrameChannel, ModelBoneSources,
+};
 
 use crate::{SourceEvidenceError, SourceLocation, SourceScope, SourceUse, SourceUseRole};
 
@@ -143,21 +145,7 @@ pub fn duration_sites(
     metadata: &AnimationChunkSites,
     data: &AnimationChunkSites,
 ) -> Result<AnimationDurationSites, SourceEvidenceError> {
-    let chunk = coords.metadata_chunk().ordinal();
-    let mut uses = metadata.selectors.clone();
-    for (field, bytes) in [
-        ("frames_per_second", coords.frame_rate()),
-        ("end_frame", coords.end_frame()),
-    ] {
-        uses.push(clip_site(
-            scope,
-            ordinal,
-            chunk,
-            field,
-            bytes,
-            SourceUseRole::Conversion,
-        )?);
-    }
+    let mut uses = authored_timing_sites(scope, ordinal, coords, metadata)?;
     let mut complete = metadata.complete;
     if let Some(last) = coords
         .last_frame()
@@ -194,6 +182,115 @@ pub fn duration_sites(
         complete &= data.complete;
     }
     Ok(AnimationDurationSites { uses, complete })
+}
+
+pub(super) fn authored_timing_sites(
+    scope: &SourceScope,
+    ordinal: usize,
+    coords: &AnimationClipCoordinates,
+    metadata: &AnimationChunkSites,
+) -> Result<Vec<SourceUse>, SourceEvidenceError> {
+    let chunk = coords.metadata_chunk().ordinal();
+    let mut uses = metadata.selectors.clone();
+    for (field, bytes) in [
+        ("frames_per_second", coords.frame_rate()),
+        ("end_frame", coords.end_frame()),
+    ] {
+        uses.push(clip_site(
+            scope,
+            ordinal,
+            chunk,
+            field,
+            bytes,
+            SourceUseRole::Conversion,
+        )?);
+    }
+    Ok(uses)
+}
+
+/// Observes original block and descriptor selectors used by animation counts.
+///
+/// # Errors
+/// Returns an error if an original position cannot be represented.
+pub fn controller_count_sites(
+    scope: &SourceScope,
+    ordinal: usize,
+    coords: &AnimationClipCoordinates,
+    selection: &AnimationChunkSites,
+) -> Result<Vec<SourceUse>, SourceEvidenceError> {
+    let chunk = coords.data_chunk().ordinal();
+    let block = coords.controller_block();
+    let ids = coords.controller_ids();
+    let mut uses = selection.selectors.clone();
+    uses.push(clip_site(
+        scope,
+        ordinal,
+        chunk,
+        "controllerBlockHeader",
+        block.start..ids.start,
+        SourceUseRole::Selector,
+    )?);
+    let descriptors = ids.end..block.end;
+    if !descriptors.is_empty() {
+        uses.push(clip_site(
+            scope,
+            ordinal,
+            chunk,
+            "controllerDescriptors",
+            descriptors,
+            SourceUseRole::Conversion,
+        )?);
+    }
+    Ok(uses)
+}
+
+/// Observes the strided controller ID words if all selected bones have physical positions.
+///
+/// # Errors
+/// Returns an error if the original descriptor cannot be represented.
+pub fn skeleton_controller_ids_site(
+    scope: &SourceScope,
+    skeleton: &ModelBoneSources,
+    count: usize,
+) -> Result<Option<SourceUse>, SourceEvidenceError> {
+    controller_words(skeleton, count)
+        .map(|words| {
+            site(
+                scope,
+                "cryEngineSkeleton",
+                "controllerIds",
+                words,
+                SourceUseRole::Conversion,
+            )
+        })
+        .transpose()
+}
+
+fn controller_words(skeleton: &ModelBoneSources, count: usize) -> Option<Vec<u64>> {
+    let first = skeleton.bone(0)?.controller_id();
+    let stride = if count == 1 {
+        first.end - first.start
+    } else {
+        skeleton
+            .bone(1)?
+            .controller_id()
+            .start
+            .checked_sub(first.start)?
+    };
+    for ordinal in 0..count {
+        let shift = stride.checked_mul(ordinal as u64)?;
+        let range = skeleton.bone(ordinal)?.controller_id();
+        if range != (first.start.checked_add(shift)?..first.end.checked_add(shift)?) {
+            return None;
+        }
+    }
+    Some(vec![
+        skeleton.chunk() as u64,
+        first.start,
+        first.end,
+        stride,
+        count as u64,
+    ])
 }
 
 fn site(

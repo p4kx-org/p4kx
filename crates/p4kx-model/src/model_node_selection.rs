@@ -53,6 +53,12 @@ impl ModelNodeMeshChunk {
         self.start + 4..self.start + 8
     }
 
+    /// Returns the index-list lengths used to select the material table.
+    #[must_use]
+    pub const fn material_layout(&self) -> Range<u64> {
+        self.start + 12..self.start + 20
+    }
+
     /// Returns the list and name extents used to locate the name table.
     #[must_use]
     pub const fn name_layout(&self) -> Range<u64> {

@@ -6,8 +6,8 @@ use p4kx_extraction::model_info::{
     self, ModelBoneOrigins, ModelNodeOrigins, ModelOverviewMeshOrigins,
 };
 use p4kx_extraction::{
-    FieldOrigin, FieldOrigins, FieldPath, ModelArchiveSource, ModelSource, SourceUseRole,
-    model_material_selector,
+    ArchiveModelAnimationSummary, FieldOrigin, FieldOrigins, FieldPath, ModelArchiveSource,
+    ModelSource, SourceUseRole, model_material_selector,
 };
 use serde_json::Value;
 
@@ -15,10 +15,15 @@ use crate::content_origin::EntryPageSources;
 use crate::model_item_page::{self, EvidenceError};
 use crate::model_shapes::ModelItemOrigins;
 
+#[path = "model_overview_animation_origins.rs"]
+mod animations;
+
 pub(super) fn capture(
     source: &ModelSource,
     library: &Value,
     material_ids: &[u16],
+    animation_summary: &ArchiveModelAnimationSummary,
+    witness_only: bool,
 ) -> Result<ModelItemOrigins, EvidenceError> {
     let model = source.model();
     let primary = source
@@ -65,6 +70,7 @@ pub(super) fn capture(
         model_item_page::put(&mut fields, &library_path, "path", material)?;
     }
     write_library_children(&mut fields, &mut library_path, library, &unknown)?;
+    animations::write(animation_summary, &entry, &mut fields, witness_only)?;
     write_counts(source, &entry, &mut fields, &unknown)?;
     write_lod_shape(source, &mut fields, &unknown)?;
     ModelOverviewMeshOrigins::new(source, &entry.uses)
@@ -90,13 +96,7 @@ fn write_counts(
     let chunks =
         model_info::model_chunk_count_origin(source, &entry.uses).map_err(EvidenceError::Chunk)?;
     model_item_page::put(fields, &counts, "chunks", chunks)?;
-    for name in [
-        "materials",
-        "lods",
-        "meshes",
-        "animations",
-        "unread_animations",
-    ] {
+    for name in ["materials", "lods", "meshes"] {
         let mut field = counts.clone();
         field.push_field(name)?;
         if fields.get(&field).is_none() {

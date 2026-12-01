@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::model::{LodSelection, MaterialReading, PositionBox};
+use p4kx_extraction::model::{LodSelection, MaterialReading, Model, PositionBox};
 use p4kx_extraction::{
-    AnimationChoice, AnimationSet, ConversionError, LibraryInfo, ModelSource, TextureVerdicts,
+    ArchiveModelAnimationSummary, ConversionError, LibraryInfo, ModelSource, TextureVerdicts,
 };
 
 use crate::archives::Opened;
@@ -29,31 +29,22 @@ mod unread_animation_items;
 
 /// Returns the summary of the model Entry at `path`.
 pub(crate) fn overview(opened: &Opened, path: &str) -> Result<ModelOverview, ToolError> {
-    let (source, animations) = read(opened, path, ModelRead::Overview)?;
+    let source = read(opened, path, ModelRead::Overview)?;
+    let index = opened.index();
+    let animations = ArchiveModelAnimationSummary::read(&index, source.name())
+        .map_err(|error| converted(path, "a model with its animations", error))?;
     let model = source.model();
     let library = serde_json::to_value(LibraryInfo::of(model))?;
     let material_ids = model.material_ids();
-    let origins = overview_origins::capture(&source, &library, &material_ids)?;
-    let overview = ModelOverview {
+    let origins = overview_origins::capture(&source, &library, &material_ids, &animations, false)?;
+    let mut overview = ModelOverview {
         archive: opened.archive().path().display().to_string(),
         model: source.name().to_owned(),
         geometry: model.geometry.clone(),
         material_library: model.material_library.clone(),
         material_ids,
         library,
-        counts: ModelCounts {
-            materials: model
-                .materials
-                .library()
-                .map_or(0, |library| library.materials.len()),
-            nodes: model.nodes.len(),
-            lods: model.lods.len(),
-            meshes: model.lods.iter().map(|lod| lod.meshes.len()).sum(),
-            bones: model.bones.len(),
-            animations: animations.animations.len(),
-            unread_animations: animations.unread.len(),
-            chunks: model.chunks.len(),
-        },
+        counts: counts(model, &animations),
         lods: model
             .lods
             .iter()
@@ -66,6 +57,18 @@ pub(crate) fn overview(opened: &Opened, path: &str) -> Result<ModelOverview, Too
             .collect(),
         origins,
     };
+    if json_len(&overview) <= MAX_RESPONSE_LEN {
+        return Ok(overview);
+    }
+    if !animations.admissions.is_empty() || !animations.unread.is_empty() {
+        overview.origins = overview_origins::capture(
+            &source,
+            &overview.library,
+            &overview.material_ids,
+            &animations,
+            true,
+        )?;
+    }
     if json_len(&overview) > MAX_RESPONSE_LEN {
         return Err(ToolError::TooLargeItem {
             what: format!("summary of the model {}", overview.model),
@@ -76,6 +79,22 @@ pub(crate) fn overview(opened: &Opened, path: &str) -> Result<ModelOverview, Too
     Ok(overview)
 }
 
+fn counts(model: &Model, animations: &ArchiveModelAnimationSummary) -> ModelCounts {
+    ModelCounts {
+        materials: model
+            .materials
+            .library()
+            .map_or(0, |library| library.materials.len()),
+        nodes: model.nodes.len(),
+        lods: model.lods.len(),
+        meshes: model.lods.iter().map(|lod| lod.meshes.len()).sum(),
+        bones: model.bones.len(),
+        animations: animations.clips,
+        unread_animations: animations.unread.len(),
+        chunks: model.chunks.len(),
+    }
+}
+
 /// Returns one page of the section `section` of the model Entry at `path`; only that section is
 /// built, and the animations are read only for the two sections that list them.
 pub(crate) fn items(
@@ -84,7 +103,7 @@ pub(crate) fn items(
     section: Section,
     page: Page,
 ) -> Result<ModelItemsResult, ToolError> {
-    let (source, _) = read(opened, path, ModelRead::Section(section))?;
+    let source = read(opened, path, ModelRead::Section(section))?;
     let what = section.name();
     let reserved = envelope_len(opened, source.name(), what);
     let observed = ModelItemPage {
@@ -120,17 +139,13 @@ enum ModelRead {
     Section(Section),
 }
 
-fn read(
-    opened: &Opened,
-    path: &str,
-    request: ModelRead,
-) -> Result<(ModelSource, AnimationSet), ToolError> {
+fn read(opened: &Opened, path: &str, request: ModelRead) -> Result<ModelSource, ToolError> {
     let index = opened.index();
     if matches!(request, ModelRead::Section(Section::Materials)) {
         let source =
             ModelSource::from_index_with_material_pages(&index, path, &TextureVerdicts::new())
                 .map_err(|error| converted(path, "a model with its material sources", error))?;
-        return Ok((source, AnimationSet::default()));
+        return Ok(source);
     }
     let verdicts = TextureVerdicts::new();
     let source = if matches!(request, ModelRead::Overview) {
@@ -153,13 +168,7 @@ fn read(
         )
     }
     .map_err(|error| converted(path, "a model", error))?;
-    let animations = if matches!(request, ModelRead::Overview) {
-        AnimationSet::from_archive(&index, source.name(), &AnimationChoice::All, &[])
-            .map_err(|error| converted(path, "a model with its animations", error))?
-    } else {
-        AnimationSet::default()
-    };
-    Ok((source, animations))
+    Ok(source)
 }
 
 pub(crate) fn converted(path: &str, what: &'static str, error: ConversionError) -> ToolError {

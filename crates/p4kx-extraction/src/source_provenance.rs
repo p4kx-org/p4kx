@@ -46,7 +46,8 @@ pub use self::sourced_value_seed::SourcedValueSeed;
 pub use self::xml_render_origins::{XmlRenderOrigin, XmlRenderOrigins};
 pub use crate::animation_sources::{
     AnimationFlagRun, ArchiveAnimationAdmission, ArchiveAnimationRead, ArchiveClipEvidence,
-    ArchiveModelAnimations, ArchivePositionedAnimation, PositionedUnreadAnimation,
+    ArchiveModelAnimationSummary, ArchiveModelAnimations, ArchivePositionedAnimation,
+    PositionedUnreadAnimation,
 };
 pub use crate::chunk_source::{ChunkDumpMode, ChunkDumpPayload, PreparedChunk};
 pub use crate::cryxml_field_uses::CryXmlFieldUses;

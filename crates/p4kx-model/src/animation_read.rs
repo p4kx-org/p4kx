@@ -299,6 +299,11 @@ impl<'a> AnimationChunk<'a> {
         Arc::new(ClipChunks {
             metadata: AnimationChunkCoordinates::of(file, metadata.index),
             data: AnimationChunkCoordinates::of(file, data.index),
+            database_count: file
+                .chunks()
+                .get(metadata.index)
+                .filter(|chunk| chunk.chunk_type() == p4kx_chunks::ivo::DBA_METADATA)
+                .map(|_| metadata.offset..metadata.offset + size_of::<u32>() as u64),
         })
     }
 }

@@ -55,6 +55,10 @@ impl<'a> NmcLayout<'a> {
         })
     }
 
+    pub(crate) const fn material_range(&self) -> Range<u64> {
+        self.material_start..self.names_start
+    }
+
     pub(crate) const fn names_range(&self) -> Range<u64> {
         self.names_start..self.properties_start
     }
