@@ -1572,6 +1572,11 @@ had published a later observation at 02:31:22 UTC. GitHub still listed both
 consumers in Finish. The retained observations end before either installer
 outcome or waiter exit can be established.
 
+Both jobs ended as cancelled at 03:09:26 UTC. GitHub annotated the 45-minute
+limit and still listed Finish as the active step. Both job-log downloads
+returned HTTP 404 `BlobNotFound`. Neither job published a final lifecycle
+receipt or executed payload.
+
 [AMD64 last activity](https://github.com/p4kx-org/p4kx/actions/runs/46555175944/artifacts/15444513318) ·
 [AMD64 receipt polling](https://github.com/p4kx-org/p4kx/actions/runs/46555175944/artifacts/15444568267) ·
 [ARM64 last activity](https://github.com/p4kx-org/p4kx/actions/runs/46555175944/artifacts/15445302028) ·
