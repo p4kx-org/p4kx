@@ -1300,9 +1300,14 @@ missing observations and does not establish how long the installer ran.
 The `runner-host.json` receipt in the pre-Finish artifact preserves the Windows
 build, Windows Installer and PowerShell versions, native process architecture
 and the hosted image identifiers available on that runner. It is published
-before the Finish wait begins.
-Package admission uses the native
-consumer results and original terminal evidence.
+before the Finish wait begins. The same artifact can contain
+`relay-status.json`, a fixed copy of the runner's latest local relay
+status. It records startup or the last publication attempt and its
+outcome. Compare it with the most recent published activity when the
+native console and the relay stop reporting. The Finish step emits a
+notice before loading its scripts, and the hosted watchdog reports the
+observer PID when process creation returns. Package admission uses the
+native consumer results and original terminal evidence.
 
 `observed_utc` gives the runner's time for that snapshot. The
 `finish_relay_status` describes the receipt reader. Check

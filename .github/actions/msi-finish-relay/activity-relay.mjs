@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 import { spawn } from 'node:child_process';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import process from 'node:process';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -18,6 +18,68 @@ const CHANGE_MILLISECONDS = 15_000;
 const HEARTBEAT_MILLISECONDS = 60_000;
 const UPLOAD_MILLISECONDS = 20_000;
 const READ_MILLISECONDS = 2_500;
+const MAX_RELAY_STATUS_BYTES = 2 * 1024;
+const WINDOWS_TARGETS = ['x86_64-pc-windows-msvc', 'aarch64-pc-windows-msvc'];
+const DECIMAL_ID = /^[1-9][0-9]*$/u;
+
+export function relayIdentity(env) {
+  const identity = {
+    revision: env.GITHUB_SHA,
+    run: env.GITHUB_RUN_ID,
+    attempt: env.GITHUB_RUN_ATTEMPT,
+    target: env.P4KX_TARGET,
+  };
+  if (!/^[0-9a-f]{40}$/u.test(identity.revision) || !DECIMAL_ID.test(identity.run) ||
+      !DECIMAL_ID.test(identity.attempt) || !WINDOWS_TARGETS.includes(identity.target)) {
+    throw new Error('The relay identity is missing or invalid.');
+  }
+  return identity;
+}
+
+export function relayStatusRecorder(task, identity) {
+  const path = join(task, 'finish-relay', 'relay-status.json');
+  const temporary = path + '.' + process.pid + '.tmp';
+  let pending = null;
+  let next = null;
+
+  function writeNext() {
+    const wire = next;
+    next = null;
+    pending = writeFile(temporary, wire).then(() => rename(temporary, path))
+      .catch(() => { console.warn('Native MSI relay status could not be retained.'); })
+      .finally(() => {
+        pending = null;
+        if (next !== null) return writeNext();
+      });
+    return pending;
+  }
+
+  return (phase, {
+    publishAttempt = 0, lastResult = 'not-attempted', failedUploads = 0, requestStatus = 'pending',
+  } = {}) => {
+    const wire = JSON.stringify({
+      schema: 1,
+      role: 'native-msi-relay-status',
+      revision: identity.revision,
+      run: identity.run,
+      attempt: identity.attempt,
+      target: identity.target,
+      phase,
+      publish_attempt: publishAttempt,
+      last_result: lastResult,
+      failed_uploads: failedUploads,
+      request_status: requestStatus,
+      observed_utc: new Date().toISOString(),
+      diagnostic_only: true,
+      native_completion_unproven: true,
+      mutation_authority: false,
+    }) + '\n';
+    if (Buffer.byteLength(wire) > MAX_RELAY_STATUS_BYTES) return Promise.resolve();
+    next = wire;
+    if (pending === null) writeNext();
+    return pending;
+  };
+}
 
 async function readInputs(readRequest, readActivity, request, observeRequest) {
   let requestStatus = request ? 'bound' : 'pending';
@@ -74,12 +136,12 @@ async function publish(snapshot, identity, sequence, reason, failedUploads, outp
     mutation_authority: false,
     ...snapshot,
   }) + '\n';
-  if (Buffer.byteLength(wire) > MAX_ARTIFACT_BYTES) return false;
+  if (Buffer.byteLength(wire) > MAX_ARTIFACT_BYTES) return 'oversized';
   try {
     await upload(name, wire, output, signal);
-    return true;
+    return 'uploaded';
   } catch {
-    return false;
+    return 'failed';
   }
 }
 
@@ -88,8 +150,8 @@ async function withinUploadDeadline(milliseconds, send) {
   let deadline;
   const timeout = new Promise((resolve) => {
     deadline = setTimeout(() => {
+      resolve('timed-out');
       controller.abort();
-      resolve(false);
     }, milliseconds);
   });
   try {
@@ -131,7 +193,7 @@ export async function relayLifecycleActivity({
   task, identity, end, readRequest, readActivity, readFinishLaunch, getFinishState, upload,
   pollMilliseconds = POLL_MILLISECONDS, changeMilliseconds = CHANGE_MILLISECONDS,
   heartbeatMilliseconds = HEARTBEAT_MILLISECONDS, uploadMilliseconds = UPLOAD_MILLISECONDS,
-  readMilliseconds = READ_MILLISECONDS, maxArtifacts = MAX_ARTIFACTS,
+  readMilliseconds = READ_MILLISECONDS, maxArtifacts = MAX_ARTIFACTS, recordStatus = () => {},
 }) {
   const output = join(task, 'finish-relay', 'activity');
   const launch = readFinishLaunch ? sampleFinishLaunch(readFinishLaunch, readMilliseconds) : null;
@@ -142,6 +204,7 @@ export async function relayLifecycleActivity({
   let retry = false;
   let attempts = 0;
   let failedUploads = 0;
+  let lastResult = 'not-attempted';
   while (Date.now() < end && attempts < Math.min(maxArtifacts, MAX_ARTIFACTS)) {
     if (inputRead?.result) {
       Object.assign(latest, inputRead.result);
@@ -168,17 +231,21 @@ export async function relayLifecycleActivity({
       lastAttempt = now;
       attempts++;
       const reason = attempts === 1 ? 'start' : changed ? 'change' : 'heartbeat';
-      const sent = await withinUploadDeadline(Math.min(uploadMilliseconds, remaining), (signal) => (
+      const evidence = () => ({
+        publishAttempt: attempts, lastResult, failedUploads, requestStatus: snapshot.request_status,
+      });
+      recordStatus('publish-entered', evidence());
+      lastResult = await withinUploadDeadline(Math.min(uploadMilliseconds, remaining), (signal) => (
         publish(snapshot, identity, attempts, reason, failedUploads, output, upload, signal)
       ));
-      retry = !sent;
-      if (sent) {
+      retry = lastResult !== 'uploaded';
+      if (retry) failedUploads++;
+      recordStatus('publish-returned', evidence());
+      if (!retry) {
         lastDelivered = fingerprint;
         if (snapshot.terminal_observed && !['pending', 'active'].includes(snapshot.finish_relay_status)) {
           return { attempts, failedUploads, terminal: true };
         }
-      } else {
-        failedUploads++;
       }
     }
     const wait = end - Date.now();

@@ -74,7 +74,9 @@ foreach ($case in $cases) {
                 $env:GITHUB_ACTIONS, $env:RUNNER_ENVIRONMENT = $saved
                 $messages = @($waitProgress | ForEach-Object { $_.MessageData.ToString() })
                 $ticks = @($messages -cmatch '^P4KX MSI Finish watchdog: state=running pid=\d+ elapsed_ms=\d+ remaining_ms=\d+$')
-                if ($ticks.Count -lt 2 -or
+                $started = @($messages -cmatch '^P4KX MSI Finish watchdog: state=started pid=\d+$')
+                if ($started.Count -ne 1 -or $ticks.Count -lt 2 -or
+                    [array]::IndexOf($messages, $started[0]) -ge [array]::IndexOf($messages, $ticks[0]) -or
                     -not ($messages -cmatch '^P4KX MSI Finish watchdog: state=terminating pid=\d+$')) {
                     throw 'Hosted Finish watchdog did not publish liveness and cleanup before unblocking the outer step.'
                 }

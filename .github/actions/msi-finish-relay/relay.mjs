@@ -8,10 +8,11 @@ import process from 'node:process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { isMainThread, parentPort, workerData } from 'node:worker_threads';
 
-import { relayLifecycleActivity, startFinishWorker, uploadActivityInProcess } from './activity-relay.mjs';
+import {
+  relayIdentity, relayLifecycleActivity, relayStatusRecorder, startFinishWorker, uploadActivityInProcess,
+} from './activity-relay.mjs';
 import { createNativeClientSampler } from './msi-native-client-activity.mjs';
 
-const WINDOWS_TARGETS = ['x86_64-pc-windows-msvc', 'aarch64-pc-windows-msvc'];
 const IDENTITY_FIELDS = ['revision', 'run', 'attempt', 'target'];
 const STAMP_FIELDS = [
   'schema', 'role', ...IDENTITY_FIELDS, 'request_sha256', 'sequence', 'stage',
@@ -61,7 +62,6 @@ const UPLOAD_RETRY_MILLISECONDS = 200;
 const LAUNCH_OBSERVATION_MILLISECONDS = 20_000;
 const ARTIFACT_OPTIONS = { retentionDays: 30, skipArchive: true };
 const SHA256 = /^[0-9a-f]{64}$/u;
-const DECIMAL_ID = /^[1-9][0-9]*$/u;
 const UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.(\d{1,7}))?(?:Z|\+00:00)$/u;
 const UNIX_EPOCH_TICKS = 621355968000000000n;
 const TICKS_PER_MILLISECOND = 10_000n;
@@ -85,18 +85,12 @@ function hasIdentity(value, identity) {
 
 function environmentOptions() {
   const env = process.env;
-  const identity = {
-    revision: env.GITHUB_SHA,
-    run: env.GITHUB_RUN_ID,
-    attempt: env.GITHUB_RUN_ATTEMPT,
-    target: env.P4KX_TARGET,
+  if (!env.P4KX_PACKAGE_TASK) throw new Error('The relay task is missing.');
+  return {
+    task: env.P4KX_PACKAGE_TASK,
+    identity: relayIdentity(env),
+    deadline: env.P4KX_MSI_DIAGNOSTIC_DEADLINE_UTC,
   };
-  if (!env.P4KX_PACKAGE_TASK || !/^[0-9a-f]{40}$/u.test(identity.revision) ||
-      !DECIMAL_ID.test(identity.run) || !DECIMAL_ID.test(identity.attempt) ||
-      !WINDOWS_TARGETS.includes(identity.target)) {
-    throw new Error('The relay identity is missing or invalid.');
-  }
-  return { task: env.P4KX_PACKAGE_TASK, identity, deadline: env.P4KX_MSI_DIAGNOSTIC_DEADLINE_UTC };
 }
 
 async function receipt(path, maximum, reviver, openFile = open) {
@@ -410,6 +404,17 @@ async function runFinishStampWorker() {
 
 async function main() {
   const options = environmentOptions();
+  const recordStatus = relayStatusRecorder(options.task, options.identity);
+  recordStatus('relay-entered');
+  try {
+    await runActivity(options, recordStatus);
+  } catch {
+    recordStatus('relay-failed');
+    process.exitCode = 1;
+  }
+}
+
+async function runActivity(options, recordStatus) {
   const stampDeadline = utcMilliseconds(options.deadline);
   if (!Number.isFinite(stampDeadline) || stampDeadline - Date.now() > MAX_RELAY_MILLISECONDS) {
     throw new Error('The diagnostic deadline is invalid.');
@@ -435,7 +440,11 @@ async function main() {
       },
       getFinishState: () => state,
       upload: uploadActivityInProcess,
-    }).catch(() => { process.exitCode = 1; });
+      recordStatus,
+    }).catch(() => {
+      recordStatus('relay-failed');
+      process.exitCode = 1;
+    });
     await Promise.all([done, activity]);
     if (state.status !== 'finished') process.exitCode = 1;
   } finally {

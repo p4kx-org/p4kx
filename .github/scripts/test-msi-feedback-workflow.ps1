@@ -92,6 +92,7 @@ $tokens=$null;$parseErrors=$null
 $null=[Management.Automation.Language.Parser]::ParseInput($finishBody,[ref]$tokens,[ref]$parseErrors)
 Assert-FeedbackWorkflow ($parseErrors.Count -eq 0) 'Same-step Finish workflow does not parse as PowerShell.'
 $stages=@(
+    'Native MSI Finish shell::state=entered completion=unproven',
     'msi-observer-finish-phase.ps1',
     'Native MSI Finish outer Launch::state=enter completion=unproven',
     'Open-P4kxMsiFinishStamps $observer','Write-P4kxMsiFinishStamp $stamps 1 launch enter',
@@ -144,6 +145,7 @@ $install=Get-FeedbackWorkflowStep $verify 'Observe the first original MSI instal
 $preFinishUpload=Get-FeedbackWorkflowStep $verify 'Upload original MSI phase diagnostics before Finish'
 $expectedPreFinishPaths=@(
     '${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/runner-host.json',
+    '${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/relay-status.json',
     '${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/checkpoints/01/checkpoint.json',
     '${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/checkpoints/02/checkpoint.json',
     '${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/checkpoints/03/checkpoint.json',

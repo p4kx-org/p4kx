@@ -35,6 +35,7 @@ function Invoke-P4kxMsiHostedFinishWatchdog {
     if ($hosted) { Write-Host '::notice title=Native MSI Finish watchdog::Starting the bound receipt observer. Native completion is unproven.' }
     $owned = Start-Process @start
     try {
+        if ($hosted) { Write-Host "P4KX MSI Finish watchdog: state=started pid=$($owned.Id)" }
         $exited = $false
         do {
             $remaining = Get-P4kxMsiFinishProbeMilliseconds $cutoff $timer $budget

@@ -8,7 +8,7 @@ import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 
-import { relayLifecycleActivity, startFinishWorker } from './activity-relay.mjs';
+import { relayLifecycleActivity, relayStatusRecorder, startFinishWorker } from './activity-relay.mjs';
 
 const identity = {
   revision: 'a'.repeat(40),
@@ -84,6 +84,44 @@ test('retains the pre-request heartbeat, later changes and unchanged progress pa
     assert.doesNotMatch(wire, /private-test-token|PRIVATE[/]path[.]ps1/u);
   }
   assert.equal(result.terminal, false);
+});
+
+test('local relay status distinguishes rejected, timed-out and later successful uploads', async (context) => {
+  const source = await fixture(context);
+  const record = relayStatusRecorder(source.task, source.identity);
+  const states = [];
+  const writes = [];
+  let attempt = 0;
+  await relayLifecycleActivity({
+    ...source,
+    end: Date.now() + 1_000,
+    maxArtifacts: 3,
+    uploadMilliseconds: 60,
+    upload: async () => {
+      attempt++;
+      if (attempt === 1) throw new Error('private-test-token; C:/PRIVATE/path.ps1');
+      if (attempt === 2) await new Promise(() => {});
+    },
+    recordStatus: (phase, evidence) => {
+      states.push([phase, evidence]);
+      writes.push(record(phase, evidence));
+    },
+  });
+  await Promise.all(writes);
+  const returned = states.filter(([phase]) => phase === 'publish-returned').map(([, item]) => [
+    item.publishAttempt, item.lastResult, item.failedUploads,
+  ]);
+  assert.deepEqual(returned, [[1, 'failed', 1], [2, 'timed-out', 2], [3, 'uploaded', 2]]);
+  const wire = await readFile(join(source.task, 'finish-relay', 'relay-status.json'), 'utf8');
+  assert.ok(Buffer.byteLength(wire) < 2 * 1024);
+  assert.doesNotMatch(wire, /private-test-token|PRIVATE[/]path[.]ps1/u);
+  const retained = JSON.parse(wire);
+  assert.equal(retained.revision, source.identity.revision);
+  assert.equal(retained.publish_attempt, 3);
+  assert.equal(retained.last_result, 'uploaded');
+  assert.equal(retained.failed_uploads, 2);
+  assert.equal(retained.request_status, 'pending');
+  assert.equal(retained.native_completion_unproven, true);
 });
 
 test('one stalled read emits a timeout and subsequent bounded heartbeats', async (context) => {

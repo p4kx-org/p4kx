@@ -582,9 +582,17 @@ test('the detached relay continues after its launcher returns', async (context) 
       P4KX_PACKAGE_TASK: source.task,
       RUNNER_ENVIRONMENT: 'github-hosted',
       RUNNER_TRACKING_ID: 'synthetic-finish-relay-fixture',
+      GITHUB_SHA: source.identity.revision,
+      GITHUB_RUN_ID: source.identity.run,
+      GITHUB_RUN_ATTEMPT: source.identity.attempt,
+      P4KX_TARGET: source.identity.target,
     },
   });
   await assert.rejects(access(observer), { code: 'ENOENT' });
+  const retained = JSON.parse(await readFile(join(source.task, 'finish-relay', 'relay-status.json'), 'utf8'));
+  assert.equal(retained.phase, 'launcher-entered');
+  assert.equal(retained.revision, source.identity.revision);
+  assert.equal(retained.native_completion_unproven, true);
   await writeFile(acknowledgment, 'returned');
   for (let count = 0; count < 100; count++) {
     if (await access(childProof).then(() => true, () => false)) break;
