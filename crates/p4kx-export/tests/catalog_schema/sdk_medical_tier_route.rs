@@ -46,7 +46,7 @@ pub(super) fn read() -> TestResult<Route> {
             Route::queried_rows(
                 MEDICAL_ITEM_TIER_CONFIGS,
                 &snapshot.rows,
-                "synthetic source and Catalog parity available; installed producer parity open",
+                "installed cold and PTU 13320575 parity verified; complete LIVE producer parity open",
             )
         })?
 }

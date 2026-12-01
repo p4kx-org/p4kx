@@ -89,7 +89,7 @@ pub(super) fn read() -> TestResult<Route> {
     Route::queried_value(
         PAINTS,
         row,
-        "exact lookup and synthetic fleet visit witnessed, with installed fleet scope, ordered Normal parity and cold visitor memory open",
+        "fleet cold verified on LIVE 13220821 and PTU 13284307; PTU 13320575 cold and complete paired Normal parity open",
     )
 }
 

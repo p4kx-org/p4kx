@@ -439,6 +439,14 @@ The witness checks the original physical Entries and their independently read me
 cargo test --locked -p p4kx-export --test real_archive real_archive_language_sources_sdk::language_source_sdk_matches_original_archive_entries -- --ignored --exact --nocapture --test-threads=1
 ~~~
 
+For the complete map and its contributing source rows, use
+`real_archive_language_sources_sdk::language_sources_match_the_complete_catalog`
+with the same installed Archive. Set `P4KX_CATALOG_MEASUREMENT_DIR` to the
+matching completed Normal Full measurement and
+`P4KX_LANGUAGE_SOURCES_PRODUCER_REVISION` to its exact producer revision. The
+verifier streams the retained Catalog and compares the map for all supported
+languages, including entries marked absent.
+
 ### Texts referenced by selected records
 
 Localized owner queries supply the typed `texts.publicNames` and `texts.gameTexts` rows

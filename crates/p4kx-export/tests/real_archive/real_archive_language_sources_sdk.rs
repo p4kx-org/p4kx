@@ -15,6 +15,7 @@ use p4kx_extraction::{
 };
 use p4kx_testkit::{real_archive_b_path, real_archive_key, real_archive_path};
 
+use crate::real_archive_catalog_table_parity::{self as catalog_parity, Origins};
 use crate::real_archive_verification::print_line;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -44,6 +45,33 @@ fn language_source_sdk_matches_original_archive_entries() -> TestResult {
         ));
     }
     Ok(())
+}
+
+#[test]
+#[ignore = "same Build: configure the installed Archive and exact completed Normal producer"]
+fn language_sources_match_the_complete_catalog() -> TestResult {
+    const LANGUAGE_SOURCES: &str = "/texts/languageSources";
+
+    let producer = std::env::var("P4KX_LANGUAGE_SOURCES_PRODUCER_REVISION")?;
+    catalog_parity::with_bound_measurement_from_producer(&producer, |archive, measurement| {
+        with_language_sources_with_provenance_mode(
+            archive,
+            CatalogLanguageSelection::AllAvailable,
+            ProvenanceMode::Full,
+            None,
+            |snapshot| -> TestResult {
+                let (present, absent) = verify(archive, &snapshot)?;
+                let sources = catalog_parity::wire_row(&snapshot.sources)?;
+                let mut origins = Origins::default();
+                origins.extend(&snapshot.source_inventory, std::slice::from_ref(&sources))?;
+                measurement.verify_sourced_value(LANGUAGE_SOURCES, &sources, &origins)?;
+                print_line(&format!(
+                    "complete Catalog language sources: present={present} absent={absent}"
+                ));
+                Ok(())
+            },
+        )?
+    })
 }
 
 fn verify(archive: &Archive, result: &LanguageSourcesSnapshot<'_>) -> TestResult<(usize, usize)> {

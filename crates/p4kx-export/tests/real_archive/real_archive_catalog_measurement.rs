@@ -12,7 +12,8 @@ use crate::real_archive_catalog_preflight;
 use crate::real_archive_catalog_size::{artifact, replay::bindings::Receipt};
 
 use super::compare_rows::Projection;
-use super::{BoundMeasurement, TestResult};
+use super::selected_origins::SelectedOrigins;
+use super::{BoundMeasurement, Origins, TestResult};
 
 pub(crate) fn with_bound_measurement<T>(
     verify: impl FnOnce(&Archive, &BoundMeasurement) -> TestResult<T>,
@@ -59,6 +60,24 @@ fn with_measurement<T>(
 }
 
 impl BoundMeasurement {
+    pub(crate) fn verify_sourced_value(
+        &self,
+        path: &str,
+        expected: &Value,
+        origins: &Origins,
+    ) -> TestResult {
+        let mut capture = normal_capture();
+        capture.keep(path);
+        for (path, expected) in origins.inventories() {
+            capture.project(path, Projection::Origins(SelectedOrigins(expected)));
+        }
+        let catalog = self.read_catalog(&capture)?;
+        if catalog.pointer(path) != Some(expected) {
+            return Err(format!("the retained Catalog value differs at {path}").into());
+        }
+        origins.verify(&catalog)
+    }
+
     pub(crate) fn read_catalog<P>(&self, capture: &CatalogCapture<P>) -> TestResult<Value>
     where
         P: for<'de> DeserializeSeed<'de, Value = Value> + Copy,

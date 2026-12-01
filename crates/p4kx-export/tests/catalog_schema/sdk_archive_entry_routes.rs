@@ -107,7 +107,7 @@ pub(super) fn read_flare_library(archive: &Archive) -> TestResult<Route> {
     Route::queried_rows(
         FLARE_LIBRARIES,
         &snapshot.rows,
-        "synthetic canonical parity and installed source witness available; installed producer parity open",
+        "installed cold and PTU 13320575 parity verified; complete LIVE producer parity open",
     )
 }
 

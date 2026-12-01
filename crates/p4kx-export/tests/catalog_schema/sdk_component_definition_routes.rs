@@ -41,7 +41,7 @@ pub(super) fn read() -> TestResult<Vec<Route>> {
             Route::queried_rows(
                 "/configurations/turretHealth",
                 snapshot.rows(),
-                "requires cold resource and complete same-Build parity evidence for allowVehiclePilot",
+                "paired cold and PTU 13320575 parity verified; current-shape complete LIVE producer parity open",
             )
         })??,
         with_turret_health_modifiers(&archive, all, None, |rows| {
