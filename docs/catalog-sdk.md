@@ -4398,26 +4398,34 @@ verifier executable SHA-256 was
 ### Installed mission context query parity
 
 The Windows AMD64 verifier at revision
-`399d2d171c0cdf165f40f6048d46f17d12a0af99` compared LIVE `13220821` with
-its retained complete Normal Full Catalog from producer
-`8e2ab5df97cf7c08bd6378606ed232930875586e`. It compared ordered values,
-dataset availability, reached localization, 5,425,676 source uses and
-12 physical sources. The retained replay took 688,586 ms and peaked at
-3,978,260,480 private bytes and 3,914,276,864 working-set bytes.
+`399d2d171c0cdf165f40f6048d46f17d12a0af99` compared both Builds with their
+retained complete Normal Full Catalogs. It matched ordered values, dataset
+availability, reached localization, source uses and physical sources.
+The table reports the SDK query and retained replay together.
 
-Five fresh processes queried the same Archive with
+| Build | Retained producer | Source uses | Physical sources | Elapsed ms | Peak private bytes | Peak working-set bytes |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| LIVE `13220821` | `8e2ab5df97cf7c08bd6378606ed232930875586e` | 5,425,676 | 12 | 688,586 | 3,978,260,480 | 3,914,276,864 |
+| PTU `13320575` | `ee63dd6d1e5cfb4e969ee5c68764d6784cc54b7a` | 5,812,723 | 12 | 715,322 | 4,006,752,256 | 3,927,818,240 |
+
+For each Build, five fresh processes queried the matching Archive with
 `ProvenanceMode::MarkersOnly`, one worker and the normal operating-system file
 cache. Each matched the value, marker and coverage digests derived from the
 verified Full result. Both lifetime memory counters stayed below 2 GB. The
 Archive stamp and sealed input digests matched before and after each run.
 
-| LIVE `13220821` dataset | Rows | Elapsed ms | Peak private bytes | Peak working-set bytes |
-| --- | ---: | ---: | ---: | ---: |
-| `definitions.contractGenerators` | 112 | 10,143 | 1,787,146,240 | 1,703,419,904 |
-| `contractScenarios` | 2 | 800 | 1,091,571,712 | 1,018,982,400 |
-| `configurations.contractTemplates` | 497 | 1,997 | 1,091,563,520 | 1,018,970,112 |
-| `configurations.missionBrokerEntries` | 2,428 | 6,115 | 1,537,916,928 | 1,523,695,616 |
-| `missionPropertySets` | 5,478 | 61,470 | 1,524,047,872 | 1,463,373,824 |
+| Build | Dataset | Rows | Elapsed ms | Peak private bytes | Peak working-set bytes |
+| --- | --- | ---: | ---: | ---: | ---: |
+| LIVE | `definitions.contractGenerators` | 112 | 10,143 | 1,787,146,240 | 1,703,419,904 |
+| LIVE | `contractScenarios` | 2 | 800 | 1,091,571,712 | 1,018,982,400 |
+| LIVE | `configurations.contractTemplates` | 497 | 1,997 | 1,091,563,520 | 1,018,970,112 |
+| LIVE | `configurations.missionBrokerEntries` | 2,428 | 6,115 | 1,537,916,928 | 1,523,695,616 |
+| LIVE | `missionPropertySets` | 5,478 | 61,470 | 1,524,047,872 | 1,463,373,824 |
+| PTU | `definitions.contractGenerators` | 130 | 11,003 | 1,834,840,064 | 1,747,210,240 |
+| PTU | `contractScenarios` | 2 | 821 | 1,114,681,344 | 1,028,501,504 |
+| PTU | `configurations.contractTemplates` | 612 | 2,254 | 1,114,697,728 | 1,033,805,824 |
+| PTU | `configurations.missionBrokerEntries` | 2,428 | 6,298 | 1,562,148,864 | 1,547,743,232 |
+| PTU | `missionPropertySets` | 5,975 | 64,470 | 1,594,695,680 | 1,531,039,744 |
 
 The verifier executable SHA-256 was
 `4e8117b4297ad8b9b96e9b085d53c2a5f1f2f7d978373a1c28b88a2f06758df0`.
