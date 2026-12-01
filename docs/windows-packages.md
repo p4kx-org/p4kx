@@ -1590,3 +1590,29 @@ receipt or executed payload.
 [AMD64 receipt polling](https://github.com/p4kx-org/p4kx/actions/runs/46555175944/artifacts/15444568267) ·
 [ARM64 last activity](https://github.com/p4kx-org/p4kx/actions/runs/46555175944/artifacts/15445302028) ·
 [ARM64 receipt polling](https://github.com/p4kx-org/p4kx/actions/runs/46555175944/artifacts/15446130362)
+
+### Native Finish observation on f4fabc04d
+
+Release run 46566489977 tested merge 891044b501f39c4ad9e7f1d048d566c5b1a7656a.
+Both hosted architecture jobs proved that their independent activity relay
+could publish before there was an MSI request. Both then published the
+original receipt wait's first probe entry and return.
+
+AMD64 published repeated foreground watchdog heartbeats, then the bound
+supervisor result, Wait receipt and Collect return. The native job passed at
+04:04:05 UTC and published the executed release payload.
+[AMD64 job](https://github.com/p4kx-org/p4kx/actions/runs/46566489977/job/142386402945) ·
+[AMD64 final observer](https://github.com/p4kx-org/p4kx/actions/runs/46566489977/artifacts/15451002692) ·
+[AMD64 payload](https://github.com/p4kx-org/p4kx/actions/runs/46566489977/artifacts/15449744718)
+
+The last foreground ARM64 line reported the owned receipt watchdog running
+after ten seconds. The independent ARM64 snapshot at 04:02:06.782 UTC records
+the native rollback test entering the MSI wait, engine action
+InstallExecute entering and P4kxPathRollback registration. Through the
+original collection cutoff at 04:14:35.7140820 UTC, neither channel had
+reported a later event and GitHub still listed Finish as in progress. The
+first receipt probe had returned before the silence. The cause of the
+interrupted observations remains undetermined.
+[ARM64 last live line](https://github.com/p4kx-org/p4kx/actions/runs/46566489977/job/142386403007#step:25:62) ·
+[ARM64 last activity](https://github.com/p4kx-org/p4kx/actions/runs/46566489977/artifacts/15451580331) ·
+[ARM64 first receipt probe return](https://github.com/p4kx-org/p4kx/actions/runs/46566489977/artifacts/15450344728)
