@@ -1823,3 +1823,24 @@ ended in failure at 15:30:18 UTC.
 [ARM64 job](https://github.com/p4kx-org/p4kx/actions/runs/46659099698/job/142718579778) ·
 [Pre-Finish journal](https://github.com/p4kx-org/p4kx/actions/runs/46659099698/artifacts/15500686464) ·
 [Ubuntu summary](https://github.com/p4kx-org/p4kx/actions/runs/46659099698/job/142757432721)
+
+The targeted ARM64 debug attempt used the same merge and package inputs.
+Finish started at 15:35:43 UTC. The live console reached the runner's
+PowerShell command diagnostic before the process invocation boundary.
+It showed no emitted shell-entry notice, and the independent relay published
+no newer observation. GitHub cancelled the job at 16:27:19 UTC, 55 minutes
+after admission. The annotation states a 45-minute maximum.
+
+The direct ARM64 job log again returned HTTP 404 `BlobNotFound`. The attempt
+log archive held the independent summary's logs and debug files. The summary
+found 52 minutes without a newer verified observation and no final evidence.
+Release attempt 2 ended in failure at 16:28:00 UTC. Process creation and
+the cause of the missing observations remain unverified.
+
+The Finish step explicitly starts PowerShell with `-NoLogo -NoProfile
+-NonInteractive -File`. The offline workflow contract and harmless
+lifecycle checks verify that the deadline and receipt requirements remain
+in force. The next hosted ARM64 execution must verify the live boundary.
+[ARM64 debug job](https://github.com/p4kx-org/p4kx/actions/runs/46659099698/job/142759300284) ·
+[Pre-Finish journal](https://github.com/p4kx-org/p4kx/actions/runs/46659099698/artifacts/15504968766) ·
+[Ubuntu summary](https://github.com/p4kx-org/p4kx/actions/runs/46659099698/job/142799404185)
