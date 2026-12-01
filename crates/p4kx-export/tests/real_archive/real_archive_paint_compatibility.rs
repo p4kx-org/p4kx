@@ -1,21 +1,23 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::collections::BTreeMap;
+
 use p4kx_export::catalog_queries::equipment::paints::{
     PaintCompatibilitySnapshot, PaintCompatibilityStatus, PaintSelection,
 };
 use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession, ProvenanceMode};
 use p4kx_extraction::{
-    Archive, DataForge, DataForgeEntry, DataForgeOrigin, FieldOrigin, FieldOriginsSeed, FieldPath,
-    Guid, InputScope, OriginReaderLimits, PhysicalSourceKind, SourceInventory,
+    Archive, DataForge, DataForgeEntry, DataForgeOrigin, FieldOrigin, FieldPath, Guid, InputScope,
+    PhysicalSourceKind, SourceInventory, SourceInventorySelection,
 };
 use p4kx_extraction::{SourceLocation, SourceUseRole, Step};
-use serde::de::DeserializeSeed as _;
 use serde_json::Value;
 
 use super::{equipment_input, report_scoped_rows};
 use crate::real_archive_catalog_table_parity::{TestResult, wire_row};
 use crate::real_archive_paints::{CNOU_MUSTANG_OMEGA, PAINT_MUSTANG_OMEGA};
+use crate::real_archive_verification::print_line;
 
 #[path = "real_archive_paint_link_xml.rs"]
 mod link_xml;
@@ -169,6 +171,15 @@ fn check_coordinate(
     role: SourceUseRole,
 ) -> TestResult {
     let selected = inventory.select_uses(origin.source_uses_refs())?;
+    check_selected_coordinate(&selected, archive_entry, coordinate, role)
+}
+
+fn check_selected_coordinate(
+    selected: &SourceInventorySelection<'_>,
+    archive_entry: usize,
+    coordinate: &SourceLocation,
+    role: SourceUseRole,
+) -> TestResult {
     let mut matching = selected.iter_uses().filter(|used| {
         used.location() == coordinate && used.scope() == InputScope::Payload && used.role() == role
     });
@@ -196,32 +207,25 @@ fn check_omega_link(
     wire: &Value,
 ) -> TestResult {
     let uses = &snapshot.source_inventory;
-    let origins = FieldOriginsSeed::new(OriginReaderLimits {
-        fields: 2,
-        metadata_bytes: 256 * 1_024,
-        path_bytes: 32,
-        field_uses: 4_096,
-        reference_bytes: 256,
-    })
-    .deserialize(
-        wire.get("fieldOrigins")
-            .ok_or("the exact Paint origin map is missing")?,
-    )?;
+    let origins = wire
+        .get("fieldOrigins")
+        .and_then(Value::as_object)
+        .ok_or("the exact Paint origin map is missing")?;
     let row = snapshot
         .row
         .as_ref()
         .ok_or("the exact Omega Paint row is missing")?;
-    if origins.iter().count() != 2
-        || origins.get(&FieldPath::parse("/itemGuid")?) != Some(row.item_guid_origin())
+    if origins.len() != 2
+        || origins.get("/itemGuid") != Some(&serde_json::to_value(row.item_guid_origin())?)
     {
         return Err("the exact Omega Paint needs its item and one ordered link origin".into());
     }
-    let path = FieldPath::parse("/shipGuids/0")?;
+    let path = "/shipGuids/0";
     let link = row
         .ship_guid_origins()
-        .get(&path)
+        .get(&FieldPath::parse(path)?)
         .ok_or("the sole Omega Ship link has no addressed origin")?;
-    if origins.get(&path) != Some(link) {
+    if origins.get(path) != Some(&serde_json::to_value(link)?) {
         return Err("the serialized Omega link differs from its typed evidence".into());
     }
     if !link.source_set_complete()
@@ -230,11 +234,58 @@ fn check_omega_link(
     {
         return Err("the exact Omega Ship link needs complete physical evidence".into());
     }
+    let selected = uses.select_uses(link.source_uses_refs())?;
+    report_link_uses(&selected, original)?;
     for (coordinate, role) in [
         (&original.paint_tags, SourceUseRole::Payload),
         (&original.ship_vehicle, SourceUseRole::Selector),
     ] {
-        check_coordinate(uses, link, original.archive_entry, coordinate, role)?;
+        check_selected_coordinate(&selected, original.archive_entry, coordinate, role)?;
     }
+    drop(selected);
     link_xml::check_omega_xml(archive, uses, link)
+}
+
+fn report_link_uses(
+    selected: &SourceInventorySelection<'_>,
+    original: &OriginalPaintWitness,
+) -> TestResult {
+    let mut counts = BTreeMap::new();
+    for used in selected.iter_uses() {
+        let source = link_use_source(used.location(), original);
+        let role = match used.role() {
+            SourceUseRole::Payload => "payload",
+            SourceUseRole::Selector => "selector",
+            SourceUseRole::Conversion => "conversion",
+            _ => return Err("the Omega link contains a noncontributing source use".into()),
+        };
+        *counts.entry((source, role)).or_insert(0_usize) += 1;
+    }
+    print_line(&format!(
+        "Paint compatibility link uses={} source_roles={counts:?}",
+        selected.iter_uses().len()
+    ));
+    Ok(())
+}
+
+fn link_use_source(location: &SourceLocation, original: &OriginalPaintWitness) -> &'static str {
+    let record = match location {
+        SourceLocation::DataForge { record_index, .. } => Some(u64::from(*record_index)),
+        SourceLocation::Subresource {
+            namespace, indices, ..
+        } => match namespace.as_str() {
+            "dataforgeRecordHeader" | "dataforgeValue" => indices.first().copied(),
+            "cryxmlNode" | "cryxmlAttribute" | "textXmlElement" | "textXmlAttribute" => {
+                return "vehicle_xml";
+            }
+            _ => None,
+        },
+        _ => None,
+    };
+    match record {
+        Some(index) if index == u64::from(original.paint_index) => "paint_record",
+        Some(index) if index == u64::from(original.ship_index) => "ship_record",
+        Some(_) => "other_dataforge_record",
+        None => "other_source",
+    }
 }
