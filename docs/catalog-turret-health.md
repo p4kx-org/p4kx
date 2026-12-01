@@ -64,3 +64,22 @@ used one physical source. The counters stayed below 2,000,000,000 B. The
 summary SHA-256 is
 `a866874d138463dcc8fab07ae4391b9ac3d89781ef90829244d9aee2a6a63c85`.
 The complete same-Build Catalog comparisons are tracked separately.
+
+
+## Complete same-Build Turret Health parity on PTU 13320575
+
+The signed `2f96f9714df44c2e7d27eacc5872292dc5a4fd8f` verifier
+compared the installed PTU DataForge, the Full SDK query and the retained
+Normal Full Catalog produced by merge `ee63dd6d1e5cfb4e969ee5c68764d6784cc54b7a`.
+All 478 rows agreed. The installed census found 12 `true`, 158 `false` and
+308 null pilot flags. The retained table used 338,188 source uses from one
+physical source. The encoded frame and installed Build identity were
+verified before and after the comparison.
+
+The complete witness took 683.529 s and peaked at 3,062,652,928 B of private
+commit and 3,001,769,984 B of working set. Its process includes the raw
+DataForge census, the SDK query, and decoding and validating the retained
+Full Catalog. The isolated SDK measurements are above.
+
+Witness receipt SHA-256
+`0d38c12bf46586d2e8f3514de803120015653526a50ae2b1db9ecd004b4ee782`.
