@@ -7,6 +7,9 @@ use serde_json::{Value, json};
 use crate::model_item_origin_checks::{assert_all_addresses, assert_site, field, marker, uses};
 use crate::support::{Install, TestResult};
 
+#[path = "model_mesh_count_checks.rs"]
+mod count_checks;
+
 const MODEL: &str = "Data/cube.cgf";
 const BASE: &str = "Data/cube.cgfm";
 const LOD_MODEL: &str = "Data/cube_lod1.cgf";
@@ -17,6 +20,7 @@ const UNKNOWN_TYPE: u32 = 0x00C0_FFEE;
 #[test]
 fn mesh_page_origins_follow_the_original_lod_with_page_local_addresses() -> TestResult {
     let cube = TestModel::cube();
+    let geometry = cube.cgfm();
     let install = installation(&cube, 2)?;
     let mut server = install.serve(&["--archive", "LIVE"])?;
     let mut args = json!({"path": MODEL, "section": "meshes", "limit": 1});
@@ -40,7 +44,8 @@ fn mesh_page_origins_follow_the_original_lod_with_page_local_addresses() -> Test
             marker(field(reply, &path)?, encrypted);
             assert_geometry_entry(reply, &path, label, entry)?;
         }
-        assert_mesh_triangle_words(reply, encrypted)?;
+        count_checks::assert_triangles(reply, encrypted)?;
+        count_checks::assert_vertices(reply, encrypted, entry, &geometry)?;
         let origin = field(reply, &format!("{submesh}/first_index"))?;
         assert_eq!(
             origin,
@@ -335,34 +340,6 @@ fn installation(cube: &TestModel, levels: usize) -> TestResult<Install> {
         entries.push(if level == 1 { entry.encrypted() } else { entry });
     }
     Install::new(entries)
-}
-
-fn assert_mesh_triangle_words(reply: &Value, encrypted: bool) -> TestResult {
-    let path = "items/0/triangles";
-    assert_partial_origin(reply, path, encrypted)?;
-    assert_eq!(
-        reply.pointer("/items/0/triangles"),
-        Some(&json!(12)),
-        "the returned mesh has the twelve cube triangles",
-    );
-    let inputs = uses(reply, path)?;
-    assert_eq!(inputs.len(), 2, "one use per original cube submesh");
-    for position in 0..2 {
-        let count = format!("items/0/submeshes/{position}/index_count");
-        let original = uses(reply, &count)?;
-        let [word] = original.as_slice() else {
-            return Err("one original count word".into());
-        };
-        assert!(
-            inputs.iter().any(|input| {
-                input["role"] == "conversion"
-                    && input["location"] == word["location"]
-                    && input["source"] == word["source"]
-            }),
-            "the mesh count uses the current page's original word at {count}"
-        );
-    }
-    Ok(())
 }
 
 fn assert_geometry_entry(reply: &Value, output: &str, label: &str, entry: &str) -> TestResult {

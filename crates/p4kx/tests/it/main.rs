@@ -115,6 +115,7 @@ mod info;
 mod info_layout;
 mod interior_ambiguous_containers;
 mod interior_glb;
+mod interior_glb_child_origins;
 mod interior_included_objects;
 mod interior_package;
 mod json;

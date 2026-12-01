@@ -85,7 +85,6 @@ fn field_origins(
         for field in [
             "lod",
             "node",
-            "vertices",
             "normals",
             "normals_computed",
             "tangents",

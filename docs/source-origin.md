@@ -627,6 +627,13 @@ path and its admitted chunk signature. In-file geometry cites its selected
 mesh operand when available. Unselected candidates and unbound files supply
 no proof. The retained contributor set remains incomplete.
 
+In MCP `list_model_items` mesh pages, `/structuredContent/items/N/vertices`
+uses the emitted row position and the geometry selected for that mesh. For
+IVO the receipt can cite the original index layout, admitted index words and
+vertex page bases that contribute to the count. For the supported CrCh
+physics mesh it cites the primitive selector and stored vertex-count word.
+The source set remains incomplete while other decode inputs are unbound.
+
 ## Standalone model GLB
 
 `p4kx model glb` and **Export as GLB** in the GUI model window publish a
@@ -672,10 +679,13 @@ unknown origins. Skipped morph-weight counts receive an origin when present.
 ## Interior GLB
 
 `p4kx interior glb` publishes a sibling `<output>.p4kx-origin.jsonl` through the guarded
-file writer. Its artifact record binds the exact produced GLB and retains the observed
-container payloads used to reach the requested scene. The artifact's source set is
-incomplete because the opened container chain alone cannot establish all scene,
-geometry, material and light contributions.
+file writer. Its artifact record binds the exact produced GLB and retains the opened
+container chain and the inputs observed by the shared Interior scene writer. The receipt
+addresses emitted primitive counts and material selectors, and the membership, name and
+placement of admitted child containers, at the same GLB paths as the GUI export. An
+observed encrypted child can mark the GLB even when the explicitly opened root is clear.
+The artifact's source set remains incomplete while other scene, geometry, material and
+light contributions are unresolved.
 
 The JSON report adds `originReceipt`, `fieldOrigins` and `provenance`. Each `containers`
 element identifies the stored path from the actual owning directory. The inner path

@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use p4kx_extraction::{ArchiveDefaultMaterial, GlbMeshOrigins, ModelArchiveSource};
 use p4kx_gltf::{
-    GlbOptions, GlbSummary, GltfError, MeshVertexMap, Scene, SceneGlbObservation, SceneNode,
-    ScenePart, TextureLoader, write_scene_glb, write_scene_glb_observing_wrappers,
+    GlbOptions, GlbSummary, GltfError, MaterialMode, MeshVertexMap, Scene, SceneGlbObservation,
+    SceneNode, ScenePart, TextureLoader, write_scene_glb, write_scene_glb_observing_wrappers,
     write_scene_glb_with,
 };
 use p4kx_model::{MaterialStatus, Model, Transform};
@@ -169,6 +169,30 @@ impl Interior {
         out: &mut impl Write,
         origins: &mut GlbMeshOrigins,
     ) -> Result<GlbSummary, GltfError> {
+        self.write_glb_recording_origins(options, Some(textures), out, origins)
+    }
+
+    /// Writes a colour-only GLB with the original primitive and observed container inputs.
+    ///
+    /// # Errors
+    /// Returns scene, write, or source observation failures.
+    pub fn write_glb_colours_with_mesh_origins(
+        &self,
+        options: &GlbOptions,
+        out: &mut impl Write,
+        origins: &mut GlbMeshOrigins,
+    ) -> Result<GlbSummary, GltfError> {
+        let colours = options.with_materials(MaterialMode::Colours);
+        self.write_glb_recording_origins(&colours, None, out, origins)
+    }
+
+    fn write_glb_recording_origins(
+        &self,
+        options: &GlbOptions,
+        textures: Option<&dyn TextureLoader>,
+        out: &mut impl Write,
+        origins: &mut GlbMeshOrigins,
+    ) -> Result<GlbSummary, GltfError> {
         let prepared = self.scene_with_model_sources()?;
         if self.container_sources.is_empty() {
             return scene::write_scene_observed(
@@ -185,7 +209,7 @@ impl Interior {
         write_scene_glb_observing_wrappers(
             &prepared.scene,
             options,
-            Some(textures),
+            textures,
             out,
             &mut |observed| match observed {
                 SceneGlbObservation::Mesh(mesh) => {
@@ -220,7 +244,7 @@ impl Interior {
             &prepared.scene,
             &prepared.sources,
             options,
-            textures,
+            Some(textures),
             out,
             visitor,
         )

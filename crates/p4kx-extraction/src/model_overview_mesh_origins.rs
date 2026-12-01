@@ -233,11 +233,7 @@ impl LodCountUses {
         source: CrchMeshSource,
         triangles: TriangleOrigins,
     ) -> io::Result<()> {
-        let primitive = scope.word(
-            source.primitive_range(),
-            "primitive",
-            SourceUseRole::Selector,
-        )?;
+        let primitive = vertex::crch_primitive_use(scope, source)?;
         if triangles == TriangleOrigins::Observe {
             self.triangles.push(primitive.clone());
             self.triangles.push(scope.word(
@@ -247,11 +243,8 @@ impl LodCountUses {
             )?);
         }
         self.vertices.push(primitive);
-        self.vertices.push(scope.word(
-            source.vertex_count_range(),
-            "vertexCount",
-            SourceUseRole::Conversion,
-        )?);
+        self.vertices
+            .push(vertex::crch_vertex_count_use(scope, source)?);
         Ok(())
     }
 }

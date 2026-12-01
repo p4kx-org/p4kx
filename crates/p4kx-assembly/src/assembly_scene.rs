@@ -113,7 +113,7 @@ impl Assembly {
         } else {
             scene
         };
-        write_scene_observed(&scene, &sources, options, textures, out, visitor)
+        write_scene_observed(&scene, &sources, options, Some(textures), out, visitor)
     }
 
     fn scene_with<'a>(
@@ -159,11 +159,11 @@ pub(crate) fn write_scene_observed(
     scene: &Scene<'_>,
     sources: &[&[ModelArchiveSource]],
     options: &GlbOptions,
-    textures: &dyn TextureLoader,
+    textures: Option<&dyn TextureLoader>,
     out: &mut impl io::Write,
     visitor: &mut impl FnMut(MeshVertexMap<'_>, &ScenePart<'_>, &[ModelArchiveSource]) -> io::Result<()>,
 ) -> Result<GlbSummary, GltfError> {
-    write_scene_glb_observed(scene, options, Some(textures), out, &mut |map| {
+    write_scene_glb_observed(scene, options, textures, out, &mut |map| {
         let (part, sources) = observed_mesh_owner(scene, sources, map.scene_node)?;
         visitor(map, part, sources)
     })

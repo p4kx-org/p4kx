@@ -6,6 +6,7 @@ use std::ops::Range;
 
 use p4kx_model::{Mesh, MeshSubmeshSource, ModelChunk};
 
+use super::ModelOverviewMeshOrigins;
 use crate::model_geometry_scope::ModelGeometryScope;
 use crate::{
     FieldOrigin, FieldOrigins, FieldPath, ModelSource, SourceUse, SourceUseRole, SourceUses,
@@ -30,7 +31,7 @@ pub fn write_submesh_origins(
     Ok(())
 }
 
-/// Writes mesh triangle and submesh origins relative to the supplied output path.
+/// Writes mesh vertex, triangle and submesh origins relative to the supplied output path.
 ///
 /// # Errors
 /// Returns an invalid model position or source evidence error.
@@ -42,7 +43,12 @@ pub fn write_mesh_origins(
     uses: &SourceUses,
     fields: &mut FieldOrigins,
 ) -> io::Result<()> {
-    write_mesh_origins_with_triangle_uses(source, lod_index, mesh_index, parent, uses, fields)?;
+    let mesh = mesh_at(source, lod_index, mesh_index)?;
+    let vertices = ModelOverviewMeshOrigins::new(source, uses).mesh_vertex_origin(mesh)?;
+    let mut path = parent.clone();
+    path.push_field("vertices").map_err(io::Error::other)?;
+    fields.insert(path, vertices).map_err(io::Error::other)?;
+    write_mesh_triangle_uses(source, mesh, parent, uses, fields)?;
     Ok(())
 }
 
@@ -55,6 +61,16 @@ pub(super) fn write_mesh_origins_with_triangle_uses(
     fields: &mut FieldOrigins,
 ) -> io::Result<Vec<SourceUse>> {
     let mesh = mesh_at(source, lod_index, mesh_index)?;
+    write_mesh_triangle_uses(source, mesh, parent, uses, fields)
+}
+
+fn write_mesh_triangle_uses(
+    source: &ModelSource,
+    mesh: &Mesh,
+    parent: &FieldPath,
+    uses: &SourceUses,
+    fields: &mut FieldOrigins,
+) -> io::Result<Vec<SourceUse>> {
     let mut counts = Vec::new();
     let scope = write_submeshes(source, mesh, parent, uses, fields, Some(&mut counts))?;
     let inputs = match scope {

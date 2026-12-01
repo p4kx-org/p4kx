@@ -1,14 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use std::io::{self, Write};
-
 use anyhow::Result;
 use p4kx_assembly::Interior;
-use p4kx_extraction::{
-    Archive, FieldOrigin, FieldOrigins, FieldPath, OriginArtifactBinding, OriginOutputAddress,
-    SourceCoordinateOmission, SourceInventory, SourceUseRole, SourceUses, write_origin_companion,
-};
+use p4kx_extraction::{Archive, FieldOrigins, FieldPath, SourceInventory, SourceUses};
 use serde::Serialize;
 
 use crate::scene_report_origins;
@@ -18,8 +13,6 @@ pub(super) struct Origins {
     #[serde(rename = "fieldOrigins")]
     fields: FieldOrigins,
     provenance: SourceInventory,
-    #[serde(skip)]
-    artifact: FieldOrigin,
 }
 
 impl Origins {
@@ -31,34 +24,13 @@ impl Origins {
     ) -> Result<Self> {
         let uses = SourceUses::with_compact_use_refs();
         let mut fields = FieldOrigins::new();
-        let mut artifact_uses = Vec::with_capacity(chain.len());
-        scene_report_origins::container_paths(&uses, &mut fields, layers, chain, |payload| {
-            artifact_uses.push(payload.at_opaque(
-                SourceUseRole::Conversion,
-                SourceCoordinateOmission::Unavailable,
-            )?);
-            Ok(())
-        })?;
+        scene_report_origins::container_paths(&uses, &mut fields, layers, chain, |_| Ok(()))?;
         unknown_report_fields(&uses, &mut fields, interior, lod)?;
-        let artifact = uses.origin(&artifact_uses, false);
+
         Ok(Self {
             fields,
             provenance: uses.freeze()?,
-            artifact,
         })
-    }
-
-    pub(super) fn write_companion(
-        &self,
-        writer: &mut dyn Write,
-        binding: &OriginArtifactBinding,
-    ) -> io::Result<()> {
-        write_origin_companion(
-            writer,
-            binding,
-            &self.provenance,
-            [(&OriginOutputAddress::OpaquePayload, &self.artifact)],
-        )
     }
 }
 

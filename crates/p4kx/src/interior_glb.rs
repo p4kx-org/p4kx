@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 use p4kx_assembly::{Interior, InteriorOptions, Issue};
 use p4kx_extraction::{
-    Archive, ArchiveDefaultMaterial, ConversionError, DefaultMaterialReceipt, GlbOptions,
-    GlbSummary, GltfError, MaterialMode, is_same_file,
+    Archive, ArchiveDefaultMaterial, ConversionError, DefaultMaterialReceipt, GlbMeshOrigins,
+    GlbOptions, GlbSummary, GltfError, is_same_file,
 };
 use serde::Serialize;
 use thiserror::Error;
@@ -97,16 +97,20 @@ pub(crate) fn run(args: &InteriorGlbArgs, as_json: bool) -> Result<()> {
     let cancel = crate::extract::cancel_on_interrupt()?;
     let protection = p4kx_extraction::ArchiveWriteProtection::new(outer.path(), cancel.flag())?;
     let entry = chain.last().map_or("", String::as_str);
-    let options = InteriorOptions::default().with_lod(args.lod);
+    let options = InteriorOptions::default()
+        .with_lod(args.lod)
+        .with_container_sources();
     let interior = crate::interior_forge::build(&layers, entry, &options)?;
-    let origins = Origins::capture(&layers, &chain, &interior, args.lod)?;
+    let origins = as_json
+        .then(|| Origins::capture(&layers, &chain, &interior, args.lod))
+        .transpose()?;
     let receipt = FileReceipt::for_staged_replacement(&args.out, Some(&protection), cancel)
         .map_err(|source| ConversionError::Write {
             path: args.out.clone(),
             source,
         })?;
-    let summary = write(&interior, args, entry, &receipt, &origins)?;
-    if as_json {
+    let summary = write(&interior, args, entry, &receipt, &layers)?;
+    if let Some(origins) = origins {
         return print_json(args, &chain, &interior, &summary, receipt.path(), &origins);
     }
     match print_report(&interior, &summary, &args.out, entry) {
@@ -168,26 +172,30 @@ fn write(
     args: &InteriorGlbArgs,
     entry: &str,
     receipt: &FileReceipt<'_>,
-    origins: &Origins,
+    opened: &[Archive],
 ) -> Result<GlbSummary, ConversionError> {
-    let mode = match args.materials {
-        InteriorMaterialsArg::Colours => MaterialMode::Colours,
-    };
-    let mut options = GlbOptions::default()
-        .with_lod(args.lod)
-        .with_materials(mode);
+    let mut options = GlbOptions::default().with_lod(args.lod);
     if args.no_vertex_colours {
         options = options.without_vertex_colours();
     }
     receipt
         .publish(
             |mut writer| {
-                interior
-                    .write_glb(&options, &mut writer)
-                    .map_err(io::Error::other)
+                let mut origins = GlbMeshOrigins::new();
+                origins.observe_containers(opened)?;
+                let summary = match args.materials {
+                    InteriorMaterialsArg::Colours => interior.write_glb_colours_with_mesh_origins(
+                        &options,
+                        &mut writer,
+                        &mut origins,
+                    ),
+                }
+                .map_err(io::Error::other)?;
+                Ok((summary, origins.finish()?))
             },
-            |writer, binding, _| origins.write_companion(writer, binding),
+            |writer, binding, (_, origins)| origins.write_companion(writer, binding),
         )
+        .map(|(summary, _)| summary)
         .map_err(|error| match error.downcast::<GltfError>() {
             Ok(GltfError::Write(source)) | Err(source) => ConversionError::Write {
                 path: args.out.clone(),

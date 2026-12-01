@@ -4,13 +4,60 @@
 use std::io;
 use std::ops::Range;
 
-use p4kx_model::{MeshSubmeshIndexSource, MeshSubmeshSource, ModelChunk};
+use p4kx_model::{
+    CrchMeshSource, Mesh, MeshSubmeshIndexSource, MeshSubmeshSource, ModelChunk, ModelFile,
+};
 
-use crate::SourceUse;
 use crate::SourceUseRole::{Conversion, Selector};
 use crate::model_geometry_scope::ModelGeometryScope;
+use crate::{FieldOrigin, SourceUse};
 
-use super::{WordRun, append_uses};
+use super::{
+    MeshObservation, MeshWords, ModelOverviewMeshOrigins, TriangleOrigins, WordRun, append_uses,
+    source_chunk,
+};
+
+impl ModelOverviewMeshOrigins<'_> {
+    pub(in crate::model_info) fn mesh_vertex_origin(&self, mesh: &Mesh) -> io::Result<FieldOrigin> {
+        let mut inputs = Vec::new();
+        if let Some(physics) = mesh.crch_physics_source(&self.source.model().chunks) {
+            if let Some(scope) =
+                ModelGeometryScope::capture(self.uses, self.source, ModelFile::Model)?
+            {
+                inputs.push(crch_primitive_use(&scope, physics)?);
+                inputs.push(crch_vertex_count_use(&scope, physics)?);
+            }
+        } else if let Some(chunk) = source_chunk(self.source, mesh)
+            && let Some(scope) = ModelGeometryScope::capture(self.uses, self.source, chunk.file)?
+        {
+            let words = MeshWords::capture(
+                mesh,
+                chunk,
+                MeshObservation {
+                    material_ids: Some(&[]),
+                    cancel: None,
+                    triangles: TriangleOrigins::Omit,
+                },
+            )?;
+            words.vertices.append(&mut inputs, &scope, chunk)?;
+        }
+        Ok(self.uses.origin(&inputs, false))
+    }
+}
+
+pub(super) fn crch_primitive_use(
+    scope: &ModelGeometryScope,
+    source: CrchMeshSource,
+) -> io::Result<SourceUse> {
+    scope.word(source.primitive_range(), "primitive", Selector)
+}
+
+pub(super) fn crch_vertex_count_use(
+    scope: &ModelGeometryScope,
+    source: CrchMeshSource,
+) -> io::Result<SourceUse> {
+    scope.word(source.vertex_count_range(), "vertexCount", Conversion)
+}
 
 #[derive(Default)]
 pub(super) struct IvoVertexInputs {
