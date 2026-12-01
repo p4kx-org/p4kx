@@ -330,6 +330,49 @@ Build, SDK build profile, locale selection, provenance and consumer output fixed
 Compare the completed ship, part and mining outputs before comparing timing or
 private memory peaks.
 
+## Installed multi-domain SDK refresh
+
+Three native Windows AMD64 processes ran the release-profile consumer harness
+from signed SDK revision `ecd4a9922d51a1d41da937e9eeebeaf28edb95c9`. Each
+opened its nominated installed Archive and used one Rayon worker, English
+and `MarkersOnly`. Process-cold starts retain the operating system file cache.
+The harness reads the nine selected projections and writes a 64-byte cache
+digest. Its keyed contract check is measured separately from the refresh phase.
+
+| Process scope | Seconds | Lifetime private commit (B) | Lifetime working set (B) | Logical process writes (B) |
+| --- | ---: | ---: | ---: | ---: |
+| LIVE `13220821` isolated | 163.515 | 1,788,096,512 | 1,788,817,408 | 1,697 |
+| PTU `13320575` isolated | 186.758 | 1,830,686,720 | 1,816,629,248 | 1,698 |
+| LIVE to PTU with warm reuse and failure checks | 324.063 | 1,840,836,608 | 1,825,849,344 | 3,453 |
+
+The transition measured 147.320 s for the initial refresh and 174.577 s for
+the changed Build. The on-demand checks took 1.019 s and 0.842 s. The warm
+digest-cache check took under 1 ms. The same per-Build row counts and result
+digests matched the isolated processes for each of the nine projections.
+Cancellation and an unreadable input preserved the last accepted digest.
+
+| Isolated route | LIVE rows | LIVE seconds | PTU rows | PTU seconds |
+| --- | ---: | ---: | ---: | ---: |
+| Contract summaries after development-flag filtering | 4,773 | 20.523 | 5,182 | 26.139 |
+| Resolved Loadouts | 10,812 | 96.996 | 10,362 | 109.569 |
+
+The largest lifetime private peak leaves 15,339,032,576 B of a nominal 16 GiB
+before the OS and other processes. The observer checked host reserves during
+measurement. The lowest before/after checkpoint on the 100,573,523,968 B
+host was 57,279,451,136 B available physical memory. The write figures
+include process output. Scratch-directory high water and separate helper
+process peaks remain unmeasured.
+
+This harness proves repeatability within the measured SDK workload. The
+independently produced same-Build comparisons and integrated application
+output, timing, memory and cache checks belong to their separate acceptance
+runs. Its warm timing covers the digest and Archive-stamp check.
+
+The verifier SHA-256 is
+`078a3ca1b8833084bd38f2713725a4b29116c87ad8c40bc0ee110da644a3b722`.
+The measurement receipt SHA-256 is
+`88f34530d2a9f5621d0292f1566d3e7132840ac55de3917e642e4e4fc11a569d`.
+
 ## Implementation order for the embedded SDK
 
 | Order | Change and benefit | Cost, risk and first falsification test |

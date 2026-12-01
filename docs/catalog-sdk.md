@@ -785,6 +785,10 @@ consumer can retain its last usable cache when an authored composition member is
 including locale invalidation, cancellable queries, failed cache replacement and the source
 inventory joins.
 
+The [installed multi-domain refresh measurement](catalog-resource-optimization.md#installed-multi-domain-sdk-refresh)
+covers isolated LIVE and PTU reads, a changed Build, on-demand contract lookup
+and last-good digest preservation.
+
 ## Container traversal allowances
 
 `CatalogOptions::starmap_budget` and `MiningLocationOptions::starmap_budget` use
