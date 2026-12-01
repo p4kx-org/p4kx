@@ -50,6 +50,9 @@ software adapter. Linux uses native lavapipe for both the X11 window under Xvfb 
 window under isolated Weston. The Wayland check disables X11 for that process and requires the
 viewport to report native 2× scaling. The packaged Linux smoke uses Xvfb. macOS checks native
 Metal. Actual step outcomes populate the native runtime artifact only after successful execution.
+The native CI runtime artifact records the injected missing audio device check as `runtime.no_audio_device`.
+Earlier runtime artifacts and packaged runtime receipts can omit this field. Physical playback
+continues to use the separate desktop observations.
 
 GUI and package smoke processes set an absolute `P4KX_FOLDERS_ROOT` to isolate settings, keys,
 cache and application data through the production folder resolver. Merely replacing `APPDATA`

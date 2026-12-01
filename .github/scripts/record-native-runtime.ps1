@@ -1,8 +1,12 @@
+[CmdletBinding(DefaultParameterSetName = 'Package')]
 param(
     [Parameter(Mandatory)][string]$Target,
     [Parameter(Mandatory)][string]$MetadataPath,
     [Parameter(Mandatory)][string]$OutputPath,
-    [System.Collections.IDictionary]$SmokeOutcomes
+    [Parameter(ParameterSetName = 'Package')][System.Collections.IDictionary]$SmokeOutcomes,
+    [Parameter(Mandatory, ParameterSetName = 'TestArchive')]
+    [ValidateSet('success', IgnoreCase = $false)]
+    [string]$NoAudioDeviceOutcome
 )
 
 $ErrorActionPreference = 'Stop'
@@ -32,6 +36,9 @@ $runtime = if ($null -ne $SmokeOutcomes) {
         $checks.metal_adapter = $env:METAL_ADAPTER_OUTCOME
     } else {
         $checks.software_adapter = $env:SOFTWARE_ADAPTER_OUTCOME
+    }
+    if ($PSCmdlet.ParameterSetName -ceq 'TestArchive') {
+        $checks.no_audio_device = $NoAudioDeviceOutcome
     }
     $checks
 }

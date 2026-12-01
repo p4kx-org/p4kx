@@ -103,6 +103,65 @@ foreach ($row in $contract.targets) {
     try { Assert-P4kxRuntimeEvidence -Metadata $baseline -Platform $row -Version '0.5.0' -Revision $revision } catch { $rejected = $true }
     if (-not $rejected) { throw 'Skipped native runtime check was accepted.' }
 }
+function Test-P4kxNativeAudioReceipt($Platform, $Directory) {
+    $metadata = New-P4kxTestEvidence -Platform $Platform -Version '0.5.0' -Revision $revision -Compiler $compiler -Nextest $nextest
+    foreach ($field in @('runtime', 'scope', 'device_checks', 'workflow_run', 'workflow_attempt', 'runtime_host')) {
+        $metadata.PSObject.Properties.Remove($field)
+    }
+    $metadataPath = Join-Path $Directory 'native-audio-archive.json'
+    $outputPath = Join-Path $Directory 'native-audio-runtime.json'
+    $metadata | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $metadataPath
+    $recorder = Join-Path $PSScriptRoot 'record-native-runtime.ps1'
+    $arguments = @{ Target = $Platform.target; MetadataPath = $metadataPath; OutputPath = $outputPath }
+    $environment = [ordered]@{
+        GITHUB_SERVER_URL = 'https://github.com'; GITHUB_REPOSITORY = 'p4kx-org/p4kx'
+        GITHUB_RUN_ID = '182'; GITHUB_RUN_ATTEMPT = '3'; GITHUB_SHA = $revision
+        NO_AUDIO_DEVICE_OUTCOME = 'success'
+    }
+    $smoke = [ordered]@{}
+    foreach ($check in Get-P4kxRuntimeChecks -Platform $Platform) {
+        $environment["$($check.ToUpperInvariant())_OUTCOME"] = 'success'
+        $smoke[$check] = 'success'
+    }
+    $prior = @{}
+    try {
+        foreach ($name in $environment.Keys) {
+            $prior[$name] = [Environment]::GetEnvironmentVariable($name)
+            [Environment]::SetEnvironmentVariable($name, $environment[$name])
+        }
+        & $recorder @arguments -NoAudioDeviceOutcome success | Out-Null
+        $result = Get-Content -LiteralPath $outputPath -Raw | ConvertFrom-Json
+        Assert-P4kxRuntimeEvidence $result $Platform '0.5.0' $revision -ExpectedRunId '182'
+        if ($result.runtime.no_audio_device -cne 'success' -or
+            $result.device_checks.physical_audio -cne 'not_checked' -or $result.workflow_attempt -cne '3') {
+            throw 'The native CI receipt does not retain the exact synthetic audio outcome.'
+        }
+        $goodHash = (Get-FileHash -LiteralPath $outputPath).Hash
+        foreach ($outcome in @('', 'failure', 'skipped', 'cancelled', 'Success')) {
+            $rejected = $false
+            try { & $recorder @arguments -NoAudioDeviceOutcome $outcome | Out-Null } catch {
+                if ($_.FullyQualifiedErrorId -cnotmatch '^ParameterArgumentValidationError(?:,|$)') { throw }
+                $rejected = $true
+            }
+            if (!$rejected -or (Get-FileHash -LiteralPath $outputPath).Hash -cne $goodHash) {
+                throw 'An invalid native audio outcome changed the CI runtime receipt.'
+            }
+        }
+        foreach ($packageArguments in @(@{}, @{ SmokeOutcomes = $smoke })) {
+            & $recorder @arguments @packageArguments | Out-Null
+            $result = Get-Content -LiteralPath $outputPath -Raw | ConvertFrom-Json
+            Assert-P4kxRuntimeEvidence $result $Platform '0.5.0' $revision -ExpectedRunId '182'
+            if ($result.runtime.PSObject.Properties.Name -ccontains 'no_audio_device') {
+                throw 'A package producer recorded a test archive outcome.'
+            }
+        }
+    } finally {
+        foreach ($name in $prior.Keys) { [Environment]::SetEnvironmentVariable($name, $prior[$name]) }
+    }
+}
+
+Test-P4kxNativeAudioReceipt (Get-P4kxCurrentPlatform) $Directory
+
 $testNames = @(Get-P4kxLinuxWindowSmokeCases)
 $completeCases = ($testNames | ForEach-Object { "<testcase name='$_'/>" }) -join ''
 $completeReport = [xml]"<testsuites><testsuite>$completeCases</testsuite></testsuites>"
