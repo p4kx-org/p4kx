@@ -241,6 +241,19 @@ archive SHA-256 c348b4815178a401b927a076ad72a2a5c77375be32de63c3fe8bd76cdf8271ea
 [Current guest](https://github.com/p4kx-org/p4kx/actions/runs/46566489977/job/142389976714) ·
 [Assembled payload](https://github.com/p4kx-org/p4kx/actions/runs/46566489977/artifacts/15452450170)
 
+Release run `46605527714` verified PR #1117 merge
+`ee63dd6d1e5cfb4e969ee5c68764d6784cc54b7a` from signed head `8041d2d18`.
+Both Apple Silicon guests verified the same DMG and imported the exact add-on
+with native Blender 5.2.4. The minimum runner reported macOS 26.7.2 (25G332)
+and the approved current runner reported macOS 27.0.1 (26A434). Package
+assembly accepted both receipts and published the `0.4.2` rehearsal.
+The published archive SHA-256 is
+`3760dfb077c7abeb38d9839ddfa75c849b6a91a4822e3b88b7a43848fe69663f`.
+[Producer](https://github.com/p4kx-org/p4kx/actions/runs/46605527714/job/142497648771) ·
+[Minimum runtime receipt](https://github.com/p4kx-org/p4kx/actions/runs/46605527714/artifacts/15470436892) ·
+[Current runtime receipt](https://github.com/p4kx-org/p4kx/actions/runs/46605527714/artifacts/15470567008) ·
+[Assembled payload](https://github.com/p4kx-org/p4kx/actions/runs/46605527714/artifacts/15470241735)
+
 ## References
 
 - [Shared native platform contract (ADR-0343)](adr/0343-one-native-platform-contract-and-target-bound-runtime-evidence.md)
