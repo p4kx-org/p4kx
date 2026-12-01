@@ -28,6 +28,8 @@ mod interior_loadouts;
 mod loot_harvest;
 #[path = "real_archive_mission_configuration_digests.rs"]
 mod mission;
+#[path = "real_archive_mission_context_routes_sdk.rs"]
+mod mission_routes;
 #[path = "real_archive_container_placement_digests.rs"]
 mod placement;
 #[path = "real_archive_weapon_animation_graph_sdk.rs"]
