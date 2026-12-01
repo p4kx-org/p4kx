@@ -1801,3 +1801,25 @@ The consumer published the final lifecycle evidence and executed AMD64 payload.
 [Final lifecycle evidence](https://github.com/p4kx-org/p4kx/actions/runs/46659099698/artifacts/15500787018) ·
 [Wait receipt](https://github.com/p4kx-org/p4kx/actions/runs/46659099698/artifacts/15501495350) ·
 [Executed payload](https://github.com/p4kx-org/p4kx/actions/runs/46659099698/artifacts/15500787043)
+
+The ARM64 consumer returned from the original install command at
+14:37:53.995 UTC. The installed-runtime checkpoint at 14:37:59.011 UTC
+records entry into the installed-program check. Finish remained active from
+14:38:00 UTC. At 15:21 UTC its live console showed lines 1–39 of the
+echoed step script. The shell-entry notice appeared in that script text.
+The emitted notice was absent from the ARM64 console. The successful AMD64
+console showed the emitted shell-entry notice and the later Wait and Collect
+returns. Shell entry, native completion and delivery of the missing notices
+remain unverified on ARM64.
+[ARM64 Finish console](https://github.com/p4kx-org/p4kx/actions/runs/46659099698/job/142718579778#step:25:1) ·
+[AMD64 Finish console](https://github.com/p4kx-org/p4kx/actions/runs/46659099698/job/142718579774#step:25:74)
+
+GitHub cancelled the ARM64 job at 15:29:36 UTC, 55 minutes after admission.
+The annotation states a 45-minute maximum. The raw job log request returned
+HTTP 404 `BlobNotFound` after job completion. The final lifecycle receipt
+and executed ARM64 payload were absent. The independent Ubuntu summary
+reported 52 minutes without a newer verified observation. Release attempt 1
+ended in failure at 15:30:18 UTC.
+[ARM64 job](https://github.com/p4kx-org/p4kx/actions/runs/46659099698/job/142718579778) ·
+[Pre-Finish journal](https://github.com/p4kx-org/p4kx/actions/runs/46659099698/artifacts/15500686464) ·
+[Ubuntu summary](https://github.com/p4kx-org/p4kx/actions/runs/46659099698/job/142757432721)
