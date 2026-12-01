@@ -4115,8 +4115,10 @@ physical sources referenced by the compared rows.
 
 The SDK coverage registry accepts installed parity for the two cargo globals, the four law
 definitions, `qualityQuantizationResources`, `quantumDrives`, `shieldGenerators`,
-`turretHealth`, `radarOptions`, `resourceNetworkParameters`, and `resourceNetworkGlobals`
-through these same-Build comparisons.
+`radarOptions`, `resourceNetworkParameters`, and `resourceNetworkGlobals` through these
+same-Build comparisons. The historical `turretHealth` comparison covers the row shape
+used by those builds. The `allowVehiclePilot` cell added for PTU 13320575 requires
+fresh cold resource evidence and complete same-Build parity.
 
 Each run used one worker. The timing and peaks cover the combined verifier and Catalog replay.
 For the separate 2 GB SDK acceptance, measure each nominated query in its own cold process.
