@@ -275,6 +275,22 @@ paired `0.4.2` rehearsal payload.
 [Current runtime receipt](https://github.com/p4kx-org/p4kx/actions/runs/46641033155/artifacts/15489102706) ·
 [Assembled payload](https://github.com/p4kx-org/p4kx/actions/runs/46641033155/artifacts/15489712602)
 
+Release run `46659099698` verified merge
+`fc0bcf02a65d2a3136e5fd274182693cd2ca1fb2` from signed head `0b1af8255`.
+The Apple Silicon guests on macOS 26.7.2 (25G332) and 27.0.1 (26A434)
+mounted the same read-only DMG with SHA-256
+`efa2e8237d35c365bf5d93f390ab874af00ed9f85eee410fc069209cf3dd0dbf`.
+Both verified the rehearsal signature, the relocated bundle, the CLI
+symlink and native CLI, MCP and GUI execution. Each installed and imported
+the exact release add-on with native Blender 5.2.4. The minimum guest
+also verified the Metal adapter. Assembly verified the receipt pair
+and published the `0.4.2` rehearsal payload with archive SHA-256
+`00a85f5e65d6e651c5b1824275563747ed15e66ad13dcbe2360023110d9a04ad`.
+[Minimum runtime receipt](https://github.com/p4kx-org/p4kx/actions/runs/46659099698/artifacts/15500283812) ·
+[Current runtime receipt](https://github.com/p4kx-org/p4kx/actions/runs/46659099698/artifacts/15502031219) ·
+[Assembly](https://github.com/p4kx-org/p4kx/actions/runs/46659099698/job/142734046435) ·
+[Assembled payload](https://github.com/p4kx-org/p4kx/actions/runs/46659099698/artifacts/15501646902)
+
 ## References
 
 - [Shared native platform contract (ADR-0343)](adr/0343-one-native-platform-contract-and-target-bound-runtime-evidence.md)
