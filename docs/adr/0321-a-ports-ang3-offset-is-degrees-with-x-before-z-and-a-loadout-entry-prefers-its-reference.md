@@ -84,17 +84,18 @@ The JSON carries complete field origins for all 17 selected attachments.
 Neither loadout reported an unreadable attachment branch. The two front
 airlock control panels on the Hammerhead share an Entity-space door helper.
 
-The authored door action resolves from the Open fragment, through the model's
-animation list, to one clip in its animation database. The packaged GLB export
-decoded one clip with two mapped channels and no unread animations or
-unmapped controllers. The shared helper has no animation channel. Both leaf
-nodes have 32 translation keys along the same local axis over 1.667 seconds,
-with opposite directions and travel of 0.688 m and 1.415 m. The modeled
-opening leaves the panel helper at its bind orientation.
+The authored Open and Close fragments each resolve through the model's animation
+list to one clip in the same animation database. The packaged GLB export decoded
+two mapped channels per clip. Each leaf has 32 translation keys along local X
+over 1.667 seconds, with travel of 0.688 m and 1.415 m in opposite directions.
+Each leaf reverses direction on closing. All four channels target the leaves.
+The modeled panel helper stays at its bind orientation throughout both actions.
+The paired channel measurement SHA-256 is
+`2f16fe4852d8964836fdfba9a625a013d0b8aafa0621f4d674601d67a7dec4b4`.
 
 ## Runtime interpretation
 
 The meaning of `no_rotation` during animation is unresolved. A discriminating
 reference must track an attached part while its helper rotates relative to the
-model. The Hammerhead opening only translates its two leaves. XML Loadout
+model. The Hammerhead door clips both translate only the leaves. XML Loadout
 entries have no Reference and use a separate identity rule.
