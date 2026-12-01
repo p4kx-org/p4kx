@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 import assert from 'node:assert/strict';
-import { access, copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { access, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -36,10 +36,8 @@ async function fixture(context) {
     readRequest: async () => null,
     readActivity: async () => null,
     getFinishState: () => ({ status: 'pending', collectReturned: false }),
-    upload: async (name, paths, output, options) => {
-      assert.equal(paths[0], join(output, name));
-      assert.deepEqual(options, { retentionDays: 7, skipArchive: true });
-      const wire = await readFile(paths[0], 'utf8');
+    upload: async (name, wire, output) => {
+      assert.equal(output, join(task, 'finish-relay', 'activity'));
       published.push({ name, wire, snapshot: JSON.parse(wire) });
     },
   };
@@ -114,6 +112,7 @@ test('one stalled read emits a timeout and subsequent bounded heartbeats', async
   assert.ok(observed.every(({ snapshot }) => snapshot.request_status === 'bound' && snapshot.request_sha256 === digest));
   assert.equal(source.published.at(-1).snapshot.activity_status, 'timed-out');
   assert.equal(source.published.at(-1).snapshot.reason, 'heartbeat');
+  await assert.rejects(access(join(source.task, 'finish-relay', 'activity')), { code: 'ENOENT' });
 });
 
 test('a stalled StartFinish log read does not delay the bound outcome snapshot', async (context) => {
@@ -150,14 +149,14 @@ test('an expired or rejected upload permits a later safely observed terminal dia
     uploadMilliseconds: 45,
     readActivity: async () => activity('finishWaitReceipt', 'observed'),
     getFinishState: () => ({ status: 'failed', collectReturned: uploadCalls >= 2 }),
-    upload: async (name, paths, output, options, signal) => {
+    upload: async (name, wire, output, signal) => {
       uploadCalls++;
       if (uploadCalls === 1) {
         signal.addEventListener('abort', () => { hadTimeout = true; }, { once: true });
         return new Promise(() => {});
       }
       if (uploadCalls === 2) throw new Error('injected upload failure');
-      await source.upload(name, paths, output, options);
+      await source.upload(name, wire, output);
     },
   });
   assert.ok(hadTimeout);
@@ -183,7 +182,6 @@ test('oversized activity is omitted from bounded status and heartbeat artifacts'
   const statuses = source.published.filter(({ snapshot }) => snapshot.activity_status === 'oversized');
   assert.ok(statuses.some(({ snapshot }) => snapshot.reason === 'heartbeat'));
   assert.ok(statuses.every(({ snapshot, wire }) => snapshot.activity === null && Buffer.byteLength(wire) < 16 * 1024));
-  assert.equal((await readdir(join(source.task, 'finish-relay', 'activity'))).length, 4);
 });
 
 test('the original Finish deadline ends only its worker while activity keeps publishing', async (context) => {
@@ -227,31 +225,44 @@ test('the isolated process can be stopped mid-upload and a fresh process can fin
   await mkdir(packageDir, { recursive: true });
   await writeFile(join(packageDir, 'package.json'), JSON.stringify({ type: 'module', exports: './index.mjs' }));
   await writeFile(join(packageDir, 'index.mjs'), [
-    "import { writeFile } from 'node:fs/promises';",
+    "import { readFile, writeFile } from 'node:fs/promises';",
     "import { join } from 'node:path';",
     'export class DefaultArtifactClient {',
-    '  async uploadArtifact(name, paths, output) {',
-    '    await writeFile(join(output, name), JSON.stringify({ pid: process.pid, paths: paths.length }));',
-    "    if (name === 'blocked-upload') await new Promise(() => setInterval(() => {}, 1_000));",
+    '  async uploadArtifact(name, paths, output, options) {',
+    "    const wire = await readFile(paths[0], 'utf8');",
+    "    await writeFile(join(output, 'mock-' + name), JSON.stringify({ pid: process.pid, paths, wire, options }));",
+    "    if (name.endsWith('-001.json')) await new Promise(() => setInterval(() => {}, 1_000));",
     '  }',
     '}',
   ].join('\n'));
   const { uploadActivityInProcess } = await import(pathToFileURL(entry).href);
+  const output = join(stage, 'activity');
+  const name = (sequence) => `windows-msi-activity-${identity.run}-${identity.attempt}-${identity.target}-${sequence}.json`;
+  const wire = JSON.stringify({ diagnostic_only: true, reason: 'heartbeat' }) + '\n';
+  await assert.rejects(uploadActivityInProcess(name('001'), 'x'.repeat(16 * 1024 + 1), output,
+    AbortSignal.timeout(2_000)), /Invalid activity upload input/u);
+  await assert.rejects(access(output), { code: 'ENOENT' });
   const controller = new AbortController();
-  const blocked = uploadActivityInProcess('blocked-upload', [], stage, {}, controller.signal);
+  const blocked = uploadActivityInProcess(name('001'), wire, output, controller.signal);
   let blockedPid;
   try {
-    await waitForEntry(join(stage, 'blocked-upload'));
-    blockedPid = JSON.parse(await readFile(join(stage, 'blocked-upload'), 'utf8')).pid;
+    const receipt = join(output, 'mock-' + name('001'));
+    await waitForEntry(receipt);
+    blockedPid = JSON.parse(await readFile(receipt, 'utf8')).pid;
     assert.notEqual(blockedPid, process.pid, 'the uploader is outside the relay process');
-    await assert.rejects(uploadActivityInProcess('overlap', [], stage, {}, AbortSignal.timeout(2_000)), /already in progress/u);
+    await assert.rejects(uploadActivityInProcess(name('002'), wire, output, AbortSignal.timeout(2_000)), /already in progress/u);
   } finally {
     controller.abort();
     await assert.rejects(blocked, /upload expired/u);
   }
-  await uploadActivityInProcess('next-upload', [], stage, {}, AbortSignal.timeout(2_000));
-  const next = JSON.parse(await readFile(join(stage, 'next-upload'), 'utf8'));
+  await uploadActivityInProcess(name('002'), wire, output, AbortSignal.timeout(2_000));
+  const next = JSON.parse(await readFile(join(output, 'mock-' + name('002')), 'utf8'));
   assert.notEqual(next.pid, process.pid, 'the later upload is isolated from the relay');
   assert.notEqual(next.pid, blockedPid, 'a new process handled the later upload');
-  assert.equal(next.paths, 0);
+  assert.deepEqual(next.paths, [join(output, name('002'))]);
+  assert.equal(next.wire, wire, 'the child stages exactly the requested bounded bytes');
+  assert.deepEqual(next.options, { retentionDays: 7, skipArchive: true });
+  await assert.rejects(uploadActivityInProcess(name('002'), 'replacement', output, AbortSignal.timeout(2_000)),
+    /did not report success/u);
+  assert.equal(await readFile(next.paths[0], 'utf8'), wire, 'an existing artifact staging file is immutable');
 });

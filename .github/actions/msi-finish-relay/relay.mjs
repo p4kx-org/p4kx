@@ -35,7 +35,7 @@ const PROGRESS_PHASE_FIELDS = [
 const WAIT_PROGRESS = {
   prefix: 'worker',
   fields: [...PROGRESS_IDENTITY_FIELDS, 'launch_sha256', ...PROGRESS_PHASE_FIELDS],
-  phases: progressPhases(['finishWaitBinding', 'finishWaitPoll', 'finishWaitDigest', 'finishWaitReceipt']),
+  phases: progressPhases(['finishWaitBinding', 'finishWaitPoll', 'finishWaitFirstProbe', 'finishWaitDigest', 'finishWaitReceipt']),
 };
 const SUPERVISOR_FIELDS = [
   ...PROGRESS_IDENTITY_FIELDS, 'supervisor_pid', 'supervisor_started_utc_ticks', ...PROGRESS_PHASE_FIELDS,
@@ -56,6 +56,7 @@ const MAX_RELAY_MILLISECONDS = 35 * 60_000;
 const ACTIVITY_AFTER_NATIVE_MILLISECONDS = 20 * 60_000;
 const COLLECTION_MILLISECONDS = 60_000;
 const POLL_MILLISECONDS = 250;
+const UPLOAD_RETRY_MILLISECONDS = 200;
 const LAUNCH_OBSERVATION_MILLISECONDS = 20_000;
 const ARTIFACT_OPTIONS = { retentionDays: 1, skipArchive: true };
 const SHA256 = /^[0-9a-f]{64}$/u;
@@ -180,13 +181,20 @@ function isStamp(value, sequence, identity, request, launch, end) {
     value.collection_cutoff_utc === launch.text;
 }
 
-async function publish(stamp, fields, directory, filename, upload) {
+async function publish(stamp, fields, directory, filename, upload, deadline) {
   const { run, attempt, target } = stamp;
   const name = `windows-msi-finish-relay-${run}-${attempt}-${target}-${filename}`;
   const path = join(directory, name);
   const admitted = Object.fromEntries(fields.map((field) => [field, stamp[field]]));
   await writeFile(path, JSON.stringify(admitted) + '\n', { flag: 'wx' });
-  await upload(name, [path], directory, ARTIFACT_OPTIONS);
+  try {
+    await upload(name, [path], directory, ARTIFACT_OPTIONS);
+  } catch (error) {
+    if (Date.now() + UPLOAD_RETRY_MILLISECONDS >= deadline) throw error;
+    await delay(UPLOAD_RETRY_MILLISECONDS);
+    if (Date.now() >= deadline) throw error;
+    await upload(name, [path], directory, ARTIFACT_OPTIONS);
+  }
 }
 
 function uploadOutcome(pending, identity) {
@@ -217,7 +225,7 @@ async function observeLaunch(stamp, { output, upload, end, milliseconds, signal,
   return uploadOutcome(publish(observation, [
     'schema', 'role', ...IDENTITY_FIELDS, 'request_sha256', 'launch_enter_utc', 'observed_utc',
     'launch_return_observed', 'native_completion_unproven', 'mutation_authority',
-  ], output, 'launch-observation.json', upload), { observation: 'launch' });
+  ], output, 'launch-observation.json', upload, end), { observation: 'launch' });
 }
 
 function isProgress(value, fields, phase, identity, request) {
@@ -274,7 +282,7 @@ async function queueProgressUploads(
     if (!progress) continue;
     sent.add(filename);
     const name = prefix + '-' + filename;
-    pending.push(uploadOutcome(publish(progress, fields, output, name, upload), phase));
+    pending.push(uploadOutcome(publish(progress, fields, output, name, upload, end), phase));
   }
   return pending;
 }
@@ -319,7 +327,7 @@ export async function relayFinishStamps({
         if (sequence === STEPS.length) onCollectReturn();
         if (sequence === WAIT_ENTER_SEQUENCE) waitEntered = utcMilliseconds(incoming.parsed.at_utc);
         if (sequence === WAIT_EXIT_SEQUENCE) waitExited = utcMilliseconds(incoming.parsed.at_utc);
-        const delivery = uploadOutcome(publish(incoming.parsed, STAMP_FIELDS, output, filename, upload), { sequence });
+        const delivery = uploadOutcome(publish(incoming.parsed, STAMP_FIELDS, output, filename, upload, end), { sequence });
         uploads.push(delivery);
         if (sequence === LAUNCH_ENTER_SEQUENCE && !launchObservation.signal.aborted) {
           uploads.push(observeLaunch(incoming.parsed, {

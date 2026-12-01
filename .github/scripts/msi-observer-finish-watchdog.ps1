@@ -1,5 +1,6 @@
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'msi-diagnostic-budget.ps1')
+. (Join-Path $PSScriptRoot 'msi-observer-finish-receipt-poll.ps1')
 
 function Invoke-P4kxMsiHostedFinishWatchdog {
     param(
@@ -7,7 +8,8 @@ function Invoke-P4kxMsiHostedFinishWatchdog {
         [Parameter(Mandatory)][string]$CollectionCutoffUtc,
         [string]$WorkerScript = (Join-Path $PSScriptRoot 'msi-observer-finish-hosted-worker.ps1'),
         [long]$MonitorStartedUtcTicks,
-        [string]$LaunchDigest
+        [string]$LaunchDigest,
+        [ValidateRange(1,10000)][int]$ProgressIntervalMilliseconds = 10000
     )
     $cutoff = ConvertFrom-P4kxMsiBudgetTimestamp $CollectionCutoffUtc
     $timer = [Diagnostics.Stopwatch]::StartNew()
@@ -33,10 +35,18 @@ function Invoke-P4kxMsiHostedFinishWatchdog {
     if ($hosted) { Write-Host '::notice title=Native MSI Finish watchdog::Starting the bound receipt observer. Native completion is unproven.' }
     $owned = Start-Process @start
     try {
-        $remaining = [int][Math]::Max(0,[Math]::Floor([Math]::Min(
-            ($cutoff - [DateTimeOffset]::UtcNow).TotalMilliseconds, $budget - $timer.Elapsed.TotalMilliseconds)))
-        if ($remaining -eq 0 -or -not $owned.WaitForExit($remaining) -or
-            [DateTimeOffset]::UtcNow -gt $cutoff -or $timer.Elapsed.TotalMilliseconds -gt $budget) {
+        $exited = $false
+        do {
+            $remaining = Get-P4kxMsiFinishProbeMilliseconds $cutoff $timer $budget
+            if ($remaining -eq 0) { break }
+            $exited = $owned.WaitForExit([Math]::Min($remaining, $ProgressIntervalMilliseconds))
+            if ($hosted -and -not $exited -and $remaining -gt $ProgressIntervalMilliseconds) {
+                $elapsed = $timer.ElapsedMilliseconds
+                $left = Get-P4kxMsiFinishProbeMilliseconds $cutoff $timer $budget
+                Write-Host "P4KX MSI Finish watchdog: state=running pid=$($owned.Id) elapsed_ms=$elapsed remaining_ms=$left"
+            }
+        } until ($exited)
+        if (-not $exited -or [DateTimeOffset]::UtcNow -gt $cutoff -or $timer.Elapsed.TotalMilliseconds -gt $budget) {
             if ($hosted) { Write-Host '::notice title=Native MSI Finish watchdog::The receipt observer reached its original deadline. Native completion is unproven.' }
             $failureSettlementMilliseconds = 750
             [void]$owned.WaitForExit($failureSettlementMilliseconds)
@@ -48,6 +58,7 @@ function Invoke-P4kxMsiHostedFinishWatchdog {
     } finally {
         try {
             if (-not $owned.HasExited) {
+                if ($hosted) { Write-Host "P4KX MSI Finish watchdog: state=terminating pid=$($owned.Id)" }
                 try { $owned.Kill($false) }
                 catch [InvalidOperationException], [ComponentModel.Win32Exception] {
                     if (-not $owned.HasExited) { throw }

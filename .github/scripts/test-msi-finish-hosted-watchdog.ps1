@@ -63,7 +63,25 @@ foreach ($case in $cases) {
     try {
         $binding = @{Directory=$folder; CollectionCutoffUtc=$cutoff; WorkerScript=$worker}
         if ($case.name -ceq 'digest') { $binding.LaunchDigest = 'a'*64 }
-        $actual = Invoke-P4kxMsiHostedFinishWatchdog @binding
+        if ($case.name -ceq 'hung') {
+            $binding.ProgressIntervalMilliseconds = 1000
+            $saved = @($env:GITHUB_ACTIONS, $env:RUNNER_ENVIRONMENT)
+            try {
+                $env:GITHUB_ACTIONS = 'true'
+                $env:RUNNER_ENVIRONMENT = 'github-hosted'
+                $actual = Invoke-P4kxMsiHostedFinishWatchdog @binding 6>&1 -InformationVariable waitProgress
+            } finally {
+                $env:GITHUB_ACTIONS, $env:RUNNER_ENVIRONMENT = $saved
+                $messages = @($waitProgress | ForEach-Object { $_.MessageData.ToString() })
+                $ticks = @($messages -cmatch '^P4KX MSI Finish watchdog: state=running pid=\d+ elapsed_ms=\d+ remaining_ms=\d+$')
+                if ($ticks.Count -lt 2 -or
+                    -not ($messages -cmatch '^P4KX MSI Finish watchdog: state=terminating pid=\d+$')) {
+                    throw 'Hosted Finish watchdog did not publish liveness and cleanup before unblocking the outer step.'
+                }
+            }
+        } else {
+            $actual = Invoke-P4kxMsiHostedFinishWatchdog @binding
+        }
     } catch {
         if ($null -ne $case.code -or $_.Exception.Message -cne 'Hosted Finish observation exceeded its original collection deadline.') { throw }
     }

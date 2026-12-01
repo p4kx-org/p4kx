@@ -227,6 +227,23 @@ test('one upload rejection does not affect another phase', async (context) => {
   assert.deepEqual(results, [{ sequence: 1, uploaded: false }, { sequence: 9, uploaded: true }]);
 });
 
+test('retains a phase after a transient artifact upload failure', async (context) => {
+  const source = await fixture(context);
+  await source.writeStamp(1);
+  await source.writeStamp(9);
+  const attempts = [];
+  const results = await relayFinishStamps({
+    ...source,
+    upload: async (name, paths) => {
+      if (!name.endsWith('-01.json')) return;
+      attempts.push({ name, wire: await readFile(paths[0], 'utf8') });
+      if (attempts.length === 1) throw new Error('injected transient upload failure');
+    },
+  });
+  assert.equal(attempts.length, 2);
+  assert.deepEqual(attempts[1], attempts[0], 'the retry transfers the same immutable bytes and name');
+  assert.deepEqual(results, [{ sequence: 1, uploaded: true }, { sequence: 9, uploaded: true }]);
+});
 test('deadline stops the owned relay even with an unfinished upload', async (context) => {
   const source = await fixture(context, 1_500);
   await source.writeStamp(1);

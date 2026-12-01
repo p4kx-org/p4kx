@@ -122,7 +122,10 @@ function Wait-P4kxMsiFinishReceipt {
     Write-P4kxMsiObserverProgress finishWaitPoll begin @progress
     $found = if ($Hosted) {
         Write-P4kxMsiFinishWaitNotice receipt-poll begin -Hosted
-        $present = Wait-P4kxMsiFinishReceiptFile $receiptPath $Context.collection_cutoff $clock $budget
+        $present = Wait-P4kxMsiFinishReceiptFile $receiptPath $Context.collection_cutoff $clock $budget -OnFirstProbe {
+            param([string]$Status)
+            Write-P4kxMsiObserverProgress finishWaitFirstProbe $Status @progress
+        }
         Write-P4kxMsiFinishWaitNotice receipt-poll end -Hosted
         $present
     } elseif ($null -ne $direct) {

@@ -206,7 +206,7 @@ function Assert-P4kxHostedFinishWait($Fixture) {
     foreach ($marker in 'waiter-ready.json','waiter-exit.json','waiter-admission.json') {
         if ([IO.File]::Exists((Join-Path $diagnostics $marker))) { throw 'The direct wait manufactured a detached waiter receipt.' }
     }
-    foreach ($stage in 'finishWaitBinding','finishWaitPoll','finishWaitDigest','finishWaitReceipt') {
+    foreach ($stage in 'finishWaitBinding','finishWaitPoll','finishWaitFirstProbe','finishWaitDigest','finishWaitReceipt') {
         foreach ($status in 'begin','end') {
             $progress = Read-P4kxDetachedReceipt (Join-Path $diagnostics "$stage-$status.json")
             if ($progress.stage -cne $stage -or $progress.status -cne $status -or

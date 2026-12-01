@@ -75,11 +75,8 @@ async function publish(snapshot, identity, sequence, reason, failedUploads, outp
     ...snapshot,
   }) + '\n';
   if (Buffer.byteLength(wire) > MAX_ARTIFACT_BYTES) return false;
-  const path = join(output, name);
   try {
-    await writeFile(path, wire, { flag: 'wx' });
-    signal.throwIfAborted();
-    await upload(name, [path], output, ACTIVITY_OPTIONS, signal);
+    await upload(name, wire, output, signal);
     return true;
   } catch {
     return false;
@@ -137,7 +134,6 @@ export async function relayLifecycleActivity({
   readMilliseconds = READ_MILLISECONDS, maxArtifacts = MAX_ARTIFACTS,
 }) {
   const output = join(task, 'finish-relay', 'activity');
-  await mkdir(output);
   const launch = readFinishLaunch ? sampleFinishLaunch(readFinishLaunch, readMilliseconds) : null;
   const latest = { request: null, requestStatus: 'pending', activity: null, activityStatus: 'pending' };
   let inputRead = null;
@@ -214,16 +210,20 @@ export function startFinishWorker(entry) {
 
 let uploaderActive = false;
 const UPLOAD_MODE = '--upload-activity';
+const ACTIVITY_NAME = /^windows-msi-activity-\d+-\d+-(?:x86_64|aarch64)-pc-windows-msvc-\d{3}\.json$/u;
 
-export async function uploadActivityInProcess(name, paths, output, options, signal) {
+export async function uploadActivityInProcess(name, wire, output, signal) {
   signal.throwIfAborted();
+  if (!ACTIVITY_NAME.test(name) || !wire.length || Buffer.byteLength(wire) > MAX_ARTIFACT_BYTES) {
+    throw new Error('Invalid activity upload input.');
+  }
   if (uploaderActive) throw new Error('An activity upload is already in progress.');
   uploaderActive = true;
   let abort;
   try {
-    const child = spawn(process.execPath, [fileURLToPath(import.meta.url), UPLOAD_MODE, JSON.stringify([
-      name, paths, output, options,
-    ])], { stdio: 'ignore', windowsHide: true });
+    const child = spawn(process.execPath, [fileURLToPath(import.meta.url), UPLOAD_MODE, name, output], {
+      stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true,
+    });
     await new Promise((resolve, reject) => {
       child.once('error', () => reject(new Error('The activity upload process could not run.')));
       child.once('exit', (code) => {
@@ -237,11 +237,15 @@ export async function uploadActivityInProcess(name, paths, output, options, sign
         } catch {
           reject(new Error('The expired activity upload process could not be stopped.'));
         } finally {
+          child.stdin.destroy();
           child.unref();
         }
       };
       signal.addEventListener('abort', abort, { once: true });
+      // The child's exit or the upload deadline owns both transfer and upload failure.
+      child.stdin.once('error', () => child.stdin.destroy());
       if (signal.aborted) abort();
+      else child.stdin.end(wire);
     });
   } finally {
     if (abort) signal.removeEventListener('abort', abort);
@@ -249,11 +253,29 @@ export async function uploadActivityInProcess(name, paths, output, options, sign
   }
 }
 
+async function stageActivity(name, output) {
+  if (!ACTIVITY_NAME.test(name)) throw new Error('Invalid activity artifact name.');
+  let length = 0;
+  const chunks = [];
+  for await (const chunk of process.stdin) {
+    length += chunk.length;
+    if (length > MAX_ARTIFACT_BYTES) throw new Error('Activity upload exceeds its byte bound.');
+    chunks.push(chunk);
+  }
+  if (length === 0) throw new Error('Activity upload has no payload.');
+  await mkdir(output, { recursive: true });
+  const path = join(output, name);
+  await writeFile(path, Buffer.concat(chunks, length), { flag: 'wx' });
+  return path;
+}
+
 if (isMainThread && process.argv[2] === UPLOAD_MODE) {
   try {
+    const [, , , name, output] = process.argv;
+    const path = await stageActivity(name, output);
     const { DefaultArtifactClient } = await import('@actions/artifact');
     const client = new DefaultArtifactClient();
-    await client.uploadArtifact(...JSON.parse(process.argv[3]));
+    await client.uploadArtifact(name, [path], output, ACTIVITY_OPTIONS);
     process.exit(0);
   } catch {
     process.exit(1);

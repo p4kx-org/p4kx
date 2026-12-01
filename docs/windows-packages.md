@@ -1240,11 +1240,19 @@ for uploads.
 The last retained stamp gives a lower bound on progress. Native execution
 and package admission still require the original terminal receipts.
 
-The relay also sends the owned Wait worker's bound observations for launch
-binding, receipt polling, digest calculation and Wait receipt writing.
-Each has a fixed phase and status, follows the original outer Wait entry,
-and is tied to the same request and launch digests. The worker observations
-describe progress with native completion still unproven.
+The relay sends the owned Wait worker's bound observations for launch
+binding, receipt polling, the first receipt-file lookup, digest calculation
+and Wait receipt writing. First-lookup markers distinguish entering the
+polling code from the first filesystem call returning. Each marker follows
+the original outer Wait entry and binds the same request and launch digests.
+A rejected upload can be retried once within the existing deadline with the
+same artifact name and bytes.
+
+The foreground watchdog writes the receipt observer's PID, elapsed time and
+remaining allowance to the Actions job log roughly every ten seconds while
+the observer is active. It reports its deadline and any attempt to terminate
+the owned observer. These observations describe progress. The original
+receipts are required to establish native completion.
 
 The relay also sends the six Finish supervisor boundaries for binding, its owned
 caller and terminal receipt writing. Before publishing, it matches the original
@@ -1273,17 +1281,21 @@ snapshots to one per 15 seconds, and publishes a heartbeat about once a
 minute while the observed state stays the same. It can observe for up to
 20 minutes beyond the original diagnostic deadline, subject to runner
 lifetime. The installer, receipt wait and job retain their original limits.
-Each target is bounded to 224 immutable activity artifacts of at most 16 KiB
-and each upload has a 20-second allowance. Each upload runs in its own
-process. At the deadline the relay stops that process and can attempt a
-subsequent upload. The artifacts are retained for seven days.
+Each target is bounded to 224 immutable activity artifacts of at most 16 KiB.
+A dedicated child process receives each bounded snapshot through standard
+input, stages it, and uploads it within a 20-second allowance. Slow reads in
+the observing process can leave activity unknown while the uploader remains
+available. At the deadline the relay stops its owned uploader and can attempt
+a subsequent snapshot. The artifacts are retained for seven days.
 
 The snapshots include the active installer phases, the last 32 admitted
 journal events, and the states of the original worker, supervisor and Wait
 receipts. The native verification invokes Windows Installer with `/l*v!`
 so it flushes each log line as it is written. When the log is readable, the
 snapshot includes its byte count, recent known actions and numeric returns
-from the bounded tail. The application checks record inventory, CLI, MCP,
+from the bounded tail. Deferred helper scheduling, rollback execution and
+fixed helper error codes have separate event types. The application checks
+record inventory, CLI, MCP,
 GUI, receipt and profile phases under their specific MSI lifecycle scope,
 including after repair or rollback. File paths and free-form log messages
 remain on the runner.
@@ -1527,3 +1539,22 @@ HTTP 404 `BlobNotFound`. The blocking operation remains unknown.
 [ARM64 pre-Finish checkpoint](https://github.com/p4kx-org/p4kx/actions/runs/46543153302/artifacts/15438953654) ·
 [ARM64 launch entry](https://github.com/p4kx-org/p4kx/actions/runs/46543153302/artifacts/15438983519) ·
 [ARM64 last heartbeat](https://github.com/p4kx-org/p4kx/actions/runs/46543153302/artifacts/15440530337)
+### Original MSI wait on 0e8504136
+
+Release run 46555175944 tested merge 4f59691eefbd485fd6b3179b39f4518d1963163c.
+Both native package producers succeeded. Both consumers published the complete
+Finish launch markers and the original Wait worker's receipt-poll entry.
+
+On AMD64, activity 005 at 02:17:30.773 UTC recorded the fresh installation's
+msiexec wait and the engine's InstallFinalize entry. On ARM64, activity 006
+at 02:18:15.780 UTC recorded the forced rollback's msiexec wait after the
+repaired application checks completed. The exact Wait collection cutoffs
+were 02:30:04.321 UTC and 02:30:46.643 UTC, respectively. Neither stream
+had published a later observation at 02:31:22 UTC. GitHub still listed both
+consumers in Finish. The retained observations end before either installer
+outcome or waiter exit can be established.
+
+[AMD64 last activity](https://github.com/p4kx-org/p4kx/actions/runs/46555175944/artifacts/15444513318) ·
+[AMD64 receipt polling](https://github.com/p4kx-org/p4kx/actions/runs/46555175944/artifacts/15444568267) ·
+[ARM64 last activity](https://github.com/p4kx-org/p4kx/actions/runs/46555175944/artifacts/15445302028) ·
+[ARM64 receipt polling](https://github.com/p4kx-org/p4kx/actions/runs/46555175944/artifacts/15446130362)

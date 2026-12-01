@@ -6,7 +6,7 @@ function Write-P4kxMsiObserverProgress {
             'readRequest','binding','readHandle','parentState','wait','stopExpiredParent','saveCheckpoint','workflowOutput','validateResult','writeResult',
             'delayCaller','delayBinding','delayReadRequest','delayStartReceipt','delayWait','delayResultReceipt',
             'finishLaunchBinding','finishLaunchProcess','finishLaunchReceipt',
-            'finishWaitBinding','finishWaitPoll','finishWaitDigest','finishWaitReceipt',
+            'finishWaitBinding','finishWaitPoll','finishWaitFirstProbe','finishWaitDigest','finishWaitReceipt',
             'finishWaitPortalStart','finishWaitPortalInputClose','finishWaitPortalCapture','finishWaitPortalCleanup',
             'finishCollectBinding','finishCollectWaitReceipt','finishCollectSupervisorReceipt',
             'finishCollectCallerReceipt','finishCollectOriginalResult',

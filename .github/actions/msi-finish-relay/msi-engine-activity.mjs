@@ -12,19 +12,75 @@ export const MSI_LIFECYCLE_PHASES = new Set([
   'amd64-compatibility-install', 'same-version-native-replacement', 'same-version-amd64-replacement',
   'replacement-uninstall',
 ].map((operation) => LIFECYCLE_PREFIX + operation));
+const IMMEDIATE_HELPER_TYPE = 8194;
+const DEFERRED_HELPER_TYPE = 9218;
+const ROLLBACK_HELPER_TYPE = 9474;
+const COMMIT_HELPER_TYPE = 9730;
+const MAX_NATIVE_CODE = 0xffffffff;
+const PATH_HELPER_TYPES = new Map([
+  ['P4kxPathReserve', IMMEDIATE_HELPER_TYPE], ['P4kxPathSealEnsure', IMMEDIATE_HELPER_TYPE],
+  ['P4kxPathSealRemove', IMMEDIATE_HELPER_TYPE], ['P4kxPathCancelNoop', IMMEDIATE_HELPER_TYPE],
+  ['P4kxPathErrorCleanup', IMMEDIATE_HELPER_TYPE], ['P4kxPathCancelCleanup', IMMEDIATE_HELPER_TYPE],
+  ['P4kxPathPrepare', DEFERRED_HELPER_TYPE], ['P4kxPathApply', DEFERRED_HELPER_TYPE],
+  ['P4kxPathRollback', ROLLBACK_HELPER_TYPE], ['P4kxPathCommit', COMMIT_HELPER_TYPE],
+  ['P4kxRollbackProbe', COMMIT_HELPER_TYPE],
+]);
 const ACTIONS = new Set([
-  'INSTALL', 'FindRelatedProducts', 'LaunchConditions', 'CostInitialize', 'FileCost', 'CostFinalize',
+  'INSTALL', 'FindRelatedProducts', 'AppSearch', 'LaunchConditions', 'CostInitialize', 'FileCost', 'CostFinalize',
   'InstallValidate', 'InstallInitialize', 'InstallExecute', 'InstallExecuteAgain', 'InstallFinalize',
   'ProcessComponents', 'InstallFiles', 'RemoveFiles', 'RemoveExistingProducts', 'PublishProduct',
   'RegisterProduct', 'UnpublishFeatures', 'WriteRegistryValues', 'RemoveRegistryValues',
   'CreateShortcuts', 'RemoveShortcuts', 'ScheduleReboot', 'Rollback', 'P4kxRequireRollback',
-  'P4kxPathCancelNoop', 'P4kxPathSealEnsure', 'P4kxPathSealRemove', 'P4kxPathPrepare', 'P4kxRollbackProbe',
+  'P4kxPathRequireBinding', 'P4kxClearCapturedBinding', 'P4kxClearUpgradeDetected', 'P4kxClearDowngradeDetected',
+  'P4kxResetBindingSearch', 'P4kxCaptureBinding', 'P4kxClearBindingSearch', ...PATH_HELPER_TYPES.keys(),
 ]);
 const ACTION_START = /^Action start ([0-9]{1,2}:[0-9]{2}:[0-9]{2}): ([A-Za-z_][A-Za-z0-9_.]{0,71})\.$/u;
 const ACTION_END = /^Action ended ([0-9]{1,2}:[0-9]{2}:[0-9]{2}): ([A-Za-z_][A-Za-z0-9_.]{0,71})\. Return value ([0-8])\.$/u;
-const ENGINE_EXIT = /^MSI \(([cs])\) \([0-9A-Fa-f ]{1,8}:[0-9A-Fa-f ]{1,8}\) \[([0-9]{1,2}:[0-9]{2}:[0-9]{2}):[0-9]{1,3}\]: MainEngineThread is returning ([0-9]{1,10})$/u;
+const ENGINE_LINE = /^MSI \(([cs])\) \([0-9A-Fa-f ]{1,8}:[0-9A-Fa-f ]{1,8}\) \[([0-9]{1,2}:[0-9]{2}:[0-9]{2}):[0-9]{1,3}\]: (.*)$/u;
+const ENGINE_EXIT = /^MainEngineThread is returning ([0-9]{1,10})$/u;
+const SCRIPT_ACTION = /^Executing op: (CustomActionSchedule|CustomActionRollback)\(Action=([A-Za-z_][A-Za-z0-9_.]{0,71}),ActionType=([0-9]{1,5}),.*\)$/u;
+const ACTION_ERROR = /^CustomAction ([A-Za-z_][A-Za-z0-9_.]{0,71}) returned actual error code ([0-9]{1,10})(?: \(note this may not be 100% accurate if translation happened inside sandbox\))?$/u;
+const ACTION_ERROR_NOTE = /^Note: 1: (1721|1722) 2: ([A-Za-z_][A-Za-z0-9_.]{0,71}) 3: /u;
+const ROLLBACK_ERROR = /^Error in rollback skipped\.\s+Return: ([0-9]{1,10})$/u;
 const TAIL_BYTES = 64 * 1024;
 const RECENT_EVENTS = 16;
+
+function scriptAction(body) {
+  const match = SCRIPT_ACTION.exec(body);
+  if (!match) return null;
+  const [, operation, action, rawType] = match;
+  const actionType = PATH_HELPER_TYPES.get(action);
+  if (actionType === undefined || String(actionType) !== rawType) return null;
+
+  if (operation === 'CustomActionRollback') {
+    return actionType === ROLLBACK_HELPER_TYPE ? { event: 'rollback_action_reached', action, action_type: actionType } : null;
+  }
+  if (actionType === ROLLBACK_HELPER_TYPE || actionType === COMMIT_HELPER_TYPE) {
+    // Rollback and commit entries can be registered when execution reaches the script entry.
+    return { event: 'script_action_registered', action, action_type: actionType };
+  }
+  return actionType === DEFERRED_HELPER_TYPE ? { event: 'deferred_action_reached', action, action_type: actionType } : null;
+}
+
+function actionError(body) {
+  const error = ACTION_ERROR.exec(body);
+  if (!error || !PATH_HELPER_TYPES.has(error[1]) || Number(error[2]) > MAX_NATIVE_CODE) return null;
+  return { event: 'custom_action_reported_error', action: error[1], reported_error_code: Number(error[2]) };
+}
+
+function engineEvent(body) {
+  const exit = ENGINE_EXIT.exec(body);
+  if (exit && Number(exit[1]) <= MAX_NATIVE_CODE) return { event: 'engine_exit', exit_code: Number(exit[1]) };
+  const rollbackError = ROLLBACK_ERROR.exec(body);
+  if (rollbackError && Number(rollbackError[1]) <= MAX_NATIVE_CODE) {
+    return { event: 'rollback_reported_error', reported_error_code: Number(rollbackError[1]) };
+  }
+  const note = ACTION_ERROR_NOTE.exec(body);
+  if (note && PATH_HELPER_TYPES.has(note[2])) {
+    return { event: 'custom_action_error_note', action: note[2], installer_message_code: Number(note[1]) };
+  }
+  return scriptAction(body) ?? actionError(body);
+}
 
 function eventFromLine(line) {
   const started = ACTION_START.exec(line);
@@ -36,9 +92,11 @@ function eventFromLine(line) {
       return_value: Number(ended[3]),
     };
   }
-  const exit = ENGINE_EXIT.exec(line);
-  if (!exit || Number(exit[3]) > 0xffffffff) return null;
-  return { event: 'engine_exit', clock: exit[2], engine: exit[1] === 'c' ? 'client' : 'service', exit_code: Number(exit[3]) };
+  const engineLine = ENGINE_LINE.exec(line);
+  if (!engineLine) return actionError(line);
+  const event = engineEvent(engineLine[3]);
+  if (!event) return null;
+  return { ...event, clock: engineLine[2], engine: engineLine[1] === 'c' ? 'client' : 'service' };
 }
 
 async function readTail(path) {
