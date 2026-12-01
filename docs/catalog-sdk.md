@@ -4510,7 +4510,7 @@ files. The Flare query selected all 69 entries and skipped none. The minimum
 available physical memory was 45,026,205,696 B for Medical and 44,417,773,568 B
 for Flare.
 
-The joint comparison matched `/definitions/medicalTiers` and
+The joint comparison matched `/definitions/medicalItemTierConfigs` and
 `/definitions/flareLibraries` against the complete Normal Full Catalog on the
 same Build. It checked the 70 rows, 438,073 source references and 125 physical
 sources. The comparison used the packaged producer merge
