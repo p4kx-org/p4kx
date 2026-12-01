@@ -4,8 +4,8 @@
 use serde_json::Value;
 
 use crate::{
-    InputScope, SourceEvidenceError, SourceInput, SourceLocation, SourceScope, SourceUse,
-    SourceUseRole, SourceUses,
+    InputScope, SourceEvidenceError, SourceInput, SourceInventory, SourceLocation, SourceScope,
+    SourceUse, SourceUseRole, SourceUses,
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -61,6 +61,66 @@ fn selected_live_and_packed_uses_preserve_wire_order_without_expanding_inventory
             "a keyed selection never expands unrelated packed rows",
         );
     }
+    Ok(())
+}
+
+#[test]
+fn visiting_packed_and_live_uses_preserves_order_without_expanding() -> TestResult {
+    let sources = SourceUses::with_compact_coordinates();
+    let scope = sources.observe(SourceInput::Unknown, InputScope::Payload)?;
+    let observations = [
+        observe(&scope, 1)?,
+        observe(&scope, 2)?,
+        observe(&scope, 3)?,
+    ];
+    let mut ordered = observations.iter().collect::<Vec<_>>();
+    ordered.sort_unstable_by(|left, right| left.reference().cmp(right.reference()));
+    let mut expected = Vec::new();
+    for used in ordered {
+        expected.push(serde_json::to_value(used.description())?);
+    }
+    let [first, live, last] = observations;
+    drop([first, last]);
+    sources.compact_record_uses(|| Ok::<(), SourceEvidenceError>(()))?;
+    assert_eq!(
+        sources.packed_use_count()?,
+        2,
+        "the fixture has one live use between two packed uses"
+    );
+    let snapshot = sources.freeze()?;
+    let sealed = sources.finish_with(|| Ok::<(), SourceEvidenceError>(()))?;
+    drop(live);
+    for inventory in [&snapshot, &sealed] {
+        assert_visit(inventory, &expected)?;
+    }
+    Ok(())
+}
+
+fn assert_visit(inventory: &SourceInventory, expected: &[Value]) -> TestResult {
+    let mut actual = Vec::new();
+    inventory.visit_uses(|used| -> Result<(), serde_json::Error> {
+        actual.push(serde_json::to_value(used)?);
+        Ok(())
+    })?;
+    assert_eq!(
+        actual, expected,
+        "the transient rows are the exact ordered wire evidence"
+    );
+    let mut calls = 0;
+    let stopped = inventory.visit_uses(|_| {
+        calls += 1;
+        Err("stop")
+    });
+    assert_eq!(
+        stopped,
+        Err("stop"),
+        "the visitor's error is returned unchanged"
+    );
+    assert_eq!(calls, 1, "an error prevents a visit to later source uses");
+    assert!(
+        inventory.uses.0.expanded.get().is_none() && inventory.uses.0.contiguous.get().is_none(),
+        "callback visitation never fills either owning materialization cache"
+    );
     Ok(())
 }
 

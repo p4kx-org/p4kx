@@ -134,7 +134,7 @@ impl FrozenUseRows {
             .get_or_init(|| self.views().map(Cow::into_owned).collect())
     }
 
-    fn views(&self) -> impl ExactSizeIterator<Item = Cow<'_, SourceUseDescription>> {
+    pub(super) fn views(&self) -> impl ExactSizeIterator<Item = Cow<'_, SourceUseDescription>> {
         let live = self.0.live.iter().map(|row| Cow::Borrowed(row.as_ref()));
         let packed = self
             .0

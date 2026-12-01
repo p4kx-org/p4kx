@@ -4,7 +4,7 @@
 use std::borrow::Borrow;
 use std::collections::btree_map::Entry as SlotEntry;
 use std::collections::hash_map::Entry as DigestEntry;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::hash::Hash;
 
@@ -162,11 +162,11 @@ pub(super) fn capture_inventory<Id: Borrow<str> + Eq + Hash>(
     if references.is_empty() {
         return Err("expected original cell provenance".into());
     }
-    let mut pending = Vec::new();
-    for used in inventory.iter_uses() {
+    let mut pending = BTreeSet::new();
+    inventory.visit_uses(|used| -> TestResult {
         let id = used.id().as_str();
         if !references.remove(id) {
-            continue;
+            return Ok(());
         }
         if !matches!(
             used.role(),
@@ -175,12 +175,16 @@ pub(super) fn capture_inventory<Id: Borrow<str> + Eq + Hash>(
             return Err("a value refers to a noncontributing observation".into());
         }
         retain_use(id.to_owned(), serde_json::to_value(used)?)?;
-        pending.push(used.source().as_str());
-    }
+        if !pending.contains(used.source()) {
+            pending.insert(used.source().clone());
+        }
+        Ok(())
+    })?;
     if !references.is_empty() {
         return Err("a value lacks its referenced SDK source use".into());
     }
 
+    let pending = pending.iter().map(PhysicalSourceRef::as_str).collect();
     capture_physical_sources(inventory, pending, retain_source)
 }
 

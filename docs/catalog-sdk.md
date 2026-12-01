@@ -565,6 +565,9 @@ completeness state and contributor IDs. Match those IDs to `iter_uses()`, then j
 inventory. `kind()` exposes the immutable original Entry, limited proof, directory, whole-Archive
 file, standalone file or unknown variant. `stored_encryption()` describes the stored source;
 `SourceUseDescription::effective_encryption()` describes the actual use's byte domain.
+Use `SourceInventory::visit_uses` to process large Full inventories in identifier order.
+Each callback borrows the current observation. Packed observations remain compact in the
+inventory, and a callback error stops the visit.
 
 The original Entry/declaration views retain typed states, complete integer widths and available
 raw bytes. Byte ranges and declaration value offsets are relative to the immediately owning

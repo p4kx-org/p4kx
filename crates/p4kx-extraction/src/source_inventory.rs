@@ -351,6 +351,21 @@ impl SourceInventory {
         self.uses.iter()
     }
 
+    /// Visits the observed uses in stable identifier order with transient packed views.
+    ///
+    /// # Errors
+    ///
+    /// Stops at the first error from the visitor and returns it unchanged.
+    pub fn visit_uses<E>(
+        &self,
+        mut visit: impl FnMut(&SourceUseDescription) -> Result<(), E>,
+    ) -> Result<(), E> {
+        for used in self.uses.views() {
+            visit(used.as_ref())?;
+        }
+        Ok(())
+    }
+
     /// Returns the number of observed uses.
     #[must_use]
     pub fn use_count(&self) -> usize {

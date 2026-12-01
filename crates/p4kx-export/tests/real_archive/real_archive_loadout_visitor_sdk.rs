@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::io::{self, Write as _};
 use std::time::Instant;
 use std::{env, slice};
 
@@ -107,12 +108,25 @@ fn installed_loadout_visitor_matches_complete_catalog() -> TestResult {
         let scratch = tempfile::tempdir()?;
         let mut evidence =
             StreamedDefinitionDigests::new(scratch.path(), [DefinitionOwner::Loadout]);
+        parity_checkpoint("visit-started")?;
+        let mut first_row = true;
         let availability = visit(
             archive,
             CatalogRecordSelection::All,
             expected,
-            |snapshot, row| evidence.retain_visited_row(0, row, &snapshot.source_inventory),
+            |snapshot, row| {
+                let first = std::mem::take(&mut first_row);
+                if first {
+                    parity_checkpoint("first-row-wire-ready")?;
+                }
+                evidence.retain_visited_row(0, row, &snapshot.source_inventory)?;
+                if first {
+                    parity_checkpoint("first-row-spilled")?;
+                }
+                Ok(())
+            },
         )?;
+        parity_checkpoint("visit-complete")?;
         evidence.record_availability(0, availability)?;
         let counts = evidence.compare_arrays(measurement, [LOADOUTS])?;
         if counts.rows != [expected.rows] {
@@ -124,6 +138,12 @@ fn installed_loadout_visitor_matches_complete_catalog() -> TestResult {
         ));
         Ok(())
     })
+}
+
+fn parity_checkpoint(stage: &str) -> TestResult {
+    print_line(&format!("Loadout parity phase: {stage}"));
+    io::stdout().flush()?;
+    Ok(())
 }
 
 fn cold_narrow(
