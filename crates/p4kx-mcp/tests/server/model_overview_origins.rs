@@ -16,6 +16,8 @@ const INDEX_COUNT: u32 = 3;
 
 #[path = "model_overview_animation_origins.rs"]
 mod animation_counts;
+#[path = "model_overview_geometry_origins.rs"]
+mod geometry_origins;
 
 #[test]
 fn model_overview_tracks_each_original_entry_and_exact_field_paths() -> TestResult {

@@ -47,7 +47,7 @@ pub struct ModelLodCountOrigins {
     pub triangles: FieldOrigin,
 }
 
-/// Writes retained geometry inputs for LOD counts and the distinct material IDs.
+/// Writes retained geometry inputs for model summaries.
 pub struct ModelOverviewMeshOrigins<'a> {
     source: &'a ModelSource,
     uses: &'a SourceUses,
@@ -58,6 +58,14 @@ impl<'a> ModelOverviewMeshOrigins<'a> {
     #[must_use]
     pub const fn new(source: &'a ModelSource, uses: &'a SourceUses) -> Self {
         Self { source, uses }
+    }
+
+    /// Returns the selected geometry companion or in-file mesh evidence from this model read.
+    ///
+    /// # Errors
+    /// Returns a source evidence error.
+    pub fn geometry_origin(&self) -> io::Result<FieldOrigin> {
+        topology::geometry_origin(self.source, self.uses)
     }
 
     /// Captures counts and the supplied visible material IDs from the same model read.

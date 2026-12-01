@@ -619,6 +619,14 @@ read one primary compact skeleton Entry for each Build. The CLI at
 comparison checked original chunk selection, per-field byte ranges, source
 roles and the physical Entry behind every matching source-use reference.
 
+CLI Model Info and MCP Model Overview identify the Archive inputs contributing
+to the geometry companion name at `/geometry` and
+`/structuredContent/geometry`. The evidence retains the original
+model path used to derive the companion name, the selected companion directory
+path and its admitted chunk signature. In-file geometry cites its selected
+mesh operand when available. Unselected candidates and unbound files supply
+no proof. The retained contributor set remains incomplete.
+
 ## Standalone model GLB
 
 `p4kx model glb` and **Export as GLB** in the GUI model window publish a

@@ -10,6 +10,8 @@ use p4kx_testkit::{
 };
 use serde_json::{Value, json};
 
+#[path = "model_overview_geometry_origins.rs"]
+mod geometry_origins;
 #[path = "model_overview_mesh_origins_no_nodes.rs"]
 mod no_nodes;
 

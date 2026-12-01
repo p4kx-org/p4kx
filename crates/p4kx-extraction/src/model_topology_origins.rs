@@ -60,6 +60,25 @@ impl ModelTopologyOrigins {
     }
 }
 
+pub(super) fn geometry_origin(source: &ModelSource, uses: &SourceUses) -> io::Result<FieldOrigin> {
+    let model = source.model();
+    if model.geometry.is_some() {
+        return companion_origin(source, uses);
+    }
+    let mut selected = None;
+    if let Some(scope) = ModelGeometryScope::capture(uses, source, ModelFile::Model)? {
+        for lod in model.lods.iter().rev() {
+            if lod_geometry_owner(lod, model) == ModelFile::Model
+                && let Some(input) = mesh_selector(source, lod, ModelFile::Model, &scope)?
+            {
+                selected = Some(input);
+                break;
+            }
+        }
+    }
+    Ok(uses.origin(selected.as_slice(), false))
+}
+
 fn lod_geometry_owner(lod: &Lod, model: &Model) -> ModelFile {
     if let Some(origin) = lod.meshes.first().and_then(Mesh::origin) {
         return origin.file;
@@ -86,7 +105,10 @@ fn companion_origin(source: &ModelSource, uses: &SourceUses) -> io::Result<Field
             selected.push(primary.directory_path(SourceUseRole::Conversion)?);
         }
         selected.push(companion.directory_path_selector()?);
-        selected.push(companion.chunk_header(ChunkHeaderField::Signature)?);
+        let signature = ChunkHeaderField::Signature
+            .observe(companion.scope(), SourceUseRole::Selector)
+            .map_err(io::Error::other)?;
+        selected.push(signature);
     }
     Ok(uses.origin(&selected, false))
 }

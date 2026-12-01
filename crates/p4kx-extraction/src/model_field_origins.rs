@@ -49,8 +49,14 @@ impl ModelFieldOrigins {
             }
             submesh_origins::write_triangle_origin(&lod_path, &uses, &mut fields, &triangle_uses)?;
         }
-        ModelOverviewMeshOrigins::new(source, &uses)
-            .write_vertices_and_material_ids(material_ids, &mut fields)?;
+        let meshes = ModelOverviewMeshOrigins::new(source, &uses);
+        fields
+            .insert(
+                FieldPath::parse("/geometry").map_err(io::Error::other)?,
+                meshes.geometry_origin()?,
+            )
+            .map_err(io::Error::other)?;
+        meshes.write_vertices_and_material_ids(material_ids, &mut fields)?;
         for index in 0..model.chunks.len() {
             let path = FieldPath::parse(&format!("/chunks/{index}")).map_err(io::Error::other)?;
             chunk_origins::write_chunk_origins(source, index, &path, &uses, &mut fields)?;

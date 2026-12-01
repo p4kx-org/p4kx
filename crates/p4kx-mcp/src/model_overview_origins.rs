@@ -43,11 +43,8 @@ pub(super) fn capture(
         )
         .map_err(|error| EvidenceError::Material(Box::new(error)))?;
 
-    let geometry = if primary.is_some() && model.geometry.is_some() {
-        entry.origin_when(&[entry.leaf_path()?], false)
-    } else {
-        unknown.clone()
-    };
+    let meshes = ModelOverviewMeshOrigins::new(source, &entry.uses);
+    let geometry = meshes.geometry_origin().map_err(EvidenceError::Mesh)?;
     let material = match (primary, model_material_selector(model)) {
         (Some(_), Some(location)) => {
             let word = entry.subresource(location, SourceUseRole::Conversion)?;
@@ -73,7 +70,7 @@ pub(super) fn capture(
     animations::write(animation_summary, &entry, &mut fields, witness_only)?;
     write_counts(source, &entry, &mut fields, &unknown)?;
     write_lod_shape(source, &mut fields, &unknown)?;
-    ModelOverviewMeshOrigins::new(source, &entry.uses)
+    meshes
         .write(&root, material_ids, &mut fields)
         .map_err(EvidenceError::Mesh)?;
     Ok(ModelItemOrigins {
