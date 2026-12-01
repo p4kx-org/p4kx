@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::collections::BTreeSet;
 use std::error::Error;
 
 use egui_kittest::kittest::Queryable;
@@ -74,11 +75,11 @@ fn assert_displayed_lods(info: &ModelInfo) {
     let displayed: Vec<_> = info
         .lods
         .iter()
-        .map(|lod| (lod.level, lod.triangles))
+        .map(|lod| (lod.level, lod.vertices, lod.triangles))
         .collect();
     assert_eq!(
         displayed,
-        [(0, 24), (2, 7)],
+        [(0, 3, 24), (2, 3, 7)],
         "the omitted level did not create a row"
     );
     assert!(
@@ -105,17 +106,8 @@ fn assert_ivo_origins(
     let [first, second] = mesh.lod_counts.as_slice() else {
         return Err("one origin row per displayed level".into());
     };
-    for row in [first, second] {
-        assert_eq!(
-            row.vertices.contains_encrypted_source(),
-            None,
-            "no authored IVO vertex count"
-        );
-        assert!(
-            row.vertices.source_uses_refs().is_empty(),
-            "no substitute vertex source"
-        );
-    }
+    assert_ivo_vertex_inputs(&first.vertices, proof.inventory(), BASE, None)?;
+    assert_ivo_vertex_inputs(&second.vertices, proof.inventory(), LEVEL, Some(true))?;
     assert_eq!(
         first.triangles.contains_encrypted_source(),
         None,
@@ -151,6 +143,56 @@ fn assert_ivo_origins(
     );
     let words: Vec<_> = visible.iter().copied().map(u32::from).collect();
     assert_runs(ids, proof.inventory(), BASE, "materialId", base, &words)
+}
+
+fn assert_ivo_vertex_inputs(
+    origin: &FieldOrigin,
+    inventory: &SourceInventory,
+    path: &str,
+    encrypted: Option<bool>,
+) -> TestResult {
+    assert_eq!(
+        origin.contains_encrypted_source(),
+        encrypted,
+        "encryption belongs to the contributing geometry"
+    );
+    assert!(!origin.source_set_complete(), "partial derived count scope");
+    let mut fields = BTreeSet::new();
+    for site in uses_from(origin, inventory, path)? {
+        assert_eq!(site.scope(), InputScope::Payload, "original IVO payload");
+        let SourceLocation::Subresource {
+            namespace,
+            field,
+            indices,
+        } = site.location()
+        else {
+            return Err("expected positioned vertex operand".into());
+        };
+        let (expected_namespace, expected_role, coordinate_count) = match field.as_str() {
+            "indexStreamHeader" => ("model-byte-range", SourceUseRole::Selector, 2),
+            "indexWords" => ("model-byte-range", SourceUseRole::Conversion, 2),
+            "indexSelection" | "nodeId" => ("model-submesh-words", SourceUseRole::Selector, 5),
+            "vertexPageBase" => ("model-submesh-words", SourceUseRole::Conversion, 5),
+            _ => return Err(format!("unexpected vertex operand {field}").into()),
+        };
+        assert_eq!(namespace, expected_namespace, "coordinate of {field}");
+        assert_eq!(site.role(), expected_role, "use of {field}");
+        assert_eq!(
+            indices.len(),
+            coordinate_count,
+            "coordinate shape of {field}"
+        );
+        fields.insert(field.as_str());
+    }
+    for required in [
+        "indexStreamHeader",
+        "indexWords",
+        "indexSelection",
+        "vertexPageBase",
+    ] {
+        assert!(fields.contains(required), "missing original {required}");
+    }
+    Ok(())
 }
 
 #[test]
