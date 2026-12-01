@@ -36,9 +36,9 @@ impl Route {
     pub(super) fn queried_uninhabited_rows<Row: JsonSchema + serde::Serialize>(
         dataset: &'static str,
         rows: &[Row],
-        remaining: &'static str,
+        remaining: Option<&'static str>,
     ) -> TestResult<Self> {
-        let route = Self::with_row_schema::<Row>(dataset, Some(remaining));
+        let route = Self::with_row_schema::<Row>(dataset, remaining);
         let row = schema_navigation::schema_at(&route.schema, "/[]")?;
         if !rows.is_empty() || (row != &Value::Bool(false) && row != &json!({"not": {}})) {
             return Err(format!(

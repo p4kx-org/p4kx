@@ -31,16 +31,8 @@ pub(super) fn read() -> TestResult<[Route; 2]> {
     verify_healthy_empty()?;
 
     Ok([
-        Route::queried_rows(
-            ENDPOINTS,
-            &complete.endpoints,
-            "synthetic global occurrence and source parity available; installed producer parity and SDK-only peak open",
-        )?,
-        Route::queried_uninhabited_rows(
-            CONNECTIONS,
-            complete.connections.rows(),
-            "synthetic audited absence and unavailable controls available; installed global SDK parity open",
-        )?,
+        Route::queried_rows(ENDPOINTS, &complete.endpoints, None)?,
+        Route::queried_uninhabited_rows(CONNECTIONS, complete.connections.rows(), None)?,
     ])
 }
 

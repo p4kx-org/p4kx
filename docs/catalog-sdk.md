@@ -3265,6 +3265,27 @@ share the returned source inventory. The relationship table currently has an
 uninhabited row type. Its availability reports surveyed absence of authored partners
 or an unavailable result when the required endpoint or partner scope is incomplete.
 
+Both installed Jump queries matched their complete same-Build Catalogs.
+The LIVE query retained seven endpoints and the PTU query retained eight.
+Both Catalogs recorded unavailable endpoint and connection inventories with
+zero connection rows. The SDK preserved those states and the endpoint
+occurrences observed before coverage became incomplete.
+
+| Build | SDK wall time (s) | Peak private bytes | Peak working-set bytes |
+| --- | ---: | ---: | ---: |
+| LIVE `13220821` | 2.555 | 1,091,866,624 | 1,035,517,952 |
+| PTU `13320575` | 3.583 | 1,228,210,176 | 1,219,686,400 |
+
+The signed Windows AMD64 release verifier `ecd4a9922` streamed the complete
+Catalog once per Build to compare endpoints, connections and
+[Loadout facility placements](#facility-placements-from-a-loadout).
+LIVE matched 43,712 contributing source uses and 36 physical sources.
+PTU matched 44,339 contributing source uses and 38 physical sources.
+The comparison ran separately from each process-cold SDK measurement.
+The PTU cold query used the exact census from its retained comparison.
+The combined receipt SHA-256 is
+`7297907aecf6e4ccc87a2faa9596b5c036706e267aa3eecc82d4f108edad5d4e`.
+
 ## Starmap container placements
 
 Use `starmap::read_container_system_roots` to enumerate the original root directory choices
@@ -3585,6 +3606,20 @@ with the exact installed Build. The retained comparison also requires
 `P4KX_FACILITY_LOADOUT_CATALOG_PRODUCER_REVISION` and the matching completed
 Normal Catalog measurement.
 
+The complete Loadout-kind visits match their retained Normal Full Catalogs
+on LIVE `13220821` and PTU `13320575`. Each SDK memory measurement ran in
+a fresh Windows AMD64 process.
+
+| Build | Ships | Placements | Ships with incomplete coverage | Elapsed (s) | Peak private bytes | Peak working-set bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| LIVE `13220821` | 1,033 | 7,324 | 67 | 60.103 | 1,091,796,992 | 1,020,903,424 |
+| PTU `13320575` | 1,043 | 7,448 | 75 | 63.861 | 1,115,324,416 | 1,030,930,432 |
+
+The paired comparison also covered the two
+[Jump tables](#jump-endpoint-inventory) in the same pass.
+The independent Interior-kind fleet evidence below covers LIVE
+`13220821` and PTU `13284307`.
+
 ### Installed memory measurements for Store mappings and Loadout placements
 
 Run the ignored tests under `real_archive_scoped_equipment_sdk` in the
@@ -3613,9 +3648,9 @@ source inventory.
 The host had 100,573,523,968 bytes of physical memory. Available memory
 started between 62.23 and 62.31 GB and stayed above 60.75 GB. All four
 processes remained below 2 GB. The largest peak leaves an estimated 15.70 GB
-for the operating system and other applications on a 16 GiB host. Installed
-producer parity for the complete Facility scope and the integrated
-consumer's memory measurements are separate checks.
+for the operating system and other applications on a 16 GiB host.
+The complete Loadout comparison is recorded above. The integrated consumer
+has separate memory measurements.
 
 ### Interior room coverage
 
@@ -4668,12 +4703,11 @@ any unclassified schema boundary and any incompatible row shape. The explicit re
 audit also requires complete selection and same-Build parity evidence.
 
 The Windows AMD64 audit used Rust 1.100.0 and passed all 123 ordinary schema
-tests. The strict test identified 69 routes with outstanding acceptance. The
-paired language comparison removed exactly `/texts/languageSources` from the
-70-route report. That report recorded the acceptance of
-`/definitions/medicalItemTierConfigs` and `/definitions/flareLibraries`.
-The current audit receipt SHA-256 is
-`8061a4deb9561b685550004c8835365c80058a3c9584856fd409c97dcfddd36a`.
+tests. The strict test identified 66 routes with outstanding acceptance. The
+paired comparison removed exactly `/placements/jumpEndpoints`,
+`/projections/jumpConnections` and `/placements/facilityInstances` from the
+69-route report. The current audit receipt SHA-256 is
+`822ef419537efa684a18f7bce0187eff7b5daeb0ccb695e501b98801afa447df`.
 Paired LIVE and PTU evidence also covers
 [Entity Tags](#original-entity-tag-declarations), [Loot and Harvest](#loot-and-harvest-ptu-comparison)
 and the [complete Flight fleet](#complete-flight-fleet-verification).
@@ -4683,8 +4717,8 @@ and the [complete Flight fleet](#complete-flight-fleet-verification).
 | Definitions | 25 |
 | Configurations | 7 |
 | Declarations | 2 |
-| Placements | 8 |
-| Projections | 11 |
+| Placements | 6 |
+| Projections | 10 |
 | Texts | 2 |
 | Standalone top-level datasets, including provenance | 14 |
 

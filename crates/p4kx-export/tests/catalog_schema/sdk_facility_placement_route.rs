@@ -87,11 +87,7 @@ fn read_facilities() -> TestResult<Route> {
 
     visit::compare(&archive, &entry, &catalog)?;
     check_encrypted_ancestor()?;
-    Route::queried_rows(
-        FACILITY_INSTANCES,
-        &snapshot.rows,
-        "complete LIVE and PTU Interior placement parity verified; complete installed Loadout placement parity and cold memory measurements open",
-    )
+    Route::queried_rows(FACILITY_INSTANCES, &snapshot.rows, None)
 }
 
 fn normal_placements(archive: &Archive, entry: &DataForgeEntry) -> TestResult<Vec<Value>> {
