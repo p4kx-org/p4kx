@@ -3,13 +3,12 @@
 
 use std::collections::BTreeSet;
 
-use p4kx_extraction::{CancelToken, DataForge, SourcedValue};
+use p4kx_extraction::{CancelToken, DataForge, SourceValue, SourceValueState, SourcedValue, Value};
 use schemars::JsonSchema;
 use serde::Serialize;
 
 use super::ordered_curve::OrderedCurve;
 use super::{ComponentKind, PhysicalComponents};
-use crate::CatalogError;
 use crate::build::original_input::OriginalCatalogInput;
 use crate::canonical_record_header::CanonicalRecordHeader;
 use crate::catalog_record_reference::CatalogRecordReference;
@@ -26,8 +25,10 @@ use crate::export_ledger::ExportLedger;
 use crate::schema_fields::every_field_required;
 use crate::source_fields::FieldError;
 use crate::source_value_catalog::{SourceArenaOutput, SourceRecordReference};
+use crate::{CatalogError, ExportAccountingError};
 
 pub(crate) const HEALTH_MODIFIER: &str = "STurretHealthModifierDef";
+const REMOTE_TURRET: &str = "SCItemTurretRemoteParams";
 const TURRET: ComponentKind = ComponentKind {
     source_type: "SCItemTurretParams",
     inspection: ConfigurationInspection::TurretHealth,
@@ -35,7 +36,7 @@ const TURRET: ComponentKind = ComponentKind {
 
 physical_component!(TurretHealthComponents, TurretHealth, TURRET);
 
-/// The authored health modifier Reference of one physical turret component.
+/// The authored health modifier and pilot access of one physical turret component.
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[schemars(transform = every_field_required)]
@@ -44,6 +45,7 @@ pub struct TurretHealth<'source> {
     owner: ComponentOwner,
     #[schemars(with = "SourcedValue<CatalogRecordReference>")]
     health_modifier_record: SourcedValue<Box<SourceRecordReference<'source>>>,
+    allow_vehicle_pilot: SourcedValue<bool>,
     #[serde(flatten)]
     original: UnitSource<'source>,
 }
@@ -54,6 +56,8 @@ impl<'source> TurretHealth<'source> {
         owner: ComponentOwner,
         /// Borrows the original health modifier Reference and its resolved target state.
         health_modifier_record: SourcedValue<Box<SourceRecordReference<'source>>>,
+        /// Borrows the selected remote turret's authored pilot access flag.
+        allow_vehicle_pilot: SourcedValue<bool>,
         /// Borrows the original component declaration and additional fields.
         original: UnitSource<'source>,
     }
@@ -65,6 +69,7 @@ impl<'source> TurretHealth<'source> {
     ) -> Result<Self, CatalogError> {
         let health_modifier_record =
             fields.record_link_to("healthModifierRecord", HEALTH_MODIFIER, notes)?;
+        let allow_vehicle_pilot = read_allow_vehicle_pilot(fields, notes)?;
         let original = UnitSource::read(
             fields,
             [("healthModifierRecord", health_modifier_record.state())],
@@ -72,6 +77,7 @@ impl<'source> TurretHealth<'source> {
         Ok(Self {
             owner,
             health_modifier_record,
+            allow_vehicle_pilot,
             original,
         })
     }
@@ -79,6 +85,46 @@ impl<'source> TurretHealth<'source> {
     fn modifier_target(&self) -> Option<(u32, &'source str)> {
         let reference = self.health_modifier_record.value()?;
         Some((reference.resolved_index()?, *reference.target_type.value()?))
+    }
+}
+
+fn read_allow_vehicle_pilot(
+    fields: Observed<'_, '_, '_, '_>,
+    notes: &mut Vec<FieldError>,
+) -> Result<SourcedValue<bool>, CatalogError> {
+    const POINTER: &str = "remoteTurret";
+    let first_note = notes.len();
+    let remote =
+        fields.strong_pointer_family_to(POINTER, REMOTE_TURRET, notes, |body, notes| {
+            body.boolean("allowVehiclePilot", notes)
+        })?;
+    if remote.state() == SourceValueState::Unsupported
+        && matches!(fields.structure()?.field(POINTER), Some(Value::Struct(_)))
+    {
+        for note in notes.iter_mut().skip(first_note) {
+            note.retain_variant();
+        }
+    }
+    let pilot = remote.value();
+    let value = match pilot.map_or(remote.state(), SourcedValue::state) {
+        SourceValueState::Present => SourceValue::Present(
+            pilot
+                .and_then(SourcedValue::value)
+                .copied()
+                .ok_or(ExportAccountingError::ConflictingSourceDatum)?,
+        ),
+        SourceValueState::Absent => SourceValue::Absent,
+        SourceValueState::Null => SourceValue::Null,
+        SourceValueState::Unreadable => SourceValue::Unreadable,
+        SourceValueState::Unsupported => SourceValue::Unsupported,
+        SourceValueState::Invalid => SourceValue::Invalid,
+        _ => return Err(ExportAccountingError::ConflictingSourceDatum.into()),
+    };
+    let sources = fields.sources();
+    if let Some(pilot) = pilot {
+        Ok(sources.value_with_origins(value, &[remote.origin(), pilot.origin()])?)
+    } else {
+        Ok(sources.value_with_origins(value, &[remote.origin()])?)
     }
 }
 

@@ -8,6 +8,48 @@ of the current checkout. This report contains technical structures and implement
 only. Game values, text dumps, concrete test-build Record identities, build payloads and
 extracted assets are not included. Public technical issue updates were explicitly authorized.
 
+## PTU 13320575 comparison
+
+The installed `13320575` (`5.0.203.16767`) Archive was compared with the retained
+`13284307` (`5.0.202.46035`) Archive. Both original Build manifests were available.
+The retained `Data/Game2.dcb` matched the earlier size and CRC-32C receipt, and both
+Archive stamps stayed stable during the reads.
+
+| Compared layer | Added | Removed | Changed |
+| --- | ---: | ---: | ---: |
+| Archive directory Entries | 506 | 78 | 1,952 |
+| DataForge Records | 43 | 3 | 1,762 |
+| DataForge Structs | 0 | 0 | 2 |
+| DataForge Properties | 4 | 0 | 0 |
+| DataForge Enum options | 0 | 1 | 0 |
+| English localization keys | 23 | 3 | 131 |
+
+The comparison reports zero moved or unreadable Records, zero unreadable schema
+names and no incomparable or ambiguously paired directory Entries. The Record
+comparison matches array elements by ordinal. Added and moved UI and audio
+components account for many changed paths inside existing Entity Records.
+
+| DataForge declaration | Change | Reader |
+| --- | --- | --- |
+| `SCItemTurretRemoteParams.allowVehiclePilot` | Added scalar Bool. All 170 original instances are accounted for, with 12 true and 158 false. The owning slot is the scalar `SCItemTurretParams.remoteTurret` StrongPointer. | The Catalog v3 turret row and `with_turret_health` expose the typed field alongside the raw branch. The Bool describes the authored flag. [Turret reader](catalog-turret-health.md) |
+| `ShipTrafficComponentParams.StartRing`, `.FadeStrength`, `.TravelOffWorldChance` | Added scalar Int32, Single and Single on one original component. | A scoped DataForge query resolved all three on the owner. The prior Build lacks the declarations. [DataForge query](query.md) |
+| `EItemSubType.Creature_Large` | Removed one option. No Property was removed. The same spelling appears in one changed `AttachDef.Type` value under its separately declared Enum. | The generic and Catalog readers use the original declared Enum and stored labels. [Record Enum values](record-json.md#values) |
+
+| Area | Source evidence and reader coverage |
+| --- | --- |
+| Contracts and mission boards | Fourteen ContractGenerators changed. Selected Kill Ship generators change existing spawn tag, negative tag, name and concurrency selectors. `ContractScopeGlobalParams` has no delta. Existing local generator scope and location scopes change in selected contracts. One Courier template enables `contractDisplayInfo.preShowObjectives` and an added template has an `ObjectiveHandler_Hauling`. Another template replaces one `dropOffTargetTypes` Reference and removes one. These inputs are retained by the existing spawn and template readers. [Contract sources](catalog-contract-generators.md) |
+| Mining, loot and storage | Three FPS `MiningGlobalParams` Records change only `defaultMass`. Twenty-three `SubHarvestableConfigRecord` Records change existing fields, and one `HarvestableSetup` is added. The landing-zone `InventoryContainer.inventoryType.capacity.standardCargoUnits` changes from 5,000 to 10,000. The existing mining, loot and inventory readers cover those readings. [Inventory storage](catalog-inventory-storage.md) |
+| Starchitect | The selected freight-elevator interior has nine directory members on each Build. Its SOC, editor XML and RoomMapping member changed. The CRC-verified RoomMapping still uses `RoomMapping` and `SuperGUID` and no longer has the selected old `NextRoomSuperGUID` attributes. The existing SOC source contract preserves these original nodes and attributes. An independent minimap declaration was not established by this sample. [Authored SOC scene](soc-scene.md) |
+| Genesis and audio | The selected bark material changes its existing `Specular` attribute. Both this material and the changed weather particles decode as CryXmlB. The selected weather ATL Entry changes from text XML to CryXmlB. The existing Wwise reader resolved its selected new trigger to a bank event and reported zero issues. The authored inputs do not establish transition timing, audio clock propagation or live spawn behavior. [Wwise event query](cli-json.md#p4kx-wwise-events-archive---search-text---json) |
+| Restock and radar | All changed paths for `maxRestockCount` (12 Records) and `signatureDetection` (28 Records) pair to equal old and new values after removing only the outer `Components` ordinal in each Record. The original component order remains visible. Cry-Astro restock eligibility, signature updates after destruction and passive cargo detection require runtime evidence. [Ammo containers](catalog-ammo-definitions.md) |
+| BuildingBlocks | Selected HUD layouts add populated widget slots. An existing `scrollPolicy` pointer changes from null to a `BuildingBlocks_UnidirectionalScroller`. The raw Record export retains that policy. It describes time-dependent behavior outside the static screen render. [Record JSON](record-json.md) |
+
+The local Windows CLI completed three scoped Normal Catalog publications. The current Build
+emitted one selected `true` cell with nine resolvable Full source references and one selected
+`false` cell in the Marker profile. The corresponding selected remote turret on the prior Build
+emitted `absent`. Thirteen turret tests cover the original sources, variant handling and SDK
+parity. The generated Catalog schema passed its 123 executable checks.
+
 ## PTU 13284307 comparison
 
 The installed manifest identifies change `13284307`, internal version `5.0.202.46035`.

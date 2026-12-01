@@ -147094,10 +147094,13 @@
       "type": "object"
     },
     "TurretHealth": {
-      "description": "The authored health modifier Reference of one physical turret component.",
+      "description": "The authored health modifier and pilot access of one physical turret component.",
       "properties": {
         "additionalFields": {
           "$ref": "#/$defs/SourceArenaOutput"
+        },
+        "allowVehiclePilot": {
+          "$ref": "#/$defs/SourcedValueOfboolean"
         },
         "componentOrdinal": {
           "$ref": "#/$defs/SourcedValueOfuint32"
@@ -147117,6 +147120,7 @@
       },
       "required": [
         "additionalFields",
+        "allowVehiclePilot",
         "componentOrdinal",
         "healthModifierRecord",
         "ownerGuid",

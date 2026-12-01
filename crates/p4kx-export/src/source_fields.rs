@@ -66,6 +66,20 @@ impl FieldError {
         Self::Captured(Box::new(CapturedFieldError { error: self, body }))
     }
 
+    /// Keeps the receipt while marking a readable unsupported variant as retained.
+    pub(crate) fn retain_variant(&mut self) {
+        match self {
+            Self::Captured(captured) => captured.error.retain_variant(),
+            Self::Unsupported { source_type, field } => {
+                *self = Self::RetainedVariant {
+                    source_type: std::mem::take(source_type),
+                    field: std::mem::take(field),
+                };
+            }
+            _ => {}
+        }
+    }
+
     pub(crate) fn body(&self) -> Option<&ExampleBodyReceipt> {
         match self {
             Self::Captured(captured) => Some(&captured.body),

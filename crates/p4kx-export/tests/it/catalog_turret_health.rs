@@ -13,6 +13,8 @@ use crate::health_origin_assertions as proof;
 
 #[path = "catalog_turret_health_component_sdk.rs"]
 mod component_sdk;
+#[path = "catalog_turret_health_pilot.rs"]
+mod pilot;
 #[path = "catalog_turret_pointer_probe.rs"]
 mod pointer_probe;
 
@@ -63,6 +65,7 @@ fn turret_health_exports_physical_components_and_their_selected_definitions() ->
             proof::present(row, "componentOrdinal", &json!(ordinal), Some(encrypted))?;
         }
 
+        proof::cell(linked, "allowVehiclePilot", "absent")?;
         let link = proof::at(linked, "/healthModifierRecord/value")?;
         assert_eq!(link["status"], "present", "the matching original Reference");
         let [definition] = proof::rows(&catalog, DEFINITION_ROWS)? else {
