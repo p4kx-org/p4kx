@@ -1294,3 +1294,22 @@ for the OS and background workloads. Page counters cover the whole host.
 
 The decoded byte counts come from the producer receipts.
 Independent replay of these two specific frames is pending.
+
+### Packaged Normal Full attempt on PTU 13320575
+
+The packaged Windows AMD64 CLI came from Release run `46605527714` at
+merge `ee63dd6d1e5cfb4e969ee5c68764d6784cc54b7a`. Its binary SHA-256 was
+`a6ac38e51608e576f0fa1fc4ec197fbd44fcf3163a14d83c3c858fcb4427f5a0`.
+The attempt used all eleven default languages, one worker and Zstandard
+level 3. Available host RAM at admission was 37,094,010,880 B.
+[Native package producer](https://github.com/p4kx-org/p4kx/actions/runs/46605527714/job/142497648949) ·
+[Packaged binary](https://github.com/p4kx-org/p4kx/actions/runs/46605527714/artifacts/15469468415)
+
+The measurement stopped after 867.392 s in Loadout resolution when available
+host RAM reached 12,804,755,456 B against the 12 GiB desktop reserve.
+System commit headroom was 26,743,668,736 B at that sample. The observed
+Windows peaks were 24,128,294,912 B private commit and 22,993,838,080 B working
+set. The application ceiling remained 40,000,000,000 B. The stop left no
+published frame. These process peaks cover the observed interval.
+The attempt receipt SHA-256 is
+`255e7153e7cfe2bdc5ced0b62a83aa752da3b41adb87c8be8a9b9154bb36dac7`.
