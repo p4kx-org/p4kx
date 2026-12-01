@@ -1783,3 +1783,21 @@ remains open.
 [AMD64 job](https://github.com/p4kx-org/p4kx/actions/runs/46641033155/job/142648055767) ·
 [Last AMD64 activity](https://github.com/p4kx-org/p4kx/actions/runs/46641033155/artifacts/15488942809) ·
 [Ubuntu summary](https://github.com/p4kx-org/p4kx/actions/runs/46641033155/job/142681728067)
+
+### Native Windows lifecycle on 0b1af8255
+
+Release run `46659099698` used merge
+`fc0bcf02a65d2a3136e5fd274182693cd2ca1fb2` for the `0.4.2` rehearsal.
+The AMD64 package producer completed, and the native Windows AMD64 consumer
+verified the package inputs and the original MSI lifecycle. The consumer ran
+for 5 minutes 56 seconds. Finish ran from 14:38:26 to 14:40:14 UTC, with the
+bound Wait span ending at 14:40:13.024 UTC ahead of its 14:51:11.597831 UTC
+collection cutoff. The final journal has 270 ordered events and 135 closed
+spans on Windows Server 2025 x64. These include the previous installation,
+rename upgrade, upgrade, uninstall, blocked downgrade, rollback and
+wrong-CPU rejection. The installed CLI, GUI and MCP smoke checks completed.
+The consumer published the final lifecycle evidence and executed AMD64 payload.
+[AMD64 job](https://github.com/p4kx-org/p4kx/actions/runs/46659099698/job/142718579774) ·
+[Final lifecycle evidence](https://github.com/p4kx-org/p4kx/actions/runs/46659099698/artifacts/15500787018) ·
+[Wait receipt](https://github.com/p4kx-org/p4kx/actions/runs/46659099698/artifacts/15501495350) ·
+[Executed payload](https://github.com/p4kx-org/p4kx/actions/runs/46659099698/artifacts/15500787043)
