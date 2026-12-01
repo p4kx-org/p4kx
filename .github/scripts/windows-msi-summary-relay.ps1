@@ -75,16 +75,17 @@ function ConvertTo-P4kxMsiSummaryCheckpoint {
         !(Test-P4kxMsiSummaryNumber $event.utc_ms ($observed.ToUnixTimeMilliseconds()) 1)) { return }
     $phase = Format-P4kxMsiSummaryJournalEvent $event
     if (!$phase) { return }
-    $time = [DateTimeOffset]::FromUnixTimeMilliseconds($event.utc_ms).UtcDateTime.ToString(
-        "yyyy-MM-dd HH:mm:ss.fff 'UTC'", [Globalization.CultureInfo]::InvariantCulture)
-    return ('Pre-Finish checkpoint {0:d2}, {1}, {2}' -f $Sequence, $time, $phase)
+    $time = [DateTimeOffset]::FromUnixTimeMilliseconds($event.utc_ms)
+    $text = $time.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss.fff 'UTC'", [Globalization.CultureInfo]::InvariantCulture)
+    return @{at=$time; text=('Pre-Finish checkpoint {0:d2}, {1}, {2}' -f $Sequence, $text, $phase)
+        request_sha256=$Record.request_sha256}
 }
 
-function Format-P4kxMsiSummaryPreFinishEvidence {
+function Get-P4kxMsiSummaryPreFinishObservations {
     param($Evidence, [string]$Revision, [string]$Run, [string]$Attempt, [string]$Target)
 
     $relay = ConvertTo-P4kxMsiSummaryRelayStatus $Evidence.relay $Revision $Run $Attempt $Target
-    if ($relay) { $relay }
+    if ($relay) { @{at=(ConvertFrom-P4kxMsiSummaryUtc $Evidence.relay.observed_utc); text=$relay} }
     foreach ($checkpoint in $Evidence.checkpoints) {
         $event = ConvertTo-P4kxMsiSummaryCheckpoint $checkpoint.record $Revision $Run $Attempt $Target $checkpoint.sequence
         if ($event) { $event; break }
@@ -118,4 +119,78 @@ function ConvertTo-P4kxMsiSummaryRelayStatus {
     if ($null -eq $observed) { return }
     $time = $observed.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss 'UTC'", [Globalization.CultureInfo]::InvariantCulture)
     return "Pre-Finish relay $time, $($Record.phase), request $($Record.request_status), last upload $($Record.last_result), $($Record.failed_uploads)/$($Record.publish_attempt) failed"
+}
+
+function Test-P4kxMsiSummaryIdentity {
+    param($Record, [string]$Revision, [string]$Run, [string]$Attempt, [string]$Target, [string[]]$Keys)
+
+    if ($Record -isnot [Collections.IDictionary] -or $Record.Count -ne $Keys.Count -or
+        @($Record.Keys | Where-Object { $_ -cnotin $Keys }).Count -ne 0 -or
+        !(Test-P4kxMsiSummaryNumber $Record.schema 1 1)) { return $false }
+    foreach ($key in @('role', 'revision', 'run', 'attempt', 'target', 'request_sha256', 'launch_sha256', 'stage', 'status')) {
+        if ($Record[$key] -isnot [string]) { return $false }
+    }
+    return $Record.revision -ceq $Revision -and $Record.run -ceq $Run -and $Record.attempt -ceq $Attempt -and
+        $Record.target -ceq $Target -and $Record.request_sha256 -cmatch '^[0-9a-f]{64}\z' -and
+        $Record.launch_sha256 -cmatch '^[0-9a-f]{64}\z'
+}
+
+function ConvertTo-P4kxMsiSummaryWaitBinding {
+    param($Record, [string]$Revision, [string]$Run, [string]$Attempt, [string]$Target, [string[]]$RequestDigests)
+
+    $keys = @('schema', 'role', 'revision', 'run', 'attempt', 'target', 'request_sha256', 'launch_sha256',
+        'sequence', 'stage', 'status', 'at_utc', 'collection_cutoff_utc')
+    if (!(Test-P4kxMsiSummaryIdentity $Record $Revision $Run $Attempt $Target $keys) -or
+        $Record.role -cne 'native-msi-finish-stamp' -or !(Test-P4kxMsiSummaryNumber $Record.sequence 6 6) -or
+        $Record.stage -cne 'wait' -or $Record.status -cne 'enter' -or
+        $RequestDigests.Count -gt 1 -or ($RequestDigests.Count -eq 1 -and $Record.request_sha256 -cnotin $RequestDigests)) { return }
+    $entered = ConvertFrom-P4kxMsiSummaryUtc $Record.at_utc
+    $cutoff = ConvertFrom-P4kxMsiSummaryUtc $Record.collection_cutoff_utc
+    if ($null -eq $entered -or $null -eq $cutoff -or $entered -gt $cutoff -or
+        $cutoff -gt [DateTimeOffset]::MaxValue.AddMinutes(-1) -or ($cutoff - $entered).TotalMinutes -gt 35) { return }
+    return @{request_sha256=$Record.request_sha256; launch_sha256=$Record.launch_sha256
+        entered=$entered; deadline=$cutoff.AddMinutes(1)}
+}
+
+function ConvertTo-P4kxMsiSummaryWaitObservation {
+    param($Record, $Binding, [string]$Phase, [string]$Revision, [string]$Run, [string]$Attempt, [string]$Target)
+
+    $keys = @('schema', 'role', 'revision', 'run', 'attempt', 'target', 'request_sha256', 'launch_sha256',
+        'stage', 'status', 'observed_utc', 'binding_unproven', 'completed_success',
+        'native_completion_unproven', 'mutation_authority')
+    if (!(Test-P4kxMsiSummaryIdentity $Record $Revision $Run $Attempt $Target $keys) -or
+        $Record.role -cne 'native-msi-observer-progress' -or "$($Record.stage)-$($Record.status)" -cne $Phase -or
+        $Record.request_sha256 -cne $Binding.request_sha256 -or $Record.launch_sha256 -cne $Binding.launch_sha256 -or
+        $Record.binding_unproven -isnot [bool] -or !$Record.binding_unproven -or
+        $Record.completed_success -isnot [bool] -or $Record.completed_success -or
+        $Record.native_completion_unproven -isnot [bool] -or !$Record.native_completion_unproven -or
+        $Record.mutation_authority -isnot [bool] -or $Record.mutation_authority) { return }
+    $observed = ConvertFrom-P4kxMsiSummaryUtc $Record.observed_utc
+    if ($null -eq $observed -or $observed -lt $Binding.entered -or $observed -gt $Binding.deadline) { return }
+    $date = $observed.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss.fff 'UTC'", [Globalization.CultureInfo]::InvariantCulture)
+    return @{at=$observed; text="Wait worker $date, $($Record.stage)/$($Record.status)"}
+}
+
+function Get-P4kxMsiSummaryWaitObservation {
+    param($Artifacts, [string]$Revision, [string]$Run, [string]$Attempt, [string]$Target,
+        [string[]]$RequestDigests, [scriptblock]$ReadEvidence)
+
+    $prefix = "windows-msi-finish-relay-$Run-$Attempt-$Target"
+    $phases = @('Binding-begin', 'Binding-end', 'Poll-begin', 'FirstProbe-begin', 'FirstProbe-end',
+        'Poll-end', 'Digest-begin', 'Digest-end', 'Receipt-begin', 'Receipt-end')
+    $names = @($phases | ForEach-Object { "$prefix-worker-finishWait$_.json" })
+    $pattern = '^(?:' + (($names | ForEach-Object { [regex]::Escape($_) }) -join '|') + ')\z'
+    $candidates = @(Find-P4kxWindowsSummaryArtifacts $Artifacts ([long]$Run) $pattern |
+        Sort-Object -Property @{ Expression = { [array]::IndexOf($names, $_.name) } }, id -Descending |
+        Select-Object -First 3)
+    if ($candidates.Count -eq 0) { return }
+    $enters = @(Find-P4kxWindowsSummaryArtifacts $Artifacts ([long]$Run) ('^' + [regex]::Escape("$prefix-06.json") + '\z'))
+    if ($enters.Count -ne 1) { return }
+    $binding = ConvertTo-P4kxMsiSummaryWaitBinding (& $ReadEvidence $enters[0]) $Revision $Run $Attempt $Target $RequestDigests
+    if (!$binding) { return }
+    foreach ($candidate in $candidates) {
+        $phase = 'finishWait' + $phases[[array]::IndexOf($names, $candidate.name)]
+        $observation = ConvertTo-P4kxMsiSummaryWaitObservation (& $ReadEvidence $candidate) $binding $phase $Revision $Run $Attempt $Target
+        if ($observation) { return $observation + @{id=$candidate.id} }
+    }
 }

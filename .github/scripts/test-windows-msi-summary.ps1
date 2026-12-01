@@ -62,8 +62,7 @@ $row = Get-P4kxMsiSummaryRow AMD64 $target $revision $run $attempt $url $jobs $a
 if ($row -cnotmatch '\[cancelled\].*/job/100\)' -or $row -cnotmatch 'Finish lifecycle \(in_progress\)' -or
     $row -cnotmatch '2026-12-01 04:05:06 UTC, heartbeat, relay active, finishLaunchReceipt/end, msiexec/wait/begin, MSI rollback, InstallFinalize start' -or
     $row -cnotmatch '/artifacts/202\)' -or $row -cnotmatch '/artifacts/205\)' -or $row -cnotmatch '/artifacts/206\)' -or
-    $row -cnotmatch '\[Furthest published Wait phase\].*/artifacts/208\)' -or
-    $row -cmatch 'RAW-LOG-CONTENT|UNSTRUCTURED-(STEP-NAME|MSI-ACTION)|InstallValidate|/artifacts/(201|203|204|207|209|210|211)\)') {
+    $row -cmatch 'RAW-LOG-CONTENT|UNSTRUCTURED-(STEP-NAME|MSI-ACTION)|InstallValidate|/artifacts/(201|203|204|207|208|209|210|211)\)') {
     throw 'The native MSI summary did not preserve the exact attempt and permitted activity.'
 }
 
@@ -71,14 +70,14 @@ $cancelledJob = $job + @{
     started_at = '2026-12-01T04:02:00Z'; completed_at = '2026-12-01T04:47:00Z'
 }
 $cancelledRow = Get-P4kxMsiSummaryRow AMD64 $target $revision $run $attempt $url @($cancelledJob) $artifacts { $receipt }
-if ($cancelledRow -cnotmatch 'No final evidence(?:[^|]+)42 min without a newer verified activity snapshot before job ended' -or
+if ($cancelledRow -cnotmatch 'No final evidence(?:[^|]+)42 min without a newer verified observation before job ended' -or
     $cancelledRow -cnotmatch 'Finish lifecycle \(in_progress\)') {
     throw 'The summary must distinguish a cancelled job from its last independently retained native observation.'
 }
 $lateObservation = $receipt.Clone()
 $lateObservation.observed_utc = '2026-12-01T04:47:01.001Z'
 $lateRow = Get-P4kxMsiSummaryRow AMD64 $target $revision $run $attempt $url @($cancelledJob) $artifacts { $lateObservation }
-if ($lateRow -cmatch 'min without a newer verified activity snapshot') {
+if ($lateRow -cmatch 'min without a newer verified observation') {
     throw 'The summary must not report a positive unobserved interval for a sample after job completion.'
 }
 
@@ -300,7 +299,7 @@ $validZip = New-RelayStatusZip $relayWire -Entries $entries
 $preFinish = ConvertFrom-P4kxMsiSummaryPreFinishArchive $validZip
 $relay = $preFinish.relay
 $displayCheckpoint = 'Pre-Finish checkpoint 03, 2026-12-01 04:05:06.120 UTC, runtime/installed/begin'
-if ((ConvertTo-P4kxMsiSummaryCheckpoint $preFinish.checkpoints[0].record $revision $run $attempt $target 3) -cne $displayCheckpoint) {
+if ((ConvertTo-P4kxMsiSummaryCheckpoint $preFinish.checkpoints[0].record $revision $run $attempt $target 3).text -cne $displayCheckpoint) {
     throw 'The verified pre-Finish checkpoint lost the original event time or phase.'
 }
 $inconsistentJournal = $checkpoint.journal.Clone()
@@ -363,7 +362,9 @@ $prior.sequence = 2
 $entries['checkpoints/03/checkpoint.json'] = '{'
 $entries['checkpoints/02/checkpoint.json'] = $prior | ConvertTo-Json -Depth 6 -Compress
 $older = ConvertFrom-P4kxMsiSummaryPreFinishArchive (New-RelayStatusZip $relayWire -Entries $entries)
-$olderObservation = @(Format-P4kxMsiSummaryPreFinishEvidence $older $revision $run $attempt $target)
-if ($olderObservation.Count -ne 2 -or $olderObservation[1] -cnotmatch '^Pre-Finish checkpoint 02, .*runtime/installed/begin\z') {
+$olderObservation = @(Get-P4kxMsiSummaryPreFinishObservations $older $revision $run $attempt $target)
+if ($olderObservation.Count -ne 2 -or $olderObservation[1].text -cnotmatch '^Pre-Finish checkpoint 02, .*runtime/installed/begin\z') {
     throw 'An unreadable latest checkpoint must preserve the already validated relay status and allow the prior exact checkpoint.'
 }
+
+& (Join-Path $PSScriptRoot 'test-windows-msi-summary-wait.ps1')

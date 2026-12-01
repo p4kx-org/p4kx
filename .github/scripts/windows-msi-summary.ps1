@@ -52,10 +52,10 @@ function Read-P4kxMsiSummaryArtifactBytes {
     }
 }
 
-function Read-P4kxMsiSummaryActivity {
-    param([string]$Repository, $Artifact)
+function Read-P4kxMsiSummaryRecord {
+    param([string]$Repository, $Artifact, [int]$MaximumBytes)
 
-    $bytes = Read-P4kxMsiSummaryArtifactBytes $Repository $Artifact 16KB
+    $bytes = Read-P4kxMsiSummaryArtifactBytes $Repository $Artifact $MaximumBytes
     if ($null -eq $bytes) { return }
     try {
         $utf8 = [Text.UTF8Encoding]::new($false, $true)
@@ -167,7 +167,20 @@ function Format-P4kxMsiSummaryJournalEvent {
 
     $runtime = '^runtime/(historical-upgrade|installed|repaired|rollback-restored|upgraded|native-replacement)(/(inventory|cli|mcp|gui|receipt|profile))?\z'
     $msiexec = '^msiexec/(pre-capture|start|wait|terminate|post-capture)\z'
-    if ($Event.phase -is [string] -and ($Event.phase -cmatch $runtime -or $Event.phase -cmatch $msiexec) -and
+    $namedPhases = @(
+        'preamble/imports', 'preamble/guards', 'preamble/resolve-inputs', 'preamble/current-metadata',
+        'preamble/next-metadata', 'preamble/opposite-metadata', 'preamble/transport', 'preamble/helper-binding',
+        'preamble/current-embedded-helper', 'preamble/next-embedded-helper', 'preamble/fixture-create',
+        'preamble/original-path', 'preamble/original-raw', 'preamble/preconditions', 'preamble/historical-metadata',
+        'lifecycle/legacy-calibration-install', 'lifecycle/legacy-calibration-uninstall', 'lifecycle/previous-install',
+        'lifecycle/rename-upgrade', 'lifecycle/historical-uninstall', 'lifecycle/install', 'lifecycle/feature-noop',
+        'lifecycle/rollback-disabled', 'lifecycle/repair', 'lifecycle/rollback', 'lifecycle/upgrade',
+        'lifecycle/downgrade-blocked', 'lifecycle/uninstall', 'lifecycle/wrong-cpu-rejected',
+        'lifecycle/amd64-compatibility-install', 'lifecycle/same-version-native-replacement',
+        'lifecycle/same-version-amd64-replacement', 'lifecycle/replacement-uninstall'
+    )
+    if ($Event.phase -is [string] -and ($Event.phase -cmatch $runtime -or $Event.phase -cmatch $msiexec -or
+        $Event.phase -cin $namedPhases) -and
         $Event.status -is [string] -and $Event.status -cin @('begin', 'end', 'error')) {
         return $Event.phase + '/' + $Event.status
     }
@@ -191,6 +204,9 @@ function ConvertTo-P4kxMsiSummaryActivity {
     if ($null -eq $timestamp) { return }
     $values = @($timestamp.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss 'UTC'", [Globalization.CultureInfo]::InvariantCulture))
     if ($Record.reason -is [string] -and $Record.reason -cin @('start', 'change', 'heartbeat')) { $values += $Record.reason }
+    if ($Record.request_status -is [string] -and $Record.request_status -cin @('pending', 'bound', 'unreadable')) {
+        $values += 'request ' + $Record.request_status
+    }
     if ($Record.finish_relay_status -is [string] -and $Record.finish_relay_status -cin @('pending', 'active', 'finished', 'deadline', 'failed')) {
         $values += 'relay ' + $Record.finish_relay_status
     }
@@ -295,7 +311,8 @@ function Get-P4kxMsiSummaryActiveClient {
 
 function Get-P4kxMsiSummaryRow {
     param([string]$Cpu, [string]$Target, [string]$Revision, [string]$Run, [string]$Attempt,
-          [string]$RunUrl, $Jobs, $Artifacts, [scriptblock]$ReadActivity, [scriptblock]$ReadPreFinishEvidence)
+          [string]$RunUrl, $Jobs, $Artifacts, [scriptblock]$ReadActivity, [scriptblock]$ReadPreFinishEvidence,
+          [scriptblock]$ReadFinishEvidence)
 
     $job = Get-P4kxWindowsSummaryJob $Jobs "Native Windows packages / Execute Windows packages / Execute native Windows packages ($Target)" $Run $Attempt
     $outcome = 'Unavailable for this attempt'
@@ -318,6 +335,8 @@ function Get-P4kxMsiSummaryRow {
     $observation = 'Unavailable'
     $activityTimestamp = $null
     $activeClient = $null
+    $activityRequest = $null
+    $observations = [Collections.Generic.List[hashtable]]::new()
     $links = @()
     foreach ($activity in $activities) {
         if (!$activityTimestamp) { $observation = 'Activity receipt unavailable or unverified' }
@@ -331,6 +350,10 @@ function Get-P4kxMsiSummaryRow {
         if (!$activityTimestamp) {
             $observation = $verified
             $activityTimestamp = $observedAt
+            if ($record.request_status -ceq 'bound' -and $record.request_sha256 -is [string] -and
+                $record.request_sha256 -cmatch '^[0-9a-f]{64}\z') {
+                $activityRequest = $record.request_sha256
+            }
             $links += "[Activity $sequence]($RunUrl/artifacts/$($activity.id))"
             $activeClient = $sample
             if ($null -eq $activeClient.cpu_ms) { break }
@@ -343,14 +366,9 @@ function Get-P4kxMsiSummaryRow {
         }
     }
 
-    $waitStages = @('Binding-begin', 'Binding-end', 'Poll-begin', 'FirstProbe-begin', 'FirstProbe-end',
-        'Poll-end', 'Digest-begin', 'Digest-end', 'Receipt-begin', 'Receipt-end')
-    $waitNames = @($waitStages | ForEach-Object { "windows-msi-finish-relay-$suffix-worker-finishWait$_.json" })
-    $waitPattern = '^(?:' + (($waitNames | ForEach-Object { [regex]::Escape($_) }) -join '|') + ')\z'
-    $wait = Find-P4kxWindowsSummaryArtifacts $Artifacts ([long]$Run) $waitPattern |
-        Sort-Object -Property @{ Expression = { [array]::IndexOf($waitNames, $_.name) } }, id -Descending |
-        Select-Object -First 1
-    if ($wait) { $links += "[Furthest published Wait phase]($RunUrl/artifacts/$($wait.id))" }
+    if ($activityTimestamp) {
+        $observations.Add(@{at=$activityTimestamp; text=$observation; request_sha256=$activityRequest})
+    }
     $evidenceNames = [ordered]@{
         'Outer Finish stamp' = "windows-msi-finish-relay-$suffix-0[1-9]\.json"
         'Launch observation' = "windows-msi-finish-relay-$suffix-launch-observation\.json"
@@ -365,21 +383,38 @@ function Get-P4kxMsiSummaryRow {
             if ($entry.Key -ceq 'Final evidence') { $finalEvidence = $true }
             if ($entry.Key -ceq 'Pre-Finish evidence' -and $ReadPreFinishEvidence) {
                 $preFinish = & $ReadPreFinishEvidence $artifact
-                $verified = @(Format-P4kxMsiSummaryPreFinishEvidence $preFinish $Revision $Run $Attempt $Target)
-                if ($verified.Count -gt 0) { $observation += '; ' + ($verified -join '; ') }
+                foreach ($verified in @(Get-P4kxMsiSummaryPreFinishObservations $preFinish $Revision $Run $Attempt $Target)) {
+                    $observations.Add($verified)
+                }
             }
             $links += "[$($entry.Key)]($RunUrl/artifacts/$($artifact.id))"
         }
+    }
+    if ($ReadFinishEvidence) {
+        $requestDigests = @($observations.request_sha256 | Where-Object { $_ } | Select-Object -Unique)
+        $wait = Get-P4kxMsiSummaryWaitObservation $Artifacts $Revision $Run $Attempt $Target $requestDigests $ReadFinishEvidence
+        if ($wait) {
+            $observations.Add($wait)
+            $links += "[Latest verified Wait phase]($RunUrl/artifacts/$($wait.id))"
+        }
+    }
+    $latestObservation = $null
+    if ($observations.Count -gt 0) {
+        $ordered = @($observations | Sort-Object -Property at -Stable)
+        $latestObservation = $ordered[-1].at
+        $verifiedTimeline = @($ordered.text)
+        if (!$activityTimestamp) { $verifiedTimeline = @($observation) + $verifiedTimeline }
+        $observation = $verifiedTimeline -join '; '
     }
     if ($conclusion -cin @('cancelled', 'timed_out') -and !$finalEvidence) {
         $observation += '; No final evidence'
         $jobStart = ConvertFrom-P4kxMsiSummaryUtc $job.started_at
         $jobEnd = ConvertFrom-P4kxMsiSummaryUtc $job.completed_at
-        if ($jobStart -and $jobEnd -and $activityTimestamp -and $activityTimestamp -ge $jobStart -and $activityTimestamp -lt $jobEnd) {
-            $gap = ($jobEnd - $activityTimestamp).TotalMinutes
+        if ($jobStart -and $jobEnd -and $latestObservation -and $latestObservation -ge $jobStart -and $latestObservation -lt $jobEnd) {
+            $gap = ($jobEnd - $latestObservation).TotalMinutes
             if ($gap -ge 1) {
                 $minutes = [int][Math]::Round($gap)
-                $observation += "; $minutes min without a newer verified activity snapshot before job ended"
+                $observation += "; $minutes min without a newer verified observation before job ended"
             }
         }
     }
@@ -399,10 +434,11 @@ function Write-P4kxWindowsMsiSummary {
     $summary = @(
         '## Native Windows MSI diagnostics', '',
         "Run $run, attempt $attempt. The native job conclusions govern package acceptance.", '',
-        '| CPU | Native job | Last reported lifecycle step | Latest verified activity | Published evidence |',
+        '| CPU | Native job | Last reported lifecycle step | Verified observations (runner UTC) | Published evidence |',
         '| --- | --- | --- | --- | --- |'
     )
-    $readActivity = { param($Artifact) Read-P4kxMsiSummaryActivity $repository $Artifact }
+    $readActivity = { param($Artifact) Read-P4kxMsiSummaryRecord $repository $Artifact 16KB }
+    $readFinish = { param($Artifact) Read-P4kxMsiSummaryRecord $repository $Artifact 1KB }
     $readPreFinish = { param($Artifact) Read-P4kxMsiSummaryPreFinishEvidence $repository $Artifact }
     $base = "repos/$repository/actions/runs/$run"
     $jobs = @()
@@ -420,8 +456,8 @@ function Write-P4kxWindowsMsiSummary {
         Write-Warning 'Could not read published native artifact metadata.'
     }
     $runUrl = "https://github.com/$repository/actions/runs/$run"
-    $summary += Get-P4kxMsiSummaryRow AMD64 x86_64-pc-windows-msvc $revision $run $attempt $runUrl $jobs $artifacts $readActivity $readPreFinish
-    $summary += Get-P4kxMsiSummaryRow ARM64 aarch64-pc-windows-msvc $revision $run $attempt $runUrl $jobs $artifacts $readActivity $readPreFinish
+    $summary += Get-P4kxMsiSummaryRow AMD64 x86_64-pc-windows-msvc $revision $run $attempt $runUrl $jobs $artifacts $readActivity $readPreFinish $readFinish
+    $summary += Get-P4kxMsiSummaryRow ARM64 aarch64-pc-windows-msvc $revision $run $attempt $runUrl $jobs $artifacts $readActivity $readPreFinish $readFinish
     $summary += @('', '## Native Windows build diagnostics', '',
         '| CPU | Native build job | Last reported build step | Published evidence |',
         '| --- | --- | --- | --- |')

@@ -1292,14 +1292,16 @@ In the Release run's **Artifacts** list, select the last
 affected target. Sequence numbers order the available observations.
 The **Summarize native Windows MSI diagnostics** job runs on Ubuntu after
 both Windows consumers finish. Its job summary links the exact attempt's
-native jobs, the furthest published Wait phase and preserved artifacts. It
-checks up to three activity snapshots per CPU, newest sequence first, and
-displays the first verified snapshot. It also lists the producer steps and
-artifacts separately by CPU. It uses the published metadata and
-snapshots, so it remains useful when the native job log is unavailable.
-For a cancelled or timed-out job without final evidence, it reports how much
-of the job elapsed after the last verified snapshot. That interval measures
-missing observations and does not establish how long the installer ran.
+native jobs and preserved artifacts. It checks up to three activity snapshots
+per CPU, newest sequence first, and retains the first verified snapshot.
+It validates the original Wait entry and up to three candidate worker phase
+receipts per CPU. The summary orders the verified relay snapshot, pre-Finish
+observations and Wait worker phase by their recorded runner UTC. It lists
+the producer steps and artifacts separately by CPU and works from published
+evidence when the native job log is unavailable. For a cancelled or timed-out
+job without final evidence, the interval starts at the newest verified
+observation from these sources and ends at job completion. The interval
+measures the gap in published evidence. Installer runtime remains unknown.
 
 The `runner-host.json` receipt in the pre-Finish artifact preserves the Windows
 build, Windows Installer and PowerShell versions, native process architecture
