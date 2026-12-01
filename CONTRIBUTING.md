@@ -341,8 +341,10 @@ Archive are modules of `tests/real_archive/`. See "Test layout" in [`CLAUDE.md`]
 Maintainers only. The [Release workflow](.github/workflows/release.yml) builds and publishes
 everything; nobody uploads assets by hand.
 
-1. Fold the `changelog.d/` fragments into `CHANGELOG.md` (`cargo xtask changelog --release
-   <version>`) and merge that pull request. The version of `p4kx-gui` is the Release version.
+1. Set `workspace.package.version` in `Cargo.toml` to the Release version. Synchronise the
+   workspace entries in `Cargo.lock` and `blender_addon/p4kx_importer/blender_manifest.toml`.
+   Fold the `changelog.d/` fragments into `CHANGELOG.md` with `cargo xtask changelog --release
+   <version>`. Merge these changes together after the checks pass.
 2. Push the tag `vMAJOR.MINOR.PATCH[-suffix]` on the merge commit. The workflow refuses any other
    tag name.
 3. The workflow builds and tests packages for the [five native targets](docs/supported-platforms.md).
@@ -351,8 +353,10 @@ everything; nobody uploads assets by hand.
    preservation. Linux AMD64 and ARM64 ship tar.gz, AppImage, deb and Flatpak packages. Native
    consumers exercise all three applications in each format, deb and Flatpak upgrades, profile
    preservation and Flatpak Documents portal grants. Hosted Apple Silicon consumers verify the
-   exact DMG on macOS 26 and the current stable macOS release. Record physical verification on
-   the [owner's Windows AMD64 desktop](docs/supported-platforms.md#windows-amd64-desktop-verification).
+   exact DMG on macOS 26 and the approved macOS 27 runner pinned in the
+   [platform contract](docs/supported-platforms.md#release-preflight-and-evidence).
+   Record physical verification on the
+   [owner's Windows AMD64 desktop](docs/supported-platforms.md#windows-amd64-desktop-verification).
    CycloneDX SBOMs identify each target and shipped binary (`p4kx-gui`, `p4kx`, `p4kx-mcp`).
    The architecture-neutral Python add-on has its own provenance bundle.
 4. Tag publication requires a completed VirusTotal report for every native package digest.

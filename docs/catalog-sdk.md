@@ -4117,8 +4117,11 @@ The SDK coverage registry accepts installed parity for the two cargo globals, th
 definitions, `qualityQuantizationResources`, `quantumDrives`, `shieldGenerators`,
 `radarOptions`, `resourceNetworkParameters`, and `resourceNetworkGlobals` through these
 same-Build comparisons. The historical `turretHealth` comparison covers the row shape
-used by those builds. The `allowVehiclePilot` cell added for PTU 13320575 requires
-fresh cold resource evidence and complete same-Build parity.
+used by those Builds. The current row shape includes `allowVehiclePilot`. Independent
+cold queries passed on LIVE `13220821` and PTU `13320575`, and the complete current
+Turret Health table matched the same-Build PTU Catalog. The current-shape comparison
+against a complete LIVE Catalog remains open.
+[Turret Health verification](catalog-turret-health.md#installed-full-sdk-cold-measurements)
 
 Each run used one worker. The timing and peaks cover the combined verifier and Catalog replay.
 For the separate 2 GB SDK acceptance, measure each nominated query in its own cold process.
@@ -4505,22 +4508,24 @@ The ordinary schema suite rejects any canonical dataset without a typed query wi
 any unclassified schema boundary and any incompatible row shape. The explicit release
 audit also requires complete selection and same-Build parity evidence.
 
-The Windows AMD64 audit ran with Rust 1.100.0 and the SDK source from
-`66c13d266`. All 122 ordinary schema tests passed. The strict test reports 75
-routes with outstanding acceptance. Paired LIVE and PTU evidence covers
+The Windows AMD64 audit for the updated Turret Health acceptance ran with Rust
+1.100.0. All 123 ordinary schema tests passed. The strict test reported 75
+routes with outstanding acceptance at that source revision. Paired LIVE and
+PTU evidence covers
 [Entity Tags](#original-entity-tag-declarations), [Loot and Harvest](#loot-and-harvest-ptu-comparison)
 and the [complete Flight fleet](#complete-flight-fleet-verification).
 
 | Catalog boundary | Routes with pending acceptance |
 | --- | ---: |
 | Definitions | 27 |
-| Configurations | 7 |
+| Configurations | 8 |
 | Declarations | 3 |
-| Placements | 9 |
+| Placements | 8 |
 | Projections | 11 |
 | Texts | 3 |
 | Standalone top-level datasets, including provenance | 15 |
 
-The strict test reports the missing evidence for each route. For Harvestable
-Locations that is the integrated memory check. For Facility Interior coverage
-it is the independent all-owner cold measurement.
+Run the strict test for the outstanding evidence at the revision under test.
+For Harvestable Locations the integrated memory check remains open.
+[Facility Interior verification](#interior-facility-placements) records
+all-owner comparison and cold evidence on both nominated Builds.
