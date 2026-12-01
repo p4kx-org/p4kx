@@ -268,6 +268,7 @@ jobs:
           overwrite: false
       - name: Finish the original native MSI lifecycle
         id: msi-finish
+        shell: pwsh -NoLogo -NoProfile -NonInteractive -File "{0}"
         if: ${{ always() && !cancelled() && steps.msi-launch.outcome == 'success' }}
         timeout-minutes: ${{ fromJSON(steps.msi-budget.outputs.observer_finish_with_collection_minutes) }}
         run: |

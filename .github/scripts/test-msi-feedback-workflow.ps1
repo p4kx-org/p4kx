@@ -65,6 +65,7 @@ Assert-FeedbackWorkflow ($admission.Contains('check-msi.ps1 @parameters -Admissi
 Assert-FeedbackWorkflow ($installer -cmatch '(?m)^        timeout-minutes: \$\{\{ fromJSON\(steps\.msi-budget\.outputs\.minutes\) \}\}\r?$') 'Installer workflow step lacks an independent deadline-derived runner timeout.'
 Assert-FeedbackWorkflow (-not ($installer -match '(?m)^        (continue-on-error|if):')) 'Installer failure must retain ordinary failure gating.'
 $observerFinish=Get-FeedbackWorkflowStep $verify 'Finish the original native MSI lifecycle'
+Assert-FeedbackWorkflow ($observerFinish -cmatch '(?m)^        shell: pwsh -NoLogo -NoProfile -NonInteractive -File "\{0\}"\r?$') 'Finish must invoke the workflow script directly with a noninteractive, profile-free PowerShell.'
 $uploadPathPattern='(?m)^            ([^\r\n]+)\r?$'
 Assert-FeedbackWorkflow (-not $verify.Contains('-Stage ProbeFinish') -and
     -not $verify.Contains('}}-finish-launch') -and
