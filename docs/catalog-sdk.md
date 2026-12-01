@@ -1760,6 +1760,14 @@ still enumerate their canonical candidate scope and retain the requested rows; t
 a fixed-memory bound. Respect incomplete header/body/field coverage and publish owned cache
 updates only after outer query success. Full-Catalog normal-publication guards are unchanged.
 
+On Windows AMD64 with LIVE Build `13220821`, the MarkersOnly
+`with_item_definitions(Records(All))` snapshot at `da095f911` matched all 23,685 rows
+and the coverage digest of the earlier build. Both runs used the same Rust 1.100.0
+diagnostic profile. Peak private commit fell from 3,280,388,096 to 1,091,432,448
+bytes. The measured SDK call, including the digest callback, took 34.9 seconds
+compared with 45.1 seconds. This measures the English materialized Item snapshot
+on that Build and provenance setting.
+
 The Item producer shares these original facts with its sourced header, first physical component
 selections, English class and key-only playability. Semantic English admission is independent
 of output-language requests; the original-definition query above still needs no English locale
