@@ -1982,6 +1982,9 @@ of mip parts `.1` … `.N` the header needs, or `null` when the format's size is
 `alpha_tail` is `null` without an alpha or smoothness tail `.a`; otherwise it gives the tail's
 `format` and its number of `parts` `.1a` … `.Na`. A tail that cannot be read keeps the command
 working: `format` and `parts` are then `null` and `error` says what is wrong.
+The `field_origins` entry for `/alpha_tail` combines the observed header selection and
+the origins of the reported tail fields. A failed tail read retains an explicit
+unknown origin for the object.
 
 `source_metadata` version 1 preserves the authored legacy and DX10 header words, including flags,
 reserved words, pitch, pixel masks and `miscFlags2`. Its `raw` fields retain source zeros and unknown

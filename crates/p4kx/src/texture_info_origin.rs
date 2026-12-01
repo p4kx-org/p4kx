@@ -33,7 +33,7 @@ pub(crate) fn capture(
     )?;
     insert(&mut fields, "/texture", header.path_origin(&uses)?)?;
     header_fields(&mut fields, &header, &uses)?;
-    tail_fields(&mut fields, tail, tail_metadata, &uses)?;
+    tail_fields(&mut fields, &header, tail, tail_metadata, &uses)?;
     let provenance = uses.freeze()?;
     Ok(Origins {
         field_origins: fields,
@@ -64,6 +64,7 @@ fn header_fields(
 
 fn tail_fields(
     fields: &mut FieldOrigins,
+    color: &PreviewHeaderEvidence,
     tail: Option<&Result<Texture<'_>, ConversionError>>,
     metadata: Option<&DdsSourceInfo>,
     uses: &SourceUses,
@@ -80,9 +81,21 @@ fn tail_fields(
             )?;
             insert(fields, "/alpha_tail/parts", part_origin(&header, uses)?)?;
             insert(fields, "/alpha_tail/error", uses.origin(&[], true))?;
+            let selectors = [
+                color.name_use(SourceUseRole::Selector)?,
+                header.name_use(SourceUseRole::Selector)?,
+            ];
+            let selection = uses.origin(&selectors, true);
+            let contents = fields.iter().filter_map(|(path, origin)| {
+                path.as_str().starts_with("/alpha_tail/").then_some(origin)
+            });
+            let aggregate =
+                uses.origin_with_origins(std::iter::once(&selection).chain(contents), true)?;
+            insert(fields, "/alpha_tail", aggregate)?;
         }
         (Some(Err(_)), _) => {
             for path in [
+                "/alpha_tail",
                 "/alpha_tail/format",
                 "/alpha_tail/parts",
                 "/alpha_tail/error",
