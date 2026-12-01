@@ -608,5 +608,19 @@ The two-process job peaked at 3,354,828,800 bytes of commit and had a
 3,297,079,296-byte combined working-set upper bound. Available physical
 memory stayed at or above 58,886,144,000 bytes. Generation met the
 40 GB process budget, 64,000,000-byte compressed limit and
-1,000,000,000-byte decoded limit. Complete ordered parity and SDK coverage
-for this artifact require independently verified comparisons.
+1,000,000,000-byte decoded limit.
+
+The independent replay verified a single Zstd frame, exact decoded length,
+76 scope entries and the row counts and availability of all 65 selected
+leaf tables. The decoded SHA-256 is
+`6845b00f9e420e4510b4df892d9b898b7ab59dfb9b0c8a8c2198d825e147ab88`.
+All 231,497 selected text references resolved to 8,960 public names and
+10,327 protected texts, with zero missing or unused IDs. The replay checked
+the English and German form shapes and their encryption markers.
+
+The same-file checks reconciled the selected Ship, Loadout, Contract,
+Mission Title, Blueprint, Shop and Jump diagnostics. For Shops, the
+reduced status omits the physical Entry pointer. The replay verified
+the empty-source status and the physical Entry diagnostic independently.
+Ordered parity against a complete same-Build Catalog, SDK comparison
+and Basetool import remain separate acceptance checks.
