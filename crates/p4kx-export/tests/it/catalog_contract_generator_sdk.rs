@@ -9,6 +9,8 @@ use p4kx_export::{CatalogPublicationMode, build_catalog};
 use p4kx_extraction::{Archive, DataForgeEntry};
 use serde_json::Value;
 
+#[path = "catalog_contract_generator_projection_notes.rs"]
+mod projection_notes;
 #[path = "catalog_contract_generator_scope.rs"]
 mod scope;
 #[path = "catalog_source_arena_access.rs"]
