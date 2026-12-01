@@ -105,8 +105,12 @@ All twelve scope terms for `MotionIdle` in the same-build
 one enabled `Player` context in `Char3P`, the same root ADB and a model
 selector that matches a single physical directory entry. These selectors
 identify `bhm_skeleton_v7.chr` and `bhf_skeleton_v2.chr` as authored Preview
-rigs. Their controller bindings and the actor's runtime rig selection
-remain unverified.
+rigs. Both original rig files were read with CRC verification and each
+contains 220 bones. Controller `B328DB12` names `RightFoot_CADIKTarget`
+at original bone index 31 with parent index 0 in both rigs. Its bind
+translations differ between the rigs. This identifies the comparison
+controller in both authored Preview contexts. Full clip binding and the
+actor's runtime rig selection remain unresolved.
 
 The two named clips share 29 rotation controllers. Across 307 pairs
 of jointly stored rotation keys at the same source frame, the largest
