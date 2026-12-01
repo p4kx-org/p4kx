@@ -1313,3 +1313,26 @@ set. The application ceiling remained 40,000,000,000 B. The stop left no
 published frame. These process peaks cover the observed interval.
 The attempt receipt SHA-256 is
 `255e7153e7cfe2bdc5ced0b62a83aa752da3b41adb87c8be8a9b9154bb36dac7`.
+
+### Completed Normal Full production on PTU 13320575
+
+The same exact packaged producer completed a second run with 48,892,428,288 B
+of physical memory initially available. The Archive stamp and published
+binary hash were stable. The observed minimum was 17,791,938,560 B of available
+physical memory and 23,210,496,000 B of system commit headroom.
+
+| Elapsed (s) | Peak private bytes | Peak working-set bytes | Compressed bytes | Producer decoded bytes |
+| ---: | ---: | ---: | ---: | ---: |
+| 2,551.888 | 36,794,204,160 | 34,025,476,096 | 1,628,460,459 | 98,561,009,383 |
+
+The producer exited 0 below the decimal 40 GB process limit. The estimated
+remaining capacity for a 64 GiB host is 31,925,272,576 B before other workloads.
+There were 848,502,009 B of staged row spools, 2,476,962,468 B of exact peak
+writer temporary storage and 2,476,972,589 B of logical process writes.
+
+The compressed frame SHA-256 is
+`82d8f89ac35cee7fddd2254b1a4b036a3f40c5a3ae58f2299d9ccea0d90a2fc9`.
+The measurement receipt SHA-256 is
+`ab87b7922d045f8d012b5bf405608c0dc6fca148070edc63c7c6352a212fb3b6`.
+The decoded byte count is the producer measurement. Independent readback
+is a separate gate.

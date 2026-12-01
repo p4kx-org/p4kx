@@ -45,3 +45,22 @@ The installed-Archive witness compares a selected component's complete SDK
 and filtered Catalog rows after resolving every contributor to its physical
 source. It also compares the independently selected definition's raw curve
 points with the original DataForge values.
+
+## Installed Full SDK cold measurements
+
+A signed Windows AMD64 Release verifier from
+`2f96f9714df44c2e7d27eacc5872292dc5a4fd8f` ran `with_turret_health(All)`
+once per Build in separate fresh processes. The measurements include opening
+the Archive and loading DataForge. Each snapshot retained Full source
+references, with complete selected read coverage.
+
+| Build | Rows | Pilot true | Pilot false | Null | Absent | Seconds | Peak private bytes | Peak working-set bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| LIVE 13220821 | 474 | 0 | 0 | 305 | 169 | 2.360 | 1,091,768,320 | 1,038,704,640 |
+| PTU 13320575 | 478 | 12 | 158 | 308 | 0 | 2.107 | 1,115,058,176 | 1,031,335,936 |
+
+The queries captured 334,907 and 338,195 source uses respectively. Each query
+used one physical source. The counters stayed below 2,000,000,000 B. The
+summary SHA-256 is
+`a866874d138463dcc8fab07ae4391b9ac3d89781ef90829244d9aee2a6a63c85`.
+The complete same-Build Catalog comparisons are tracked separately.
