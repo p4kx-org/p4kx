@@ -4395,6 +4395,33 @@ The peaks cover the typed queries and the retained Catalog replay. The
 verifier executable SHA-256 was
 `0bc4d9a475361f84cb2a24f857bbddccdd08dcb433db6cfbe7055f362182ae3f`.
 
+### Installed mission context query parity
+
+The Windows AMD64 verifier at revision
+`399d2d171c0cdf165f40f6048d46f17d12a0af99` compared LIVE `13220821` with
+its retained complete Normal Full Catalog from producer
+`8e2ab5df97cf7c08bd6378606ed232930875586e`. It compared ordered values,
+dataset availability, reached localization, 5,425,676 source uses and
+12 physical sources. The retained replay took 688,586 ms and peaked at
+3,978,260,480 private bytes and 3,914,276,864 working-set bytes.
+
+Five fresh processes queried the same Archive with
+`ProvenanceMode::MarkersOnly`, one worker and the normal operating-system file
+cache. Each matched the value, marker and coverage digests derived from the
+verified Full result. Both lifetime memory counters stayed below 2 GB. The
+Archive stamp and sealed input digests matched before and after each run.
+
+| LIVE `13220821` dataset | Rows | Elapsed ms | Peak private bytes | Peak working-set bytes |
+| --- | ---: | ---: | ---: | ---: |
+| `definitions.contractGenerators` | 112 | 10,143 | 1,787,146,240 | 1,703,419,904 |
+| `contractScenarios` | 2 | 800 | 1,091,571,712 | 1,018,982,400 |
+| `configurations.contractTemplates` | 497 | 1,997 | 1,091,563,520 | 1,018,970,112 |
+| `configurations.missionBrokerEntries` | 2,428 | 6,115 | 1,537,916,928 | 1,523,695,616 |
+| `missionPropertySets` | 5,478 | 61,470 | 1,524,047,872 | 1,463,373,824 |
+
+The verifier executable SHA-256 was
+`4e8117b4297ad8b9b96e9b085d53c2a5f1f2f7d978373a1c28b88a2f06758df0`.
+
 ### Installed Mission Owner Definition visitor parity
 
 The Windows AMD64 verifier at `ecd4a9922d51a1d41da937e9eeebeaf28edb95c9`
