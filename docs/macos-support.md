@@ -291,6 +291,21 @@ and published the `0.4.2` rehearsal payload with archive SHA-256
 [Assembly](https://github.com/p4kx-org/p4kx/actions/runs/46659099698/job/142734046435) ·
 [Assembled payload](https://github.com/p4kx-org/p4kx/actions/runs/46659099698/artifacts/15501646902)
 
+Release run `46714272427` tested merge
+`5970165589e83d6faabf2bd5f14ed6a1b752af85` from signed head `8427b19d17`.
+The producer published the native DMG. The current Apple Silicon guest on
+macOS 27.0.1 (26A434) mounted that DMG, verified relocation and native runtime
+behavior, and imported the packaged Blender add-on. It published its runtime
+receipt.
+The `macos-26` job waited for a hosted runner from 19:14:04 to 19:29:05 UTC.
+GitHub cancelled it before runner assignment and recorded that no hosted
+runner acquired the job. Package assembly skipped this attempt because the
+required minimum-runtime receipt was absent.
+[Producer artifact](https://github.com/p4kx-org/p4kx/actions/runs/46714272427/artifacts/15528281005) ·
+[Current runtime receipt](https://github.com/p4kx-org/p4kx/actions/runs/46714272427/artifacts/15529726597) ·
+[Minimum guest](https://github.com/p4kx-org/p4kx/actions/runs/46714272427/job/142916636361) ·
+[Assembly](https://github.com/p4kx-org/p4kx/actions/runs/46714272427/job/142926993227)
+
 ## References
 
 - [Shared native platform contract (ADR-0343)](adr/0343-one-native-platform-contract-and-target-bound-runtime-evidence.md)
