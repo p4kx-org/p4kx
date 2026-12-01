@@ -497,15 +497,15 @@ Both jobs uploaded the executed release payload for their target.
 [AMD64 payload](https://github.com/p4kx-org/p4kx/actions/runs/46489459522/artifacts/15414702291) ·
 [ARM64 payload](https://github.com/p4kx-org/p4kx/actions/runs/46489459522/artifacts/15412854000)
 
-Release run 46508754540 tested merge
-`fe5332e8e3db5698d5558763af54bd0cfd91618a` with package version `0.4.2`.
+Release run 46543153302 tested merge
+`8f3c46e9c93fbfad4e2e2a07575ffa1ff9f02ca7` with package version `0.4.2`.
 Both native Linux consumers executed tar.gz, AppImage, deb and Flatpak
 launchers, checked software-rendered desktop frames and exercised Documents
 portal grants. Each published its executed target payload.
-[AMD64 job](https://github.com/p4kx-org/p4kx/actions/runs/46508754540/job/142195310577) ·
-[ARM64 job](https://github.com/p4kx-org/p4kx/actions/runs/46508754540/job/142195310607) ·
-[AMD64 payload](https://github.com/p4kx-org/p4kx/actions/runs/46508754540/artifacts/15424398903) ·
-[ARM64 payload](https://github.com/p4kx-org/p4kx/actions/runs/46508754540/artifacts/15426127748)
+[AMD64 job](https://github.com/p4kx-org/p4kx/actions/runs/46543153302/job/142301908554) ·
+[ARM64 job](https://github.com/p4kx-org/p4kx/actions/runs/46543153302/job/142301908715) ·
+[AMD64 payload](https://github.com/p4kx-org/p4kx/actions/runs/46543153302/artifacts/15438664832) ·
+[ARM64 payload](https://github.com/p4kx-org/p4kx/actions/runs/46543153302/artifacts/15438808978)
 
 The tagged v0.5.0 candidate requires its own hosted Linux package evidence on both CPUs.
 
