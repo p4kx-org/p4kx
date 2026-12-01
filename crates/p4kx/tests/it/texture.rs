@@ -10,6 +10,9 @@ use assert_cmd::Command;
 use p4kx_testkit::{ArchiveBuilder, SplitDds, TestEntry, TestTextureFormat};
 use predicates::prelude::predicate;
 
+#[path = "texture_info_origins.rs"]
+mod info_origins;
+
 #[path = "texture_merge_origins.rs"]
 mod merge_origins;
 
@@ -318,94 +321,5 @@ fn unreadable_entry_data_or_an_unreadable_file_is_a_read_error() -> TestResult {
         .arg(&folder)
         .assert()
         .code(3);
-    Ok(())
-}
-
-#[test]
-fn info_json_keeps_encrypted_alpha_receipts_separate_from_the_color_header() -> TestResult {
-    let dir = tempfile::tempdir()?;
-    let archive = dir.path().join("Data.p4k");
-    let dds = texture().alpha(TestTextureFormat::R8);
-    let tail = dds.alpha_tail().ok_or("alpha fixture")?;
-    let tail_path = format!("{HEADER}.a");
-    ArchiveBuilder::new()
-        .entry(TestEntry::stored(HEADER, dds.header_bytes()))
-        .entry(TestEntry::stored(&tail_path, tail.header_bytes()).encrypted())
-        .write_to(&archive)?;
-    let output = p4kx()?
-        .args(["texture", "info", "--json"])
-        .arg(&archive)
-        .arg(HEADER)
-        .assert()
-        .code(0)
-        .get_output()
-        .stdout
-        .clone();
-    let info: serde_json::Value = serde_json::from_slice(&output)?;
-    let fields = info.get("field_origins").ok_or("per-field evidence")?;
-    for (field, expected) in [
-        ("/width", false),
-        ("/source_metadata/raw/dx10/misc_flags2", false),
-        ("/alpha_tail", true),
-        ("/alpha_tail/format", true),
-        ("/alpha_tail/source_metadata/normalized/width", true),
-    ] {
-        assert_eq!(
-            fields
-                .get(field)
-                .and_then(|origin| origin.get("containsEncryptedSource")),
-            Some(&serde_json::json!(expected)),
-            "encryption marker for {field}"
-        );
-    }
-    check_alpha_tail_origin(&info, &tail_path)?;
-    assert_eq!(
-        info.pointer("/alpha_tail/source_metadata/raw/magic_present"),
-        Some(&serde_json::json!(false)),
-        "alpha raw header is exported independently"
-    );
-    Ok(())
-}
-
-fn check_alpha_tail_origin(info: &serde_json::Value, tail_path: &str) -> TestResult {
-    let aggregate = info
-        .pointer("/field_origins/~1alpha_tail")
-        .ok_or("aggregate alpha origin")?;
-    assert_eq!(
-        aggregate.get("sourceSetComplete"),
-        Some(&serde_json::Value::Bool(true)),
-        "readable tail origin"
-    );
-    let refs = aggregate
-        .get("sourceUsesRefs")
-        .and_then(serde_json::Value::as_array)
-        .ok_or("aggregate alpha source references")?;
-    let tail_source = info
-        .pointer("/provenance/sources")
-        .and_then(serde_json::Value::as_array)
-        .ok_or("physical sources")?
-        .iter()
-        .find(|source| {
-            source
-                .pointer("/path/value")
-                .and_then(serde_json::Value::as_str)
-                == Some(tail_path)
-        })
-        .and_then(|source| source.get("id"))
-        .ok_or("original alpha entry identity")?;
-    let mut payloads = info
-        .pointer("/provenance/uses")
-        .and_then(serde_json::Value::as_array)
-        .ok_or("observed uses")?
-        .iter()
-        .filter(|site| {
-            site.get("scope").and_then(serde_json::Value::as_str) == Some("payload")
-                && site.get("id").is_some_and(|id| refs.contains(id))
-        })
-        .peekable();
-    assert!(
-        payloads.peek().is_some() && payloads.all(|site| site.get("source") == Some(tail_source)),
-        "only the selected alpha header contributes payload to the aggregate"
-    );
     Ok(())
 }

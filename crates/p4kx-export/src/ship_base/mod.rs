@@ -13,6 +13,7 @@ mod cargo_admission;
 mod cargo_evidence;
 mod evidence;
 mod loadout_evidence;
+mod loadout_read;
 mod measurement_evidence;
 mod model;
 mod read;
@@ -39,6 +40,7 @@ pub use cargo::{ShipCargoMountSource, ShipCargoSource};
 pub use evidence::ShipBaseEvidence;
 pub(crate) use evidence::{ShipSize, SizeSourceOrigins};
 pub(crate) use loadout_evidence::StandaloneLoadoutCapture;
+pub(crate) use loadout_read::ShipLoadoutRead;
 pub(crate) use measurement_evidence::{
     DiagnosticOrigins, MeasurementOrigins, MetricOrigins, ShareOrigins,
 };
@@ -51,7 +53,7 @@ pub use model::{
 pub use read::ShipReader;
 #[cfg(test)]
 pub(crate) use read::VehicleMeasurements;
-pub(crate) use read::{ShipLoadoutRead, VehicleKindPath, VehicleReadParts};
+pub(crate) use read::{VehicleKindPath, VehicleReadParts};
 pub(crate) use threshold_evidence::{ThresholdFieldOrigins, ThresholdOrigins};
 pub use write::ShipBaseError;
 
