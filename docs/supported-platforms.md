@@ -174,20 +174,20 @@ outcome on both architectures. A checkpoint records the phase observed in the or
 journal and carries an unproven lifecycle verdict. The original files remain in the local
 checkpoint and snapshot directories for diagnostic upload.
 
-A separate Finish supervisor observes the original lifecycle. The Windows job uploads the
-original launch binding, takes a read-only checkpoint and uploads its bounded journal and
-currently available receipts. Each checkpoint step has a one-minute limit. The checkpoint
-records progress with native completion unproven.
+Before Finish, the Windows job uploads the runner identity, available checkpoints and the
+recorded relay status. These artifacts identify the exact run attempt and preserve progress
+with native completion unproven. A separate relay publishes bounded activity and phase
+observations as they become available.
 
-The hosted Wait step polls for the original supervisor result within the recorded collection
-cutoff. It binds the observed result digest to the original request, launch digest and
-supervisor process identity in `wait-result.json`. The step fails if it cannot bind a result
-before the cutoff.
+One Finish step starts the supervisor, binds its launch, waits for the original supervisor
+result and collects the terminal evidence. The wait binds the observed result digest to the
+original request, launch digest and supervisor process identity in `wait-result.json`. It
+requires that binding before the recorded collection cutoff.
 
 CollectFinish requires the bound receipts, the original successful result, the closed journal
 and final cleanup. The terminal evidence upload must succeed before the executed release payload
-can be recorded. The last diagnostic upload collects the early checkpoints and worker logs if
-the job reaches that step.
+can be recorded. The Ubuntu summary reports the available evidence for each target after the
+native jobs end. [Windows diagnostic artifacts](windows-packages.md#installer-activity-artifacts)
 
 The ten-minute worker cap, thirty-five-minute diagnostic deadline and forty-five-minute
 job limit also apply to the native release consumer. The observer step reserves one minute
