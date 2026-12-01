@@ -171,6 +171,11 @@ impl<'item, 'source> PaintCandidate<'item, 'source> {
         self.owner.record_index
     }
 
+    pub(crate) const fn with_compatibility_origin(mut self, origin: &'item FieldOrigin) -> Self {
+        self.compatibility_origin = Some(origin);
+        self
+    }
+
     fn project_ordered(&self, accepted: impl Iterator<Item = PaintOwner>) -> Paint {
         Paint {
             item_guid: self.owner.guid,

@@ -4,8 +4,8 @@
 use std::cell::RefCell;
 
 use p4kx_extraction::{
-    Archive, FieldOrigin, Record, RecordTree, SourceInventory, SourceValueState, SourcedValue,
-    Value,
+    Archive, FieldOrigin, Record, RecordTree, SourceInventory, SourceLocation, SourceValueState,
+    SourcedValue, Value,
 };
 use p4kx_testkit::{
     ArchiveBuilder, DataForgeBuilder, TestEntry, TestInstance, TestRecord, TestStruct, TestType,
@@ -13,7 +13,7 @@ use p4kx_testkit::{
 };
 
 use super::{AttachmentDefinition, COMPONENT, DEFINITION, Observed, TYPE, first};
-use crate::build::original_input::test_support;
+use crate::build::original_input::{OriginalCatalogInput, test_support};
 use crate::catalog_projection::CatalogProjection;
 use crate::catalog_read::original::{OriginalFlowFields, OriginalValuePart};
 use crate::catalog_v3::catalog_item_components;
@@ -21,10 +21,14 @@ use crate::catalog_v3::catalog_item_components::item_definition::{
     ItemAttachmentPresentation, ItemDefinition, ItemDefinitionComponentKind,
 };
 use crate::catalog_v3::catalog_item_components::selection::ItemSourceSelection;
+use crate::item::paint_input::OwnerScope;
 use crate::record_observation::RecordObservation;
 use crate::template_field_capture::TemplateFieldCapture;
 use crate::texts::TextSources;
 use crate::{CatalogError, ExportAccountingError, Kind};
+
+#[path = "item_attachment_prefix_tests.rs"]
+mod prefix;
 
 const ENTITY: &str = "EntityClassDefinition";
 const BASE_COMPONENT: &str = "DataForgeComponentParams";
@@ -71,6 +75,8 @@ fn assert_attachment<'source>(
         "raw admission uses only the first attachment",
     );
     let input = projection.original();
+    let scoped = crate::item::paint_input::read(input, record, &tree, OwnerScope::Confirmed, None)?;
+    assert_unconsulted_inputs(record, &tree, input)?;
     let admission = RecordObservation::capture(input, record)?;
     catalog_item_components::read(
         &tree,
@@ -116,10 +122,30 @@ fn assert_attachment<'source>(
                 &inventory,
             );
             assert_paint_facts(
-                definition, originals, &tree, projection, expected, encrypted,
+                definition, originals, &tree, projection, &scoped, expected, encrypted,
             )
         },
     )?;
+    Ok(())
+}
+
+fn assert_unconsulted_inputs<'source>(
+    record: &Record<'source>,
+    tree: &RecordTree<'source>,
+    input: &OriginalCatalogInput<'_, 'source>,
+) -> Result<(), CatalogError> {
+    let scope = input.record_scope(record, tree)?;
+    let original_inputs = OriginalFlowFields::read(&scope, None)?;
+    let scoped_inventory = input.origins().uses.freeze()?;
+    for text in ["FixtureUnusedSubtype", "Paint_Second", "Required_Second"] {
+        let location = original_text_location(text, &original_inputs)?;
+        assert!(
+            scoped_inventory
+                .iter_uses()
+                .all(|usage| usage.location() != &location),
+            "the focused reader observes no use of {text}"
+        );
+    }
     Ok(())
 }
 
@@ -128,11 +154,11 @@ fn assert_paint_facts<'source>(
     originals: &OriginalFlowFields<'_, '_, 'source>,
     tree: &RecordTree<'source>,
     projection: &CatalogProjection<'_, 'source>,
+    scoped: &crate::item::PaintInput<'source>,
     expected: Option<&str>,
     encrypted: bool,
 ) -> Result<(), CatalogError> {
     let (item, _) = crate::item::item(tree, definition, originals, projection)?;
-    let scoped = crate::item::paint_input::read(definition, originals, tree)?;
     assert_eq!(
         item.paint.item_type, expected,
         "canonical facts still select the first type"
@@ -214,15 +240,22 @@ fn retains_value(
     inventory: &SourceInventory,
     origin: &FieldOrigin,
 ) -> Result<bool, CatalogError> {
+    let location = original_text_location(text, originals)?;
+    Ok(inventory.iter_uses().any(|observed| {
+        observed.location() == &location && origin.source_uses_refs().contains(observed.id())
+    }))
+}
+
+fn original_text_location(
+    text: &str,
+    originals: &OriginalFlowFields<'_, '_, '_>,
+) -> Result<SourceLocation, CatalogError> {
     let original = originals
         .facts()
         .iter()
         .find(|fact| matches!(fact.value(), Value::String(value) if *value == text))
         .ok_or(ExportAccountingError::MissingFieldInspection)?;
-    let location = original.location(OriginalValuePart::Value);
-    Ok(inventory.iter_uses().any(|observed| {
-        observed.location() == &location && origin.source_uses_refs().contains(observed.id())
-    }))
+    Ok(original.location(OriginalValuePart::Value))
 }
 
 fn first_presentation<'row, 'source>(
@@ -304,6 +337,7 @@ fn database(storage: TestType) -> DataForgeBuilder {
         .structure(
             TestStruct::new(ATTACHMENT)
                 .field(TYPE, TestType::String)
+                .field("SubType", TestType::String)
                 .field("Tags", TestType::String)
                 .field("RequiredTags", TestType::String),
         )
@@ -312,24 +346,29 @@ fn database(storage: TestType) -> DataForgeBuilder {
 }
 
 fn record(id: u128, first_type: TestValue) -> TestRecord {
+    record_with_components(
+        id,
+        vec![
+            attachment(first_type, "Paint_First Child", "Required_First"),
+            attachment(TestValue::text("Paints"), "Paint_Second", "Required_Second"),
+        ],
+    )
+}
+
+fn record_with_components(id: u128, components: Vec<TestValue>) -> TestRecord {
     TestRecord::new(
         id,
         ENTITY,
         format!("{ENTITY}.Paint{id}"),
         format!("libs/foundry/records/entities/scitem/fixture/Paint{id}.xml"),
     )
-    .value(
-        "Components",
-        TestValue::Array(vec![
-            attachment(first_type, "Paint_First Child", "Required_First"),
-            attachment(TestValue::text("Paints"), "Paint_Second", "Required_Second"),
-        ]),
-    )
+    .value("Components", TestValue::Array(components))
 }
 
 fn attachment(item_type: TestValue, tags: &str, required_tags: &str) -> TestValue {
     let fields = TestInstance::new(ATTACHMENT)
         .value(TYPE, item_type)
+        .value("SubType", TestValue::text("FixtureUnusedSubtype"))
         .value("Tags", TestValue::text(tags))
         .value("RequiredTags", TestValue::text(required_tags));
     TestValue::Struct(TestInstance::new(COMPONENT).value(DEFINITION, TestValue::Struct(fields)))

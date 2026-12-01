@@ -6,16 +6,13 @@ use p4kx_extraction::{
     SourceUse, SourceUseRole, TreeBuilder,
 };
 
-use super::PaintSelection;
 use crate::build::original_input::OriginalCatalogInput;
-use crate::catalog_projection::CatalogProjection;
 use crate::catalog_queries::{CatalogRecordCoverage, CatalogRecordSelection};
 use crate::catalog_query_session::checkpoint;
-use crate::catalog_v3::catalog_item_components::definition_read;
 use crate::entity_selection::{self, Selected};
+use crate::item::paint_input::OwnerScope;
 use crate::item::{PaintInput, paint_input};
 use crate::record_header_field::{RecordHeaderField, RecordHeaderInput};
-use crate::record_observation::RecordObservation;
 use crate::{CatalogError, ExportAccountingError, Kind};
 
 pub(super) struct Survey<'source> {
@@ -30,27 +27,34 @@ pub(super) struct Owner<'source> {
 }
 
 pub(super) fn read<'source>(
-    projection: &CatalogProjection<'source, 'source>,
-    selection: PaintSelection,
+    input: &OriginalCatalogInput<'source, 'source>,
+    selection: CatalogRecordSelection,
+    scope: OwnerScope,
     cancel: Option<&CancelToken>,
 ) -> Result<Survey<'source>, CatalogError> {
-    let input = projection.original();
     let mut records = CatalogRecordCoverage::default();
     let mut candidates = Vec::new();
     let mut origins = match selection {
-        PaintSelection::RecordIndex(index) if input.forge().record(index).is_some() => Vec::new(),
-        PaintSelection::RecordIndex(_) => {
+        CatalogRecordSelection::RecordIndex(index) if input.forge().record(index).is_some() => {
+            Vec::new()
+        }
+        CatalogRecordSelection::RecordIndex(_) => {
             vec![input.origins().uses.origin(&[record_count(input)?], true)]
         }
-        PaintSelection::Guid(_) => vec![record_inventory(input)?],
+        CatalogRecordSelection::All | CatalogRecordSelection::Guid(_) => {
+            vec![record_inventory(input)?]
+        }
     };
     let mut trees = TreeBuilder::new();
-    let selection = match selection {
-        PaintSelection::RecordIndex(index) => CatalogRecordSelection::RecordIndex(index),
-        PaintSelection::Guid(guid) => CatalogRecordSelection::Guid(guid),
-    };
     selection.for_each(input.forge(), cancel, |record| {
         checkpoint(cancel)?;
+        if matches!(selection, CatalogRecordSelection::All)
+            && record
+                .record_path()
+                .is_ok_and(|path| !Kind::Items.matches_record_path(path))
+        {
+            return Ok(());
+        }
         let (selected, header) = admitted(input, record, Kind::Items, &mut records)?;
         origins.push(header);
         if !selected {
@@ -64,15 +68,7 @@ pub(super) fn read<'source>(
                 return Ok(());
             }
         };
-        let admission = RecordObservation::capture(input, record)?;
-        let read = definition_read::with_definition(
-            &tree,
-            projection,
-            &admission,
-            cancel,
-            |definition, originals| paint_input::read(definition, originals, &tree),
-        )?;
-        let (_, inputs) = read.value;
+        let inputs = paint_input::read(input, record, &tree, scope, cancel)?;
         if !inputs.origin.source_set_complete() {
             records.incomplete_fields.push(record.index());
         }
@@ -104,7 +100,7 @@ pub(super) fn admitted(
 ) -> Result<(bool, FieldOrigin), CatalogError> {
     let origin = input.record_context(record)?;
     let mut selected_fields = Vec::new();
-    let selected = entity_selection::select_observed(record, None, |field, role| {
+    let selected = entity_selection::select_family_observed(record, kind, |field, role| {
         selected_fields.push((field, role));
     });
     let mut uses = Vec::new();

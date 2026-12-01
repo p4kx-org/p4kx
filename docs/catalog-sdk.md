@@ -3365,8 +3365,9 @@ measurements cover the dedicated interaction visitor.
 
 Use `equipment::paints::read_paint_compatibility` with a physical Paint
 Record index, or with a GUID when the original Paint owner is unique. The
-query compares that owner with the eligible Ship Records and their effective
-Record and vehicle XML ports. The result keeps the canonical `paints` row,
+query reads the first authored attachment type and its Paint tags. It compares
+that owner with the eligible Ship Records and their effective Record and vehicle
+XML ports. The result keeps the canonical `paints` row,
 physical Ship positions in `ship_record_indices`, and the referenced source
 inventory. The `i`th index identifies the original Ship Record for
 `row.ship_guids[i]`, including when distinct Records share the same GUID.
@@ -3422,7 +3423,27 @@ then run the scoped witness.
 cargo test --locked -p p4kx-export --test real_archive real_archive_scoped_equipment_sdk::paint_compatibility::installed_paint_compatibility_keeps_original_record_evidence -- --ignored --exact --nocapture --test-threads=1
 ```
 
-Full Normal parity and Paint enumeration remain part of release acceptance.
+### Visiting Paint compatibility
+
+Use `equipment::paints::visit_paint_compatibility`, its decoded-Entry form or the
+equivalent session method with `CatalogRecordSelection`. The visitor reads the
+selected Paint operands and shares the consulted Ship and vehicle inputs
+across those rows. It visits rows in canonical GUID and physical Record order,
+including duplicates and Paints with no matching Ships. Each callback supplies
+the Paint Record index, its canonical row and the physical Ship indices
+aligned with `paint().ship_guids()`.
+
+Stage updates until the visit returns and `is_complete()` is true. When
+source coverage is incomplete the visitor can still emit rows justified by
+the readable portion of the source. Its summary distinguishes an absent
+selection from unavailable input. It reports coverage for Paint and Ship
+Records, the Tag taxonomy, and vehicle inputs. Full mode retains the source
+inventory in the summary.
+The exact `read_paint_compatibility` query stays available for single-owner
+lookup and detects ambiguous GUIDs.
+
+The installed release checks require ordered Full parity and separate cold
+memory measurements for this visitor on LIVE and PTU.
 
 ## Cargo Grid configurations
 

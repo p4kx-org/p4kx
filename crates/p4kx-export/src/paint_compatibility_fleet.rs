@@ -14,10 +14,12 @@ use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_queries::CatalogRecordCoverage;
 use crate::catalog_query_session::checkpoint;
 use crate::catalog_read::original::OriginalFlowFields;
-use crate::catalog_v3::tag_catalog::CapturedTags;
+use crate::catalog_v3::tag_catalog::{self, CapturedTags};
 use crate::export_ledger::ExportLedger;
 use crate::loadout::ledger::{Capture, PaintSurveyMode, PaintVehicleRead};
-use crate::paint::{PaintLink, PaintRequirements};
+use crate::paint::{
+    PaintCandidate, PaintLink, PaintRequirements, ProjectedPaint, ShipPaintMatches,
+};
 use crate::paint_port::VehicleFacts;
 use crate::record_header_field::RecordHeaderField;
 use crate::selection::{self, Exosuit};
@@ -25,6 +27,70 @@ use crate::{CatalogError, Kind};
 
 #[path = "paint_compatibility_projection.rs"]
 mod projection;
+
+/// Admitted port and Tag observations shared across physical Paint owners.
+pub(crate) struct ObservedPaintFleet<'source> {
+    vehicles: Vec<VehicleFacts>,
+    tags: CapturedTags<'source, 'source>,
+    pub(crate) complete: bool,
+    pub(super) records: CatalogRecordCoverage,
+    pub(super) dependencies: EquipmentDependencyCoverage,
+    pub(super) tag_inputs: FieldOrigin,
+}
+
+impl<'source> ObservedPaintFleet<'source> {
+    pub(crate) fn read(
+        archive: &'source Archive,
+        input: &'source OriginalCatalogInput<'source, 'source>,
+        cancel: Option<&CancelToken>,
+    ) -> Result<Self, CatalogError> {
+        let tag_catalog::TagContextRead {
+            context: tags,
+            failures,
+        } = tag_catalog::read_context(input.forge(), input, cancel)?;
+        let tag_scope = tags.paint_scope()?;
+        let tag_inputs = input
+            .origins()
+            .uses
+            .origin_with_origins([&tag_scope], failures.is_empty())?;
+        let fleet = read(archive, input, cancel, Mode::Observed)?;
+        let complete = super::complete(&fleet.records)
+            && fleet.dependencies.is_complete()
+            && fleet.origins.iter().all(FieldOrigin::source_set_complete)
+            && tag_inputs.source_set_complete();
+        Ok(Self {
+            vehicles: fleet.vehicles,
+            tags,
+            complete,
+            records: fleet.records,
+            dependencies: fleet.dependencies,
+            tag_inputs,
+        })
+    }
+
+    /// Projects one canonical Paint row at a time in the caller's physical owner order.
+    pub(crate) fn visit<E: From<CatalogError>>(
+        &self,
+        candidates: &[PaintCandidate<'_, '_>],
+        cancel: Option<&CancelToken>,
+        mut visit: impl FnMut(u32, &ProjectedPaint) -> Result<(), E>,
+    ) -> Result<(), E> {
+        checkpoint(cancel)?;
+        let index = PaintTagIndex::new(self.tags.tree());
+        let matches = ShipPaintMatches::read(&self.vehicles).map_err(CatalogError::from)?;
+        for candidate in candidates {
+            let projected = candidate.project_canonical(
+                &matches,
+                &index,
+                &self.tags,
+                &self.vehicles,
+                cancel,
+            )?;
+            visit(candidate.record_index(), &projected)?;
+        }
+        checkpoint(cancel).map_err(Into::into)
+    }
+}
 
 pub(super) struct Fleet {
     pub(super) links: Vec<PaintLink>,

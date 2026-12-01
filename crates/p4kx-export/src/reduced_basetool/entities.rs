@@ -4,7 +4,6 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use p4kx_assembly::PaintTagIndex;
 use p4kx_extraction::{Archive, CancelToken, Language};
 use serde::Serialize;
 
@@ -18,15 +17,13 @@ use super::record_targets::RecordTargets;
 use super::selected_texts::{SelectedTexts, TextRefs};
 use super::ship::Ship;
 use super::ship_cargo::ShipCargo;
-use crate::CatalogError;
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_queries::ParsedCatalogQueries;
-use crate::catalog_queries::equipment::paints::read_observed_fleet;
+use crate::catalog_queries::equipment::paints::ObservedPaintFleet;
 use crate::catalog_query_session::checkpoint;
 use crate::catalog_rows::staged::{StagedCatalogRows, StagedCatalogSequence, StagedCatalogTable};
-use crate::catalog_v3::tag_catalog;
 use crate::contract_entities::Paint;
-use crate::paint::{PaintCandidate, ShipPaintMatches};
+use crate::paint::PaintCandidate;
 use crate::ship::ShipIdentity;
 use crate::ship_store_pledge::{ShipStorePledges, ship_store_pledges};
 use crate::ship_store_slugs::StoreSlugs;
@@ -253,31 +250,23 @@ fn collect_paints<'source>(
 ) -> Result<StagedCatalogSequence, ReducedError> {
     let mut staged = StagedCatalogRows::new(scratch, cancel);
     if !candidates.is_empty() {
-        let tag_catalog::TagContextRead {
-            context: tags,
-            failures,
-        } = tag_catalog::read_context(input.forge(), input, cancel)?;
-        let fleet = read_observed_fleet(archive, input, cancel)?;
-        if !fleet.complete || !failures.is_empty() || !tags.paint_scope()?.source_set_complete() {
+        let fleet = ObservedPaintFleet::read(archive, input, cancel)?;
+        if !fleet.complete {
             return Err(ReducedError::IncompleteScope(PAINTS));
         }
-        let index = PaintTagIndex::new(tags.tree());
-        let matches = ShipPaintMatches::read(&fleet.vehicles).map_err(CatalogError::from)?;
-        for paint in candidates {
-            checkpoint(cancel)?;
-            let projected =
-                paint.project_canonical(&matches, &index, &tags, &fleet.vehicles, cancel)?;
+        fleet.visit(candidates, cancel, |item_record_index, projected| {
             let mut ship_record_indices = Vec::with_capacity(projected.owners.len());
-            for owner in projected.owners {
+            for owner in &projected.owners {
                 ships.verify(PAINTS, owner.record_index, owner.guid.get())?;
                 ship_record_indices.push(owner.record_index);
             }
             staged.append(&PaintRow {
                 compatibility: &projected.row,
-                item_record_index: paint.record_index(),
+                item_record_index,
                 ship_record_indices,
             })?;
-        }
+            Ok::<_, ReducedError>(())
+        })?;
     }
     let rows = staged.finish_sequence()?;
     completeness::rows(PAINTS, candidates.len(), rows.len())?;

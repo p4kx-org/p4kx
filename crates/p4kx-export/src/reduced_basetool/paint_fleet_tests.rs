@@ -14,13 +14,16 @@ use serde_json::{Value, json};
 use super::super::ReducedError;
 use super::{SHIPS, collect_items};
 use crate::catalog_queries::equipment::paints::{
-    PaintCompatibilitySnapshot, PaintCompatibilityStatus, PaintSelection,
+    ObservedPaintFleet, PaintCompatibilitySnapshot, PaintCompatibilityStatus, PaintSelection,
 };
 use crate::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession};
 use crate::reduced_basetool::record_targets::RecordTargets;
 use crate::{CatalogError, CatalogOptions, build_catalog};
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
+#[path = "paint_fleet_visitor_tests.rs"]
+mod visitor;
 
 const PAINT_RECORD: u32 = 0;
 const ATLS_RECORD: u32 = 5;
@@ -46,7 +49,7 @@ const CONTROLS: [&str; 4] = [
 #[test]
 fn catalog_reduced_and_sdk_paints_keep_exosuits_and_physical_ship_aliases() -> TestResult {
     let scratch = tempfile::tempdir()?;
-    let archive = open_archive(scratch.path(), driver())?;
+    let archive = open_archive(scratch.path(), driver(), None)?;
     let catalog = build_catalog(&archive, &CatalogOptions::new(UNIX_EPOCH))?;
     let catalog: Value = serde_json::from_slice(catalog.json())?;
     let catalog = catalog.get("catalog").ok_or("normal catalog envelope")?;
@@ -98,16 +101,13 @@ fn catalog_reduced_and_sdk_paints_keep_exosuits_and_physical_ship_aliases() -> T
             "shipRecordIndices": exact.ship_record_indices,
         }]),
     );
-    let provisional =
-        parsed.with_paint_matches(None, |_, _, _| Err::<(), _>(CatalogError::Cancelled));
-    assert!(matches!(provisional, Err(CatalogError::Cancelled)));
     Ok(())
 }
 
 #[test]
 fn unreadable_exosuit_driver_leaves_paint_fleet_coverage_partial() -> TestResult {
     let scratch = tempfile::tempdir()?;
-    let archive = open_archive(scratch.path(), driver().with_instance_index(u16::MAX))?;
+    let archive = open_archive(scratch.path(), driver().with_instance_index(u16::MAX), None)?;
     let session =
         CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?
             .with_provenance_mode(ProvenanceMode::Full);
@@ -139,9 +139,13 @@ fn unreadable_exosuit_driver_leaves_paint_fleet_coverage_partial() -> TestResult
         "a failed driver read supplies no compatibility input"
     );
 
-    parsed.with_paint_matches(None, |_, _, complete| {
-        assert!(!complete, "the reduced fleet cannot certify every Ship");
-        Ok::<_, CatalogError>(())
+    parsed.with_reduced_items(None, |archive, input, _| {
+        let fleet = ObservedPaintFleet::read(archive, input, None)?;
+        assert!(
+            !fleet.complete,
+            "the reduced fleet cannot certify every Ship"
+        );
+        Ok::<(), CatalogError>(())
     })?;
     Ok(())
 }
@@ -176,10 +180,17 @@ fn check_paint_owner_header(snapshot: &PaintCompatibilitySnapshot) -> TestResult
     Ok(())
 }
 
-fn open_archive(scratch: &Path, driver: TestRecord) -> TestResult<Archive> {
+fn open_archive(
+    scratch: &Path,
+    driver: TestRecord,
+    extra_paint: Option<TestRecord>,
+) -> TestResult<Archive> {
     let path = scratch.join("Data.p4k");
     ArchiveBuilder::new()
-        .entry(TestEntry::stored("Data/Game2.dcb", database(driver)))
+        .entry(TestEntry::stored(
+            "Data/Game2.dcb",
+            database(driver, extra_paint),
+        ))
         .entry(TestEntry::stored(
             "Data/Libs/CosmoTools/LayerRecovery/LayerBackups.xml",
             b"<LayerBackups/>",
@@ -220,8 +231,8 @@ fn database_schema() -> DataForgeBuilder {
         )
 }
 
-fn database(driver: TestRecord) -> Vec<u8> {
-    database_schema()
+fn database(driver: TestRecord, extra_paint: Option<TestRecord>) -> Vec<u8> {
+    let source = database_schema()
         .record(
             TestEntity::new(
                 1,
@@ -259,8 +270,11 @@ fn database(driver: TestRecord) -> Vec<u8> {
             MODE,
             "OperatorModeAvailability_Fixture",
             "libs/foundry/records/operatormodes/fixture",
-        ))
-        .build()
+        ));
+    match extra_paint {
+        Some(paint) => source.record(paint).build(),
+        None => source.build(),
+    }
 }
 
 fn ship(class: &str) -> TestRecord {

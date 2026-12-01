@@ -7,6 +7,7 @@ use std::time::UNIX_EPOCH;
 use p4kx_export::catalog_queries::equipment::paints::{
     PaintCompatibilitySnapshot, PaintCompatibilityStatus, PaintSelection,
 };
+use p4kx_export::catalog_queries::{CatalogQuerySession, CatalogRecordSelection};
 use p4kx_export::{CatalogOptions, build_catalog};
 use p4kx_extraction::{
     Archive, DataForge, DataForgeEntry, FieldPath, Guid, InputScope, SourceUseRole, Step,
@@ -34,8 +35,8 @@ pub(super) fn read() -> TestResult<Route> {
         .entry(TestEntry::stored("Data/Game2.dcb", database().build()))
         .write_to(&path)?;
     let archive = Archive::open(path)?;
-    let snapshot = full_proof::open(&archive, full_proof::NO_LANGUAGES, None)?
-        .read_paint_compatibility(PaintSelection::RecordIndex(0), None)?;
+    let session = full_proof::open(&archive, full_proof::NO_LANGUAGES, None)?;
+    let snapshot = session.read_paint_compatibility(PaintSelection::RecordIndex(0), None)?;
     assert_eq!(
         snapshot.status,
         PaintCompatibilityStatus::Found,
@@ -83,12 +84,37 @@ pub(super) fn read() -> TestResult<Route> {
         &[serde_json::to_value(row)?],
         "the scoped row and the complete Normal export agree"
     );
+    verify_visitor(&session, rows)?;
 
     Route::queried_value(
         PAINTS,
         row,
-        "installed matching Ship and cold memory witnessed, with full Normal parity, fleet source closure and Paint enumeration open",
+        "exact lookup and synthetic fleet visit witnessed, with installed fleet scope, ordered Normal parity and cold visitor memory open",
     )
+}
+
+fn verify_visitor(session: &CatalogQuerySession<'_>, rows: &[Value]) -> TestResult {
+    let mut visited = Vec::new();
+    let summary =
+        session.visit_paint_compatibility(CatalogRecordSelection::All, None, |owner| {
+            assert_eq!(
+                owner.record_index(),
+                0,
+                "the visit yields the same physical Paint"
+            );
+            assert!(
+                owner.ship_record_indices().eq([1]),
+                "the visit yields the same physical Ship"
+            );
+            visited.push(serde_json::to_value(owner.paint())?);
+            Ok::<(), Box<dyn std::error::Error>>(())
+        })?;
+    assert!(
+        summary.is_complete(),
+        "the fixture's fleet has complete inputs"
+    );
+    assert_eq!(visited.as_slice(), rows, "the public visit matches Normal");
+    Ok(())
 }
 
 fn verify_inputs(snapshot: &PaintCompatibilitySnapshot, forge: &DataForge<'_>) -> TestResult {

@@ -17,6 +17,7 @@ pub(crate) struct PaintLink {
 }
 
 /// One Paint row and the physical owners in the same order as its Ship GUIDs.
+#[derive(Debug)]
 pub(crate) struct ProjectedPaint {
     pub(crate) row: Paint,
     pub(crate) owners: Vec<PaintOwner>,

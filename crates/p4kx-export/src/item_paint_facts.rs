@@ -3,7 +3,14 @@
 
 use p4kx_extraction::{FieldOrigin, SourceValueState, SourcedValue};
 
-use crate::catalog_v3::catalog_item_components::item_definition::ItemAttachmentPresentation;
+use crate::paint;
+
+#[derive(Clone, Copy)]
+pub(super) struct PaintLabels<'read, 'source> {
+    pub(super) item_type: &'read SourcedValue<&'source str>,
+    pub(super) tags: Option<&'read SourcedValue<&'source str>>,
+    pub(super) required_tags: Option<&'read SourcedValue<&'source str>>,
+}
 
 /// Paint matching inputs from the selected original attachment presentation.
 #[derive(Debug, Default)]
@@ -16,25 +23,28 @@ pub(crate) struct ItemPaintFacts<'source> {
 }
 
 impl<'source> ItemPaintFacts<'source> {
-    pub(super) fn read(value: Option<&ItemAttachmentPresentation<'source>>) -> Self {
-        let Some(value) = value else {
+    pub(super) fn read(labels: Option<PaintLabels<'_, 'source>>) -> Self {
+        let Some(labels) = labels else {
             return Self {
                 source_set_complete: true,
                 ..Self::default()
             };
         };
-        let item_type = value
-            .item_type()
+        let item_type = labels
+            .item_type
             .value()
             .copied()
             .filter(|value| !value.is_empty());
-        let tags = words(value.tags().value().copied());
-        let mut source_set_complete = read_cell(value.item_type());
-        let required_tags = if item_type.is_some_and(crate::paint::is_paint_type) {
-            source_set_complete &= read_cell(value.tags()) && read_cell(value.required_tags());
-            words(value.required_tags().value().copied())
+        let mut source_set_complete = read_cell(labels.item_type);
+        let (tags, required_tags) = if item_type.is_some_and(paint::is_paint_type) {
+            source_set_complete &=
+                labels.tags.is_some_and(read_cell) && labels.required_tags.is_some_and(read_cell);
+            (
+                words(labels.tags.and_then(SourcedValue::value).copied()),
+                words(labels.required_tags.and_then(SourcedValue::value).copied()),
+            )
         } else {
-            Vec::new()
+            (Vec::new(), Vec::new())
         };
         Self {
             item_type,

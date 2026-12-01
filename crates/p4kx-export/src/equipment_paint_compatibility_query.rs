@@ -7,26 +7,33 @@ use p4kx_assembly::PaintTagIndex;
 use p4kx_extraction::{Archive, Build, CancelToken, FieldOrigin, Guid, SourceInventory};
 
 use super::EquipmentDependencyCoverage;
+use crate::CatalogError;
 use crate::build::original_input::OriginalCatalogInput;
-use crate::catalog_projection::{CatalogProjection, CatalogTextRegistry};
 use crate::catalog_queries::{
-    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordCoverage, ParsedCatalogQueries,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordCoverage, CatalogRecordSelection,
+    ParsedCatalogQueries,
 };
 use crate::catalog_query_session::checkpoint;
 use crate::catalog_v3::tag_catalog;
+use crate::item::paint_input::OwnerScope;
 use crate::paint::{PaintCandidate, PaintRequirements, ProjectedPaint};
-use crate::paint_port::VehicleFacts;
-use crate::texts::{TextSources, Texts};
-use crate::{CatalogError, Kind};
 
 pub use crate::contract_entities::Paint;
 
 #[path = "paint_compatibility_fleet.rs"]
 mod fleet;
+pub(crate) use fleet::ObservedPaintFleet;
 #[path = "paint_compatibility_owners.rs"]
 mod owners;
 #[path = "paint_compatibility_record_inputs.rs"]
 mod record_inputs;
+#[path = "equipment_paint_compatibility_visit.rs"]
+mod visit;
+
+pub use visit::{
+    PaintCompatibilityRow, PaintCompatibilityVisitSummary, visit_paint_compatibility,
+    visit_paint_compatibility_from,
+};
 
 use owners::Survey;
 
@@ -114,29 +121,6 @@ impl CatalogQuerySession<'_> {
 }
 
 impl ParsedCatalogQueries<'_> {
-    #[cfg(test)]
-    pub(crate) fn with_paint_matches<T, E: From<CatalogError>>(
-        &self,
-        cancel: Option<&CancelToken>,
-        inspect: impl FnOnce(&crate::paint::ShipPaintMatches, &PaintTagIndex<'_>, bool) -> Result<T, E>,
-    ) -> Result<T, E> {
-        self.project_fallible(cancel, |archive, entry, forge| {
-            let origins = entry.records(archive)?;
-            let input = OriginalCatalogInput::new(forge, &origins);
-            let tag_catalog::TagContextRead {
-                context: tags,
-                failures,
-            } = tag_catalog::read_context(forge, &input, cancel)?;
-            let index = PaintTagIndex::new(tags.tree());
-            let fleet = read_observed_fleet(archive, &input, cancel)?;
-            let coverage =
-                fleet.complete && failures.is_empty() && tags.paint_scope()?.source_set_complete();
-            let matches = crate::paint::ShipPaintMatches::read(&fleet.vehicles)
-                .map_err(CatalogError::from)?;
-            checkpoint(cancel)?;
-            inspect(&matches, &index, coverage)
-        })
-    }
     /// Reads the exact Paint scope through the already parsed original DataForge.
     ///
     /// # Errors
@@ -154,27 +138,6 @@ impl ParsedCatalogQueries<'_> {
     }
 }
 
-/// Admitted positive port witnesses and completeness of the same fleet search.
-pub(crate) struct ObservedPaintFleet {
-    pub(crate) vehicles: Vec<VehicleFacts>,
-    pub(crate) complete: bool,
-}
-
-pub(crate) fn read_observed_fleet<'source>(
-    archive: &'source Archive,
-    input: &'source OriginalCatalogInput<'source, 'source>,
-    cancel: Option<&CancelToken>,
-) -> Result<ObservedPaintFleet, CatalogError> {
-    let fleet = fleet::read(archive, input, cancel, fleet::Mode::Observed)?;
-    let complete = complete(&fleet.records)
-        && fleet.dependencies.is_complete()
-        && fleet.origins.iter().all(FieldOrigin::source_set_complete);
-    Ok(ObservedPaintFleet {
-        vehicles: fleet.vehicles,
-        complete,
-    })
-}
-
 struct Fit {
     ship_record_indices: Vec<u32>,
     row: Paint,
@@ -189,15 +152,15 @@ fn snapshot<'source>(
     selection: PaintSelection,
     cancel: Option<&CancelToken>,
 ) -> Result<PaintCompatibilitySnapshot, CatalogError> {
-    let languages = TextSources::read_languages(archive, &[])?;
-    let texts = Texts::parse(&languages)?;
-    let registry = CatalogTextRegistry::default();
-    let projection = CatalogProjection::new(&texts, input, &registry).for_kind(Kind::Items);
+    let selection = match selection {
+        PaintSelection::RecordIndex(index) => CatalogRecordSelection::RecordIndex(index),
+        PaintSelection::Guid(guid) => CatalogRecordSelection::Guid(guid),
+    };
     let Survey {
         candidates,
         origin,
         records,
-    } = owners::read(&projection, selection, cancel)?;
+    } = owners::read(input, selection, OwnerScope::Confirmed, cancel)?;
     let paint_record_indices = candidates.iter().map(|owner| owner.index).collect();
     let mut status = match candidates.len() {
         0 if origin.source_set_complete() => PaintCompatibilityStatus::NotFound,
