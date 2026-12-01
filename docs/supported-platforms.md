@@ -257,6 +257,14 @@ Use an absolute `P4KX_FOLDERS_ROOT` for the application profile and separate fix
 directories. Use a disposable desktop session if the current clipboard must be preserved.
 Launch the GUI normally so it remains open for interaction. [Profile folders](profile-folders.md)
 
+Use the original tag-triggered Release run to obtain the candidate before publication. Download
+`release-x86_64-pc-windows-msvc` and `windows-desktop-device-runtime-x86_64-pc-windows-msvc` from
+that run's Actions artifacts. The first run can stop at release assembly for missing desktop evidence
+and still retain both artifacts. Use the MSI or extract the portable ZIP from the package artifact.
+In the runtime receipt, select the matching entry in `package_smokes` and verify the SHA-256 of the package and
+the `p4kx-gui.exe` you will launch. [Native package workflow](../.github/workflows/release-windows-execute.yml)
+[Signed runtime artifact](../.github/workflows/release-attest.yml)
+
 Generate the fixtures from the candidate's source revision. Use two new absolute directories.
 The examples write synthetic Archives and the text reference.
 
@@ -313,10 +321,12 @@ each outcome and observation in the checks object. The
 [receipt validator](../.github/scripts/windows-desktop-device-evidence.ps1)
 defines the exact fields and required checks.
 
-Run **Validate Windows AMD64 desktop device evidence** on the same release tag.
-Supply the original Release run ID and the receipt JSON array. After intake
-succeeds, re-run the failed jobs of the original Release run. The assembly job
-validates the signed receipt against the candidate runtime record and package.
+Run **Validate Windows AMD64 desktop device evidence** on the same release tag after the original
+tag-triggered Release run has finished. The intake workflow must be present on the default branch.
+Supply the original Release run ID and the receipt JSON array. Use the attempt from the selected
+runtime receipt in your observations. After intake succeeds, re-run the failed jobs of the original
+Release run. The assembly job validates the signed receipt against the candidate runtime record
+and package. [Desktop evidence intake](../.github/workflows/windows-desktop-device-evidence.yml)
 
 ## Desktop audio verification
 
