@@ -15,6 +15,9 @@ use sha2::{Digest, Sha256};
 
 use super::{TestResult, fixture};
 
+#[path = "mixed_media_origin_oracle.rs"]
+mod origins;
+
 const POSITIVE: &[(MediaKind, &str)] = &[
     (MediaKind::Archive, "archive-entry"),
     (MediaKind::Shader, "shader-property"),
@@ -35,7 +38,8 @@ pub(super) fn generation(first: &Path, second: &Path, index: &Index) -> TestResu
     for &(kind, namespace) in POSITIVE {
         provider(first, second, index, kind, namespace, &built_in)?;
     }
-    manifests(first, second, index)
+    manifests(first, second, index)?;
+    origins::check(first, index)
 }
 
 fn provider(

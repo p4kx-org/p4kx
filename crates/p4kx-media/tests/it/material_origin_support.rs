@@ -180,28 +180,14 @@ impl Fixture {
 
     pub(super) fn contributions(&self, path: &str, pointer: &str) -> TestResult<Vec<&Value>> {
         let field = self.field(path, pointer)?;
-        let shared = self.set_references(field.get("sourceUseSetRef"))?;
-        references(field)?
-            .iter()
-            .chain(shared)
+        contribution_refs(field, &self.use_sets)?
+            .into_iter()
             .map(|reference| {
                 self.uses
                     .iter()
                     .find(|row| row.get("id") == Some(reference))
                     .ok_or_else(|| "original source use".into())
             })
-            .collect()
-    }
-
-    fn set_references(&self, id: Option<&Value>) -> TestResult<Vec<&Value>> {
-        let Some(id) = id else {
-            return Ok(Vec::new());
-        };
-        let mut rows = self.use_sets.iter();
-        rows.find(|row| row["type"] == "set" && row.get("id") == Some(id))
-            .ok_or("original source-use set")?;
-        rows.take_while(|row| row["type"] == "member")
-            .map(|row| row.get("sourceUseRef").ok_or_else(|| "set member".into()))
             .collect()
     }
 
@@ -292,6 +278,22 @@ fn export_at(
         )),
         _ => Err("unexpected initial material export".into()),
     }
+}
+
+pub(super) fn contribution_refs<'a>(
+    field: &'a Value,
+    sets: &'a [Value],
+) -> TestResult<Vec<&'a Value>> {
+    let mut references: Vec<_> = references(field)?.iter().collect();
+    if let Some(id) = field.get("sourceUseSetRef") {
+        let mut rows = sets.iter();
+        rows.find(|row| row["type"] == "set" && row.get("id") == Some(id))
+            .ok_or("original source-use set")?;
+        for member in rows.take_while(|row| row["type"] == "member") {
+            references.push(member.get("sourceUseRef").ok_or("set member")?);
+        }
+    }
+    Ok(references)
 }
 
 pub(super) fn references(field: &Value) -> TestResult<&Vec<Value>> {
