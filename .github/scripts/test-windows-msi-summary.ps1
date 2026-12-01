@@ -32,8 +32,8 @@ $jobs = @(
     @{name = $jobName; run_id = [long]$run; run_attempt = 1; id = 101L}
 )
 
-function New-Artifact([long]$Id, [string]$Name, [long]$ArchiveRun = 123) {
-    return @{id = $Id; name = $Name; expired = $false; workflow_run = @{id = $ArchiveRun}}
+function New-Artifact([long]$Id, [string]$Name, [long]$ArchiveRun = 123, [string]$CreatedUtc = '2026-12-01T04:05:06Z') {
+    return @{id = $Id; name = $Name; expired = $false; workflow_run = @{id = $ArchiveRun}; created_at = $CreatedUtc}
 }
 
 $artifacts = @(
@@ -43,7 +43,11 @@ $artifacts = @(
     (New-Artifact 204 "windows-msi-activity-123-2-$target-999.json" 999),
     (New-Artifact 205 "windows-msi-finish-relay-123-2-$target-06.json"),
     (New-Artifact 206 "windows-msi-observer-123-2-$target-pre-finish"),
-    (New-Artifact 207 "windows-msi-observer-123-1-$target-final")
+    (New-Artifact 207 "windows-msi-observer-123-1-$target-final"),
+    (New-Artifact 208 "windows-msi-finish-relay-123-2-$target-worker-finishWaitFirstProbe-begin.json" -CreatedUtc '2026-12-01T04:05:05Z'),
+    (New-Artifact 209 "windows-msi-finish-relay-123-2-$target-worker-finishWaitPoll-begin.json"),
+    (New-Artifact 210 "windows-msi-finish-relay-123-1-$target-worker-finishWaitReceipt-end.json" -CreatedUtc '2026-12-01T04:06:00Z'),
+    (New-Artifact 211 "windows-msi-finish-relay-123-2-$target-wait-finishWaitReceipt-end.json" -CreatedUtc '2026-12-01T04:06:00Z')
 )
 
 $row = Get-P4kxMsiSummaryRow AMD64 $target $revision $run $attempt $url $jobs $artifacts {
@@ -54,8 +58,34 @@ $row = Get-P4kxMsiSummaryRow AMD64 $target $revision $run $attempt $url $jobs $a
 if ($row -cnotmatch '\[cancelled\].*/job/100\)' -or $row -cnotmatch 'Finish lifecycle \(in_progress\)' -or
     $row -cnotmatch '2026-12-01 04:05:06 UTC, heartbeat, relay active, finishLaunchReceipt/end, msiexec/wait/begin, MSI rollback' -or
     $row -cnotmatch '/artifacts/202\)' -or $row -cnotmatch '/artifacts/205\)' -or $row -cnotmatch '/artifacts/206\)' -or
-    $row -cmatch 'RAW-LOG-CONTENT|UNSTRUCTURED-STEP-NAME|/artifacts/(201|203|204|207)\)') {
+    $row -cnotmatch '\[Furthest published Wait phase\].*/artifacts/208\)' -or
+    $row -cmatch 'RAW-LOG-CONTENT|UNSTRUCTURED-STEP-NAME|/artifacts/(201|203|204|207|209|210|211)\)') {
     throw 'The native MSI summary did not preserve the exact attempt and permitted activity.'
+}
+
+$fallbackArtifacts = $artifacts + @(
+    (New-Artifact 212 "windows-msi-activity-123-2-$target-010.json"),
+    (New-Artifact 213 "windows-msi-activity-123-2-$target-009.json")
+)
+$readIds = [Collections.Generic.List[long]]::new()
+$fallback = Get-P4kxMsiSummaryRow AMD64 $target $revision $run $attempt $url $jobs $fallbackArtifacts {
+    param($Artifact)
+    $readIds.Add($Artifact.id)
+    if ($Artifact.id -eq 213) { return $receipt }
+    if ($Artifact.id -eq 202) { return $receipt }
+}
+if (($readIds -join ',') -cne '212,213,202' -or $fallback -cnotmatch '\[Activity 8\].*/artifacts/202\)' -or
+    $fallback -cmatch '/artifacts/(212|213)\)') {
+    throw 'The fallback did not select the newest verified receipt among three exact-attempt candidates.'
+}
+$readIds.Clear()
+$unavailable = Get-P4kxMsiSummaryRow AMD64 $target $revision $run $attempt $url $jobs $fallbackArtifacts {
+    param($Artifact)
+    $readIds.Add($Artifact.id)
+}
+if (($readIds -join ',') -cne '212,213,202' -or $unavailable -cnotmatch 'Activity receipt unavailable or unverified' -or
+    $unavailable -cmatch '\[Activity [0-9]+\]') {
+    throw 'The fallback exceeded its download budget or published an unverified activity link.'
 }
 
 $otherCpu = Get-P4kxMsiSummaryRow ARM64 aarch64-pc-windows-msvc $revision $run $attempt $url $jobs $artifacts {

@@ -1275,9 +1275,11 @@ In the Release run's **Artifacts** list, select the last
 affected target. Sequence numbers order the available observations.
 The **Summarize native Windows MSI diagnostics** job runs on Ubuntu after
 both Windows consumers finish. Its job summary links the exact attempt's
-native jobs and preserved artifacts and shows the latest verified phase per
-CPU. It uses the published metadata and snapshots, so it remains useful
-when the native job log is unavailable. Package admission uses the native
+native jobs, the furthest published Wait phase and preserved artifacts. It
+checks up to three activity snapshots per CPU, newest sequence first, and
+displays the first verified snapshot. It uses the published metadata and
+snapshots, so it remains useful when the native job log is unavailable.
+Package admission uses the native
 consumer results and original terminal evidence.
 
 `observed_utc` gives the runner's time for that snapshot. The

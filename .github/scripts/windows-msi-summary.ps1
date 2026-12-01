@@ -6,35 +6,55 @@ function Get-P4kxMsiSummaryApiPages {
     return ($response | ConvertFrom-Json -AsHashtable)
 }
 
-function Select-P4kxMsiSummaryArtifact {
+function Find-P4kxMsiSummaryArtifacts {
     param($Artifacts, [long]$Run, [string]$NamePattern)
 
     $Artifacts | Where-Object {
         $_.workflow_run.id -eq $Run -and $_.expired -eq $false -and $_.id -is [long] -and $_.id -gt 0 -and
             $_.name -cmatch $NamePattern
-    } | Sort-Object -Property name -Descending | Select-Object -First 1
+    }
 }
 
 function Read-P4kxMsiSummaryActivity {
-    param([string]$Repository, [string]$Directory, $Artifact)
+    param([string]$Repository, $Artifact)
 
     if ($Artifact.size_in_bytes -lt 1 -or $Artifact.size_in_bytes -gt 16KB -or
         $Artifact.digest -isnot [string] -or $Artifact.digest -cnotmatch '^sha256:[0-9a-f]{64}\z') {
         return
     }
 
-    $path = Join-Path $Directory ([guid]::NewGuid().ToString() + '.json')
+    $deadline = [Threading.CancellationTokenSource]::new([TimeSpan]::FromSeconds(8))
+    $client = [Net.Http.HttpClient]::new()
+    $response = $null
+    $stream = $null
+    $sha256 = [Security.Cryptography.SHA256]::Create()
     try {
+        $client.DefaultRequestHeaders.Authorization = [Net.Http.Headers.AuthenticationHeaderValue]::new('Bearer', $env:GH_TOKEN)
+        $client.DefaultRequestHeaders.UserAgent.ParseAdd('p4kx-msi-summary')
         # The activity upload uses skipArchive, so the endpoint returns the original JSON bytes.
-        gh api --method GET "repos/$Repository/actions/artifacts/$($Artifact.id)/zip" > $path 2>$null
-        if ($LASTEXITCODE -ne 0 -or (Get-Item -LiteralPath $path).Length -ne $Artifact.size_in_bytes) { return }
-        $digest = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
-        if ($digest -ine $Artifact.digest.Substring(7)) { return }
-        return (Get-Content -LiteralPath $path -Raw | ConvertFrom-Json -AsHashtable)
+        $uri = "https://api.github.com/repos/$Repository/actions/artifacts/$($Artifact.id)/zip"
+        $response = $client.GetAsync($uri, [Net.Http.HttpCompletionOption]::ResponseHeadersRead, $deadline.Token).GetAwaiter().GetResult()
+        if (!$response.IsSuccessStatusCode) { return }
+        $stream = $response.Content.ReadAsStreamAsync($deadline.Token).GetAwaiter().GetResult()
+        $bytes = [byte[]]::new([int]$Artifact.size_in_bytes + 1)
+        $length = 0
+        while ($length -lt $bytes.Length) {
+            $read = $stream.ReadAsync($bytes, $length, $bytes.Length - $length, $deadline.Token).GetAwaiter().GetResult()
+            if ($read -eq 0) { break }
+            $length += $read
+        }
+        if ($length -ne $Artifact.size_in_bytes -or
+            [Convert]::ToHexString($sha256.ComputeHash($bytes, 0, $length)) -ine $Artifact.digest.Substring(7)) { return }
+        $utf8 = [Text.UTF8Encoding]::new($false, $true)
+        return ($utf8.GetString($bytes, 0, $length) | ConvertFrom-Json -AsHashtable -DateKind String)
     } catch {
         return
     } finally {
-        Remove-Item -LiteralPath $path -ErrorAction SilentlyContinue
+        if ($stream) { $stream.Dispose() }
+        if ($response) { $response.Dispose() }
+        $sha256.Dispose()
+        $client.Dispose()
+        $deadline.Dispose()
     }
 }
 
@@ -127,17 +147,30 @@ function Get-P4kxMsiSummaryRow {
     }
 
     $suffix = "$Run-$Attempt-$Target"
-    $activity = Select-P4kxMsiSummaryArtifact $Artifacts ([long]$Run) "^windows-msi-activity-$suffix-[0-9]{3}\.json\z"
+    $activities = @(Find-P4kxMsiSummaryArtifacts $Artifacts ([long]$Run) "^windows-msi-activity-$suffix-[0-9]{3}\.json\z" |
+        Sort-Object -Property name -Descending | Select-Object -First 3)
     $observation = 'Unavailable'
     $links = @()
-    if ($activity) {
+    foreach ($activity in $activities) {
         $sequence = [int]($activity.name.Substring($activity.name.Length - 8, 3))
-        $links += "[Activity $sequence]($RunUrl/artifacts/$($activity.id))"
+        $observation = 'Activity receipt unavailable or unverified'
         $record = & $ReadActivity $activity
-        $observation = ConvertTo-P4kxMsiSummaryActivity $record $Revision $Run $Attempt $Target $sequence
-        if (!$observation) { $observation = 'Activity receipt unavailable or unverified' }
+        $verified = ConvertTo-P4kxMsiSummaryActivity $record $Revision $Run $Attempt $Target $sequence
+        if ($verified) {
+            $observation = $verified
+            $links += "[Activity $sequence]($RunUrl/artifacts/$($activity.id))"
+            break
+        }
     }
 
+    $waitStages = @('Binding-begin', 'Binding-end', 'Poll-begin', 'FirstProbe-begin', 'FirstProbe-end',
+        'Poll-end', 'Digest-begin', 'Digest-end', 'Receipt-begin', 'Receipt-end')
+    $waitNames = @($waitStages | ForEach-Object { "windows-msi-finish-relay-$suffix-worker-finishWait$_.json" })
+    $waitPattern = '^(?:' + (($waitNames | ForEach-Object { [regex]::Escape($_) }) -join '|') + ')\z'
+    $wait = Find-P4kxMsiSummaryArtifacts $Artifacts ([long]$Run) $waitPattern |
+        Sort-Object -Property @{ Expression = { [array]::IndexOf($waitNames, $_.name) } }, id -Descending |
+        Select-Object -First 1
+    if ($wait) { $links += "[Furthest published Wait phase]($RunUrl/artifacts/$($wait.id))" }
     $evidenceNames = [ordered]@{
         'Outer Finish stamp' = "windows-msi-finish-relay-$suffix-0[1-9]\.json"
         'Launch observation' = "windows-msi-finish-relay-$suffix-launch-observation\.json"
@@ -145,7 +178,8 @@ function Get-P4kxMsiSummaryRow {
         'Final evidence' = "windows-msi-observer-$suffix-final"
     }
     foreach ($entry in $evidenceNames.GetEnumerator()) {
-        $artifact = Select-P4kxMsiSummaryArtifact $Artifacts ([long]$Run) ('^' + $entry.Value + '\z')
+        $artifact = Find-P4kxMsiSummaryArtifacts $Artifacts ([long]$Run) ('^' + $entry.Value + '\z') |
+            Sort-Object -Property name -Descending | Select-Object -First 1
         if ($artifact) { $links += "[$($entry.Key)]($RunUrl/artifacts/$($artifact.id))" }
     }
     if ($links.Count -eq 0) { $links = @('—') }
@@ -167,7 +201,7 @@ function Write-P4kxWindowsMsiSummary {
         '| CPU | Native job | Last reported lifecycle step | Latest verified activity | Published evidence |',
         '| --- | --- | --- | --- | --- |'
     )
-    $readActivity = { param($Artifact) Read-P4kxMsiSummaryActivity $repository $env:RUNNER_TEMP $Artifact }
+    $readActivity = { param($Artifact) Read-P4kxMsiSummaryActivity $repository $Artifact }
     $base = "repos/$repository/actions/runs/$run"
     $jobs = @()
     $artifacts = @()
