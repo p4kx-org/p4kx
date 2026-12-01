@@ -1957,3 +1957,26 @@ observations remain unproven.
 [ARM64 job](https://github.com/p4kx-org/p4kx/actions/runs/46734375699/job/142988593427) ·
 [Last ARM64 activity](https://github.com/p4kx-org/p4kx/actions/runs/46734375699/artifacts/15540325865) ·
 [Ubuntu summary](https://github.com/p4kx-org/p4kx/actions/runs/46734375699/job/143025150045)
+
+### Rehearsal with per-inventory diagnostics
+
+Release run `46754746341` exercised merge
+`d38aafa65c5848a1f8f55593a747411c479629a1` for the `0.4.2` rehearsal.
+Both native producers and both portable CLI, MCP and GUI smoke tests passed.
+The MSI consumers started at 22:37:04 UTC and were cancelled at 23:32:04 UTC
+on AMD64 and 23:32:05 UTC on ARM64. Both annotations cite the configured
+45-minute limit.
+
+The latest AMD64 activity contains `lifecycle/install/msiexec/pre-capture`
+begin at 22:40:35.575 UTC after baseline restoration completed. The outer
+Finish Wait probe had returned earlier. The latest ARM64 pre-Finish archive
+contains `runtime/installed/inventory/binaries` begin at 22:40:12.980 UTC.
+The upload published that archive while the runner still reported the upload
+step as active. Direct job log retrieval returned HTTP 404 for both jobs.
+These observations locate the last externally retained activity. The cause
+of either cancellation beyond the runner limit remains unresolved.
+
+[AMD64 job](https://github.com/p4kx-org/p4kx/actions/runs/46754746341/job/143051377464) ·
+[AMD64 activity](https://github.com/p4kx-org/p4kx/actions/runs/46754746341/artifacts/15548716333) ·
+[ARM64 job](https://github.com/p4kx-org/p4kx/actions/runs/46754746341/job/143051377471) ·
+[ARM64 pre-Finish archive](https://github.com/p4kx-org/p4kx/actions/runs/46754746341/artifacts/15547523668)
