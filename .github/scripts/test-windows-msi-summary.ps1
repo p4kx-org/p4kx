@@ -67,6 +67,21 @@ if ($row -cnotmatch '\[cancelled\].*/job/100\)' -or $row -cnotmatch 'Finish life
     throw 'The native MSI summary did not preserve the exact attempt and permitted activity.'
 }
 
+$cancelledJob = $job + @{
+    started_at = '2026-12-01T04:02:00Z'; completed_at = '2026-12-01T04:47:00Z'
+}
+$cancelledRow = Get-P4kxMsiSummaryRow AMD64 $target $revision $run $attempt $url @($cancelledJob) $artifacts { $receipt }
+if ($cancelledRow -cnotmatch 'No final evidence(?:[^|]+)42 min without a newer verified activity snapshot before job ended' -or
+    $cancelledRow -cnotmatch 'Finish lifecycle \(in_progress\)') {
+    throw 'The summary must distinguish a cancelled job from its last independently retained native observation.'
+}
+$lateObservation = $receipt.Clone()
+$lateObservation.observed_utc = '2026-12-01T04:47:01.001Z'
+$lateRow = Get-P4kxMsiSummaryRow AMD64 $target $revision $run $attempt $url @($cancelledJob) $artifacts { $lateObservation }
+if ($lateRow -cmatch 'min without a newer verified activity snapshot') {
+    throw 'The summary must not report a positive unobserved interval for a sample after job completion.'
+}
+
 $fallbackArtifacts = $artifacts + @(
     (New-Artifact 212 "windows-msi-activity-123-2-$target-010.json"),
     (New-Artifact 213 "windows-msi-activity-123-2-$target-009.json")
@@ -111,6 +126,16 @@ $outcome = ConvertTo-P4kxMsiSummaryActivity $receipt $revision $run $attempt $ta
 if ($outcome -cnotmatch 'MSI rollback, InstallFinalize return 3, service exit 1603\z' -or
     $outcome -cmatch 'InstallFiles|client|arbitrary text') {
     throw 'The summary failed to retain the last valid action and exit or accepted an invalid return code.'
+}
+$engine.events = @(
+    @{event = 'action_end'; action = 'InstallValidate'; return_value = 1},
+    @{event = 'action_start'; action = 'InstallExecute'},
+    @{event = 'script_action_registered'; action = 'P4kxPathRollback'}
+)
+$outcome = ConvertTo-P4kxMsiSummaryActivity $receipt $revision $run $attempt $target 8
+if ($outcome -cnotmatch 'MSI rollback, InstallExecute start, P4kxPathRollback registered\z' -or
+    $outcome -cmatch 'rollback action reached|InstallValidate') {
+    throw 'The summary must preserve the engine boundary separately from the helper registration.'
 }
 $engine.events = @(@{event = 'custom_action_reported_error'; action = 'P4kxPathRollback'; reported_error_code = 42})
 $outcome = ConvertTo-P4kxMsiSummaryActivity $receipt $revision $run $attempt $target 8

@@ -3,7 +3,7 @@ function Get-P4kxMsiSummaryApiPages {
 
     $response = gh api --method GET --paginate --slurp $Path 2>$null
     if ($LASTEXITCODE -ne 0) { throw 'GitHub Actions metadata is unavailable.' }
-    return ($response | ConvertFrom-Json -AsHashtable)
+    return ($response | ConvertFrom-Json -AsHashtable -DateKind String)
 }
 
 function Find-P4kxMsiSummaryArtifacts {
@@ -121,6 +121,7 @@ function Format-P4kxMsiSummaryEngine {
         'P4kxClearUpgradeDetected', 'P4kxClearDowngradeDetected', 'P4kxResetBindingSearch', 'P4kxCaptureBinding', 'P4kxClearBindingSearch'
     )
     $action = $null
+    $helperAction = $null
     $failure = $null
     $engineExit = $null
     foreach ($event in $Engine.events) {
@@ -133,14 +134,25 @@ function Format-P4kxMsiSummaryEngine {
         } else {
             $description = Format-P4kxMsiSummaryAction $event $actions $helpers
             if ($description) {
-                $action = $description
+                if ($event.action -cin $helpers) { $helperAction = $description }
+                else { $action = $description }
                 if ($event.event -cin @('custom_action_reported_error', 'custom_action_error_note')) { $failure = $description }
             }
         }
     }
     if ($action) { $action }
-    if ($failure -and $failure -cne $action) { $failure }
+    if ($helperAction) { $helperAction }
+    if ($failure -and $failure -cne $helperAction) { $failure }
     if ($engineExit) { $engineExit }
+}
+
+function ConvertFrom-P4kxMsiSummaryUtc {
+    param($Value)
+
+    if ($Value -isnot [string] -or $Value -cnotmatch '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,7})?(Z|\+00:00)\z') { return }
+    $timestamp = [DateTimeOffset]::MinValue
+    if ([DateTimeOffset]::TryParse($Value, [Globalization.CultureInfo]::InvariantCulture,
+            [Globalization.DateTimeStyles]::None, [ref]$timestamp)) { return $timestamp }
 }
 
 function ConvertTo-P4kxMsiSummaryActivity {
@@ -157,10 +169,8 @@ function ConvertTo-P4kxMsiSummaryActivity {
         return
     }
 
-    $timestamp = [DateTimeOffset]::MinValue
-    if (![DateTimeOffset]::TryParse(
-            [string]$Record.observed_utc, [Globalization.CultureInfo]::InvariantCulture,
-            [Globalization.DateTimeStyles]::AssumeUniversal, [ref]$timestamp)) { return }
+    $timestamp = ConvertFrom-P4kxMsiSummaryUtc $Record.observed_utc
+    if ($null -eq $timestamp) { return }
     $values = @($timestamp.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss 'UTC'", [Globalization.CultureInfo]::InvariantCulture))
     if ($Record.reason -is [string] -and $Record.reason -cin @('start', 'change', 'heartbeat')) { $values += $Record.reason }
     if ($Record.finish_relay_status -is [string] -and $Record.finish_relay_status -cin @('pending', 'active', 'finished', 'deadline', 'failed')) {
@@ -250,6 +260,7 @@ function Get-P4kxMsiSummaryRow {
         $_.name -ceq $jobName -and $_.run_id -eq [long]$Run -and $_.run_attempt -eq [int]$Attempt -and $_.id -is [long] -and $_.id -gt 0
     })
     $outcome = 'Unavailable for this attempt'
+    $conclusion = $null
     $lastStep = '—'
     if ($job.Count -eq 1) {
         $job = $job[0]
@@ -280,6 +291,7 @@ function Get-P4kxMsiSummaryRow {
     $activities = @(Find-P4kxMsiSummaryArtifacts $Artifacts ([long]$Run) "^windows-msi-activity-$suffix-[0-9]{3}\.json\z" |
         Sort-Object -Property name -Descending | Select-Object -First 3)
     $observation = 'Unavailable'
+    $activityTimestamp = $null
     $links = @()
     foreach ($activity in $activities) {
         $sequence = [int]($activity.name.Substring($activity.name.Length - 8, 3))
@@ -288,6 +300,7 @@ function Get-P4kxMsiSummaryRow {
         $verified = ConvertTo-P4kxMsiSummaryActivity $record $Revision $Run $Attempt $Target $sequence
         if ($verified) {
             $observation = $verified
+            $activityTimestamp = ConvertFrom-P4kxMsiSummaryUtc $record.observed_utc
             $links += "[Activity $sequence]($RunUrl/artifacts/$($activity.id))"
             break
         }
@@ -307,10 +320,26 @@ function Get-P4kxMsiSummaryRow {
         'Pre-Finish evidence' = "windows-msi-observer-$suffix-pre-finish"
         'Final evidence' = "windows-msi-observer-$suffix-final"
     }
+    $finalEvidence = $false
     foreach ($entry in $evidenceNames.GetEnumerator()) {
         $artifact = Find-P4kxMsiSummaryArtifacts $Artifacts ([long]$Run) ('^' + $entry.Value + '\z') |
             Sort-Object -Property name -Descending | Select-Object -First 1
-        if ($artifact) { $links += "[$($entry.Key)]($RunUrl/artifacts/$($artifact.id))" }
+        if ($artifact) {
+            if ($entry.Key -ceq 'Final evidence') { $finalEvidence = $true }
+            $links += "[$($entry.Key)]($RunUrl/artifacts/$($artifact.id))"
+        }
+    }
+    if ($conclusion -cin @('cancelled', 'timed_out') -and !$finalEvidence) {
+        $observation += '; No final evidence'
+        $jobStart = ConvertFrom-P4kxMsiSummaryUtc $job.started_at
+        $jobEnd = ConvertFrom-P4kxMsiSummaryUtc $job.completed_at
+        if ($jobStart -and $jobEnd -and $activityTimestamp -and $activityTimestamp -ge $jobStart -and $activityTimestamp -lt $jobEnd) {
+            $gap = ($jobEnd - $activityTimestamp).TotalMinutes
+            if ($gap -ge 1) {
+                $minutes = [int][Math]::Round($gap)
+                $observation += "; $minutes min without a newer verified activity snapshot before job ended"
+            }
+        }
     }
     if ($links.Count -eq 0) { $links = @('—') }
     return "| $Cpu | $outcome | $lastStep | $observation | $($links -join ', ') |"

@@ -1279,6 +1279,9 @@ native jobs, the furthest published Wait phase and preserved artifacts. It
 checks up to three activity snapshots per CPU, newest sequence first, and
 displays the first verified snapshot. It uses the published metadata and
 snapshots, so it remains useful when the native job log is unavailable.
+For a cancelled or timed-out job without final evidence, it reports how much
+of the job elapsed after the last verified snapshot. That interval measures
+missing observations and does not establish how long the installer ran.
 Package admission uses the native
 consumer results and original terminal evidence.
 
@@ -1314,7 +1317,7 @@ A wait deadline records the entry and outcome of the attempt to stop the
 owned client, including when termination itself fails. These events identify
 the client and its wait independently of the Windows Installer service
 messages. The Ubuntu summary displays these events and the most recent
-admitted engine action, numeric errors and exit code.
+admitted engine and helper actions separately, along with numeric errors and exit codes.
 
 The native verification invokes Windows Installer with `/l*v!`
 so it flushes each log line as it is written. When the log is readable, the
