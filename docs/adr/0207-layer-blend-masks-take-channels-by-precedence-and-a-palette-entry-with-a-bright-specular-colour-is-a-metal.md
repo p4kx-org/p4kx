@@ -107,11 +107,16 @@ Both slots contribute to the front. Slot 2 forms a separate angular insert in is
 and is occluded in all three combined views with opaque ID materials.
 
 These landmarks identify physical regions of the worn model. All fifteen resolved
-wrapper occurrences omit `TintMode`. Two layers from physical slot 0 select the same
-palette entry and their child materials declare modes 1 and 2.
+wrapper occurrences omit `TintMode`. In physical slot 0, zero-based layers 2 and 3
+both select `PaletteTint=1`. Layer 2 resolves to child submaterial 0 of
+`steel_worn_01.mtl` with `TintMode=2`. Layer 3 resolves to child submaterial 0 of
+`painted_metal_11.mtl` with `TintMode=1`.
 
-Release 0.5.0 requires a verified renderer witness for this pair. Bind the two child
-modes to the same selected layer occurrences in a matching Build and follow the
-actual upload into `LayerDefinition.Padding_TintIdx`. Read both shader flags, `0x04`
-for diffuse and `0x08` for specular, for each occurrence. The existing native trace
-comes from an older Build and ends before the upload.
+Release 0.5.0 requires a verified renderer witness for this pair. Record the matching
+Build, shader permutation and both complete uploaded `LayerDefinition.Padding_TintIdx`
+words from the same Draw. Bind each word to its original layer ordinal. The low two
+bits identify the palette slot. Bits `0x04` and `0x08` select diffuse and specular,
+respectively. The full words allow either flag, both flags, or neither to be evaluated
+without discarding higher bits. The older native trace ends before the upload.
+The captured successor fragments derive their local bits 4 and 8 from pointer checks.
+Their connection to the uploaded word remains unverified.
