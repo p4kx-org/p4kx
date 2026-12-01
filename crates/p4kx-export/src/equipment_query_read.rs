@@ -81,9 +81,9 @@ pub(super) struct Query<'query> {
     pub(super) cancel: Option<&'query CancelToken>,
 }
 
-struct ProjectedRows<Row> {
-    rows: Vec<Row>,
-    coverage: CatalogRecordCoverage,
+pub(super) struct ProjectedRows<Row> {
+    pub(super) rows: Vec<Row>,
+    pub(super) coverage: CatalogRecordCoverage,
 }
 
 impl<'query> Query<'query> {
@@ -115,18 +115,10 @@ impl<'query> Query<'query> {
         let registry = CatalogTextRegistry::default();
         let projection =
             CatalogProjection::new(&texts, &input, &registry).for_kind(P::FAMILY.kind());
-        let options = self.read_options(P::FAMILY, item_filter)?;
         let ProjectedRows {
             mut rows,
             mut coverage,
-        } = project::<P>(
-            self.forge,
-            groups,
-            owners,
-            &projection,
-            &options,
-            self.cancel,
-        )?;
+        } = self.project_scope::<P>(&projection, groups, owners, item_filter)?;
         P::finish(&input, &mut rows, &mut coverage, self.cancel)?;
         let (public_names, game_texts) = (!item_projection)
             .then(|| projection.finish_rows())
@@ -155,7 +147,29 @@ impl<'query> Query<'query> {
         }))
     }
 
-    fn text_sources(
+    pub(super) fn project_scope<'source, P: Projector>(
+        &self,
+        projection: &CatalogProjection<'_, 'source>,
+        groups: OwnerGroups<'source>,
+        owners: Vec<Owner<'source>>,
+        item_filter: Option<&Filter>,
+    ) -> Result<ProjectedRows<P::Row<'source>>, CatalogError>
+    where
+        'query: 'source,
+    {
+        projection.original().check_forge(self.forge)?;
+        let options = self.read_options(P::FAMILY, item_filter)?;
+        project::<P>(
+            self.forge,
+            groups,
+            owners,
+            projection,
+            &options,
+            self.cancel,
+        )
+    }
+
+    pub(super) fn text_sources(
         &self,
         family: Family,
         has_owners: bool,
@@ -168,7 +182,7 @@ impl<'query> Query<'query> {
         }
     }
 
-    fn owner_groups(
+    pub(super) fn owner_groups(
         &self,
         family: Family,
         observer: Option<Arc<dyn CanonicalReadObserver>>,

@@ -9,6 +9,8 @@ use crate::catalog_v3::authored_fields::ship_source_read::{self, ShipSourceRead}
 use crate::export_diagnostic::ExportSourceRole;
 use crate::export_ledger::ExportLedger;
 use crate::loadout::ledger::ShipAggregateValues;
+use crate::paint_port::record::Observer;
+use crate::paint_port::{RecordPaintInputs, RecordPaintPort};
 use crate::record_observation::RecordObservation;
 use crate::ship_base::ShipRead;
 use crate::ship_pool::ShipPool;
@@ -22,6 +24,7 @@ pub(crate) struct ProjectedShipSource<'read, 'source> {
     pub(crate) source: ShipSourceRead<'read, 'source>,
     pub(crate) read: Result<ShipRead, CatalogReadFailure<'source>>,
     pub(crate) aggregates: Option<ShipAggregateValues>,
+    pub(crate) record_paint: Option<RecordPaintInputs>,
 }
 
 /// Shares original source, resolver captures and conditional Physics diagnostics.
@@ -37,7 +40,13 @@ pub(crate) fn read<'read, 'source>(
     if !std::ptr::eq(projection.original(), input) {
         return Err(SourceEvidenceError::ForeignEvidence.into());
     }
-    let mut source = ship_source_read::read(tree, projection, admission, cancel)?;
+    let mut record_paint = pool
+        .observes_vehicle_paint_ports()
+        .then(RecordPaintInputs::default);
+    let mut source = match record_paint.as_mut() {
+        Some(inputs) => read_with_paint(tree, projection, admission, cancel, inputs)?,
+        None => ship_source_read::read(tree, projection, admission, cancel)?,
+    };
     let read = pool.read_catalog(
         &source.aggregate,
         admission.record(),
@@ -64,7 +73,40 @@ pub(crate) fn read<'read, 'source>(
         source,
         read: read.read,
         aggregates: read.aggregates,
+        record_paint,
     })
+}
+
+fn read_with_paint<'read, 'source>(
+    tree: &'read RecordTree<'source>,
+    projection: &'read CatalogProjection<'_, 'source>,
+    admission: &'read RecordObservation<'_, 'source>,
+    cancel: Option<&CancelToken>,
+    inputs: &mut RecordPaintInputs,
+) -> Result<ShipSourceRead<'read, 'source>, CatalogError> {
+    let ports = &mut inputs.ports;
+    let tags = &mut inputs.tags;
+    let mut observer = Observer {
+        port: &mut |ordinal, value, origin| {
+            ports.push(RecordPaintPort {
+                ordinal,
+                value,
+                origin,
+            });
+            Ok(())
+        },
+        ship_tags: &mut |value| {
+            *tags = Some(value);
+            Ok(())
+        },
+    };
+    ship_source_read::read_with_record_paint(
+        tree,
+        projection,
+        admission,
+        cancel,
+        Some(&mut observer),
+    )
 }
 
 fn record_notes(

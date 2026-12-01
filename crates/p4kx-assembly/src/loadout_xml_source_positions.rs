@@ -145,6 +145,11 @@ impl Scope<'_, '_> {
             .is_some_and(Observation::observes_vehicle_port_attributes)
     }
 
+    pub(crate) fn observes_vehicle_paint_ports(&self) -> bool {
+        self.observation
+            .is_some_and(Observation::observes_vehicle_paint_ports)
+    }
+
     pub(crate) fn is_vehicle_patch(&self) -> bool {
         self.source
             .is_some_and(|source| source.kind() == LoadoutDocumentKind::VehiclePatch)
@@ -155,7 +160,7 @@ impl Scope<'_, '_> {
             self.observation.is_some_and(|observer| {
                 observer.observes_vehicle_visibility()
                     || observer.observes_vehicle_totals()
-                    || observer.observes_vehicle_port_attributes()
+                    || observer.observes_vehicle_port_selection()
             })
         })
     }

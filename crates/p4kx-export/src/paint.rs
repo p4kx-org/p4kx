@@ -4,19 +4,22 @@
 use std::collections::HashSet;
 
 use p4kx_assembly::PaintTagIndex;
-use p4kx_extraction::{CancelToken, FieldOrigin, SourcedValue};
+use p4kx_extraction::{CancelToken, FieldOrigin, FieldOrigins, SourcedValue};
 use rayon::prelude::*;
 
-use crate::catalog_v3::tag_catalog::TagDependencies;
+use crate::catalog_v3::tag_catalog::{CapturedTags, TagDependencies};
 use crate::contract::{Item, Paint};
 use crate::contract_entities::PaintFieldOrigins;
 use crate::guid_text::CatalogGuid;
 use crate::paint_port::VehicleFacts;
 use crate::{CatalogError, ExportAccountingError, PaintSummary};
 
+#[path = "paint_canonical_links.rs"]
+mod links;
 #[path = "paint_matching.rs"]
 mod matching;
 
+pub(crate) use links::{PaintLink, ProjectedPaint, link_origin};
 pub(crate) use matching::{PaintOwner, PaintRequirements, ShipPaintMatches};
 
 const PAINT_TYPE: &str = "Paints";
@@ -53,6 +56,7 @@ pub(crate) struct Paints<'f> {
 ///
 /// Returns [`CatalogError::Cancelled`] once `cancel` is cancelled.
 pub(crate) fn paints<'f>(
+    context: &CapturedTags<'_, 'f>,
     tags: Option<TagDependencies<'f>>,
     items: &[Item<'_>],
     vehicles: &[VehicleFacts],
@@ -96,9 +100,9 @@ pub(crate) fn paints<'f>(
     let mut paints: Vec<Paint> = candidates
         .par_iter()
         .map(|candidate| {
-            candidate
-                .project_fit(&matches, &index, cancel)
-                .map(|(row, _)| row)
+            let ProjectedPaint { row, .. } =
+                candidate.project_canonical(&matches, &index, context, vehicles, cancel)?;
+            Ok::<_, CatalogError>(row)
         })
         .collect::<Result<_, _>>()?;
     paints.sort_by_cached_key(|paint| paint.item_guid.text());
@@ -115,24 +119,30 @@ pub(crate) fn paints<'f>(
 pub(crate) struct PaintCandidate<'item, 'source> {
     owner: PaintOwner,
     item_guid_origin: &'item FieldOrigin,
+    compatibility_origin: Option<&'item FieldOrigin>,
     tags: &'item [&'source str],
     required_tags: &'item [&'source str],
 }
 
 impl<'item, 'source> PaintCandidate<'item, 'source> {
     pub(crate) fn read(item: &'item Item<'source>) -> Result<Self, CatalogError> {
+        if is_paint(item) && item.paint.original.is_none() {
+            return Err(ExportAccountingError::MissingFieldInspection.into());
+        }
         let header = item.source().source();
         let record_index = header
             .record_index()
             .value()
             .copied()
             .ok_or(ExportAccountingError::MissingFieldInspection)?;
-        Self::from_authored(
+        let mut candidate = Self::from_authored(
             record_index,
             &header.guid,
             &item.paint.tags,
             &item.paint.required_tags,
-        )
+        )?;
+        candidate.compatibility_origin = item.paint.original.as_ref();
+        Ok(candidate)
     }
 
     pub(crate) fn from_authored(
@@ -151,6 +161,7 @@ impl<'item, 'source> PaintCandidate<'item, 'source> {
                 guid: item_guid,
             },
             item_guid_origin: guid.origin(),
+            compatibility_origin: None,
             tags,
             required_tags,
         })
@@ -160,35 +171,15 @@ impl<'item, 'source> PaintCandidate<'item, 'source> {
         self.owner.record_index
     }
 
-    pub(crate) fn project_fit(
-        &self,
-        matches: &ShipPaintMatches,
-        index: &PaintTagIndex<'_>,
-        cancel: Option<&CancelToken>,
-    ) -> Result<(Paint, Vec<PaintOwner>), CatalogError> {
-        self.project_accepted(
-            matches.fit(self.tags, self.required_tags, index).collect(),
-            cancel,
-        )
-    }
-
-    pub(crate) fn project_accepted(
-        &self,
-        mut accepted: Vec<PaintOwner>,
-        cancel: Option<&CancelToken>,
-    ) -> Result<(Paint, Vec<PaintOwner>), CatalogError> {
-        if cancel.is_some_and(CancelToken::is_cancelled) {
-            return Err(CatalogError::Cancelled);
-        }
-        accepted.sort_by_cached_key(|ship| (ship.guid.text(), ship.record_index));
-        let row = Paint {
+    fn project_ordered(&self, accepted: impl Iterator<Item = PaintOwner>) -> Paint {
+        Paint {
             item_guid: self.owner.guid,
-            ship_guids: accepted.iter().map(|ship| ship.guid).collect(),
+            ship_guids: accepted.map(|ship| ship.guid).collect(),
             field_origins: PaintFieldOrigins {
                 item_guid: self.item_guid_origin.clone(),
+                ship_guids: FieldOrigins::new(),
             },
-        };
-        Ok((row, accepted))
+        }
     }
 }
 

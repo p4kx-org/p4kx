@@ -53,7 +53,7 @@ pub(crate) fn item<'source>(
     projection: &CatalogProjection<'_, 'source>,
 ) -> Result<(Item<'source>, ClassLine), CatalogError> {
     let read = project_source(tree, definition, originals, projection, |inputs| {
-        inputs.paint()
+        inputs.paint(originals.sources())
     })?;
     let identity = ItemIdentity::read(read.source.source())?;
     Ok((
@@ -74,7 +74,7 @@ pub(crate) fn source<'source>(
     originals: &OriginalFlowFields<'_, '_, 'source>,
     projection: &CatalogProjection<'_, 'source>,
 ) -> Result<ItemSource<'source>, CatalogError> {
-    Ok(project_source(tree, definition, originals, projection, |_| ())?.source)
+    Ok(project_source(tree, definition, originals, projection, |_| Ok(()))?.source)
 }
 
 struct ProjectedSource<'source, T> {
@@ -88,7 +88,7 @@ fn project_source<'source, T>(
     definition: &ItemDefinition<'source>,
     originals: &OriginalFlowFields<'_, '_, 'source>,
     projection: &CatalogProjection<'_, 'source>,
-    extra: impl FnOnce(&SelectedItem<'_, 'source>) -> T,
+    extra: impl FnOnce(&SelectedItem<'_, 'source>) -> Result<T, CatalogError>,
 ) -> Result<ProjectedSource<'source, T>, CatalogError> {
     projection::check_source(tree, definition, projection)?;
     let selection = ItemSourceSelection::read(tree, originals)?;
@@ -100,7 +100,7 @@ fn project_source<'source, T>(
     };
     let class_value = description.add_parents(class.value, &projection.origins().uses)?;
     let playability = playability_projection::read(&inputs, projection)?;
-    let extra = extra(&inputs);
+    let extra = extra(&inputs)?;
     let header = definition.source().clone();
     Ok(ProjectedSource {
         source: ItemSource {

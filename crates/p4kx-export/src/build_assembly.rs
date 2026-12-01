@@ -68,7 +68,7 @@ pub(super) fn assemble<R>(
         crafting,
     )?;
     let (tags, paint_tags) = add_tags(&forge, &input, options, &mut collected)?;
-    let paint_summary = add_paints(paint_tags, &mut collected, options.cancel)?;
+    let paint_summary = add_paints(&tags, paint_tags, &mut collected, options.cancel)?;
     collected.vehicles = Vec::new();
     run.begin(CatalogStage::ResolveLoadouts);
     let (loadout_summary, crafter_hosts) =

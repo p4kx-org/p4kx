@@ -2,11 +2,13 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_assembly::PaintTagIndex;
-use p4kx_extraction::TagTree;
+use p4kx_extraction::{SourceUses, TagTree};
 
 use super::{PaintOwner, ShipPaintMatches};
 use crate::guid_text::CatalogGuid;
-use crate::paint_port::{PaintPort, VehicleFacts, VehiclePorts};
+use crate::paint_port::{
+    PaintPort, RecordPaintInputs, RecordPaintPort, VehicleFacts, VehiclePorts,
+};
 
 #[test]
 fn shared_guid_and_equal_ports_preserve_physical_compatibility()
@@ -19,7 +21,11 @@ fn shared_guid_and_equal_ports_preserve_physical_compatibility()
     ])?;
     let tree = TagTree::default();
     let tags = PaintTagIndex::new(&tree);
-    let mut alpha = group.fit(&["ALPHA"], &[], &tags).collect::<Vec<_>>();
+    let mut alpha = Vec::new();
+    group.visit_fit_with_witnesses(&["ALPHA"], &[], &tags, |witness| {
+        alpha.push(witness.owner);
+        Ok(())
+    })?;
     alpha.sort_unstable_by_key(|owner| owner.record_index);
     assert_eq!(
         alpha,
@@ -35,7 +41,11 @@ fn shared_guid_and_equal_ports_preserve_physical_compatibility()
         ],
         "both physical ships sharing an admitting group retain their owners"
     );
-    let beta = group.fit(&["beta"], &[], &tags).collect::<Vec<_>>();
+    let mut beta = Vec::new();
+    group.visit_fit_with_witnesses(&["beta"], &[], &tags, |witness| {
+        beta.push(witness.owner);
+        Ok(())
+    })?;
     assert_eq!(
         beta,
         [PaintOwner {
@@ -48,11 +58,19 @@ fn shared_guid_and_equal_ports_preserve_physical_compatibility()
 }
 
 fn vehicle(record_index: u32, guid: CatalogGuid, required: &str) -> VehicleFacts {
+    let sources = SourceUses::new();
     VehicleFacts {
         source_record_index: Some(record_index),
         ship: guid,
-        tags: Vec::new(),
-        paint_ports: vec![PaintPort::new(None, Some(required))],
+        guid_origin: sources.origin(&[], false),
+        record: RecordPaintInputs {
+            ports: vec![RecordPaintPort {
+                ordinal: 0,
+                value: PaintPort::new(None, Some(required)),
+                origin: sources.origin(&[], false),
+            }],
+            tags: None,
+        },
         implementation: VehiclePorts::default(),
     }
 }

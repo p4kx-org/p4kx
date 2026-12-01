@@ -14,39 +14,52 @@ use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_queries::CatalogRecordCoverage;
 use crate::catalog_query_session::checkpoint;
 use crate::catalog_read::original::OriginalFlowFields;
+use crate::catalog_v3::tag_catalog::CapturedTags;
 use crate::export_ledger::ExportLedger;
-use crate::guid_text::CatalogGuid;
-use crate::loadout::ledger::Capture;
-use crate::paint::{PaintOwner, PaintRequirements, ShipPaintMatches};
-use crate::paint_port::VehiclePorts;
+use crate::loadout::ledger::{Capture, PaintSurveyMode, PaintVehicleRead};
+use crate::paint::{PaintLink, PaintRequirements};
+use crate::paint_port::VehicleFacts;
 use crate::record_header_field::RecordHeaderField;
 use crate::selection::{self, Exosuit};
-use crate::{CatalogError, Kind, ship};
+use crate::{CatalogError, Kind};
+
+#[path = "paint_compatibility_projection.rs"]
+mod projection;
 
 pub(super) struct Fleet {
-    pub(super) matches: ShipPaintMatches,
+    pub(super) links: Vec<PaintLink>,
+    pub(super) vehicles: Vec<VehicleFacts>,
     pub(super) records: CatalogRecordCoverage,
     pub(super) dependencies: EquipmentDependencyCoverage,
     pub(super) origins: Vec<FieldOrigin>,
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct Selection<'scope> {
+pub(super) enum Mode<'scope, 'context, 'source> {
+    Selected(Selection<'scope, 'context, 'source>),
+    Observed,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Selection<'scope, 'context, 'source> {
     pub(super) requirements: &'scope PaintRequirements,
     pub(super) index: &'scope PaintTagIndex<'scope>,
+    pub(super) paint: &'scope FieldOrigin,
+    pub(super) tags: &'scope CapturedTags<'context, 'source>,
 }
 
 pub(super) fn read<'source>(
     archive: &'source Archive,
     input: &'source OriginalCatalogInput<'source, 'source>,
     cancel: Option<&CancelToken>,
-    selection: Option<Selection<'_>>,
+    mode: Mode<'_, '_, 'source>,
 ) -> Result<Fleet, CatalogError> {
     let forge = input.forge();
     let files = ArchiveFiles::new(archive);
 
     let mut fleet = Fleet {
-        matches: ShipPaintMatches::default(),
+        links: Vec::new(),
+        vehicles: Vec::new(),
         records: CatalogRecordCoverage::default(),
         dependencies: EquipmentDependencyCoverage::default(),
         origins: Vec::new(),
@@ -55,7 +68,7 @@ pub(super) fn read<'source>(
         input,
         files: &files,
         cancel,
-        selection,
+        mode,
     };
     let mut trees = TreeBuilder::new();
     let mut ledger = ExportLedger::default();
@@ -100,18 +113,18 @@ pub(super) fn read<'source>(
     Ok(fleet)
 }
 
-struct ShipContext<'context, 'source> {
+struct ShipContext<'context, 'tags, 'source> {
     input: &'source OriginalCatalogInput<'source, 'source>,
     files: &'context ArchiveFiles<'source>,
 
     cancel: Option<&'context CancelToken>,
-    selection: Option<Selection<'context>>,
+    mode: Mode<'context, 'tags, 'source>,
 }
 
 impl Fleet {
     fn observe_rejected_control(
         &mut self,
-        context: &ShipContext<'_, '_>,
+        context: &ShipContext<'_, '_, '_>,
         record: &Record<'_>,
     ) -> Result<(), CatalogError> {
         let (Ok(path), Ok(name), Ok(source_type)) =
@@ -135,7 +148,7 @@ impl Fleet {
 
     fn project<'source>(
         &mut self,
-        context: &ShipContext<'_, 'source>,
+        context: &ShipContext<'_, '_, 'source>,
         record: &Record<'source>,
         tree: &RecordTree<'source>,
         capture: &Arc<Capture<'source>>,
@@ -156,56 +169,37 @@ impl Fleet {
             RecordHeaderField::Guid,
             p4kx_extraction::SourceUseRole::Payload,
         )?;
+        let guid = origins.uses.origin(&[guid], true);
         self.origins.push(
             origins
                 .uses
-                .origin_with_origins([&body.origin, &origins.uses.origin(&[guid], true)], true)?,
+                .origin_with_origins([&body.origin, &guid], true)?,
         );
         if !body.origin.source_set_complete() || !control_complete {
             self.records.incomplete_fields.push(record.index());
         }
-        let mut ports = ship::paint_ports(tree);
-        if body.has_vehicle {
-            let (effective, proof) =
-                context.vehicle(record, tree, capture, &mut self.dependencies)?;
-            ports.extend(effective.ports);
-            self.origins.extend(proof);
-        }
+        let positive = self.project_ports(context, capture, &fields, guid, body.has_vehicle)?;
         ledger.merge(capture.finish()?);
-        if !ports.is_empty() {
-            let tags = ship::lowered_tags(tree);
-            if context.selection.is_none_or(|selection| {
-                selection
-                    .requirements
-                    .accepts(&ports, &tags, selection.index)
-            }) {
-                let index = header.observe_header(
-                    RecordHeaderField::RecordIndex,
-                    p4kx_extraction::SourceUseRole::Payload,
-                )?;
-                self.origins.push(origins.uses.origin(&[index], true));
-                self.matches.add(
-                    PaintOwner {
-                        record_index: record.index(),
-                        guid: CatalogGuid(record.guid()),
-                    },
-                    ports,
-                    || tags,
-                );
-            }
+        if positive {
+            let index = header.observe_header(
+                RecordHeaderField::RecordIndex,
+                p4kx_extraction::SourceUseRole::Payload,
+            )?;
+            self.origins.push(origins.uses.origin(&[index], true));
         }
         Ok(())
     }
 }
 
-impl<'source> ShipContext<'_, 'source> {
-    fn vehicle(
+impl<'source> ShipContext<'_, '_, 'source> {
+    fn vehicle<'tree>(
         &self,
         record: &Record<'source>,
         tree: &RecordTree<'source>,
         capture: &Arc<Capture<'source>>,
         coverage: &mut EquipmentDependencyCoverage,
-    ) -> Result<(VehiclePorts, Option<FieldOrigin>), CatalogError> {
+        mode: PaintSurveyMode<'_, 'tree>,
+    ) -> Result<PaintVehicleRead<'tree>, CatalogError> {
         let read = p4kx_assembly::read_observed_vehicle_tree(
             self.input.forge(),
             record,
@@ -215,20 +209,25 @@ impl<'source> ShipContext<'_, 'source> {
         );
         let result = match read {
             Ok(Some(implementation)) => {
-                let ports = VehiclePorts::of(Some(&implementation), None, &[]);
-                let proof = capture.paint_vehicle_survey(
+                let result = capture.paint_vehicle_survey(
                     record.index(),
                     &implementation,
                     self.files.archive(),
+                    mode,
                 )?;
-                if ports.unreadable.is_some() || !proof.source_set_complete() {
+                if result.ports.unreadable.is_some()
+                    || result
+                        .origin
+                        .as_ref()
+                        .is_none_or(|origin| !origin.source_set_complete())
+                {
                     coverage.source_incomplete(record.index());
                 }
-                (ports, Some(proof))
+                result
             }
             Ok(None) => {
                 coverage.source_incomplete(record.index());
-                (VehiclePorts::default(), None)
+                PaintVehicleRead::default()
             }
             Err(LoadoutError::MissingVehicleImplementation { path }) => {
                 checkpoint(self.cancel)?;
@@ -240,7 +239,10 @@ impl<'source> ShipContext<'_, 'source> {
                 if !proof.source_set_complete() {
                     coverage.source_incomplete(record.index());
                 }
-                (VehiclePorts::default(), Some(proof))
+                PaintVehicleRead {
+                    origin: Some(proof),
+                    ..PaintVehicleRead::default()
+                }
             }
             Err(LoadoutError::ObservationStopped) => {
                 capture.finish()?;
@@ -249,7 +251,7 @@ impl<'source> ShipContext<'_, 'source> {
             Err(_) => {
                 checkpoint(self.cancel)?;
                 coverage.record_failure(record.index());
-                (VehiclePorts::default(), None)
+                PaintVehicleRead::default()
             }
         };
         Ok(result)

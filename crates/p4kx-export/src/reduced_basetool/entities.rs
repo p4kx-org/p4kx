@@ -4,7 +4,8 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use p4kx_extraction::{CancelToken, Language};
+use p4kx_assembly::PaintTagIndex;
+use p4kx_extraction::{Archive, CancelToken, Language};
 use serde::Serialize;
 
 use super::ReducedError;
@@ -17,11 +18,15 @@ use super::record_targets::RecordTargets;
 use super::selected_texts::{SelectedTexts, TextRefs};
 use super::ship::Ship;
 use super::ship_cargo::ShipCargo;
-use crate::catalog_queries::{CatalogRecordSelection, ParsedCatalogQueries};
+use crate::CatalogError;
+use crate::build::original_input::OriginalCatalogInput;
+use crate::catalog_queries::ParsedCatalogQueries;
+use crate::catalog_queries::equipment::paints::read_observed_fleet;
 use crate::catalog_query_session::checkpoint;
 use crate::catalog_rows::staged::{StagedCatalogRows, StagedCatalogSequence, StagedCatalogTable};
+use crate::catalog_v3::tag_catalog;
 use crate::contract_entities::Paint;
-use crate::paint::PaintCandidate;
+use crate::paint::{PaintCandidate, ShipPaintMatches};
 use crate::ship::ShipIdentity;
 use crate::ship_store_pledge::{ShipStorePledges, ship_store_pledges};
 use crate::ship_store_slugs::StoreSlugs;
@@ -203,16 +208,16 @@ fn collect_items(
     cancel: Option<&CancelToken>,
     ship_targets: &RecordTargets,
 ) -> Result<(StagedCatalogSequence, StagedCatalogSequence), ReducedError> {
-    parsed.with_items(CatalogRecordSelection::All, cancel, |snapshot| {
-        completeness::all_fields(ITEMS, snapshot.availability(), snapshot.coverage())?;
+    parsed.with_reduced_items(cancel, |archive, input, items| {
+        completeness::all_fields(ITEMS, items.availability, &items.coverage)?;
         let mut targets = RecordTargets::default();
-        for item in snapshot.rows() {
+        for item in &items.rows {
             checkpoint(cancel)?;
             targets.insert(ITEMS, item.source().source())?;
         }
         let mut staged = StagedCatalogRows::new(scratch, cancel);
         let mut candidates = Vec::new();
-        for item in snapshot.rows() {
+        for item in &items.rows {
             targets.verify_variant(ITEMS, item.variant_of().value())?;
             staged.append(&Item::from(item))?;
             if !item.paint.source_set_complete {
@@ -222,11 +227,11 @@ fn collect_items(
                 candidates.push(PaintCandidate::read(item)?);
             }
         }
-        let items = staged.finish_sequence()?;
-        completeness::rows(ITEMS, snapshot.rows().len(), items.len())?;
-        let paints = collect_paints(parsed, &candidates, scratch, cancel, ship_targets)?;
-        Ok((items, paints))
-    })?
+        let staged_items = staged.finish_sequence()?;
+        completeness::rows(ITEMS, items.rows.len(), staged_items.len())?;
+        let paints = collect_paints(archive, input, &candidates, scratch, cancel, ship_targets)?;
+        Ok((staged_items, paints))
+    })
 }
 
 #[derive(Serialize)]
@@ -238,8 +243,9 @@ struct PaintRow<'source> {
     ship_record_indices: Vec<u32>,
 }
 
-fn collect_paints(
-    parsed: &ParsedCatalogQueries<'_>,
+fn collect_paints<'source>(
+    archive: &'source Archive,
+    input: &'source OriginalCatalogInput<'source, 'source>,
     candidates: &[PaintCandidate<'_, '_>],
     scratch: &Path,
     cancel: Option<&CancelToken>,
@@ -247,26 +253,31 @@ fn collect_paints(
 ) -> Result<StagedCatalogSequence, ReducedError> {
     let mut staged = StagedCatalogRows::new(scratch, cancel);
     if !candidates.is_empty() {
-        parsed.with_paint_matches(cancel, |matches, index, complete| {
-            if !complete {
-                return Err(ReducedError::IncompleteScope(PAINTS));
+        let tag_catalog::TagContextRead {
+            context: tags,
+            failures,
+        } = tag_catalog::read_context(input.forge(), input, cancel)?;
+        let fleet = read_observed_fleet(archive, input, cancel)?;
+        if !fleet.complete || !failures.is_empty() || !tags.paint_scope()?.source_set_complete() {
+            return Err(ReducedError::IncompleteScope(PAINTS));
+        }
+        let index = PaintTagIndex::new(tags.tree());
+        let matches = ShipPaintMatches::read(&fleet.vehicles).map_err(CatalogError::from)?;
+        for paint in candidates {
+            checkpoint(cancel)?;
+            let projected =
+                paint.project_canonical(&matches, &index, &tags, &fleet.vehicles, cancel)?;
+            let mut ship_record_indices = Vec::with_capacity(projected.owners.len());
+            for owner in projected.owners {
+                ships.verify(PAINTS, owner.record_index, owner.guid.get())?;
+                ship_record_indices.push(owner.record_index);
             }
-            for paint in candidates {
-                checkpoint(cancel)?;
-                let (row, owners) = paint.project_fit(matches, index, cancel)?;
-                let mut ship_record_indices = Vec::with_capacity(owners.len());
-                for owner in owners {
-                    ships.verify(PAINTS, owner.record_index, owner.guid.get())?;
-                    ship_record_indices.push(owner.record_index);
-                }
-                staged.append(&PaintRow {
-                    compatibility: &row,
-                    item_record_index: paint.record_index(),
-                    ship_record_indices,
-                })?;
-            }
-            Ok::<_, ReducedError>(())
-        })?;
+            staged.append(&PaintRow {
+                compatibility: &projected.row,
+                item_record_index: paint.record_index(),
+                ship_record_indices,
+            })?;
+        }
     }
     let rows = staged.finish_sequence()?;
     completeness::rows(PAINTS, candidates.len(), rows.len())?;

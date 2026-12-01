@@ -8,17 +8,18 @@ use super::read;
 use super::rows::{Family, Projector, ReadOptions};
 use super::snapshot::{EquipmentSnapshot, ItemSnapshot};
 use crate::build::original_input::OriginalCatalogInput;
-use crate::catalog_projection::CatalogProjection;
+use crate::catalog_projection::{CatalogProjection, CatalogTextRegistry};
 use crate::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordCoverage, CatalogRecordSelection,
-    ParsedCatalogQueries,
+    DatasetAvailability, ParsedCatalogQueries,
 };
 use crate::catalog_query_session::checkpoint;
 use crate::catalog_read::scoped_source_read::ScopedSourceRead;
 use crate::catalog_v3::catalog_item_components::definition_read;
 use crate::record_observation::RecordObservation;
+use crate::texts::Texts;
 use crate::variant_use_sets::VariantSourceUseSets;
-use crate::{CatalogError, ExportAccountingError, item, item_variant_survey};
+use crate::{CatalogError, ExportAccountingError, Kind, item, item_variant_survey};
 
 /// Supplies selected canonical Item rows, including variants from the unfiltered Item candidate scope.
 ///
@@ -99,6 +100,52 @@ impl ParsedCatalogQueries<'_> {
             )?
         })
     }
+
+    pub(crate) fn with_reduced_items<T, E: From<CatalogError>>(
+        &self,
+        cancel: Option<&CancelToken>,
+        inspect: impl for<'scope> FnOnce(
+            &'scope Archive,
+            &'scope OriginalCatalogInput<'scope, 'scope>,
+            ReducedItems<'scope>,
+        ) -> Result<T, E>,
+    ) -> Result<T, E> {
+        self.project_fallible(cancel, |archive, entry, forge| {
+            checkpoint(cancel)?;
+            let query = read::Query {
+                archive,
+                entry,
+                forge,
+                selection: CatalogRecordSelection::All,
+                languages: &[],
+                cancel,
+            };
+            let mut groups = query.owner_groups(Family::Items, None, None)?;
+            let mut owners = Vec::new();
+            groups.fill(&mut owners, cancel)?;
+            let sources = query.text_sources(Family::Items, !owners.is_empty(), &[])?;
+            let origins = entry.with_texts(archive, &sources)?;
+            let input = OriginalCatalogInput::new(forge, &origins);
+            let texts = Texts::parse(&sources)?;
+            let registry = CatalogTextRegistry::default();
+            let projection =
+                CatalogProjection::new(&texts, &input, &registry).for_kind(Kind::Items);
+            let read::ProjectedRows {
+                mut rows,
+                mut coverage,
+            } = query.project_scope::<Items>(&projection, groups, owners, None)?;
+            Items::finish(&input, &mut rows, &mut coverage, cancel)?;
+            VariantSourceUseSets::from_decisions(rows.iter().map(|item| &item.variant_of))?;
+            let items = ReducedItems {
+                availability: Family::Items.availability(forge, rows.len()),
+                rows,
+                coverage,
+            };
+            let result = inspect(archive, &input, items)?;
+            origins.uses.finish_with(|| checkpoint(cancel))?;
+            Ok(result)
+        })
+    }
 }
 
 fn inspect_item<T>(
@@ -108,6 +155,13 @@ fn inspect_item<T>(
     let sets =
         VariantSourceUseSets::from_decisions(snapshot.rows().iter().map(|item| &item.variant_of))?;
     Ok(inspect(snapshot.with_variant_sets(sets)))
+}
+
+/// One reduced Item scope projected in the caller's original open inventory.
+pub(crate) struct ReducedItems<'source> {
+    pub(crate) rows: Vec<Item<'source>>,
+    pub(crate) availability: DatasetAvailability,
+    pub(crate) coverage: CatalogRecordCoverage,
 }
 
 struct Items;

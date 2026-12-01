@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{FieldOrigin, SourcedValue};
+use p4kx_extraction::{FieldOrigin, FieldOrigins, SourcedValue};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -40,6 +40,8 @@ pub struct Paint {
 pub(crate) struct PaintFieldOrigins {
     #[serde(rename = "/itemGuid")]
     pub(crate) item_guid: FieldOrigin,
+    #[serde(flatten)]
+    pub(crate) ship_guids: FieldOrigins,
 }
 
 impl Paint {

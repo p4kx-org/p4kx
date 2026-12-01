@@ -3,11 +3,14 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use p4kx_assembly::{ArchiveFiles, Entities};
+use p4kx_assembly::{ArchiveFiles, Entities, VehicleImplementation};
 use p4kx_extraction::{Record, RecordTree};
 
-use crate::loadout::ledger::LoadoutPlacementOrigins;
-use crate::ship_base::{ShipCargoObservation, ShipRead, ShipReader, StandaloneLoadoutCapture};
+use crate::loadout::ledger::{Capture, LoadoutPlacementOrigins};
+use crate::paint_port::VehiclePorts;
+use crate::ship_base::{
+    ShipCargoObservation, ShipRead, ShipReader, StandaloneLoadoutCapture, VehicleReadParts,
+};
 use crate::{CatalogFailure, CatalogReadFailure};
 
 #[cfg(test)]
@@ -23,11 +26,12 @@ pub(crate) struct ShipPool<'f> {
     observed: Mutex<Vec<ObservedReader<'f>>>,
     single_pass_fleet: bool,
     standalone_loadout: bool,
+    vehicle_paint_ports: bool,
 }
 
 struct ObservedReader<'f> {
     reader: ShipReader<'f>,
-    capture: Arc<crate::loadout::ledger::Capture<'f>>,
+    capture: Arc<Capture<'f>>,
 }
 
 pub(crate) struct CatalogRead<'f> {
@@ -46,6 +50,7 @@ impl<'f> ShipPool<'f> {
             observed: Mutex::new(Vec::new()),
             single_pass_fleet: false,
             standalone_loadout: false,
+            vehicle_paint_ports: false,
         }
     }
 
@@ -65,6 +70,15 @@ impl<'f> ShipPool<'f> {
         let mut pool = Self::new(entities, files);
         pool.single_pass_fleet = true;
         pool
+    }
+
+    pub(crate) const fn with_vehicle_paint_ports(mut self, enabled: bool) -> Self {
+        self.vehicle_paint_ports = enabled;
+        self
+    }
+
+    pub(crate) const fn observes_vehicle_paint_ports(&self) -> bool {
+        self.vehicle_paint_ports
     }
 
     pub(crate) fn read(
@@ -101,13 +115,12 @@ impl<'f> ShipPool<'f> {
     ) -> Result<CatalogRead<'f>, crate::CatalogError> {
         let taken = crate::export_evidence_lock::lock(&self.observed)?.pop();
         let mut observed = taken.unwrap_or_else(|| {
-            let capture = crate::loadout::ledger::Capture::for_input(
-                input,
-                sources,
-                cancel,
-                crate::Kind::Ships,
+            let capture = Capture::for_input(input, sources, cancel, crate::Kind::Ships);
+            let capture = Arc::new(
+                capture
+                    .with_standalone_loadout(self.standalone_loadout)
+                    .with_vehicle_paint_ports(self.vehicle_paint_ports),
             );
-            let capture = Arc::new(capture.with_standalone_loadout(self.standalone_loadout));
             let reader = ShipReader::with_observed_entities(
                 Arc::clone(&self.entities),
                 self.files,
@@ -131,7 +144,7 @@ impl<'f> ShipPool<'f> {
         let read = observed.reader.read_with_digest_using(
             record,
             tree,
-            |vehicle| observed.capture.vehicle_totals(record.index(), vehicle),
+            |vehicle| self.measure_vehicle(&observed.capture, record.index(), vehicle),
             || {
                 physics_used = true;
                 operands.physics.value().copied()
@@ -158,6 +171,27 @@ impl<'f> ShipPool<'f> {
             loadout_origins,
         })
     }
+
+    fn measure_vehicle(
+        &self,
+        capture: &Capture<'_>,
+        record_index: u32,
+        vehicle: &VehicleImplementation,
+    ) -> VehicleReadParts {
+        let totals = capture.vehicle_totals(record_index, vehicle);
+        let paint_ports =
+            match capture.ship_paint_ports(record_index, vehicle, self.files.archive()) {
+                Ok(ports) => ports,
+                Err(error) => {
+                    capture.record_error(error);
+                    Some(VehiclePorts::default())
+                }
+            };
+        VehicleReadParts {
+            totals,
+            paint_ports,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -171,3 +205,7 @@ mod aggregate_transaction_tests;
 #[cfg(test)]
 #[path = "ship_cargo_record_comparison_tests.rs"]
 mod cargo_record_comparison_tests;
+
+#[cfg(test)]
+#[path = "ship_pool_paint_ports_tests.rs"]
+mod paint_ports_tests;

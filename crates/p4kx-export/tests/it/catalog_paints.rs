@@ -73,6 +73,36 @@ fn set(ships: &[u128]) -> BTreeSet<String> {
 }
 
 #[test]
+fn each_compatible_ship_has_an_ordered_immediate_origin() -> TestResult {
+    let (_, catalog) = build(None)?;
+    for row in catalog["paints"].as_array().ok_or("paint rows")? {
+        let ships = row["shipGuids"].as_array().ok_or("ordered ship GUIDs")?;
+        let origins = row["fieldOrigins"].as_object().ok_or("paint origins")?;
+        assert_eq!(
+            origins.len(),
+            ships.len() + 1,
+            "each ordered ship GUID and the item GUID have one immediate origin for {:?}",
+            row["itemGuid"]
+        );
+        assert!(
+            origins.contains_key("/itemGuid"),
+            "the item origin remains required"
+        );
+        for index in 0..ships.len() {
+            let path = format!("/shipGuids/{index}");
+            let origin = origins.get(&path).ok_or("matching origin path")?;
+            assert!(
+                origin["sourceUsesRefs"]
+                    .as_array()
+                    .is_some_and(|refs| !refs.is_empty()),
+                "{path} retains the chosen link's full original evidence"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn a_paint_fits_the_ships_whose_paint_port_requires_its_tags() -> TestResult {
     let (_, catalog) = build(None)?;
     assert_eq!(

@@ -137,7 +137,12 @@ fn assignment_evidence(
                 ITEM_SUBTYPES_ATTRIBUTE,
             ])
             .any(|field| name.eq_ignore_ascii_case(field));
-    if !visibility && !totals && !port {
+    let paint = scope.observes_vehicle_paint_ports()
+        && crate::markup::PAINT_PORT_ATTRIBUTES
+            .into_iter()
+            .chain(["name", "skipPart", ITEM_TYPE_ATTRIBUTE])
+            .any(|field| name.eq_ignore_ascii_case(field));
+    if !visibility && !totals && !port && !paint {
         return None;
     }
     let value = scope.vehicle_site(node, "value", MissingAttribute::Element)?;

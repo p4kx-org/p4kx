@@ -148,7 +148,15 @@ fn full_row<'source>(
     let read = full
         .read
         .map_err(|_| "the full Ship resolves its original input")?;
-    let (ship, _, _) = crate::ship::ship(tree, full.source, evidence, input, &read, aggregates)?;
+    let (ship, _, _) = crate::ship::ship(
+        tree,
+        full.source,
+        evidence,
+        input,
+        read,
+        aggregates,
+        crate::paint_port::RecordPaintInputs::default(),
+    )?;
     Ok((ship, ledger))
 }
 

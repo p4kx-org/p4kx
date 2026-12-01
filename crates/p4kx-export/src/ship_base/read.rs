@@ -27,6 +27,11 @@ use crate::{CatalogFailure, CatalogReadFailure};
 
 pub(crate) use aggregate::VehicleMeasurements;
 
+pub(crate) struct VehicleReadParts {
+    pub(crate) totals: VehicleTotals,
+    pub(crate) paint_ports: Option<VehiclePorts>,
+}
+
 const SIZE_FIELD: &str = "Components/SAttachableComponentParams/AttachDef/Size";
 const PHYSICS_MASS_FIELD: &str = "Components/SEntityPhysicsControllerParams/PhysType/Mass";
 const LOADOUT_FIELD: &str = "Components/SEntityComponentDefaultLoadoutParams/loadout";
@@ -91,7 +96,10 @@ impl<'f> ShipReader<'f> {
         self.read_with_digest_using(
             record,
             tree,
-            VehicleImplementation::totals,
+            |vehicle| VehicleReadParts {
+                totals: vehicle.totals(),
+                paint_ports: None,
+            },
             || {
                 let physics = structure(
                     component(tree, "SEntityPhysicsControllerParams"),
@@ -108,7 +116,7 @@ impl<'f> ShipReader<'f> {
         &mut self,
         record: &Record<'f>,
         tree: &RecordTree<'f>,
-        mut totals_of: impl FnMut(&VehicleImplementation) -> VehicleTotals,
+        mut measure: impl FnMut(&VehicleImplementation) -> VehicleReadParts,
         physics_mass: impl FnOnce() -> Option<f32>,
         cargo_observation: Option<&mut Observation<'_, 'f>>,
         loadout_capture: Option<&mut StandaloneLoadoutCapture<'_, 'f>>,
@@ -118,8 +126,9 @@ impl<'f> ShipReader<'f> {
             .resolve_tree(record, tree)
             .map_err(|error| CatalogReadFailure::of(record, &error))?;
         let vehicle = node.vehicle();
-        let totals = vehicle.map(&mut totals_of);
-        let measurements = VehicleMeasurements::read(tree, vehicle, totals.as_ref(), physics_mass);
+        let vehicle_read = vehicle.map(&mut measure);
+        let totals = vehicle_read.as_ref().map(|read| &read.totals);
+        let measurements = VehicleMeasurements::read(tree, vehicle, totals, physics_mass);
         let mut issues: Vec<String> = node.issues().iter().map(ToString::to_string).collect();
         issues.extend(
             vehicle
@@ -159,13 +168,9 @@ impl<'f> ShipReader<'f> {
             loadout: loadout(&entries),
             issues,
         };
-        let definition = text(
-            component(tree, "VehicleComponentParams"),
-            "vehicleDefinition",
-        )
-        .map(str::trim)
-        .filter(|definition| !definition.is_empty());
-        let paint_ports = VehiclePorts::of(vehicle, definition, node.issues());
+        let paint_ports = vehicle_read
+            .and_then(|read| read.paint_ports)
+            .unwrap_or_else(|| read_paint_ports(tree, &node));
         Ok(ShipRead {
             base,
             implementation: digest,
@@ -188,6 +193,16 @@ impl<'f> ShipReader<'f> {
             self.cargo.read(entries, &mut self.trees)
         }
     }
+}
+
+fn read_paint_ports(tree: &RecordTree<'_>, node: &EntityNode) -> VehiclePorts {
+    let definition = text(
+        component(tree, "VehicleComponentParams"),
+        "vehicleDefinition",
+    )
+    .map(str::trim)
+    .filter(|definition| !definition.is_empty());
+    VehiclePorts::of(node.vehicle(), definition, node.issues())
 }
 
 const SPACESHIP_FOLDER: usize = 0;

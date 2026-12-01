@@ -28,7 +28,7 @@ pub(super) fn base(
 > {
     let mut aggregate = observation
         .is_some_and(|reader| {
-            reader.observes_vehicle_totals() || reader.observes_vehicle_port_attributes()
+            reader.observes_vehicle_totals() || reader.observes_vehicle_port_selection()
         })
         .then(VehicleEvidenceCapture::new);
     let result = markup::parse_observed(&document, budget, observation, |root, original, scope| {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{SourceValueState, SourcedValue};
+use p4kx_extraction::{FieldOrigin, SourceValueState, SourcedValue};
 
 use crate::catalog_v3::catalog_item_components::item_definition::ItemAttachmentPresentation;
 
@@ -12,18 +12,10 @@ pub(crate) struct ItemPaintFacts<'source> {
     pub(crate) tags: Vec<&'source str>,
     pub(crate) required_tags: Vec<&'source str>,
     pub(crate) source_set_complete: bool,
+    pub(crate) original: Option<FieldOrigin>,
 }
 
 impl<'source> ItemPaintFacts<'source> {
-    pub(super) fn selected(
-        ordinal: &SourcedValue<u32>,
-        value: Option<&SourcedValue<Box<ItemAttachmentPresentation<'source>>>>,
-    ) -> Self {
-        let mut facts = Self::read(value.and_then(SourcedValue::value).map(AsRef::as_ref));
-        facts.source_set_complete &= read_cell(ordinal)
-            && value.map_or_else(|| ordinal.state() == SourceValueState::Absent, read_cell);
-        facts
-    }
     pub(super) fn read(value: Option<&ItemAttachmentPresentation<'source>>) -> Self {
         let Some(value) = value else {
             return Self {
@@ -49,6 +41,7 @@ impl<'source> ItemPaintFacts<'source> {
             tags,
             required_tags,
             source_set_complete,
+            original: None,
         }
     }
 }

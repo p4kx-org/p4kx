@@ -11,6 +11,7 @@ mod origins;
 mod vehicle_sources;
 
 pub(crate) use origins::AttributeOrigins;
+pub(crate) use vehicle_sources::PAINT_PORT_ATTRIBUTES;
 
 use crate::loadout_xml::{Node, Scope};
 use crate::{ValueOrigin, VehicleAttributeEvidence};

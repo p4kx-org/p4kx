@@ -3,11 +3,15 @@
 
 use std::collections::HashMap;
 
-use p4kx_assembly::PaintTagIndex;
+use p4kx_assembly::{PaintPortMatch, PaintTagIndex};
 
 use crate::ExportAccountingError;
 use crate::guid_text::CatalogGuid;
-use crate::paint_port::{PaintPort, VehicleFacts};
+use crate::paint_port::{PaintPort, PaintPortPosition, VehicleFacts};
+
+#[path = "paint_matching_witness.rs"]
+mod witness;
+pub(super) use witness::PaintLinkWitness;
 
 #[cfg(test)]
 #[path = "paint_matching_tests.rs"]
@@ -23,67 +27,73 @@ pub(crate) struct PaintOwner {
 /// Ships grouped by their effective ports and tags.
 #[derive(Default)]
 pub(crate) struct ShipPaintMatches {
-    groups: HashMap<ShipPorts, Vec<PaintOwner>>,
+    groups: HashMap<ShipPorts, Vec<ShipPaintMember>>,
+}
+
+struct ShipPaintMember {
+    owner: PaintOwner,
+    vehicle_index: usize,
+    positions: Box<[PaintPortPosition]>,
 }
 
 impl ShipPaintMatches {
-    pub(super) fn read(vehicles: &[VehicleFacts]) -> Result<Self, ExportAccountingError> {
+    pub(crate) fn read(vehicles: &[VehicleFacts]) -> Result<Self, ExportAccountingError> {
         let mut matches = Self::default();
-        for vehicle in vehicles {
-            let record_index = vehicle
-                .source_record_index
-                .ok_or(ExportAccountingError::MissingFieldInspection)?;
-            let mut ports = vehicle.paint_ports.clone();
-            ports.extend(vehicle.implementation.ports.iter().cloned());
-            matches.add(
-                PaintOwner {
-                    record_index,
-                    guid: vehicle.ship,
-                },
-                ports,
-                || vehicle.tags.clone(),
-            );
+        for (index, vehicle) in vehicles.iter().enumerate() {
+            matches.add_observed(index, vehicle)?;
         }
         Ok(matches)
     }
 
-    /// Retains one physical ship after folding its effective Record and XML ports.
-    pub(crate) fn add(
+    fn add_observed(
         &mut self,
-        owner: PaintOwner,
-        mut ports: Vec<PaintPort>,
-        tags: impl FnOnce() -> Vec<String>,
-    ) {
-        if ports.is_empty() {
-            return;
+        vehicle_index: usize,
+        vehicle: &VehicleFacts,
+    ) -> Result<(), ExportAccountingError> {
+        let record_index = vehicle
+            .source_record_index
+            .ok_or(ExportAccountingError::MissingFieldInspection)?;
+        let xml = &vehicle.implementation;
+        if xml.ports.len() != xml.receipts.len() {
+            return Err(ExportAccountingError::ConflictingSourceDatum);
         }
-        ports.sort_unstable();
-        ports.dedup();
-        let mut tags = tags();
-        tags.sort_unstable();
-        tags.dedup();
+        let record = vehicle
+            .record
+            .ports
+            .iter()
+            .map(|port| (port.value.clone(), PaintPortPosition::Record(port.ordinal)));
+        let xml = xml.ports.iter().zip(&xml.receipts).map(|(value, receipt)| {
+            (
+                value.clone(),
+                PaintPortPosition::VehicleXml(receipt.ordinal),
+            )
+        });
+        let mut occurrences: Vec<_> = record.chain(xml).collect();
+        if occurrences.is_empty() {
+            return Ok(());
+        }
+        occurrences.sort_unstable();
+        occurrences.dedup_by(|left, right| left.0 == right.0);
+        let (ports, positions): (Vec<_>, Vec<_>) = occurrences.into_iter().unzip();
+        let tags = vehicle
+            .record
+            .tags
+            .as_ref()
+            .and_then(p4kx_extraction::SourcedValue::value)
+            .cloned()
+            .unwrap_or_default();
         self.groups
             .entry(ShipPorts { ports, tags })
             .or_default()
-            .push(owner);
-    }
-
-    pub(crate) fn owners(&self) -> impl Iterator<Item = PaintOwner> + '_ {
-        self.groups.values().flatten().copied()
-    }
-
-    /// Iterates the physical ships whose effective ports accept the paint.
-    pub(super) fn fit<'scope>(
-        &'scope self,
-        tags: &[&str],
-        required_tags: &[&str],
-        index: &'scope PaintTagIndex<'_>,
-    ) -> impl Iterator<Item = PaintOwner> + 'scope {
-        let paint = PaintRequirements::new(tags, required_tags);
-        self.groups
-            .iter()
-            .filter(move |(group, _)| paint.accepts(&group.ports, &group.tags, index))
-            .flat_map(|(_, ships)| ships.iter().copied())
+            .push(ShipPaintMember {
+                owner: PaintOwner {
+                    record_index,
+                    guid: vehicle.ship,
+                },
+                vehicle_index,
+                positions: positions.into_boxed_slice(),
+            });
+        Ok(())
     }
 }
 
@@ -107,15 +117,13 @@ impl PaintRequirements {
         }
     }
 
-    pub(crate) fn accepts(
+    pub(crate) fn match_port<'tree>(
         &self,
-        ports: &[PaintPort],
+        port: &PaintPort,
         ship_tags: &[String],
-        index: &PaintTagIndex<'_>,
-    ) -> bool {
-        ports
-            .iter()
-            .any(|port| port.accepts(&self.offered, &self.required, ship_tags, index))
+        index: &PaintTagIndex<'tree>,
+    ) -> Option<PaintPortMatch<'tree>> {
+        port.match_with_ancestry(&self.offered, &self.required, ship_tags, index)
     }
 }
 

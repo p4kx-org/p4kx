@@ -198,6 +198,10 @@ impl NodeInputs {
         &self.constructed_name
     }
 
+    pub(super) fn qualification(&self) -> &[SourceUse] {
+        &self.qualification
+    }
+
     fn derive(
         input: &OriginalCatalogInput<'_, '_>,
         chosen: &ChosenPath<'_, '_>,

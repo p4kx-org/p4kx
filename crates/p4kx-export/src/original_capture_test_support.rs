@@ -4,7 +4,8 @@
 use std::error::Error;
 
 use p4kx_extraction::{
-    Archive, DataForge, DataForgeEntry, DataForgeOrigin, InputScope, Language, SourceInput,
+    Archive, DataForge, DataForgeEntry, DataForgeOrigin, InputScope, Language, ProvenanceMode,
+    SourceInput,
 };
 use p4kx_testkit::{ArchiveBuilder, TestEntry};
 
@@ -147,10 +148,18 @@ pub(crate) fn with_archive_input(
     archive: &Archive,
     check: impl FnOnce(&DataForge<'_>, &OriginalCatalogInput<'_, '_>) -> TestResult,
 ) -> TestResult {
+    with_archive_input_with_mode(archive, ProvenanceMode::Full, check)
+}
+
+pub(crate) fn with_archive_input_with_mode(
+    archive: &Archive,
+    mode: ProvenanceMode,
+    check: impl FnOnce(&DataForge<'_>, &OriginalCatalogInput<'_, '_>) -> TestResult,
+) -> TestResult {
     let entry = DataForgeEntry::read(archive)?;
     let forge = entry.open()?;
     let texts = TextSources::read(archive)?;
-    let origins = CatalogOrigins::new(archive, &entry, &texts)?;
+    let origins = CatalogOrigins::new_with_provenance_mode(archive, &entry, &texts, mode)?;
     let input = OriginalCatalogInput::new(&forge, &origins);
     check(&forge, &input)
 }

@@ -13,6 +13,7 @@ use crate::catalog_number_capture::{CapturedNumber, NumberCapture};
 use crate::catalog_projection::CatalogProjection;
 use crate::catalog_read::original::OriginalFlowFields;
 use crate::contract_insurance::ShipInsurance;
+use crate::paint_port::record as record_paint;
 use crate::playability_projection::OwnerProof;
 use crate::record_observation::RecordObservation;
 use crate::resource_number::ResourceNumber;
@@ -66,21 +67,46 @@ pub(crate) fn read<'read, 'source>(
     admission: &'read RecordObservation<'_, 'source>,
     cancel: Option<&CancelToken>,
 ) -> Result<ShipSourceRead<'read, 'source>, CatalogError> {
+    read_with_record_paint(tree, projection, admission, cancel, None)
+}
+
+/// Reads the original Ship and optionally visits its physical Paint inputs.
+pub(crate) fn read_with_record_paint<'read, 'source>(
+    tree: &'read RecordTree<'source>,
+    projection: &'read CatalogProjection<'_, 'source>,
+    admission: &'read RecordObservation<'_, 'source>,
+    cancel: Option<&CancelToken>,
+    paint: Option<&mut record_paint::Observer<'_>>,
+) -> Result<ShipSourceRead<'read, 'source>, CatalogError> {
     let input = projection.original();
     let scope = input.record_scope(admission.record(), tree)?;
     let originals = OriginalFlowFields::read(&scope, cancel)?;
-    let capture = TemplateFieldCapture::new(&originals, input, admission)?;
+    let source = read_originals(tree, projection, admission, &originals)?;
+    if let Some(observe) = paint {
+        record_paint::observe(&originals, observe)?;
+    }
+    Ok(source)
+}
+
+fn read_originals<'read, 'source>(
+    tree: &'read RecordTree<'source>,
+    projection: &'read CatalogProjection<'_, 'source>,
+    admission: &'read RecordObservation<'_, 'source>,
+    originals: &OriginalFlowFields<'_, 'read, 'source>,
+) -> Result<ShipSourceRead<'read, 'source>, CatalogError> {
+    let input = projection.original();
+    let capture = TemplateFieldCapture::new(originals, input, admission)?;
     let numbers = RefCell::new(Vec::new());
-    let fields = Observed::definition(&originals, input, &capture, &numbers);
-    let vehicle = SelectedSource::read(&originals, "Components", crate::ship::VEHICLE_COMPONENT)?;
-    let attachment = SelectedSource::read(&originals, "Components", "SAttachableComponentParams")?;
+    let fields = Observed::definition(originals, input, &capture, &numbers);
+    let vehicle = SelectedSource::read(originals, "Components", crate::ship::VEHICLE_COMPONENT)?;
+    let attachment = SelectedSource::read(originals, "Components", "SAttachableComponentParams")?;
     let crew = SelectedSource::read(
-        &originals,
+        originals,
         "Components",
         "SEntityComponentCrewManifestParams",
     )?;
     let insured = SelectedSource::read(
-        &originals,
+        originals,
         "StaticEntityClassData",
         "SEntityInsuranceProperties",
     )?;

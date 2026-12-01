@@ -126,11 +126,13 @@ pub(crate) fn add_contracts<'f>(
 ///
 /// Returns [`CatalogError::Cancelled`] once `cancel` is cancelled.
 pub(crate) fn add_paints<'f>(
+    context: &MissionTags<'_, 'f>,
     tags: Option<TagDependencies<'f>>,
     collected: &mut Collected<'f>,
     cancel: Option<&CancelToken>,
 ) -> Result<PaintSummary, CatalogError> {
     let derived = paints(
+        &context.context,
         tags,
         &collected.items,
         &collected.vehicles,

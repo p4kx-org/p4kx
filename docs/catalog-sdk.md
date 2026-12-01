@@ -3342,10 +3342,15 @@ Use `equipment::paints::read_paint_compatibility` with a physical Paint
 Record index, or with a GUID when the original Paint owner is unique. The
 query compares that owner with the eligible Ship Records and their effective
 Record and vehicle XML ports. The result keeps the canonical `paints` row,
-physical Ship positions in the same order, and the referenced source inventory.
-`row.item_guid_origin()` describes the Paint's physical Record header. It is
-serialized under `fieldOrigins["/itemGuid"]`, alongside the existing string
-`itemGuid`. Source-use references are included in Full mode.
+physical Ship positions in `ship_record_indices`, and the referenced source
+inventory. The `i`th index identifies the original Ship Record for
+`row.ship_guids[i]`, including when distinct Records share the same GUID.
+`row.item_guid_origin()` describes the Paint's physical Record header. The
+serialized row carries that origin at `fieldOrigins["/itemGuid"]` and each
+compatibility origin at `fieldOrigins["/shipGuids/{i}"]`. The compatibility
+origin follows the selected Paint, Ship and effective port, including the
+Tag Records and Ship attachment tags consulted for that match. Markers mode
+carries the field markers. Full mode includes the source-use references.
 
 A `Found` row has complete observed inputs for this scope. A `Partial` row
 contains the matches supported by the inputs read so far. The snapshot reports

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{RecordTree, SourcedValue, StructValue, Value};
+use p4kx_extraction::{RecordTree, SourcedValue};
 
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_projections::ship_base_facts::ShipBaseFacts;
@@ -9,9 +9,8 @@ use crate::catalog_v3::authored_fields::ship_source_read::ShipSourceRead;
 use crate::contract::Ship;
 use crate::guid_text::CatalogGuid;
 use crate::loadout::ledger::ShipVehicleValues;
-use crate::paint_port::{PaintPort, VehicleFacts};
+use crate::paint_port::{RecordPaintInputs, VehicleFacts};
 use crate::playability_rules::Evidence;
-use crate::record_fields::{component, elements, structure, text};
 use crate::ship_base::ShipRead;
 use crate::{CatalogError, ExportAccountingError, Playability};
 
@@ -24,43 +23,7 @@ pub(crate) mod source_projection;
 mod source_row;
 pub use source_row::ShipSource;
 
-const PAINTS: &str = "Paints";
 pub(crate) const VEHICLE_COMPONENT: &str = "VehicleComponentParams";
-
-/// Returns the item ports of the Record tree `tree` that take paints: the `SItemPortDef` entries
-/// of its `SItemPortContainerComponentParams` with a type `Paints`.
-pub(crate) fn paint_ports(tree: &RecordTree<'_>) -> Vec<PaintPort> {
-    let container = component(tree, "SItemPortContainerComponentParams");
-    elements(container, "Ports")
-        .iter()
-        .filter_map(|port| match port {
-            Value::Struct(port) if takes_paints(port) => Some(PaintPort::new(
-                text(Some(port), "PortTags"),
-                text(Some(port), "RequiredPortTags"),
-            )),
-            _ => None,
-        })
-        .collect()
-}
-
-/// Returns the words of the ship Record's `AttachDef.Tags` in lower case.
-pub(crate) fn lowered_tags(tree: &RecordTree<'_>) -> Vec<String> {
-    let definition = structure(component(tree, "SAttachableComponentParams"), "AttachDef");
-    text(definition, "Tags")
-        .unwrap_or_default()
-        .split_whitespace()
-        .map(str::to_ascii_lowercase)
-        .collect()
-}
-
-pub(crate) fn takes_paints(port: &StructValue<'_>) -> bool {
-    elements(Some(port), "Types").iter().any(|kind| match kind {
-        Value::Struct(kind) => {
-            text(Some(kind), "Type").is_some_and(|name| name.eq_ignore_ascii_case(PAINTS))
-        }
-        _ => false,
-    })
-}
 
 /// Projects original Ship fields together with the existing base, playability and paint results.
 pub(crate) fn ship<'f>(
@@ -68,21 +31,23 @@ pub(crate) fn ship<'f>(
     source: ShipSourceRead<'_, 'f>,
     evidence: &Evidence,
     input: &OriginalCatalogInput<'_, '_>,
-    read: &ShipRead,
+    read: ShipRead,
     aggregates: crate::loadout::ledger::ShipAggregateValues,
+    record_paint: RecordPaintInputs,
 ) -> Result<(Ship<'f>, VehicleFacts, ShipBaseFacts), CatalogError> {
     let playability = source
         .playability_proof
         .decide(tree, source.vehicle, evidence, input)?;
     let base_facts = ShipBaseFacts::new(&source.header, aggregates.cargo);
+    let guid_origin = source.header.guid.origin().clone();
     let ship = Ship::from_read(source, aggregates.vehicle, playability)?;
     let guid = CatalogGuid(tree.guid());
     let facts = VehicleFacts {
         source_record_index: Some(tree.record_index()),
         ship: guid,
-        tags: lowered_tags(tree),
-        paint_ports: paint_ports(tree),
-        implementation: read.paint_ports.clone(),
+        guid_origin,
+        record: record_paint,
+        implementation: read.paint_ports,
     };
     Ok((ship, facts, base_facts))
 }

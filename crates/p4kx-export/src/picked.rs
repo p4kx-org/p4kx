@@ -127,11 +127,11 @@ impl<'f> Picked<'f> {
     /// could not be read: a ship is never left out without a trace.
     pub(crate) fn of_ship(
         read: Result<ShipRead, CatalogReadFailure<'f>>,
-        build: impl FnOnce(&ShipRead) -> Result<(Ship<'f>, VehicleFacts, ShipBaseFacts), CatalogError>,
+        build: impl FnOnce(ShipRead) -> Result<(Ship<'f>, VehicleFacts, ShipBaseFacts), CatalogError>,
     ) -> Result<Self, CatalogError> {
         Ok(match read {
             Ok(read) => {
-                let (ship, vehicle, facts) = build(&read)?;
+                let (ship, vehicle, facts) = build(read)?;
                 Self::Ship(Box::new(ship), vehicle, Box::new(facts))
             }
             Err(failure) => Self::Failed(failure),

@@ -1181,6 +1181,7 @@ no GUID occurs twice among the `guid` fields of the catalog:
 | `itemGuid` | The `guid` of the paint's entry in `items`; paints are ordered by it |
 | `shipGuids` | The `guid` of every ship of `ships` the paint fits, ordered by GUID; empty when it fits none |
 | `fieldOrigins["/itemGuid"]` | The Paint Record header that supplies the owner GUID, with the original encryption marker and Full-mode use references |
+| `fieldOrigins["/shipGuids/{i}"]` | The origin of the match at `shipGuids[i]`. It covers the selected Paint, physical Ship, first matching effective port and the Tag ancestry or Ship attachment tags consulted for the match. Markers mode carries the field markers, and Full mode includes use references. |
 
 A paint is selected like an item (the same record-path prefixes, the same development leftovers
 left out), whose `AttachDef.Type` is `Paints` ignoring case; LIVE holds 1,132 such Records, 1,064

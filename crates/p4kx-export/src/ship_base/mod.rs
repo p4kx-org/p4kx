@@ -43,9 +43,9 @@ pub use model::{
     VehicleKind,
 };
 pub use read::ShipReader;
-pub(crate) use read::VehicleKindPath;
 #[cfg(test)]
 pub(crate) use read::VehicleMeasurements;
+pub(crate) use read::{VehicleKindPath, VehicleReadParts};
 pub use write::ShipBaseError;
 
 /// The version of the ship base data format, raised for a breaking change.

@@ -271,10 +271,11 @@ also supplies the original ATLS availability and the admitted identities for
 the Store slug mapping. Pledges retain their reviewed snapshot identity.
 
 The Paint projector shares the canonical matcher across one fleet and tag
-survey. Its physical Ship indices align with the compatible GUID list. The
-field origin at `fieldOrigins["/itemGuid"]` carries the encryption marker of
-the physical Paint Record header. A missing original Paint selector or
-compatibility dependency blocks this slice.
+survey. `shipRecordIndices[i]`, `shipGuids[i]` and the marker at
+`fieldOrigins["/shipGuids/{i}"]` describe the same physical Ship match. The
+marker at `fieldOrigins["/itemGuid"]` comes from the Paint Record header.
+A missing original Paint selector or compatibility dependency blocks this
+slice.
 
 The selected Ship and Manufacturer references contribute to the shared public
 and protected text tables. English and German use canonical language paths,

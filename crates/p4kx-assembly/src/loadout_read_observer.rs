@@ -2,16 +2,47 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use std::ops::ControlFlow;
+use std::sync::Arc;
 
 use p4kx_dataforge::{Record, RecordTree};
 
-use super::LoadoutReadEvent;
+use super::{LoadoutReadEvent, Observation};
 use crate::{
     LoadoutClassSelection, LoadoutFileObservation, LoadoutPath, LoadoutPathObserver,
     LoadoutReferenceSelection, LoadoutRequest, LoadoutSelection, LoadoutXmlRecordSelector,
     RecordLoadoutEffect, VehicleImplementation, XmlLoadoutClassSite, XmlLoadoutPathSite,
     XmlPortReplacement,
 };
+
+struct VehiclePortAttributeCapture;
+
+impl LoadoutReadObserver for VehiclePortAttributeCapture {
+    fn observe(&self, _event: LoadoutReadEvent<'_, '_>) -> ControlFlow<()> {
+        ControlFlow::Continue(())
+    }
+
+    fn observes_vehicle_port_attributes(&self) -> bool {
+        true
+    }
+}
+
+impl Observation<'_> {
+    pub(crate) fn capture_vehicle_port_attributes() -> Self {
+        Self::new(Arc::new(VehiclePortAttributeCapture))
+    }
+
+    pub(crate) fn observes_vehicle_port_attributes(&self) -> bool {
+        self.observer.observes_vehicle_port_attributes()
+    }
+
+    pub(crate) fn observes_vehicle_paint_ports(&self) -> bool {
+        self.observer.observes_vehicle_paint_ports()
+    }
+
+    pub(crate) fn observes_vehicle_port_selection(&self) -> bool {
+        self.observes_vehicle_port_attributes() || self.observes_vehicle_paint_ports()
+    }
+}
 
 /// Observes actual resolver source operations, including concurrent prefetch reads.
 pub trait LoadoutReadObserver: Send + Sync {
@@ -70,6 +101,11 @@ pub trait LoadoutReadObserver: Send + Sync {
 
     /// Enables original attribute evidence for effective vehicle port restrictions.
     fn observes_vehicle_port_attributes(&self) -> bool {
+        false
+    }
+
+    /// Enables original type and tag evidence for vehicle Paint ports.
+    fn observes_vehicle_paint_ports(&self) -> bool {
         false
     }
 

@@ -120,7 +120,7 @@ impl<'o, 'a, 'f> Scan<'o, 'a, 'f> {
         let scan = Self {
             forge,
             original,
-            ships: ShipPool::new(entities, files),
+            ships: ShipPool::new(entities, files).with_vehicle_paint_ports(true),
             ammo: ammo::AmmoReads::new(projection, options.filter, options.cancel),
             options,
             projection,

@@ -64,7 +64,9 @@ mod vehicle_source_absence;
 mod vehicle_stage;
 
 pub(super) use attachment_values::AttachmentValues;
-pub(crate) use port_vehicle_sources::{VehiclePortRead, structure_binding};
+pub(crate) use port_vehicle_sources::{
+    PaintSurveyMode, PaintVehicleRead, VehiclePortRead, structure_binding,
+};
 pub(crate) use standalone_placement::LoadoutPlacementOrigins;
 pub(crate) use vehicle_result::{ShipAggregateValues, ShipVehicleValues};
 pub(crate) use vehicle_source_absence::{MissingVehicleSource, ShipVehicleField};
@@ -157,6 +159,7 @@ pub(crate) struct Capture<'f> {
     kind: crate::Kind,
     catalog_docking: bool,
     standalone_loadout: bool,
+    vehicle_paint_ports: bool,
     state: Mutex<State>,
     cancel: Option<CancelToken>,
 }
@@ -180,6 +183,11 @@ impl<'f> Capture<'f> {
 
     pub(crate) const fn with_standalone_loadout(mut self, enabled: bool) -> Self {
         self.standalone_loadout = enabled;
+        self
+    }
+
+    pub(crate) const fn with_vehicle_paint_ports(mut self, enabled: bool) -> Self {
+        self.vehicle_paint_ports = enabled;
         self
     }
 
@@ -234,6 +242,7 @@ impl<'f> Capture<'f> {
             kind,
             catalog_docking: false,
             standalone_loadout: false,
+            vehicle_paint_ports: false,
             state: Mutex::new(State::new(source)),
             cancel: cancel.cloned(),
         }

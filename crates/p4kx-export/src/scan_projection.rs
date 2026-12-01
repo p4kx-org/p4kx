@@ -363,6 +363,9 @@ impl<'f> SelectedProjection<'_, '_, '_, 'f> {
             let aggregates = projected
                 .aggregates
                 .ok_or(ExportAccountingError::UnobservedFailure)?;
+            let record_paint = projected
+                .record_paint
+                .ok_or(ExportAccountingError::UnobservedFailure)?;
             ship::ship(
                 tree,
                 projected.source,
@@ -370,6 +373,7 @@ impl<'f> SelectedProjection<'_, '_, '_, 'f> {
                 self.scan.original,
                 read,
                 aggregates,
+                record_paint,
             )
         })
     }

@@ -140,7 +140,7 @@ fn project(
 ) -> VehicleImplementation {
     let mut aggregate = modified.aggregate;
     let totals_observed = observation.is_some_and(Observation::observes_vehicle_totals);
-    let ports_observed = observation.is_some_and(Observation::observes_vehicle_port_attributes);
+    let ports_observed = observation.is_some_and(Observation::observes_vehicle_port_selection);
     let port_documents = if ports_observed {
         aggregate.as_ref().map(VehicleEvidenceCapture::checkpoint)
     } else {

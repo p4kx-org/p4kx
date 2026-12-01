@@ -4,6 +4,7 @@
 use p4kx_extraction::{FieldOrigin, SourceUses, SourceValue, SourceValueState, SourcedValue};
 
 use super::ItemPaintFacts;
+use super::paint_input;
 use crate::catalog_v3::authored_fields::locale_input::AuthoredLocaleInput;
 use crate::catalog_v3::catalog_item_components::item_definition::{
     ItemAttachmentPresentation, ItemDefinition, ItemDefinitionComponent,
@@ -58,8 +59,13 @@ impl<'read, 'source> SelectedItem<'read, 'source> {
         })
     }
 
-    pub(super) fn paint(&self) -> ItemPaintFacts<'source> {
-        ItemPaintFacts::selected(
+    pub(super) fn paint(
+        &self,
+        sources: &SourceUses,
+    ) -> Result<ItemPaintFacts<'source>, CatalogError> {
+        paint_input::selected_facts(
+            sources,
+            &self.definition.source().guid,
             self.selection.attachment_component_ordinal(),
             self.attachment,
         )

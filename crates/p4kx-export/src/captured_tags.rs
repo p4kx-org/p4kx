@@ -31,6 +31,9 @@ pub(crate) use datum::{ContextualTagPath, TagDatum};
 mod name;
 pub(crate) use name::TagNameSelector;
 
+#[path = "tag_paint_ancestry.rs"]
+mod paint_ancestry;
+
 /// The same immutable tree and original node receipts selected by the Tag build.
 #[derive(Clone)]
 pub(crate) struct CapturedTagTree {

@@ -9,6 +9,8 @@ use crate::{ValueOrigin, VehicleAttributeEvidence};
 
 use super::AttributeOrigins;
 
+pub(crate) const PAINT_PORT_ATTRIBUTES: [&str; 2] = ["portTags", "requiredTags"];
+
 pub(super) fn original_sites(
     node: Node<'_, '_>,
     scope: &Scope<'_, '_>,
@@ -16,7 +18,8 @@ pub(super) fn original_sites(
 ) -> AttributeOrigins {
     let mut origins = AttributeOrigins::default();
     let totals = scope.observes_vehicle_totals();
-    let selection = totals || scope.observes_vehicle_port_attributes();
+    let selection =
+        totals || scope.observes_vehicle_port_attributes() || scope.observes_vehicle_paint_ports();
     if selection {
         origins.set_element(scope.vehicle_element_site(node));
         retain(
@@ -77,7 +80,8 @@ fn retain_port_attributes(
     attributes: &[(String, String)],
     port: bool,
 ) {
-    if !scope.observes_vehicle_port_attributes() {
+    let all = scope.observes_vehicle_port_attributes();
+    if !all && !scope.observes_vehicle_paint_ports() {
         return;
     }
     let patch_donor = scope.is_vehicle_patch()
@@ -86,19 +90,33 @@ fn retain_port_attributes(
             .any(|(name, value)| name.eq_ignore_ascii_case("id") && !value.is_empty());
     let item_type = node.name().eq_ignore_ascii_case("Type");
     if item_type || patch_donor {
-        for name in [ITEM_TYPE_ATTRIBUTE, ITEM_SUBTYPES_ATTRIBUTE] {
+        let missing = absence_scope(item_type);
+        retain(
+            origins,
+            node,
+            scope,
+            attributes,
+            ITEM_TYPE_ATTRIBUTE,
+            missing,
+        );
+        if all {
             retain(
                 origins,
                 node,
                 scope,
                 attributes,
-                name,
-                absence_scope(item_type),
+                ITEM_SUBTYPES_ATTRIBUTE,
+                missing,
             );
         }
     }
     if port || patch_donor {
-        for name in PORT_OBSERVED_ATTRIBUTES {
+        let observed = if all {
+            PORT_OBSERVED_ATTRIBUTES.as_slice()
+        } else {
+            PAINT_PORT_ATTRIBUTES.as_slice()
+        };
+        for &name in observed {
             retain(origins, node, scope, attributes, name, absence_scope(port));
         }
     }

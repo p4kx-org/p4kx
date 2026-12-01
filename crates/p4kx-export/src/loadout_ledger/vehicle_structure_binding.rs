@@ -85,7 +85,7 @@ fn bind(
             let files = VehicleFiles {
                 state: &state,
                 entries: Some(entries),
-                call: state.port_vehicles.call(record_index),
+                call: state.port_vehicles.call(record_index).map(Into::into),
             };
             let directory_complete = files.observe_file_choices(Some(archive), &mut proof)?;
             let operands_complete = sourced_definition && configured && sourced_modification;
@@ -113,7 +113,7 @@ fn bind(
             let files = VehicleFiles {
                 state: &state,
                 entries: Some(entries),
-                call: call.as_ref(),
+                call: call.as_ref().map(Into::into),
             };
             files.observe_file_choices(Some(archive), &mut proof)?;
             if missing && call.is_some() && configured && sourced_definition {
@@ -200,10 +200,10 @@ impl VehicleFiles<'_> {
             return Ok(());
         };
         let mut applied = 0;
-        for selected in &call.files {
+        for selected in call.files {
             let committed = evidence
                 .applied_documents()
-                .any(|file| selected.matches(file, &call.caller));
+                .any(|file| selected.matches(file, call.caller));
             let role = if committed {
                 SourceUseRole::Conversion
             } else {

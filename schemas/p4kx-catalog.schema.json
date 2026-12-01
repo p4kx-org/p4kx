@@ -36379,6 +36379,12 @@
       "type": "object"
     },
     "PaintFieldOrigins": {
+      "description": "Immediate per-value origins addressed inside one complete unchanged output record.",
+      "patternProperties": {
+        "^(?:/(?:[^~]|~[01])*)?$": {
+          "$ref": "#/$defs/FieldOrigin"
+        }
+      },
       "properties": {
         "/itemGuid": {
           "$ref": "#/$defs/FieldOrigin"

@@ -14,8 +14,8 @@ use crate::catalog_queries::{
 };
 use crate::catalog_query_session::checkpoint;
 use crate::catalog_v3::tag_catalog;
-use crate::paint::ShipPaintMatches;
-use crate::paint::{PaintCandidate, PaintRequirements};
+use crate::paint::{PaintCandidate, PaintRequirements, ProjectedPaint};
+use crate::paint_port::VehicleFacts;
 use crate::texts::{TextSources, Texts};
 use crate::{CatalogError, Kind};
 
@@ -114,10 +114,11 @@ impl CatalogQuerySession<'_> {
 }
 
 impl ParsedCatalogQueries<'_> {
+    #[cfg(test)]
     pub(crate) fn with_paint_matches<T, E: From<CatalogError>>(
         &self,
         cancel: Option<&CancelToken>,
-        inspect: impl FnOnce(&ShipPaintMatches, &PaintTagIndex<'_>, bool) -> Result<T, E>,
+        inspect: impl FnOnce(&crate::paint::ShipPaintMatches, &PaintTagIndex<'_>, bool) -> Result<T, E>,
     ) -> Result<T, E> {
         self.project_fallible(cancel, |archive, entry, forge| {
             let origins = entry.records(archive)?;
@@ -127,14 +128,13 @@ impl ParsedCatalogQueries<'_> {
                 failures,
             } = tag_catalog::read_context(forge, &input, cancel)?;
             let index = PaintTagIndex::new(tags.tree());
-            let fleet = fleet::read(archive, &input, cancel, None)?;
-            let coverage = complete(&fleet.records)
-                && fleet.dependencies.is_complete()
-                && failures.is_empty()
-                && tags.paint_scope()?.source_set_complete()
-                && fleet.origins.iter().all(FieldOrigin::source_set_complete);
+            let fleet = read_observed_fleet(archive, &input, cancel)?;
+            let coverage =
+                fleet.complete && failures.is_empty() && tags.paint_scope()?.source_set_complete();
+            let matches = crate::paint::ShipPaintMatches::read(&fleet.vehicles)
+                .map_err(CatalogError::from)?;
             checkpoint(cancel)?;
-            inspect(&fleet.matches, &index, coverage)
+            inspect(&matches, &index, coverage)
         })
     }
     /// Reads the exact Paint scope through the already parsed original DataForge.
@@ -152,6 +152,27 @@ impl ParsedCatalogQueries<'_> {
             snapshot(archive, &input, selection, cancel)
         })
     }
+}
+
+/// Admitted positive port witnesses and completeness of the same fleet search.
+pub(crate) struct ObservedPaintFleet {
+    pub(crate) vehicles: Vec<VehicleFacts>,
+    pub(crate) complete: bool,
+}
+
+pub(crate) fn read_observed_fleet<'source>(
+    archive: &'source Archive,
+    input: &'source OriginalCatalogInput<'source, 'source>,
+    cancel: Option<&CancelToken>,
+) -> Result<ObservedPaintFleet, CatalogError> {
+    let fleet = fleet::read(archive, input, cancel, fleet::Mode::Observed)?;
+    let complete = complete(&fleet.records)
+        && fleet.dependencies.is_complete()
+        && fleet.origins.iter().all(FieldOrigin::source_set_complete);
+    Ok(ObservedPaintFleet {
+        vehicles: fleet.vehicles,
+        complete,
+    })
 }
 
 struct Fit {
@@ -233,17 +254,20 @@ fn project<'source>(
     let requirements = PaintRequirements::new(&owner.inputs.tags, &owner.inputs.required_tags);
     let index = PaintTagIndex::new(tags.tree());
     let fleet::Fleet {
-        matches,
+        links,
         records,
         dependencies,
         mut origins,
+        ..
     } = fleet::read(
         archive,
         input,
         cancel,
-        Some(fleet::Selection {
+        fleet::Mode::Selected(fleet::Selection {
             requirements: &requirements,
             index: &index,
+            paint: &owner.inputs.origin,
+            tags: &tags,
         }),
     )?;
     origins.push(owners::record_inventory(input)?);
@@ -260,12 +284,9 @@ fn project<'source>(
         &owner.inputs.tags,
         &owner.inputs.required_tags,
     )?;
-    let (row, ordered_ships) = candidate.project_accepted(matches.owners().collect(), cancel)?;
+    let ProjectedPaint { row, owners } = candidate.project_links(links, cancel)?;
     Ok(Fit {
-        ship_record_indices: ordered_ships
-            .into_iter()
-            .map(|ship| ship.record_index)
-            .collect(),
+        ship_record_indices: owners.into_iter().map(|ship| ship.record_index).collect(),
         row,
         origin,
         records,

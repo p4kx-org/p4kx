@@ -187,6 +187,10 @@ impl LoadoutReadObserver for Capture<'_> {
         self.input.is_some() && self.kind == crate::Kind::Loadouts
     }
 
+    fn observes_vehicle_paint_ports(&self) -> bool {
+        self.input.is_some() && self.kind == crate::Kind::Ships && self.vehicle_paint_ports
+    }
+
     fn observes_vehicle_totals(&self) -> bool {
         self.input.is_some() && self.kind == crate::Kind::Ships
     }

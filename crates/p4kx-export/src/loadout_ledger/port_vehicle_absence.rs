@@ -36,7 +36,7 @@ impl Capture<'_> {
         let files = VehicleFiles {
             entries: Some(EntryCapture::for_input(input)),
             state: &state,
-            call: Some(call),
+            call: Some(call.into()),
         };
         let mut proof = Contributions::default();
         let directory_complete = files.observe_file_choices(Some(archive), &mut proof)?;

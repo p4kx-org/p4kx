@@ -26,18 +26,6 @@ mod loadout_read_observer;
 
 pub use loadout_read_observer::LoadoutReadObserver;
 
-struct VehiclePortAttributeCapture;
-
-impl LoadoutReadObserver for VehiclePortAttributeCapture {
-    fn observe(&self, _event: LoadoutReadEvent<'_, '_>) -> ControlFlow<()> {
-        ControlFlow::Continue(())
-    }
-
-    fn observes_vehicle_port_attributes(&self) -> bool {
-        true
-    }
-}
-
 pub(crate) struct Observation<'f> {
     observer: Arc<dyn LoadoutReadObserver + 'f>,
     stopped: AtomicBool,
@@ -49,10 +37,6 @@ impl<'f> Observation<'f> {
             observer,
             stopped: AtomicBool::new(false),
         }
-    }
-
-    pub(crate) fn capture_vehicle_port_attributes() -> Self {
-        Self::new(Arc::new(VehiclePortAttributeCapture))
     }
 
     pub(crate) fn observes_record_loadout_effects(&self) -> bool {
@@ -114,10 +98,6 @@ impl<'f> Observation<'f> {
 
     pub(crate) fn observes_vehicle_visibility(&self) -> bool {
         self.observer.observes_vehicle_visibility()
-    }
-
-    pub(crate) fn observes_vehicle_port_attributes(&self) -> bool {
-        self.observer.observes_vehicle_port_attributes()
     }
 
     pub(crate) fn observes_vehicle_totals(&self) -> bool {

@@ -12,6 +12,9 @@ mod absence;
 #[path = "port_vehicle_attribute_markers.rs"]
 mod attribute_markers;
 
+#[path = "vehicle_paint_receipts.rs"]
+mod paint;
+pub(crate) use paint::{PaintSurveyMode, PaintVehicleRead};
 #[path = "vehicle_port_prefix.rs"]
 mod prefix;
 #[path = "vehicle_structure_binding.rs"]
@@ -25,7 +28,7 @@ use super::vehicle_source_absence;
 use super::vehicle_stage::Contributions;
 use super::{Capture, State};
 use crate::catalog_read::original::{
-    AuthoredEntryPath, EntryCapture, OriginalDatum, VehicleFileSelection,
+    AuthoredEntryPath, EntryCapture, OriginalDatum, VehicleCaller, VehicleFileSelection,
 };
 use crate::contract_loadout::{PortSubTypes, PortType};
 use crate::{CatalogError, ExportAccountingError};
@@ -33,7 +36,24 @@ use crate::{CatalogError, ExportAccountingError};
 struct VehicleFiles<'scope> {
     state: &'scope State,
     entries: Option<EntryCapture<'scope>>,
-    call: Option<&'scope PortVehicleCall>,
+    call: Option<FileCall<'scope>>,
+}
+
+#[derive(Clone, Copy)]
+struct FileCall<'scope> {
+    caller: &'scope VehicleCaller,
+    modification_observed: bool,
+    files: &'scope [VehicleFileSelection],
+}
+
+impl<'scope> From<&'scope PortVehicleCall> for FileCall<'scope> {
+    fn from(call: &'scope PortVehicleCall) -> Self {
+        Self {
+            caller: &call.caller,
+            modification_observed: call.modification_observed,
+            files: &call.files,
+        }
+    }
 }
 
 pub(super) struct VehiclePortSources<'scope> {
@@ -55,7 +75,8 @@ impl<'scope> VehiclePortSources<'scope> {
             state,
             call: read
                 .record_index()
-                .and_then(|index| state.port_vehicles.call(index)),
+                .and_then(|index| state.port_vehicles.call(index))
+                .map(FileCall::from),
         };
         let sources = &capture.name_sources;
         let shared = read.proof(&files, selected, name, sources)?;
@@ -208,98 +229,16 @@ impl Capture<'_> {
         let files = VehicleFiles {
             entries: Some(EntryCapture::for_input(input)),
             state: &state,
-            call: call.as_ref(),
+            call: call.as_ref().map(FileCall::from),
         };
         let mut proof = Contributions::default();
         files.select_files(Some(archive), &mut proof)?;
         drop(state);
         Ok(proof.origin(&self.name_sources))
     }
-
-    /// Binds the scoped vehicle files, effective XML selectors and paint attributes.
-    pub(crate) fn paint_vehicle_survey(
-        &self,
-        record_index: u32,
-        vehicle: &VehicleImplementation,
-        archive: &Archive,
-    ) -> Result<FieldOrigin, CatalogError> {
-        let state = self.lock()?;
-        let files = VehicleFiles {
-            entries: self.input.map(EntryCapture::for_input),
-            state: &state,
-            call: state.port_vehicles.call(record_index),
-        };
-        let mut proof = Contributions::default();
-        let directory_complete = files.select_files(Some(archive), &mut proof)?;
-        let explicit_patch_absent = files
-            .missing_explicit_patch_path(vehicle, directory_complete)
-            .is_some();
-        files.paint_contents(&mut proof)?;
-        for selection in vehicle.item_ports_with_selection() {
-            let port = selection.port();
-            if !port
-                .types()
-                .iter()
-                .any(|kind| crate::paint::is_paint_type(kind))
-            {
-                continue;
-            }
-            let Some(item_type) = port
-                .item_types()
-                .iter()
-                .find(|kind| crate::paint::is_paint_type(kind.item_type()))
-            else {
-                proof.incomplete();
-                continue;
-            };
-            if !(selection.is_complete()
-                || explicit_patch_absent && selection.missing_explicit_patch_is_only_gap())
-            {
-                proof.incomplete();
-            }
-            for site in selection.selectors().chain(item_type.selection_sites()) {
-                files.retain(site, SourceUseRole::Selector, &mut proof)?;
-            }
-            let (item_type, type_origin) = item_type.item_type_source();
-            for (value, evidence) in [
-                (Some(item_type), type_origin),
-                selection.port().port_tags_source(),
-                selection.port().required_tags_source(),
-            ] {
-                let Some(evidence) = evidence else {
-                    if value.is_some() {
-                        proof.incomplete();
-                    }
-                    continue;
-                };
-                files.retain(evidence.original(), SourceUseRole::Conversion, &mut proof)?;
-                for site in evidence.selectors() {
-                    files.retain(site, SourceUseRole::Selector, &mut proof)?;
-                }
-            }
-        }
-        drop(state);
-        Ok(proof.origin(&self.name_sources))
-    }
 }
 
 impl VehicleFiles<'_> {
-    fn paint_contents(&self, proof: &mut Contributions) -> Result<(), CatalogError> {
-        let (Some(entries), Some(call)) = (&self.entries, self.call) else {
-            proof.incomplete();
-            return Ok(());
-        };
-        if call.files.is_empty() {
-            proof.incomplete();
-        }
-        for selection in &call.files {
-            if let Some(payload) = selection.projected_payload(entries, SourceUseRole::Selector)? {
-                proof.add(payload);
-            }
-        }
-        Ok(())
-    }
-
     fn missing_explicit_patch_path(
         &self,
         vehicle: &VehicleImplementation,
@@ -309,7 +248,7 @@ impl VehicleFiles<'_> {
         let attempt = vehicle_source_absence::explicit_patch(vehicle)?;
         call.files
             .iter()
-            .find(|file| file.matches(attempt, &call.caller))?
+            .find(|file| file.matches(attempt, call.caller))?
             .missing_archive_path(LoadoutDocumentKind::VehiclePatch)
     }
 
@@ -344,7 +283,7 @@ impl VehicleFiles<'_> {
         };
         let directory_complete =
             directory.is_some() && crate::export_archive_health::inventory(archive).is_none();
-        for file in &call.files {
+        for file in call.files {
             proof.add(file.attempt(entries, directory.as_ref(), directory_complete)?);
         }
         Ok(directory_complete)
@@ -390,7 +329,7 @@ impl VehicleFiles<'_> {
             && !call
                 .files
                 .iter()
-                .any(|file| file.matches(site.file(), &call.caller))
+                .any(|file| file.matches(site.file(), call.caller))
         {
             return Err(ExportAccountingError::UnobservedFailure.into());
         }
