@@ -8,7 +8,9 @@ use p4kx_export::catalog_queries::equipment::paints::{
     PaintCompatibilitySnapshot, PaintCompatibilityStatus, PaintSelection,
 };
 use p4kx_export::{CatalogOptions, build_catalog};
-use p4kx_extraction::{Archive, DataForge, DataForgeEntry, Guid, InputScope, SourceUseRole, Step};
+use p4kx_extraction::{
+    Archive, DataForge, DataForgeEntry, FieldPath, Guid, InputScope, SourceUseRole, Step,
+};
 use p4kx_testkit::{
     ArchiveBuilder, DataForgeBuilder, TestEntity, TestEntry, TestPort, entity_schema,
 };
@@ -58,6 +60,14 @@ pub(super) fn read() -> TestResult<Route> {
     );
     let source = DataForgeEntry::read(&archive)?;
     verify_inputs(&snapshot, &source.open()?)?;
+    let link = row
+        .ship_guid_origins()
+        .get(&FieldPath::parse("/shipGuids/0")?)
+        .ok_or("the sole compatible Ship has typed original evidence")?;
+    assert!(
+        link.source_set_complete() && !link.source_uses_refs().is_empty(),
+        "the typed matching Ship origin has a complete physical source set",
+    );
 
     let normal = build_catalog(
         &archive,

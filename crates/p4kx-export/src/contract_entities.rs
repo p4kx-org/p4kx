@@ -57,6 +57,12 @@ impl Paint {
         &self.field_origins.item_guid
     }
 
+    /// Borrows the compatible Ship origins addressed by `/shipGuids/{index}`.
+    #[must_use]
+    pub const fn ship_guid_origins(&self) -> &FieldOrigins {
+        &self.field_origins.ship_guids
+    }
+
     /// Returns compatible Ship GUIDs in canonical order.
     pub fn ship_guids(&self) -> impl ExactSizeIterator<Item = p4kx_extraction::Guid> + '_ {
         self.ship_guids.iter().copied().map(CatalogGuid::get)

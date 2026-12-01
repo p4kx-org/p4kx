@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::collections::BTreeMap;
 use std::env;
 use std::io::stdout;
 
-use p4kx_extraction::{Archive, ArchiveWatch, Checksum, Language, ProvenanceMode};
+use p4kx_extraction::{Archive, ArchiveWatch, Checksum, FieldOrigin, Language, ProvenanceMode};
 use p4kx_testkit::{real_archive_key, real_archive_path};
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
@@ -31,6 +32,42 @@ struct ExactPaintRow {
     ship_guids: Vec<String>,
     item_record_index: u32,
     ship_record_indices: Vec<u32>,
+    #[serde(skip_serializing)]
+    field_origins: BTreeMap<String, PaintMarker>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PaintMarker {
+    contains_encrypted_source: bool,
+}
+
+fn sdk_marker(origin: &FieldOrigin) -> TestResult<PaintMarker> {
+    if !origin.source_set_complete() || !origin.source_uses_refs().is_empty() {
+        return Err("the exact SDK Paint GUID needs complete MarkersOnly evidence".into());
+    }
+    let contains_encrypted_source = origin
+        .contains_encrypted_source()
+        .ok_or("the exact SDK Paint GUID needs a known encryption marker")?;
+    Ok(PaintMarker {
+        contains_encrypted_source,
+    })
+}
+
+impl ExactPaintRow {
+    fn check_markers(&self) -> TestResult {
+        if self.field_origins.len() != self.ship_guids.len() + 1
+            || !self.field_origins.contains_key("/itemGuid")
+            || (0..self.ship_guids.len()).any(|index| {
+                !self
+                    .field_origins
+                    .contains_key(&format!("/shipGuids/{index}"))
+            })
+        {
+            return Err("the exact Paint requires one addressed marker per GUID field".into());
+        }
+        Ok(())
+    }
 }
 
 #[test]
@@ -83,6 +120,7 @@ fn verify(lane: &str, read: fn(&Archive) -> TestResult<ExactPaintRow>) -> TestRe
             "the Paint or compatible physical Ship census differs from the retained Catalog".into(),
         );
     }
+    row.check_markers()?;
     let digest = Checksum::Sha256(Sha256::digest(serde_json::to_vec(&row)?).into()).hex();
     if !digest.eq_ignore_ascii_case(&expected) {
         return Err(
@@ -109,18 +147,22 @@ fn read_sdk_paint(archive: &Archive) -> TestResult<ExactPaintRow> {
         return Err("the SDK must identify the exact Paint and complete fleet scope".into());
     }
     let paint = observed.row.ok_or("the SDK omitted the exact Paint row")?;
-    let origin = paint.item_guid_origin();
-    if !origin.source_set_complete()
-        || origin.contains_encrypted_source().is_none()
-        || !origin.source_uses_refs().is_empty()
-    {
-        return Err("the exact Paint GUID must retain its original MarkersOnly evidence".into());
+    let item_guid = paint.item_guid().to_string();
+    let ship_guids = paint.ship_guids().map(|guid| guid.to_string()).collect();
+    let mut field_origins = BTreeMap::new();
+    field_origins.insert(
+        "/itemGuid".to_owned(),
+        sdk_marker(paint.item_guid_origin())?,
+    );
+    for (path, origin) in paint.ship_guid_origins().iter() {
+        field_origins.insert(path.as_str().to_owned(), sdk_marker(origin)?);
     }
     Ok(ExactPaintRow {
-        item_guid: paint.item_guid().to_string(),
-        ship_guids: paint.ship_guids().map(|guid| guid.to_string()).collect(),
+        item_guid,
+        ship_guids,
         item_record_index: PAINT_RECORD,
         ship_record_indices: observed.ship_record_indices,
+        field_origins,
     })
 }
 
@@ -158,4 +200,48 @@ fn read_reduced_paint(archive: &Archive) -> TestResult<ExactPaintRow> {
         return Err("the reduced stage returned duplicate physical Paint rows".into());
     }
     Ok(exact)
+}
+
+#[test]
+fn installed_paint_digest_excludes_only_checked_field_origins() -> TestResult {
+    let marker = serde_json::json!({"containsEncryptedSource": false});
+    let wire = serde_json::json!({
+        "itemGuid": "paint",
+        "shipGuids": ["ship"],
+        "itemRecordIndex": 10,
+        "shipRecordIndices": [20],
+        "fieldOrigins": {"/itemGuid": &marker, "/shipGuids/0": &marker},
+    });
+    let row: ExactPaintRow = serde_json::from_value(wire.clone())?;
+    row.check_markers()?;
+    assert!(
+        !row.field_origins["/shipGuids/0"].contains_encrypted_source,
+        "the reduced wire retains the unencrypted link marker",
+    );
+    let mut full = wire.clone();
+    full["fieldOrigins"]["/itemGuid"]["sourceUsesRefs"] = serde_json::json!([]);
+    assert!(
+        serde_json::from_value::<ExactPaintRow>(full).is_err(),
+        "the marker-only reader must reject Full source details",
+    );
+    assert_eq!(
+        serde_json::to_string(&row)?,
+        r#"{"itemGuid":"paint","shipGuids":["ship"],"itemRecordIndex":10,"shipRecordIndices":[20]}"#,
+        "the historical digest input keeps its original field order and shape",
+    );
+    let mut displaced = wire;
+    let origins = displaced
+        .get_mut("fieldOrigins")
+        .and_then(serde_json::Value::as_object_mut)
+        .ok_or("the fixture needs a field origin map")?;
+    origins
+        .remove("/shipGuids/0")
+        .ok_or("the fixture needs its first link")?;
+    origins.insert("/shipGuids/1".to_owned(), marker);
+    let displaced: ExactPaintRow = serde_json::from_value(displaced)?;
+    assert!(
+        displaced.check_markers().is_err(),
+        "a marker for the wrong Ship position does not attest the first link",
+    );
+    Ok(())
 }

@@ -2782,9 +2782,13 @@ admission. Lifetime peaks were 1,114,587,136 private bytes and 1,048,162,304
 working-set bytes.
 
 The retained Full Catalog comparison on the same Build reached 2,024,624,128
-private bytes during its visit and stopped at the exclusive 2,000,000,000-byte
-ceiling. The typed census establishes the SDK visitor's resource use. Complete
-PTU row and origin equality requires the terminal retained Catalog comparison.
+private bytes and stopped at the exclusive 2,000,000,000-byte ceiling. A repeat
+with more detailed phase markers reached 2,026,184,704 private bytes after
+356.817 s. It stopped after materializing the JSON value of physical Record
+119601 and before completing that row's ordered JSON fingerprint. The row had
+750 top-level ports and 25,644 scoped source uses. The separately completed
+typed census establishes the SDK visitor's resource use. Complete PTU row
+and origin equality requires a terminal retained Catalog comparison.
 
 ## Direct ammunition definitions
 
@@ -3346,9 +3350,10 @@ physical Ship positions in `ship_record_indices`, and the referenced source
 inventory. The `i`th index identifies the original Ship Record for
 `row.ship_guids[i]`, including when distinct Records share the same GUID.
 `row.item_guid_origin()` describes the Paint's physical Record header. The
-serialized row carries that origin at `fieldOrigins["/itemGuid"]` and each
-compatibility origin at `fieldOrigins["/shipGuids/{i}"]`. The compatibility
-origin follows the selected Paint, Ship and effective port, including the
+serialized row carries that origin at `fieldOrigins["/itemGuid"]`.
+`row.ship_guid_origins()` exposes the typed compatibility origins addressed by
+`/shipGuids/{i}` in Rust and under `fieldOrigins` in JSON. Each origin follows
+the selected Paint, Ship and effective port, including the
 Tag Records and Ship attachment tags consulted for that match. Markers mode
 carries the field markers. Full mode includes the source-use references.
 

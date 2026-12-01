@@ -6,14 +6,19 @@ use p4kx_export::catalog_queries::equipment::paints::{
 };
 use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession, ProvenanceMode};
 use p4kx_extraction::{
-    DataForge, DataForgeEntry, DataForgeOrigin, FieldOrigin, Guid, InputScope, PhysicalSourceKind,
-    SourceInventory,
+    Archive, DataForge, DataForgeEntry, DataForgeOrigin, FieldOrigin, FieldOriginsSeed, FieldPath,
+    Guid, InputScope, OriginReaderLimits, PhysicalSourceKind, SourceInventory,
 };
 use p4kx_extraction::{SourceLocation, SourceUseRole, Step};
+use serde::de::DeserializeSeed as _;
+use serde_json::Value;
 
 use super::{equipment_input, report_scoped_rows};
 use crate::real_archive_catalog_table_parity::{TestResult, wire_row};
 use crate::real_archive_paints::{CNOU_MUSTANG_OMEGA, PAINT_MUSTANG_OMEGA};
+
+#[path = "real_archive_paint_link_xml.rs"]
+mod link_xml;
 
 #[path = "../fixtures/owned_value_location.rs"]
 mod owned_value_location;
@@ -54,7 +59,9 @@ fn installed_paint_compatibility_keeps_original_record_evidence() -> TestResult 
         {
             return Err("the exact Paint must fit only the nominated original Ship".into());
         }
-        report_scoped_rows("Paint compatibility", "installed-source", &[wire_row(row)?])
+        let wire = wire_row(row)?;
+        check_omega_link(archive, &snapshot, &original, &wire)?;
+        report_scoped_rows("Paint compatibility", "installed-source", &[wire])
     })
 }
 
@@ -180,4 +187,54 @@ fn check_coordinate(
         return Err("the exact coordinate names a different Archive Entry".into());
     }
     Ok(())
+}
+
+fn check_omega_link(
+    archive: &Archive,
+    snapshot: &PaintCompatibilitySnapshot,
+    original: &OriginalPaintWitness,
+    wire: &Value,
+) -> TestResult {
+    let uses = &snapshot.source_inventory;
+    let origins = FieldOriginsSeed::new(OriginReaderLimits {
+        fields: 2,
+        metadata_bytes: 256 * 1_024,
+        path_bytes: 32,
+        field_uses: 4_096,
+        reference_bytes: 256,
+    })
+    .deserialize(
+        wire.get("fieldOrigins")
+            .ok_or("the exact Paint origin map is missing")?,
+    )?;
+    let row = snapshot
+        .row
+        .as_ref()
+        .ok_or("the exact Omega Paint row is missing")?;
+    if origins.iter().count() != 2
+        || origins.get(&FieldPath::parse("/itemGuid")?) != Some(row.item_guid_origin())
+    {
+        return Err("the exact Omega Paint needs its item and one ordered link origin".into());
+    }
+    let path = FieldPath::parse("/shipGuids/0")?;
+    let link = row
+        .ship_guid_origins()
+        .get(&path)
+        .ok_or("the sole Omega Ship link has no addressed origin")?;
+    if origins.get(&path) != Some(link) {
+        return Err("the serialized Omega link differs from its typed evidence".into());
+    }
+    if !link.source_set_complete()
+        || link.contains_encrypted_source().is_none()
+        || link.source_uses_refs().is_empty()
+    {
+        return Err("the exact Omega Ship link needs complete physical evidence".into());
+    }
+    for (coordinate, role) in [
+        (&original.paint_tags, SourceUseRole::Payload),
+        (&original.ship_vehicle, SourceUseRole::Selector),
+    ] {
+        check_coordinate(uses, link, original.archive_entry, coordinate, role)?;
+    }
+    link_xml::check_omega_xml(archive, uses, link)
 }
