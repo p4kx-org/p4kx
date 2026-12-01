@@ -73,6 +73,7 @@ pub(crate) fn loadouts<'f>(
     let evidence = resolution::ResolverEvidence {
         record_reader: None,
         issue_reporting: issue_reporting::LoadoutIssueReporting::Strict,
+        retention: resolution::LoadoutRetention::Projection,
         seed: sources.ledger,
         alignment: &mut alignment,
         use_compaction: if input.origins().uses.provenance_mode() == ProvenanceMode::Full {

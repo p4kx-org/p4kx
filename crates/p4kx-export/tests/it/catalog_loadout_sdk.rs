@@ -7,7 +7,7 @@ use p4kx_export::catalog_queries::{
 };
 use p4kx_export::{CatalogError, build_catalog};
 use p4kx_extraction::{Archive, CancelToken, DataForgeEntry, Guid};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::commodity_v3_fixture::TestResult;
 use crate::health_origin_assertions as origin;
@@ -28,6 +28,19 @@ fn port_fields_keep_the_same_values_and_immediate_markers_in_both_profiles() -> 
     let markers: Value =
         serde_json::from_slice(build_catalog(&archive, &loadouts_support::options(None))?.json())?;
     let marker_catalog = origin::at(&markers, "/catalog")?;
+    let snapshot =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?
+            .read_loadouts(CatalogRecordSelection::All, None)?;
+    assert_eq!(
+        serde_json::to_value(&snapshot.rows)?,
+        marker_catalog["loadouts"],
+        "materializing every owner preserves the canonical marker-only wire rows"
+    );
+    assert_eq!(
+        snapshot.source_inventory.use_count(),
+        0,
+        "marker-only output stores no Full uses"
+    );
     let full_ship = loadouts_support::loadout(&full, ALPHA)?;
     let marker_ship = loadouts_support::loadout(marker_catalog, ALPHA)?;
     let full_turret = loadouts_support::port(&full_ship["ports"], "hardpoint_turret")?;
@@ -99,11 +112,15 @@ fn direct_loadouts_match_the_producer_and_preserve_nested_occurrences() -> TestR
     )?;
     let snapshot = full_proof::open(&archive, full_proof::NO_LANGUAGES, None)?
         .read_loadouts(CatalogRecordSelection::All, None)?;
+    let wire_rows = serde_json::to_value(&snapshot.rows)?;
     assert_eq!(
-        serde_json::to_value(&snapshot.rows)?,
-        catalog["loadouts"],
+        wire_rows, catalog["loadouts"],
         "the selected SDK and Catalog render the same canonical loadout rows",
     );
+    origin::closure(&json!({
+        "loadouts": wire_rows,
+        "provenance": snapshot.source_inventory,
+    }))?;
     let alpha = snapshot
         .rows
         .iter()
@@ -163,6 +180,13 @@ fn selected_loadouts_preserve_sparse_and_empty_coverage() -> TestResult {
     }
     let stop = CancelToken::new();
     stop.cancel();
+    assert!(
+        matches!(
+            parsed.read_loadouts(CatalogRecordSelection::All, Some(&stop)),
+            Err(CatalogError::Cancelled)
+        ),
+        "the All-owner materializer observes cancellation"
+    );
     assert!(matches!(
         parsed.read_loadouts(CatalogRecordSelection::RecordIndex(first), Some(&stop)),
         Err(CatalogError::Cancelled)

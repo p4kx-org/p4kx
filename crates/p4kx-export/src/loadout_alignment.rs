@@ -65,7 +65,7 @@ struct AttachedItem {
     identity: AttachmentIdentity,
     definition: AttachmentDefinitionLink,
     #[serde(skip)]
-    proof: AttachmentProof,
+    proof: Option<AttachmentProof>,
 }
 
 /// The exact attached Record selected by the resolved Loadout.
@@ -124,13 +124,18 @@ impl LoadoutAlignment {
     pub(crate) fn attachment_proof(&self) -> Option<&AttachmentProof> {
         self.attached_item
             .as_ref()
-            .map(|attachment| &attachment.proof)
+            .and_then(|attachment| attachment.proof.as_ref())
+    }
+
+    pub(crate) fn release_projection_proof(&mut self) {
+        if let Some(attachment) = &mut self.attached_item {
+            attachment.proof = None;
+        }
     }
 
     pub(crate) fn placement_attachment(&self) -> Option<(&AttachmentIdentity, &AttachmentProof)> {
-        self.attached_item
-            .as_ref()
-            .map(|attachment| (&attachment.identity, &attachment.proof))
+        let attachment = self.attached_item.as_ref()?;
+        Some((&attachment.identity, attachment.proof.as_ref()?))
     }
 
     /// Borrows the sourced identity of the actually attached Entity.
@@ -157,7 +162,7 @@ impl LoadoutAlignment {
                 capture.attachment_identity(child.guid(), record, child.attachment_target())?;
             Some(AttachedItem {
                 identity,
-                proof,
+                proof: Some(proof),
                 definition: index.attachment(record, child.attachable_component_ordinal())?,
             })
         } else {

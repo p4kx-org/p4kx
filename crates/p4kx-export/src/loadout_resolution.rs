@@ -12,7 +12,7 @@ use super::ledger::Capture;
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_rows::spool::checkpoint;
 use crate::catalog_v3::catalog_item_alignment::ItemAlignmentRows;
-use crate::contract_loadout::{EntityKind, Loadout};
+use crate::contract_loadout::{EntityKind, Loadout, LoadoutPort};
 use crate::export_ledger::ExportLedger;
 use crate::guid_text::{self, CatalogGuid};
 use crate::loadout_port::PortReader;
@@ -33,7 +33,7 @@ pub(crate) fn read_rows<'source>(
     sources: ResolverEvidence<'_>,
     input: &OriginalCatalogInput<'_, 'source>,
     cancel: Option<&CancelToken>,
-    accept: impl FnMut(Loadout) -> Result<(), CatalogError>,
+    mut accept: impl FnMut(Loadout) -> Result<(), CatalogError>,
 ) -> Result<ResolvedRows<'source>, CatalogError> {
     if cancel.is_some_and(CancelToken::is_cancelled) {
         return Err(CatalogError::Cancelled);
@@ -44,6 +44,7 @@ pub(crate) fn read_rows<'source>(
         record_reader,
         use_compaction,
         issue_reporting,
+        retention,
     } = sources;
     let capture = Arc::new(
         Capture::for_input(input, seed, cancel, Kind::Loadouts)
@@ -56,13 +57,22 @@ pub(crate) fn read_rows<'source>(
     if let Some(reader) = record_reader {
         resolver = resolver.with_record_cache(reader);
     }
+    let owned_fleet = matches!(retention, LoadoutRetention::OwnedFleet);
+    if owned_fleet {
+        resolver = resolver.retiring_single_use_fleet_vehicles();
+    }
     let mut reader =
         PortReader::with_alignment(alignment, files.archive(), entities, issue_reporting);
     let failures = resolve_ordered(
         wanted,
         cancel,
         |want| read_with(&mut resolver, &mut reader, entities.forge(), want, &capture),
-        accept,
+        |mut row| {
+            if owned_fleet {
+                release_projection_proofs(&mut row.ports);
+            }
+            accept(row)
+        },
         |completed| use_compaction.after_owner(completed, &input.origins().uses, cancel),
     );
     drop(resolver);
@@ -94,6 +104,21 @@ pub(crate) struct ResolverEvidence<'scope> {
     pub(crate) record_reader: Option<&'scope dyn LoadoutRecordReader>,
     pub(crate) use_compaction: UseCompaction,
     pub(crate) issue_reporting: LoadoutIssueReporting,
+    pub(crate) retention: LoadoutRetention,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum LoadoutRetention {
+    Projection,
+    OwnedFleet,
+}
+
+fn release_projection_proofs(ports: &mut [LoadoutPort]) {
+    for port in ports {
+        port.name_proof = None;
+        port.source_constraints.release_projection_proof();
+        release_projection_proofs(&mut port.ports);
+    }
 }
 
 #[derive(Clone, Copy)]

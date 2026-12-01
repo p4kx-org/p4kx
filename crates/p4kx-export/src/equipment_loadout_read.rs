@@ -20,7 +20,7 @@ use crate::export_ledger::ExportLedger;
 use crate::loadout::Wanted;
 use crate::loadout::alignment::direct::DirectAlignment;
 use crate::loadout::issue_reporting::LoadoutIssueReporting;
-use crate::loadout::resolution::{self, ResolverEvidence, UseCompaction};
+use crate::loadout::resolution::{self, LoadoutRetention, ResolverEvidence, UseCompaction};
 use crate::texts::{TextSources, Texts};
 use crate::{CatalogError, Kind};
 
@@ -41,6 +41,7 @@ pub(super) struct ResolverInputs<'source> {
     entities: Arc<Entities<'source>>,
     records: Option<LoadoutRecordCache<'source>>,
     alignment_options: Option<AlignmentOptions<'source>>,
+    retention: LoadoutRetention,
 }
 
 impl<'source> ResolverInputs<'source> {
@@ -50,6 +51,7 @@ impl<'source> ResolverInputs<'source> {
             entities: Arc::new(Entities::new(forge)),
             records: None,
             alignment_options: None,
+            retention: LoadoutRetention::Projection,
         }
     }
 
@@ -128,12 +130,17 @@ impl Query<'_> {
         self,
         selection: CatalogRecordSelection,
     ) -> Result<LoadoutSnapshot, CatalogError> {
+        let retention = match selection {
+            CatalogRecordSelection::All => LoadoutRetention::OwnedFleet,
+            _ => LoadoutRetention::Projection,
+        };
         let scope::Scope {
             wanted,
             mut coverage,
         } = scope::read(self.forge, selection, self.cancel)?;
         let origins = self.entry.records(self.archive)?;
-        let (rows, dependencies) = self.resolve(&origins, wanted, &mut coverage)?;
+        let (rows, dependencies) =
+            self.resolve_with_retention(&origins, wanted, &mut coverage, retention)?;
         scope::finish_coverage(&mut coverage);
         let source_inventory = origins.uses.finish_with(|| checkpoint(self.cancel))?;
         checkpoint(self.cancel)?;
@@ -164,6 +171,16 @@ impl Query<'_> {
         wanted: Vec<Wanted>,
         coverage: &mut CatalogRecordCoverage,
     ) -> Result<(Vec<Loadout>, LoadoutDependencyCoverage), CatalogError> {
+        self.resolve_with_retention(origins, wanted, coverage, LoadoutRetention::Projection)
+    }
+
+    fn resolve_with_retention(
+        &self,
+        origins: &CatalogOrigins,
+        wanted: Vec<Wanted>,
+        coverage: &mut CatalogRecordCoverage,
+        retention: LoadoutRetention,
+    ) -> Result<(Vec<Loadout>, LoadoutDependencyCoverage), CatalogError> {
         checkpoint(self.cancel)?;
         let input = OriginalCatalogInput::new(self.forge, origins);
         let locale = TextSources::read_languages(self.archive, &[])?;
@@ -171,7 +188,7 @@ impl Query<'_> {
         let registry = CatalogTextRegistry::default();
         let projection = CatalogProjection::new(&texts, &input, &registry).for_kind(Kind::Loadouts);
         let mut alignment = DirectAlignment::new(&projection, self.cancel);
-        self.resolve_rows(&input, wanted, coverage, &mut alignment)
+        self.resolve_rows_with_retention(&input, wanted, coverage, &mut alignment, retention)
     }
 
     pub(in crate::build::catalog_queries::equipment) fn resolve_rows(
@@ -180,6 +197,23 @@ impl Query<'_> {
         wanted: Vec<Wanted>,
         coverage: &mut CatalogRecordCoverage,
         alignment: &mut DirectAlignment<'_>,
+    ) -> Result<(Vec<Loadout>, LoadoutDependencyCoverage), CatalogError> {
+        self.resolve_rows_with_retention(
+            input,
+            wanted,
+            coverage,
+            alignment,
+            LoadoutRetention::Projection,
+        )
+    }
+
+    fn resolve_rows_with_retention(
+        &self,
+        input: &OriginalCatalogInput<'_, '_>,
+        wanted: Vec<Wanted>,
+        coverage: &mut CatalogRecordCoverage,
+        alignment: &mut DirectAlignment<'_>,
+        retention: LoadoutRetention,
     ) -> Result<(Vec<Loadout>, LoadoutDependencyCoverage), CatalogError> {
         if wanted.is_empty() {
             let mut resolver = EquipmentDependencyCoverage::default();
@@ -192,7 +226,8 @@ impl Query<'_> {
                 },
             ));
         }
-        let inputs = ResolverInputs::new(self.archive, self.forge);
+        let mut inputs = ResolverInputs::new(self.archive, self.forge);
+        inputs.retention = retention;
         let mut rows = Vec::new();
         let dependencies = self.resolve_prepared_rows(
             input,
@@ -231,6 +266,7 @@ impl Query<'_> {
                 record_reader: sources.record_reader(),
                 use_compaction: UseCompaction::AtProjectionEnd,
                 issue_reporting,
+                retention: sources.retention,
             },
             input,
             self.cancel,
