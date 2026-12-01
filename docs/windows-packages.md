@@ -1248,6 +1248,14 @@ the original outer Wait entry and binds the same request and launch digests.
 A rejected upload can be retried once within the existing deadline with the
 same artifact name and bytes.
 
+The stamp relay retries transient Windows sharing errors on the request, launch
+receipt and individual phase files within the same deadline. It can transfer
+other available phase files while retrying a blocked read.
+
+The Actions step logs entry and return at the outer Finish boundaries before
+writing the optional phase files. The entry for launch receipt binding also
+precedes the original receipt read.
+
 The foreground watchdog writes the receipt observer's PID, elapsed time and
 remaining allowance to the Actions job log roughly every ten seconds while
 the observer is active. It reports its deadline and any attempt to terminate

@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { access, mkdir, mkdtemp, readFile, rm, rmdir, unlink, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, open, readFile, rm, rmdir, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import process from 'node:process';
 import test from 'node:test';
@@ -244,6 +244,44 @@ test('retains a phase after a transient artifact upload failure', async (context
   assert.deepEqual(attempts[1], attempts[0], 'the retry transfers the same immutable bytes and name');
   assert.deepEqual(results, [{ sequence: 1, uploaded: true }, { sequence: 9, uploaded: true }]);
 });
+test('recovers transient reads of the original request, launch and stamp independently', async (context) => {
+  const source = await fixture(context);
+  for (const [index] of stages.entries()) await source.writeStamp(index + 1);
+  const transient = new Map([['request.json', 'EACCES'], ['launch.json', 'EPERM'], ['01.json', 'EBUSY']]);
+  const recovered = [];
+  const result = await relayFinishStamps({
+    ...source,
+    openFile: (path, flags) => {
+      const name = basename(path);
+      if (transient.has(name)) {
+        const code = transient.get(name);
+        transient.delete(name);
+        throw Object.assign(new Error('injected transient read failure'), { code });
+      }
+      recovered.push(name);
+      return open(path, flags);
+    },
+    upload: async () => {},
+  });
+  assert.equal(transient.size, 0);
+  assert.ok(recovered.indexOf('02.json') < recovered.indexOf('01.json'),
+    'an independent stamp continued while the first was unreadable');
+  assert.deepEqual(result.sort((first, second) => first.sequence - second.sequence),
+    stages.map((_, index) => ({ sequence: index + 1, uploaded: true })));
+});
+
+test('does not retry a definitive failure reading the original request', async (context) => {
+  const source = await fixture(context);
+  const failure = Object.assign(new Error('injected definitive read failure'), { code: 'EIO' });
+  let calls = 0;
+  await assert.rejects(relayFinishStamps({
+    ...source,
+    openFile: () => { calls++; throw failure; },
+    upload: async () => assert.fail('an unreadable original request cannot admit a stamp'),
+  }), failure);
+  assert.equal(calls, 1);
+});
+
 test('deadline stops the owned relay even with an unfinished upload', async (context) => {
   const source = await fixture(context, 1_500);
   await source.writeStamp(1);

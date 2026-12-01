@@ -241,13 +241,14 @@ jobs:
           $observer = Join-Path $env:P4KX_PACKAGE_TASK 'installer-check/observer'
           $observerEntry = Join-Path (Get-Location).ProviderPath '.github/scripts/invoke-msi-observer.ps1'
           $directory = @('-Directory', ('"' + $observer + '"'))
+          Write-Host '::notice title=Native MSI Finish outer Launch::state=enter completion=unproven'
           $stamps = Open-P4kxMsiFinishStamps $observer
           Write-P4kxMsiFinishStamp $stamps 1 launch enter
-          Write-Host '::notice title=Native MSI Finish outer Launch::state=enter completion=unproven'
           Invoke-P4kxMsiFinishPhase -Directory $observer -Phase launch -EntryPoint $observerEntry -Arguments (@('-Stage','StartFinish') + $directory)
-          Write-P4kxMsiFinishStamp $stamps 2 launch return
           Write-Host '::notice title=Native MSI Finish outer Launch::state=returned completion=unproven'
+          Write-P4kxMsiFinishStamp $stamps 2 launch return
           $launchPath = Join-Path $observer 'finish-supervision/launch.json'
+          Write-Host '::notice title=Native MSI Finish outer Binding::state=enter completion=unproven'
           $launch = Read-P4kxDetachedReceipt $launchPath
           $launchDigest = Get-P4kxDetachedReceiptDigest $launchPath
           $cutoff = (ConvertFrom-P4kxMsiBudgetTimestamp $launch.collection_cutoff_utc).ToString('o')
@@ -256,22 +257,23 @@ jobs:
             $stamps.launch_sha256 = $launchDigest
             $stamps.collection_cutoff_utc = $cutoff
           }
-          Write-P4kxMsiFinishStamp $stamps 3 binding return
           Write-Host '::notice title=Native MSI Finish outer Binding::state=returned completion=unproven'
+          Write-P4kxMsiFinishStamp $stamps 3 binding return
           $waitOutcome = 'error'
-          Write-P4kxMsiFinishStamp $stamps 6 wait enter
           Write-Host '::notice title=Native MSI Finish outer Wait::state=enter completion=unproven'
+          Write-P4kxMsiFinishStamp $stamps 6 wait enter
           try {
             . .github/scripts/msi-observer-finish-watchdog.ps1
             Invoke-P4kxMsiBoundFinishWait -Directory $observer -CollectionCutoffUtc $cutoff -LaunchDigest $launchDigest
             $waitOutcome = 'return'
           } finally {
-            Write-P4kxMsiFinishStamp $stamps 7 wait $waitOutcome
             Write-Host "::notice title=Native MSI Finish outer Wait::state=unwind outcome=$waitOutcome completion=unproven"
+            Write-P4kxMsiFinishStamp $stamps 7 wait $waitOutcome
           }
-          Write-P4kxMsiFinishStamp $stamps 8 collect enter
           Write-Host '::notice title=Native MSI Finish outer Collect::state=enter completion=unproven'
+          Write-P4kxMsiFinishStamp $stamps 8 collect enter
           Invoke-P4kxMsiFinishPhase -Directory $observer -Phase collect -EntryPoint $observerEntry -Arguments (@('-Stage','CollectFinish') + $directory + @('-LaunchDigest',$launchDigest))
+          Write-Host '::notice title=Native MSI Finish outer Collect::state=returned completion=unproven'
           Write-P4kxMsiFinishStamp $stamps 9 collect return
       - name: Upload final original MSI lifecycle evidence
         id: msi-finish-evidence

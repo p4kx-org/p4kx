@@ -98,10 +98,10 @@ function environmentOptions() {
   return { task: env.P4KX_PACKAGE_TASK, identity, deadline: env.P4KX_MSI_DIAGNOSTIC_DEADLINE_UTC };
 }
 
-async function receipt(path, maximum, reviver) {
+async function receipt(path, maximum, reviver, openFile = open) {
   let file;
   try {
-    file = await open(path, 'r');
+    file = await openFile(path, 'r');
     const info = await file.stat();
     if (!info.isFile()) return null;
     const { size } = info;
@@ -122,8 +122,8 @@ async function receipt(path, maximum, reviver) {
   }
 }
 
-async function originalRequest(observer, identity, deadline) {
-  const original = await receipt(join(observer, 'request.json'), MAX_RECEIPT_BYTES);
+async function originalRequest(observer, identity, deadline, readReceipt = receipt) {
+  const original = await readReceipt(join(observer, 'request.json'), MAX_RECEIPT_BYTES);
   if (!original) return null;
   const { parsed, digest } = original;
   if (parsed.schema !== 1 || parsed.role !== 'native-msi-observer-request' ||
@@ -134,8 +134,8 @@ async function originalRequest(observer, identity, deadline) {
   return { digest, prepared, parsed };
 }
 
-async function originalLaunch(observer, request, end) {
-  const original = await receipt(
+async function originalLaunch(observer, request, end, readReceipt = receipt) {
+  const original = await readReceipt(
     join(observer, 'finish-supervision', 'launch.json'),
     MAX_RECEIPT_BYTES,
     readSupervisorTicks,
@@ -258,6 +258,18 @@ function admitSupervisorProgress(value, phase, identity, request, launch, end) {
   return { ...value, launch_sha256: launch.digest };
 }
 
+async function readFinishInput(read, failures, key, identity) {
+  try {
+    const incoming = await read();
+    failures.delete(key);
+    return incoming;
+  } catch (error) {
+    if (!RETRYABLE_READ_ERRORS.has(error.code)) throw error;
+    failures.set(key, { ...identity, uploaded: false, readError: error.code });
+    return null;
+  }
+}
+
 async function queueProgressUploads(
   { observer, output, end, sent, readFailures, upload },
   { prefix, fields, phases },
@@ -268,15 +280,8 @@ async function queueProgressUploads(
     if (Date.now() >= end) break;
     const filename = phase.stage + '-' + phase.status + '.json';
     if (sent.has(filename)) continue;
-    let incoming;
-    try {
-      incoming = await receipt(join(observer, 'finish-supervision', filename), MAX_STAMP_BYTES);
-      readFailures.delete(filename);
-    } catch (error) {
-      if (!RETRYABLE_READ_ERRORS.has(error.code)) throw error;
-      readFailures.set(filename, { ...phase, uploaded: false, readError: error.code });
-      continue;
-    }
+    const path = join(observer, 'finish-supervision', filename);
+    const incoming = await readFinishInput(() => receipt(path, MAX_STAMP_BYTES), readFailures, filename, phase);
     if (Date.now() >= end || !incoming) continue;
     const progress = admit(incoming.parsed, phase);
     if (!progress) continue;
@@ -290,7 +295,7 @@ async function queueProgressUploads(
 export async function relayFinishStamps({
   task, identity, deadline, upload, pollMilliseconds = POLL_MILLISECONDS, shortenDeadline = () => {},
   onCollectReturn = () => {}, launchObservationMilliseconds = LAUNCH_OBSERVATION_MILLISECONDS,
-  readLaunch = originalLaunch,
+  readLaunch = originalLaunch, openFile = open,
 }) {
   const observer = join(task, 'installer-check', 'observer');
   const output = join(task, 'finish-relay', 'stamps');
@@ -306,13 +311,16 @@ export async function relayFinishStamps({
   const sent = new Set();
   const uploads = [];
   const launchObservation = new AbortController();
+  const readReceipt = (path, maximum, reviver) => receipt(path, maximum, reviver, openFile);
 
   while (Date.now() < end) {
-    request ??= await originalRequest(observer, identity, deadline);
+    request ??= await readFinishInput(() => originalRequest(observer, identity, deadline, readReceipt),
+      readFailures, 'request', { input: 'request' });
     if (request) {
       for (let sequence = LAUNCH_ENTER_SEQUENCE; sequence <= STEPS.length && Date.now() < end; sequence++) {
         if (sequence === LAUNCH_RETURN_SEQUENCE + 1 && !launch) {
-          launch = await readLaunch(observer, request, stopAt);
+          launch = await readFinishInput(() => readLaunch(observer, request, stopAt, readReceipt),
+            readFailures, 'launch', { input: 'launch' });
           if (launch) {
             end = Math.min(stopAt, launch.cutoff + COLLECTION_MILLISECONDS);
             shortenDeadline(end);
@@ -320,7 +328,8 @@ export async function relayFinishStamps({
         }
         if (sent.has(sequence)) continue;
         const filename = `${String(sequence).padStart(2, '0')}.json`;
-        const incoming = await receipt(join(observer, 'finish-stamps', filename), MAX_STAMP_BYTES);
+        const path = join(observer, 'finish-stamps', filename);
+        const incoming = await readFinishInput(() => readReceipt(path, MAX_STAMP_BYTES), readFailures, filename, { sequence });
         if (Date.now() >= end || !incoming ||
             !isStamp(incoming.parsed, sequence, identity, request, launch, end)) continue;
         sent.add(sequence);

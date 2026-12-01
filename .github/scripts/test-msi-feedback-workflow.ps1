@@ -92,14 +92,22 @@ $tokens=$null;$parseErrors=$null
 $null=[Management.Automation.Language.Parser]::ParseInput($finishBody,[ref]$tokens,[ref]$parseErrors)
 Assert-FeedbackWorkflow ($parseErrors.Count -eq 0) 'Same-step Finish workflow does not parse as PowerShell.'
 $stages=@(
-    'msi-observer-finish-phase.ps1','-Phase launch',"@('-Stage','StartFinish')",
-    "Read-P4kxDetachedReceipt `$launchPath",'$launchDigest = Get-P4kxDetachedReceiptDigest $launchPath',
+    'msi-observer-finish-phase.ps1',
+    'Native MSI Finish outer Launch::state=enter completion=unproven',
+    'Open-P4kxMsiFinishStamps $observer','Write-P4kxMsiFinishStamp $stamps 1 launch enter',
+    '-Phase launch',"@('-Stage','StartFinish')",
+    'Native MSI Finish outer Launch::state=returned completion=unproven','Write-P4kxMsiFinishStamp $stamps 2 launch return',
+    'Native MSI Finish outer Binding::state=enter completion=unproven','Read-P4kxDetachedReceipt $launchPath',
+    '$launchDigest = Get-P4kxDetachedReceiptDigest $launchPath',
     'ConvertFrom-P4kxMsiBudgetTimestamp $launch.collection_cutoff_utc',
-    '"launch_digest=$launchDigest" >> $env:GITHUB_OUTPUT','Write-P4kxMsiFinishStamp $stamps 3 binding return',
-    'Write-P4kxMsiFinishStamp $stamps 6 wait enter',
-    'Native MSI Finish outer Wait::state=enter completion=unproven','Invoke-P4kxMsiBoundFinishWait -Directory $observer -CollectionCutoffUtc $cutoff -LaunchDigest $launchDigest',
-    '$waitOutcome = ''return''','state=unwind outcome=$waitOutcome completion=unproven',
-    '-Phase collect',"@('-Stage','CollectFinish')", "@('-LaunchDigest',`$launchDigest)"
+    '"launch_digest=$launchDigest" >> $env:GITHUB_OUTPUT',
+    'Native MSI Finish outer Binding::state=returned completion=unproven','Write-P4kxMsiFinishStamp $stamps 3 binding return',
+    'Native MSI Finish outer Wait::state=enter completion=unproven','Write-P4kxMsiFinishStamp $stamps 6 wait enter',
+    'Invoke-P4kxMsiBoundFinishWait -Directory $observer -CollectionCutoffUtc $cutoff -LaunchDigest $launchDigest',
+    '$waitOutcome = ''return''','state=unwind outcome=$waitOutcome completion=unproven','Write-P4kxMsiFinishStamp $stamps 7 wait $waitOutcome',
+    'Native MSI Finish outer Collect::state=enter completion=unproven','Write-P4kxMsiFinishStamp $stamps 8 collect enter',
+    '-Phase collect',"@('-Stage','CollectFinish')", "@('-LaunchDigest',`$launchDigest)",
+    'Native MSI Finish outer Collect::state=returned completion=unproven','Write-P4kxMsiFinishStamp $stamps 9 collect return'
 )
 $offset=-1
 foreach ($stage in $stages) {
