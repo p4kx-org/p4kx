@@ -1621,9 +1621,10 @@ also carries `sourceUsesRefs` and `sourceSetComplete`.
 }
 ```
 
-`archive_key` is `given`, `missing` or `wrong` and `encrypted_entries_unread` counts the distinct
-encrypted Entries the export could not read for want of a usable Archive key, as in the catalog's
-`source`; the same count is printed as a note on stderr, and neither changes the exit code.
+`archive_key` is `given`, `missing` or `wrong`. `encrypted_entries_unread` counts the distinct
+encrypted Entries that needed a usable Archive key. The count also appears in the catalog's
+`source` and on stderr. Export health determines the exit status. An unreadable required Entry
+prevents Normal publication. See [physical offline shop inventories](catalog.md#physical-offline-shop-inventories).
 
 `quantizations` counts two facts of the game data that do not affect the exit code: `unused`, the
 quality quantizations of the catalog that no `ResourceType` uses, and `unresolved_links`, the links
@@ -1643,8 +1644,8 @@ written. `size` is the size of the JSON in bytes, uncompressed;
 otherwise; it compares the file written (`compressed_size`, else `size`). `decompressed_warning`
 does the same for `size` against `decompressed_limit` (1,000,000,000). `kinds` lists every kind in
 catalog order with the count written, development leftovers `skipped` and selection completeness in
-`complete`. With `--filter`, `tags` and `shopInventories` remain complete. `skipped` sums the
-per-kind counts.
+`complete`. With `--filter`, the global `tags` and `shopInventories` selections still span all
+source entries. Read failures are reflected in export health. `skipped` sums the per-kind counts.
 
 `failed` lists selected unreadable Records omitted from the catalog, ordered by GUID. Inspect each
 cell's `state` first. A present GUID is a string in `guid.value`. For a present `path` or `error`,

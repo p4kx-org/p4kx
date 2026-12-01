@@ -25,8 +25,9 @@ select the wire contract by the outer format and version. Generate the
 structural schema with `p4kx catalog schema --profile basetool` or Rust's
 `p4kx_export::basetool_catalog_schema()`. It validates the envelope, source
 metadata, required selected datasets, coverage entries, text containers and
-optional verified vehicle and jump source diagnostics. The projection tests
-exercise the selected field shapes and reference joins specified below.
+specified source diagnostics for ships, loadouts, jump tables, blueprint
+presentations, mission titles and template-dependent contract fields. The
+projection tests exercise the selected field shapes and reference joins below.
 
 The producer identifies the Channel and Build when available. The importer
 checks LIVE eligibility and selected completeness before applying the upload.

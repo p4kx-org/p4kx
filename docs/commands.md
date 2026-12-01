@@ -508,10 +508,11 @@ The first argument of nearly every command is the path of a `Data.p4k` Archive, 
   debug, deprecated and dev Records left out and counted as skipped, and names and descriptions
   resolved in every supported language with an available original Entry. The canonical text tables
   carry the original keys, language forms and source evidence. Global Tag definitions retain all source Records, including
-  development-like names; their convenience paths retain tree order. `--filter` leaves the global
-  `tags` and physical `shopInventories` selections complete. Record-filtered kinds have partial
-  selection scope. Entity tag declarations follow the owning Entity selection. Read/projection
-  health is reported separately.
+  development-like names. Their convenience paths retain tree order. `--filter` keeps the full
+  global `tags` and physical `shopInventories` selections in scope. An unreadable required
+  inventory Entry prevents Normal publication. Record-filtered kinds have partial selection scope.
+  Entity tag declarations follow the owning Entity selection. The summary reports read and
+  projection health separately. [Physical offline shop inventories](catalog.md#physical-offline-shop-inventories)
   The command prints the counts per
   kind, the item classes read and the unresolved texts per language and warns when the catalog
   nears or exceeds the transfer or decoded-size reference thresholds. An `--out` name ending in
@@ -560,8 +561,9 @@ The first argument of nearly every command is the path of a `Data.p4k` Archive, 
   `p4kx catalog schema --provenance full` for the standalone schema.
 - `p4kx catalog basetool <archive> --out <file.json.zst> [--exported-at <seconds>]`
   writes the fixed Basetool selection as `p4kx-basetool-catalog` format v1. It retains
-  English and German text references and per-value encryption markers. The export
-  refuses an incomplete selected dependency and leaves the previous file in place.
+  English and German text references and per-value encryption markers. The export requires
+  complete health for the selected profile, which accepts the verified source gaps documented
+  in the export scope. A refused export leaves the previous file in place.
   The single Zstandard frame is limited to 64,000,000 compressed bytes and its JSON
   to 1,000,000,000 decoded bytes. With `--json`, stdout reports the format, version
   and both byte counts. Use `p4kx catalog schema --profile basetool` for its
