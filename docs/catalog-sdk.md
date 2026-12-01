@@ -3118,6 +3118,23 @@ The graph query can read Player sources when the selected Catalog would omit the
 graph because no personal-weapon attachment was admitted. Candidate playback and
 weapon matching belong to the separate Item-scoped query.
 
+### Installed graph parity
+
+The Windows AMD64 release-build verifier at `a1c96cda4693` matched the eight
+Player graph datasets against retained Normal Full catalogs from the same Builds.
+The LIVE frame was produced at `8e2ab5df97cf` and the PTU frame at `ee63dd6d1e5c`.
+The comparison checked values, field origins and surveyed graph coverage. Separate
+cold SDK processes matched the same values and encryption markers and stayed below
+2,000,000,000 bytes for both lifetime counters.
+
+| Build | SDK elapsed time | Peak private commit | Peak working set |
+| --- | ---: | ---: | ---: |
+| LIVE `13220821` | 10.115 s | 1,824,382,976 B | 1,785,454,592 B |
+| PTU `13320575` | 10.873 s | 1,848,602,624 B | 1,825,697,792 B |
+
+These figures measure the standalone MarkersOnly query. The Full comparisons
+also read the retained catalog frames and have a separate resource budget.
+
 ## Weapon recoil definitions
 
 Read the sourced recoil links and interval from `WeaponAction::recoil()` on a

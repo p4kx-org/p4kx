@@ -17,7 +17,7 @@ impl Route {
     pub(super) fn queried_value<Item: JsonSchema + serde::Serialize>(
         dataset: &'static str,
         value: &Item,
-        remaining: &'static str,
+        remaining: impl Into<Option<&'static str>>,
     ) -> TestResult<Self> {
         Self::queried_rows(dataset, std::slice::from_ref(value), remaining)
     }

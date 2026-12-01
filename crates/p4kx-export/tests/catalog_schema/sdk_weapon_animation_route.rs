@@ -26,9 +26,6 @@ pub(super) const GRAPH_DATASETS: [&str; 8] = [
     "/definitions/weaponAnimationSources/fragmentSelectors",
 ];
 
-const REMAINING: &str =
-    "synthetic producer parity witnessed; installed graph parity and memory evidence open";
-
 pub(super) fn read() -> TestResult<Vec<Route>> {
     let directory = tempfile::tempdir()?;
     let path = directory.path().join("sdk_weapon_animation.p4k");
@@ -77,14 +74,14 @@ pub(super) fn read() -> TestResult<Vec<Route>> {
             fragments,
         ] = GRAPH_DATASETS;
         Ok::<_, Box<dyn std::error::Error>>(vec![
-            Route::queried_value(player, &graph.player, REMAINING)?,
-            Route::queried_rows(bindings, &graph.actor_bindings, REMAINING)?,
-            Route::queried_rows(controllers, &graph.controllers, REMAINING)?,
-            Route::queried_rows(databases, &graph.databases, REMAINING)?,
-            Route::queried_rows(definitions, &graph.tag_definitions, REMAINING)?,
-            Route::queried_rows(scopes, &graph.scopes, REMAINING)?,
-            Route::queried_rows(branches, &graph.branches, REMAINING)?,
-            Route::queried_rows(fragments, &graph.fragment_selectors, REMAINING)?,
+            Route::queried_value(player, &graph.player, None)?,
+            Route::queried_rows(bindings, &graph.actor_bindings, None)?,
+            Route::queried_rows(controllers, &graph.controllers, None)?,
+            Route::queried_rows(databases, &graph.databases, None)?,
+            Route::queried_rows(definitions, &graph.tag_definitions, None)?,
+            Route::queried_rows(scopes, &graph.scopes, None)?,
+            Route::queried_rows(branches, &graph.branches, None)?,
+            Route::queried_rows(fragments, &graph.fragment_selectors, None)?,
         ])
     })??;
     routes.push(candidate);
