@@ -593,3 +593,20 @@ verified the scoped comparison after reviewing the recorded process count.
 The scoped Store and Paint results cover the retained inputs. The updated
 complete reduced export and end-to-end SDK comparison still require
 verification.
+
+### Subsequent LIVE producer measurement
+
+Native Windows AMD64 producer merge
+`ca28aff154f2cbd09bed480fe38cc98fa8999f87` generated format v1 from LIVE
+`13220821` in 267.962 seconds. The artifact has 5,689,108 compressed bytes
+and 522,789,421 decoded bytes. Its SHA-256 is
+`44df34a819b7fbf8198f5572237d7a9d8308a5bdb43493f6acded9f4e4ed9064`.
+The original Archive stamp matched before and after generation.
+[Native producer](https://github.com/p4kx-org/p4kx/actions/runs/46734375699/job/142954547380)
+
+The two-process job peaked at 3,354,828,800 bytes of commit and had a
+3,297,079,296-byte combined working-set upper bound. Available physical
+memory stayed at or above 58,886,144,000 bytes. Generation met the
+40 GB process budget, 64,000,000-byte compressed limit and
+1,000,000,000-byte decoded limit. Complete ordered parity and SDK coverage
+for this artifact require independently verified comparisons.

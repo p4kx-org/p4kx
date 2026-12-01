@@ -1935,3 +1935,25 @@ The verified result carries no native MSI completion claim.
 [ARM64 job](https://github.com/p4kx-org/p4kx/actions/runs/46714272427/job/142914915906) ·
 [ARM64 supervisor binding](https://github.com/p4kx-org/p4kx/actions/runs/46714272427/artifacts/15529821219) ·
 [ARM64 repair observation](https://github.com/p4kx-org/p4kx/actions/runs/46714272427/artifacts/15528486245)
+
+### Rehearsal reaching ARM64 package replacement
+
+Release run `46734375699` exercised merge
+`ca28aff154f2cbd09bed480fe38cc98fa8999f87` for the `0.4.2` rehearsal.
+The AMD64 package consumer completed and retained the original successful
+worker result with 282 ordered journal events and 141 closed pairs.
+
+ARM64 finished the same-version native replacement with MSI exit code 0.
+The next journal event entered `runtime/native-replacement/inventory`
+at 21:04:31.249 UTC. The relay retained it in activity 008. GitHub cancelled
+the ARM64 job at 21:55:20 UTC, 55 minutes after admission. The annotation
+cites the configured 45-minute limit. Finish has no terminal receipt and
+the run archive omits the ARM64 consumer and its runner worker log. The
+first unfinished inventory operation and the cause of the missing later
+observations remain unproven.
+
+[AMD64 job](https://github.com/p4kx-org/p4kx/actions/runs/46734375699/job/142988593494) ·
+[AMD64 terminal evidence](https://github.com/p4kx-org/p4kx/actions/runs/46734375699/artifacts/15539506737) ·
+[ARM64 job](https://github.com/p4kx-org/p4kx/actions/runs/46734375699/job/142988593427) ·
+[Last ARM64 activity](https://github.com/p4kx-org/p4kx/actions/runs/46734375699/artifacts/15540325865) ·
+[Ubuntu summary](https://github.com/p4kx-org/p4kx/actions/runs/46734375699/job/143025150045)
