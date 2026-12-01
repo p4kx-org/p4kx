@@ -8,6 +8,7 @@ use p4kx_extraction::{
     SourceInventory,
 };
 
+use super::mission_definitions::read_owners;
 use super::unlocalized_record_query::plan::{Owner, Plan};
 use super::{CatalogLanguageSelection, CatalogRecordCoverage, CatalogRecordSelection};
 use crate::build::original_input::OriginalCatalogInput;
@@ -18,7 +19,6 @@ use crate::catalog_query_session::{
 use crate::catalog_table::{CatalogTable, DatasetAvailability};
 use crate::catalog_text_contract::{CanonicalText, GameTextRef};
 use crate::export_diagnostic::ExportSourceRole;
-use crate::guid_text::{CatalogGuid, sort_by_guid};
 use crate::record_observation::RecordObservation;
 use crate::spawn_pools::SpawnPools;
 use crate::template_canonical_read::{self, CanonicalTemplate};
@@ -167,10 +167,9 @@ fn with_parsed<T>(
 ) -> Result<T, CatalogError> {
     let kind = Kind::ContractTemplates;
     let Plan {
-        mut owners,
+        owners,
         mut coverage,
-    } = Plan::read_rule(forge, kind.records(), selection, cancel, None)?;
-    sort_by_guid(&mut owners, |owner| CatalogGuid(owner.record.guid()));
+    } = read_owners(forge, kind, selection, cancel)?;
     let languages = if owners.is_empty() { &[] } else { languages };
     let text_sources = TextSources::read_languages(archive, languages)?;
     checkpoint(cancel)?;

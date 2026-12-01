@@ -1176,6 +1176,11 @@ and original values. The query reads no localization, mission
 dependency graphs or contextual projections. Use `with_contracts` for the separate
 Generator-authored `missionPropertySets`.
 
+The materialized property query and the Template and Broker context queries
+apply the Catalog's development-leftover rules to `All` and `Guid`. Omitted
+owners count toward `coverage.skipped_leftovers`. An explicit `RecordIndex`
+can inspect a development owner of the matching Record family.
+
 Use `mission_properties::visit_mission_properties` for bounded reads of both tables.
 The Archive, decoded-Entry, session and parsed forms visit Contract Templates before
 Mission Broker Entries in canonical GUID order, with physical Record order for equal

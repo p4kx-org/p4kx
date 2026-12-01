@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{CancelToken, DataForge};
+use p4kx_extraction::{CancelToken, DataForge, Record};
 
 use super::{CatalogRecordCoverage, CatalogRecordSelection, OrderedOwnerPlan, rule_allows};
 use crate::build::original_input::OriginalCatalogInput;
-use crate::catalog_queries::unlocalized_record_query::plan::Owner;
+use crate::catalog_queries::unlocalized_record_query::plan::{Owner, Plan};
 use crate::catalog_query_session::checkpoint;
 use crate::catalog_read::scoped_source_read::ScopedSourceRead;
 use crate::catalog_table::CatalogTable;
 use crate::catalog_template_modules::mission_owner_definition::{self, MissionOwnerDefinition};
+use crate::guid_text::{CatalogGuid, sort_by_guid};
 use crate::mission_flow_owner::FlowOwnerKind;
 use crate::record_read::{self, RecordAdmission};
 use crate::{CatalogError, Kind};
@@ -21,22 +22,44 @@ pub(super) fn plan<'source>(
     cancel: Option<&CancelToken>,
 ) -> Result<OrderedOwnerPlan<'source>, CatalogError> {
     OrderedOwnerPlan::select(forge, selection, cancel, |record, coverage| {
-        if matches!(selection, CatalogRecordSelection::RecordIndex(_)) {
-            return rule_allows(record, kind.records(), coverage);
-        }
-        match record_read::classify(record, kind) {
-            Ok(RecordAdmission::Selected) => true,
-            Ok(RecordAdmission::Leftover) => {
-                coverage.skipped_leftovers += 1;
-                false
-            }
-            Ok(RecordAdmission::Other) => false,
-            Err(_) => {
-                coverage.unreadable_headers.push(record.index());
-                false
-            }
-        }
+        admits(record, kind, selection, coverage)
     })
+}
+
+pub(in crate::build::catalog_queries) fn read_owners<'source>(
+    forge: &'source DataForge<'source>,
+    kind: Kind,
+    selection: CatalogRecordSelection,
+    cancel: Option<&CancelToken>,
+) -> Result<Plan<'source>, CatalogError> {
+    let mut plan = Plan::read_with(forge, selection, cancel, None, |record, _, coverage| {
+        Ok(admits(record, kind, selection, coverage))
+    })?;
+    sort_by_guid(&mut plan.owners, |owner| CatalogGuid(owner.record.guid()));
+    Ok(plan)
+}
+
+fn admits(
+    record: &Record<'_>,
+    kind: Kind,
+    selection: CatalogRecordSelection,
+    coverage: &mut CatalogRecordCoverage,
+) -> bool {
+    if matches!(selection, CatalogRecordSelection::RecordIndex(_)) {
+        return rule_allows(record, kind.records(), coverage);
+    }
+    match record_read::classify(record, kind) {
+        Ok(RecordAdmission::Selected) => true,
+        Ok(RecordAdmission::Leftover) => {
+            coverage.skipped_leftovers += 1;
+            false
+        }
+        Ok(RecordAdmission::Other) => false,
+        Err(_) => {
+            coverage.unreadable_headers.push(record.index());
+            false
+        }
+    }
 }
 
 pub(super) fn read<'source, Row: From<MissionOwnerDefinition<'source>>>(

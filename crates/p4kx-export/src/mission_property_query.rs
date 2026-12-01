@@ -7,6 +7,7 @@ use p4kx_extraction::{
     Archive, Build, CancelToken, DataForge, DataForgeEntry, Record, RecordTree, SourceInventory,
 };
 
+use super::mission_definitions::read_owners;
 use super::unlocalized_record_query::plan::{Owner, Plan};
 use super::{CatalogLanguageSelection, CatalogRecordCoverage, CatalogRecordSelection};
 use crate::CatalogError;
@@ -17,7 +18,6 @@ use crate::catalog_query_session::{
 use crate::catalog_read::original::OriginalFlowFields;
 use crate::catalog_table::DatasetAvailability;
 use crate::catalog_template_modules::template_prepared_owner::PreparedOwner;
-use crate::guid_text::{CatalogGuid, sort_by_guid};
 use crate::mission_flow_owner::FlowOwnerKind;
 use crate::record_observation::RecordObservation;
 use crate::template_field_capture::TemplateFieldCapture;
@@ -189,16 +189,9 @@ fn read<'source>(
 ) -> Result<MissionPropertySnapshot<'source>, CatalogError> {
     let family = selection.family.kind();
     let Plan {
-        mut owners,
+        owners,
         mut coverage,
-    } = Plan::read_rule(
-        forge,
-        family.catalog_kind().records(),
-        selection.records,
-        cancel,
-        None,
-    )?;
-    sort_by_guid(&mut owners, |owner| CatalogGuid(owner.record.guid()));
+    } = read_owners(forge, family.catalog_kind(), selection.records, cancel)?;
     let origins = entry.records(archive)?;
     let input = OriginalCatalogInput::new(forge, &origins);
     let mut sources = Vec::with_capacity(owners.len());

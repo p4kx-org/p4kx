@@ -8,6 +8,7 @@ use p4kx_extraction::{
     SourceInventory,
 };
 
+use super::mission_definitions::read_owners;
 use super::unlocalized_record_query::plan::{Owner, Plan};
 use super::{CatalogLanguageSelection, CatalogRecordCoverage, CatalogRecordSelection};
 use crate::broker_canonical_read::{self, BrokerEmission, CanonicalBroker, Sources};
@@ -19,7 +20,6 @@ use crate::catalog_query_session::{
 use crate::catalog_table::{CatalogTable, DatasetAvailability};
 use crate::catalog_text_contract::{CanonicalText, GameTextRef};
 use crate::export_diagnostic::ExportSourceRole;
-use crate::guid_text::{CatalogGuid, sort_by_guid};
 use crate::mission_index::BrokerRewardReads;
 use crate::record_observation::RecordObservation;
 use crate::spawn_pools::SpawnPools;
@@ -173,11 +173,7 @@ fn project<T>(
     inspect: impl FnOnce(MissionBrokerContextSnapshot<'_>) -> T,
 ) -> Result<T, CatalogError> {
     let kind = Kind::MissionBrokerEntries;
-    let Plan {
-        mut owners,
-        coverage,
-    } = Plan::read_rule(forge, kind.records(), selection, cancel, None)?;
-    sort_by_guid(&mut owners, |owner| CatalogGuid(owner.record.guid()));
+    let Plan { owners, coverage } = read_owners(forge, kind, selection, cancel)?;
     let languages = if owners.is_empty() { &[] } else { languages };
     let text_sources = TextSources::read_languages(archive, languages)?;
     checkpoint(cancel)?;

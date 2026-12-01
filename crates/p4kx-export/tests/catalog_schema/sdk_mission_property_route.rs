@@ -99,6 +99,13 @@ fn check_family(
         owners.len(),
         "every admitted owner has one arena"
     );
+    assert_eq!(
+        snapshot.coverage.skipped_leftovers,
+        usize::from(matches!(
+            family,
+            MissionPropertyOwnerFamily::ContractTemplates
+        ))
+    );
     for source in &snapshot.sources {
         let index = u64::from(source.owner.physical().record_index());
         let original = owners
@@ -274,6 +281,7 @@ fn database() -> Vec<u8> {
         )
         .record(template(2, "first"))
         .record(template(2, "second"))
+        .record(template(4, "dev_temp"))
         .build()
 }
 

@@ -34,6 +34,7 @@ pub use crate::template_configuration::{MissionFlowRef, MissionPropertyRef};
 pub use crate::template_definition::TemplateDefinition;
 #[path = "mission_owner_definition_query.rs"]
 mod owner_definitions;
+pub(super) use owner_definitions::read_owners;
 #[path = "mission_owner_definition_visit.rs"]
 pub mod owner_visit;
 

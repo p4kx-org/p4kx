@@ -41,6 +41,7 @@ fn template_context_retains_only_selected_canonical_spawn_pools() -> TestResult 
     assert_eq!(scoped["exportHealth"]["publicationMode"], "normal");
 
     parsed.with_contract_template_context(CatalogRecordSelection::All, None, |snapshot| {
+        assert_eq!(snapshot.coverage.skipped_leftovers, 1);
         check_pools(&snapshot, &all, None)
     })??;
     parsed.with_contract_template_context(
@@ -80,6 +81,7 @@ fn fixture() -> TestResult<Fixture> {
             template(TEMPLATE, "scoped_anchor", 2),
             template(ELSEWHERE_TEMPLATE, "other_owner", 4),
             template_parts::owner(),
+            super::template::leftover(),
         ])
         .fold(
             structures::structures(DataForgeBuilder::new().version(8)),

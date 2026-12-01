@@ -65,6 +65,7 @@ fn check(fault: Fault) -> TestResult {
             2,
             "both physical owners remain visible"
         );
+        assert_eq!(snapshot.coverage.skipped_leftovers, 1);
         compare_pools(&snapshot, &producer)?;
         match fault {
             Fault::None => check_accepted(&snapshot, &producer, earlier_guid),
@@ -128,6 +129,7 @@ fn fixture(fault: Fault) -> Result<Fixture, Box<dyn Error>> {
             entry(2, "later_guid", Fault::None),
             entry(1, "earlier_guid", fault),
             template_parts::owner(),
+            broker::leftover(),
         ])
         .fold(
             structures::structures(DataForgeBuilder::new().version(8)),
