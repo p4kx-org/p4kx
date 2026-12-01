@@ -104,7 +104,8 @@ fn check_family(
         usize::from(matches!(
             family,
             MissionPropertyOwnerFamily::ContractTemplates
-        ))
+        )),
+        "only the Template family skips the development owner"
     );
     for source in &snapshot.sources {
         let index = u64::from(source.owner.physical().record_index());
