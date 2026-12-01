@@ -106,7 +106,7 @@ fn read_allow_vehicle_pilot(
         }
     }
     let pilot = remote.value();
-    let value = match pilot.map_or(remote.state(), SourcedValue::state) {
+    let value = match pilot.map_or_else(|| remote.state(), SourcedValue::state) {
         SourceValueState::Present => SourceValue::Present(
             pilot
                 .and_then(SourcedValue::value)
