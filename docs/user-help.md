@@ -521,6 +521,8 @@ The command line behaves the same way: `p4kx extract` stops and exits with code 
 
 ## Installing and updating
 
+### Windows
+
 Windows releases provide AMD64 (`x86_64-pc-windows-msvc`) and ARM64
 (`aarch64-pc-windows-msvc`) packages. Choose the target matching your device:
 
@@ -531,9 +533,6 @@ Windows releases provide AMD64 (`x86_64-pc-windows-msvc`) and ARM64
   through **Settings › Apps**.
 - **`P4KX-<version>-<target>-portable.zip`** holds `p4kx-gui.exe`, `p4kx.exe` and `p4kx-mcp.exe`
   to run from any folder, without installing anything.
-- **`p4kx_importer-<version>.zip`** is the Blender add-on that imports a Blender package. In
-  Blender 5.2 LTS or 5.3 use Edit › Preferences › Get Extensions › Install from Disk. It needs no
-  installer and has the same version as the Release.
 
 Both keep their settings in `%APPDATA%\P4KX\settings.toml`, so switching between them or
 uninstalling keeps them. Coming from P4K-Extractor, the first start copies its old settings
@@ -545,6 +544,28 @@ running binary's CPU and never change it automatically. A lower version is rejec
 failure rolls back the installed version. Settings and the stored Archive key survive CPU
 replacement and uninstall. Older AMD64 releases use the historical `-x86_64` filenames.
 See [Windows packages](windows-packages.md) for exact native verification systems and evidence.
+
+### Linux
+
+Pick the AMD64 or ARM64 tar.gz, AppImage, deb or Flatpak for your device.
+The package guide lists how to run the GUI, CLI and MCP server for each format.
+It also covers the Documents portal and read-only access to the game Archive.
+[Install and start](linux-packages.md#install-and-start) ·
+[Upgrade and remove](linux-packages.md#upgrade-and-remove-installed-packages) ·
+[Linux-Hilfe auf Deutsch](linux-packages.md#linux-hilfe-auf-deutsch)
+
+P4KX uses the XDG profile, data and cache folders. Flatpak uses the sandbox's
+application folders. [Profile folders](profile-folders.md)
+
+### macOS
+
+Use the Apple Silicon DMG. The package guide explains mounting, installation
+and updates. [macOS DMG](macos-support.md#dmg-signing-and-updates)
+
+### Blender add-on
+
+Install `p4kx_importer-<version>.zip` from the matching Release. In Blender 5.2
+LTS or 5.3 choose Edit › Preferences › Get Extensions › Install from Disk.
 
 ### About
 
