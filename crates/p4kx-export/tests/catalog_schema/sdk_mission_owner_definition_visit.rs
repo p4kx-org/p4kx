@@ -111,9 +111,11 @@ fn check_family(
 
 fn witness_route(row: &MissionOwnerDefinitionRow<'_>) -> TestResult<Route> {
     match row {
-        MissionOwnerDefinitionRow::ContractTemplate(row) => {
-            Route::queried_rows(template_definitions::DATASET, std::slice::from_ref(row), None)
-        }
+        MissionOwnerDefinitionRow::ContractTemplate(row) => Route::queried_rows(
+            template_definitions::DATASET,
+            std::slice::from_ref(row),
+            None,
+        ),
         MissionOwnerDefinitionRow::MissionBrokerEntry(row) => {
             Route::queried_rows(broker_definitions::DATASET, std::slice::from_ref(row), None)
         }

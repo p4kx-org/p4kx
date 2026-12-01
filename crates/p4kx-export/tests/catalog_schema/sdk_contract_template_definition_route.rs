@@ -28,9 +28,18 @@ pub(super) fn check(parsed: &ParsedCatalogQueries<'_>, catalog: &Value) -> TestR
         };
         check_header(authored, TEMPLATE_RECORD)?;
         check_header(empty, TEMPLATE_ALIAS)?;
-        assert!(!authored.source().values().is_empty(), "owned authored values are present");
-        assert!(snapshot.available_languages.is_empty(), "the snapshot consults no Locale payloads");
-        assert!(snapshot.coverage.incomplete_fields.is_empty(), "both Template owners project completely");
+        assert!(
+            !authored.source().values().is_empty(),
+            "owned authored values are present"
+        );
+        assert!(
+            snapshot.available_languages.is_empty(),
+            "the snapshot consults no Locale payloads"
+        );
+        assert!(
+            snapshot.coverage.incomplete_fields.is_empty(),
+            "both Template owners project completely"
+        );
         Ok(())
     })?
 }
