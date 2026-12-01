@@ -171,6 +171,7 @@ mod real_archive_tags;
 mod real_archive_text_oracle;
 mod real_archive_texts;
 mod real_archive_turret_health;
+mod real_archive_turret_health_sdk;
 mod real_archive_variant_groups;
 mod real_archive_variant_keys;
 mod real_archive_variants;
