@@ -47,7 +47,7 @@ try {
         }
         Write-P4kxMsiObserverProgress wait end -Directory $progress -RequestDigest $handle.request_sha256
     }
-    if (-not $OriginalBoundary -and -not $state.lifetime_ended -and [DateTimeOffset]::UtcNow -ge (ConvertFrom-P4kxMsiBudgetTimestamp $request.observer_deadline_utc)) {
+    if ($Finish -and -not $state.lifetime_ended -and [DateTimeOffset]::UtcNow -ge (ConvertFrom-P4kxMsiBudgetTimestamp $request.observer_deadline_utc)) {
         Write-P4kxMsiObserverProgress stopExpiredParent begin -Directory $progress -RequestDigest $handle.request_sha256
         $state=Stop-P4kxMsiObserverExpiredParent $request $handle
         Write-P4kxMsiObserverProgress stopExpiredParent end -Directory $progress -RequestDigest $handle.request_sha256

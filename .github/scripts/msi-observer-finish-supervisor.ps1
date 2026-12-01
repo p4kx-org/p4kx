@@ -3,6 +3,9 @@ param(
     [ValidatePattern('\A[0-9a-f]{64}\z')][string]$ExpectedRequestDigest
 )
 $ErrorActionPreference = 'Stop'
+foreach ($name in 'GITHUB_ENV','GITHUB_OUTPUT','GITHUB_PATH','GITHUB_STATE','GITHUB_STEP_SUMMARY') {
+    [Environment]::SetEnvironmentVariable($name, $null)
+}
 . (Join-Path $PSScriptRoot 'msi-observer-finish-control.ps1')
 
 function Write-P4kxMsiSupervisorProgress([string]$Stage, [string]$Status, [string]$RequestDigest) {

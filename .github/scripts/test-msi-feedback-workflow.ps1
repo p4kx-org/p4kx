@@ -88,6 +88,14 @@ Assert-FeedbackWorkflow ($installer.Contains('id: msi-launch') -and $installer.C
     $observerFinish.Contains('id: msi-finish') -and
     $observerFinish -cmatch '(?m)^        timeout-minutes: \$\{\{ fromJSON\(steps\.msi-budget\.outputs\.observer_finish_with_collection_minutes\) \}\}\r?$' -and
     -not $observerFinish.Contains('continue-on-error')) 'The same-step Finish retains a collection minute under the combined outer allowance after the original admitted launch.'
+$installerStart=$installer.IndexOf('invoke-msi-observer.ps1 -Stage Start -Directory $observer -Invocation $invocation',[StringComparison]::Ordinal)
+$prestart=$installer.IndexOf('Invoke-P4kxMsiFinishPhase -Directory $observer -Phase launch',[StringComparison]::Ordinal)
+Assert-FeedbackWorkflow ($installerStart -ge 0 -and $prestart -gt $installerStart -and
+    $installer.Contains("@('-Stage','StartFinish')") -and $installer.Contains('-Milliseconds 15000') -and
+    $installer.IndexOf('"launch_digest=$launchDigest" >> $env:GITHUB_OUTPUT',[StringComparison]::Ordinal) -gt $prestart -and
+    $installer.Contains('Could not prestart the original Finish supervisor') -and
+    $observerFinish.Contains('P4KX_MSI_LAUNCH_DIGEST: ${{ steps.msi-launch.outputs.launch_digest }}') -and
+    [regex]::Matches($verify,"@\('-Stage','StartFinish'\)").Count -eq 1) 'The original launcher must prestart one bounded Finish supervisor and publish its launch digest.'
 $finishBody=[regex]::Match($observerFinish,'(?ms)^        run: \|\r?\n(?<body>.*)$').Groups['body'].Value
 $tokens=$null;$parseErrors=$null
 $null=[Management.Automation.Language.Parser]::ParseInput($finishBody,[ref]$tokens,[ref]$parseErrors)
@@ -95,13 +103,13 @@ Assert-FeedbackWorkflow ($parseErrors.Count -eq 0) 'Same-step Finish workflow do
 $stages=@(
     'Native MSI Finish shell::state=entered completion=unproven',
     'msi-observer-finish-phase.ps1',
-    'Native MSI Finish outer Launch::state=enter completion=unproven',
-    'Open-P4kxMsiFinishStamps $observer','Write-P4kxMsiFinishStamp $stamps 1 launch enter',
-    '-Phase launch',"@('-Stage','StartFinish')",
-    'Native MSI Finish outer Launch::state=returned completion=unproven','Write-P4kxMsiFinishStamp $stamps 2 launch return',
-    'Native MSI Finish outer Binding::state=enter completion=unproven','Read-P4kxDetachedReceipt $launchPath',
-    '$launchDigest = Get-P4kxDetachedReceiptDigest $launchPath',
+    'msi-observer-finish-control.ps1',
+    'Native MSI Finish outer Binding::state=enter completion=unproven',
+    '$launchDigest = $env:P4KX_MSI_LAUNCH_DIGEST',
+    'Get-P4kxMsiFinishContext $observer',
+    'Read-P4kxMsiFinishLaunch $context -ExpectedDigest $launchDigest',
     'ConvertFrom-P4kxMsiBudgetTimestamp $launch.collection_cutoff_utc',
+    'Open-P4kxMsiFinishStamps $observer',
     '"launch_digest=$launchDigest" >> $env:GITHUB_OUTPUT',
     'Native MSI Finish outer Binding::state=returned completion=unproven','Write-P4kxMsiFinishStamp $stamps 3 binding return',
     'Native MSI Finish outer Wait::state=enter completion=unproven','Write-P4kxMsiFinishStamp $stamps 6 wait enter',
@@ -119,7 +127,7 @@ foreach ($stage in $stages) {
 }
 Assert-FeedbackWorkflow ($finishBody.Contains('. .github/scripts/msi-observer-finish-watchdog.ps1') -and
     $finishBody -cnotmatch 'Invoke-P4kxMsiHostedFinishWait|Invoke-P4kxMsiHostedFinishWatchdog|-MonitorPid|-Stage WaitFinish|check-msi\.ps1' -and
-    $finishBody -cnotmatch 'observe-msi-finish-launch\.ps1|-Phase sample|\$stamps [45] sample|\bcatch\b' -and
+    $finishBody -cnotmatch 'observe-msi-finish-launch\.ps1|-Phase (launch|sample)|StartFinish|\$stamps [45] sample|\bcatch\b' -and
     [regex]::Matches($finishBody,'\bfinally\b').Count -eq 1) 'The original bound Wait and strict CollectFinish must run without a synchronous Sample or suppressed failure.'
 $relay=Get-FeedbackWorkflowStep $verify 'Start independent MSI diagnostics'
 Assert-FeedbackWorkflow ($relay.Contains('uses: ./.github/actions/msi-finish-relay') -and
@@ -138,6 +146,12 @@ Assert-FeedbackWorkflow ($phaseAdapter.Contains('[ValidateRange(1001,60000)][int
     $phaseAdapter.Contains('RedirectStandardOutput=') -and $phaseAdapter.Contains('RedirectStandardError=') -and
     $phaseAdapter -cnotmatch 'WaitForExit\(\)|\.Kill\(\$true\)|Invoke-P4kxPortalProcess|Start-Process\s+@start\s+-Wait') 'Local callers keep the original one-minute limit and may signal only their own process without waiting for child output EOF.'
 Assert-FeedbackWorkflow (-not ($verify -match 'msi-finish-(observer-start|ready)|waiter-ready\.json|invoke-msi-finish-observation\.ps1|id: msi-finish-(start|wait|live)')) 'The native consumer must observe the bound supervisor without intervening workflow steps or a detached readiness handshake.'
+$finishControl=Get-Content -Raw -LiteralPath (Join-Path $Repository '.github/scripts/msi-observer-finish-control.ps1')
+$finishSupervisor=Get-Content -Raw -LiteralPath (Join-Path $Repository '.github/scripts/msi-observer-finish-supervisor.ps1')
+Assert-FeedbackWorkflow ($finishControl.Contains("'msi-observer-finish-supervisor.ps1' ''") -and
+    $finishSupervisor.Contains("'GITHUB_ENV','GITHUB_OUTPUT','GITHUB_PATH','GITHUB_STATE','GITHUB_STEP_SUMMARY'") -and
+    $finishSupervisor.Contains('[Environment]::SetEnvironmentVariable($name, $null)') -and
+    $observerRequest.Contains("'msi-observer-finish-phase.ps1','msi-observer-finish-stamps.ps1'")) 'The early supervisor must remain detached, clear expired step command files and bind its helper source.'
 $liveScript=Get-Content -Raw -LiteralPath (Join-Path $Repository '.github/scripts/observe-msi-finish-launch.ps1')
 Assert-FeedbackWorkflow ($liveScript -cnotmatch '\b(Start-Sleep|Start-Process|WaitForExit|Stop-Process|ProbeFinish)\b') 'Live sampling must use bounded observation of the original processes and journal.'
 $firstCheckpoint=Get-FeedbackWorkflowStep $verify 'Preserve original MSI phase checkpoint 1'
@@ -147,6 +161,9 @@ $preFinishUpload=Get-FeedbackWorkflowStep $verify 'Upload original MSI phase dia
 $expectedPreFinishPaths=@(
     '${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/runner-host.json',
     '${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/relay-status.json',
+    '${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/finish-stamps/01.json',
+    '${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/finish-stamps/02.json',
+    '${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/finish-supervision/launch.json',
     '${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/checkpoints/01/checkpoint.json',
     '${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/checkpoints/02/checkpoint.json',
     '${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/checkpoints/03/checkpoint.json',
@@ -181,8 +198,8 @@ Assert-FeedbackWorkflow ($install.Contains('id: msi-install-checkpoint') -and
     $install -cmatch '(?m)^        timeout-minutes: 1\r?$' -and
     $install -cmatch '(?m)^        continue-on-error: true\r?$') 'The first install outcome must remain a bounded optional observation on both native targets.'
 $snapshotWorker=Get-Content -Raw -LiteralPath (Join-Path $Repository '.github/scripts/msi-observer-snapshot-worker.ps1')
-Assert-FeedbackWorkflow ($snapshotWorker -cmatch 'if \(-not \$OriginalBoundary -and -not \$state\.lifetime_ended[^\r\n]+\) \{\r?\n[^\r\n]+\r?\n\s+\$state=Stop-P4kxMsiObserverExpiredParent' -and
-    $snapshotWorker -cmatch 'if \(-not \$OriginalBoundary -and \$state\.lifetime_ended -and \$env:GITHUB_ENV\)') 'The passive observer must never signal the original parent or change its workflow state.'
+Assert-FeedbackWorkflow ($snapshotWorker -cmatch 'if \(\$Finish -and -not \$state\.lifetime_ended[^\r\n]+\) \{\r?\n[^\r\n]+\r?\n\s+\$state=Stop-P4kxMsiObserverExpiredParent' -and
+    $snapshotWorker -cmatch 'if \(-not \$OriginalBoundary -and \$state\.lifetime_ended -and \$env:GITHUB_ENV\)') 'Only Finish may stop an expired original parent while named passive boundaries cannot change workflow state.'
 Assert-FeedbackWorkflow ($firstCheckpoint.Contains('id: msi-checkpoint-1') -and
     $firstCheckpoint.Contains("always() && !cancelled() && steps.msi-launch.outcome == 'success'") -and
     $firstCheckpoint.Contains("env.P4KX_MSI_OBSERVER_FINISHED != 'true'") -and
@@ -213,7 +230,7 @@ foreach ($receipt in 'finish-supervision/launch.json','checkpoints/09/checkpoint
 $localStages=@($installer,$firstCheckpoint,$passive,$install,$preFinishUpload,$observerFinish,$finalUpload)
 $positions=@($localStages | ForEach-Object { $verify.IndexOf($_,[StringComparison]::Ordinal) })
 for ($index=1; $index -lt $positions.Count; $index++) {
-    Assert-FeedbackWorkflow ($positions[$index-1] -lt $positions[$index]) 'Capture phase diagnostics before starting Finish and validate the lifecycle before the final evidence transfer.'
+    Assert-FeedbackWorkflow ($positions[$index-1] -lt $positions[$index]) 'Upload phase diagnostics before strict Finish collection and validate the lifecycle before the final evidence transfer.'
 }
 $beforeTransfer=$verify.Substring(0,$verify.IndexOf($observerFinish,[StringComparison]::Ordinal)).Replace($preFinishUpload,'')
 Assert-FeedbackWorkflow (-not $beforeTransfer.Contains('uses: actions/upload-artifact@')) 'Only the original phase allowlist can transfer before native lifecycle validation.'

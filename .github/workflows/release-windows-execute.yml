@@ -196,7 +196,25 @@ jobs:
           . .github/scripts/msi-diagnostic-budget.ps1
           Assert-P4kxMsiStepAdmission $env:P4KX_MSI_DIAGNOSTIC_DEADLINE_UTC $env:P4KX_MSI_STEP_MINUTES $env:P4KX_MSI_STEP_COMPUTED_AT_UTC
           $invocation = Join-Path $env:P4KX_PACKAGE_TASK 'msi-invocation.json'
-          .github/scripts/invoke-msi-observer.ps1 -Stage Start -Directory (Join-Path $env:P4KX_PACKAGE_TASK 'installer-check/observer') -Invocation $invocation
+          $observer = Join-Path $env:P4KX_PACKAGE_TASK 'installer-check/observer'
+          .github/scripts/invoke-msi-observer.ps1 -Stage Start -Directory $observer -Invocation $invocation
+          try {
+            . .github/scripts/msi-observer-finish-phase.ps1
+            . .github/scripts/msi-observer-finish-stamps.ps1
+            $observerEntry = Join-Path (Get-Location).ProviderPath '.github/scripts/invoke-msi-observer.ps1'
+            $directory = @('-Directory', ('"' + $observer + '"'))
+            Write-Host '::notice title=Native MSI Finish outer Launch::state=enter completion=unproven'
+            $stamps = Open-P4kxMsiFinishStamps $observer
+            Write-P4kxMsiFinishStamp $stamps 1 launch enter
+            Invoke-P4kxMsiFinishPhase -Directory $observer -Phase launch -EntryPoint $observerEntry -Arguments (@('-Stage','StartFinish') + $directory) -Milliseconds 15000
+            $launchPath = Join-Path $observer 'finish-supervision/launch.json'
+            $launchDigest = Get-P4kxDetachedReceiptDigest $launchPath
+            "launch_digest=$launchDigest" >> $env:GITHUB_OUTPUT
+            Write-Host '::notice title=Native MSI Finish outer Launch::state=returned completion=unproven'
+            Write-P4kxMsiFinishStamp $stamps 2 launch return
+          } catch {
+            Write-Warning "Could not prestart the original Finish supervisor ($($_.Exception.GetType().Name))."
+          }
       - name: Preserve original MSI phase checkpoint 1
         id: msi-checkpoint-1
         if: ${{ always() && !cancelled() && steps.msi-launch.outcome == 'success' && env.P4KX_MSI_OBSERVER_FINISHED != 'true' }}
@@ -257,6 +275,9 @@ jobs:
           path: |
             ${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/runner-host.json
             ${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/relay-status.json
+            ${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/finish-stamps/01.json
+            ${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/finish-stamps/02.json
+            ${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/finish-supervision/launch.json
             ${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/checkpoints/01/checkpoint.json
             ${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/checkpoints/02/checkpoint.json
             ${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/checkpoints/03/checkpoint.json
@@ -271,24 +292,23 @@ jobs:
         shell: pwsh -NoLogo -NoProfile -NonInteractive -File "{0}"
         if: ${{ always() && !cancelled() && steps.msi-launch.outcome == 'success' }}
         timeout-minutes: ${{ fromJSON(steps.msi-budget.outputs.observer_finish_with_collection_minutes) }}
+        env:
+          P4KX_MSI_LAUNCH_DIGEST: ${{ steps.msi-launch.outputs.launch_digest }}
         run: |
           Write-Host '::notice title=Native MSI Finish shell::state=entered completion=unproven'
           . .github/scripts/msi-observer-finish-phase.ps1
           . .github/scripts/msi-observer-finish-stamps.ps1
+          . .github/scripts/msi-observer-finish-control.ps1
           $observer = Join-Path $env:P4KX_PACKAGE_TASK 'installer-check/observer'
           $observerEntry = Join-Path (Get-Location).ProviderPath '.github/scripts/invoke-msi-observer.ps1'
           $directory = @('-Directory', ('"' + $observer + '"'))
-          Write-Host '::notice title=Native MSI Finish outer Launch::state=enter completion=unproven'
-          $stamps = Open-P4kxMsiFinishStamps $observer
-          Write-P4kxMsiFinishStamp $stamps 1 launch enter
-          Invoke-P4kxMsiFinishPhase -Directory $observer -Phase launch -EntryPoint $observerEntry -Arguments (@('-Stage','StartFinish') + $directory)
-          Write-Host '::notice title=Native MSI Finish outer Launch::state=returned completion=unproven'
-          Write-P4kxMsiFinishStamp $stamps 2 launch return
-          $launchPath = Join-Path $observer 'finish-supervision/launch.json'
           Write-Host '::notice title=Native MSI Finish outer Binding::state=enter completion=unproven'
-          $launch = Read-P4kxDetachedReceipt $launchPath
-          $launchDigest = Get-P4kxDetachedReceiptDigest $launchPath
+          $launchDigest = $env:P4KX_MSI_LAUNCH_DIGEST
+          if ($launchDigest -cnotmatch '\A[0-9a-f]{64}\z') { throw 'The original Finish supervisor did not supply its launch digest.' }
+          $context = Get-P4kxMsiFinishContext $observer
+          $launch = Read-P4kxMsiFinishLaunch $context -ExpectedDigest $launchDigest
           $cutoff = (ConvertFrom-P4kxMsiBudgetTimestamp $launch.collection_cutoff_utc).ToString('o')
+          $stamps = Open-P4kxMsiFinishStamps $observer
           "launch_digest=$launchDigest" >> $env:GITHUB_OUTPUT
           if ($null -ne $stamps) {
             $stamps.launch_sha256 = $launchDigest
