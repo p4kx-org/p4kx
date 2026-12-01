@@ -195,6 +195,41 @@ test('keeps repaired runtime checks observable in the bound journal', async (con
   assert.equal(activity.receipts.finish_result.status, 'missing');
 });
 
+test('relays only fixed rollback preparations without replacing the repair engine tail', async (context) => {
+  const fx = await fixture(context);
+  await fx.startReceipts();
+  await fx.raw('repair.log', 'Action start 10:11:25: InstallValidate.\n');
+  const repaired = [
+    fx.event(1, 1, 0, 'worker', 'begin'),
+    fx.event(2, 2, 1, 'lifecycle/repair', 'begin'),
+    fx.event(3, 2, 1, 'lifecycle/repair', 'end'),
+    fx.event(4, 3, 1, 'runtime/repaired', 'begin'),
+    fx.event(5, 3, 1, 'runtime/repaired', 'end'),
+  ];
+  const hashes = fx.event(6, 4, 1, 'rollback-prepare/payload-hashes', 'begin');
+  const probe = fx.event(8, 5, 1, 'rollback-prepare/probe-database', 'begin');
+  const read = () => readLifecycleActivity(fx.task, IDENTITY, fx.request);
+
+  await fx.journal([...repaired, hashes]);
+  const pending = await read();
+  assert.equal(pending.journal.status, 'observed');
+  assert.deepEqual(pending.journal.active, ['worker', hashes.phase]);
+  assert.equal(pending.journal.last_event.phase, hashes.phase);
+  assert.equal(pending.journal.last_event.status, 'begin');
+
+  const hashed = [...repaired, hashes, fx.event(7, 4, 1, hashes.phase, 'end')];
+  await fx.journal([...hashed, probe, fx.event(9, 5, 1, probe.phase, 'error')]);
+  const failure = await read();
+  assert.equal(failure.journal.status, 'observed');
+  assert.deepEqual(failure.journal.active, ['worker']);
+  assert.equal(failure.journal.last_event.phase, probe.phase);
+  assert.equal(failure.journal.last_event.status, 'error');
+  assert.deepEqual(failure.engine.events, [{ event: 'action_start', clock: '10:11:25', action: 'InstallValidate' }]);
+
+  await fx.journal([...hashed, { ...probe, phase: 'rollback-prepare/private-path' }]);
+  assert.equal((await read()).journal.status, 'invalid');
+});
+
 test('relays only fixed installed inventory checks under their own phase', async (context) => {
   const fx = await fixture(context);
   await fx.startReceipts();

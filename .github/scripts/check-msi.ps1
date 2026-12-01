@@ -203,10 +203,26 @@ try{
         Assert-InstalledRaw $current
         Assert-P4kxRawMsiPathEqual $installed (Get-P4kxRawMsiImage $fixture)
         Test-InstalledPayload 'repaired'
-        $before=@{}
-        foreach($file in Get-ChildItem -LiteralPath $folder -File){$before[$file.Name]=(Get-FileHash $file.FullName).Hash}
-        $rollbackMsi=Join-Path $logs 'rollback-probe.msi'
-        New-P4kxRollbackMsi $NextMsi $rollbackMsi
+        $hashPhase = Start-P4kxMsiPhase $diagnostics 'rollback-prepare/payload-hashes'
+        try {
+            $before = @{}
+            foreach ($file in Get-ChildItem -LiteralPath $folder -File) {
+                $before[$file.Name] = (Get-FileHash $file.FullName).Hash
+            }
+        } catch {
+            Stop-P4kxMsiPhase $diagnostics $hashPhase -Failure $_.Exception
+            throw
+        }
+        Stop-P4kxMsiPhase $diagnostics $hashPhase
+        $probePhase = Start-P4kxMsiPhase $diagnostics 'rollback-prepare/probe-database'
+        try {
+            $rollbackMsi = Join-Path $logs 'rollback-probe.msi'
+            New-P4kxRollbackMsi $NextMsi $rollbackMsi
+        } catch {
+            Stop-P4kxMsiPhase $diagnostics $probePhase -Failure $_.Exception
+            throw
+        }
+        Stop-P4kxMsiPhase $diagnostics $probePhase
         Invoke-LifecycleMsi @('/i',$rollbackMsi) 'rollback' 1603 | Out-Null
         $rollbackLog=Get-Content (Join-Path $logs 'rollback.log') -Raw
         if($rollbackLog -notmatch 'Action ended .*InstallExecute\. Return value 1\.' -or $rollbackLog -notmatch 'Action ended .*P4kxRollbackProbe\. Return value 3\.' -or $rollbackLog -notmatch 'Rollback'){throw 'Failure did not demonstrate post-execute MSI rollback.'}

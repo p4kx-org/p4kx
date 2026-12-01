@@ -183,6 +183,7 @@ function Format-P4kxMsiSummaryJournalEvent {
         'preamble/next-metadata', 'preamble/opposite-metadata', 'preamble/transport', 'preamble/helper-binding',
         'preamble/current-embedded-helper', 'preamble/next-embedded-helper', 'preamble/fixture-create',
         'preamble/original-path', 'preamble/original-raw', 'preamble/preconditions', 'preamble/historical-metadata',
+        'rollback-prepare/payload-hashes', 'rollback-prepare/probe-database',
         'lifecycle/legacy-calibration-install', 'lifecycle/legacy-calibration-uninstall', 'lifecycle/previous-install',
         'lifecycle/rename-upgrade', 'lifecycle/historical-uninstall', 'lifecycle/install', 'lifecycle/feature-noop',
         'lifecycle/rollback-disabled', 'lifecycle/repair', 'lifecycle/rollback', 'lifecycle/upgrade',

@@ -393,4 +393,15 @@ if ((Format-P4kxMsiSummaryJournalEvent $guiLaunch) -cne 'runtime/rollback-restor
     throw 'The verified GUI launch completion is missing from the summary.'
 }
 
+foreach ($phase in 'rollback-prepare/payload-hashes', 'rollback-prepare/probe-database') {
+    foreach ($status in 'begin', 'end', 'error') {
+        if ((Format-P4kxMsiSummaryJournalEvent @{phase=$phase; status=$status}) -cne "$phase/$status") {
+            throw 'The verified rollback preparation boundary is missing from the summary.'
+        }
+    }
+}
+if ($null -ne (Format-P4kxMsiSummaryJournalEvent @{phase='rollback-prepare/private-path'; status='begin'})) {
+    throw 'The summary accepted an unapproved rollback preparation name.'
+}
+
 & (Join-Path $PSScriptRoot 'test-windows-msi-summary-wait.ps1')

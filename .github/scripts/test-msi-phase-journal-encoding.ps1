@@ -261,6 +261,60 @@ $cases=@(
             Assert-JournalEncoding ($launch.Count -eq 2 -and @($launch | Where-Object { $_.parent -ne $gui.id }).Count -eq 0) 'The launch observation must belong to the still-open GUI check.'
         }
     }},
+    @{name='rollback-preparation-boundaries';action={
+        $tokens=$null; $errors=$null
+        $script = [Management.Automation.Language.Parser]::ParseFile((Join-Path $SourceDirectory 'check-msi.ps1'), [ref]$tokens, [ref]$errors)
+        Assert-JournalEncoding ($errors.Count -eq 0) 'The MSI worker does not parse.'
+        $section = $script.Find({param($node)
+            $node -is [Management.Automation.Language.TryStatementAst] -and
+                @($node.Body.Statements | Where-Object { $_.Extent.Text -ceq "Test-InstalledPayload 'repaired'" }).Count -eq 1
+        }, $true)
+        Assert-JournalEncoding ($null -ne $section) 'Missing the genuine rollback lifecycle block.'
+        $statements = @($section.Body.Statements | ForEach-Object { $_.Extent.Text })
+        $repair = [array]::IndexOf($statements, "Test-InstalledPayload 'repaired'")
+        $rollback = [array]::IndexOf($statements, 'Invoke-LifecycleMsi @(''/i'',$rollbackMsi) ''rollback'' 1603 | Out-Null')
+        Assert-JournalEncoding ($rollback -gt $repair+1) 'Missing the rollback preparation statements.'
+        $prepare = [scriptblock]::Create(($statements[($repair+1)..($rollback-1)] -join "`n"))
+        function Get-FileHash([string]$Path) {
+            if ($fault -ceq 'hash') { throw $operationFailure }
+            Microsoft.PowerShell.Utility\Get-FileHash -LiteralPath $Path
+        }
+        function New-P4kxRollbackMsi([string]$Source,[string]$Destination) {
+            if ($fault -ceq 'database') { throw $operationFailure }
+            [IO.File]::WriteAllText($Destination, $Source)
+        }
+        foreach ($fault in 'none','hash','database') {
+            $logs = (New-Item -ItemType Directory -Path (Join-Path $Directory "rollback-preparation-$fault")).FullName
+            $folder = (New-Item -ItemType Directory -Path (Join-Path $logs 'payload')).FullName
+            $payload = Join-Path $folder 'p4kx.exe'
+            [IO.File]::WriteAllText($payload, 'synthetic payload')
+            $NextMsi = Join-Path $logs 'next.msi'
+            $diagnostics = New-P4kxMsiPhaseContext $logs $target
+            $worker = Start-P4kxMsiPhase $diagnostics 'worker'
+            $operationFailure = [IO.IOException]::new("Synthetic rollback preparation $fault failure.")
+            $failure = $null
+            try { . $prepare } catch { $failure = $_.Exception }
+            Stop-P4kxMsiPhase $diagnostics $worker -Failure $failure
+            $expected = @('worker/begin','rollback-prepare/payload-hashes/begin')
+            if ($fault -ceq 'hash') {
+                $expected += 'rollback-prepare/payload-hashes/error','worker/error'
+            } else {
+                $expected += 'rollback-prepare/payload-hashes/end','rollback-prepare/probe-database/begin'
+                Assert-JournalEncoding ($before['p4kx.exe'] -ceq (Microsoft.PowerShell.Utility\Get-FileHash -LiteralPath $payload).Hash) 'The probe baseline must hash the actual payload.'
+                if ($fault -ceq 'database') {
+                    $expected += 'rollback-prepare/probe-database/error','worker/error'
+                } else {
+                    $expected += 'rollback-prepare/probe-database/end','worker/end'
+                    Assert-JournalEncoding ([IO.File]::ReadAllText($rollbackMsi) -ceq $NextMsi) 'The probe adapter must receive the original source and destination.'
+                }
+            }
+            Assert-JournalEncoding (($fault -ceq 'none' -and $null -eq $failure) -or [object]::ReferenceEquals($operationFailure,$failure)) 'The original MSI preparation outcome must propagate unchanged.'
+            $events = [Collections.Generic.List[hashtable]]::new()
+            $result = Read-P4kxMsiPhaseJournal $diagnostics.journal -ObservedEvents $events
+            $observed = @($events | ForEach-Object { "$($_.phase)/$($_.status)" })
+            Assert-JournalEncoding ($result.complete -and $result.active.Count -eq 0 -and ($observed -join '|') -ceq ($expected -join '|')) "The original $fault preparation path needs exact durable phase boundaries."
+        }
+    }},
     @{name='exact-one-mib-cap';action={
         $source=New-JournalEncodingFixture 'cap-original' 1023
         $padded=[Text.StringBuilder]::new(1MB)

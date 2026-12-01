@@ -38,6 +38,7 @@ const PHASES = new Set([
     `runtime/${scope}`, ...RUNTIME_CHECKS.map((check) => `runtime/${scope}/${check}`),
   ]),
   ...INSTALLED_INVENTORY_LEAVES,
+  'rollback-prepare/payload-hashes', 'rollback-prepare/probe-database',
   ...MSI_LIFECYCLE_PHASES, 'restore/baseline',
   'msiexec/pre-capture', 'msiexec/start', 'msiexec/wait', 'msiexec/terminate', 'msiexec/post-capture',
 ]);

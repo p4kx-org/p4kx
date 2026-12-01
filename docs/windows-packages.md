@@ -1294,6 +1294,12 @@ The original journal records `runtime/<scope>/gui/launched` after a successful
 GUI process start. The worker log records the PID. The enclosing `gui` phase
 ends after the software-rendered smoke check returns successfully.
 
+After `runtime/repaired`, `rollback-prepare/payload-hashes` scans the installed
+files for the rollback comparison. `rollback-prepare/probe-database` then
+creates the test MSI from the next candidate. The original journal, relay and
+summary preserve each boundary and its outcome. The `lifecycle/rollback`
+phase starts when the worker invokes the prepared MSI.
+
 In the Release run's **Artifacts** list, select the last
 `windows-msi-activity-{run}-{attempt}-{target}-{sequence}.json` for the
 affected target. Sequence numbers order the available observations.
