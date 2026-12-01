@@ -4565,6 +4565,42 @@ comparison.
 The retained comparison receipt SHA-256 is
 `37c0a560e833596e1f5dcf3f85c9c95a498ca602eca50e41443933a16ccd60f8`.
 
+### Mission inputs on LIVE 13220821
+
+The same signed `2f96f9714df44c2e7d27eacc5872292dc5a4fd8f` verifier
+completed both isolated Full SDK queries on installed LIVE `13220821`.
+
+| SDK scope | Seconds | Peak private bytes | Peak working-set bytes | Minimum free physical bytes | Process write bytes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Mission location templates | 7.786 | 1,800,302,592 | 1,776,680,960 | 38,345,371,648 | 315 |
+| Local generators and scenario requirements | 1.304 | 1,091,497,984 | 1,019,445,248 | 40,310,829,056 | 467 |
+
+The location query returned 2,093 rows and matched the independent census
+of 12 skipped owners. The facet query returned the local generator table
+as `Absent` with zero rows and the scenario requirement table as `Available`
+with 3,400 rows. The cold receipt SHA-256 digests are
+`007a3deeb33cb08861d57f8dc7b6a99d12f3af2740aa2f48def0a9746abc2957` and
+`c5ca8c898646477be27ac5997e49ac76582d79e93b3ef4c64f0e2a207fdbd903`.
+The largest cold private peak across both Builds leaves 15,379,566,592 B
+of a nominal 16 GiB before the OS and other applications.
+
+The retained comparison used the sealed, independently read-back Normal
+Full Catalog for the same LIVE Build from producer merge
+`8e2ab5df97cf7c08bd6378606ed232930875586e`. It matched all three datasets,
+including the observed `Absent` state, ordered rows, linked text scope and
+1,825,418 contributing uses from 12 physical sources. The process included
+the complete frame decoder. It took 707.604 s and peaked at 10,909,106,176 B
+private commit and 10,481,025,024 B working set. Its minimum free physical
+memory was 26,333,634,560 B. The encoded frame SHA-256
+`447f8805ca5fdefafa5ef0b6f9af74bf4c7d21db60874fe50880c9cf5c88e0041`
+matched before and after the comparison.
+
+The retained comparison receipt SHA-256 is
+`d6114e352106c57ef496e89ae08c14f55583dc358106c6df04ba2876991c07e4`.
+The SDK coverage registry accepts the three mission input routes from this
+paired evidence. The current paired producer measurement remains tracked
+in [Catalog partitioning](catalog-partitioning.md#packaged-normal-full-attempt-on-live-13220821).
+
 ## Verify dataset coverage
 
 The SDK coverage audit checks canonical dataset boundaries against calls to the public typed
@@ -4580,22 +4616,24 @@ The ordinary schema suite rejects any canonical dataset without a typed query wi
 any unclassified schema boundary and any incompatible row shape. The explicit release
 audit also requires complete selection and same-Build parity evidence.
 
-The Windows AMD64 audit for the updated Turret Health acceptance ran with Rust
-1.100.0. All 123 ordinary schema tests passed. The strict test reported 75
-routes with outstanding acceptance at that source revision. Paired LIVE and
-PTU evidence covers
+The Windows AMD64 audit after the paired mission input comparisons used Rust
+1.100.0. All 123 ordinary schema tests passed. The strict test identified 72
+routes with outstanding acceptance. Its route set differs from the earlier
+75-route report by the three accepted mission inputs. The audit receipt
+SHA-256 is `991945f451e579dce57e903ee00cdde4f826a3f101b030c6eef7407d28517bb1`.
+Paired LIVE and PTU evidence also covers
 [Entity Tags](#original-entity-tag-declarations), [Loot and Harvest](#loot-and-harvest-ptu-comparison)
 and the [complete Flight fleet](#complete-flight-fleet-verification).
 
 | Catalog boundary | Routes with pending acceptance |
 | --- | ---: |
 | Definitions | 27 |
-| Configurations | 8 |
-| Declarations | 3 |
+| Configurations | 7 |
+| Declarations | 2 |
 | Placements | 8 |
 | Projections | 11 |
 | Texts | 3 |
-| Standalone top-level datasets, including provenance | 15 |
+| Standalone top-level datasets, including provenance | 14 |
 
 Run the strict test for the outstanding evidence at the revision under test.
 For Harvestable Locations the integrated memory check remains open.

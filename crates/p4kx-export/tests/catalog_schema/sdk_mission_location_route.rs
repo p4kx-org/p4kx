@@ -65,10 +65,6 @@ pub(super) fn read() -> TestResult<Route> {
                 }),
             "the authored cluster reference keeps its original payload evidence"
         );
-        Route::queried_rows(
-            MISSION_LOCATION_TEMPLATES,
-            &snapshot.rows,
-            "encrypted synthetic producer parity available; installed producer parity open",
-        )
+        Route::queried_rows(MISSION_LOCATION_TEMPLATES, &snapshot.rows, None)
     })?
 }

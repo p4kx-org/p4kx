@@ -95,11 +95,7 @@ fn witness<Row: JsonSchema + Serialize>(
         &table, expected,
         "the canonical table and source references at {dataset}"
     );
-    Route::queried_rows(
-        dataset,
-        rows,
-        "encrypted synthetic producer parity available; installed producer parity open",
-    )
+    Route::queried_rows(dataset, rows, None)
 }
 
 #[test]
