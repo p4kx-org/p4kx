@@ -11,6 +11,7 @@ use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_queries::{CatalogRecordCoverage, CatalogRecordSelection};
 use crate::catalog_query_session::checkpoint;
 use crate::contract_generator_definition::{self, DefinitionProjection};
+use crate::export_field_error;
 use crate::mission_generator::GeneratorDefinition;
 use crate::record_observation::RecordObservation;
 use crate::source_value_catalog;
@@ -34,9 +35,9 @@ pub(super) fn read<'source>(
     let coverage = visit_selected(forge, selection, cancel, |record, tree| {
         let admission = RecordObservation::capture(input, record)?;
         let scope = input.record_scope(record, tree)?;
-        let mut unreadable = false;
+        let mut incomplete_source = false;
         let indexed = source_value_catalog::read_indexed_arena(&scope, cancel, |site| {
-            unreadable |= matches!(site.value(), Value::Error(_));
+            incomplete_source |= matches!(site.value(), Value::Error(error) if export_field_error::blocks_projection(*error));
         })?;
         let capture = TemplateFieldCapture::new(&indexed.facts, input, &admission)?;
         let projected = contract_generator_definition::read(
@@ -46,7 +47,7 @@ pub(super) fn read<'source>(
             indexed.source,
             &capture,
         )?;
-        result.take(record.index(), projected, unreadable)
+        result.take(record.index(), projected, incomplete_source)
     })?;
     result.coverage = coverage;
     Ok(result)
@@ -109,14 +110,14 @@ impl<'source> SelectedGenerators<'source> {
         &mut self,
         record_index: u32,
         projected: DefinitionProjection<'source>,
-        unreadable: bool,
+        incomplete_source: bool,
     ) -> Result<bool, CatalogError> {
         let DefinitionProjection {
             definition,
             item_error,
             notes,
         } = projected;
-        let incomplete = unreadable
+        let incomplete = incomplete_source
             || item_error.is_some()
             || notes
                 .iter()

@@ -3,8 +3,9 @@
 
 use p4kx_export::ExportDiagnosticCode;
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordSelection, ContractGeneratorSnapshot, SourcePayload,
-    SourceText, with_contract_generators, with_contract_generators_from,
+    CatalogLanguageSelection, CatalogRecordSelection, ContractGeneratorSnapshot,
+    OriginalValueErrorFacts, SourcePayload, SourceText, with_contract_generators,
+    with_contract_generators_from,
 };
 use p4kx_extraction::{Archive, DataForgeEntry, Language, SourceLocation, SourceValueState};
 use p4kx_testkit::{
@@ -176,6 +177,106 @@ fn scope_database() -> DataForgeBuilder {
             format!("{PREFIX}dev_fixture.xml"),
             TestValue::text("development source"),
         ))
+}
+
+#[test]
+fn raw_generator_coverage_distinguishes_unresolved_links_from_decoding_failures() -> TestResult {
+    let (_folder, archive) = crate::commodity_v3_fixture::open(
+        &coverage_database(),
+        crate::commodity_v3_fixture::DcbOrigin::Plain,
+    )?;
+    with_contract_generators(
+        &archive,
+        CatalogRecordSelection::All,
+        CatalogLanguageSelection::Selected(&[]),
+        None,
+        |snapshot| -> TestResult {
+            let [unresolved, malformed] = snapshot.rows.as_slice() else {
+                return Err("both selected Generator owners must remain available".into());
+            };
+            for (row, field) in [
+                (unresolved, "missing"),
+                (unresolved, "external"),
+                (malformed, "enabled"),
+            ] {
+                let root = row
+                    .source()
+                    .roots()
+                    .iter()
+                    .find(|root| root.name().value() == Some(&field))
+                    .ok_or("source declaration")?;
+                let node = row.source().value(root.value()).ok_or("original field")?;
+                let error = node.original_error().ok_or("exact source failure")?;
+                assert!(
+                    matches!((field, error),
+                        ("missing", OriginalValueErrorFacts::DanglingReference { guid })
+                            if guid.value().is_some_and(|target| target.get().to_string() == crate::commodity_v3_fixture::guid(DEV)))
+                        || matches!((field, error),
+                        ("external", OriginalValueErrorFacts::OutsideRecord { struct_index, instance_index })
+                            if struct_index.value() == Some(&0) && instance_index.value() == Some(&0))
+                        || matches!((field, error),
+                        ("enabled", OriginalValueErrorFacts::InvalidBool { byte }) if byte.value() == Some(&2)),
+                    "{field} retains its exact original failure"
+                );
+                assert_eq!(
+                    node.value().state(),
+                    SourceValueState::Unreadable,
+                    "{field} remains unreadable as an individual source value"
+                );
+            }
+            assert_eq!(
+                snapshot.coverage.incomplete_fields,
+                [2],
+                "only the malformed Boolean blocks the selected source coverage"
+            );
+            Ok(())
+        },
+    )??;
+    Ok(())
+}
+
+fn coverage_database() -> DataForgeBuilder {
+    let generator = |owner, name: &str, enabled| {
+        TestRecord::new(
+            owner,
+            "ContractGenerator",
+            format!("ContractGenerator.{name}"),
+            format!("{PREFIX}{name}.xml"),
+        )
+        .value("missing", TestValue::Reference(DEV))
+        .value("external", TestValue::pointer("outside"))
+        .value("enabled", enabled)
+    };
+    DataForgeBuilder::new()
+        .version(8)
+        .structure(TestStruct::new("Owned").field("value", TestType::Bool))
+        .structure(
+            TestStruct::new("FixtureOwner").field("owned", TestType::StrongPointer("Owned".into())),
+        )
+        .structure(
+            TestStruct::new("ContractGenerator")
+                .field("missing", TestType::ReferenceTo("FixtureOwner".into()))
+                .field("external", TestType::WeakPointer("Owned".into()))
+                .field("enabled", TestType::Bool),
+        )
+        .record(
+            TestRecord::new(
+                0x1100_0000_0000_4000_8000_0000_0000_00a3,
+                "FixtureOwner",
+                "FixtureOwner.Target",
+                "libs/foundry/records/elsewhere/target.xml",
+            )
+            .value(
+                "owned",
+                TestValue::Struct(
+                    TestInstance::new("Owned")
+                        .named("outside")
+                        .value("value", TestValue::Bool(true)),
+                ),
+            ),
+        )
+        .record(generator(OWNER, "unresolved", TestValue::Bool(true)))
+        .record(generator(OTHER, "malformed", TestValue::Raw(vec![2])))
 }
 
 #[test]

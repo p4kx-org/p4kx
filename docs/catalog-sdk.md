@@ -1516,6 +1516,11 @@ full Catalog. The query uses the shared canonical projector. A field interpretat
 while its original source remains in the returned arena. Check `coverage`, `projection_notes`
 and `projection_failures` before publishing a consumer cache.
 
+The raw source coverage uses the Catalog's source-error classification. A stored
+reference with a missing target or a pointer outside its owner retains its
+original error and coordinates in the arena. Only blocking decode or
+interpretation failures mark the owner in `coverage.incomplete_fields`.
+
 Read the arena's `roots()` and `values()`, then follow each field's `value()` through
 `SourceArenaOutput::value`. A `SourceNode` provides its original `SourcedValue` and any typed
 original error. Struct fields and array elements preserve order, repeated occurrences,
