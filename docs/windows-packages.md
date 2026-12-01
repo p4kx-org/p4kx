@@ -1619,8 +1619,12 @@ the native rollback test entering the MSI wait, engine action
 InstallExecute entering and P4kxPathRollback registration. Through the
 original collection cutoff at 04:14:35.7140820 UTC, neither channel had
 reported a later event and GitHub still listed Finish as in progress. The
-first receipt probe had returned before the silence. The cause of the
-interrupted observations remains undetermined.
+first receipt probe had returned before the silence. GitHub cancelled the
+ARM64 job at 04:53:32 UTC, 55 minutes after job start and more than 51 minutes
+after the last observed MSI activity. Its only available annotation cites the
+45-minute job limit. The job still lists Finish as active, the raw logs
+returned HTTP 404, and no final lifecycle evidence was published. The cause
+of the interrupted observations remains undetermined.
 [ARM64 last live line](https://github.com/p4kx-org/p4kx/actions/runs/46566489977/job/142386403007#step:25:62) ·
 [ARM64 last activity](https://github.com/p4kx-org/p4kx/actions/runs/46566489977/artifacts/15451580331) ·
 [ARM64 first receipt probe return](https://github.com/p4kx-org/p4kx/actions/runs/46566489977/artifacts/15450344728)
