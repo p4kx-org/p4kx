@@ -228,6 +228,19 @@ native consumers and package assembly select the successful producer
 artifact ID and require the artifact digest. An unsuccessful upload
 keeps the package gate closed.
 
+Release run 46566489977 verified PR #1117 merge
+891044b501f39c4ad9e7f1d048d566c5b1a7656a. The Apple Silicon producer passed
+the native Metal check, created the DMG on the first attempt, verified its
+checksum and uploaded the package. The minimum macOS 26.7.2 (25G332) and
+current macOS 27.0.1 (26A434) guests mounted the same producer DMG and
+published their runtime receipts. Assembly verified the receipt pair and
+published the macOS rehearsal at package version 0.4.2 with payload
+archive SHA-256 c348b4815178a401b927a076ad72a2a5c77375be32de63c3fe8bd76cdf8271ea.
+[Producer](https://github.com/p4kx-org/p4kx/actions/runs/46566489977/job/142366900206) ·
+[Minimum guest](https://github.com/p4kx-org/p4kx/actions/runs/46566489977/job/142389976622) ·
+[Current guest](https://github.com/p4kx-org/p4kx/actions/runs/46566489977/job/142389976714) ·
+[Assembled payload](https://github.com/p4kx-org/p4kx/actions/runs/46566489977/artifacts/15452450170)
+
 ## References
 
 - [Shared native platform contract (ADR-0343)](adr/0343-one-native-platform-contract-and-target-bound-runtime-evidence.md)
