@@ -72,6 +72,14 @@ has four used slots and its authored library,
 `Data/Objects/VFX/Props/ArcCorps/holo_arccorp_infosign_large/holo_arccorp_infomap_mat.mtl`,
 is missing at that path. These slots remain unresolved.
 
+On PTU `13320575`, a targeted Archive read verified an override-1 reference candidate at
+`Data/Objects/buildingsets/human/brand/arccorp/signs/arccorp_screen_sp_cmc_flight_a.cgf`.
+Its LOD0 material slot 3 uses override 1 on six triangles. The model reader resolves the
+base `.cgfm` and both `.cgfm` LOD companions to separate Archive entries. The material
+library `arccorp_brand_a.mtl` names `arccorp_default_b` as its default palette. The placed
+instance, its effective palette, and the colour source selected by the renderer remain
+unverified.
+
 ## Decision
 
 A stencil decal drawn by its stencil map with a `StencilTintOverride` that rounds to 2 paints its
