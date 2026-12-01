@@ -1503,3 +1503,27 @@ ARM64 payload. The blocking operation remains unconfirmed.
 [ARM64 native job](https://github.com/p4kx-org/p4kx/actions/runs/46528081267/job/142258099923) ·
 [ARM64 last activity](https://github.com/p4kx-org/p4kx/actions/runs/46528081267/artifacts/15433571804) ·
 [ARM64 receipt polling](https://github.com/p4kx-org/p4kx/actions/runs/46528081267/artifacts/15434400700)
+
+### ARM64 Finish entry on b1023ec01
+
+Release run `46543153302` tested merge
+`8f3c46e9c93fbfad4e2e2a07575ffa1ff9f02ca7`. The AMD64 consumer completed
+its original MSI lifecycle. Collect returned before its deadline, and the
+job published its final observer archive and executed package payload.
+The original activity snapshot includes the installed application checks.
+[AMD64 job](https://github.com/p4kx-org/p4kx/actions/runs/46543153302/job/142302354192) ·
+[AMD64 activity](https://github.com/p4kx-org/p4kx/actions/runs/46543153302/artifacts/15440350434) ·
+[AMD64 final observer](https://github.com/p4kx-org/p4kx/actions/runs/46543153302/artifacts/15439886585) ·
+[AMD64 payload](https://github.com/p4kx-org/p4kx/actions/runs/46543153302/artifacts/15439671716)
+
+The ARM64 pre-Finish journal reached `runtime/installed/inventory.begin`.
+The independently published `launch enter` stamp binds the original request
+at 00:47:19.651 UTC. Subsequent launch, supervisor and Wait evidence is
+absent. The periodic activity relay's latest artifact is its pre-request
+heartbeat. GitHub cancelled the job at 01:39:02 UTC, 55 minutes after job
+start, with a 45-minute limit annotation. The job log endpoint returned
+HTTP 404 `BlobNotFound`. The blocking operation remains unknown.
+[ARM64 job](https://github.com/p4kx-org/p4kx/actions/runs/46543153302/job/142302354209) ·
+[ARM64 pre-Finish checkpoint](https://github.com/p4kx-org/p4kx/actions/runs/46543153302/artifacts/15438953654) ·
+[ARM64 launch entry](https://github.com/p4kx-org/p4kx/actions/runs/46543153302/artifacts/15438983519) ·
+[ARM64 last heartbeat](https://github.com/p4kx-org/p4kx/actions/runs/46543153302/artifacts/15440530337)
