@@ -326,6 +326,38 @@ failure path. Integrated refresh and memory checks for contracts, reputation, lo
 templates and ports remain required.
 [Contract queries](catalog-contract-queries.md) · [Selective SDK](catalog-sdk.md)
 
+#### Installed SDK consumer workload
+
+The ignored `installed_consumer_refresh_marker_workload` test reads installed
+Archives for two nominated Builds, with one parsed `MarkersOnly` session per
+refresh. It exercises compact Contract summaries and their release filters,
+Mission Location templates, Reputation ranks and rewards, Manufacturers, Ship
+source fields, all Item definitions, all resolved Loadout owners and the
+mining-location projection. The Loadout visitor requires resolved rows that join
+to both Ship and Item records. The all-owner selection includes Item records
+independently of their presence in a factory Loadout. The keyed Contract query must
+agree with the ordered refresh output for that same Contract.
+
+Use a native release-profile `real_archive` test executable with the
+configured stored Archive key, one Rayon worker and isolated private scratch. Set
+`P4KX_DATA_P4K` and `P4KX_NEW_SDK_BUILD` to the input Archive and its exact
+change number. Set `P4KX_CONSUMER_REFRESH_CHANGED_ARCHIVE` and
+`P4KX_CONSUMER_REFRESH_CHANGED_BUILD` to the second input and its change
+number. Set `P4KX_CONSUMER_REFRESH_SCRATCH` to the measurement directory.
+Pass `--ignored --exact --nocapture` to the test executable. The full filter
+is `real_archive_consumer_refresh::installed_consumer_refresh_marker_workload`.
+For a separate fresh-process measurement on one input, use the same filter
+prefix and `installed_consumer_single_build_marker_workload`.
+
+Each stage reports elapsed time, ordered row counts and SHA-256 digests. The
+test writes a 64-byte SHA-256 cache and checks that cancellation and an
+unreadable input preserve its bytes. The warm check reads the same cache and
+verifies the Archive stamp without opening DataForge. The production SDK
+emits the source states and encryption markers consumed by the test. The
+digest cache models publication and recovery. The actual VerseKit file
+formats, whole-application refresh, and comparison with independently
+prepared same-Build outputs require separate evidence.
+
 ## Proposed domains
 
 | Domain | Canonical data | Example cross-domain links |

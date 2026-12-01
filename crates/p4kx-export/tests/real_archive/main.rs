@@ -41,6 +41,7 @@ mod real_archive_completion_tags;
 mod real_archive_component_definition_sdk_parity;
 mod real_archive_compression;
 mod real_archive_consumables;
+mod real_archive_consumer_refresh;
 mod real_archive_container_placement_sdk;
 mod real_archive_contract_cooldown_overrides;
 mod real_archive_contract_cooldowns;
