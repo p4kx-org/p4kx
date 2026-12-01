@@ -83,8 +83,11 @@ unverified.
 The same Build's `stanton3.xml` in `stanton3.socpak` names the authored child
 `Area18_City_objectContainer`. The path resolves to one physical Archive entry for
 `Data/ObjectContainers/PU/loc/flagship/stanton/a18/a18_city.socpak`. Its directory
-contains `a18_city.xml` and `a18_city.soc`. The parent declaration and child directory
-identify the source to read for the placement search.
+contains `a18_city.xml` and `a18_city.soc`. The city descriptor names
+`Area18_Spaceport-001` in `a18_sp_ext.socpak`, whose verified descriptor names
+`oc_a18_sp_int` in `a18_sp_int.socpak`. The literal model basename did not occur
+in the verified city or exterior spaceport `.soc` bytes. Those lexical checks leave
+placements through referenced classes or child containers unresolved.
 
 ## Decision
 
