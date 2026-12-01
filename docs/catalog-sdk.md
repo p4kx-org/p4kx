@@ -4531,7 +4531,37 @@ comparison.
 
 The measurement summary SHA-256 is
 `9a0ab20f7975e2524ab0260e9315b9fac85367d992df2d4721c8f17af8ab0a4c`.
-The matching complete-Catalog comparison for LIVE 13220821 is pending.
+### Medical and Flare on LIVE 13220821
+
+The same signed SDK revision completed both isolated Full queries on installed
+LIVE. Each process opened the Archive, returned the complete selected table and
+wrote no worker scratch files.
+
+| Scope | Rows | Source uses | Physical sources | Seconds | Peak private bytes | Peak working-set bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Medical tiers | 1 | 2,747 | 1 | 1.405 | 1,091,883,008 | 1,038,278,656 |
+| Flare libraries | 69 | 434,588 | 124 | 2.064 | 953,180,160 | 954,904,576 |
+
+Both SDK processes stayed below 2 GB private commit. Minimum available physical
+memory was 61,466,320,896 B for Medical and 61,332,770,816 B for Flare.
+
+The combined comparison matched both tables against the independently read-back
+Normal Full Catalog from producer merge
+`8e2ab5df97cf7c08bd6378606ed232930875586e` for the same LIVE Build. It checked the
+ordered rows, availability and contributing origin ledger for 70 rows, 436,467
+uses and 125 physical sources. The compressed frame SHA-256
+`447f8805ca5fdefafa5ef0b6f9af74bf4c7d21db60874fe50880c9cf5c88e0041` matched before
+and after the comparison. The process included the frame decoder, took 757.036 s
+and peaked at 4,025,368,576 B private commit and 3,927,986,176 B working set.
+Minimum available physical memory was 56,514,949,120 B.
+
+The comparison receipt SHA-256 is
+`ece586b13a9357708d12e3fd978eb32c30a286e15b1ebbd0e71fdcae2aa53383` and the paired
+measurement summary SHA-256 is
+`6577ba894d7cd3bf9e58daf150b5087c3e5dd17c0af867af540b7f891337b395`.
+This evidence covers both SDK routes on LIVE and PTU. The current paired producer
+measurement remains tracked in
+[Catalog partitioning](catalog-partitioning.md#packaged-normal-full-attempt-on-live-13220821).
 
 ### Mission inputs on PTU 13320575
 
@@ -4616,18 +4646,19 @@ The ordinary schema suite rejects any canonical dataset without a typed query wi
 any unclassified schema boundary and any incompatible row shape. The explicit release
 audit also requires complete selection and same-Build parity evidence.
 
-The Windows AMD64 audit after the paired mission input comparisons used Rust
-1.100.0. All 123 ordinary schema tests passed. The strict test identified 72
-routes with outstanding acceptance. Its route set differs from the earlier
-75-route report by the three accepted mission inputs. The audit receipt
-SHA-256 is `991945f451e579dce57e903ee00cdde4f826a3f101b030c6eef7407d28517bb1`.
+The Windows AMD64 audit after the paired Medical and Flare comparisons used
+Rust 1.100.0. All 123 ordinary schema tests passed. The strict test identified
+70 routes with outstanding acceptance. The difference from the preceding
+72-route report is exactly `/definitions/medicalItemTierConfigs` and
+`/definitions/flareLibraries`. The audit receipt SHA-256 is
+`6167691ec0421c1a7a18eddfb03db33592373b7568b236c24b60d105adae126b`.
 Paired LIVE and PTU evidence also covers
 [Entity Tags](#original-entity-tag-declarations), [Loot and Harvest](#loot-and-harvest-ptu-comparison)
 and the [complete Flight fleet](#complete-flight-fleet-verification).
 
 | Catalog boundary | Routes with pending acceptance |
 | --- | ---: |
-| Definitions | 27 |
+| Definitions | 25 |
 | Configurations | 7 |
 | Declarations | 2 |
 | Placements | 8 |

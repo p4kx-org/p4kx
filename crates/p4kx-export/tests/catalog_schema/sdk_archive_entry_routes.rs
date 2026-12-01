@@ -104,11 +104,7 @@ pub(super) fn read_language_sources(archive: &Archive) -> TestResult<Route> {
 pub(super) fn read_flare_library(archive: &Archive) -> TestResult<Route> {
     let selection = FlareLibrarySelection::ArchivePath(fixtures::FLARE_LIBRARY);
     let snapshot = read_flare_libraries(archive, selection, None)?;
-    Route::queried_rows(
-        FLARE_LIBRARIES,
-        &snapshot.rows,
-        "installed cold and PTU 13320575 parity verified; complete LIVE producer parity open",
-    )
+    Route::queried_rows(FLARE_LIBRARIES, &snapshot.rows, None)
 }
 
 pub(super) fn read_particle_library(archive: &Archive) -> TestResult<Route> {

@@ -43,11 +43,7 @@ pub(super) fn read() -> TestResult<Route> {
     full_proof::from_entry(&archive, &entry, full_proof::NO_LANGUAGES, None)?
         .with_medical_item_tier_configs(CatalogRecordSelection::All, None, |snapshot| {
             verify_catalog(&snapshot, &catalog)?;
-            Route::queried_rows(
-                MEDICAL_ITEM_TIER_CONFIGS,
-                &snapshot.rows,
-                "installed cold and PTU 13320575 parity verified; complete LIVE producer parity open",
-            )
+            Route::queried_rows(MEDICAL_ITEM_TIER_CONFIGS, &snapshot.rows, None)
         })?
 }
 
