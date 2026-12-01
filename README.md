@@ -230,7 +230,7 @@ cargo build --release
 ```
 
 The release build produces `p4kx-gui`, `p4kx` and `p4kx-mcp`, with `.exe` on Windows.
-The v0.5.0 package contract requires native execution evidence for both CPUs on both systems.
+The v0.5.0 package contract requires native execution evidence on all five target rows.
 
 ## Contributing
 
