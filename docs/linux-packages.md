@@ -40,7 +40,11 @@ oder ergänze den Pfad im aktiven Profil:
 ```toml
 [wine]
 prefixes = ["/pfad/zum/StarCitizen-Praefix"]
+crossover_bottle_roots = ["/pfad/zu/CrossOver/Bottles"]
 ```
+
+`prefixes` nennt einzelne Präfixe. `crossover_bottle_roots` nennt Ordner, deren direkte
+Unterordner die CrossOver-Flaschen sind. Beide Einstellungen verwenden absolute Pfade.
 
 Die Suche beginnt mit `WINEPREFIX` und den konfigurierten Präfixen in ihrer Reihenfolge.
 Danach prüft P4KX `~/Games/star-citizen` und `STEAM_COMPAT_DATA_PATH/pfx`. Konfigurierte
@@ -82,7 +86,10 @@ Für andere Präfixe kannst du den konkreten Pfad mit `:ro` freigeben. Alternati
 erteilst du in der Dateiauswahl eine Lesefreigabe für das Archiv. Wähle den separaten
 Exportordner mit Lese- und Schreibzugriff. Dateiexporte verwenden diesen Ordner auch
 für temporäre Dateien. Die Installation bleibt durch die Prüfung der Hostpfade
-geschützt. [Flatpak-Freigaben und Befehle](#profiles-audio-and-sandbox-access)
+geschützt. Die beiden Befehle unter [Flatpak-Freigaben](#profiles-audio-and-sandbox-access)
+zeigen den getrennten Lesezugriff für das Archiv und den Schreibzugriff auf einen
+vorhandenen Ausgabeordner. Für CLI und MCP verwendest du die von Flatpak ausgegebenen
+Portalpfade.
 
 Die Paketprüfung protokolliert CLI, MCP und GUI je CPU und zeichnet Frames mit Xvfb
 und lavapipe. Die native CI prüft zusätzlich X11- und HiDPI-Wayland-Frames. Auf beiden
@@ -105,7 +112,7 @@ their own platform requirements.
 | `.tar.gz` | Extract with `tar -xzf ./P4KX-<version>-<target>.tar.gz`. Open the extracted `P4KX-<version>-<target>` directory and run `./bin/p4kx-gui`, `./bin/p4kx` or `./bin/p4kx-mcp`. |
 | `.AppImage` | Run `chmod +x ./P4KX-<version>-<target>.AppImage`, then `./P4KX-<version>-<target>.AppImage` for the GUI. Put `--cli` or `--mcp` before the application's arguments to start the CLI or MCP server. |
 | `.deb` | Install with `sudo apt install ./P4KX-<version>-<target>.deb`; run `p4kx-gui`, `p4kx` or `p4kx-mcp`. |
-| `.flatpak` | Install with `flatpak install --user --bundle ./P4KX-<version>-<target>.flatpak`; run `flatpak run io.github.p4kx_org.p4kx`. |
+| `.flatpak` | Install with `flatpak install --user --bundle ./P4KX-<version>-<target>.flatpak`; run `flatpak run --user --arch="$(uname -m)" io.github.p4kx_org.p4kx`. |
 
 Direct AppImage launch needs a FUSE device accessible to the current user and a compatible
 mount helper on `PATH`. On Ubuntu 24.04, the `fuse3` package supplies `fusermount3`.
@@ -126,20 +133,22 @@ separately in the same user installation, use the native Flatpak on the target C
 
 ```text
 flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-flatpak install --user flathub org.freedesktop.Platform//25.08
+flatpak install --user --arch="$(uname -m)" flathub org.freedesktop.Platform//25.08
 ```
 
 Flatpak CLI and MCP commands are selected before the application ID:
 
 ```text
-flatpak run --command=p4kx io.github.p4kx_org.p4kx --help
-flatpak run --command=p4kx-mcp io.github.p4kx_org.p4kx --archive /path/visible/in/sandbox/Data.p4k
+flatpak run --user --arch="$(uname -m)" --command=p4kx io.github.p4kx_org.p4kx --help
+flatpak run --user --arch="$(uname -m)" --command=p4kx-mcp io.github.p4kx_org.p4kx --archive /path/visible/in/sandbox/Data.p4k
 ```
 
-The deb installs real executables and the shared distribution identity in `/usr/lib/p4kx`,
-with `/usr/bin` symlinks, desktop metadata, icons, manual pages and legal notices in standard
-locations. Its architecture field follows the target, and generated native shared-library
-dependencies are combined with the window/audio/portal libraries loaded dynamically.
+The deb installs real executables and `p4kx-distribution.json` in `/usr/lib/p4kx`.
+The commands under `/usr/bin` link to those executables. The app launcher lives at
+`/usr/share/applications/io.github.p4kx_org.p4kx.desktop`, icons under `/usr/share/icons/hicolor`,
+and legal notices under `/usr/share/doc/p4kx`. Use `man p4kx`, `man p4kx-gui` or `man p4kx-mcp`
+for the installed manual pages. The deb declares the native architecture and combines
+shared-library dependencies with the window, audio and portal dependencies.
 Dependency analysis uses the three absolute staged executable paths and the staged Debian control directory.
 The Debian version adds packaging revision `-1` and maps an upstream prerelease separator to
 `~`, retaining Debian's prerelease ordering.
@@ -174,7 +183,11 @@ it to the active profile's `settings.toml`.
 ```toml
 [wine]
 prefixes = ["/absolute/path/to/prefix"]
+crossover_bottle_roots = ["/absolute/path/to/CrossOver/Bottles"]
 ```
+
+`prefixes` names individual prefixes. `crossover_bottle_roots` names parent folders
+whose immediate children are CrossOver bottles. Both settings take absolute paths.
 
 P4KX checks `WINEPREFIX` and configured prefixes first, followed by `~/Games/star-citizen`
 and `STEAM_COMPAT_DATA_PATH/pfx`. It checks configured Steam installations before the
@@ -197,8 +210,8 @@ For a new deb, run `sudo apt install ./P4KX-<version>-<target>.deb` over the exi
 
 For a newer Flatpak bundle, run `flatpak install --user --bundle ./P4KX-<version>-<target>.flatpak`.
 The bundle replaces the deployed commit of the existing stable app ref for that CPU. Remove
-the app with `flatpak uninstall --user io.github.p4kx_org.p4kx`. These removal commands
-preserve profile data.
+the native app with `flatpak uninstall --user --arch="$(uname -m)" io.github.p4kx_org.p4kx`.
+These removal commands preserve profile data.
 
 For tar.gz and AppImage, launch the newly extracted directory or new image directly.
 
@@ -221,9 +234,17 @@ flatpak override --user --filesystem=/absolute/custom/prefix:ro io.github.p4kx_o
 
 File chooser selections use Documents-portal grants: Archive input requires read access;
 export destinations require read/write access. Atomic file exports also need access to the
-selected parent directory for sibling temporary files; a file-only grant can be refused. CLI callers can use
-`flatpak document-export --app=io.github.p4kx_org.p4kx --forbid-write /absolute/Data.p4k`
-and use the returned portal path. Grant a separate output directory with `--allow-write`.
+selected parent directory for sibling temporary files. CLI callers can grant the input Archive
+and an existing, separate output directory with distinct permissions.
+
+```sh
+flatpak document-export --unique --transient --app=io.github.p4kx_org.p4kx \
+  --allow-read --forbid-write '/absolute/path/to/Data.p4k'
+flatpak document-export --unique --transient --app=io.github.p4kx_org.p4kx \
+  --allow-read --allow-write '/absolute/path/to/export-directory'
+```
+
+Pass the returned portal paths to P4KX.
 The installation write guard still applies to granted destinations. A file-only Archive grant
 can hide its host parent and `Bin64`; authenticated origin lookup alone does not prove that the
 source is an ordinary copy. If installation membership or existing-target identity cannot be

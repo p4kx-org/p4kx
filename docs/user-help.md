@@ -551,6 +551,7 @@ Pick the AMD64 or ARM64 tar.gz, AppImage, deb or Flatpak for your device.
 The package guide lists how to run the GUI, CLI and MCP server for each format.
 It also covers the Documents portal and read-only access to the game Archive.
 [Install and start](linux-packages.md#install-and-start) ·
+[Find a local Archive or configure Wine](linux-packages.md#find-an-archive) ·
 [Upgrade and remove](linux-packages.md#upgrade-and-remove-installed-packages) ·
 [Linux-Hilfe auf Deutsch](linux-packages.md#linux-hilfe-auf-deutsch)
 
