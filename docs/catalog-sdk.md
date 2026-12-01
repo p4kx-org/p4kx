@@ -4493,6 +4493,38 @@ separate test. The PTU result applies to Build 13284307. The measurement
 summary SHA-256 is
 `ba105f42dbee856bc9be401ad03202073408abab0e401212afdebc784ecce9e7`.
 
+### Medical and Flare on PTU 13320575
+
+Fresh Windows AMD64 processes from signed SDK revision
+`2f96f9714df44c2e7d27eacc5872292dc5a4fd8f` read the installed PTU Archive in
+Full mode with one worker. The direct queries include Archive opening and their
+required parsing.
+
+| Scope | Rows | Source uses | Physical sources | Seconds | Peak private bytes | Peak working-set bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Medical tiers | 1 | 2,747 | 1 | 1.136 | 1,115,029,504 | 1,031,073,792 |
+| Flare libraries | 69 | 436,194 | 124 | 2.206 | 973,869,056 | 976,003,072 |
+
+Both direct queries stayed below 2 GB private commit and wrote no worker scratch
+files. The Flare query selected all 69 entries and skipped none. The minimum
+available physical memory was 45,026,205,696 B for Medical and 44,417,773,568 B
+for Flare.
+
+The joint comparison matched `/definitions/medicalTiers` and
+`/definitions/flareLibraries` against the complete Normal Full Catalog on the
+same Build. It checked the 70 rows, 438,073 source references and 125 physical
+sources. The comparison used the packaged producer merge
+`ee63dd6d1e5cfb4e969ee5c68764d6784cc54b7a` and the retained frame SHA-256
+`82d8f89ac35cee7fddd2254b1a4b036a3f40c5a3ae58f2299d9ccea0d90a2fc9`.
+The comparison took 660.164 s and peaked at 4,048,646,144 B private commit. That
+process included the full-frame decoder. The individual SDK measurements are in
+the table above. Archive and retained-frame identity were verified around the
+comparison.
+
+The measurement summary SHA-256 is
+`9a0ab20f7975e2524ab0260e9315b9fac85367d992df2d4721c8f17af8ab0a4c`.
+The matching complete-Catalog comparison for LIVE 13220821 is pending.
+
 ## Verify dataset coverage
 
 The SDK coverage audit checks canonical dataset boundaries against calls to the public typed
