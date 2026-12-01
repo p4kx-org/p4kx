@@ -1901,8 +1901,20 @@ published the executed native payload after collecting the original result.
 The ARM64 activity observation sampled at 19:15:17.855 UTC retained the
 successful repair and installed program checks. Its last journal event was
 `runtime/repaired/end` at 19:15:12.795 UTC. The observation establishes the
-completed repair phase. The ARM64 Finish result was still pending at this
-checkpoint.
+completed repair phase. GitHub cancelled the ARM64 job at 20:06:37 UTC, 55
+minutes after it started, with an annotation citing the configured 45-minute
+execution limit. The Finish step had no completion event in the job record.
+The final run log archive omitted the ARM64 consumer and its runner worker log,
+and no later ARM64 activity or original lifecycle receipt was available. The
+first unfinished operation and the cause of the missing observations remain
+unproven.
+
+The manual Windows observation-only workflow has a separate ARM64 control for
+this diagnostic path. It runs the production uploader against a frozen
+synthetic journal across a held workflow step. It independently retains the
+bounded local relay status and compares the heartbeat downloaded from GitHub
+with the original bytes. The control checks the relay and artifact transport
+without running an installer.
 
 [AMD64 job](https://github.com/p4kx-org/p4kx/actions/runs/46714272427/job/142914915830) ·
 [AMD64 terminal evidence](https://github.com/p4kx-org/p4kx/actions/runs/46714272427/artifacts/15528351174) ·
