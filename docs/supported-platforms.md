@@ -179,10 +179,12 @@ recorded relay status. These artifacts identify the exact run attempt and preser
 with native completion unproven. A separate relay publishes bounded activity and phase
 observations as they become available.
 
-One Finish step starts the supervisor, binds its launch, waits for the original supervisor
-result and collects the terminal evidence. The wait binds the observed result digest to the
-original request, launch digest and supervisor process identity in `wait-result.json`. It
-requires that binding before the recorded collection cutoff.
+The installer launch step starts the Finish supervisor after writing the original request and
+process handle. It records the supervisor launch digest before the pre-Finish upload. The
+separate Finish step binds that launch, waits for the original supervisor result and collects
+the terminal evidence. The wait binds the observed result digest to the original request,
+launch digest and supervisor process identity in `wait-result.json` before the recorded
+collection cutoff.
 
 CollectFinish requires the bound receipts, the original successful result, the closed journal
 and final cleanup. The terminal evidence upload must succeed before the executed release payload

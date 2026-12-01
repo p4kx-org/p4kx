@@ -106,9 +106,9 @@ Synthetic tests own their directories, logs/configurations and injected filesyst
 The target matrix covers Windows and Linux on AMD64 and ARM64, plus Apple Silicon on macOS.
 Linux tar.gz, AppImage and deb packages require Ubuntu 24.04 / glibc 2.39. Flatpak uses
 Freedesktop Platform 25.08 and requires host Documents API 5 or later with authenticated
-`GetHostPaths`. macOS acceptance includes actual Wine and CrossOver game-process observations,
-and protected-path checks on case-sensitive and case-insensitive APFS and external volumes.
-See [Native macOS support](macos-support.md).
+`GetHostPaths`. macOS acceptance uses native hosted Wine, CrossOver and Guard fixtures to
+exercise process detection and protected paths. Physical checks with a running game or an
+external volume are supplemental. See [Native macOS support](macos-support.md).
 
 ## Format references
 
