@@ -1467,3 +1467,23 @@ published its executed package payload and finished successfully.
 [AMD64 activity](https://github.com/p4kx-org/p4kx/actions/runs/46528081267/artifacts/15434935650) ·
 [AMD64 terminal evidence](https://github.com/p4kx-org/p4kx/actions/runs/46528081267/artifacts/15432679295) ·
 [AMD64 executed payload](https://github.com/p4kx-org/p4kx/actions/runs/46528081267/artifacts/15435245131)
+
+### ARM64 runtime checkpoint on 5f20c3c6f
+
+The ARM64 consumer in Release run `46528081267` recorded exit code 0 for
+both original MSI repairs. The last activity artifact was snapshot 006 at
+23:18:50.719 UTC. It binds the original request and records event 88 at
+`runtime/repaired.begin`. The independent Wait worker had entered receipt
+polling, with a collection cutoff of 23:31:25.1086481 UTC. The available
+evidence ends before the repaired application checks complete.
+
+GitHub cancelled the job at 00:10:07 UTC on December 1, 2026, 55 minutes
+and 1 second after its recorded start. The sole annotation cited the
+configured 45-minute limit. GitHub still reported Finish as in progress,
+with the final evidence and payload steps pending. The job log endpoint
+returned HTTP 404 `BlobNotFound` after cancellation. The retained
+artifacts contain no later activity, terminal observer result or executed
+ARM64 payload. The blocking operation remains unconfirmed.
+[ARM64 native job](https://github.com/p4kx-org/p4kx/actions/runs/46528081267/job/142258099923) ·
+[ARM64 last activity](https://github.com/p4kx-org/p4kx/actions/runs/46528081267/artifacts/15433571804) ·
+[ARM64 receipt polling](https://github.com/p4kx-org/p4kx/actions/runs/46528081267/artifacts/15434400700)
