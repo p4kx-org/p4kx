@@ -112,6 +112,59 @@ test('publishes each original phase as a small immutable artifact', async (conte
   assert.equal(uploaded.get('windows-msi-finish-relay-46449576582-2-x86_64-pc-windows-msvc-05.json').status, 'error');
 });
 
+test('publishes the stalled launch boundary without relying on the activity publisher', async (context) => {
+  const source = await fixture(context, 500);
+  await unlink(source.launchPath);
+  await source.writeStamp(1);
+  await source.writeStamp(2, { attempt: '1' });
+  const uploaded = new Map();
+  const results = await relayFinishStamps({
+    ...source,
+    launchObservationMilliseconds: 60,
+    upload: async (name, paths) => {
+      uploaded.set(name, JSON.parse(await readFile(paths[0], 'utf8')));
+    },
+  });
+  const pending = uploaded.get('windows-msi-finish-relay-46449576582-2-x86_64-pc-windows-msvc-launch-observation.json');
+  assert.ok(pending, 'the original Finish worker must report a missing return without any further stamp');
+  assert.equal(pending.role, 'native-msi-finish-launch-observation');
+  assert.equal(pending.request_sha256, source.requestDigest);
+  assert.equal(pending.launch_return_observed, false);
+  assert.equal(pending.native_completion_unproven, true);
+  assert.equal(pending.mutation_authority, false);
+  assert.ok(Date.parse(pending.observed_utc) - Date.parse(pending.launch_enter_utc) >= 60);
+  assert.deepEqual(results, [{ sequence: 1, uploaded: true }, { observation: 'launch', uploaded: true }]);
+});
+
+test('the exact launch return suppresses the delayed observation', async (context) => {
+  const source = await fixture(context);
+  for (const [index] of stages.entries()) await source.writeStamp(index + 1);
+  const results = await relayFinishStamps({
+    ...source,
+    launchObservationMilliseconds: 50,
+    upload: async () => {},
+  });
+  assert.deepEqual(results, stages.map((_, index) => ({ sequence: index + 1, uploaded: true })));
+});
+test('retains the local return observation when its own artifact upload fails', async (context) => {
+  const source = await fixture(context, 500);
+  await source.writeStamp(1);
+  await source.writeStamp(2);
+  let observation;
+  const results = await relayFinishStamps({
+    ...source,
+    launchObservationMilliseconds: 60,
+    upload: async (name, paths) => {
+      if (name.endsWith('-02.json')) throw new Error('injected return upload failure');
+      if (name.endsWith('-launch-observation.json')) observation = JSON.parse(await readFile(paths[0], 'utf8'));
+    },
+  });
+  assert.equal(observation.launch_return_observed, true);
+  assert.equal(observation.native_completion_unproven, true);
+  assert.deepEqual(results, [
+    { sequence: 1, uploaded: true }, { observation: 'launch', uploaded: true }, { sequence: 2, uploaded: false },
+  ]);
+});
 test('validates both original bindings and carries later evidence past missing and invalid stamps', async (context) => {
   const source = await fixture(context);
   await source.writeStamp(1);

@@ -54,6 +54,7 @@ const MAX_RELAY_MILLISECONDS = 35 * 60_000;
 const ACTIVITY_AFTER_NATIVE_MILLISECONDS = 20 * 60_000;
 const COLLECTION_MILLISECONDS = 60_000;
 const POLL_MILLISECONDS = 250;
+const LAUNCH_OBSERVATION_MILLISECONDS = 20_000;
 const ARTIFACT_OPTIONS = { retentionDays: 1, skipArchive: true };
 const SHA256 = /^[0-9a-f]{64}$/u;
 const DECIMAL_ID = /^[1-9][0-9]*$/u;
@@ -193,6 +194,30 @@ function uploadOutcome(pending, identity) {
   );
 }
 
+async function observeLaunch(stamp, { output, upload, end, milliseconds, signal, sent }) {
+  if (end - Date.now() <= milliseconds) return null;
+  try {
+    await delay(milliseconds, null, { signal });
+  } catch (error) {
+    if (!signal.aborted) throw error;
+    return null;
+  }
+  if (signal.aborted || Date.now() >= end) return null;
+  const observation = {
+    ...stamp,
+    role: 'native-msi-finish-launch-observation',
+    launch_enter_utc: stamp.at_utc,
+    observed_utc: new Date().toISOString(),
+    launch_return_observed: sent.has(2),
+    native_completion_unproven: true,
+    mutation_authority: false,
+  };
+  return uploadOutcome(publish(observation, [
+    'schema', 'role', ...IDENTITY_FIELDS, 'request_sha256', 'launch_enter_utc', 'observed_utc',
+    'launch_return_observed', 'native_completion_unproven', 'mutation_authority',
+  ], output, 'launch-observation.json', upload), { observation: 'launch' });
+}
+
 function isProgress(value, fields, phase, identity, request) {
   return Object.keys(value).length === fields.length &&
     fields.every((field) => Object.hasOwn(value, field)) &&
@@ -254,7 +279,7 @@ async function queueProgressUploads(
 
 export async function relayFinishStamps({
   task, identity, deadline, upload, pollMilliseconds = POLL_MILLISECONDS, shortenDeadline = () => {},
-  onCollectReturn = () => {},
+  onCollectReturn = () => {}, launchObservationMilliseconds = LAUNCH_OBSERVATION_MILLISECONDS,
 }) {
   const observer = join(task, 'installer-check', 'observer');
   const output = join(task, 'finish-relay', 'stamps');
@@ -269,6 +294,7 @@ export async function relayFinishStamps({
   const readFailures = new Map();
   const sent = new Set();
   const uploads = [];
+  const launchObservation = new AbortController();
 
   while (Date.now() < end) {
     request ??= await originalRequest(observer, identity, deadline);
@@ -288,10 +314,16 @@ export async function relayFinishStamps({
         if (sequence === STEPS.length) onCollectReturn();
         if (sequence === WAIT_ENTER_SEQUENCE) waitEntered = utcMilliseconds(incoming.parsed.at_utc);
         if (sequence === WAIT_EXIT_SEQUENCE) waitExited = utcMilliseconds(incoming.parsed.at_utc);
-        uploads.push(uploadOutcome(
-          publish(incoming.parsed, STAMP_FIELDS, output, filename, upload),
-          { sequence },
-        ));
+        const delivery = uploadOutcome(publish(incoming.parsed, STAMP_FIELDS, output, filename, upload), { sequence });
+        uploads.push(delivery);
+        if (sequence === 1 && !launchObservation.signal.aborted) {
+          uploads.push(observeLaunch(incoming.parsed, {
+            output, upload, end, milliseconds: launchObservationMilliseconds, signal: launchObservation.signal, sent,
+          }));
+        }
+        if (sequence > 1) {
+          void delivery.then(({ uploaded }) => { if (uploaded) launchObservation.abort(); });
+        }
       }
       const progressQueue = { observer, output, end, sent, readFailures, upload };
       if (launch?.supervisor) {
@@ -309,7 +341,7 @@ export async function relayFinishStamps({
     if (remaining > 0) await delay(Math.min(pollMilliseconds, remaining));
   }
 
-  return [...await Promise.all(uploads), ...readFailures.values()];
+  return [...(await Promise.all(uploads)).filter(Boolean), ...readFailures.values()];
 }
 
 export async function runWithinDeadline(deadline, run) {

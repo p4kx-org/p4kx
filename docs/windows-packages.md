@@ -1298,6 +1298,15 @@ It can record a partial phase sequence before `launch.json` is available. The
 optional log read has its own sampler so lifecycle receipts remain observable
 while the log read is pending.
 
+If no subsequent phase artifact has been delivered 20 seconds after the
+Finish stamp reader observes `launch enter`, that reader attempts one direct
+upload named `windows-msi-finish-relay-{run}-{attempt}-{target}-launch-observation.json`.
+It records the original request digest, launch entry time, observation time
+and whether the reader observed `launch return` locally. This path uses the
+already-running stamp worker and needs no new uploader process. A complete
+runner or shared artifact service interruption can prevent both publishers
+from delivering evidence.
+
 The staged relay from `c5b2dc167` exercised the pinned artifact client 6.3.1
 against a loopback TLS server. Create, direct upload and finalize delivered
 four byte-identical JSON files for the two Windows target identities. For
