@@ -520,6 +520,21 @@ Documents-portal grants. Each target published its executed package payload.
 [AMD64 payload](https://github.com/p4kx-org/p4kx/actions/runs/46566489977/artifacts/15450706224) ·
 [ARM64 payload](https://github.com/p4kx-org/p4kx/actions/runs/46566489977/artifacts/15450377000)
 
+The linked PR checks at `f4fabc04d` passed the native X11, HiDPI Wayland and
+audio-unavailable fixtures on both CPUs. The desktop frames used the hosted
+software renderer. [Paired native CI](https://github.com/p4kx-org/p4kx/actions/runs/46566489982)
+
+Release run `46605527714` used merge
+`ee63dd6d1e5cfb4e969ee5c68764d6784cc54b7a`. Both Linux producers built their
+packages. The AMD64 consumer completed the package checks and published its
+executed payload. The ARM64 consumer failed during Documents portal teardown
+when a process exited during a `/proc/<pid>/stat` read. The correction handles
+Linux `ESRCH` as a vanished process and keeps other I/O failures visible.
+The corrected teardown is covered by the local synthetic fixture and awaits
+a native package run.
+[AMD64 payload](https://github.com/p4kx-org/p4kx/actions/runs/46605527714/artifacts/15468656468) ·
+[ARM64 consumer](https://github.com/p4kx-org/p4kx/actions/runs/46605527714/job/142517074508)
+
 The tagged v0.5.0 candidate requires its own hosted Linux package evidence on both CPUs.
 
 For a branch-only native Linux validation, dispatch the existing `release.yml` workflow with
