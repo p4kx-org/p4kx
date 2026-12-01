@@ -1661,3 +1661,27 @@ of the interrupted observations remains undetermined.
 [ARM64 last live line](https://github.com/p4kx-org/p4kx/actions/runs/46566489977/job/142386403007#step:25:62) ·
 [ARM64 last activity](https://github.com/p4kx-org/p4kx/actions/runs/46566489977/artifacts/15451580331) ·
 [ARM64 first receipt probe return](https://github.com/p4kx-org/p4kx/actions/runs/46566489977/artifacts/15450344728)
+
+### Native Windows lifecycle on 8315866bd
+
+Release run `46591718022` used merge `616481eee33678c901e55e15bdd5ac406d1d7846`
+from signed branch head `8315866bd`. Both Windows package producers passed.
+Both pre-Finish archives contain an independently published relay status after
+upload attempt 4 with zero failed uploads. Each bound Wait observer published
+the return of its first receipt probe.
+
+| Target | Last bound relay snapshot | Original native operation |
+| --- | --- | --- |
+| AMD64 | Activity 007 at 07:24:06.492 UTC | Repair exited with code 0. Repaired application inventory began. |
+| ARM64 | Activity 006 at 07:24:07.051 UTC | Forced rollback exited with its expected code 1603. Six restored runtime checks closed. The next upgrade entered the original MSI wait. |
+
+Both streams end before their respective 07:36:19 and 07:36:31 UTC
+collection cutoffs. The recorded boundary leaves host, transport and later
+MSI outcomes unresolved. GitHub cancelled the native jobs after 55 minutes
+and 1 second, with Finish still shown as active. The executed Windows
+payloads and final lifecycle receipts were absent when the jobs ended.
+
+[AMD64 last activity](https://github.com/p4kx-org/p4kx/actions/runs/46591718022/artifacts/15462147998) ·
+[ARM64 last activity](https://github.com/p4kx-org/p4kx/actions/runs/46591718022/artifacts/15461822878) ·
+[AMD64 job](https://github.com/p4kx-org/p4kx/actions/runs/46591718022/job/142470219338) ·
+[ARM64 job](https://github.com/p4kx-org/p4kx/actions/runs/46591718022/job/142470219326)
