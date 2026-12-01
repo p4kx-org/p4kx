@@ -57,7 +57,7 @@ function Close-P4kxPackageProcess {
 
 function Invoke-P4kxPackageCapture {
     param([Diagnostics.Process]$Process, [long]$Milliseconds, [string]$Log,
-        [string]$Name, [string]$ExitTimeout, [string]$OutputTimeout)
+        [string]$Name, [string]$ExitTimeout, [string]$OutputTimeout, [scriptblock]$OnLaunched)
     $timer = [Diagnostics.Stopwatch]::StartNew()
     $started = $false
     $outputReader = $null
@@ -69,6 +69,7 @@ function Invoke-P4kxPackageCapture {
         $errorReader = $Process.StandardError
         $stdout = $outputReader.ReadToEndAsync()
         $stderr = $errorReader.ReadToEndAsync()
+        if ($OnLaunched) { $null = & $OnLaunched $Process.Id }
         Wait-P4kxPackageCompletion $Process $timer $Milliseconds @($stdout, $stderr) $ExitTimeout $OutputTimeout
         $output = $stdout.GetAwaiter().GetResult()
         $errors = $stderr.GetAwaiter().GetResult()
@@ -91,12 +92,12 @@ function Invoke-P4kxPackageProcess {
 }
 
 function Invoke-P4kxPackageGuiSmoke {
-    param([string]$Executable, [string[]]$Arguments, [string]$Directory, [string]$Os)
+    param([string]$Executable, [string[]]$Arguments, [string]$Directory, [string]$Os, [scriptblock]$OnLaunched)
     $process = New-P4kxPackageProcess $Executable $Arguments $Directory
     $process.StartInfo.Environment['P4KX_SMOKE_FRAMES'] = '3'
     if ($Os -ceq 'macos') { $process.StartInfo.Environment['WGPU_BACKEND'] = 'metal' }
     $timeout = 'Packaged GUI frame smoke timed out.'
     $pipeTimeout = 'Packaged GUI frame smoke timed out waiting for stdout/stderr EOF.'
-    $result = Invoke-P4kxPackageCapture $process 120000 (Join-Path $Directory 'gui.log') 'Packaged GUI' $timeout $pipeTimeout
+    $result = Invoke-P4kxPackageCapture $process 120000 (Join-Path $Directory 'gui.log') 'Packaged GUI' $timeout $pipeTimeout -OnLaunched $OnLaunched
     if ($result.exit_code -ne 0) { throw "Packaged GUI exited $($result.exit_code)." }
 }

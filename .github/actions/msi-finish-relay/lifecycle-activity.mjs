@@ -23,7 +23,7 @@ const TARGET_ARCH = new Map([
   ['x86_64-pc-windows-msvc', 'X64'], ['aarch64-pc-windows-msvc', 'Arm64'],
 ]);
 const RUNTIME_SCOPES = ['historical-upgrade', 'installed', 'repaired', 'rollback-restored', 'upgraded', 'native-replacement'];
-const RUNTIME_CHECKS = ['inventory', 'cli', 'mcp', 'gui', 'receipt', 'profile'];
+const RUNTIME_CHECKS = ['inventory', 'cli', 'mcp', 'gui', 'gui/launched', 'receipt', 'profile'];
 const PHASES = new Set([
   'worker', 'source-binding', 'input-binding', 'raw-path-cases', 'foreign-edit-probe', 'final-cleanup',
   'preamble/imports', 'preamble/guards', 'preamble/resolve-inputs', 'preamble/current-metadata',

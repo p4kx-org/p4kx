@@ -29,6 +29,12 @@ function Move-P4kxPackageRuntimePhase([string]$Name) {
     }
 }
 
+function Write-P4kxPackageGuiLaunch([int]$ProcessId) {
+    $launched = Start-P4kxMsiPhase $MsiPhaseContext "runtime/$MsiPhaseScope/gui/launched"
+    Stop-P4kxMsiPhase $MsiPhaseContext $launched
+    Write-Host "P4KX native package GUI started pid=$ProcessId"
+}
+
 try {
     Move-P4kxPackageRuntimePhase 'inventory'
     . (Join-Path $PSScriptRoot 'platform-contract.ps1')
@@ -86,7 +92,8 @@ try {
     Invoke-P4kxPackageMcpSmoke $mcp.executable $archive $directory $expected $mcp.prefix
     Move-P4kxPackageRuntimePhase 'gui'
     $window = $commands['p4kx-gui']
-    Invoke-P4kxPackageGuiSmoke $window.executable $window.prefix $directory $row.os
+    $recordGuiLaunch = if ($null -ne $MsiPhaseContext) { ${function:Write-P4kxPackageGuiLaunch} }
+    Invoke-P4kxPackageGuiSmoke $window.executable $window.prefix $directory $row.os -OnLaunched $recordGuiLaunch
     Move-P4kxPackageRuntimePhase 'receipt'
     [ordered]@{
         target=$Target; package=$Package; binaries=$binaries

@@ -367,4 +367,9 @@ if ($olderObservation.Count -ne 2 -or $olderObservation[1].text -cnotmatch '^Pre
     throw 'An unreadable latest checkpoint must preserve the already validated relay status and allow the prior exact checkpoint.'
 }
 
+$guiLaunch = @{phase='runtime/rollback-restored/gui/launched'; status='end'}
+if ((Format-P4kxMsiSummaryJournalEvent $guiLaunch) -cne 'runtime/rollback-restored/gui/launched/end') {
+    throw 'The verified GUI launch completion is missing from the summary.'
+}
+
 & (Join-Path $PSScriptRoot 'test-windows-msi-summary-wait.ps1')

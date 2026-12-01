@@ -184,11 +184,14 @@ test('keeps repaired runtime checks observable in the bound journal', async (con
     fx.event(5, 4, 3, 'runtime/repaired/inventory', 'begin'),
     fx.event(6, 4, 3, 'runtime/repaired/inventory', 'end'),
     fx.event(7, 5, 3, 'runtime/repaired/gui', 'begin'),
+    fx.event(8, 6, 5, 'runtime/repaired/gui/launched', 'begin'),
+    fx.event(9, 6, 5, 'runtime/repaired/gui/launched', 'end'),
   ]);
   const activity = await readLifecycleActivity(fx.task, IDENTITY, fx.request);
   assert.equal(activity.journal.status, 'observed');
   assert.deepEqual(activity.journal.active, ['worker', 'runtime/repaired', 'runtime/repaired/gui']);
-  assert.equal(activity.journal.last_event.parent, 3);
+  assert.equal(activity.journal.last_event.phase, 'runtime/repaired/gui/launched');
+  assert.equal(activity.journal.last_event.parent, 5);
   assert.equal(activity.receipts.finish_result.status, 'missing');
 });
 

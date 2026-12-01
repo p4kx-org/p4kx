@@ -12,6 +12,7 @@ if ($Fixture -ceq 'success' -or $Fixture -ceq 'failure') {
 }
 if ($Fixture -ceq 'gui') {
     if ($env:P4KX_SMOKE_FRAMES -cne '3' -or $env:WGPU_BACKEND -cne 'metal') { exit 9 }
+    [IO.File]::WriteAllText((Join-Path $Directory 'gui.pid'), [string]$PID)
     [Console]::Out.Write('synthetic frames completed')
     [Console]::Error.Write('synthetic GUI diagnostic')
     exit 0
@@ -124,7 +125,14 @@ finally {
 }
 $guiArguments = @('-NoLogo','-NoProfile','-NonInteractive','-File',$PSCommandPath,
     '-Directory',$Directory,'-Fixture','gui')
-Invoke-P4kxPackageGuiSmoke ([Environment]::ProcessPath) $guiArguments $Directory 'macos'
+$observed = [Collections.Generic.List[int]]::new()
+Invoke-P4kxPackageGuiSmoke ([Environment]::ProcessPath) $guiArguments $Directory 'macos' -OnLaunched {
+    param([int]$ProcessId)
+    $observed.Add($ProcessId)
+}
+if ($observed.Count -ne 1 -or $observed[0] -ne [int][IO.File]::ReadAllText((Join-Path $Directory 'gui.pid'))) {
+    throw 'The GUI launch observation did not identify the actual child exactly once.'
+}
 if ([IO.File]::ReadAllText((Join-Path $Directory 'gui.log')).TrimEnd() -cne 'synthetic frames completedsynthetic GUI diagnostic') {
     throw 'The GUI wrapper did not retain its configured environment and combined log.'
 }

@@ -228,10 +228,11 @@ $cases=@(
         $tokens = $null; $errors = $null
         $script = [Management.Automation.Language.Parser]::ParseFile($file, [ref]$tokens, [ref]$errors)
         Assert-JournalEncoding ($errors.Count -eq 0) 'The packaged runtime check does not parse.'
-        $move = $script.Find({param($node)
-            $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -ceq 'Move-P4kxPackageRuntimePhase'
+        $runtimeFunctions = $script.FindAll({param($node)
+            $node -is [Management.Automation.Language.FunctionDefinitionAst] -and
+                $node.Name -cin @('Move-P4kxPackageRuntimePhase', 'Write-P4kxPackageGuiLaunch')
         }, $true)
-        . ([scriptblock]::Create($move.Extent.Text))
+        foreach ($function in $runtimeFunctions) { . ([scriptblock]::Create($function.Extent.Text)) }
         $folder = (New-Item -ItemType Directory -Path (Join-Path $Directory 'payload-check-leaves')).FullName
         $MsiPhaseContext = New-P4kxMsiPhaseContext $folder $target
         $worker = Start-P4kxMsiPhase $MsiPhaseContext 'worker'
@@ -240,17 +241,21 @@ $cases=@(
             $runtime = Start-P4kxMsiPhase $MsiPhaseContext "runtime/$MsiPhaseScope"
             Move-P4kxPackageRuntimePhase 'inventory'
             Move-P4kxPackageRuntimePhase 'gui'
+            & ${function:Write-P4kxPackageGuiLaunch} 123
             Move-P4kxPackageRuntimePhase
             Stop-P4kxMsiPhase $MsiPhaseContext $runtime
         }
         Stop-P4kxMsiPhase $MsiPhaseContext $worker
         $events = [Collections.Generic.List[hashtable]]::new()
         $journal = Read-P4kxMsiPhaseJournal $MsiPhaseContext.journal -ObservedEvents $events
-        Assert-JournalEncoding ($journal.complete -and $journal.events -eq 14 -and $journal.active.Count -eq 0) 'Runtime check transitions did not close the original journal.'
+        Assert-JournalEncoding ($journal.complete -and $journal.events -eq 18 -and $journal.active.Count -eq 0) 'Runtime check transitions did not close the original journal.'
         foreach ($scope in @('installed','repaired')) {
             $owner = @($events | Where-Object { $_.phase -ceq "runtime/$scope" -and $_.status -ceq 'begin' })
             $leaves = @($events | Where-Object { $_.phase -cin @("runtime/$scope/inventory","runtime/$scope/gui") })
             Assert-JournalEncoding ($owner.Count -eq 1 -and $leaves.Count -eq 4 -and @($leaves | Where-Object { $_.parent -ne $owner[0].id }).Count -eq 0) 'Runtime check leaves moved to a different original scope.'
+            $gui = $leaves | Where-Object { $_.phase -ceq "runtime/$scope/gui" -and $_.status -ceq 'begin' }
+            $launch = @($events | Where-Object { $_.phase -ceq "runtime/$scope/gui/launched" })
+            Assert-JournalEncoding ($launch.Count -eq 2 -and @($launch | Where-Object { $_.parent -ne $gui.id }).Count -eq 0) 'The launch observation must belong to the still-open GUI check.'
         }
     }},
     @{name='exact-one-mib-cap';action={

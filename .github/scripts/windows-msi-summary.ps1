@@ -165,7 +165,7 @@ function ConvertFrom-P4kxMsiSummaryUtc {
 function Format-P4kxMsiSummaryJournalEvent {
     param($Event)
 
-    $runtime = '^runtime/(historical-upgrade|installed|repaired|rollback-restored|upgraded|native-replacement)(/(inventory|cli|mcp|gui|receipt|profile))?\z'
+    $runtime = '^runtime/(historical-upgrade|installed|repaired|rollback-restored|upgraded|native-replacement)(/(inventory|cli|mcp|gui(/launched)?|receipt|profile))?\z'
     $msiexec = '^msiexec/(pre-capture|start|wait|terminate|post-capture)\z'
     $namedPhases = @(
         'preamble/imports', 'preamble/guards', 'preamble/resolve-inputs', 'preamble/current-metadata',

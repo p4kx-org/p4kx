@@ -1286,6 +1286,9 @@ elapsed time from the original deadline, with two minutes reserved for
 diagnostics and cleanup.
 
 Native MSI execution is a separate 45-minute job.
+The original journal records `runtime/<scope>/gui/launched` after a successful
+GUI process start. The worker log records the PID. The enclosing `gui` phase
+ends after the software-rendered smoke check returns successfully.
 
 In the Release run's **Artifacts** list, select the last
 `windows-msi-activity-{run}-{attempt}-{target}-{sequence}.json` for the
