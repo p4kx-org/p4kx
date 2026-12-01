@@ -1336,3 +1336,22 @@ The measurement receipt SHA-256 is
 `ab87b7922d045f8d012b5bf405608c0dc6fca148070edc63c7c6352a212fb3b6`.
 The decoded byte count is the producer measurement. Independent readback
 is a separate gate.
+
+
+### Independent readback on PTU 13320575
+
+The Windows AMD64 Release verifier from
+`2f96f9714df44c2e7d27eacc5872292dc5a4fd8f` read the retained frame without
+opening the Archive. Both passes decoded 98,561,009,383 B and agreed on the
+SHA-256 `3dc8e87f75a3a13155de7d82db3de6e462ec1147096ab8fccd038986d1f67124`.
+The encoded frame SHA-256 matched before and after the replay.
+
+The first pass enumerated 254 sections, 116,721 physical sources and
+133,268,319 source uses. These uses are references to original contributions,
+including multiple uses of each physical source. The second pass checked
+98,610,447 sourced cells against the indexed inventory. The verifier exited 0
+in 1,906.328 s and peaked at 8,728,363,008 B of private commit and
+8,663,224,320 B of working set. Its input was the full retained Catalog.
+
+Replay receipt SHA-256
+`5b4c3afcde529ec1aca4e898a2293cf976ef8ebbdf4b5a1aa3cfb4e70e8051f4`.
