@@ -269,6 +269,27 @@ times overlap. These measurements attribute work on this source revision.
 An optimization requires a separate ordinary-build comparison with ordered
 rows, markers, scope and dependency diagnostics checked before comparing times.
 
+The paired Windows AMD64 Release comparison used the same LIVE `13220821`
+Archive and the same one-worker `MarkersOnly` query with no locales. Each
+sample used a fresh process and the normal operating-system file cache. The
+two builds came from signed revisions `399d2d171` and `b7b74c68d`. The latter
+skips formatting value paths that the physical field index does not use.
+
+| Empty-callback order | Revision | Visit seconds | Process seconds | Peak private bytes | Peak working-set bytes |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1 | `399d2d171` | 79.124 | 79.992 | 1,090,867,200 | 1,022,349,312 |
+| 2 | `b7b74c68d` | 77.636 | 78.488 | 1,090,854,912 | 1,022,382,080 |
+| 3 | `b7b74c68d` | 77.626 | 78.409 | 1,090,695,168 | 1,016,000,512 |
+| 4 | `399d2d171` | 78.805 | 79.576 | 1,090,314,240 | 1,015,537,664 |
+
+The mean visit time fell from 78.965 s to 77.631 s (1.7%). A second pair
+matched the ordered Loadout values, markers and dependency coverage. All six
+trials agreed on the terminal coverage, 10,955 owners, 10,812 rows, 1,240
+skipped leftovers and 226 reported incomplete fields. All measured lifetime
+memory peaks were below 2 GB for both counters. These measurements cover
+the standalone SDK visitor with one worker. The private pair receipt SHA-256
+was `a6b13fe7dce7a98027b18438dc74585f205cc246b192607ba038fb805c33f2b1`.
+
 A matched Ship-only measurement used the same ignored timing test, LIVE Archive,
 English language and single worker on both signed release-profile Builds.
 An independent Interior parity verifier ran during both measurements. The
