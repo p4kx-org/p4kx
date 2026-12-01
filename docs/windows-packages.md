@@ -1916,6 +1916,19 @@ bounded local relay status and compares the heartbeat downloaded from GitHub
 with the original bytes. The control checks the relay and artifact transport
 without running an installer.
 
+The ARM64 control passed on signed revision `e75604e38`, run `46734420499`
+attempt 1. The frozen journal ended at `runtime/repaired/end` with its
+synthetic worker still open. Heartbeat 3 was observed at 20:16:50.711 UTC.
+The independent local status recorded a successful upload at 20:16:52.762 UTC,
+with zero upload failures. The downloaded heartbeat matched the original
+staged bytes at SHA-256
+`699e1b1e1896a4c31cf627ec2d91dbbd47a6699636aee249937faa9f54cd870a`.
+The verified result carries no native MSI completion claim.
+[ARM64 control job](https://github.com/p4kx-org/p4kx/actions/runs/46734420499/job/142954583848) ·
+[Heartbeat](https://github.com/p4kx-org/p4kx/actions/runs/46734420499/artifacts/15535676892) ·
+[Local relay status](https://github.com/p4kx-org/p4kx/actions/runs/46734420499/artifacts/15536201235) ·
+[Control result](https://github.com/p4kx-org/p4kx/actions/runs/46734420499/artifacts/15536206209)
+
 [AMD64 job](https://github.com/p4kx-org/p4kx/actions/runs/46714272427/job/142914915830) ·
 [AMD64 terminal evidence](https://github.com/p4kx-org/p4kx/actions/runs/46714272427/artifacts/15528351174) ·
 [AMD64 executed payload](https://github.com/p4kx-org/p4kx/actions/runs/46714272427/artifacts/15529710630) ·
