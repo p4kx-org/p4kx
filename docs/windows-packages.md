@@ -1685,3 +1685,32 @@ payloads and final lifecycle receipts were absent when the jobs ended.
 [ARM64 last activity](https://github.com/p4kx-org/p4kx/actions/runs/46591718022/artifacts/15461822878) ·
 [AMD64 job](https://github.com/p4kx-org/p4kx/actions/runs/46591718022/job/142470219338) ·
 [ARM64 job](https://github.com/p4kx-org/p4kx/actions/runs/46591718022/job/142470219326)
+
+### Native Windows lifecycle on 8041d2d18
+
+Release run `46605527714` used merge
+`ee63dd6d1e5cfb4e969ee5c68764d6784cc54b7a` from signed head `8041d2d18`.
+Both Windows producers passed. Both native consumers published independent
+relay startup and first receipt-probe results from their original hosts.
+
+The AMD64 consumer succeeded in 4 minutes 49 seconds. Its final archive
+binds the original lifecycle, Wait receipt and caller. The journal closed
+all spans across 260 events. The original process returned at
+09:14:35.338613 UTC and the collector returned before its 09:25:45.227665 UTC
+cutoff. The executed payload was published.
+[AMD64 job](https://github.com/p4kx-org/p4kx/actions/runs/46605527714/job/142525378942) ·
+[AMD64 final evidence](https://github.com/p4kx-org/p4kx/actions/runs/46605527714/artifacts/15469419628) ·
+[AMD64 payload](https://github.com/p4kx-org/p4kx/actions/runs/46605527714/artifacts/15469469388)
+
+The last ARM64 relay snapshot at 09:13:37.636 UTC recorded the forced
+rollback's expected exit code 1603 and the beginning of the restored GUI
+check. It establishes the entered phase. Actual GUI process creation and
+the outcome of that check remain unobserved. Both reporting paths stopped
+before the bound collection cutoff of 09:26:02.778590 UTC. GitHub cancelled
+the job at 10:05:01 UTC, 55 minutes after admission. The annotation states
+a 45-minute maximum. Finish remained active in the job report, the final
+receipt and executed payload were absent, and the raw log request returned
+HTTP 404 with `BlobNotFound`. The stop cause remains undetermined.
+[ARM64 job](https://github.com/p4kx-org/p4kx/actions/runs/46605527714/job/142525379052) ·
+[ARM64 last activity](https://github.com/p4kx-org/p4kx/actions/runs/46605527714/artifacts/15469895842) ·
+[ARM64 initial receipt probe](https://github.com/p4kx-org/p4kx/actions/runs/46605527714/artifacts/15470785475)
