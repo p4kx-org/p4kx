@@ -12,25 +12,41 @@ struct RootWire {
     digest: Digest,
     size: u64,
     #[serde(default)]
-    build: BuildSlot,
-    installation_flags: Option<u8>,
+    build: NullableSlot<BuildProvenance>,
+    #[serde(default)]
+    installation_flags: NullableSlot<u8>,
     directory_issue_count: usize,
     directory_issues: Vec<DirectoryIssue>,
     directory_issue_samples_complete: bool,
     enumeration_complete: bool,
 }
 
-#[derive(Default)]
-struct BuildSlot {
-    value: Option<BuildProvenance>,
-    present: bool,
+/// Whether a nullable member occurred in the original document.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum WirePresence {
+    Missing,
+    Present,
 }
 
-impl<'de> Deserialize<'de> for BuildSlot {
+struct NullableSlot<T> {
+    value: Option<T>,
+    presence: WirePresence,
+}
+
+impl<T> Default for NullableSlot<T> {
+    fn default() -> Self {
+        Self {
+            value: None,
+            presence: WirePresence::Missing,
+        }
+    }
+}
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for NullableSlot<T> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         Ok(Self {
             value: Option::deserialize(deserializer)?,
-            present: true,
+            presence: WirePresence::Present,
         })
     }
 }
@@ -44,9 +60,10 @@ impl<'de> Deserialize<'de> for RootSource {
             size: wire.size,
             size_origin: None,
             build: wire.build.value,
-            build_present: wire.build.present,
+            build_present: wire.build.presence == WirePresence::Present,
             build_origin: None,
-            installation_flags: wire.installation_flags,
+            installation_flags: wire.installation_flags.value,
+            installation_flags_presence: wire.installation_flags.presence,
             installation_flags_origin: None,
             directory_issue_count: wire.directory_issue_count,
             directory_issues: wire.directory_issues,

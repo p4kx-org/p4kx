@@ -37,6 +37,31 @@ pub enum OriginStream {
     Artifacts,
     /// Canonical nullable Index.source.build projection, separately from the Index file.
     IndexBuild,
+    /// Canonical nullable `Index.source.installation_flags` projection.
+    IndexInstallationFlags,
+}
+
+pub(crate) const INDEX_PROJECTION_STREAMS: [OriginStream; 2] = [
+    OriginStream::IndexBuild,
+    OriginStream::IndexInstallationFlags,
+];
+
+impl OriginStream {
+    pub(crate) const fn index_address(self) -> Option<&'static str> {
+        match self {
+            Self::IndexBuild => Some("/source/build"),
+            Self::IndexInstallationFlags => Some("/source/installation_flags"),
+            Self::Records { .. } | Self::Sources | Self::Artifacts => None,
+        }
+    }
+
+    pub(crate) const fn index_profile(self) -> Option<OriginProfile> {
+        match self {
+            Self::IndexBuild => Some(OriginProfile::IndexBuild),
+            Self::IndexInstallationFlags => Some(OriginProfile::IndexInstallationFlags),
+            Self::Records { .. } | Self::Sources | Self::Artifacts => None,
+        }
+    }
 }
 
 /// The exact stream-local position of an emitted payload row.
@@ -107,6 +132,8 @@ pub enum OriginProfile {
     ArchiveBuild,
     /// Original manifest-backed nullable Build projection in the Index.
     IndexBuild,
+    /// Original Archive trailer byte for the nullable installation flags in the Index.
+    IndexInstallationFlags,
 }
 
 /// Exact occurrence and field counts for one payload stream.

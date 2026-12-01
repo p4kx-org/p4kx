@@ -109,36 +109,69 @@ impl MediaWriter<'_> {
             let origin = input.archive_file_size_origin(root.size, self.limits.record_bytes)?;
             prepared.insert(&path, origin, self)?;
         }
-        crate::origin_build::installation_flags::insert(root, &mut prepared, self)?;
+        crate::origin_build::installation_flags::insert(
+            root,
+            "/data/installation_flags",
+            &mut prepared,
+            self,
+        )?;
         self.record_with_origins(subresource, status, root, issues, prepared)
     }
 
-    pub(crate) fn index_build(&mut self, root: &RootSource) -> Result<(), MediaError> {
+    pub(crate) fn index_projections(&mut self, root: &RootSource) -> Result<(), MediaError> {
+        self.index_build(root)?;
+        self.index_installation_flags(root)
+    }
+
+    fn index_build(&mut self, root: &RootSource) -> Result<(), MediaError> {
         let payload = build_projection::bytes(
-            root.build.as_ref(),
+            &root.build.as_ref(),
             self.limits.record_bytes,
             self.checkpoint,
         )?;
         let prepared =
             origin_build_map::prepare(root, "/source/build", OriginProfile::IndexBuild, self)?;
+        self.emit_index_projection(OriginStream::IndexBuild, &payload, &prepared)
+    }
+
+    fn index_installation_flags(&mut self, root: &RootSource) -> Result<(), MediaError> {
+        let stream = OriginStream::IndexInstallationFlags;
+        let payload = build_projection::bytes(
+            &root.installation_flags,
+            self.limits.record_bytes,
+            self.checkpoint,
+        )?;
+        let mut prepared = self.record_origins();
+        prepared.set_profile(OriginProfile::IndexInstallationFlags);
+        crate::origin_build::installation_flags::insert(
+            root,
+            stream.index_address().ok_or_else(origin_error::foreign)?,
+            &mut prepared,
+            self,
+        )?;
+        self.emit_index_projection(stream, &payload, &prepared)
+    }
+
+    fn emit_index_projection(
+        &mut self,
+        stream: OriginStream,
+        payload: &[u8],
+        prepared: &crate::origin_prepared::PreparedRecordOrigins,
+    ) -> Result<(), MediaError> {
+        let profile = stream.index_profile().ok_or_else(origin_error::foreign)?;
         let resolver = OriginResolver {
             owner: &self.origins.owner,
             root: None,
             source: None,
             source_prefix: "",
-            subject: OriginSubject::IndexBuild,
+            subject: OriginSubject::IndexProjection,
             artifact: None,
             builtin: None,
             subresource: None,
             detail_bytes: self.limits.record_bytes,
         };
-        self.origin_transport.emit(
-            OriginStream::IndexBuild,
-            OriginProfile::IndexBuild,
-            &payload,
-            &resolver,
-            Some(&prepared),
-        )?;
+        self.origin_transport
+            .emit(stream, profile, payload, &resolver, Some(prepared))?;
         prepared.require_consumed()
     }
 }

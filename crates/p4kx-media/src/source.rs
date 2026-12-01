@@ -7,6 +7,7 @@ use p4kx_extraction::{Archive, Entry};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::root_source_read::WirePresence;
 use crate::{Algorithm, ByteScope, DirectoryLookup, Verification};
 
 /// An explicitly scoped integrity value.
@@ -114,6 +115,9 @@ pub struct RootSource {
     pub installation_flags: Option<u8>,
     #[serde(skip)]
     #[schemars(skip)]
+    pub(crate) installation_flags_presence: WirePresence,
+    #[serde(skip)]
+    #[schemars(skip)]
     pub(crate) installation_flags_origin:
         Option<crate::origin_build::installation_flags::BoundFlags>,
     /// Total directory issues observed by the reader, including beyond its sample limit.
@@ -218,6 +222,7 @@ pub(crate) fn root(archive: &Archive, digest: Digest, size: u64) -> RootSource {
         build_origin: None,
         build_present: true,
         installation_flags: archive.installation_status().raw_flags(),
+        installation_flags_presence: WirePresence::Present,
         installation_flags_origin: None,
         directory_issue_count: archive.issue_count(),
         directory_issues: archive

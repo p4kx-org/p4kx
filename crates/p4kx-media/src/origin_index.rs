@@ -296,11 +296,8 @@ fn streams() -> impl Iterator<Item = OriginStream> {
     ]
     .into_iter()
     .map(|kind| OriginStream::Records { kind })
-    .chain([
-        OriginStream::Sources,
-        OriginStream::Artifacts,
-        OriginStream::IndexBuild,
-    ])
+    .chain([OriginStream::Sources, OriginStream::Artifacts])
+    .chain(crate::origin_contract::INDEX_PROJECTION_STREAMS)
 }
 
 fn maximum_receipts() -> OriginReceipts {

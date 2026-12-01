@@ -52,7 +52,9 @@ impl OriginResolver<'_> {
         if let Some(prepared) = prepared
             && matches!(
                 prepared.profile(),
-                OriginProfile::ArchiveBuild | OriginProfile::IndexBuild
+                OriginProfile::ArchiveBuild
+                    | OriginProfile::IndexBuild
+                    | OriginProfile::IndexInstallationFlags
             )
             && let Some(actual) = prepared.visit(pointer)
         {

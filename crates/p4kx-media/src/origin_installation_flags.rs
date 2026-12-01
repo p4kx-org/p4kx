@@ -40,6 +40,7 @@ pub(crate) fn bind(
 
 pub(crate) fn insert(
     root: &RootSource,
+    address: &str,
     prepared: &mut PreparedRecordOrigins,
     writer: &MediaWriter<'_>,
 ) -> Result<(), MediaError> {
@@ -51,8 +52,7 @@ pub(crate) fn insert(
     {
         return Ok(());
     }
-    let path = FieldPath::parse("/data/installation_flags")
-        .map_err(|cause| origin_error::address(&cause))?;
+    let path = FieldPath::parse(address).map_err(|cause| origin_error::address(&cause))?;
     let mut capture = writer.capture_origins();
     capture.include(
         &OriginContributions {

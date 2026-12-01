@@ -615,6 +615,19 @@
             "type"
           ],
           "type": "object"
+        },
+        {
+          "description": "Canonical nullable `Index.source.installation_flags` projection.",
+          "properties": {
+            "type": {
+              "const": "indexInstallationFlags",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
         }
       ]
     },

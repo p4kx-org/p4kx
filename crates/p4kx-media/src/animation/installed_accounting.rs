@@ -171,7 +171,7 @@ impl Census<'_> {
             "traversal",
             traversal.visit(self.archive, &mut Vec::new(), &mut writer, &mut visit),
         )?;
-        failure::checked(family, "index-build", writer.index_build(&root))?;
+        failure::checked(family, "index-build", writer.index_projections(&root))?;
         failure::checked(
             family,
             "reconcile-build-origins",

@@ -210,7 +210,8 @@ const fn known_members(profile: OriginProfile) -> &'static [&'static str] {
         | OriginProfile::TextureFamily
         | OriginProfile::TextureConversion
         | OriginProfile::ArchiveBuild
-        | OriginProfile::IndexBuild => &[],
+        | OriginProfile::IndexBuild
+        | OriginProfile::IndexInstallationFlags => &[],
     }
 }
 

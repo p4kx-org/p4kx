@@ -10,6 +10,7 @@ use p4kx_testkit::ArchiveBuilder;
 use sha2::{Digest as _, Sha256};
 
 use crate::checkpoint::Checkpoint;
+use crate::root_source_read::WirePresence;
 use crate::{
     Algorithm, Artifact, ByteScope, Digest, Index, Limits, MediaFormat, MediaVersion, RootSource,
     Tally,
@@ -36,6 +37,7 @@ pub(super) fn index() -> Index {
             build_origin: None,
             build_present: true,
             installation_flags: None,
+            installation_flags_presence: WirePresence::Present,
             installation_flags_origin: None,
             directory_issue_count: 0,
             directory_issues: Vec::new(),

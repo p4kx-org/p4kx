@@ -3,6 +3,7 @@
 
 use std::io::{self, Write};
 
+use serde::Serialize;
 use sha2::{Digest as _, Sha256};
 
 use crate::checkpoint::Checkpoint;
@@ -15,23 +16,23 @@ pub(crate) fn fingerprint(
     limit: u64,
     checkpoint: Checkpoint<'_>,
 ) -> Result<Option<[u8; 32]>, MediaError> {
-    Ok(encode(build, limit, checkpoint, Hash(Sha256::new()))?
+    Ok(encode(&build, limit, checkpoint, Hash(Sha256::new()))?
         .map(|output| output.0.finalize().into()))
 }
 
 pub(crate) fn bytes(
-    build: Option<&BuildProvenance>,
+    value: &impl Serialize,
     limit: u64,
     checkpoint: Checkpoint<'_>,
 ) -> Result<Vec<u8>, MediaError> {
-    encode(build, limit, checkpoint, Vec::new())?.ok_or(MediaError::Limit {
+    encode(value, limit, checkpoint, Vec::new())?.ok_or(MediaError::Limit {
         budget: "index_bytes",
         limit,
     })
 }
 
 fn encode<W: Write>(
-    build: Option<&BuildProvenance>,
+    value: &impl Serialize,
     limit: u64,
     checkpoint: Checkpoint<'_>,
     output: W,
@@ -42,7 +43,7 @@ fn encode<W: Write>(
         written: 0,
         exceeded: false,
     };
-    let result = serde_json::to_writer(ObservedWrite::new(&mut output, &checkpoint), &build);
+    let result = serde_json::to_writer(ObservedWrite::new(&mut output, &checkpoint), value);
     if output.exceeded {
         checkpoint.check()?;
         return Ok(None);
@@ -64,7 +65,7 @@ impl<W: Write> Write for Bounded<W> {
         if length > self.limit.saturating_sub(self.written) {
             self.exceeded = true;
             return Err(io::Error::other(
-                "Build projection exceeds its owning record bound",
+                "Index projection exceeds its owning record bound",
             ));
         }
         let written = self.output.write(bytes)?;

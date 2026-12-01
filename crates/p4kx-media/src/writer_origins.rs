@@ -110,7 +110,8 @@ impl MediaWriter<'_> {
             | OriginProfile::MaterialSourceLimit
             | OriginProfile::MaterialConfigurationFailure
             | OriginProfile::ArchiveBuild
-            | OriginProfile::IndexBuild => {
+            | OriginProfile::IndexBuild
+            | OriginProfile::IndexInstallationFlags => {
                 return Err(MediaError::Contract(
                     "shader producer used a foreign origin profile".into(),
                 ));

@@ -41,6 +41,7 @@ pub(crate) fn scope(profile: OriginProfile, pointer: &str) -> ScopeMapping {
         | OriginProfile::ShaderCacheInventory
         | OriginProfile::ArchiveBuild
         | OriginProfile::IndexBuild
+        | OriginProfile::IndexInstallationFlags
         | OriginProfile::AudioWem
         | OriginProfile::AudioBank
         | OriginProfile::AudioControl
@@ -155,7 +156,8 @@ pub(crate) fn independent(profile: OriginProfile, pointer: &str) -> bool {
         OriginProfile::ArchiveEntry
         | OriginProfile::Unmigrated
         | OriginProfile::ArchiveBuild
-        | OriginProfile::IndexBuild => false,
+        | OriginProfile::IndexBuild
+        | OriginProfile::IndexInstallationFlags => false,
     }
 }
 

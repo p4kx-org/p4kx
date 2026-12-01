@@ -589,7 +589,8 @@ The first two files use the original shared PhysicalSource and SourceUseDescript
 they supplement the existing Media `sources.jsonl` and `artifacts.jsonl`.
 
 The field stream addresses every actual JSON node in each emitted record, source row and artifact
-row, plus the nullable Build projection in the Index. Record/source/artifact occurrence headers
+row, plus the nullable Build and installation flags projections in the Index.
+Record/source/artifact occurrence headers
 supply their closed stream kind, contiguous decimal-string ordinal, producer profile and SHA-256
 of the original payload line including its newline. The Index Build projection has the separate
 hash domain defined below. Field rows carry
@@ -638,7 +639,7 @@ The profile adds one vocabulary value with the same occurrence shape and referen
 Readers with this vocabulary also accept older `unmigrated` rows. Readers with an older
 closed profile vocabulary need the updated vocabulary for new cache inventory rows.
 
-Other RootSource and general Index fields, compiled shader-cache semantics and other provider
+Other RootSource and Index fields, compiled shader-cache semantics and other provider
 carriers retain explicitly incomplete or unknown coverage in this slice. A profile name and
 per-occurrence coverage are separate from existing payload health and record status.
 The field writer walks the already-admitted original JSON line without constructing a JSON value
@@ -700,8 +701,18 @@ Archive directory metadata. The cell cites that original byte range and does not
 inherit the Build manifest's lineage or a leaf Entry's encryption. A v1 result
 or a value without a matching original binding has unknown origin. The
 `archiveBuild` profile and the existing verification of actual field paths also
-accept historical occurrences where this cell's origin was unknown. Index Build
-coverage is unchanged.
+accept historical occurrences where this cell's origin was unknown.
+
+Every fresh Index includes an `indexInstallationFlags` stream and profile at
+ordinal `"0"`, independently of provider selection and Entry filters. It
+addresses `/source/installation_flags` and hashes the compact original projection
+as a nullable byte without a newline. A bound v2 trailer shares the same original
+directory-byte Payload use as the Archive-root record. A null or unbound value
+has unknown origin. The verifier requires the actual nullable field and exactly
+one addressed node when this scope is declared. Historical scopes without the
+receipt leave the flags origin unknown. Media stays at `1.0` and field-origin
+transport stays at `p4kx.field-origins/2`. Readers using the earlier closed
+stream and profile vocabulary need the new variant to validate this scope.
 
 The Archive-root `/data/size` field and its `/source/size` envelope field use
 the same measured byte count from the completed root file read. Both cite the

@@ -86,7 +86,7 @@ pub(super) fn observe(
         report,
     )?;
     report(StreamPhase::FinalizeOrigins)?;
-    writer.index_build(&root)?;
+    writer.index_projections(&root)?;
     Ok(writer.finish()?)
 }
 

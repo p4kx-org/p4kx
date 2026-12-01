@@ -8,8 +8,10 @@ use std::path::Path;
 use sha2::{Digest as _, Sha256};
 
 use crate::checkpoint::Checkpoint;
-use crate::origin_contract::{OriginScope, OriginStream, OriginStreamSummary};
-use crate::origin_index_build_read::IndexBuildPayload;
+use crate::origin_contract::{
+    INDEX_PROJECTION_STREAMS, OriginScope, OriginStream, OriginStreamSummary,
+};
+use crate::origin_index_projection::IndexProjectionPayload;
 use crate::{Artifact, Index, MediaError, error, hashing};
 
 struct PayloadStream {
@@ -24,7 +26,7 @@ struct PayloadStream {
 pub(crate) struct PayloadStreams {
     streams: Vec<PayloadStream>,
     record_bytes: u64,
-    index_build: Option<IndexBuildPayload>,
+    index_projections: Vec<IndexProjectionPayload>,
 }
 
 impl PayloadStreams {
@@ -63,10 +65,16 @@ impl PayloadStreams {
             &index.artifact_manifest,
             None,
         )?);
+        let mut index_projections = Vec::new();
+        for stream in INDEX_PROJECTION_STREAMS {
+            if let Some(payload) = IndexProjectionPayload::open(index, stream, checkpoint)? {
+                index_projections.push(payload);
+            }
+        }
         Ok(Self {
             streams,
             record_bytes: index.limits.record_bytes,
-            index_build: IndexBuildPayload::open(index, checkpoint)?,
+            index_projections,
         })
     }
 
@@ -77,11 +85,9 @@ impl PayloadStreams {
         checkpoint: Checkpoint<'_>,
     ) -> Result<Vec<u8>, MediaError> {
         checkpoint.check()?;
-        if scope.stream == OriginStream::IndexBuild {
+        if scope.stream.index_profile().is_some() {
             return self
-                .index_build
-                .as_mut()
-                .ok_or_else(|| invalid("Index Build scope is not declared"))?
+                .projection(scope.stream)?
                 .occurrence(scope, expected_hash);
         }
         let record_bytes = self.record_bytes;
@@ -109,12 +115,8 @@ impl PayloadStreams {
     }
 
     pub(crate) fn fields(&mut self, stream: OriginStream, count: u64) -> Result<(), MediaError> {
-        if stream == OriginStream::IndexBuild {
-            return self
-                .index_build
-                .as_mut()
-                .ok_or_else(|| invalid("Index Build scope is not declared"))?
-                .fields(count);
+        if stream.index_profile().is_some() {
+            return self.projection(stream)?.fields(count);
         }
         let stream = self.find(stream)?;
         stream.fields = stream
@@ -129,7 +131,7 @@ impl PayloadStreams {
         summaries: &[OriginStreamSummary],
         checkpoint: Checkpoint<'_>,
     ) -> Result<(), MediaError> {
-        if summaries.len() != self.streams.len() + usize::from(self.index_build.is_some()) {
+        if summaries.len() != self.streams.len() + self.index_projections.len() {
             return Err(invalid(
                 "origin summary does not cover every payload stream",
             ));
@@ -162,10 +164,20 @@ impl PayloadStreams {
                 ));
             }
         }
-        if let Some(index_build) = &self.index_build {
-            index_build.finish(summaries)?;
+        for projection in &self.index_projections {
+            projection.finish(summaries)?;
         }
         Ok(())
+    }
+
+    fn projection(
+        &mut self,
+        stream: OriginStream,
+    ) -> Result<&mut IndexProjectionPayload, MediaError> {
+        self.index_projections
+            .iter_mut()
+            .find(|projection| projection.stream() == stream)
+            .ok_or_else(|| invalid("Index projection scope is not declared"))
     }
 
     fn find(&mut self, stream: OriginStream) -> Result<&mut PayloadStream, MediaError> {

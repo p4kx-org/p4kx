@@ -147,7 +147,7 @@ fn verify(
         &mut writer,
     )?;
     enter(Phase::FinalizeStream);
-    writer.index_build(&root)?;
+    writer.index_projections(&root)?;
     let finished = writer.finish()?;
     enter(Phase::VerifyTotals);
     traversed.timings.schema_decode = sink.schema_decode();

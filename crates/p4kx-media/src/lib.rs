@@ -219,9 +219,9 @@ mod origin_depth_tests;
 mod origin_error;
 mod origin_fact_read;
 mod origin_index;
-mod origin_index_build_read;
 #[cfg(test)]
 mod origin_index_build_tests;
+mod origin_index_projection;
 #[cfg(test)]
 mod origin_index_test_support;
 mod origin_input;

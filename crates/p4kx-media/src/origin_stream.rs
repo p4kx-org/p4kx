@@ -14,8 +14,8 @@ use crate::origin_aggregate::MaterialDataAggregate;
 use crate::origin_contract::use_sets::SetId;
 use crate::origin_contract::use_sets::Sets;
 use crate::origin_contract::{
-    OriginCoverage, OriginField, OriginProfile, OriginProtocol, OriginReceipts, OriginRow,
-    OriginScope, OriginStream, OriginStreamSummary,
+    INDEX_PROJECTION_STREAMS, OriginCoverage, OriginField, OriginProfile, OriginProtocol,
+    OriginReceipts, OriginRow, OriginScope, OriginStream, OriginStreamSummary,
 };
 use crate::origin_contributions::OriginContributions;
 use crate::origin_prepared::PreparedRecordOrigins;
@@ -52,7 +52,7 @@ impl<'a> OriginTransport<'a> {
             .collect();
         summaries.push(summary(OriginStream::Sources));
         summaries.push(summary(OriginStream::Artifacts));
-        summaries.push(summary(OriginStream::IndexBuild));
+        summaries.extend(INDEX_PROJECTION_STREAMS.into_iter().map(summary));
         Ok(Self {
             fields: destination.create(root, "field-origins.jsonl".into())?,
             row_buffer: Vec::with_capacity(IO_BLOCK_BYTES),
@@ -348,16 +348,17 @@ fn increment(value: DecimalU64, extra: u64) -> Result<DecimalU64, MediaError> {
 pub(crate) const fn payload_depth(stream: OriginStream, configured: u32) -> u32 {
     match stream {
         OriginStream::Records { .. } => configured,
-        OriginStream::Sources | OriginStream::Artifacts | OriginStream::IndexBuild => {
-            crate::limits::MAX_VALUE_DEPTH
-        }
+        OriginStream::Sources
+        | OriginStream::Artifacts
+        | OriginStream::IndexBuild
+        | OriginStream::IndexInstallationFlags => crate::limits::MAX_VALUE_DEPTH,
     }
 }
 
 pub(crate) fn address(stream: OriginStream, path: &str) -> std::borrow::Cow<'_, str> {
-    if stream == OriginStream::IndexBuild {
-        std::borrow::Cow::Owned(format!("/source/build{path}"))
-    } else {
-        std::borrow::Cow::Borrowed(path)
-    }
+    stream
+        .index_address()
+        .map_or(std::borrow::Cow::Borrowed(path), |prefix| {
+            std::borrow::Cow::Owned(format!("{prefix}{path}"))
+        })
 }

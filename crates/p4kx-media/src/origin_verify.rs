@@ -149,7 +149,9 @@ fn verify_profile(stream: OriginStream, profile: OriginProfile) -> Result<(), Me
             profile == OriginProfile::Unmigrated || record_profile(kind, profile)
         }
         OriginStream::Sources | OriginStream::Artifacts => profile == OriginProfile::Unmigrated,
-        OriginStream::IndexBuild => profile == OriginProfile::IndexBuild,
+        OriginStream::IndexBuild | OriginStream::IndexInstallationFlags => {
+            stream.index_profile() == Some(profile)
+        }
     };
     if !valid {
         return Err(invalid("origin profile does not own this payload stream"));
