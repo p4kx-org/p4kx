@@ -22,6 +22,7 @@ pub(crate) struct StreamedDefinitionDigests<'directory, const TABLES: usize> {
     available: [Option<DatasetAvailability>; TABLES],
     rows: StreamedComponentDigests<'directory, TABLES>,
     texts: ScopedTextProof,
+    pending_references: HashSet<String>,
 }
 
 impl<'directory, const TABLES: usize> StreamedDefinitionDigests<'directory, TABLES> {
@@ -35,6 +36,7 @@ impl<'directory, const TABLES: usize> StreamedDefinitionDigests<'directory, TABL
             },
             owners,
             texts: ScopedTextProof::default(),
+            pending_references: HashSet::new(),
         }
     }
 
@@ -74,6 +76,25 @@ impl<'directory, const TABLES: usize> StreamedDefinitionDigests<'directory, TABL
         spill_inventory(&mut self.rows, inventory, references)
     }
 
+    pub(crate) fn retain_pending_row(&mut self, table: usize, row: Value) -> TestResult {
+        if !add_references(&row, &mut self.pending_references) {
+            return Err("the visited definition lacks contributing source uses".into());
+        }
+        self.append_wire(table, row)?;
+        Ok(())
+    }
+
+    pub(crate) fn retain_terminal_inventory(&mut self, inventory: &SourceInventory) -> TestResult {
+        if self.pending_references.is_empty() {
+            return Err("no visited definition references are awaiting inventory".into());
+        }
+        spill_inventory(
+            &mut self.rows,
+            inventory,
+            std::mem::take(&mut self.pending_references),
+        )
+    }
+
     pub(crate) fn record_availability(
         &mut self,
         table: usize,
@@ -95,6 +116,11 @@ impl<'directory, const TABLES: usize> StreamedDefinitionDigests<'directory, TABL
         wire: Value,
         references: &mut HashSet<String>,
     ) -> TestResult<Fingerprint> {
+        add_references(&wire, references);
+        self.append_wire(table, wire)
+    }
+
+    fn append_wire(&mut self, table: usize, wire: Value) -> TestResult<Fingerprint> {
         let owner = self
             .owners
             .get(table)
@@ -105,7 +131,6 @@ impl<'directory, const TABLES: usize> StreamedDefinitionDigests<'directory, TABL
             .get_mut(table)
             .ok_or("missing definition rows")?;
         let id = owner.key(&wire)?;
-        add_references(&wire, references);
         ordered.append_encounter_row(id, fingerprint(wire)?)?;
         Ok(id)
     }
@@ -149,6 +174,9 @@ impl<'directory, const TABLES: usize> StreamedDefinitionDigests<'directory, TABL
         measurement: &BoundMeasurement,
         paths: StreamedRowPaths<'_, TABLES>,
     ) -> TestResult<Counts<TABLES>> {
+        if !self.pending_references.is_empty() {
+            return Err("the visited definitions lack their terminal source inventory".into());
+        }
         let availability = self
             .available
             .into_iter()
@@ -167,14 +195,16 @@ impl<'directory, const TABLES: usize> StreamedDefinitionDigests<'directory, TABL
     }
 }
 
-fn add_references(wire: &Value, retained: &mut HashSet<String>) {
+fn add_references(wire: &Value, retained: &mut HashSet<String>) -> bool {
     let mut references = HashSet::new();
     collect_references(wire, &mut references);
+    let has_references = !references.is_empty();
     for reference in references {
         if !retained.contains(reference) {
             retained.insert(reference.to_owned());
         }
     }
+    has_references
 }
 
 fn spill_inventory<const TABLES: usize>(
@@ -267,6 +297,78 @@ fn commodity_presentation_stream_matches_the_original_header_use() -> TestResult
             .key(&json!({"commodityGuid":{"value":"same"}}))
             .is_err(),
         "a GUID value alone cannot identify its physical owner",
+    );
+    Ok(())
+}
+
+#[test]
+fn paint_stream_retains_physical_aliases_and_addressed_link_evidence() -> TestResult {
+    use serde::de::DeserializeSeed as _;
+    use serde_json::json;
+
+    let wire = |header: &str, encrypted: bool| {
+        json!({
+            "itemGuid":"same-paint-guid",
+            "shipGuids":["same-ship-guid"],
+            "fieldOrigins":{
+                "/itemGuid":{"sourceUsesRefs":[header]},
+                "/shipGuids/0":{"containsEncryptedSource":encrypted,"sourceUsesRefs":["ship"]}
+            }
+        })
+    };
+    let first = wire("first-header", false);
+    let second = wire("second-header", false);
+    let owner = DefinitionOwner::Paint;
+    let mut ordered = OrderedRows::with_definition(owner);
+    for row in [&first, &second] {
+        ordered.append_encounter_row(owner.key(row)?, fingerprint(row.clone())?)?;
+    }
+    let expected = ordered.finish();
+    assert_eq!(
+        expected.deserialize(&json!([&first, &second]))?,
+        json!(2),
+        "Paint aliases must remain distinct in encounter order",
+    );
+    for wrong in [
+        json!([&second, &first]),
+        json!([&first, &first]),
+        json!([&first, wire("second-header", true)]),
+    ] {
+        assert!(
+            expected.deserialize(&wrong).is_err(),
+            "a mismatched physical alias or link origin must be rejected",
+        );
+    }
+    assert!(
+        owner.key(&json!({"itemGuid":"same-paint-guid"})).is_err(),
+        "Paint identity requires the exact addressed header use",
+    );
+    Ok(())
+}
+
+#[test]
+fn deferred_paint_rows_require_registered_terminal_uses() -> TestResult {
+    use p4kx_extraction::SourceUses;
+    use serde_json::json;
+
+    let directory = tempfile::tempdir()?;
+    let mut proof = StreamedDefinitionDigests::new(directory.path(), [DefinitionOwner::Paint]);
+    let inventory = SourceUses::new().freeze()?;
+    assert!(
+        proof.retain_terminal_inventory(&inventory).is_err(),
+        "a terminal inventory requires an observed row scope",
+    );
+    proof.retain_pending_row(
+        0,
+        json!({"fieldOrigins":{"/itemGuid":{"sourceUsesRefs":["missing"]}}}),
+    )?;
+    let Err(error) = proof.retain_terminal_inventory(&inventory) else {
+        return Err("a Paint row accepted an unregistered header use".into());
+    };
+    assert_eq!(
+        error.to_string(),
+        "a value lacks its referenced SDK source use",
+        "the absent terminal registration must fail closed",
     );
     Ok(())
 }

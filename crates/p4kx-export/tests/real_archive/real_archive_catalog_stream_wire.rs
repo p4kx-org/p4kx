@@ -208,6 +208,7 @@ pub(crate) enum DefinitionOwner {
     NestedRecord,
     Entry,
     CommodityPresentation,
+    Paint,
     BlueprintTier,
     BlueprintPresentation,
     BlueprintPoolWeights,
@@ -217,16 +218,13 @@ pub(crate) enum DefinitionOwner {
 impl DefinitionOwner {
     pub(super) fn key(self, row: &Value) -> TestResult<Fingerprint> {
         let digest = match self {
-            Self::CommodityPresentation => {
-                let Some([reference]) = row
-                    .pointer("/commodityGuid/sourceUsesRefs")
-                    .and_then(Value::as_array)
-                    .map(Vec::as_slice)
-                else {
-                    return Err("the Commodity identity lacks one original header use".into());
+            Self::CommodityPresentation | Self::Paint => {
+                let path = if self == Self::Paint {
+                    "/fieldOrigins/~1itemGuid/sourceUsesRefs"
+                } else {
+                    "/commodityGuid/sourceUsesRefs"
                 };
-                let id = reference.as_str().ok_or("invalid Commodity header use")?;
-                Sha256::digest(id.as_bytes())
+                Sha256::digest(header_reference(row, path)?.as_bytes())
             }
             Self::BlueprintTier | Self::BlueprintReward => {
                 let ordinal = self.crafting_ordinal(row)?;
@@ -249,7 +247,7 @@ impl DefinitionOwner {
                 row.pointer("/blueprint/recordIndex")
             }
             Self::BlueprintPoolWeights => present_value(row.pointer("/pool/recordIndex")),
-            Self::CommodityPresentation => None,
+            Self::CommodityPresentation | Self::Paint => None,
             Self::Entry => row.pointer("/identity/entryIndex"),
         };
         position
@@ -270,6 +268,20 @@ impl DefinitionOwner {
         };
         ordinal.ok_or_else(|| "missing or unreadable crafting occurrence ordinal".into())
     }
+}
+
+fn header_reference<'row>(row: &'row Value, path: &str) -> TestResult<&'row str> {
+    let Some([reference]) = row
+        .pointer(path)
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+    else {
+        return Err("the identity lacks one original header use".into());
+    };
+    reference
+        .as_str()
+        .filter(|id| !id.is_empty())
+        .ok_or_else(|| "invalid original header use reference".into())
 }
 
 fn present_value(cell: Option<&Value>) -> Option<&Value> {

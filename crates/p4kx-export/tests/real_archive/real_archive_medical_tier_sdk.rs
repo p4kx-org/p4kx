@@ -13,7 +13,10 @@ use p4kx_extraction::{
 use serde_json::{Value, json};
 
 use crate::real_archive_auto_spawns::provenance::Origins;
-use crate::real_archive_catalog_table_parity::{TestResult, first_difference, wire_row};
+use crate::real_archive_catalog_table_parity::{
+    self, Origins as CatalogOrigins, Table, TestResult, first_difference, wire_row,
+};
+use crate::real_archive_scoped_equipment_sdk::equipment_input;
 use crate::real_archive_verification::print_line;
 
 #[path = "real_archive_medical_tier_sdk_fields.rs"]
@@ -21,6 +24,60 @@ mod fields;
 
 const FAMILY: &str = "MedicalItemTierConfig";
 const BUILD: &str = "P4KX_MEDICAL_TIER_BUILD";
+pub(crate) const TABLE: &str = "/definitions/medicalItemTierConfigs";
+
+pub(crate) fn read_complete_table(
+    archive: &Archive,
+    origins: &mut CatalogOrigins,
+) -> TestResult<Table> {
+    with_complete(archive, |sdk| {
+        real_archive_catalog_table_parity::capture_rows(
+            sdk.availability,
+            &sdk.rows,
+            &sdk.source_inventory,
+            origins,
+            |row| {
+                row.pointer("/recordIndex/value")
+                    .and_then(Value::as_u64)
+                    .ok_or_else(|| "required physical medical tier Record index".into())
+            },
+        )
+    })
+}
+
+#[test]
+#[ignore = "standalone cold query: configure the installed Archive and expected Build"]
+fn installed_medical_tier_cold_query() -> TestResult {
+    equipment_input::with_archive(|archive| {
+        with_complete(archive, |sdk| {
+            print_line(&format!(
+                "Medical Tier SDK cold query: rows={} sourceUses={} physicalSources={}",
+                sdk.rows.len(),
+                sdk.source_inventory.iter_uses().len(),
+                sdk.source_inventory.iter_sources().len(),
+            ));
+            Ok(())
+        })
+    })
+}
+
+fn with_complete<T>(
+    archive: &Archive,
+    inspect: impl FnOnce(&MedicalItemTierSnapshot<'_>) -> TestResult<T>,
+) -> TestResult<T> {
+    let session =
+        CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?
+            .with_provenance_mode(ProvenanceMode::Full);
+    session.with_medical_item_tier_configs(CatalogRecordSelection::All, None, |sdk| {
+        verify_coverage(archive, &sdk)?;
+        if sdk.rows.is_empty() {
+            return Err(
+                "the installed Build must contain a physical medical tier definition".into(),
+            );
+        }
+        inspect(&sdk)
+    })?
+}
 
 #[test]
 #[ignore = "real Archive: set P4KX_DATA_P4K and pass --ignored"]

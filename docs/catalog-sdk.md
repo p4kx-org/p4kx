@@ -1847,6 +1847,34 @@ amounts in their concrete units, plus additional authored fields. The query
 reads the selected family directly from DataForge. Facilities, placements, referenced
 resource definitions and localization have their own source scopes.
 
+## Original flare libraries
+
+Use `catalog_queries::flares::read_flare_libraries` for the physical libraries
+under `/definitions/flareLibraries`. `FlareLibrarySelection` accepts `All`, a root
+Archive Entry index or an Archive-relative path. Path selection ignores
+ASCII case and accepts both separators. It keeps all admitted physical Entry
+occurrences in directory order.
+
+The query reads the selected library XML and resolves texture links from
+directory evidence. The snapshot reports source-family availability, selected
+Entry outcomes and the directory origin. Check these fields before publishing
+the resolved rows. Use `read_flare_libraries_with_provenance_mode` with `Full` to
+retain the original source inventory. The selected XML files supply the
+payload and Archive directory entries supply the texture dependencies.
+
+### Installed library and medical definition verification
+
+The installed medical and flare verification reads both Full SDK tables from
+the same Archive as a completed Normal Full Catalog. Set
+`P4KX_CATALOG_MEASUREMENT_DIR` to the retained measurement,
+`P4KX_MEDICAL_FLARE_CATALOG_PRODUCER_REVISION` to its exact producer revision and
+`P4KX_DATA_P4K` to the matching Archive. The verifier checks the Build binding,
+canonical rows and referenced source inventory.
+
+For cold process peaks, run `installed_medical_tier_cold_query` and
+`installed_flare_libraries_cold_query` separately with the matching Archive and
+`P4KX_NEW_SDK_BUILD`. Record private commit and working set for each process.
+
 ## Direct flight configurations
 
 Use `catalog_queries::equipment::flight` to query `configurations.flightControllers` with
@@ -3442,8 +3470,17 @@ inventory in the summary.
 The exact `read_paint_compatibility` query stays available for single-owner
 lookup and detects ambiguous GUIDs.
 
-The installed release checks require ordered Full parity and separate cold
-memory measurements for this visitor on LIVE and PTU.
+The installed release checks use `installed_paint_visitor_matches_complete_catalog`
+with a completed same-Build Normal Full Catalog and its exact
+`P4KX_PAINT_VISITOR_CATALOG_PRODUCER_REVISION`. The verifier checks every Paint
+row in order and validates each reported physical Paint and Ship index against
+its DataForge GUID header. Use `P4KX_CATALOG_MEASUREMENT_DIR` for the measurement
+and `P4KX_DATA_P4K` for the matching Archive.
+
+For cold memory measurements on LIVE and PTU, run
+`installed_paint_visitor_cold_all` in a fresh process for each
+`P4KX_PAINT_VISITOR_MODE` (`markers-only` and `full`), with `P4KX_NEW_SDK_BUILD`.
+The cold check runs directly against the installed Archive.
 
 ## Cargo Grid configurations
 

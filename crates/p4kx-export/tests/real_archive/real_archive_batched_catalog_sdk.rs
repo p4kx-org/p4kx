@@ -6,8 +6,10 @@ use std::collections::BTreeMap;
 use p4kx_extraction::Archive;
 
 use crate::real_archive_cargo_globals::complete_catalog as cargo;
-use crate::real_archive_catalog_table_parity::{Origins, Table, TestResult, verify_tables};
+use crate::real_archive_catalog_table_parity::{self, Origins, Table, TestResult, verify_tables};
+use crate::real_archive_flare_library_sdk as flare;
 use crate::real_archive_law_sdk as law;
+use crate::real_archive_medical_tier_sdk as medical;
 use crate::real_archive_quality_inverse_sdk as quality;
 use crate::real_archive_radar_audio_sdk as radar_audio;
 use crate::real_archive_resource_configurations_sdk as resources;
@@ -68,6 +70,31 @@ fn installed_catalog_sdk_matches_seventeen_tables_in_one_pass() -> TestResult {
     let counts = verify_tables(paths, read_combined_with_ship_systems)?;
     print_line(&format!(
         "complete Catalog SDK parity: rowsByTable={:?} combinedSourceUses={} combinedPhysicalSources={}",
+        row_counts(&paths, &counts.rows),
+        counts.source_uses,
+        counts.physical_sources,
+    ));
+    Ok(())
+}
+
+#[test]
+#[ignore = "same Build: configure the installed Archive and exact completed Normal producer"]
+fn installed_medical_and_flare_sdk_match_one_complete_catalog() -> TestResult {
+    let producer = std::env::var("P4KX_MEDICAL_FLARE_CATALOG_PRODUCER_REVISION")?;
+    let paths = [medical::TABLE, flare::TABLE];
+    let counts = real_archive_catalog_table_parity::with_bound_measurement_from_producer(
+        &producer,
+        |archive, measurement| {
+            let mut origins = Origins::default();
+            let tables = [
+                medical::read_complete_table(archive, &mut origins)?,
+                flare::read_complete_table(archive, &mut origins)?,
+            ];
+            measurement.verify_tables(paths, &tables, &origins)
+        },
+    )?;
+    print_line(&format!(
+        "complete medical and flare SDK parity: rowsByTable={:?} sourceUses={} physicalSources={}",
         row_counts(&paths, &counts.rows),
         counts.source_uses,
         counts.physical_sources,

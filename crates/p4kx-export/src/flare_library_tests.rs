@@ -18,6 +18,8 @@ use crate::catalog_queries::flares::{
 use crate::catalog_table::DatasetAvailability;
 use crate::{CatalogError, CatalogOptions, CatalogPublicationMode, build_catalog};
 
+#[path = "flare_library_isolation_tests.rs"]
+mod isolation;
 #[path = "flare_library_witness.rs"]
 mod witness;
 
@@ -26,18 +28,20 @@ type TestResult<T = ()> = Result<T, Box<dyn Error>>;
 const OLD: &str = "Data/Libs/Flares/older.xml";
 const NEW: &str = "Data/Libs/Flares/newer.XML";
 const TEXTURE: &str = "Data/textures/fixture.dds";
+const DATAFORGE: &str = "Data/Game2.dcb";
 const ITEM_ID: &str = "{bd885042-3319-4bf1-841a-be7487f50a40}";
 
 fn fixture() -> TestResult<(tempfile::TempDir, Archive)> {
+    fixture_with_dataforge(DataForgeBuilder::new().version(8).build())
+}
+
+fn fixture_with_dataforge(dataforge: Vec<u8>) -> TestResult<(tempfile::TempDir, Archive)> {
     let folder = tempfile::tempdir()?;
     let archive_path = folder.path().join("Data.p4k");
     let old = "<LensFlareLibrary Name='older'><FlareItem><Params><LensGhost \
         Texture='textures/fixture.dds'/></Params></FlareItem></LensFlareLibrary>";
     ArchiveBuilder::new()
-        .entry(TestEntry::stored(
-            "Data/Game2.dcb",
-            DataForgeBuilder::new().version(8).build(),
-        ))
+        .entry(TestEntry::stored(DATAFORGE, dataforge))
         .entry(TestEntry::stored(OLD, old))
         .entry(TestEntry::stored(NEW, replacement()).encrypted())
         .entry(TestEntry::stored(TEXTURE, "directory target").encrypted())
@@ -255,11 +259,12 @@ fn authored_flare_rows_match_the_full_catalog_table() -> TestResult {
     )?;
     let rows = catalog
         .pointer("/definitions/flareLibraries/rows")
-        .and_then(Value::as_array)
         .ok_or("canonical flare library rows")?;
     let scoped = serde_json::to_value(&selected.rows)?;
-    assert_eq!(rows.len(), selected.rows.len());
-    assert_eq!(strip_refs(Value::Array(rows.clone())), strip_refs(scoped));
+    assert_eq!(
+        rows, &scoped,
+        "full Flare rows preserve original source references"
+    );
     Ok(())
 }
 
@@ -274,7 +279,7 @@ fn required_flare_failures_are_counted_and_refuse_normal_publication() -> TestRe
     let path = folder.path().join("Data.p4k");
     ArchiveBuilder::new()
         .entry(TestEntry::stored(
-            "Data/Game2.dcb",
+            DATAFORGE,
             DataForgeBuilder::new().version(8).build(),
         ))
         .entry(TestEntry::stored(OLD, LIBRARY))
@@ -349,25 +354,6 @@ fn missing_flare_entry_index_only_uses_directory_count() -> TestResult {
         SourceLocation::Metadata { field } if field == "entryCount"
     ));
     Ok(())
-}
-
-fn strip_refs(mut value: Value) -> Value {
-    match &mut value {
-        Value::Object(fields) => {
-            fields.remove("sourceUsesRefs");
-            fields.remove("inputRef");
-            for field in fields.values_mut() {
-                *field = strip_refs(std::mem::take(field));
-            }
-        }
-        Value::Array(items) => {
-            for item in items {
-                *item = strip_refs(std::mem::take(item));
-            }
-        }
-        _ => {}
-    }
-    value
 }
 
 fn node<'library>(
