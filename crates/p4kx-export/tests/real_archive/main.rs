@@ -116,6 +116,7 @@ mod real_archive_missile_configuration;
 mod real_archive_mission_boards;
 mod real_archive_mission_configuration_sdk;
 mod real_archive_mission_definition_sdk_parity;
+mod real_archive_mission_input_sdk_parity;
 mod real_archive_mission_item_tokens;
 mod real_archive_mission_items;
 mod real_archive_mission_module_declarations;
