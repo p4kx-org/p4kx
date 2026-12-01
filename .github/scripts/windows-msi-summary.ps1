@@ -76,9 +76,15 @@ function Format-P4kxMsiSummaryAction {
     if ($Event.action -isnot [string] -or $Event.action -cnotin $Actions) { return }
     $action = $Event.action
     switch -CaseSensitive ($Event.event) {
-        'action_start' { return "$action start" }
+        'action_start' {
+            if ($action -cin $Helpers) { return "$action sequence start" }
+            return "$action start"
+        }
         'action_end' {
-            if (Test-P4kxMsiSummaryNumber $Event.return_value 8) { return "$action return $($Event.return_value)" }
+            if (Test-P4kxMsiSummaryNumber $Event.return_value 8) {
+                if ($action -cin $Helpers) { return "$action sequence return $($Event.return_value)" }
+                return "$action return $($Event.return_value)"
+            }
         }
         'custom_action_reported_error' {
             if ($action -cin $Helpers -and (Test-P4kxMsiSummaryNumber $Event.reported_error_code)) {

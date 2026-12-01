@@ -136,6 +136,15 @@ if ($outcome -cnotmatch 'MSI rollback, InstallExecute start, P4kxPathRollback re
     $outcome -cmatch 'rollback action reached|InstallValidate') {
     throw 'The summary must preserve the engine boundary separately from the helper registration.'
 }
+$engine.events = @(
+    @{event = 'action_end'; action = 'P4kxPathCommit'; return_value = 1},
+    @{event = 'action_start'; action = 'InstallFinalize'}
+)
+$outcome = ConvertTo-P4kxMsiSummaryActivity $receipt $revision $run $attempt $target 8
+if ($outcome -cnotmatch 'MSI rollback, InstallFinalize start, P4kxPathCommit sequence return 1\z' -or
+    $outcome -cmatch 'action reached|client exit|service exit') {
+    throw 'The summary must distinguish a helper sequence return from execution.'
+}
 $engine.events = @(@{event = 'custom_action_reported_error'; action = 'P4kxPathRollback'; reported_error_code = 42})
 $outcome = ConvertTo-P4kxMsiSummaryActivity $receipt $revision $run $attempt $target 8
 if ($outcome -cnotmatch 'MSI rollback, P4kxPathRollback error 42\z') { throw 'The numeric MSI action error is missing.' }
