@@ -258,7 +258,7 @@ export function startFinishWorker(entry) {
   const state = { status: 'pending', collectReturned: false };
   let worker;
   try {
-    worker = new Worker(entry, { workerData: { role: 'finish-stamps' } });
+    worker = new Worker(entry, { workerData: { role: 'finish-stamps', entry: entry.href } });
   } catch {
     state.status = 'failed';
     return { state, done: Promise.resolve() };

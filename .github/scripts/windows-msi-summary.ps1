@@ -1,4 +1,5 @@
 . (Join-Path $PSScriptRoot 'windows-job-summary.ps1')
+. (Join-Path $PSScriptRoot 'windows-msi-summary-relay.ps1')
 
 function Get-P4kxMsiSummaryApiPages {
     param([string]$Path)
@@ -8,10 +9,10 @@ function Get-P4kxMsiSummaryApiPages {
     return ($response | ConvertFrom-Json -AsHashtable -DateKind String)
 }
 
-function Read-P4kxMsiSummaryActivity {
-    param([string]$Repository, $Artifact)
+function Read-P4kxMsiSummaryArtifactBytes {
+    param([string]$Repository, $Artifact, [int]$MaximumBytes)
 
-    if ($Artifact.size_in_bytes -lt 1 -or $Artifact.size_in_bytes -gt 16KB -or
+    if (!(Test-P4kxMsiSummaryNumber $Artifact.size_in_bytes $MaximumBytes 1) -or
         $Artifact.digest -isnot [string] -or $Artifact.digest -cnotmatch '^sha256:[0-9a-f]{64}\z') {
         return
     }
@@ -24,22 +25,22 @@ function Read-P4kxMsiSummaryActivity {
     try {
         $client.DefaultRequestHeaders.Authorization = [Net.Http.Headers.AuthenticationHeaderValue]::new('Bearer', $env:GH_TOKEN)
         $client.DefaultRequestHeaders.UserAgent.ParseAdd('p4kx-msi-summary')
-        # The activity upload uses skipArchive, so the endpoint returns the original JSON bytes.
         $uri = "https://api.github.com/repos/$Repository/actions/artifacts/$($Artifact.id)/zip"
         $response = $client.GetAsync($uri, [Net.Http.HttpCompletionOption]::ResponseHeadersRead, $deadline.Token).GetAwaiter().GetResult()
         if (!$response.IsSuccessStatusCode) { return }
         $stream = $response.Content.ReadAsStreamAsync($deadline.Token).GetAwaiter().GetResult()
-        $bytes = [byte[]]::new([int]$Artifact.size_in_bytes + 1)
+        $bytes = [byte[]]::new([int]$Artifact.size_in_bytes)
         $length = 0
         while ($length -lt $bytes.Length) {
             $read = $stream.ReadAsync($bytes, $length, $bytes.Length - $length, $deadline.Token).GetAwaiter().GetResult()
             if ($read -eq 0) { break }
             $length += $read
         }
+        $extra = [byte[]]::new(1)
         if ($length -ne $Artifact.size_in_bytes -or
+            $stream.ReadAsync($extra, 0, 1, $deadline.Token).GetAwaiter().GetResult() -ne 0 -or
             [Convert]::ToHexString($sha256.ComputeHash($bytes, 0, $length)) -ine $Artifact.digest.Substring(7)) { return }
-        $utf8 = [Text.UTF8Encoding]::new($false, $true)
-        return ($utf8.GetString($bytes, 0, $length) | ConvertFrom-Json -AsHashtable -DateKind String)
+        return ,$bytes
     } catch {
         return
     } finally {
@@ -48,6 +49,19 @@ function Read-P4kxMsiSummaryActivity {
         $sha256.Dispose()
         $client.Dispose()
         $deadline.Dispose()
+    }
+}
+
+function Read-P4kxMsiSummaryActivity {
+    param([string]$Repository, $Artifact)
+
+    $bytes = Read-P4kxMsiSummaryArtifactBytes $Repository $Artifact 16KB
+    if ($null -eq $bytes) { return }
+    try {
+        $utf8 = [Text.UTF8Encoding]::new($false, $true)
+        return ($utf8.GetString($bytes) | ConvertFrom-Json -AsHashtable -DateKind String -ErrorAction Stop)
+    } catch {
+        return
     }
 }
 
@@ -148,6 +162,17 @@ function ConvertFrom-P4kxMsiSummaryUtc {
             [Globalization.DateTimeStyles]::None, [ref]$timestamp)) { return $timestamp }
 }
 
+function Format-P4kxMsiSummaryJournalEvent {
+    param($Event)
+
+    $runtime = '^runtime/(historical-upgrade|installed|repaired|rollback-restored|upgraded|native-replacement)(/(inventory|cli|mcp|gui|receipt|profile))?\z'
+    $msiexec = '^msiexec/(pre-capture|start|wait|terminate|post-capture)\z'
+    if ($Event.phase -is [string] -and ($Event.phase -cmatch $runtime -or $Event.phase -cmatch $msiexec) -and
+        $Event.status -is [string] -and $Event.status -cin @('begin', 'end', 'error')) {
+        return $Event.phase + '/' + $Event.status
+    }
+}
+
 function ConvertTo-P4kxMsiSummaryActivity {
     param($Record, [string]$Revision, [string]$Run, [string]$Attempt, [string]$Target, [int]$Sequence)
 
@@ -180,13 +205,7 @@ function ConvertTo-P4kxMsiSummaryActivity {
     $journal = $Record.activity.journal
     if ($Record.activity_status -is [string] -and $Record.activity_status -ceq 'observed' -and
         $journal.status -is [string] -and $journal.status -ceq 'observed') {
-        $event = $journal.last_event
-        $runtime = '^runtime/(historical-upgrade|installed|repaired|rollback-restored|upgraded|native-replacement)(/(inventory|cli|mcp|gui|receipt|profile))?\z'
-        $msiexec = '^msiexec/(pre-capture|start|wait|terminate|post-capture)\z'
-        if ($event.phase -is [string] -and ($event.phase -cmatch $runtime -or $event.phase -cmatch $msiexec) -and
-            $event.status -is [string] -and $event.status -cin @('begin', 'end', 'error')) {
-            $values += $event.phase + '/' + $event.status
-        }
+        $values += @(Format-P4kxMsiSummaryJournalEvent $journal.last_event)
         $values += @(Format-P4kxMsiSummaryClient $journal.recent)
         $sample = Get-P4kxMsiSummaryActiveClient $Record.activity
         if ($sample) {
@@ -276,7 +295,7 @@ function Get-P4kxMsiSummaryActiveClient {
 
 function Get-P4kxMsiSummaryRow {
     param([string]$Cpu, [string]$Target, [string]$Revision, [string]$Run, [string]$Attempt,
-          [string]$RunUrl, $Jobs, $Artifacts, [scriptblock]$ReadActivity)
+          [string]$RunUrl, $Jobs, $Artifacts, [scriptblock]$ReadActivity, [scriptblock]$ReadPreFinishEvidence)
 
     $job = Get-P4kxWindowsSummaryJob $Jobs "Native Windows packages / Execute Windows packages / Execute native Windows packages ($Target)" $Run $Attempt
     $outcome = 'Unavailable for this attempt'
@@ -344,6 +363,11 @@ function Get-P4kxMsiSummaryRow {
             Sort-Object -Property name -Descending | Select-Object -First 1
         if ($artifact) {
             if ($entry.Key -ceq 'Final evidence') { $finalEvidence = $true }
+            if ($entry.Key -ceq 'Pre-Finish evidence' -and $ReadPreFinishEvidence) {
+                $preFinish = & $ReadPreFinishEvidence $artifact
+                $verified = @(Format-P4kxMsiSummaryPreFinishEvidence $preFinish $Revision $Run $Attempt $Target)
+                if ($verified.Count -gt 0) { $observation += '; ' + ($verified -join '; ') }
+            }
             $links += "[$($entry.Key)]($RunUrl/artifacts/$($artifact.id))"
         }
     }
@@ -379,6 +403,7 @@ function Write-P4kxWindowsMsiSummary {
         '| --- | --- | --- | --- | --- |'
     )
     $readActivity = { param($Artifact) Read-P4kxMsiSummaryActivity $repository $Artifact }
+    $readPreFinish = { param($Artifact) Read-P4kxMsiSummaryPreFinishEvidence $repository $Artifact }
     $base = "repos/$repository/actions/runs/$run"
     $jobs = @()
     $artifacts = @()
@@ -395,8 +420,8 @@ function Write-P4kxWindowsMsiSummary {
         Write-Warning 'Could not read published native artifact metadata.'
     }
     $runUrl = "https://github.com/$repository/actions/runs/$run"
-    $summary += Get-P4kxMsiSummaryRow AMD64 x86_64-pc-windows-msvc $revision $run $attempt $runUrl $jobs $artifacts $readActivity
-    $summary += Get-P4kxMsiSummaryRow ARM64 aarch64-pc-windows-msvc $revision $run $attempt $runUrl $jobs $artifacts $readActivity
+    $summary += Get-P4kxMsiSummaryRow AMD64 x86_64-pc-windows-msvc $revision $run $attempt $runUrl $jobs $artifacts $readActivity $readPreFinish
+    $summary += Get-P4kxMsiSummaryRow ARM64 aarch64-pc-windows-msvc $revision $run $attempt $runUrl $jobs $artifacts $readActivity $readPreFinish
     $summary += @('', '## Native Windows build diagnostics', '',
         '| CPU | Native build job | Last reported build step | Published evidence |',
         '| --- | --- | --- | --- |')

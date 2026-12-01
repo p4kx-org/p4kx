@@ -452,7 +452,7 @@ async function runActivity(options, recordStatus) {
   }
 }
 
-if ((!isMainThread && workerData?.role === 'finish-stamps') ||
+if ((!isMainThread && workerData?.role === 'finish-stamps' && workerData.entry === import.meta.url) ||
     (isMainThread && process.argv[2] === '--run-relay')) {
   try {
     await (isMainThread ? main() : runFinishStampWorker());

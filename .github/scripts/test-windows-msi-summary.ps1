@@ -254,3 +254,116 @@ if ($producer -cnotmatch '\[cancelled\].*/job/102\)' -or $producer -cnotmatch 'C
 $producerArtifacts += New-Artifact 217 "windows-build-diagnostics-123-2-$target-progress"
 $producer = Get-P4kxWindowsBuildSummaryRow AMD64 $target $run $attempt $url @($producerJob) $producerArtifacts
 if ($producer -cnotmatch '\[Progress\].*/artifacts/217\)') { throw 'The producer summary did not link the current build progress.' }
+
+function New-RelayStatusZip {
+    param([string]$Wire, [string[]]$Names = @('relay-status.json', 'checkpoints/01/checkpoint.json'), $Entries)
+
+    $memory = [IO.MemoryStream]::new()
+    $archive = [IO.Compression.ZipArchive]::new($memory, [IO.Compression.ZipArchiveMode]::Create, $true)
+    try {
+        if ($Entries) { $Names = @($Entries.Keys) }
+        foreach ($name in $Names) {
+            $text = if ($Entries) { $Entries[$name] } else { $Wire }
+            $bytes = [Text.Encoding]::UTF8.GetBytes($text)
+            $entry = $archive.CreateEntry($name)
+            $stream = $entry.Open()
+            try { $stream.Write($bytes, 0, $bytes.Length) }
+            finally { $stream.Dispose() }
+        }
+        $archive.Dispose()
+        return ,$memory.ToArray()
+    } finally {
+        $archive.Dispose()
+        $memory.Dispose()
+    }
+}
+
+$relayStatus = @{
+    schema = 1; role = 'native-msi-relay-status'; revision = $revision; run = $run; attempt = $attempt
+    target = $target; phase = 'publish-returned'; publish_attempt = 3; last_result = 'timed-out'
+    failed_uploads = 2; request_status = 'bound'; observed_utc = '2026-12-01T04:04:59.821Z'
+    diagnostic_only = $true; native_completion_unproven = $true; mutation_authority = $false
+}
+$relayWire = $relayStatus | ConvertTo-Json -Compress
+$checkpoint = @{
+    schema = 1; role = 'native-msi-observer-checkpoint'; revision = $revision; run = $run; attempt = $attempt
+    target = $target; mode = 'Lifecycle'; sequence = 3; request_sha256 = 'f' * 64
+    observed_utc = '2026-12-01T04:05:06.789Z'; mutation_authority = $false
+    completed_success = $false; native_completion_unproven = $true
+    journal = @{present = $true; complete = $true; events = 46; active = @('worker', 'runtime/installed')
+        terminal = $null; last_event = @{phase = 'runtime/installed'; status = 'begin'; sequence = 46
+            utc_ms = [DateTimeOffset]::Parse('2026-12-01T04:05:06.120Z').ToUnixTimeMilliseconds()}}
+}
+$entries = [ordered]@{'relay-status.json' = $relayWire
+    'checkpoints/03/checkpoint.json' = ($checkpoint | ConvertTo-Json -Depth 6 -Compress)}
+$validZip = New-RelayStatusZip $relayWire -Entries $entries
+$preFinish = ConvertFrom-P4kxMsiSummaryPreFinishArchive $validZip
+$relay = $preFinish.relay
+$displayCheckpoint = 'Pre-Finish checkpoint 03, 2026-12-01 04:05:06.120 UTC, runtime/installed/begin'
+if ((ConvertTo-P4kxMsiSummaryCheckpoint $preFinish.checkpoints[0].record $revision $run $attempt $target 3) -cne $displayCheckpoint) {
+    throw 'The verified pre-Finish checkpoint lost the original event time or phase.'
+}
+$inconsistentJournal = $checkpoint.journal.Clone()
+$inconsistentJournal.events = 47
+$unapprovedJournal = $checkpoint.journal.Clone()
+$unapprovedJournal.last_event = $checkpoint.journal.last_event.Clone()
+$unapprovedJournal.last_event.phase = 'RAW-PRIVATE-PHASE'
+foreach ($foreign in @(
+    @{revision = 'b' * 40}, @{run = '999'}, @{attempt = '1'}, @{target = 'aarch64-pc-windows-msvc'},
+    @{sequence = 2}, @{completed_success = $true}, @{request_sha256 = 'invalid'},
+    @{journal = $inconsistentJournal}, @{journal = $unapprovedJournal}
+)) {
+    $modified = $checkpoint.Clone()
+    foreach ($key in $foreign.Keys) { $modified[$key] = $foreign[$key] }
+    if (ConvertTo-P4kxMsiSummaryCheckpoint $modified $revision $run $attempt $target 3) {
+        throw 'A malformed, foreign, or unapproved pre-Finish checkpoint was displayed.'
+    }
+}
+$displayRelay = 'Pre-Finish relay 2026-12-01 04:04:59 UTC, publish-returned, request bound, last upload timed-out, 2/3 failed'
+if ((ConvertTo-P4kxMsiSummaryRelayStatus $relay $revision $run $attempt $target) -cne $displayRelay) {
+    throw 'The verified pre-Finish relay status lost its exact typed diagnostic.'
+}
+foreach ($invalid in @(
+    @{revision = 'b' * 40}, @{run = '999'}, @{attempt = '1'}, @{target = 'aarch64-pc-windows-msvc'},
+    @{observed_utc = '2026-12-50T04:04:59.821Z'}, @{publish_attempt = 225}, @{failed_uploads = 4},
+    @{last_result = '| unsupported'}, @{request_status = @('bound', 'unknown')}, @{phase = 'InstallDone'},
+    @{mutation_authority = $true}, @{native_completion_unproven = $false}, @{free_text = 'unexpected'}
+)) {
+    $modified = $relayStatus.Clone()
+    foreach ($key in $invalid.Keys) { $modified[$key] = $invalid[$key] }
+    if (ConvertTo-P4kxMsiSummaryRelayStatus $modified $revision $run $attempt $target) {
+        throw 'An invalid or foreign pre-Finish relay status was displayed.'
+    }
+}
+foreach ($badZip in @(
+    (New-RelayStatusZip $relayWire @('nested/relay-status.json')),
+    (New-RelayStatusZip $relayWire @('relay-status.json', 'relay-status.json')),
+    (New-RelayStatusZip ('x' * 2049)), (New-RelayStatusZip '{'),
+    ([byte[]]::new(1)), ([byte[]]::new(64KB + 1))
+)) {
+    if ((ConvertFrom-P4kxMsiSummaryPreFinishArchive $badZip).relay) {
+        throw 'A malformed, ambiguous or oversized pre-Finish archive supplied an observation.'
+    }
+}
+$relayReads = [Collections.Generic.List[long]]::new()
+$relayRow = Get-P4kxMsiSummaryRow AMD64 $target $revision $run $attempt $url @($cancelledJob) $artifacts {
+    return
+} {
+    param($Artifact)
+    $relayReads.Add($Artifact.id)
+    return $preFinish
+}
+if (($relayReads -join ',') -cne '206' -or !$relayRow.Contains($displayRelay) -or !$relayRow.Contains($displayCheckpoint) -or
+    $relayRow -cnotmatch 'No final evidence' -or $relayRow -cnotmatch '\[Pre-Finish evidence\].*/artifacts/206\)') {
+    throw 'A cancelled native run without activity must show its exact pre-Finish relay status and unavailable terminal evidence.'
+}
+
+$prior = $checkpoint.Clone()
+$prior.sequence = 2
+$entries['checkpoints/03/checkpoint.json'] = '{'
+$entries['checkpoints/02/checkpoint.json'] = $prior | ConvertTo-Json -Depth 6 -Compress
+$older = ConvertFrom-P4kxMsiSummaryPreFinishArchive (New-RelayStatusZip $relayWire -Entries $entries)
+$olderObservation = @(Format-P4kxMsiSummaryPreFinishEvidence $older $revision $run $attempt $target)
+if ($olderObservation.Count -ne 2 -or $olderObservation[1] -cnotmatch '^Pre-Finish checkpoint 02, .*runtime/installed/begin\z') {
+    throw 'An unreadable latest checkpoint must preserve the already validated relay status and allow the prior exact checkpoint.'
+}

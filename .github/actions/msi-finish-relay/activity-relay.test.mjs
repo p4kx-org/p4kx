@@ -222,22 +222,56 @@ test('oversized activity is omitted from bounded status and heartbeat artifacts'
   assert.ok(statuses.every(({ snapshot, wire }) => snapshot.activity === null && Buffer.byteLength(wire) < 16 * 1024));
 });
 
+test('importing the Finish relay leaves the worker entrypoint inert', async (context) => {
+  const { task } = await fixture(context);
+  const entry = join(task, 'import-worker.mjs');
+  await writeFile(entry, [
+    "import process from 'node:process';",
+    'delete process.env.P4KX_PACKAGE_TASK;',
+    'await import(' + JSON.stringify(import.meta.resolve('./relay.mjs')) + ');',
+  ].join('\n'));
+  const { state, done } = startFinishWorker(pathToFileURL(entry));
+  await done;
+  assert.equal(state.status, 'finished');
+});
+
+test('the direct Finish relay worker validates its startup inputs', async () => {
+  const originalTask = process.env.P4KX_PACKAGE_TASK;
+  let worker;
+  try {
+    delete process.env.P4KX_PACKAGE_TASK;
+    worker = startFinishWorker(new URL('./relay.mjs', import.meta.url));
+  } finally {
+    if (originalTask !== undefined) process.env.P4KX_PACKAGE_TASK = originalTask;
+  }
+  await worker.done;
+  assert.equal(worker.state.status, 'failed');
+});
+
 test('the original Finish deadline ends only its worker while activity keeps publishing', async (context) => {
   const source = await fixture(context);
-  const oldCutoff = Date.now() + 450;
   const entry = join(source.task, 'phase-worker.mjs');
+  const ready = join(source.task, 'phase-worker-ready');
   await writeFile(entry, [
+    "import { rename, writeFile } from 'node:fs/promises';",
     'import { runWithinDeadline } from ' + JSON.stringify(import.meta.resolve('./relay.mjs')) + ';',
-    'await runWithinDeadline(' + JSON.stringify(new Date(oldCutoff).toISOString()) + ', async () => {',
+    'const ready = ' + JSON.stringify(ready) + ';',
+    'const cutoff = Date.now() + 450;',
+    'await runWithinDeadline(new Date(cutoff).toISOString(), async () => {',
+    '  await writeFile(ready + ".pending", String(cutoff));',
+    '  await rename(ready + ".pending", ready);',
     '  await new Promise(() => setInterval(() => {}, 1_000));',
     '});',
   ].join('\n'));
   const { state, done } = startFinishWorker(pathToFileURL(entry));
+  await waitForEntry(ready);
+  const oldCutoff = Number(await readFile(ready, 'utf8'));
+  assert.ok(Number.isSafeInteger(oldCutoff) && oldCutoff > 0);
   await Promise.all([
     done,
     relayLifecycleActivity({
       ...source,
-      end: oldCutoff + 280,
+      end: Math.max(Date.now(), oldCutoff) + 280,
       getFinishState: () => state,
     }),
   ]);
@@ -251,7 +285,7 @@ async function waitForEntry(path) {
     if (await access(path).then(() => true, () => false)) return;
     await delay(20);
   }
-  assert.fail('the staged artifact upload worker did not run');
+  assert.fail('the expected worker checkpoint was not created');
 }
 
 test('the isolated process can be stopped mid-upload and a fresh process can finish', async (context) => {

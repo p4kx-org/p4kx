@@ -223,6 +223,13 @@ Assert-FeedbackWorkflow ($observerEntry.Contains('Invoke-P4kxMsiObserverSnapshot
     $snapshotWorker.Contains('Assert-P4kxMsiObserverOriginalResult $request $handle $snapshot') -and
     $snapshotWorker.Contains('Write-P4kxMsiObserverProgress writeResult end')) 'Finish must use fixed sequence 09, bounded capture and original-result validation.'
 $harmless=Get-Content -Raw -LiteralPath (Join-Path $Repository '.github/workflows/windows-msi-detached-control.yml')
+$relayChecks=Get-FeedbackWorkflowStep $harmless 'Verify the independent Finish evidence relay without network'
+$controlEvidence=Get-FeedbackWorkflowStep $harmless 'Preserve control completion and source-bound diagnostics'
+Assert-FeedbackWorkflow ($relayChecks.Contains("'--test-reporter=tap'") -and
+    $relayChecks.Contains('"--test-reporter-destination=$report"') -and
+    $relayChecks.Contains('if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }') -and
+    $controlEvidence.Contains('if: always()') -and
+    $controlEvidence.Contains('${{ env.P4KX_CONTROL_TASK }}-relay/test-results.tap')) 'Retain the synthetic relay test report with the actual test exit status.'
 $harmlessStart=Get-FeedbackWorkflowStep $harmless 'Start harmless tracked phase worker and leave its launcher'
 $harmlessFinish=Get-FeedbackWorkflowStep $harmless 'Release and verify only the owned harmless worker'
 Assert-FeedbackWorkflow ($harmlessStart.Contains('id: detached-start') -and

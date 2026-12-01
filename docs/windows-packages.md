@@ -1270,6 +1270,10 @@ before the Wait caller starts.
 
 ### Installer activity artifacts
 
+The native detached control publishes `test-results.tap` with its control artifacts.
+The report preserves failing synthetic test names and results independently of the
+console. The original process exit still governs the control job result.
+
 The Release run's **Artifacts** list separates application build and MSI
 execution diagnostics. A native application build has a 90-minute job limit.
 Its `windows-build-diagnostics-{run}-{attempt}-{target}-admission` artifact
@@ -1303,7 +1307,9 @@ and the hosted image identifiers available on that runner. It is published
 before the Finish wait begins. The same artifact can contain
 `relay-status.json`, a fixed copy of the runner's latest local relay
 status. It records startup or the last publication attempt and its
-outcome. Compare it with the most recent published activity when the
+outcome. The Ubuntu summary identifies the validated pre-Finish observation
+by time, phase, request status and upload result. Compare it with the most
+recent published activity when the
 native console and the relay stop reporting. The Finish step emits a
 notice before loading its scripts, and the hosted watchdog reports the
 observer PID when process creation returns. Package admission uses the
