@@ -358,6 +358,34 @@ digest cache models publication and recovery. The actual VerseKit file
 formats, whole-application refresh, and comparison with independently
 prepared same-Build outputs require separate evidence.
 
+#### Native refresh measurements
+
+The Windows AMD64 release verifier measured SDK revisions `ecd4a9922d51` and
+`a1c96cda4693` on LIVE `13220821` and PTU `13320575`. Both used Rust 1.100.0,
+one Rayon worker and MarkersOnly in a shared parsed session per refresh.
+Each case started a fresh verifier process. The operating system retained its
+file cache.
+
+| Case | `ecd4a9922d51` elapsed | `a1c96cda4693` elapsed | `a1c96cda4693` peak private commit | `a1c96cda4693` peak working set |
+| --- | ---: | ---: | ---: | ---: |
+| LIVE cold | 163.515 s | 143.665 s | 1,786,548,224 B | 1,772,736,512 B |
+| PTU cold | 186.758 s | 154.536 s | 1,830,776,832 B | 1,816,764,416 B |
+| LIVE startup, PTU refresh, failed read and warm cache | 324.063 s | 287.118 s | 1,839,890,432 B | 1,824,944,128 B |
+
+All nine route counts and ordered digests matched between revisions for both
+cold Builds and both stages of the transition. The Loadout stage on LIVE took
+84.538 s, down from 96.996 s, and on PTU took 91.608 s, down from 109.569 s.
+In the transition process the PTU refresh itself took 144.535 s. The warm
+cache read completed in under 1 ms at the recorded timer resolution. The
+failed read and cancellation retained the last good cache. The transition
+reported 3,451 logical write bytes.
+
+The greater lifetime peak leaves about 14.29 GiB of a 16 GiB system for the
+operating system, desktop and other applications. The observer checked the
+host reserves during each run. These figures cover the native SDK harness
+process. Integrated VerseKit timing, total application memory and slot-file
+parity require the independent consumer run.
+
 ## Proposed domains
 
 | Domain | Canonical data | Example cross-domain links |
