@@ -192,23 +192,26 @@ $cases=@(
         $checkpointDigest=Get-P4kxDetachedReceiptDigest $checkpointPath
         $frameState=@{install_boundary=$true;sequence=3;revision=$request.revision;run=$request.run;attempt=$request.attempt;
             target=$target;request_sha256=$handle.request_sha256}
-        $gui=Start-P4kxMsiPhase $context 'runtime/installed/gui'
+        $inventory=Start-P4kxMsiPhase $context 'runtime/installed/inventory'
+        $dlls=Start-P4kxMsiPhase $context 'runtime/installed/inventory/runtime-dlls'
         Save-P4kxMsiInstalledRuntimeObservation $request $checkpoint $progress
         $supplementPath=Join-Path $checkpoint 'installed-runtime.json'
         $actual=Read-P4kxDetachedReceipt $supplementPath
         Assert-JournalEncoding ($actual.checkpoint_sha256 -ceq $checkpointDigest -and $actual.sequence -eq 3 -and
-            $actual.runtime.status -ceq 'begin' -and $actual.last_leaf.id -eq $gui.id -and
-            $actual.last_leaf.parent -eq $runtime.id -and $actual.last_leaf.phase -ceq 'runtime/installed/gui' -and
-            $actual.last_leaf.status -ceq 'begin' -and $actual.journal_events -eq 5 -and
+            $actual.runtime.status -ceq 'begin' -and $actual.last_leaf.id -eq $dlls.id -and
+            $actual.last_leaf.parent -eq $inventory.id -and $actual.last_leaf.phase -ceq 'runtime/installed/inventory/runtime-dlls' -and
+            $actual.last_leaf.status -ceq 'begin' -and $actual.journal_events -eq 6 -and
             $actual.completed_success -eq $false -and $actual.native_completion_unproven -eq $true -and
             $actual.mutation_authority -eq $false) 'The supplemental sample must capture the open check without granting completion or mutation authority.'
         Move-Item -LiteralPath $supplementPath -Destination (Join-Path $root 'moved-supplement.json')
-        Stop-P4kxMsiPhase $context $gui
-        Stop-P4kxMsiPhase $context $runtime
+        $failure=[IO.IOException]::new('synthetic inventory read failure')
+        Stop-P4kxMsiPhase $context $dlls -Failure $failure
+        Stop-P4kxMsiPhase $context $inventory -Failure $failure
+        Stop-P4kxMsiPhase $context $runtime -Failure $failure
         $later=Start-P4kxMsiPhase $context 'runtime/repaired'
         $terminal=Read-P4kxMsiInstalledRuntime $context.journal $target
-        Assert-JournalEncoding ($terminal.runtime.status -ceq 'end' -and $terminal.last_leaf.status -ceq 'end' -and
-            $terminal.last_leaf.id -eq $gui.id -and $terminal.journal_events -eq 8) 'Later lifecycle scopes must not displace the completed installed runtime.'
+        Assert-JournalEncoding ($terminal.runtime.status -ceq 'error' -and $terminal.last_leaf.status -ceq 'error' -and
+            $terminal.last_leaf.id -eq $dlls.id -and $terminal.journal_events -eq 10) 'Closing a failed inventory must preserve its most specific original check.'
         [IO.File]::WriteAllText($supplementPath,'invalid optional evidence',$utf8)
         $sampleWarnings=@(Save-P4kxMsiInstalledRuntimeObservation $request $checkpoint $progress 3>&1)
         Assert-JournalEncoding ($sampleWarnings.Count -eq 1 -and [IO.File]::ReadAllText($supplementPath,$utf8) -ceq 'invalid optional evidence') 'An unwritable supplemental path must not replace its existing contents.'

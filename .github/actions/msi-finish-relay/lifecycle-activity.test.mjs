@@ -195,6 +195,25 @@ test('keeps repaired runtime checks observable in the bound journal', async (con
   assert.equal(activity.receipts.finish_result.status, 'missing');
 });
 
+test('relays only fixed installed inventory checks under their own phase', async (context) => {
+  const fx = await fixture(context);
+  await fx.startReceipts();
+  const worker = fx.event(1, 1, 0, 'worker', 'begin');
+  const runtime = fx.event(2, 2, 1, 'runtime/installed', 'begin');
+  const inventory = fx.event(3, 3, 2, 'runtime/installed/inventory', 'begin');
+  const binaryRead = fx.event(4, 4, 3, 'runtime/installed/inventory/binaries', 'begin');
+  const read = () => readLifecycleActivity(fx.task, IDENTITY, fx.request);
+  await fx.journal([worker, runtime, inventory, binaryRead]);
+  const activity = await read();
+  assert.equal(activity.journal.status, 'observed');
+  assert.equal(activity.journal.last_event.phase, binaryRead.phase);
+  assert.equal(activity.journal.last_event.parent, inventory.id);
+  await fx.journal([worker, runtime, { ...binaryRead, sequence: 3, parent: runtime.id }]);
+  assert.equal((await read()).journal.status, 'invalid');
+  await fx.journal([worker, runtime, inventory, { ...binaryRead, phase: 'runtime/installed/inventory/private-path' }]);
+  assert.equal((await read()).journal.status, 'invalid');
+});
+
 test('distinguishes malformed, out-of-bound, inaccessible, and unbound journal inputs', async (context) => {
   const fx = await fixture(context);
   assert.equal(await readLifecycleActivity(fx.task, IDENTITY, fx.request), null, 'no original files means no activity');

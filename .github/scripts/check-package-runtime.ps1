@@ -19,13 +19,14 @@ if (($null -ne $MsiPhaseContext) -ne [bool]$MsiPhaseScope) {
     throw 'MSI runtime phase scope requires its matching diagnostic context.'
 }
 $runtimePhase = @{token=$null}
-function Move-P4kxPackageRuntimePhase([string]$Name) {
-    if ($null -eq $MsiPhaseContext) { return }
-    $token = $runtimePhase.token
-    $runtimePhase.token = $null
+$inventoryPhase = if ($MsiPhaseScope -ceq 'installed') { @{token=$null} }
+function Move-P4kxPackageRuntimePhase([string]$Name, [hashtable]$State=$runtimePhase) {
+    if ($null -eq $MsiPhaseContext -or $null -eq $State) { return }
+    $token = $State.token
+    $State.token = $null
     Stop-P4kxMsiPhase $MsiPhaseContext $token
     if ($Name) {
-        $runtimePhase.token = Start-P4kxMsiPhase $MsiPhaseContext "runtime/$MsiPhaseScope/$Name"
+        $State.token = Start-P4kxMsiPhase $MsiPhaseContext "runtime/$MsiPhaseScope/$Name"
     }
 }
 
@@ -37,6 +38,7 @@ function Write-P4kxPackageGuiLaunch([int]$ProcessId) {
 
 try {
     Move-P4kxPackageRuntimePhase 'inventory'
+    Move-P4kxPackageRuntimePhase 'inventory/setup' $inventoryPhase
     . (Join-Path $PSScriptRoot 'platform-contract.ps1')
     . (Join-Path $PSScriptRoot 'native-application-binaries.ps1')
     . (Join-Path $PSScriptRoot 'package-mcp-smoke.ps1')
@@ -45,8 +47,10 @@ try {
     Assert-P4kxNativeHost -Platform $row
     if ($row.os -eq 'windows') {
         . (Join-Path $PSScriptRoot 'windows-runtime.ps1')
+        Move-P4kxPackageRuntimePhase 'inventory/runtime-dlls' $inventoryPhase
         Assert-P4kxWindowsRuntimeInventory -Directory $BinaryDirectory -Platform $row
     }
+    Move-P4kxPackageRuntimePhase 'inventory/distribution' $inventoryPhase
     if ($Package -cnotin $row.packages) { throw 'Package format does not belong to this target.' }
     $directory = [IO.Path]::GetFullPath($OutputDirectory)
     New-Item -ItemType Directory -Path $directory -Force | Out-Null
@@ -66,11 +70,13 @@ try {
     }
     $identity = Get-Content -LiteralPath $identityPath -Raw | ConvertFrom-Json
     if ($identity.target -cne $Target -or $identity.package -cne $Package) { throw 'Packaged distribution identity differs.' }
+    Move-P4kxPackageRuntimePhase 'inventory/binaries' $inventoryPhase
     $binaries = @(Get-P4kxApplicationBinaryEvidence -Directory $BinaryDirectory -Platform $row)
     if ($row.os -ceq 'macos') {
         Assert-P4kxMatchingApplicationBinaries -Actual $binaries -Expected $ExpectedBinaries -Platform $row
     }
     $commands = Get-P4kxPackageLaunchers -BinaryDirectory $BinaryDirectory -Os $row.os -Overrides $Launchers
+    Move-P4kxPackageRuntimePhase -State $inventoryPhase
     Move-P4kxPackageRuntimePhase 'cli'
     $cli = $commands['p4kx']
     $version = Invoke-P4kxPackageProcess $cli.executable (Get-P4kxPackageArguments $cli @('--version')) $directory (Join-Path $directory 'cli-version.log')
@@ -102,7 +108,11 @@ try {
     Move-P4kxPackageRuntimePhase
 } catch {
     if ($null -ne $MsiPhaseContext) {
-        Stop-P4kxMsiPhase $MsiPhaseContext $runtimePhase.token -Failure $_.Exception
+        $failure = $_.Exception
+        if ($null -ne $inventoryPhase) {
+            Stop-P4kxMsiPhase $MsiPhaseContext $inventoryPhase.token -Failure $failure -RequiredCleanup
+        }
+        Stop-P4kxMsiPhase $MsiPhaseContext $runtimePhase.token -Failure $failure
     }
     throw
 }

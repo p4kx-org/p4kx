@@ -121,7 +121,10 @@ function Read-P4kxMsiInstalledRuntime([string]$Path, [string]$Target) {
     $platform = Get-P4kxPlatform -Target $Target
     $runtime = $null
     $leaf = $null
-    $leafNames = @('runtime/installed/inventory','runtime/installed/cli','runtime/installed/mcp',
+    $inventoryLeaf = $null
+    $inventory = 'runtime/installed/inventory'
+    $inventoryLeafNames = @("$inventory/setup","$inventory/runtime-dlls","$inventory/distribution","$inventory/binaries")
+    $leafNames = @($inventory,'runtime/installed/cli','runtime/installed/mcp',
         'runtime/installed/gui','runtime/installed/receipt','runtime/installed/profile')
     foreach ($event in $events) {
         if ($event.target -cne $Target -or $event.process_arch -ine $platform.runner_arch) { throw 'Installed runtime journal CPU or target differs.' }
@@ -136,13 +139,25 @@ function Read-P4kxMsiInstalledRuntime([string]$Path, [string]$Target) {
             if ($runtime.status -cne 'begin' -or $event.parent -ne $runtime.id) { throw 'Installed runtime child has a different parent.' }
             if ($event.status -ceq 'begin') {
                 if ($leaf.status -ceq 'begin') { throw 'Installed runtime checks overlap.' }
-            } elseif ($leaf.status -cne 'begin' -or $event.id -ne $leaf.id -or $event.phase -cne $leaf.phase) {
+            } elseif ($leaf.status -cne 'begin' -or $event.id -ne $leaf.id -or $event.phase -cne $leaf.phase -or
+                ($event.phase -ceq $inventory -and $inventoryLeaf.status -ceq 'begin')) {
                 throw 'Installed runtime child completion differs from its begin.'
             }
             $leaf = $event
+        } elseif ($event.phase -cin $inventoryLeafNames) {
+            if ($leaf.phase -cne $inventory -or $leaf.status -cne 'begin' -or $event.parent -ne $leaf.id) {
+                throw 'Installed inventory child has a different parent.'
+            }
+            if ($event.status -ceq 'begin') {
+                if ($inventoryLeaf.status -ceq 'begin') { throw 'Installed inventory checks overlap.' }
+            } elseif ($inventoryLeaf.status -cne 'begin' -or $event.id -ne $inventoryLeaf.id -or $event.phase -cne $inventoryLeaf.phase) {
+                throw 'Installed inventory child completion differs from its begin.'
+            }
+            $inventoryLeaf = $event
         }
     }
-    return @{runtime=$runtime;last_leaf=$leaf;journal_events=$journal.events;worker_terminal=$journal.terminal}
+    $lastCheck = if ($leaf.phase -ceq $inventory -and $inventoryLeaf) { $inventoryLeaf } else { $leaf }
+    return @{runtime=$runtime;last_leaf=$lastCheck;journal_events=$journal.events;worker_terminal=$journal.terminal}
 }
 
 function Save-P4kxMsiInstalledRuntimeObservation {
