@@ -447,6 +447,23 @@ matching completed Normal Full measurement and
 verifier streams the retained Catalog and compares the map for all supported
 languages, including entries marked absent.
 
+The signed Windows AMD64 release verifier `ecd4a9922` matched all eleven
+language Entries on LIVE `13220821` and PTU `13320575`. Each process-cold
+Full SDK run independently reread the original Entries.
+
+| Build | SDK wall time (s) | SDK peak private bytes | SDK peak working-set bytes |
+| --- | ---: | ---: | ---: |
+| LIVE `13220821` | 2.062 | 953,270,272 | 954,978,304 |
+| PTU `13320575` | 1.958 | 973,926,400 | 975,491,072 |
+
+Separate processes compared the full map and the contributing source rows
+against the independently read same-Build Full catalogs. The LIVE producer
+was `8e2ab5df9` and the PTU producer was `ee63dd6d1`. The catalog comparisons
+took 596.781 s and 630.934 s respectively. The comparison processes decode
+the retained catalog as part of the proof. The SDK timings above come from
+the isolated Entry readers. The combined receipt SHA-256 is
+`c414dbc9cf185c7ff4de796081355172a0b57ceea9c57aaa30d62a1668b3abd7`.
+
 ### Texts referenced by selected records
 
 Localized owner queries supply the typed `texts.publicNames` and `texts.gameTexts` rows
@@ -4650,12 +4667,13 @@ The ordinary schema suite rejects any canonical dataset without a typed query wi
 any unclassified schema boundary and any incompatible row shape. The explicit release
 audit also requires complete selection and same-Build parity evidence.
 
-The Windows AMD64 audit after the paired Medical and Flare comparisons used
-Rust 1.100.0. All 123 ordinary schema tests passed. The strict test identified
-70 routes with outstanding acceptance. The difference from the preceding
-72-route report is exactly `/definitions/medicalItemTierConfigs` and
-`/definitions/flareLibraries`. The audit receipt SHA-256 is
-`6167691ec0421c1a7a18eddfb03db33592373b7568b236c24b60d105adae126b`.
+The Windows AMD64 audit used Rust 1.100.0 and passed all 123 ordinary schema
+tests. The strict test identified 69 routes with outstanding acceptance. The
+paired language comparison removed exactly `/texts/languageSources` from the
+70-route report. That report recorded the acceptance of
+`/definitions/medicalItemTierConfigs` and `/definitions/flareLibraries`.
+The current audit receipt SHA-256 is
+`8061a4deb9561b685550004c8835365c80058a3c9584856fd409c97dcfddd36a`.
 Paired LIVE and PTU evidence also covers
 [Entity Tags](#original-entity-tag-declarations), [Loot and Harvest](#loot-and-harvest-ptu-comparison)
 and the [complete Flight fleet](#complete-flight-fleet-verification).
@@ -4667,7 +4685,7 @@ and the [complete Flight fleet](#complete-flight-fleet-verification).
 | Declarations | 2 |
 | Placements | 8 |
 | Projections | 11 |
-| Texts | 3 |
+| Texts | 2 |
 | Standalone top-level datasets, including provenance | 14 |
 
 Run the strict test for the outstanding evidence at the revision under test.

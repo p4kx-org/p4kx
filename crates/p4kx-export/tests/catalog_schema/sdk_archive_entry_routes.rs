@@ -92,10 +92,10 @@ pub(super) fn read_language_sources(archive: &Archive) -> TestResult<Route> {
             {
                 return Err("the language metadata query must return a present source".into());
             }
-            Route::queried_value(
+            Route::queried_rows(
                 LANGUAGE_SOURCES,
-                &snapshot.sources,
-                "selective language Entry metadata available; installed producer parity open",
+                std::slice::from_ref(&snapshot.sources),
+                None,
             )
         },
     )?
