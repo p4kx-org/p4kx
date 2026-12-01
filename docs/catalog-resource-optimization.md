@@ -290,6 +290,25 @@ memory peaks were below 2 GB for both counters. These measurements cover
 the standalone SDK visitor with one worker. The private pair receipt SHA-256
 was `a6b13fe7dce7a98027b18438dc74585f205cc246b192607ba038fb805c33f2b1`.
 
+An independent callback linked against the same `b7b74c68d` Release libraries
+counted repeated alignment projections by physical Record and role over the
+same LIVE visitor. All ordered and terminal digests matched the paired run.
+Each occurrence below is one projection of a role in a distinct owner scope.
+
+| Alignment role | Projected keys | Projection calls | Calls after the first per key | Other dependency reads |
+| --- | ---: | ---: | ---: | ---: |
+| Port | 10,772 | 31,268 | 20,496 | 95 |
+| Attachment | 7,620 | 77,019 | 69,399 | 1,459 |
+| Total | 18,392 | 108,287 | 89,895 | 1,554 |
+
+All repeated keys returned a consistent state. No alignment key in the
+sample reported `IncompleteProjection`. The repeated calls represent 83%
+of the measured projections. A cache needs its own timed comparison because
+projecting different records has different costs. The census includes its own
+callback overhead and ran in 79.814 s with peaks of 1,090,867,200 private
+bytes and 1,022,472,192 working-set bytes. The private census receipt SHA-256
+was `e7eec4a3f53c1e266ee9db437be707a6f0a7bc21fb3260d342937005155c9696`.
+
 A matched Ship-only measurement used the same ignored timing test, LIVE Archive,
 English language and single worker on both signed release-profile Builds.
 An independent Interior parity verifier ran during both measurements. The
