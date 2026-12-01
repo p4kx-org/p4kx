@@ -237,7 +237,7 @@ fn picture(language: Language) -> Result<Vec<egui::Color32>, Box<dyn std::error:
     let mut window = opened(language, WINDOW)?;
     pick_ship(&mut window)?;
     let rendered = window.harness.state().ui().rendered().ok_or("no picture")?;
-    Ok(rendered.image().pixels.clone())
+    Ok(rendered.image().pixels().to_vec())
 }
 
 #[test]

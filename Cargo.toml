@@ -50,10 +50,10 @@ crc32fast = "1.5.3"
 ctrlc = "3.5.2"
 clap = { version = "4.6.7", features = ["derive"] }
 dirs = "7.0.0"
-eframe = { version = "0.37.0", default-features = false, features = ["accesskit", "default_fonts", "wgpu", "wayland", "x11"] }
-egui = "0.37.0"
-egui_extras = "0.37.0"
-egui_kittest = "0.37.0"
+eframe = { version = "0.38.0", default-features = false, features = ["accesskit", "default_fonts", "wgpu", "wayland", "x11"] }
+egui = "0.38.0"
+egui_extras = "0.38.0"
+egui_kittest = "0.38.0"
 exr = "1.74.2"
 flate2 = { version = "1.1.10", default-features = false, features = ["rust_backend"] }
 fluent-bundle = "0.16.0"

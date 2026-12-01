@@ -91,13 +91,13 @@ impl UiRendered {
     /// Returns the width of the picture in pixels.
     #[must_use]
     pub fn width(&self) -> usize {
-        self.image.size[0]
+        self.image.width()
     }
 
     /// Returns the height of the picture in pixels.
     #[must_use]
     pub fn height(&self) -> usize {
-        self.image.size[1]
+        self.image.height()
     }
 
     /// Returns what the render left out.

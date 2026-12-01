@@ -20,8 +20,8 @@ const WINDOW: [f32; 2] = [1280.0, 800.0];
 pub(crate) fn pixel(model: &Model, x: usize, y: usize) -> Option<[u8; 4]> {
     let image = model.ui().rendered()?.image();
     image
-        .pixels
-        .get(y * image.size[0] + x)
+        .pixels()
+        .get(y * image.width() + x)
         .map(egui::Color32::to_array)
 }
 

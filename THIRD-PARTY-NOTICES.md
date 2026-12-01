@@ -346,13 +346,13 @@ https://crates.io/crates/option-ext/0.2.0 and from https://github.com/soc/option
 
 | Crate | Version | Licence | Link |
 | --- | --- | --- | --- |
-| `accesskit` | 0.25.1 | Apache License 2.0 | <https://github.com/AccessKit/accesskit> |
-| `accesskit_atspi_common` | 0.21.0 | Apache License 2.0 | <https://github.com/AccessKit/accesskit> |
-| `accesskit_consumer` | 0.39.1 | Apache License 2.0 | <https://github.com/AccessKit/accesskit> |
-| `accesskit_macos` | 0.27.1 | Apache License 2.0 | <https://github.com/AccessKit/accesskit> |
-| `accesskit_unix` | 0.24.0 | Apache License 2.0 | <https://github.com/AccessKit/accesskit> |
-| `accesskit_windows` | 0.35.1 | Apache License 2.0 | <https://github.com/AccessKit/accesskit> |
-| `accesskit_winit` | 0.34.1 | Apache License 2.0 | <https://github.com/AccessKit/accesskit> |
+| `accesskit` | 0.25.2 | Apache License 2.0 | <https://github.com/AccessKit/accesskit> |
+| `accesskit_atspi_common` | 0.21.1 | Apache License 2.0 | <https://github.com/AccessKit/accesskit> |
+| `accesskit_consumer` | 0.39.2 | Apache License 2.0 | <https://github.com/AccessKit/accesskit> |
+| `accesskit_macos` | 0.27.2 | Apache License 2.0 | <https://github.com/AccessKit/accesskit> |
+| `accesskit_unix` | 0.24.1 | Apache License 2.0 | <https://github.com/AccessKit/accesskit> |
+| `accesskit_windows` | 0.35.2 | Apache License 2.0 | <https://github.com/AccessKit/accesskit> |
+| `accesskit_winit` | 0.34.2 | Apache License 2.0 | <https://github.com/AccessKit/accesskit> |
 | `adler2` | 2.0.1 | MIT License | <https://github.com/oyvindln/adler2> |
 | `aes` | 0.9.3 | MIT License | <https://github.com/RustCrypto/block-ciphers> |
 | `ahash` | 0.8.12 | MIT License | <https://github.com/tkaitchuck/ahash> |
@@ -451,19 +451,19 @@ https://crates.io/crates/option-ext/0.2.0 and from https://github.com/soc/option
 | `downcast-rs` | 1.2.1 | MIT License | <https://github.com/marcianx/downcast-rs> |
 | `dpi` | 0.1.2 | Apache License 2.0, MIT License | <https://github.com/rust-windowing/winit> |
 | `dyn-clone` | 1.0.20 | MIT License | <https://github.com/dtolnay/dyn-clone> |
-| `ecolor` | 0.37.0 | MIT License | <https://github.com/emilk/egui> |
-| `eframe` | 0.37.0 | MIT License | <https://github.com/emilk/egui/tree/main/crates/eframe> |
-| `egui` | 0.37.0 | MIT License | <https://github.com/emilk/egui> |
-| `egui-wgpu` | 0.37.0 | MIT License | <https://github.com/emilk/egui/tree/main/crates/egui-wgpu> |
-| `egui-winit` | 0.37.0 | MIT License | <https://github.com/emilk/egui/tree/main/crates/egui-winit> |
-| `egui_extras` | 0.37.0 | MIT License | <https://github.com/emilk/egui> |
+| `ecolor` | 0.38.0 | MIT License | <https://github.com/emilk/egui> |
+| `eframe` | 0.38.0 | MIT License | <https://github.com/emilk/egui/tree/main/crates/eframe> |
+| `egui` | 0.38.0 | MIT License | <https://github.com/emilk/egui> |
+| `egui-wgpu` | 0.38.0 | MIT License | <https://github.com/emilk/egui/tree/main/crates/egui-wgpu> |
+| `egui-winit` | 0.38.0 | MIT License | <https://github.com/emilk/egui/tree/main/crates/egui-winit> |
+| `egui_extras` | 0.38.0 | MIT License | <https://github.com/emilk/egui> |
 | `either` | 1.19.0 | MIT License | <https://github.com/rayon-rs/either> |
-| `emath` | 0.37.0 | MIT License | <https://github.com/emilk/egui/tree/main/crates/emath> |
+| `emath` | 0.38.0 | MIT License | <https://github.com/emilk/egui/tree/main/crates/emath> |
 | `endi` | 1.1.1 | MIT License | <https://github.com/zeenix/endi> |
 | `enumflags2` | 0.7.12 | MIT License | <https://github.com/meithecatte/enumflags2> |
 | `enumflags2_derive` | 0.7.12 | MIT License | <https://github.com/meithecatte/enumflags2> |
-| `epaint` | 0.37.0 | MIT License | <https://github.com/emilk/egui/tree/main/crates/epaint> |
-| `epaint_default_fonts` | 0.37.0 | MIT License, SIL Open Font License 1.1, Ubuntu Font Licence v1.0 | <https://github.com/emilk/egui/tree/main/crates/epaint_default_fonts> |
+| `epaint` | 0.38.0 | MIT License | <https://github.com/emilk/egui/tree/main/crates/epaint> |
+| `epaint_default_fonts` | 0.38.0 | MIT License, SIL Open Font License 1.1, Ubuntu Font Licence v1.0 | <https://github.com/emilk/egui/tree/main/crates/epaint_default_fonts> |
 | `equivalent` | 1.0.3 | MIT License | <https://github.com/indexmap-rs/equivalent> |
 | `errno` | 0.3.14 | MIT License | <https://github.com/lambda-fairy/rust-errno> |
 | `error-code` | 3.4.0 | Boost Software License 1.0 | <https://github.com/DoumanAsh/error-code> |
@@ -473,7 +473,8 @@ https://crates.io/crates/option-ext/0.2.0 and from https://github.com/soc/option
 | `fastrand` | 2.5.0 | MIT License | <https://github.com/smol-rs/fastrand> |
 | `fax` | 0.2.7 | MIT License | <https://github.com/pdf-rs/fax> |
 | `fdeflate` | 0.3.7 | MIT License | <https://github.com/image-rs/fdeflate> |
-| `fearless_simd` | 0.4.1 | MIT License | <https://github.com/linebender/fearless_simd> |
+| `fearless_simd` | 1.3.0 | MIT License | <https://github.com/linebender/fearless_simd> |
+| `fearless_simd_macros` | 0.1.0 | MIT License | <https://github.com/linebender/fearless_simd> |
 | `fixedbitset` | 0.5.7 | MIT License | <https://github.com/petgraph/fixedbitset> |
 | `flate2` | 1.1.10 | MIT License | <https://github.com/rust-lang/flate2-rs> |
 | `fluent-bundle` | 0.16.0 | MIT License | <https://github.com/projectfluent/fluent-rs> |
@@ -508,7 +509,7 @@ https://crates.io/crates/option-ext/0.2.0 and from https://github.com/soc/option
 | `gpu-allocator` | 0.28.0 | MIT License | <https://github.com/Traverse-Research/gpu-allocator> |
 | `guillotiere` | 0.7.0 | MIT License | <https://github.com/nical/guillotiere> |
 | `half` | 2.7.1 | MIT License | <https://github.com/VoidStarKat/half-rs> |
-| `harfrust` | 0.12.0 | MIT License | <https://github.com/harfbuzz/harfrust> |
+| `harfrust` | 0.15.0 | MIT License | <https://github.com/harfbuzz/harfrust> |
 | `hashbrown` | 0.15.5 | MIT License | <https://github.com/rust-lang/hashbrown> |
 | `hashbrown` | 0.16.1 | MIT License | <https://github.com/rust-lang/hashbrown> |
 | `hashbrown` | 0.17.1 | MIT License | <https://github.com/rust-lang/hashbrown> |
@@ -626,7 +627,7 @@ https://crates.io/crates/option-ext/0.2.0 and from https://github.com/soc/option
 | `raw-window-metal` | 1.1.0 | MIT License | <https://github.com/rust-windowing/raw-window-metal> |
 | `rayon` | 1.12.0 | MIT License | <https://github.com/rayon-rs/rayon> |
 | `rayon-core` | 1.13.0 | MIT License | <https://github.com/rayon-rs/rayon> |
-| `read-fonts` | 0.41.0 | MIT License | <https://github.com/googlefonts/fontations> |
+| `read-fonts` | 0.46.0 | MIT License | <https://github.com/googlefonts/fontations> |
 | `ref-cast` | 1.0.27 | MIT License | <https://github.com/dtolnay/ref-cast> |
 | `ref-cast-impl` | 1.0.27 | MIT License | <https://github.com/dtolnay/ref-cast> |
 | `regex-automata` | 0.4.18 | MIT License | <https://github.com/rust-lang/regex> |
@@ -660,12 +661,12 @@ https://crates.io/crates/option-ext/0.2.0 and from https://github.com/soc/option
 | `serde_derive_internals` | 0.30.0 | MIT License | <https://github.com/serde-rs/serde> |
 | `serde_json` | 1.0.154 | MIT License | <https://github.com/serde-rs/json> |
 | `serde_repr` | 0.1.21 | MIT License | <https://github.com/dtolnay/serde-repr> |
-| `serde_spanned` | 1.1.2 | MIT License | <https://github.com/toml-rs/toml> |
+| `serde_spanned` | 1.1.3 | MIT License | <https://github.com/toml-rs/toml> |
 | `sha2` | 0.11.1 | MIT License | <https://github.com/RustCrypto/hashes> |
 | `signal-hook-registry` | 1.4.8 | MIT License | <https://github.com/vorner/signal-hook> |
 | `simd-adler32` | 0.3.10 | MIT License | <https://github.com/mcountryman/simd-adler32> |
 | `siphasher` | 1.0.4 | MIT License | <https://github.com/jedisct1/rust-siphash> |
-| `skrifa` | 0.44.0 | MIT License | <https://github.com/googlefonts/fontations> |
+| `skrifa` | 0.49.0 | MIT License | <https://github.com/googlefonts/fontations> |
 | `slab` | 0.4.12 | MIT License | <https://github.com/tokio-rs/slab> |
 | `smallvec` | 1.16.3 | MIT License | <https://github.com/servo/rust-smallvec> |
 | `smithay-client-toolkit` | 0.19.2 | MIT License | <https://github.com/smithay/client-toolkit> |
@@ -696,11 +697,11 @@ https://crates.io/crates/option-ext/0.2.0 and from https://github.com/soc/option
 | `tokio` | 1.53.3 | MIT License | <https://github.com/tokio-rs/tokio> |
 | `tokio-macros` | 2.7.2 | MIT License | <https://github.com/tokio-rs/tokio> |
 | `tokio-util` | 0.7.20 | MIT License | <https://github.com/tokio-rs/tokio> |
-| `toml` | 1.1.8+spec-1.1.0 | MIT License | <https://github.com/toml-rs/toml> |
-| `toml_datetime` | 1.1.2+spec-1.1.0 | MIT License | <https://github.com/toml-rs/toml> |
+| `toml` | 1.2.3+spec-1.1.0 | MIT License | <https://github.com/toml-rs/toml> |
+| `toml_datetime` | 1.1.3+spec-1.1.0 | MIT License | <https://github.com/toml-rs/toml> |
 | `toml_edit` | 0.25.17+spec-1.1.0 | MIT License | <https://github.com/toml-rs/toml> |
-| `toml_parser` | 1.1.5+spec-1.1.0 | MIT License | <https://github.com/toml-rs/toml> |
-| `toml_writer` | 1.1.3+spec-1.1.0 | MIT License | <https://github.com/toml-rs/toml> |
+| `toml_parser` | 1.1.7+spec-1.1.0 | MIT License | <https://github.com/toml-rs/toml> |
+| `toml_writer` | 1.2.0+spec-1.1.0 | MIT License | <https://github.com/toml-rs/toml> |
 | `tracing` | 0.1.44 | MIT License | <https://github.com/tokio-rs/tracing> |
 | `tracing-attributes` | 0.1.31 | MIT License | <https://github.com/tokio-rs/tracing> |
 | `tracing-core` | 0.1.36 | MIT License | <https://github.com/tokio-rs/tracing> |
@@ -714,7 +715,7 @@ https://crates.io/crates/option-ext/0.2.0 and from https://github.com/soc/option
 | `unicase` | 2.10.0 | MIT License | <https://github.com/seanmonstar/unicase> |
 | `unicode-general-category` | 1.1.0 | Apache License 2.0 | <https://github.com/yeslogic/unicode-general-category> |
 | `unicode-ident` | 1.0.27 | MIT License, Unicode License v3 | <https://github.com/dtolnay/unicode-ident> |
-| `unicode-properties` | 0.1.4 | MIT License | <https://github.com/unicode-rs/unicode-properties> |
+| `unicode-properties` | 0.1.5 | MIT License, Unicode License v3 | <https://github.com/unicode-rs/unicode-properties> |
 | `unicode-segmentation` | 1.13.3 | MIT License | <https://github.com/unicode-rs/unicode-segmentation> |
 | `unicode-width` | 0.2.2 | MIT License | <https://github.com/unicode-rs/unicode-width> |
 | `untrusted` | 0.9.0 | ISC License | <https://github.com/briansmith/untrusted> |
@@ -725,8 +726,8 @@ https://crates.io/crates/option-ext/0.2.0 and from https://github.com/soc/option
 | `utf8_iter` | 1.0.4 | MIT License | <https://github.com/hsivonen/utf8_iter> |
 | `utf8parse` | 0.2.2 | MIT License | <https://github.com/alacritty/vte> |
 | `uuid` | 1.28.0 | MIT License | <https://github.com/uuid-rs/uuid> |
-| `vello_common` | 0.2.0 | MIT License | <https://github.com/linebender/vello> |
-| `vello_cpu` | 0.2.0 | MIT License | <https://github.com/linebender/vello> |
+| `vello_common` | 0.4.0 | MIT License | <https://github.com/linebender/vello> |
+| `vello_cpu` | 0.4.0 | MIT License | <https://github.com/linebender/vello> |
 | `wait-timeout` | 0.2.1 | MIT License | <https://github.com/alexcrichton/wait-timeout> |
 | `wayland-backend` | 0.3.17 | MIT License | <https://github.com/smithay/wayland-rs> |
 | `wayland-client` | 0.31.15 | MIT License | <https://github.com/smithay/wayland-rs> |
@@ -1727,12 +1728,12 @@ Used by:
 
 Used by:
 
-- `accesskit` 0.25.1 (<https://github.com/AccessKit/accesskit>)
-- `accesskit_atspi_common` 0.21.0 (<https://github.com/AccessKit/accesskit>)
-- `accesskit_consumer` 0.39.1 (<https://github.com/AccessKit/accesskit>)
-- `accesskit_macos` 0.27.1 (<https://github.com/AccessKit/accesskit>)
-- `accesskit_unix` 0.24.0 (<https://github.com/AccessKit/accesskit>)
-- `accesskit_windows` 0.35.1 (<https://github.com/AccessKit/accesskit>)
+- `accesskit` 0.25.2 (<https://github.com/AccessKit/accesskit>)
+- `accesskit_atspi_common` 0.21.1 (<https://github.com/AccessKit/accesskit>)
+- `accesskit_consumer` 0.39.2 (<https://github.com/AccessKit/accesskit>)
+- `accesskit_macos` 0.27.2 (<https://github.com/AccessKit/accesskit>)
+- `accesskit_unix` 0.24.1 (<https://github.com/AccessKit/accesskit>)
+- `accesskit_windows` 0.35.2 (<https://github.com/AccessKit/accesskit>)
 - `intl_pluralrules` 7.0.2 (<https://github.com/zbraniecki/pluralrules>)
 
 ```text
@@ -2550,7 +2551,7 @@ Apache License
 
 Used by:
 
-- `accesskit_winit` 0.34.1 (<https://github.com/AccessKit/accesskit>)
+- `accesskit_winit` 0.34.2 (<https://github.com/AccessKit/accesskit>)
 - `rmcp-macros` 3.5.1 (<https://github.com/modelcontextprotocol/rust-sdk/>)
 - `rmcp` 3.5.1 (<https://github.com/modelcontextprotocol/rust-sdk/>)
 - `rpassword` 7.5.4 (<https://github.com/conradkleinespel/rpassword>)
@@ -4488,7 +4489,7 @@ DEALINGS IN THE SOFTWARE.
 Used by:
 
 - `heck` 0.5.0 (<https://github.com/withoutboats/heck>)
-- `unicode-properties` 0.1.4 (<https://github.com/unicode-rs/unicode-properties>)
+- `unicode-properties` 0.1.5 (<https://github.com/unicode-rs/unicode-properties>)
 - `unicode-segmentation` 1.13.3 (<https://github.com/unicode-rs/unicode-segmentation>)
 - `unicode-width` 0.2.2 (<https://github.com/unicode-rs/unicode-width>)
 
@@ -5678,7 +5679,7 @@ THE SOFTWARE.
 
 Used by:
 
-- `fearless_simd` 0.4.1 (<https://github.com/linebender/fearless_simd>)
+- `fearless_simd` 1.3.0 (<https://github.com/linebender/fearless_simd>)
 - `kurbo` 0.13.1 (<https://github.com/linebender/kurbo>)
 - `peniko` 0.6.1 (<https://github.com/linebender/peniko>)
 - `polycool` 0.4.0 (<https://github.com/linebender/kurbo>)
@@ -5870,14 +5871,14 @@ SOFTWARE.
 
 Used by:
 
-- `ecolor` 0.37.0 (<https://github.com/emilk/egui>)
-- `eframe` 0.37.0 (<https://github.com/emilk/egui/tree/main/crates/eframe>)
-- `egui-wgpu` 0.37.0 (<https://github.com/emilk/egui/tree/main/crates/egui-wgpu>)
-- `egui-winit` 0.37.0 (<https://github.com/emilk/egui/tree/main/crates/egui-winit>)
-- `egui` 0.37.0 (<https://github.com/emilk/egui>)
-- `egui_extras` 0.37.0 (<https://github.com/emilk/egui>)
-- `emath` 0.37.0 (<https://github.com/emilk/egui/tree/main/crates/emath>)
-- `epaint` 0.37.0 (<https://github.com/emilk/egui/tree/main/crates/epaint>)
+- `ecolor` 0.38.0 (<https://github.com/emilk/egui>)
+- `eframe` 0.38.0 (<https://github.com/emilk/egui/tree/main/crates/eframe>)
+- `egui-wgpu` 0.38.0 (<https://github.com/emilk/egui/tree/main/crates/egui-wgpu>)
+- `egui-winit` 0.38.0 (<https://github.com/emilk/egui/tree/main/crates/egui-winit>)
+- `egui` 0.38.0 (<https://github.com/emilk/egui>)
+- `egui_extras` 0.38.0 (<https://github.com/emilk/egui>)
+- `emath` 0.38.0 (<https://github.com/emilk/egui/tree/main/crates/emath>)
+- `epaint` 0.38.0 (<https://github.com/emilk/egui/tree/main/crates/epaint>)
 
 ```text
 Copyright (c) 2018-2021 Emil Ernerfeldt <emil.ernerfeldt@gmail.com>
@@ -6224,8 +6225,8 @@ DEALINGS IN THE SOFTWARE.
 Used by:
 
 - `font-types` 0.12.7 (<https://github.com/googlefonts/fontations>)
-- `read-fonts` 0.41.0 (<https://github.com/googlefonts/fontations>)
-- `skrifa` 0.44.0 (<https://github.com/googlefonts/fontations>)
+- `read-fonts` 0.46.0 (<https://github.com/googlefonts/fontations>)
+- `skrifa` 0.49.0 (<https://github.com/googlefonts/fontations>)
 
 ```text
 Copyright (c) 2019 Fontations Developers
@@ -7090,6 +7091,40 @@ DEALINGS IN THE SOFTWARE.
 
 Used by:
 
+- `fearless_simd_macros` 0.1.0 (<https://github.com/linebender/fearless_simd>)
+
+```text
+Copyright (c) 2026 The Fearless SIMD authors
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+```
+
+#### MIT License
+
+Used by:
+
 - `bit-set` 0.10.0 (<https://github.com/contain-rs/bit-set>)
 
 ```text
@@ -7174,13 +7209,13 @@ Used by:
 - `predicates-core` 1.0.10 (<https://github.com/assert-rs/predicates-rs>)
 - `predicates-tree` 1.0.13 (<https://github.com/assert-rs/predicates-rs>)
 - `predicates` 3.1.4 (<https://github.com/assert-rs/predicates-rs>)
-- `serde_spanned` 1.1.2 (<https://github.com/toml-rs/toml>)
+- `serde_spanned` 1.1.3 (<https://github.com/toml-rs/toml>)
 - `termtree` 0.5.1 (<https://github.com/rust-cli/termtree>)
-- `toml` 1.1.8+spec-1.1.0 (<https://github.com/toml-rs/toml>)
-- `toml_datetime` 1.1.2+spec-1.1.0 (<https://github.com/toml-rs/toml>)
+- `toml` 1.2.3+spec-1.1.0 (<https://github.com/toml-rs/toml>)
+- `toml_datetime` 1.1.3+spec-1.1.0 (<https://github.com/toml-rs/toml>)
 - `toml_edit` 0.25.17+spec-1.1.0 (<https://github.com/toml-rs/toml>)
-- `toml_parser` 1.1.5+spec-1.1.0 (<https://github.com/toml-rs/toml>)
-- `toml_writer` 1.1.3+spec-1.1.0 (<https://github.com/toml-rs/toml>)
+- `toml_parser` 1.1.7+spec-1.1.0 (<https://github.com/toml-rs/toml>)
+- `toml_writer` 1.2.0+spec-1.1.0 (<https://github.com/toml-rs/toml>)
 
 ```text
 Copyright (c) Individual contributors
@@ -7486,8 +7521,8 @@ DEALINGS IN THE SOFTWARE.
 
 Used by:
 
-- `vello_common` 0.2.0 (<https://github.com/linebender/vello>)
-- `vello_cpu` 0.2.0 (<https://github.com/linebender/vello>)
+- `vello_common` 0.4.0 (<https://github.com/linebender/vello>)
+- `vello_cpu` 0.4.0 (<https://github.com/linebender/vello>)
 
 ```text
 Copyright 2020 the Vello Authors
@@ -7692,7 +7727,7 @@ THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR I
 
 Used by:
 
-- `epaint_default_fonts` 0.37.0 (<https://github.com/emilk/egui/tree/main/crates/epaint_default_fonts>)
+- `epaint_default_fonts` 0.38.0 (<https://github.com/emilk/egui/tree/main/crates/epaint_default_fonts>)
 
 ```text
 MIT License
@@ -9790,7 +9825,7 @@ THE SOFTWARE.
 
 Used by:
 
-- `harfrust` 0.12.0 (<https://github.com/harfbuzz/harfrust>)
+- `harfrust` 0.15.0 (<https://github.com/harfbuzz/harfrust>)
 
 ```text
 The MIT License (MIT)
@@ -10620,7 +10655,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
 
 Used by:
 
-- `epaint_default_fonts` 0.37.0 (<https://github.com/emilk/egui/tree/main/crates/epaint_default_fonts>)
+- `epaint_default_fonts` 0.38.0 (<https://github.com/emilk/egui/tree/main/crates/epaint_default_fonts>)
 
 ```text
 This Font Software is licensed under the SIL Open Font License,
@@ -10721,7 +10756,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 Used by:
 
-- `epaint_default_fonts` 0.37.0 (<https://github.com/emilk/egui/tree/main/crates/epaint_default_fonts>)
+- `epaint_default_fonts` 0.38.0 (<https://github.com/emilk/egui/tree/main/crates/epaint_default_fonts>)
 
 ```text
 -------------------------------
@@ -10834,6 +10869,54 @@ UNICODE LICENSE V3
 COPYRIGHT AND PERMISSION NOTICE
 
 Copyright © 1991-2023 Unicode, Inc.
+
+NOTICE TO USER: Carefully read the following legal agreement. BY
+DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR
+SOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE
+TERMS AND CONDITIONS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT
+DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE THE DATA FILES OR SOFTWARE.
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of data files and any associated documentation (the "Data Files") or
+software and any associated documentation (the "Software") to deal in the
+Data Files or Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, and/or sell
+copies of the Data Files or Software, and to permit persons to whom the
+Data Files or Software are furnished to do so, provided that either (a)
+this copyright and permission notice appear with all copies of the Data
+Files or Software, or (b) this copyright and permission notice appear in
+associated Documentation.
+
+THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF
+THIRD PARTY RIGHTS.
+
+IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE
+BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES,
+OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA
+FILES OR SOFTWARE.
+
+Except as contained in this notice, the name of a copyright holder shall
+not be used in advertising or otherwise to promote the sale, use or other
+dealings in these Data Files or Software without prior written
+authorization of the copyright holder.
+```
+
+#### Unicode License v3
+
+Used by:
+
+- `unicode-properties` 0.1.5 (<https://github.com/unicode-rs/unicode-properties>)
+
+```text
+UNICODE LICENSE V3
+
+COPYRIGHT AND PERMISSION NOTICE
+
+Copyright © 1991-2026 Unicode, Inc.
 
 NOTICE TO USER: Carefully read the following legal agreement. BY
 DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR

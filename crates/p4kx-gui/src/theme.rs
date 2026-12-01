@@ -52,7 +52,10 @@ mod xml_tests;
 
 use std::sync::Arc;
 
-use egui::style::{ScrollStyle, Selection, Spacing, TextCursorStyle, WidgetVisuals, Widgets};
+use egui::style::{
+    CodeVisuals, ScrollStyle, Selection, Spacing, TableStyle, TextCursorStyle, WidgetVisuals,
+    Widgets,
+};
 use egui::{
     Color32, Context, CornerRadius, FontData, FontDefinitions, FontFamily, Margin, Stroke, Style,
     TextStyle, Theme, Visuals, vec2,
@@ -183,7 +186,12 @@ fn visuals() -> Visuals {
         faint_bg_color: d::ZEBRA,
         extreme_bg_color: palette::GRAY_4,
         text_edit_bg_color: Some(palette::CONTROL_BG),
-        code_bg_color: palette::SURFACE_INPUT,
+        code: CodeVisuals {
+            bg_color: palette::SURFACE_INPUT,
+            corner_radius: CornerRadius::ZERO,
+            margin: Margin::ZERO,
+            ..CodeVisuals::dark()
+        },
         warn_fg_color: palette::WARNING,
         error_fg_color: palette::DANGER_TEXT,
         window_corner_radius: tokens::CORNER_BOX,
@@ -193,6 +201,10 @@ fn visuals() -> Visuals {
         menu_corner_radius: tokens::CORNER_TILE,
         panel_fill: palette::GRAY_4,
         popup_shadow: tokens::SHADOW_DROPDOWN,
+        table: TableStyle {
+            cell_margin: Margin::ZERO,
+            ..TableStyle::default()
+        },
         text_cursor: TextCursorStyle {
             stroke: Stroke::new(d::FOCUS_WIDTH, palette::PRIMARY),
             ..TextCursorStyle::default()
