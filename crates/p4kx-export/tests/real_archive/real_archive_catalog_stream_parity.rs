@@ -30,6 +30,8 @@ mod loot_harvest;
 mod mission;
 #[path = "real_archive_container_placement_digests.rs"]
 mod placement;
+#[path = "real_archive_weapon_animation_graph_sdk.rs"]
+mod weapon_animation;
 #[path = "real_archive_catalog_stream_wire.rs"]
 mod wire;
 

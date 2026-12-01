@@ -175,3 +175,26 @@ fn authored_encounter_comparison_separates_count_order_and_wire_content() -> Tes
     }
     Ok(())
 }
+
+#[test]
+fn authored_arrays_keep_physical_occurrence_order_and_repeats() -> TestResult {
+    let first = json!({"entryIndex": 7, "path": [0, 4], "guid": "same"});
+    let second = json!({"entryIndex": 7, "path": [1, 4], "guid": "same"});
+    let mut expected = OrderedRows::in_wire_order();
+    for row in [&first, &first, &second] {
+        expected.append_row(fingerprint(row.clone())?)?;
+    }
+    let expected = expected.finish();
+    assert_eq!(
+        compare_json(expected, &json!([first, first, second]))?,
+        json!(3),
+        "repeated identical authored occurrences keep their position",
+    );
+    for changed in [json!([first, second, first]), json!([first, second])] {
+        assert!(
+            compare_json(expected, &changed).is_err(),
+            "authored occurrence order and count must match: {changed}",
+        );
+    }
+    Ok(())
+}

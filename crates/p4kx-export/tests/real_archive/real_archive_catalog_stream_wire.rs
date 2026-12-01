@@ -19,6 +19,7 @@ enum RowOrder {
     PhysicalSlot,
     Encounter(EncounterRow),
     Definition(DefinitionOwner),
+    WireSequence,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -64,11 +65,19 @@ pub(super) struct OrderedRows {
 }
 
 impl OrderedRows {
-    pub(super) fn with_definition(owner: DefinitionOwner) -> Self {
+    fn with_order(order: RowOrder) -> Self {
         Self {
-            order: RowOrder::Definition(owner),
+            order,
             ..Self::default()
         }
+    }
+
+    pub(super) fn with_definition(owner: DefinitionOwner) -> Self {
+        Self::with_order(RowOrder::Definition(owner))
+    }
+
+    pub(super) fn in_wire_order() -> Self {
+        Self::with_order(RowOrder::WireSequence)
     }
 
     pub(super) fn in_encounter_order() -> Self {
@@ -76,10 +85,7 @@ impl OrderedRows {
     }
 
     pub(super) fn with_encounter(row: EncounterRow) -> Self {
-        Self {
-            order: RowOrder::Encounter(row),
-            ..Self::default()
-        }
+        Self::with_order(RowOrder::Encounter(row))
     }
 
     pub(super) fn append(&mut self, slot: PhysicalSlot, row: Fingerprint) -> TestResult {
@@ -105,7 +111,7 @@ impl OrderedRows {
         self.append_row(row)
     }
 
-    fn append_row(&mut self, row: Fingerprint) -> TestResult {
+    pub(super) fn append_row(&mut self, row: Fingerprint) -> TestResult {
         self.count = self
             .count
             .checked_add(1)
@@ -168,6 +174,9 @@ impl<'de> Visitor<'de> for RowDigest {
                 RowOrder::PhysicalSlot => {
                     let slot = wire_slot(&row).map_err(A::Error::custom)?;
                     ordered.append(slot, fingerprint(row).map_err(A::Error::custom)?)
+                }
+                RowOrder::WireSequence => {
+                    ordered.append_row(fingerprint(row).map_err(A::Error::custom)?)
                 }
                 RowOrder::Definition(owner) => {
                     let key = owner.key(&row).map_err(A::Error::custom)?;
