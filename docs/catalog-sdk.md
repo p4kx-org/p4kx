@@ -4370,20 +4370,42 @@ verifier executable SHA-256 was
 
 ### Installed Mission Owner Definition visitor parity
 
-The Windows AMD64 verifier at `00e050aa9f487b54a3c4310981f299612e454d7e`
-used `visit_mission_owner_definitions` on installed LIVE `13220821` and
-compared both tables against the complete Normal frame from
-`27da392284eed8c67cf58c15ea473089d6c0a20c`. It matched 497 Contract
-Templates and 2,428 Mission Broker Entries in canonical order with their
-canonical row payloads. The verifier compared 6,064,858 distinct
-contributing source uses and one physical source against that frame.
+The Windows AMD64 verifier at `ecd4a9922d51a1d41da937e9eeebeaf28edb95c9`
+used `visit_mission_owner_definitions` on LIVE `13220821` and PTU `13320575`.
+It compared both typed visitor families with their same-Build complete
+Normal Full Catalogs. The comparisons preserved physical owner order,
+canonical row payloads and the original source-use joins. Both retained
+frame digests and Archive stamps were verified before and after each run.
 
-The exact one-worker process completed in 805.117 s with a 1,112,264,704-byte
-peak private commit and 1,043,263,488-byte peak working set. Minimum sampled
-host RAM available was 36,252,774,400 bytes. Windows recorded 4,722,132,583
-bytes of process write transfers, including temporary comparison data.
-These counters include the retained replay. The materialized whole Broker
-table and the current PTU frame are separate measurement scopes.
+| Build | Contract Templates | Mission Broker Entries | Source uses | Physical sources | Elapsed ms | Peak private bytes | Peak working set bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| LIVE `13220821` | 497 | 2,428 | 6,064,858 | 1 | 613,390 | 1,114,312,704 | 1,042,104,320 |
+| PTU `13320575` | 612 | 2,428 | 6,270,403 | 1 | 637,880 | 1,143,349,248 | 1,058,185,216 |
+
+The complete producer revisions were
+`8e2ab5df97cf7c08bd6378606ed232930875586e` on LIVE and
+`ee63dd6d1e5cfb4e969ee5c68764d6784cc54b7a` on PTU. The verifier
+executable SHA-256 was
+`078a3ca1b8833084bd38f2713725a4b29116c87ad8c40bc0ee110da644a3b722`.
+The table reports the separate retained comparisons, including spill and
+replay work.
+
+#### Full provenance cold queries
+
+Each fresh native process opened the Archive, decoded DataForge and visited
+one family with Full provenance and no localized text. The verifier checked
+the actual callback census and each owner's physical source inventory. The
+operating-system file cache was left in place. The measure applies to these
+visitor calls. The materialized `with_mission_definitions(All)` path has a
+separate memory profile.
+
+| Build | Visitor family | Owners | Excluded leftovers | Elapsed ms | Peak private bytes | Peak working set bytes |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| LIVE `13220821` | Contract Templates | 497 | 0 | 3,935 | 1,091,534,848 | 1,018,884,096 |
+| LIVE `13220821` | Mission Broker Entries | 2,428 | 156 | 19,924 | 1,091,555,328 | 1,018,867,712 |
+| PTU `13320575` | Contract Templates | 612 | 0 | 4,515 | 1,114,710,016 | 1,028,161,536 |
+| PTU `13320575` | Mission Broker Entries | 2,428 | 156 | 19,797 | 1,114,660,864 | 1,028,435,968 |
+
 
 #### Marker-only cold queries
 
@@ -4403,18 +4425,6 @@ verification work.
 
 The verifier executable SHA-256 was
 `8976cd9ab07c46471e633022a99f938dcbf33b47e45a90425cede76f1b2228ba`.
-A separate native Windows AMD64 cold verifier at `0fa1508a` used production
-baseline `810bdef55`, one worker, Full provenance and no localized text
-on PTU `13284307`. It visited 611 Contract Templates in 24.338 seconds at
-1,114,935,296 bytes peak private commit and 2,428 Mission Broker Entries in
-94.323 seconds at 1,114,947,584 bytes. The Broker selection excluded 156
-leftovers. The private peaks measure the individual processes.
-
-The offline census comparison matched both counts and exclusions against
-the complete producer at `8e2ab5df`. The paired PTU Full replay stopped at
-the host physical-memory reserve before completing the comparison. The
-current candidate still requires an end-to-end comparison of rows, order
-and source origins.
 
 ### Loot and Harvest cold queries
 

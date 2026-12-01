@@ -8,12 +8,12 @@ use p4kx_export::catalog_queries::mission_definitions::{
 use p4kx_export::catalog_queries::{CatalogRecordSelection, ParsedCatalogQueries};
 use serde_json::{Value, json};
 
-use super::{Route, TEMPLATE_ALIAS, TEMPLATE_RECORD, TestResult};
+use super::{TEMPLATE_ALIAS, TEMPLATE_RECORD, TestResult};
 
 pub(in super::super) const DATASET: &str = "/definitions/contractTemplates";
 const FAMILY: MissionDefinitionFamily = MissionDefinitionFamily::ContractTemplates;
 
-pub(super) fn read(parsed: &ParsedCatalogQueries<'_>, catalog: &Value) -> TestResult<Route> {
+pub(super) fn check(parsed: &ParsedCatalogQueries<'_>, catalog: &Value) -> TestResult {
     let selection = MissionDefinitionSelection::new(FAMILY, CatalogRecordSelection::All);
     parsed.with_mission_definitions(selection, None, |snapshot| {
         let rows = rows(&snapshot)?;
@@ -31,11 +31,7 @@ pub(super) fn read(parsed: &ParsedCatalogQueries<'_>, catalog: &Value) -> TestRe
         assert!(!authored.source().values().is_empty(), "owned authored values are present");
         assert!(snapshot.available_languages.is_empty(), "the snapshot consults no Locale payloads");
         assert!(snapshot.coverage.incomplete_fields.is_empty(), "both Template owners project completely");
-        Route::queried_rows(
-            DATASET,
-            rows,
-            "normal synthetic producer identity, arena, link, and origin parity; installed parity open",
-        )
+        Ok(())
     })?
 }
 

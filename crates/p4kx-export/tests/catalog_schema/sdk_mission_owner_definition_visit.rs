@@ -20,7 +20,7 @@ use p4kx_export::{CatalogError, CatalogOptions, build_catalog_from};
 use p4kx_extraction::{CancelToken, DataForgeEntry, SourceInventory};
 use serde_json::{Value, json};
 
-use super::{TestResult, fixture};
+use super::{Route, TestResult, broker_definitions, fixture, template_definitions};
 
 const ALL: CatalogRecordSelection = CatalogRecordSelection::All;
 const DISTINCT_NULL_TEMPLATE_GUID: u128 = 9;
@@ -41,52 +41,84 @@ fn mission_owner_definition_visit_preserves_normal_rows_and_original_source_join
         None,
     )?
     .with_provenance_mode(full_proof::MODE);
-    let parsed = session.parsed(None)?;
-    for (family, selection, path) in [
-        (
-            MissionDefinitionFamily::ContractTemplates,
-            MissionOwnerDefinitionSelection::ContractTemplates(ALL),
-            "/definitions/contractTemplates",
-        ),
-        (
-            MissionDefinitionFamily::MissionBrokerEntries,
-            BROKERS,
-            "/definitions/missionBrokerEntries",
-        ),
-    ] {
-        let (original, coverage, inventory) = aggregate(&parsed, family)?;
-        let mut rows = Vec::new();
-        let summary =
-            parsed.visit_mission_owner_definitions(selection, None, |snapshot| -> TestResult {
-                assert!(
-                    snapshot.fields_complete,
-                    "the admitted original fields project completely"
-                );
-                let row = definition_row(snapshot)?;
-                assert_owner_sources(&row, &snapshot.source_inventory, &inventory)?;
-                rows.push(row);
-                Ok(())
-            })?;
-        assert_eq!(
-            original, rows,
-            "rows preserve the complete typed SDK definitions"
-        );
-        assert_eq!(
-            normal.pointer(path),
-            Some(&json!({"availability": summary.availability, "rows": rows})),
-            "Normal order, physical indices, source arenas and all joins"
-        );
-        assert_eq!(
-            summary.owner_count,
-            rows.len(),
-            "all admitted readable owners"
-        );
-        assert_eq!(
-            summary.coverage, coverage,
-            "physical read and admission coverage"
-        );
+    read(&session.parsed(None)?, &normal).map(|_| ())
+}
+
+pub(super) fn read(parsed: &ParsedCatalogQueries<'_>, normal: &Value) -> TestResult<[Route; 2]> {
+    let templates = check_family(
+        parsed,
+        normal,
+        MissionDefinitionFamily::ContractTemplates,
+        MissionOwnerDefinitionSelection::ContractTemplates(ALL),
+        template_definitions::DATASET,
+    )?;
+    let brokers = check_family(
+        parsed,
+        normal,
+        MissionDefinitionFamily::MissionBrokerEntries,
+        BROKERS,
+        broker_definitions::DATASET,
+    )?;
+    Ok([templates, brokers])
+}
+
+fn check_family(
+    parsed: &ParsedCatalogQueries<'_>,
+    normal: &Value,
+    family: MissionDefinitionFamily,
+    selection: MissionOwnerDefinitionSelection,
+    dataset: &'static str,
+) -> TestResult<Route> {
+    let (original, coverage, inventory) = aggregate(parsed, family)?;
+    let mut rows = Vec::new();
+    let mut route = None;
+    let summary =
+        parsed.visit_mission_owner_definitions(selection, None, |snapshot| -> TestResult {
+            assert!(
+                snapshot.fields_complete,
+                "the admitted original fields project completely"
+            );
+            let row = definition_row(snapshot)?;
+            assert_owner_sources(&row, &snapshot.source_inventory, &inventory)?;
+            if route.is_none() {
+                route = Some(witness_route(&snapshot.row)?);
+            }
+            rows.push(row);
+            Ok(())
+        })?;
+    assert_eq!(
+        original, rows,
+        "rows preserve the complete typed SDK definitions"
+    );
+    assert_eq!(
+        normal.pointer(dataset),
+        Some(&json!({"availability": summary.availability, "rows": rows})),
+        "Normal order, physical indices, source arenas and all joins"
+    );
+    assert_eq!(
+        summary.owner_count,
+        rows.len(),
+        "all admitted readable owners"
+    );
+    assert_eq!(
+        summary.coverage, coverage,
+        "physical read and admission coverage"
+    );
+    let route = route.ok_or("expected an admitted mission owner definition")?;
+    assert_eq!(route.dataset, dataset, "the typed visitor family");
+    Ok(route)
+}
+
+fn witness_route(row: &MissionOwnerDefinitionRow<'_>) -> TestResult<Route> {
+    match row {
+        MissionOwnerDefinitionRow::ContractTemplate(row) => {
+            Route::queried_rows(template_definitions::DATASET, std::slice::from_ref(row), None)
+        }
+        MissionOwnerDefinitionRow::MissionBrokerEntry(row) => {
+            Route::queried_rows(broker_definitions::DATASET, std::slice::from_ref(row), None)
+        }
+        _ => Err("expected a typed original owner definition".into()),
     }
-    Ok(())
 }
 
 fn aggregate(

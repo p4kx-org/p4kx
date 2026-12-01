@@ -77,8 +77,9 @@ pub(super) fn read() -> TestResult<[Route; 4]> {
         "the same declarations retain Template-first order, original arena links and origins",
     );
     let flows = Route::queried_rows(DATASET, &rows, None)?;
-    let templates = template_definitions::read(&parsed, &catalog)?;
-    let brokers = broker_definitions::read(&parsed, &catalog)?;
+    template_definitions::check(&parsed, &catalog)?;
+    broker_definitions::check(&parsed, &catalog)?;
+    let [templates, brokers] = definition_visit::read(&parsed, &catalog)?;
     let contexts = template_contexts::read(&parsed, &catalog)?;
     Ok([flows, templates, brokers, contexts])
 }

@@ -14,14 +14,14 @@ use p4kx_testkit::{
 };
 use serde_json::{Value, json};
 
-use super::{Route, TestResult};
+use super::TestResult;
 use crate::sdk_full_proof as full_proof;
 
 pub(in super::super) const DATASET: &str = "/definitions/missionBrokerEntries";
 
 const BROKER_RECORD: u32 = 0;
 
-pub(super) fn read(parsed: &ParsedCatalogQueries<'_>, catalog: &Value) -> TestResult<Route> {
+pub(super) fn check(parsed: &ParsedCatalogQueries<'_>, catalog: &Value) -> TestResult {
     let selection = MissionDefinitionSelection::new(
         MissionDefinitionFamily::MissionBrokerEntries,
         CatalogRecordSelection::RecordIndex(BROKER_RECORD),
@@ -51,11 +51,7 @@ pub(super) fn read(parsed: &ParsedCatalogQueries<'_>, catalog: &Value) -> TestRe
         );
         check_links(broker)?;
         check_title(broker)?;
-        Route::queried_rows(
-            DATASET,
-            rows,
-            "normal synthetic producer identity, arena, link, and origin parity; installed parity open",
-        )
+        Ok(())
     })?
 }
 
