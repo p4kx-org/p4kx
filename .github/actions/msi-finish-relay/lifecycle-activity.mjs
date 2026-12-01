@@ -34,7 +34,7 @@ const PHASES = new Set([
     `runtime/${scope}`, ...RUNTIME_CHECKS.map((check) => `runtime/${scope}/${check}`),
   ]),
   ...MSI_LIFECYCLE_PHASES, 'restore/baseline',
-  'msiexec/pre-capture', 'msiexec/start', 'msiexec/wait', 'msiexec/post-capture',
+  'msiexec/pre-capture', 'msiexec/start', 'msiexec/wait', 'msiexec/terminate', 'msiexec/post-capture',
 ]);
 const FILES = {
   observer_handle: ['observer/handle.json', 'native-msi-observer-handle'],
@@ -218,6 +218,8 @@ function summarizeJournal(original, start, identity, request, now) {
     } else {
       const index = active.findIndex((entry) => entry.id === id);
       if (index === -1 || active[index].phase !== phase || active[index].parent !== parent ||
+          active[index].native_client?.pid !== event.native_client?.pid ||
+          active[index].native_client?.started_utc_ms !== event.native_client?.started_utc_ms ||
           (status === 'end' && index !== active.length - 1)) return { status: 'invalid', ...empty };
       active.splice(index, 1);
       if (phase === 'worker') terminal = status;
@@ -240,12 +242,25 @@ function summarizeJournal(original, start, identity, request, now) {
   };
 }
 
-function projectEvent({ sequence, id, parent, phase, status, utc_ms, elapsed_ms }) {
-  return { sequence, id, parent, phase, status, utc_ms, elapsed_ms };
+function projectEvent({ sequence, id, parent, phase, status, utc_ms, elapsed_ms, native_client }) {
+  const event = { sequence, id, parent, phase, status, utc_ms, elapsed_ms };
+  if (native_client) event.native_client = native_client;
+  return event;
+}
+
+function validNativeClient(value) {
+  const { native_client: client, phase, status, utc_ms } = value;
+  return phase === 'msiexec/wait' && isObject(client) && Object.keys(client).length === 3 &&
+    integer(client.pid, 1, 0x7fffffff) &&
+    (client.started_utc_ms === null || integer(client.started_utc_ms, 1, utc_ms)) &&
+    (client.exit_code === null || (status === 'end' && integer(client.exit_code, -0x80000000, 0x7fffffff)));
 }
 
 function validEvent(value, events, last, earliest, now, target, arch) {
-  return value && Object.keys(value).length === EVENT_FIELDS.length &&
+  if (!value) return false;
+  const hasClient = Object.hasOwn(value, 'native_client');
+  return (!hasClient || validNativeClient(value)) &&
+    Object.keys(value).length === EVENT_FIELDS.length + Number(hasClient) &&
     EVENT_FIELDS.every((key) => Object.hasOwn(value, key)) &&
     value.schema === 1 && value.sequence === events + 1 &&
     integer(value.id, 1, MAX_EVENTS) && integer(value.parent, 0, MAX_EVENTS) &&

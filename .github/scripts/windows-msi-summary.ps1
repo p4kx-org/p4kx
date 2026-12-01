@@ -58,6 +58,91 @@ function Read-P4kxMsiSummaryActivity {
     }
 }
 
+function Test-P4kxMsiSummaryNumber {
+    param($Value, [long]$Maximum = 4294967295L, [long]$Minimum = 0)
+    return ($Value -is [int] -or $Value -is [long]) -and $Value -ge $Minimum -and $Value -le $Maximum
+}
+
+function Format-P4kxMsiSummaryAction {
+    param($Event, [string[]]$Actions, [string[]]$Helpers)
+
+    if ($Event.action -isnot [string] -or $Event.action -cnotin $Actions) { return }
+    $action = $Event.action
+    switch -CaseSensitive ($Event.event) {
+        'action_start' { return "$action start" }
+        'action_end' {
+            if (Test-P4kxMsiSummaryNumber $Event.return_value 8) { return "$action return $($Event.return_value)" }
+        }
+        'custom_action_reported_error' {
+            if ($action -cin $Helpers -and (Test-P4kxMsiSummaryNumber $Event.reported_error_code)) {
+                return "$action error $($Event.reported_error_code)"
+            }
+        }
+        'custom_action_error_note' {
+            if ($action -cin $Helpers -and (Test-P4kxMsiSummaryNumber $Event.installer_message_code) -and
+                $Event.installer_message_code -in @(1721, 1722)) {
+                return "$action installer message $($Event.installer_message_code)"
+            }
+        }
+        'script_action_registered' { if ($action -cin $Helpers) { return "$action registered" } }
+        'deferred_action_reached' { if ($action -cin $Helpers) { return "$action deferred action reached" } }
+        'rollback_action_reached' { if ($action -cin $Helpers) { return "$action rollback action reached" } }
+    }
+}
+
+function Format-P4kxMsiSummaryEngine {
+    param($Engine)
+
+    $operation = $Engine.operation
+    if ($operation -isnot [string] -or $operation -cnotin @(
+            'legacy-calibration-install', 'legacy-calibration-uninstall', 'previous-install', 'rename-upgrade',
+            'historical-uninstall', 'install', 'feature-noop', 'rollback-disabled', 'repair', 'rollback',
+            'upgrade', 'downgrade-blocked', 'uninstall', 'wrong-cpu-rejected', 'amd64-compatibility-install',
+            'same-version-native-replacement', 'same-version-amd64-replacement', 'replacement-uninstall')) { return }
+
+    "MSI $operation"
+    if ($Engine.status -is [string] -and $Engine.status -cin @('missing', 'unreadable', 'redirected')) {
+        "engine evidence $($Engine.status)"
+        return
+    }
+    if ($Engine.status -isnot [string] -or $Engine.status -cne 'observed' -or
+        $Engine.events -isnot [array] -or $Engine.events.Length -gt 16) { return }
+
+    $helpers = @(
+        'P4kxPathReserve', 'P4kxPathSealEnsure', 'P4kxPathSealRemove', 'P4kxPathCancelNoop', 'P4kxPathErrorCleanup',
+        'P4kxPathCancelCleanup', 'P4kxPathPrepare', 'P4kxPathApply', 'P4kxPathRollback', 'P4kxPathCommit', 'P4kxRollbackProbe'
+    )
+    $actions = $helpers + @(
+        'INSTALL', 'FindRelatedProducts', 'AppSearch', 'LaunchConditions', 'CostInitialize', 'FileCost', 'CostFinalize',
+        'InstallValidate', 'InstallInitialize', 'InstallExecute', 'InstallExecuteAgain', 'InstallFinalize',
+        'ProcessComponents', 'InstallFiles', 'RemoveFiles', 'RemoveExistingProducts', 'PublishProduct', 'RegisterProduct',
+        'UnpublishFeatures', 'WriteRegistryValues', 'RemoveRegistryValues', 'CreateShortcuts', 'RemoveShortcuts',
+        'ScheduleReboot', 'Rollback', 'P4kxRequireRollback', 'P4kxPathRequireBinding', 'P4kxClearCapturedBinding',
+        'P4kxClearUpgradeDetected', 'P4kxClearDowngradeDetected', 'P4kxResetBindingSearch', 'P4kxCaptureBinding', 'P4kxClearBindingSearch'
+    )
+    $action = $null
+    $failure = $null
+    $engineExit = $null
+    foreach ($event in $Engine.events) {
+        if ($event -isnot [Collections.IDictionary] -or $event.event -isnot [string]) { continue }
+        if ($event.event -ceq 'engine_exit') {
+            if ($event.engine -is [string] -and $event.engine -cin @('client', 'service') -and
+                (Test-P4kxMsiSummaryNumber $event.exit_code)) { $engineExit = "$($event.engine) exit $($event.exit_code)" }
+        } elseif ($event.event -ceq 'rollback_reported_error') {
+            if (Test-P4kxMsiSummaryNumber $event.reported_error_code) { $failure = "rollback error $($event.reported_error_code)" }
+        } else {
+            $description = Format-P4kxMsiSummaryAction $event $actions $helpers
+            if ($description) {
+                $action = $description
+                if ($event.event -cin @('custom_action_reported_error', 'custom_action_error_note')) { $failure = $description }
+            }
+        }
+    }
+    if ($action) { $action }
+    if ($failure -and $failure -cne $action) { $failure }
+    if ($engineExit) { $engineExit }
+}
+
 function ConvertTo-P4kxMsiSummaryActivity {
     param($Record, [string]$Revision, [string]$Run, [string]$Attempt, [string]$Target, [int]$Sequence)
 
@@ -90,25 +175,70 @@ function ConvertTo-P4kxMsiSummaryActivity {
     }
 
     $journal = $Record.activity.journal
-    if ($Record.activity_status -ceq 'observed' -and $journal.status -ceq 'observed') {
+    if ($Record.activity_status -is [string] -and $Record.activity_status -ceq 'observed' -and
+        $journal.status -is [string] -and $journal.status -ceq 'observed') {
         $event = $journal.last_event
         $runtime = '^runtime/(historical-upgrade|installed|repaired|rollback-restored|upgraded|native-replacement)(/(inventory|cli|mcp|gui|receipt|profile))?\z'
-        $msiexec = '^msiexec/(pre-capture|start|wait|post-capture)\z'
+        $msiexec = '^msiexec/(pre-capture|start|wait|terminate|post-capture)\z'
         if ($event.phase -is [string] -and ($event.phase -cmatch $runtime -or $event.phase -cmatch $msiexec) -and
             $event.status -is [string] -and $event.status -cin @('begin', 'end', 'error')) {
             $values += $event.phase + '/' + $event.status
         }
-        $operation = $Record.activity.engine.operation
-        if ($operation -is [string] -and $operation -cin @(
-                'legacy-calibration-install', 'legacy-calibration-uninstall', 'previous-install', 'rename-upgrade',
-                'historical-uninstall', 'install', 'feature-noop', 'rollback-disabled', 'repair', 'rollback',
-                'upgrade', 'downgrade-blocked', 'uninstall', 'wrong-cpu-rejected', 'amd64-compatibility-install',
-                'same-version-native-replacement', 'same-version-amd64-replacement', 'replacement-uninstall')) {
-            $values += 'MSI ' + $operation
-        }
+        $values += @(Format-P4kxMsiSummaryClient $journal.recent)
+        $values += @(Format-P4kxMsiSummaryEngine $Record.activity.engine)
+    } elseif ($Record.activity_status -ceq 'observed' -and $journal.status -is [string] -and
+        $journal.status -cin @('missing', 'bounded', 'unreadable', 'invalid', 'unbound')) {
+        $values += 'journal evidence ' + $journal.status
+    } elseif ($Record.activity_status -is [string] -and $Record.activity_status -cin @('absent', 'unreadable', 'timed-out', 'oversized')) {
+        $values += 'activity evidence ' + $Record.activity_status
     }
 
     return ($values -join ', ')
+}
+
+function Format-P4kxMsiSummaryClient {
+    param($Events)
+
+    if ($Events -isnot [array] -or $Events.Length -gt 32) { return }
+    $wait = $null
+    $termination = $null
+    foreach ($event in $Events) {
+        if ($event -isnot [Collections.IDictionary] -or $event.phase -isnot [string] -or
+            $event.status -isnot [string] -or $event.status -cnotin @('begin', 'end', 'error')) { continue }
+        if ($event.phase -ceq 'msiexec/wait' -and (Test-P4kxMsiSummaryClient $event)) {
+            if ($event.id -ne $wait.id) { $termination = $null }
+            $wait = $event
+        } elseif ($event.phase -ceq 'msiexec/terminate' -and $wait -and
+            (Test-P4kxMsiSummaryNumber $event.parent 2048 1) -and $event.parent -eq $wait.id) {
+            $termination = $event.status
+        }
+    }
+    if (!$wait) { return }
+    $client = $wait.native_client
+    "client PID $($client.pid) wait $($wait.status)"
+    if ($null -ne $client.started_utc_ms) {
+        $started = [DateTimeOffset]::FromUnixTimeMilliseconds($client.started_utc_ms)
+        'client started ' + $started.ToString("yyyy-MM-dd HH:mm:ss.fff 'UTC'", [Globalization.CultureInfo]::InvariantCulture)
+    }
+    if ($null -ne $client.exit_code) { "client exit $($client.exit_code)" }
+    if ($termination) { "client termination $termination" }
+}
+
+function Test-P4kxMsiSummaryClient {
+    param($Event)
+
+    $client = $Event.native_client
+    if ($client -isnot [Collections.IDictionary] -or $client.Count -ne 3 -or
+        @($client.Keys | Where-Object { $_ -cnotin @('pid', 'started_utc_ms', 'exit_code') }).Count -gt 0 -or
+        !(Test-P4kxMsiSummaryNumber $Event.id 2048 1) -or
+        !(Test-P4kxMsiSummaryNumber $client.pid ([int]::MaxValue) 1)) { return $false }
+
+    if ($null -ne $client.started_utc_ms -and
+        (!(Test-P4kxMsiSummaryNumber $Event.utc_ms ([DateTimeOffset]::MaxValue.ToUnixTimeMilliseconds()) 1) -or
+        !(Test-P4kxMsiSummaryNumber $client.started_utc_ms $Event.utc_ms 1))) { return $false }
+
+    return $null -eq $client.exit_code -or ($Event.status -ceq 'end' -and
+        (Test-P4kxMsiSummaryNumber $client.exit_code ([int]::MaxValue) ([int]::MinValue)))
 }
 
 function Get-P4kxMsiSummaryRow {

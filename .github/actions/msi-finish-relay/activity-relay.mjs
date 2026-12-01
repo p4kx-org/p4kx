@@ -9,7 +9,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { isMainThread, Worker } from 'node:worker_threads';
 
-const ACTIVITY_OPTIONS = { retentionDays: 7, skipArchive: true };
+const ACTIVITY_OPTIONS = { retentionDays: 30, skipArchive: true };
 const MAX_ARTIFACT_BYTES = 16 * 1024;
 const MAX_ACTIVITY_BYTES = 12 * 1024;
 const MAX_ARTIFACTS = 224;

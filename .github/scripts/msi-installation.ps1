@@ -14,9 +14,9 @@ function Start-P4kxMsiProcess {
 }
 
 function Start-P4kxMsiInvocationPhase {
-    param([hashtable]$Diagnostics, [string]$Name)
+    param([hashtable]$Diagnostics, [string]$Name, [hashtable]$NativeClient)
     if ($null -eq $Diagnostics) { return }
-    return Start-P4kxMsiPhase $Diagnostics "msiexec/$Name" -RequiredCleanup
+    return Start-P4kxMsiPhase $Diagnostics "msiexec/$Name" -NativeClient $NativeClient -RequiredCleanup
 }
 
 function Invoke-P4kxMsiexec {
@@ -40,9 +40,31 @@ function Invoke-P4kxMsiexec {
         if ($null -eq $process) { throw 'MSI process launch returned no handle.' }
         Stop-P4kxMsiPhase $Diagnostics $phase -RequiredCleanup
 
-        $phase = Start-P4kxMsiInvocationPhase $Diagnostics 'wait'
-        if (-not $process.WaitForExit(300000)) { if ($null -ne $RawFixture) { $RawFixture.interrupted=$true }; $process.Kill($false); if (-not $process.WaitForExit(5000)) { throw 'MSI process did not stop after its deadline.' }; throw "MSI operation timed out: $Log" }
+        $client = $null
+        if ($null -ne $Diagnostics) {
+            $started = try { [DateTimeOffset]::new($process.StartTime).ToUnixTimeMilliseconds() }
+                       catch [InvalidOperationException], [ComponentModel.Win32Exception] { $null }
+            $client = @{pid=[int]$process.Id; started_utc_ms=$started; exit_code=$null}
+        }
+        $phase = Start-P4kxMsiInvocationPhase $Diagnostics 'wait' $client
+        if (-not $process.WaitForExit(300000)) {
+            if ($null -ne $RawFixture) { $RawFixture.interrupted = $true }
+            $termination = Start-P4kxMsiInvocationPhase $Diagnostics 'terminate'
+            try {
+                $process.Kill($false)
+                if (-not $process.WaitForExit(5000)) { throw 'MSI process did not stop after its deadline.' }
+            } catch {
+                Stop-P4kxMsiPhase $Diagnostics $termination -Failure $_.Exception -RequiredCleanup
+                throw
+            }
+            Stop-P4kxMsiPhase $Diagnostics $termination -RequiredCleanup
+            throw "MSI operation timed out: $Log"
+        }
         $completed = $true
+        if ($null -ne $client) {
+            $client.exit_code = try { $process.ExitCode }
+                                catch [InvalidOperationException], [ComponentModel.Win32Exception] { $null }
+        }
         Stop-P4kxMsiPhase $Diagnostics $phase -RequiredCleanup
 
         $phase = Start-P4kxMsiInvocationPhase $Diagnostics 'post-capture'

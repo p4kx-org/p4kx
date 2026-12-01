@@ -22,6 +22,7 @@ function Write-P4kxMsiPhaseEvent {
         elapsed_ms=$Context.timer.ElapsedMilliseconds; target=$Context.target
         process_arch=[Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString()
     }
+    if ($Token.native_client) { $phaseEvent.native_client = $Token.native_client }
     $line = $phaseEvent | ConvertTo-Json -Compress
     $bytes = [Text.UTF8Encoding]::new($false,$true).GetBytes($line+[char]10)
     if ($bytes.Length -gt $maximumEventBytes -or $Context.bytes+$bytes.Length -gt $maximumJournalBytes) { throw 'MSI phase journal byte limit exceeded.' }
@@ -34,11 +35,12 @@ function Write-P4kxMsiPhaseEvent {
 }
 
 function Start-P4kxMsiPhase {
-    param([hashtable]$Context, [string]$Name, [switch]$RequiredCleanup)
+    param([hashtable]$Context, [string]$Name, [hashtable]$NativeClient, [switch]$RequiredCleanup)
     if ($Name -cnotmatch '\A[a-z0-9]+(?:[/-][a-z0-9]+)*\z') { throw 'Invalid fixed MSI phase name.' }
     $Context.next_id++
     $parent = if ($Context.active.Count) { $Context.active[$Context.active.Count-1].id } else { 0 }
     $token = @{id=$Context.next_id; parent=$parent; phase=$Name}
+    if ($NativeClient) { $token.native_client = $NativeClient }
     try { Write-P4kxMsiPhaseEvent $Context $token begin } catch {
         if (-not $RequiredCleanup) { throw }
         $Context.failures.Add($_.Exception)
@@ -74,6 +76,20 @@ function Get-P4kxMsiDiagnosticFailure {
 function Assert-P4kxMsiPhaseEvent {
     param([hashtable]$phaseEvent)
     $fields = @('schema','sequence','id','parent','phase','status','utc_ms','elapsed_ms','target','process_arch')
+    if ($phaseEvent.ContainsKey('native_client')) {
+        $fields += 'native_client'
+        $client = $phaseEvent.native_client
+        if ($phaseEvent.phase -cne 'msiexec/wait' -or $client -isnot [System.Collections.IDictionary] -or
+            $client.Count -ne 3 -or @($client.Keys | Where-Object { $_ -cnotin @('pid','started_utc_ms','exit_code') }).Count -ne 0 -or
+            ($client.pid -isnot [int] -and $client.pid -isnot [long]) -or $client.pid -le 0 -or $client.pid -gt [int]::MaxValue -or
+            ($null -ne $client.started_utc_ms -and ($client.started_utc_ms -isnot [long] -or
+                $client.started_utc_ms -le 0 -or $client.started_utc_ms -gt $phaseEvent.utc_ms)) -or
+            ($null -ne $client.exit_code -and ($phaseEvent.status -cne 'end' -or
+                ($client.exit_code -isnot [int] -and $client.exit_code -isnot [long]) -or
+                $client.exit_code -lt [int]::MinValue -or $client.exit_code -gt [int]::MaxValue))) {
+            throw 'Invalid bounded MSI client observation.'
+        }
+    }
     if ($phaseEvent.Count -ne $fields.Count -or @($phaseEvent.Keys | Where-Object { $_ -cnotin $fields }).Count -ne 0 -or
         $phaseEvent.schema -ne 1 -or ($phaseEvent.sequence -isnot [long] -and $phaseEvent.sequence -isnot [int]) -or
         ($phaseEvent.id -isnot [long] -and $phaseEvent.id -isnot [int]) -or ($phaseEvent.parent -isnot [long] -and $phaseEvent.parent -isnot [int]) -or ($phaseEvent.elapsed_ms -isnot [long] -and $phaseEvent.elapsed_ms -isnot [int]) -or $phaseEvent.sequence -le 0 -or $phaseEvent.id -le 0 -or $phaseEvent.parent -lt 0 -or $phaseEvent.elapsed_ms -lt 0 -or

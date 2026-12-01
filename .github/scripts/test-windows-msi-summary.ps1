@@ -15,7 +15,11 @@ $receipt = @{
     activity_status = 'observed'
     activity = @{
         journal = @{status = 'observed'; last_event = @{phase = 'msiexec/wait'; status = 'begin'}}
-        engine = @{operation = 'rollback'; events = @(@{text = 'RAW-LOG-CONTENT'})}
+        engine = @{operation = 'rollback'; status = 'observed'; events = @(
+            @{event = 'action_end'; action = 'InstallValidate'; return_value = 1},
+            @{event = 'action_start'; action = 'InstallFinalize'},
+            @{event = 'action_start'; action = 'UNSTRUCTURED-MSI-ACTION'; text = 'RAW-LOG-CONTENT'}
+        )}
     }
 }
 $jobName = "Native Windows packages / Execute Windows packages / Execute native Windows packages ($target)"
@@ -56,10 +60,10 @@ $row = Get-P4kxMsiSummaryRow AMD64 $target $revision $run $attempt $url $jobs $a
     $receipt
 }
 if ($row -cnotmatch '\[cancelled\].*/job/100\)' -or $row -cnotmatch 'Finish lifecycle \(in_progress\)' -or
-    $row -cnotmatch '2026-12-01 04:05:06 UTC, heartbeat, relay active, finishLaunchReceipt/end, msiexec/wait/begin, MSI rollback' -or
+    $row -cnotmatch '2026-12-01 04:05:06 UTC, heartbeat, relay active, finishLaunchReceipt/end, msiexec/wait/begin, MSI rollback, InstallFinalize start' -or
     $row -cnotmatch '/artifacts/202\)' -or $row -cnotmatch '/artifacts/205\)' -or $row -cnotmatch '/artifacts/206\)' -or
     $row -cnotmatch '\[Furthest published Wait phase\].*/artifacts/208\)' -or
-    $row -cmatch 'RAW-LOG-CONTENT|UNSTRUCTURED-STEP-NAME|/artifacts/(201|203|204|207|209|210|211)\)') {
+    $row -cmatch 'RAW-LOG-CONTENT|UNSTRUCTURED-(STEP-NAME|MSI-ACTION)|InstallValidate|/artifacts/(201|203|204|207|209|210|211)\)') {
     throw 'The native MSI summary did not preserve the exact attempt and permitted activity.'
 }
 
@@ -94,6 +98,66 @@ $otherCpu = Get-P4kxMsiSummaryRow ARM64 aarch64-pc-windows-msvc $revision $run $
 if ($otherCpu -cne '| ARM64 | Unavailable for this attempt | — | Unavailable | — |') {
     throw 'A prior attempt or different CPU supplied missing exact-attempt evidence.'
 }
+
+$engine = $receipt.activity.engine
+$engine.events = @(
+    @{event = 'action_end'; action = 'InstallFinalize'; return_value = 3},
+    @{event = 'engine_exit'; engine = 'service'; exit_code = 1603},
+    @{event = 'action_end'; action = 'InstallFiles'; return_value = '8 | arbitrary text'},
+    @{event = 'engine_exit'; engine = 'client'; exit_code = -1},
+    @{event = 'engine_exit'; engine = 'client'; exit_code = $true}
+)
+$outcome = ConvertTo-P4kxMsiSummaryActivity $receipt $revision $run $attempt $target 8
+if ($outcome -cnotmatch 'MSI rollback, InstallFinalize return 3, service exit 1603\z' -or
+    $outcome -cmatch 'InstallFiles|client|arbitrary text') {
+    throw 'The summary failed to retain the last valid action and exit or accepted an invalid return code.'
+}
+$engine.events = @(@{event = 'custom_action_reported_error'; action = 'P4kxPathRollback'; reported_error_code = 42})
+$outcome = ConvertTo-P4kxMsiSummaryActivity $receipt $revision $run $attempt $target 8
+if ($outcome -cnotmatch 'MSI rollback, P4kxPathRollback error 42\z') { throw 'The numeric MSI action error is missing.' }
+
+$engine.status = 'unreadable'
+$outcome = ConvertTo-P4kxMsiSummaryActivity $receipt $revision $run $attempt $target 8
+if ($outcome -cnotmatch 'MSI rollback, engine evidence unreadable\z' -or $outcome -cmatch 'P4kxPathRollback') {
+    throw 'Unreadable engine evidence must report its status and exclude event content.'
+}
+$receipt.activity_status = 'timed-out'
+$outcome = ConvertTo-P4kxMsiSummaryActivity $receipt $revision $run $attempt $target 8
+if ($outcome -cnotmatch 'activity evidence timed-out\z' -or $outcome -cmatch 'MSI rollback|msiexec/wait') {
+    throw 'Timed-out activity evidence must show its status and exclude stale observations.'
+}
+$receipt.activity_status = 'observed'
+
+$journal = $receipt.activity.journal
+$recordedStart = [DateTimeOffset]::Parse('2026-12-01T04:05:05.001Z').ToUnixTimeMilliseconds()
+$waitEventTime = $recordedStart + 10
+$journal.last_event = @{phase = 'msiexec/post-capture'; status = 'begin'}
+$journal.recent = @(
+    @{id = 4; phase = 'msiexec/wait'; status = 'end'; utc_ms = $waitEventTime;
+      native_client = @{pid = 4268; started_utc_ms = $recordedStart; exit_code = -1073741510}},
+    @{id = 5; phase = 'msiexec/post-capture'; status = 'begin'},
+    @{id = 6; phase = 'msiexec/terminate'; status = 'error'; parent = 2}
+)
+$client = ConvertTo-P4kxMsiSummaryActivity $receipt $revision $run $attempt $target 8
+if ($client -cnotmatch 'msiexec/post-capture/begin, client PID 4268 wait end, client started 2026-12-01 04:05:05.001 UTC, client exit -1073741510' -or
+    $client -cmatch 'client termination') {
+    throw 'The post-capture summary lost the exact native client identity or displayed unrelated termination.'
+}
+$journal.recent = @(
+    @{id = 4; phase = 'msiexec/wait'; status = 'begin'; utc_ms = $waitEventTime;
+      native_client = @{pid = 4268; started_utc_ms = $recordedStart; exit_code = $null}},
+    @{id = 5; phase = 'msiexec/terminate'; status = 'error'; parent = 4},
+    @{id = 4; phase = 'msiexec/wait'; status = 'error'; utc_ms = $waitEventTime;
+      native_client = @{pid = 4268; started_utc_ms = $recordedStart; exit_code = $null}},
+    @{id = 8; phase = 'msiexec/wait'; status = 'end'; utc_ms = $waitEventTime;
+      native_client = @{pid = 'P4KX [raw text]'; started_utc_ms = $recordedStart; exit_code = $true}}
+)
+$client = ConvertTo-P4kxMsiSummaryActivity $receipt $revision $run $attempt $target 8
+if ($client -cnotmatch 'client PID 4268 wait error, client started 2026-12-01 04:05:05.001 UTC, client termination error' -or
+    $client -cmatch 'raw text|client exit|4268 wait end') {
+    throw 'Native client timeout or termination status was lost or invalid client content reached the summary.'
+}
+$journal.Remove('recent')
 
 $receipt.reason = 'UNSTRUCTURED-PUBLISH-REASON'
 $receipt.finish_launch_activity.last.stage = 'UNSTRUCTURED-LAUNCH-PHASE'

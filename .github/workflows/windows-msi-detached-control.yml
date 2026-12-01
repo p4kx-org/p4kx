@@ -60,6 +60,7 @@ jobs:
           .github/scripts/test-msi-finish-lifecycle-boundary.ps1 -Directory ($env:P4KX_CONTROL_TASK+'-lifecycle-finish-boundary')
           .github/scripts/test-msi-finish-phase.ps1 -Directory ($env:P4KX_CONTROL_TASK+'-finish-phase')
           .github/scripts/test-msi-finish-stamps.ps1 -Directory ($env:P4KX_CONTROL_TASK+'-finish-stamps')
+          .github/scripts/test-msi-invocation-uncertainty.ps1 -JournalDirectory $env:RUNNER_TEMP
       - name: Check hosted Finish watchdog with harmless workers
         timeout-minutes: 1
         run: .github/scripts/test-msi-finish-hosted-watchdog.ps1 -Directory ($env:P4KX_CONTROL_TASK+'-hosted-finish-watchdog')

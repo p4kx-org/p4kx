@@ -102,7 +102,7 @@ test('publishes each original phase as a small immutable artifact', async (conte
       assert.equal(paths.length, 1);
       assert.equal(dirname(paths[0]), root);
       assert.equal(basename(paths[0]), name);
-      assert.deepEqual(options, { retentionDays: 1, skipArchive: true });
+      assert.deepEqual(options, { retentionDays: 30, skipArchive: true });
       assert.ok(!uploaded.has(name));
       uploaded.set(name, JSON.parse(await readFile(paths[0], 'utf8')));
     },

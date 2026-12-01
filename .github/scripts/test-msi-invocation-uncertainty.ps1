@@ -127,15 +127,19 @@ function Start-P4kxMsiProcess {
     param($StartInfo)
     $script:starts++;Record-TestCommand msi start
     if($script:faultPhase -ceq 'start'){$script:unknown=$true;throw $script:original}
-    $process=[pscustomobject]@{ExitCode=$(if($script:mode -ceq 'exit37'){37}else{0})}
+    $process=[pscustomobject]@{Id=4268; StartTime=[DateTime]::UtcNow.AddMilliseconds(-1); ExitCode=$(if($script:mode -ceq 'exit37'){37}else{0})}
     $process | Add-Member ScriptMethod WaitForExit {
         param($Milliseconds)
         $script:waits++
         if($script:faultPhase -ceq 'wait'){$script:unknown=$true;throw $script:original}
-        if($script:faultPhase -ceq 'timeout' -and $script:waits -eq 1){return $false}
+        if($script:faultPhase -cin @('timeout','terminate') -and $script:waits -eq 1){return $false}
         return $true
     }
-    $process | Add-Member ScriptMethod Kill {param($Tree) $script:kills++}
+    $process | Add-Member ScriptMethod Kill {
+        param($Tree)
+        $script:kills++
+        if ($script:faultPhase -ceq 'terminate') { throw $script:original }
+    }
     $process | Add-Member ScriptMethod Dispose {$script:disposed++;if($script:mode -ceq 'dispose-error'){throw $script:disposeFailure}}
     return $process
 }
@@ -227,7 +231,8 @@ if($Expectation -ceq 'Green'){
     $cases=@(
         @{role='fixture'; fault='capture'; started=0; interrupted=$true; events=@('pre-capture:begin','pre-capture:error')}
         @{role='msi'; fault='start'; started=1; interrupted=$true; events=$casePrefix+@('start:begin','start:error')}
-        @{role='msi'; fault='timeout'; started=1; interrupted=$true; events=$launched+@('wait:begin','wait:error')}
+        @{role='msi'; fault='timeout'; started=1; interrupted=$true; events=$launched+@('wait:begin','terminate:begin','terminate:end','wait:error')}
+        @{role='msi'; fault='terminate'; started=1; interrupted=$true; events=$launched+@('wait:begin','terminate:begin','terminate:error','wait:error')}
         @{role='msi'; fault='post-capture'; started=1; interrupted=$false; events=$exited+@('post-capture:begin','post-capture:error')}
         @{role='msi'; fault='none'; started=1; interrupted=$false; events=$exited+@('post-capture:begin','post-capture:end')}
     )
@@ -247,7 +252,15 @@ if($Expectation -ceq 'Green'){
             $journal=Read-P4kxMsiPhaseJournal $diagnostics.journal -ObservedEvents $events
             $observed=@($events | Where-Object {$_.phase.StartsWith('msiexec/')} | ForEach-Object {$_.phase.Substring('msiexec/'.Length)+':'+$_.status})
             Assert-Test ($journal.complete -and $journal.active.Count -eq 0 -and ($observed -join ',') -ceq ($case.events -join ',')) "Incorrect invocation phase order for $($case.fault)."
-            Assert-Test (@($events | Where-Object {$_.phase.StartsWith('msiexec/') -and $_.parent -ne $invocation.id}).Count -eq 0) 'Invocation phases lost the original lifecycle parent.'
+            $wait = $events | Where-Object {$_.phase -ceq 'msiexec/wait' -and $_.status -ceq 'begin'}
+            $stop = @($events | Where-Object {$_.phase -ceq 'msiexec/terminate'})
+            Assert-Test (@($events | Where-Object {$_.phase.StartsWith('msiexec/') -and $_.phase -cne 'msiexec/terminate' -and $_.parent -ne $invocation.id}).Count -eq 0) 'Invocation phases lost the original lifecycle parent.'
+            Assert-Test (@($stop | Where-Object {$_.parent -ne $wait.id}).Count -eq 0) 'Client termination lost its original wait parent.'
+            if ($wait) {
+                Assert-Test ($wait.native_client.pid -eq 4268 -and $wait.native_client.started_utc_ms -gt 0 -and $wait.native_client.started_utc_ms -le $wait.utc_ms) 'The durable wait entry lost its native client identity.'
+                $returned = $events | Where-Object {$_.phase -ceq 'msiexec/wait' -and $_.status -ceq 'end'}
+                if ($returned) { Assert-Test ($returned.native_client.exit_code -eq 0) 'The durable wait return lost the observed native exit code.' }
+            }
             Assert-Test ($script:starts -eq $case.started -and $script:fixture.interrupted -eq $case.interrupted -and ($null -eq $caught) -eq ($case.fault -ceq 'none')) "Invocation phase capture changed process or recovery behavior for $($case.fault)."
             [IO.File]::Delete($diagnostics.journal)
         }

@@ -1303,11 +1303,20 @@ A dedicated child process receives each bounded snapshot through standard
 input, stages it, and uploads it within a 20-second allowance. Slow reads in
 the observing process can leave activity unknown while the uploader remains
 available. At the deadline the relay stops its owned uploader and can attempt
-a subsequent snapshot. The artifacts are retained for seven days.
+a subsequent snapshot. Both the activity snapshots and the individual Finish
+phase artifacts request 30 days of retention, subject to the repository limit.
 
 The snapshots include the active installer phases, the last 32 admitted
 journal events, and the states of the original worker, supervisor and Wait
-receipts. The native verification invokes Windows Installer with `/l*v!`
+receipts. The MSI client wait records its PID and available process start
+timestamp. A normally returned wait records the observed client exit code.
+A wait deadline records the entry and outcome of the attempt to stop the
+owned client, including when termination itself fails. These events identify
+the client and its wait independently of the Windows Installer service
+messages. The Ubuntu summary displays these events and the most recent
+admitted engine action, numeric errors and exit code.
+
+The native verification invokes Windows Installer with `/l*v!`
 so it flushes each log line as it is written. When the log is readable, the
 snapshot includes its byte count, recent known actions and numeric returns
 from the bounded tail. Deferred helper scheduling, rollback execution and

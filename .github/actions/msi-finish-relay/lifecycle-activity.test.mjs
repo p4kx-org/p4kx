@@ -336,3 +336,39 @@ test('rejects redirected fixed paths and foreign result identity', async (contex
   assert.equal(activity.journal.status, 'invalid', 'a redirected original path is rejected before reading bytes');
   assert.doesNotMatch(JSON.stringify(activity), /private-external-data/u, 'the projection contains no raw journal bytes');
 });
+
+test('keeps the original MSI client identity and distinguishes its timeout cleanup from an exit', async (context) => {
+  const fx = await fixture(context);
+  const client = { pid: 4268, started_utc_ms: fx.start, exit_code: null };
+  await fx.startReceipts();
+  const prior = [
+    fx.event(1, 1, 0, 'worker', 'begin'),
+    fx.event(2, 2, 1, 'lifecycle/install', 'begin'),
+    fx.event(3, 3, 2, 'msiexec/wait', 'begin', { native_client: client }),
+  ];
+  await fx.journal(prior);
+  assert.deepEqual((await readLifecycleActivity(fx.task, IDENTITY, fx.request)).journal.last_event.native_client, client);
+  await fx.journal([...prior,
+    fx.event(4, 4, 3, 'msiexec/terminate', 'begin'),
+    fx.event(5, 4, 3, 'msiexec/terminate', 'end'),
+    fx.event(6, 3, 2, 'msiexec/wait', 'error', { native_client: client }),
+  ]);
+  const timeout = (await readLifecycleActivity(fx.task, IDENTITY, fx.request)).journal;
+  assert.equal(timeout.status, 'observed');
+  assert.equal(timeout.recent.at(-2).phase, 'msiexec/terminate');
+  assert.equal(timeout.last_event.native_client.exit_code, null);
+  const exited = { ...client, exit_code: 1603 };
+  await fx.journal([...prior, fx.event(4, 3, 2, 'msiexec/wait', 'end', { native_client: exited })]);
+  assert.deepEqual((await readLifecycleActivity(fx.task, IDENTITY, fx.request)).journal.last_event.native_client, exited);
+  for (const foreign of [
+    { ...exited, pid: client.pid + 1 },
+    { ...exited, started_utc_ms: client.started_utc_ms + 1 },
+    { ...exited, exit_code: 0x80000000 },
+    { ...client, extra: 'private' },
+  ]) {
+    await fx.journal([...prior, fx.event(4, 3, 2, 'msiexec/wait', 'end', { native_client: foreign })]);
+    assert.equal((await readLifecycleActivity(fx.task, IDENTITY, fx.request)).journal.status, 'invalid');
+  }
+  await fx.journal([...prior, fx.event(4, 3, 2, 'msiexec/wait', 'error', { native_client: exited })]);
+  assert.equal((await readLifecycleActivity(fx.task, IDENTITY, fx.request)).journal.status, 'invalid');
+});

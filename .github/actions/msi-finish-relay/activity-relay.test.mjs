@@ -261,7 +261,7 @@ test('the isolated process can be stopped mid-upload and a fresh process can fin
   assert.notEqual(next.pid, blockedPid, 'a new process handled the later upload');
   assert.deepEqual(next.paths, [join(output, name('002'))]);
   assert.equal(next.wire, wire, 'the child stages exactly the requested bounded bytes');
-  assert.deepEqual(next.options, { retentionDays: 7, skipArchive: true });
+  assert.deepEqual(next.options, { retentionDays: 30, skipArchive: true });
   await assert.rejects(uploadActivityInProcess(name('002'), 'replacement', output, AbortSignal.timeout(2_000)),
     /did not report success/u);
   assert.equal(await readFile(next.paths[0], 'utf8'), wire, 'an existing artifact staging file is immutable');
