@@ -123,6 +123,15 @@ In both Preview rigs, `RightFoot` is bone 85 with parent 80. The parent
 chain contains no `RightFoot_CADIKTarget` at bone 31. Using a rendered foot
 to observe the Target's rotation requires a verified rig or IK link.
 
+A local projection of the two named clips matched the 307 original frame
+pairs exactly by source time and matched all 29 joint paths to both Preview
+rigs. The `Hips` track separates the two product orders by 2.5672° at source
+frame 7 and by more than 1.5° at source frames 4 and 11. These comparisons use
+unit upper weight. A runtime comparison needs the actual base phase, upper
+phase and weight, plus a verified observable relationship to the joint. The
+private numerical receipt SHA-256 was
+`eae0ef08f67fc77a765f9304f1b9ba28fcb4324540a16a28115e39f1988c6292`.
+
 ## Consequences
 
 - `AnimationInfo` has public fields and is `#[non_exhaustive]`; `ModelInfo::of_listing` takes the
