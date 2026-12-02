@@ -8,6 +8,47 @@ of the current checkout. This report contains technical structures and implement
 only. Game values, text dumps, concrete test-build Record identities, build payloads and
 extracted assets are not included. Public technical issue updates were explicitly authorized.
 
+## PTU 13329268 comparison
+
+The installed Archive identifies change `13329268` and internal version
+`5.0.203.25460`. The retained `13320575` copy has no adjacent Build
+manifest. Its byte length and modification time match the earlier
+manifest-bound receipt. Its `Data/Game2.dcb` directory Entry index, record
+offset and extent also match a separate observation of the original
+installed Build. Both Archive stamps stayed stable during the reads.
+
+| Compared layer | Added | Removed | Changed |
+| --- | ---: | ---: | ---: |
+| Archive directory Entries | 77 | 382 | 867 |
+| DataForge Records | 2 | 0 | 143 |
+| DataForge Structs | 0 | 0 | 0 |
+| DataForge Properties | 0 | 0 | 0 |
+| DataForge Enums and options | 0 | 0 | 0 |
+| English localization keys | 0 | 0 | 5 |
+
+The comparison found no moved or unreadable Records, no unreadable schema
+names, and no incomparable or ambiguously paired directory Entries. The
+new Records use the existing `EntityClassDefinition` and `TintPaletteTree`
+types. They describe a static carryable socket set and a shop tint palette.
+
+| Area | Source evidence and reader coverage |
+| --- | --- |
+| Starmap | Ten `StarMapObject` Records under `libs/foundry/records/starmap/pu/` change 24 field occurrences across Nyx, Pyro and Stanton. Five change `size`, one changes `minimumDisplaySize`, and 18 changes affect the five existing `quantumTravelData` numbers. No object changes its authored parent or location hierarchy tag. The Catalog and SDK preserve display size and Quantum Travel parameters separately. The existing `GrabCameraControlParams` Record under `libs/foundry/records/ui/buildingblocks/` changes `zoomSpeed`, `zoomSlowdown` and `maximumZoomSpeed`, all accessible through DataForge queries. [Starmap fields](catalog-starmap-definitions.md) |
+| Lawful equipment | Eighteen `SLoadoutAssortment` Records change the selected branch to a manual nested Loadout. Each change includes one named medpen port with a concrete healing-consumable Reference. The Assembly resolver follows the branch on a linked actor. The NPC spawn Catalog and the equipment SDK have no standalone table of all assortment alternatives. The generic Record tools expose the original branches. [NPC spawn definitions](catalog-npc-spawn-definitions.md) |
+| Contracts and localization | One Ling career-board `ContractGenerator` updates existing string, mission type and organization property overrides. The contract property reader retains the organization references. Four English delivery instructions now specify the freight elevator, and one backpack name changes. These are values of existing localization keys. [Contract sources](catalog-contract-generators.md) |
+| Stingray and Golem | The Stingray armour Entity changes physical and energy deflection and the health of its damage component. P4KX has typed armour and durability readers for those fields. Both Archive reads of the Golem's resolved default Loadout select the dedicated mining head at the same nested override port and report zero unresolved ports. [Equipment SDK](catalog-sdk.md) |
+| Quasi-Grazer and Reclaimer | Six Quasi-Grazer Entities change port size, subtype restrictions and the Z component of 20 authored detach directions per Entity. The Assembly API exposes detach direction and the generic Record tools preserve it. The canonical item-port projection covers the restrictions for its admitted owners and omits the vector. The affected actor paths also fall outside its Ship and Item admission. The Reclaimer lift-door Record changes an interaction sendable and traversing target. The original interaction and target declarations are readable separately from the live door behavior. [Item ports](catalog-sdk.md#authored-item-ports) |
+| Other authored data | The one changed `AmmoParams` Record updates `projectileParams.visualParams.geometryRadius`, which the existing projectile reader exposes. Wolf light geometry and its exterior lighting container changed in the Archive directory. Directory changes alone establish neither the effect of those assets in the engine nor the monocle's worn transform. |
+
+The expanded original-data SDK test compared the size and Quantum Travel
+values of all 2,094 admitted objects against the installed DataForge. It
+also checked 22 types, three presets and 31 amenities. The two fabricated
+regressions exercise mismatched IEEE bits and finite values and distinguish
+absent, null, unreadable and invalid inputs. The installed marker-mode
+check finished in 8.112 s at 1,115,172,864 private bytes. Two separate
+original-data checks for Interactions and Degradation/Distortion also
+passed with the same installed manifest.
+
 ## PTU 13320575 comparison
 
 The installed `13320575` (`5.0.203.16767`) Archive was compared with the retained

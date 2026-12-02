@@ -9,6 +9,10 @@ use crate::catalog_v3_consumer::source_values::marker_source_value;
 
 use super::TestResult;
 
+#[cfg(test)]
+#[path = "starmap_definitions_compare_tests.rs"]
+mod tests;
+
 pub(super) fn physical_index(row: &Value) -> TestResult<u32> {
     Ok(u32::try_from(
         present(field(row, "recordIndex")?)?
@@ -96,6 +100,8 @@ fn verify_preset(tree: &RecordTree<'_>, row: &Value) -> TestResult<usize> {
 
 fn verify_object(tree: &RecordTree<'_>, row: &Value) -> TestResult {
     for name in [
+        "size",
+        "minimumDisplaySize",
         "hideInStarmap",
         "hideInWorld",
         "blockTravel",
@@ -113,6 +119,10 @@ fn verify_object(tree: &RecordTree<'_>, row: &Value) -> TestResult {
     ] {
         verify_reference(tree.field(name), field(row, name)?)?;
     }
+    verify_quantum_travel(
+        tree.field("quantumTravelData"),
+        field(row, "quantumTravelData")?,
+    )?;
     let amenities = field(row, "amenities")?;
     let Some(Original::Array(original)) = tree.field("amenities") else {
         return verify_state(tree.field("amenities"), amenities);
@@ -130,16 +140,41 @@ fn verify_object(tree: &RecordTree<'_>, row: &Value) -> TestResult {
     Ok(())
 }
 
+fn verify_quantum_travel(source: Option<&Original<'_>>, row: &Value) -> TestResult {
+    let Some(Original::Struct(original)) = source else {
+        return verify_state(source, row);
+    };
+    let block = present(row)?;
+    for name in [
+        "obstructionRadius",
+        "arrivalRadius",
+        "adoptionRadius",
+        "arrivalPointDetectionOffset",
+        "subPointRadiusMultiplier",
+    ] {
+        verify_scalar(original.field(name), field(block, name)?)?;
+    }
+    Ok(())
+}
+
 fn verify_scalar(source: Option<&Original<'_>>, row: &Value) -> TestResult<usize> {
     let expected = match source {
         Some(Original::Bool(value)) => json!(value),
         Some(Original::String(value) | Original::Enum(value)) => json!(value),
         Some(Original::Single(value)) => {
-            verify_float(row, &format!("{:08x}", value.to_bits()))?;
+            verify_float(
+                row,
+                &format!("{:08x}", value.to_bits()),
+                &json!(value.is_finite().then_some(value)),
+            )?;
             return Ok(1);
         }
         Some(Original::Double(value)) => {
-            verify_float(row, &format!("{:016x}", value.to_bits()))?;
+            verify_float(
+                row,
+                &format!("{:016x}", value.to_bits()),
+                &json!(value.is_finite().then_some(value)),
+            )?;
             return Ok(1);
         }
         _ => return verify_state(source, row).map(|()| 0),
@@ -151,11 +186,15 @@ fn verify_scalar(source: Option<&Original<'_>>, row: &Value) -> TestResult<usize
     Ok(1)
 }
 
-fn verify_float(row: &Value, bits: &str) -> TestResult {
+fn verify_float(row: &Value, bits: &str, finite: &Value) -> TestResult {
     let payload = present(row)?;
     require(
         field(payload, "rawBits")? == &json!(bits),
         "starmap original IEEE bits mismatch",
+    )?;
+    require(
+        field(payload, "finite")? == finite,
+        "starmap original finite projection mismatch",
     )
 }
 
