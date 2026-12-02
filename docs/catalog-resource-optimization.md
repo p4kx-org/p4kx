@@ -409,6 +409,42 @@ The second instrumented verifier SHA-256 was
 Its private measurement receipt SHA-256 was
 `0013e62b58b7b7aabbb09c72c4d89ff89d73e8b766ec890ba2327c09be61a5de`.
 
+### Port-coordinate reuse
+
+The all-owner Loadout visitor reuses complete physical Port coordinates for
+`MarkersOnly` with `CatalogRecordSelection::All`. Its first read uses the
+canonical Port projection and retains the original component and emitted
+port-value coordinates. Each owner binds the coordinates to its own source
+inventory with the original Conversion role. Physical component and port
+ordinals include skipped positions.
+
+Ports and Attachments use the same retention implementation with separate
+budgets of 16,384 slots. Each retained Record and coordinate consumes a slot.
+Incomplete projections and reads beyond the budget use the complete
+owner-local path. This bounds retained coordinates without limiting output.
+
+Six focused synthetic unit tests passed. A counted original Record reader
+observed one read and Port projection for the same physical port reached by
+two independent alignment owners. The reconstructed links matched the direct
+links, including Full Conversion origins. The fixture placed a null component
+before the port container and an unnamed port before the selected port.
+Both original ordinals remained 1. The other cases checked cancellation,
+complete-empty retention and owner-local handling of incomplete results.
+
+The public All-owner parity fixture separately compares each emitted row,
+encryption marker, source inventory and reached alignment dependency against
+an independent cold Record-index query. It covers shared nested equipment in
+`MarkersOnly` and uses Full as a control. The public visitor produced the same rows, markers and dependencies in both profiles.
+
+Installed elapsed time, process peaks and integrated consumer parity remain
+unmeasured for this Port-coordinate change. The preceding 5.9% result measures
+Attachment reuse. The Port follow-up requires matched ordinary Release builds
+on one identified Build with the same worker, locale, provenance and callback
+settings. Compare ordered rows, markers, per-owner dependency coverage and
+terminal counts before reporting elapsed time and both lifetime private-commit
+and working-set peaks. The consumer refresh needs its own output and peak
+comparison.
+
 ### Cross-owner inspection opportunity
 
 A third private Release profile measured the same signed source and LIVE

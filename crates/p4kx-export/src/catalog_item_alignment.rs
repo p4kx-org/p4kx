@@ -10,7 +10,10 @@ use super::inventory_dimensions::InventoryVector3;
 use super::item_alignment_options::AlignmentAxis;
 pub(crate) use super::item_alignment_options::AlignmentOptions;
 pub use super::item_alignment_options::AttachmentAxisOptionStatus;
-pub(crate) use super::item_component_owner::AttachmentOwnerCoordinate;
+pub(crate) use super::item_component_owner::ComponentOwnerCoordinate;
+
+#[path = "item_port_coordinate.rs"]
+mod port_coordinate;
 pub use super::item_component_owner::ComponentOwner;
 pub use super::port_restrictions::{PortItemType, PortRestrictions};
 use crate::catalog_projection::{CatalogProjection, TextOwner};
@@ -21,6 +24,7 @@ use crate::resource_number::ResourceNumber;
 use crate::schema_fields::every_field_required;
 use crate::source_fields::FieldError;
 use crate::{CatalogError, ExportAccountingError};
+pub(crate) use port_coordinate::PortOwnerCoordinate;
 
 #[path = "item_attachment_views.rs"]
 mod attachment_views;
@@ -67,6 +71,10 @@ impl<'source> ItemAlignmentRows<'source> {
         Vec<ItemAttachmentComponent<'source>>,
     ) {
         (self.ports, self.attachments)
+    }
+
+    pub(crate) fn port_containers(&self) -> &[ItemPortContainer<'source>] {
+        &self.ports
     }
 
     pub(crate) fn into_port_containers(self) -> Vec<ItemPortContainer<'source>> {

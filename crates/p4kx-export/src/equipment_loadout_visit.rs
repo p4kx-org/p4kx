@@ -245,7 +245,7 @@ fn visit_owners<E: From<CatalogError>>(
             }
             1 => ResolverInputs::new(query.archive, query.forge),
             _ => ResolverInputs::for_visit(query.archive, query.forge, records, query.cancel)?
-                .with_attachment_reuse(query.entry.provenance_mode()),
+                .with_alignment_reuse(query.entry.provenance_mode(), selection),
         };
         for (_, want) in resolution::in_catalog_order(wanted.into_iter()) {
             checkpoint(query.cancel)?;

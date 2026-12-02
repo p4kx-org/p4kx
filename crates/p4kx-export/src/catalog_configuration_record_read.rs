@@ -53,8 +53,8 @@ pub(crate) fn read_item_ports_scoped<'source>(
 
 #[path = "catalog_configuration_scope.rs"]
 mod scope;
-pub(crate) use self::projection::read_attachment_owner_coordinates;
 use self::projection::read_scope;
+pub(crate) use self::projection::{read_attachment_owner_coordinates, read_port_owner_coordinates};
 use self::scope::Scope;
 
 #[path = "catalog_configuration_projection.rs"]

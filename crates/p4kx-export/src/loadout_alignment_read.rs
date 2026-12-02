@@ -6,12 +6,13 @@ use std::sync::Arc;
 use p4kx_assembly::{ENTITY_TYPE, LoadoutRecordReader};
 use p4kx_extraction::{CancelToken, DataForgeError, Record, RecordTree, TreeBuilder};
 
-use super::attachments::AttachmentOwnerProjection;
+use super::coordinates::OwnerProjection;
 use super::{AlignmentDependencyState, AlignmentRole, Prepared, Rows};
 use crate::catalog_projection::CatalogProjection;
 use crate::catalog_v3::catalog_entity_configurations;
 use crate::catalog_v3::catalog_item_alignment::{
-    AlignmentOptions, AttachmentDefinitionLink, AttachmentOwnerCoordinate,
+    AlignmentOptions, AttachmentDefinitionLink, ComponentOwnerCoordinate, PortDefinitionLink,
+    PortOwnerCoordinate,
 };
 use crate::entity_selection::{self, Selected};
 use crate::record_observation::RecordObservation;
@@ -90,11 +91,41 @@ impl<'source> DemandReader<'source> {
     pub(super) fn read_attachment_owners(
         &mut self,
         index: u32,
-    ) -> Result<AttachmentOwnerProjection, CatalogError> {
+    ) -> Result<OwnerProjection<ComponentOwnerCoordinate>, CatalogError> {
+        self.read_owner_projection(
+            index,
+            catalog_entity_configurations::read_attachment_owner_coordinates,
+        )
+    }
+
+    pub(super) fn read_port_owners(
+        &mut self,
+        index: u32,
+    ) -> Result<OwnerProjection<PortOwnerCoordinate>, CatalogError> {
+        self.read_owner_projection(
+            index,
+            catalog_entity_configurations::read_port_owner_coordinates,
+        )
+    }
+
+    fn read_owner_projection<T>(
+        &mut self,
+        index: u32,
+        read: impl FnOnce(
+            &RecordTree<'source>,
+            &CatalogProjection<'_, 'source>,
+            &RecordObservation<'_, 'source>,
+            &AlignmentOptions<'_>,
+            Option<&CancelToken>,
+        ) -> Result<
+            crate::catalog_read::scoped_source_read::ScopedSourceRead<Vec<T>>,
+            CatalogError,
+        >,
+    ) -> Result<OwnerProjection<T>, CatalogError> {
         let (record, tree) = match self.read_owner(index)? {
             Ok(owner) => owner,
             Err(state) => {
-                return Ok(AttachmentOwnerProjection {
+                return Ok(OwnerProjection {
                     state,
                     owners: None,
                 });
@@ -103,14 +134,14 @@ impl<'source> DemandReader<'source> {
         let projection = self.projection;
         let admission = RecordObservation::capture(projection.original(), &record)?;
         let cancel = self.cancel;
-        let read = catalog_entity_configurations::read_attachment_owner_coordinates(
+        let read = read(
             tree.as_ref(),
             projection,
             &admission,
             self.alignment_options()?,
             cancel,
         )?;
-        Ok(AttachmentOwnerProjection {
+        Ok(OwnerProjection {
             state: AlignmentDependencyState::from_scoped_read(&read),
             owners: Some(read.value),
         })
@@ -119,7 +150,7 @@ impl<'source> DemandReader<'source> {
     pub(super) fn bind_attachment_owner(
         &self,
         index: u32,
-        coordinate: AttachmentOwnerCoordinate,
+        coordinate: ComponentOwnerCoordinate,
     ) -> Result<AttachmentDefinitionLink, CatalogError> {
         let input = self.projection.original();
         let record = input
@@ -130,6 +161,20 @@ impl<'source> DemandReader<'source> {
         Ok(AttachmentDefinitionLink::Projected {
             owner: coordinate.bind(&context, record.guid())?,
         })
+    }
+
+    pub(super) fn bind_port_owner(
+        &self,
+        index: u32,
+        coordinate: PortOwnerCoordinate,
+    ) -> Result<PortDefinitionLink, CatalogError> {
+        let input = self.projection.original();
+        let record = input
+            .forge()
+            .record(index)
+            .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
+        let context = input.origins().record(index).with_cancel(self.cancel);
+        coordinate.bind(&context, record.guid())
     }
 
     fn alignment_options(&mut self) -> Result<&AlignmentOptions<'source>, CatalogError> {

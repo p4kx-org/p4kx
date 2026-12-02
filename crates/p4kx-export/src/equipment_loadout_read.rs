@@ -9,7 +9,7 @@ use p4kx_assembly::{ArchiveFiles, Entities, LoadoutRecordCache, LoadoutRecordRea
 use p4kx_extraction::{Archive, CancelToken, DataForge, ProvenanceMode};
 
 use super::super::dependency_coverage::EquipmentDependencyCoverage;
-use super::{LoadoutDependencyCoverage, LoadoutSnapshot, scope};
+use super::{LoadoutDependencyCoverage, LoadoutOwnerSelection, LoadoutSnapshot, scope};
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_origins::CatalogOrigins;
 use crate::catalog_projection::{CatalogProjection, CatalogTextRegistry};
@@ -20,9 +20,7 @@ use crate::contract_loadout::Loadout;
 use crate::export_ledger::ExportLedger;
 use crate::loadout::Wanted;
 use crate::loadout::alignment::AlignmentLookup;
-use crate::loadout::alignment::direct::{
-    AttachmentAlignment, AttachmentOwnerCache, DirectAlignment,
-};
+use crate::loadout::alignment::direct::{AlignmentOwnerCache, CachedAlignment, DirectAlignment};
 use crate::loadout::issue_reporting::LoadoutIssueReporting;
 use crate::loadout::resolution::{self, LoadoutRetention, ResolverEvidence, UseCompaction};
 use crate::texts::{TextSources, Texts};
@@ -45,7 +43,7 @@ pub(super) struct ResolverInputs<'source> {
     entities: Arc<Entities<'source>>,
     records: Option<LoadoutRecordCache<'source>>,
     alignment_options: Option<AlignmentOptions<'source>>,
-    attachment_cache: Option<RefCell<AttachmentOwnerCache>>,
+    alignment_cache: Option<RefCell<AlignmentOwnerCache>>,
     retention: LoadoutRetention,
 }
 
@@ -56,7 +54,7 @@ impl<'source> ResolverInputs<'source> {
             entities: Arc::new(Entities::new(forge)),
             records: None,
             alignment_options: None,
-            attachment_cache: None,
+            alignment_cache: None,
             retention: LoadoutRetention::Projection,
         }
     }
@@ -96,9 +94,20 @@ impl<'source> ResolverInputs<'source> {
         }
     }
 
-    pub(super) fn with_attachment_reuse(mut self, provenance: ProvenanceMode) -> Self {
+    pub(super) fn with_alignment_reuse(
+        mut self,
+        provenance: ProvenanceMode,
+        selection: LoadoutOwnerSelection<'_>,
+    ) -> Self {
         if provenance == ProvenanceMode::MarkersOnly {
-            self.attachment_cache = Some(RefCell::new(AttachmentOwnerCache::new()));
+            let mut cache = AlignmentOwnerCache::new();
+            if matches!(
+                selection,
+                LoadoutOwnerSelection::Records(CatalogRecordSelection::All)
+            ) {
+                cache = cache.with_ports();
+            }
+            self.alignment_cache = Some(RefCell::new(cache));
         }
         self
     }
@@ -265,9 +274,9 @@ impl Query<'_> {
         alignment: &mut DirectAlignment<'_>,
         accept: impl FnMut(Loadout) -> Result<(), CatalogError>,
     ) -> Result<LoadoutDependencyCoverage, CatalogError> {
-        let (resolver, alignment) = if let Some(cache) = &sources.attachment_cache {
+        let (resolver, alignment) = if let Some(cache) = &sources.alignment_cache {
             let mut cache = cache.borrow_mut();
-            let mut cached = AttachmentAlignment::new(alignment, &mut cache);
+            let mut cached = CachedAlignment::new(alignment, &mut cache);
             let resolver =
                 self.resolve_prepared(input, sources, wanted, coverage, &mut cached, accept)?;
             (resolver, cached.dependencies())

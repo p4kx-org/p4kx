@@ -24,7 +24,10 @@ use read::DemandReader;
 
 #[path = "loadout_attachment_cache.rs"]
 mod attachments;
-pub(crate) use attachments::{AttachmentAlignment, AttachmentOwnerCache};
+pub(crate) use attachments::{AlignmentOwnerCache, CachedAlignment};
+
+#[path = "loadout_owner_coordinates.rs"]
+mod coordinates;
 
 /// Canonical configuration family reached by a resolved Loadout.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -218,3 +221,7 @@ impl AlignmentLookup for DirectAlignment<'_> {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "loadout_port_cache_tests.rs"]
+mod port_cache_tests;

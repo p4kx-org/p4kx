@@ -111,13 +111,13 @@ impl ComponentOwner {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct AttachmentOwnerCoordinate {
+pub(crate) struct ComponentOwnerCoordinate {
     event_ordinal: u64,
     ordinal: u32,
     record_index: u32,
 }
 
-impl AttachmentOwnerCoordinate {
+impl ComponentOwnerCoordinate {
     pub(super) fn from_fact(
         record_index: u32,
         component: &OriginalValueFact<'_, '_, '_>,
@@ -127,6 +127,10 @@ impl AttachmentOwnerCoordinate {
             event_ordinal: component.location_ordinal(OriginalValuePart::Value),
             record_index,
         })
+    }
+
+    pub(crate) const fn record_index(&self) -> u32 {
+        self.record_index
     }
 
     pub(crate) const fn ordinal(&self) -> u32 {

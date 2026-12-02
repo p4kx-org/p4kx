@@ -14,13 +14,18 @@ use crate::catalog_read::original::OriginalFlowFields;
 use crate::catalog_read::scoped_source_read::ScopedSourceRead;
 use crate::catalog_v3::authored_fields::Observed;
 use crate::catalog_v3::catalog_facility::{Facility, OwnerComponents};
+use crate::catalog_v3::catalog_item_alignment::PortOwnerCoordinate;
 use crate::catalog_v3::item_alignment_options::AlignmentOptions;
-use crate::catalog_v3::item_component_owner::{AttachmentOwnerCoordinate, ComponentOwner};
+use crate::catalog_v3::item_component_owner::{ComponentOwner, ComponentOwnerCoordinate};
+
+#[path = "catalog_configuration_coordinates.rs"]
+mod coordinates;
 use crate::export_field_inspection::ConfigurationInspection;
 use crate::export_field_walk;
 use crate::record_observation::RecordObservation;
 use crate::template_field_capture::TemplateFieldCapture;
 use crate::{CatalogError, ExportAccountingError};
+use coordinates::OwnerCoordinates;
 
 pub(super) fn read_scope<'source>(
     tree: &RecordTree<'source>,
@@ -41,7 +46,7 @@ pub(crate) fn read_attachment_owner_coordinates<'source>(
     admission: &RecordObservation<'_, 'source>,
     options: &AlignmentOptions<'_>,
     cancel: Option<&CancelToken>,
-) -> Result<ScopedSourceRead<Vec<AttachmentOwnerCoordinate>>, CatalogError> {
+) -> Result<ScopedSourceRead<Vec<ComponentOwnerCoordinate>>, CatalogError> {
     let mut coordinates = Vec::new();
     let read = project_scope(
         tree,
@@ -50,7 +55,7 @@ pub(crate) fn read_attachment_owner_coordinates<'source>(
         options,
         cancel,
         Scope::Attachments,
-        Some(&mut coordinates),
+        Some(OwnerCoordinates::Attachments(&mut coordinates)),
     )?;
     let emitted = read.value.alignment.into_attachment_components();
     if !emitted
@@ -69,6 +74,26 @@ pub(crate) fn read_attachment_owner_coordinates<'source>(
     ))
 }
 
+pub(crate) fn read_port_owner_coordinates<'source>(
+    tree: &RecordTree<'source>,
+    projection: &CatalogProjection<'_, 'source>,
+    admission: &RecordObservation<'_, 'source>,
+    options: &AlignmentOptions<'_>,
+    cancel: Option<&CancelToken>,
+) -> Result<ScopedSourceRead<Vec<PortOwnerCoordinate>>, CatalogError> {
+    let mut coordinates = Vec::new();
+    let read = project_scope(
+        tree,
+        projection,
+        admission,
+        options,
+        cancel,
+        Scope::Ports,
+        Some(OwnerCoordinates::Ports(&mut coordinates)),
+    )?;
+    Ok(read.map(|_| coordinates))
+}
+
 fn project_scope<'source>(
     tree: &RecordTree<'source>,
     projection: &CatalogProjection<'_, 'source>,
@@ -76,7 +101,7 @@ fn project_scope<'source>(
     options: &AlignmentOptions<'_>,
     cancel: Option<&CancelToken>,
     requested: Scope,
-    mut attachment_coordinates: Option<&mut Vec<AttachmentOwnerCoordinate>>,
+    mut coordinates: Option<OwnerCoordinates<'_>>,
 ) -> Result<ScopedSourceRead<EntityConfigurationRows<'source>>, CatalogError> {
     let input = projection.original();
     let scope = input.record_scope(admission.record(), tree)?;
@@ -110,11 +135,8 @@ fn project_scope<'source>(
             owner,
         };
         requested.project(&mut rows, selected, source, options, projection, &mut notes)?;
-        if let Some(coordinates) = attachment_coordinates.as_deref_mut() {
-            coordinates.push(AttachmentOwnerCoordinate::from_fact(
-                tree.record_index(),
-                component,
-            )?);
+        if let Some(coordinates) = coordinates.as_mut() {
+            coordinates.capture(tree.record_index(), &originals, component, &rows)?;
         }
         if inspection.is_some() {
             requested.append_inspection_spans(&originals, component, &mut spans)?;
