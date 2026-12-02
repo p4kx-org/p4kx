@@ -7,14 +7,16 @@ use p4kx_export::catalog_queries::equipment::{
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
 };
-use p4kx_export::{CatalogError, CatalogPublicationMode, build_catalog};
+use p4kx_export::{CatalogError, CatalogOptions, CatalogPublicationMode, build_catalog};
 use p4kx_extraction::{
-    CancelToken, DataForgeEntry, ProvenanceMode, SourceValueState, SourcedValue,
+    Archive, CancelToken, DataForgeEntry, ProvenanceMode, SourceValueState, SourcedValue,
 };
 use serde_json::Value;
 
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
 use crate::health_origin_assertions as proof;
+use crate::marker_projection::project_full_value;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 #[path = "catalog_loadout_assortment_fixture.rs"]
 mod fixture;
@@ -23,47 +25,65 @@ use fixture::Case;
 const ROWS: &str = "/definitions/loadoutAssortments/rows";
 
 #[test]
-fn all_original_assortment_alternatives_match_both_catalog_and_sdk_profiles() -> TestResult {
-    for (origin, marker) in [(DcbOrigin::Plain, false), (DcbOrigin::Encrypted, true)] {
+fn public_assortment_markers_match_both_canonical_catalog_profiles() -> TestResult {
+    for (origin, encrypted) in [(DcbOrigin::Plain, false), (DcbOrigin::Encrypted, true)] {
         let (_folder, archive) = common::open(&fixture::database(Case::Complete), origin)?;
+        let actual = equipment::with_loadout_assortments(
+            &archive,
+            CatalogRecordSelection::All,
+            None,
+            |snapshot| -> TestResult<Value> {
+                assert!(
+                    matches!(snapshot.availability, DatasetAvailability::Available),
+                    "the declared assortment family is available"
+                );
+                assert!(
+                    snapshot.coverage.incomplete_fields.is_empty(),
+                    "the complete fixture has no incomplete fields"
+                );
+                assert_marker_inventory(&snapshot.source_inventory);
+                check_complete(&snapshot, encrypted)?;
+                Ok(serde_json::to_value(snapshot.rows)?)
+            },
+        )??;
         for mode in [ProvenanceMode::MarkersOnly, ProvenanceMode::Full] {
-            let catalog: Value = serde_json::from_slice(
-                build_catalog(&archive, common::options().with_provenance_mode(mode))?.json(),
-            )?;
-            let body = if mode == ProvenanceMode::Full {
-                &catalog
-            } else {
-                proof::at(&catalog, "/catalog")?
-            };
-            let expected = proof::rows(body, ROWS)?;
-            CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?
-                .with_provenance_mode(mode)
-                .with_loadout_assortments(CatalogRecordSelection::All, None, |snapshot| {
-                    assert!(
-                        matches!(snapshot.availability, DatasetAvailability::Available),
-                        "the declared assortment family is available"
-                    );
-                    assert!(
-                        snapshot.coverage.incomplete_fields.is_empty(),
-                        "the complete fixture has no incomplete fields"
-                    );
-                    assert_eq!(
-                        serde_json::to_value(&snapshot.rows)?,
-                        serde_json::to_value(expected)?,
-                        "the selective SDK rows match the same-profile catalog"
-                    );
-                    check_complete(&snapshot, marker)
-                })??;
-            let schema = p4kx_export::catalog_schema_for(mode);
-            jsonschema::validator_for(&schema)?
-                .validate(&catalog)
-                .map_err(|error| error.to_string())?;
-            if mode == ProvenanceMode::Full {
-                proof::closure(&catalog)?;
-            }
+            assert_eq!(
+                actual,
+                catalog_marker_rows(&archive, &common::options(), mode)?,
+                "all alternatives retain their original order, values and markers in {mode:?}"
+            );
         }
     }
     Ok(())
+}
+
+fn catalog_marker_rows(
+    archive: &Archive,
+    options: &CatalogOptions<'_>,
+    mode: ProvenanceMode,
+) -> TestResult<Value> {
+    let mut catalog: Value =
+        serde_json::from_slice(build_catalog(archive, options.with_provenance_mode(mode))?.json())?;
+    let schema = p4kx_export::catalog_schema_for(mode);
+    jsonschema::validator_for(&schema)?
+        .validate(&catalog)
+        .map_err(|error| error.to_string())?;
+    let body = if mode == ProvenanceMode::Full {
+        proof::closure(&catalog)?;
+        &mut catalog
+    } else {
+        catalog
+            .get_mut("catalog")
+            .ok_or("the marker catalog envelope")?
+    };
+    let mut rows = body
+        .pointer_mut(ROWS)
+        .ok_or("canonical assortment rows")?
+        .take();
+    if mode == ProvenanceMode::Full {
+        project_full_value(&mut rows)?;
+    }
+    Ok(rows)
 }
 
 fn check_complete(snapshot: &LoadoutAssortmentSnapshot<'_>, encrypted: bool) -> TestResult {
@@ -207,24 +227,13 @@ fn corrupt_nested_assortment_values_and_invalid_slots_are_incomplete() -> TestRe
         Case::WrongGroupStorage,
     ] {
         let (_folder, archive) = common::open(&fixture::database(case), DcbOrigin::Encrypted)?;
-        assert!(
-            matches!(
-                build_catalog(&archive, &common::options()),
-                Err(CatalogError::IncompleteExport(_))
-            ),
-            "Normal mode refuses an incomplete assortment"
-        );
-        let mut options = common::options();
-        options.publication_mode = CatalogPublicationMode::DiagnosticPartial;
-        let catalog: Value = serde_json::from_slice(
-            build_catalog(&archive, options.with_full_provenance())?.json(),
-        )?;
-        let expected = proof::rows(&catalog, ROWS)?;
-        crate::sdk_full_proof::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?
+        let expected = diagnostic_rows(&archive)?;
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?
             .with_loadout_assortments(
                 CatalogRecordSelection::RecordIndex(0),
                 None,
                 |snapshot| -> TestResult {
+                    assert_marker_inventory(&snapshot.source_inventory);
                     assert_eq!(
                         snapshot.coverage.incomplete_fields,
                         [0],
@@ -236,8 +245,8 @@ fn corrupt_nested_assortment_values_and_invalid_slots_are_incomplete() -> TestRe
                     );
                     assert_eq!(
                         serde_json::to_value(&snapshot.rows)?,
-                        serde_json::to_value(expected)?,
-                        "the selective SDK rows match the same-profile catalog"
+                        expected,
+                        "the selective SDK rows match both diagnostic Catalog profiles"
                     );
                     if matches!(case, Case::WrongGroupStorage) {
                         let group = snapshot.rows[0]
@@ -260,6 +269,25 @@ fn corrupt_nested_assortment_values_and_invalid_slots_are_incomplete() -> TestRe
             )??;
     }
     Ok(())
+}
+
+fn diagnostic_rows(archive: &Archive) -> TestResult<Value> {
+    assert!(
+        matches!(
+            build_catalog(archive, &common::options()),
+            Err(CatalogError::IncompleteExport(_))
+        ),
+        "Normal mode refuses an incomplete assortment"
+    );
+    let mut options = common::options();
+    options.publication_mode = CatalogPublicationMode::DiagnosticPartial;
+    let expected = catalog_marker_rows(archive, &options, ProvenanceMode::Full)?;
+    assert_eq!(
+        expected,
+        catalog_marker_rows(archive, &options, ProvenanceMode::MarkersOnly)?,
+        "both diagnostic catalog profiles preserve damaged and invalid slots"
+    );
+    Ok(expected)
 }
 
 fn check_slot_states(snapshot: &LoadoutAssortmentSnapshot<'_>) -> TestResult {
