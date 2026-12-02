@@ -1,20 +1,22 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use std::time::UNIX_EPOCH;
 
 use p4kx_export::catalog_queries::climate::{
     CatalogJsonNumber, ClimateAssetSnapshot, LooseArchivePathState,
     LooseDefinitionSelection as Selection, PlanetClimateAsset, TerrainGuidLinkState,
-    read_climate_assets_from, read_climate_assets_with_provenance_mode,
+    read_climate_assets, read_climate_assets_from,
 };
+use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession};
 use p4kx_export::{CatalogError, CatalogOptions, build_catalog};
 use p4kx_extraction::{Archive, DataForgeEntry, FieldOrigin};
 use p4kx_testkit::{ArchiveBuilder, DataForgeBuilder, TestEntry, TestRecord, TestStruct};
 use serde_json::{Value, json};
 
+use super::terrain::marker_table;
 use super::{Route, TestResult};
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 pub(super) const DATASET: &str = "/definitions/climateAssets";
 const OWNER: &str = "Data/Libs/Planets/climate_assets/fixture.climasset";
@@ -38,36 +40,35 @@ pub(super) fn read() -> TestResult<Route> {
         CatalogOptions::new(UNIX_EPOCH).with_full_provenance(),
     )?;
     let catalog: Value = serde_json::from_slice(built.json())?;
-    let scoped = read_climate_assets_with_provenance_mode(
-        &archive,
-        Selection::ArchivePath(OWNER),
-        full_proof::MODE,
-        None,
-    )?;
+    let scoped = read_climate_assets(&archive, Selection::ArchivePath(OWNER), None)?;
     verify_dependencies(&scoped)?;
-    let expected = catalog
-        .pointer(DATASET)
-        .ok_or("canonical climate-asset table")?;
+    let expected = marker_table(&catalog, DATASET)?;
     assert_eq!(
         table(&scoped),
-        *expected,
-        "exact selection has canonical values and origins"
+        expected,
+        "exact selection has canonical values and markers"
     );
-    let all =
-        read_climate_assets_with_provenance_mode(&archive, Selection::All, full_proof::MODE, None)?;
+    let all = read_climate_assets(&archive, Selection::All, None)?;
+    assert_marker_inventory(&all.source_inventory);
     assert_eq!(
         table(&all),
-        *expected,
-        "family selection has canonical values and origins"
+        expected,
+        "family selection has canonical values and markers"
     );
 
     let forge = DataForgeEntry::read_until(&archive, &|| false)?;
-    let parsed = full_proof::from_entry(&archive, &forge, full_proof::NO_LANGUAGES, None)?
-        .read_climate_assets(Selection::Guid(OWNER_GUID.parse()?), None)?;
+    let parsed = CatalogQuerySession::from_entry(
+        &archive,
+        &forge,
+        CatalogLanguageSelection::Selected(&[]),
+        None,
+    )?
+    .read_climate_assets(Selection::Guid(OWNER_GUID.parse()?), None)?;
+    assert_marker_inventory(&parsed.source_inventory);
     assert_eq!(
         table(&parsed),
-        *expected,
-        "preloaded DataForge preserves the same field evidence"
+        expected,
+        "preloaded DataForge preserves the same markers"
     );
 
     Route::queried_rows(DATASET, &scoped.rows, None)
@@ -85,6 +86,7 @@ fn only_row(snapshot: &ClimateAssetSnapshot) -> TestResult<&PlanetClimateAsset> 
 }
 
 fn verify_dependencies(snapshot: &ClimateAssetSnapshot) -> TestResult {
+    assert_marker_inventory(&snapshot.source_inventory);
     assert!(
         snapshot.is_selection_complete(),
         "the selected physical owner is reachable"
@@ -121,11 +123,11 @@ fn verify_dependencies(snapshot: &ClimateAssetSnapshot) -> TestResult {
         Some(&TerrainGuidLinkState::Null),
         "the explicit null shading selector survives"
     );
-    assert_encrypted_use(snapshot, shading.default.state.origin());
-    verify_sub_asset(snapshot, row)
+    assert_encrypted_marker(shading.default.state.origin());
+    verify_sub_asset(row)
 }
 
-fn verify_sub_asset(snapshot: &ClimateAssetSnapshot, row: &PlanetClimateAsset) -> TestResult {
+fn verify_sub_asset(row: &PlanetClimateAsset) -> TestResult {
     let [asset, empty] = row
         .sub_assets
         .value()
@@ -149,7 +151,7 @@ fn verify_sub_asset(snapshot: &ClimateAssetSnapshot, row: &PlanetClimateAsset) -
         Some(&TerrainGuidLinkState::Resolved),
         "the sub-asset resource GUID resolves to its loose definition"
     );
-    assert_encrypted_use(snapshot, resource.state.origin());
+    assert_encrypted_marker(resource.state.origin());
     assert_eq!(
         asset.harvestable_setup.state().value(),
         Some(&LooseArchivePathState::Resolved),
@@ -163,7 +165,7 @@ fn verify_sub_asset(snapshot: &ClimateAssetSnapshot, row: &PlanetClimateAsset) -
         Some("HarvestableSetup"),
         "the linked header has the expected Record family"
     );
-    assert_encrypted_use(snapshot, header.guid().origin());
+    assert_encrypted_marker(header.guid().origin());
     assert_eq!(
         asset.geometry_path.value().map(String::as_str),
         Some(GEOMETRY),
@@ -172,27 +174,20 @@ fn verify_sub_asset(snapshot: &ClimateAssetSnapshot, row: &PlanetClimateAsset) -
     Ok(())
 }
 
-fn assert_encrypted_use(snapshot: &ClimateAssetSnapshot, origin: &FieldOrigin) {
+fn assert_encrypted_marker(origin: &FieldOrigin) {
     assert_eq!(
         origin.contains_encrypted_source(),
         Some(true),
         "the linked value identifies its encrypted source"
     );
-    let references = origin.source_uses_refs();
     assert!(
-        !references.is_empty()
-            && references.iter().all(|reference| {
-                snapshot
-                    .source_inventory
-                    .iter_uses()
-                    .any(|used| used.id() == reference)
-            }),
-        "every linked field operand is resolvable in this snapshot's inventory"
+        origin.source_uses_refs().is_empty(),
+        "linked SDK fields retain only the encryption marker"
     );
 }
 
 #[test]
-fn exact_and_guid_selection_skip_unrelated_record_requirements() -> TestResult {
+fn climate_marker_selection_skips_unrelated_record_requirements() -> TestResult {
     let states = format!(
         r#"{{"GUID":"{OWNER_GUID}","subAssets":[{{}},{{"entityClass":null,"harvestableSetupRecord":""}},{{"entityClass":"{ZERO}","harvestableSetupRecord":"invalid","harvestableResource":"{RESOURCE_GUID}"}}]}}"#
     );
@@ -213,23 +208,15 @@ fn exact_and_guid_selection_skip_unrelated_record_requirements() -> TestResult {
         .find(|entry| entry.path().eq_ignore_ascii_case(&stored))
         .ok_or("original owner directory Entry")?;
     let index = u32::try_from(entry.index())?;
-    let exact = read_climate_assets_with_provenance_mode(
-        &archive,
-        Selection::EntryIndex(index),
-        full_proof::MODE,
-        None,
-    )?;
+    let exact = read_climate_assets(&archive, Selection::EntryIndex(index), None)?;
+    assert_marker_inventory(&exact.source_inventory);
     assert!(
         exact.is_selection_complete(),
         "the exact selected climate owner is readable without a DCB"
     );
     verify_empty_record_targets(only_row(&exact)?)?;
-    let selected = read_climate_assets_with_provenance_mode(
-        &archive,
-        Selection::Guid(OWNER_GUID.parse()?),
-        full_proof::MODE,
-        None,
-    )?;
+    let selected = read_climate_assets(&archive, Selection::Guid(OWNER_GUID.parse()?), None)?;
+    assert_marker_inventory(&selected.source_inventory);
     assert_eq!(selected.entries.failed_selection_candidates, 2);
     assert!(
         !selected.is_selection_complete(),
@@ -242,12 +229,7 @@ fn exact_and_guid_selection_skip_unrelated_record_requirements() -> TestResult {
     );
     assert!(
         matches!(
-            read_climate_assets_with_provenance_mode(
-                &archive,
-                Selection::ArchivePath(RECORD_OWNER),
-                full_proof::MODE,
-                None
-            ),
+            read_climate_assets(&archive, Selection::ArchivePath(RECORD_OWNER), None),
             Err(CatalogError::Load(_))
         ),
         "a genuine nonzero Record selector exposes missing DataForge"

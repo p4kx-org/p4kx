@@ -45,6 +45,8 @@ mod resource_metadata;
 mod resource_metadata_fixture;
 mod resource_metadata_output;
 mod schema;
+#[path = "../support/sdk_fixture_catalogs.rs"]
+mod sdk_fixture_catalogs;
 mod source;
 mod source_fixture;
 mod source_scope;

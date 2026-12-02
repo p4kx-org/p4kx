@@ -7,7 +7,7 @@ use p4kx_extraction::Archive;
 use serde_json::{Value, json};
 
 use super::TestResult;
-use crate::catalog_shop_inventory_resolution::marker_projection::project_full_value;
+use crate::marker_projection::project_full_value;
 
 pub(super) fn assert_scope(archive: &Archive, catalog: &Value) -> TestResult {
     let mut rows = Vec::new();

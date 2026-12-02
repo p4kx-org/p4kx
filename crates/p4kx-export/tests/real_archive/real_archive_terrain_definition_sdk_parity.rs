@@ -5,8 +5,8 @@ use std::env;
 
 use p4kx_export::catalog_queries::terrain::LooseDefinitionSelection;
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, DatasetAvailability, LooseDefinitionSnapshot, ParsedCatalogQueries,
-    ProvenanceMode, climate, creatures, terrain,
+    CatalogLanguageSelection, CatalogQuerySession, DatasetAvailability, LooseDefinitionSnapshot,
+    ParsedCatalogQueries, climate, creatures, terrain,
 };
 use p4kx_extraction::Archive;
 use serde::Serialize;
@@ -71,9 +71,10 @@ fn installed_terrain_definitions_match_one_complete_catalog() -> TestResult {
             let mut tables = Vec::with_capacity(TABLE_COUNT);
             retain_tables(archive, None, ARCHIVE_ONLY, &mut origins, &mut tables)?;
             {
-                let session = equipment_input::full_source_session(
+                let session = CatalogQuerySession::open(
                     archive,
                     CatalogLanguageSelection::Selected(&[]),
+                    None,
                 )?;
                 let parsed = session.parsed(None)?;
                 retain_tables(
@@ -142,54 +143,49 @@ fn read_family(
     evidence: Evidence<'_>,
 ) -> TestResult<Option<Table>> {
     let all = LooseDefinitionSelection::All;
-    let mode = ProvenanceMode::Full;
     match family {
         Family::Ecosystems => observe(
             archive,
             family,
-            &terrain::read_ecosystems_with_provenance_mode(archive, all, mode, None)?,
+            &terrain::read_ecosystems(archive, all, None)?,
             evidence,
         ),
         Family::ShadingClasses => observe(
             archive,
             family,
-            &terrain::read_shading_classes_with_provenance_mode(archive, all, mode, None)?,
+            &terrain::read_shading_classes(archive, all, None)?,
             evidence,
         ),
         Family::GeologySets => observe(
             archive,
             family,
-            &terrain::read_geology_sets_with_provenance_mode(archive, all, mode, None)?,
+            &terrain::read_geology_sets(archive, all, None)?,
             evidence,
         ),
         Family::GeologyTextureSets => observe(
             archive,
             family,
-            &terrain::read_geology_texture_sets_with_provenance_mode(archive, all, mode, None)?,
+            &terrain::read_geology_texture_sets(archive, all, None)?,
             evidence,
         ),
         Family::GeologyAssets => {
             let sdk = match parsed {
                 Some(queries) => queries.read_geology_assets(all, None)?,
-                None => {
-                    terrain::read_geology_assets_with_provenance_mode(archive, all, mode, None)?
-                }
+                None => terrain::read_geology_assets(archive, all, None)?,
             };
             observe(archive, family, &sdk, evidence)
         }
         Family::Creatures => {
             let sdk = match parsed {
                 Some(queries) => queries.read_creatures(all, None)?,
-                None => creatures::read_creatures_with_provenance_mode(archive, all, mode, None)?,
+                None => creatures::read_creatures(archive, all, None)?,
             };
             observe(archive, family, &sdk, evidence)
         }
         Family::ClimateAssets => {
             let sdk = match parsed {
                 Some(queries) => queries.read_climate_assets(all, None)?,
-                None => {
-                    climate::read_climate_assets_with_provenance_mode(archive, all, mode, None)?
-                }
+                None => climate::read_climate_assets(archive, all, None)?,
             };
             observe(archive, family, &sdk, evidence)
         }
@@ -213,6 +209,11 @@ fn observe<Row: Serialize>(
         sdk.is_selection_complete(),
         sdk.entries.failed_dependencies,
     )?;
+    let uses = sdk.source_inventory.use_count();
+    let sources = sdk.source_inventory.source_count();
+    if uses != 0 || sources != 0 {
+        return Err(format!("{path} marker query retained original evidence").into());
+    }
     real_archive_verification::print_line(&format!(
         "terrain definition SDK family: dataset={path} availability={:?} rows={} intentionallySkipped={}",
         sdk.availability,
@@ -229,11 +230,6 @@ fn observe<Row: Serialize>(
         )
         .map(Some),
         Evidence::Cold => {
-            let uses = sdk.source_inventory.use_count();
-            let sources = sdk.source_inventory.source_count();
-            if !sdk.rows.is_empty() && (uses == 0 || sources == 0) {
-                return Err(format!("{path} rows have an empty source inventory").into());
-            }
             real_archive_verification::print_line(&format!(
                 "terrain definition SDK cold: dataset={path} rows={} inventoryUses={uses} inventorySources={sources}",
                 sdk.rows.len(),

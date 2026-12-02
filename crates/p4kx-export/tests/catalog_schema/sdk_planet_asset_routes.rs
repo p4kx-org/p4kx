@@ -3,14 +3,13 @@
 
 use std::time::UNIX_EPOCH;
 
-use p4kx_export::catalog_queries::LooseDefinitionSnapshot;
-use p4kx_export::catalog_queries::creatures::{
-    PlanetCreature, read_creatures, read_creatures_with_provenance_mode,
-};
+use p4kx_export::catalog_queries::creatures::{PlanetCreature, read_creatures};
 use p4kx_export::catalog_queries::terrain::{
     CatalogJsonNumber, LooseArchivePathState, LooseDefinitionSelection as Selection,
     LooseRecordLink, PlanetGeologyAsset, SunShadowMode, read_geology_assets,
-    read_geology_assets_with_provenance_mode,
+};
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, LooseDefinitionSnapshot,
 };
 use p4kx_export::{CatalogError, CatalogOptions, build_catalog};
 use p4kx_extraction::{Archive, DataForgeEntry};
@@ -19,9 +18,9 @@ use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::sdk_full_proof as full_proof;
-
+use super::terrain::marker_table;
 use super::{Route, TestResult};
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 const GEOLOGY: &str = "/definitions/geologyAssets";
 const CREATURES: &str = "/definitions/creatures";
@@ -46,18 +45,8 @@ pub(super) fn read() -> TestResult<[Route; 2]> {
         CatalogOptions::new(UNIX_EPOCH).with_full_provenance(),
     )?;
     let full: Value = serde_json::from_slice(full.json())?;
-    let geology = read_geology_assets_with_provenance_mode(
-        &archive,
-        Selection::ArchivePath(GEO),
-        full_proof::MODE,
-        None,
-    )?;
-    let creature = read_creatures_with_provenance_mode(
-        &archive,
-        Selection::Guid(FAUNA_GUID.parse()?),
-        full_proof::MODE,
-        None,
-    )?;
+    let geology = read_geology_assets(&archive, Selection::ArchivePath(GEO), None)?;
+    let creature = read_creatures(&archive, Selection::Guid(FAUNA_GUID.parse()?), None)?;
     let [asset] = geology.rows.as_slice() else {
         return Err("one original geology asset".into());
     };
@@ -68,19 +57,26 @@ pub(super) fn read() -> TestResult<[Route; 2]> {
     verify_creature(fauna)?;
 
     let entry = DataForgeEntry::read_until(&archive, &|| false)?;
-    let session = full_proof::from_entry(&archive, &entry, full_proof::NO_LANGUAGES, None)?;
+    let session = CatalogQuerySession::from_entry(
+        &archive,
+        &entry,
+        CatalogLanguageSelection::Selected(&[]),
+        None,
+    )?;
     let parsed = session.parsed(None)?;
     let all_geology = parsed.read_geology_assets(Selection::All, None)?;
     let all_creatures = parsed.read_creatures(Selection::All, None)?;
+    assert_marker_inventory(&all_geology.source_inventory);
+    assert_marker_inventory(&all_creatures.source_inventory);
     assert_eq!(
         table(&geology),
         table(&all_geology),
-        "selected geology uses the same Record evidence"
+        "selected geology resolves the same Record links"
     );
     assert_eq!(
         table(&creature),
         table(&all_creatures),
-        "selected fauna uses the same Record evidence"
+        "selected fauna resolves the same Record links"
     );
     Ok([
         parity(&full, &geology, GEOLOGY)?,
@@ -102,10 +98,11 @@ fn parity<Row: Serialize + JsonSchema>(
         "selected owner scope is complete"
     );
     assert_eq!(
-        catalog.pointer(dataset),
-        Some(&table(snapshot)),
-        "scoped and canonical rows, including field origins, are identical"
+        marker_table(catalog, dataset)?,
+        table(snapshot),
+        "scoped and canonical rows and markers are identical"
     );
+    assert_marker_inventory(&snapshot.source_inventory);
     Route::queried_rows(dataset, &snapshot.rows, None)
 }
 

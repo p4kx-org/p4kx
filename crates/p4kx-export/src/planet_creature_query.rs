@@ -3,7 +3,7 @@
 
 //! Selective access to original loose creature definitions.
 
-use p4kx_extraction::{Archive, CancelToken, DataForgeEntry, ProvenanceMode};
+use p4kx_extraction::{Archive, CancelToken, DataForgeEntry};
 
 use super::guid_linked_definition_read::GuidLinkedDefinitionRead;
 use super::{CatalogQuerySession, LooseDefinitionSnapshot, ParsedCatalogQueries};
@@ -20,7 +20,7 @@ use crate::{CatalogError, Kind};
 const QUERY: GuidLinkedDefinitionRead<PlanetCreature> =
     GuidLinkedDefinitionRead::new(Kind::Creatures, planet_creature::read_selected);
 
-/// Selected original creatures and their physical source evidence.
+/// Selected original creatures with their encryption markers and coverage.
 pub type CreatureSnapshot = LooseDefinitionSnapshot<PlanetCreature>;
 
 /// Reads selected original creatures and their Entity class Record headers.
@@ -33,20 +33,7 @@ pub fn read_creatures(
     selection: LooseDefinitionSelection<'_>,
     cancel: Option<&CancelToken>,
 ) -> Result<CreatureSnapshot, CatalogError> {
-    read_creatures_with_provenance_mode(archive, selection, ProvenanceMode::MarkersOnly, cancel)
-}
-
-/// Reads selected creature definitions with the requested source detail.
-///
-/// # Errors
-/// Returns the errors of `read_creatures`.
-pub fn read_creatures_with_provenance_mode(
-    archive: &Archive,
-    selection: LooseDefinitionSelection<'_>,
-    provenance_mode: ProvenanceMode,
-    cancel: Option<&CancelToken>,
-) -> Result<CreatureSnapshot, CatalogError> {
-    QUERY.read(archive, selection, provenance_mode, cancel)
+    QUERY.read(archive, selection, cancel)
 }
 
 /// Reads selected creatures with an already decoded DataForge Entry.

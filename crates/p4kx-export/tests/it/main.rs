@@ -279,6 +279,8 @@ mod manufacturer_v3_links;
 mod manufacturer_v3_origin;
 mod manufacturer_v3_schema;
 mod manufacturer_v3_states;
+#[path = "../support/catalog_marker_projection.rs"]
+mod marker_projection;
 mod mining_fixture;
 mod mission_canonical_health;
 mod mission_canonical_text;

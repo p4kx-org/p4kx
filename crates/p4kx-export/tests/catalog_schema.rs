@@ -28,6 +28,8 @@ mod legacy_v2_inventory_tests;
 mod legacy_v2_migration;
 #[path = "catalog_schema/marker_profile.rs"]
 mod marker_profile;
+#[path = "support/catalog_marker_projection.rs"]
+mod marker_projection;
 #[path = "catalog_schema/media_markers.rs"]
 mod media_markers;
 #[path = "catalog_schema/mission_values.rs"]

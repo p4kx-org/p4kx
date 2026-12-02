@@ -5,8 +5,7 @@ use std::time::UNIX_EPOCH;
 
 use p4kx_export::catalog_queries::terrain::{
     CatalogJsonNumber, Ecosystem, LooseArchivePathState, LooseDefinitionSelection as Selection,
-    ShadingClass, read_ecosystems, read_ecosystems_with_provenance_mode,
-    read_shading_classes_with_provenance_mode,
+    ShadingClass, read_ecosystems, read_shading_classes,
 };
 use p4kx_export::{CatalogOptions, build_catalog};
 use p4kx_extraction::Archive;
@@ -16,8 +15,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::{Route, TestResult};
-use crate::sdk_full_proof as full_proof;
-
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 #[path = "sdk_geology_routes.rs"]
 mod geology;
 
@@ -49,12 +47,8 @@ pub(super) fn read() -> TestResult<[Route; 4]> {
     let options = CatalogOptions::new(UNIX_EPOCH);
     let catalog: Value =
         serde_json::from_slice(build_catalog(&archive, options.with_full_provenance())?.json())?;
-    let ecosystem = read_ecosystems_with_provenance_mode(
-        &archive,
-        Selection::ArchivePath(ECO),
-        full_proof::MODE,
-        None,
-    )?;
+    let ecosystem = read_ecosystems(&archive, Selection::ArchivePath(ECO), None)?;
+    assert_marker_inventory(&ecosystem.source_inventory);
     assert!(
         ecosystem.is_selection_complete(),
         "the physical ecosystem owner was read"
@@ -63,12 +57,8 @@ pub(super) fn read() -> TestResult<[Route; 4]> {
         return Err("one scoped ecosystem".into());
     };
     verify_ecosystem(row)?;
-    let shading = read_shading_classes_with_provenance_mode(
-        &archive,
-        Selection::Guid(SHADE_GUID.parse()?),
-        full_proof::MODE,
-        None,
-    )?;
+    let shading = read_shading_classes(&archive, Selection::Guid(SHADE_GUID.parse()?), None)?;
+    assert_marker_inventory(&shading.source_inventory);
     let [row] = shading.rows.as_slice() else {
         return Err("one scoped shading class".into());
     };
@@ -94,11 +84,49 @@ fn parity<Row: JsonSchema + Serialize>(
     rows: &[Row],
 ) -> TestResult<Route> {
     assert_eq!(
-        catalog.pointer(path),
-        Some(&json!({"availability": availability, "rows": rows})),
-        "selected canonical terrain rows and original origins match the normal Catalog"
+        marker_table(catalog, path)?,
+        json!({"availability": availability, "rows": rows}),
+        "selected terrain values and markers match the normal Catalog"
     );
     Route::queried_rows(path, rows, None)
+}
+
+pub(super) fn marker_table(catalog: &Value, path: &str) -> TestResult<Value> {
+    let mut table = catalog
+        .pointer(path)
+        .ok_or("canonical terrain table")?
+        .clone();
+    let uses = catalog
+        .pointer("/provenance/uses")
+        .and_then(Value::as_array)
+        .ok_or("Full Catalog source uses")?;
+    verify_uses(&table, uses);
+    crate::marker_projection::project_full_value(&mut table)?;
+    Ok(table)
+}
+
+fn verify_uses(value: &Value, uses: &[Value]) {
+    match value {
+        Value::Object(fields) => {
+            if let Some(references) = fields.get("sourceUsesRefs").and_then(Value::as_array) {
+                assert!(
+                    references
+                        .iter()
+                        .all(|id| uses.iter().any(|entry| entry.get("id") == Some(id))),
+                    "the Full Catalog resolves each original terrain reference"
+                );
+            }
+            for field in fields.values() {
+                verify_uses(field, uses);
+            }
+        }
+        Value::Array(values) => {
+            for value in values {
+                verify_uses(value, uses);
+            }
+        }
+        _ => {}
+    }
 }
 
 fn verify_ecosystem(row: &Ecosystem) -> TestResult {

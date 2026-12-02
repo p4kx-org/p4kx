@@ -14,8 +14,8 @@ use p4kx_testkit::{ArchiveBuilder, DataForgeBuilder, TestEntry, TestStruct, test
 use serde_json::{Value, json};
 
 use super::TestResult;
-use super::marker_projection::project_full_value;
 use crate::health_origin_assertions as proof;
+use crate::marker_projection::project_full_value;
 
 const NAME: &str = "Data\\Scripts\\ShopInventories\\Inv_Duplicate.json";
 const ALIAS: &str = "data/scripts/shopinventories/inv_duplicate.JSON";

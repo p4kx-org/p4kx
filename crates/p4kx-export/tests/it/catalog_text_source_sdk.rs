@@ -14,9 +14,6 @@ use super::{TestResult, database, english};
 use crate::health_origin_assertions as proof;
 use crate::text_forms_fixture::{self, Origin};
 
-#[path = "../support/catalog_marker_projection.rs"]
-mod marker_projection;
-
 #[test]
 fn language_source_markers_match_the_full_catalog_for_empty_and_absent_locales() -> TestResult {
     let (_directory, archive) = fixture(Some(database()))?;
@@ -29,7 +26,7 @@ fn language_source_markers_match_the_full_catalog_for_empty_and_absent_locales()
     )?;
     proof::closure(&catalog)?;
     let mut expected = proof::at(&catalog, "/texts/languageSources")?.clone();
-    marker_projection::project_full_value(&mut expected)?;
+    crate::marker_projection::project_full_value(&mut expected)?;
     with_language_sources(
         &archive,
         CatalogLanguageSelection::AllAvailable,

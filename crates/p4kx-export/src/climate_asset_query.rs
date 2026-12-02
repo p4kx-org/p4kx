@@ -3,7 +3,7 @@
 
 //! Selective access to original loose climate-asset definitions.
 
-use p4kx_extraction::{Archive, CancelToken, DataForgeEntry, ProvenanceMode};
+use p4kx_extraction::{Archive, CancelToken, DataForgeEntry};
 
 use super::guid_linked_definition_read::GuidLinkedDefinitionRead;
 use super::loose_definitions::LooseDefinitionSnapshot;
@@ -37,7 +37,7 @@ use crate::{CatalogError, CatalogOptions, Kind};
 const QUERY: GuidLinkedDefinitionRead<PlanetClimateAsset> =
     GuidLinkedDefinitionRead::new(Kind::ClimateAssets, read);
 
-/// Selected original climate assets and the field evidence in their dependency scope.
+/// Selected original climate assets and their scoped marker and coverage results.
 pub type ClimateAssetSnapshot = LooseDefinitionSnapshot<PlanetClimateAsset>;
 
 /// Reads selected climate assets and the links declared by those owners.
@@ -50,25 +50,7 @@ pub fn read_climate_assets(
     selection: LooseDefinitionSelection<'_>,
     cancel: Option<&CancelToken>,
 ) -> Result<ClimateAssetSnapshot, CatalogError> {
-    read_climate_assets_with_provenance_mode(
-        archive,
-        selection,
-        ProvenanceMode::MarkersOnly,
-        cancel,
-    )
-}
-
-/// Reads selected climate assets with the requested source detail.
-///
-/// # Errors
-/// Returns the errors of `read_climate_assets`.
-pub fn read_climate_assets_with_provenance_mode(
-    archive: &Archive,
-    selection: LooseDefinitionSelection<'_>,
-    provenance_mode: ProvenanceMode,
-    cancel: Option<&CancelToken>,
-) -> Result<ClimateAssetSnapshot, CatalogError> {
-    QUERY.read(archive, selection, provenance_mode, cancel)
+    QUERY.read(archive, selection, cancel)
 }
 
 /// Reads selected climate assets with an already decoded DataForge Entry.

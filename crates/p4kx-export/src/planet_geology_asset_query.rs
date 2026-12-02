@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{Archive, CancelToken, DataForgeEntry, ProvenanceMode};
+use p4kx_extraction::{Archive, CancelToken, DataForgeEntry};
 
 use super::guid_linked_definition_read::GuidLinkedDefinitionRead;
 use super::{CatalogQuerySession, LooseDefinitionSnapshot, ParsedCatalogQueries};
@@ -18,7 +18,7 @@ use crate::{CatalogError, Kind};
 const QUERY: GuidLinkedDefinitionRead<PlanetGeologyAsset> =
     GuidLinkedDefinitionRead::new(Kind::GeologyAssets, planet_geology_asset::read_selected);
 
-/// Selected original geology assets and their physical source evidence.
+/// Selected original geology assets with their encryption markers and coverage.
 pub type GeologyAssetSnapshot = LooseDefinitionSnapshot<PlanetGeologyAsset>;
 
 /// Reads selected original geology assets and their Entity class Record headers.
@@ -33,25 +33,7 @@ pub fn read_geology_assets(
     selection: LooseDefinitionSelection<'_>,
     cancel: Option<&CancelToken>,
 ) -> Result<GeologyAssetSnapshot, CatalogError> {
-    read_geology_assets_with_provenance_mode(
-        archive,
-        selection,
-        ProvenanceMode::MarkersOnly,
-        cancel,
-    )
-}
-
-/// Reads selected planet geology assets with the requested source detail.
-///
-/// # Errors
-/// Returns the errors of `read_geology_assets`.
-pub fn read_geology_assets_with_provenance_mode(
-    archive: &Archive,
-    selection: LooseDefinitionSelection<'_>,
-    provenance_mode: ProvenanceMode,
-    cancel: Option<&CancelToken>,
-) -> Result<GeologyAssetSnapshot, CatalogError> {
-    QUERY.read(archive, selection, provenance_mode, cancel)
+    QUERY.read(archive, selection, cancel)
 }
 
 /// Reads selected geology assets with an already decoded DataForge Entry.

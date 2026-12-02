@@ -12,9 +12,9 @@ use p4kx_extraction::Archive;
 use p4kx_testkit::{ArchiveBuilder, TestEntry};
 use serde_json::Value;
 
-use super::marker_projection::project_full_value;
 use super::{CASES, PREFAB, REGISTRY, TestResult, key, prefab, registry};
 use crate::health_origin_assertions as health;
+use crate::marker_projection::project_full_value;
 
 const TABLE: &str = "/declarations/shopInventoryResolution";
 

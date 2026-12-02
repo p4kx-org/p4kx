@@ -28,9 +28,6 @@ use super::super::{
 };
 use super::{Route, TestResult, fixtures};
 
-#[path = "../support/catalog_marker_projection.rs"]
-mod marker_projection;
-
 pub(super) fn read_radar_configuration(archive: &Archive) -> TestResult<Route> {
     let snapshot = read_radar_audio(archive, RadarAudioSelection::All, None)?;
     Route::queried_rows(RADAR_AUDIO, &snapshot.rows, None)
@@ -199,7 +196,7 @@ pub(super) fn read_physical_shop() -> TestResult<Route> {
         "the physical Shop query returns an empty marker inventory"
     );
     let mut expected = expected.clone();
-    marker_projection::project_full_value(&mut expected)?;
+    crate::marker_projection::project_full_value(&mut expected)?;
     assert_eq!(
         serde_json::to_value(&row)?,
         expected,

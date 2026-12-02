@@ -15,8 +15,8 @@ use serde_json::{Value, json};
 
 use super::batch::physical_registry_nodes;
 use super::{LOCATIONS, PLANET, REGISTRY, ROOT, Route, TestResult, archive, shop};
-use crate::catalog_shop_inventory_resolution::marker_projection::project_full_value;
 use crate::health_origin_assertions as health;
+use crate::marker_projection::project_full_value;
 use crate::shops_fixture;
 use crate::starmap_fixture;
 

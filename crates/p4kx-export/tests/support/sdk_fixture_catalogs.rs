@@ -4,7 +4,9 @@
 use std::collections::BTreeSet;
 
 use p4kx_export::{CatalogOptions, CatalogSummary, build_catalog_from};
-use p4kx_extraction::{Archive, DataForgeEntry, InputScope, SourceInventory, SourceUseDescription};
+use p4kx_extraction::{
+    Archive, DataForgeEntry, InputScope, ProvenanceMode, SourceInventory, SourceUseDescription,
+};
 use serde_json::Value;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -135,6 +137,11 @@ impl FixtureCatalogs {
 }
 
 pub(crate) fn assert_marker_inventory(inventory: &SourceInventory) {
+    assert_eq!(
+        inventory.provenance_mode(),
+        ProvenanceMode::MarkersOnly,
+        "the query uses the public SDK evidence profile"
+    );
     assert_eq!(inventory.source_count(), 0, "marker sources");
     assert_eq!(inventory.use_count(), 0, "marker uses");
 }

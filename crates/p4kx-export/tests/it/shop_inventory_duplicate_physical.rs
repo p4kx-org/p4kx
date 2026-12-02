@@ -10,8 +10,8 @@ use p4kx_extraction::{Archive, SourceEncryption};
 use p4kx_testkit::{TestContainer, TestElement, TestEntry};
 use serde_json::{Value, json};
 
-use super::marker_projection::project_full_value;
 use super::{TestResult, original, resolution_row};
+use crate::marker_projection::project_full_value;
 
 #[path = "shop_inventory_all_physical.rs"]
 mod all;

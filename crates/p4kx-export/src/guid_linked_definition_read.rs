@@ -40,7 +40,6 @@ impl<Row> GuidLinkedDefinitionRead<Row> {
         &self,
         archive: &Archive,
         selection: Selection<'_>,
-        provenance_mode: ProvenanceMode,
         cancel: Option<&CancelToken>,
     ) -> Result<LooseDefinitionSnapshot<Row>, CatalogError> {
         loose_definitions::read_with_provenance_mode(
@@ -48,7 +47,7 @@ impl<Row> GuidLinkedDefinitionRead<Row> {
             selection,
             cancel,
             self.kind,
-            provenance_mode,
+            ProvenanceMode::MarkersOnly,
             |capture, ledger, options| {
                 let entry = OnceCell::new();
                 let records = LazyLooseRecords::new(archive, capture.source_uses(), cancel, &entry);
@@ -98,7 +97,7 @@ impl<Row> GuidLinkedDefinitionRead<Row> {
                 selection,
                 cancel,
                 self.kind,
-                entry.provenance_mode(),
+                ProvenanceMode::MarkersOnly,
                 |capture, ledger, options| {
                     let origins = CatalogOrigins::for_archive_records_with_uses(
                         archive,

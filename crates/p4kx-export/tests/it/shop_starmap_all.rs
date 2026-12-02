@@ -15,8 +15,8 @@ use p4kx_testkit::{ArchiveBuilder, TestEntry};
 use serde_json::{Value, json};
 
 use super::TestResult;
-use crate::catalog_shop_inventory_resolution::marker_projection::project_full_value;
 use crate::health_origin_assertions as health;
+use crate::marker_projection::project_full_value;
 use crate::shops_fixture::REGISTRY;
 
 #[test]

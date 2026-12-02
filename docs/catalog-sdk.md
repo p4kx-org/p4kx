@@ -318,7 +318,7 @@ archived source or the complete directory lookup and report only the Build and d
 by owner GUID, Archive path, physical Entry index or all owners. The typed rows
 include authored growth buckets, climate ranges, shading roles and original
 sub-asset slots. The matching loose resource and shading GUIDs use the same
-candidate evidence as the Catalog.
+candidate links, resolution states and encryption markers as the Catalog.
 
 The standalone query opens DataForge when a selected sub-asset declares a nonzero
 Record GUID. The SDK correlates the GUID with the original Record headers.
@@ -332,7 +332,7 @@ stay unopened.
 `catalog_queries::creatures::read_creatures` expose
 `/definitions/geologyAssets` and `/definitions/creatures` by GUID, Archive path,
 physical Entry index or all owners. Both share the canonical Catalog projection
-and return the original per-field evidence for the selected rows.
+and return the values, field states and encryption markers for the selected rows.
 
 Entity class references use original DataForge Record headers. The standalone
 queries open DataForge when a selected owner declares a valid nonzero Entity
@@ -362,7 +362,7 @@ private commit was 1,137,717,248 bytes and the largest working set was
 
 ### Comparison with the complete Catalog
 
-On both Builds, the Terrain verifier streamed the complete Normal Catalog
+On both Builds, the Full-profile Terrain verifier streamed the complete Normal Catalog
 and matched all seven definition tables, including availability, ordered
 rows, and the source uses and physical sources referenced by those rows.
 LIVE matched 3,669 uses from 132 physical sources. PTU matched 35,554 uses
@@ -374,6 +374,9 @@ The matching Normal Catalog producer revisions were
 `93d92ca20bef8a8c3731339214a3301124ade7ba` on PTU. The verifier used the
 same revision as the standalone reads and checked the Build and Archive
 stamps before and after each comparison.
+
+The current SDK emits marker-only rows. The comparison validates the Full Catalog
+field origins before comparing the selected values, states and markers.
 
 ## Weather configurations
 
@@ -419,15 +422,15 @@ supported languages with localization Entries available. `uses_translation_fallb
 returns false because a missing translation stays absent in its language. Individual SDK
 queries can request an explicit language subset.
 
-Use catalog_queries::localization::with_language_sources for the canonical
-texts.languageSources map. It reads and indexes the requested localization Entries directly
+Use `catalog_queries::localization::with_language_sources` for the canonical
+`texts.languageSources` map. It reads and indexes the requested localization Entries directly
 from the Archive and supplies each Entry's path, encoding, lossy-decoding flag, malformed-line
-count and immediate source evidence. AllAvailable returns the same supported-code map as the
-complete Catalog. Selected returns only the requested codes. The map distinguishes a requested
+count and encryption markers. `AllAvailable` returns the same supported-code map as the
+complete Catalog. `Selected` returns only the requested codes. The map distinguishes a requested
 language absent from the Archive from a language outside the request.
 
-The callback receives the Build, notes and the result's own SourceInventory. The query opens
-no DataForge Entry and creates no Catalog output. A failed requested read returns an error.
+The callback receives the Build and notes with an empty source inventory. The query reads the
+Archive directory and localization Entries. A failed requested read returns an error.
 Publish caller-owned state after the outer query returns successfully.
 
 Verify the original localization Entry metadata on an installed Archive with

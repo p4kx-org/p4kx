@@ -25,8 +25,6 @@ mod empty_source;
 mod jsonn;
 #[path = "shop_inventory_key_failures.rs"]
 mod key_failures;
-#[path = "../support/catalog_marker_projection.rs"]
-pub(crate) mod marker_projection;
 #[path = "shop_inventory_rejected_path.rs"]
 mod rejected_path;
 #[path = "shop_inventory_resolution_sdk.rs"]
