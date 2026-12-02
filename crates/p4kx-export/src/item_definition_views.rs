@@ -114,6 +114,12 @@ impl<'source> ItemLocalization<'source> {
         &self.description_input
     }
 
+    /// Borrows the independently authored attachment short name.
+    #[must_use]
+    pub const fn short_name(&self) -> &SourcedValue<PublicNameRef> {
+        &self.short_name
+    }
+
     /// Borrows the original public-name reference.
     #[must_use]
     pub const fn name(&self) -> &SourcedValue<PublicNameRef> {

@@ -26532,11 +26532,15 @@
         },
         "name": {
           "$ref": "#/$defs/SourcedValueOfPublicNameRef"
+        },
+        "shortName": {
+          "$ref": "#/$defs/SourcedValueOfPublicNameRef"
         }
       },
       "required": [
         "description",
-        "name"
+        "name",
+        "shortName"
       ],
       "type": "object"
     },

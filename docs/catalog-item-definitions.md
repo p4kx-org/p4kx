@@ -15,7 +15,7 @@ a component could not be decoded.
 
 | Kind | Original source | Data and joins |
 | --- | --- | --- |
-| `attachment` | `SAttachableComponentParams.AttachDef` | Immediately sourced `itemType`, `itemSubtype`, exact numeric `size` and `grade`, unsplit `tags` and `requiredTags`, original `manufacturer`, and `localization`. Name refers to `texts.publicNames` and Description to `texts.gameTexts`. String and Enum labels retain their original value. Valid foreign AttachDef structures retain these source facts without entering the separate SItemDefinition constraint family. Join admitted constraints by physical owner Record and the same component ordinal for restriction and alignment meaning. |
+| `attachment` | `SAttachableComponentParams.AttachDef` | Immediately sourced `itemType`, `itemSubtype`, exact numeric `size` and `grade`, unsplit `tags` and `requiredTags`, original `manufacturer`, and `localization`. Name and ShortName refer to `texts.publicNames` and Description to `texts.gameTexts`. String and Enum labels retain their original value. Valid foreign AttachDef structures retain these source facts without entering the separate SItemDefinition constraint family. Join admitted constraints by physical owner Record and the same component ordinal for restriction and alignment meaning. |
 | `physics` | `SEntityPhysicsControllerParams.PhysType` | Exact stored `Mass` in kilograms as a Single with IEEE bits. Repeated controllers retain separate slots. |
 | `purchasable` | `SCItemPurchasableParams` | Original `displayName` refers to `texts.publicNames` and `displayType` to `texts.gameTexts`. |
 
@@ -35,7 +35,14 @@ GUID and Record path can both repeat. Follow `items[].selection.attachmentCompon
 
 Attachment payload paths are `value.value.itemType`, `itemSubtype`, `size`, `grade`, `manufacturer`,
 `tags`, `requiredTags` and `localization`; every named field retains its own immediate source
-carrier or typed original branch. `localization.value.name` and `description` are text references.
+carrier or typed original branch. `localization.value.name`, `shortName` and `description` are text references.
+The canonical and reduced v3 exports put `shortName` next to `name` on each attachment.
+In the reduced catalogue, join by physical Record index and inspect the ordered
+`kind: "attachment"` components in `definitions.items.rows[].components.value`.
+The SDK exposes the same cell through `ItemLocalization::short_name()`.
+Resolve a present short name through `texts.publicNames` using the same join as the full name.
+A missing field, empty Locale or recognized no-text key such as `@LOC_EMPTY` has state `absent` for the short name. Each populated field keeps its own key
+and translations, including when a language has no translation.
 Physics `value.value.mass` preserves exact Single bits. Purchasable `value.displayName` and
 `displayType` remain independent authored references. Tags are the stored label, including
 whitespace, case and repeated words; split whitespace only when a consumer needs tokens.

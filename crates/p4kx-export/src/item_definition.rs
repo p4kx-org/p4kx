@@ -93,6 +93,7 @@ pub struct ItemAttachmentPresentation<'source> {
 #[schemars(transform = every_field_required)]
 pub struct ItemLocalization<'source> {
     name: SourcedValue<PublicNameRef>,
+    short_name: SourcedValue<PublicNameRef>,
     #[schemars(extend("x-gameText" = true))]
     description: SourcedValue<GameTextRef>,
     #[serde(skip)]

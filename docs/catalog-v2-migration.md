@@ -145,7 +145,7 @@ Re-export original inputs to obtain physical indices and immediate origins.
 | `manufacturerGuid` | The selected Attachment's original `manufacturer` retains Reference GUID/target state or authored storage. Do not replace an authored pointer or unresolved Reference with an invented GUID. |
 | `tags` | The selected Attachment's sourced raw `tags` preserves whitespace, repeats and case; consumers may split whitespace. Original requiredTags is available independently. |
 | `mass` | Follow `selection.physicsComponentOrdinal.value` to the physics component's exact `value.value.mass`. |
-| Name, description and purchase display type | Follow the selected Attachment Localization or Purchasable source fields to the existing canonical text registries. Source text and display text remain separate. |
+| Name, short name, description and purchase display type | Follow the selected Attachment Localization or Purchasable source fields to the existing canonical text registries. The attachment supplies a separate `localization.value.shortName` reference to `texts.publicNames`. Source text and display text remain separate. |
 | `itemClass` | Sourced English ClassLine result; the original Description selector and actual English lookup/display evidence contribute even when requested output locales differ. |
 | `playability` | Sourced result from actual key-only rule inputs and Record path; unrelated localized text does not contribute. |
 | `variantOf` | Existing nominal GUID/null is unchanged in this bounded slice. Immediate source-backed physical target/status and unfiltered candidate evidence remain the explicit ADR-0410 variant scope. |

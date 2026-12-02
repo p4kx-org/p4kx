@@ -93,6 +93,7 @@ fn visit_manufacturer(row: &AuthoredManufacturer<'_>, wire: Wire<'_>) -> TestRes
 
 fn visit_localization(row: &ItemLocalization<'_>, wire: Wire<'_>) -> TestResult {
     wire.field("name")?.leaf(row.name())?;
+    wire.field("shortName")?.leaf(row.short_name())?;
     wire.field("description")?.leaf(row.description())
 }
 
