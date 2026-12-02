@@ -45,6 +45,9 @@ impl VariantDecision {
         expanded: SourcedValue<VariantTarget>,
         set: &Arc<VariantSourceUseSet>,
     ) -> Self {
+        if expanded.origin().provenance_mode() == ProvenanceMode::MarkersOnly {
+            return Self::local(expanded);
+        }
         let basis = set.source_uses_refs();
         let local = expanded
             .origin()

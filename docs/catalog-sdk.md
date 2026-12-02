@@ -1863,17 +1863,23 @@ state. The attachment name determines playability when the original decision rea
 The definition query reports coverage for the full Item definition. Use `equipment::with_items`
 or `with_items_from` for the canonical Item row and its original variant decision. The session
 and parsed-view methods provide the same selection and result shape. Read `coverage()` for
-owner-level gaps and use `provenance()` for the query's inventory and shared variant use sets.
+owner-level gaps. Item fields preserve their values, states and encryption markers.
 Use `visit_items` or `visit_items_from` to consume each selected canonical row in GUID and
 physical Record index order. Each callback receives the original index and a borrowed Item.
 The visit surveys the relevant variant cohorts once, including candidate bases outside the
-selection. It releases each projected Item after the callback. In Full mode the terminal
-`ItemVisitSummary.provenance` resolves field references and shared variant sets for the entire
-selection. Both Item query forms leave `defaultMountEditability` unreadable when the archive
+selection, and releases each projected Item after its callback. The public Item result contains
+zero physical source or use rows and zero shared evidence groups. A Catalog produced with
+full provenance includes the resolvable source coordinates. Both Item query forms leave
+`defaultMountEditability` unreadable when the archive
 contains eligible vehicles or a vehicle header cannot be classified. When original headers
 prove the fleet is empty, the field contains zero counts. Catalog production can populate
 this field from a surveyed vehicle scope. Check terminal coverage before committing staged
-rows. Marker mode is the default.
+rows.
+
+The full Item visit on LIVE 13220821 matched 23,685 original rows at 1,091,489,792 bytes of
+private memory. PTU 13329268 matched 24,513 at 1,115,262,976 bytes. Both Windows workers
+used zero scratch bytes. The captured rows predate `defaultMountEditability`, so its unreadable
+state for the unsurveyed fleet was checked separately on every row.
 See [ADR-0410](adr/0410-equipment-sdk-shares-original-family-readers-and-canonical-variant-choices.md).
 
 An unclassifiable original component slot or unreadable possible occupancy definition keeps the

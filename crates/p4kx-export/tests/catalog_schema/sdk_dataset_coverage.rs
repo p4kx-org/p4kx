@@ -39,7 +39,6 @@ const ITEM_RECOVERY_ECONOMY: &str = "/configurations/itemRecoveryEconomy";
 const ITEM_RECOVERY_OVERRIDES: &str = "/configurations/itemRecoveryOverrides";
 const ITEM_RECOVERY_POLICY: &str = "/configurations/itemRecoveryPolicy";
 const INVENTORY_CONTAINERS: &str = "/definitions/inventoryContainers";
-const PROVENANCE: &str = "/provenance";
 const PAINTS: &str = "/paints";
 const INVENTORY_CONFIGURATIONS: &str = "/configurations/inventoryConfigurations";
 const FACILITIES: &str = "/configurations/facilities";

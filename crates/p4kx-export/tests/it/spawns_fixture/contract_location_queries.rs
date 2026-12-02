@@ -7,11 +7,9 @@ use std::time::UNIX_EPOCH;
 use p4kx_export::catalog_queries::contract_locations::{
     ContractLocationSelection, ContractLocationSnapshot,
 };
-use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogQuerySession, LocationQuery, ProvenanceMode,
-};
+use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession, LocationQuery};
 use p4kx_export::{CatalogOptions, build_catalog};
-use p4kx_extraction::{Archive, CancelToken, Guid, InputScope, SourceLocation};
+use p4kx_extraction::{Archive, CancelToken, Guid};
 use p4kx_testkit::{ArchiveBuilder, DataForgeBuilder, TestEntry, TestRecord};
 use serde_json::Value;
 
@@ -37,8 +35,7 @@ fn contract_location_queries_use_physical_owner_content_and_original_markers() -
     let (_folder, archive) = open(&forge)?;
     let session =
         CatalogQuerySession::open(&archive, CatalogLanguageSelection::AllAvailable, None)?;
-    let full = session.with_provenance_mode(ProvenanceMode::Full);
-    let parsed = full.parsed(None)?;
+    let parsed = session.parsed(None)?;
 
     let key = parsed.with_contract_location_queries(
         ContractLocationSelection::owner(first),
@@ -46,7 +43,7 @@ fn contract_location_queries_use_physical_owner_content_and_original_markers() -
         |result| -> TestResult<_> {
             assert_eq!(result.rows.len(), 2);
             assert_eq!(result.occurrences.len(), 2);
-            check_full_source(&result, first);
+            check_markers(&result);
             Ok(result.rows[0].guid.get())
         },
     )??;
@@ -86,16 +83,18 @@ fn contract_location_queries_use_physical_owner_content_and_original_markers() -
     Ok(())
 }
 
-fn check_full_source(result: &ContractLocationSnapshot<'_>, owner: u32) {
+fn check_markers(result: &ContractLocationSnapshot<'_>) {
     assert!(result.failures.is_empty(), "{:?}", result.failures);
+    assert_eq!(result.source_inventory.source_count(), 0, "marker sources");
+    assert_eq!(result.source_inventory.use_count(), 0, "marker uses");
     for row in &result.occurrences {
         let origin = row.query_guid.origin();
-        assert_eq!(origin.contains_encrypted_source(), Some(true));
-        assert!(result.source_inventory.iter_uses().any(|used| {
-            origin.source_uses_refs().contains(used.id()) && used.scope() == InputScope::Payload
-                && matches!(used.location(), SourceLocation::Subresource { namespace, indices, .. }
-                    if namespace == "dataforgeValue" && indices.as_slice() == [u64::from(owner),row.value_ordinal])
-        }));
+        assert_eq!(
+            origin.contains_encrypted_source(),
+            Some(true),
+            "encrypted input"
+        );
+        assert!(origin.source_uses_refs().is_empty(), "marker occurrence");
     }
 }
 
@@ -169,14 +168,13 @@ fn contract_location_queries_match_the_canonical_content_for_original_owner_fami
         template_query::template(TEMPLATE, "Fixture", 3),
         broker,
     ] {
-        with_direct_parity(record, ProvenanceMode::MarkersOnly, |_| Ok(()))?;
+        with_direct_parity(record, |_| Ok(()))?;
     }
     Ok(())
 }
 
 pub(crate) fn with_direct_parity<T>(
     record: TestRecord,
-    mode: ProvenanceMode,
     inspect: impl FnOnce(&[LocationQuery]) -> TestResult<T>,
 ) -> TestResult<T> {
     let tags = tag_records();
@@ -200,8 +198,7 @@ pub(crate) fn with_direct_parity<T>(
     let document: Value = serde_json::from_slice(producer.json())?;
     let canonical = document.pointer(LOCATIONS).ok_or("canonical locations")?;
     let session =
-        CatalogQuerySession::open(&archive, CatalogLanguageSelection::AllAvailable, None)?
-            .with_provenance_mode(mode);
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::AllAvailable, None)?;
     session.with_contract_location_queries(
         ContractLocationSelection::owner(physical),
         None,
@@ -216,15 +213,7 @@ pub(crate) fn with_direct_parity<T>(
                 *canonical,
                 "selected owner rows equal the producer"
             );
-            if mode == ProvenanceMode::Full {
-                check_full_source(&result, physical);
-            } else {
-                assert!(result.occurrences.iter().all(|row| {
-                    let origin = row.query_guid.origin();
-                    origin.contains_encrypted_source() == Some(true)
-                        && origin.source_uses_refs().is_empty()
-                }));
-            }
+            check_markers(&result);
             inspect(&result.rows)
         },
     )?

@@ -24,9 +24,9 @@ and other mission owners are outside the read scope.
 
 Each occurrence retains its original value ordinal and sourced content GUID.
 The snapshot identifies the Build, physical Record and original owner GUID. Cache physical indices with their Build. A duplicate
-owner GUID can have different declarations at another physical index. The
-`Full` profile retains the original inputs for the content calculation.
-The default profile preserves their encryption and completeness markers.
+owner GUID can have different declarations at another physical index. The public query
+reports the effective encryption and completeness of the content calculation. Its source
+inventory is empty. The Catalog producer can retain detailed original inputs.
 
 Inspect `coverage`, `failures` and `owner_guid` before using an empty result as
 evidence of absence. A positive occurrence establishes the selected owner's
