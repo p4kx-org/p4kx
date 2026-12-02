@@ -10,7 +10,8 @@ use serde_json::{Value, json};
 
 use crate::health_origin_assertions as check;
 use crate::health_origin_fixture::{Fixture, Input, TestResult};
-use crate::sdk_full_proof as full_proof;
+use crate::marker_projection::project_full_value;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 const PATH: &str = "Data/synthetic/names.xml";
 const XML: &str = r#"<Loadout><Items><Item portName="shared"/></Items></Loadout>"#;
@@ -28,36 +29,30 @@ fn actual_name_cells_keep_mixed_physical_origins_and_sdk_parity() -> TestResult 
 fn compare_fixture(input: Input, encrypted_xml: bool) -> TestResult {
     let fixture = fixture(input, XML, encrypted_xml)?;
     let (_, catalog) = fixture.diagnostic()?;
-    let snapshot = full_proof::from_entry(
+    let snapshot = read_loadouts_from(
         &fixture.archive,
         &fixture.entry,
-        full_proof::NO_LANGUAGES,
+        CatalogRecordSelection::All,
         None,
-    )?
-    .read_loadouts(CatalogRecordSelection::All, None)?;
+    )?;
+    assert_marker_inventory(&snapshot.source_inventory);
     let serialized = serde_json::to_value(&snapshot.rows)?;
-    assert_eq!(
-        Some(&serialized),
-        catalog.get("loadouts"),
-        "one canonical interpretation"
-    );
-    let scoped = json!({"loadouts": serialized, "provenance": snapshot.source_inventory});
+    let mut expected = check::at(&catalog, "/loadouts")?.clone();
+    project_full_value(&mut expected)?;
+    assert_eq!(serialized, expected, "one canonical interpretation");
     let [dcb, first_xml, reused_xml] = snapshot.rows.as_slice() else {
         return Err("three physical synthetic owners".into());
     };
     let [first, second] = dcb.ports() else {
         return Err("two original equal-name DCB slots".into());
     };
-    check_typed_name(first.name(), input.marker());
-    assert_ne!(
-        first.name().origin().source_uses_refs(),
-        second.name().origin().source_uses_refs(),
-        "equal names from distinct physical slots remain distinct"
-    );
-    let [dcb_wire, first_wire, reused_wire] = check::rows(&scoped, "/loadouts")? else {
+    for port in [first, second] {
+        check_typed_name(port.name(), input.marker());
+    }
+    let [dcb_wire, first_wire, reused_wire] = check::rows(&catalog, "/loadouts")? else {
         return Err("three serialized synthetic owners".into());
     };
-    check_dcb(&scoped, dcb_wire, input.marker())?;
+    check_dcb(&catalog, dcb_wire, input.marker())?;
     for (wire, owner) in [(first_wire, first_xml), (reused_wire, reused_xml)] {
         let [port] = owner.ports() else {
             return Err("one actually read or cached XML slot".into());
@@ -67,7 +62,7 @@ fn compare_fixture(input: Input, encrypted_xml: bool) -> TestResult {
             Some("shared"),
             "exact XML spelling"
         );
-        check_xml(&scoped, wire, encrypted_xml)?;
+        check_xml(&catalog, wire, encrypted_xml)?;
     }
     let ([first_name], [reused_name]) = (first_xml.ports(), reused_xml.ports()) else {
         return Err("one original name in each reused occurrence".into());
@@ -75,9 +70,14 @@ fn compare_fixture(input: Input, encrypted_xml: bool) -> TestResult {
     assert_eq!(
         first_name.name(),
         reused_name.name(),
-        "reuse retains the original physical XML name instead of minting another source"
+        "reuse retains the original XML name and marker"
     );
-    check::closure(&scoped)?;
+    assert_eq!(
+        check::at(first_wire, "/ports/0/name/sourceUsesRefs")?,
+        check::at(reused_wire, "/ports/0/name/sourceUsesRefs")?,
+        "reuse retains the original XML source"
+    );
+    check::closure(&catalog)?;
     Ok(())
 }
 
@@ -215,15 +215,15 @@ fn fixture(input: Input, xml: &str, encrypted: bool) -> TestResult<Fixture> {
 }
 
 fn check_dcb(document: &Value, owner: &Value, marker: Option<bool>) -> TestResult {
-    let ports = owner["ports"]
-        .as_array()
-        .ok_or("original DCB port occurrences")?;
-    assert_eq!(
-        ports.len(),
-        2,
-        "both equal-name physical declarations survive"
+    let [first, second] = check::rows(owner, "/ports")? else {
+        return Err("both equal-name physical declarations survive".into());
+    };
+    assert_ne!(
+        check::at(first, "/name/sourceUsesRefs")?,
+        check::at(second, "/name/sourceUsesRefs")?,
+        "equal names from distinct physical slots remain distinct"
     );
-    for port in ports {
+    for port in [first, second] {
         let cell = check::present(port, "name", &json!("shared"), marker)?;
         let uses = check::uses(document, cell)?;
         assert!(
