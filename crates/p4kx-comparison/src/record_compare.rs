@@ -4,13 +4,14 @@
 use std::cmp::Ordering;
 use std::sync::atomic::{AtomicUsize, Ordering as AtomicOrdering};
 
-use p4kx_dataforge::{PositionedRecord, RecordTree, TreeBuilder};
+use p4kx_dataforge::{PositionedRecord, RecordJsonRecordField, RecordTree, TreeBuilder};
 use rayon::prelude::*;
 
 use crate::compare::check_cancel;
 use crate::comparison::RecordSources;
 use crate::field_diff::diff_fields;
 use crate::path_key::cmp_normalised;
+use crate::record_change::RecordReadSite;
 use crate::{
     CompareOptions, ComparisonError, ComparisonProgress, DataForge, DataForgeError, DataForges,
     Record, RecordChange, RecordChangeKind, RecordError, RecordKey, RecordSide, RecordState,
@@ -26,6 +27,13 @@ enum Joined<'a> {
     Both(Record<'a>, Record<'a>),
 }
 
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct RecordSurvey {
+    pub(crate) counts: [usize; 2],
+    pub(crate) pairs: usize,
+    pub(crate) versions: [u32; 2],
+}
+
 /// Joins the Records of both DataForges by GUID and returns the added, removed, moved and
 /// changed ones, ordered by record path ignoring case and separator kind, then by GUID.
 pub(crate) fn compare_records<'a>(
@@ -33,9 +41,10 @@ pub(crate) fn compare_records<'a>(
     options: &CompareOptions<'_>,
     progress_so_far: ComparisonProgress,
     record_sources: &RecordSources,
-) -> Result<Vec<RecordChange<'a>>, ComparisonError> {
+) -> Result<(Vec<RecordChange<'a>>, RecordSurvey), ComparisonError> {
     let (old, new) = rayon::join(|| by_guid(forges.old), || by_guid(forges.new));
     check_cancel(options)?;
+    let counts = [old.len(), new.len()];
     let joined = join(&old, &new);
     drop((old, new));
     let total = joined
@@ -74,7 +83,12 @@ pub(crate) fn compare_records<'a>(
             .then_with(|| a.guid().cmp(&b.guid()))
     });
     report(total);
-    Ok(changes)
+    let survey = RecordSurvey {
+        counts,
+        pairs: total,
+        versions: [forges.old.version(), forges.new.version()],
+    };
+    Ok((changes, survey))
 }
 
 /// Compares the Records at the positions of `key` again, as [`compare_records`] does; `None`
@@ -151,8 +165,8 @@ fn diff<'a>(
         Joined::Both(old, new) => (Some(old), Some(new)),
     };
     let mut errors = Vec::new();
-    let old_path = old.and_then(|record| read(record.record_path(), RecordSide::Old, &mut errors));
-    let new_path = new.and_then(|record| read(record.record_path(), RecordSide::New, &mut errors));
+    let old_path = old.and_then(|record| read_record_path(record, RecordSide::Old, &mut errors));
+    let new_path = new.and_then(|record| read_record_path(record, RecordSide::New, &mut errors));
     let mut paths = old_path.into_iter().chain(new_path).peekable();
     if let Some(filter) = options.filter
         && paths.peek().is_some()
@@ -162,10 +176,10 @@ fn diff<'a>(
     }
     let old_state = old
         .zip(old_path)
-        .and_then(|(record, path)| read(state(record, path), RecordSide::Old, &mut errors));
+        .and_then(|(record, path)| state(record, path, RecordSide::Old, &mut errors));
     let new_state = new
         .zip(new_path)
-        .and_then(|(record, path)| read(state(record, path), RecordSide::New, &mut errors));
+        .and_then(|(record, path)| state(record, path, RecordSide::New, &mut errors));
     let mut change = RecordChange {
         key: RecordKey::new(
             old.map(|record| record.index()),
@@ -203,11 +217,13 @@ fn body_fields<'source>(
     let old = read(
         ReadTree::build(old, sources.old.is_some()),
         RecordSide::Old,
+        RecordReadSite::Body,
         errors,
     );
     let new = read(
         ReadTree::build(new, sources.new.is_some()),
         RecordSide::New,
+        RecordReadSite::Body,
         errors,
     );
     let (old, new) = old.zip(new)?;
@@ -250,15 +266,55 @@ impl<'source> ReadTree<'source> {
     }
 }
 
-fn state<'a>(record: Record<'a>, record_path: &'a str) -> Result<RecordState<'a>, DataForgeError> {
-    let name = record.name()?;
-    let tag = record.tag()?.filter(|tag| !tag.is_empty());
-    let structure = record.struct_type()?;
-    Ok(RecordState {
+fn read_record_path<'a>(
+    record: Record<'a>,
+    side: RecordSide,
+    errors: &mut Vec<RecordError>,
+) -> Option<&'a str> {
+    read(
+        record.record_path(),
+        side,
+        RecordReadSite::Header(RecordJsonRecordField::FileName),
+        errors,
+    )
+}
+
+fn state<'a>(
+    record: Record<'a>,
+    record_path: &'a str,
+    side: RecordSide,
+    errors: &mut Vec<RecordError>,
+) -> Option<RecordState<'a>> {
+    let name = read(
+        record.name(),
+        side,
+        RecordReadSite::Header(RecordJsonRecordField::Name),
+        errors,
+    )?;
+    let tag = read(
+        record.tag(),
+        side,
+        RecordReadSite::Header(RecordJsonRecordField::Tag),
+        errors,
+    )?
+    .filter(|tag| !tag.is_empty());
+    let structure = read(
+        record.struct_type(),
+        side,
+        RecordReadSite::Header(RecordJsonRecordField::Struct),
+        errors,
+    )?;
+    let type_name = read(
+        structure.name(),
+        side,
+        RecordReadSite::StructName(structure.index()),
+        errors,
+    )?;
+    Some(RecordState {
         record_path,
         name,
         tag,
-        type_name: structure.name()?,
+        type_name,
         structure: structure.index(),
     })
 }
@@ -267,10 +323,17 @@ fn state<'a>(record: Record<'a>, record_path: &'a str) -> Result<RecordState<'a>
 fn read<T>(
     result: Result<T, DataForgeError>,
     side: RecordSide,
+    read_location: RecordReadSite,
     errors: &mut Vec<RecordError>,
 ) -> Option<T> {
     result
-        .map_err(|error| errors.push(RecordError { side, error }))
+        .map_err(|error| {
+            errors.push(RecordError {
+                side,
+                error,
+                site: read_location,
+            });
+        })
         .ok()
 }
 

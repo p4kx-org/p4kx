@@ -12,6 +12,9 @@ use p4kx_comparison::{
 use p4kx_testkit::{ArchiveBuilder, DataForgeBuilder, TestEntry, TestRecord, TestStruct, TestType};
 use serde_json::{Value, json};
 
+#[path = "record_decision_origins.rs"]
+mod decisions;
+
 type TestResult = Result<(), Box<dyn Error>>;
 
 const SHARED: u128 = 0x6000_0000_0000_4000_8000_0000_0000_0001;
@@ -43,9 +46,17 @@ fn database(old: bool) -> DataForgeBuilder {
 }
 
 fn write(path: &Path, old: bool) -> Result<Archive, Box<dyn Error>> {
-    let entry = TestEntry::deflated("Data\\Game2.dcb", database(old).build());
+    write_forge(path, &database(old), old)
+}
+
+fn write_forge(
+    path: &Path,
+    database: &DataForgeBuilder,
+    encrypted: bool,
+) -> Result<Archive, Box<dyn Error>> {
+    let entry = TestEntry::deflated("Data\\Game2.dcb", database.build());
     ArchiveBuilder::new()
-        .entry(if old { entry.encrypted() } else { entry })
+        .entry(if encrypted { entry.encrypted() } else { entry })
         .write_to(path)?;
     Ok(Archive::open_with_key(
         path,
@@ -113,7 +124,7 @@ fn record_headers_use_exact_old_new_payloads_and_duplicate_positions() -> TestRe
         origin(&json, unreadable, "fields/0/old").is_none(),
         "failed tree emitted no body"
     );
-    Ok(())
+    decisions::assert_record_decisions(&json, moved, removed, unreadable)
 }
 
 #[test]
@@ -207,6 +218,10 @@ fn sites<'a>(
         Some(&json!(true)),
         "header data complete for {field}"
     );
+    resolve_sites(report, origin)
+}
+
+fn resolve_sites<'a>(report: &'a Value, origin: &Value) -> Result<Vec<&'a Value>, &'static str> {
     let evidence = report
         .pointer("/records/provenance/uses")
         .and_then(Value::as_array)

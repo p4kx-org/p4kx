@@ -276,7 +276,7 @@ impl OwnedComparison {
             old: &old,
             new: &new,
         };
-        let changes = compare_records(
+        let (changes, _) = compare_records(
             forges,
             &options,
             ComparisonProgress::default(),
@@ -338,6 +338,7 @@ impl OwnedComparison {
             entry_collisions: Cow::Borrowed(&self.joined.collisions),
             records: Vec::new(),
             record_sources: RecordSources::default(),
+            record_survey: None,
         }
     }
 }

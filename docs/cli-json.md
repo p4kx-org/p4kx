@@ -3328,7 +3328,7 @@ code is 1 for differences or incomparable Entry pairs and 0 when neither occurs.
 | `entries.fieldOrigins`, `entries.provenance` | objects | Immediate origins for the emitted Entry path, change decision, pairing ambiguity and each physical old or new side's size and checksum, with a shared source and use inventory. Paths are JSON Pointers from the report root. Historical v1 reports may omit these members. |
 | `entries.changes` | array | One object per Entry: `path` (as the new side stores it, the old side for a removed Entry), `change` (`added`, `removed` or `changed`), and `old` and `new` with `size` and the checksum for the sides that have it: `crc32c` for an Archive Entry, `crc32` for an Entry of a plain ZIP archive (a SHA-256 would be `sha256` as 64 hex digits; no Entry states one) |
 | `entries.incomparable` | array | Optional matched equal-size pairs whose declared checksum algorithms differ. Each row has `path`, required `old` and `new` directory operands, `reason: checksum_algorithms_differ` and, when applicable, `pairing_ambiguous: true`. |
-| `records.fieldOrigins`, `records.provenance` | objects | Immediate origins for the reported Record GUID and present old/new header members. Paths are JSON Pointers from the report root. Historical v1 reports may omit these members. |
+| `records.fieldOrigins`, `records.provenance` | objects | Immediate origins for Record GUIDs, present old/new fields, change decisions, read diagnostics and counts. Paths are JSON Pointers from the report root. Historical v1 reports may omit these members. |
 | `records.counts` | object | `added`, `removed`, `moved`, `changed` and `unreadable` Record counts |
 | `records.changes` | array | One object per Record: `guid`, `change` (`added`, `removed`, `moved`, `changed` or `unreadable`), `old` and `new` with `record_path`, `name`, `tag` (version 8 only, absent without one) and `type` for the sides that have it and can be read, `fields`, and `errors` for an unreadable Record |
 | `records.changes[].fields` | array | One object per changed field or array element, nested ones included: `path` (its location, e.g. `hull.plates[1].armor`), and `old` and `new` values for the sides that have it; empty for an added, removed or unreadable Record |
@@ -3386,6 +3386,19 @@ Records are joined by GUID. A Record is `moved` when its record path differs, ig
 separator kind; its changed fields are listed as well. It is `changed` when its name, its type
 or a field differs. It is `unreadable` when its record path, name, type or fields cannot be read
 on a side; it is then not compared, and the Comparison goes on with the other Records.
+
+A one-sided decision retains the original header operands and complete GUID scans that prove
+unmatched physical occurrences, including duplicate GUIDs. A paired decision retains the known
+original operands and marks the contributor set incomplete where complete body-read evidence is
+unavailable. The diagnostic fields retain the actual failed side's known selectors. The failed
+attempt remains separate from the contributing facts and unavailable cause coordinates leave
+the origin incomplete.
+
+Nonzero counts combine the change decisions of the reported Records. For added and
+removed counts, the GUID survey can establish whether all unmatched physical Records
+are represented. A complete GUID join or an empty side can also prove certain zero
+counts. Other zeros carry incomplete origin when the required comparison or filter
+evidence is unavailable.
 
 The fields are compared down the whole Record tree. `path` is the location of the value in the
 same notation as `at` in [Record XML](record-xml.md#child-elements): the field names from the

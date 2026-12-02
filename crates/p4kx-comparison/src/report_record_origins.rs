@@ -3,7 +3,8 @@
 
 use p4kx_extraction::{
     DataForgeOrigin, FieldOrigins, InputScope, RecordJsonLocation, RecordJsonRecordField,
-    RecordJsonSource, SourceEvidenceError, SourceInput, SourceScope, SourceUse, SourceUses,
+    RecordJsonSource, SourceEvidenceError, SourceInput, SourceScope, SourceUse, SourceUseRole,
+    SourceUses,
 };
 
 use crate::report_origins::{ReportOriginFields, ReportOriginsError, put};
@@ -11,6 +12,9 @@ use crate::report_record_body::BodyOrigins;
 use crate::{Comparison, RecordState};
 
 use super::RecordChangeReport;
+
+#[path = "report_record_decisions.rs"]
+mod decisions;
 
 pub(super) fn capture(
     comparison: &Comparison<'_>,
@@ -23,6 +27,8 @@ pub(super) fn capture(
     ];
     let [old_scope, new_scope] = scopes.each_ref().map(Option::as_ref);
     let mut fields = FieldOrigins::new();
+    let mut decisions =
+        decisions::Decisions::new(&uses, [old_scope, new_scope], comparison.record_survey)?;
     let body = BodyOrigins {
         uses: &uses,
         old: old_scope,
@@ -53,6 +59,7 @@ pub(super) fn capture(
         if let Some((header, state)) = new.zip(change.new_record()) {
             header.write(&uses, &mut fields, &format!("{path}/new"), state)?;
         }
+        decisions.write(&mut fields, &path, [old, new], change, &body)?;
         for (index, (field, reported)) in change.fields().iter().zip(&row.fields).enumerate() {
             body.write(
                 &mut fields,
@@ -62,6 +69,7 @@ pub(super) fn capture(
             )?;
         }
     }
+    decisions.write_counts(&mut fields)?;
     ReportOriginFields::finish(fields, &uses)
 }
 
@@ -95,11 +103,19 @@ impl Header<'_> {
         self,
         observation: RecordJsonSource<'_>,
     ) -> Result<Option<SourceUse>, SourceEvidenceError> {
+        self.use_role(observation, None)
+    }
+
+    fn use_role(
+        self,
+        observation: RecordJsonSource<'_>,
+        role: Option<SourceUseRole>,
+    ) -> Result<Option<SourceUse>, SourceEvidenceError> {
         self.scope
             .map(|scope| {
                 let fact = RecordJsonLocation::of(observation)
                     .ok_or(SourceEvidenceError::ForeignEvidence)?;
-                scope.at(fact.location, fact.role)
+                scope.at(fact.location, role.unwrap_or(fact.role))
             })
             .transpose()
     }

@@ -86,6 +86,7 @@ fn record_body_origins_distinguish_duplicate_equal_named_slots() -> TestResult {
     let before = duplicates(11)?;
     let after = duplicates(22)?;
     let (bound, bare) = reports(&before, &after)?;
+    check_scalar_decision(&bound, &bare, &before, &after)?;
     for (index, property) in [(0, "0"), (1, "1")] {
         let row = format!("/records/changes/0/fields/{index}");
         assert_eq!(
@@ -122,6 +123,48 @@ fn record_body_origins_distinguish_duplicate_equal_named_slots() -> TestResult {
             );
         }
     }
+    Ok(())
+}
+
+fn check_scalar_decision(bound: &Value, bare: &Value, before: &[u8], after: &[u8]) -> TestResult {
+    let decision = uses_at(bound, "/records/changes/0/change", Some(true), false)?;
+    for (bytes, expected, encryption) in [
+        (before, 11_i32, "encrypted"),
+        (after, 22_i32, "unencrypted"),
+    ] {
+        let side: Vec<_> = decision
+            .iter()
+            .copied()
+            .filter(|input| {
+                input.get("effectiveEncryption").and_then(Value::as_str) == Some(encryption)
+            })
+            .collect();
+        let (start, actual) = raw_bytes(bytes, &side, "slot", "selector")?;
+        assert_eq!(
+            start,
+            bytes.len() - 8,
+            "one actual compared scalar is sufficient"
+        );
+        assert_eq!(
+            actual,
+            expected.to_le_bytes(),
+            "the decision used the actual scalar"
+        );
+    }
+    assert!(
+        uses_at(bare, "/records/changes/0/change", None, false)?.is_empty(),
+        "unbound sides stay unknown"
+    );
+    assert_eq!(
+        bound.pointer("/records/counts/changed"),
+        Some(&json!(1)),
+        "changed count"
+    );
+    assert_eq!(
+        uses_at(bound, "/records/counts/changed", Some(true), false)?,
+        decision,
+        "the single changed row supplies the count"
+    );
     Ok(())
 }
 

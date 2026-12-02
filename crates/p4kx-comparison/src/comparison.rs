@@ -17,6 +17,7 @@ use serde::{Serialize, Serializer};
 use crate::compare::CollisionEvidence;
 use crate::entry_change::{count, count_by_directory};
 use crate::entry_incomparable::IncomparableEntry;
+use crate::record_compare::RecordSurvey;
 use crate::{
     Archive, Build, DirectoryCounts, EntryChange, EntryCounts, Levels, RecordChange, RecordCounts,
     Report, report::to_report,
@@ -134,6 +135,7 @@ pub struct Comparison<'a> {
     pub(crate) entry_collisions: Cow<'a, [CollisionEvidence]>,
     pub(crate) records: Vec<RecordChange<'a>>,
     pub(crate) record_sources: RecordSources,
+    pub(crate) record_survey: Option<RecordSurvey>,
 }
 
 impl PartialEq for Comparison<'_> {

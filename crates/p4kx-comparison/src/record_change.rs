@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use p4kx_dataforge::RecordJsonRecordField;
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -34,11 +35,27 @@ pub enum RecordSide {
 }
 
 /// Why a Record cannot be read on one side.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct RecordError {
     pub(crate) side: RecordSide,
     pub(crate) error: DataForgeError,
+    pub(crate) site: RecordReadSite,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RecordReadSite {
+    Header(RecordJsonRecordField),
+    StructName(u32),
+    Body,
+}
+
+impl PartialEq for RecordError {
+    fn eq(&self, other: &Self) -> bool {
+        self.side == other.side && self.error == other.error
+    }
+}
+
+impl Eq for RecordError {}
 
 impl RecordError {
     /// Returns the side whose Record cannot be read.

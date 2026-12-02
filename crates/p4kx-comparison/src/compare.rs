@@ -123,9 +123,12 @@ fn compare_inner<'a>(
         entries_total,
         ..ComparisonProgress::default()
     };
-    let records = match dataforges.filter(|_| options.levels.records) {
-        Some(forges) => compare_records(forges, options, progress, &record_sources)?,
-        None => Vec::new(),
+    let (records, record_survey) = match dataforges.filter(|_| options.levels.records) {
+        Some(forges) => {
+            let (records, survey) = compare_records(forges, options, progress, &record_sources)?;
+            (records, Some(survey))
+        }
+        None => (Vec::new(), None),
     };
     Ok(Comparison {
         old: Side::of(old).with_public_patches(options.public_patches),
@@ -145,6 +148,7 @@ fn compare_inner<'a>(
         entry_collisions: Cow::Owned(joined.collisions),
         records,
         record_sources,
+        record_survey,
     })
 }
 
