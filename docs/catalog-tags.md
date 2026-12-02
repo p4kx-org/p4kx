@@ -128,11 +128,13 @@ Generated-schema checks require canonical tables, nested carriers and closed pay
 The minimal current-v3 schema fixture is distinct from the frozen released-v2 artifact.
 
 The ignored `actual_tags_roots_paths_and_selected_entity_fields_match_the_installed_build` test
-compares all readable physical Tag/TagDatabase sources, sampled owning Entity arrays and the actual
-existing convenience tree against a fully identified installed Build. It watches for source changes
-and reports aggregate counts/unresolved-reference counts only. It does not persist game identities
-or assets. Installed-Archive acceptance remains subject to the user's deferral; synthetic tests and
-this test definition do not establish that native acceptance has run.
+uses `MarkersOnly` SDK queries against a fully identified installed Build. It compares all readable
+physical Tag and TagDatabase Records, sampled original Entity root arrays, and the complete
+TagTree traversal with the corresponding SDK rows. It requires a sampled nonempty Entity root
+array and reads only the installed Archive. Set `P4KX_DATA_P4K` and `P4KX_NEW_SDK_BUILD` to the
+Archive path and expected change number. The Archive watch checks for source changes, and the test
+reports aggregate counts only. Installed execution and retained Catalog parity are separate
+verification steps.
 
 See [catalog health](catalog-export-health.md), [the v3 family map](catalog-v3-data-map.md),
 [ADR-0356](adr/0356-catalog-v3-uses-canonical-source-typed-tables.md) and
