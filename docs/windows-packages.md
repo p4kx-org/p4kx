@@ -2267,5 +2267,14 @@ and its restored-file comparisons. Both snapshots precede the original
 worker and Finish deadlines and lack a terminal worker result or
 application child launch proof.
 
+Both native jobs were cancelled at 13:13:19 UTC. Each annotation cites
+the 45-minute job limit. The terminal job metadata still showed Finish
+as active. The original terminal MSI receipts and executed package
+payloads were absent. The independent Ubuntu summary completed at
+13:14:02 UTC using the retained artifacts.
+[AMD64 job](https://github.com/p4kx-org/p4kx/actions/runs/46870500137/job/143455278843) ·
+[ARM64 job](https://github.com/p4kx-org/p4kx/actions/runs/46870500137/job/143455278926) ·
+[Independent diagnostic summary](https://github.com/p4kx-org/p4kx/actions/runs/46870500137/job/143488334523)
+
 [AMD64 activity](https://github.com/p4kx-org/p4kx/actions/runs/46870500137/artifacts/15601073515) ·
 [ARM64 activity](https://github.com/p4kx-org/p4kx/actions/runs/46870500137/artifacts/15602242131)
