@@ -2,18 +2,24 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use std::collections::BTreeSet;
-use std::time::SystemTime;
 
-use p4kx_export::{CatalogOptions, CatalogPublicationMode, Kind, build_catalog_from};
-use p4kx_extraction::{
-    Archive, ArchiveWatch, DataForge, DataForgeEntry, Guid, TreeBuilder, Value as Original,
-    ValueError,
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordCoverage, CatalogRecordSelection,
+    DatasetAvailability,
 };
-use p4kx_testkit::{real_archive_key, real_archive_path};
+use p4kx_export::{Kind, is_kind_leftover};
+use p4kx_extraction::{
+    DataForge, DataForgeEntry, Guid, Record, TreeBuilder, Value as Original, ValueError,
+};
+use serde::Serialize;
 use serde_json::Value;
 
-use crate::catalog_v3_consumer as consumer;
+use crate::catalog_v3_consumer::source_values::marker_source_value;
+use crate::real_archive_scoped_equipment_sdk::equipment_input;
 use crate::real_archive_verification::print_line;
+
+#[path = "real_archive_faction_scenario_tests.rs"]
+mod scenario_tests;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
@@ -24,188 +30,288 @@ const FLAG_FIELDS: [&str; 4] = [
     "noLegalRights",
 ];
 
+#[derive(Default)]
+struct ScenarioCounts {
+    records: usize,
+    slots: usize,
+    resolved: usize,
+    dangling: usize,
+}
+
 #[test]
-#[ignore = "real Archive: set P4KX_DATA_P4K and pass --ignored"]
+#[ignore = "real Archive: configure the installed Build and pass --ignored"]
 fn faction_definitions_and_incoming_scenario_links_match_the_original_records() -> TestResult {
-    let path = real_archive_path().map_err(|_| "configured Archive path")?;
-    let key = real_archive_key().map_err(|_| "configured Archive key")?;
-    let archive = Archive::open_with_key(path, Some(key)).map_err(|_| "open configured Archive")?;
-    let watch = ArchiveWatch::new(&archive);
-    let entry = DataForgeEntry::read(&archive).map_err(|_| "read original DataForge")?;
-    let options = CatalogOptions {
-        publication_mode: CatalogPublicationMode::DiagnosticPartial,
-        ..CatalogOptions::new(SystemTime::now())
-    };
-    let built = build_catalog_from(&archive, &entry, options.with_full_provenance())
-        .map_err(|_| "build Faction catalog")?;
-    let catalog: Value = serde_json::from_slice(built.json())?;
-    crate::real_archive_shop_inventory_v3::verify_build(&archive, &catalog)?;
-    let forge = entry.open().map_err(|_| "open original DataForge")?;
-    let factions = verify_factions(&forge, &catalog)?;
-    let incoming = verify_scenarios(&forge, &catalog, &factions)?;
-    watch
-        .check()
-        .map_err(|_| "Archive changed during Faction verification")?;
-    print_line(&format!(
-        "factions: {} physical headers and {incoming} incoming ScenarioProgress occurrences checked",
-        factions.len()
-    ));
+    equipment_input::with_archive(|archive| {
+        let entry = DataForgeEntry::read(archive)?;
+        let forge = entry.open()?;
+        let session = CatalogQuerySession::from_entry(
+            archive,
+            &entry,
+            CatalogLanguageSelection::Selected(&[]),
+            None,
+        )?;
+        let parsed = session.parsed(None)?;
+        let factions = parsed.with_factions(CatalogRecordSelection::All, None, |snapshot| {
+            if snapshot.build() != archive.build() {
+                return Err("Faction snapshot belongs to a different Build".into());
+            }
+            require_readable(snapshot.availability(), snapshot.coverage())?;
+            verify_factions(&forge, snapshot.rows())
+        })??;
+        let counts =
+            parsed.with_contract_scenarios(CatalogRecordSelection::All, None, |snapshot| {
+                if snapshot.build.as_ref() != archive.build() {
+                    return Err("Scenario snapshot belongs to a different Build".into());
+                }
+                require_readable(snapshot.availability, &snapshot.coverage)?;
+                verify_scenarios(&forge, &snapshot.rows, &factions)
+            })??;
+        if counts.resolved == 0 {
+            return Err("the configured Build has no verified incoming Faction reference".into());
+        }
+        print_line(&format!(
+            "Faction source oracle (MarkersOnly): {} physical Factions, {} ScenarioProgress Records, {} authored tier slots, {} resolved and {} dangling Faction references",
+            factions.len(),
+            counts.records,
+            counts.slots,
+            counts.resolved,
+            counts.dangling
+        ));
+        Ok(())
+    })
+}
+
+fn require_readable(
+    availability: DatasetAvailability,
+    coverage: &CatalogRecordCoverage,
+) -> TestResult {
+    if !matches!(availability, DatasetAvailability::Available)
+        || !coverage.unreadable_headers.is_empty()
+        || !coverage.unreadable_bodies.is_empty()
+    {
+        return Err("the query did not establish the selected physical Record inventory".into());
+    }
     Ok(())
 }
 
-fn verify_factions(forge: &DataForge<'_>, catalog: &Value) -> TestResult<BTreeSet<Guid>> {
-    let rows = consumer::rows(catalog, Kind::Factions)?;
-    let expected: BTreeSet<_> = forge
-        .records()
-        .filter(|record| matches!(record.type_name(), Ok("Faction")))
-        .map(|record| record.index())
-        .collect();
-    assert!(!expected.is_empty(), "configured build has Faction sources");
+fn record_indices(forge: &DataForge<'_>, kind: Kind) -> TestResult<BTreeSet<u32>> {
+    let rule = kind
+        .rule()
+        .ok_or("expected an original Record selection rule")?;
+    let mut indices = BTreeSet::new();
+    for record in forge.records() {
+        if record.type_name()? != rule.type_name {
+            continue;
+        }
+        let path = record.record_path()?;
+        if rule.matches_path(path) && !is_kind_leftover(kind, path, record.name()?) {
+            indices.insert(record.index());
+        }
+    }
+    Ok(indices)
+}
+
+fn verify_factions(forge: &DataForge<'_>, rows: &[impl Serialize]) -> TestResult<BTreeSet<u32>> {
+    let expected = record_indices(forge, Kind::Factions)?;
+    if expected.is_empty() {
+        return Err("the configured Build has no original Faction Records".into());
+    }
     let mut recorded = BTreeSet::new();
-    let mut owners = BTreeSet::new();
     let mut order = Vec::new();
     let mut trees = TreeBuilder::new();
     for row in rows {
-        let index = u32::try_from(
-            consumer::field(row, Kind::Factions, "recordIndex")?
-                .as_u64()
-                .ok_or("Faction original Record index")?,
-        )?;
+        let row = serde_json::to_value(row)?;
+        let index = record_index(&row)?;
+        if !recorded.insert(index) || !expected.contains(&index) {
+            return Err("unexpected or repeated physical Faction Record".into());
+        }
         let record = forge.record(index).ok_or("original Faction Record")?;
-        let guid = consumer::identity(row, Kind::Factions)?;
-        assert!(recorded.insert(index), "one row per physical Faction");
-        assert!(
-            matches!(record.type_name(), Ok("Faction")),
-            "Faction source type"
-        );
-        assert!(guid == record.guid().to_string(), "Faction original GUID");
-        assert!(
-            consumer::field(row, Kind::Factions, "recordPath")?.as_str()
-                == Some(record.record_path()?),
-            "Faction original path"
-        );
-        owners.insert(record.guid());
-        order.push((guid, index));
-        let tree = trees
-            .build(&record)
-            .map_err(|_| "build original Faction body")?;
+        check_header(&row, &record)?;
+        order.push((record.guid().to_string(), index));
+        let tree = trees.build(&record)?;
         for field in FLAG_FIELDS
             .into_iter()
             .chain(["defaultReaction", "factionType"])
         {
-            check_scalar(row, field, tree.field(field))?;
+            check_scalar(&row, field, tree.field(field))?;
         }
     }
     assert_eq!(
         recorded, expected,
-        "the unfiltered table accounts for the exact physical family"
+        "the query accounts for the exact physical Faction family"
     );
     assert!(
         order.is_sorted(),
         "GUID and physical ordinal define Faction order"
     );
-    Ok(owners)
+    Ok(recorded)
 }
 
-fn check_scalar(row: &Value, field: &str, actual: Option<&Original<'_>>) -> TestResult {
-    let carrier = row.get(field).ok_or("required Faction carrier")?;
-    let payload = consumer::source_value(carrier)?;
-    let expected = match actual {
-        None => "absent",
-        Some(Original::Null) => "null",
+fn record_index(row: &Value) -> TestResult<u32> {
+    let index = value_at_state(row, "recordIndex", "present")?
+        .as_u64()
+        .ok_or("physical Record index")?;
+    Ok(u32::try_from(index)?)
+}
+
+fn check_header(row: &Value, record: &Record<'_>) -> TestResult {
+    let guid = value_at_state(row, "guid", "present")?.as_str();
+    let path = value_at_state(row, "recordPath", "present")?.as_str();
+    if guid != Some(record.guid().to_string().as_str()) || path != Some(record.record_path()?) {
+        return Err("typed Record header differs from the original GUID or path".into());
+    }
+    Ok(())
+}
+
+fn check_scalar(row: &Value, field: &str, original: Option<&Original<'_>>) -> TestResult {
+    match original {
         Some(Original::Bool(value)) => {
-            assert!(
-                payload.and_then(Value::as_bool) == Some(*value),
-                "original Faction flag"
+            assert_eq!(
+                value_at_state(row, field, "present")?.as_bool(),
+                Some(*value),
+                "original Faction flag {field}"
             );
-            "present"
         }
         Some(Original::Enum(value)) => {
-            assert!(
-                payload.and_then(Value::as_str) == Some(*value),
-                "original Faction enum label"
+            assert_eq!(
+                value_at_state(row, field, "present")?.as_str(),
+                Some(*value),
+                "original Faction enum label {field}"
             );
-            "present"
         }
-        Some(Original::Error(_)) => "unreadable",
-        Some(_) => "invalid",
-    };
-    assert_eq!(
-        carrier.get("state").and_then(Value::as_str),
-        Some(expected),
-        "{field} state"
-    );
+        other => {
+            value_at_state(row, field, non_present_state(other))?;
+        }
+    }
     Ok(())
 }
 
 fn verify_scenarios(
     forge: &DataForge<'_>,
-    catalog: &Value,
-    factions: &BTreeSet<Guid>,
-) -> TestResult<usize> {
-    let mut count = 0;
+    rows: &[impl Serialize],
+    factions: &BTreeSet<u32>,
+) -> TestResult<ScenarioCounts> {
+    let mut remaining = record_indices(forge, Kind::ContractScenarios)?;
+    let mut counts = ScenarioCounts {
+        records: remaining.len(),
+        ..ScenarioCounts::default()
+    };
     let mut trees = TreeBuilder::new();
-    for row in consumer::rows(catalog, Kind::ContractScenarios)? {
-        let index = row
-            .pointer("/recordIndex/value")
-            .and_then(Value::as_u64)
-            .ok_or("physical ScenarioProgress position")?;
-        let record = forge
-            .record(u32::try_from(index)?)
-            .ok_or("original ScenarioProgress Record")?;
-        let tree = trees
-            .build(&record)
-            .map_err(|_| "build original ScenarioProgress body")?;
-        let originals = match tree.field("factionRewardTiers") {
-            Some(Original::Array(values)) => values.as_ref(),
-            _ => &[],
-        };
-        let tiers = row
-            .pointer("/factionRewardTiers/value")
-            .and_then(Value::as_array)
-            .ok_or("projected faction reward tiers")?;
-        assert_eq!(
-            tiers.len(),
-            originals.len(),
-            "scenario tier order and cardinality"
-        );
-        for (tier, original) in tiers.iter().zip(originals) {
-            let Original::Struct(original) = original else {
-                assert_eq!(
-                    tier.get("state").and_then(Value::as_str),
-                    Some(non_struct_tier_state(original)),
-                    "failed source slot retains its state"
-                );
-                continue;
-            };
-            let expected = match original.field("faction") {
-                Some(Original::Reference(target)) if target.location().is_none() => {
-                    assert!(
-                        factions.contains(&target.guid()),
-                        "readable incoming Faction resolves"
-                    );
-                    Some(target.guid())
-                }
-                Some(Original::Error(ValueError::DanglingReference { guid })) => Some(*guid),
-                _ => None,
-            };
-            let exported = tier
-                .pointer("/value/faction/value/guid/value")
-                .unwrap_or(&Value::Null)
-                .as_str()
-                .map(str::parse::<Guid>)
-                .transpose()?;
-            assert!(exported == expected, "original incoming scenario link");
-            count += 1;
+    for row in rows {
+        let row = serde_json::to_value(row)?;
+        let index = record_index(&row)?;
+        if !remaining.remove(&index) {
+            return Err("unexpected or repeated physical ScenarioProgress Record".into());
         }
+        let record = forge
+            .record(index)
+            .ok_or("original ScenarioProgress Record")?;
+        check_header(&row, &record)?;
+        let tree = trees.build(&record)?;
+        check_tiers(
+            &row,
+            tree.field("factionRewardTiers"),
+            factions,
+            &mut counts,
+        )?;
     }
-    Ok(count)
+    if !remaining.is_empty() {
+        return Err("query omitted an original ScenarioProgress Record".into());
+    }
+    Ok(counts)
 }
 
-const fn non_struct_tier_state(original: &Original<'_>) -> &'static str {
+fn check_tiers(
+    row: &Value,
+    original: Option<&Original<'_>>,
+    factions: &BTreeSet<u32>,
+    counts: &mut ScenarioCounts,
+) -> TestResult {
+    let Some(Original::Array(originals)) = original else {
+        value_at_state(row, "factionRewardTiers", non_present_state(original))?;
+        return Ok(());
+    };
+    let tiers = value_at_state(row, "factionRewardTiers", "present")?
+        .as_array()
+        .ok_or("projected faction reward tiers")?;
+    if tiers.len() != originals.len() {
+        return Err("scenario tier cardinality differs from the original".into());
+    }
+    counts.slots += originals.len();
+    for (tier, original) in tiers.iter().zip(originals.iter()) {
+        if let Original::Struct(original) = original {
+            let payload = carrier_value(tier, "present")?;
+            check_faction_link(payload, original.field("faction"), factions, counts)?;
+        } else {
+            carrier_value(tier, non_present_state(Some(original)))?;
+        }
+    }
+    Ok(())
+}
+
+fn check_faction_link(
+    tier: &Value,
+    original: Option<&Original<'_>>,
+    factions: &BTreeSet<u32>,
+    counts: &mut ScenarioCounts,
+) -> TestResult {
     match original {
-        Original::Null => "null",
-        Original::Error(_) => "unreadable",
-        _ => "invalid",
+        Some(Original::Reference(target)) if target.location().is_none() => {
+            let link = value_at_state(tier, "faction", "present")?;
+            let index = u64::from(target.record_index());
+            if value_at_state(link, "guid", "present")?.as_str()
+                != Some(target.guid().to_string().as_str())
+                || value_at_state(link, "targetRecordIndex", "present")?.as_u64() != Some(index)
+                || link.get("status").and_then(Value::as_str) != Some("present")
+                || !factions.contains(&target.record_index())
+            {
+                return Err("scenario Faction link differs from its original slot".into());
+            }
+            counts.resolved += 1;
+        }
+        Some(Original::Error(ValueError::DanglingReference { guid })) => {
+            check_unresolved_faction_link(tier, *guid, "dangling")?;
+            counts.dangling += 1;
+        }
+        Some(Original::Error(ValueError::UnexpectedReferenceType { guid, .. })) => {
+            check_unresolved_faction_link(tier, *guid, "unexpectedTargetType")?;
+        }
+        other => {
+            value_at_state(tier, "faction", non_present_state(other))?;
+        }
+    }
+    Ok(())
+}
+
+fn check_unresolved_faction_link(tier: &Value, guid: Guid, status: &str) -> TestResult {
+    let link = value_at_state(tier, "faction", "present")?;
+    if value_at_state(link, "guid", "present")?.as_str() != Some(guid.to_string().as_str())
+        || link.get("status").and_then(Value::as_str) != Some(status)
+    {
+        return Err("scenario unresolved Faction link differs from its original slot".into());
+    }
+    value_at_state(link, "targetRecordIndex", "absent")?;
+    Ok(())
+}
+
+fn value_at_state<'row>(row: &'row Value, field: &str, state: &str) -> TestResult<&'row Value> {
+    let carrier = row.get(field).ok_or("required original field carrier")?;
+    carrier_value(carrier, state)
+}
+
+fn carrier_value<'row>(carrier: &'row Value, state: &str) -> TestResult<&'row Value> {
+    let payload = marker_source_value(carrier)?;
+    if carrier.get("state").and_then(Value::as_str) != Some(state) {
+        return Err(format!("invalid original carrier for state {state}").into());
+    }
+    Ok(payload.unwrap_or(&Value::Null))
+}
+
+const fn non_present_state(original: Option<&Original<'_>>) -> &'static str {
+    match original {
+        None => "absent",
+        Some(Original::Null) => "null",
+        Some(Original::Error(_)) => "unreadable",
+        Some(_) => "invalid",
     }
 }

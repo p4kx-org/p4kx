@@ -136,6 +136,23 @@ Archive path and expected change number. The Archive watch checks for source cha
 reports aggregate counts only. Installed execution and retained Catalog parity are separate
 verification steps.
 
+The Windows AMD64 debug verifier from `a81ae9674` matched the following
+installed original sources. Each Build had one original `TagDatabase` and
+zero unresolved references in the checked source slots. All Tag definitions,
+roots and paths were compared. The Entity column is a sample of 32 physical
+rows per Build.
+
+| Build | Tag definitions and paths, each | Nonempty Entity arrays in sample | Seconds | Peak private commit (B) | Peak working set (B) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| LIVE 13220821 | 18,961 | 18 | 60.022 | 1,091,915,776 | 1,022,332,928 |
+| PTU 13320575 | 19,690 | 19 | 61.599 | 1,115,344,896 | 1,032,192,000 |
+
+The executable SHA-256 was
+`9de92948be27cff15b7caf718a210b0fb8cdea74a290ce4b1aa4de6ba378efac`.
+The private receipt SHA-256 values were
+`b00c1b05f629736c56865f08174a92feae28cbcafd3cae99a5c1796ce35c9168` for LIVE and
+`82354fc184ac58840d8e10c33d41d3b6d5b5ef5fbf6c26917ca2945a0a063057` for PTU.
+
 See [catalog health](catalog-export-health.md), [the v3 family map](catalog-v3-data-map.md),
 [ADR-0356](adr/0356-catalog-v3-uses-canonical-source-typed-tables.md) and
 [ADR-0357](adr/0357-source-encryption-provenance-is-explicit-per-data-value.md).

@@ -75,3 +75,29 @@ Entries. A missing encryption declaration can leave the marker unknown even with
 complete contributor set. When two positions establish ambiguity, the absent placement
 cells cite their actual comparison inputs. An absence without a selected placement or
 an established source survey has incomplete origin and unknown encryption.
+
+## Original source verification
+
+The ignored `original_starmap_types_presets_and_amenities_match_the_catalog` test
+compares the four SDK definition families with the original DataForge Records and
+declarations. It queries each family with `MarkersOnly` under the same Build
+and Archive watch. It checks declaration availability, physical membership,
+selected authored values and the original amenity reference order. For a Build
+with preset Records, it also requires a comparison of at least one original
+owned preset setting.
+
+Set `P4KX_DATA_P4K` and `P4KX_NEW_SDK_BUILD` to the installed Archive path and
+expected change number. The test emits aggregate counts for each family.
+
+| Installed Build | Objects | Types | Presets | Amenities | Checked preset settings |
+| --- | ---: | ---: | --- | ---: | ---: |
+| LIVE 13220821 | 2,094 | 21 | Absent | 25 | 0 |
+| PTU 13320575 | 2,094 | 22 | 3 | 31 | 30 |
+
+The Windows AMD64 debug verifier took 8.039 s on LIVE and 8.167 s on PTU.
+Its private commit peaks were 1,091,932,160 B and 1,115,430,912 B. Its
+working-set peaks were 1,022,451,712 B and 1,032,384,512 B. The executable
+SHA-256 was `461ed4a9ca3320574ed2a7b8b47242e850bb9bdcd086cf15f5341315a0fdb3ca`.
+The private receipt SHA-256 values were
+`2e07320babf338c80e94677595eb261e70b8c2a56b0f92dbf4d5af252c21c8c8` and
+`caf87791e0e68dd6fcc337111601cbafcd47372cb5ed265b0699258ae4c7de32`.

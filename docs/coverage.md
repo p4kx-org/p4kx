@@ -150,9 +150,20 @@ lists the same References.
 friendly-fire overrides, authored relationship order and repetition, absent versus false,
 dangling and filtered GUIDs, legacy literal and localized text domains, and per-value encryption
 and original coordinates. The ignored
-`faction_definitions_and_incoming_scenario_links_match_the_original_records` test compares the
-unfiltered physical Faction inventory and original behavior fields, then checks the incoming
-scenario joins against the configured Archive.
+`faction_definitions_and_incoming_scenario_links_match_the_original_records` test uses one
+`MarkersOnly` SDK session. It compares the physical Faction inventory, original reaction and legal
+fields, and the original ordered ScenarioProgress faction references. It checks the complete
+selected scenario census and requires a resolved incoming reference. Set `P4KX_DATA_P4K` and
+`P4KX_NEW_SDK_BUILD` to the installed Archive path and expected change number.
+
+The installed Windows AMD64 debug verifier matched 60 Factions on LIVE
+`13220821` and 92 on PTU `13320575`. Each Build had two admitted ScenarioProgress
+Records and two resolved original Faction slots. The LIVE run took 5.532 s and
+peaked at 1,091,932,160 B private commit and 1,022,427,136 B working set.
+The PTU run took 5.702 s and peaked at 1,115,410,432 B private commit and
+1,032,437,760 B working set. The private receipt SHA-256 values were
+`1679f0005ec39124ac13e403a3314d57524ae39c3c0cce6730ae5a7e6029e80c` and
+`bd28a18465faccdc6b39fa6edb6cd8bb27fd545c5f0d54ef881b5b685d9ea0ac`.
 
 **Components** (`EntityClassDefinition` Records with the component or a struct deriving from it;
 instances equal Records on LIVE 4.10)

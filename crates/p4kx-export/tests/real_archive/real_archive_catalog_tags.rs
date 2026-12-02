@@ -217,7 +217,7 @@ fn verify_paths(
         .map_err(|error| Failure::source("path-query", error))?
 }
 
-fn require_available(availability: DatasetAvailability, rows: usize) -> Result {
+const fn require_available(availability: DatasetAvailability, rows: usize) -> Result {
     ensure(
         rows == 0 || matches!(availability, DatasetAvailability::Available),
         "dataset-availability",

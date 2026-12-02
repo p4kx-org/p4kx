@@ -18,6 +18,16 @@ pub(crate) fn source_value_with_set(
     has_shared_uses: bool,
 ) -> TestResult<Option<&Value>> {
     origin(carrier, has_shared_uses)?;
+    source_payload(carrier)
+}
+
+/// Validates the immediate marker and reads a `MarkersOnly` payload.
+pub(crate) fn marker_source_value(carrier: &Value) -> TestResult<Option<&Value>> {
+    encryption_marker(carrier)?;
+    source_payload(carrier)
+}
+
+fn source_payload(carrier: &Value) -> TestResult<Option<&Value>> {
     let value = carrier.get("value").ok_or("required source value")?;
     match carrier.get("state").and_then(Value::as_str) {
         Some("present") => Ok(Some(value)),
@@ -33,13 +43,8 @@ fn origin(carrier: &Value, has_shared_uses: bool) -> TestResult<()> {
         .get("sourceSetComplete")
         .and_then(Value::as_bool)
         .ok_or("source-set completeness")?;
-    let marker = carrier
-        .get("containsEncryptedSource")
-        .ok_or("direct source marker")?;
-    if !marker.is_null() && !marker.is_boolean() {
-        return Err("invalid direct source marker".into());
-    }
-    if marker.as_bool() == Some(false) && !complete {
+    let marker = encryption_marker(carrier)?;
+    if marker == Some(false) && !complete {
         return Err("false source marker requires complete contributors".into());
     }
     let references = carrier
@@ -47,7 +52,7 @@ fn origin(carrier: &Value, has_shared_uses: bool) -> TestResult<()> {
         .and_then(Value::as_array)
         .ok_or("required source-use references")?;
     let empty_marker = if complete { Some(false) } else { None };
-    if references.is_empty() && !has_shared_uses && marker.as_bool() != empty_marker {
+    if references.is_empty() && !has_shared_uses && marker != empty_marker {
         return Err("empty contributor origin has an inconsistent marker".into());
     }
     let mut seen = HashSet::new();
@@ -61,6 +66,15 @@ fn origin(carrier: &Value, has_shared_uses: bool) -> TestResult<()> {
         }
     }
     Ok(())
+}
+
+fn encryption_marker(carrier: &Value) -> TestResult<Option<bool>> {
+    match carrier.get("containsEncryptedSource") {
+        Some(Value::Bool(value)) => Ok(Some(*value)),
+        Some(Value::Null) => Ok(None),
+        Some(_) => Err("invalid direct source marker".into()),
+        None => Err("direct source marker".into()),
+    }
 }
 
 /// Requires an actual present source result, including nullable derived choices.
