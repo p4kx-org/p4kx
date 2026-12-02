@@ -1980,3 +1980,30 @@ of either cancellation beyond the runner limit remains unresolved.
 [AMD64 activity](https://github.com/p4kx-org/p4kx/actions/runs/46754746341/artifacts/15548716333) ·
 [ARM64 job](https://github.com/p4kx-org/p4kx/actions/runs/46754746341/job/143051377471) ·
 [ARM64 pre-Finish archive](https://github.com/p4kx-org/p4kx/actions/runs/46754746341/artifacts/15547523668)
+
+### Rehearsal on c8aeecbdb
+
+Release run 46771034809 tested merge
+`c7a8b1b9b31cba6bfa3bc43c96653c5ec68b2db3`. Both native producers passed
+software rendering and built their MSI and portable ZIP. The portable CLI,
+MCP and bounded GUI checks passed on both consumer hosts.
+
+The AMD64 activity captured successful engine and client exit for the
+historical rename upgrade. Its journal still showed entry into the client
+wait, and the independent client probe timed out. The ARM64 checkpoint
+recorded successful execution of the installed CLI, MCP and GUI and closed
+`runtime/installed` at 00:10:01.769 UTC. These observations establish
+completed substeps of their original installer lifecycle.
+
+Both consumers started at 00:06:39 UTC and GitHub cancelled them at
+01:01:39 UTC. The annotations cite the configured 45-minute limit. GitHub
+still reported the Finish step as active and returned HTTP 404 for both
+per-job log downloads after cancellation. Both final lifecycle receipts
+and executed Windows release payloads are absent. The captured installer
+operations passed. The first unfinished operation and the cause of the
+observation loss remain unresolved.
+
+[AMD64 job](https://github.com/p4kx-org/p4kx/actions/runs/46771034809/job/143101354476) ·
+[AMD64 activity](https://github.com/p4kx-org/p4kx/actions/runs/46771034809/artifacts/15554613913) ·
+[ARM64 job](https://github.com/p4kx-org/p4kx/actions/runs/46771034809/job/143101354524) ·
+[ARM64 installed-runtime checkpoint](https://github.com/p4kx-org/p4kx/actions/runs/46771034809/artifacts/15554477051)
