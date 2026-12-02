@@ -28,21 +28,19 @@ const BUILD: &str = "13220821";
 const OWNER_INDEX: u32 = 71;
 const OWNER_GUID: &str = "99e0ea17-45fc-4700-8607-ab879d05a284";
 const TAG_PATHS: usize = 18_961;
-const MODE: &str = "P4KX_MARKER_SDK_MODE";
 const SCOPE: &str = "P4KX_MARKER_SDK_SCOPE";
 const WORKLOAD: &str = "P4KX_MARKER_SDK_WORKLOAD";
 const RECEIPT: &str = "P4KX_MARKER_SDK_PROBE_RECEIPT";
 
 #[test]
-#[ignore = "installed Archive: configure the exact Build, mode, scope and private receipt"]
+#[ignore = "installed Archive: configure the exact Build, scope and private receipt"]
 fn installed_marker_sdk_cold_query() -> TestResult {
-    let mode = ProbeMode::parse(&env::var(MODE)?)?;
     let scope = Scope::parse(&env::var(SCOPE)?)?;
     let workload = Workload::parse(&env::var(WORKLOAD)?)?;
     let path = PathBuf::from(env::var_os(RECEIPT).ok_or("configure a private SDK probe receipt")?);
     let mut receipt = None;
     equipment_input::with_archive(|archive| {
-        receipt = Some(probe(archive, mode, scope, workload)?);
+        receipt = Some(probe(archive, scope, workload)?);
         Ok(())
     })?;
     write_receipt(
@@ -62,24 +60,19 @@ pub(crate) fn write_receipt(path: &Path, receipt: &impl Serialize) -> TestResult
     serde_json::to_writer(file, receipt).map_err(|_| "write the technical SDK probe receipt".into())
 }
 
-fn probe(
-    archive: &Archive,
-    mode: ProbeMode,
-    scope: Scope,
-    workload: Workload,
-) -> TestResult<Receipt> {
+fn probe(archive: &Archive, scope: Scope, workload: Workload) -> TestResult<Receipt> {
     if archive
         .build()
         .is_none_or(|build| build.change_number() != BUILD)
     {
         return Err("the SDK probe requires its exact independently verified LIVE Build".into());
     }
+    let mode = ProbeMode::MarkersOnly;
     let mut rows = Rows::new(mode, workload)?;
     let clock = Instant::now();
     let terminal = {
         let session =
-            CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?
-                .with_provenance_mode(mode.sdk());
+            CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
         let parsed = session.parsed(None)?;
         match scope {
             Scope::LoadoutOwner => loadout(archive, &parsed, &mut rows)?,
@@ -237,14 +230,6 @@ pub(crate) enum ProbeMode {
 }
 
 impl ProbeMode {
-    fn parse(name: &str) -> TestResult<Self> {
-        match name {
-            "full" => Ok(Self::Full),
-            "markers-only" => Ok(Self::MarkersOnly),
-            _ => Err("configure full or markers-only for the SDK probe".into()),
-        }
-    }
-
     pub(crate) const fn sdk(self) -> ProvenanceMode {
         match self {
             Self::Full => ProvenanceMode::Full,
