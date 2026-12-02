@@ -102,6 +102,9 @@ P4KX reads your own Star Citizen installation and ships no game data.
 
 ## Local development setup
 
+Install PowerShell (`pwsh`) to run the repository verification and packaging
+scripts on Windows, Linux and macOS.
+
 Install rustup on a [supported platform](docs/supported-platforms.md). The repository's
 [`rust-toolchain.toml`](rust-toolchain.toml) selects the exact compiler and components. For the
 Blender add-on you also need Python and Blender 5.2 LTS or 5.3. Install the exact test runner selected by
