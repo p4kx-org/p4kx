@@ -49,6 +49,26 @@ check finished in 8.112 s at 1,115,172,864 private bytes. Two separate
 original-data checks for Interactions and Degradation/Distortion also
 passed with the same installed manifest.
 
+A targeted native AMD64 verifier linked to the tested ItemPort SDK decoded
+the selected ports directly from DataForge and compared all three stored
+IEEE-754 coordinates with the typed SDK. On both Builds the physical
+Record was `EntityClassDefinition.AEGS_Hammerhead_GS_SCItem_Turret_Side_FrontLeft`
+under `libs/foundry/records/entities/scitem/ships/turret/`. Each actual
+coordinate retained its DataForge payload origin in Full and its
+unencrypted marker in MarkersOnly. Build and Archive stamps stayed stable.
+
+| Build | Physical Record | Original component and port | Verifier time (s) | Peak private bytes | Peak working-set bytes |
+| --- | ---: | --- | ---: | ---: | ---: |
+| LIVE `13220821` | 98,326 | `Components[24].Ports[4]` (`hardpoint_OC`) | 5.708 | 1,091,457,024 | 1,021,251,584 |
+| PTU `13329268` | 98,765 | `Components[24].Ports[0]` (`hardpoint_weapon_left_upper`) | 5.851 | 1,114,554,368 | 1,030,598,656 |
+
+Both selected ports store a complete inline `Vec3`. Synthetic tests cover
+absent and malformed sources and the generated schema. The isolated
+development-profile verifier SHA-256 was
+`da0d660365cd5da3301179f2a8e78dd9b49ca5bc2139f0981aeb4f2262e8c2ca`.
+Its paired receipt SHA-256 was
+`ee9d63047075efd442f6af338e764f74ac3fca0dfe3d255dd6364012b6bdc61b`.
+
 ## PTU 13320575 comparison
 
 The installed `13320575` (`5.0.203.16767`) Archive was compared with the retained
