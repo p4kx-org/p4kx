@@ -42,6 +42,12 @@ on:
         default: false
         required: false
 
+      windows-msi-status-pulse:
+        description: Record independent status pulses during a bound native MSI diagnostic
+        type: boolean
+        default: false
+        required: false
+
 concurrency:
   group: release-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -84,12 +90,19 @@ jobs:
           WINDOWS_ONLY: ${{ inputs.windows-only }}
           DEFER_MSI_FINISH: ${{ inputs.windows-msi-deferred-finish }}
           OBSERVATION_ONLY: ${{ inputs.windows-observation-control-only }}
+          MSI_STATUS_PULSE: ${{ inputs.windows-msi-status-pulse }}
         run: |
           if ($env:LINUX_ONLY -eq 'true' -and $env:WINDOWS_ONLY -eq 'true') { throw 'Choose at most one native package scope.' }
           if ($env:DEFER_MSI_FINISH -eq 'true' -and ($env:GITHUB_EVENT_NAME -cne 'workflow_dispatch' -or
               $env:GITHUB_REF_TYPE -cne 'branch' -or $env:WINDOWS_ONLY -cne 'true' -or
               $env:LINUX_ONLY -eq 'true' -or $env:OBSERVATION_ONLY -eq 'true')) {
             throw 'Deferred MSI Finish requires an explicit Windows-only branch dispatch.'
+          }
+          if ($env:MSI_STATUS_PULSE -eq 'true' -and ($env:GITHUB_EVENT_NAME -cne 'workflow_dispatch' -or
+              $env:GITHUB_REPOSITORY -cne 'p4kx-org/p4kx' -or $env:GITHUB_REF -cne 'refs/heads/codex/msi-offhost-diagnostic' -or
+              $env:WINDOWS_ONLY -cne 'true' -or $env:DEFER_MSI_FINISH -cne 'true' -or
+              $env:LINUX_ONLY -eq 'true' -or $env:OBSERVATION_ONLY -eq 'true')) {
+            throw 'MSI status pulses require the explicit deferred diagnostic on its dedicated branch.'
           }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -143,7 +156,7 @@ jobs:
 
   windows:
     name: Native Windows packages
-    if: github.event_name != 'workflow_dispatch' || !inputs.linux-only
+    if: github.event_name != 'workflow_dispatch' || (!inputs.linux-only && !inputs.windows-msi-status-pulse)
     needs: prepare
     permissions:
       contents: read
@@ -155,10 +168,26 @@ jobs:
       matrix: ${{ needs.prepare.outputs.windows-matrix }}
       windows-msi-deferred-finish: ${{ github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && inputs.windows-only && inputs.windows-msi-deferred-finish }}
 
+  windows-offhost-status:
+    name: Manual Windows MSI status diagnostic
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'p4kx-org/p4kx' && github.ref == 'refs/heads/codex/msi-offhost-diagnostic' && inputs.windows-only && inputs.windows-msi-deferred-finish && inputs.windows-msi-status-pulse
+    needs: prepare
+    permissions:
+      contents: read
+      statuses: write
+    uses: ./.github/workflows/release-windows.yml
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+      msi-version: ${{ needs.prepare.outputs.msi-version }}
+      next-msi-version: ${{ needs.prepare.outputs.next-msi-version }}
+      matrix: ${{ needs.prepare.outputs.windows-matrix }}
+      windows-msi-deferred-finish: true
+      windows-msi-status-pulse: true
+
   windows-msi-summary:
     name: Summarize native Windows MSI diagnostics
-    needs: windows
-    if: ${{ always() && !cancelled() && needs.windows.result != 'skipped' }}
+    needs: [windows, windows-offhost-status]
+    if: ${{ always() && !cancelled() && (needs.windows.result != 'skipped' || needs.windows-offhost-status.result != 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     continue-on-error: true
@@ -176,6 +205,32 @@ jobs:
         run: |
           . .github/scripts/windows-msi-summary.ps1
           Write-P4kxWindowsMsiSummary
+
+  windows-offhost-status-summary:
+    name: Collect independently published Windows status pulses
+    needs: windows-offhost-status
+    if: ${{ always() && !cancelled() && needs.windows-offhost-status.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      statuses: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read diagnostic commit status history
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          . .github/scripts/windows-msi-offhost-status.ps1
+          Write-P4kxMsiOffhostStatusSummary -Output (Join-Path $env:RUNNER_TEMP 'msi-offhost-status.json')
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-msi-offhost-status-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/msi-offhost-status.json
+          if-no-files-found: error
 
   linux:
     name: Linux native packages and execution

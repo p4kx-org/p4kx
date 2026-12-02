@@ -191,7 +191,7 @@ function workerObservation(worker) {
   };
 }
 
-function summarizeJournal(original, start, identity, request, now) {
+export function summarizeJournal(original, start, identity, request, now) {
   const empty = {
     events: 0, active: [], recent: [], last_event: null, terminal: null, trailing_incomplete: false, process_arch: null,
   };

@@ -21,7 +21,10 @@ on:
         type: boolean
         default: false
 
-permissions: {}
+      windows-msi-status-pulse:
+        required: false
+        type: boolean
+        default: false
 
 jobs:
   build:
@@ -169,15 +172,14 @@ jobs:
           if-no-files-found: error
 
 
-  verify:
+  verify: # zizmor: ignore[excessive-permissions]
     name: Execute Windows packages
     needs: build
     if: ${{ needs.build.result == 'success' }}
-    permissions:
-      contents: read
     uses: ./.github/workflows/release-windows-execute.yml
     with:
       version: ${{ inputs.version }}
       next-msi-version: ${{ inputs.next-msi-version }}
       matrix: ${{ inputs.matrix }}
       windows-msi-deferred-finish: ${{ inputs.windows-msi-deferred-finish }}
+      windows-msi-status-pulse: ${{ inputs.windows-msi-status-pulse }}

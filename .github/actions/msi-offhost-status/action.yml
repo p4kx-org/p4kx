@@ -1,0 +1,5 @@
+name: Monitor the original native MSI lifecycle through GitHub statuses
+description: Publish bounded diagnostic-only statuses independently of the artifact relay
+runs:
+  using: node24
+  main: launch.mjs

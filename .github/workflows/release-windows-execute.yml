@@ -18,15 +18,16 @@ on:
         type: boolean
         default: false
 
-permissions: {}
+      windows-msi-status-pulse:
+        required: false
+        type: boolean
+        default: false
 
 jobs:
   verify:
     name: Execute native Windows packages (${{ matrix.target }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
-    permissions:
-      contents: read
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(inputs.matrix) }}
@@ -117,6 +118,8 @@ jobs:
       - name: Pure exact-PATH validator and run-all mocks
         run: |
           .github/scripts/test-msi-feedback-workflow.ps1
+          node --test .github/actions/msi-offhost-status/contract.test.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'Independent MSI status-pulse contracts failed.' }
           .github/scripts/test-msi-feedback-budget.ps1
           .github/scripts/test-msi-feedback-chain-workflow.ps1
           .github/scripts/test-msi-phase-journal-encoding.ps1 -Directory (Join-Path $env:P4KX_PACKAGE_TASK 'contracts/msi-phase-journal-encoding')
@@ -145,6 +148,8 @@ jobs:
         env:
           DEFER_MSI_FINISH: ${{ inputs.windows-msi-deferred-finish }}
           DEFER_MSI_DISPATCH: ${{ github.event.inputs.windows-msi-deferred-finish }}
+          MSI_STATUS_PULSE: ${{ inputs.windows-msi-status-pulse }}
+          MSI_STATUS_DISPATCH: ${{ github.event.inputs.windows-msi-status-pulse }}
           WINDOWS_ONLY: ${{ github.event.inputs.windows-only }}
           LINUX_ONLY: ${{ github.event.inputs.linux-only }}
           OBSERVATION_ONLY: ${{ github.event.inputs.windows-observation-control-only }}
@@ -154,6 +159,12 @@ jobs:
               $env:DEFER_MSI_DISPATCH -cne 'true' -or $env:LINUX_ONLY -eq 'true' -or
               $env:OBSERVATION_ONLY -eq 'true')) {
             throw 'Deferred MSI Finish requires an authentic Windows-only branch dispatch.'
+          }
+          if ($env:MSI_STATUS_PULSE -eq 'true' -and ($env:GITHUB_EVENT_NAME -cne 'workflow_dispatch' -or
+              $env:GITHUB_REPOSITORY -cne 'p4kx-org/p4kx' -or $env:GITHUB_REF -cne 'refs/heads/codex/msi-offhost-diagnostic' -or
+              $env:WINDOWS_ONLY -cne 'true' -or $env:DEFER_MSI_FINISH -cne 'true' -or
+              $env:MSI_STATUS_DISPATCH -cne 'true' -or $env:LINUX_ONLY -eq 'true' -or $env:OBSERVATION_ONLY -eq 'true')) {
+            throw 'MSI status pulse requires an authentic deferred dispatch on its dedicated branch.'
           }
           . .github/scripts/platform-contract.ps1
           . .github/scripts/msi-diagnostic-runner.ps1
@@ -195,6 +206,12 @@ jobs:
           $parameters = Get-Content -LiteralPath $invocation -Raw | ConvertFrom-Json -AsHashtable
           $parameters.OutputDirectory = Join-Path $env:P4KX_PACKAGE_TASK 'msi-admission'
           .github/scripts/check-msi.ps1 @parameters -AdmissionOnly
+      - name: Arm independent MSI status pulses
+        if: ${{ inputs.windows-msi-status-pulse && github.event_name == 'workflow_dispatch' && github.repository == 'p4kx-org/p4kx' && github.ref == 'refs/heads/codex/msi-offhost-diagnostic' }}
+        timeout-minutes: 1
+        uses: ./.github/actions/msi-offhost-status
+        env:
+          P4KX_MSI_STATUS_TOKEN: ${{ github.token }}
       - name: Refresh installer allowance against the original deadline
         id: msi-budget
         timeout-minutes: 1

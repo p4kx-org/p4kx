@@ -2179,3 +2179,38 @@ results and the cause of the observation loss are unresolved.
 [Deferred ARM64 activity](https://github.com/p4kx-org/p4kx/actions/runs/46833229658/artifacts/15583617836) ·
 [Step-fuse control](https://github.com/p4kx-org/p4kx/actions/runs/46833201104/artifacts/15579824803) ·
 [Parent-chain control](https://github.com/p4kx-org/p4kx/actions/runs/46833201401/artifacts/15580453990)
+
+### Independent native MSI status pulses
+
+The dedicated `codex/msi-offhost-diagnostic` branch supports one manual
+Windows-only Release dispatch on both native architectures. The diagnostic
+uses the original lifecycle and its deferred Finish checkpoint. The manual
+native consumer job can write commit statuses on its diagnostic revision.
+Its package producers and the ordinary Release workflow use read-only code
+access. The reusable verifier inherits the calling job's permission ceiling.
+The workflow contract enumerates the callers and checks their declared
+permissions. The Linux collector reads statuses after the native jobs
+terminate.
+
+```powershell
+gh workflow run release.yml --repo p4kx-org/p4kx --ref codex/msi-offhost-diagnostic -f windows-only=true -f windows-msi-deferred-finish=true -f windows-msi-status-pulse=true
+```
+
+A detached process posts the first verified admission before the actual MSI
+launch. It then sends a bounded pulse every 30 seconds up to the original
+diagnostic deadline. A separate sampler checks a control file on the same
+task volume and the original phase journal. A blocked sampler cannot stop
+the pulse timer. The status contains the sequence, sample states, admitted
+journal-event count and the last event and worker states. It carries no
+file paths, journal content or installer payload. The collector binds
+matching statuses to the exact diagnostic commit, run, attempt and target.
+Status contexts are not required checks and do not supply Installer
+success evidence.
+
+A live pulse with a blocked control narrows the loss to the observed
+volume access. A live pulse and advancing journal after ordinary uploads
+stop show that MSI execution outlasted the usual observation stream.
+A live pulse with a readable control and a stationary original journal
+preserves the last traceable native phase. If both observation channels
+stop together, identifying a guest, runner-agent or common network failure
+requires evidence outside the Windows runner.

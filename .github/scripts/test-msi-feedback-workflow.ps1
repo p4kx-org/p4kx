@@ -18,7 +18,7 @@ Assert-FeedbackWorkflow ($control.Contains("github.event_name == 'pull_request'"
     $control.Contains('uses: ./.github/workflows/windows-msi-detached-control.yml')) 'Native observation control must exercise release pull requests and remain selectable on its own.'
 
 $workflow=Get-Content -Raw -LiteralPath (Join-Path $Repository '.github/workflows/release-windows-execute.yml')
-$verify=[regex]::Match($workflow,'(?ms)^  verify:\r?\n.*\z').Value
+$verify=[regex]::Match($workflow,'(?ms)^  verify:[ \t]*(?:#[^\r\n]*)?\r?\n.*\z').Value
 Assert-FeedbackWorkflow ($verify.Length -gt 0) 'Native Windows consumer job is missing.'
 Assert-FeedbackWorkflow ($verify -cmatch '(?m)^    timeout-minutes: 45\r?$') 'The native consumer job must remain bounded to 45 minutes.'
 Assert-FeedbackWorkflow ($verify.Contains('UtcNow.AddMinutes(35)')) 'The original 35-minute absolute diagnostic deadline changed.'
@@ -262,7 +262,7 @@ $harmlessVerify=Get-FeedbackWorkflowStep $harmless 'Verify harmless MSI split-de
 Assert-FeedbackWorkflow ($harmlessDelay.Contains('invoke-msi-observer.ps1 -Stage Delay') -and $harmlessDelay.Contains('-Sequence 2 -WaitMilliseconds 75000') -and
     $harmlessVerify.Contains('invoke-msi-split-delay-control.ps1 -Stage Verify')) 'The independent harmless split-delay diagnostic must remain executable.'
 $entryWorkflow=Get-Content -Raw -LiteralPath (Join-Path $Repository '.github/workflows/release-windows.yml')
-$delegation=[regex]::Match($entryWorkflow,'(?ms)^  verify:\r?\n.*\z').Value
+$delegation=[regex]::Match($entryWorkflow,'(?ms)^  verify:[ \t]*(?:#[^\r\n]*)?\r?\n.*\z').Value
 Assert-FeedbackWorkflow ($delegation.Contains('needs: build') -and $delegation.Contains("needs.build.result == 'success'") -and
     $delegation.Contains('uses: ./.github/workflows/release-windows-execute.yml') -and $delegation.Contains('matrix: ${{ inputs.matrix }}')) 'Native verification lost its build-success admission or shared platform matrix.'
 
@@ -304,3 +304,6 @@ foreach ($path in $diagnosticPaths) {
     Assert-FeedbackWorkflow ($upload.Contains(('${{ env.P4KX_PACKAGE_TASK }}' + $path))) 'The diagnostic artifact must retain original launch, checkpoints and admission evidence.'
 }
 'PASS: actual workflow keeps job/deadline/worker policies and independently bounds installer plus always-upload; no native execution.'
+
+& (Join-Path $PSScriptRoot 'test-msi-offhost-workflow.ps1')
+& (Join-Path $PSScriptRoot 'test-msi-offhost-status.ps1')
