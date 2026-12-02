@@ -56,40 +56,51 @@ fn public_media_queries_match_full_catalog_rows_and_retain_no_source_inventory()
             .and_then(|table| table.get("rows"))
             .ok_or("file rows")?;
         assert_eq!(table.compared_rows(path).deserialize(rows)?, Value::from(1));
-        let name = rows
-            .pointer("/0/elements/0/authored/name")
-            .ok_or("authored root name")?;
+        check_xml_origin(rows, uses, sources, entry, encrypted)?;
+    }
+    Ok(())
+}
+
+fn check_xml_origin(
+    rows: &Value,
+    uses: &[Value],
+    sources: &[Value],
+    entry: &str,
+    encrypted: bool,
+) -> TestResult {
+    let name = rows
+        .pointer("/0/elements/0/authored/name")
+        .ok_or("authored root name")?;
+    assert_eq!(
+        name.get("containsEncryptedSource"),
+        Some(&Value::Bool(encrypted))
+    );
+    let references = name["sourceUsesRefs"]
+        .as_array()
+        .ok_or("Full name source-use references")?;
+    assert!(!references.is_empty());
+    for reference in references {
+        let used = uses
+            .iter()
+            .find(|used| &used["id"] == reference)
+            .ok_or("Full name use")?;
+        let source = sources
+            .iter()
+            .find(|source| source["id"] == used["source"])
+            .ok_or("physical XML source")?;
         assert_eq!(
-            name.get("containsEncryptedSource"),
-            Some(&Value::Bool(encrypted))
+            source.pointer("/path/value").and_then(Value::as_str),
+            Some(entry)
         );
-        let references = name["sourceUsesRefs"]
-            .as_array()
-            .ok_or("Full name source-use references")?;
-        assert!(!references.is_empty());
-        for reference in references {
-            let used = uses
-                .iter()
-                .find(|used| &used["id"] == reference)
-                .ok_or("Full name use")?;
-            let source = sources
-                .iter()
-                .find(|source| source["id"] == used["source"])
-                .ok_or("physical XML source")?;
-            assert_eq!(
-                source.pointer("/path/value").and_then(Value::as_str),
-                Some(entry)
-            );
-            assert_eq!(used["scope"], "payload");
-            assert_eq!(
-                source["storedEncryption"],
-                if encrypted {
-                    "encrypted"
-                } else {
-                    "unencrypted"
-                }
-            );
-        }
+        assert_eq!(used["scope"], "payload");
+        assert_eq!(
+            source["storedEncryption"],
+            if encrypted {
+                "encrypted"
+            } else {
+                "unencrypted"
+            }
+        );
     }
     Ok(())
 }

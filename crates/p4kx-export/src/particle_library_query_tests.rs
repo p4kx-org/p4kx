@@ -55,6 +55,18 @@ fn selected_particle_markers_match_the_full_catalog_values() -> TestResult {
                 .find(|row| row["identity"]["entryIndex"] == new_index)
         })
         .ok_or("selected physical row in the canonical Catalog")?;
+    check_root_name_evidence(projected, &catalog)?;
+    let mut expected = projected.clone();
+    marker_projection::project_full_value(&mut expected)?;
+    assert_eq!(
+        serde_json::to_value(row)?,
+        expected,
+        "all selected values and immediate markers agree with the Full catalog"
+    );
+    Ok(())
+}
+
+fn check_root_name_evidence(projected: &Value, catalog: &Value) -> TestResult {
     let root_name = projected
         .pointer("/nodes/0/name")
         .ok_or("first original XML element name")?;
@@ -74,13 +86,6 @@ fn selected_particle_markers_match_the_full_catalog_values() -> TestResult {
                 .iter()
                 .all(|id| uses.iter().any(|source_use| &source_use["id"] == id)),
         "the Full catalog retains the original uses for the element name"
-    );
-    let mut expected = projected.clone();
-    marker_projection::project_full_value(&mut expected)?;
-    assert_eq!(
-        serde_json::to_value(row)?,
-        expected,
-        "all selected values and immediate markers agree with the Full catalog"
     );
     Ok(())
 }
