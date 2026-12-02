@@ -2,7 +2,6 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use std::ffi::OsString;
-use std::io::Write;
 
 use p4kx_archive::Checksum;
 use p4kx_texture::{
@@ -13,13 +12,12 @@ use p4kx_texture::{
 use crate::buffers::Buffers;
 use crate::texture_artifacts::TextureImageTransfer;
 use crate::texture_convert::{Source, Step};
-use crate::texture_outputs::step_of;
 use crate::texture_preview_png::input::{PreviewInputs, TexturePreviewInput};
 use crate::texture_siblings::Replay;
-use crate::write::{Chunk, Destination, EntryWriter, Outcome, write_error};
+use crate::write::{Destination, EntryWriter, Outcome, write_error};
 use crate::{
-    ConflictPolicy, CubemapLayout, ExtractionError, OriginArtifactDigest, OriginDigestWriter,
-    SourceUses, Texture, TextureArtifacts, TextureImage, TextureImageArtifact, TextureImageFormat,
+    ConflictPolicy, CubemapLayout, ExtractionError, FieldOrigin, SourceInventory, SourceUses,
+    Texture, TextureArtifacts, TextureImage, TextureImageArtifact, TextureImageFormat,
     TextureImagePlan,
 };
 
@@ -73,11 +71,9 @@ impl Images {
     }
 }
 
-enum ImageWrite {
-    Written(OriginArtifactDigest),
-    Kept,
-    Cancelled,
-}
+#[path = "texture_image_publication.rs"]
+mod publication;
+use publication::ImageWrite;
 
 impl EntryWriter<'_> {
     /// Publishes the selected mip's images and records the inputs of each committed image.
@@ -117,16 +113,31 @@ impl EntryWriter<'_> {
             &uses,
         )
         .map_err(|error| write_error(header.file.clone(), std::io::Error::other(error)))?;
+        if images.len() != destinations.len() {
+            return Err(source.texture_error(TextureError::UnsupportedImage {
+                images: dds.images(level),
+            }));
+        }
+        let origins = destinations
+            .iter()
+            .enumerate()
+            .map(|(index, (_, destination))| {
+                if skip && destination.existing.is_some() {
+                    return Ok(None);
+                }
+                image_origin(source, level, index, &inputs, &images, &uses).map(Some)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let inventory = uses.freeze()?;
         let step = self.write_image_set(
             source,
-            level,
             &destinations,
-            (&images, &inputs),
+            (&images, origins, &inventory),
             buffers,
-            (&uses, &mut written),
+            &mut written,
         );
         if !written.is_empty() {
-            *artifacts = Some(transfer.finish(written, uses.freeze()?));
+            *artifacts = Some(transfer.finish(written, inventory));
         }
         step
     }
@@ -134,52 +145,41 @@ impl EntryWriter<'_> {
     fn write_image_set(
         &self,
         source: &Source<'_>,
-        level: u32,
         destinations: &[(TextureImage, Destination)],
-        (images, inputs): (&Images, &PreviewInputs<'_, MipPayloadLocation>),
+        (images, origins, inventory): (&Images, Vec<Option<FieldOrigin>>, &SourceInventory),
         buffers: &mut Buffers,
-        (uses, written): (&SourceUses, &mut Vec<TextureImageArtifact>),
+        written: &mut Vec<TextureImageArtifact>,
     ) -> Result<Step, ExtractionError> {
-        let unsupported = || {
-            source.texture_error(TextureError::UnsupportedImage {
-                images: source.texture.header().images(level),
-            })
-        };
-        if images.len() != destinations.len() {
-            return Err(unsupported());
-        }
-        for (index, (image, destination)) in destinations.iter().enumerate() {
-            if self.policy == ConflictPolicy::Skip && destination.existing.is_some() {
-                continue;
-            }
-            let path = destination
-                .file
-                .strip_prefix(self.target)
-                .map_err(|_| ExtractionError::UnsafePath)?
-                .to_str()
-                .ok_or(ExtractionError::UnsafePath)?
-                .replace('\\', "/");
-            let evidence = inputs
-                .register_image(uses, level, index as u64)?
-                .ok_or_else(unsupported)?;
-            let mut contributions = Vec::new();
-            evidence.append_pixel_uses(&mut contributions)?;
-            if let Some(encoding) = images.png_encoding() {
-                evidence.append_output_transfer_uses(&mut contributions, encoding)?;
-                evidence
-                    .append_alpha_transform_uses(&mut contributions, images.alpha_transform())?;
-            }
-            let origin = uses.origin(&contributions, evidence.is_complete());
-            match self.write_image_file(source, (images, index), destination, buffers)? {
-                ImageWrite::Written(digest) => written.push(TextureImageArtifact {
+        for (index, ((image, destination), origin)) in destinations.iter().zip(origins).enumerate()
+        {
+            let Some(origin) = origin else { continue };
+            match self.write_image_file(
+                source,
+                (images, index),
+                destination,
+                (&origin, inventory),
+                buffers,
+            )? {
+                ImageWrite::Written {
                     path,
                     digest,
-                    level,
-                    layer: image.layer,
-                    face: image.face,
-                    slice: image.slice,
-                    origin,
-                }),
+                    origin_receipt,
+                    failure,
+                } => {
+                    written.push(TextureImageArtifact {
+                        path,
+                        digest,
+                        origin_receipt,
+                        level: image.level,
+                        layer: image.layer,
+                        face: image.face,
+                        slice: image.slice,
+                        origin,
+                    });
+                    if let Some(error) = failure {
+                        return Err(error);
+                    }
+                }
                 ImageWrite::Kept => {}
                 ImageWrite::Cancelled => return Ok(Step::Cancelled),
             }
@@ -196,6 +196,7 @@ impl EntryWriter<'_> {
         source: &Source<'_>,
         (images, index): (&Images, usize),
         destination: &Destination,
+        evidence: (&FieldOrigin, &SourceInventory),
         buffers: &mut Buffers,
     ) -> Result<ImageWrite, ExtractionError> {
         let encoded = &mut buffers.output;
@@ -219,33 +220,7 @@ impl EntryWriter<'_> {
         if self.tracker.should_stop() {
             return Ok(ImageWrite::Cancelled);
         }
-        let (temporary, mut file, ownership) = self.temporary(&destination.folder)?;
-        let mut sink = OriginDigestWriter::new(&mut file);
-        let digest = sink.write_all(encoded).and_then(|()| sink.finish());
-        drop(file);
-        let digest = match digest {
-            Ok(digest) => digest,
-            Err(error) => {
-                return crate::output_cleanup::extraction(
-                    Err(write_error(destination.file.clone(), error)),
-                    &ownership,
-                    &temporary,
-                    self.cancel,
-                );
-            }
-        };
-        let placed = self.put_in_place(
-            &temporary,
-            &ownership,
-            &destination.file,
-            Ok(Chunk::End),
-            Outcome::Converted(None),
-        )?;
-        Ok(match step_of(&placed) {
-            Step::Written => ImageWrite::Written(digest),
-            Step::Kept => ImageWrite::Kept,
-            Step::Cancelled => ImageWrite::Cancelled,
-        })
+        self.publish_image(source.header, destination, encoded, evidence)
     }
 
     /// Decodes every image of mip `level`, replaying the part in `captured` when it holds exactly
@@ -308,6 +283,30 @@ impl EntryWriter<'_> {
         read_mip_with_location(header, texture.header_size(), &siblings, level)
             .map_err(|error| source.texture_error(error))
     }
+}
+
+fn image_origin(
+    source: &Source<'_>,
+    level: u32,
+    index: usize,
+    inputs: &PreviewInputs<'_, MipPayloadLocation>,
+    images: &Images,
+    uses: &SourceUses,
+) -> Result<FieldOrigin, ExtractionError> {
+    let evidence = inputs
+        .register_image(uses, level, index as u64)?
+        .ok_or_else(|| {
+            source.texture_error(TextureError::UnsupportedImage {
+                images: source.texture.header().images(level),
+            })
+        })?;
+    let mut contributions = Vec::new();
+    evidence.append_pixel_uses(&mut contributions)?;
+    if let Some(encoding) = images.png_encoding() {
+        evidence.append_output_transfer_uses(&mut contributions, encoding)?;
+        evidence.append_alpha_transform_uses(&mut contributions, images.alpha_transform())?;
+    }
+    Ok(uses.origin(&contributions, evidence.is_complete()))
 }
 
 /// Returns the name of an image next to the header: its name with `extension` for `.dds`, and

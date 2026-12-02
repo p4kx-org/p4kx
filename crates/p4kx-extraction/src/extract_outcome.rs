@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::collections::HashMap;
+
 use crate::tracker::Tracker;
 use crate::write::Outcome;
 use crate::{EntryFailure, ExtractionReport, MergedTextureArtifact, TextureArtifacts};
@@ -16,7 +18,7 @@ pub(crate) enum Ended {
     Texture {
         entries: Vec<EntryEnded>,
         unconverted: Option<(usize, EntryFailure)>,
-        artifacts: Option<(usize, TextureArtifacts)>,
+        artifacts: Option<(usize, usize, TextureArtifacts)>,
         merged_artifacts: Vec<MergedTextureArtifact>,
     },
     /// A sound or soundbank Entry, the failures of what could not be converted and the names of
@@ -67,7 +69,6 @@ pub(crate) fn summarise(
     outcomes.sort_unstable_by_key(|(index, _, _)| *index);
     unwritten.sort_by_key(|(index, _)| *index);
     unconverted.sort_by_key(|(index, _)| *index);
-    texture_artifacts.sort_unstable_by_key(|(index, _)| *index);
     merged_texture_artifacts.sort_unstable_by(|left, right| left.path.cmp(&right.path));
     let artifacts = tracker.artifacts.into_sorted();
     let mut report = ExtractionReport {
@@ -75,10 +76,7 @@ pub(crate) fn summarise(
         raw_artifacts: artifacts.raw,
         cryxml_artifacts: artifacts.cryxml,
         merged_texture_artifacts,
-        texture_artifacts: texture_artifacts
-            .into_iter()
-            .map(|(_, artifacts)| artifacts)
-            .collect(),
+        texture_artifacts: final_images(texture_artifacts, &artifacts.images),
         converted: convert.then_some(0),
         unconverted: unconverted
             .into_iter()
@@ -91,6 +89,22 @@ pub(crate) fn summarise(
         .cancelled
         .extend(unwritten.into_iter().map(|(_, sound)| sound));
     report
+}
+
+fn final_images(
+    mut candidates: Vec<(usize, usize, TextureArtifacts)>,
+    owners: &HashMap<String, usize>,
+) -> Vec<TextureArtifacts> {
+    candidates.sort_unstable_by_key(|(index, _, _)| *index);
+    candidates
+        .into_iter()
+        .filter_map(|(_, source_index, mut texture)| {
+            texture
+                .images
+                .retain(|image| owners.get(&image.path) == Some(&source_index));
+            (!texture.images.is_empty()).then_some(texture)
+        })
+        .collect()
 }
 
 fn record_outcomes(report: &mut ExtractionReport, outcomes: Vec<EntryEnded>) {

@@ -119,6 +119,8 @@ fn check_image_receipt(
         "encrypted selected alpha contributes"
     );
 
+    check_portable_receipt(out, image, path)?;
+
     let provenance = &texture["provenance"];
     let refs = image["sourceUsesRefs"].as_array().ok_or("source uses")?;
     let uses = provenance["uses"].as_array().ok_or("uses inventory")?;
@@ -157,4 +159,65 @@ fn check_image_receipt(
     assert_eq!(offsets.len(), 2, "one color and one alpha byte span");
     offsets.sort_unstable_by(|left, right| right.cmp(left));
     Ok(offsets)
+}
+
+fn check_portable_receipt(out: &Path, image: &Value, path: &str) -> TestResult {
+    let relative = format!("{path}.p4kx-origin.jsonl");
+    let rows = fs::read_to_string(out.join(&relative))?
+        .lines()
+        .map(serde_json::from_str)
+        .collect::<Result<Vec<Value>, _>>()?;
+    assert_eq!(
+        image["origin_receipt"], relative,
+        "the report locates the portable image receipt"
+    );
+    let binding = &rows.first().ok_or("image receipt header")?["binding"];
+    for field in ["sha256", "byteLength"] {
+        assert_eq!(
+            binding.get(field).ok_or("portable binding member")?,
+            image
+                .pointer("/digest")
+                .and_then(|digest| digest.get(field))
+                .ok_or("reported digest member")?,
+            "portable binding and report agree on {field}"
+        );
+    }
+    let mut fields = rows.iter().filter(|row| row["type"] == "field");
+    let field = fields.next().ok_or("opaque image origin")?;
+    assert_eq!(
+        field.pointer("/address/type").and_then(Value::as_str),
+        Some("opaquePayload"),
+        "image address"
+    );
+    assert!(fields.next().is_none(), "one output image field");
+    for key in [
+        "containsEncryptedSource",
+        "sourceSetComplete",
+        "sourceUsesRefs",
+    ] {
+        assert_eq!(field[key], image[key], "portable origin agrees on {key}");
+    }
+    let actual_uses = rows
+        .iter()
+        .filter(|row| row["type"] == "sourceUse")
+        .map(|row| row.pointer("/sourceUse/id").ok_or("portable use ID"))
+        .collect::<Result<Vec<_>, _>>()?;
+    let expected_uses = image["sourceUsesRefs"]
+        .as_array()
+        .ok_or("image report source-use references")?;
+    assert_eq!(
+        actual_uses.len(),
+        expected_uses.len(),
+        "one row per image use"
+    );
+    assert!(
+        expected_uses.iter().all(|id| actual_uses.contains(&id)),
+        "only this image's contributors occur in the receipt"
+    );
+    assert_eq!(
+        rows.last().ok_or("image receipt end")?["type"],
+        "end",
+        "the image receipt is complete"
+    );
+    Ok(())
 }

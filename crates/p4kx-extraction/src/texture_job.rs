@@ -104,7 +104,7 @@ impl Item<'_> {
                     .get(..header.len().saturating_sub(4))
                     .unwrap_or_default();
                 for extension in IMAGE_EXTENSIONS {
-                    visit(&format!("{stem}.{extension}"));
+                    visit_raw(&format!("{stem}.{extension}"), &mut visit);
                 }
                 visit(&format!("{stem}_*"));
                 visit(&format!("{header}.a"));

@@ -5,10 +5,10 @@
 
 use std::error::Error;
 
-use p4kx_extraction::{ConflictPolicy, CubemapLayout, Texture};
+use p4kx_extraction::{ConflictPolicy, CubemapLayout, Texture, TextureConversion};
 use p4kx_testkit::{SplitDds, TestTextureFormat};
 
-use super::fixture::{Fixture, HEADER, files, read_png, run};
+use super::fixture::{Fixture, HEADER, files, read_png, run, run_with};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -34,6 +34,102 @@ fn a_texture_named_like_an_element_of_an_array_is_written_after_it() -> TestResu
         (4, 4),
         "the later texture replaces the element, never a mix of both"
     );
+    let relative = "Data/Textures/rock_diff_layer0.png";
+    let mut receipts = report
+        .texture_artifacts()
+        .iter()
+        .flat_map(|texture| &texture.images)
+        .filter(|image| image.path == relative);
+    let winner = receipts.next().ok_or("the replacement image receipt")?;
+    assert!(
+        receipts.next().is_none(),
+        "only the final image remains in the report"
+    );
+    let companion = winner
+        .origin_receipt
+        .as_deref()
+        .ok_or("portable image receipt")?;
+    let first = fixture.read(companion)?;
+    let first_line = first.split(|byte| *byte == b'\n').next().ok_or("binding")?;
+    let header: serde_json::Value = serde_json::from_slice(first_line)?;
+    assert_eq!(
+        header
+            .pointer("/binding/sha256")
+            .and_then(serde_json::Value::as_str),
+        Some(winner.digest.sha256()),
+        "only the final image owns the receipt"
+    );
+    assert_eq!(
+        header
+            .pointer("/binding/byteLength")
+            .and_then(serde_json::Value::as_str)
+            .ok_or("image byte length")?,
+        fixture.read(relative)?.len().to_string(),
+        "the final image receipt binds the replacement file length"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_foreign_image_receipt_preserves_an_earlier_committed_array_layer() -> TestResult {
+    let dds = SplitDds::new(RGBA8, 8, 8).array(2).mips(1);
+    let fixture = Fixture::new(dds.entries(HEADER))?;
+    let later = "Data/Textures/rock_diff_layer1.png";
+    let foreign = format!("{later}.p4kx-origin.jsonl");
+    fixture.write(&foreign, b"foreign receipt")?;
+
+    let report = run_with(
+        &fixture,
+        ConflictPolicy::Overwrite,
+        TextureConversion {
+            merge: false,
+            png: Some(0),
+            keep_raw: false,
+        },
+    );
+
+    assert!(
+        !report.is_complete(),
+        "a foreign companion is a conversion failure"
+    );
+    assert_eq!(report.unconverted().len(), 1, "one array owner failed");
+    assert_eq!(
+        fixture.read(&foreign)?,
+        b"foreign receipt",
+        "foreign file kept"
+    );
+    assert!(
+        !fixture.target.join(later).exists(),
+        "no unbound second image"
+    );
+    let [texture] = report.texture_artifacts() else {
+        return Err("the report retains the committed array prefix".into());
+    };
+    let [first] = texture.images.as_slice() else {
+        return Err("only the first array layer was committed".into());
+    };
+    assert_eq!(first.layer, 0, "the first layer survived");
+    assert!(
+        fixture.target.join(&first.path).is_file(),
+        "the first image exists"
+    );
+    let companion = first
+        .origin_receipt
+        .as_deref()
+        .ok_or("portable first-layer receipt")?;
+    let receipt = fixture.read(companion)?;
+    let first_line = receipt
+        .split(|byte| *byte == b'\n')
+        .next()
+        .ok_or("image binding")?;
+    let header: serde_json::Value = serde_json::from_slice(first_line)?;
+    assert_eq!(
+        header
+            .pointer("/binding/sha256")
+            .and_then(serde_json::Value::as_str),
+        Some(first.digest.sha256()),
+        "the first layer receipt still binds its exact hash"
+    );
     Ok(())
 }
 
@@ -51,8 +147,11 @@ fn an_array_is_exported_as_one_png_per_element() -> TestResult {
             "Data/Textures/rock_diff.dds",
             "Data/Textures/rock_diff.dds.p4kx-origin.jsonl",
             "Data/Textures/rock_diff_layer0.png",
+            "Data/Textures/rock_diff_layer0.png.p4kx-origin.jsonl",
             "Data/Textures/rock_diff_layer1.png",
+            "Data/Textures/rock_diff_layer1.png.p4kx-origin.jsonl",
             "Data/Textures/rock_diff_layer2.png",
+            "Data/Textures/rock_diff_layer2.png.p4kx-origin.jsonl",
         ],
         "the merged DDS and three elements"
     );
@@ -90,9 +189,13 @@ fn a_volume_is_exported_as_one_png_per_slice() -> TestResult {
             "Data/Textures/rock_diff.dds",
             "Data/Textures/rock_diff.dds.p4kx-origin.jsonl",
             "Data/Textures/rock_diff_slice0.png",
+            "Data/Textures/rock_diff_slice0.png.p4kx-origin.jsonl",
             "Data/Textures/rock_diff_slice1.png",
+            "Data/Textures/rock_diff_slice1.png.p4kx-origin.jsonl",
             "Data/Textures/rock_diff_slice2.png",
+            "Data/Textures/rock_diff_slice2.png.p4kx-origin.jsonl",
             "Data/Textures/rock_diff_slice3.png",
+            "Data/Textures/rock_diff_slice3.png.p4kx-origin.jsonl",
         ],
         "the merged DDS and four slices"
     );

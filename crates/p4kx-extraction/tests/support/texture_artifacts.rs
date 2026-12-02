@@ -102,9 +102,58 @@ pub(crate) fn check_receipts(
                 "the written bytes match their binding"
             );
             check_origin(artifact, &uses)?;
+            check_portable_receipt(root, artifact)?;
         }
     }
     assert!(remaining.is_empty(), "each published image has a receipt");
+    Ok(())
+}
+
+fn check_portable_receipt(root: &Path, image: &TextureImageArtifact) -> CheckResult {
+    let relative = format!("{}.p4kx-origin.jsonl", image.path);
+    assert_eq!(
+        image.origin_receipt.as_deref(),
+        Some(relative.as_str()),
+        "the report locates the receipt for the written image"
+    );
+    let rows = fs::read_to_string(root.join(relative))?
+        .lines()
+        .map(serde_json::from_str)
+        .collect::<Result<Vec<serde_json::Value>, _>>()?;
+    let binding = &rows.first().ok_or("portable image header")?["binding"];
+    assert_eq!(binding["sha256"], image.digest.sha256(), "exact image hash");
+    assert_eq!(
+        binding["byteLength"],
+        image.digest.byte_length().to_string(),
+        "exact image length"
+    );
+    let field = rows
+        .iter()
+        .find(|row| {
+            row.pointer("/address/type")
+                .and_then(serde_json::Value::as_str)
+                == Some("opaquePayload")
+        })
+        .ok_or("the image payload's origin")?;
+    let origin = serde_json::to_value(&image.origin)?;
+    for key in [
+        "containsEncryptedSource",
+        "sourceSetComplete",
+        "sourceUsesRefs",
+    ] {
+        let actual = field
+            .get(key)
+            .ok_or_else(|| format!("missing image field {key}"))?;
+        let expected = origin
+            .get(key)
+            .ok_or_else(|| format!("missing image origin {key}"))?;
+        assert_eq!(actual, expected, "image origin {key}");
+    }
+    assert_eq!(
+        rows.last().ok_or("portable image footer")?["type"],
+        "end",
+        "the portable image receipt is complete"
+    );
     Ok(())
 }
 

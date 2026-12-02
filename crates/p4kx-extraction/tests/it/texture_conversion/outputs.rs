@@ -38,6 +38,7 @@ fn conversion_merges_a_split_texture_and_exports_its_largest_mip_once() -> TestR
             "Data/Textures/rock_diff.dds",
             "Data/Textures/rock_diff.dds.p4kx-origin.jsonl",
             "Data/Textures/rock_diff.png",
+            "Data/Textures/rock_diff.png.p4kx-origin.jsonl",
         ],
         "one DDS and one PNG, no parts"
     );
@@ -69,7 +70,10 @@ fn a_chosen_mip_level_is_exported_and_a_level_beyond_the_smallest_takes_the_smal
         assert!(report.is_complete(), "{report:?}");
         assert_eq!(
             files(&fixture.target)?,
-            ["Data/Textures/rock_diff.png"],
+            [
+                "Data/Textures/rock_diff.png",
+                "Data/Textures/rock_diff.png.p4kx-origin.jsonl",
+            ],
             "only the PNG"
         );
         let (width, height, pixels) =
@@ -132,6 +136,7 @@ fn keeping_raw_parts_with_the_merge_writes_the_parts_next_to_the_merged_dds() ->
             "Data/Textures/rock_diff.dds.3.p4kx-origin.jsonl",
             "Data/Textures/rock_diff.dds.p4kx-origin.jsonl",
             "Data/Textures/rock_diff.png",
+            "Data/Textures/rock_diff.png.p4kx-origin.jsonl",
         ]
     );
     assert_eq!(
@@ -174,6 +179,7 @@ fn keeping_raw_parts_without_the_merge_writes_the_header_and_parts_unchanged() -
             "Data/Textures/rock_diff.dds.3.p4kx-origin.jsonl",
             "Data/Textures/rock_diff.dds.p4kx-origin.jsonl",
             "Data/Textures/rock_diff.png",
+            "Data/Textures/rock_diff.png.p4kx-origin.jsonl",
         ],
         "the raw Entries with their companions and the PNG"
     );
@@ -283,9 +289,11 @@ fn a_texture_without_parts_and_other_entries_convert_alongside() -> TestResult {
             "Data/Textures/rock_diff.dds",
             "Data/Textures/rock_diff.dds.p4kx-origin.jsonl",
             "Data/Textures/rock_diff.png",
+            "Data/Textures/rock_diff.png.p4kx-origin.jsonl",
             "Data/UI/icon.DDS",
             "Data/UI/icon.DDS.p4kx-origin.jsonl",
             "Data/UI/icon.png",
+            "Data/UI/icon.png.p4kx-origin.jsonl",
             "Data/readme.txt",
             "Data/readme.txt.p4kx-origin.jsonl",
         ]

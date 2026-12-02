@@ -3234,8 +3234,11 @@ is enabled. Each texture groups its `images` with a shared `provenance` inventor
 any `png_transform`, with their precise `field_origins`. Every image
 has a target-relative `path` with forward slashes, the measured `digest` of the written file,
 the selected `level`, `layer`, `face` and `slice`, and its own `containsEncryptedSource`,
-`sourceUsesRefs` and `sourceSetComplete`. Existing images retained by the conflict policy do
-not gain a receipt from this run. The field is omitted when no image was written.
+`sourceUsesRefs` and `sourceSetComplete`. Its target-relative `origin_receipt`
+points to the published portable companion. If publishing that companion
+fails after the image is committed, `origin_receipt` is omitted and the report
+includes the failure. A kept image retains its existing files and contributes
+no new report entry. The field is omitted when no image was written.
 
 `merged_texture_artifacts` lists newly written merged DDS files with a portable
 origin companion. Each has a target-relative `path`, `origin_receipt` and the actual

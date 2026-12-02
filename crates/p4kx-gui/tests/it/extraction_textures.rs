@@ -4,7 +4,7 @@
 //! The texture outputs of the Extraction setup, driven headless through `egui_kittest`.
 
 use crate::common::settle;
-use crate::extraction_outputs::{assert_outputs, assert_receipted_outputs};
+use crate::extraction_outputs::assert_receipted_outputs;
 use crate::waiting::wait_for_model;
 use std::error::Error;
 use std::fs;
@@ -109,10 +109,10 @@ fn the_default_outputs_merge_the_texture_and_export_its_largest_mip() -> TestRes
 
     harness.get_by_label("Extracted 3 (3 converted), skipped 0, failed 0, cancelled 0");
     harness.get_by_label("DDS origin receipts (1)");
-    assert_outputs(
+    harness.get_by_label("File origin receipts (1)");
+    assert_receipted_outputs(
         &out.join("Data/Textures"),
-        &["panel_diff.dds"],
-        &["panel_diff.png"],
+        &["panel_diff.dds", "panel_diff.png"],
     )?;
     let merged = fs::read(out.join("Data/Textures/panel_diff.dds"))?;
     assert_eq!(
@@ -170,7 +170,7 @@ fn the_setup_starts_with_the_stored_outputs_and_mip_level() -> TestResult {
     settle(&mut harness);
     extract_shown(&mut harness, &[])?;
 
-    assert_eq!(files(&out)?, ["panel_diff.png"], "only the PNG");
+    assert_receipted_outputs(&out.join("Data/Textures"), &["panel_diff.png"])?;
     let png = fs::read(out.join("Data/Textures/panel_diff.png"))?;
     let width = png.get(16..20).map(<[u8]>::to_vec);
     assert_eq!(width, Some(vec![0, 0, 0, 8]), "mip 1 is 8 pixels wide");

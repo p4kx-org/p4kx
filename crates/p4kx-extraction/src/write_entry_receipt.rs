@@ -335,8 +335,8 @@ impl EntryReceiptPaths {
             portable_name::check_path_length(&receipt)?;
         }
         Ok(Self {
-            relative: report_path(relative)?,
-            relative_receipt: report_path(&companion)?,
+            relative: crate::entry_path::report_path(relative)?,
+            relative_receipt: crate::entry_path::report_path(&companion)?,
             companion,
             receipt,
             owns_name: relative == writer.relative_path(entry)?.as_path(),
@@ -361,12 +361,6 @@ impl EntryReceiptPaths {
             origin_receipt: available.then_some(self.relative_receipt),
         }
     }
-}
-
-fn report_path(path: &Path) -> Result<String, ExtractionError> {
-    path.to_str()
-        .map(|value| value.replace('\\', "/"))
-        .ok_or(ExtractionError::UnsafePath)
 }
 
 struct RawOrigins {

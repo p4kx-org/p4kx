@@ -125,6 +125,7 @@ fn convert_merges_textures_and_exports_png_once_per_texture() -> TestResult {
             "Data/Textures/panel_diff.dds",
             "Data/Textures/panel_diff.dds.p4kx-origin.jsonl",
             "Data/Textures/panel_diff.png",
+            "Data/Textures/panel_diff.png.p4kx-origin.jsonl",
             "Data/readme.txt",
             "Data/readme.txt.p4kx-origin.jsonl",
         ],
@@ -161,6 +162,7 @@ fn textures_and_mip_choose_the_outputs() -> TestResult {
             "Data/Textures/broken_ddna.dds",
             "Data/Textures/broken_ddna.dds.p4kx-origin.jsonl",
             "Data/Textures/broken_ddna.png",
+            "Data/Textures/broken_ddna.png.p4kx-origin.jsonl",
             "Data/Textures/panel_diff.dds",
             "Data/Textures/panel_diff.dds.1",
             "Data/Textures/panel_diff.dds.1.p4kx-origin.jsonl",
@@ -168,6 +170,7 @@ fn textures_and_mip_choose_the_outputs() -> TestResult {
             "Data/Textures/panel_diff.dds.2.p4kx-origin.jsonl",
             "Data/Textures/panel_diff.dds.p4kx-origin.jsonl",
             "Data/Textures/panel_diff.png",
+            "Data/Textures/panel_diff.png.p4kx-origin.jsonl",
             "Data/readme.txt",
             "Data/readme.txt.p4kx-origin.jsonl",
         ],
@@ -295,13 +298,19 @@ fn convert_merges_an_alpha_tail_into_the_png_and_writes_cubemap_faces() -> TestR
         "Data/glass.dds".to_owned(),
         "Data/glass.dds.p4kx-origin.jsonl".to_owned(),
         "Data/glass.png".to_owned(),
+        "Data/glass.png.p4kx-origin.jsonl".to_owned(),
         "Data/sky.dds".to_owned(),
         "Data/sky.dds.p4kx-origin.jsonl".to_owned(),
     ];
     expected.extend(
         ["posx", "negx", "posy", "negy", "posz", "negz"]
             .iter()
-            .map(|face| format!("Data/sky_{face}.png")),
+            .flat_map(|face| {
+                [
+                    format!("Data/sky_{face}.png"),
+                    format!("Data/sky_{face}.png.p4kx-origin.jsonl"),
+                ]
+            }),
     );
     expected.sort();
     assert_eq!(files(&out)?, expected, "no tail Entries, six cubemap faces");

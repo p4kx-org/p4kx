@@ -41,6 +41,7 @@ fn an_alpha_tail_goes_into_the_png_and_its_entries_are_not_written_raw() -> Test
             "Data/Textures/rock_diff.dds",
             "Data/Textures/rock_diff.dds.p4kx-origin.jsonl",
             "Data/Textures/rock_diff.png",
+            "Data/Textures/rock_diff.png.p4kx-origin.jsonl",
         ],
         "no tail Entries"
     );
@@ -92,6 +93,7 @@ fn keeping_raw_parts_also_writes_the_alpha_tail_entries() -> TestResult {
             "Data/Textures/rock_diff.dds.a.p4kx-origin.jsonl",
             "Data/Textures/rock_diff.dds.p4kx-origin.jsonl",
             "Data/Textures/rock_diff.png",
+            "Data/Textures/rock_diff.png.p4kx-origin.jsonl",
         ]
     );
     Ok(())
@@ -147,11 +149,12 @@ fn a_cubemap_is_merged_and_exported_as_six_faces() -> TestResult {
         "Data/Textures/rock_diff.dds".to_owned(),
         "Data/Textures/rock_diff.dds.p4kx-origin.jsonl".to_owned(),
     ];
-    expected.extend(
-        CUBE_FACE_NAMES
-            .iter()
-            .map(|face| format!("Data/Textures/rock_diff_{face}.png")),
-    );
+    expected.extend(CUBE_FACE_NAMES.iter().flat_map(|face| {
+        [
+            format!("Data/Textures/rock_diff_{face}.png"),
+            format!("Data/Textures/rock_diff_{face}.png.p4kx-origin.jsonl"),
+        ]
+    }));
     expected.sort();
     assert_eq!(files(&fixture.target)?, expected, "the DDS and six faces");
     assert_eq!(

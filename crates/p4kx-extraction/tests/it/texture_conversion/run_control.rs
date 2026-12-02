@@ -14,6 +14,7 @@ type TestResult = Result<(), Box<dyn Error>>;
 
 const DDS: &str = "Data/Textures/rock_diff.dds";
 const PNG: &str = "Data/Textures/rock_diff.png";
+const PNG_RECEIPT: &str = "Data/Textures/rock_diff.png.p4kx-origin.jsonl";
 const ENTRIES: [&str; 4] = [
     "Data\\Textures\\rock_diff.dds",
     "Data\\Textures\\rock_diff.dds.1",
@@ -31,6 +32,7 @@ fn converted_once() -> Result<Fixture, Box<dyn Error>> {
 #[test]
 fn skip_keeps_existing_outputs_and_reports_the_texture_skipped() -> TestResult {
     let fixture = converted_once()?;
+    let receipt = fixture.read(PNG_RECEIPT)?;
     fixture.write(PNG, b"old")?;
 
     let report = run(&fixture, ConflictPolicy::Skip);
@@ -38,6 +40,11 @@ fn skip_keeps_existing_outputs_and_reports_the_texture_skipped() -> TestResult {
     assert_eq!(report.skipped(), ENTRIES, "every Entry of the texture");
     assert_eq!(report.converted(), Some(0), "nothing written");
     assert_eq!(fixture.read(PNG)?, b"old", "kept");
+    assert_eq!(
+        fixture.read(PNG_RECEIPT)?,
+        receipt,
+        "Skip keeps the existing receipt"
+    );
     Ok(())
 }
 
@@ -74,7 +81,13 @@ fn overwrite_replaces_existing_outputs() -> TestResult {
 fn if_changed_keeps_identical_outputs_and_replaces_changed_ones() -> TestResult {
     let fixture = converted_once()?;
 
+    let receipt = fixture.read(PNG_RECEIPT)?;
     let unchanged = run(&fixture, ConflictPolicy::IfChanged);
+    assert_eq!(
+        fixture.read(PNG_RECEIPT)?,
+        receipt,
+        "IfChanged keeps the existing receipt"
+    );
     let mut edited = fixture.read(DDS)?;
     if let Some(last) = edited.last_mut() {
         *last ^= 0xFF;
@@ -87,7 +100,12 @@ fn if_changed_keeps_identical_outputs_and_replaces_changed_ones() -> TestResult 
     assert_eq!(fixture.read(DDS)?, merged_layout(&rock()), "restored");
     assert_eq!(
         files(&fixture.target)?,
-        [DDS, "Data/Textures/rock_diff.dds.p4kx-origin.jsonl", PNG],
+        [
+            DDS,
+            "Data/Textures/rock_diff.dds.p4kx-origin.jsonl",
+            PNG,
+            PNG_RECEIPT,
+        ],
         "no temporary files left"
     );
     Ok(())

@@ -48,12 +48,16 @@ fn a_converted_folder_equals_what_extraction_with_conversion_writes() -> TestRes
         None,
         "observed file with unknown P4K encryption"
     );
-    for path in ["Data/Ships/text.xml", "Data/readme.bin"] {
+    for (path, loose_complete) in [
+        ("Data/Ships/text.xml", true),
+        ("Data/readme.bin", true),
+        ("Data/Textures/rock_diff.png", false),
+    ] {
         let receipt = format!("{path}.p4kx-origin.jsonl");
         let archive_raw = archived.remove(&receipt).ok_or("Archive raw receipt")?;
         let folder_raw = written.remove(&receipt).ok_or("folder raw receipt")?;
-        assert_eq!(opaque_encryption(&archive_raw)?, Some(false));
-        assert_eq!(opaque_encryption(&folder_raw)?, None);
+        assert_eq!(opaque_encryption(&archive_raw, true)?, Some(false));
+        assert_eq!(opaque_encryption(&folder_raw, loose_complete)?, None);
     }
     check_cryxml_origin_pair(&mut archived, &mut written)?;
     check_record_origin_pair(&mut archived, &mut written)?;
@@ -218,14 +222,17 @@ fn check_record_xml_binding(bytes: &[u8], rows: &[Value]) -> TestResult {
     Ok(())
 }
 
-fn opaque_encryption(bytes: &[u8]) -> Result<Option<bool>, Box<dyn std::error::Error>> {
+fn opaque_encryption(
+    bytes: &[u8],
+    complete: bool,
+) -> Result<Option<bool>, Box<dyn std::error::Error>> {
     for line in std::str::from_utf8(bytes)?.lines() {
         let row: Value = serde_json::from_str(line)?;
         if row.pointer("/address/type").and_then(Value::as_str) == Some("opaquePayload") {
             assert_eq!(
                 row.get("sourceSetComplete").and_then(Value::as_bool),
-                Some(true),
-                "the original payload is fully observed"
+                Some(complete),
+                "the original contributor coverage"
             );
             return Ok(row.get("containsEncryptedSource").and_then(Value::as_bool));
         }

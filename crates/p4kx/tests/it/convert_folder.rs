@@ -130,13 +130,15 @@ fn convert_writes_what_extract_with_convert_writes() -> TestResult {
             "endExclusive": "1004",
             "field": "pcmSamples",
         }),
+        true,
     )?;
-    check_receipt_pair(
-        &mut archive,
-        &mut loose,
-        "Data/readme.bin",
-        &json!({"type": "opaquePayload"}),
-    )?;
+    let opaque = json!({"type": "opaquePayload"});
+    for (artifact, complete) in [
+        ("Data/readme.bin", true),
+        ("Data/Textures/rock_diff.png", false),
+    ] {
+        check_receipt_pair(&mut archive, &mut loose, artifact, &opaque, complete)?;
+    }
     check_converted_xml(&json, &mut archive, &mut loose)?;
     assert_eq!(loose, archive, "the same payload files");
     Ok(())
@@ -172,6 +174,7 @@ fn check_converted_xml(
             "endExclusive": (start + "Ship".len()).to_string(),
             "field": "elementName",
         }),
+        true,
     )
 }
 
@@ -180,10 +183,14 @@ fn check_receipt_pair(
     loose: &mut BTreeMap<String, Vec<u8>>,
     artifact: &str,
     address: &Value,
+    loose_complete: bool,
 ) -> TestResult {
     let companion = format!("{artifact}.p4kx-origin.jsonl");
     let leaf = Path::new(artifact).file_name().ok_or("artifact leaf")?;
-    for (files, encryption) in [(archive, json!(false)), (loose, Value::Null)] {
+    for (files, encryption, complete) in [
+        (archive, json!(false), true),
+        (loose, Value::Null, loose_complete),
+    ] {
         let bytes = files.get(artifact).ok_or("written artifact")?;
         let mut measured = OriginDigestWriter::new(io::sink());
         measured.write_all(bytes)?;
@@ -213,8 +220,8 @@ fn check_receipt_pair(
             .find(|row| row.get("address") == Some(address))
             .ok_or("selected receipt address")?;
         assert_eq!(
-            field["sourceSetComplete"], true,
-            "the payload source is complete"
+            field["sourceSetComplete"], complete,
+            "the payload contributor coverage"
         );
         assert_eq!(
             field["containsEncryptedSource"], encryption,

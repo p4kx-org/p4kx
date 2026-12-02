@@ -302,6 +302,7 @@ fn cryxml_textures_and_the_dataforge_convert_in_one_run() -> TestResult {
             "Data/Textures/rock_diff.dds",
             "Data/Textures/rock_diff.dds.p4kx-origin.jsonl",
             "Data/Textures/rock_diff.png",
+            "Data/Textures/rock_diff.png.p4kx-origin.jsonl",
             "Data/libs/foundry/records/items/n0.xml",
             "Data/libs/foundry/records/items/n0.xml.p4kx-origin.jsonl",
             "Data/libs/foundry/records/items/n1.xml",

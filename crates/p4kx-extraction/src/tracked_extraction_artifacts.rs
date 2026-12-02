@@ -18,6 +18,7 @@ enum Artifact {
     Raw(RawEntryArtifact),
     Sound(ConvertedSoundArtifact),
     CryXml(ExtractedFileArtifact),
+    Image { path: String, source_index: usize },
 }
 
 #[derive(Default)]
@@ -25,6 +26,7 @@ pub(crate) struct ArtifactReports {
     pub(crate) raw: Vec<RawEntryArtifact>,
     pub(crate) sound: Vec<ConvertedSoundArtifact>,
     pub(crate) cryxml: Vec<ExtractedFileArtifact>,
+    pub(crate) images: HashMap<String, usize>,
 }
 
 impl ExtractionArtifacts {
@@ -38,6 +40,20 @@ impl ExtractionArtifacts {
 
     pub(crate) fn insert_cryxml(&self, output: &Path, artifact: ExtractedFileArtifact) {
         self.insert(output, Artifact::CryXml(artifact));
+    }
+
+    pub(crate) fn same_image_path(&self, output: &Path, relative_path: &str) -> bool {
+        matches!(
+            self.files
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .get(&key(output)),
+            Some(Artifact::Image { path, .. }) if path == relative_path
+        )
+    }
+
+    pub(crate) fn insert_image(&self, output: &Path, path: String, source_index: usize) {
+        self.insert(output, Artifact::Image { path, source_index });
     }
 
     fn insert(&self, output: &Path, artifact: Artifact) {
@@ -66,6 +82,9 @@ impl ExtractionArtifacts {
                 Artifact::Raw(artifact) => reports.raw.push(artifact),
                 Artifact::Sound(artifact) => reports.sound.push(artifact),
                 Artifact::CryXml(artifact) => reports.cryxml.push(artifact),
+                Artifact::Image { path, source_index } => {
+                    reports.images.insert(path, source_index);
+                }
             }
         }
         reports.raw.sort_unstable_by(|a, b| a.path.cmp(&b.path));

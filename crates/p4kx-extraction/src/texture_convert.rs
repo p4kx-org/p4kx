@@ -65,6 +65,15 @@ impl Done {
                 && in_place(self.merged_tail.step))
     }
 
+    fn take_image_report(
+        &mut self,
+        job: &TextureJob<'_>,
+    ) -> Option<(usize, usize, TextureArtifacts)> {
+        self.artifacts
+            .take()
+            .map(|report| (job.header.0, job.header.1.index(), report))
+    }
+
     /// Takes up to `size` bytes of the merge progress already reported for one Entry.
     fn take_counted(&mut self, size: u64) -> u64 {
         let taken = self.counted.reported.min(size);
@@ -156,7 +165,7 @@ impl EntryWriter<'_> {
         Ended::Texture {
             entries,
             unconverted,
-            artifacts: done.artifacts.map(|artifacts| (job.header.0, artifacts)),
+            artifacts: done.take_image_report(job),
             merged_artifacts: [done.merged.artifact, done.merged_tail.artifact]
                 .into_iter()
                 .flatten()
@@ -204,9 +213,13 @@ impl EntryWriter<'_> {
         let Some(level) = level else {
             return self.write_merged_tail(job, &source, buffers, done);
         };
-        done.png =
-            Some(self.write_images(&source, &destination, level, buffers, &mut done.artifacts)?);
-        Ok(())
+        let result = self.write_images(&source, &destination, level, buffers, &mut done.artifacts);
+        done.png = result
+            .as_ref()
+            .ok()
+            .copied()
+            .or_else(|| done.artifacts.as_ref().map(|_| Step::Written));
+        result.map(drop)
     }
 
     /// Writes the alpha tail merged like any split texture under the tail header's path, so the

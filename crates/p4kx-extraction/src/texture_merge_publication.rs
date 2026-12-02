@@ -2,7 +2,6 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use std::io;
-use std::path::Path;
 
 use super::{MergedEvidence, Source, Step};
 use crate::file_receipt::{self, StagedReceiptPublication, finish_staged_receipt};
@@ -54,8 +53,8 @@ impl EntryWriter<'_> {
         crate::portable_name::check_path_length(&companion_file)
             .map_err(|error| write_error(companion_file.clone(), io::Error::other(error)))?;
         let artifact = MergedTextureArtifact {
-            path: report_path(relative)?,
-            origin_receipt: report_path(&companion)?,
+            path: crate::entry_path::report_path(relative)?,
+            origin_receipt: crate::entry_path::report_path(&companion)?,
             digest: evidence.digest.clone(),
         };
         let receipt = FileReceipt::for_staged_replacement(
@@ -95,11 +94,4 @@ impl EntryWriter<'_> {
             }
         }
     }
-}
-
-fn report_path(relative: &Path) -> Result<String, ExtractionError> {
-    relative
-        .to_str()
-        .map(|path| path.replace('\\', "/"))
-        .ok_or(ExtractionError::UnsafePath)
 }

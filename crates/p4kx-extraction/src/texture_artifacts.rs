@@ -46,6 +46,9 @@ pub struct TextureImageArtifact {
     pub path: String,
     /// The measured byte length and SHA-256 of the committed image.
     pub digest: OriginArtifactDigest,
+    /// The target-relative portable receipt if publication succeeded.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub origin_receipt: Option<String>,
     /// The actual selected mip level, with zero denoting the largest.
     pub level: u32,
     /// The zero-based source array layer.

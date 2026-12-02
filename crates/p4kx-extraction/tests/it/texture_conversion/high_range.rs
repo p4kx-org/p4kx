@@ -53,6 +53,7 @@ fn a_high_range_texture_is_exported_as_openexr_with_its_range() -> TestResult {
             "Data/Textures/rock_diff.dds",
             "Data/Textures/rock_diff.dds.p4kx-origin.jsonl",
             "Data/Textures/rock_diff.exr",
+            "Data/Textures/rock_diff.exr.p4kx-origin.jsonl",
         ],
         "the merged DDS and OpenEXR instead of PNG"
     );
@@ -83,11 +84,12 @@ fn a_high_range_cubemap_is_exported_as_six_openexr_faces() -> TestResult {
         "Data/Textures/rock_diff.dds".to_owned(),
         "Data/Textures/rock_diff.dds.p4kx-origin.jsonl".to_owned(),
     ];
-    expected.extend(
-        CUBE_FACE_NAMES
-            .iter()
-            .map(|face| format!("Data/Textures/rock_diff_{face}.exr")),
-    );
+    expected.extend(CUBE_FACE_NAMES.iter().flat_map(|face| {
+        [
+            format!("Data/Textures/rock_diff_{face}.exr"),
+            format!("Data/Textures/rock_diff_{face}.exr.p4kx-origin.jsonl"),
+        ]
+    }));
     expected.sort();
     assert_eq!(files(&fixture.target)?, expected, "the DDS and six faces");
     let faces = Texture::from_archive(&fixture.archive, HEADER)?.decode_surfaces_hdr(0)?;

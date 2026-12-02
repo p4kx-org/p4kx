@@ -65,6 +65,12 @@ pub(crate) fn same_entry_path(left: &str, right: &str) -> bool {
             .all(|(a, b)| a.eq_ignore_ascii_case(&b) || (separator(a) && separator(b)))
 }
 
+pub(crate) fn report_path(path: &std::path::Path) -> Result<String, ExtractionError> {
+    path.to_str()
+        .map(|value| value.replace('\\', "/"))
+        .ok_or(ExtractionError::UnsafePath)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{escaped_raw_path, relative_path};

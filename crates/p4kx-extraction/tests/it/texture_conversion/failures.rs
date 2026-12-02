@@ -52,6 +52,7 @@ fn a_texture_with_a_missing_part_is_reported_and_its_raw_entries_are_written() -
             "Data/Ships/hull_ddna.dds",
             "Data/Ships/hull_ddna.dds.p4kx-origin.jsonl",
             "Data/Ships/hull_ddna.png",
+            "Data/Ships/hull_ddna.png.p4kx-origin.jsonl",
             "Data/Textures/rock_diff.dds",
             "Data/Textures/rock_diff.dds.1",
             "Data/Textures/rock_diff.dds.1.p4kx-origin.jsonl",

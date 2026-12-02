@@ -232,7 +232,7 @@ impl ExtractionSummary {
         self.not_converted
     }
 
-    /// Borrows the relative companions for extracted files, CryXml, audio and Record XML.
+    /// Borrows the relative companions for extracted files, converted images, audio and Record XML.
     #[must_use]
     pub fn file_origin_receipts(&self) -> &[String] {
         &self.file_origin_receipts
@@ -265,6 +265,13 @@ fn file_origin_receipts(report: &ExtractionReport, target: &Path) -> Vec<String>
                 .sound_artifacts()
                 .iter()
                 .map(|artifact| &artifact.origin_receipt),
+        )
+        .chain(
+            report
+                .texture_artifacts()
+                .iter()
+                .flat_map(|texture| &texture.images)
+                .filter_map(|image| image.origin_receipt.as_ref()),
         )
         .cloned()
         .collect();
