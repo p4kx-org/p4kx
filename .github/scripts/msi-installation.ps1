@@ -34,6 +34,13 @@ function Invoke-P4kxMsiexec {
     }
     Stop-P4kxMsiPhase $Diagnostics $phase -RequiredCleanup
 
+    $tracePhase = $null
+    if ($Diagnostics.sync_trace -and $Diagnostics.active.Count) {
+        $scope = $Diagnostics.active[$Diagnostics.active.Count-1].phase
+        if ($scope -cin @('lifecycle/feature-noop','lifecycle/upgrade')) { $tracePhase = $scope.Substring('lifecycle/'.Length) }
+    }
+    if ($tracePhase) { Send-P4kxMsiSyncMarker $Diagnostics.sync_trace "$tracePhase-client" begin }
+    $traceWaitFailure = $null
     $process = $null
     $launchAttempted = $false
     $completed = $false
@@ -55,6 +62,11 @@ function Invoke-P4kxMsiexec {
             $client = @{pid=[int]$process.Id; started_utc_ms=$started; exit_code=$null}
         }
         $phase = Start-P4kxMsiInvocationPhase $Diagnostics 'wait' $client
+        if ($tracePhase) {
+            # An owned MSI client must still be supervised when checkpoint delivery fails.
+            try { Send-P4kxMsiSyncMarker $Diagnostics.sync_trace "$tracePhase-wait" begin -ClientPid $client.pid }
+            catch { $traceWaitFailure = $_.Exception }
+        }
         $waitMilliseconds = [int][Math]::Max(0L, $budget.wait_ms - $clientClock.ElapsedMilliseconds)
         if (-not $process.WaitForExit($waitMilliseconds)) {
             if ($null -ne $RawFixture) { $RawFixture.interrupted = $true }
@@ -78,6 +90,12 @@ function Invoke-P4kxMsiexec {
         }
         Stop-P4kxMsiPhase $Diagnostics $phase -RequiredCleanup
 
+        if ($tracePhase) {
+            $phase = $null
+            if ($traceWaitFailure) { throw $traceWaitFailure }
+            Send-P4kxMsiSyncMarker $Diagnostics.sync_trace "$tracePhase-wait" end -ClientPid $client.pid
+            Send-P4kxMsiSyncMarker $Diagnostics.sync_trace "$tracePhase-client" end
+        }
         $phase = Start-P4kxMsiInvocationPhase $Diagnostics 'post-capture'
         Write-P4kxPathTransition $pathBefore (Get-P4kxUserPathState) "$Log.path.json"
         $rawAfter = if ($null -ne $RawFixture) { Get-P4kxRawMsiImage $RawFixture } else { $null }
@@ -89,6 +107,9 @@ function Invoke-P4kxMsiexec {
         }
     } catch {
         $failure = $_.Exception
+        if ($traceWaitFailure -and ![object]::ReferenceEquals($failure,$traceWaitFailure)) {
+            $failure = [AggregateException]::new('MSI client supervision and marker delivery failed.',[Exception[]]@($failure,$traceWaitFailure))
+        }
         if ($launchAttempted -and -not $completed -and $null -ne $RawFixture) { $RawFixture.interrupted=$true }
         Stop-P4kxMsiPhase $Diagnostics $phase -Failure $failure -RequiredCleanup
     }

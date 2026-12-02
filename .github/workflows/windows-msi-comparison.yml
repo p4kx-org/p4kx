@@ -37,6 +37,9 @@ jobs:
         run: |
           .github/scripts/test-msi-comparison.ps1 -Directory (Join-Path $env:RUNNER_TEMP 'msi-comparison-contract')
           .github/scripts/test-msi-comparison-summary.ps1 -Directory (Join-Path $env:RUNNER_TEMP 'msi-comparison-report-contract')
+          .github/scripts/test-msi-sync-trace.ps1 -Directory (Join-Path $env:RUNNER_TEMP 'msi-sync-marker-contract')
+          node --test .github/actions/msi-sync-trace/publisher.test.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'Synchronous marker publisher contract failed.' }
       - name: Validate producer identity before downloading inputs
         env:
           GH_TOKEN: ${{ github.token }}

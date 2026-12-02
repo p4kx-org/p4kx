@@ -282,6 +282,27 @@ and portable ZIP. Results are diagnostic and carry the caller name. A missing
 terminal receipt leaves that caller's outcome unresolved. Release publication
 continues to require the regular native job and its execution evidence.
 
+The synchronous comparison publishes an `armed` artifact before starting its
+worker. It binds the admission and input-inventory digests, the worker source
+hash, the current MSI and the Registry fixture. The worker requests entry and
+return markers for the initial install, installed state, installed applications,
+installed Registry capture, feature no-op and upgrade. The no-op and upgrade
+also delimit client launch and the wait for exit. The wait markers include
+the process ID. A failed acknowledgement after launch preserves supervision
+of that owned client and charges the delay to its existing allowance.
+The publisher accepts the expected marker order and waits for GitHub to
+finalize each raw file. It reads back the artifact name, ID, size and digest
+from the service. Its acknowledgement contains the provider artifact ID
+and the exact content digest. Marker names begin with `msi-sync-` and contain
+the run, attempt, CPU, sequence, operation and status.
+
+A missing or mismatched entry acknowledgement prevents the marked operation
+from starting. The publisher limits each upload to 12 seconds. The worker
+waits up to 15 seconds within its original deadline. An entry without a return
+shows the last confirmed boundary. The existing worker result and closed
+journal determine native success. A retained wait-entry marker records the
+observed client PID. Measuring its remaining lifetime requires a later sample or process result.
+
 A Windows-only branch dispatch can set `windows-msi-deferred-finish=true`
 along with `windows-only=true`. The real installer and its early Finish
 supervisor start first. The diagnostic observes them for 75 seconds within
@@ -2359,3 +2380,24 @@ state 55 minutes after job start. Their job-log endpoints returned HTTP 404.
 The synchronous caller also timed out with the outer Finish observer removed.
 The last operation inside its worker remains unknown. The two ARM64 runner
 image versions limit attribution to a specific image.
+
+### Regular package rehearsal on the same pull request head
+
+[Run 46936729954](https://github.com/p4kx-org/p4kx/actions/runs/46936729954)
+executed the merge-test revision
+`cf4685f7e05d531a4d8cc6ca137b59f506306622` for pull request head
+`73efb0be61740404574587d21ac9f8f57d199f75`. Both pre-Finish uploads
+succeeded. Both native jobs then entered Finish, and both received the hosted
+45-minute timeout annotation.
+
+| Job | Finish entry (UTC) | Last independently observed native operation |
+| --- | --- | --- |
+| [x64](https://github.com/p4kx-org/p4kx/actions/runs/46936729954/job/143695450242) | 19:04:14 | [Activity at 19:04:59.228](https://github.com/p4kx-org/p4kx/actions/runs/46936729954/artifacts/15642281510) contains 413 journal events. The rollback-restored runtime had finished. The upgrade was waiting for MSI client PID 7648. The service had reached InstallFiles after InstallFinalize. |
+| [ARM64](https://github.com/p4kx-org/p4kx/actions/runs/46936729954/job/143695450364) | 19:04:11 | [Activity at 19:04:14.920](https://github.com/p4kx-org/p4kx/actions/runs/46936729954/artifacts/15641847216) contains 115 events. The installed runtime had finished. The feature no-op was waiting for MSI client PID 7296. The service had reached RegisterProduct and PublishProduct after InstallFinalize. |
+
+The first Finish wait probe returned on
+[x64](https://github.com/p4kx-org/p4kx/actions/runs/46936729954/artifacts/15643395200)
+and [ARM64](https://github.com/p4kx-org/p4kx/actions/runs/46936729954/artifacts/15641892167).
+The jobs reached their terminal state after 55:00 and 55:01 respectively.
+The duration of either observed native wait after its last sample remains
+unknown. Both terminal worker receipts are missing.
