@@ -694,5 +694,34 @@ available physical memory stayed at or above 56,188,813,312 bytes.
 The private comparison receipt SHA-256 was
 `bd9fda68ca062831e65f670351d25cd2bc55883126cdf659bf904ad847c48b6f`.
 
+#### Shop SDK readback
+
+The signed Windows AMD64 SDK verifier at `df8a78346` read the same LIVE
+`13220821` Archive in two cold processes. An independent replay decoded the
+retained reduced frame and matched all 1,184 ordered Shop rows and all 1,184
+ordered inventory resolution rows. The comparison covered the selected Shop
+cells, nested container and item cells, resolution statuses and their
+immediate encryption markers. Both row sets used the same ordered shop keys.
+
+| SDK query | Time (s) | Peak private commit (B) | Peak working set (B) |
+| --- | ---: | ---: | ---: |
+| `visit_shops` | 12.414 | 1,119,887,360 | 1,066,299,392 |
+| `read_shop_inventory_resolutions` | 3.885 | 953,257,984 | 955,052,032 |
+
+The 45 reduced `noObservedDeclaration` diagnostics match the public SDK's
+`unscanned` rows by key. The public query confirms their observable state.
+The original per-row rejection predicate and the 119 inventory document
+payloads have separate acceptance checks.
+
+The ordered Shop digest was
+`75d5a4589a98f905bf67eb00e0c2ff7ae271d2e6c64b93b27ec9af93143606d0`
+and the resolution digest was
+`aa6ac8ed54bb576a34f6796b0d6a7c720b3d1f88a993fefa27f66635f5fcd849`.
+The private Shop and resolution SDK receipts had SHA-256 values
+`58290866e21d148aae299e12c33a691d89e9f203dae8a476adec129bba54411a` and
+`fbc5a4aa010ee27cc7f137ecaf809a89fa7c3f67938987e3a0bcb9d106da2668`.
+The reduced replay receipt SHA-256 was
+`eb20fc6897e342f994c140b395f89a783bfb9e561612c2769b289c49bba9e04b`.
+
 The remaining selected families and downstream Basetool import have their
 own acceptance checks.
