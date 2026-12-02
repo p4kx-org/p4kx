@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use p4kx_export::catalog_queries::equipment::EquipmentSnapshot;
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordCoverage, CatalogRecordSelection,
-    DatasetAvailability, ParsedCatalogQueries, ProvenanceMode,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
+    ParsedCatalogQueries,
 };
 use p4kx_extraction::{Build, DataForge, DataForgeEntry, SourceEncryption};
 
+use crate::real_archive_catalog_table_parity::require_marker_inventory;
 use crate::real_archive_scoped_equipment_sdk::equipment_input;
 use crate::real_archive_verification;
 
@@ -41,8 +43,7 @@ fn inventory_occupancy_and_storage_trace_original_item_and_vehicle_owners() -> T
             &entry,
             CatalogLanguageSelection::Selected(&[]),
             None,
-        )?
-        .with_provenance_mode(ProvenanceMode::MarkersOnly);
+        )?;
         let parsed = session.parsed(None)?;
         let (bounds, storage) = verify_components(
             &forge,
@@ -85,12 +86,7 @@ fn verify_components(
             CatalogRecordSelection::RecordIndex(index),
             None,
             |snapshot| {
-                require_snapshot(
-                    snapshot.build(),
-                    build,
-                    snapshot.availability(),
-                    snapshot.coverage(),
-                )?;
+                require_snapshot(&snapshot, build)?;
                 compare::bounds(&tree, snapshot.rows(), check)
             },
         )??;
@@ -98,12 +94,7 @@ fn verify_components(
             CatalogRecordSelection::RecordIndex(index),
             None,
             |snapshot| {
-                require_snapshot(
-                    snapshot.build(),
-                    build,
-                    snapshot.availability(),
-                    snapshot.coverage(),
-                )?;
+                require_snapshot(&snapshot, build)?;
                 compare::storage(&tree, snapshot.rows(), check)
             },
         )??;
@@ -127,12 +118,7 @@ fn verify_definitions(
             CatalogRecordSelection::RecordIndex(index),
             None,
             |snapshot| {
-                require_snapshot(
-                    snapshot.build(),
-                    build,
-                    snapshot.availability(),
-                    snapshot.coverage(),
-                )?;
+                require_snapshot(&snapshot, build)?;
                 compare::definition(&tree, snapshot.rows(), check)
             },
         )??;
@@ -140,15 +126,15 @@ fn verify_definitions(
     Ok(())
 }
 
-fn require_snapshot(
-    actual: Option<&Build>,
+fn require_snapshot<Row, Dependencies>(
+    snapshot: &EquipmentSnapshot<'_, Row, Dependencies>,
     expected: Option<&Build>,
-    availability: DatasetAvailability,
-    coverage: &CatalogRecordCoverage,
 ) -> TestResult {
+    require_marker_inventory(snapshot.source_inventory())?;
+    let coverage = snapshot.coverage();
     if expected.is_none()
-        || actual != expected
-        || !matches!(availability, DatasetAvailability::Available)
+        || snapshot.build() != expected
+        || !matches!(snapshot.availability(), DatasetAvailability::Available)
         || !coverage.unreadable_headers.is_empty()
         || !coverage.unreadable_bodies.is_empty()
         || coverage.skipped_leftovers != 0

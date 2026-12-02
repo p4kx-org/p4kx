@@ -86,12 +86,12 @@ fn installed_cargo_globals_match_original_timings_prices_and_scu_selectors() -> 
     for path in std::iter::once(primary).chain(real_archive_b_path()) {
         let archive = Archive::open_with_key(path, Some(key.clone()))
             .map_err(|_| "open the configured Archive")?;
-        compare_archive(&archive)?;
+        drop(verify_archive(&archive)?);
     }
     Ok(())
 }
 
-fn compare_archive(archive: &Archive) -> TestResult {
+fn verify_archive(archive: &Archive) -> TestResult<(Value, CatalogSummary)> {
     let watch = ArchiveWatch::new(archive);
     let entry = DataForgeEntry::read(archive).map_err(|_| "read the original DataForge")?;
     let forge = entry.open().map_err(|_| "open the original DataForge")?;
@@ -130,7 +130,7 @@ fn compare_archive(archive: &Archive) -> TestResult {
     watch
         .check()
         .map_err(|_| "Archive changed during the cargo comparison")?;
-    Ok(())
+    Ok((catalog, summary))
 }
 
 fn scoped_originals<'source>(
