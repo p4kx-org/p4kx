@@ -160,6 +160,68 @@ fn bare_array_capture_requires_every_ordered_row_at_the_actual_member() -> TestR
 }
 
 #[test]
+fn marker_comparison_preserves_data_and_refuses_malformed_full_origins() -> TestResult {
+    use p4kx_extraction::ProvenanceMode;
+    use serde_json::json;
+
+    let full = json!([{
+        "data": [
+            {"value": "texture", "containsEncryptedSource": true, "sourceSetComplete": true, "sourceUsesRefs": ["use1"]},
+            {"value": 7, "containsEncryptedSource": false, "sourceSetComplete": true, "sourceUsesRefs": []},
+            {"value": null, "containsEncryptedSource": null, "sourceSetComplete": false, "sourceUsesRefs": []}
+        ],
+        "custom": {"sourceSetComplete": "authored"}
+    }]);
+    let sdk = json!([{
+        "data": [
+            {"value": "texture", "containsEncryptedSource": true},
+            {"value": 7, "containsEncryptedSource": false},
+            {"value": null, "containsEncryptedSource": null}
+        ],
+        "custom": {"sourceSetComplete": "authored"}
+    }]);
+    let expected = sdk.as_array().ok_or("SDK rows")?;
+    let exact = ComparedRows::bare_array("/documents", expected, RowSelection::All);
+    let markers = exact.with_provenance_mode(ProvenanceMode::MarkersOnly);
+    assert_eq!(markers.deserialize(&full)?, json!(1));
+    assert!(exact.deserialize(&full).is_err());
+    assert!(markers.deserialize(&sdk).is_err());
+    let leaked = full.as_array().ok_or("Full rows")?;
+    assert!(
+        ComparedRows::table("/dataset", leaked, RowSelection::All)
+            .with_provenance_mode(ProvenanceMode::MarkersOnly)
+            .deserialize(&full)
+            .is_err()
+    );
+
+    for (path, new) in [
+        ("/0/data/0/sourceUsesRefs", json!(["use1", "use1"])),
+        ("/0/data/0/sourceUsesRefs", json!([])),
+        ("/0/data/0/sourceSetComplete", json!(1)),
+        ("/0/data/0/containsEncryptedSource", json!(false)),
+        ("/0/data/1/value", json!(8)),
+        ("/0/custom/sourceSetComplete", json!("different")),
+    ] {
+        let mut changed = full.clone();
+        *changed.pointer_mut(path).ok_or("fixture member")? = new;
+        assert!(markers.deserialize(&changed).is_err(), "{path}");
+    }
+    let mut missing = sdk.clone();
+    missing[0]["data"][0]
+        .as_object_mut()
+        .ok_or("SDK object")?
+        .remove("containsEncryptedSource");
+    let missing = missing.as_array().ok_or("SDK rows")?;
+    assert!(
+        ComparedRows::bare_array("/documents", missing, RowSelection::All)
+            .with_provenance_mode(ProvenanceMode::MarkersOnly)
+            .deserialize(&full)
+            .is_err()
+    );
+    Ok(())
+}
+
+#[test]
 fn incomplete_catalog_header_fails_before_the_bulk_payload() -> TestResult {
     use p4kx_export::Kind;
     use serde_json::{Map, json};

@@ -36,7 +36,7 @@ pub enum RadarAudioSelection {
     EntryIndex(u32),
 }
 
-/// Canonical radar-audio rows with physical source evidence and admission coverage.
+/// Selected physical rows, encryption markers and source-family coverage.
 #[derive(Debug)]
 #[must_use]
 #[non_exhaustive]
@@ -47,11 +47,11 @@ pub struct RadarAudioSnapshot {
     pub availability: DatasetAvailability,
     /// Configuration rows in physical directory order.
     pub rows: Vec<RadarAudioConfiguration>,
-    /// The source scope used to select physical Entries.
+    /// The encryption marker for the directory observations used by the selection.
     pub directory: FieldOrigin,
     /// Read and projection outcomes for the selected Entries.
     pub entries: ExportEntryCounts,
-    /// Sources and uses referenced by this selection.
+    /// The public query retains an empty marker-only inventory.
     pub source_inventory: SourceInventory,
 }
 
@@ -74,7 +74,7 @@ pub fn read_radar_audio(
 ///
 /// # Errors
 /// Returns the errors of `read_radar_audio`.
-pub fn read_radar_audio_with_provenance_mode(
+pub(crate) fn read_radar_audio_with_provenance_mode(
     archive: &Archive,
     selection: RadarAudioSelection,
     provenance_mode: ProvenanceMode,

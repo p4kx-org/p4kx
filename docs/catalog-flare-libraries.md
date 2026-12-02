@@ -54,5 +54,7 @@ Runtime rendering depends on separate engine behaviour.
 as the Catalog. Select all libraries, a physical root Entry index, or an exact
 Archive-relative path with either separator and ASCII-insensitive matching.
 The snapshot includes source-family availability, observed Entry outcomes,
-the selected rows, and their original source inventory. The query reads the
-selected XML Entries and directory metadata without opening DataForge.
+and the selected rows with their immediate encryption markers. The query
+reads the selected XML Entries and directory metadata without opening
+DataForge. Its source inventory is empty. A Full Catalog file includes
+the contributing source uses and their physical sources.
