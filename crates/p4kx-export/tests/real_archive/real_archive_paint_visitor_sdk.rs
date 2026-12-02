@@ -19,6 +19,9 @@ use crate::real_archive_catalog_table_parity::TestResult;
 use crate::real_archive_scoped_equipment_sdk::{component_family_parity, equipment_input};
 use crate::real_archive_verification::print_line;
 
+#[path = "real_archive_paint_reduced_digest.rs"]
+mod reduced_digest;
+
 const MODE: &str = "P4KX_PAINT_VISITOR_MODE";
 
 #[test]
