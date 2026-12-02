@@ -2,24 +2,24 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_export::Kind;
+use p4kx_export::catalog_queries::DatasetAvailability;
 use p4kx_export::catalog_queries::law::{LawRows, LawSnapshot};
-use p4kx_export::catalog_queries::{CanonicalRecordHeader, DatasetAvailability};
 use p4kx_extraction::{
-    ArchiveWatch, DataForge, DataForgeOrigin, Record, TreeBuilder, Value as Original,
+    ArchiveWatch, DataForge, DataForgeOrigin, Filter, Record, TreeBuilder, Value as Original,
 };
-use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 
+use super::producer::{LawProducer, ProducerTable};
 use crate::authored_definition_witness::field;
 use crate::real_archive_auto_spawns::{original::Locations, provenance::Origins};
 use crate::real_archive_canonical_texts::TextIndex;
-use crate::real_archive_catalog_table_parity::{TestResult, wire_row};
+use crate::real_archive_catalog_table_parity::TestResult;
 use crate::real_archive_law_definitions::verify_law_projection;
 use crate::real_archive_security_manifests::verify_manifest;
 
 #[derive(Clone, Copy)]
 pub(super) struct Family {
-    kind: Kind,
+    pub(super) kind: Kind,
     source: &'static str,
     pub(super) path: &'static str,
 }
@@ -124,81 +124,114 @@ impl<'source> OriginalLaws<'source> {
         }
     }
 
+    pub(super) fn filters(&self) -> TestResult<(Filter, Option<Filter>)> {
+        let law = folder_filter(
+            self.infractions
+                .owners
+                .iter()
+                .chain(&self.infraction_sets.owners)
+                .chain(&self.jurisdictions.owners),
+        )?;
+        let Some(law) = law else {
+            let security = folder_filter(self.security.owners.iter())?
+                .ok_or("no original law or security Record scope")?;
+            return Ok((security, None));
+        };
+        let mut separate_security = false;
+        for owner in &self.security.owners {
+            separate_security |= !law.matches(owner.record_path()?);
+        }
+        let security = if separate_security {
+            folder_filter(self.security.owners.iter())?
+        } else {
+            None
+        };
+        Ok((law, security))
+    }
+
     pub(super) fn verify_absence(&self, sdk: &LawSnapshot<'_>) -> TestResult {
         self.infractions
-            .verify_selection(INFRACTIONS, table(sdk.infractions.as_ref())?, 0)?;
+            .verify_empty(INFRACTIONS, table(sdk.infractions.as_ref())?)?;
         self.infraction_sets
-            .verify_selection(SETS, table(sdk.infraction_sets.as_ref())?, 0)?;
-        self.jurisdictions.verify_selection(
-            JURISDICTIONS,
-            table(sdk.jurisdictions.as_ref())?,
-            0,
-        )?;
+            .verify_empty(SETS, table(sdk.infraction_sets.as_ref())?)?;
+        self.jurisdictions
+            .verify_empty(JURISDICTIONS, table(sdk.jurisdictions.as_ref())?)?;
         self.security
-            .verify_selection(SECURITY, table(sdk.security_network_manifests.as_ref())?, 0)
+            .verify_empty(SECURITY, table(sdk.security_network_manifests.as_ref())?)
     }
 
     pub(super) fn verify(
         &self,
-        sdk: &LawSnapshot<'_>,
+        producer: &LawProducer,
         forge: &'source DataForge<'source>,
         origin: &DataForgeOrigin,
         watch: &ArchiveWatch,
     ) -> TestResult<[usize; 4]> {
-        let scope = json!({
-            "provenance": sdk.source_inventory,
-            "texts": {"publicNames": sdk.public_names, "gameTexts": sdk.game_texts},
-        });
-        let witness = Witness {
-            forge,
-            origins: Origins::read(&scope, origin)?,
-            texts: TextIndex::new(&scope)?,
-            watch,
-        };
+        let law = Witness::new(producer.document(INFRACTIONS), forge, origin, watch)?;
+        let security = Witness::new(producer.document(SECURITY), forge, origin, watch)?;
         Ok([
-            witness.compare(
-                INFRACTIONS,
-                &self.infractions,
-                table(sdk.infractions.as_ref())?,
-                |row| &row.source,
-            )?,
-            witness.compare(
-                SETS,
-                &self.infraction_sets,
-                table(sdk.infraction_sets.as_ref())?,
-                |row| &row.source,
-            )?,
-            witness.compare(
+            law.compare(INFRACTIONS, &self.infractions, producer.table(INFRACTIONS)?)?,
+            law.compare(SETS, &self.infraction_sets, producer.table(SETS)?)?,
+            law.compare(
                 JURISDICTIONS,
                 &self.jurisdictions,
-                table(sdk.jurisdictions.as_ref())?,
-                |row| &row.source,
+                producer.table(JURISDICTIONS)?,
             )?,
-            witness.compare(
-                SECURITY,
-                &self.security,
-                table(sdk.security_network_manifests.as_ref())?,
-                |row| &row.source,
-            )?,
+            security.compare(SECURITY, &self.security, producer.table(SECURITY)?)?,
         ])
     }
 }
 
+fn folder_filter<'records, 'source: 'records>(
+    mut owners: impl Iterator<Item = &'records Record<'source>>,
+) -> TestResult<Option<Filter>> {
+    let Some(first) = owners.next() else {
+        return Ok(None);
+    };
+    let first = first.record_path()?.replace('\\', "/");
+    let (parent, _) = first
+        .rsplit_once('/')
+        .ok_or("law Record requires a source folder")?;
+    let mut folder = parent;
+    for owner in owners {
+        let path = owner.record_path()?.replace('\\', "/");
+        while path
+            .get(..folder.len())
+            .is_none_or(|prefix| !prefix.eq_ignore_ascii_case(folder))
+            || path.as_bytes().get(folder.len()) != Some(&b'/')
+        {
+            folder = folder
+                .rsplit_once('/')
+                .ok_or("law Records lack a common source folder")?
+                .0;
+        }
+    }
+    if folder.is_empty() || folder.contains(['*', '?']) {
+        return Err("law scope requires a literal source directory".into());
+    }
+    Ok(Some(Filter::new(&format!("{folder}/*"))))
+}
+
 impl Records<'_> {
-    fn verify_selection<Row>(
+    fn verify_empty<Row>(&self, family: Family, table: &LawRows<Row>) -> TestResult {
+        self.verify_selection(family, table.availability, table.rows.len(), 0)
+    }
+
+    fn verify_selection(
         &self,
         family: Family,
-        rows: &LawRows<Row>,
+        availability: DatasetAvailability,
+        actual: usize,
         expected: usize,
     ) -> TestResult {
         let available = self.declared || !self.owners.is_empty();
         let availability_matches = matches!(
-            (available, rows.availability),
+            (available, availability),
             (true, DatasetAvailability::Available) | (false, DatasetAvailability::Absent),
         );
-        if !availability_matches || rows.rows.len() != expected {
+        if !availability_matches || actual != expected {
             return Err(format!(
-                "{} SDK availability or row census differs from the original source",
+                "{} law availability or row census differs from the original source",
                 family.source
             )
             .into());
@@ -214,41 +247,55 @@ struct Witness<'catalog, 'source> {
     watch: &'catalog ArchiveWatch,
 }
 
-impl<'original> Witness<'_, 'original> {
-    fn compare<'source, Row: Serialize>(
+impl<'catalog, 'original> Witness<'catalog, 'original> {
+    fn new(
+        catalog: &'catalog Value,
+        forge: &'original DataForge<'original>,
+        origin: &DataForgeOrigin,
+        watch: &'catalog ArchiveWatch,
+    ) -> TestResult<Self> {
+        Ok(Self {
+            forge,
+            origins: Origins::read(catalog, origin)?,
+            texts: TextIndex::new(catalog)?,
+            watch,
+        })
+    }
+
+    fn compare(
         &self,
         family: Family,
         original: &Records<'original>,
-        sdk: &LawRows<Row>,
-        header: impl for<'row> Fn(&'row Row) -> &'row CanonicalRecordHeader<'source>,
+        table: ProducerTable<'_>,
     ) -> TestResult<usize> {
-        original.verify_selection(family, sdk, original.owners.len())?;
-        for (owner, row) in original.owners.iter().zip(&sdk.rows) {
+        original.verify_selection(
+            family,
+            table.availability,
+            table.rows.len(),
+            original.owners.len(),
+        )?;
+        for (owner, row) in original.owners.iter().zip(table.rows) {
             self.watch.poll()?;
-            let observed = header(row);
-            if observed.record_index().value() != Some(&owner.index())
-                || observed.guid().value() != Some(&owner.guid())
-                || observed.record_path().value()
-                    != Some(
-                        &owner
-                            .record_path()
-                            .map_err(|_| "unreadable original law path")?,
-                    )
-                || observed.source_type().value() != Some(&family.source)
+            if row.pointer("/recordIndex/value").and_then(Value::as_u64)
+                != Some(u64::from(owner.index()))
+                || row.pointer("/guid/value").and_then(Value::as_str)
+                    != Some(owner.guid().to_string().as_str())
+                || row.pointer("/recordPath/value").and_then(Value::as_str)
+                    != Some(owner.record_path()?)
+                || row.pointer("/sourceType/value").and_then(Value::as_str) != Some(family.source)
             {
                 return Err(format!(
-                    "{} SDK physical identity or ordering differs",
+                    "{} Full producer physical identity or ordering differs",
                     family.source
                 )
                 .into());
             }
         }
-        if let (Some(owner), Some(row)) = (original.owners.first(), sdk.rows.first()) {
-            self.verify_representative(family, owner, &wire_row(row)?)?;
+        if let (Some(owner), Some(row)) = (original.owners.first(), table.rows.first()) {
+            self.verify_representative(family, owner, row)?;
         }
-        Ok(sdk.rows.len())
+        Ok(table.rows.len())
     }
-
     fn verify_representative(
         &self,
         family: Family,
