@@ -15,7 +15,8 @@ use serde_json::{Value, json};
 
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
 use crate::health_origin_assertions as proof;
-use crate::sdk_full_proof as full_proof;
+use crate::marker_projection::project_full_value;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 const OWNER: u128 = 0xd653;
 const SHIELD: &str = "SCItemShieldGeneratorParams";
@@ -32,7 +33,8 @@ fn ship_system_queries_keep_all_physical_records_with_the_same_guid() -> TestRes
     let catalog: Value = serde_json::from_slice(
         build_catalog(&archive, common::options().with_full_provenance())?.json(),
     )?;
-    let session = full_proof::open(&archive, CatalogLanguageSelection::AllAvailable, None)?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::AllAvailable, None)?;
     let parsed = session.parsed(None)?;
     let guid = common::guid(OWNER).parse()?;
     for (selection, indices) in [
@@ -48,7 +50,7 @@ fn ship_system_queries_keep_all_physical_records_with_the_same_guid() -> TestRes
             verify_rows(&snapshot, &catalog, QUANTUM_ROWS, indices)
         })??;
     }
-    Ok(())
+    proof::closure(&catalog)
 }
 
 #[test]
@@ -90,7 +92,8 @@ fn shield_query_retains_an_outside_owner_weak_pointer_with_complete_coverage() -
     let [expected] = proof::rows(&catalog, SHIELD_ROWS)? else {
         return Err("one canonical shield row with the original pointer".into());
     };
-    let session = full_proof::open(&archive, CatalogLanguageSelection::AllAvailable, None)?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::AllAvailable, None)?;
     let parsed = session.parsed(None)?;
     parsed.with_shield_generators(
         CatalogRecordSelection::All,
@@ -120,17 +123,18 @@ fn shield_query_retains_an_outside_owner_weak_pointer_with_complete_coverage() -
             assert!(
                 instance_index.value().is_some() && instance_index.origin().source_set_complete()
             );
-            let sdk = json!({"provenance": snapshot.source_inventory()});
-            let row = serde_json::from_slice(&serde_json::to_vec(row)?)?;
+            assert_marker_inventory(snapshot.source_inventory());
+            let mut projected = expected.clone();
+            project_full_value(&mut projected)?;
             assert_eq!(
-                proof::with_origins(row, &sdk)?,
-                proof::with_origins(expected.clone(), &catalog)?,
-                "the SDK and producer retain the same pointer and its per-field sources",
+                serde_json::to_value(row)?,
+                projected,
+                "the SDK and producer retain the same pointer and its per-field markers",
             );
             Ok(())
         },
     )??;
-    Ok(())
+    proof::closure(&catalog)
 }
 
 fn outside_owner_shield() -> DataForgeBuilder {
@@ -207,7 +211,7 @@ fn verify_rows<Row: Serialize>(
         snapshot.coverage().incomplete_fields.is_empty(),
         "{dataset} has readable original fields",
     );
-    let sdk = json!({"provenance": snapshot.source_inventory()});
+    assert_marker_inventory(snapshot.source_inventory());
     for (row, &owner) in snapshot.rows().iter().zip(owners) {
         let expected = canonical.get(owner).ok_or("canonical physical owner")?;
         assert_eq!(
@@ -215,11 +219,12 @@ fn verify_rows<Row: Serialize>(
             &json!(owner),
             "canonical {dataset} row identifies its physical Record",
         );
-        let row = serde_json::from_slice(&serde_json::to_vec(row)?)?;
+        let mut projected = expected.clone();
+        project_full_value(&mut projected)?;
         assert_eq!(
-            proof::with_origins(row, &sdk)?,
-            proof::with_origins(expected.clone(), catalog)?,
-            "canonical {dataset} row and origins match selected physical owner {owner}",
+            serde_json::to_value(row)?,
+            projected,
+            "canonical {dataset} row and markers match selected physical owner {owner}",
         );
     }
     Ok(())

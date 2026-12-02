@@ -6,17 +6,21 @@ mod container_origins;
 #[path = "catalog_ship_cargo_mixed_mounts.rs"]
 mod mixed_mounts;
 
-use crate::sdk_full_proof as full_proof;
 use std::time::UNIX_EPOCH;
 
 use p4kx_export::catalog_queries::equipment;
-use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogRecordSelection};
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
+};
 use p4kx_export::{CatalogPublicationMode, ShipBaseOptions};
-use p4kx_extraction::{Archive, DataForgeEntry, SourceInventory, SourceLocation, SourceUseRole};
+use p4kx_extraction::{Archive, DataForgeEntry};
 
 use serde_json::{Value, json};
 
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
+use crate::health_origin_assertions as proof;
+use crate::marker_projection::project_full_value;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 #[path = "catalog_ship_cargo_fixture.rs"]
 mod fixture;
@@ -136,7 +140,8 @@ fn assert_cargo(
         &json!(expected_issues),
         "canonical issue count agrees with Ship Base"
     );
-    crate::health_origin_assertions::closure(&json)?;
+    assert_original_capacity(&json, row)?;
+    proof::closure(&json)?;
     assert_sdk_cargo(archive, entry, row, expected_scu, expected_issues)
 }
 
@@ -147,24 +152,29 @@ fn assert_sdk_cargo(
     expected_scu: Option<f64>,
     expected_issues: usize,
 ) -> TestResult {
-    full_proof::from_entry(
+    let mut cargo_markers = proof::at(row, "/cargo")?.clone();
+    project_full_value(&mut cargo_markers)?;
+    let mut owner_markers = proof::at(row, "/shipRecordIndex")?.clone();
+    project_full_value(&mut owner_markers)?;
+    CatalogQuerySession::from_entry(
         archive,
         entry,
         CatalogLanguageSelection::Selected(&[]),
         None,
     )?
     .with_ship_sources(CatalogRecordSelection::All, None, |snapshot| {
+        assert_marker_inventory(snapshot.source_inventory());
         let [ship] = snapshot.rows() else {
             return Err("one SDK ship".into());
         };
         let cargo = ship.cargo();
         assert_eq!(
-            row["cargo"],
+            cargo_markers,
             serde_json::to_value(cargo)?,
-            "SDK and producer share the full sourced row"
+            "SDK and producer share values and markers"
         );
         assert_eq!(
-            row["shipRecordIndex"],
+            owner_markers,
             serde_json::to_value(ship.source().record_index())?,
             "the canonical row and SDK identify the same physical ship"
         );
@@ -193,7 +203,6 @@ fn assert_sdk_cargo(
                 (port, ordinal),
                 ship.source().record_index().value().copied(),
                 half,
-                snapshot.source_inventory(),
             )?;
         }
         assert_missing_grid(remaining);
@@ -207,7 +216,6 @@ fn assert_mount(
     (port, ordinal): (&str, u32),
     ship_record_index: Option<u32>,
     expected_capacity: Option<f64>,
-    inventory: &SourceInventory,
 ) -> TestResult {
     assert_eq!(mount.port_path(), port, "the reached mount occurrence");
     let position = mount
@@ -245,21 +253,39 @@ fn assert_mount(
         expected_capacity,
         "each physical mount contributes separately"
     );
-    let conversions = inventory
-        .iter_uses()
-        .filter(|use_| capacity.origin().source_uses_refs().contains(use_.id()))
-        .filter(|use_| use_.role() == SourceUseRole::Conversion)
-        .collect::<Vec<_>>();
-    let [amount] = conversions.as_slice() else {
-        return Err("the selected original numeric amount".into());
+    Ok(())
+}
+
+fn assert_original_capacity(catalog: &Value, row: &Value) -> TestResult {
+    let [left, right, ..] = proof::rows(row, "/cargo/mounts")? else {
+        return Err("the two selected physical mounts".into());
     };
-    assert!(
-        matches!(amount.location(),
-            SourceLocation::Subresource {namespace, indices, field}
-            if namespace == "dataforgeValue" && matches!(indices.as_slice(), [0, _]) && field == "$value"
-        ),
-        "no later duplicate can contribute to the value"
-    );
+    for mount in [left, right] {
+        let capacity = proof::at(mount, "/capacityScu")?;
+        let conversions = proof::uses(catalog, capacity)?;
+        let conversions: Vec<_> = conversions
+            .into_iter()
+            .filter(|used| used["role"] == "conversion")
+            .collect();
+        let [amount] = conversions.as_slice() else {
+            return Err("the selected original numeric amount".into());
+        };
+        assert_eq!(
+            proof::at(amount, "/location/namespace")?,
+            "dataforgeValue",
+            "the capacity is derived from the exact authored slot"
+        );
+        assert_eq!(
+            proof::at(amount, "/location/indices/0")?,
+            "0",
+            "no later duplicate can contribute to the value"
+        );
+        assert_eq!(
+            proof::at(amount, "/location/field")?,
+            "$value",
+            "the contribution is the stored numeric payload"
+        );
+    }
     Ok(())
 }
 
