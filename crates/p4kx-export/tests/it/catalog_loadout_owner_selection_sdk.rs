@@ -15,7 +15,8 @@ use p4kx_extraction::DataForgeEntry;
 use super::{fixture, record_index, shared_guid_fixture, verify_docking};
 use crate::commodity_v3_fixture::TestResult;
 use crate::loadouts_fixture::{ALPHA, BROKEN, EMPTY_LOADOUT};
-use crate::sdk_full_proof as full_proof;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
+use crate::sdk_full_proof::NO_LANGUAGES;
 
 #[test]
 fn loadout_batch_retains_physical_ties_and_reports_only_absent_indices() -> TestResult {
@@ -64,7 +65,7 @@ fn ship_loadout_visits_preserve_resolved_nested_stock_and_owner_failures() -> Te
     let entry = DataForgeEntry::read(&archive)?;
     let alpha = record_index(&entry, ALPHA)?;
     let broken = record_index(&entry, BROKEN)?;
-    let session = full_proof::from_entry(&archive, &entry, full_proof::NO_LANGUAGES, None)?;
+    let session = CatalogQuerySession::from_entry(&archive, &entry, NO_LANGUAGES, None)?;
     let parsed = session.parsed(None)?;
     let expected = all_ship_rows(&parsed)?;
     let mut observed = Vec::new();
@@ -72,6 +73,7 @@ fn ship_loadout_visits_preserve_resolved_nested_stock_and_owner_failures() -> Te
         LoadoutOwnerSelection::Ships,
         None,
         |owner| {
+            assert_marker_inventory(&owner.source_inventory);
             assert!(
                 matches!(owner.entity_kind, LoadoutOwnerKind::Ship),
                 "standalone Items remain outside the root scope"

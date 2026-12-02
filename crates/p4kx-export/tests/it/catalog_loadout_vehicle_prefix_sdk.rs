@@ -4,9 +4,12 @@
 use p4kx_export::catalog_queries::CatalogRecordSelection;
 use p4kx_export::catalog_queries::equipment::{Loadout, read_loadouts_from};
 use p4kx_testkit::{DataForgeBuilder, TestEntity, TestEntry, TestPort, entity_schema};
+use serde_json::Value;
 
+use crate::health_origin_assertions as proof;
 use crate::health_origin_fixture::{Fixture, Input, TestResult};
-use crate::sdk_full_proof as full_proof;
+use crate::marker_projection::project_full_value;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 const BASE_PATH: &str = "Scripts/Entities/Vehicles/Implementations/Xml/Prefix.xml";
 const PATCH_PATH: &str = "Scripts/Entities/Vehicles/Implementations/Xml/Modifications/Prefix.xml";
@@ -30,30 +33,33 @@ fn port_prefix_cache_stays_with_its_physical_vehicle_call() -> TestResult {
         CatalogRecordSelection::All,
         None,
     )?;
-    let full = full_proof::from_entry(
-        &fixture.archive,
-        &fixture.entry,
-        full_proof::NO_LANGUAGES,
-        None,
-    )?
-    .read_loadouts(CatalogRecordSelection::All, None)?;
+    assert_marker_inventory(&markers.source_inventory);
+    let (_, full) = fixture.diagnostic()?;
     let ([modified, unmodified], [modified_full, unmodified_full]) =
-        (markers.rows.as_slice(), full.rows.as_slice())
+        (markers.rows.as_slice(), proof::rows(&full, "/loadouts")?)
     else {
         return Err("two physical callers sharing one base XML".into());
     };
-    assert_call(modified, modified_full, 0, true)?;
-    assert_call(unmodified, unmodified_full, 1, false)
+    assert_call(modified, modified_full, &full, 0, true)?;
+    assert_call(unmodified, unmodified_full, &full, 1, false)
 }
 
-fn assert_call(markers: &Loadout, full: &Loadout, record: u32, encrypted: bool) -> TestResult {
+fn assert_call(
+    markers: &Loadout,
+    full: &Value,
+    catalog: &Value,
+    record: u32,
+    encrypted: bool,
+) -> TestResult {
     assert_eq!(markers.record_index(), record, "physical caller identity");
+    let mut expected = full.clone();
+    project_full_value(&mut expected)?;
     assert_eq!(
-        full.record_index(),
-        record,
-        "the same physical caller in Full"
+        serde_json::to_value(markers)?,
+        expected,
+        "the same caller, values, field states and local markers"
     );
-    let ([mn, mp], [fn_, fp]) = (markers.ports(), full.ports()) else {
+    let ([mn, mp], [fn_, fp]) = (markers.ports(), proof::rows(full, "/ports")?) else {
         return Err("two ports in deliberate reverse Part order".into());
     };
     for (name, marked, proved) in [("second", mn, fn_), ("first", mp, fp)] {
@@ -63,34 +69,19 @@ fn assert_call(markers: &Loadout, full: &Loadout, record: u32, encrypted: bool) 
             "Record port order"
         );
         let marked = marked.source_visibility();
-        let proved = proved.source_visibility();
-        assert_eq!(
-            marked.value(),
-            proved.value(),
-            "interpreted visibility for {name}"
-        );
-        assert_eq!(
-            marked.state(),
-            proved.state(),
-            "source-value state for {name}"
-        );
+        let proved = proof::at(proved, "/visibility")?;
         assert_eq!(
             marked.origin().contains_encrypted_source(),
             Some(encrypted),
             "only the actual caller's selected documents set the marker for {name}"
         );
         assert_eq!(
-            marked.origin().contains_encrypted_source(),
-            proved.origin().contains_encrypted_source(),
-            "Full and Markers read the same physical prefix for {name}"
-        );
-        assert_eq!(
-            marked.origin().source_set_complete(),
-            proved.origin().source_set_complete(),
+            Some(marked.origin().source_set_complete()),
+            proved["sourceSetComplete"].as_bool(),
             "original completeness for {name}"
         );
         assert!(
-            !proved.origin().source_uses_refs().is_empty(),
+            !proof::uses(catalog, proved)?.is_empty(),
             "Full retains exact sources"
         );
         assert!(

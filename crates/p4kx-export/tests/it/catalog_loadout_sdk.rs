@@ -7,13 +7,14 @@ use p4kx_export::catalog_queries::{
 };
 use p4kx_export::{CatalogError, build_catalog};
 use p4kx_extraction::{Archive, CancelToken, DataForgeEntry, Guid};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::commodity_v3_fixture::TestResult;
 use crate::health_origin_assertions as origin;
 use crate::loadouts_fixture::{self, ALPHA, EMPTY_LOADOUT};
 use crate::loadouts_support;
-use crate::sdk_full_proof as full_proof;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
+use crate::sdk_full_proof::NO_LANGUAGES;
 
 #[test]
 fn port_fields_keep_the_same_values_and_immediate_markers_in_both_profiles() -> TestResult {
@@ -36,11 +37,8 @@ fn port_fields_keep_the_same_values_and_immediate_markers_in_both_profiles() -> 
         marker_catalog["loadouts"],
         "materializing every owner preserves the canonical marker-only wire rows"
     );
-    assert_eq!(
-        snapshot.source_inventory.use_count(),
-        0,
-        "marker-only output stores no Full uses"
-    );
+    assert_marker_inventory(&snapshot.source_inventory);
+    origin::closure(&full)?;
     let full_ship = loadouts_support::loadout(&full, ALPHA)?;
     let marker_ship = loadouts_support::loadout(marker_catalog, ALPHA)?;
     let full_turret = loadouts_support::port(&full_ship["ports"], "hardpoint_turret")?;
@@ -101,26 +99,11 @@ fn compare_port_markers(full: &Value, full_port: &Value, marker_port: &Value) ->
 }
 
 #[test]
-fn direct_loadouts_match_the_producer_and_preserve_nested_occurrences() -> TestResult {
+fn direct_loadouts_preserve_nested_occurrences() -> TestResult {
     let (_folder, archive) = fixture()?;
-    let catalog: Value = serde_json::from_slice(
-        build_catalog(
-            &archive,
-            loadouts_support::options(None).with_full_provenance(),
-        )?
-        .json(),
-    )?;
-    let snapshot = full_proof::open(&archive, full_proof::NO_LANGUAGES, None)?
+    let snapshot = CatalogQuerySession::open(&archive, NO_LANGUAGES, None)?
         .read_loadouts(CatalogRecordSelection::All, None)?;
-    let wire_rows = serde_json::to_value(&snapshot.rows)?;
-    assert_eq!(
-        wire_rows, catalog["loadouts"],
-        "the selected SDK and Catalog render the same canonical loadout rows",
-    );
-    origin::closure(&json!({
-        "loadouts": wire_rows,
-        "provenance": snapshot.source_inventory,
-    }))?;
+    assert_marker_inventory(&snapshot.source_inventory);
     let alpha = snapshot
         .rows
         .iter()
@@ -159,15 +142,9 @@ fn selected_loadouts_preserve_sparse_and_empty_coverage() -> TestResult {
     let (_folder, archive) = fixture()?;
     let entry = DataForgeEntry::read(&archive)?;
     let first = record_index(&entry, ALPHA)?;
-    let selected = full_proof::from_entry(&archive, &entry, full_proof::NO_LANGUAGES, None)?
-        .read_loadouts(CatalogRecordSelection::RecordIndex(first), None)?;
+    let session = CatalogQuerySession::from_entry(&archive, &entry, NO_LANGUAGES, None)?;
+    let selected = session.read_loadouts(CatalogRecordSelection::RecordIndex(first), None)?;
     assert_selected(&selected, first)?;
-    let session = CatalogQuerySession::from_entry(
-        &archive,
-        &entry,
-        CatalogLanguageSelection::Selected(&[]),
-        None,
-    )?;
     let parsed = session.parsed(None)?;
     let empty_item = record_index(&entry, EMPTY_LOADOUT)?;
     for record_index in [empty_item, u32::MAX] {
@@ -213,10 +190,7 @@ fn assert_selected(snapshot: &LoadoutSnapshot, index: u32) -> TestResult {
         snapshot.coverage.unreadable_bodies.is_empty(),
         "selected root body is readable"
     );
-    assert!(
-        snapshot.source_inventory.use_count() > 0,
-        "actual uses from selected owners and dependencies"
-    );
+    assert_marker_inventory(&snapshot.source_inventory);
     Ok(())
 }
 
