@@ -16,6 +16,7 @@ use sha2::{Digest, Sha256};
 use crate::real_archive_catalog_table_parity::TestResult;
 use crate::real_archive_scoped_equipment_sdk::equipment_input;
 use crate::real_archive_verification;
+use crate::sdk_marker_ab_rows::finish_lower;
 
 const ROWS: usize = 1_184;
 const MAXIMUM_ROW_BYTES: usize = 1024 * 1024;
@@ -288,8 +289,8 @@ impl OrderedRows {
         Ok(RowDigest {
             rows: self.rows,
             bytes: self.bytes,
-            sha256: format!("{:x}", self.hash.finalize()),
-            key_sha256: format!("{:x}", self.keys.finalize()),
+            sha256: finish_lower(self.hash)?,
+            key_sha256: finish_lower(self.keys)?,
         })
     }
 }
