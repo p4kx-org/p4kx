@@ -6,20 +6,20 @@ use std::path::Path;
 use std::time::UNIX_EPOCH;
 
 use p4kx_extraction::cryxml::{self, Element};
-use p4kx_extraction::{Archive, ArchiveWatch, Filter, Guid, ProvenanceMode};
+use p4kx_extraction::{Archive, ArchiveWatch, Filter, Guid, SourceEncryption};
 use p4kx_testkit::{real_archive_key, real_archive_pair};
 use serde_json::Value;
 
-use super::{TestResult, without_registry_ids};
-use crate::CatalogOptions;
+use super::TestResult;
 use crate::catalog_queries::subsumption_events::{
     SubsumptionEvent, SubsumptionEventDocument, SubsumptionEventLookup, SubsumptionEventSelection,
-    SubsumptionEventSnapshot, read_subsumption_events_with_provenance_mode,
+    read_subsumption_events,
 };
 use crate::catalog_read::original::with_entry_capture;
 use crate::catalog_v3::subsumption_event;
 use crate::export_ledger::ExportLedger;
 use crate::starmap_index;
+use crate::{CatalogError, CatalogOptions};
 
 struct Observation {
     id: Guid,
@@ -68,10 +68,9 @@ fn observe(path: &Path, requested: &str) -> TestResult<Observation> {
     .map_err(|_| "selected archive could not open")?;
     let watch = ArchiveWatch::new(&archive);
     watch.check().map_err(|_| "selected archive changed")?;
-    let snapshot = read_subsumption_events_with_provenance_mode(
+    let snapshot = read_subsumption_events(
         &archive,
         SubsumptionEventSelection::ArchivePath(requested),
-        ProvenanceMode::Full,
         None,
     )
     .map_err(|_| "selected event SDK query could not complete")?;
@@ -81,7 +80,10 @@ fn observe(path: &Path, requested: &str) -> TestResult<Observation> {
     if snapshot.lookup != Some(SubsumptionEventLookup::Unique) || snapshot.entries.selected != 1 {
         return Err("exact path lookup did not establish a complete single entry".into());
     }
-    let observation = read_original(&archive, requested, &snapshot, document)?;
+    if snapshot.source_inventory.source_count() != 0 || snapshot.source_inventory.use_count() != 0 {
+        return Err("the marker query retained original evidence".into());
+    }
+    let observation = read_original(&archive, requested, document)?;
     compare_staged(&archive, requested, document)?;
     watch.check().map_err(|_| "selected archive changed")?;
     Ok(observation)
@@ -90,7 +92,6 @@ fn observe(path: &Path, requested: &str) -> TestResult<Observation> {
 fn read_original(
     archive: &Archive,
     requested: &str,
-    snapshot: &SubsumptionEventSnapshot,
     document: &SubsumptionEventDocument,
 ) -> TestResult<Observation> {
     let key = starmap_index::key(requested);
@@ -123,13 +124,21 @@ fn read_original(
     if root.name() != "Subsumption" || events.next().is_some() {
         return Err("expected one event in the selected original document".into());
     }
-    compare_original(snapshot, document, original)
+    let physical = archive
+        .entry_origin(entry)
+        .ok_or("original physical Entry")?;
+    let marker = match physical.encryption() {
+        SourceEncryption::Encrypted => Some(true),
+        SourceEncryption::Unencrypted => Some(false),
+        _ => None,
+    };
+    compare_original(document, original, marker)
 }
 
 fn compare_original(
-    snapshot: &SubsumptionEventSnapshot,
     document: &SubsumptionEventDocument,
     original: Element<'_>,
+    marker: Option<bool>,
 ) -> TestResult<Observation> {
     let [event] = document.events() else {
         return Err("one typed event expected".into());
@@ -165,10 +174,8 @@ fn compare_original(
     {
         return Err("typed identity does not match the exact original attributes".into());
     }
-    if !identity_origin_closes(snapshot, document, event) {
-        return Err(
-            "typed identity references do not close within its exact physical source".into(),
-        );
+    if event.id().origin().contains_encrypted_source() != marker {
+        return Err("the SDK identity marker differs from its original Entry".into());
     }
     Ok(Observation {
         id,
@@ -182,21 +189,6 @@ fn compare_original(
     })
 }
 
-fn identity_origin_closes(
-    snapshot: &SubsumptionEventSnapshot,
-    document: &SubsumptionEventDocument,
-    event: &SubsumptionEvent,
-) -> bool {
-    let uses = event.id().origin().source_uses_refs();
-    !uses.is_empty()
-        && uses.iter().all(|reference| {
-            snapshot.source_inventory.iter_uses().any(|source_use| {
-                source_use.id() == reference
-                    && source_use.source() == document.identity().input_ref()
-            })
-        })
-}
-
 fn attribute<'document>(element: Element<'document>, key: &str) -> TestResult<&'document str> {
     let original = element
         .attributes()
@@ -205,7 +197,7 @@ fn attribute<'document>(element: Element<'document>, key: &str) -> TestResult<&'
     Ok(original.value())
 }
 
-fn compare_staged(
+pub(super) fn compare_staged(
     archive: &Archive,
     path: &str,
     document: &SubsumptionEventDocument,
@@ -214,21 +206,41 @@ fn compare_staged(
     let mut options = CatalogOptions::new(UNIX_EPOCH);
     options.filter = Some(&filter);
     let folder = tempfile::tempdir()?;
-    let staged = with_entry_capture(archive, |capture| {
-        subsumption_event::stage(
+    let (staged, inventory) = with_entry_capture(archive, |capture| {
+        let staged = subsumption_event::stage(
             archive,
             capture,
             &options,
             &mut ExportLedger::default(),
             folder.path(),
-        )
+        )?;
+        let inventory = capture
+            .source_uses()
+            .finish_with(|| Ok::<(), CatalogError>(()))?;
+        Ok((staged, inventory))
     })
     .map_err(|_| "scoped Catalog event projection could not complete")?;
-    let produced: Value = serde_json::from_slice(&serde_json::to_vec(&staged)?)?;
-    let expected = serde_json::from_slice(&serde_json::to_vec(&[document])?)?;
-    if produced.get("rows").cloned().map(without_registry_ids)
-        != Some(without_registry_ids(expected))
+    let mut produced: Value = serde_json::from_slice(&serde_json::to_vec(&staged)?)?;
+    let references = produced
+        .pointer("/rows/0/events/0/id/sourceUsesRefs")
+        .and_then(Value::as_array)
+        .ok_or("the Full Catalog event identity references")?;
+    if references.is_empty()
+        || !references.iter().all(|reference| {
+            inventory.iter_uses().any(|used| {
+                reference.as_str() == Some(used.id().as_str())
+                    && used.source() == document.identity().input_ref()
+            })
+        })
     {
+        return Err("the Full Catalog identity does not close in the exact physical Entry".into());
+    }
+    let rows = produced
+        .get_mut("rows")
+        .ok_or("the Full Catalog event rows")?;
+    crate::marker_projection::project_full_value(rows)?;
+    let expected: Value = serde_json::from_slice(&serde_json::to_vec(&[document])?)?;
+    if *rows != expected {
         return Err(
             "scoped Catalog values or immediate source states differ from the exact SDK row".into(),
         );

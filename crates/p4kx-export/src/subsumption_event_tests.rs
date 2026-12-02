@@ -14,10 +14,8 @@ use super::{
     SubsumptionEvent, SubsumptionEventControl, SubsumptionEventField, SubsumptionEventFormat,
     SubsumptionEventValue,
 };
-use crate::catalog_queries::ProvenanceMode;
 use crate::catalog_queries::subsumption_events::{
     SubsumptionEventLookup, SubsumptionEventSelection, read_subsumption_events,
-    read_subsumption_events_with_provenance_mode,
 };
 use crate::{CatalogError, CatalogOptions, CatalogPublicationMode, build_catalog};
 
@@ -243,44 +241,34 @@ fn absent_and_unavailable_id_lookups_remain_distinct() -> TestResult {
 }
 
 #[test]
-fn sdk_event_documents_match_synthetic_catalog_output() -> TestResult {
+fn marker_sdk_event_documents_match_synthetic_full_catalog_output() -> TestResult {
     let (_folder, archive) = fixture(false)?;
     let mut options = CatalogOptions::new(UNIX_EPOCH);
     options.publication_mode = CatalogPublicationMode::DiagnosticPartial;
-    let catalog: Value =
+    let mut catalog: Value =
         serde_json::from_slice(build_catalog(&archive, options.with_full_provenance())?.json())?;
-    let selected = read_subsumption_events_with_provenance_mode(
-        &archive,
-        SubsumptionEventSelection::All,
-        ProvenanceMode::Full,
-        None,
-    )?;
+    let selected = read_subsumption_events(&archive, SubsumptionEventSelection::All, None)?;
     let expected = catalog
-        .pointer("/definitions/subsumptionEvents/rows")
+        .pointer_mut("/definitions/subsumptionEvents/rows")
         .ok_or("canonical event dataset")?;
+    crate::marker_projection::project_full_value(expected)?;
     let rows: Value = serde_json::from_slice(&serde_json::to_vec(&selected.rows)?)?;
     assert_eq!(
-        without_registry_ids(expected.clone()),
-        without_registry_ids(rows),
-        "SDK and Catalog publish the same values and origin states"
+        *expected, rows,
+        "SDK rows retain the canonical values, states and markers"
     );
+    assert_eq!(
+        (
+            selected.source_inventory.use_count(),
+            selected.source_inventory.source_count()
+        ),
+        (0, 0),
+        "the public event query retains no source evidence"
+    );
+    let [older, newer, _] = selected.rows.as_slice() else {
+        return Err("expected the three admitted event documents".into());
+    };
+    witness::compare_staged(&archive, OLDER, older)?;
+    witness::compare_staged(&archive, NEWER, newer)?;
     Ok(())
-}
-
-fn without_registry_ids(mut value: Value) -> Value {
-    match &mut value {
-        Value::Array(values) => {
-            for row in values {
-                *row = without_registry_ids(row.take());
-            }
-        }
-        Value::Object(object) => {
-            object.remove("sourceUsesRefs");
-            for row in object.values_mut() {
-                *row = without_registry_ids(row.take());
-            }
-        }
-        _ => {}
-    }
-    value
 }

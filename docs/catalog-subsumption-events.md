@@ -24,8 +24,8 @@ links from DataForge mission modules.
 ## SDK
 
 `catalog_queries::subsumption_events::read_subsumption_events` shares the Catalog projection and
-returns the selected physical documents, their original source inventory and observed entry
-coverage.
+returns the selected physical documents, field states, encryption markers and observed entry
+coverage. The Full Catalog export retains the original source references and source inventory.
 
 - `All` inspects the admitted event family in original root directory order.
 - `EntryIndex` selects one physical root entry.
@@ -39,4 +39,4 @@ the XML, so an ID query reads the event family. It checks for a matching authore
 materializing each document's full tree. The query opens no DataForge or model assets. Exact
 lookups distinguish `Unique`, `Ambiguous`, `NotFound` and `Unavailable`. Required read and
 parse failures can make a zero- or one-match result unavailable. Multiple observed matches remain
-ambiguous. The reported inventory and entry counts identify the examined scope.
+ambiguous. The directory marker and entry counts identify the examined scope.

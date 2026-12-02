@@ -54,7 +54,7 @@ pub enum SubsumptionEventLookup {
     Unavailable,
 }
 
-/// Selected event documents with original coverage and source evidence.
+/// Selected event documents with original coverage and encryption markers.
 #[derive(Debug)]
 #[must_use]
 #[non_exhaustive]
@@ -67,11 +67,11 @@ pub struct SubsumptionEventSnapshot {
     pub rows: Vec<SubsumptionEventDocument>,
     /// Exact lookup outcome, if requested.
     pub lookup: Option<SubsumptionEventLookup>,
-    /// Original directory evidence for the selection.
+    /// Directory marker and completeness for the selection.
     pub directory: FieldOrigin,
     /// Measured Entry reads and projections, including failures.
     pub entries: ExportEntryCounts,
-    /// Original sources and uses for this query.
+    /// Empty source-use inventory for the marker-only query.
     pub source_inventory: SourceInventory,
 }
 
@@ -86,28 +86,10 @@ pub fn read_subsumption_events(
     selection: SubsumptionEventSelection<'_>,
     cancel: Option<&CancelToken>,
 ) -> Result<SubsumptionEventSnapshot, CatalogError> {
-    read_subsumption_events_with_provenance_mode(
-        archive,
-        selection,
-        ProvenanceMode::MarkersOnly,
-        cancel,
-    )
-}
-
-/// Reads Subsumption events with the selected source detail.
-///
-/// # Errors
-/// Returns the errors of `read_subsumption_events`.
-pub fn read_subsumption_events_with_provenance_mode(
-    archive: &Archive,
-    selection: SubsumptionEventSelection<'_>,
-    provenance_mode: ProvenanceMode,
-    cancel: Option<&CancelToken>,
-) -> Result<SubsumptionEventSnapshot, CatalogError> {
     checkpoint(cancel)?;
     let watch = ArchiveWatch::new(archive);
     watch.check()?;
-    let snapshot = with_entry_capture_mode(archive, provenance_mode, |capture| {
+    let snapshot = with_entry_capture_mode(archive, ProvenanceMode::MarkersOnly, |capture| {
         read(archive, capture, selection, cancel)
     });
     watch.check()?;
