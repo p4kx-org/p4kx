@@ -367,37 +367,6 @@ impl LoadoutPort {
     }
 }
 
-impl PortType {
-    /// Borrows the original accepted item type.
-    #[must_use]
-    pub const fn item_type(&self) -> &str {
-        match self.r#type.value() {
-            Some(value) => value.as_str(),
-            None => "",
-        }
-    }
-
-    /// Borrows the original accepted item subtypes.
-    #[must_use]
-    pub fn sub_types(&self) -> &[String] {
-        self.sub_types.value().map_or(&[], PortSubTypes::values)
-    }
-
-    /// Borrows the accepted item type and the evidence for its selected declaration.
-    #[must_use]
-    pub const fn source_item_type(&self) -> &SourcedValue<String> {
-        &self.r#type
-    }
-
-    /// Returns the authored collection with each accepted subtype and its evidence.
-    #[must_use]
-    pub fn source_sub_types(&self) -> SourcedValue<Vec<SourcedValue<&str>>> {
-        let values = self.sub_types.value();
-        self.sub_types
-            .map_ref(|_| values.into_iter().flat_map(PortSubTypes::members).collect())
-    }
-}
-
 #[cfg(test)]
 pub(crate) fn fixture_record_index(index: u32) -> SourcedValue<u32> {
     use p4kx_extraction::{SourceUses, SourceValue};
