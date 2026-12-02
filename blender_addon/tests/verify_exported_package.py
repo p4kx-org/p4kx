@@ -258,10 +258,19 @@ def verify_character(folder: Path) -> dict[str, object]:
 
 
 def verify_character_pose(scene: bpy.types.Scene, armature: bpy.types.Object) -> list[dict[str, object]]:
-    """Compares evaluated pelvis positions with the CAF keys in source Z-up axes."""
+    """Checks the CAF keys and linear samples within each segment in source Z-up metres."""
     samples = []
-    for frame, expected in [(0, (0.0, 0.0, 0.0)), (9, (1.5, -0.25, 0.75)), (30, (-0.5, 0.5, 0.0))]:
-        scene.frame_set(frame)
+    for frame, expected in (
+        (0, (0.0, 0.0, 0.0)),
+        (3, (0.5, -1.0 / 12.0, 0.25)),
+        (4.5, (0.75, -0.125, 0.375)),
+        (9, (1.5, -0.25, 0.75)),
+        (19.5, (0.5, 0.125, 0.375)),
+        (23, (1.0 / 6.0, 0.25, 0.25)),
+        (30, (-0.5, 0.5, 0.0)),
+    ):
+        whole_frame = math.floor(frame)
+        scene.frame_set(whole_frame, subframe=frame - whole_frame)
         evaluated = armature.evaluated_get(bpy.context.evaluated_depsgraph_get())
         position = evaluated.matrix_world @ evaluated.pose.bones["pelvis"].head
         require(close_vector(position, expected), f"pelvis at {frame}: {tuple(position)}, expected {expected}")

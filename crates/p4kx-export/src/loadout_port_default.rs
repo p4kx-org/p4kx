@@ -65,6 +65,7 @@ impl LoadoutPort {
             max_size: size,
             types,
             flags: words.clone(),
+            raw_flags: None,
             port_tags: words.clone(),
             required_tags: words,
             display_name_key: name_key.clone(),

@@ -131,7 +131,19 @@ include the fixture cube's ten-metre mesh-node offset where present.
 
 The Character case imports one armature with three authored bones, one action and one expression
 shape key. At 30 fps, the action spans frames 0 through 30. The test samples the evaluated pelvis
-at its three authored CAF keys in source Z-up metres with a tolerance of `1e-5` m.
+at its three authored CAF keys (frames 0, 9 and 30) and at frames 3, 4.5, 19.5 and 23. Expected
+positions come from linear interpolation in source Z-up metres with a tolerance of `1e-5` m.
+The off-centre samples distinguish linear translation from a symmetric easing curve that also
+passes through both segment midpoints.
+
+The Windows AMD64 Release CLI from `7188e6605` freshly exported the synthetic Character package
+with all animations, the selected expression and Colours materials. Its GLB contained one linear
+pelvis translation channel with three keys. Native Blender 5.2.5 LTS (`5f2fd03c4701`) and 5.3.0
+(`02f0899d78e3`) imported the package using the importer from `e719ac17c`. Both produced the same
+seven samples with no warnings and a maximum position error below `7.63e-6` m. In each disposable
+scene, changing only the translation curves to constant or sinusoidal ease-in/ease-out preserved
+the three keyed positions. The eased curves also preserved both midpoints. Both controls failed
+the off-centre check at frame 3.
 
 The consumer writes `consumer-report.json` and two fixed-camera 320x240 CPU renders beside the
 package folders. The Character row records the Blender build, package and importer hashes, bone

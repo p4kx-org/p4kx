@@ -68,9 +68,78 @@ text is in `sourceText.value`. A language map entry can be absent. An authored e
 translation remains distinguishable from a missing value. The three inline `key/en/de` objects
 of the released v2 Item shape are replaced by these references in schema v3.
 
-The Item projection carries `itemClass`, `playability` and `variantOf`. Item class is
+The Item projection carries `itemClass`, `playability`, `variantOf` and `defaultMountEditability`. Item class is
 a projection of the English description. Variant grouping uses private comparison
 inputs. [Item stats](catalog.md#item-stats) describes the canonical component tables.
+
+## Default mount editability
+
+The canonical v3 catalogue publishes `items[].defaultMountEditability`. For
+the canonical markers document and the reduced `p4kx-basetool-catalog` v1
+envelope, start at `catalog.items[]`. An earlier v3 document can omit the
+field. Treat that case as unknown.
+
+A present cell counts observed default placements of the physical item across
+the selected physical vehicle loadouts, including nested equipment. Multiple
+ports on one vehicle count separately. A resolved sibling of an unresolved
+branch still contributes. An unresolved attachment has no proven physical
+target. Docked vehicles are separate roots. The item's own child ports
+describe equipment installed on the item.
+
+| Value field | Meaning |
+| --- | --- |
+| `editable`, `uneditable` | Occurrences carrying exactly one of these two flag words |
+| `presentUnmarked` | The flags were read and contained neither word |
+| `absentFlags`, `nullFlags` | The effective flag field was absent or explicitly null, respectively |
+| `conflicting`, `unreadableFlags` | Both words occur, or the effective field could not be interpreted, respectively |
+| `swapOnly` | Additional condition counted independently of the categories above |
+| `vehicleRecordCount` | Number of distinct physical vehicles with an observed mount |
+| `byVehicle[]` | The same flag counts per `vehicleGuid` and `vehicleRecordIndex` |
+
+A present cell with zero counts and an empty `byVehicle` means no mount was
+observed within the survey. A fixed-only item has a positive `uneditable`
+count. On a filtered catalogue the counts describe the vehicles in that
+selection. If an archive has vehicle sources and the selected item has no
+surveyed vehicle scope, the cell reads `unreadable`. The item-only SDK query
+`with_items` also uses this state and avoids opening every vehicle. Consumers
+that need individual placements can visit vehicle loadouts with
+`visit_loadout_owners` and `LoadoutOwnerSelection::Ships`.
+
+In each canonical value, `mounts[].position.loadoutRecordIndex` selects the
+physical vehicle loadout. Its `portOrdinals` descend through `ports[]` in
+original order, including repeated port names. The selected port carries the
+effective attachment and its source. `mounts[].flags` carries normalized flag
+words and their state. `mounts[].rawFlags` preserves the original field or attribute
+text, including dollar signs, case and spacing. The Full source-use references identify the
+original DataForge field or vehicle XML entry, including the selected override.
+Marker mode keeps the states and encryption markers. The reduced value keeps
+the counts and per-vehicle breakdown and omits the occurrence list.
+
+An importer with an ownership list can admit an item if *the same*
+`byVehicle[]` row has an eligible `vehicleGuid` and `editable > 0`. Use the
+physical index to distinguish duplicate GUIDs within a build. P4KX playability
+classifies vehicle structure. Player ownership, removal into a personal
+inventory and current shop stock each need independent evidence.
+
+On LIVE 4.10.201.48085 (13220821), the survey covered 1,033 vehicle loadouts.
+Of these, 1,026 contained the 130,983 mounts observed across 6,272 of the
+23,685 catalogue items. The 67 owners with
+diagnostics still contributed 12,000 mounts, including 274 from the four
+owners missing vehicle files. Across the 274 catalogue turret and utility
+turret records, the 7,060 verified mounts comprised 2,332 editable, 4,401
+fixed, 325 present without an editability word and two without a flag source.
+Seven carried the additional swap-only condition.
+
+The reduced CLI at `7188e6605` matched an independent reconstruction of all
+67,504 physical Item and vehicle pairs. Each of the 23,685 Item cells also
+matched the encryption marker reconstructed from its contributing source
+cells. The compressed frame was 5,903,873 bytes and decoded to 545,323,609
+bytes. The scan took 372.359 seconds and peaked at 3,365,146,624 bytes of
+private process memory. For the canonical Full and MarkersOnly profiles, a
+separate direct CLI check on the same Build matched 336 mount positions over
+nine Origin 600i variants and recovered the original XML flag on all nine
+top remote turrets.
+[Issue #1188 verification](https://github.com/p4kx-org/p4kx/issues/1188#issuecomment-7354110188)
 
 ## Installed Item text check
 

@@ -4,20 +4,24 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use p4kx_assembly::{PortDefinition, PortDefinitionPosition, VehiclePortSelection};
+use p4kx_assembly::{PortDefinition, PortDefinitionPosition};
 use p4kx_extraction::{
-    SharedFieldOrigin, SourceUse, SourceUseRole, SourceUses, SourceValue, SourcedValue,
-    StructValue, Value,
+    SharedFieldOrigin, SourceScope, SourceUse, SourceUseRole, SourceUses, SourceValue,
+    SourcedValue, StructValue, Value,
 };
 
 use super::Capture;
 use super::port_type_attributes::RecordPortTypes;
-use super::port_vehicle_sources::{VehiclePortRead, VehiclePortSources};
 use crate::catalog_read::original::{
     AuthoredEntryPath, OriginalFlowFields, OriginalValueEdge, OriginalValueFact, OriginalValuePart,
 };
 use crate::contract_loadout::PortType;
 use crate::{CatalogError, ExportAccountingError, Kind};
+
+#[path = "port_raw_flags.rs"]
+mod raw;
+#[path = "port_vehicle_attributes.rs"]
+mod vehicle;
 
 struct DefinitionFacts {
     selectors: Vec<SourceUse>,
@@ -45,6 +49,7 @@ pub(crate) struct PortAttributes {
     pub(crate) min_size: SourcedValue<u32>,
     pub(crate) max_size: SourcedValue<u32>,
     pub(crate) flags: SourcedValue<Vec<String>>,
+    pub(crate) raw_flags: Option<SourcedValue<String>>,
     pub(crate) port_tags: SourcedValue<Vec<String>>,
     pub(crate) required_tags: SourcedValue<Vec<String>>,
     pub(crate) display_name_key: SourcedValue<String>,
@@ -53,6 +58,14 @@ pub(crate) struct PortAttributes {
 }
 
 impl Capture<'_> {
+    pub(crate) fn unobserved_port_flags<T>(&self) -> SourcedValue<T> {
+        self.name_sources.value(SourceValue::Absent, &[], false)
+    }
+
+    pub(crate) fn observes_raw_flags(&self) -> bool {
+        self.raw_mount_flags == super::MountFlagCapture::OriginalAndNormalized
+    }
+
     pub(super) fn record_port_attributes(
         &self,
         fields: &OriginalFlowFields<'_, '_, '_>,
@@ -99,8 +112,9 @@ impl Capture<'_> {
         &self,
         definition: &PortDefinition,
         name: Option<&AuthoredEntryPath>,
+        raw_flags: bool,
     ) -> Result<PortAttributes, CatalogError> {
-        if self.input.is_none() {
+        let Some(input) = self.input else {
             let unsourced = |value: Option<u32>| {
                 self.name_sources.value(
                     value.map_or(SourceValue::Absent, SourceValue::Present),
@@ -116,6 +130,13 @@ impl Capture<'_> {
                 min_size: unsourced(definition.min_size()),
                 max_size: unsourced(definition.max_size()),
                 flags: words(flag_words(definition.flags())),
+                raw_flags: raw_flags.then(|| {
+                    self.name_sources.value(
+                        SourceValue::Present(definition.flags().to_owned()),
+                        &[],
+                        false,
+                    )
+                }),
                 port_tags: words(tag_words(definition.port_tags())),
                 required_tags: words(tag_words(definition.required_tags())),
                 display_name_key: self.name_sources.value(
@@ -126,7 +147,7 @@ impl Capture<'_> {
                 types: RecordPortTypes::unbound(definition, &self.name_sources),
                 visibility: None,
             });
-        }
+        };
         let facts = {
             let state = self.lock()?;
             Arc::clone(
@@ -141,64 +162,12 @@ impl Capture<'_> {
             || Ok((Vec::new(), false)),
             AuthoredEntryPath::selector_inputs,
         )?;
-        facts.bind(&self.name_sources, selectors, complete)
-    }
-
-    pub(crate) fn vehicle_attributes(
-        &self,
-        selection: &VehiclePortSelection<'_>,
-        name: Option<&AuthoredEntryPath>,
-        read: &mut VehiclePortRead<'_>,
-    ) -> Result<PortAttributes, CatalogError> {
-        let port = selection.port();
-        let (min, min_site) = port.min_size_source();
-        let (max, max_site) = port.max_size_source();
-        let (flags, flag_site) = port.flags_source();
-        let (tags, tag_site) = port.port_tags_source();
-        let (required, required_site) = port.required_tags_source();
-        let (display_name, display_name_site) = port.display_name_source();
-        let state = self.lock()?;
-        let source = VehiclePortSources::read(self, &state, selection, name, read)?;
-        let attributes = PortAttributes {
-            min_size: source.value(min.clone(), min_site, SourceUseRole::Conversion)?,
-            max_size: source.value(max.clone(), max_site, SourceUseRole::Conversion)?,
-            flags: source.value(
-                flags.map_or(SourceValue::Absent, |value| {
-                    SourceValue::Present(flag_words(value))
-                }),
-                flag_site,
-                SourceUseRole::Conversion,
-            )?,
-            port_tags: source.value(
-                tags.map_or(SourceValue::Absent, |value| {
-                    SourceValue::Present(tag_words(value))
-                }),
-                tag_site,
-                SourceUseRole::Conversion,
-            )?,
-            required_tags: source.value(
-                required.map_or(SourceValue::Absent, |value| {
-                    SourceValue::Present(tag_words(value))
-                }),
-                required_site,
-                SourceUseRole::Conversion,
-            )?,
-            display_name_key: source.value(
-                display_name.map_or(SourceValue::Absent, |name| {
-                    SourceValue::Present(name.to_owned())
-                }),
-                display_name_site,
-                SourceUseRole::Payload,
-            )?,
-            types: source.item_types(port.item_types(), selection.position())?,
-            visibility: Some(source.value(
-                SourceValue::Present(port.visibility().code()),
-                flag_site,
-                SourceUseRole::Conversion,
-            )?),
-        };
-        drop(state);
-        Ok(attributes)
+        facts.bind(
+            &self.name_sources,
+            selectors,
+            complete,
+            raw_flags.then_some((definition, &input.origins().dataforge)),
+        )
     }
 }
 
@@ -208,6 +177,7 @@ impl DefinitionFacts {
         sources: &SourceUses,
         mut selectors: Vec<SourceUse>,
         complete: bool,
+        raw: Option<(&PortDefinition, &SourceScope)>,
     ) -> Result<PortAttributes, CatalogError> {
         selectors.extend_from_slice(&self.selectors);
         let shared = sources.shared_origin(&selectors, complete);
@@ -215,6 +185,9 @@ impl DefinitionFacts {
             min_size: self.min.bind(sources, &shared)?,
             max_size: self.max.bind(sources, &shared)?,
             flags: self.flags.bind(sources, &shared)?,
+            raw_flags: raw
+                .map(|(definition, scope)| self.bind_raw_flags(definition, scope, sources, &shared))
+                .transpose()?,
             port_tags: self.port_tags.bind(sources, &shared)?,
             required_tags: self.required_tags.bind(sources, &shared)?,
             display_name_key: self.display_name_key.bind(sources, &shared)?,
@@ -247,15 +220,22 @@ impl<T> FieldFact<T> {
         shared: &SharedFieldOrigin,
         map: impl FnOnce(&T) -> Result<U, CatalogError>,
     ) -> Result<SourcedValue<U>, CatalogError> {
-        let value = match &self.value {
+        let value = self.map_value(map)?;
+        Ok(sources.value_with_shared_origin(value, shared, &self.inputs, self.complete)?)
+    }
+
+    fn map_value<U>(
+        &self,
+        map: impl FnOnce(&T) -> Result<U, CatalogError>,
+    ) -> Result<SourceValue<U>, CatalogError> {
+        Ok(match &self.value {
             SourceValue::Present(value) => SourceValue::Present(map(value)?),
             SourceValue::Absent => SourceValue::Absent,
             SourceValue::Null => SourceValue::Null,
             SourceValue::Unreadable => SourceValue::Unreadable,
             SourceValue::Invalid => SourceValue::Invalid,
             _ => SourceValue::Unsupported,
-        };
-        Ok(sources.value_with_shared_origin(value, shared, &self.inputs, self.complete)?)
+        })
     }
 }
 

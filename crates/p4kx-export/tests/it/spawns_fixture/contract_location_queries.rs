@@ -34,7 +34,7 @@ fn contract_location_queries_use_physical_owner_content_and_original_markers() -
         structures::structures(DataForgeBuilder::new().version(8)),
         DataForgeBuilder::record,
     );
-    let (_folder, archive) = open(forge)?;
+    let (_folder, archive) = open(&forge)?;
     let session =
         CatalogQuerySession::open(&archive, CatalogLanguageSelection::AllAvailable, None)?;
     let full = session.with_provenance_mode(ProvenanceMode::Full);
@@ -87,7 +87,7 @@ fn contract_location_queries_use_physical_owner_content_and_original_markers() -
 }
 
 fn check_full_source(result: &ContractLocationSnapshot<'_>, owner: u32) {
-    assert!(result.failures.is_empty());
+    assert!(result.failures.is_empty(), "{:?}", result.failures);
     for row in &result.occurrences {
         let origin = row.query_guid.origin();
         assert_eq!(origin.contains_encrypted_source(), Some(true));
@@ -121,7 +121,7 @@ fn contract_location_queries_keep_aliases_and_report_unreadable_properties() -> 
         structures::structures(DataForgeBuilder::new().version(8)),
         DataForgeBuilder::record,
     );
-    let (_folder, archive) = open(forge)?;
+    let (_folder, archive) = open(&forge)?;
     let session =
         CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
     let parsed = session.parsed(None)?;
@@ -188,7 +188,7 @@ pub(crate) fn with_direct_parity<T>(
         structures::structures(DataForgeBuilder::new().version(8)),
         DataForgeBuilder::record,
     );
-    let (_folder, archive) = open(forge)?;
+    let (_folder, archive) = open(&forge)?;
     let producer = build_catalog(
         &archive,
         CatalogOptions {
@@ -230,7 +230,7 @@ pub(crate) fn with_direct_parity<T>(
     )?
 }
 
-fn open(forge: DataForgeBuilder) -> TestResult<(tempfile::TempDir, Archive)> {
+fn open(forge: &DataForgeBuilder) -> TestResult<(tempfile::TempDir, Archive)> {
     let folder = tempfile::tempdir()?;
     let path = folder.path().join("Data.p4k");
     ArchiveBuilder::v2()

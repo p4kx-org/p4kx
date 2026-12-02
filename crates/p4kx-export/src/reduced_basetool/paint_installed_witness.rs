@@ -188,7 +188,13 @@ fn read_reduced_paint(archive: &Archive) -> TestResult<ExactPaintRow> {
         }
         Ok(targets)
     })??;
-    let (_, paints) = collect_items(&parsed, scratch.path(), None, &ship_targets)?;
+    let (_, paints) = collect_items(
+        &parsed,
+        scratch.path(),
+        None,
+        &ship_targets,
+        super::DefaultMountIndex::reduced(),
+    )?;
     let rows: Vec<ExactPaintRow> = serde_json::from_slice(&serde_json::to_vec(&paints)?)?;
     let mut nominated = rows
         .into_iter()

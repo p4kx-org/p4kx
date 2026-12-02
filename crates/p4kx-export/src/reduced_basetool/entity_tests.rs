@@ -47,9 +47,10 @@ fn selected_entity_tables_preserve_bilingual_domains_and_reviewed_pledges() -> T
         "no attachment declarations"
     );
     assert_eq!(slice.ships.len(), 0, "no Ship records in fixture");
-    assert!(
-        slice.ship_cargo.is_empty(),
-        "no canonical cargo rows without Ships"
+    assert_eq!(
+        slice.ship_equipment.ship_base_facts.len(),
+        0,
+        "no physical cargo rows without Ships"
     );
     assert_eq!(slice.paints.len(), 0, "no Paint records in fixture");
     let mapping = StoreSlugs::embedded()?;

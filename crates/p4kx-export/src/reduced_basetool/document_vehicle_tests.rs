@@ -20,6 +20,9 @@ use crate::catalog_queries::{
 };
 use crate::{BasetoolCatalogOptions, CatalogFile};
 
+#[path = "document_vehicle_attachment_tests.rs"]
+mod attachment_tests;
+
 const SHIP_PATH: &str = "libs/foundry/records/entities/spaceships/FixtureShip";
 const MISSING_IMPLEMENTATION: &str =
     "Scripts/Entities/Vehicles/Implementations/Xml/Subfolder/Unbuilt.xml";
@@ -175,47 +178,6 @@ fn verified_absence_does_not_admit_an_unreadable_sibling() -> TestResult {
         assert_refused(folder, &archive, "the selected data is incomplete at ships")?;
     }
     Ok(())
-}
-
-#[test]
-fn missing_vehicle_source_preserves_an_unresolved_class_attachment() -> TestResult {
-    let scratch = tempfile::tempdir()?;
-    let folder = scratch.path();
-    let archive = open_pair(
-        folder,
-        &ship_with_class_attachment(),
-        readable_entry(BASE),
-        &[],
-    )?;
-    let catalog = publish(folder, &archive)?;
-    let [loadout, _] = loadouts_in_catalog(&catalog)? else {
-        return Err("expected both physical Loadout rows".into());
-    };
-    verify_marked_port_inventory(
-        loadout,
-        &json!({"kind": "vehicleImplementation", "paths": MISSING_ALIASES}),
-        &["unknown_class", "vehicle_implementation"],
-    );
-    let port = &loadout["ports"][0];
-    assert_eq!(port["unresolved"], "unknown_class");
-    assert_eq!(port["source"], "loadout");
-    assert_eq!(
-        port["itemClassName"],
-        json!({"state": "present", "value": ATTACHMENT_CLASS, "containsEncryptedSource": false})
-    );
-    Ok(())
-}
-
-#[test]
-fn missing_vehicle_source_does_not_admit_an_ambiguous_attachment() -> TestResult {
-    let scratch = tempfile::tempdir()?;
-    let folder = scratch.path();
-    let parts = [(3, "part_one"), (4, "part_two")]
-        .map(|(id, stem)| TestEntity::new(id, ATTACHMENT_CLASS, format!("synthetic/{stem}.xml")));
-    let ship = ship_with_class_attachment();
-    let archive = open_pair(folder, &ship, readable_entry(BASE), &parts)?;
-    let expected = "the selected data is incomplete at loadouts";
-    assert_refused(folder, &archive, expected)
 }
 
 fn assert_refused(folder: &Path, archive: &Archive, expected: &str) -> TestResult {

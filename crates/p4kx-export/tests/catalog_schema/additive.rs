@@ -4,7 +4,7 @@
 use jsonschema::Validator;
 use serde_json::{Value, json};
 
-use super::TestResult;
+use super::{TestResult, minimal_catalog};
 
 pub(super) fn assert_unknown_nested_fields(validator: &Validator, catalog: Value) -> TestResult {
     let mut unknown_kind = catalog.clone();
@@ -63,6 +63,31 @@ pub(super) fn assert_unknown_canonical_fields(
             .insert("extra".to_owned(), json!(true));
         assert!(validator.is_valid(&unknown), "unknown fields in {pointer}");
     }
+
+    Ok(())
+}
+
+#[test]
+fn crafting_fields_allow_additions_but_cost_meanings_are_closed() -> TestResult {
+    let validator = jsonschema::validator_for(&p4kx_export::catalog_schema())?;
+    let catalog = minimal_catalog();
+    let mut unknown_field = catalog.clone();
+    unknown_field["configurations"]["blueprintTiers"]["rows"][0]["costs"][0]["extra"] = json!(true);
+    unknown_field["projections"]["blueprintPresentation"]["rows"][0]["dismantle"]["value"]["extra"] =
+        json!(true);
+    unknown_field["configurations"]["craftingGlobal"]["rows"][0]["extra"] = json!(true);
+    assert!(
+        validator.is_valid(&unknown_field),
+        "unknown fields are additive"
+    );
+
+    let mut unknown_cost = catalog;
+    unknown_cost["configurations"]["blueprintTiers"]["rows"][0]["costs"][0]["meaning"]["type"] =
+        json!("bundle");
+    assert!(
+        !validator.is_valid(&unknown_cost),
+        "cost meanings have a closed shape"
+    );
 
     Ok(())
 }

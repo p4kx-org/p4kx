@@ -11,7 +11,7 @@ use p4kx_extraction::{Archive, SourcedValue};
 
 use crate::CatalogError;
 use crate::catalog_read::original::{AuthoredEntryPath, OriginalDatum};
-use crate::contract_loadout::LoadoutPort;
+use crate::contract_loadout::{EntityKind, LoadoutPort};
 use crate::guid_text::CatalogGuid;
 use crate::loadout::{
     alignment::{AlignmentLookup, LoadoutAlignment},
@@ -24,6 +24,7 @@ const VEHICLE_SOURCE: &str = "vehicle";
 /// Turns the tree of an Entity into catalog ports and collects the codes of the issues found.
 pub(crate) struct PortReader<'rows> {
     issues: BTreeSet<&'static str>,
+    raw_mount_flags: bool,
     alignment: Option<&'rows mut dyn AlignmentLookup>,
     archive: Option<&'rows Archive>,
     reduced_issues: Option<ReducedIssueCollector<'rows>>,
@@ -34,6 +35,7 @@ impl<'rows> PortReader<'rows> {
     pub(crate) const fn new() -> Self {
         Self {
             issues: BTreeSet::new(),
+            raw_mount_flags: false,
             alignment: None,
             archive: None,
             reduced_issues: None,
@@ -48,6 +50,7 @@ impl<'rows> PortReader<'rows> {
     ) -> Self {
         Self {
             issues: BTreeSet::new(),
+            raw_mount_flags: false,
             alignment: Some(alignment),
             archive: Some(archive),
             reduced_issues: ReducedIssueCollector::for_reporting(entities, issue_reporting),
@@ -56,10 +59,11 @@ impl<'rows> PortReader<'rows> {
 
     pub(crate) fn reportable_issues(
         &mut self,
+        root: EntityKind,
         node: &EntityNode,
         capture: &Capture<'_>,
     ) -> Result<Option<ReportableLoadoutIssues>, CatalogError> {
-        if self.issues.is_empty() {
+        if root != EntityKind::Ship || self.issues.is_empty() {
             return Ok(None);
         }
         self.reduced_issues.as_mut().zip(self.archive).map_or_else(
@@ -73,10 +77,20 @@ impl<'rows> PortReader<'rows> {
         std::mem::take(&mut self.issues).into_iter().collect()
     }
 
+    pub(crate) fn root_ports(
+        &mut self,
+        node: &EntityNode,
+        capture: &Capture<'_>,
+        root: EntityKind,
+    ) -> Result<Vec<LoadoutPort>, CatalogError> {
+        self.raw_mount_flags = root == EntityKind::Ship && capture.observes_raw_flags();
+        self.ports(node, capture)
+    }
+
     /// Returns the ports of `node` as catalog ports: the ports of its tree, which ends with the
     /// item ports only its vehicle implementation declares, listed with the source `vehicle`.
     /// Parts sharing a name all take the item port of the first, as the tree does.
-    pub(crate) fn ports(
+    fn ports(
         &mut self,
         node: &EntityNode,
         capture: &Capture<'_>,
@@ -107,6 +121,8 @@ impl<'rows> PortReader<'rows> {
             name_proof.as_ref(),
             capture,
             vehicle,
+            self.raw_mount_flags
+                && matches!(port.attachment(), Attachment::Entity(child) if !child.is_docked_vehicle()),
         )?;
         let (source, visibility_code) = match (port.source(), xml.map(VehiclePortSelection::port)) {
             (PortSource::Empty, Some(own)) => (VEHICLE_SOURCE, own.visibility().code()),
@@ -207,17 +223,25 @@ fn read_shape(
     proof: Option<&AuthoredEntryPath>,
     capture: &Capture<'_>,
     vehicle: &mut VehiclePortRead<'_>,
+    raw_flags: bool,
 ) -> Result<LoadoutPort, CatalogError> {
     let attributes = match (definition, xml) {
-        (Some(definition), _) => capture.definition_attributes(definition, proof)?,
-        (None, Some(xml)) => capture.vehicle_attributes(xml, proof, vehicle)?,
-        (None, None) => return Ok(LoadoutPort::named(name)),
+        (Some(definition), _) => capture.definition_attributes(definition, proof, raw_flags)?,
+        (None, Some(xml)) => capture.vehicle_attributes(xml, proof, vehicle, raw_flags)?,
+        (None, None) => {
+            return Ok(LoadoutPort {
+                flags: capture.unobserved_port_flags(),
+                raw_flags: raw_flags.then(|| Box::new(capture.unobserved_port_flags())),
+                ..LoadoutPort::named(name)
+            });
+        }
     };
     let mut port = LoadoutPort {
         min_size: attributes.min_size,
         max_size: attributes.max_size,
         types: attributes.types,
         flags: attributes.flags,
+        raw_flags: attributes.raw_flags.map(Box::new),
         port_tags: attributes.port_tags,
         required_tags: attributes.required_tags,
         display_name_key: attributes.display_name_key,

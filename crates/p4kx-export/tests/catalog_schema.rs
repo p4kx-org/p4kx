@@ -265,6 +265,11 @@ fn every_field_the_schema_lists_is_required() -> TestResult {
         ("ships", "crewSize", "a ship"),
         ("ships", "variantOf", "a ship states its variant base"),
         ("items", "variantOf", "an item states its variant base"),
+        (
+            "items",
+            "defaultMountEditability",
+            "an item states its observed mount scope",
+        ),
     ] {
         let mut catalog = minimal_catalog();
         if let Some(entity) = catalog[kind][0].as_object_mut() {
@@ -374,30 +379,5 @@ fn the_loadout_fields_accept_additions_and_new_closed_values_but_stay_required()
         !validator.is_valid(&bare),
         "a bare attachment GUID loses its marker"
     );
-    Ok(())
-}
-
-#[test]
-fn crafting_fields_allow_additions_but_cost_meanings_are_closed() -> TestResult {
-    let validator = jsonschema::validator_for(&p4kx_export::catalog_schema())?;
-    let catalog = minimal_catalog();
-    let mut unknown_field = catalog.clone();
-    unknown_field["configurations"]["blueprintTiers"]["rows"][0]["costs"][0]["extra"] = json!(true);
-    unknown_field["projections"]["blueprintPresentation"]["rows"][0]["dismantle"]["value"]["extra"] =
-        json!(true);
-    unknown_field["configurations"]["craftingGlobal"]["rows"][0]["extra"] = json!(true);
-    assert!(
-        validator.is_valid(&unknown_field),
-        "unknown fields are additive"
-    );
-
-    let mut unknown_cost = catalog;
-    unknown_cost["configurations"]["blueprintTiers"]["rows"][0]["costs"][0]["meaning"]["type"] =
-        json!("bundle");
-    assert!(
-        !validator.is_valid(&unknown_cost),
-        "cost meanings have a closed shape"
-    );
-
     Ok(())
 }

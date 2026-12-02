@@ -3,6 +3,10 @@
 
 pub(super) use super::{authored_fields, prepared_definition};
 
+#[path = "blueprint_category_list.rs"]
+pub(crate) mod blueprint_category_list;
+#[path = "blueprint_category_list_read.rs"]
+pub(crate) mod blueprint_category_list_read;
 #[path = "blueprint_pool_definition.rs"]
 pub(crate) mod blueprint_pool_definition;
 #[path = "blueprint_pool_tables.rs"]

@@ -54,7 +54,7 @@ fn mixed_ship_keeps_physical_mounts_and_unmounted_definitions_and_separates_frei
             })
             .collect()
     })?;
-    let staged = ship_equipment::collect(&parsed, scratch.path(), None, cargo)?;
+    let (staged, _) = ship_equipment::collect(&parsed, scratch.path(), None, cargo)?;
     assert_eq!(staged.loadouts.len(), 2, "only admitted physical Ships");
     assert_eq!(
         staged.cargo_grids.len(),

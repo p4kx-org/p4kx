@@ -40,6 +40,7 @@ pub(crate) use admission::{PortAdmission, carries_ports};
 /// The loadouts of a catalog, the Records that could not be resolved and what was counted.
 pub(crate) struct Loadouts<'f> {
     pub(crate) entries: StagedLoadouts,
+    pub(crate) mounts: crate::default_mount_editability::DefaultMountIndex,
     pub(crate) failures: Vec<CatalogReadFailure<'f>>,
     pub(crate) summary: LoadoutSummary,
     pub(crate) ledger: ExportLedger,
@@ -71,6 +72,11 @@ pub(crate) fn loadouts<'f>(
     let mut outside = HashSet::new();
     let mut alignment = AlignmentIndex::new(sources.alignment)?;
     let evidence = resolution::ResolverEvidence {
+        mount_flags: if sources.has_selected_items {
+            ledger::MountFlagCapture::OriginalAndNormalized
+        } else {
+            ledger::MountFlagCapture::Normalized
+        },
         record_reader: None,
         issue_reporting: issue_reporting::LoadoutIssueReporting::Strict,
         retention: resolution::LoadoutRetention::Projection,
@@ -82,14 +88,21 @@ pub(crate) fn loadouts<'f>(
             UseCompaction::AtProjectionEnd
         },
     };
+    let mut mounts = crate::default_mount_editability::DefaultMountIndex::for_provenance(
+        input.origins().uses.provenance_mode(),
+    );
     let read = resolution::read_rows(files, entities, wanted, evidence, input, cancel, |entry| {
         summary.add_entry(&entry, known, &mut outside);
+        if sources.has_selected_items {
+            mounts.observe(&entry)?;
+        }
         entries.append(entry)?;
         Ok(())
     })?;
     summary.outside = outside.len();
     Ok(Loadouts {
         entries: entries.finish()?,
+        mounts,
         failures: read.failures,
         summary,
         ledger: read.ledger,

@@ -184,6 +184,7 @@ pub(crate) fn add_loadouts<'f>(
         crate::loadout::SelectedSources {
             ledger: &collected.ledger,
             alignment: &collected.entity_configurations.alignment,
+            has_selected_items: !collected.items.is_empty(),
         },
         input,
         cancel,
@@ -195,6 +196,17 @@ pub(crate) fn add_loadouts<'f>(
         input.origins(),
         cancel,
     )?;
+    if !collected.items.is_empty()
+        && (built.mounts.coverage().vehicle_records > 0
+            || crate::item::no_vehicle_sources(input.forge(), cancel)?)
+    {
+        crate::item::attach_default_mounts(
+            &mut collected.items,
+            built.mounts,
+            &input.origins().uses,
+            cancel,
+        )?;
+    }
     collected.ledger.merge(built.ledger);
     collected.loadouts = built.entries;
     collected.add_failures(built.failures);

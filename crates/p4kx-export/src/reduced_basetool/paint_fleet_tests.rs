@@ -90,7 +90,13 @@ fn catalog_reduced_and_sdk_paints_keep_exosuits_and_physical_ship_aliases() -> T
         }
         Ok::<_, ReducedError>(targets)
     })??;
-    let (_, reduced) = collect_items(&parsed, scratch.path(), None, &targets)?;
+    let (_, reduced) = collect_items(
+        &parsed,
+        scratch.path(),
+        None,
+        &targets,
+        super::DefaultMountIndex::reduced(),
+    )?;
     assert_eq!(
         serde_json::to_value(reduced)?,
         json!([{

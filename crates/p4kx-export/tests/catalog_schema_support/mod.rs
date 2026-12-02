@@ -88,6 +88,7 @@ pub(crate) fn minimal_catalog() -> Value {
                 "purchasableComponentOrdinal": source_values::present(json!(2))
             },
             "itemClass": source_values::present(json!("Military")),
+            "defaultMountEditability": source_values::source(SourceValue::Unreadable),
             "playability": source_values::present(json!("player")),
             "variantOf": {
                 "state": "absent",

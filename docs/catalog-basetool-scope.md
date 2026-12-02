@@ -814,3 +814,22 @@ checks.
 
 The reduced selection uses 93.07% fewer compressed bytes and 94.73% fewer
 decoded bytes for these same-Build inputs.
+
+#### Comparison after adding short names and mount editability
+
+The next reduced export at `7188e6605` used the installed LIVE Build
+`13220821` and produced 5,903,873 compressed bytes. A streaming comparison
+against the previous sealed frame covered 73 paths outside the Item
+projection. Seventy matched exactly, including all Loadouts, Cargo and
+Shop data, export health and per-table completeness. The remaining
+differences were the Archive modification timestamp, the Item definition
+short-name cells and their public-name dependencies.
+
+All 23,685 Item definition rows retained their prior cells and order. The
+new `shortName` localization cell appears on 22,137 physical attachments
+and is populated on 3,084. The 8,960 existing public names retained their
+values and order. The added short-name references included 751 new names
+in the projected language tables. The separate comparison of all 23,685
+Item projection rows found `defaultMountEditability` on every row and
+the same values in all previous cells.
+[Item field contract and installed comparison](catalog-item-definitions.md#default-mount-editability)

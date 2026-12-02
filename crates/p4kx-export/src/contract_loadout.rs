@@ -37,6 +37,8 @@ pub struct Loadout {
     #[serde(skip)]
     pub(crate) port_inventory_complete: bool,
     #[serde(skip)]
+    pub(crate) missing_vehicle_implementation: bool,
+    #[serde(skip)]
     pub(crate) reportable_issues: Option<crate::loadout::issue_reporting::ReportableLoadoutIssues>,
     /// The owning Record GUID used to join the Loadout to `ships` or `items`.
     #[schemars(with = "SourcedValue<CatalogGuid>")]
@@ -79,6 +81,8 @@ pub struct LoadoutPort {
     pub(crate) types: SourcedValue<Vec<PortType>>,
     /// The flags split at white space without a leading `$`, and their shared source.
     pub(crate) flags: SourcedValue<Vec<String>>,
+    #[serde(skip)]
+    pub(crate) raw_flags: Option<Box<SourcedValue<String>>>,
     /// The offered tag words in stored order and their shared source.
     pub(crate) port_tags: SourcedValue<Vec<String>>,
     /// The required tag words in stored order and their shared source.
@@ -360,37 +364,6 @@ impl LoadoutPort {
     #[must_use]
     pub fn ports(&self) -> &[Self] {
         &self.ports
-    }
-}
-
-impl PortType {
-    /// Borrows the original accepted item type.
-    #[must_use]
-    pub const fn item_type(&self) -> &str {
-        match self.r#type.value() {
-            Some(value) => value.as_str(),
-            None => "",
-        }
-    }
-
-    /// Borrows the original accepted item subtypes.
-    #[must_use]
-    pub fn sub_types(&self) -> &[String] {
-        self.sub_types.value().map_or(&[], PortSubTypes::values)
-    }
-
-    /// Borrows the accepted item type and the evidence for its selected declaration.
-    #[must_use]
-    pub const fn source_item_type(&self) -> &SourcedValue<String> {
-        &self.r#type
-    }
-
-    /// Returns the authored collection with each accepted subtype and its evidence.
-    #[must_use]
-    pub fn source_sub_types(&self) -> SourcedValue<Vec<SourcedValue<&str>>> {
-        let values = self.sub_types.value();
-        self.sub_types
-            .map_ref(|_| values.into_iter().flat_map(PortSubTypes::members).collect())
     }
 }
 

@@ -309,6 +309,7 @@ impl Query<'_> {
             &sources.entities,
             wanted,
             ResolverEvidence {
+                mount_flags: crate::loadout::ledger::MountFlagCapture::Normalized,
                 seed: &seed,
                 alignment,
                 record_reader: sources.record_reader(),
