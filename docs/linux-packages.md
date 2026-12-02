@@ -594,6 +594,15 @@ portal checks and published their executed `0.4.2` rehearsal payloads.
 [ARM64 job](https://github.com/p4kx-org/p4kx/actions/runs/46714272427/job/142917710760) ·
 [ARM64 payload](https://github.com/p4kx-org/p4kx/actions/runs/46714272427/artifacts/15527724127)
 
+Release run `46771034809` verified both native Linux consumers at merge
+`c7a8b1b9b31cba6bfa3bc43c96653c5ec68b2db3`. Each consumer recorded successful
+GUI frames for tar.gz, deb, Flatpak and AppImage both with and without FUSE.
+Each architecture published its `0.4.2` rehearsal payload.
+[AMD64 runtime receipts](https://github.com/p4kx-org/p4kx/actions/runs/46771034809/artifacts/15555106903) ·
+[AMD64 payload](https://github.com/p4kx-org/p4kx/actions/runs/46771034809/artifacts/15555297495) ·
+[ARM64 runtime receipts](https://github.com/p4kx-org/p4kx/actions/runs/46771034809/artifacts/15554627381) ·
+[ARM64 payload](https://github.com/p4kx-org/p4kx/actions/runs/46771034809/artifacts/15554682311)
+
 The tagged v0.5.0 candidate requires its own hosted Linux package evidence on both CPUs.
 
 For a branch-only native Linux validation, dispatch the existing `release.yml` workflow with

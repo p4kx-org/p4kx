@@ -306,6 +306,20 @@ required minimum-runtime receipt was absent.
 [Minimum guest](https://github.com/p4kx-org/p4kx/actions/runs/46714272427/job/142916636361) ·
 [Assembly](https://github.com/p4kx-org/p4kx/actions/runs/46714272427/job/142926993227)
 
+Release run `46771034809` exercised merge
+`c7a8b1b9b31cba6bfa3bc43c96653c5ec68b2db3` for the `0.4.2` rehearsal.
+The Apple Silicon producer drew and read back a native Metal frame. Both
+macOS 26.7.2 (25G332) and 27.0.1 (26A434) guests mounted the same DMG
+read-only, verified relocation and ran its CLI, MCP and GUI. Both guests
+installed and imported the packaged extension with Blender 5.2.4.
+The DMG SHA-256 was
+`ae55c838d2dbb671201edd8292dcd60138120b8fae354dc546fe4177d45ba505`.
+Assembly published the paired package archive with SHA-256
+`3caf8b73ea500b25a76d6c044fd830964b4b7589be16a259fc080043dc293a30`.
+[Minimum runtime receipt](https://github.com/p4kx-org/p4kx/actions/runs/46771034809/artifacts/15554108162) ·
+[Current runtime receipt](https://github.com/p4kx-org/p4kx/actions/runs/46771034809/artifacts/15554158727) ·
+[Assembled payload](https://github.com/p4kx-org/p4kx/actions/runs/46771034809/artifacts/15556145720)
+
 ## References
 
 - [Shared native platform contract (ADR-0343)](adr/0343-one-native-platform-contract-and-target-bound-runtime-evidence.md)
