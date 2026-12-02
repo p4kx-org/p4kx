@@ -77,22 +77,22 @@ fn check_xml_origin(
     );
     let references = name["sourceUsesRefs"]
         .as_array()
+        .filter(|references| !references.is_empty())
         .ok_or("Full name source-use references")?;
-    assert!(!references.is_empty());
     for reference in references {
-        let used = uses
+        let declaration = uses
             .iter()
-            .find(|used| &used["id"] == reference)
+            .find(|declaration| &declaration["id"] == reference)
             .ok_or("Full name use")?;
         let source = sources
             .iter()
-            .find(|source| source["id"] == used["source"])
+            .find(|source| source["id"] == declaration["source"])
             .ok_or("physical XML source")?;
         assert_eq!(
             source.pointer("/path/value").and_then(Value::as_str),
             Some(entry)
         );
-        assert_eq!(used["scope"], "payload");
+        assert_eq!(declaration["scope"], "payload");
         assert_eq!(
             source["storedEncryption"],
             if encrypted {
