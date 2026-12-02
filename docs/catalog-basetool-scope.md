@@ -630,5 +630,34 @@ The same-file checks reconciled the selected Ship, Loadout, Contract,
 Mission Title, Blueprint, Shop and Jump diagnostics. For Shops, the
 reduced status omits the physical Entry pointer. The replay verified
 the empty-source status and the physical Entry diagnostic independently.
-Ordered parity against a complete same-Build Catalog, SDK comparison
-and Basetool import remain separate acceptance checks.
+#### Paint SDK readback
+
+The signed Windows AMD64 SDK verifier at `9479329d69a4` read LIVE
+`13220821` with `MarkersOnly` and the all-record Paint visitor. The independent
+readback decoded the exact reduced frame above and matched 1,098 Paint rows
+and 10,740 Ship links in order. It included physical Record positions and
+each addressed encryption marker. The combined owner and link markers were
+10,536 encrypted and 1,302 unencrypted. Both sides produced digest
+`c0f56b4d5eca734e31fe2a630a7a7665dc525a10388ca991e876aa2e74c106f3`.
+
+The fresh SDK process took 14.461 seconds and reached lifetime peaks of
+1,091,833,856 private bytes and 1,038,336,000 working-set bytes. A separate
+read-only Catalog replay ran on the host. The private SDK receipt SHA-256
+was `3902054e5a9bd8a5e1b4616e85d91fcd8036d3d0bde63bd73da7afb3f0a7f9b1`.
+
+#### Reputation readback against the retained Full Catalog
+
+The offline comparison streamed the retained native Full Catalog from
+merge `8e2ab5df97cf7c08bd6378606ed232930875586e` and the reduced frame above.
+The source Archive stamp and both decoded and compressed checksums matched
+their receipts. Six ordered tables matched in values, source states and
+encryption markers. The 554 rows comprise 39 faction reputations, 60
+factions, 27 reputation contexts, two perks, 46 scopes and 380 standings.
+The comparison closed 743 in-scope links and recorded five external links
+and one unresolved link.
+
+The replay took 273.383 seconds and its process job peaked at 272,637,952
+bytes of commit. The private comparison receipt SHA-256 was
+`cfe1c928c69d2dc5112605b359f8b38efa6d7c0a404bbd3b5cbb2363660ca3cd`.
+The full-catalog Paint comparison, remaining selected families and the
+downstream Basetool import have their own acceptance checks.
