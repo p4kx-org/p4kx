@@ -160,13 +160,25 @@ pub(crate) struct Capture<'f> {
     name_sources: SourceUses,
     kind: crate::Kind,
     catalog_docking: bool,
+    raw_mount_flags: MountFlagCapture,
     standalone_loadout: bool,
     vehicle_paint_ports: bool,
     state: Mutex<State>,
     cancel: Option<CancelToken>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MountFlagCapture {
+    Normalized,
+    OriginalAndNormalized,
+}
+
 impl<'f> Capture<'f> {
+    pub(crate) const fn with_mount_flags(mut self, capture: MountFlagCapture) -> Self {
+        self.raw_mount_flags = capture;
+        self
+    }
+
     #[cfg(test)]
     pub(crate) fn new(source: &ExportLedger, cancel: Option<&CancelToken>) -> Self {
         Self::create(source, cancel, crate::Kind::Loadouts, SourceUses::default())
@@ -243,6 +255,7 @@ impl<'f> Capture<'f> {
             name_sources,
             kind,
             catalog_docking: false,
+            raw_mount_flags: MountFlagCapture::Normalized,
             standalone_loadout: false,
             vehicle_paint_ports: false,
             state: Mutex::new(State::new(source)),

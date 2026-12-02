@@ -21,7 +21,8 @@ use crate::texts::Texts;
 use crate::variant_use_sets::VariantSourceUseSets;
 use crate::{CatalogError, ExportAccountingError, Kind, item, item_variant_survey};
 
-/// Supplies selected canonical Item rows, including variants from the unfiltered Item candidate scope.
+/// Supplies selected physical Items with variants from the unfiltered Item candidate scope.
+/// Fleet-derived mount counts require a vehicle survey and can have the unreadable state.
 ///
 /// # Errors
 /// Returns input, source-evidence, Archive-change or cancellation errors.
@@ -197,6 +198,12 @@ impl Projector for Items {
         cancel: Option<&CancelToken>,
     ) -> Result<(), CatalogError> {
         item_variant_survey::project(input, rows, cancel)?;
+        if !rows.is_empty() && item::no_vehicle_sources(input.forge(), cancel)? {
+            let empty = crate::default_mount_editability::DefaultMountIndex::for_provenance(
+                input.origins().uses.provenance_mode(),
+            );
+            item::attach_default_mounts(rows, empty, &input.origins().uses, cancel)?;
+        }
         for row in rows.iter() {
             checkpoint(cancel)?;
             if !row.variant_of().origin().source_set_complete() {

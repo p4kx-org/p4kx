@@ -17,12 +17,14 @@ use super::record_targets::RecordTargets;
 use super::selected_texts::{SelectedTexts, TextRefs};
 use super::ship::Ship;
 use super::ship_cargo::ShipCargo;
+use super::ship_equipment::{self, ShipEquipment};
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_queries::ParsedCatalogQueries;
 use crate::catalog_queries::equipment::paints::ObservedPaintFleet;
 use crate::catalog_query_session::checkpoint;
 use crate::catalog_rows::staged::{StagedCatalogRows, StagedCatalogSequence, StagedCatalogTable};
 use crate::contract_entities::Paint;
+use crate::default_mount_editability::DefaultMountIndex;
 use crate::paint::PaintCandidate;
 use crate::ship::ShipIdentity;
 use crate::ship_store_pledge::{ShipStorePledges, ship_store_pledges};
@@ -52,7 +54,7 @@ pub(super) struct Entities {
     pub(super) ship_store_slugs: StagedCatalogSequence,
     pub(super) ship_store_pledges: ShipStorePledges,
     pub(super) manufacturers: StagedCatalogTable,
-    pub(super) ship_cargo: BTreeMap<u32, ShipCargo>,
+    pub(super) ship_equipment: ShipEquipment,
 }
 
 pub(super) fn collect(
@@ -71,7 +73,8 @@ pub(super) fn collect(
     let (manufacturers, manufacturer_targets) =
         manufacturer_definitions::collect(parsed, scratch, cancel, texts)?;
     let ships = collect_ships(parsed, scratch, cancel, texts, &manufacturer_targets)?;
-    let (items, paints) = collect_items(parsed, scratch, cancel, &ships.targets)?;
+    let (ship_equipment, mounts) = ship_equipment::collect(parsed, scratch, cancel, ships.cargo)?;
+    let (items, paints) = collect_items(parsed, scratch, cancel, &ships.targets, mounts)?;
     let item_definitions =
         item_definitions::collect(parsed, scratch, cancel, texts, &manufacturer_targets)?;
     let equipment = declared_equipment::collect(
@@ -94,7 +97,7 @@ pub(super) fn collect(
         ship_store_slugs: ships.store_slugs,
         ship_store_pledges: ship_store_pledges()?,
         manufacturers,
-        ship_cargo: ships.cargo,
+        ship_equipment,
     })
 }
 
@@ -204,6 +207,7 @@ fn collect_items(
     scratch: &Path,
     cancel: Option<&CancelToken>,
     ship_targets: &RecordTargets,
+    mut mounts: DefaultMountIndex,
 ) -> Result<(StagedCatalogSequence, StagedCatalogSequence), ReducedError> {
     parsed.with_reduced_items(cancel, |archive, input, items| {
         completeness::all_fields(ITEMS, items.availability, &items.coverage)?;
@@ -216,7 +220,7 @@ fn collect_items(
         let mut candidates = Vec::new();
         for item in &items.rows {
             targets.verify_variant(ITEMS, item.variant_of().value())?;
-            staged.append(&Item::from(item))?;
+            staged.append(&Item::read(item, &mut mounts)?)?;
             if !item.paint.source_set_complete {
                 return Err(ReducedError::IncompleteScope(PAINTS));
             }

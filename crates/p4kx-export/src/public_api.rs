@@ -41,6 +41,9 @@ pub use crate::crafting_types::{
     ResourceCost, RewardChance, RewardSource, Selection, Tier, ValueRange,
 };
 pub use crate::crafting_warning::CraftingWarning;
+pub use crate::default_mount_editability::{
+    DefaultMountCoverage, DefaultMountEditability, MountCounts, MountOccurrence, VehicleMountCounts,
+};
 pub use crate::error::CatalogError;
 pub use crate::failure::CatalogFailure;
 pub use crate::form::{FLAT_CSV_FILE, FLAT_NDJSON_FILE, NDJSON_FILE, RecordForm};

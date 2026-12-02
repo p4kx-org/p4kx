@@ -45,10 +45,12 @@ pub(crate) fn read_rows<'source>(
         use_compaction,
         issue_reporting,
         retention,
+        mount_flags,
     } = sources;
     let capture = Arc::new(
         Capture::for_input(input, seed, cancel, Kind::Loadouts)
-            .with_catalog_docking(matches!(issue_reporting, LoadoutIssueReporting::Strict)),
+            .with_catalog_docking(matches!(issue_reporting, LoadoutIssueReporting::Strict))
+            .with_mount_flags(mount_flags),
     );
     let mut resolver =
         LoadoutResolver::with_observed_entities(Arc::clone(entities), capture.clone())
@@ -95,6 +97,7 @@ pub(crate) struct Wanted {
 pub(crate) struct SelectedSources<'rows, 'source> {
     pub(crate) ledger: &'rows ExportLedger,
     pub(crate) alignment: &'rows ItemAlignmentRows<'source>,
+    pub(crate) has_selected_items: bool,
 }
 
 /// Shared origin seed and physical configuration reader for a resolved Loadout scan.
@@ -105,6 +108,7 @@ pub(crate) struct ResolverEvidence<'scope> {
     pub(crate) use_compaction: UseCompaction,
     pub(crate) issue_reporting: LoadoutIssueReporting,
     pub(crate) retention: LoadoutRetention,
+    pub(crate) mount_flags: super::ledger::MountFlagCapture,
 }
 
 #[derive(Clone, Copy)]
@@ -205,23 +209,19 @@ pub(super) fn read_with<'f: 'worker, 'worker>(
         }
     };
     capture.root(&record, want.kind, Ok(&node));
-    let ports = match reader.ports(&node, capture) {
+    let ports = match reader.root_ports(&node, capture, want.kind) {
         Ok(ports) => ports,
         Err(error) => {
             capture.record_error(error);
             return Ok(None);
         }
     };
-    let reportable_issues = if want.kind == EntityKind::Ship {
-        match reader.reportable_issues(&node, capture) {
-            Ok(gap) => gap,
-            Err(error) => {
-                capture.record_error(error);
-                return Ok(None);
-            }
+    let reportable_issues = match reader.reportable_issues(want.kind, &node, capture) {
+        Ok(gap) => gap,
+        Err(error) => {
+            capture.record_error(error);
+            return Ok(None);
         }
-    } else {
-        None
     };
     let issues = reader.take_issues();
     if want.kind == EntityKind::Item && ports.is_empty() {
@@ -238,6 +238,12 @@ pub(super) fn read_with<'f: 'worker, 'worker>(
         root_record_index: want.record_index,
         source_record_index: root.index,
         port_inventory_complete: node.issues().is_empty(),
+        missing_vehicle_implementation: node.issues().iter().any(|issue| {
+            matches!(
+                issue,
+                p4kx_assembly::LoadoutError::MissingVehicleImplementation { .. }
+            )
+        }),
         reportable_issues,
         entity_guid: root.guid,
         entity_kind: root.kind,

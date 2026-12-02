@@ -149,6 +149,7 @@ mod crafting_sources;
 mod crafting_tier;
 mod crafting_types;
 mod crafting_warning;
+mod default_mount_editability;
 mod definition_reference;
 mod digest;
 mod entity_selection;

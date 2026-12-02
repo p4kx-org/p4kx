@@ -37,6 +37,8 @@ pub struct Loadout {
     #[serde(skip)]
     pub(crate) port_inventory_complete: bool,
     #[serde(skip)]
+    pub(crate) missing_vehicle_implementation: bool,
+    #[serde(skip)]
     pub(crate) reportable_issues: Option<crate::loadout::issue_reporting::ReportableLoadoutIssues>,
     /// The owning Record GUID used to join the Loadout to `ships` or `items`.
     #[schemars(with = "SourcedValue<CatalogGuid>")]
@@ -79,6 +81,8 @@ pub struct LoadoutPort {
     pub(crate) types: SourcedValue<Vec<PortType>>,
     /// The flags split at white space without a leading `$`, and their shared source.
     pub(crate) flags: SourcedValue<Vec<String>>,
+    #[serde(skip)]
+    pub(crate) raw_flags: Option<Box<SourcedValue<String>>>,
     /// The offered tag words in stored order and their shared source.
     pub(crate) port_tags: SourcedValue<Vec<String>>,
     /// The required tag words in stored order and their shared source.

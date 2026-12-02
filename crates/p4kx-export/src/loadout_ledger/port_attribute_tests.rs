@@ -75,7 +75,7 @@ fn compare_occurrences(
         ),
     ];
     for (selectors, complete, marker) in cases {
-        let actual = facts.bind(sources, selectors.clone(), complete)?;
+        let actual = facts.bind(sources, selectors.clone(), complete, None)?;
         let definition_and_occurrence = facts
             .selectors
             .iter()

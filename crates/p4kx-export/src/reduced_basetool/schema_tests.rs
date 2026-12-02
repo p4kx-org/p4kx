@@ -31,6 +31,26 @@ fn accepts_the_reduced_envelope_and_typed_localization() -> TestResult {
 }
 
 #[test]
+fn validates_compact_mount_counts_without_a_full_occurrence_list() -> TestResult {
+    let mut document = fixture()?;
+    let validator = jsonschema::validator_for(&basetool_catalog_schema())?;
+    let initial =
+        serde_json::to_value(crate::default_mount_editability::DefaultMountEditability::default())?;
+    document["catalog"]["items"] = json!([{"defaultMountEditability": present(&initial)}]);
+    assert!(validator.is_valid(&document));
+    let counts = &mut document["catalog"]["items"][0]["defaultMountEditability"]["value"];
+    counts["mounts"] = json!([]);
+    assert!(
+        !validator.is_valid(&document),
+        "full occurrences are outside the compact shape"
+    );
+    document["catalog"]["items"][0]["defaultMountEditability"]["value"] = initial;
+    document["catalog"]["items"][0]["defaultMountEditability"]["value"]["editable"] = json!(-1);
+    assert!(!validator.is_valid(&document), "counts are unsigned");
+    Ok(())
+}
+
+#[test]
 fn rejects_wrong_profile_metadata_scope_and_unavailable_tables() -> TestResult {
     let schema = basetool_catalog_schema();
     let validator = jsonschema::validator_for(&schema)?;

@@ -11,6 +11,7 @@ use crate::catalog_projection::CatalogProjection;
 use crate::catalog_v3::catalog_item_components::item_definition::ItemDefinition;
 use crate::catalog_v3::catalog_item_components::selection::ItemSourceSelection;
 use crate::contract::every_field_required;
+use crate::default_mount_editability::DefaultMountEditability;
 use crate::guid_text::CatalogGuid;
 use crate::item_variant::ItemComponentKey;
 use crate::variant_decision::VariantDecision;
@@ -81,6 +82,7 @@ pub struct Item<'source> {
     #[serde(flatten)]
     pub(crate) source: ItemSource<'source>,
     pub(crate) variant_of: VariantDecision,
+    pub(crate) default_mount_editability: SourcedValue<Box<DefaultMountEditability>>,
     #[serde(skip)]
     #[schemars(skip)]
     pub(crate) identity: ItemIdentity,
@@ -103,6 +105,13 @@ impl<'source> Item<'source> {
     #[must_use]
     pub fn variant_of(&self) -> &SourcedValue<VariantTarget> {
         self.variant_of.expanded()
+    }
+
+    /// Borrows effective mount counts within the catalogue's vehicle scope.
+    /// The item-only SDK view reports unreadable when the archive has eligible vehicle Records.
+    #[must_use]
+    pub const fn default_mount_editability(&self) -> &SourcedValue<Box<DefaultMountEditability>> {
+        &self.default_mount_editability
     }
 
     /// Returns the shared use-set reference serialized with this variant decision.

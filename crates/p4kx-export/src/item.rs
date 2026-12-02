@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::RecordTree;
+use p4kx_extraction::{RecordTree, SourceValue};
 
 use crate::catalog_projection::CatalogProjection;
 use crate::catalog_read::original::OriginalFlowFields;
@@ -16,6 +16,10 @@ use crate::{CatalogError, Playability};
 
 #[path = "item_class_projection.rs"]
 mod classification;
+#[path = "item_mount_projection.rs"]
+mod mount_projection;
+pub(crate) use mount_projection::{attach_default_mounts, no_vehicle_sources};
+
 #[path = "item_projection_inputs.rs"]
 mod inputs;
 #[path = "item_paint_facts.rs"]
@@ -60,6 +64,11 @@ pub(crate) fn item<'source>(
         Item {
             source: read.source,
             variant_of: VariantDecision::unresolved(&projection.origins().uses),
+            default_mount_editability: projection.origins().uses.value(
+                SourceValue::Unreadable,
+                &[],
+                false,
+            ),
             identity,
             paint: read.extra,
             variant_components: crate::item_variant::component_key(tree),

@@ -44,7 +44,7 @@ pub(super) fn stage(
         entities.equipment.attachments,
     )?;
 
-    let ships = ship_equipment::collect(parsed, scratch, cancel, entities.ship_cargo)?;
+    let ships = entities.ship_equipment;
     tables.sequence(ship_equipment::LOADOUTS, ships.loadouts)?;
     tables.table(cargo_grids::PATH, ships.cargo_grids)?;
     tables.table(cargo_placements::PATH, ships.cargo_placements)?;

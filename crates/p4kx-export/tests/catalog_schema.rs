@@ -265,6 +265,11 @@ fn every_field_the_schema_lists_is_required() -> TestResult {
         ("ships", "crewSize", "a ship"),
         ("ships", "variantOf", "a ship states its variant base"),
         ("items", "variantOf", "an item states its variant base"),
+        (
+            "items",
+            "defaultMountEditability",
+            "an item states its observed mount scope",
+        ),
     ] {
         let mut catalog = minimal_catalog();
         if let Some(entity) = catalog[kind][0].as_object_mut() {

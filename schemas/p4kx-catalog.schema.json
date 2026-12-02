@@ -14771,6 +14771,95 @@
       ],
       "required": []
     },
+    "DefaultMountEditability": {
+      "description": "Original default vehicle mount occurrences for one physical Item.",
+      "properties": {
+        "absentFlags": {
+          "description": "Mounts whose effective flags are absent.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "byVehicle": {
+          "description": "Per-vehicle counts in ascending physical Record order.",
+          "items": {
+            "$ref": "#/$defs/VehicleMountCounts"
+          },
+          "type": "array"
+        },
+        "conflicting": {
+          "description": "Mounts whose flag list declares both editability words.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "editable": {
+          "description": "Mounts with an editable flag and no uneditable flag.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "mounts": {
+          "description": "Individual occurrences in the canonical catalog.",
+          "items": {
+            "$ref": "#/$defs/MountOccurrence"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "nullFlags": {
+          "description": "Mounts whose effective flags are explicitly null.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "presentUnmarked": {
+          "description": "Mounts with a present flag list containing neither editability word.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "swapOnly": {
+          "description": "Mounts carrying the additional swap-only condition.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "uneditable": {
+          "description": "Mounts with an uneditable flag and no editable flag.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "unreadableFlags": {
+          "description": "Mounts whose flags are unreadable, invalid or unsupported.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "vehicleRecordCount": {
+          "description": "Number of distinct physical vehicle Records contributing mounts.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "editable",
+        "uneditable",
+        "presentUnmarked",
+        "absentFlags",
+        "nullFlags",
+        "conflicting",
+        "unreadableFlags",
+        "swapOnly",
+        "vehicleRecordCount",
+        "byVehicle"
+      ],
+      "type": "object"
+    },
     "DefaultPowerDistribution": {
       "description": "Stored distribution pool defaults and their control settings.",
       "properties": {
@@ -26225,6 +26314,9 @@
         "className": {
           "$ref": "#/$defs/SourcedValueOfstring"
         },
+        "defaultMountEditability": {
+          "$ref": "#/$defs/SourcedValueOfDefaultMountEditability"
+        },
         "fileName": {
           "$ref": "#/$defs/SourcedValueOfstring"
         },
@@ -26261,6 +26353,7 @@
       },
       "required": [
         "className",
+        "defaultMountEditability",
         "fileName",
         "guid",
         "itemClass",
@@ -34798,6 +34891,29 @@
         "actionController",
         "animDatabase3P",
         "ordinal"
+      ],
+      "type": "object"
+    },
+    "MountOccurrence": {
+      "description": "One selected mount and the effective original flag field at that occurrence.",
+      "properties": {
+        "flags": {
+          "$ref": "#/$defs/SourcedValueOfArray_of_string",
+          "description": "Effective flags from the selected Record port or vehicle definition."
+        },
+        "position": {
+          "$ref": "#/$defs/LoadoutPosition",
+          "description": "The physical owner and the ordinal path through its default Loadout."
+        },
+        "rawFlags": {
+          "$ref": "#/$defs/SourcedValueOfstring",
+          "description": "Original effective DataForge field or vehicle XML attribute before flag tokenization."
+        }
+      },
+      "required": [
+        "position",
+        "flags",
+        "rawFlags"
       ],
       "type": "object"
     },
@@ -86373,6 +86489,136 @@
             "properties": {
               "value": {
                 "$ref": "#/$defs/DecimalU64"
+              }
+            }
+          }
+        }
+      ],
+      "description": "A typed data value with its immediate, materialized source origin.",
+      "properties": {
+        "containsEncryptedSource": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "sourceSetComplete": {
+          "type": "boolean"
+        },
+        "sourceUsesRefs": {
+          "items": {
+            "$ref": "#/$defs/SourceUseRef"
+          },
+          "type": "array"
+        },
+        "state": {
+          "$ref": "#/$defs/SourceValueState"
+        },
+        "value": true
+      },
+      "required": [
+        "containsEncryptedSource",
+        "sourceSetComplete",
+        "sourceUsesRefs",
+        "state",
+        "value"
+      ],
+      "type": "object"
+    },
+    "SourcedValueOfDefaultMountEditability": {
+      "allOf": [
+        {
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "containsEncryptedSource": {
+                    "const": false
+                  }
+                },
+                "required": [
+                  "containsEncryptedSource"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "sourceSetComplete": {
+                    "const": true
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "sourceUsesRefs": {
+                    "maxItems": 0
+                  }
+                },
+                "required": [
+                  "sourceUsesRefs"
+                ]
+              },
+              "then": {
+                "else": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "type": "null"
+                    }
+                  }
+                },
+                "if": {
+                  "properties": {
+                    "sourceSetComplete": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "sourceSetComplete"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "const": false
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "properties": {
+            "sourceUsesRefs": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "uniqueItems": true
+            }
+          }
+        },
+        {
+          "else": {
+            "properties": {
+              "value": {
+                "type": "null"
+              }
+            }
+          },
+          "if": {
+            "properties": {
+              "state": {
+                "const": "present"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/DefaultMountEditability"
               }
             }
           }
@@ -148077,6 +148323,82 @@
         }
       ],
       "required": []
+    },
+    "VehicleMountCounts": {
+      "description": "Mount counts under one physical vehicle default Loadout.",
+      "properties": {
+        "absentFlags": {
+          "description": "Mounts whose effective flags are absent.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "conflicting": {
+          "description": "Mounts whose flag list declares both editability words.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "editable": {
+          "description": "Mounts with an editable flag and no uneditable flag.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "nullFlags": {
+          "description": "Mounts whose effective flags are explicitly null.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "presentUnmarked": {
+          "description": "Mounts with a present flag list containing neither editability word.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "swapOnly": {
+          "description": "Mounts carrying the additional swap-only condition.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "uneditable": {
+          "description": "Mounts with an uneditable flag and no editable flag.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "unreadableFlags": {
+          "description": "Mounts whose flags are unreadable, invalid or unsupported.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "vehicleGuid": {
+          "$ref": "#/$defs/Guid",
+          "description": "Original vehicle Record GUID."
+        },
+        "vehicleRecordIndex": {
+          "description": "Original vehicle Record position.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "vehicleRecordIndex",
+        "vehicleGuid",
+        "editable",
+        "uneditable",
+        "presentUnmarked",
+        "absentFlags",
+        "nullFlags",
+        "conflicting",
+        "unreadableFlags",
+        "swapOnly"
+      ],
+      "type": "object"
     },
     "VisibilitySettings": {
       "description": "Authored starmap visibility and travel flags.",

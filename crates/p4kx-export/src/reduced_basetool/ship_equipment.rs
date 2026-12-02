@@ -15,6 +15,7 @@ use super::ship_loadout::ShipLoadout;
 use crate::catalog_queries::ParsedCatalogQueries;
 use crate::catalog_rows::staged::{StagedCatalogRows, StagedCatalogSequence, StagedCatalogTable};
 use crate::contract_loadout::EntityKind;
+use crate::default_mount_editability::DefaultMountIndex;
 
 pub(super) const LOADOUTS: &str = "loadouts";
 
@@ -30,9 +31,10 @@ pub(super) fn collect(
     scratch: &Path,
     cancel: Option<&CancelToken>,
     mut cargo: BTreeMap<u32, ShipCargo>,
-) -> Result<ShipEquipment, ReducedError> {
+) -> Result<(ShipEquipment, DefaultMountIndex), ReducedError> {
     let (grids, cargo_grids) = CargoGrids::collect(parsed, scratch, cancel)?;
     let mut loadouts = StagedCatalogRows::new(scratch, cancel);
+    let mut mounts = DefaultMountIndex::reduced();
     let mut placements = StagedCatalogRows::new(scratch, cancel);
     let mut facts = StagedCatalogRows::new(scratch, cancel);
     let mut placement_count = 0;
@@ -58,6 +60,7 @@ pub(super) fn collect(
             let installed =
                 cargo_placements::stage(loadout, owner.placements, &grids, &mut placements)?;
             placement_count += installed.len();
+            mounts.observe(loadout)?;
             loadouts.append(&ShipLoadout::from(loadout))?;
             facts.append(&base.row(&installed)?)?;
             Ok(())
@@ -74,10 +77,13 @@ pub(super) fn collect(
     completeness::rows(cargo_placements::PATH, placement_count, placements.len())?;
     let facts = facts.finish(summary.availability)?;
     completeness::rows(ship_cargo::PATH, summary.row_count, facts.len())?;
-    Ok(ShipEquipment {
-        loadouts,
-        cargo_grids,
-        cargo_placements: placements,
-        ship_base_facts: facts,
-    })
+    Ok((
+        ShipEquipment {
+            loadouts,
+            cargo_grids,
+            cargo_placements: placements,
+            ship_base_facts: facts,
+        },
+        mounts,
+    ))
 }

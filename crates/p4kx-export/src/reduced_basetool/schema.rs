@@ -10,13 +10,14 @@ use serde_json::{Map, Value, json};
 
 use super::blueprints::PRESENTATIONS;
 use super::contracts;
-use super::entities::SHIPS;
+use super::entities::{ITEMS, SHIPS};
 use super::jump_inventory::{CONNECTIONS, ENDPOINTS};
 use super::mission_titles;
 use super::plan;
 use super::selected_tables::{Selection, is_staged_dataset};
 use super::ship_equipment::LOADOUTS;
 use crate::contract::{SCHEMA_VERSION, Source};
+use crate::default_mount_editability::{MountCounts, VehicleMountCounts};
 use crate::guid_text::CatalogGuid;
 use crate::loadout::ledger::MissingVehicleSource;
 use crate::ship_store_pledge::ShipStorePledges;
@@ -36,6 +37,7 @@ mod mission_title_tests;
 
 const DRAFT: &str = "https://json-schema.org/draft/2020-12/schema";
 const TABLE: &str = "#/$defs/BasetoolDatasetTable";
+const MOUNT_EDITABILITY: &str = "BasetoolDefaultMountEditability";
 const JUMP_DIAGNOSTIC: &str = "BasetoolJumpSourceDiagnostic";
 const BLUEPRINT_PRODUCT_DIAGNOSTIC: &str = "BasetoolBlueprintProductDiagnostic";
 const MISSION_TITLE_DIAGNOSTIC: &str = "BasetoolMissionTitleDiagnostic";
@@ -52,7 +54,13 @@ pub fn basetool_catalog_schema() -> Value {
     let state = generator.subschema_for::<SourceValueState>();
     let missing_source = generator.subschema_for::<MissingVehicleSource>();
     let guid = generator.subschema_for::<CatalogGuid>();
+    let counts = generator.subschema_for::<MountCounts>();
+    let vehicle = generator.subschema_for::<VehicleMountCounts>();
     let mut definitions = generator.definitions().clone();
+    definitions.insert(
+        MOUNT_EDITABILITY.to_owned(),
+        mount_editability(&counts, &vehicle),
+    );
     definitions.insert("BasetoolDatasetTable".to_owned(), dataset_table());
     definitions.insert(JUMP_DIAGNOSTIC.to_owned(), jump_source_diagnostic());
     definitions.insert(
@@ -86,7 +94,7 @@ pub fn basetool_catalog_schema() -> Value {
         "$schema": DRAFT,
         "$defs": definitions,
         "title": "P4KX reduced Basetool Catalog structure",
-        "description": "Validates the versioned envelope, source metadata, required selected datasets, coverage shape, selected text containers and specified source diagnostics for Ships, Loadouts, Jump tables, Blueprint presentations, mission titles and their template-dependent contract fields. Other dataset row interiors follow the selected-field contract.",
+        "description": "Validates the versioned envelope, source metadata, required selected datasets, coverage shape, selected text containers, observed default mount counts and specified source diagnostics for Ships, Loadouts, Jump tables, Blueprint presentations, mission titles and their template-dependent contract fields. Other dataset row interiors follow the selected-field contract.",
         "type": "object",
         "additionalProperties": false,
         "required": ["format", "formatVersion", "catalog"],
@@ -113,6 +121,15 @@ fn catalog(
                 .entry(section)
                 .or_default()
                 .insert(dataset, table_for(path));
+        } else if path == ITEMS {
+            properties.insert(
+                path,
+                json!({
+                    "type": "array", "items": {"type": "object", "properties": {
+                        "defaultMountEditability": {"$ref": format!("#/$defs/{MOUNT_EDITABILITY}")}
+                    }}
+                }),
+            );
         } else if path == SHIPS {
             properties.insert(path, ship_rows(missing_source));
         } else if path == LOADOUTS {
@@ -253,6 +270,21 @@ fn dataset_table() -> Value {
             }
         ]
     })
+}
+
+fn mount_editability(counts: &Schema, vehicle: &Schema) -> Value {
+    let value = json!({
+        "allOf": [counts],
+        "required": ["vehicleRecordCount", "byVehicle"],
+        "properties": {
+            "vehicleRecordCount": {"type": "integer", "minimum": 0},
+            "byVehicle": {"type": "array", "items": {
+                "allOf": [vehicle], "unevaluatedProperties": false
+            }}
+        },
+        "unevaluatedProperties": false
+    });
+    diagnostic_cell("present", value, json!({"type": ["boolean", "null"]}))
 }
 
 fn ship_rows(missing_source: &Schema) -> Value {
