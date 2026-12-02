@@ -286,8 +286,12 @@ The synchronous comparison publishes an `armed` artifact before starting its
 worker. It binds the admission and input-inventory digests, the worker source
 hash, the current MSI and the Registry fixture. The worker requests entry and
 return markers for the initial install, installed state, installed applications,
-installed Registry capture, feature no-op and upgrade. The no-op and upgrade
-also delimit client launch and the wait for exit. The wait markers include
+installed Registry capture, feature no-op and upgrade. Between the no-op and
+upgrade it records the reserved-state check and the MSI log check separately,
+then rollback-disabled execution and assertions, repair and its assertions,
+rollback-probe preparation, rollback execution and its assertions. These
+15 scopes produce 38 ordered markers, including client launch and exit waits
+on the no-op and upgrade. The wait markers include
 the process ID. A failed acknowledgement after launch preserves supervision
 of that owned client and charges the delay to its existing allowance.
 The publisher accepts the expected marker order and waits for GitHub to
@@ -295,6 +299,13 @@ finalize each raw file. It reads back the artifact name, ID, size and digest
 from the service. Its acknowledgement contains the provider artifact ID
 and the exact content digest. Marker names begin with `msi-sync-` and contain
 the run, attempt, CPU, sequence, operation and status.
+
+At feature-noop/end the publisher also reports when the local acknowledgement
+was written. The worker atomically renames that acknowledgement after validating
+it. A separate observer checks its exact bytes and reports consumption,
+a mismatch, or absence at the observation deadline. These optional receipts
+bind the original artifact ID and digest. They run alongside the next operation
+and do not gate it. A missing receipt leaves local delivery unresolved.
 
 A missing or mismatched entry acknowledgement prevents the marked operation
 from starting. The publisher limits each upload to 12 seconds. The worker
@@ -2401,3 +2412,47 @@ and [ARM64](https://github.com/p4kx-org/p4kx/actions/runs/46936729954/artifacts/
 The jobs reached their terminal state after 55:00 and 55:01 respectively.
 The duration of either observed native wait after its last sample remains
 unknown. Both terminal worker receipts are missing.
+
+### First synchronous checkpoint comparison
+
+[Run 46959491011](https://github.com/p4kx-org/p4kx/actions/runs/46959491011)
+built revision `eaec5ee713594229a56f06f8ed0bff2a0db7f2d2`. Both callers
+on both CPUs admitted the same pair of input manifests. Their SHA-256 values
+start with `f6526b1667b6a1e7` (x64) and `f02a30f31961c52a` (ARM64).
+The worker digest starts with `a12e0b8f79367ce1` on both CPUs. The input
+manifests bind the per-CPU Registry fixtures and the AMD64 predecessor MSI
+(`0d9acc29eab4c95d…`). Each pair used different hosted image revisions.
+
+| Caller | Image version | Retained evidence (UTC) |
+| --- | --- | --- |
+| x64 synchronous | win25-vs2026 20261129.326.1 | [Marker 14 at 20:51:39.363](https://github.com/p4kx-org/p4kx/actions/runs/46959491011/artifacts/15653692936) records `feature-noop/end`. |
+| ARM64 synchronous | win11-vs2026-arm64 20261127.230.1 | [Marker 14 at 20:52:03.620](https://github.com/p4kx-org/p4kx/actions/runs/46959491011/artifacts/15653257806) records `feature-noop/end`. |
+| x64 observed | win25-vs2026 20261123.321.1 | [Activity at 20:51:03.583](https://github.com/p4kx-org/p4kx/actions/runs/46959491011/artifacts/15653692793) records 73 events and the historical rename-upgrade waiting for MSI client PID 8328. |
+| ARM64 observed | win11-vs2026-arm64 20261123.225.2 | [Activity at 20:50:54.184](https://github.com/p4kx-org/p4kx/actions/runs/46959491011/artifacts/15654517371) reports that the worker activity file was absent at sampling. |
+
+All four native consumers reached GitHub's 45-minute job limit. Their Jobs
+API end times are exactly 55 minutes after their recorded starts.
+[Input verification](https://github.com/p4kx-org/p4kx/actions/runs/46959491011/job/143808295912)
+passed. Each synchronous caller published 14 ordered phase markers. The
+run contains no native terminal result from any of the four consumers.
+Individual log requests for the cancelled jobs returned HTTP 404. The run
+log archive contains the build, admission and comparison-verification jobs.
+
+In this version, the next scheduled synchronous marker was `upgrade/begin`.
+The interval included local acknowledgement of marker 14, the no-op state
+and log checks, rollback-disabled MSI, repair, rollback-probe preparation,
+rollback and the associated postconditions. The time of the last retained
+event does not establish how long any one operation ran.
+
+[Regular run 46959519076](https://github.com/p4kx-org/p4kx/actions/runs/46959519076)
+used the same PR head on merge-test revision `60ba8e3f16e1e70d4431e34ed2cb1bd785c985d6`.
+The [regular x64 job](https://github.com/p4kx-org/p4kx/actions/runs/46959519076/job/143771540763)
+completed in 6 min 29 s. Its [installer result and journal](https://github.com/p4kx-org/p4kx/actions/runs/46959519076/artifacts/15651803364)
+record exit 0, lifecycle success and 524 events ending after 135.880 s.
+The [ARM64 snapshot at 20:51:17.473 UTC](https://github.com/p4kx-org/p4kx/actions/runs/46959519076/artifacts/15653787693)
+records completed repair runtime and probe preparation. Event 215 entered
+the rollback wait for MSI client PID 2952. The latest MSI action in that
+snapshot was `InstallValidate`. The [regular ARM64 job](https://github.com/p4kx-org/p4kx/actions/runs/46959519076/job/143771540827)
+also reached GitHub's 45-minute limit. Its Jobs API duration was 55 min.
+Its native completion receipt and consumer job log are absent. Both runs
+finished with a cancelled conclusion.

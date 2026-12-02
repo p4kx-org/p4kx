@@ -5,7 +5,13 @@ $ErrorActionPreference='Stop'
 
 if ($PublisherFixture) {
     $trace=New-P4kxMsiSyncTrace $Directory (Join-Path $Directory 'fixture-sources') $env:P4KX_TARGET
-    foreach ($phase in 'initial-install','installed-state','installed-runtime','installed-registry','feature-noop','upgrade') {
+    $tokens=$null; $errors=$null
+    $source=[Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'check-msi.ps1'),[ref]$tokens,[ref]$errors)
+    if ($errors.Count) { throw 'Cannot parse the native lifecycle for the publisher fixture.' }
+    $checks=$source.FindAll({param($node) $node -is [Management.Automation.Language.CommandAst] -and
+        $node.GetCommandName() -ceq 'Invoke-TrackedLifecycleCheck'},$true)
+    foreach ($check in $checks) {
+        $phase=$check.CommandElements[1].Value
         Invoke-P4kxMsiSyncOperation $trace $phase {
             if ($phase -cin @('feature-noop','upgrade')) {
                 Send-P4kxMsiSyncMarker $trace "$phase-client" begin

@@ -65,6 +65,10 @@ function Send-P4kxMsiSyncMarker {
                     throw "MSI checkpoint confirmation differs for $Phase/$Status."
                 }
                 if ($clock.ElapsedMilliseconds -ge $limit) { break }
+                if ($Phase -ceq 'feature-noop' -and $Status -ceq 'end') {
+                    try { [IO.File]::Move("$stem.ack.json","$stem.consumed.json") }
+                    catch { Write-Warning 'The local no-op acknowledgement consumption marker could not be preserved.' }
+                }
                 return
             }
             if ([IO.File]::Exists("$stem.failed")) { throw "MSI checkpoint publication failed for $Phase/$Status." }
