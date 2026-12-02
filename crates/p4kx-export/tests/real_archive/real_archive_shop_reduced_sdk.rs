@@ -18,6 +18,9 @@ use crate::real_archive_marker_sdk_ab::finish_lower;
 use crate::real_archive_scoped_equipment_sdk::equipment_input;
 use crate::real_archive_verification;
 
+#[path = "real_archive_shop_reduced_inventory.rs"]
+mod inventory;
+
 const ROWS: usize = 1_184;
 const MAXIMUM_ROW_BYTES: usize = 1024 * 1024;
 const MAXIMUM_SEQUENCE_BYTES: usize = 32 * 1024 * 1024;
@@ -194,6 +197,14 @@ impl<'source, T> Cell<&'source T> {
             contains_encrypted_source: self.contains_encrypted_source,
         }
     }
+
+    fn try_project<U>(self, read: impl FnOnce(&'source T) -> TestResult<U>) -> TestResult<Cell<U>> {
+        Ok(Cell {
+            state: self.state,
+            value: self.value.map(read).transpose()?,
+            contains_encrypted_source: self.contains_encrypted_source,
+        })
+    }
 }
 
 #[derive(Serialize)]
@@ -266,6 +277,12 @@ impl OrderedRows {
         if key.is_empty() || key <= &self.previous || self.rows == ROWS {
             return Err("the Shop scope has a missing, repeated or out-of-order key".into());
         }
+        self.write(key, row)?;
+        self.previous.clone_from(key);
+        Ok(())
+    }
+
+    fn write(&mut self, key: &impl Serialize, row: &impl Serialize) -> TestResult {
         let encoded = serde_json::to_vec(row)?;
         if encoded.len() >= MAXIMUM_ROW_BYTES
             || self.bytes + encoded.len() + 1 > MAXIMUM_SEQUENCE_BYTES
@@ -276,14 +293,17 @@ impl OrderedRows {
         self.hash.update(b"\n");
         self.keys.update(serde_json::to_vec(key)?);
         self.keys.update(b"\n");
-        self.previous.clone_from(key);
         self.bytes += encoded.len() + 1;
         self.rows += 1;
         Ok(())
     }
 
     fn finish(self) -> TestResult<RowDigest> {
-        if self.rows != ROWS {
+        self.finish_count(ROWS)
+    }
+
+    fn finish_count(self, expected: usize) -> TestResult<RowDigest> {
+        if self.rows != expected {
             return Err("the Shop scope differs from the exact LIVE row count".into());
         }
         Ok(RowDigest {
