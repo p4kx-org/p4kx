@@ -12,10 +12,10 @@ The pinned `zstd-dev` package requires the `zstd` executable package at the exac
 version. Both APKs use the same Alpine recipe and are part of the recorded build inputs.
 The toolchain installs the signed APKs and their dependencies in one transaction.
 
-The zlib distfile for the pinned recipe is preloaded from Alpine's v3.23 distfiles mirror.
-The collector verifies the pinned SHA-256 before invoking the original recipe's
-`abuild fetch verify unpack`. The recipe checks its own SHA-512 and the exact distfile remains
-in `zlib/distfiles/`. The corresponding source inventory records the distfile URL and digest.
+The musl and zlib distfiles for the pinned recipes are preloaded from Alpine's v3.23 distfiles
+mirror. The collector verifies each pinned SHA-256 before running the original recipe checks.
+Each recipe checks its own SHA-512 during `abuild fetch verify unpack`. The exact distfiles
+remain under `musl/distfiles/` and `zlib/distfiles/`, with their URLs and digests in the inventory.
 
 `type2-runtime/src/runtime/Makefile` contains the complete compiler and static linker command.
 The runtime source is MIT-licensed. Each library's original notices are under `licences/`;

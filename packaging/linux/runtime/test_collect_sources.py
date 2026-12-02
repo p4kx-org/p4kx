@@ -4,6 +4,7 @@ import hashlib
 import http.client
 import importlib.util
 import io
+import json
 from pathlib import Path
 import tarfile
 import unittest
@@ -263,6 +264,28 @@ class SourceInventoryTests(unittest.TestCase):
                         abuild.assert_called_once()
                         self.assertEqual(result["distfile"], {"name": filename, "url": url, "sha256": pin["sha256"]})
             self.assertEqual([call.args[0] for call in request.call_args_list], [reference["url"], url])
+
+    def test_locked_musl_recipes_preload_the_alpine_distfile_on_both_architectures(self):
+        """Both native runtime locks stage the exact musl recipe distfile."""
+        config = Path(__file__).resolve().parents[3] / ".config"
+        tools = json.loads((config / "linux-package-tools.json").read_text())
+        libraries = json.loads((config / "linux-runtime-libraries.json").read_text())
+        self.assertEqual(set(libraries), {"x86_64", "aarch64"})
+        recipes = tools["runtime"]["recipe_archives"]
+        for architecture, packages in libraries.items():
+            with self.subTest(architecture=architecture):
+                musl = [package for package in packages if package["origin"] == "musl"]
+                self.assertEqual({package["name"] for package in musl}, {"musl", "musl-dev"})
+                [(version, commit)] = {(package["version"], package["recipe_commit"]) for package in musl}
+                recipe = collect_sources.recipe_source(commit, recipes)
+                name = f"musl-{version.split('-r', 1)[0]}.tar.gz"
+                pin = recipe["distfile"]
+                url = f"https://distfiles.alpinelinux.org/distfiles/v3.23/{name}"
+                distfiles = self.directory / architecture
+                with patch.object(collect_sources, "download", return_value=pin["sha256"]) as download:
+                    result = collect_sources.preload_distfile("musl", recipe, distfiles)
+                download.assert_called_once_with(url, distfiles / name, pin["sha256"])
+                self.assertEqual(result, {"name": name, "url": url, "sha256": pin["sha256"]})
 
     def test_distfile_pin_rejects_a_different_origin_unsafe_name_host_or_digest(self):
         """Only a safe distfile on the exact official path can be staged for verification."""

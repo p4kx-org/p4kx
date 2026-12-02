@@ -78,7 +78,13 @@
       "fd05fc094264bce4fb76efc6c7f61ba4abfcb609": {
         "url": "https://gitlab.alpinelinux.org/api/v4/projects/alpine%2Faports/repository/archive.tar.gz?sha=fd05fc094264bce4fb76efc6c7f61ba4abfcb609",
         "sha256": "bb5fa80359d7cca5aa1d5911f53884e4a93d210e94907c58791b9a59e954b8c3",
-        "archive_root": "aports-fd05fc094264bce4fb76efc6c7f61ba4abfcb609-fd05fc094264bce4fb76efc6c7f61ba4abfcb609"
+        "archive_root": "aports-fd05fc094264bce4fb76efc6c7f61ba4abfcb609-fd05fc094264bce4fb76efc6c7f61ba4abfcb609",
+        "distfile": {
+          "origin": "musl",
+          "name": "musl-1.2.5.tar.gz",
+          "url": "https://distfiles.alpinelinux.org/distfiles/v3.23/musl-1.2.5.tar.gz",
+          "sha256": "a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4"
+        }
       }
     }
   }
