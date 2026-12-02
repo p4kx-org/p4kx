@@ -370,6 +370,42 @@ The instrumented verifier SHA-256 was
 Its private measurement receipt SHA-256 was
 `790b2a92718bb802d45a5c9e5fd5fc286ea817286f24c0db7e274e800508ca88`.
 
+A second private Release profile measured the same signed source and LIVE
+workload with caller and worker attribution. Terminal coverage matched the
+ordinary run. The visit took 73.773 s and the process took 74.638 s. Lifetime
+private commit and working set peaked at 1,090,867,200 B and 1,022,439,424 B.
+
+| Interval | Calls | Inclusive seconds |
+| --- | ---: | ---: |
+| Resolver | 10,955 | 50.416 |
+| Prefetch inside Resolver | 10,955 | 42.905 |
+| Recursive node expansion inside Resolver | 10,955 | 7.495 |
+| Port preparation after Resolver | 10,955 | 17.676 |
+| Canonical observation on caller | 19,941 | 7.401 |
+| Canonical observation on prefetch worker | 70,555 | 16.361 |
+| Field inspection on caller | 19,941 | 7.367 |
+| Field inspection on prefetch worker | 70,555 | 16.235 |
+| Entity specification on both threads | 89,482 | 9.548 |
+| Canonical Record tree construction on shared cache miss | 67,868 | 10.027 |
+
+Prefetch and recursive expansion are disjoint elapsed intervals. The other
+Resolver timings above can overlap. The shared Record tree cache returned
+60,502 initial hits in 128,370 calls. Its 67,868 misses all decoded a tree.
+The cache attempted 66,108 insertions. These counts measure invocations and
+carry no unique Record or cache retention count. The TreeBuilder fallback and
+observations outside the measured Resolver both recorded zero calls.
+
+Prioritize eliminating repeated full canonical inspection on exact shared
+Record bodies while preserving the original read counts, diagnostics and
+per-owner evidence. Then separate cache eviction and repeated decode costs
+before raising cache limits. Any measured saving requires a paired ordinary
+build with identical ordered values, markers and terminal coverage.
+
+The second instrumented verifier SHA-256 was
+`698c4d07500068307b7863b767e4ad8de6c385bc4fb5cc7761f61d58cf0bba87`.
+Its private measurement receipt SHA-256 was
+`0013e62b58b7b7aabbb09c72c4d89ff89d73e8b766ec890ba2327c09be61a5de`.
+
 A matched Ship-only measurement used the same ignored timing test, LIVE Archive,
 English language and single worker on both signed release-profile Builds.
 An independent Interior parity verifier ran during both measurements. The
