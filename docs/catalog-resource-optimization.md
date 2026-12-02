@@ -409,6 +409,32 @@ The second instrumented verifier SHA-256 was
 Its private measurement receipt SHA-256 was
 `0013e62b58b7b7aabbb09c72c4d89ff89d73e8b766ec890ba2327c09be61a5de`.
 
+### Cross-owner inspection opportunity
+
+A third private Release profile measured the same signed source and LIVE
+workload. It checked the same terminal coverage and 10,812 output rows.
+The visit took 73.835 s. The process took 74.703 s and reached lifetime peaks
+of 1,090,883,584 B private commit and 1,022,418,944 B working set.
+
+The 90,496 successful canonical inspections covered 16,606 distinct physical
+Records. Each Record and owner pair was inspected once. Of those calls,
+73,890 repeated a physical Record already inspected for another owner. The
+caller and worker intervals for those repeated inspections were 2.820 s and
+14.563 s respectively. The intervals include the existing full inspection
+and may overlap. The census used 29,632 bytes of bitmap storage.
+
+Every retained whole inspection had at least one finding or reference.
+A shortcut limited to complete inspections with empty findings and
+references has zero eligible calls on this workload. Cross-owner reuse must
+therefore reconstruct the owner-specific evidence for populated inspections.
+Port preparation is a separate 17.747 s elapsed interval after the Resolver.
+The diagnostic build ran the full inspection on every call.
+
+The instrumented verifier SHA-256 was
+`ef138b2149ee6030ea517cb719c3eccba827f2e88719577b44024c0d19e59ba3`.
+The private receipt SHA-256 was
+`d5ee682d50022efadd132e69403c7822bbe06b95ffce5f5dd334ba2c42c8b497`.
+
 A matched Ship-only measurement used the same ignored timing test, LIVE Archive,
 English language and single worker on both signed release-profile Builds.
 An independent Interior parity verifier ran during both measurements. The
