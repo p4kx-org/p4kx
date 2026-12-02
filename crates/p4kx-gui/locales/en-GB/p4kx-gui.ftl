@@ -556,7 +556,84 @@ catalog-summary-kind = { $kind ->
     [starmapPresets] Starmap presets
     [starmapAmenities] Starmap amenities
     [paints] Paints
+    [loadoutAssortments] Loadout assortments
     [loadouts] Loadouts
+    [gameplayProperties] Gameplay properties
+    [qualityDistributions] Quality distributions
+    [qualityQuantizations] Quality quantizations
+    [blueprintPools] Blueprint pools
+    [dismantleProcesses] Dismantling processes
+    [starmapObjects] Starmap objects
+    [contracts] Contracts
+    [mineableElements] Mineable elements
+    [refiningProcesses] Refining processes
+    [mineableCompositions] Mineable compositions
+    [miningGlobalParams] Global mining parameters
+    [harvestableProviderPresets] Harvestable provider presets
+    [subHarvestableMultiConfigs] Multi-part harvestable configurations
+    [harvestableLocations] Harvestable locations
+    [shops] Shops
+    [factionReputations] Faction reputations
+    [reputationScopes] Reputation scopes
+    [reputationStandings] Reputation standings
+    [reputationContexts] Reputation contexts
+    [missionTypes] Mission types
+    [missionLocalities] Mission localities
+    [contractScenarios] Contract scenarios
+    [missionScenarios] Mission scenarios
+    [missionItems] Mission items
+    [lootTables] Loot tables
+    [lootArchetypes] Loot archetypes
+    [lootPoolFilters] Loot pool filters
+    [lootSecondaryChoiceSingleLayers] Single-layer secondary loot choices
+    [lootSecondaryChoiceMultiLayers] Multi-layer secondary loot choices
+    [lootThemes] Loot themes
+    [hierarchicalContextualDataPresets] Hierarchical context presets
+    [lootGenerationGlobalParams] Global loot generation parameters
+    [subHarvestableConfigs] Harvestable part configurations
+    [lootContainers] Loot containers
+    [mineableEntities] Mineable entities
+    [legacyLootTables] Legacy loot tables
+    [legacyLootArchetypes] Legacy loot archetypes
+    [crafters] Crafters
+    [cargoManifests] Cargo manifests
+    [missionLocationTemplates] Mission location templates
+    [contractShipSpawns] Contract ship spawns
+    [contractLocationQueries] Contract location queries
+    [contractTemplates] Contract templates
+    [missionBrokerEntries] Mission broker entries
+    [contractNpcSpawns] Contract NPC spawns
+    [contractEntitySpawns] Contract entity spawns
+    [shopInventories] Shop inventories
+    [particleLibraries] Particle libraries
+    [flareLibraries] Flare libraries
+    [subsumptionEvents] Subsumption events
+    [clientProfileSettings] Client profile settings
+    [radarAudio] Radar audio
+    [planetResources] Planetary resources
+    [creatures] Creatures
+    [climateAssets] Climate assets
+    [geologyAssets] Geology assets
+    [ecosystems] Ecosystems
+    [geologySets] Geology sets
+    [geologyTextureSets] Geology texture sets
+    [soils] Soils
+    [soilTextureSets] Soil texture sets
+    [shadingClasses] Shading classes
+    [explosionDefinitions] Explosion definitions
+    [ammoDefinitions] Ammunition definitions
+    [locationResourceSlots] Location resource slots
+    [locationEntityDeclarations] Location entity declarations
+    [npcArchetypes] NPC archetypes
+    [npcClassPools] NPC class pools
+    [autoSpawns] Automatic spawns
+    [autoSpawnSets] Automatic spawn sets
+    [encounterIndices] Encounter indices
+    [medicalItemTierConfigs] Medical item tier configurations
+    [proceduralPlanetAudio] Procedural planetary audio
+    [resourceNetworkGlobals] Global resource network settings
+    [cargoLoadingGlobals] Global cargo loading settings
+    [shopCommodityGlobals] Global shop commodity settings
    *[other] { $kind }
 }: { $written } written, { $skipped } skipped, { $complete ->
     [yes] complete
@@ -573,16 +650,8 @@ catalog-summary-playability = { $kind ->
 catalog-summary-failed = Records that could not be read and were left out ({ $number })
 catalog-summary-failure = { $path } ({ $guid }): { $reason }
 catalog-texts-heading = Texts
-catalog-summary-texts = { $language ->
-    [en] English
-    [de] German
-   *[other] { $language }
-}: { $resolved } resolved, { $missing } missing, { $placeholders } placeholders
-catalog-summary-texts-unavailable = { $language ->
-    [en] English
-    [de] German
-   *[other] { $language }
-}: the Archive holds no global.ini, { $missing } missing
+catalog-summary-texts = { $language }: { $resolved } resolved, { $missing } missing, { $placeholders } placeholders
+catalog-summary-texts-unavailable = { $language }: the Archive holds no global.ini, { $missing } missing
 catalog-summary-missing = Missing texts: { $number }
 catalog-summary-size = Size: { $size } (reference threshold { $limit })
 catalog-summary-size-compressed = Size: { $compressed } compressed (reference threshold { $limit }), { $size } decoded

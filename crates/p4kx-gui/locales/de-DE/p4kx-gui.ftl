@@ -556,7 +556,84 @@ catalog-summary-kind = { $kind ->
     [starmapPresets] Sternkartenvorlagen
     [starmapAmenities] Sternkarteneinrichtungen
     [paints] Lackierungen
+    [loadoutAssortments] Ausrüstungsvarianten
     [loadouts] Loadouts
+    [gameplayProperties] Spieleigenschaften
+    [qualityDistributions] Qualitätsverteilungen
+    [qualityQuantizations] Qualitätsquantisierungen
+    [blueprintPools] Bauplanpools
+    [dismantleProcesses] Zerlegeprozesse
+    [starmapObjects] Sternkartenobjekte
+    [contracts] Aufträge
+    [mineableElements] Abbaubare Elemente
+    [refiningProcesses] Raffinerieverfahren
+    [mineableCompositions] Zusammensetzungen abbaubarer Vorkommen
+    [miningGlobalParams] Globale Bergbauparameter
+    [harvestableProviderPresets] Vorlagen für Sammelvorkommen
+    [subHarvestableMultiConfigs] Mehrfachkonfigurationen für sammelbare Teilobjekte
+    [harvestableLocations] Fundorte sammelbarer Objekte
+    [shops] Geschäfte
+    [factionReputations] Fraktionsruf
+    [reputationScopes] Geltungsbereiche für Ruf
+    [reputationStandings] Rufstufen
+    [reputationContexts] Rufkontexte
+    [missionTypes] Missionstypen
+    [missionLocalities] Missionsorte
+    [contractScenarios] Auftragsszenarien
+    [missionScenarios] Missionsszenarien
+    [missionItems] Missionsgegenstände
+    [lootTables] Beutetabellen
+    [lootArchetypes] Beutearchetypen
+    [lootPoolFilters] Filter für Beutepools
+    [lootSecondaryChoiceSingleLayers] Einschichtige sekundäre Beuteauswahl
+    [lootSecondaryChoiceMultiLayers] Mehrschichtige sekundäre Beuteauswahl
+    [lootThemes] Beutethemen
+    [hierarchicalContextualDataPresets] Hierarchische Kontextvorlagen
+    [lootGenerationGlobalParams] Globale Parameter der Beuteerzeugung
+    [subHarvestableConfigs] Konfigurationen sammelbarer Teilobjekte
+    [lootContainers] Beutebehälter
+    [mineableEntities] Abbaubare Objekte
+    [legacyLootTables] Ältere Beutetabellen
+    [legacyLootArchetypes] Ältere Beutearchetypen
+    [crafters] Fertigungsgeräte
+    [cargoManifests] Frachtmanifeste
+    [missionLocationTemplates] Vorlagen für Missionsorte
+    [contractShipSpawns] Schiffsspawns für Aufträge
+    [contractLocationQueries] Ortsabfragen für Aufträge
+    [contractTemplates] Auftragsvorlagen
+    [missionBrokerEntries] Einträge der Missionsvermittlung
+    [contractNpcSpawns] NPC-Spawns für Aufträge
+    [contractEntitySpawns] Objekt-Spawns für Aufträge
+    [shopInventories] Ladeninventare
+    [particleLibraries] Partikelbibliotheken
+    [flareLibraries] Flare-Bibliotheken
+    [subsumptionEvents] Subsumption-Ereignisse
+    [clientProfileSettings] Client-Profileinstellungen
+    [radarAudio] Radargeräusche
+    [planetResources] Planetare Ressourcen
+    [creatures] Kreaturen
+    [climateAssets] Klimadaten
+    [geologyAssets] Geologiedaten
+    [ecosystems] Ökosysteme
+    [geologySets] Geologiesätze
+    [geologyTextureSets] Geologische Textursätze
+    [soils] Böden
+    [soilTextureSets] Bodentextursätze
+    [shadingClasses] Schattierungsklassen
+    [explosionDefinitions] Explosionsdefinitionen
+    [ammoDefinitions] Munitionsdefinitionen
+    [locationResourceSlots] Ressourcenplätze an Orten
+    [locationEntityDeclarations] Objektdeklarationen für Orte
+    [npcArchetypes] NPC-Archetypen
+    [npcClassPools] NPC-Klassenpools
+    [autoSpawns] Automatische Spawns
+    [autoSpawnSets] Gruppen automatischer Spawns
+    [encounterIndices] Begegnungsindizes
+    [medicalItemTierConfigs] Stufenkonfigurationen für medizinische Gegenstände
+    [proceduralPlanetAudio] Prozedurales Planetenaudio
+    [resourceNetworkGlobals] Globale Einstellungen für Ressourcennetze
+    [cargoLoadingGlobals] Globale Einstellungen zur Frachtverladung
+    [shopCommodityGlobals] Globale Einstellungen für Handelswaren
    *[other] { $kind }
 }: { $written } geschrieben, { $skipped } übersprungen, { $complete ->
     [yes] vollständig
@@ -573,16 +650,8 @@ catalog-summary-playability = { $kind ->
 catalog-summary-failed = Nicht lesbare und weggelassene Records ({ $number })
 catalog-summary-failure = { $path } ({ $guid }): { $reason }
 catalog-texts-heading = Texte
-catalog-summary-texts = { $language ->
-    [en] Englisch
-    [de] Deutsch
-   *[other] { $language }
-}: { $resolved } aufgelöst, { $missing } fehlen, { $placeholders } Platzhalter
-catalog-summary-texts-unavailable = { $language ->
-    [en] Englisch
-    [de] Deutsch
-   *[other] { $language }
-}: das Archiv enthält keine global.ini, { $missing } fehlen
+catalog-summary-texts = { $language }: { $resolved } aufgelöst, { $missing } fehlen, { $placeholders } Platzhalter
+catalog-summary-texts-unavailable = { $language }: das Archiv enthält keine global.ini, { $missing } fehlen
 catalog-summary-missing = Fehlende Texte: { $number }
 catalog-summary-size = Größe: { $size } (Richtwert { $limit })
 catalog-summary-size-compressed = Größe: { $compressed } komprimiert (Richtwert { $limit }), { $size } entpackt

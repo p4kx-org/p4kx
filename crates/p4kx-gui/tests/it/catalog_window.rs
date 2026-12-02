@@ -20,7 +20,7 @@ use egui_kittest::kittest::Queryable;
 use p4kx_export::CatalogPublicationMode;
 use p4kx_gui::ui::{self, Dialog};
 use p4kx_gui::{CatalogExportOptions, CatalogExportStage, CatalogExportStatus, Language, Model};
-use p4kx_testkit::{ArchiveBuilder, TestEntry};
+use p4kx_testkit::{ArchiveBuilder, GlobalIniBuilder, TestEntry};
 
 struct Window {
     model: Model,
@@ -131,7 +131,15 @@ fn a_normal_incomplete_job_explains_the_refusal_without_a_success_window() -> Te
 
 #[test]
 fn the_summary_shows_the_kinds_the_texts_the_size_and_the_file() -> TestResult {
-    let (_dir, mut model, out) = opened(&makers())?;
+    let french = GlobalIniBuilder::new()
+        .text("manufacturer_NameACAS", "Ace Astrogation")
+        .text("manufacturer_NameDRAK", "Drake Interplanetary")
+        .text("manufacturer_Desc", "Vaisseaux.");
+    let archive = makers().entry(TestEntry::zstd(
+        p4kx_export::Language::French.global_ini_path(),
+        french.build(),
+    ));
+    let (_dir, mut model, out) = opened(&archive)?;
     let file = out.join("p4kx-catalog.json");
     model.start_catalog(file.clone(), || {});
     let mut harness = harness(model);
@@ -151,6 +159,7 @@ fn the_summary_shows_the_kinds_the_texts_the_size_and_the_file() -> TestResult {
     harness.get_by_label("Ships: 0 player, 0 AI, 0 mission, 0 special, 0 unclassified");
     harness.get_by_label("English: 4 resolved, 0 missing, 0 placeholders");
     harness.get_by_label("German: 3 resolved, 1 missing, 0 placeholders");
+    harness.get_by_label("French: 4 resolved, 0 missing, 0 placeholders");
     harness.get_by_label("Missing texts: 1");
     harness.get_by_label(&format!("File: {}", file.display()));
     assert!(

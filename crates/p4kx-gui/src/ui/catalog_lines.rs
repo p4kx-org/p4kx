@@ -4,6 +4,7 @@
 use p4kx_export::{CatalogFailureView, CatalogSummary, Kind, Playability};
 
 use super::extraction::number;
+use crate::texts::language_name;
 use crate::{CatalogText as T, Texts, format};
 
 const LISTED_DETAILS: usize = 8;
@@ -136,7 +137,7 @@ pub(super) fn languages(texts: &Texts, summary: &CatalogSummary) -> Vec<String> 
         .texts()
         .iter()
         .map(|text| {
-            let language = ("language", text.language.code().into());
+            let language = ("language", language_name(texts, text.language).into());
             let missing = ("missing", number(texts, text.unresolved));
             if text.available {
                 texts.format(
