@@ -77,4 +77,9 @@ Assert-Comparison ($compare.IndexOf('Assert-P4kxMsiComparisonOrigin', [StringCom
 Assert-Comparison ($execute.IndexOf('Confirm-P4kxMsiComparisonInventory', [StringComparison]::Ordinal) -lt $execute.IndexOf('Execute portable CLI', [StringComparison]::Ordinal)) 'Both callers must validate inputs before executing packaged code.'
 $sync = [regex]::Match($execute, '(?ms)^      - name: Execute the native MSI lifecycle synchronously\r?\n.*?(?=^      - )').Value
 Assert-Comparison ($sync.Contains("if: inputs.comparison-leg == 'synchronous'") -and $sync.Contains('fromJSON(steps.msi-budget.outputs.minutes)') -and $sync.Contains('Assert-P4kxMsiStepAdmission') -and $sync.Contains('check-msi.ps1 @parameters') -and $sync -cnotmatch 'AdmissionOnly|LifecycleWorker|continue-on-error|invoke-msi-observer') 'The synchronous caller requires the complete bounded native lifecycle.'
+Assert-Comparison ($sync.Contains("P4KX_MSI_SYNC_TRACE: 'true'") -and [regex]::Matches($execute, 'P4KX_MSI_SYNC_TRACE:').Count -eq 1) 'The acknowledged marker flag belongs only to the synchronous execution step.'
+foreach ($name in 'Stage manual synchronous checkpoint transport','Start the source-bound synchronous checkpoint publisher') {
+    $manualStep = [regex]::Match($execute, '(?ms)^      - name: '+[regex]::Escape($name)+'\r?\n.*?(?=^      - )').Value
+    Assert-Comparison ($manualStep.Contains("if: inputs.comparison-leg == 'synchronous'") -and !$manualStep.Contains('continue-on-error')) 'Checkpoint transport requires the manual caller and successful setup.'
+}
 Assert-Comparison ($execute.Contains("steps.msi-release-record.outcome == 'success' && inputs.comparison-leg == ''") -and !$compare.Contains('contents: write')) 'Comparison must not publish package payloads.'

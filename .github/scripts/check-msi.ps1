@@ -92,6 +92,12 @@ if ($AdmissionOnly) {
     Stop-P4kxMsiPhase $diagnostics $workerPhase
     return
 }
+if ($env:P4KX_MSI_SYNC_TRACE -ceq 'true') {
+    if ($env:MSI_COMPARISON_LEG -cne 'synchronous' -or $env:GITHUB_EVENT_NAME -cne 'workflow_dispatch' -or
+        $env:GITHUB_REF_TYPE -cne 'branch') { throw 'MSI checkpoint tracing requires the manual synchronous caller.' }
+    . (Join-Path $PSScriptRoot 'msi-sync-trace.ps1')
+    $diagnostics.sync_trace = New-P4kxMsiSyncTrace $env:P4KX_PACKAGE_TASK $diagnosticDirectory $Target
+}
 $fixturePhase = Start-P4kxMsiPhase $diagnostics 'preamble/fixture-create'
 $fixture=New-P4kxRawMsiFixture $row $RegistryFixture $RegistryFixtureSha256 (Join-Path $logs 'raw-registry')
 Stop-P4kxMsiPhase $diagnostics $fixturePhase
@@ -115,6 +121,10 @@ $steps=[Collections.Generic.List[object]]::new()
 $failures=[Collections.Generic.List[Exception]]::new()
 $legacy=$null;$rawCases=@();$adapter=$null;$lifecycle='failed';$primaryFailure=$null;$finalFailure=$null
 
+function Invoke-TrackedLifecycleCheck([string]$Name,[scriptblock]$Operation) {
+    if ($diagnostics.sync_trace) { Invoke-P4kxMsiSyncOperation $diagnostics.sync_trace $Name $Operation }
+    else { & $Operation }
+}
 function Assert-ProfilePreserved {
     foreach($marker in $markers){if((Get-FileHash (Join-Path $profileFolder $marker)).Hash -cne $markerHashes[$marker]){throw 'Installer changed a synthetic profile marker.'}}
 }
@@ -183,11 +193,11 @@ try{
         Stop-P4kxMsiPhase $diagnostics $restorePhase -RequiredCleanup
     }
     try{
-        Invoke-LifecycleMsi @('/i',$Msi) 'install' | Out-Null
-        Assert-InstalledRaw $current
-        Test-InstalledPayload 'installed'
-        $installed=Get-P4kxRawMsiImage $fixture
-        $noop=Invoke-LifecycleMsi @('/i',$Msi) 'feature-noop'
+        Invoke-TrackedLifecycleCheck 'initial-install' { Invoke-LifecycleMsi @('/i',$Msi) 'install' | Out-Null }
+        Invoke-TrackedLifecycleCheck 'installed-state' { Assert-InstalledRaw $current }
+        Invoke-TrackedLifecycleCheck 'installed-runtime' { Test-InstalledPayload 'installed' }
+        $installed=Invoke-TrackedLifecycleCheck 'installed-registry' { Get-P4kxRawMsiImage $fixture }
+        $noop=Invoke-TrackedLifecycleCheck 'feature-noop' { Invoke-LifecycleMsi @('/i',$Msi) 'feature-noop' }
         Assert-P4kxMsiReservedCleanup $noop.raw_before $noop.raw_after $current
         $noopLog=Get-Content (Join-Path $logs 'feature-noop.log') -Raw
         if($noopLog -notmatch 'Component: Application;[^\r\n]*Action: Null' -or
@@ -230,7 +240,7 @@ try{
         Assert-P4kxRawMsiPathEqual $installed (Get-P4kxRawMsiImage $fixture)
         foreach($name in $before.Keys){if((Get-FileHash (Join-Path $folder $name)).Hash -cne $before[$name]){throw 'Rollback changed installed payload bytes.'}}
         Test-InstalledPayload 'rollback-restored'
-        Invoke-LifecycleMsi @('/i',$NextMsi) 'upgrade' | Out-Null
+        Invoke-TrackedLifecycleCheck 'upgrade' { Invoke-LifecycleMsi @('/i',$NextMsi) 'upgrade' | Out-Null }
         Assert-InstalledRaw $next
         Test-InstalledPayload 'upgraded'
         $blocked=Invoke-LifecycleMsi @('/i',$Msi) 'downgrade-blocked' 1603

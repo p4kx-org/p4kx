@@ -225,6 +225,14 @@ jobs:
           .github/scripts/prepare-msi-feedback.ps1 -Directory $feedback
           Write-P4kxMsiDiagnosticSources $parameters .github/scripts $feedback
           Write-P4kxMsiDiagnosticInputs $parameters $feedback
+      - name: Stage manual synchronous checkpoint transport
+        if: inputs.comparison-leg == 'synchronous'
+        timeout-minutes: 2
+        run: .github/scripts/stage-msi-finish-relay.ps1 -TaskDirectory $env:P4KX_PACKAGE_TASK -SynchronousTrace
+      - name: Start the source-bound synchronous checkpoint publisher
+        if: inputs.comparison-leg == 'synchronous'
+        timeout-minutes: 1
+        uses: ./.github/actions/msi-sync-trace
       - name: Observe native MSI worker admission without installing
         id: msi-admission
         timeout-minutes: 2
@@ -267,6 +275,8 @@ jobs:
           }
       - name: Execute the native MSI lifecycle synchronously
         id: msi-synchronous
+        env:
+          P4KX_MSI_SYNC_TRACE: 'true'
         if: inputs.comparison-leg == 'synchronous'
         timeout-minutes: ${{ fromJSON(steps.msi-budget.outputs.minutes) }}
         run: |

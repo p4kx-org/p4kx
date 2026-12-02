@@ -128,6 +128,40 @@ function Invoke-P4kxPortalProcess {
     }
     return @{exit_code=0}
 }
+function Send-P4kxMsiSyncMarker($Trace,$Phase,$Status,[int]$ClientPid) {
+    $Trace.seen.Add("$Phase/$Status/$ClientPid")
+    if ($Trace.refuse -ceq "$Phase/$Status") { throw $Trace.failure }
+}
+
+function Test-SyncClientOwnership($Directory,$Target) {
+    foreach ($scope in 'feature-noop','upgrade') {
+        foreach ($case in 'confirmed','refuse-launch','refuse-wait','wait-and-marker-fail') {
+            $nativeFault=if($case -ceq 'wait-and-marker-fail'){'wait'}else{'none'}
+            Reset-Test msi $nativeFault
+            $trace=@{seen=[Collections.Generic.List[string]]::new();failure=[IO.IOException]::new('Synthetic provider refused the marker.')
+                refuse=$(if($case -ceq 'refuse-launch'){"$scope-client/begin"}elseif($case -ne 'confirmed'){"$scope-wait/begin"}else{''})}
+            $diagnostics=New-P4kxMsiPhaseContext $Directory $Target
+            $diagnostics.sync_trace=$trace
+            $phase=Start-P4kxMsiPhase $diagnostics "lifecycle/$scope"
+            $caught=$null
+            try { Invoke-P4kxMsiexec @('/i','not-executed') 'not-written.log' -RawFixture $script:fixture -Diagnostics $diagnostics | Out-Null }
+            catch { $caught=$_.Exception }
+            Stop-P4kxMsiPhase $diagnostics $phase -Failure $caught
+            [IO.File]::Delete($diagnostics.journal)
+            if ($case -ceq 'confirmed') {
+                $expected=@("$scope-client/begin/0","$scope-wait/begin/4268","$scope-wait/end/4268","$scope-client/end/0")
+                Assert-Test ($null -eq $caught -and ($trace.seen -join ',') -ceq ($expected -join ',')) 'Confirmed marker sequence or native client PID changed.'
+            } else {
+                Assert-Test (Test-ContainsIdentity $caught $trace.failure) 'The marker failure was lost.'
+            }
+            $launched=if($case -ceq 'refuse-launch'){0}else{1}
+            Assert-Test ($script:starts -eq $launched -and $script:waits -eq $launched -and $script:disposed -eq $launched) 'Unconfirmed launch or missing ownership of an already started client.'
+            Assert-Test ($script:fixture.interrupted -eq ($nativeFault -ceq 'wait')) 'Marker failure changed the native completion uncertainty latch.'
+            if ($nativeFault -ceq 'wait') { Assert-Test (Test-ContainsIdentity $caught $script:original) 'Marker failure shadowed native wait failure.' }
+        }
+    }
+}
+
 function Start-P4kxMsiProcess {
     param($StartInfo)
     $script:starts++;Record-TestCommand msi start
@@ -282,6 +316,7 @@ if($Expectation -ceq 'Green'){
             Assert-Test ($script:starts -eq $case.started -and $script:fixture.interrupted -eq $case.interrupted -and ($null -eq $caught) -eq ($case.fault -ceq 'none')) "Invocation phase capture changed process or recovery behavior for $($case.fault)."
             [IO.File]::Delete($diagnostics.journal)
         }
+        Test-SyncClientOwnership $directory $target
     }finally{
         [IO.File]::Delete((Join-Path $directory 'phase-journal.jsonl'))
         [IO.Directory]::Delete($directory)
