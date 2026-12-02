@@ -396,8 +396,8 @@ markers. Use the returned Entry counts to check read and selection coverage.
 
 Use `catalog_queries::radar_audio::read_radar_audio` to read original rows from
 `configurations.radarAudio` by physical Entry or across the selected configuration family.
-The SDK retains ordered nodes, source values, and explicit selector states without decoding
-DataForge. [Radar audio](catalog-radar-audio.md)
+The SDK retains ordered nodes, values, encryption markers and explicit selector states. The
+query reads the configuration directly from the Archive directory and XML. [Radar audio](catalog-radar-audio.md)
 
 ## Client profile documents
 
@@ -1952,23 +1952,30 @@ occurrences in directory order.
 
 The query reads the selected library XML and resolves texture links from
 directory evidence. The snapshot reports source-family availability, selected
-Entry outcomes and the directory origin. Check these fields before publishing
-the resolved rows. Use `read_flare_libraries_with_provenance_mode` with `Full` to
-retain the original source inventory. The selected XML files supply the
-payload and Archive directory entries supply the texture dependencies.
+Entry outcomes and encryption markers. Check these fields before publishing
+the resolved rows. The selected XML files supply the payload and Archive
+directory entries supply the texture dependencies. A Full Catalog retains
+the original XML and directory evidence for those fields.
 
 ### Installed library and medical definition verification
 
-The installed medical and flare verification reads both Full SDK tables from
+The installed medical and flare verification reads both SDK tables from
 the same Archive as a completed Normal Full Catalog. Set
 `P4KX_CATALOG_MEASUREMENT_DIR` to the retained measurement,
 `P4KX_MEDICAL_FLARE_CATALOG_PRODUCER_REVISION` to its exact producer revision and
 `P4KX_DATA_P4K` to the matching Archive. The verifier checks the Build binding,
-canonical rows and referenced source inventory.
+canonical rows and markers. The medical proof also compares contributing
+sources where the verifier retains them.
 
 For cold process peaks, run `installed_medical_tier_cold_query` and
 `installed_flare_libraries_cold_query` separately with the matching Archive and
 `P4KX_NEW_SDK_BUILD`. Record private commit and working set for each process.
+
+On LIVE 13220821, the marker-only flare test verified 69 physical library rows
+in 8.538 s with 951,967,744 B peak private memory. The marker-only radar
+test verified its one configuration row in 3.979 s with 952,688,640 B.
+Each measurement included opening the Archive in a fresh test process
+and sampled private memory every 50 ms. The Windows file cache was retained.
 
 The direct original-definition witness at signed verifier revision
 `0c6a32835428872cf8a79305602d4bcd4a9e7c92` matched one physical Record,
