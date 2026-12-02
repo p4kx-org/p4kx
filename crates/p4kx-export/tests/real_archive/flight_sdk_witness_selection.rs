@@ -8,20 +8,23 @@ use super::{CONTROLLER_TYPE, IFCS_TYPE, Result, THRUSTER_TYPE};
 #[derive(Clone, Copy)]
 pub(super) struct WitnessCase<const N: usize> {
     pub(super) kind: &'static str,
-    pub(super) fields: &'static [&'static str; N],
+    pub(super) fields: &'static [(&'static str, &'static str); N],
 }
 
 pub(super) const CONTROLLERS: WitnessCase<1> = WitnessCase {
     kind: CONTROLLER_TYPE,
-    fields: &["fuelWarningDisplayTime"],
+    fields: &[("fuelWarningDisplayTime", "/fuelWarningDisplayTime")],
 };
 pub(super) const IFCS: WitnessCase<1> = WitnessCase {
     kind: IFCS_TYPE,
-    fields: &["maxSpeed"],
+    fields: &[("maxSpeed", "/limits/maxSpeed")],
 };
 pub(super) const THRUSTERS: WitnessCase<2> = WitnessCase {
     kind: THRUSTER_TYPE,
-    fields: &["thrustCapacity", "thrustCapacityNew"],
+    fields: &[
+        ("thrustCapacity", "/thrustCapacity"),
+        ("thrustCapacityNew", "/thrustCapacityNew"),
+    ],
 };
 
 pub(super) fn discover<'source>(
@@ -80,7 +83,7 @@ pub(super) fn discover<'source>(
 
 struct Candidate<'source> {
     name: &'static str,
-    fields: &'static [&'static str],
+    fields: &'static [(&'static str, &'static str)],
     probe: PointerProbe<'source>,
     owner: Option<u32>,
 }
@@ -109,7 +112,7 @@ impl<'source> Candidate<'source> {
             if component.type_name() != self.name {
                 continue;
             }
-            for field in self.fields {
+            for (field, _) in self.fields {
                 match component.field(field) {
                     Some(Original::Single(_)) => positive = true,
                     Some(Original::Null) | None => {}

@@ -73,7 +73,7 @@ pub(super) fn record_index(variable: &str) -> TestResult<u32> {
         .ok_or_else(|| "configure a private physical Ship Record index".into())
 }
 
-pub(super) fn literal_filter(input: &DataForgeEntry, index: u32) -> TestResult<Filter> {
+pub(crate) fn literal_filter(input: &DataForgeEntry, index: u32) -> TestResult<Filter> {
     let forge = input.open().map_err(|_| "parse the original DataForge")?;
     let record = forge
         .record(index)

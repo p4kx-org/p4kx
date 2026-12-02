@@ -8,8 +8,14 @@ use p4kx_extraction::{
     SourceEncryption, SourceInput, SourceScope, SourceUses, StructValue, TreeBuilder,
     Value as Original,
 };
+use serde_json::Value;
 
+use crate::real_archive_item_components::cell;
 use crate::real_archive_item_durability::{self as proof, Trace};
+
+#[path = "authored_component_catalog.rs"]
+mod catalog;
+pub(crate) use catalog::CatalogComponentEvidence;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
@@ -53,12 +59,31 @@ impl<'source> ComponentEvidence<'source> {
         owner: impl Fn(&Row) -> &ComponentOwner,
         mut compare: impl FnMut(&Row, &StructValue<'source>, &Trace<'_, 'source>) -> TestResult,
     ) -> TestResult {
-        let tree = self
-            .forge
-            .record(index)
-            .ok_or("one original physical Record")?
-            .tree()
-            .map_err(|_| "read the selected original DataForge Record")?;
+        let inventory = serde_json::to_value(snapshot.source_inventory())?;
+        self.verify_rows(
+            snapshot,
+            index,
+            kinds,
+            &inventory,
+            "/uses",
+            |row, slot, trace| {
+                let identity = owner(row);
+                let full = serde_json::to_value(identity)?;
+                slot.verify_owner(identity, &full, trace)?;
+                compare(row, slot.original, trace)
+            },
+        )
+    }
+
+    fn verify_rows<Row>(
+        &self,
+        snapshot: &EquipmentSnapshot<'_, Row>,
+        index: u32,
+        kinds: &[&str],
+        inventory: &Value,
+        uses_path: &str,
+        mut compare: impl FnMut(&Row, PhysicalSlot<'_, 'source>, &Trace<'_, 'source>) -> TestResult,
+    ) -> TestResult {
         let coverage = snapshot.coverage();
         assert!(
             snapshot.build() == Some(self.build)
@@ -71,8 +96,13 @@ impl<'source> ComponentEvidence<'source> {
             snapshot.requested_languages().is_empty() && snapshot.available_languages().is_empty(),
             "component lookup does not admit any locale payload"
         );
-        let inventory = serde_json::to_value(snapshot.source_inventory())?;
-        let uses = proof::indexed(&inventory, "/uses", "id")?;
+        let tree = self
+            .forge
+            .record(index)
+            .ok_or("one original physical Record")?
+            .tree()
+            .map_err(|_| "read the selected original DataForge Record")?;
+        let uses = proof::indexed(inventory, uses_path, "id")?;
         let trace = Trace::of(&tree, &uses, &self.scope, self.encrypted);
         let Some(Original::Array(components)) = tree.field("Components") else {
             return Err("the original owner needs a Components array".into());
@@ -89,8 +119,16 @@ impl<'source> ComponentEvidence<'source> {
             let row = rows
                 .next()
                 .ok_or("SDK must retain every matching physical slot")?;
-            verify_owner(owner(row), &tree, u32::try_from(ordinal)?, raw, &trace)?;
-            compare(row, original, &trace)?;
+            compare(
+                row,
+                PhysicalSlot {
+                    tree: &tree,
+                    ordinal: u32::try_from(ordinal)?,
+                    raw,
+                    original,
+                },
+                &trace,
+            )?;
             matched = true;
         }
         assert!(
@@ -101,33 +139,33 @@ impl<'source> ComponentEvidence<'source> {
     }
 }
 
-fn verify_owner<'source>(
-    owner: &ComponentOwner,
-    tree: &RecordTree<'source>,
+struct PhysicalSlot<'tree, 'source> {
+    tree: &'tree RecordTree<'source>,
     ordinal: u32,
-    raw: &Original<'source>,
-    trace: &Trace<'_, 'source>,
-) -> TestResult {
-    assert!(
-        owner.record_index().value() == Some(&tree.record_index())
-            && owner
-                .guid()
-                .value()
-                .is_some_and(|guid| guid.get() == tree.guid())
-            && owner.component_ordinal().value() == Some(&ordinal),
-        "the SDK retains this original owner and Components occurrence"
-    );
-    trace.header(
-        &serde_json::to_value(owner.record_index())?,
-        "recordIndex",
-        "selector",
-    )?;
-    trace.header(&serde_json::to_value(owner.guid())?, "guid", "payload")?;
-    trace.check(
-        &serde_json::to_value(owner.component_ordinal())?,
-        raw,
-        "conversion",
-    )
+    raw: &'tree Original<'source>,
+    original: &'tree StructValue<'source>,
+}
+
+impl<'source> PhysicalSlot<'_, 'source> {
+    fn verify_owner(
+        &self,
+        owner: &ComponentOwner,
+        full: &Value,
+        trace: &Trace<'_, 'source>,
+    ) -> TestResult {
+        assert!(
+            owner.record_index().value() == Some(&self.tree.record_index())
+                && owner
+                    .guid()
+                    .value()
+                    .is_some_and(|guid| guid.get() == self.tree.guid())
+                && owner.component_ordinal().value() == Some(&self.ordinal),
+            "the SDK retains this original owner and Components occurrence"
+        );
+        trace.header(cell(full, "ownerRecordIndex")?, "recordIndex", "selector")?;
+        trace.header(cell(full, "ownerGuid")?, "guid", "payload")?;
+        trace.check(cell(full, "componentOrdinal")?, self.raw, "conversion")
+    }
 }
 
 pub(super) struct ComponentCandidate<'source> {

@@ -4,7 +4,6 @@
 use p4kx_export::catalog_queries::equipment::fuel::{FuelIntake, FuelTank, ResourceContainer};
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ParsedCatalogQueries,
-    ProvenanceMode,
 };
 use p4kx_export::{Filter, Kind};
 use p4kx_extraction::{
@@ -14,7 +13,7 @@ use p4kx_testkit::{real_archive_key, real_archive_path};
 
 use super::{TestResult, witness};
 use crate::authored_component_witness::{
-    ComponentCandidate, ComponentEvidence, select_component_owners,
+    CatalogComponentEvidence, ComponentCandidate, select_component_owners,
 };
 use crate::real_archive_item_components as components;
 use crate::real_archive_verification::print_line;
@@ -59,15 +58,14 @@ fn installed_fuel_sdk_preserves_original_values_link_slots_and_origins() -> Test
     let entry = DataForgeEntry::read(&archive).map_err(|_| "decode the installed DataForge")?;
     let forge = entry.open().map_err(|_| "open the installed DataForge")?;
     let [tank, intake, container] = discover(&forge, &watch)?;
-    let evidence = ComponentEvidence::new(&forge, entry.origin(), build)?;
+    let evidence = CatalogComponentEvidence::new(&archive, &entry, &forge, build)?;
     let session = CatalogQuerySession::from_entry(
         &archive,
         &entry,
         CatalogLanguageSelection::Selected(&[]),
         None,
     )
-    .map_err(|_| "prepare a session from the decoded DataForge")?
-    .with_provenance_mode(ProvenanceMode::Full);
+    .map_err(|_| "prepare a session from the decoded DataForge")?;
     let sdk = session
         .parsed(None)
         .map_err(|_| "open the parsed fuel SDK session")?;
@@ -133,7 +131,7 @@ const fn is_link(value: &Original<'_>) -> bool {
 
 fn verify_tanks(
     sdk: &ParsedCatalogQueries<'_>,
-    evidence: &ComponentEvidence<'_>,
+    evidence: &CatalogComponentEvidence<'_>,
     owner: u32,
 ) -> TestResult<usize> {
     let mut count = 0;
@@ -149,12 +147,12 @@ fn verify_tanks(
                 &snapshot,
                 owner,
                 &[TANK],
+                "/configurations/fuelTanks/rows",
                 FuelTank::owner,
-                |row, original, trace| {
-                    let output = serde_json::to_value(row)?;
-                    fields::compare_type(original, &output)?;
-                    witness::compare_tank(original, &output)?;
-                    count += fields::compare_singles(original, &output, FLOW, trace)?;
+                |_, output, original, trace| {
+                    fields::compare_type(original, output)?;
+                    witness::compare_tank(original, output)?;
+                    count += fields::compare_singles(original, output, FLOW, trace)?;
                     Ok(())
                 },
             )
@@ -170,7 +168,7 @@ fn verify_tanks(
 
 fn verify_intakes(
     sdk: &ParsedCatalogQueries<'_>,
-    evidence: &ComponentEvidence<'_>,
+    evidence: &CatalogComponentEvidence<'_>,
     owner: u32,
 ) -> TestResult<usize> {
     let mut count = 0;
@@ -186,11 +184,11 @@ fn verify_intakes(
                 &snapshot,
                 owner,
                 &[INTAKE],
+                "/configurations/fuelIntakes/rows",
                 FuelIntake::owner,
-                |row, original, trace| {
-                    let output = serde_json::to_value(row)?;
-                    fields::compare_type(original, &output)?;
-                    count += fields::compare_singles(original, &output, INTAKE_RATES, trace)?;
+                |_, output, original, trace| {
+                    fields::compare_type(original, output)?;
+                    count += fields::compare_singles(original, output, INTAKE_RATES, trace)?;
                     Ok(())
                 },
             )
@@ -203,7 +201,7 @@ fn verify_intakes(
 
 fn verify_containers(
     sdk: &ParsedCatalogQueries<'_>,
-    evidence: &ComponentEvidence<'_>,
+    evidence: &CatalogComponentEvidence<'_>,
     forge: &DataForge<'_>,
     owner: u32,
 ) -> TestResult<(usize, usize)> {
@@ -221,14 +219,14 @@ fn verify_containers(
                 &snapshot,
                 owner,
                 &[CONTAINER],
+                "/configurations/resourceContainers/rows",
                 ResourceContainer::owner,
-                |row, original, trace| {
-                    let output = serde_json::to_value(row)?;
-                    fields::compare_type(original, &output)?;
-                    witness::compare_policy(forge, original, &output)?;
-                    super::compare_container(original, &output)?;
-                    capacities += fields::trace_capacity(original, &output, trace)?;
-                    slots += fields::trace_links(original, &output, trace)?;
+                |_, output, original, trace| {
+                    fields::compare_type(original, output)?;
+                    witness::compare_policy(forge, original, output)?;
+                    super::compare_container(original, output)?;
+                    capacities += fields::trace_capacity(original, output, trace)?;
+                    slots += fields::trace_links(original, output, trace)?;
                     Ok(())
                 },
             )
