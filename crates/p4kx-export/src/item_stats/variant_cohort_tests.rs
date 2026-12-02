@@ -15,7 +15,7 @@ use super::{
 };
 use crate::catalog_queries::equipment::ItemSnapshot;
 use crate::catalog_queries::{
-    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ProvenanceMode,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
 };
 use crate::item_variant::{self, ItemComponentKey};
 use crate::record_fields::component;
@@ -58,13 +58,6 @@ fn unequal_variant_components_do_not_read_the_competing_ammunition() -> TestResu
             snapshot.coverage().incomplete_fields.is_empty(),
             "the selected physical Item is fully covered"
         );
-        assert!(
-            !snapshot
-                .source_inventory()
-                .iter_uses()
-                .any(attempted_ammo_body),
-            "the pruned peer's unreadable physical ammo Record never enters source accounting"
-        );
         Ok(())
     })
 }
@@ -90,13 +83,10 @@ fn matching_variant_components_keep_an_unreadable_ammunition_operand() -> TestRe
             [SELECTED],
             "the covered owner retains the incomplete decision"
         );
-        assert!(
-            snapshot.source_inventory().iter_uses().any(|used| {
-                attempted_ammo_body(used)
-                    && selected.variant_failed_source_uses().contains(used.id())
-                    && !choice.origin().source_uses_refs().contains(used.id())
-            }),
-            "the incomplete decision retains the attempted read at that exact physical ammo Record"
+        assert_eq!(
+            selected.variant_failed_source_uses().len(),
+            0,
+            "the marker profile keeps the unreadable value without attempted-use identifiers"
         );
         Ok(())
     })
@@ -188,9 +178,49 @@ fn with_selected(
 ) -> TestResult {
     let (_folder, archive) = open_cohort(cohort)?;
     let session =
-        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?
-            .with_provenance_mode(ProvenanceMode::Full);
-    session.with_items(CatalogRecordSelection::RecordIndex(SELECTED), None, inspect)?
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    let parsed = session.parsed(None)?;
+    let selection = CatalogRecordSelection::RecordIndex(SELECTED);
+    parsed.with_items(selection, None, |snapshot| {
+        assert_eq!(
+            snapshot.source_inventory().source_count(),
+            0,
+            "marker sources"
+        );
+        assert_eq!(snapshot.source_inventory().use_count(), 0, "marker uses");
+        inspect(snapshot)
+    })??;
+    parsed.with_item_variant_witness(selection, |snapshot| {
+        verify_attempted_operand(&snapshot, cohort)
+    })?
+}
+
+fn verify_attempted_operand(snapshot: &ItemSnapshot<'_>, cohort: ComponentCohort) -> TestResult {
+    let [item] = snapshot.rows() else {
+        return Err("the exact Full Item witness".into());
+    };
+    let mut attempts = snapshot
+        .source_inventory()
+        .iter_uses()
+        .filter(|used| attempted_ammo_body(used));
+    match cohort {
+        ComponentCohort::Different => assert!(
+            attempts.next().is_none(),
+            "the pruned peer's unreadable ammunition cannot enter source evidence"
+        ),
+        ComponentCohort::Matching => assert!(
+            attempts.any(
+                |attempt| item.variant_failed_source_uses().contains(attempt.id())
+                    && !item
+                        .variant_of()
+                        .origin()
+                        .source_uses_refs()
+                        .contains(attempt.id())
+            ),
+            "the exact unsuccessful read cannot count as a contributing input"
+        ),
+    }
+    Ok(())
 }
 
 fn open_cohort(cohort: ComponentCohort) -> Result<(tempfile::TempDir, Archive), Box<dyn Error>> {
