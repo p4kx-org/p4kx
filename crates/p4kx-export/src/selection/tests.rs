@@ -55,58 +55,63 @@ fn record_types_disambiguate_kinds_that_share_a_path() {
             let path = format!("{prefix}x");
             let by_record = Kind::by_record(&path, rule.type_name);
             assert_eq!(by_record, Some(kind), "{kind} by record at {path}");
-            let by_path = Kind::by_path(&path);
-            match kind {
-                Kind::LegacyLootTables => assert_eq!(by_path, Some(Kind::LootTables)),
-                Kind::LegacyLootArchetypes => assert_eq!(by_path, Some(Kind::LootArchetypes)),
-                Kind::MissionBrokerEntries | Kind::MissionScenarios => {
-                    assert_eq!(by_path, Some(Kind::ContractTemplates));
-                }
-                Kind::ResourceTypes => assert_eq!(by_path, Some(Kind::ResourceGroups)),
-                Kind::BlueprintCategoryLists
-                | Kind::ExplosionDefinitions
-                | Kind::AmmoDefinitions
-                | Kind::Factions
-                | Kind::FactionIdentities
-                | Kind::ReputationPerks
-                | Kind::ReputationTriggerRecords
-                | Kind::ReputationRewardAmounts
-                | Kind::Infractions
-                | Kind::InfractionSets
-                | Kind::Jurisdictions
-                | Kind::SecurityNetworkManifests
-                | Kind::MissionModuleDeclarations
-                | Kind::MissionItems
-                | Kind::ContractScopes
-                | Kind::LocationClasses
-                | Kind::LocationFunctions
-                | Kind::LocationSizes
-                | Kind::LocationResourceSlots
-                | Kind::LocationEntityDeclarations
-                | Kind::LocationClassRegistries
-                | Kind::LocationFunctionRegistries
-                | Kind::LocationSizeRegistries
-                | Kind::NpcArchetypes
-                | Kind::NpcClassPools
-                | Kind::AutoSpawns
-                | Kind::AutoSpawnSets
-                | Kind::EncounterIndices
-                | Kind::LoadoutAssortments
-                | Kind::InventoryContainers
-                | Kind::MedicalItemTierConfigs
-                | Kind::ProceduralPlanetAudio
-                | Kind::ResourceNetworkGlobals
-                | Kind::CargoLoadingGlobals
-                | Kind::ShopCommodityGlobals
-                | Kind::StarmapTypes
-                | Kind::StarmapPresets
-                | Kind::StarmapAmenities => assert_tag_path(by_path),
-                _ if LootDefinitionKind::of(kind).is_some_and(LootDefinitionKind::is_type_wide) => {
-                    assert_tag_path(by_path);
-                }
-                _ => assert_eq!(by_path, by_record, "{kind} by path at {path}"),
-            }
+            assert_eq!(
+                Kind::by_path(&path),
+                Some(expected_path_kind(kind)),
+                "{kind} by path at {path}"
+            );
         }
+    }
+}
+
+fn expected_path_kind(kind: Kind) -> Kind {
+    match kind {
+        Kind::LegacyLootTables => Kind::LootTables,
+        Kind::LegacyLootArchetypes => Kind::LootArchetypes,
+        Kind::MissionBrokerEntries | Kind::MissionScenarios => Kind::ContractTemplates,
+        Kind::ResourceTypes => Kind::ResourceGroups,
+        Kind::BlueprintCategoryLists
+        | Kind::ExplosionDefinitions
+        | Kind::AmmoDefinitions
+        | Kind::Factions
+        | Kind::FactionIdentities
+        | Kind::ReputationPerks
+        | Kind::ReputationTriggerRecords
+        | Kind::ReputationRewardAmounts
+        | Kind::Infractions
+        | Kind::InfractionSets
+        | Kind::Jurisdictions
+        | Kind::SecurityNetworkManifests
+        | Kind::MissionModuleDeclarations
+        | Kind::MissionItems
+        | Kind::ContractScopes
+        | Kind::LocationClasses
+        | Kind::LocationFunctions
+        | Kind::LocationSizes
+        | Kind::LocationResourceSlots
+        | Kind::LocationEntityDeclarations
+        | Kind::LocationClassRegistries
+        | Kind::LocationFunctionRegistries
+        | Kind::LocationSizeRegistries
+        | Kind::NpcArchetypes
+        | Kind::NpcClassPools
+        | Kind::AutoSpawns
+        | Kind::AutoSpawnSets
+        | Kind::EncounterIndices
+        | Kind::LoadoutAssortments
+        | Kind::InventoryContainers
+        | Kind::MedicalItemTierConfigs
+        | Kind::ProceduralPlanetAudio
+        | Kind::ResourceNetworkGlobals
+        | Kind::CargoLoadingGlobals
+        | Kind::ShopCommodityGlobals
+        | Kind::StarmapTypes
+        | Kind::StarmapPresets
+        | Kind::StarmapAmenities => Kind::Tags,
+        _ if LootDefinitionKind::of(kind).is_some_and(LootDefinitionKind::is_type_wide) => {
+            Kind::Tags
+        }
+        _ => kind,
     }
 }
 
@@ -182,12 +187,4 @@ fn a_contract_template_is_no_leftover_for_the_word_template_but_for_the_other_to
     ));
     assert!(template(&format!("{folder}x"), "ContractTemplate.Debug"));
     assert!(is_leftover(&format!("{folder}handyman_template"), "x"));
-}
-
-fn assert_tag_path(kind: Option<Kind>) {
-    assert_eq!(
-        kind,
-        Some(Kind::Tags),
-        "type disambiguates an unrestricted path"
-    );
 }
