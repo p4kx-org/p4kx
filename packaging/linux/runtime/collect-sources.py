@@ -32,6 +32,11 @@ def download(url, destination, expected=None):
             try:
                 with urllib.request.urlopen(url, timeout=120) as response, partial.open("wb") as output:
                     shutil.copyfileobj(response, output)
+                    if isinstance(response, http.client.HTTPResponse) and response.length:
+                        received = output.tell()
+                        raise urllib.error.ContentTooShortError(
+                            f"received {received} of {received + response.length} bytes", None
+                        )
                 break
             except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.IncompleteRead) as error:
                 permanent_http_error = (

@@ -659,6 +659,18 @@ original recipe.
 [AMD64 producer](https://github.com/p4kx-org/p4kx/actions/runs/46870500137/job/143423531267) ·
 [Linux package execution](https://github.com/p4kx-org/p4kx/actions/runs/46870500137/job/143444125022)
 
+Release rehearsal `46921408393` built package version `0.4.2` at merge
+`cd7962f3d693735e2ef30e316eb238f603dbb5f4`. On native AMD64 and ARM64
+runners with Ubuntu 24.04.5 and glibc 2.39, the tar.gz, AppImage, deb
+and Flatpak each passed CLI list, extract and convert, MCP tool discovery
+and read, and GUI frame checks. The deb and Flatpak lifecycle receipts
+also confirm candidate launch, profile preservation and removal.
+
+| Native CPU | Package execution job | Runtime receipt archive |
+| --- | --- | --- |
+| AMD64 | `143625079284` | `15631354807` |
+| ARM64 | `143625079235` | `15633070175` |
+
 The tagged v0.5.0 candidate requires its own hosted Linux package evidence on both CPUs.
 
 For a branch-only native Linux validation, dispatch the existing `release.yml` workflow with

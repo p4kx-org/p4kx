@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 import tarfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 specification = importlib.util.spec_from_file_location("collect_sources", Path(__file__).with_name("collect-sources.py"))
 collect_sources = importlib.util.module_from_spec(specification)
@@ -93,6 +93,41 @@ class SourceInventoryTests(unittest.TestCase):
         self.assertIn(str(destination), caught.exception.__notes__[0])
         self.assertIn("attempt 4/4", caught.exception.__notes__[0])
         self.assertEqual(list(destination.parent.iterdir()), [])
+
+    def test_early_eof_in_a_declared_http_body_retries_the_transfer(self):
+        """A socket closing before Content-Length is satisfied retries even without a digest."""
+        payload = b"complete synthetic archive"
+        length = len(payload)
+        destination = self.directory / "source.tar"
+        previous = b"accepted source"
+        destination.write_bytes(previous)
+
+        def response(body):
+            socket = Mock()
+            wire = f"HTTP/1.1 200 OK\r\nContent-Length: {length}\r\n\r\n".encode("ascii") + body
+            socket.makefile.return_value = io.BytesIO(wire)
+            transfer = http.client.HTTPResponse(socket)
+            transfer.begin()
+            return transfer
+
+        replies = iter([response(payload[:4]), response(payload)])
+
+        def open_source(url, timeout):
+            self.assertEqual(destination.read_bytes(), previous)
+            return next(replies)
+
+        with (
+            patch.object(collect_sources.urllib.request, "urlopen", side_effect=open_source) as request,
+            patch.object(collect_sources.time, "sleep") as sleep,
+            self.assertLogs(collect_sources.__name__, level="WARNING") as diagnostics,
+        ):
+            actual = collect_sources.download("https://example.invalid/source", destination)
+        self.assertIn(f"received 4 of {length} bytes", diagnostics.output[0])
+        self.assertEqual(request.call_count, 2)
+        sleep.assert_called_once_with(1)
+        self.assertEqual(actual, hashlib.sha256(payload).hexdigest())
+        self.assertEqual(destination.read_bytes(), payload)
+        self.assertEqual(list(self.directory.iterdir()), [destination])
 
     def test_interrupted_body_retries_and_publishes_only_verified_bytes(self):
         """A short body cannot replace the usable destination during a retry."""
