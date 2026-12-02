@@ -4,10 +4,13 @@
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ContractSnapshot,
 };
-use p4kx_extraction::{Language, ProvenanceMode};
+use p4kx_extraction::Language;
+use serde_json::Value;
 
-use super::TestResult;
+use super::{TestResult, full_catalog, markers};
 use crate::commodity_v3_fixture::{self, DcbOrigin};
+use crate::health_origin_assertions as proof;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 #[path = "catalog_contract_query_probe_fixture.rs"]
 mod fixture;
@@ -16,18 +19,17 @@ mod fixture;
 fn contract_sdk_dependency_probes_publish_only_complete_owner_transactions() -> TestResult {
     let (_folder, archive) =
         commodity_v3_fixture::open_bytes(fixture::database(), DcbOrigin::Plain)?;
-    for mode in [ProvenanceMode::MarkersOnly, ProvenanceMode::Full] {
-        CatalogQuerySession::open(
-            &archive,
-            CatalogLanguageSelection::Selected(&[Language::English]),
-            None,
-        )?
-        .with_provenance_mode(mode)
-        .with_contracts(CatalogRecordSelection::RecordIndex(0), None, |snapshot| {
-            verify_text_origins(&snapshot, mode);
-            verify(&snapshot)
-        })??;
-    }
+    let catalog = full_catalog(&archive)?;
+    CatalogQuerySession::open(
+        &archive,
+        CatalogLanguageSelection::Selected(&[Language::English]),
+        None,
+    )?
+    .with_contracts(CatalogRecordSelection::RecordIndex(0), None, |snapshot| {
+        assert_marker_inventory(&snapshot.source_inventory);
+        verify_text_origins(&snapshot, &catalog)?;
+        verify(&snapshot)
+    })??;
     Ok(())
 }
 
@@ -135,20 +137,35 @@ fn verify_texts(snapshot: &ContractSnapshot<'_>) -> TestResult {
     Ok(())
 }
 
-fn verify_text_origins(snapshot: &ContractSnapshot<'_>, mode: ProvenanceMode) {
-    for text in &snapshot.game_texts {
-        let refs = text.key().origin().source_uses_refs();
+fn verify_text_origins(snapshot: &ContractSnapshot<'_>, catalog: &Value) -> TestResult {
+    let texts = proof::rows(catalog, "/texts/gameTexts")?;
+    for actual in &snapshot.game_texts {
+        let value = serde_json::to_value(actual)?;
+        let id = proof::at(&value, "/id/value")?;
+        let expected = texts
+            .iter()
+            .find(|text| text.pointer("/id/value") == Some(id))
+            .ok_or("the independently published text")?;
+        for field in ["/id", "/key", "/translations/value/en"] {
+            assert_eq!(
+                proof::at(&value, field)?,
+                &markers(proof::at(expected, field)?)?,
+                "the committed key and requested English markers match the Full producer"
+            );
+        }
+        let references = proof::uses(catalog, proof::at(expected, "/key")?)?;
         assert_eq!(
-            refs.is_empty(),
-            mode == ProvenanceMode::MarkersOnly,
-            "published text has reference evidence only in Full mode"
+            proof::at(expected, "/key/state")?.as_str(),
+            Some("present"),
+            "the Full published key is a resolved original occurrence"
         );
         assert!(
-            refs.iter().all(|reference| snapshot
-                .source_inventory
-                .iter_uses()
-                .any(|source| source.id() == reference)),
-            "the published text key has no dangling evidence reference after commit"
+            !references.is_empty(),
+            "the Full published key retains original inputs"
         );
+        for used in references {
+            proof::source(catalog, used)?;
+        }
     }
+    Ok(())
 }

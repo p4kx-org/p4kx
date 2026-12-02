@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_export::catalog_queries::{CatalogRecordSelection, ContractSnapshot};
-use p4kx_export::{CatalogPublicationMode, build_catalog};
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ContractSnapshot,
+};
 use p4kx_extraction::{DataForge, StructValue, Value as Raw};
 use serde_json::{Value, json};
 
-use super::TestResult;
+use super::{TestResult, full_catalog, markers};
 use crate::commodity_v3_fixture::{self, DcbOrigin, guid};
 use crate::health_origin_assertions as proof;
-use crate::sdk_full_proof as full_proof;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 #[path = "catalog_contract_query_place_fixture.rs"]
 mod fixture;
@@ -40,13 +41,7 @@ fn contract_projections_follow_the_physically_resolved_locality() -> TestResult 
             "the stored Reference resolves to the first physical owner"
         );
         let (_folder, archive) = commodity_v3_fixture::open_bytes(bytes, DcbOrigin::Plain)?;
-        let options = p4kx_export::CatalogOptions {
-            publication_mode: CatalogPublicationMode::DiagnosticPartial,
-            ..commodity_v3_fixture::options()
-        };
-        let catalog: Value = serde_json::from_slice(
-            build_catalog(&archive, options.with_full_provenance())?.json(),
-        )?;
+        let catalog = full_catalog(&archive)?;
         let [contract] = proof::rows(&catalog, "/projections/contracts/rows")? else {
             return Err("one original contract".into());
         };
@@ -69,10 +64,8 @@ fn contract_projections_follow_the_physically_resolved_locality() -> TestResult 
             actual, expected,
             "the other physical Locality cannot supply a pickup place"
         );
-        full_proof::open(&archive, full_proof::NO_LANGUAGES, None)?.with_contracts(
-            CatalogRecordSelection::RecordIndex(0),
-            None,
-            |snapshot| {
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?
+            .with_contracts(CatalogRecordSelection::RecordIndex(0), None, |snapshot| {
                 verify_snapshot(&snapshot, contract, has_place)?;
                 let exact = [original, 3];
                 let expected: &[u32] = if has_place { &exact } else { &[] };
@@ -82,8 +75,7 @@ fn contract_projections_follow_the_physically_resolved_locality() -> TestResult 
                     "the selected Locality and its location are the only admitted dependencies"
                 );
                 Ok::<(), Box<dyn std::error::Error>>(())
-            },
-        )??;
+            })??;
     }
     Ok(())
 }
@@ -124,12 +116,7 @@ fn first_member<'read, 'source>(
 fn verify(case: fixture::Case, has_place: bool) -> TestResult {
     let (_folder, archive) =
         commodity_v3_fixture::open_bytes(fixture::database(case), DcbOrigin::Plain)?;
-    let options = p4kx_export::CatalogOptions {
-        publication_mode: CatalogPublicationMode::DiagnosticPartial,
-        ..commodity_v3_fixture::options()
-    };
-    let built = build_catalog(&archive, options.with_full_provenance())?;
-    let canonical: Value = serde_json::from_slice(built.json())?;
+    let canonical = full_catalog(&archive)?;
     let [expected] = proof::rows(&canonical, "/projections/contracts/rows")? else {
         return Err("one canonical contract row".into());
     };
@@ -142,11 +129,10 @@ fn verify(case: fixture::Case, has_place: bool) -> TestResult {
         CatalogRecordSelection::All,
         CatalogRecordSelection::Guid(guid(fixture::OWNER).parse()?),
     ] {
-        full_proof::open(&archive, full_proof::NO_LANGUAGES, None)?.with_contracts(
-            selection,
-            None,
-            |snapshot| verify_snapshot(&snapshot, expected, has_place),
-        )??;
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?
+            .with_contracts(selection, None, |snapshot| {
+                verify_snapshot(&snapshot, expected, has_place)
+            })??;
     }
     Ok(())
 }
@@ -156,17 +142,18 @@ fn verify_snapshot(
     expected: &Value,
     has_place: bool,
 ) -> TestResult {
+    assert_marker_inventory(&snapshot.source_inventory);
     let [row] = snapshot.rows.as_slice() else {
         return Err("one selected canonical contract".into());
     };
     assert_eq!(
         serde_json::to_value(&row.base.pickup_places)?,
-        expected["pickupPlaces"],
+        markers(proof::at(expected, "/pickupPlaces")?)?,
         "pickup places use the complete producer's path, type and leftover admission"
     );
     assert_eq!(
         serde_json::to_value(&row.base.offered_at)?,
-        expected["offeredAt"],
+        markers(proof::at(expected, "/offeredAt")?)?,
         "authored location identity survives without adopting an excluded source's name"
     );
     assert!(

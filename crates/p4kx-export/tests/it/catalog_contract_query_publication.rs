@@ -2,18 +2,24 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordSelection, ContractKey, ContractSnapshot,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ContractKey,
+    ContractSnapshot, ContractSummaries,
 };
 use p4kx_extraction::{Archive, DataForgeEntry, Language};
 use p4kx_testkit::{ArchiveBuilder, GlobalIniBuilder, TestEntry};
+use serde_json::Value;
 
 #[path = "catalog_contract_publication_checks.rs"]
 mod checks;
 #[path = "catalog_contract_publication_fixture.rs"]
 mod fixture;
+#[path = "catalog_contract_publication_origins.rs"]
+mod origins;
 
 use crate::catalog_contracts::TestResult;
-use crate::sdk_full_proof as full_proof;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
+
+use super::full_catalog;
 
 #[test]
 fn retained_outside_aliases_publish_all_property_and_npc_texts() -> TestResult {
@@ -43,7 +49,8 @@ fn retained_outside_aliases_publish_all_property_and_npc_texts() -> TestResult {
     let [outside, selected] = positions.as_slice() else {
         return Err("two physical Generator aliases".into());
     };
-    let session = full_proof::from_entry(
+    let catalog = full_catalog(&archive)?;
+    let session = CatalogQuerySession::from_entry(
         &archive,
         &entry,
         CatalogLanguageSelection::Selected(&[Language::English]),
@@ -53,33 +60,44 @@ fn retained_outside_aliases_publish_all_property_and_npc_texts() -> TestResult {
     parsed.with_contracts(
         CatalogRecordSelection::RecordIndex(*selected),
         None,
-        |snapshot| verify(&snapshot, *outside, *selected),
+        |snapshot| verify(&snapshot, &catalog, *outside, *selected),
     )??;
     let key = ContractKey::new(
         crate::commodity_v3_fixture::guid(fixture::SELECTED_CONTRACT).parse()?,
         None,
     );
-    parsed.with_contract(key, None, |snapshot| verify(&snapshot, *outside, *selected))??;
-    parsed.with_contract_summary(key, None, |summary| {
-        assert_eq!(
-            summary.rows.len(),
-            1,
-            "omitting property publication preserves the selected contract"
-        );
-        assert_eq!(
-            summary.coverage.dependencies.related_generators,
-            [*outside],
-            "the outside alias remains part of the canonical compact query"
-        );
-        assert!(
-            summary.game_texts.is_empty(),
-            "the exclusive property and NPC localizations were not published in the summary"
-        );
-    })?;
+    parsed.with_contract(key, None, |snapshot| {
+        verify(&snapshot, &catalog, *outside, *selected)
+    })??;
+    parsed.with_contract_summary(key, None, |summary| verify_summary(&summary, *outside))?;
     Ok(())
 }
 
-fn verify(snapshot: &ContractSnapshot<'_>, outside: u32, selected: u32) -> TestResult {
+fn verify_summary(summary: &ContractSummaries<'_>, outside: u32) {
+    assert_marker_inventory(&summary.source_inventory);
+    assert_eq!(
+        summary.rows.len(),
+        1,
+        "the compact projection preserves the selected contract"
+    );
+    assert_eq!(
+        summary.coverage.dependencies.related_generators,
+        [outside],
+        "the outside alias remains part of the canonical compact query"
+    );
+    assert!(
+        summary.game_texts.is_empty(),
+        "the summary excludes texts exclusive to property and NPC tables"
+    );
+}
+
+fn verify(
+    snapshot: &ContractSnapshot<'_>,
+    catalog: &Value,
+    outside: u32,
+    selected: u32,
+) -> TestResult {
+    assert_marker_inventory(&snapshot.source_inventory);
     let [row] = snapshot.rows.as_slice() else {
         return Err("the selected alias's distinct logical contract".into());
     };
@@ -124,5 +142,6 @@ fn verify(snapshot: &ContractSnapshot<'_>, outside: u32, selected: u32) -> TestR
             "every selected property-set link resolves in this snapshot"
         );
     }
-    checks::verify(snapshot, outside, selected)
+    checks::verify(snapshot)?;
+    origins::verify(snapshot, catalog, outside, selected)
 }

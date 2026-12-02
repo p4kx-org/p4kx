@@ -11,11 +11,12 @@ use p4kx_export::catalog_queries::{
 use p4kx_extraction::{Archive, CancelToken, DataForgeEntry, Guid};
 use serde_json::{Map, Value, json};
 
-use super::TestResult;
+use super::{TestResult, full_catalog};
 use crate::catalog_contracts_facts::SUB;
 use crate::contracts_fixture;
 use crate::facts_fixture;
-use crate::sdk_full_proof as full_proof;
+use crate::health_origin_assertions as proof;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 use crate::spawns_fixture;
 
 #[test]
@@ -25,6 +26,7 @@ fn contract_summaries_match_selected_canonical_rows_and_location_queries() -> Te
         contracts_fixture::write_archive(folder.path())?,
         Some(p4kx_testkit::test_key()),
     )?;
+    verify_text_origins(&full_catalog(&archive)?)?;
     let session =
         CatalogQuerySession::open(&archive, CatalogLanguageSelection::AllAvailable, None)?;
     let parsed = session.parsed(None)?;
@@ -48,11 +50,6 @@ fn contract_summaries_match_selected_canonical_rows_and_location_queries() -> Te
         matches!(cancelled, Err(p4kx_export::CatalogError::Cancelled)),
         "summaries use the session's cancellation boundary"
     );
-    session
-        .with_provenance_mode(full_proof::MODE)
-        .with_contract_summaries(CatalogRecordSelection::All, None, |summary| {
-            verify_text_origins(&summary)
-        })??;
     Ok(())
 }
 
@@ -69,6 +66,7 @@ fn one_shot_contract_summary_queries_match_parsed_view() -> TestResult {
     let parsed = session.parsed(None)?;
     let selection = CatalogRecordSelection::All;
     let (all, key) = parsed.with_contract_summaries(selection, None, |summary| {
+        assert_marker_inventory(&summary.source_inventory);
         let first = summary.rows.first().ok_or("a canonical summary")?;
         let parent = first.guid.value().ok_or("summary parent GUID")?.get();
         let sub = first.sub_contract_guid.value().map(|guid| guid.get());
@@ -102,6 +100,7 @@ fn one_shot_contract_summary_queries_match_parsed_view() -> TestResult {
 }
 
 fn summary_rows(summary: ContractSummaries<'_>) -> serde_json::Result<Value> {
+    assert_marker_inventory(&summary.source_inventory);
     serde_json::to_value(summary.rows)
 }
 
@@ -245,6 +244,7 @@ const PROJECTED_BASE_FIELDS: &[&str] = &[
 ];
 
 fn full_rows(snapshot: &ContractSnapshot<'_>) -> Result<Value, Box<dyn Error>> {
+    assert_marker_inventory(&snapshot.source_inventory);
     let rows = snapshot
         .rows
         .iter()
@@ -275,6 +275,7 @@ fn full_rows(snapshot: &ContractSnapshot<'_>) -> Result<Value, Box<dyn Error>> {
 }
 
 fn verify_summary(summary: &ContractSummaries<'_>, expected: &Value) -> TestResult {
+    assert_marker_inventory(&summary.source_inventory);
     assert_eq!(
         &serde_json::to_value((&summary.rows, &summary.location_queries))?,
         expected,
@@ -296,32 +297,24 @@ fn verify_summary(summary: &ContractSummaries<'_>, expected: &Value) -> TestResu
     Ok(())
 }
 
-fn verify_text_origins(summary: &ContractSummaries<'_>) -> TestResult {
-    let title = summary
-        .rows
-        .iter()
-        .flat_map(|row| row.title.translations.values())
-        .find(|translation| translation.value().is_some())
-        .ok_or("an actual localized title")?;
-    let description = summary
-        .rows
-        .iter()
-        .flat_map(|row| row.description.translations.values())
-        .find(|translation| translation.value().is_some())
-        .ok_or("an actual localized description")?;
-    for (name, translation) in [("title", title), ("description", description)] {
-        let refs = translation.origin().source_uses_refs();
+fn verify_text_origins(catalog: &Value) -> TestResult {
+    let rows = proof::rows(catalog, "/projections/missionTitles/rows")?;
+    for name in ["title", "description"] {
+        let path = format!("/{name}/translations");
+        let translation = rows
+            .iter()
+            .filter_map(|row| row.pointer(&path).and_then(Value::as_object))
+            .flat_map(Map::values)
+            .find(|translation| translation.get("value").is_some_and(Value::is_string))
+            .ok_or_else(|| format!("an actual localized {name}"))?;
+        let references = proof::uses(catalog, translation)?;
         assert!(
-            !refs.is_empty(),
-            "Full summaries keep the localized {name}'s source proof"
+            !references.is_empty(),
+            "the Full localized {name} cites original inputs"
         );
-        assert!(
-            refs.iter().all(|reference| summary
-                .source_inventory
-                .iter_uses()
-                .any(|source| source.id() == reference)),
-            "every localized {name} evidence reference is bound in its own inventory"
-        );
+        for used in references {
+            proof::source(catalog, used)?;
+        }
     }
     Ok(())
 }

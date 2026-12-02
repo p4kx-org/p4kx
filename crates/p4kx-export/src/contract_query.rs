@@ -33,6 +33,9 @@ mod key_plan;
 mod plan;
 #[path = "contract_query_read.rs"]
 mod read;
+#[cfg(test)]
+#[path = "contract_query_reverse_evidence_tests.rs"]
+mod reverse_evidence_tests;
 #[path = "contract_query_rows.rs"]
 mod rows;
 #[path = "contract_summary_query.rs"]

@@ -7,16 +7,14 @@ use p4kx_export::catalog_queries::{
     CanonicalText, ClueDetails, ContractSnapshot, GameTextRef, Investigation, MissionPropertyText,
     NpcSpawnName, PropertyValue,
 };
-use p4kx_extraction::{FieldOrigin, SourceLocation, SourcedValue};
+use p4kx_extraction::{FieldOrigin, SourcedValue};
 
 use super::fixture;
 use crate::catalog_contracts::TestResult;
 
-pub(super) fn verify(snapshot: &ContractSnapshot<'_>, outside: u32, selected: u32) -> TestResult {
+pub(super) fn verify(snapshot: &ContractSnapshot<'_>) -> TestResult {
     let mut check = TextCheck {
         snapshot,
-        outside,
-        selected,
         keys: BTreeSet::new(),
     };
     check.property_sets()?;
@@ -46,8 +44,6 @@ pub(super) fn verify(snapshot: &ContractSnapshot<'_>, outside: u32, selected: u3
 
 struct TextCheck<'snapshot, 'source> {
     snapshot: &'snapshot ContractSnapshot<'source>,
-    outside: u32,
-    selected: u32,
     keys: BTreeSet<&'source str>,
 }
 
@@ -198,7 +194,7 @@ impl<'source> TextCheck<'_, 'source> {
     }
 
     fn cell(&mut self, cell: &SourcedValue<GameTextRef>, outside_owner: bool) -> TestResult {
-        self.origin(cell.origin());
+        Self::origin(cell.origin());
         if outside_owner {
             assert!(
                 cell.value().is_some(),
@@ -217,16 +213,6 @@ impl<'source> TextCheck<'_, 'source> {
             cell.origin().source_set_complete(),
             "the original key occurrence is complete"
         );
-        if outside_owner {
-            assert!(
-                self.cites_owner(cell.origin(), self.outside),
-                "the retained canonical payload cites the earlier outside-root owner"
-            );
-            assert!(
-                !self.cites_owner(cell.origin(), self.selected),
-                "the later selected alias does not replace the canonical text occurrence"
-            );
-        }
         let snapshot = self.snapshot;
         let text = snapshot
             .game_texts
@@ -238,7 +224,7 @@ impl<'source> TextCheck<'_, 'source> {
 
     fn definition(&mut self, text: &CanonicalText<'source, GameTextRef>) -> TestResult {
         for origin in [text.id().origin(), text.key().origin()] {
-            self.origin(origin);
+            Self::origin(origin);
             assert_eq!(
                 origin.contains_encrypted_source(),
                 Some(false),
@@ -254,14 +240,14 @@ impl<'source> TextCheck<'_, 'source> {
             .find(|(candidate, _)| *candidate == unprefixed)
             .map(|(_, value)| *value)
             .ok_or("an authored fixture key")?;
-        self.forms(text, expected)?;
+        Self::forms(text, expected)?;
         self.keys.insert(unprefixed);
         Ok(())
     }
 
-    fn forms(&self, text: &CanonicalText<'source, GameTextRef>, expected: &str) -> TestResult {
+    fn forms(text: &CanonicalText<'source, GameTextRef>, expected: &str) -> TestResult {
         let translations = text.translations();
-        self.origin(translations.origin());
+        Self::origin(translations.origin());
         assert_eq!(
             translations.origin().contains_encrypted_source(),
             Some(true),
@@ -286,38 +272,15 @@ impl<'source> TextCheck<'_, 'source> {
                 form.origin().source_set_complete(),
                 "the translated datum's inputs are known"
             );
-            self.origin(form.origin());
+            Self::origin(form.origin());
         }
         Ok(())
     }
 
-    fn cites_owner(&self, origin: &FieldOrigin, owner: u32) -> bool {
-        origin.source_uses_refs().iter().any(|reference| {
-            self.snapshot.source_inventory.iter_uses().any(|used| {
-                used.id() == reference
-                    && match used.location() {
-                        SourceLocation::Subresource {
-                            namespace, indices, ..
-                        } => {
-                            namespace == "dataforgeValue"
-                                && indices.first() == Some(&u64::from(owner))
-                        }
-                        SourceLocation::DataForge { record_index, .. } => *record_index == owner,
-                        _ => false,
-                    }
-            })
-        })
-    }
-
-    fn origin(&self, origin: &FieldOrigin) {
-        for reference in origin.source_uses_refs() {
-            assert!(
-                self.snapshot
-                    .source_inventory
-                    .iter_uses()
-                    .any(|used| used.id() == reference),
-                "every contributing source use resolves within the selective snapshot"
-            );
-        }
+    fn origin(origin: &FieldOrigin) {
+        assert!(
+            origin.source_uses_refs().is_empty(),
+            "the public text fields carry markers and no original use references"
+        );
     }
 }
