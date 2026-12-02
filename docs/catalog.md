@@ -393,9 +393,9 @@ creates no map key. The [TextForms contract](catalog-text-forms.md) defines exac
 accounting and consumer paths. Game-text protection remains independent of source encryption;
 consumers cannot infer per-value proof from the global `source.archiveKey` or unread-entry counts.
 
-This coverage is implemented for ResourceTypes, Commodities and Manufacturers, their canonical
-text rows and Commodity presentation. Other families and
-structured/raw tool outputs still require their own migration under
+This coverage includes ResourceTypes, Commodities and Manufacturers, their canonical text rows
+and Commodity presentation. The linked family contracts describe further implemented per-value
+coverage. Remaining families and structured/raw tool outputs continue their migration under
 [#1125](https://github.com/p4kx-org/p4kx/issues/1125); the presence of `provenance` is not proof that
 all current output fields have origin metadata.
 
