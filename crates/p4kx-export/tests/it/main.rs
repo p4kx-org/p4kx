@@ -99,6 +99,7 @@ mod catalog_tags_v3;
 mod catalog_text_exchange;
 mod catalog_text_exchange_support;
 mod catalog_texts;
+mod catalog_item_visit;
 mod catalog_variants;
 mod category_lists_v3_contract;
 mod category_lists_v3_failures;

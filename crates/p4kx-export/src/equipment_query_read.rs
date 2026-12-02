@@ -188,7 +188,7 @@ impl<'query> Query<'query> {
         observer: Option<Arc<dyn CanonicalReadObserver>>,
         item_filter: Option<&Filter>,
     ) -> Result<OwnerGroups<'query>, CatalogError> {
-        if matches!(family, Family::Definitions)
+        if matches!(family, Family::Definitions | Family::Items)
             && matches!(self.selection, CatalogRecordSelection::All)
             && observer.is_none()
             && item_filter.is_none()

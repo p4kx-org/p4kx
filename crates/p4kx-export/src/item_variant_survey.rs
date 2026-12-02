@@ -21,6 +21,7 @@ use crate::record_fields;
 use crate::record_header_field::RecordHeaderInput;
 use crate::variant_decision::VariantDecision;
 use crate::variant_evidence::VariantEvidence;
+use crate::variant_use_sets::VariantSourceUseSets;
 use crate::variants::{VariantBases, VariantMember, VariantRank};
 use crate::{CatalogError, ExportAccountingError, Kind, Playability, VariantCounts};
 
@@ -37,9 +38,48 @@ mod health;
 pub(crate) use self::health::project_for_catalog;
 
 /// The physical rows requested by the caller and the component keys needed for them.
-struct Selection<'source> {
+#[derive(Default)]
+pub(crate) struct Selection<'source> {
     owners: HashSet<u32>,
     components: HashSet<ItemComponentKey<'source>>,
+}
+
+impl<'source> Selection<'source> {
+    pub(crate) fn include(&mut self, index: u32, key: Option<ItemComponentKey<'source>>) {
+        self.owners.insert(index);
+        self.components.extend(key);
+    }
+
+    pub(crate) fn prepare(
+        self,
+        input: &OriginalCatalogInput<'source, 'source>,
+        cancel: Option<&CancelToken>,
+    ) -> Result<PreparedVariants, CatalogError> {
+        read(input, self, cancel).map(PreparedVariants)
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.owners.is_empty()
+    }
+}
+
+pub(crate) struct PreparedVariants(HashMap<u32, VariantRead>);
+
+impl PreparedVariants {
+    pub(crate) fn sets(&self) -> Result<VariantSourceUseSets, CatalogError> {
+        VariantSourceUseSets::from_decisions(self.0.values().map(|variant| &variant.decision))
+    }
+
+    pub(crate) fn apply(&mut self, item: &mut Item<'_>) -> Result<(), CatalogError> {
+        let read = self
+            .0
+            .remove(&index(item)?)
+            .ok_or(ExportAccountingError::MissingFieldInspection)?;
+        item.variant_of = read
+            .decision
+            .with_failed_source_uses(read.failed_source_uses);
+        Ok(())
+    }
 }
 
 /// Applies unfiltered variant decisions to the physical Items emitted by the Catalog.
@@ -48,27 +88,18 @@ pub(crate) fn project<'source>(
     items: &mut [Item<'source>],
     cancel: Option<&CancelToken>,
 ) -> Result<VariantCounts, CatalogError> {
-    let mut selection = Selection {
-        owners: HashSet::new(),
-        components: HashSet::new(),
-    };
+    let mut selection = Selection::default();
     for item in items.iter() {
         checkpoint(cancel)?;
-        selection.owners.insert(index(item)?);
-        if let Some(key) = item.variant_components {
-            selection.components.insert(key);
-        }
+        selection.include(index(item)?, item.variant_components);
     }
-    let mut variants = read(input, selection, cancel)?;
+    let mut variants = selection.prepare(input, cancel)?;
     let mut groups = HashSet::new();
     let mut count = 0;
     for item in items {
         checkpoint(cancel)?;
-        let index = index(item)?;
-        let decision = variants
-            .remove(&index)
-            .ok_or(ExportAccountingError::MissingFieldInspection)?;
-        if let Some(target) = decision.decision.value() {
+        variants.apply(item)?;
+        if let Some(target) = item.variant_of.value() {
             let base = target
                 .target_record_index()
                 .value()
@@ -77,9 +108,6 @@ pub(crate) fn project<'source>(
             groups.insert(base);
             count += 1;
         }
-        item.variant_of = decision
-            .decision
-            .with_failed_source_uses(decision.failed_source_uses);
     }
     Ok(VariantCounts {
         groups: groups.len(),
@@ -145,17 +173,26 @@ fn read<'source>(
         requested_types,
     };
     let mut trees = TreeBuilder::new();
-    let scan_all = !state.selection.components.is_empty();
+    if state.selection.components.is_empty() {
+        let mut owners: Vec<_> = state.selection.owners.iter().copied().collect();
+        owners.sort_unstable();
+        for index in owners {
+            checkpoint(cancel)?;
+            let record = input
+                .forge()
+                .record(index)
+                .ok_or(ExportAccountingError::MissingPhysicalReferenceTarget { index })?;
+            state.observe(input, &record, &mut trees, cancel)?;
+        }
+        return state.finish(input, None);
+    }
     let mut inspected_headers = 0;
     for record in input.forge().records() {
         checkpoint(cancel)?;
-        if !scan_all && !state.selection.owners.contains(&record.index()) {
-            continue;
-        }
         state.observe(input, &record, &mut trees, cancel)?;
         inspected_headers += 1;
     }
-    state.finish(input, scan_all.then_some(inspected_headers))
+    state.finish(input, Some(inspected_headers))
 }
 
 impl<'source> Cohort<'source> {

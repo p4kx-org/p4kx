@@ -164,7 +164,7 @@ pub(crate) struct ReducedItems<'source> {
     pub(crate) coverage: CatalogRecordCoverage,
 }
 
-struct Items;
+pub(super) struct Items;
 
 impl Projector for Items {
     type Row<'source> = Item<'source>;
