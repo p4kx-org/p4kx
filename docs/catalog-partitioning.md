@@ -386,6 +386,40 @@ host reserves during each run. These figures cover the native SDK harness
 process. Integrated VerseKit timing, total application memory and slot-file
 parity require the independent consumer run.
 
+### Current LIVE and PTU consumer refresh
+
+The native Windows AMD64 Release harness from
+`c632c7013cb4226cdafb4ad70ac508d1c4a228c3` exercised MarkersOnly SDK
+refresh with one worker on installed LIVE `13220821` and PTU `13329268`.
+The standalone and same-Build refresh generations agreed on all nine route
+counts, route digests and cache digests. The changed-Build run also verified
+the warm cache, cancellation and retention of the last good cache on input
+failure. The harness read the installed sources and generated no Catalog.
+
+| Workload | Process wall time (s) | Peak private bytes | Peak working-set bytes |
+| --- | ---: | ---: | ---: |
+| LIVE cold | 169.067 | 1,788,084,224 | 1,773,993,984 |
+| PTU cold | 147.258 | 1,831,936,000 | 1,817,354,240 |
+| LIVE to PTU with warm read and rollback | 304.120 | 1,840,140,288 | 1,825,038,336 |
+
+The standalone cold generations took 167.851 s on LIVE and 146.192 s on
+PTU. Resolved Loadouts accounted for 97.204 s and 86.515 s. Within the
+transition, the LIVE generation took 146.763 s and the changed PTU
+generation took 155.236 s. The warm read rounded to 0 ms at the harness
+resolution. The process wrote 1,697 B, 1,695 B and 3,451 B respectively.
+
+The highest measured private commit leaves an estimated 15,339,728,896 B
+for the system and other workloads on a 16 GiB host. The measurement covers
+the harness process lifetime. The external observer and the integrated
+VerseKit application require their own measurements. These results establish
+equality across the standalone and transition SDK paths. They do not compare
+the nine datasets against independently produced Catalog rows.
+
+The verifier SHA-256 is
+`19182f6b36ec84feda543d6cef859bf1fce1ab35b153bc7b8b4f23bbd6641961`.
+The combined measurement receipt SHA-256 is
+`695ff2129607ab3bbf257956499386f527896a159314c72eb8db1c0bba405d46`.
+
 ## Proposed domains
 
 | Domain | Canonical data | Example cross-domain links |
