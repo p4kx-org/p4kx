@@ -1,41 +1,44 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use std::time::UNIX_EPOCH;
 
-use p4kx_export::catalog_queries::CatalogRecordSelection;
+use p4kx_export::CatalogOptions;
 use p4kx_export::catalog_queries::equipment::{
     ProjectileAmmoOwner, ProjectileAmmoRole, ProjectileAmmoSnapshot,
 };
-use p4kx_export::{CatalogOptions, build_catalog};
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
+};
 use p4kx_extraction::{Archive, DataForgeEntry, Filter};
 use p4kx_testkit::{ArchiveBuilder, TestEntry, test_key};
-use serde_json::Value;
 
 use super::super::{COUNTERMEASURE_EMITTERS, Route, TestResult};
 
 use super::projectile_ammo_fixture as fixture;
+use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 
 const WEAPON_PATH: &str = "*/fixture_projectile_own_route";
 
 pub(super) fn read() -> TestResult<Route> {
     let (_directory, archive) = open(fixture::Case::Countermeasure)?;
     let filter = Filter::parse(WEAPON_PATH)?;
-    let catalog = build_catalog(
-        &archive,
-        CatalogOptions {
-            filter: Some(&filter),
-            ..CatalogOptions::new(UNIX_EPOCH)
-        }
-        .with_full_provenance(),
-    )?;
-    let document: Value = serde_json::from_slice(catalog.json())?;
-    let table = document
+    let options = CatalogOptions {
+        filter: Some(&filter),
+        ..CatalogOptions::new(UNIX_EPOCH)
+    };
+    let catalog = FixtureCatalogs::build(&archive, &DataForgeEntry::read(&archive)?, options)?;
+
+    let table = catalog
+        .markers
         .pointer(COUNTERMEASURE_EMITTERS)
         .ok_or("the canonical emitter table")?;
     let route = with_weapon(&archive, &filter, |index, owner| {
         verify_roles(index, owner)?;
+        for position in 0..owner.countermeasure_emitters.len() {
+            catalog
+                .assert_row_sources(&format!("{COUNTERMEASURE_EMITTERS}/rows/{position}/route"))?;
+        }
         assert_eq!(
             table.get("rows"),
             Some(&serde_json::to_value(&owner.countermeasure_emitters)?),
@@ -134,24 +137,30 @@ fn with_weapon<T>(
     let expected = weapon.index();
     let mut inspect = Some(inspect);
     let mut output = None;
-    let summary = full_proof::from_entry(archive, &entry, full_proof::NO_LANGUAGES, None)?
-        .visit_projectile_ammo(
-            CatalogRecordSelection::All,
-            None,
-            |index, snapshot| -> TestResult {
-                if snapshot.rows().is_empty() {
-                    return Ok(());
-                }
-                if index != expected {
-                    return Err("only the original fixture Item has a projectile owner row".into());
-                }
-                let inspect = inspect
-                    .take()
-                    .ok_or("the fixture Item is visited only once")?;
-                output = Some(inspect_snapshot(snapshot, index, inspect)?);
-                Ok(())
-            },
-        )?;
+    let summary = CatalogQuerySession::from_entry(
+        archive,
+        &entry,
+        CatalogLanguageSelection::Selected(&[]),
+        None,
+    )?
+    .visit_projectile_ammo(
+        CatalogRecordSelection::All,
+        None,
+        |index, snapshot| -> TestResult {
+            assert_marker_inventory(snapshot.source_inventory());
+            if snapshot.rows().is_empty() {
+                return Ok(());
+            }
+            if index != expected {
+                return Err("only the original fixture Item has a projectile owner row".into());
+            }
+            let inspect = inspect
+                .take()
+                .ok_or("the fixture Item is visited only once")?;
+            output = Some(inspect_snapshot(snapshot, index, inspect)?);
+            Ok(())
+        },
+    )?;
     assert_eq!(
         summary.row_count(),
         1,
