@@ -115,6 +115,21 @@ This placement yields the same red-mask colour under either selector hypothesis.
 The private indexed readback receipt SHA-256 was
 `2a8f1bc1e3e9d4179bc0f2a3cb86b9bbe201f7a509dac03f98bd0929839d13f1`.
 
+A targeted model read on PTU `13320575` followed the chevron model nominated
+by IncludedObjects rows 3169 and 3356. Both placement rows select the same
+model and the `Lorville_Skyl_Root` palette. The standalone model resolves
+`rayari_brand_a.mtl` as its default material library. Its only LOD0 draw uses
+slot 4 for 39 triangles. The selected `Illum` material declares neither
+a stencil override nor texture slot 7.
+
+An offline read of the same SOC's retained entity XML joined 58 Geometry
+resources to their owning entities. The 18 selected material paths belong
+to screen entities. The material for the chevron placements therefore
+remains unverified. These checks cover the model default and the retained
+entity resource paths. They supply no discriminating stencil draw for
+the two placement rows. The private model receipt SHA-256 was
+`f9e20c657a786e95bd2d652f35f48a9f05cbd1e0253a0f745badaf8ab13fa0d3`.
+
 ## Decision
 
 A stencil decal drawn by its stencil map with a `StencilTintOverride` that rounds to 2 paints its
