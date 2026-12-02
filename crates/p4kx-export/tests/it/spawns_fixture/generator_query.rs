@@ -4,12 +4,12 @@
 use std::error::Error;
 use std::time::UNIX_EPOCH;
 
+use p4kx_export::CatalogOptions;
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
     ContractGeneratorDefinition, ContractSnapshot, SourcePayload, SourceValueRef,
 };
-use p4kx_export::{CatalogOptions, build_catalog_from};
-use p4kx_extraction::{Archive, DataForgeEntry, InputScope, ProvenanceMode, SourceLocation};
+use p4kx_extraction::{Archive, DataForgeEntry, InputScope, SourceLocation};
 use p4kx_testkit::{
     ArchiveBuilder, DataForgeBuilder, TestEntry, TestInstance, TestRecord, TestValue,
 };
@@ -20,6 +20,8 @@ use super::{
     CONTRACT, GENERATOR, array, location, npc, overrides, property, ships, structures, tag_records,
     text,
 };
+
+use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 
 type TestResult<T = ()> = Result<T, Box<dyn Error>>;
 
@@ -91,34 +93,26 @@ pub(crate) fn with_catalog_parity<T>(
         .write_to(&path)?;
     let archive = Archive::open_with_key(path, Some(p4kx_testkit::test_key()))?;
     let input = DataForgeEntry::read(&archive)?;
-    let catalog: Value = serde_json::from_slice(
-        build_catalog_from(
-            &archive,
-            &input,
-            CatalogOptions::new(UNIX_EPOCH).with_full_provenance(),
-        )?
-        .json(),
-    )?;
+    let catalogs = FixtureCatalogs::build(&archive, &input, CatalogOptions::new(UNIX_EPOCH))?;
     CatalogQuerySession::from_entry(
         &archive,
         &input,
         CatalogLanguageSelection::Selected(&[]),
         None,
     )?
-    .with_provenance_mode(ProvenanceMode::Full)
     .with_contracts(
         CatalogRecordSelection::RecordIndex(record_index),
         None,
         |snapshot| {
-            owner_evidence(&catalog, &snapshot, record_index)?;
-            check_expected_rows(&catalog, &snapshot)?;
-            inspect(&catalog, snapshot)
+            owner_evidence(&catalogs, &snapshot, record_index)?;
+            check_expected_rows(&catalogs.markers, &snapshot)?;
+            inspect(&catalogs.markers, snapshot)
         },
     )?
 }
 
 fn owner_evidence(
-    catalog: &Value,
+    catalogs: &FixtureCatalogs,
     snapshot: &ContractSnapshot<'_>,
     record_index: u32,
 ) -> TestResult {
@@ -138,23 +132,27 @@ fn owner_evidence(
     );
     assert_eq!(
         Some(&wire_value(owner.source())?),
-        catalog.pointer("/definitions/contractGenerators/rows/0/source"),
+        catalogs
+            .markers
+            .pointer("/definitions/contractGenerators/rows/0/source"),
         "the raw Generator arena, authored order and per-field origins match the producer"
     );
+    assert_marker_inventory(&snapshot.source_inventory);
+    catalogs.assert_row_sources("/definitions/contractGenerators/rows/0/source")?;
+    catalogs.assert_payload("/definitions/contractGenerators/rows/0/source/values/0/value")?;
     for (kind, field) in [
         ("SpawnDescription_Ship", "weight"),
         ("SpawnDescription_Entity", "amount"),
         ("MissionPropertyValue_Locations", "maxLocationsToFind"),
         ("SpawnDescription_NPCOption", "weight"),
     ] {
-        verify_operand(catalog, snapshot, owner, record_index, kind, field)?;
+        verify_operand(catalogs, owner, record_index, kind, field)?;
     }
     Ok(())
 }
 
 fn verify_operand(
-    catalog: &Value,
-    snapshot: &ContractSnapshot<'_>,
+    catalogs: &FixtureCatalogs,
     owner: &ContractGeneratorDefinition<'_>,
     record_index: u32,
     kind: &str,
@@ -179,25 +177,18 @@ fn verify_operand(
         origin.source_set_complete(),
         "the exact original {kind}.{field} has complete field evidence"
     );
-    let used = snapshot.source_inventory.iter_uses()
-        .find(|used| {
-            origin.source_uses_refs().contains(used.id())
-                && used.scope() == InputScope::Payload
-                && matches!(used.location(), SourceLocation::Subresource { namespace, indices, field }
-                    if namespace == "dataforgeValue"
-                        && indices.as_slice() == [u64::from(record_index), reference.value_index()]
-                        && field == "$value")
-        })
-        .ok_or("original DataForge operand use")?;
-    let expected = serde_json::to_value(used)?;
-    let catalog_uses = catalog
-        .pointer("/provenance/uses")
-        .and_then(Value::as_array)
-        .ok_or("normal producer retained source uses")?;
     assert!(
-        catalog_uses.contains(&expected),
-        "the producer retains the same physical operand use"
+        origin.source_uses_refs().is_empty(),
+        "public numeric operand has no source IDs"
     );
+    let index = reference.value_index();
+    let path = format!("/definitions/contractGenerators/rows/0/source/values/{index}/value");
+    let uses = catalogs.contributors(&path)?;
+    assert!(uses.iter().any(|used| {
+        used.scope() == InputScope::Payload
+            && matches!(used.location(), SourceLocation::Subresource { namespace, indices, field }
+                if namespace == "dataforgeValue" && indices.as_slice() == [u64::from(record_index), index] && field == "$value")
+    }), "the Full producer resolves the exact record and value occurrence for {kind}.{field}");
     Ok(())
 }
 

@@ -4,22 +4,22 @@
 use std::error::Error;
 use std::time::UNIX_EPOCH;
 
+use p4kx_export::CatalogOptions;
 use p4kx_export::catalog_queries::contract_template_context::ContractTemplateContextSnapshot;
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
-    ProvenanceMode,
 };
-use p4kx_export::{CatalogOptions, build_catalog};
-use p4kx_extraction::{Archive, Filter};
+use p4kx_extraction::{Archive, DataForgeEntry, Filter};
 use p4kx_testkit::{ArchiveBuilder, DataForgeBuilder, TestEntry, TestRecord};
 use serde_json::Value;
 
 use super::generator_query::{ENTITIES, LOCATIONS, NPCS, SHIPS};
-use super::pool_query_checks::{check_game_text, registered_pool_rows};
+use super::pool_query_checks::{check_npc_name, registered_pool_rows};
 use super::{
     ELSEWHERE_TEMPLATE, TEMPLATE, array, english, location, npc, ships, structures, tag_records,
     template_parts,
 };
+use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 
 type TestResult<T = ()> = Result<T, Box<dyn Error>>;
 
@@ -31,18 +31,28 @@ fn template_context_retains_only_selected_canonical_spawn_pools() -> TestResult 
         selected,
     } = fixture()?;
     let session =
-        CatalogQuerySession::open(&archive, CatalogLanguageSelection::AllAvailable, None)?
-            .with_provenance_mode(ProvenanceMode::Full);
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::AllAvailable, None)?;
     let parsed = session.parsed(None)?;
     let all = catalog(&archive, None)?;
     let filter = Filter::new("scoped_anchor");
     let scoped = catalog(&archive, Some(&filter))?;
-    assert_eq!(all["exportHealth"]["publicationMode"], "normal");
-    assert_eq!(scoped["exportHealth"]["publicationMode"], "normal");
+    assert_eq!(
+        all.markers
+            .pointer("/exportHealth/publicationMode")
+            .and_then(Value::as_str),
+        Some("normal")
+    );
+    assert_eq!(
+        scoped
+            .markers
+            .pointer("/exportHealth/publicationMode")
+            .and_then(Value::as_str),
+        Some("normal")
+    );
 
     parsed.with_contract_template_context(CatalogRecordSelection::All, None, |snapshot| {
         assert_eq!(snapshot.coverage.skipped_leftovers, 1);
-        check_pools(&snapshot, &all, None)
+        check_pools(&snapshot, &all.markers, None)
     })??;
     parsed.with_contract_template_context(
         CatalogRecordSelection::RecordIndex(selected),
@@ -52,8 +62,13 @@ fn template_context_retains_only_selected_canonical_spawn_pools() -> TestResult 
                 return Err("one selected Template".into());
             };
             assert_eq!(owner.template().record_index(), selected);
-            check_pools(&snapshot, &scoped, Some(selected))?;
-            check_npc_name(&snapshot, &scoped)
+            check_pools(&snapshot, &scoped.markers, Some(selected))?;
+            check_npc_name(
+                &scoped,
+                &snapshot.npc_spawns,
+                &snapshot.game_texts,
+                selected,
+            )
         },
     )??;
     parsed.with_contract_template_context(
@@ -100,11 +115,11 @@ fn fixture() -> TestResult<Fixture> {
     })
 }
 
-fn catalog(archive: &Archive, filter: Option<&Filter>) -> TestResult<Value> {
+fn catalog(archive: &Archive, filter: Option<&Filter>) -> TestResult<FixtureCatalogs> {
     let mut options = CatalogOptions::new(UNIX_EPOCH);
     options.filter = filter;
-    let built = build_catalog(archive, options.with_full_provenance())?;
-    Ok(serde_json::from_slice(built.json())?)
+    let input = DataForgeEntry::read(archive)?;
+    FixtureCatalogs::build(archive, &input, options)
 }
 
 fn check_pools(
@@ -112,6 +127,7 @@ fn check_pools(
     expected: &Value,
     owner: Option<u32>,
 ) -> TestResult {
+    assert_marker_inventory(&snapshot.source_inventory);
     let count = if owner.is_some() { 1 } else { 2 };
     assert!(matches!(
         snapshot.availability,
@@ -171,35 +187,8 @@ fn producer_rows<'catalog>(
     registered_pool_rows(catalog, std::slice::from_ref(projection), path, kind)
 }
 
-fn check_npc_name(snapshot: &ContractTemplateContextSnapshot<'_>, catalog: &Value) -> TestResult {
-    let name = snapshot.npc_spawns[0].groups[0].options[0]
-        .embedded_name
-        .as_ref()
-        .ok_or("authored NPC name")?;
-    let reference = name.given_name.value().ok_or("protected name reference")?;
-    let result_text = snapshot
-        .game_texts
-        .iter()
-        .find(|text| text.id().value() == Some(reference))
-        .ok_or("NPC pool name resolves in the same result")?;
-    check_game_text(catalog, result_text)?;
-    let origin = name.given_name.origin();
-    assert_eq!(origin.contains_encrypted_source(), Some(true));
-    let uses = origin.source_uses_refs();
-    assert!(
-        !uses.is_empty(),
-        "the name retains its authored field origin"
-    );
-    assert!(uses.iter().all(|reference| {
-        snapshot
-            .source_inventory
-            .iter_uses()
-            .any(|source| source.id() == reference)
-    }));
-    Ok(())
-}
-
 fn check_empty(snapshot: &ContractTemplateContextSnapshot<'_>) {
+    assert_marker_inventory(&snapshot.source_inventory);
     assert!(matches!(
         snapshot.availability,
         DatasetAvailability::Available

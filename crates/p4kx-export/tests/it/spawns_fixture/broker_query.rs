@@ -7,21 +7,22 @@ use std::time::UNIX_EPOCH;
 use p4kx_export::catalog_queries::mission_broker_context::MissionBrokerContextSnapshot;
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordFailure, CatalogRecordSelection,
-    DatasetAvailability, ParsedCatalogQueries, ProvenanceMode,
+    DatasetAvailability, ParsedCatalogQueries,
 };
 use p4kx_export::{CatalogError, CatalogOptions, CatalogPublicationMode, build_catalog};
-use p4kx_extraction::{Archive, Filter, SourceLocation, SourceValueState};
+use p4kx_extraction::{Archive, DataForgeEntry, Filter, SourceValueState};
 use p4kx_testkit::{
     ArchiveBuilder, DataForgeBuilder, TestEntry, TestInstance, TestRecord, TestValue,
 };
 use serde_json::Value;
 
 use super::generator_query::{ENTITIES, LOCATIONS, NPCS, SHIPS};
-use super::pool_query_checks::{check_game_text, registered_pool_rows};
+use super::pool_query_checks::{check_npc_name, registered_pool_rows};
 use super::{
     REPUTATION_REWARD, array, broker, english, location, npc, reference, ships, structures,
     tag_records, template_parts, template_values,
 };
+use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -52,8 +53,7 @@ fn check(fault: Fault) -> TestResult {
     } = fixture(fault)?;
     let producer = producer(&archive, fault)?;
     let session =
-        CatalogQuerySession::open(&archive, CatalogLanguageSelection::AllAvailable, None)?
-            .with_provenance_mode(ProvenanceMode::Full);
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::AllAvailable, None)?;
     let parsed = session.parsed(None)?;
     parsed.with_mission_broker_context(CatalogRecordSelection::All, None, |snapshot| {
         assert!(matches!(
@@ -66,7 +66,7 @@ fn check(fault: Fault) -> TestResult {
             "both physical owners remain visible"
         );
         assert_eq!(snapshot.coverage.skipped_leftovers, 1);
-        compare_pools(&snapshot, &producer)?;
+        compare_pools(&snapshot, &producer.markers)?;
         match fault {
             Fault::None => check_accepted(&snapshot, &producer, earlier_guid),
             Fault::Reward => check_unreadable_reward(&snapshot, &producer, earlier_guid),
@@ -96,16 +96,20 @@ fn check_later_owner(
     let filter = Filter::new("later_guid");
     let mut options = CatalogOptions::new(UNIX_EPOCH);
     options.filter = Some(&filter);
-    let built = build_catalog(archive, options.with_full_provenance())?;
-    let producer: Value = serde_json::from_slice(built.json())?;
+    let producer = FixtureCatalogs::build(archive, &DataForgeEntry::read(archive)?, options)?;
     parsed.with_mission_broker_context(
         CatalogRecordSelection::RecordIndex(later_guid),
         None,
         |snapshot| {
             assert_eq!(snapshot.rows.len(), 1, "scoped physical Broker");
             assert_eq!(snapshot.owners.len(), 1, "no unselected original Broker");
-            compare_pools(&snapshot, &producer)?;
-            check_name(&snapshot, &producer, later_guid)
+            compare_pools(&snapshot, &producer.markers)?;
+            check_npc_name(
+                &producer,
+                &snapshot.npc_spawns,
+                &snapshot.game_texts,
+                later_guid,
+            )
         },
     )?
 }
@@ -154,7 +158,7 @@ fn fixture(fault: Fault) -> Result<Fixture, Box<dyn Error>> {
 
 fn check_accepted(
     snapshot: &MissionBrokerContextSnapshot<'_>,
-    producer: &Value,
+    producer: &FixtureCatalogs,
     winner: u32,
 ) -> TestResult {
     assert_eq!(snapshot.rows.len(), 2);
@@ -166,12 +170,12 @@ fn check_accepted(
         snapshot.reward_failures,
         [] as [CatalogRecordFailure<'_>; 0]
     );
-    check_name(snapshot, producer, winner)
+    check_npc_name(producer, &snapshot.npc_spawns, &snapshot.game_texts, winner)
 }
 
 fn check_unreadable_reward(
     snapshot: &MissionBrokerContextSnapshot<'_>,
-    producer: &Value,
+    producer: &FixtureCatalogs,
     winner: u32,
 ) -> TestResult {
     assert_eq!(
@@ -199,12 +203,12 @@ fn check_unreadable_reward(
         reward.amount().ok_or("retained reward amount")?.state(),
         SourceValueState::Unreadable
     );
-    check_name(snapshot, producer, winner)
+    check_npc_name(producer, &snapshot.npc_spawns, &snapshot.game_texts, winner)
 }
 
 fn check_failed_declaration(
     snapshot: &MissionBrokerContextSnapshot<'_>,
-    producer: &Value,
+    producer: &FixtureCatalogs,
     rejected: u32,
     winner: u32,
 ) -> TestResult {
@@ -221,10 +225,11 @@ fn check_failed_declaration(
         snapshot.reward_failures,
         [] as [CatalogRecordFailure<'_>; 0]
     );
-    check_name(snapshot, producer, winner)
+    check_npc_name(producer, &snapshot.npc_spawns, &snapshot.game_texts, winner)
 }
 
 fn check_rejected_selection(snapshot: &MissionBrokerContextSnapshot<'_>) {
+    assert_marker_inventory(&snapshot.source_inventory);
     assert!(matches!(
         snapshot.availability,
         DatasetAvailability::Available
@@ -242,23 +247,25 @@ fn check_rejected_selection(snapshot: &MissionBrokerContextSnapshot<'_>) {
     assert!(snapshot.location_queries.is_empty());
 }
 
-fn producer(archive: &Archive, fault: Fault) -> Result<Value, Box<dyn Error>> {
+fn producer(archive: &Archive, fault: Fault) -> Result<FixtureCatalogs, Box<dyn Error>> {
     let mut options = CatalogOptions::new(UNIX_EPOCH);
-    let normal = build_catalog(archive, options.with_full_provenance());
-    let built = if matches!(fault, Fault::None) {
-        normal.map_err(|error| error.to_string())?
-    } else {
-        assert!(
-            matches!(normal, Err(CatalogError::IncompleteExport(_))),
-            "an original required input prevents Normal publication"
-        );
+    if !matches!(fault, Fault::None) {
+        for normal in [
+            build_catalog(archive, &options),
+            build_catalog(archive, options.with_full_provenance()),
+        ] {
+            assert!(
+                matches!(normal, Err(CatalogError::IncompleteExport(_))),
+                "missing required input prevents publication in either Normal profile"
+            );
+        }
         options.publication_mode = CatalogPublicationMode::DiagnosticPartial;
-        build_catalog(archive, options.with_full_provenance())?
-    };
-    Ok(serde_json::from_slice(built.json())?)
+    }
+    FixtureCatalogs::build(archive, &DataForgeEntry::read(archive)?, options)
 }
 
 fn compare_pools(snapshot: &MissionBrokerContextSnapshot<'_>, producer: &Value) -> TestResult {
+    assert_marker_inventory(&snapshot.source_inventory);
     let contexts = producer
         .pointer("/configurations/missionBrokerEntries/rows")
         .and_then(Value::as_array)
@@ -291,54 +298,6 @@ fn compare_pools(snapshot: &MissionBrokerContextSnapshot<'_>, producer: &Value) 
             "producer rows at {path}"
         );
     }
-    Ok(())
-}
-
-fn check_name(
-    snapshot: &MissionBrokerContextSnapshot<'_>,
-    producer: &Value,
-    winner: u32,
-) -> TestResult {
-    let name = snapshot.npc_spawns[0].groups[0].options[0]
-        .embedded_name
-        .as_ref()
-        .ok_or("retained NPC name")?;
-    let reference = name
-        .given_name
-        .value()
-        .ok_or("protected NPC name reference")?;
-    let row = snapshot
-        .game_texts
-        .iter()
-        .find(|row| row.id().value() == Some(reference))
-        .ok_or("NPC name in the same result")?;
-    check_game_text(producer, row)?;
-    let origin = name.given_name.origin();
-    assert_eq!(origin.contains_encrypted_source(), Some(true));
-    let mut own_name_uses = 0;
-    for reference in origin.source_uses_refs() {
-        let used = snapshot
-            .source_inventory
-            .iter_uses()
-            .find(|used| used.id() == reference)
-            .ok_or("contributing name evidence in this result")?;
-        if let SourceLocation::Subresource {
-            namespace, indices, ..
-        } = used.location()
-            && namespace == "dataforgeValue"
-        {
-            assert_eq!(
-                indices.first(),
-                Some(&u64::from(winner)),
-                "the emitted name uses the first accepted canonical Broker"
-            );
-            own_name_uses += 1;
-        }
-    }
-    assert!(
-        own_name_uses > 0,
-        "the name has original Broker field evidence"
-    );
     Ok(())
 }
 

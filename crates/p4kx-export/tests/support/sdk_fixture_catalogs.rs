@@ -7,16 +7,16 @@ use p4kx_export::{CatalogOptions, CatalogSummary, build_catalog_from};
 use p4kx_extraction::{Archive, DataForgeEntry, InputScope, SourceInventory, SourceUseDescription};
 use serde_json::Value;
 
-use super::TestResult;
+type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
-pub(super) struct FixtureCatalogs {
-    pub(super) markers: Value,
+pub(crate) struct FixtureCatalogs {
+    pub(crate) markers: Value,
     full: Value,
     summary: CatalogSummary,
 }
 
 impl FixtureCatalogs {
-    pub(super) fn build(
+    pub(crate) fn build(
         archive: &Archive,
         entry: &DataForgeEntry,
         options: CatalogOptions<'_>,
@@ -32,7 +32,7 @@ impl FixtureCatalogs {
         })
     }
 
-    pub(super) fn assert_payload(&self, path: &str) -> TestResult {
+    pub(crate) fn assert_payload(&self, path: &str) -> TestResult {
         assert!(
             self.contributors(path)?
                 .iter()
@@ -42,11 +42,11 @@ impl FixtureCatalogs {
         Ok(())
     }
 
-    pub(super) fn contributors(&self, path: &str) -> TestResult<Vec<&SourceUseDescription>> {
+    pub(crate) fn contributors(&self, path: &str) -> TestResult<Vec<&SourceUseDescription>> {
         self.observed_uses(path, true)
     }
 
-    pub(super) fn observed_uses(
+    pub(crate) fn observed_uses(
         &self,
         path: &str,
         complete: bool,
@@ -69,7 +69,7 @@ impl FixtureCatalogs {
             .collect()
     }
 
-    pub(super) fn assert_row_sources(&self, path: &str) -> TestResult {
+    pub(crate) fn assert_row_sources(&self, path: &str) -> TestResult {
         let row = self.full.pointer(path).ok_or("original physical row")?;
         let mut ids = BTreeSet::new();
         collect_refs(row, &mut ids)?;
@@ -134,12 +134,12 @@ impl FixtureCatalogs {
     }
 }
 
-pub(super) fn assert_marker_inventory(inventory: &SourceInventory) {
+pub(crate) fn assert_marker_inventory(inventory: &SourceInventory) {
     assert_eq!(inventory.source_count(), 0, "marker sources");
     assert_eq!(inventory.use_count(), 0, "marker uses");
 }
 
-pub(super) fn marker_payload(bytes: &[u8]) -> TestResult<Value> {
+pub(crate) fn marker_payload(bytes: &[u8]) -> TestResult<Value> {
     let mut envelope: Value = serde_json::from_slice(bytes)?;
     if envelope.get("format").and_then(Value::as_str) != Some("p4kx-catalog-markers") {
         return Err("expected the public marker profile".into());

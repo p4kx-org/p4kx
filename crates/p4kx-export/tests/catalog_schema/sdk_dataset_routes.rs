@@ -64,8 +64,7 @@ mod facility_placements;
 mod faction_definitions;
 #[path = "sdk_faction_trigger_configuration_route.rs"]
 mod faction_trigger_configuration;
-#[path = "sdk_fixture_catalogs.rs"]
-mod fixture_catalogs;
+use crate::sdk_fixture_catalogs as fixture_catalogs;
 #[path = "sdk_dataset_fixtures.rs"]
 mod fixtures;
 #[path = "sdk_flight_configuration_routes.rs"]
