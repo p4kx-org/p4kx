@@ -2,71 +2,79 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use std::error::Error;
+use std::time::UNIX_EPOCH;
 
-use p4kx_extraction::{DataForgeEntry, ProvenanceMode, SourceUses, SourceValue};
+use p4kx_extraction::{Archive, DataForgeEntry, ProvenanceMode, SourceUses, SourceValue};
 use serde_json::Value;
 
 use super::tests::open_fixture;
 use super::{CatalogLanguageSelection, CatalogQuerySession};
 use crate::catalog_queries::CatalogRecordSelection;
 use crate::contract_loadout::LoadoutPort;
+use crate::{CatalogOptions, CatalogPublicationMode, build_catalog_from};
 
 #[test]
-fn one_decoded_input_supports_markers_by_default_and_full_proof_on_request()
+fn one_decoded_input_supports_sdk_markers_and_exact_full_catalog_proof()
 -> Result<(), Box<dyn Error>> {
     let folder = tempfile::tempdir()?;
-    let archive = open_fixture(folder.path())?;
+    let fixture = open_fixture(folder.path())?;
+    let archive = Archive::open_with_key(fixture.path(), Some(p4kx_testkit::test_key()))?;
     let entry = DataForgeEntry::read(&archive)?;
     let languages = CatalogLanguageSelection::Selected(&[]);
     let markers = CatalogQuerySession::from_entry(&archive, &entry, languages, None)?;
-    let full = CatalogQuerySession::from_entry(&archive, &entry, languages, None)?
-        .with_provenance_mode(ProvenanceMode::Full);
+    let mut options = CatalogOptions::new(UNIX_EPOCH);
+    options.publication_mode = CatalogPublicationMode::DiagnosticPartial;
+    let full = build_catalog_from(&archive, &entry, options.with_full_provenance())?;
+    let (json, summary) = full.into_parts();
+    let mut original: Value = serde_json::from_slice(&json)?;
     let selection = CatalogRecordSelection::RecordIndex(0);
     let marker_row = markers
         .parsed(None)?
         .read_blueprint_categories(selection, None)?;
-    let full_row = full.read_blueprint_categories(selection, None)?;
-
     assert_eq!(
         markers.provenance_mode(),
         ProvenanceMode::MarkersOnly,
         "SDK default mode"
     );
-    assert_eq!(marker_row.build, full_row.build, "exact Build identity");
     assert_eq!(
-        marker_row.coverage, full_row.coverage,
-        "identical record coverage"
+        marker_row.build.as_ref(),
+        archive.build(),
+        "exact Build identity"
     );
-    let marker = marker_row.rows.first().ok_or("marker row")?;
-    let original = full_row.rows.first().ok_or("full row")?;
+    let no_unreadable_records: [u32; 0] = [];
     assert_eq!(
-        marker.source.guid.value(),
-        original.source.guid.value(),
-        "same GUID"
+        marker_row.coverage.unreadable_headers,
+        no_unreadable_records
     );
-    let marker_source = serde_json::to_value(&marker.source)?;
-    let original_source = serde_json::to_value(&original.source)?;
-    let marker = marker_source.get("guid").ok_or("marker GUID cell")?;
-    let original = original_source.get("guid").ok_or("full GUID cell")?;
+    assert_eq!(marker_row.coverage.unreadable_bodies, no_unreadable_records);
+    assert_eq!(marker_row.source_inventory.source_count(), 0);
+    assert_eq!(marker_row.source_inventory.use_count(), 0);
+    let source = original
+        .pointer_mut("/definitions/blueprintCategories/rows")
+        .ok_or("canonical category table")?;
+    let [marker] = marker_row.rows.as_slice() else {
+        return Err("one selected physical category".into());
+    };
     assert_eq!(
-        marker["containsEncryptedSource"],
-        Value::Bool(false),
+        marker.source.guid.origin().contains_encrypted_source(),
+        Some(false),
         "plain original data"
     );
-    assert_eq!(
-        marker["containsEncryptedSource"], original["containsEncryptedSource"],
-        "identical encryption marker"
-    );
+    let original_refs = source
+        .pointer("/0/guid/sourceUsesRefs")
+        .and_then(Value::as_array)
+        .ok_or("Full Catalog GUID references")?;
     assert!(
-        marker.get("sourceUsesRefs").is_none(),
-        "marker row omits exact references"
+        !original_refs.is_empty()
+            && original_refs.iter().all(|id| summary
+                .source_inventory()
+                .iter_uses()
+                .any(|used| id.as_str() == Some(used.id().as_str()))),
+        "the full row's references resolve in the producer inventory"
     );
-    assert!(
-        original["sourceUsesRefs"]
-            .as_array()
-            .is_some_and(|uses| !uses.is_empty()),
-        "full row carries exact references"
-    );
+    crate::marker_projection::project_full_value(source)?;
+    let markers: Value = serde_json::from_slice(&serde_json::to_vec(&marker_row.rows)?)?;
+    assert_eq!(*source, markers, "complete category marker row");
     Ok(())
 }
 

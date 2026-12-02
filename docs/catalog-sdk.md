@@ -2894,6 +2894,12 @@ selector for an owner with a named DataForge root port. Set `P4KX_DATA_P4K` and
 cargo test --locked -p p4kx-export --lib -- catalog_query_session::installed_sdk_witness::loadout_source::installed_loadout_sdk_matches_one_original_port_name --ignored --exact
 ```
 
+The installed `AEGS_Hammerhead_GS` witness matched all 125 root ports, the physical owner,
+dependency coverage and encryption markers on LIVE `13220821` and PTU `13329268`.
+The SDK inventory was empty. The private Full verification retained 20,145 uses on LIVE and
+21,359 on PTU, with three sources in each run. The same unoptimized Windows x64 test executable
+completed the two comparisons in 15.22 s and 16.15 s respectively.
+
 ### Visit Loadout owners incrementally
 
 Use `equipment::visit_loadouts`, `equipment::visit_loadouts_from`, or a session or

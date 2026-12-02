@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_extraction::{
-    Archive, ArchiveWatch, DataForge, DataForgeOrigin, PhysicalSource, ProvenanceMode, Record,
+    Archive, ArchiveWatch, DataForge, DataForgeOrigin, PhysicalSource, Record,
     SourceEncryptionState, SourceInventory, SourceLocation, SourceUseRole, SourcedValue,
 };
 use p4kx_testkit::watchdog;
@@ -54,16 +54,18 @@ fn installed_loadout_sdk_matches_one_original_port_name() -> TestResult {
     let watch = ArchiveWatch::new(&archive);
     let session =
         CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)
-            .map_err(|_| "open installed Loadout SDK session")?
-            .with_provenance_mode(ProvenanceMode::Full);
+            .map_err(|_| "open installed Loadout SDK session")?;
     let parsed = session
         .parsed(None)
         .map_err(|_| "open parsed Loadout view")?;
     binding(&archive, &session, &parsed)?;
     let (record, kind) = select(&parsed.forge)?;
-    let snapshot = parsed
-        .read_loadouts(CatalogRecordSelection::RecordIndex(record.index()), None)
+    let selection = CatalogRecordSelection::RecordIndex(record.index());
+    let markers = parsed
+        .read_loadouts(selection, None)
         .map_err(|_| "installed Loadout SDK outer completion failed")?;
+    let snapshot = parsed.loadout_source_witness(selection)?;
+    compare_markers(&markers, &snapshot)?;
     let report = inspect(
         &archive,
         session.dataforge_origin(),
@@ -75,6 +77,26 @@ fn installed_loadout_sdk_matches_one_original_port_name() -> TestResult {
         .check()
         .map_err(|_| "Archive changed before private Loadout receipt publication")?;
     receipt::publish(&destination, &report)
+}
+
+fn compare_markers(markers: &LoadoutSnapshot, original: &LoadoutSnapshot) -> TestResult {
+    if markers.build != original.build
+        || std::mem::discriminant(&markers.availability)
+            != std::mem::discriminant(&original.availability)
+        || markers.coverage != original.coverage
+        || markers.dependencies.alignment != original.dependencies.alignment
+        || markers.dependencies.is_complete() != original.dependencies.is_complete()
+        || markers.source_inventory.source_count() != 0
+        || markers.source_inventory.use_count() != 0
+    {
+        return Err("the marker Loadout differs in scope or retains contributor references".into());
+    }
+    let mut expected = wire(&original.rows)?;
+    crate::marker_projection::project_full_value(&mut expected)?;
+    if wire(&markers.rows)? != expected {
+        return Err("the marker Loadout differs in sourced values, states or encryption".into());
+    }
+    Ok(())
 }
 
 fn inspect(

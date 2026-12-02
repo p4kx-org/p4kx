@@ -4,7 +4,7 @@
 use std::error::Error;
 use std::path::Path;
 
-use p4kx_extraction::{Archive, CancelToken, DataForgeEntry, Language, ProvenanceMode};
+use p4kx_extraction::{Archive, CancelToken, DataForgeEntry, Language};
 use p4kx_testkit::{
     ArchiveBuilder, DataForgeBuilder, TestEntry, TestRecord, TestStruct, TestType, TestValue,
     write_build_manifest,
@@ -29,8 +29,7 @@ fn localized_and_unlocalized_queries_reuse_one_archive_bound_session() -> TestRe
         &archive,
         CatalogLanguageSelection::Selected(&languages),
         None,
-    )?
-    .with_provenance_mode(ProvenanceMode::Full);
+    )?;
     let build = session.build().ok_or("known fixture Build")?;
     assert_eq!(
         build.change_number(),
@@ -51,20 +50,22 @@ fn localized_and_unlocalized_queries_reuse_one_archive_bound_session() -> TestRe
     let categories = session.read_blueprint_categories(selection, None)?;
     let lists = session.read_blueprint_category_lists(selection, None)?;
     assert_eq!(categories.rows.len(), 1, "the selected category exists");
+    let category = categories.rows.first().ok_or("the selected category")?;
     assert_eq!(
-        categories.source_inventory.source_count(),
-        1,
-        "only the DCB"
+        category.source.guid.origin().contains_encrypted_source(),
+        Some(false),
+        "the selected category came from the clear DataForge Entry"
     );
     assert!(
         lists.rows.is_empty(),
         "no category list came from the category domain"
     );
     verify_localized_queries(&session, selection)?;
+    assert_eq!(categories.source_inventory.use_count(), 0);
+    assert_eq!(categories.source_inventory.source_count(), 0);
     assert_eq!(
-        categories.source_inventory.source_count(),
-        1,
-        "later localized reads leave the earlier inventory self-contained"
+        category.source.guid.origin().contains_encrypted_source(),
+        Some(false)
     );
     Ok(())
 }
@@ -80,10 +81,19 @@ fn verify_localized_queries(
         1,
         "the original name is consulted"
     );
-    assert!(
-        gameplay.source_inventory.source_count() > 1,
-        "the result uses localization"
+    let name = gameplay
+        .public_names
+        .first()
+        .and_then(|name| name.translations.value())
+        .and_then(|translations| translations.get(Language::English.code()))
+        .ok_or("the selected English public name")?;
+    assert_eq!(name.source_text.value().map(AsRef::as_ref), Some("Example"));
+    assert_eq!(
+        name.source_text.origin().contains_encrypted_source(),
+        Some(false)
     );
+    assert_eq!(gameplay.source_inventory.source_count(), 0);
+    assert_eq!(gameplay.source_inventory.use_count(), 0);
     assert_eq!(gameplay.build.as_ref(), session.build(), "same Build");
     assert_eq!(
         gameplay.requested_languages,

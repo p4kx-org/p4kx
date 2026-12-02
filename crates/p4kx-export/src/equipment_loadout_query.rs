@@ -174,4 +174,24 @@ impl ParsedCatalogQueries<'_> {
             .run(selection)
         })
     }
+
+    #[cfg(test)]
+    pub(crate) fn loadout_source_witness(
+        &self,
+        selection: CatalogRecordSelection,
+    ) -> Result<LoadoutSnapshot, CatalogError> {
+        use p4kx_extraction::ProvenanceMode;
+
+        use crate::catalog_query_session::CatalogQuerySource;
+
+        self.project(None, |archive, source, forge| {
+            read::Query {
+                archive,
+                entry: CatalogQuerySource::new(source.entry(), ProvenanceMode::Full),
+                forge,
+                cancel: None,
+            }
+            .run(selection)
+        })
+    }
 }
