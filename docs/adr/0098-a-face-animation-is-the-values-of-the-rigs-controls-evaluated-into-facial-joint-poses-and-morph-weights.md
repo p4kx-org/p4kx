@@ -127,6 +127,22 @@ the planned source probe separated by 0.360 to 0.425 native pixels under
 the two retained camera fits. Unique selection would require registration
 uncertainty below half the separation and an independently bound CAF clock.
 
+Across all 1,213 Gilly source frames, frame 648 (21.6 s) gave the clearest
+separation of the four actions. For each of the six pairs, the comparison
+used the largest distance at eight nose, mouth and eyelid landmarks. The
+closest pair at frame 648 differed by 0.73–1.03 original video pixels across
+16 camera fits to two recorded frames. No frame exceeded 0.75 pixels in
+every fit. An independent Blender 5.2.5 skin evaluation at frame 648
+reproduced all 32 landmark positions within 0.55 micrometres.
+
+Seven original video frames around 572.9 s cover the time suggested by the
+voice onsets. At three possible centre frames, 12 comparisons against
+neighbours withheld one anatomical region at a time from the head fit.
+Their 90th-percentile residuals ranged from 0.10 to 2.21 original pixels.
+Three fell below half the smallest predicted separation. Two of those
+measured the same pair of frames in opposite directions. The in-game
+facial rig, animation clock and rotation convention remain unresolved.
+
 The same PTU capture shows Walton Foxwell in two other MFD windows. The
 populated animation database has 143 face fragments and two idle fragments.
 Each face fragment joined through the authored audio events and the installed

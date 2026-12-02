@@ -31,7 +31,8 @@ $relayPackage = Join-Path $relayCheck 'package'
 $relayRecord = Join-Path $relayRecords 'entities/test_relay.json'
 & $blender --background --factory-startup --offline-mode --disable-autoexec --threads 1 `
     --python-exit-code 1 --python-expr 'import sys; sys.dont_write_bytecode = True' `
-    --python blender_addon/tests/blender_static_relay_package.py -- $relayPackage $relayModel $relayRecord $relayArchive
+    --python blender_addon/tests/blender_static_relay_package.py -- $relayPackage $relayModel $relayRecord $relayArchive `
+    --renders (Join-Path $relayCheck 'renders')
 ```
 
 The verifier reads the authored port flag and composes the two original model helper
@@ -41,6 +42,13 @@ translation-only control runs through the same importer in an empty scene using
 an in-memory replacement rotation. The control keeps the same translation and
 must differ in orientation. The verifier hashes all input files before and after import
 and reports the Blender build.
+
+The optional `--renders` directory receives `full-helper.png` and
+`translation-only.png`. Both renders use the same orthographic camera, opaque
+emission material and transparent background. The verifier reads each PNG,
+measures the centre of its foreground pixels and checks it against the projected
+fixture centre under the corresponding source transform, within one pixel.
+It also checks that the two silhouettes fit inside the frame and differ.
 
 The native Blender 5.3.0 import emitted no warnings on Windows AMD64.
 The CLI reported one missing material library for the synthetic mesh.
@@ -73,6 +81,14 @@ matrix comparisons again agreed within 2.220446049250313e-16 per
 coefficient. The translation-only control preserved position and had a
 maximum coefficient error of 1.0. The recorded consumer output SHA-256 is
 `f23cd2fc4ad148909e53bfcb7b8e0777a874cd454e402a8934bcf550eaa40ffe`.
+
+The controlled 128 × 128 render on Blender 5.2.5 LTS used the same producer
+and importer tree. The full-helper silhouette covered 743 pixels and the
+translation-only control covered 740. The two masks had no common foreground
+pixels. Their centroid errors against the projected source centres were 0.151
+and 0.147 pixels respectively. Shifting the predicted centre by six metres
+along world X made the verifier fail with a 26.90-pixel error. Blender 5.3.0
+build `02f0899d78e3` produced identical alpha pixels for both renders.
 
 The witness covers static placement. The animation-time interpretation remains
 unresolved under [ADR-0321](adr/0321-a-ports-ang3-offset-is-degrees-with-x-before-z-and-a-loadout-entry-prefers-its-reference.md).

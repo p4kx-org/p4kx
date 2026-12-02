@@ -3,6 +3,7 @@
 
 """Verifies the native static relay import and a translation-only control."""
 
+import argparse
 import json
 import re
 import sys
@@ -12,16 +13,20 @@ from pathlib import Path
 
 import addon_utils
 import bpy
-from mathutils import Matrix
+from mathutils import Matrix, Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from p4kx_importer import package  # noqa: E402
 from p4kx_importer.importer import import_package  # noqa: E402
 from p4kx_importer.package import blender_name  # noqa: E402
 from p4kx_importer.validate_package import validate_package  # noqa: E402
+from relay_render import MINIMUM_COVERAGE, render_fuse  # noqa: E402
 
 TOLERANCE = 1e-5
+# The testkit cube is centred at (0, 0, 2) under its mesh node at (10, 0, 0).
+FUSE_LOCAL_CENTRE = Vector((10, 0, 2))
 SOURCE_AFFINES = {
     "socket frame": ((1, 0, 0, 7), (0, 0, -1, 11), (0, 1, 0, 13)),
     "slot": ((0, -1, 0, 2), (1, 0, 0, 3), (0, 0, 1, 4)),
@@ -116,7 +121,19 @@ def import_placement(loaded, root_node, fixture_node, compare, expected):
 
 
 def main():
-    location, source_file, record_file, archive = map(Path, sys.argv[sys.argv.index("--") + 1:])
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("package", type=Path)
+    parser.add_argument("model", type=Path)
+    parser.add_argument("record", type=Path)
+    parser.add_argument("archive", type=Path)
+    parser.add_argument("--renders", type=Path, help="directory for the two controlled PNG renders")
+    args = parser.parse_args(sys.argv[sys.argv.index("--") + 1:])
+    location, source_file, record_file, archive = args.package, args.model, args.record, args.archive
+    if args.renders:
+        args.renders = args.renders.resolve()
+        if args.renders.is_relative_to(location.resolve()):
+            parser.error("keep renders outside the sealed input package")
+        args.renders.mkdir(parents=True, exist_ok=True)
     require(bpy.app.version >= (5, 2, 0), "the witness requires Blender 5.2 or newer")
     before = package_hashes(location)
     input_paths = (source_file, record_file, archive)
@@ -135,6 +152,12 @@ def main():
     expected = source_affine(source_file)
     actual, local, result = import_placement(loaded, root_node, fixture_node, "ordinary import", expected)
 
+    if args.renders:
+        full_centre = expected @ FUSE_LOCAL_CENTRE
+        control_centre = expected.translation + FUSE_LOCAL_CENTRE
+        camera_target = (full_centre + control_centre) * 0.5
+        full_pixels, full_error = render_fuse(args.renders / "full-helper.png", camera_target, full_centre)
+
     replacement = replace(fixture_node, rotation=(0, 0, 0, 1))
     negative = replace(loaded, nodes=[root_node, replacement], warnings=[])
     negative_expected = Matrix.Translation(expected.translation)
@@ -144,9 +167,6 @@ def main():
     control_error = matrix_error(control, expected)
     require(control_error >= 0.99, "translation-only control did not distinguish the source rotation")
 
-    require(before == package_hashes(location), "the package changed during import")
-    require(source_hashes == {path.name: hash_file(path) for path in input_paths},
-            "a fixture source input changed during import")
     receipt = {
         "blender": bpy.app.version_string,
         "blenderBuild": bpy.app.build_hash.decode("ascii"),
@@ -160,6 +180,21 @@ def main():
         "translationOnlyMaxError": control_error,
         "translationOnlyPositionDifferenceMetres": distance,
     }
+    if args.renders:
+        control_pixels, control_error_px = render_fuse(
+            args.renders / "translation-only.png", camera_target, control_centre
+        )
+        different = len(full_pixels ^ control_pixels)
+        require(different >= MINIMUM_COVERAGE, "rendered control did not distinguish the source rotation")
+        receipt["renderForegroundPixels"] = {
+            "fullHelper": len(full_pixels),
+            "translationOnly": len(control_pixels),
+            "different": different,
+        }
+        receipt["renderCentreErrorPixels"] = {"fullHelper": full_error, "translationOnly": control_error_px}
+    require(before == package_hashes(location), "the package changed during import")
+    require(source_hashes == {path.name: hash_file(path) for path in input_paths},
+            "a fixture source input changed during import")
     print(json.dumps(receipt, sort_keys=True))
 
 
