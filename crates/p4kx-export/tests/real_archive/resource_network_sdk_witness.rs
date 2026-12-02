@@ -8,18 +8,18 @@ use p4kx_export::catalog_queries::equipment::resource_network::{
 };
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ParsedCatalogQueries,
-    ProvenanceMode,
 };
 use p4kx_extraction::{
     Archive, ArchiveWatch, DataForgeEntry, SourceValueState, SourcedValue, StructValue,
     Value as Original,
 };
 use p4kx_testkit::{real_archive_key, real_archive_path};
+use serde_json::Value;
 
 use super::{Coverage, TestResult, compare_component};
-use crate::authored_component_witness::ComponentEvidence;
+use crate::authored_component_witness::CatalogComponentEvidence;
 use crate::real_archive_item_components as components;
-use crate::real_archive_item_durability::Trace;
+use crate::real_archive_item_durability::{Trace, rows};
 use crate::real_archive_verification::print_line;
 
 #[path = "resource_network_sdk_sample.rs"]
@@ -66,15 +66,14 @@ fn installed_resource_network_sdk_reconciles_original_components_and_connections
     let entry = DataForgeEntry::read(&archive).map_err(|_| "read the installed DataForge")?;
     let forge = entry.open().map_err(|_| "open the installed DataForge")?;
     let [component, power, heat] = sample::discover(&forge, &watch)?;
-    let evidence = ComponentEvidence::new(&forge, entry.origin(), build)?;
+    let evidence = CatalogComponentEvidence::new(&archive, &entry, &forge, build)?;
     let session = CatalogQuerySession::from_entry(
         &archive,
         &entry,
         CatalogLanguageSelection::Selected(&[]),
         None,
     )
-    .map_err(|_| "prepare the resource network SDK session from the decoded DataForge")?
-    .with_provenance_mode(ProvenanceMode::Full);
+    .map_err(|_| "prepare the resource network SDK session from the decoded DataForge")?;
     let sdk = session
         .parsed(None)
         .map_err(|_| "open the parsed resource network SDK session")?;
@@ -96,7 +95,7 @@ fn installed_resource_network_sdk_reconciles_original_components_and_connections
 
 fn verify_components(
     sdk: &ParsedCatalogQueries<'_>,
-    evidence: &ComponentEvidence<'_>,
+    evidence: &CatalogComponentEvidence<'_>,
     owner: u32,
 ) -> TestResult<usize> {
     let mut named_states = 0;
@@ -109,11 +108,12 @@ fn verify_components(
                 &snapshot,
                 owner,
                 &[COMPONENT],
+                "/configurations/resourceComponents/rows",
                 ResourceComponent::owner,
-                |row, original, trace| {
+                |row, output, original, trace| {
                     verify_type(&row.source_type, original);
-                    compare_component(original, &serde_json::to_value(row)?, &mut coverage)?;
-                    named_states += verify_states(row, original, trace)?;
+                    compare_component(original, output, &mut coverage)?;
+                    named_states += verify_states(row, output, original, trace)?;
                     Ok(())
                 },
             )
@@ -129,6 +129,7 @@ fn verify_components(
 
 fn verify_states<'source>(
     row: &ResourceComponent<'_>,
+    full: &Value,
     source: &StructValue<'source>,
     trace: &Trace<'_, 'source>,
 ) -> TestResult<usize> {
@@ -139,19 +140,25 @@ fn verify_states<'source>(
         .states
         .value()
         .ok_or("the original ordered state array")?;
-    trace.check(&serde_json::to_value(&row.states)?, raw, "selector")?;
+    trace.check(components::cell(full, "states")?, raw, "selector")?;
+    let authored = rows(full, "/states/value")?;
+    assert!(
+        originals.len() == slots.len() && originals.len() == authored.len(),
+        "the SDK and Full producer retain every original resource state slot"
+    );
     let mut named_states = 0;
-    for (position, (raw, slot)) in originals.iter().zip(slots).enumerate() {
+    for (position, ((raw, slot), output)) in originals.iter().zip(slots).zip(authored).enumerate() {
         match raw {
             Original::Null => {
                 assert!(
                     slot.state() == SourceValueState::Null,
                     "an original null state slot"
                 );
-                trace.check(&serde_json::to_value(slot)?, raw, "selector")?;
+                trace.check(output, raw, "selector")?;
             }
             Original::Struct(state) => {
-                named_states += usize::from(verify_state(slot, raw, state, position, trace)?);
+                named_states +=
+                    usize::from(verify_state(slot, output, raw, state, position, trace)?);
             }
             _ => return Err("unreadable original resource state slot".into()),
         }
@@ -161,6 +168,7 @@ fn verify_states<'source>(
 
 fn verify_state<'source>(
     slot: &SourcedValue<ResourceState<'_>>,
+    full: &Value,
     raw: &Original<'source>,
     source: &StructValue<'source>,
     position: usize,
@@ -172,9 +180,10 @@ fn verify_state<'source>(
         state.source_position.value() == Some(&u32::try_from(position)?),
         "the state retains its exact original array position"
     );
-    trace.part(&serde_json::to_value(slot)?, raw, "$type", "selector")?;
+    trace.part(full, raw, "$type", "selector")?;
+    let full_state = components::cell(full, "value")?;
     trace.check(
-        &serde_json::to_value(&state.source_position)?,
+        components::cell(full_state, "sourcePosition")?,
         raw,
         "conversion",
     )?;
@@ -185,7 +194,7 @@ fn verify_state<'source>(
         state.name.value() == Some(expected),
         "the original authored state name matches"
     );
-    trace.check(&serde_json::to_value(&state.name)?, name, "payload")?;
+    trace.check(components::cell(full_state, "name")?, name, "payload")?;
     Ok(true)
 }
 
@@ -197,7 +206,7 @@ struct ConnectionCounts {
 
 fn verify_connections(
     sdk: &ParsedCatalogQueries<'_>,
-    evidence: &ComponentEvidence<'_>,
+    evidence: &CatalogComponentEvidence<'_>,
     owners: BTreeSet<u32>,
 ) -> TestResult<ConnectionCounts> {
     let mut counts = ConnectionCounts::default();
@@ -210,8 +219,11 @@ fn verify_connections(
                     &snapshot,
                     owner,
                     &[POWER, HEAT],
+                    "/configurations/resourceConnections/rows",
                     ResourceConnection::owner,
-                    |row, original, trace| compare_connection(row, original, trace, &mut counts),
+                    |row, output, original, trace| {
+                        compare_connection(row, output, original, trace, &mut counts)
+                    },
                 )
             },
         )
@@ -226,6 +238,7 @@ fn verify_connections(
 
 fn compare_connection<'source>(
     row: &ResourceConnection<'_>,
+    output: &Value,
     source: &StructValue<'source>,
     trace: &Trace<'_, 'source>,
     counts: &mut ConnectionCounts,
@@ -236,10 +249,9 @@ fn compare_connection<'source>(
         (HEAT, ResourceConnectionFields::Heat(_)) => (HEAT_FIELDS, &mut counts.heat),
         _ => return Err("the SDK connection variant differs from the original declaration".into()),
     };
-    let output = serde_json::to_value(row)?;
     for field in fields {
         if let Some(raw @ Original::Single(_)) = source.field(field) {
-            let cell = components::cell(&output, field)?;
+            let cell = components::cell(output, field)?;
             components::single(source, field, cell)?;
             trace.check(cell, raw, "payload")?;
             *count += 1;
