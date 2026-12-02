@@ -1559,3 +1559,18 @@ The shared comparison is a producer-artifact replay combined with several
 SDK routes. The isolated query supplies the client-profile SDK memory
 measurement. The private verified replay receipt SHA-256 was
 `07fc74293de61557819d8b03f74f0934e79b019117e1da7c970e60f2924edad6`.
+
+The same signed verifier matched the complete retained Normal Full frame on
+installed LIVE `13220821`, with producer
+`891044b501f39c4ad9e7f1d048d566c5b1a7656a`. The two-route replay matched
+489 logical Mining locations and both client profile documents. Both the
+replay and the isolated profile query verified 2,914 profile source uses
+and two physical sources.
+
+| LIVE witness | Time (s) | Peak private commit (B) | Peak working set (B) |
+| --- | ---: | ---: | ---: |
+| Shared Full Catalog comparison of Mining and client profiles | 618.840 | 1,864,470,528 | 1,729,503,232 |
+| Isolated cold client profile SDK query | 0.521 | 953,315,328 | 955,052,032 |
+
+The replay receipt SHA-256 was
+`be1538fb2ead74b3a1b46eae8dd88b12cfb10dc6f4a7ae1c655018ad31545787`.
