@@ -14,7 +14,7 @@ type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 pub(crate) struct FixtureCatalogs {
     pub(crate) markers: Value,
-    full: Value,
+    pub(crate) full: Value,
     summary: CatalogSummary,
 }
 
@@ -77,16 +77,9 @@ impl FixtureCatalogs {
     }
 
     pub(crate) fn row_sources(&self, path: &str) -> TestResult<Vec<&PhysicalSource>> {
-        let row = self.full.pointer(path).ok_or("original physical row")?;
-        let mut ids = BTreeSet::new();
-        collect_refs(row, &mut ids)?;
-        assert!(
-            !ids.is_empty(),
-            "the original row has observed inputs at {path}"
-        );
         let mut sources = BTreeSet::new();
-        for id in ids {
-            sources.insert(self.resolve_use(id)?.source());
+        for used in self.row_contributors(path)? {
+            sources.insert(used?.source());
         }
         let inventory = self.summary.source_inventory();
         let mut physical_sources = Vec::with_capacity(sources.len());
@@ -106,6 +99,20 @@ impl FixtureCatalogs {
             physical_sources.push(source);
         }
         Ok(physical_sources)
+    }
+
+    pub(crate) fn row_contributors<'catalog>(
+        &'catalog self,
+        path: &str,
+    ) -> TestResult<impl Iterator<Item = TestResult<&'catalog SourceUseDescription>>> {
+        let row = self.full.pointer(path).ok_or("original physical row")?;
+        let mut ids = BTreeSet::new();
+        collect_refs(row, &mut ids)?;
+        assert!(
+            !ids.is_empty(),
+            "the original row has observed inputs at {path}"
+        );
+        Ok(ids.into_iter().map(move |id| self.resolve_use(id)))
     }
 
     fn assert_encoded_source(&self, source: &PhysicalSource) -> TestResult {

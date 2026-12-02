@@ -2,10 +2,11 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_export::catalog_queries::{LocationEntityDeclaration, SourcePayload};
-use p4kx_extraction::{InputScope, SourceInventory, SourceLocation, SourceUseRole};
+use p4kx_extraction::{InputScope, SourceLocation, SourceUseRole};
 use p4kx_testkit::{DataForgeBuilder, TestInstance, TestRecord, TestStruct, TestType, TestValue};
 
 use crate::commodity_v3_fixture::TestResult;
+use crate::sdk_fixture_catalogs::FixtureCatalogs;
 
 const SOURCE: &str = "LocationEntityDeclaration";
 const BASE: &str = "LocationEntityType_Base";
@@ -103,7 +104,8 @@ fn declaration(guid: u128, name: &str, ty: TestInstance, tags: Vec<TestValue>) -
 
 pub(super) fn verify_authored_tag_field(
     row: &LocationEntityDeclaration<'_>,
-    inventory: &SourceInventory,
+    catalog: &FixtureCatalogs,
+    row_path: &str,
 ) -> TestResult {
     let tags = row.entity_tags().value().ok_or("the original TagList")?;
     let arena = tags.authored_fields();
@@ -126,13 +128,14 @@ pub(super) fn verify_authored_tag_field(
         Some(false),
         "the flag has its own complete plain DataForge origin"
     );
-    let [use_id] = origin.source_uses_refs() else {
+    let field_path = format!(
+        "{row_path}/entityTags/value/authoredFields/values/{}/value",
+        field.value().value_index()
+    );
+    let uses = catalog.contributors(&field_path)?;
+    let [source_use] = uses.as_slice() else {
         return Err("one original flag payload use".into());
     };
-    let source_use = inventory
-        .iter_uses()
-        .find(|source_use| source_use.id() == use_id)
-        .ok_or("the SDK inventory retains the original flag source use")?;
     let record_index = row
         .source()
         .record_index()

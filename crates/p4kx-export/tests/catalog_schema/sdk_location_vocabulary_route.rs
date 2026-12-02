@@ -1,16 +1,15 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use std::time::UNIX_EPOCH;
 
+use p4kx_export::CatalogOptions;
 use p4kx_export::catalog_queries::location_vocabulary::{
     LocationVocabularyFamily as Family, LocationVocabularyRows, LocationVocabularySnapshot,
 };
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordSelection, DatasetAvailability,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
 };
-use p4kx_export::{CatalogOptions, build_catalog_from};
 use p4kx_extraction::{Archive, DataForgeEntry, Language, SourceLocation, SourceValueState};
 use p4kx_testkit::{
     ArchiveBuilder, DataForgeBuilder, TestEntry, TestRecord, TestStruct, TestType, TestValue,
@@ -22,19 +21,21 @@ use serde_json::{Value, json};
 
 use super::super::LOCATION_ENTITIES;
 use super::{Route, TestResult};
+use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 
 #[path = "../it/location_vocabulary_fixture.rs"]
 mod fixture;
 
+const CLASSES: &str = "/definitions/locationClasses";
+const CLASS_REGISTRIES: &str = "/definitions/locationRegistries/classes";
+const CLASS_REGISTRY_INDEX: u32 = 4;
+
 const DATASETS: [(Family, &str); 7] = [
-    (Family::Classes, "/definitions/locationClasses"),
+    (Family::Classes, CLASSES),
     (Family::Functions, "/definitions/locationFunctions"),
     (Family::Sizes, "/definitions/locationSizes"),
     (Family::ResourceSlots, "/definitions/locationResourceSlots"),
-    (
-        Family::ClassRegistries,
-        "/definitions/locationRegistries/classes",
-    ),
+    (Family::ClassRegistries, CLASS_REGISTRIES),
     (
         Family::FunctionRegistries,
         "/definitions/locationRegistries/functions",
@@ -48,15 +49,8 @@ const DATASETS: [(Family, &str); 7] = [
 pub(super) fn read() -> TestResult<Vec<Route>> {
     let (_directory, archive) = open(DataForgeStorage::Encrypted)?;
     let entry = DataForgeEntry::read(&archive)?;
-    let catalog: Value = serde_json::from_slice(
-        build_catalog_from(
-            &archive,
-            &entry,
-            CatalogOptions::new(UNIX_EPOCH).with_full_provenance(),
-        )?
-        .json(),
-    )?;
-    let session = full_proof::from_entry(
+    let catalog = FixtureCatalogs::build(&archive, &entry, CatalogOptions::new(UNIX_EPOCH))?;
+    let session = CatalogQuerySession::from_entry(
         &archive,
         &entry,
         CatalogLanguageSelection::Selected(&[]),
@@ -79,18 +73,9 @@ pub(super) fn read() -> TestResult<Vec<Route>> {
 fn verify_family(
     path: &'static str,
     snapshot: &LocationVocabularySnapshot<'_>,
-    catalog: &Value,
+    catalog: &FixtureCatalogs,
 ) -> TestResult<Route> {
-    let uses = catalog
-        .pointer("/provenance/uses")
-        .and_then(Value::as_array)
-        .ok_or("canonical source use inventory")?;
-    for used in snapshot.source_inventory.iter_uses() {
-        assert!(
-            uses.contains(&serde_json::to_value(used)?),
-            "each query use retains its exact canonical catalog counterpart"
-        );
-    }
+    assert_marker_inventory(&snapshot.source_inventory);
     match &snapshot.rows {
         LocationVocabularyRows::Classes(rows) => {
             compare(path, snapshot.availability, rows, catalog)
@@ -135,14 +120,17 @@ fn compare<Row: JsonSchema + Serialize>(
     path: &'static str,
     availability: DatasetAvailability,
     rows: &[Row],
-    catalog: &Value,
+    catalog: &FixtureCatalogs,
 ) -> TestResult<Route> {
     let query = json!({"availability": availability, "rows": rows});
     assert_eq!(
-        catalog.pointer(path),
+        catalog.markers.pointer(path),
         Some(&query),
-        "selected {path} rows use the canonical schema and field origins"
+        "selected {path} rows use the canonical schema and markers"
     );
+    for index in 0..rows.len() {
+        catalog.assert_row_sources(&format!("{path}/rows/{index}"))?;
+    }
     Route::queried_rows(path, rows, None)
 }
 
@@ -153,7 +141,14 @@ fn vocabulary_sdk_keeps_original_registry_slots_without_opening_unselected_bodie
     let entry = DataForgeEntry::read(&archive)?;
     let forge = entry.open()?;
     let class = forge.record(1).ok_or("original class Record")?;
-    let session = full_proof::from_entry(
+    let proof_archive = Archive::open_with_key(archive.path(), Some(test_key()))?;
+    let proof_entry = DataForgeEntry::read(&proof_archive)?;
+    let catalog = FixtureCatalogs::build(
+        &proof_archive,
+        &proof_entry,
+        CatalogOptions::new(UNIX_EPOCH),
+    )?;
+    let session = CatalogQuerySession::from_entry(
         &archive,
         &entry,
         CatalogLanguageSelection::Selected(&[Language::English]),
@@ -166,14 +161,14 @@ fn vocabulary_sdk_keeps_original_registry_slots_without_opening_unselected_bodie
         (CatalogRecordSelection::RecordIndex(2), None),
     ] {
         parsed.with_location_vocabulary(Family::Classes, selection, None, |snapshot| {
-            verify_class(&snapshot, expected)
+            verify_class(&snapshot, expected, &catalog)
         })??;
     }
     parsed.with_location_vocabulary(
         Family::ClassRegistries,
-        CatalogRecordSelection::RecordIndex(4),
+        CatalogRecordSelection::RecordIndex(CLASS_REGISTRY_INDEX),
         None,
-        |snapshot| verify_registry(&snapshot),
+        |snapshot| verify_registry(&snapshot, &catalog),
     )??;
     assert_eq!(
         archive.key_demand().snapshot().unread(),
@@ -186,7 +181,9 @@ fn vocabulary_sdk_keeps_original_registry_slots_without_opening_unselected_bodie
 fn verify_class(
     snapshot: &LocationVocabularySnapshot<'_>,
     expected: Option<u32>,
+    catalog: &FixtureCatalogs,
 ) -> TestResult<()> {
+    assert_marker_inventory(&snapshot.source_inventory);
     let LocationVocabularyRows::Classes(rows) = &snapshot.rows else {
         return Err("typed class selection".into());
     };
@@ -208,19 +205,35 @@ fn verify_class(
         matches!(snapshot.availability, DatasetAvailability::Available),
         "selection does not erase declared class family"
     );
-    for used in snapshot.source_inventory.iter_uses() {
-        if let SourceLocation::DataForge { record_index, .. } = used.location() {
-            assert_eq!(
-                Some(*record_index),
-                expected,
-                "the selected class inventory excludes sibling owners"
-            );
+    let (Some(expected), [row]) = (expected, rows.as_slice()) else {
+        return Ok(());
+    };
+    let path = matching_row(catalog, CLASSES, expected, row)?;
+    catalog.assert_payload(&format!("{path}/scopesVisibleTo/value/0"))?;
+    for used in catalog.row_contributors(&path)? {
+        match used?.location() {
+            SourceLocation::DataForge { record_index, .. } => assert_eq!(
+                *record_index, expected,
+                "the Full class projection retains its physical owner"
+            ),
+            SourceLocation::Subresource {
+                namespace, indices, ..
+            } if namespace == "dataforgeValue" => assert_eq!(
+                indices.first(),
+                Some(&u64::from(expected)),
+                "the selected Full class row excludes sibling bodies"
+            ),
+            _ => {}
         }
     }
     Ok(())
 }
 
-fn verify_registry(snapshot: &LocationVocabularySnapshot<'_>) -> TestResult<()> {
+fn verify_registry(
+    snapshot: &LocationVocabularySnapshot<'_>,
+    catalog: &FixtureCatalogs,
+) -> TestResult<()> {
+    assert_marker_inventory(&snapshot.source_inventory);
     let LocationVocabularyRows::ClassRegistries(rows) = &snapshot.rows else {
         return Err("typed class register selection".into());
     };
@@ -252,20 +265,58 @@ fn verify_registry(snapshot: &LocationVocabularySnapshot<'_>) -> TestResult<()> 
         SourceValueState::Null,
         "the original null position remains"
     );
-    for used in snapshot.source_inventory.iter_uses() {
-        if let SourceLocation::DataForge {
-            record_index,
-            field,
-        } = used.location()
-        {
-            assert!(
-                *record_index == 4
+    let path = matching_row(catalog, CLASS_REGISTRIES, CLASS_REGISTRY_INDEX, row)?;
+    verify_registry_contributors(catalog, &path)
+}
+
+fn verify_registry_contributors(catalog: &FixtureCatalogs, path: &str) -> TestResult<()> {
+    for used in catalog.row_contributors(path)? {
+        match used?.location() {
+            SourceLocation::DataForge {
+                record_index,
+                field,
+            } => assert!(
+                *record_index == CLASS_REGISTRY_INDEX
                     || (matches!(*record_index, 0 | 1) && !field.contains("scopesVisibleTo")),
-                "registry retains member headers without visiting their class bodies or unrelated Records"
-            );
+                "registry retains member headers without their class bodies or unrelated Records"
+            ),
+            SourceLocation::Subresource {
+                namespace, indices, ..
+            } if namespace == "dataforgeValue" => assert_eq!(
+                indices.first(),
+                Some(&u64::from(CLASS_REGISTRY_INDEX)),
+                "registry body evidence is local to the registry"
+            ),
+            _ => {}
         }
     }
     Ok(())
+}
+
+fn matching_row(
+    catalog: &FixtureCatalogs,
+    table: &str,
+    owner: u32,
+    sdk: &impl Serialize,
+) -> TestResult<String> {
+    let rows = catalog
+        .markers
+        .pointer(&format!("{table}/rows"))
+        .and_then(Value::as_array)
+        .ok_or("canonical vocabulary row array")?;
+    let (index, row) = rows
+        .iter()
+        .enumerate()
+        .find(|(_, row)| {
+            row.pointer("/recordIndex/value").and_then(Value::as_u64) == Some(u64::from(owner))
+        })
+        .ok_or("canonical physical vocabulary row")?;
+    assert_eq!(
+        row,
+        &serde_json::to_value(sdk)?,
+        "the selected marker row matches its physical catalog owner"
+    );
+    Ok(format!("{table}/rows/{index}"))
 }
 
 #[derive(Clone, Copy)]
@@ -313,8 +364,9 @@ fn open(storage: DataForgeStorage) -> TestResult<(tempfile::TempDir, Archive)> {
 }
 
 pub(super) fn read_entities(archive: &Archive) -> TestResult<Route> {
-    full_proof::open(archive, CatalogLanguageSelection::Selected(&[]), None)?
+    CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?
         .with_location_entity_declarations(CatalogRecordSelection::All, None, None, |snapshot| {
+            assert_marker_inventory(&snapshot.source_inventory);
             Route::queried_rows(LOCATION_ENTITIES, &snapshot.rows, None)
         })?
 }

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use std::time::UNIX_EPOCH;
 
 use p4kx_export::catalog_queries::starmap::{
@@ -9,17 +8,18 @@ use p4kx_export::catalog_queries::starmap::{
     StarmapDefinitionSnapshot,
 };
 use p4kx_export::catalog_queries::{
-    CanonicalRecordHeader, CatalogLanguageSelection, CatalogRecordSelection, DatasetAvailability,
-    ParsedCatalogQueries,
+    CanonicalRecordHeader, CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
+    DatasetAvailability, ParsedCatalogQueries,
 };
-use p4kx_export::{CatalogError, CatalogOptions, build_catalog_from};
+use p4kx_export::{CatalogError, CatalogOptions};
 use p4kx_extraction::{Archive, DataForgeEntry, Language, SourceLocation};
 use p4kx_testkit::{ArchiveBuilder, TestEntry};
 use schemars::JsonSchema;
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::{Route, TestResult};
+use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 
 #[path = "../it/starmap_definitions_fixture.rs"]
 mod fixture;
@@ -34,20 +34,10 @@ const LANGUAGES: &[Language] = &[Language::English];
 mod objects;
 
 pub(super) fn read() -> TestResult<[Route; 4]> {
-    let (_directory, archive) = open_fixture(TestEntry::stored(
-        Language::German.global_ini_path(),
-        b"shared=Synthetischer Text\n",
-    ))?;
+    let (_directory, archive) = open_readable_fixture()?;
     let entry = DataForgeEntry::read(&archive)?;
-    let catalog: Value = serde_json::from_slice(
-        build_catalog_from(
-            &archive,
-            &entry,
-            CatalogOptions::new(UNIX_EPOCH).with_full_provenance(),
-        )?
-        .json(),
-    )?;
-    let session = full_proof::from_entry(
+    let catalog = FixtureCatalogs::build(&archive, &entry, CatalogOptions::new(UNIX_EPOCH))?;
+    let session = CatalogQuerySession::from_entry(
         &archive,
         &entry,
         CatalogLanguageSelection::AllAvailable,
@@ -64,7 +54,7 @@ pub(super) fn read() -> TestResult<[Route; 4]> {
 
 fn verify_route(
     parsed: &ParsedCatalogQueries<'_>,
-    catalog: &Value,
+    catalog: &FixtureCatalogs,
     family: StarmapDefinitionFamily,
 ) -> TestResult<Route> {
     parsed.with_starmap_definitions(
@@ -74,11 +64,15 @@ fn verify_route(
     )?
 }
 
-fn verify_family(catalog: &Value, snapshot: &StarmapDefinitionSnapshot<'_>) -> TestResult<Route> {
+fn verify_family(
+    catalog: &FixtureCatalogs,
+    snapshot: &StarmapDefinitionSnapshot<'_>,
+) -> TestResult<Route> {
+    assert_marker_inventory(&snapshot.source_inventory);
     let availability = snapshot.availability;
     match &snapshot.rows {
         StarmapDefinitionRows::Objects(rows) => {
-            objects::verify_pu_objects(snapshot, rows)?;
+            objects::verify_pu_objects(snapshot, rows, catalog)?;
             verify_table(catalog, OBJECTS, availability, rows)
         }
         StarmapDefinitionRows::Types(rows) => {
@@ -131,7 +125,7 @@ fn verify_family(catalog: &Value, snapshot: &StarmapDefinitionSnapshot<'_>) -> T
 }
 
 fn verify_table<Row: JsonSchema + Serialize>(
-    catalog: &Value,
+    catalog: &FixtureCatalogs,
     dataset: &'static str,
     availability: DatasetAvailability,
     rows: &[Row],
@@ -139,10 +133,14 @@ fn verify_table<Row: JsonSchema + Serialize>(
     assert_eq!(
         &json!({"availability": availability, "rows": rows}),
         catalog
+            .markers
             .pointer(dataset)
             .ok_or("canonical starmap definition table")?,
-        "the scoped rows retain the exact canonical fields and origins"
+        "the scoped rows retain the exact canonical fields and markers"
     );
+    for index in 0..rows.len() {
+        catalog.assert_row_sources(&format!("{dataset}/rows/{index}"))?;
+    }
     Route::queried_rows(dataset, rows, None)
 }
 
@@ -167,7 +165,8 @@ fn one_starmap_definition_reads_its_owned_fields_and_selected_languages() -> Tes
             .with_uncompressed_size(u64::try_from(german.len())? + 1),
     )?;
     let entry = DataForgeEntry::read(&archive)?;
-    let session = full_proof::from_entry(
+    let catalog = readable_proof()?;
+    let session = CatalogQuerySession::from_entry(
         &archive,
         &entry,
         CatalogLanguageSelection::Selected(LANGUAGES),
@@ -187,19 +186,21 @@ fn one_starmap_definition_reads_its_owned_fields_and_selected_languages() -> Tes
     let records = CatalogRecordSelection::RecordIndex(index);
     let selection = StarmapDefinitionSelection::new(StarmapDefinitionFamily::Presets, records);
     parsed.with_starmap_definitions(selection, None, |snapshot| {
-        verify_selected_sources(&snapshot, index)
+        verify_selected_sources(&snapshot, index, &catalog)
     })??;
-    let all_languages = full_proof::open(&archive, CatalogLanguageSelection::AllAvailable, None)?
-        .with_starmap_definitions(selection, None, |_| ());
+    let all_languages =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::AllAvailable, None)?
+            .with_starmap_definitions(selection, None, |_| ());
     assert!(
         matches!(all_languages, Err(CatalogError::LoadTexts(_))),
         "the same request fails when the truncated locale is selected"
     );
-    full_proof::open(&archive, CatalogLanguageSelection::AllAvailable, None)?
+    CatalogQuerySession::open(&archive, CatalogLanguageSelection::AllAvailable, None)?
         .with_starmap_definitions(
             StarmapDefinitionSelection::new(StarmapDefinitionFamily::Amenities, records),
             None,
             |snapshot| {
+                assert_marker_inventory(&snapshot.source_inventory);
                 let StarmapDefinitionRows::Amenities(rows) = snapshot.rows else {
                     return Err("typed empty starmap amenity selection".into());
                 };
@@ -216,7 +217,12 @@ fn one_starmap_definition_reads_its_owned_fields_and_selected_languages() -> Tes
         )?
 }
 
-fn verify_selected_sources(snapshot: &StarmapDefinitionSnapshot<'_>, index: u32) -> TestResult {
+fn verify_selected_sources(
+    snapshot: &StarmapDefinitionSnapshot<'_>,
+    index: u32,
+    catalog: &FixtureCatalogs,
+) -> TestResult {
+    assert_marker_inventory(&snapshot.source_inventory);
     let StarmapDefinitionRows::Presets(rows) = &snapshot.rows else {
         return Err("typed selected starmap preset".into());
     };
@@ -252,23 +258,49 @@ fn verify_selected_sources(snapshot: &StarmapDefinitionSnapshot<'_>, index: u32)
         source.target_record_index().value().is_some(),
         "the original target header is independently resolved"
     );
+    let path = format!("{PRESETS}/rows/0");
+    assert_eq!(
+        catalog.markers.pointer(&path),
+        Some(&serde_json::to_value(row)?),
+        "the scoped preset agrees with its independent marker row"
+    );
+    verify_owned_body(catalog, &path, index)
+}
+
+fn verify_owned_body(catalog: &FixtureCatalogs, path: &str, index: u32) -> TestResult {
     let mut owned_body = false;
-    for used in snapshot.source_inventory.iter_uses() {
+    for used in catalog.row_contributors(path)? {
         if let SourceLocation::Subresource {
             namespace, indices, ..
-        } = used.location()
+        } = used?.location()
             && namespace == "dataforgeValue"
         {
             assert_eq!(
                 indices.first(),
                 Some(&u64::from(index)),
-                "body evidence belongs to the selected preset"
+                "the Full body evidence belongs to the selected physical owner"
             );
             owned_body = true;
         }
     }
-    assert!(owned_body, "the query retains owned payload field evidence");
+    assert!(
+        owned_body,
+        "the Full row retains owned payload field evidence"
+    );
     Ok(())
+}
+
+fn readable_proof() -> TestResult<FixtureCatalogs> {
+    let (_folder, archive) = open_readable_fixture()?;
+    let entry = DataForgeEntry::read(&archive)?;
+    FixtureCatalogs::build(&archive, &entry, CatalogOptions::new(UNIX_EPOCH))
+}
+
+fn open_readable_fixture() -> TestResult<(tempfile::TempDir, Archive)> {
+    open_fixture(TestEntry::stored(
+        Language::German.global_ini_path(),
+        b"shared=Synthetischer Text\n",
+    ))
 }
 
 fn open_fixture(german: TestEntry) -> TestResult<(tempfile::TempDir, Archive)> {

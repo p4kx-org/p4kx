@@ -2,17 +2,16 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordSelection, DatasetAvailability, HaulingTargetBinding,
-    LocationEntityDeclaration, LocationEntityDeclarationSnapshot, LocationEntityKind,
-    ParsedCatalogQueries, SourceArenaOutput, SourcePayload, SourceRecordReference, SourceValueRef,
-    with_location_entity_declarations,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
+    HaulingTargetBinding, LocationEntityDeclaration, LocationEntityDeclarationSnapshot,
+    LocationEntityKind, ParsedCatalogQueries, SourceArenaOutput, SourcePayload,
+    SourceRecordReference, SourceValueRef, with_location_entity_declarations,
 };
-use p4kx_export::{CatalogPublicationMode, Filter, build_catalog};
-use p4kx_extraction::{Language, SourceValueState};
-use serde_json::Value;
+use p4kx_export::{CatalogPublicationMode, Filter};
+use p4kx_extraction::{DataForgeEntry, InputScope, Language, SourceLocation, SourceValueState};
 
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult, at, guid};
-use crate::sdk_full_proof as full_proof;
+use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 
 #[path = "location_entity_fixture.rs"]
 mod fixture;
@@ -20,21 +19,28 @@ mod fixture;
 use fixture::{DUPLICATE, GENERATOR, MISSING, database, hauling_database};
 
 const TABLE: &str = "/definitions/locationEntityDeclarations";
+const GENERATOR_ROW: &str = "/definitions/contractGenerators/rows/0";
 
 #[test]
 fn location_entity_declarations_match_catalog_and_preserve_source_slots() -> TestResult {
     let (_folder, archive) = common::open(&database(), DcbOrigin::Plain)?;
     let mut options = common::options();
     options.publication_mode = CatalogPublicationMode::DiagnosticPartial;
-    let catalog: Value =
-        serde_json::from_slice(build_catalog(&archive, options.with_full_provenance())?.json())?;
-    let expected = at(&catalog, &format!("{TABLE}/rows"))?;
-    let parsed = full_proof::open(&archive, CatalogLanguageSelection::AllAvailable, None)?;
+    let entry = DataForgeEntry::read(&archive)?;
+    let catalog = FixtureCatalogs::build(&archive, &entry, options)?;
+    let expected = at(&catalog.markers, &format!("{TABLE}/rows"))?;
+    let parsed = CatalogQuerySession::from_entry(
+        &archive,
+        &entry,
+        CatalogLanguageSelection::AllAvailable,
+        None,
+    )?;
     parsed.with_location_entity_declarations(
         CatalogRecordSelection::All,
         None,
         None,
         |snapshot| {
+            assert_marker_inventory(&snapshot.source_inventory);
             assert!(
                 matches!(snapshot.availability, DatasetAvailability::Available),
                 "the declared source family is available"
@@ -52,13 +58,15 @@ fn location_entity_declarations_match_catalog_and_preserve_source_slots() -> Tes
                 return Err("three independently retained physical rows".into());
             };
             verify_duplicate_owners(static_row, unknown)?;
-            verify_tags(delivery)?;
-            fixture::verify_authored_tag_field(delivery, &snapshot.source_inventory)?;
+            let path = format!("{TABLE}/rows/2");
+            catalog.assert_row_sources(&path)?;
+            verify_tags(delivery, &catalog, &path)?;
+            fixture::verify_authored_tag_field(delivery, &catalog, &path)?;
             verify_delivery(delivery, &snapshot)
         },
     )??;
     let schema = jsonschema::validator_for(&p4kx_export::catalog_schema())?;
-    if let Err(error) = schema.validate(&catalog) {
+    if let Err(error) = schema.validate(&catalog.full) {
         return Err(format!("{}: {error}", error.instance_path()).into());
     }
     Ok(())
@@ -106,7 +114,11 @@ fn verify_duplicate_owners(
     Ok(())
 }
 
-fn verify_tags(row: &LocationEntityDeclaration<'_>) -> TestResult {
+fn verify_tags(
+    row: &LocationEntityDeclaration<'_>,
+    catalog: &FixtureCatalogs,
+    row_path: &str,
+) -> TestResult {
     let tags = row.entity_tags().value().ok_or("tag block")?;
     let [first, null, repeated, dangling] = tags.tags().value().ok_or("tag values")?.as_slice()
     else {
@@ -125,10 +137,15 @@ fn verify_tags(row: &LocationEntityDeclaration<'_>) -> TestResult {
         repeated_guid.value(),
         "repeated tags keep the same authored target"
     );
-    assert_ne!(
-        first.origin().source_uses_refs(),
-        repeated.origin().source_uses_refs(),
-        "repeated tag occurrences have independent origins"
+    let path = format!("{row_path}/entityTags/value/tags/value");
+    let original = catalog.contributors(&format!("{path}/0"))?;
+    let repeated = catalog.contributors(&format!("{path}/2"))?;
+    assert!(
+        original
+            .iter()
+            .map(|used| used.id())
+            .ne(repeated.iter().map(|used| used.id())),
+        "repeated tag occurrences have independent original contributors"
     );
     assert_eq!(
         missing.guid().value().ok_or("original id")?.to_string(),
@@ -218,6 +235,7 @@ fn location_entity_sdk_selects_duplicates_and_keeps_empty_filtered_availability(
         CatalogLanguageSelection::Selected(&[]),
         None,
         |snapshot| {
+            assert_marker_inventory(&snapshot.source_inventory);
             let [row] = snapshot.rows.as_slice() else {
                 return Err("one filtered duplicate");
             };
@@ -249,6 +267,7 @@ fn location_entity_sdk_selects_duplicates_and_keeps_empty_filtered_availability(
         CatalogLanguageSelection::AllAvailable,
         None,
         |snapshot| {
+            assert_marker_inventory(&snapshot.source_inventory);
             assert!(
                 matches!(snapshot.availability, DatasetAvailability::Available),
                 "an empty filtered selection still reports a declared family"
@@ -270,12 +289,22 @@ fn location_entity_sdk_selects_duplicates_and_keeps_empty_filtered_availability(
 fn hauling_override_bindings_join_original_arrays_to_location_entities() -> TestResult {
     let database = hauling_database();
     let (_folder, archive) = common::open(&database, DcbOrigin::Encrypted)?;
-    let query = full_proof::open(&archive, full_proof::NO_LANGUAGES, None)?;
+    let entry = DataForgeEntry::read(&archive)?;
+    let mut options = common::options();
+    options.publication_mode = CatalogPublicationMode::DiagnosticPartial;
+    let catalog = FixtureCatalogs::build(&archive, &entry, options)?;
+    let query = CatalogQuerySession::from_entry(
+        &archive,
+        &entry,
+        CatalogLanguageSelection::Selected(&[]),
+        None,
+    )?;
     let parsed = query.parsed(None)?;
     parsed.with_contract_generators(
         CatalogRecordSelection::Guid(guid(GENERATOR).parse()?),
         None,
         |snapshot| -> TestResult {
+            assert_marker_inventory(&snapshot.source_inventory);
             let [generator] = snapshot.rows.as_slice() else {
                 return Err("one generator source owner".into());
             };
@@ -294,19 +323,43 @@ fn hauling_override_bindings_join_original_arrays_to_location_entities() -> Test
             let Some(SourcePayload::RecordReference { value: reference }) = source.value() else {
                 return Err("original typed location reference".into());
             };
-            let duplicate = generator
-                .source()
-                .value(*repeated)
-                .ok_or("repeat element")?
-                .value();
-            assert_ne!(
-                source.origin().source_uses_refs(),
-                duplicate.origin().source_uses_refs(),
-                "repeated pickup targets retain separate source uses"
+            assert_eq!(
+                catalog.markers.pointer(GENERATOR_ROW),
+                Some(&serde_json::to_value(generator)?),
+                "the typed Generator retains the same authored bindings and arena as the catalog"
             );
+            let record_index = generator
+                .header()
+                .record_index()
+                .value()
+                .copied()
+                .ok_or("the original Generator index")?;
+            verify_pickup_occurrences(&catalog, record_index, *first, *repeated)?;
             verify_target_selection(&parsed, reference)
         },
     )??;
+    Ok(())
+}
+
+fn verify_pickup_occurrences(
+    catalog: &FixtureCatalogs,
+    owner: u32,
+    first: SourceValueRef,
+    repeated: SourceValueRef,
+) -> TestResult {
+    assert_ne!(
+        first.value_index(),
+        repeated.value_index(),
+        "repeated targets occupy distinct original slots"
+    );
+    for slot in [first.value_index(), repeated.value_index()] {
+        let path = format!("{GENERATOR_ROW}/source/values/{slot}/value");
+        assert!(catalog.contributors(&path)?.iter().any(|used| {
+            used.scope() == InputScope::Payload && matches!(used.location(),
+                SourceLocation::Subresource { namespace, indices, field }
+                if namespace == "dataforgeValue" && indices.as_slice() == [u64::from(owner), slot] && field == "$value")
+        }), "the Full producer binds each pickup occurrence to its physical owner and value position");
+    }
     Ok(())
 }
 
@@ -356,6 +409,7 @@ fn verify_target_selection(
         None,
         None,
         |locations| {
+            assert_marker_inventory(&locations.source_inventory);
             assert!(
                 locations.resolve(reference).is_some(),
                 "same physical owner"
@@ -368,6 +422,7 @@ fn verify_target_selection(
         Some(&filter),
         None,
         |locations| {
+            assert_marker_inventory(&locations.source_inventory);
             assert!(
                 locations.resolve(reference).is_none(),
                 "the filtered target row is excluded from the join"
