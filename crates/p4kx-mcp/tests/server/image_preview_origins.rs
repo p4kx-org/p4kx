@@ -127,23 +127,36 @@ fn a_plain_header_and_an_encrypted_selected_alpha_part_have_different_field_orig
         4,
         "only the headers and the selected part in each texture"
     );
+    assert_selected_parts_without_key(&install)
+}
 
+fn assert_selected_parts_without_key(install: &Install) -> TestResult {
     let mut no_key = install.serve_without_key(&["--archive", "LIVE"])?;
     for (mip, unreadable) in [(0, "Data/probe.dds.2a"), (1, "Data/probe.dds.1")] {
         let reply = no_key.call("image_preview", &json!({"path": ROOT, "mip": mip}))?;
-        assert_eq!(reply["isError"], true, "unreadable selected mip: {reply}");
+        assert_eq!(
+            reply.get("isError").and_then(Value::as_bool),
+            Some(true),
+            "unreadable selected mip: {reply}"
+        );
         assert!(
             reply.get("structuredContent").is_none(),
             "a failed preview cannot publish successful field origins"
         );
-        let blocks = reply["content"].as_array().ok_or("error content blocks")?;
+        let blocks = reply
+            .get("content")
+            .and_then(Value::as_array)
+            .ok_or("error content blocks")?;
         assert!(
-            blocks.iter().all(|block| block["type"] == "text"),
+            blocks
+                .iter()
+                .all(|block| block.get("type").and_then(Value::as_str) == Some("text")),
             "an unreadable selected color or alpha must not return an image"
         );
         let reason = blocks
             .first()
-            .and_then(|block| block["text"].as_str())
+            .and_then(|block| block.get("text"))
+            .and_then(Value::as_str)
             .ok_or("missing selected texture input error")?;
         assert!(
             reason.contains(unreadable) && reason.contains("no Archive key is set"),
@@ -151,13 +164,18 @@ fn a_plain_header_and_an_encrypted_selected_alpha_part_have_different_field_orig
         );
     }
     let (tail, _) = preview(&mut no_key, &json!({"path": ROOT, "mip": 2}))?;
-    marker(&tail["fieldOrigins"][PNG], &json!(false));
+    let tail_origin = tail
+        .get("fieldOrigins")
+        .and_then(|fields| fields.get(PNG))
+        .ok_or("tail PNG origin")?;
+    marker(tail_origin, &json!(false));
     assert_eq!(
         mip_uses(&tail)?,
         [
             ("Data/probe.dds", &json!(["2", "128", "32", "0", "1"])),
             ("Data/probe.dds.a", &json!(["2", "144", "8", "0", "1"])),
-        ]
+        ],
+        "the plain tail reads its original color and alpha spans"
     );
     Ok(())
 }
