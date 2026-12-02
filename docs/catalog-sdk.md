@@ -1871,6 +1871,31 @@ selection even when the source family is available. Use the snapshot's own inven
 field origins. This query opens the original DataForge with no locale, loadout or placement reads.
 For resolved Cargo Grid capacity and its associated storage component, use `with_cargo_grids`.
 
+A native Windows AMD64 Release verifier compared this entire dataset with a
+matching completed Normal Full Catalog on LIVE `13220821` and PTU `13329268`.
+It checked the source census, ordered rows, values and source closure through
+the end of each decoded frame. A separate cold MarkersOnly query matched the
+retained values, tri-state encryption and coverage digests on each Build.
+
+| Build | Rows | Source uses | Full comparison (s) | Full private bytes | Cold query (s) | Cold private bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| LIVE 13220821 | 597 | 32,845 | 590.690 | 1,091,928,064 | 1.059 | 1,091,821,568 |
+| PTU 13329268 | 595 | 33,313 | 603.802 | 1,115,123,712 | 1.365 | 1,114,861,568 |
+
+Each Build has one contributing physical source and zero skipped leftovers.
+The cold working-set peaks were 1,021,059,072 B and 1,030,430,720 B. The larger
+cold private peak leaves an estimated 16,065,007,616 B for the system and other
+workloads on a 16 GiB host.
+
+The verifier revision was `c632c7013cb4226cdafb4ad70ac508d1c4a228c3` and its
+binary SHA-256 was
+`19182f6b36ec84feda543d6cef859bf1fce1ab35b153bc7b8b4f23bbd6641961`.
+The LIVE producer revision was `8e2ab5df97cf7c08bd6378606ed232930875586e`;
+the PTU producer revision was `f02d20e15ee01d8c1a2fd513f61e495709ec17d6`.
+The corresponding evidence receipt SHA-256 values are
+`1762161e7a944baa12bdb29c8792c31660b02dca7f0efeb58b0fc7ec047f5a5a` and
+`3da203dc55c8a41226b4112b0e7b2923a55e9117b7060f2a0b81b738d7475ef5`.
+
 ## Original medical item tier definitions
 
 Use `catalog_queries::medical::with_medical_item_tier_configs` for

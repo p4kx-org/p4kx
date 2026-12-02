@@ -58,11 +58,7 @@ pub(super) fn read() -> TestResult<Route> {
     full_proof::from_entry(&archive, &entry, full_proof::NO_LANGUAGES, None)?
         .with_inventory_containers(CatalogRecordSelection::All, None, |snapshot| {
             check_catalog(&snapshot, &catalog)?;
-            Route::queried_rows(
-                INVENTORY_CONTAINERS,
-                snapshot.rows(),
-                "synthetic source and producer parity witnessed; installed producer parity open",
-            )
+            Route::queried_rows(INVENTORY_CONTAINERS, snapshot.rows(), None)
         })?
 }
 
