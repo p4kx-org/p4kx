@@ -3,14 +3,22 @@
 
 use std::error::Error;
 
-use p4kx_extraction::{Archive, ArchiveKey, ProvenanceMode};
+use p4kx_extraction::{Archive, ArchiveKey, CancelToken, ProvenanceMode};
 use p4kx_testkit::{ArchiveBuilder, CryXmlByteOrder, CryXmlSignature, TestElement, TestEntry};
 use serde_json::{Value, json};
 
-use super::read_client_profile_settings_with_provenance_mode as read_profiles;
-use super::{ClientProfileSettingsReport, GENERAL, VR};
+use super::{ClientProfileSettingsReport, GENERAL, VR, read_profile_report};
+use crate::CatalogError;
 
 type TestResult<T = ()> = Result<T, Box<dyn Error>>;
+
+fn read_profiles(
+    archive: &Archive,
+    provenance_mode: ProvenanceMode,
+    cancel: Option<&CancelToken>,
+) -> Result<ClientProfileSettingsReport, CatalogError> {
+    read_profile_report(archive, |_| true, provenance_mode, cancel)
+}
 
 const GENERAL_SOURCE: &str = "dAtA\\Libs\\Config\\Profiles\\default\\attributes.xml";
 const GENERAL_XML: &str = concat!(

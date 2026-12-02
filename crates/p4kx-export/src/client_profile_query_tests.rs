@@ -5,22 +5,33 @@ use std::fs::OpenOptions;
 use std::io::Write;
 use std::time::UNIX_EPOCH;
 
-use p4kx_extraction::{CancelToken, Filter, InputScope, ProvenanceMode, SourceUseRole};
+use p4kx_extraction::{Archive, CancelToken, Filter, InputScope, ProvenanceMode, SourceUseRole};
 use p4kx_testkit::{TestEntry, test_key};
 use serde_json::{Value, json};
 
-use super::{GENERAL, GENERAL_XML, TestResult, VR, archive, at, catalog};
+use super::{
+    ClientProfileSettingsReport, GENERAL, GENERAL_XML, TestResult, VR, archive, at, catalog,
+    read_profile_report, read_profiles,
+};
 use crate::{
-    CatalogError, CatalogOptions, ProfileKind, ProfileState, build_catalog,
-    read_client_profile_settings, read_client_profile_settings_for,
-    read_client_profile_settings_for_with_provenance_mode,
-    read_client_profile_settings_with_provenance_mode,
+    CatalogError, CatalogOptions, ClientProfileWriteOutcome, ProfileKind, ProfileState,
+    build_catalog, read_client_profile_settings, read_client_profile_settings_for,
+    write_client_profile_settings_with_origins,
 };
 
 const PROFILES: &str = "/configurations/clientProfileSettings";
 
+fn full_profile(archive: &Archive, kind: ProfileKind) -> TestResult<ClientProfileSettingsReport> {
+    Ok(read_profile_report(
+        archive,
+        |candidate| candidate == kind,
+        ProvenanceMode::Full,
+        None,
+    )?)
+}
+
 #[test]
-fn typed_profile_queries_match_full_and_filtered_catalog_rows() -> TestResult {
+fn profile_evidence_matches_full_and_filtered_catalog_rows() -> TestResult {
     let (_directory, archive) = archive(
         vec![
             catalog::dataforge(),
@@ -35,14 +46,8 @@ fn typed_profile_queries_match_full_and_filtered_catalog_rows() -> TestResult {
         filter: Some(&filter),
         ..CatalogOptions::new(UNIX_EPOCH)
     };
-    let full =
-        read_client_profile_settings_with_provenance_mode(&archive, ProvenanceMode::Full, None)?;
-    let vr = read_client_profile_settings_for_with_provenance_mode(
-        &archive,
-        ProfileKind::VirtualReality,
-        ProvenanceMode::Full,
-        None,
-    )?;
+    let full = read_profiles(&archive, ProvenanceMode::Full, None)?;
+    let vr = full_profile(&archive, ProfileKind::VirtualReality)?;
     for (options, report) in [(&complete, &full), (&filtered, &vr)] {
         let built = build_catalog(&archive, options.with_full_provenance())?;
         let wire: Value = serde_json::from_slice(built.json())?;
@@ -87,12 +92,7 @@ fn narrow_profile_query_retains_typed_values_without_opening_other_payloads() ->
         ],
         None,
     )?;
-    let report = read_client_profile_settings_for_with_provenance_mode(
-        &archive,
-        ProfileKind::General,
-        ProvenanceMode::Full,
-        None,
-    )?;
+    let report = full_profile(&archive, ProfileKind::General)?;
     assert_eq!(
         report.build(),
         archive.build(),
@@ -133,7 +133,7 @@ fn narrow_profile_query_retains_typed_values_without_opening_other_payloads() ->
 }
 
 #[test]
-fn profile_queries_default_to_an_encrypted_value_without_proof_inventory() -> TestResult {
+fn profile_queries_return_an_encrypted_value_without_proof_inventory() -> TestResult {
     let (_directory, archive) = archive(
         vec![TestEntry::stored(VR, GENERAL_XML).encrypted()],
         Some(test_key()),
@@ -147,7 +147,7 @@ fn profile_queries_default_to_an_encrypted_value_without_proof_inventory() -> Te
         assert_eq!(
             at(&encoded, value_path)?,
             &json!({"state": "present", "value": " 001&2 ", "containsEncryptedSource": true}),
-            "both defaults retain the authored value and encryption without proof references"
+            "both queries retain the authored value and encryption without proof references"
         );
         assert_eq!(
             at(&encoded, "/provenance")?,
@@ -155,13 +155,10 @@ fn profile_queries_default_to_an_encrypted_value_without_proof_inventory() -> Te
             "marker results retain no proof inventory"
         );
     }
-    let full = read_client_profile_settings_for_with_provenance_mode(
-        &archive,
-        ProfileKind::VirtualReality,
-        ProvenanceMode::Full,
-        None,
-    )?;
-    let encoded = serde_json::to_value(&full)?;
+    let mut output = Vec::new();
+    let outcome = write_client_profile_settings_with_origins(&archive, None, &mut output)?;
+    assert_eq!(outcome, ClientProfileWriteOutcome::Complete);
+    let encoded: Value = serde_json::from_slice(&output)?;
     let field = at(&encoded, value_path)?;
     assert_eq!(
         (field.get("value"), field.get("containsEncryptedSource")),
@@ -177,11 +174,12 @@ fn profile_queries_default_to_an_encrypted_value_without_proof_inventory() -> Te
     let [reference] = references else {
         return Err("expected one source use for the original value".into());
     };
+    let uses = super::rows(&encoded, "/provenance/uses")?;
     assert!(
-        full.provenance().iter_uses().any(|used| {
-            Some(used.id().as_str()) == reference.as_str() && used.scope() == InputScope::Payload
+        uses.iter().any(|used| {
+            used.get("id") == Some(reference) && used.get("scope") == Some(&json!("payload"))
         }),
-        "full provenance resolves the original payload use in its own inventory"
+        "the writer resolves the original payload use in its own inventory"
     );
     Ok(())
 }

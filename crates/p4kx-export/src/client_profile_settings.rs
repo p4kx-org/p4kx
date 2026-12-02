@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::io::Write;
+
 use p4kx_extraction::{
     Archive, ArchiveWatch, CancelToken, Entry, Filter, ProvenanceMode, SourceUse, SourceValue,
     SourcedValue,
@@ -40,19 +42,7 @@ pub fn read_client_profile_settings(
     archive: &Archive,
     cancel: Option<&CancelToken>,
 ) -> Result<ClientProfileSettingsReport, CatalogError> {
-    read_client_profile_settings_with_provenance_mode(archive, ProvenanceMode::MarkersOnly, cancel)
-}
-
-/// Reads the authored client profiles with the requested provenance detail.
-///
-/// # Errors
-/// Returns the errors of [`read_client_profile_settings`].
-pub fn read_client_profile_settings_with_provenance_mode(
-    archive: &Archive,
-    provenance_mode: ProvenanceMode,
-    cancel: Option<&CancelToken>,
-) -> Result<ClientProfileSettingsReport, CatalogError> {
-    read_profile_report(archive, |_| true, provenance_mode, cancel)
+    read_profile_report(archive, |_| true, ProvenanceMode::MarkersOnly, cancel)
 }
 
 /// Reads one profile's payload with encryption markers and both directory selection outcomes.
@@ -64,30 +54,42 @@ pub fn read_client_profile_settings_for(
     kind: ProfileKind,
     cancel: Option<&CancelToken>,
 ) -> Result<ClientProfileSettingsReport, CatalogError> {
-    read_client_profile_settings_for_with_provenance_mode(
+    read_profile_report(
         archive,
-        kind,
+        |candidate| candidate == kind,
         ProvenanceMode::MarkersOnly,
         cancel,
     )
 }
 
-/// Reads one profile's payload with the requested provenance detail.
+/// The selected profile results written to the standalone JSON export.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClientProfileWriteOutcome {
+    /// Each selected profile was decoded or confirmed absent.
+    Complete,
+    /// At least one selected profile could not be decoded or safely resolved.
+    Partial,
+}
+
+/// Writes the client profile JSON document with its original source inventory.
 ///
 /// # Errors
-/// Returns the errors of [`read_client_profile_settings_for`].
-pub fn read_client_profile_settings_for_with_provenance_mode(
+/// Returns an error on input, cancellation or output failure.
+pub fn write_client_profile_settings_with_origins(
     archive: &Archive,
-    kind: ProfileKind,
-    provenance_mode: ProvenanceMode,
     cancel: Option<&CancelToken>,
-) -> Result<ClientProfileSettingsReport, CatalogError> {
-    read_profile_report(
-        archive,
-        |candidate| candidate == kind,
-        provenance_mode,
-        cancel,
-    )
+    output: &mut impl Write,
+) -> Result<ClientProfileWriteOutcome, CatalogError> {
+    let report = read_profile_report(archive, |_| true, ProvenanceMode::Full, cancel)?;
+    let outcome = if report.settings().has_failed_inputs() {
+        ClientProfileWriteOutcome::Partial
+    } else {
+        ClientProfileWriteOutcome::Complete
+    };
+    serde_json::to_writer(&mut *output, &report).map_err(CatalogError::Json)?;
+    output.write_all(b"\n").map_err(CatalogError::Write)?;
+    output.flush().map_err(CatalogError::Write)?;
+    Ok(outcome)
 }
 
 fn read_profile_report(

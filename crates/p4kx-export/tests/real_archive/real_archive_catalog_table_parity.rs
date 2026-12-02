@@ -274,6 +274,29 @@ impl Origins {
         )
     }
 
+    pub(crate) fn extend_export_document(
+        &mut self,
+        document: &Value,
+        rows: &[Value],
+    ) -> TestResult {
+        let mut uses = HashSet::new();
+        for row in rows {
+            collect_references(row, &mut uses);
+        }
+        let mut sources = HashSet::new();
+        select_export_rows(document, USES, uses, |id, entry| {
+            let source = entry
+                .get("source")
+                .and_then(Value::as_str)
+                .ok_or("physical source identity")?;
+            sources.insert(source);
+            retain(&mut self.uses, id.to_owned(), entry.clone())
+        })?;
+        select_export_rows(document, SOURCES, sources, |id, entry| {
+            retain(&mut self.sources, id.to_owned(), entry.clone())
+        })
+    }
+
     /// Captures selected Catalog sections and their expected contributing rows.
     pub(crate) fn read_scope(&self, input: impl Read, paths: &[&str]) -> serde_json::Result<Value> {
         let mut capture = CatalogCapture::default();
@@ -307,6 +330,31 @@ impl Origins {
     const fn inventories(&self) -> [(&'static str, &Map<String, Value>); 2] {
         [(USES, &self.uses), (SOURCES, &self.sources)]
     }
+}
+
+fn select_export_rows<'document>(
+    document: &'document Value,
+    path: &str,
+    mut needed: HashSet<&str>,
+    mut select: impl FnMut(&'document str, &'document Value) -> TestResult,
+) -> TestResult {
+    let rows = document
+        .pointer(path)
+        .and_then(Value::as_array)
+        .ok_or("missing source inventory in standalone export")?;
+    for row in rows {
+        let id = row
+            .get("id")
+            .and_then(Value::as_str)
+            .ok_or("source identity")?;
+        if needed.remove(id) {
+            select(id, row)?;
+        }
+    }
+    if !needed.is_empty() {
+        return Err("unresolved source reference in standalone export".into());
+    }
+    Ok(())
 }
 
 fn verify_inventory(

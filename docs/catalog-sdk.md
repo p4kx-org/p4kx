@@ -388,9 +388,9 @@ for repeated lookups. [Weather configurations](catalog-weather.md)
 Use `catalog_queries::particle_libraries::read_particle_libraries` to select the
 canonical `definitions.particleLibraries` rows by physical Entry index or across
 the family. Exact Entry selection opens only the selected eligible XML or CryXml
-payload. The typed rows retain ordered markup, typed rain occlusion and original
-field origins. Use the returned Entry counts and source inventory to check
-read and selection coverage. [Particle library sources](catalog-particle-libraries.md)
+payload. The typed rows retain ordered markup, typed rain occlusion and encryption
+markers. Use the returned Entry counts to check read and selection coverage.
+[Particle library sources](catalog-particle-libraries.md)
 
 ## Radar audio configuration
 
@@ -406,9 +406,8 @@ Use `read_client_profile_settings` for both documents or `read_client_profile_se
 `configurations.clientProfileSettings.documents` in General then VR order. A single-profile
 query retains the unselected document's directory candidates and status. Both calls return the
 Archive Build, values and encryption markers. Candidate `inputRef` values identify physical
-Entries within the report. Use `read_client_profile_settings_with_provenance_mode` or
-`read_client_profile_settings_for_with_provenance_mode` with `ProvenanceMode::Full` to
-resolve those keys and field origin references through the report's inventory.
+Entries within the report. The standalone JSON export uses
+`write_client_profile_settings_with_origins` to include the full source inventory.
 [Profile document contract](client-profile-settings.md).
 
 ## Localization Entry metadata

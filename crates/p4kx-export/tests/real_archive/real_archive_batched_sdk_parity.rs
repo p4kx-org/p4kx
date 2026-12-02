@@ -5,7 +5,10 @@ use std::env;
 
 use p4kx_export::catalog_queries::{CatalogLanguageSelection, ProvenanceMode};
 use p4kx_export::mining_locations::{MiningLocationOptions, MiningLocationSnapshot};
-use p4kx_export::{ProfileDocument, ProfileKind, ProfileState};
+use p4kx_export::{
+    ClientProfileWriteOutcome, ProfileDocument, ProfileKind, ProfileState,
+    read_client_profile_settings, write_client_profile_settings_with_origins,
+};
 use p4kx_extraction::{Archive, ArchiveWatch, DataForgeEntry, Language};
 use serde_json::Value;
 
@@ -39,7 +42,7 @@ fn installed_mining_turret_and_profiles_match_one_complete_catalog() -> TestResu
                 (turret, full_mining(archive, &entry)?)
             };
             let (turret_uses, turret_sources) = origins.contributing_counts();
-            let documents = profile_documents(archive, &mut origins)?;
+            let documents = exported_profile_documents(archive, &mut origins)?;
             let proof = MiningProof::new(archive, &mining)?;
             watch.check()?;
             let counts = measurement.verify_tables_arrays_and_mining(
@@ -82,7 +85,7 @@ fn installed_mining_and_profiles_match_one_complete_catalog() -> TestResult {
                 full_mining(archive, &entry)?
             };
             let mut origins = Origins::default();
-            let documents = profile_documents(archive, &mut origins)?;
+            let documents = exported_profile_documents(archive, &mut origins)?;
             let proof = MiningProof::new(archive, &mining)?;
             watch.check()?;
             let counts = measurement.verify_tables_arrays_and_mining(
@@ -115,50 +118,61 @@ fn full_mining(archive: &Archive, entry: &DataForgeEntry) -> TestResult<MiningLo
 #[ignore = "real Archive: set P4KX_DATA_P4K and pass --ignored"]
 fn installed_profile_documents_sdk_cold_all() -> TestResult {
     equipment_input::with_archive(|archive| {
-        let mut origins = Origins::default();
-        let documents = profile_documents(archive, &mut origins)?;
-        let (uses, sources) = origins.contributing_counts();
-        real_archive_verification::print_line(&format!(
-            "Client Profile SDK cold: documents={} sourceUses={uses} physicalSources={sources}",
-            documents.len(),
-        ));
+        let report = read_client_profile_settings(archive, None)?;
+        let build = archive.build().ok_or("the bound Archive lacks a Build")?;
+        if report.build() != Some(build)
+            || report.settings().has_failed_inputs()
+            || report.provenance().source_count() != 0
+            || report.provenance().use_count() != 0
+        {
+            return Err("client profiles require the bound Build and a marker-only result".into());
+        }
+        let [general, virtual_reality] = report.settings().documents() else {
+            return Err("client profiles require both canonical document roles".into());
+        };
+        verify_profile(general, ProfileKind::General)?;
+        verify_profile(virtual_reality, ProfileKind::VirtualReality)?;
+        real_archive_verification::print_line(
+            "Client Profile SDK cold: documents=2 sourceUses=0 physicalSources=0",
+        );
         Ok(())
     })
 }
 
-fn profile_documents(archive: &Archive, origins: &mut Origins) -> TestResult<Vec<Value>> {
-    let report = p4kx_export::read_client_profile_settings_with_provenance_mode(
-        archive,
-        ProvenanceMode::Full,
-        None,
-    )?;
-    let build = archive.build().ok_or("the bound Archive lacks a Build")?;
-    if report.build() != Some(build) || report.settings().has_failed_inputs() {
-        return Err("client profiles require the same Build and complete selected inputs".into());
+fn exported_profile_documents(archive: &Archive, origins: &mut Origins) -> TestResult<Vec<Value>> {
+    let mut output = Vec::new();
+    let outcome = write_client_profile_settings_with_origins(archive, None, &mut output)?;
+    if outcome != ClientProfileWriteOutcome::Complete {
+        return Err("the standalone client profile export requires complete inputs".into());
     }
-    let [general, virtual_reality] = report.settings().documents() else {
-        return Err("client profiles require both canonical document roles".into());
-    };
-    verify_profile(general, ProfileKind::General)?;
-    verify_profile(virtual_reality, ProfileKind::VirtualReality)?;
-    let rows = report
-        .settings()
-        .documents()
-        .iter()
-        .map(real_archive_catalog_table_parity::wire_row)
-        .collect::<TestResult<Vec<_>>>()?;
-    origins.extend(report.provenance(), &rows)?;
+    let mut document: Value = serde_json::from_slice(&output)?;
+    let rows: Vec<Value> = serde_json::from_value(
+        document
+            .pointer_mut("/settings/documents")
+            .ok_or("missing standalone profile documents")?
+            .take(),
+    )?;
+    if rows.len() != 2
+        || rows
+            .iter()
+            .any(|row| row.pointer("/status/sourceSetComplete") != Some(&Value::Bool(true)))
+    {
+        return Err(
+            "the standalone export requires both profile roles with complete origin evidence"
+                .into(),
+        );
+    }
+    origins.extend_export_document(&document, &rows)?;
     Ok(rows)
 }
 
 fn verify_profile(document: &ProfileDocument, kind: ProfileKind) -> TestResult {
     let origin = document.status().origin();
     if document.kind() != kind
-        || origin.provenance_mode() != ProvenanceMode::Full
-        || !origin.source_set_complete()
-        || origin.source_uses_refs().is_empty()
+        || origin.provenance_mode() != ProvenanceMode::MarkersOnly
+        || !origin.source_uses_refs().is_empty()
     {
-        return Err("profile roles require complete Full source evidence".into());
+        return Err("profile roles must retain markers without source-use references".into());
     }
     let valid = match document.status().value() {
         Some(ProfileState::Read) => {

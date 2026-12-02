@@ -6,39 +6,32 @@ use std::time::UNIX_EPOCH;
 
 use p4kx_export::{
     CatalogOptions, ProfileDocument, ProfileKind, ProfileState, build_catalog,
-    read_client_profile_settings_for_with_provenance_mode,
+    read_client_profile_settings_for,
 };
-use p4kx_extraction::{Archive, Filter, InputScope, SourceInventory, SourceUseRole};
+use p4kx_extraction::{Archive, Filter, ProvenanceMode};
 use p4kx_testkit::{ArchiveBuilder, DataForgeBuilder, TestEntry, TestRecord, TestStruct, test_key};
 use serde_json::Value;
 
 use super::super::CLIENT_PROFILE_DOCUMENTS;
 use super::{Route, TestResult};
-use crate::sdk_full_proof as full_proof;
-
 const GENERAL: &str = "Data/Libs/Config/Profiles/default/attributes.xml";
 const VIRTUAL_REALITY: &str = "Data/Libs/Config/Profiles/default/attributesVR.xml";
 
 pub(super) fn read() -> TestResult<Route> {
     let directory = tempfile::tempdir()?;
     let archive = fixture(directory.path())?;
-    let report = read_client_profile_settings_for_with_provenance_mode(
-        &archive,
-        ProfileKind::VirtualReality,
-        full_proof::MODE,
-        None,
-    )?;
+    let report = read_client_profile_settings_for(&archive, ProfileKind::VirtualReality, None)?;
     let documents = report.settings().documents();
     let [general, virtual_reality] = documents else {
         return Err("the two canonical profile documents must be retained".into());
     };
-    verify_unselected(general, report.provenance())?;
+    verify_unselected(general);
     verify_selected(virtual_reality)?;
     verify_filtered_catalog(&archive, documents)?;
     Route::queried_rows(CLIENT_PROFILE_DOCUMENTS, documents, None)
 }
 
-fn verify_unselected(document: &ProfileDocument, inventory: &SourceInventory) -> TestResult<()> {
+fn verify_unselected(document: &ProfileDocument) {
     assert_eq!(document.kind(), ProfileKind::General, "first profile role");
     assert_eq!(
         document.status().value(),
@@ -46,17 +39,11 @@ fn verify_unselected(document: &ProfileDocument, inventory: &SourceInventory) ->
         "the unselected profile is represented by directory evidence"
     );
     assert!(document.elements().is_empty(), "no sibling elements");
-    let [candidate] = document.candidates() else {
-        return Err("the unselected physical candidate must be retained".into());
-    };
-    assert!(
-        !inventory.iter_uses().any(|row| {
-            row.source() == candidate.input_ref()
-                && (row.scope() == InputScope::Payload || row.role() == SourceUseRole::Attempted)
-        }),
-        "the unreadable sibling was never opened"
+    assert_eq!(
+        document.candidates().len(),
+        1,
+        "retain the unselected directory candidate"
     );
-    Ok(())
 }
 
 fn verify_selected(document: &ProfileDocument) -> TestResult<()> {
@@ -98,14 +85,14 @@ fn verify_filtered_catalog(archive: &Archive, documents: &[ProfileDocument]) -> 
             filter: Some(&filter),
             ..CatalogOptions::new(UNIX_EPOCH)
         }
-        .with_full_provenance(),
+        .with_provenance_mode(ProvenanceMode::MarkersOnly),
     )?;
     let document: Value = serde_json::from_slice(catalog.json())?;
     let queried = serde_json::to_value(documents)?;
     assert_eq!(
-        document.pointer(CLIENT_PROFILE_DOCUMENTS),
+        document.pointer(&format!("/catalog{CLIENT_PROFILE_DOCUMENTS}")),
         Some(&queried),
-        "filtered Catalog rows retain profile order, values and direct origins"
+        "filtered Catalog rows retain profile order, values and markers"
     );
     Ok(())
 }

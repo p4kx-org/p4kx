@@ -23,11 +23,10 @@ pub use crate::catalog_file_write::{
 pub use crate::catalog_output::{Compression, ZSTD_LEVEL, ZSTD_WINDOW_LOG};
 pub use crate::catalog_projection::{KindTextSummary, TextOwner};
 pub use crate::client_profile_settings::{
-    ClientProfileSettings, ClientProfileSettingsReport, PhysicalEntryIdentity, ProfileDeclaration,
-    ProfileDocument, ProfileElement, ProfileKind, ProfileState, ProfileText,
-    read_client_profile_settings, read_client_profile_settings_for,
-    read_client_profile_settings_for_with_provenance_mode,
-    read_client_profile_settings_with_provenance_mode,
+    ClientProfileSettings, ClientProfileSettingsReport, ClientProfileWriteOutcome,
+    PhysicalEntryIdentity, ProfileDeclaration, ProfileDocument, ProfileElement, ProfileKind,
+    ProfileState, ProfileText, read_client_profile_settings, read_client_profile_settings_for,
+    write_client_profile_settings_with_origins,
 };
 pub use crate::contract::marker_schema::catalog_marker_schema;
 pub use crate::contract::{SCHEMA_VERSION, catalog_schema, catalog_schema_for};

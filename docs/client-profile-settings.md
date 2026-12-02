@@ -5,14 +5,12 @@ The Rust SDK uses `read_client_profile_settings` for both documents and
 `read_client_profile_settings_for` with a `ProfileKind` for a single payload.
 Both calls need the opened Archive directory and selected profile XML. Settings,
 physical candidates, elements, declarations and text are accessible as typed values.
-The SDK report provides the checked Archive's Build when available. By default,
-sourced values carry encryption markers and the report has an empty source inventory.
-Use `read_client_profile_settings_with_provenance_mode` or
-`read_client_profile_settings_for_with_provenance_mode` with `ProvenanceMode::Full`
-to resolve the returned origin references against the report's own inventory.
+The SDK report provides the checked Archive's Build when available. Sourced values
+carry encryption markers and the report has an empty source inventory.
 Catalog schema v3 exposes the same documents under `configurations.clientProfileSettings`.
-The CLI report wraps them in `settings` and includes its full `provenance` inventory.
-Catalog references use the Catalog's shared inventory.
+The CLI uses `write_client_profile_settings_with_origins` for its standalone JSON export.
+That export wraps the documents in `settings` and includes their full `provenance` inventory.
+Full Catalog references use the Catalog's shared inventory.
 
 The `documents` array places the general client profile first and the VR client profile second.
 A single-profile SDK call retains both selection outcomes and marks the sibling
