@@ -201,8 +201,10 @@ mod tests {
         for (value, slot) in [
             ("0.5", PaletteSlot::Primary),
             ("1", PaletteSlot::Primary),
+            ("1.5", PaletteSlot::Primary),
             ("1.8", PaletteSlot::Decal),
             ("2", PaletteSlot::Decal),
+            ("2.5", PaletteSlot::Primary),
             ("3", PaletteSlot::Primary),
         ] {
             assert_eq!(

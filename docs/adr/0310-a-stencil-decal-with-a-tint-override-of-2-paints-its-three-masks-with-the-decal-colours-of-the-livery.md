@@ -132,7 +132,7 @@ the two placement rows. The private model receipt SHA-256 was
 
 ## Decision
 
-A stencil decal drawn by its stencil map with a `StencilTintOverride` that rounds to 2 paints its
+A stencil decal drawn by its stencil map with a `StencilTintOverride` strictly between 1.5 and 2.5 paints its
 masks with the livery's decal colours: the red mask with `decalColorR`, the green mask with
 `decalColorG` and the blue mask with `decalColorB`. `StencilDiffuseColor` does not colour such a
 decal. For a clear green mask, red layers above blue. With green coverage the blend still uses

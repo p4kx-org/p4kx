@@ -473,7 +473,7 @@ the material to measure each signal independently of lights and blend settings.
 It records the supplied source revision, Blender build, importer and package-file
 hashes, sample values and warnings in `stencil-report.json`. This checks the
 override-2 and missing-palette projections of ADR-0310 in both outputs. The ADR
-also records the remaining questions about in-game mask priority and stencil fields.
+records the observed in-game mask priority and the limits accepted for v0.5.0.
 
 The Rust test `fitted_paint_supplies_the_drawn_stencil_and_its_physical_colour_origins`
 reuses the masks with a fitted Paint Record that selects a tagged hull variant. The
