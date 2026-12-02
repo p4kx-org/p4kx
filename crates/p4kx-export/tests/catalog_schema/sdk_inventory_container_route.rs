@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use std::time::UNIX_EPOCH;
 
 use p4kx_export::catalog_queries::equipment::{
@@ -11,18 +10,19 @@ use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
     ParsedCatalogQueries,
 };
-use p4kx_export::{CatalogError, CatalogOptions, build_catalog_from};
+use p4kx_export::{CatalogError, CatalogOptions};
 use p4kx_extraction::{
     Archive, CancelToken, DataForgeEntry, FieldOrigin, InputScope, Language, SourceEncryptionState,
-    SourceInventory, SourceUseRole,
+    SourceUseRole,
 };
 use p4kx_testkit::{
     ArchiveBuilder, DataForgeBuilder, TestEntry, TestRecord, TestStruct, TestType, TestValue,
 };
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::super::INVENTORY_CONTAINERS;
 use super::{Route, TestResult};
+use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 
 #[path = "sdk_inventory_configuration_route.rs"]
 mod configurations;
@@ -47,27 +47,29 @@ enum DataForgeStorage {
 pub(super) fn read() -> TestResult<Route> {
     let (_folder, archive) = open(&fixture::database(), DataForgeStorage::Encrypted)?;
     let entry = DataForgeEntry::read(&archive)?;
-    let catalog: Value = serde_json::from_slice(
-        build_catalog_from(
-            &archive,
-            &entry,
-            CatalogOptions::new(UNIX_EPOCH).with_full_provenance(),
-        )?
-        .json(),
-    )?;
-    full_proof::from_entry(&archive, &entry, full_proof::NO_LANGUAGES, None)?
-        .with_inventory_containers(CatalogRecordSelection::All, None, |snapshot| {
-            check_catalog(&snapshot, &catalog)?;
-            Route::queried_rows(INVENTORY_CONTAINERS, snapshot.rows(), None)
-        })?
+    let catalog = FixtureCatalogs::build(&archive, &entry, CatalogOptions::new(UNIX_EPOCH))?;
+    CatalogQuerySession::from_entry(
+        &archive,
+        &entry,
+        CatalogLanguageSelection::Selected(&[]),
+        None,
+    )?
+    .with_inventory_containers(CatalogRecordSelection::All, None, |snapshot| {
+        check_catalog(&snapshot, &catalog)?;
+        Route::queried_rows(INVENTORY_CONTAINERS, snapshot.rows(), None)
+    })?
 }
 
-fn check_catalog(snapshot: &InventoryContainerSnapshot<'_>, catalog: &Value) -> TestResult {
+fn check_catalog(
+    snapshot: &InventoryContainerSnapshot<'_>,
+    catalog: &FixtureCatalogs,
+) -> TestResult {
+    assert_marker_inventory(snapshot.source_inventory());
     let table = json!({"availability": snapshot.availability(), "rows": snapshot.rows()});
     assert_eq!(
         Some(&table),
-        catalog.pointer(INVENTORY_CONTAINERS),
-        "SDK and Catalog retain the same ordered typed definitions and field origins"
+        catalog.markers.pointer(INVENTORY_CONTAINERS),
+        "the SDK and Catalog retain the same ordered typed definitions and markers"
     );
     assert_eq!(
         positions(snapshot)?,
@@ -80,31 +82,34 @@ fn check_catalog(snapshot: &InventoryContainerSnapshot<'_>, catalog: &Value) -> 
             && snapshot.coverage().incomplete_fields.is_empty(),
         "every selected definition projected from a readable original"
     );
-    let catalog_uses = catalog
-        .pointer("/provenance/uses")
-        .and_then(Value::as_array)
-        .ok_or("Catalog source uses")?;
-    let catalog_sources = catalog
-        .pointer("/provenance/sources")
-        .and_then(Value::as_array)
-        .ok_or("Catalog physical sources")?;
-    for row in snapshot.rows() {
+    for (index, row) in snapshot.rows().iter().enumerate() {
         let dimensions = row.interior_dimensions();
         let first_axis = dimensions
             .value()
             .ok_or("original interior dimensions")?
             .x();
-        for (origin, role) in [
-            (row.inventory_type().origin(), SourceUseRole::Selector),
-            (dimensions.origin(), SourceUseRole::Selector),
-            (first_axis.origin(), SourceUseRole::Payload),
+        for (field, origin, role) in [
+            (
+                "inventoryType",
+                row.inventory_type().origin(),
+                SourceUseRole::Selector,
+            ),
+            (
+                "interiorDimensions",
+                dimensions.origin(),
+                SourceUseRole::Selector,
+            ),
+            (
+                "interiorDimensions/value/x",
+                first_axis.origin(),
+                SourceUseRole::Payload,
+            ),
         ] {
             check_origin(
                 origin,
                 role,
-                snapshot.source_inventory(),
-                catalog_uses,
-                catalog_sources,
+                catalog,
+                &format!("{INVENTORY_CONTAINERS}/rows/{index}/{field}"),
             )?;
         }
     }
@@ -114,9 +119,8 @@ fn check_catalog(snapshot: &InventoryContainerSnapshot<'_>, catalog: &Value) -> 
 fn check_origin(
     origin: &FieldOrigin,
     role: SourceUseRole,
-    inventory: &SourceInventory,
-    catalog_uses: &[Value],
-    catalog_sources: &[Value],
+    catalog: &FixtureCatalogs,
+    path: &str,
 ) -> TestResult {
     assert_eq!(
         origin.contains_encrypted_source(),
@@ -127,37 +131,19 @@ fn check_origin(
         origin.source_set_complete(),
         "complete original field evidence"
     );
-    let mut contributor = false;
-    for reference in origin.source_uses_refs() {
-        let used = inventory
-            .iter_uses()
-            .find(|used| used.id() == reference)
-            .ok_or("SDK field contributor")?;
-        contributor |= used.scope() == InputScope::Payload
-            && used.role() == role
-            && used.effective_encryption() == SourceEncryptionState::Encrypted;
-        assert!(
-            catalog_uses.contains(&serde_json::to_value(used)?),
-            "the Catalog records the same original role and coordinate"
-        );
-        let physical = inventory
-            .iter_sources()
-            .find(|source| source.id() == used.source())
-            .ok_or("the SDK contributor's physical source")?;
-        assert!(
-            catalog_sources.contains(&serde_json::to_value(physical)?),
-            "the Catalog records the same physical source, ancestry and encryption facts",
-        );
-    }
     assert!(
-        contributor,
-        "original field lacks its encrypted {role:?} payload contributor"
+        catalog.contributors(path)?.iter().any(|used| {
+            used.scope() == InputScope::Payload
+                && used.role() == role
+                && used.effective_encryption() == SourceEncryptionState::Encrypted
+        }),
+        "the Full field records the encrypted {role:?} payload contributor at {path}"
     );
-    Ok(())
+    catalog.assert_row_sources(path)
 }
 
 #[test]
-fn inventory_sdk_retains_physical_aliases_and_selects_only_requested_records() -> TestResult {
+fn inventory_sdk_marker_rows_preserve_physical_aliases_and_scope() -> TestResult {
     let database = alias_database();
     let (_folder, archive) = open(&database, DataForgeStorage::Plain)?;
     let entry = DataForgeEntry::read(&archive)?;
@@ -167,8 +153,7 @@ fn inventory_sdk_retains_physical_aliases_and_selects_only_requested_records() -
         &entry,
         CatalogLanguageSelection::Selected(&[Language::English]),
         None,
-    )?
-    .with_provenance_mode(full_proof::MODE);
+    )?;
     let parsed = session.parsed(None)?;
     let guid = forge.record(0).ok_or("first inventory source")?.guid();
     let alias_index = parsed.with_inventory_containers(
@@ -220,6 +205,7 @@ fn check_other_record(parsed: &ParsedCatalogQueries<'_>, index: u32) -> TestResu
         CatalogRecordSelection::RecordIndex(index),
         None,
         |snapshot| {
+            assert_marker_inventory(snapshot.source_inventory());
             assert!(
                 snapshot.rows().is_empty(),
                 "out-of-family source is excluded"
@@ -269,6 +255,7 @@ fn inventory_sdk_preserves_incomplete_fields_and_cancellation() -> TestResult {
         );
     let (_folder, archive) = open(&database, DataForgeStorage::Plain)?;
     with_inventory_containers(&archive, CatalogRecordSelection::All, None, |snapshot| {
+        assert_marker_inventory(snapshot.source_inventory());
         let [row] = snapshot.rows() else {
             return Err("one readable but incomplete inventory definition".into());
         };
@@ -300,6 +287,7 @@ fn inventory_sdk_preserves_incomplete_fields_and_cancellation() -> TestResult {
 }
 
 fn positions(snapshot: &InventoryContainerSnapshot<'_>) -> TestResult<Vec<u32>> {
+    assert_marker_inventory(snapshot.source_inventory());
     snapshot
         .rows()
         .iter()
