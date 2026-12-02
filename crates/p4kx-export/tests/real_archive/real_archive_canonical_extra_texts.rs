@@ -321,6 +321,14 @@ fn compare_item_slots(
                     )?;
                     slot.count(counters, target)?;
                 }
+                let short = index.reference(
+                    localization
+                        .get("shortName")
+                        .ok_or("Item short name carrier")?,
+                    TextDomain::PublicName,
+                    TextReferenceShape::Required,
+                )?;
+                counters.count_supplemental(short)?;
             }
             Some("purchasable") => {
                 let target = index.reference(

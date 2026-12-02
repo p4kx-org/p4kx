@@ -12,7 +12,8 @@ use p4kx_extraction::{
 use serde_json::Value;
 
 use super::{
-    TestResult, TextTarget, selected_catalog, selected_item, selected_record, with_item_texts,
+    TestResult, TextTarget, nonempty_locale, original_attachment_localization, selected_catalog,
+    selected_item, selected_record, with_item_texts,
 };
 use crate::real_archive_shop_inventory_v3::verify_build;
 use crate::real_archive_text_oracle::Oracle;
@@ -118,16 +119,12 @@ fn has_original_texts(original: &RecordTree<'_>) -> bool {
     let Some(purchasable) = unique_component(components, "SCItemPurchasableParams") else {
         return false;
     };
-    let Some(Original::Struct(definition)) = attachment.field("AttachDef") else {
+    let Some(locale) = original_attachment_localization(attachment) else {
         return false;
     };
-    let Some(Original::Struct(locale)) = definition.field("Localization") else {
-        return false;
-    };
-    let has_key = |value: Option<&Original<'_>>| matches!(value, Some(Original::Locale(key)) if !key.is_empty() && !is_placeholder_key(key));
-    has_key(locale.field("Name"))
-        && has_key(locale.field("Description"))
-        && has_key(purchasable.field("displayType"))
+    nonempty_locale(locale.field("Name"))
+        && nonempty_locale(locale.field("Description"))
+        && nonempty_locale(purchasable.field("displayType"))
         && purchasable
             .field("displayName")
             .is_none_or(|value| matches!(value, Original::Locale(_)))
@@ -248,21 +245,21 @@ fn item_registrations(original: &RecordTree<'_>) -> TestResult<usize> {
     let Some(Original::Array(components)) = original.field("Components") else {
         return Err("the selected original Item must have a Components array".into());
     };
-    let mut registrations = 0;
-    for (required, fields) in [
-        ("SAttachableComponentParams", 2),
-        ("SCItemPurchasableParams", 1),
-    ] {
-        let component = unique_component(components, required)
-            .ok_or_else(|| format!("select an Item with exactly one physical {required}"))?;
-        registrations += fields;
-        if required == "SCItemPurchasableParams"
-            && matches!(component.field("displayName"), Some(Original::Locale(_)))
-        {
-            registrations += 1;
-        }
-    }
-    Ok(registrations)
+    let attachment = unique_component(components, "SAttachableComponentParams")
+        .ok_or("select an Item with exactly one physical SAttachableComponentParams")?;
+    let purchasable = unique_component(components, "SCItemPurchasableParams")
+        .ok_or("select an Item with exactly one physical SCItemPurchasableParams")?;
+    let localization = original_attachment_localization(attachment)
+        .ok_or("the selected Item needs authored attachment Localization")?;
+    let attachment_fields = ["Name", "Description", "ShortName"]
+        .into_iter()
+        .filter(|field| nonempty_locale(localization.field(field)))
+        .count();
+    let purchase_fields = ["displayName", "displayType"]
+        .into_iter()
+        .filter(|field| matches!(purchasable.field(field), Some(Original::Locale(_))))
+        .count();
+    Ok(attachment_fields + purchase_fields)
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]

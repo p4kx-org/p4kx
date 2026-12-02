@@ -57,6 +57,11 @@ fn reduced_item_definitions_keep_canonical_order_physical_slots_and_text_domains
             assert!(row.get("variantOf").is_none());
         }
         assert_eq!(first.pointer("/guid/value"), alias.pointer("/guid/value"));
+        assert_eq!(
+            alias.pointer("/components/value/0/value/value/localization/value/shortName/state"),
+            Some(&json!("absent")),
+            "a no-text placeholder has no short name"
+        );
         let makers = serde_json::to_value(makers)?;
         let texts = serde_json::to_value(texts)?;
         verify_components(first, rows(&makers)?, &texts)
@@ -91,6 +96,11 @@ fn verify_components(item: &Value, makers: &[Value], texts: &Value) -> TestResul
         second_attachment.pointer("/value/value/manufacturer/value/state"),
         Some(&json!("null")),
         "explicit null manufacturer is preserved on the second slot"
+    );
+    assert_eq!(
+        second_attachment.pointer("/value/value/localization/value/shortName/state"),
+        Some(&json!("absent")),
+        "an empty authored short name stays absent on its own component"
     );
     let mass = physics
         .pointer("/value/value/mass/value")
@@ -149,39 +159,73 @@ fn verify_texts(texts: &Value, attachment: &Value, purchase: &Value) -> TestResu
         (
             "publicNames",
             attachment.pointer("/localization/value/name/value"),
+            fixture::SHARED_TEXT,
+        ),
+        (
+            "publicNames",
+            attachment.pointer("/localization/value/shortName/value"),
+            fixture::SHORT_NAME,
         ),
         (
             "gameTexts",
             attachment.pointer("/localization/value/description/value"),
+            fixture::SHARED_TEXT,
         ),
-        ("publicNames", purchase.pointer("/value/displayName/value")),
-        ("gameTexts", purchase.pointer("/value/displayType/value")),
+        (
+            "publicNames",
+            purchase.pointer("/value/displayName/value"),
+            fixture::DISPLAY_NAME,
+        ),
+        (
+            "gameTexts",
+            purchase.pointer("/value/displayType/value"),
+            fixture::DISPLAY_TYPE,
+        ),
     ];
-    for (domain, id) in references {
+    for (domain, id, key) in references {
         let id = id.ok_or("selected text reference")?;
-        let rows = texts
-            .get(domain)
-            .and_then(Value::as_array)
-            .ok_or("selected text domain")?;
-        assert_eq!(
-            rows.len(),
-            2,
-            "{domain} retains only referenced keys and merges aliases"
-        );
-        let row = rows
-            .iter()
-            .find(|row| row.pointer("/id/value") == Some(id))
-            .ok_or("closed text reference")?;
-        for (locale, expected) in [("en", "English text"), ("de", "Deutscher Text")] {
-            let pointer = format!("/translations/value/{locale}/displayText/value");
-            assert_eq!(row.pointer(&pointer), Some(&json!(expected)));
-        }
+        verify_text_reference(texts, domain, id, key)?;
     }
     assert_ne!(
         attachment.pointer("/localization/value/name/value"),
         attachment.pointer("/localization/value/description/value"),
         "the same key retains its separate public and protected identifiers"
     );
+    Ok(())
+}
+
+fn verify_text_reference(texts: &Value, domain: &str, id: &Value, key: &str) -> TestResult {
+    let rows = texts
+        .get(domain)
+        .and_then(Value::as_array)
+        .ok_or("selected text domain")?;
+    assert_eq!(
+        rows.len(),
+        if domain == "publicNames" { 3 } else { 2 },
+        "referenced keys in {domain}"
+    );
+    let row = rows
+        .iter()
+        .find(|row| row.pointer("/id/value") == Some(id))
+        .ok_or("closed text reference")?;
+    assert_eq!(
+        row.pointer("/key/value"),
+        Some(&json!(format!("@{key}"))),
+        "the authored {domain} key selects its own translations"
+    );
+    let translations = if key == fixture::SHORT_NAME {
+        [("en", "Short English text"), ("de", "Short Deutscher Text")]
+    } else {
+        [("en", "English text"), ("de", "Deutscher Text")]
+    };
+    for (locale, expected) in translations {
+        let pointer = format!("/translations/value/{locale}/displayText/value");
+        assert_eq!(
+            row.pointer(&pointer),
+            Some(&json!(expected)),
+            "the {locale} form of {key}"
+        );
+    }
     Ok(())
 }
 
@@ -253,6 +297,7 @@ fn with_queries(
         let ini = keys
             .iter()
             .fold(GlobalIniBuilder::new(), |ini, key| ini.text(*key, text))
+            .text(fixture::SHORT_NAME, format!("Short {text}"))
             .build();
         archive = archive.entry(TestEntry::stored(language.global_ini_path(), ini));
     }

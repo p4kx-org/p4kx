@@ -134,13 +134,10 @@ impl<'read> Component<'read> {
             ItemDefinitionComponentKind::Physics(value) => {
                 Body::Physics(completeness::cell(PATH, value)?.try_map(Physics::read)?)
             }
-            ItemDefinitionComponentKind::Purchasable(value) => {
-                let text = Text::read(value.display_name(), value.display_type(), references)?;
-                Body::Purchasable(Purchase {
-                    display_name: text.name,
-                    display_type: text.description,
-                })
-            }
+            ItemDefinitionComponentKind::Purchasable(value) => Body::Purchasable(Purchase {
+                display_name: public_name(value.display_name(), references)?,
+                display_type: game_text(value.display_type(), references)?,
+            }),
         };
         Ok(Self {
             component_ordinal: completeness::cell(PATH, source.component_ordinal())?,
@@ -216,8 +213,10 @@ fn label<'read>(value: &'read SourcedValue<&str>) -> Result<Cell<&'read str>, Re
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct Text<'read> {
     name: Cell<&'read PublicNameRef>,
+    short_name: Cell<&'read PublicNameRef>,
     description: Cell<&'read GameTextRef>,
 }
 
@@ -226,20 +225,30 @@ impl<'read> Text<'read> {
         source: &'read ItemLocalization<'_>,
         references: &mut TextRefs<'read>,
     ) -> Result<Self, ReducedError> {
-        Self::read(source.name(), source.description(), references)
+        Ok(Self {
+            name: public_name(source.name(), references)?,
+            short_name: public_name(source.short_name(), references)?,
+            description: game_text(source.description(), references)?,
+        })
     }
+}
 
-    fn read(
-        name: &'read SourcedValue<PublicNameRef>,
-        description: &'read SourcedValue<GameTextRef>,
-        references: &mut TextRefs<'read>,
-    ) -> Result<Self, ReducedError> {
-        let name = completeness::cell(PATH, name)?;
-        let description = completeness::cell(PATH, description)?;
-        references.name(name.value);
-        references.game_text(description.value);
-        Ok(Self { name, description })
-    }
+fn public_name<'read>(
+    value: &'read SourcedValue<PublicNameRef>,
+    references: &mut TextRefs<'read>,
+) -> Result<Cell<&'read PublicNameRef>, ReducedError> {
+    let name = completeness::cell(PATH, value)?;
+    references.name(name.value);
+    Ok(name)
+}
+
+fn game_text<'read>(
+    value: &'read SourcedValue<GameTextRef>,
+    references: &mut TextRefs<'read>,
+) -> Result<Cell<&'read GameTextRef>, ReducedError> {
+    let text = completeness::cell(PATH, value)?;
+    references.game_text(text.value);
+    Ok(text)
 }
 
 #[derive(Serialize)]

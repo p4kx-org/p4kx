@@ -33,7 +33,11 @@ const ENTRY_SOURCE: Projection = Fields(&[
     ("path", Whole),
 ]);
 
-const LOCALIZATION: Projection = Fields(&[("name", Whole), ("description", Whole)]);
+const LOCALIZATION: Projection = Fields(&[
+    ("name", Whole),
+    ("shortName", Whole),
+    ("description", Whole),
+]);
 
 const COMPONENT: Projection = Fields(&[
     ("kind", Whole),

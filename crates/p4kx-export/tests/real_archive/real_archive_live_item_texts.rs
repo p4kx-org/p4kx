@@ -140,12 +140,8 @@ fn with_item_texts<T>(
         "attachment",
     )?
     .ok_or("the selected Item needs an original attachment")?;
-    let Some(Original::Struct(definition)) = source.field("AttachDef") else {
-        return Err("the selected Item needs an authored AttachDef".into());
-    };
-    let Some(Original::Struct(original_locale)) = definition.field("Localization") else {
-        return Err("the selected Item needs authored attachment Localization".into());
-    };
+    let original_locale = original_attachment_localization(source)
+        .ok_or("the selected Item needs authored attachment Localization")?;
     let catalog_locale = localization(wire)?.ok_or("the authored Item localization was omitted")?;
     let mut targets = Vec::new();
     for (field, carrier, domain) in [
@@ -159,6 +155,11 @@ fn with_item_texts<T>(
             domain,
         )?);
     }
+    targets.extend(item_short_name_target(
+        original_locale,
+        catalog_locale,
+        &texts,
+    )?);
     if let Some((source, wire)) = first_slot(
         source_components,
         components,
@@ -174,6 +175,40 @@ fn with_item_texts<T>(
         targets.extend(purchase_name_target(source, wire, &texts)?);
     }
     inspect(&targets)
+}
+
+fn original_attachment_localization<'record, 'source>(
+    component: &'record StructValue<'source>,
+) -> Option<&'record StructValue<'source>> {
+    let Original::Struct(definition) = component.field("AttachDef")? else {
+        return None;
+    };
+    let Original::Struct(localization) = definition.field("Localization")? else {
+        return None;
+    };
+    Some(localization)
+}
+
+fn nonempty_locale(value: Option<&Original<'_>>) -> bool {
+    matches!(value, Some(Original::Locale(key)) if !key.is_empty() && !is_placeholder_key(key))
+}
+
+fn item_short_name_target<'index, 'catalog>(
+    original: &StructValue<'_>,
+    catalog: &Value,
+    texts: &'index TextIndex<'catalog>,
+) -> TestResult<Option<&'index TextTarget<'catalog>>> {
+    let source = original.field("ShortName");
+    let carrier = catalog
+        .get("shortName")
+        .ok_or("the Item short name lacks a sourced carrier")?;
+    if nonempty_locale(source) {
+        return item_text_target(source, Some(carrier), texts, TextDomain::PublicName).map(Some);
+    }
+    if catalog_v3_consumer::source_value(carrier)?.is_some() {
+        return Err("the Catalog invented an Item short name".into());
+    }
+    Ok(None)
 }
 
 fn purchase_name_target<'index, 'catalog>(

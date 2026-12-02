@@ -57,6 +57,27 @@ impl<'scope, 'read, 'source> Observed<'_, 'scope, 'read, 'source> {
         self.locale(name, notes, |fact| projection.public_name_fact(fact))
     }
 
+    pub(in crate::catalog_v3) fn nonempty_public_name(
+        &self,
+        name: &str,
+        projection: &CatalogProjection<'_, 'source>,
+        notes: &mut Vec<FieldError>,
+    ) -> Result<SourcedValue<PublicNameRef>, CatalogError> {
+        let Some((_, fact)) = self.originals.field(self.owner, name)? else {
+            return self.absent();
+        };
+        if matches!(fact.value(), Value::Locale(key) if key.is_empty() || p4kx_extraction::is_placeholder_key(key))
+        {
+            return self.bind_field(
+                fact,
+                OriginalValuePart::Value,
+                SourceValue::Absent,
+                SourceUseRole::Selector,
+            );
+        }
+        self.locale_cell(name, fact, notes, |fact| projection.public_name_fact(fact))
+    }
+
     pub(in crate::catalog_v3) fn port_display_name(
         &self,
         projection: &CatalogProjection<'_, 'source>,

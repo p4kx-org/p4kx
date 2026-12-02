@@ -114,6 +114,7 @@ fn check_item_texts(catalog: &Value, definition: &Value) -> TestResult {
         .iter()
         .find(|component| component["kind"] == "attachment")
         .ok_or("first attachment")?;
+    check_absent_short_name(attachment)?;
     let purchase = components
         .iter()
         .find(|component| component["kind"] == "purchasable")
@@ -159,6 +160,23 @@ fn check_item_texts(catalog: &Value, definition: &Value) -> TestResult {
             "German was not loaded"
         );
     }
+    Ok(())
+}
+
+fn check_absent_short_name(attachment: &Value) -> TestResult {
+    let short = attachment
+        .pointer("/value/value/localization/value/shortName")
+        .ok_or("the canonical short-name carrier")?;
+    assert_eq!(
+        short.get("state").and_then(Value::as_str),
+        Some("absent"),
+        "the fixture declares no ShortName field"
+    );
+    assert_eq!(
+        short.get("value"),
+        Some(&Value::Null),
+        "the absent short name does not fall back to the full name"
+    );
     Ok(())
 }
 

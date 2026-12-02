@@ -4,6 +4,7 @@
 use p4kx_testkit::{DataForgeBuilder, TestInstance, TestRecord, TestStruct, TestType, TestValue};
 
 pub(super) const SHARED_TEXT: &str = "fixture_item_shared";
+pub(super) const SHORT_NAME: &str = "fixture_item_short";
 pub(super) const DISPLAY_NAME: &str = "fixture_item_display";
 pub(super) const DISPLAY_TYPE: &str = "fixture_item_type";
 const OWNER: &str = "EntityClassDefinition";
@@ -26,9 +27,9 @@ pub(super) fn database() -> DataForgeBuilder {
             "FixtureFirst",
             vec![
                 TestValue::Null,
-                attachment(2, TestValue::Reference(MAKER_GUID)),
+                attachment(2, TestValue::Reference(MAKER_GUID), locale(SHORT_NAME)),
                 physics(),
-                attachment(-3, TestValue::Reference(0)),
+                attachment(-3, TestValue::Reference(0), TestValue::text("")),
                 purchase(),
             ],
         ))
@@ -36,7 +37,11 @@ pub(super) fn database() -> DataForgeBuilder {
         .record(item(
             HIGH,
             "FixtureAlias",
-            vec![attachment(5, TestValue::Reference(MAKER_GUID))],
+            vec![attachment(
+                5,
+                TestValue::Reference(MAKER_GUID),
+                locale("LOC_EMPTY"),
+            )],
         ))
         .record(manufacturer("FixturePrimary", "PRIM"))
         .record(manufacturer("FixtureAlias", "ALIAS"))
@@ -46,7 +51,7 @@ pub(super) fn authored_manufacturer() -> DataForgeBuilder {
     schema(TestType::String).record(item(
         HIGH,
         "FixtureManufacturerText",
-        vec![attachment(2, TestValue::text("PRIM"))],
+        vec![attachment(2, TestValue::text("PRIM"), locale(SHORT_NAME))],
     ))
 }
 
@@ -77,6 +82,7 @@ fn schema(manufacturer_type: TestType) -> DataForgeBuilder {
         .structure(
             TestStruct::new(LOCALE)
                 .field("Name", TestType::Locale)
+                .field("ShortName", TestType::Locale)
                 .field("Description", TestType::Locale),
         )
         .structure(
@@ -114,9 +120,10 @@ fn manufacturer(name: &str, code: &str) -> TestRecord {
     .value("Code", TestValue::text(code))
 }
 
-fn attachment(grade: i32, manufacturer: TestValue) -> TestValue {
+fn attachment(grade: i32, manufacturer: TestValue, short_name: TestValue) -> TestValue {
     let localization = TestInstance::new(LOCALE)
         .value("Name", locale(SHARED_TEXT))
+        .value("ShortName", short_name)
         .value("Description", locale(SHARED_TEXT));
     let definition = TestInstance::new(ATTACH_DEF)
         .value("Type", TestValue::text("WeaponPersonal"))

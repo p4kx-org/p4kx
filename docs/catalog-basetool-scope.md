@@ -160,7 +160,7 @@ selected data.
 | `factionReputations` | Name, display name, NPC status, allies, enemies, alliance and hostility rules, reputation UI context and perk reward links. |
 | `factions` | Name, type, default reaction, policing and arrest rights, relationships and faction-reputation link. |
 | `gameplayProperties` | Property name, unit formatting and display transformation. |
-| `items` | Item type, subtype, size, grade, mass, manufacturer, text references and fit tags. |
+| `items` | Item type, subtype, size, grade, mass, manufacturer, the authored full and short names, description references and fit tags. |
 | `manufacturers` | Code, names and description. |
 | `reputationContexts` | Primary and other scopes and scope sort order. |
 | `reputationPerks` | Perks by scope and standing. |

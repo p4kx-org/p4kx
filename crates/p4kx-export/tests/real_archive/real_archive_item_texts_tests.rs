@@ -17,7 +17,13 @@ const LOCALIZATION: &str = "SCItemLocalization";
 const PURCHASE: &str = "SCItemPurchasableParams";
 const COMPONENTS: &str = "/definitions/items/rows/0/components/value";
 
-const MUTATIONS: [(&str, &str, &str, (usize, usize)); 6] = [
+const MUTATIONS: [(&str, &str, &str, (usize, usize)); 7] = [
+    (
+        "0/value/value/localization/value/shortName/value",
+        "publicNames",
+        "displayText",
+        (0, 1),
+    ),
     (
         "0/value/value/localization/value/name/value",
         "publicNames",
@@ -151,6 +157,7 @@ fn item_text_census_keeps_positions_and_checked_carriers_without_the_nontext_bod
     for path in [
         "/definitions/items/rows/0/recordIndex",
         "/definitions/items/rows/0/components/sourceUsesRefs",
+        "/definitions/items/rows/0/components/value/0/value/value/localization/value/shortName",
         "/definitions/items/rows/0/components/value/1/value/displayName",
         "/definitions/items/rows/0/components/value/2/componentOrdinal",
         "/definitions/items/rows/0/components/value/2/value/value/localization/value/description",
@@ -254,9 +261,9 @@ fn database() -> DataForgeBuilder {
     .value(
         "Components",
         TestValue::Array(vec![
-            attachment("@shared", "@resource_description"),
+            attachment("@shared", "@resource_description", "@own_type"),
             purchasable("@fallback_resource_name", "@own_type"),
-            attachment("@resource_name", "@own_description"),
+            attachment("@resource_name", "@own_description", ""),
             purchasable("@own_description", "@fallback_resource_name"),
         ]),
     );
@@ -277,7 +284,8 @@ fn database() -> DataForgeBuilder {
         .structure(
             TestStruct::new(LOCALIZATION)
                 .field("Name", TestType::Locale)
-                .field("Description", TestType::Locale),
+                .field("Description", TestType::Locale)
+                .field("ShortName", TestType::Locale),
         )
         .structure(
             TestStruct::new(PURCHASE)
@@ -288,10 +296,11 @@ fn database() -> DataForgeBuilder {
         .record(item)
 }
 
-fn attachment(name: &str, description: &str) -> TestValue {
+fn attachment(name: &str, description: &str, short_name: &str) -> TestValue {
     let localization = TestInstance::new(LOCALIZATION)
         .value("Name", TestValue::text(name))
-        .value("Description", TestValue::text(description));
+        .value("Description", TestValue::text(description))
+        .value("ShortName", TestValue::text(short_name));
     let definition =
         TestInstance::new(ATTACH_DEFINITION).value("Localization", TestValue::Struct(localization));
     TestValue::Struct(

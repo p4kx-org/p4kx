@@ -20,6 +20,7 @@ pub(super) fn read<'source>(
             source.protected_locale_input("Description", projection, notes)?;
         Ok(ItemLocalization {
             name,
+            short_name: source.nonempty_public_name("ShortName", projection, notes)?,
             description,
             name_input,
             description_input,
