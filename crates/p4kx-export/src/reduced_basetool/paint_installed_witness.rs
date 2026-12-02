@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::env;
 use std::io::stdout;
 
-use p4kx_extraction::{Archive, ArchiveWatch, Checksum, FieldOrigin, Language, ProvenanceMode};
+use p4kx_extraction::{Archive, ArchiveWatch, Checksum, FieldOrigin, Language};
 use p4kx_testkit::{real_archive_key, real_archive_path};
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
@@ -136,8 +136,7 @@ fn verify(lane: &str, read: fn(&Archive) -> TestResult<ExactPaintRow>) -> TestRe
 
 fn read_sdk_paint(archive: &Archive) -> TestResult<ExactPaintRow> {
     let session =
-        CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?
-            .with_provenance_mode(ProvenanceMode::MarkersOnly);
+        CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
     let observed =
         session.read_paint_compatibility(PaintSelection::RecordIndex(PAINT_RECORD), None)?;
     if observed.build.as_ref() != archive.build()
@@ -173,8 +172,7 @@ fn read_reduced_paint(archive: &Archive) -> TestResult<ExactPaintRow> {
         archive,
         CatalogLanguageSelection::Selected(&languages),
         None,
-    )?
-    .with_provenance_mode(ProvenanceMode::MarkersOnly);
+    )?;
     let parsed = session.parsed(None)?;
     let ship_targets = parsed.with_reduced_ships(None, |snapshot| {
         let sources = snapshot.sources();

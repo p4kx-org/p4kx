@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession, ProvenanceMode};
+use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession};
 use p4kx_extraction::{Archive, DataForgeEntry, RecordTree, TreeBuilder};
 use p4kx_testkit::{ArchiveBuilder, TestEntity, TestEntry, TestInstance, TestValue, test_key};
 use serde_json::{Value, json};
@@ -33,8 +33,7 @@ fn condition_original_oracle_rejects_changed_values_variants_and_physical_slots(
             &entry,
             CatalogLanguageSelection::Selected(&[]),
             None,
-        )?
-        .with_provenance_mode(ProvenanceMode::MarkersOnly);
+        )?;
         let parsed = session.parsed(None)?;
         let degradation = capture(archive, &parsed, 0, Family::Degradation)?;
         let distortion = capture(archive, &parsed, 0, Family::Distortion)?;

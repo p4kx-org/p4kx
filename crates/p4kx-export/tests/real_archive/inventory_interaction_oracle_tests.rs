@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ProvenanceMode,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
 };
 use p4kx_extraction::{Archive, DataForgeEntry, Record, RecordTree, TreeBuilder};
 use p4kx_testkit::{ArchiveBuilder, TestEntry, test_key};
@@ -41,8 +41,7 @@ fn interaction_original_oracle_rejects_changed_payloads_targets_and_owner_slots(
         &entry,
         CatalogLanguageSelection::Selected(&[]),
         None,
-    )?
-    .with_provenance_mode(ProvenanceMode::MarkersOnly);
+    )?;
     let output =
         session.with_interactions(CatalogRecordSelection::RecordIndex(0), None, |snapshot| {
             snapshot

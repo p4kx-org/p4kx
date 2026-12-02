@@ -3,7 +3,6 @@
 
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
-    ProvenanceMode,
 };
 use p4kx_extraction::{
     DataForgeEntry, Record, RecordTree, SourceEncryption, StructValue, TreeBuilder,
@@ -53,8 +52,7 @@ fn interaction_catalog_joins_original_component_and_target_slots() -> TestResult
             &entry,
             CatalogLanguageSelection::Selected(&[]),
             None,
-        )?
-        .with_provenance_mode(ProvenanceMode::MarkersOnly);
+        )?;
         let parsed = session.parsed(None)?;
         let encrypted = match entry.origin().encryption() {
             SourceEncryption::Encrypted => Some(true),

@@ -16,7 +16,7 @@ use super::weapon_projectile_ammo_selections::{self as selections, Targets};
 use crate::catalog_queries::equipment::ItemDefinitionSelection;
 use crate::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
-    ParsedCatalogQueries, ProvenanceMode,
+    ParsedCatalogQueries,
 };
 use crate::catalog_rows::staged::StagedCatalogRows;
 
@@ -242,7 +242,6 @@ fn with_queries(
         .write_to(&input)?;
     let archive = Archive::open_with_key(input, Some(test_key()))?;
     let session =
-        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?
-            .with_provenance_mode(ProvenanceMode::MarkersOnly);
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
     inspect(&session.parsed(None)?, &forge, scratch.path())
 }

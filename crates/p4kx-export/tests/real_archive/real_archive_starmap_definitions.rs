@@ -78,8 +78,7 @@ fn verify_archive(archive: &Archive) -> TestResult {
         &entry,
         CatalogLanguageSelection::Selected(&[]),
         None,
-    )?
-    .with_provenance_mode(ProvenanceMode::MarkersOnly);
+    )?;
     let parsed = session.parsed(None)?;
     for family in FAMILIES {
         let census = source_census(&forge, family)?;

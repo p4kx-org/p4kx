@@ -3,7 +3,6 @@
 
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
-    ProvenanceMode,
 };
 use p4kx_extraction::{Archive, DataForgeEntry, RecordTree, TreeBuilder, Value as Original};
 use p4kx_testkit::{
@@ -111,8 +110,7 @@ fn sdk_membership(archive: &Archive, entry: &DataForgeEntry, layout: Layout) -> 
         entry,
         CatalogLanguageSelection::Selected(&[]),
         None,
-    )?
-    .with_provenance_mode(ProvenanceMode::MarkersOnly);
+    )?;
     session.with_interactions(CatalogRecordSelection::RecordIndex(0), None, |snapshot| {
         let coverage = snapshot.coverage();
         assert!(

@@ -4,7 +4,7 @@
 use p4kx_export::catalog_queries::equipment::EquipmentSnapshot;
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
-    ParsedCatalogQueries, ProvenanceMode,
+    ParsedCatalogQueries,
 };
 use p4kx_extraction::{
     Archive, DataForgeEntry, RecordTree, SourceEncryption, TreeBuilder, Value as Original,
@@ -59,8 +59,7 @@ fn degradation_and_distortion_match_original_component_and_accumulator_slots() -
             &entry,
             CatalogLanguageSelection::Selected(&[]),
             None,
-        )?
-        .with_provenance_mode(ProvenanceMode::MarkersOnly);
+        )?;
         let parsed = session.parsed(None)?;
         let mut fields = Fields::new(encryption(&entry));
         for index in &selected.owners {

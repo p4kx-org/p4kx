@@ -14,10 +14,10 @@ use super::record_targets::RecordTargets;
 use super::selected_texts::SelectedTexts;
 use crate::Kind;
 use crate::build::original_input::test_support::TestResult;
+use crate::catalog_queries::ParsedCatalogQueries;
 use crate::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
 };
-use crate::catalog_queries::{ParsedCatalogQueries, ProvenanceMode};
 
 #[path = "declared_equipment_fixture.rs"]
 mod fixture;
@@ -293,7 +293,6 @@ fn with_queries(
         &archive,
         CatalogLanguageSelection::Selected(&[Language::English, Language::German]),
         None,
-    )?
-    .with_provenance_mode(ProvenanceMode::MarkersOnly);
+    )?;
     inspect(&session.parsed(None)?, scratch.path())
 }

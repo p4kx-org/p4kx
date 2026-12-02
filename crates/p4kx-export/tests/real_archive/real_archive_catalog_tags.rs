@@ -11,7 +11,7 @@ use std::io::Write as _;
 use p4kx_export::catalog_queries::tags::TagDeclarationFamily;
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
-    ParsedCatalogQueries, ProvenanceMode,
+    ParsedCatalogQueries,
 };
 use p4kx_extraction::{Archive, ArchiveWatch, Build, DataForge, DataForgeEntry, TagTree};
 use p4kx_testkit::{real_archive_key, real_archive_path};
@@ -98,8 +98,7 @@ fn actual_tags_roots_paths_and_selected_entity_fields_match_the_installed_build(
         CatalogLanguageSelection::Selected(&[]),
         None,
     )
-    .map_err(|error| Failure::source("query-session", error))?
-    .with_provenance_mode(ProvenanceMode::MarkersOnly);
+    .map_err(|error| Failure::source("query-session", error))?;
     let parsed = session
         .parsed(None)
         .map_err(|error| Failure::source("query-parse", error))?;

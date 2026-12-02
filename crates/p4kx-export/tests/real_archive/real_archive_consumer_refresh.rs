@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use p4kx_export::CatalogError;
-use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession, ProvenanceMode};
+use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession};
 use p4kx_extraction::{Archive, ArchiveKey, ArchiveWatch, Build, CancelToken, Language};
 
 use crate::real_archive_catalog_table_parity::TestResult;
@@ -146,8 +146,7 @@ fn read_workload(
         archive,
         CatalogLanguageSelection::Selected(&languages),
         cancel,
-    )?
-    .with_provenance_mode(ProvenanceMode::MarkersOnly);
+    )?;
     let parsed = session.parsed(cancel)?;
     let scope = ReadScope {
         parsed: &parsed,
