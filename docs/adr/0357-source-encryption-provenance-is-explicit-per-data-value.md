@@ -58,8 +58,14 @@ Archive owns physical declaration capture; extraction owns the common serializab
 contract consumed by export, media, assembly, Blender, CLI, GUI and MCP. Extend existing source
 and container identities, not a second traversal/registry system.
 
-The default Catalog and its SDK queries retain the immediate `containsEncryptedSource`
-marker for each source-backed value. The Catalog file uses `format: "p4kx-catalog-markers"`
+The default Catalog and all public selective SDK queries retain the immediate
+`containsEncryptedSource` marker for each source-backed value. SDK queries always
+use MarkersOnly. They expose typed game values, value states, text and media
+references, and the marker. Protected text and typed media roles remain explicit
+in the result schema. Field source-use references, source-set completeness and
+physical proof inventories belong to the Full Catalog export.
+
+The Catalog file uses `format: "p4kx-catalog-markers"`
 and `formatVersion: 1`, with the version 3 dataset inside `catalog`. Each sourced value carries
 `state`, `value` and `containsEncryptedSource`. Consumers can use this marker directly on nested
 fields, list members, localized variants, identities and links.
