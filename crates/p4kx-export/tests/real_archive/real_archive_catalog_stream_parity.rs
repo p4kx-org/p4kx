@@ -167,8 +167,8 @@ impl BoundMeasurement {
         let rows = evidence.rows.map(OrderedRows::finish);
         let uses = evidence.uses.finish()?;
         let sources = evidence.sources.finish()?;
-        let have_rows = rows.iter().any(|row| row.count != 0);
-        if (uses.count() != 0) != have_rows || (sources.count() != 0) != have_rows {
+        let have_full_rows = rows.iter().any(RowDigest::has_full_rows);
+        if (uses.count() != 0) != have_full_rows || (sources.count() != 0) != have_full_rows {
             return Err("the streamed component scope has incomplete original evidence".into());
         }
         let mut capture = measurement::normal_capture();

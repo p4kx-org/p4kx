@@ -7,12 +7,13 @@ use serde_json::{Value, json};
 
 use super::{PALETTE, SAMPLE, TestResult, VALID, fixture, json_catalog, resource, rows};
 use crate::catalog_queries::planet_resources::{
-    LooseArchivePathState, PlanetResourceSelection, read_planet_resources,
-    read_planet_resources_with_provenance_mode,
+    LooseArchivePathState, PlanetResourceSelection, PlanetResourceSnapshot, read_planet_resources,
+    read_planet_resources_for_evidence,
 };
 use crate::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, DatasetAvailability, ProvenanceMode,
 };
+use crate::marker_projection;
 use crate::{CatalogError, ExportDiagnosticCode};
 
 #[test]
@@ -30,27 +31,19 @@ fn scoped_planet_rows_match_catalog_and_close_mixed_provenance() -> TestResult {
         true,
     )?;
     let catalog = json_catalog(&archive, None)?;
-    let selected = read_planet_resources_with_provenance_mode(
-        &archive,
-        PlanetResourceSelection::All,
-        ProvenanceMode::Full,
-        None,
-    )?;
+    let evidence = read_planet_resources_for_evidence(&archive, PlanetResourceSelection::All)?;
+    let selected = read_planet_resources(&archive, PlanetResourceSelection::All, None)?;
     let decoded = DataForgeEntry::read(&archive)?;
     let session = CatalogQuerySession::from_entry(
         &archive,
         &decoded,
         CatalogLanguageSelection::Selected(&[]),
         None,
-    )?
-    .with_provenance_mode(ProvenanceMode::Full);
+    )?;
     let reused = session.read_planet_resources(PlanetResourceSelection::All, None)?;
-    let actual = serde_json::to_value(&selected.rows)?;
-    check_closure(&actual, &selected.source_inventory)?;
     let [_, _, unresolved] = selected.rows.as_slice() else {
         return Err("the plain, encrypted and unresolved resource Entries must all project".into());
     };
-    check_encryption(&actual);
     assert_eq!(
         unresolved.tint_palette().state(),
         Some(LooseArchivePathState::Missing),
@@ -60,17 +53,44 @@ fn scoped_planet_rows_match_catalog_and_close_mixed_provenance() -> TestResult {
         selected.is_selection_complete(),
         "an unresolved target leaves the resource selection complete"
     );
-    let scoped = without_ids(actual);
+    compare_profiles(&catalog, &evidence, [&selected, &reused])
+}
+
+fn compare_profiles(
+    catalog: &Value,
+    evidence: &PlanetResourceSnapshot,
+    snapshots: [&PlanetResourceSnapshot; 2],
+) -> TestResult {
+    let mut canonical = Value::Array(rows(catalog)?.to_vec());
+    let actual_full = serde_json::to_value(&evidence.rows)?;
+    check_closure(&actual_full, &evidence.source_inventory)?;
+    check_encryption(&actual_full);
+    let full_fields = ["inputRef", "sourceUsesRefs"];
     assert_eq!(
-        without_ids(Value::Array(rows(&catalog)?.to_vec())),
-        scoped,
-        "the selective reader emits the same fields and states"
+        without_fields(canonical.clone(), &full_fields),
+        without_fields(actual_full, &full_fields),
+        "the original contributors resolve independently of report-local identities"
     );
-    assert_eq!(
-        without_ids(serde_json::to_value(&reused.rows)?),
-        scoped,
-        "reusing parsed DataForge preserves the result"
-    );
+    marker_projection::project_full_value(&mut canonical)?;
+    let expected = without_fields(canonical, &["inputRef"]);
+    for snapshot in snapshots {
+        let inventory = &snapshot.source_inventory;
+        assert_eq!(
+            inventory.provenance_mode(),
+            ProvenanceMode::MarkersOnly,
+            "both SDK routes use the marker profile"
+        );
+        assert_eq!(
+            (inventory.source_count(), inventory.use_count()),
+            (0, 0),
+            "the SDK retains no detailed provenance registry"
+        );
+        assert_eq!(
+            without_fields(serde_json::to_value(&snapshot.rows)?, &["inputRef"]),
+            expected,
+            "both SDK routes preserve canonical values, states and markers"
+        );
+    }
     Ok(())
 }
 
@@ -235,18 +255,19 @@ fn check_encryption(actual: &Value) {
     );
 }
 
-fn without_ids(mut value: Value) -> Value {
+fn without_fields(mut value: Value, names: &[&str]) -> Value {
     match &mut value {
         Value::Object(fields) => {
-            fields.remove("inputRef");
-            fields.remove("sourceUsesRefs");
+            for name in names {
+                fields.remove(*name);
+            }
             for member in fields.values_mut() {
-                *member = without_ids(std::mem::take(member));
+                *member = without_fields(std::mem::take(member), names);
             }
         }
         Value::Array(items) => {
             for item in items {
-                *item = without_ids(std::mem::take(item));
+                *item = without_fields(std::mem::take(item), names);
             }
         }
         _ => {}

@@ -10,9 +10,7 @@ use p4kx_export::catalog_queries::starmap::{
     StarmapDefinitionFamily, StarmapDefinitionRows, StarmapDefinitionSelection,
     StarmapDefinitionSnapshot,
 };
-use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordSelection, ProvenanceMode,
-};
+use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogRecordSelection};
 use p4kx_extraction::Archive;
 
 use crate::real_archive_catalog_table_parity::{TestResult, with_bound_measurement_from_producer};
@@ -108,12 +106,7 @@ fn read_cold(archive: &Archive, family: Family, proof: &mut Proof<'_>) -> TestRe
         Family::Soils | Family::SoilTextureSets => read_soil(archive, family, proof),
         Family::PlanetResources => proof.loose(
             family,
-            &planet_resources::read_planet_resources_with_provenance_mode(
-                archive,
-                PlanetResourceSelection::All,
-                ProvenanceMode::Full,
-                None,
-            )?,
+            &planet_resources::read_planet_resources(archive, PlanetResourceSelection::All, None)?,
             |row| row.identity().entry_index(),
         ),
         Family::ProceduralPlanetAudio => {
@@ -172,22 +165,12 @@ fn read_soil(archive: &Archive, family: Family, proof: &mut Proof<'_>) -> TestRe
     match family {
         Family::Soils => proof.loose(
             family,
-            &soils::read_soils_with_provenance_mode(
-                archive,
-                LooseDefinitionSelection::All,
-                ProvenanceMode::Full,
-                None,
-            )?,
+            &soils::read_soils(archive, LooseDefinitionSelection::All, None)?,
             |row| row.identity.entry_index(),
         ),
         Family::SoilTextureSets => proof.loose(
             family,
-            &soils::read_soil_texture_sets_with_provenance_mode(
-                archive,
-                LooseDefinitionSelection::All,
-                ProvenanceMode::Full,
-                None,
-            )?,
+            &soils::read_soil_texture_sets(archive, LooseDefinitionSelection::All, None)?,
             |row| row.identity.entry_index(),
         ),
         _ => Err("expected one Archive soil definition family".into()),

@@ -4,18 +4,17 @@
 //! Selective access to original loose planet resource definitions.
 
 use std::cell::OnceCell;
-
-use p4kx_extraction::ProvenanceMode;
 use std::time::UNIX_EPOCH;
 
 use p4kx_extraction::{
-    Archive, ArchiveWatch, CancelToken, DataForge, DataForgeEntry, SourcedValue,
+    Archive, ArchiveWatch, CancelToken, DataForge, DataForgeEntry, ProvenanceMode, SourcedValue,
 };
 
 use super::lazy_loose_records::LazyLooseRecords;
 use super::loose_definitions::{self, LooseDefinitionSnapshot};
 use super::{CatalogLanguageSelection, CatalogQuerySession, ParsedCatalogQueries};
 use crate::build::original_input::OriginalCatalogInput;
+use crate::catalog_origins::CatalogOrigins;
 use crate::catalog_query_session::checkpoint;
 pub use crate::catalog_read::loose_archive_path::{LooseArchivePath, LooseArchivePathState};
 use crate::catalog_read::loose_definition::Selection;
@@ -36,7 +35,7 @@ use crate::export_ledger::ExportLedger;
 pub use crate::guid_text::CatalogGuid;
 use crate::{CatalogError, CatalogOptions};
 
-/// Selected planet resources with their canonical rows and source evidence.
+/// Selected planet resources with their canonical rows, encryption markers and coverage.
 pub type PlanetResourceSnapshot = LooseDefinitionSnapshot<PlanetResource>;
 
 /// Reads original planet resources and their selected tint palette references.
@@ -52,19 +51,18 @@ pub fn read_planet_resources(
     selection: PlanetResourceSelection<'_>,
     cancel: Option<&CancelToken>,
 ) -> Result<PlanetResourceSnapshot, CatalogError> {
-    read_planet_resources_with_provenance_mode(
-        archive,
-        selection,
-        ProvenanceMode::MarkersOnly,
-        cancel,
-    )
+    read_archive_resources(archive, selection, ProvenanceMode::MarkersOnly, cancel)
 }
 
-/// Reads planet resources with the selected source detail.
-///
-/// # Errors
-/// Returns the errors of `read_planet_resources`.
-pub fn read_planet_resources_with_provenance_mode(
+#[cfg(test)]
+pub(crate) fn read_planet_resources_for_evidence(
+    archive: &Archive,
+    selection: PlanetResourceSelection<'_>,
+) -> Result<PlanetResourceSnapshot, CatalogError> {
+    read_archive_resources(archive, selection, ProvenanceMode::Full, None)
+}
+
+fn read_archive_resources(
     archive: &Archive,
     selection: PlanetResourceSelection<'_>,
     provenance_mode: ProvenanceMode,
@@ -139,7 +137,11 @@ impl ParsedCatalogQueries<'_> {
         cancel: Option<&CancelToken>,
     ) -> Result<PlanetResourceSnapshot, CatalogError> {
         self.project(cancel, |archive, entry, forge: &DataForge<'_>| {
-            let origins = entry.records(archive)?;
+            let origins = CatalogOrigins::for_archive_records_with_provenance_mode(
+                archive,
+                entry.entry(),
+                ProvenanceMode::MarkersOnly,
+            )?;
             let original = OriginalCatalogInput::new(forge, &origins);
             let capture = EntryCapture::for_input(&original);
             read(archive, &capture, selection, cancel, |path, authored| {

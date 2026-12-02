@@ -5,7 +5,7 @@ use serde::de::DeserializeSeed;
 use serde_json::{Value, json};
 
 use super::super::digest_runs::{DigestRuns, OriginDigest};
-use super::{OrderedRows, StreamOrigins, TestResult, fingerprint, wire_slot};
+use super::{EncounterRow, OrderedRows, StreamOrigins, TestResult, fingerprint, wire_slot};
 
 fn compare_json(
     seed: impl for<'de> DeserializeSeed<'de, Value = Value>,
@@ -16,6 +16,43 @@ fn compare_json(
     let output = seed.deserialize(&mut decoder)?;
     decoder.end()?;
     Ok(output)
+}
+
+#[test]
+fn streamed_placement_marker_projection_preserves_the_occurrence_key() -> TestResult {
+    let order = EncounterRow::Placement;
+    let sdk = json!({
+        "instanceId": {
+            "state": "present",
+            "value": {"position": 3},
+            "containsEncryptedSource": true
+        },
+    });
+    let mut producer = sdk.clone();
+    let instance = producer
+        .get_mut("instanceId")
+        .and_then(Value::as_object_mut)
+        .ok_or("Full placement identity")?;
+    instance.insert("sourceSetComplete".to_owned(), json!(true));
+    instance.insert("sourceUsesRefs".to_owned(), json!(["source-usage"]));
+    let mut rows = OrderedRows::with_encounter(order);
+    rows.use_marker_projection()?;
+    let (key, payload) = order.project(sdk)?;
+    rows.append_encounter_row(key, fingerprint(payload)?)?;
+    let expected = rows.finish();
+    assert_eq!(
+        compare_json(expected, &json!([&producer]))?,
+        json!(1),
+        "the Full occurrence matches the marker row"
+    );
+    *producer
+        .pointer_mut("/instanceId/value/position")
+        .ok_or("Full placement position")? = json!(4);
+    assert!(
+        compare_json(expected, &json!([producer])).is_err(),
+        "marker projection preserves physical occurrence identity"
+    );
+    Ok(())
 }
 
 #[test]

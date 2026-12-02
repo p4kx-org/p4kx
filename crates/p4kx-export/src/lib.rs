@@ -200,6 +200,9 @@ mod loot_soc_source;
 mod loot_unreadable;
 mod loot_walk;
 mod manufacturer;
+#[cfg(test)]
+#[path = "../tests/support/catalog_marker_projection.rs"]
+mod marker_projection;
 mod memo;
 mod mining;
 pub mod mining_locations;
