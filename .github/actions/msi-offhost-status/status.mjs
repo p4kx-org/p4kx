@@ -11,6 +11,7 @@ export const NETWORK_MILLISECONDS = 2_500;
 const MAX_RESPONSE_BYTES = 8192;
 const READ_STATES = new Set(['u', 'r', 'a', 'x', 't']);
 const JOURNAL_EDGES = new Set(['b', 'e', 'x']);
+const TRANSPORT_FAILURES = new Set(['status-timeout', 'status-transport', 'status-receipt']);
 
 export function journalSummary(state) {
   return { state, count: 0, edge: 'u', worker: 'u' };
@@ -35,6 +36,20 @@ export function pulseDescription(sequence, control, journal) {
 
 export function isStatusId(id) {
   return Number.isSafeInteger(id) && id > 0;
+}
+
+function isUnexpectedHttpStatus(status) {
+  return Number.isInteger(status) && status >= 100 && status <= 599 && status !== 201;
+}
+
+export function isStatusResult(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || !Object.hasOwn(value, 'kind')) return false;
+  const fields = Object.keys(value).length;
+  if (value.kind === 'accepted') return fields === 2 && Object.hasOwn(value, 'id') && isStatusId(value.id);
+  if (value.kind === 'status-http') {
+    return fields === 2 && Object.hasOwn(value, 'status') && isUnexpectedHttpStatus(value.status);
+  }
+  return fields === 1 && TRANSPORT_FAILURES.has(value.kind);
 }
 
 async function readStatus(response) {
@@ -69,8 +84,8 @@ export function createStatusTransport(identity, token, fetchStatus = fetch) {
     let timeout;
     const expired = new Promise((resolve) => {
       timeout = setTimeout(() => {
+        resolve({ kind: 'status-timeout' });
         controller.abort();
-        resolve(null);
       }, Math.min(budget, NETWORK_MILLISECONDS));
     });
     const sending = async () => {
@@ -86,17 +101,23 @@ export function createStatusTransport(identity, token, fetchStatus = fetch) {
       });
       if (response.status !== 201) {
         void response.body?.cancel().catch(() => {});
-        return null;
+        return isUnexpectedHttpStatus(response.status)
+          ? { kind: 'status-http', status: response.status } : { kind: 'status-transport' };
       }
-      const created = await readStatus(response);
+      let created;
+      try {
+        created = await readStatus(response);
+      } catch {
+        return { kind: 'status-receipt' };
+      }
       if (!created || !isStatusId(created.id) ||
-          Object.keys(payload).some((key) => payload[key] !== created[key])) return null;
-      return created.id;
+          Object.keys(payload).some((key) => payload[key] !== created[key])) return { kind: 'status-receipt' };
+      return { kind: 'accepted', id: created.id };
     };
     try {
       return await Promise.race([sending(), expired]);
     } catch {
-      return null;
+      return { kind: 'status-transport' };
     } finally {
       clearTimeout(timeout);
     }

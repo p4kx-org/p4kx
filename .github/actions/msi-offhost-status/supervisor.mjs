@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 import { utcMilliseconds } from './identity.mjs';
 import {
-  ADMISSION_DESCRIPTION, createPulseSequence, createStatusTransport, isStatusId, journalSummary,
+  ADMISSION_DESCRIPTION, createPulseSequence, createStatusTransport, isStatusResult, journalSummary,
   NETWORK_MILLISECONDS, PULSE_LIMIT, PULSE_MILLISECONDS, validJournalSummary,
 } from './status.mjs';
 
@@ -49,35 +49,50 @@ function release(child, terminate) {
   child.unref();
 }
 
+const LOCAL_ADMISSION_FAILURES = new Set([
+  'configuration', 'invalid-command', 'sender-spawn', 'sender-exit', 'ipc-timeout', 'invalid-ipc',
+]);
+
+export function admissionErrorAnnotation(result) {
+  const local = LOCAL_ADMISSION_FAILURES.has(result?.kind);
+  const remote = isStatusResult(result) && result.kind !== 'accepted';
+  const reason = local || remote ? result.kind : 'internal';
+  const status = remote && reason === 'status-http' ? ' http=' + result.status : '';
+  return '::error title=MSI status admission::reason=' + reason + status;
+}
+
 export function awaitAdmission(child, context, timeout = ADMISSION_MILLISECONDS) {
-  return new Promise((resolve, reject) => {
-    const fail = () => {
+  return new Promise((resolve) => {
+    const finish = (result) => {
       clearTimeout(timer);
-      reject(new Error('No matching GitHub status admission was observed.'));
+      resolve(result);
     };
-    const timer = setTimeout(fail, timeout);
-    child.once('error', fail);
-    child.once('exit', fail);
+    const timer = setTimeout(() => finish({ kind: 'ipc-timeout' }), timeout);
+    child.once('error', () => finish({ kind: 'sender-spawn' }));
+    // The IPC channel can deliver a final reply after process exit.
+    child.once('close', () => finish({ kind: 'sender-exit' }));
     child.once('message', (message) => {
-      if (message?.role !== ADMISSION_ROLE || message.context !== context || !isStatusId(message.id)) {
-        fail();
-        return;
-      }
-      clearTimeout(timer);
-      resolve(message.id);
+      const bound = message?.role === ADMISSION_ROLE && message.context === context &&
+        Object.keys(message).length === 3 && isStatusResult(message.result);
+      finish(bound ? message.result : { kind: 'invalid-ipc' });
     });
   });
 }
 
 export async function launchSender(script, identity) {
-  const child = spawn(process.execPath, [script, '--send-status'], {
-    windowsHide: true, detached: true, stdio: IPC_STDIO,
-  });
+  let child;
+  try {
+    child = spawn(process.execPath, [script, '--send-status'], {
+      windowsHide: true, detached: true, stdio: IPC_STDIO,
+    });
+  } catch {
+    return { kind: 'sender-spawn' };
+  }
   let admitted = false;
   try {
-    const id = await awaitAdmission(child, identity.context);
-    admitted = true;
-    return id;
+    const result = await awaitAdmission(child, identity.context);
+    admitted = result.kind === 'accepted';
+    return result;
   } finally {
     release(child, !admitted);
   }
@@ -102,13 +117,13 @@ function startSampler(identity) {
   return { samples, finish: () => { if (child) release(child, true); } };
 }
 
-function publishAdmission(context, id) {
+function publishAdmission(context, result) {
   return new Promise((resolve, reject) => {
     if (!process.connected) {
       reject(new Error('The original MSI diagnostic parent has exited.'));
       return;
     }
-    process.send({ role: ADMISSION_ROLE, context, id }, (error) => {
+    process.send({ role: ADMISSION_ROLE, context, result }, (error) => {
       if (error) reject(error);
       else resolve();
     });
@@ -141,10 +156,11 @@ export async function runStatusSender(identity, token) {
   const post = createStatusTransport(identity, token);
   const { samples, finish } = startSampler(identity);
   try {
-    const id = await post(ADMISSION_DESCRIPTION, Math.max(1, Math.floor(remaining())));
-    if (!isStatusId(id)) throw new Error('The status service did not admit the original MSI diagnostic.');
-    await publishAdmission(identity.context, id);
+    const result = await post(ADMISSION_DESCRIPTION, Math.max(1, Math.floor(remaining())));
+    await publishAdmission(identity.context, result);
+    if (result.kind !== 'accepted') return false;
     await runPulseSchedule({ samples, post, remaining, monotonicNow: () => performance.now(), pause: sleep });
+    return true;
   } finally {
     finish();
   }

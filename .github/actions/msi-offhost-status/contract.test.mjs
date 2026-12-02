@@ -2,10 +2,12 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 import assert from 'node:assert/strict';
-import { EventEmitter } from 'node:events';
+import { spawn, spawnSync } from 'node:child_process';
+import { EventEmitter, once } from 'node:events';
 import { win32 } from 'node:path';
 import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
 
 import { configuration, utcMilliseconds } from './identity.mjs';
 import { createFileSampler, createSampleResponder, projectJournal } from './sample.mjs';
@@ -13,7 +15,7 @@ import {
   ADMISSION_DESCRIPTION, createPulseSequence, createStatusTransport, journalSummary,
   pulseDescription, PULSE_LIMIT, PULSE_MILLISECONDS,
 } from './status.mjs';
-import { awaitAdmission, createSampleState, runPulseSchedule } from './supervisor.mjs';
+import { admissionErrorAnnotation, awaitAdmission, createSampleState, runPulseSchedule } from './supervisor.mjs';
 
 const NOW = Date.parse('2026-12-02T09:00:00Z');
 const ENVIRONMENT = {
@@ -127,7 +129,7 @@ test('sends an allowlisted GitHub REST status and accepts only exact 201 evidenc
     request = { url, options };
     return createStatusResponse(JSON.parse(options.body), 29);
   });
-  assert.equal(await transport(ADMISSION_DESCRIPTION), 29);
+  assert.deepEqual(await transport(ADMISSION_DESCRIPTION), { kind: 'accepted', id: 29 });
   assert.equal(request.url, 'https://api.github.com/repos/p4kx-org/p4kx/statuses/' + IDENTITY.revision);
   assert.equal(request.options.method, 'POST');
   assert.equal(request.options.redirect, 'error');
@@ -140,7 +142,7 @@ test('sends an allowlisted GitHub REST status and accepts only exact 201 evidenc
   ]) {
     const foreign = createStatusTransport(IDENTITY, ENVIRONMENT.P4KX_MSI_STATUS_TOKEN, async (_url, options) =>
       createStatusResponse({ ...JSON.parse(options.body), ...overrides }, 29));
-    assert.equal(await foreign(ADMISSION_DESCRIPTION), null);
+    assert.deepEqual(await foreign(ADMISSION_DESCRIPTION), { kind: 'status-receipt' });
   }
 });
 
@@ -148,7 +150,7 @@ test('bounds oversized or stalled responses without retrying an ambiguous status
   context.mock.timers.enable({ apis: ['setTimeout'] });
   const oversized = createStatusTransport(IDENTITY, ENVIRONMENT.P4KX_MSI_STATUS_TOKEN, async () =>
     new Response(' '.repeat(8193), { status: 201 }));
-  assert.equal(await oversized(ADMISSION_DESCRIPTION), null);
+  assert.deepEqual(await oversized(ADMISSION_DESCRIPTION), { kind: 'status-receipt' });
   let attempts = 0;
   let signal;
   const stalled = createStatusTransport(IDENTITY, ENVIRONMENT.P4KX_MSI_STATUS_TOKEN, (_url, options) => {
@@ -158,9 +160,28 @@ test('bounds oversized or stalled responses without retrying an ambiguous status
   });
   const status = stalled(ADMISSION_DESCRIPTION, 2);
   context.mock.timers.tick(2);
-  assert.equal(await status, null);
+  assert.deepEqual(await status, { kind: 'status-timeout' });
   assert.ok(signal.aborted);
   assert.equal(attempts, 1);
+});
+
+test('reports HTTP, transport and malformed receipt failures without returning service text', async () => {
+  const unexpected = 'fake-private-response-marker';
+  const refused = createStatusTransport(IDENTITY, ENVIRONMENT.P4KX_MSI_STATUS_TOKEN, async () =>
+    new Response(unexpected, { status: 403, headers: { 'x-private-fixture': unexpected } }));
+  const outcome = await refused(ADMISSION_DESCRIPTION);
+  assert.deepEqual(outcome, { kind: 'status-http', status: 403 });
+  assert.equal(admissionErrorAnnotation(outcome), '::error title=MSI status admission::reason=status-http http=403');
+  assert.ok(!JSON.stringify(outcome).includes(unexpected));
+
+  const network = createStatusTransport(IDENTITY, ENVIRONMENT.P4KX_MSI_STATUS_TOKEN, async () => {
+    throw new Error(unexpected);
+  });
+  assert.deepEqual(await network(ADMISSION_DESCRIPTION), { kind: 'status-transport' });
+
+  const corrupt = createStatusTransport(IDENTITY, ENVIRONMENT.P4KX_MSI_STATUS_TOKEN, async () =>
+    new Response(unexpected, { status: 201 }));
+  assert.deepEqual(await corrupt(ADMISSION_DESCRIPTION), { kind: 'status-receipt' });
 });
 
 test('does not reattempt a sequence after delivery becomes uncertain', async () => {
@@ -258,14 +279,71 @@ test('samples independently three seconds before publishing each pulse', async (
   assert.deepEqual(postsAt, [30_000, 60_000]);
 });
 
-test('requires a valid admission from the detached child before returning', async () => {
-  const proven = new EventEmitter();
-  const accepted = awaitAdmission(proven, IDENTITY.context);
-  proven.emit('message', { role: 'native-msi-offhost-admission', context: IDENTITY.context, id: 21 });
-  assert.equal(await accepted, 21);
+test('admits only bound typed replies and preserves a reported HTTP refusal across child exit', async () => {
+  const role = 'native-msi-offhost-admission';
+  const context = IDENTITY.context;
+  const emit = (value) => {
+    const child = new EventEmitter();
+    const completion = awaitAdmission(child, context);
+    child.emit('message', value);
+    child.emit('close');
+    return completion;
+  };
+  assert.deepEqual(await emit({ role, context, result: { kind: 'accepted', id: 21 } }), { kind: 'accepted', id: 21 });
+  assert.deepEqual(await emit({ role, context, result: { kind: 'status-http', status: 403 } }),
+    { kind: 'status-http', status: 403 });
+  for (const invalid of [
+    { role, context: 'other', result: { kind: 'accepted', id: 21 } },
+    { role, context, result: { kind: 'untrusted-code', status: 403 } },
+    { role, context, result: { kind: 'status-http', status: '403' } },
+    { role, context, result: { kind: 'status-http', status: 201 } },
+    { role, context, result: { kind: 'status-http', status: 600 } },
+    { role, context, result: { kind: 'status-http', status: 403, body: 'fake-private-marker' } },
+  ]) {
+    assert.deepEqual(await emit(invalid), { kind: 'invalid-ipc' });
+  }
+});
 
-  const unrelated = new EventEmitter();
-  const rejected = assert.rejects(awaitAdmission(unrelated, IDENTITY.context));
-  unrelated.emit('message', { role: 'native-msi-offhost-admission', context: 'other', id: 21 });
-  await rejected;
+test('distinguishes local startup, child exit and expiry without logging their original errors', async (context) => {
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  const expected = [
+    ['error', { kind: 'sender-spawn' }],
+    ['close', { kind: 'sender-exit' }],
+    [null, { kind: 'ipc-timeout' }],
+  ];
+  for (const [event, outcome] of expected) {
+    const child = new EventEmitter();
+    const admission = awaitAdmission(child, IDENTITY.context, 3);
+    if (event) child.emit(event, new Error('fake-private-local-error-marker'));
+    else context.mock.timers.tick(3);
+    assert.deepEqual(await admission, outcome);
+    assert.equal(admissionErrorAnnotation(outcome), '::error title=MSI status admission::reason=' + outcome.kind);
+  }
+  assert.equal(admissionErrorAnnotation({ kind: 'configuration', raw: 'fake-private-env-marker' }),
+    '::error title=MSI status admission::reason=configuration');
+  assert.equal(admissionErrorAnnotation({ kind: 'status-http', status: '403\n::error::fake-private-status-marker' }),
+    '::error title=MSI status admission::reason=internal');
+});
+
+test('retains a real local IPC refusal when its sender exits immediately', async () => {
+  const result = { kind: 'status-http', status: 413 };
+  const message = { role: 'native-msi-offhost-admission', context: IDENTITY.context, result };
+  const script = 'process.send(' + JSON.stringify(message) + ', () => process.exit(1));';
+  const child = spawn(process.execPath, ['-e', script], {
+    stdio: ['ignore', 'ignore', 'ignore', 'ipc'], windowsHide: true,
+  });
+  const closed = once(child, 'close');
+  assert.deepEqual(await awaitAdmission(child, IDENTITY.context), result);
+  assert.deepEqual(await closed, [1, null]);
+});
+
+test('the local launcher emits only the fixed configuration diagnostic on guard refusal', () => {
+  const launcher = fileURLToPath(new URL('./launch.mjs', import.meta.url));
+  const result = spawnSync(process.execPath, [launcher], {
+    encoding: 'utf8', windowsHide: true, timeout: 5_000,
+    env: { ...process.env, GITHUB_ACTIONS: 'false', P4KX_MSI_STATUS_TOKEN: 'fake-private-token-marker' },
+  });
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout, '');
+  assert.equal(result.stderr.trim(), '::error title=MSI status admission::reason=configuration');
 });
