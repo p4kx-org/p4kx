@@ -2115,3 +2115,32 @@ and the reason for the missing later diagnostics are still unresolved.
 [AMD64 job](https://github.com/p4kx-org/p4kx/actions/runs/46806669039/job/143222971845) ·
 [AMD64 latest activity](https://github.com/p4kx-org/p4kx/actions/runs/46806669039/artifacts/15570758155) ·
 [CI run](https://github.com/p4kx-org/p4kx/actions/runs/46806668831)
+
+### Rehearsal on 067462966
+
+Release run `46818543523` tested merge
+`f02d20e15ee01d8c1a2fd513f61e495709ec17d6`. Both native Windows builds
+and both portable consumer checks passed. Both original MSI Finish steps
+started. The independent worker relay retained both boundaries of the
+first completion-file probe on each architecture at about 06:36:28 UTC.
+
+The last AMD64 activity, sampled at 06:36:32.590 UTC, has 89 journal events
+and starts the historical-upgrade CLI runtime check. The last ARM64
+activity, sampled at 06:36:19.653 UTC, has 24 journal events and starts the
+installation-input binding phase. No further activity heartbeat or Wait
+completion was retained across the worker and collection deadlines.
+
+GitHub cancelled both jobs at 07:27:49 UTC, about 55 minutes after their
+registered starts. The failure annotations cite the configured 45-minute
+job limit. Both final evidence upload steps remained pending, neither
+Windows execution payload was published, and both per-job log requests
+returned HTTP 404. The independent workflow summary succeeded. The
+original MSI outcomes and the reason observation ceased remain unknown.
+
+[AMD64 job](https://github.com/p4kx-org/p4kx/actions/runs/46818543523/job/143269371519) ·
+[AMD64 first probe end](https://github.com/p4kx-org/p4kx/actions/runs/46818543523/artifacts/15578196489) ·
+[AMD64 latest activity](https://github.com/p4kx-org/p4kx/actions/runs/46818543523/artifacts/15576649571) ·
+[ARM64 job](https://github.com/p4kx-org/p4kx/actions/runs/46818543523/job/143269371580) ·
+[ARM64 first probe end](https://github.com/p4kx-org/p4kx/actions/runs/46818543523/artifacts/15577722913) ·
+[ARM64 latest activity](https://github.com/p4kx-org/p4kx/actions/runs/46818543523/artifacts/15576129695) ·
+[Workflow summary](https://github.com/p4kx-org/p4kx/actions/runs/46818543523/job/143293979278)
