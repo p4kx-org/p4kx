@@ -129,6 +129,27 @@ fn a_plain_header_and_an_encrypted_selected_alpha_part_have_different_field_orig
     );
 
     let mut no_key = install.serve_without_key(&["--archive", "LIVE"])?;
+    for (mip, unreadable) in [(0, "Data/probe.dds.2a"), (1, "Data/probe.dds.1")] {
+        let reply = no_key.call("image_preview", &json!({"path": ROOT, "mip": mip}))?;
+        assert_eq!(reply["isError"], true, "unreadable selected mip: {reply}");
+        assert!(
+            reply.get("structuredContent").is_none(),
+            "a failed preview cannot publish successful field origins"
+        );
+        let blocks = reply["content"].as_array().ok_or("error content blocks")?;
+        assert!(
+            blocks.iter().all(|block| block["type"] == "text"),
+            "an unreadable selected color or alpha must not return an image"
+        );
+        let reason = blocks
+            .first()
+            .and_then(|block| block["text"].as_str())
+            .ok_or("missing selected texture input error")?;
+        assert!(
+            reason.contains(unreadable) && reason.contains("no Archive key is set"),
+            "failure must identify the selected encrypted input: {reason}"
+        );
+    }
     let (tail, _) = preview(&mut no_key, &json!({"path": ROOT, "mip": 2}))?;
     marker(&tail["fieldOrigins"][PNG], &json!(false));
     assert_eq!(
