@@ -10,7 +10,7 @@ import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promise
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import test from 'node:test';
-import { boundedPublication, confirmedUpload, publishRequest, readBinding } from './publisher.mjs';
+import { boundedPublication, confirmedUpload, publishNoopAckDelivery, publishRequest, readBinding } from './publisher.mjs';
 
 const identity = {revision:'a'.repeat(40), run:'123', attempt:'1', target:'aarch64-pc-windows-msvc'};
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -89,7 +89,8 @@ test('keeps provider calls bounded even when the SDK never returns', async () =>
 
 test('accepts ordered confirmations for both native client waits', async (t) => {
   const {root, binding, marker, request} = await setup(t);
-  const phases = ['initial-install','installed-state','installed-runtime','installed-registry','feature-noop','upgrade'];
+  const phases = ['initial-install','installed-state','installed-runtime','installed-registry','feature-noop',
+    'feature-noop-reserved','feature-noop-log','rollback-disabled','rollback-disabled-proof','repair','repair-proof','rollback-prepare','rollback','rollback-proof','upgrade'];
   const steps = phases.flatMap((phase) => {
     const nested = ['feature-noop','upgrade'].includes(phase) ?
       [[phase+'-client','begin'],[phase+'-wait','begin'],[phase+'-wait','end'],[phase+'-client','end']] : [];
@@ -121,7 +122,7 @@ test('real PowerShell requester and publisher agree on every operation and sourc
   child.stderr.setEncoding('utf8').on('data', (text) => { error += text; });
   const result = new Promise((resolve, reject) => { child.once('error', reject); child.once('exit', resolve); });
   t.after(() => child.kill());
-  for (let sequence=1; sequence<=20; sequence+=1) {
+  for (let sequence=1; sequence<=38; sequence+=1) {
     const stem=join(markers, String(sequence).padStart(2,'0'));
     const request=stem+'.request.json';
     const end=Date.now()+5000;
@@ -137,6 +138,36 @@ test('real PowerShell requester and publisher agree on every operation and sourc
     await rename(stem+'.tmpack',stem+'.ack.json');
   }
   assert.equal(await result,0,error);
+  const consumed = JSON.parse(await readFile(join(markers,'14.consumed.json')));
+  assert.equal(consumed.sequence,14);
+  assert.equal(consumed.request_sha256,hash(await readFile(join(markers,'14.request.json'))));
+});
+
+test('no-op receipt reports local delivery, exact worker consumption and missing or altered echoes distinctly', async (t) => {
+  for (const observed of ['consumed','unobserved','mismatch']) {
+    const {root, binding} = await setup(t);
+    const ack = {role:'native-msi-sync-ack',sequence:14,request_sha256:'a'.repeat(64),artifact_digest:'a'.repeat(64),artifact_id:'941'};
+    if (observed !== 'unobserved') await put(join(root,'14.consumed.json'), {...ack, artifact_id:observed === 'consumed' ? '941' : '942'});
+    const reports = [];
+    await publishNoopAckDelivery(root, identity, binding, ack, async (name, path) => {
+      const bytes = await readFile(path);
+      const event = JSON.parse(bytes);
+      assert.equal(event.ack.artifact_id,'941');
+      assert.deepEqual(event.binding,binding);
+      assert.equal(event.native_completion_unproven,true);
+      assert.equal(event.mutation_authority,false);
+      assert.equal(basename(path), name);
+      reports.push(event.state);
+      return {id:123,digest:hash(bytes)};
+    }, Date.now()+5000, 0);
+    assert.deepEqual(reports,['written',observed]);
+  }
+});
+
+test('no-op delivery observation cannot admit an upload past the existing deadline', async (t) => {
+  const {root, binding} = await setup(t);
+  await assert.rejects(publishNoopAckDelivery(root, identity, binding, {sequence:14},
+    async () => assert.fail('upload after deadline'), Date.now()-1), /expired before upload/u);
 });
 
 test('refuses mismatched source, operation, caller, sequence and added raw data before upload', async (t) => {
@@ -147,6 +178,8 @@ test('refuses mismatched source, operation, caller, sequence and added raw data 
     await put(request, {...marker,...change});
     await assert.rejects(publishRequest(request, root, identity, binding, 1, forbidden), /Invalid source/u);
   }
+  await put(request, {...marker, sequence:15, phase:'feature-noop', status:'error'});
+  await assert.rejects(publishRequest(request, root, identity, binding, 15, forbidden), /Invalid source/u);
   await put(join(root, 'windows-build-' + identity.target, 'msi-comparison-inputs.json'), {});
   await assert.rejects(readBinding(root, root, root, identity), /inventory differs/u);
 });

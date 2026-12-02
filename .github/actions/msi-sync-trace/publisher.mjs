@@ -14,7 +14,9 @@ const HASH = /^[a-f0-9]{64}$/u;
 const DECIMAL = /^[1-9][0-9]{0,17}$/u;
 const UPLOAD_MILLISECONDS = 12_000;
 const STAGES = [
-  'initial-install', 'installed-state', 'installed-runtime', 'installed-registry', 'feature-noop', 'upgrade',
+  'initial-install', 'installed-state', 'installed-runtime', 'installed-registry', 'feature-noop',
+  'feature-noop-reserved', 'feature-noop-log', 'rollback-disabled', 'rollback-disabled-proof',
+  'repair', 'repair-proof', 'rollback-prepare', 'rollback', 'rollback-proof', 'upgrade',
 ];
 const ORDER = [...STAGES.flatMap((phase) => {
   const events = [[phase, 'begin']];
@@ -77,11 +79,13 @@ export async function boundedPublication(operation, milliseconds = UPLOAD_MILLIS
   } finally { clearTimeout(timer); }
 }
 
-async function remoteAck(name, bytes, directory, upload) {
+async function remoteAck(name, bytes, directory, upload, deadline) {
   // With skipArchive the artifact service names the upload after the local file.
   const path = join(directory, name);
   await writeFile(path, bytes, {flag:'wx'});
-  const remote = await boundedPublication(() => upload(name, path, directory));
+  const budget = deadline === undefined ? UPLOAD_MILLISECONDS : Math.min(UPLOAD_MILLISECONDS, deadline - Date.now());
+  if (budget <= 0) throw new Error('MSI receipt observation expired before upload.');
+  const remote = await boundedPublication(() => upload(name, path, directory), budget);
   const digest = hash(bytes);
   if (!remote || !Number.isSafeInteger(remote.id) || remote.id <= 0 || remote.digest !== digest) {
     throw new Error('Provider did not confirm the requested marker digest and artifact ID.');
@@ -103,7 +107,8 @@ export async function publishRequest(path, directory, identity, binding, sequenc
     identities.some((key) => request[key] !== identity[key]) || !exactKeys(request.binding, Object.keys(binding)) ||
     Object.keys(binding).some((key) => request.binding[key] !== binding[key]) || !expected ||
     (request.status === 'error'
-      ? !(expected[1] === 'end' && request.phase === expected[0] || STAGES.includes(request.phase) && expected[0].startsWith(request.phase+'-'))
+      ? !(expected[1] === 'end' && request.phase === expected[0] ||
+          ['feature-noop','upgrade'].includes(request.phase) && [request.phase+'-client', request.phase+'-wait'].includes(expected[0]))
       : request.phase !== expected[0] || request.status !== expected[1])) {
     throw new Error('Invalid source, phase, sequence or authority in synchronous marker.');
   }
@@ -146,6 +151,33 @@ export async function armPublisher(directory, identity, binding) {
   await remoteAck(name, bytes, directory, await uploader());
 }
 
+export async function publishNoopAckDelivery(directory, identity, binding, ack, upload, deadline, waitMilliseconds = 15_000) {
+  const cutoff = Math.min(deadline, Date.now() + waitMilliseconds);
+  const stem = String(ack.sequence).padStart(2, '0');
+  const file = join(directory, stem + '.consumed.json');
+  const expected = Buffer.from(JSON.stringify(ack));
+  async function report(state) {
+    const name = ['msi-sync', identity.run, identity.attempt, identity.target, stem, 'ack', state].join('-') + '.json';
+    const bytes = Buffer.from(JSON.stringify({schema:1, role:'native-msi-sync-ack-delivery', ...identity, leg:'synchronous',
+      phase:'feature-noop', status:'end', state, utc_ms:Date.now(), binding, ack,
+      native_completion_unproven:true, mutation_authority:false}));
+    await remoteAck(name, bytes, directory, upload, deadline);
+  }
+  await report('written');
+  while (true) {
+    let observed;
+    try { observed = await smallFile(file, 2048); }
+    catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+      if (Date.now() >= cutoff) { await report('unobserved'); return; }
+      await delay(50);
+      continue;
+    }
+    await report(observed.equals(expected) ? 'consumed' : 'mismatch');
+    return;
+  }
+}
+
 async function serve(task, directory, identity) {
   const binding = await readBinding(task, process.env.P4KX_WINDOWS_INPUTS, process.env.GITHUB_WORKSPACE, identity);
   const upload = await uploader();
@@ -160,6 +192,11 @@ async function serve(task, directory, identity) {
         const { ack, terminal } = await publishRequest(request, directory, identity, binding, sequence, upload);
         await writeFile(stem + '.ack.tmp', JSON.stringify(ack), {flag:'wx'});
         await rename(stem + '.ack.tmp', stem + '.ack.json');
+        if (!terminal && ORDER[sequence-1][0] === 'feature-noop' && ORDER[sequence-1][1] === 'end') {
+          // Receipt observation runs alongside the next native phase and grants no execution authority.
+          void publishNoopAckDelivery(directory, identity, binding, ack, upload, cutoff)
+            .catch((error) => console.error('MSI receipt observation failed:', error.message));
+        }
         if (terminal) return;
         break;
       } catch (error) {

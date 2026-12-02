@@ -198,48 +198,60 @@ try{
         Invoke-TrackedLifecycleCheck 'installed-runtime' { Test-InstalledPayload 'installed' }
         $installed=Invoke-TrackedLifecycleCheck 'installed-registry' { Get-P4kxRawMsiImage $fixture }
         $noop=Invoke-TrackedLifecycleCheck 'feature-noop' { Invoke-LifecycleMsi @('/i',$Msi) 'feature-noop' }
-        Assert-P4kxMsiReservedCleanup $noop.raw_before $noop.raw_after $current
-        $noopLog=Get-Content (Join-Path $logs 'feature-noop.log') -Raw
-        if($noopLog -notmatch 'Component: Application;[^\r\n]*Action: Null' -or
-            $noopLog -notmatch 'Action ended [^\r\n]*P4kxPathCancelNoop\. Return value 1\.' -or
-            $noopLog -match 'Action start [^\r\n]*P4kxPath(?:SealEnsure|SealRemove|Prepare)\.') {throw 'Maintenance did not execute the genuine no-component-action cancellation path.'}
-        $disabled=Invoke-LifecycleMsi @('/i',$Msi,'REINSTALL=ALL','REINSTALLMODE=a','DISABLEROLLBACK=1') 'rollback-disabled' 1603
-        Assert-P4kxMsiReservedCleanup $disabled.raw_before $disabled.raw_after $current
-        $disabledLog=Get-Content (Join-Path $logs 'rollback-disabled.log') -Raw
-        if($disabledLog -notmatch 'Action ended [^\r\n]*P4kxRequireRollback\. Return value 3\.' -or
-            $disabledLog -match 'Action start [^\r\n]*P4kxPath(?:SealEnsure|SealRemove|Prepare)\.') {throw 'Rollback-disabled operation was not refused before sealing and prepare.'}
-        Assert-InstalledRaw $current
-        Invoke-LifecycleMsi @('/fa',$current.product) 'repair' | Out-Null
-        Assert-InstalledRaw $current
-        Assert-P4kxRawMsiPathEqual $installed (Get-P4kxRawMsiImage $fixture)
-        Test-InstalledPayload 'repaired'
-        $hashPhase = Start-P4kxMsiPhase $diagnostics 'rollback-prepare/payload-hashes'
-        try {
-            $before = @{}
-            foreach ($file in Get-ChildItem -LiteralPath $folder -File) {
-                $before[$file.Name] = (Get-FileHash $file.FullName).Hash
+        Invoke-TrackedLifecycleCheck 'feature-noop-reserved' {
+            Assert-P4kxMsiReservedCleanup $noop.raw_before $noop.raw_after $current
+        }
+        Invoke-TrackedLifecycleCheck 'feature-noop-log' {
+            $noopLog=Get-Content (Join-Path $logs 'feature-noop.log') -Raw
+            if($noopLog -notmatch 'Component: Application;[^\r\n]*Action: Null' -or
+                $noopLog -notmatch 'Action ended [^\r\n]*P4kxPathCancelNoop\. Return value 1\.' -or
+                $noopLog -match 'Action start [^\r\n]*P4kxPath(?:SealEnsure|SealRemove|Prepare)\.') {throw 'Maintenance did not execute the genuine no-component-action cancellation path.'}
+        }
+        $disabled=Invoke-TrackedLifecycleCheck 'rollback-disabled' { Invoke-LifecycleMsi @('/i',$Msi,'REINSTALL=ALL','REINSTALLMODE=a','DISABLEROLLBACK=1') 'rollback-disabled' 1603 }
+        Invoke-TrackedLifecycleCheck 'rollback-disabled-proof' {
+            Assert-P4kxMsiReservedCleanup $disabled.raw_before $disabled.raw_after $current
+            $disabledLog=Get-Content (Join-Path $logs 'rollback-disabled.log') -Raw
+            if($disabledLog -notmatch 'Action ended [^\r\n]*P4kxRequireRollback\. Return value 3\.' -or
+                $disabledLog -match 'Action start [^\r\n]*P4kxPath(?:SealEnsure|SealRemove|Prepare)\.') {throw 'Rollback-disabled operation was not refused before sealing and prepare.'}
+            Assert-InstalledRaw $current
+        }
+        Invoke-TrackedLifecycleCheck 'repair' { Invoke-LifecycleMsi @('/fa',$current.product) 'repair' | Out-Null }
+        Invoke-TrackedLifecycleCheck 'repair-proof' {
+            Assert-InstalledRaw $current
+            Assert-P4kxRawMsiPathEqual $installed (Get-P4kxRawMsiImage $fixture)
+            Test-InstalledPayload 'repaired'
+        }
+        $before = @{}
+        $rollbackMsi = Join-Path $logs 'rollback-probe.msi'
+        Invoke-TrackedLifecycleCheck 'rollback-prepare' {
+            $hashPhase = Start-P4kxMsiPhase $diagnostics 'rollback-prepare/payload-hashes'
+            try {
+                foreach ($file in Get-ChildItem -LiteralPath $folder -File) {
+                    $before[$file.Name] = (Get-FileHash $file.FullName).Hash
+                }
+            } catch {
+                Stop-P4kxMsiPhase $diagnostics $hashPhase -Failure $_.Exception
+                throw
             }
-        } catch {
-            Stop-P4kxMsiPhase $diagnostics $hashPhase -Failure $_.Exception
-            throw
+            Stop-P4kxMsiPhase $diagnostics $hashPhase
+            $probePhase = Start-P4kxMsiPhase $diagnostics 'rollback-prepare/probe-database'
+            try {
+                New-P4kxRollbackMsi $NextMsi $rollbackMsi
+            } catch {
+                Stop-P4kxMsiPhase $diagnostics $probePhase -Failure $_.Exception
+                throw
+            }
+            Stop-P4kxMsiPhase $diagnostics $probePhase
         }
-        Stop-P4kxMsiPhase $diagnostics $hashPhase
-        $probePhase = Start-P4kxMsiPhase $diagnostics 'rollback-prepare/probe-database'
-        try {
-            $rollbackMsi = Join-Path $logs 'rollback-probe.msi'
-            New-P4kxRollbackMsi $NextMsi $rollbackMsi
-        } catch {
-            Stop-P4kxMsiPhase $diagnostics $probePhase -Failure $_.Exception
-            throw
+        Invoke-TrackedLifecycleCheck 'rollback' { Invoke-LifecycleMsi @('/i',$rollbackMsi) 'rollback' 1603 | Out-Null }
+        Invoke-TrackedLifecycleCheck 'rollback-proof' {
+            $rollbackLog=Get-Content (Join-Path $logs 'rollback.log') -Raw
+            if($rollbackLog -notmatch 'Action ended .*InstallExecute\. Return value 1\.' -or $rollbackLog -notmatch 'Action ended .*P4kxRollbackProbe\. Return value 3\.' -or $rollbackLog -notmatch 'Rollback'){throw 'Failure did not demonstrate post-execute MSI rollback.'}
+            Assert-InstalledRaw $current rolledBack
+            Assert-P4kxRawMsiPathEqual $installed (Get-P4kxRawMsiImage $fixture)
+            foreach($name in $before.Keys){if((Get-FileHash (Join-Path $folder $name)).Hash -cne $before[$name]){throw 'Rollback changed installed payload bytes.'}}
+            Test-InstalledPayload 'rollback-restored'
         }
-        Stop-P4kxMsiPhase $diagnostics $probePhase
-        Invoke-LifecycleMsi @('/i',$rollbackMsi) 'rollback' 1603 | Out-Null
-        $rollbackLog=Get-Content (Join-Path $logs 'rollback.log') -Raw
-        if($rollbackLog -notmatch 'Action ended .*InstallExecute\. Return value 1\.' -or $rollbackLog -notmatch 'Action ended .*P4kxRollbackProbe\. Return value 3\.' -or $rollbackLog -notmatch 'Rollback'){throw 'Failure did not demonstrate post-execute MSI rollback.'}
-        Assert-InstalledRaw $current rolledBack
-        Assert-P4kxRawMsiPathEqual $installed (Get-P4kxRawMsiImage $fixture)
-        foreach($name in $before.Keys){if((Get-FileHash (Join-Path $folder $name)).Hash -cne $before[$name]){throw 'Rollback changed installed payload bytes.'}}
-        Test-InstalledPayload 'rollback-restored'
         Invoke-TrackedLifecycleCheck 'upgrade' { Invoke-LifecycleMsi @('/i',$NextMsi) 'upgrade' | Out-Null }
         Assert-InstalledRaw $next
         Test-InstalledPayload 'upgraded'
