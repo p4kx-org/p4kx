@@ -3,18 +3,21 @@
 
 //! Catalog and SDK parity for playable exosuits and physical Record aliases.
 
-use crate::sdk_full_proof as full_proof;
 use std::collections::BTreeMap;
 use std::time::UNIX_EPOCH;
 
 use p4kx_export::catalog_queries::equipment::ShipSource;
-use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogRecordSelection};
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
+};
 use p4kx_export::{ShipBaseOptions, VehicleKind, build_catalog_from, build_ship_base_from};
 use p4kx_extraction::{DataForge, DataForgeEntry, Record};
 use serde_json::{Value, json};
 
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
 use crate::health_origin_assertions as proof;
+use crate::marker_projection::project_full_value;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 #[path = "catalog_ship_exosuit_availability.rs"]
 mod availability;
@@ -33,7 +36,7 @@ fn exosuit_catalog_and_sdk_admit_the_same_physical_owners_and_sources() -> TestR
         let ships = catalog_rows(&catalog, &expected, encrypted)?;
         let standalone = build_ship_base_from(&archive, &entry, &ShipBaseOptions::new(UNIX_EPOCH))?;
         check_standalone(standalone.ships(), &expected)?;
-        full_proof::from_entry(
+        CatalogQuerySession::from_entry(
             &archive,
             &entry,
             CatalogLanguageSelection::Selected(&[]),
@@ -48,7 +51,7 @@ fn exosuit_catalog_and_sdk_admit_the_same_physical_owners_and_sources() -> TestR
                     ships.len(),
                     "same admitted physical rows"
                 );
-                let context = json!({"provenance": snapshot.source_inventory()});
+                assert_marker_inventory(snapshot.source_inventory());
                 let mut remaining = ships;
                 for row in snapshot.rows() {
                     let index = *row
@@ -59,7 +62,7 @@ fn exosuit_catalog_and_sdk_admit_the_same_physical_owners_and_sources() -> TestR
                     let producer = remaining
                         .remove(&index)
                         .ok_or("unique admitted Catalog row")?;
-                    compare_row(row, producer, &context, &catalog)?;
+                    compare_row(row, producer)?;
                     let authored = expected.get(&index).ok_or("expected Actor presentation")?;
                     let name = row.name().value().ok_or("SDK authored Actor name")?;
                     let text = snapshot.public_name(name).ok_or("SDK retained name key")?;
@@ -297,7 +300,7 @@ fn uses_record(uses: &[&Value], index: u32) -> bool {
     })
 }
 
-fn compare_row(row: &ShipSource<'_>, producer: &Value, sdk: &Value, catalog: &Value) -> TestResult {
+fn compare_row(row: &ShipSource<'_>, producer: &Value) -> TestResult {
     for (field, selected) in [
         (
             "recordIndex",
@@ -327,13 +330,11 @@ fn compare_row(row: &ShipSource<'_>, producer: &Value, sdk: &Value, catalog: &Va
             serde_json::to_value(row.attachment_manufacturer())?,
         ),
     ] {
+        let mut expected = producer.get(field).ok_or("Catalog source cell")?.clone();
+        project_full_value(&mut expected)?;
         assert_eq!(
-            proof::with_origins(selected, sdk)?,
-            proof::with_origins(
-                producer.get(field).ok_or("Catalog source cell")?.clone(),
-                catalog
-            )?,
-            "the SDK and Catalog agree on {field} and its original evidence"
+            selected, expected,
+            "the SDK and Catalog agree on {field} and its marker"
         );
     }
     Ok(())

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use std::collections::BTreeSet;
 
 use p4kx_export::CatalogPublicationMode;
+use p4kx_export::catalog_queries::CatalogQuerySession;
 use serde_json::{Value, json};
 
 use super::{
@@ -12,7 +12,9 @@ use super::{
     EXPORTED_AT, Playability, TestResult, UNIX_EPOCH, build_catalog, write_archive_with,
 };
 use crate::health_origin_assertions as proof;
+use crate::marker_projection::project_full_value;
 use crate::playability_fixture::write_archive_with_crew_alias;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 #[test]
 fn ship_playability_sdk_and_catalog_share_physical_lookup_and_source_evidence() -> TestResult {
@@ -43,7 +45,7 @@ fn ship_playability_sdk_and_catalog_share_physical_lookup_and_source_evidence() 
         "classification absence depends on the encrypted source predicates"
     );
     assert_lookup(&proof::uses(&catalog, carrier)?);
-    compare_sdk(&archive, &catalog, index(row)?, carrier, &BTreeSet::new())?;
+    compare_sdk(&archive, index(row)?, carrier, &BTreeSet::new())?;
     proof::closure(&catalog)
 }
 
@@ -79,7 +81,7 @@ fn ship_playability_sdk_preserves_each_reached_unreadable_dependency() -> TestRe
             dependencies,
             "each corrupt linked Record has a distinct attempted coordinate"
         );
-        compare_sdk(&archive, &catalog, index(row)?, carrier, &failed)?;
+        compare_sdk(&archive, index(row)?, carrier, &failed)?;
         check_all_failures(&archive, all_failed)?;
         proof::closure(&catalog)?;
     }
@@ -158,7 +160,7 @@ fn compare_present(
         dependencies,
         "the classifier cites every reached dependency body for {class}"
     );
-    compare_sdk(archive, catalog, index, producer, &BTreeSet::new())
+    compare_sdk(archive, index, producer, &BTreeSet::new())
 }
 
 fn assert_lookup(uses: &[&Value]) {
@@ -197,10 +199,9 @@ fn physical_indices(uses: &[&Value], namespace: &str, field: &str, role: &str) -
 }
 
 fn check_all_failures(archive: &Archive, failed: [u32; 2]) -> TestResult {
-    full_proof::open(archive, CatalogLanguageSelection::Selected(&[]), None)?.with_ship_sources(
-        CatalogRecordSelection::All,
-        None,
-        |snapshot| {
+    CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?
+        .with_ship_sources(CatalogRecordSelection::All, None, |snapshot| {
+            assert_marker_inventory(snapshot.source_inventory());
             assert!(
                 snapshot.rows().len() > 1,
                 "several original Ships share dependency proofs"
@@ -210,42 +211,43 @@ fn check_all_failures(archive: &Archive, failed: [u32; 2]) -> TestResult {
                 failed,
                 "the full selection retains each unreadable manifest or tag exactly once"
             );
-        },
-    )?;
+        })?;
     Ok(())
 }
 
 fn compare_sdk(
     archive: &Archive,
-    catalog: &Value,
     index: u32,
     producer: &Value,
     failed: &BTreeSet<u32>,
 ) -> TestResult {
-    full_proof::open(archive, CatalogLanguageSelection::Selected(&[]), None)?.with_ship_sources(
-        CatalogRecordSelection::RecordIndex(index),
-        None,
-        |snapshot| -> TestResult {
-            let [row] = snapshot.rows() else {
-                return Err("a single selected physical Ship".into());
-            };
-            let sdk = serde_json::to_value(row.playability())?;
-            assert_eq!(
-                proof::with_origins(sdk, &json!({"provenance": snapshot.source_inventory()}))?,
-                proof::with_origins(producer.clone(), catalog)?,
-                "the selective and canonical classifiers have equal values and coordinates"
-            );
-            assert_eq!(
-                &snapshot
-                    .dependency_coverage()
-                    .failed_records()
-                    .iter()
-                    .copied()
-                    .collect::<BTreeSet<_>>(),
-                failed,
-                "selective coverage lists exactly the failed reached dependency Records"
-            );
-            Ok(())
-        },
-    )?
+    let mut expected = producer.clone();
+    project_full_value(&mut expected)?;
+    CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?
+        .with_ship_sources(
+            CatalogRecordSelection::RecordIndex(index),
+            None,
+            |snapshot| -> TestResult {
+                assert_marker_inventory(snapshot.source_inventory());
+                let [row] = snapshot.rows() else {
+                    return Err("a single selected physical Ship".into());
+                };
+                let sdk = serde_json::to_value(row.playability())?;
+                assert_eq!(
+                    sdk, expected,
+                    "the selective and canonical classifiers have equal values and markers"
+                );
+                assert_eq!(
+                    &snapshot
+                        .dependency_coverage()
+                        .failed_records()
+                        .iter()
+                        .copied()
+                        .collect::<BTreeSet<_>>(),
+                    failed,
+                    "selective coverage lists exactly the failed reached dependency Records"
+                );
+                Ok(())
+            },
+        )?
 }

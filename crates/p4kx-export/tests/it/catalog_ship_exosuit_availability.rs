@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use p4kx_export::catalog_queries::equipment::with_ship_sources_from;
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordSelection, DatasetAvailability,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
 };
 use p4kx_export::{CatalogError, CatalogOptions, CatalogPublicationMode, build_catalog_from};
 use p4kx_extraction::{DataForge, DataForgeEntry, Guid, Record, SourceValueState};
@@ -14,6 +13,7 @@ use super::fixture::{self, GEO_OWNER_GUID, GeoOwner};
 use super::{compare_row, uses_record};
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
 use crate::health_origin_assertions as proof;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 #[test]
 fn missing_and_unreadable_atls_owners_have_distinct_source_coverage() -> TestResult {
@@ -128,7 +128,7 @@ fn an_unreadable_driver_mode_keeps_the_actor_and_its_unreadable_classification()
         ),
         "the unresolved operator mode retains the original driver Record"
     );
-    full_proof::from_entry(
+    CatalogQuerySession::from_entry(
         &archive,
         &entry,
         CatalogLanguageSelection::Selected(&[]),
@@ -138,6 +138,7 @@ fn an_unreadable_driver_mode_keeps_the_actor_and_its_unreadable_classification()
         CatalogRecordSelection::RecordIndex(geo.index()),
         None,
         |snapshot| -> TestResult {
+            assert_marker_inventory(snapshot.source_inventory());
             let [row] = snapshot.rows() else {
                 return Err("one physical owner with incomplete control evidence".into());
             };
@@ -151,11 +152,10 @@ fn an_unreadable_driver_mode_keeps_the_actor_and_its_unreadable_classification()
                 SourceValueState::Unreadable,
                 "an unreadable mode leaves the sourced classification unproved"
             );
-            let context = json!({"provenance": snapshot.source_inventory()});
-            compare_row(row, owner, &context, &catalog)
+            compare_row(row, owner)
         },
     )??;
-    Ok(())
+    proof::closure(&catalog)
 }
 
 fn fixture_record<'source>(

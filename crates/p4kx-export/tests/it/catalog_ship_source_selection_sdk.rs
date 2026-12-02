@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use std::cell::Cell;
 
 use p4kx_export::CatalogError;
@@ -16,6 +15,7 @@ use super::fixture::{self, Case};
 use crate::catalog_ship_base::source_sdk_walk;
 use crate::commodity_v3_fixture::TestResult;
 use crate::health_origin_assertions as proof;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 #[test]
 fn direct_ship_sdk_keeps_guid_aliases_and_exact_physical_selection() -> TestResult {
@@ -25,12 +25,12 @@ fn direct_ship_sdk_keeps_guid_aliases_and_exact_physical_selection() -> TestResu
     let guid = forge.record(0).ok_or("actual first physical Ship")?.guid();
     let catalog = fixture::catalog(&archive)?;
     let languages = CatalogLanguageSelection::Selected(&[]);
-    full_proof::open(&archive, languages, None)?.with_ship_sources(
+    CatalogQuerySession::open(&archive, languages, None)?.with_ship_sources(
         CatalogRecordSelection::All,
         None,
         |snapshot| aliases(&snapshot, &catalog, &[0, 1], &[10.0, 20.0]),
     )??;
-    let session = full_proof::from_entry(&archive, &entry, languages, None)?;
+    let session = CatalogQuerySession::from_entry(&archive, &entry, languages, None)?;
     session.with_ship_sources(CatalogRecordSelection::Guid(guid), None, |snapshot| {
         aliases(&snapshot, &catalog, &[0, 1], &[10.0, 20.0])
     })??;
@@ -46,17 +46,14 @@ fn direct_ship_sdk_keeps_guid_aliases_and_exact_physical_selection() -> TestResu
                 snapshot.rows().is_empty(),
                 "an absent physical owner has no replacement"
             );
-            assert!(
-                snapshot.source_inventory().iter_uses().next().is_none(),
-                "an empty selection leaves no orphan uses"
-            );
+            assert_marker_inventory(snapshot.source_inventory());
             assert!(
                 snapshot.dependency_coverage().is_complete(),
                 "no selected owner means no failed dependency read"
             );
         },
     )?;
-    Ok(())
+    proof::closure(&catalog)
 }
 
 #[test]
@@ -66,7 +63,7 @@ fn all_ship_sources_keep_physical_ties_and_failures_across_groups() -> TestResul
     let languages = CatalogLanguageSelection::Selected(&[]);
     let indices: Vec<_> = (2..=65).chain([1]).collect();
     let masses: Vec<_> = indices.iter().copied().map(f64::from).collect();
-    full_proof::open(&archive, languages, None)?.with_ship_sources(
+    CatalogQuerySession::open(&archive, languages, None)?.with_ship_sources(
         CatalogRecordSelection::All,
         None,
         |snapshot| -> TestResult {
@@ -78,7 +75,7 @@ fn all_ship_sources_keep_physical_ties_and_failures_across_groups() -> TestResul
             aliases(&snapshot, &catalog, &indices, &masses)
         },
     )??;
-    Ok(())
+    proof::closure(&catalog)
 }
 
 fn aliases(
