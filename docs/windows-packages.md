@@ -2472,3 +2472,8 @@ The corrected fixture executes the current rollback preparation block and
 checks the exact journal sequence for success, a file-hash failure and a
 probe-database failure. The complete local Windows workflow preflight passed
 with 33 recorded pass markers and exit code 0.
+The [hosted diagnostic run](https://github.com/p4kx-org/p4kx/actions/runs/46988303319)
+also passed the corrected journal fixture. Its
+[service-bound verdict](https://github.com/p4kx-org/p4kx/actions/runs/46988303319/artifacts/15662083734)
+verified the completed control and the retained one-minute forced-timeout
+feedback on both CPUs.
