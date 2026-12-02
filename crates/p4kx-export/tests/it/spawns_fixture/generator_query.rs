@@ -44,7 +44,7 @@ fn npc_with_weight() -> TestValue {
     )
 }
 
-fn generator() -> TestRecord {
+pub(crate) fn generator() -> TestRecord {
     let properties = vec![
         ships("WaveA", "", Some(3)),
         ships("WaveB", "", Some(1)),

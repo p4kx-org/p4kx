@@ -91,6 +91,8 @@ pub mod tags;
 
 /// Canonical mining globals and refining processes without world discovery.
 pub use mining_definitions::process_api as mining;
+#[path = "contract_location_query_api.rs"]
+pub mod contract_locations;
 #[path = "contract_scenario_query.rs"]
 pub mod contract_scenarios;
 #[path = "contract_template_context_query.rs"]

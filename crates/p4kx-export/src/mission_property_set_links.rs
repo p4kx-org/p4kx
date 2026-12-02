@@ -48,13 +48,9 @@ impl<'tree, 'source> MissionPropertySetLinks<'tree, 'source> {
         let Some(parameters) = parameters else {
             return Ok(None);
         };
-        capture.check_parent(parameters)?;
-        let Some(value) = parameters.field("propertyOverrides") else {
+        let Some(overrides) = fields::overrides(parameters, capture)? else {
             return Ok(None);
         };
-        if matches!(value, Value::Null) {
-            return Ok(None);
-        }
         let location = self
             .index
             .location(parameters)
@@ -64,21 +60,12 @@ impl<'tree, 'source> MissionPropertySetLinks<'tree, 'source> {
         } else {
             format!("{location}.propertyOverrides")
         };
-        let Value::Array(values) = value else {
-            return Err(fields::malformed(
-                parameters,
-                "propertyOverrides",
-                value,
-                "an authored property array",
-                capture,
-            ));
-        };
         Ok(Some(PropertySetSource {
             guid: identity(self.tree.guid(), &location)?,
             location,
             parameters,
-            value,
-            values,
+            value: overrides.field,
+            values: overrides.values,
         }))
     }
 }

@@ -14,6 +14,7 @@ mod catalog_v3_mission_definition_tests;
 #[path = "../catalog_variant_value/mod.rs"]
 mod catalog_variant_value;
 mod component_sdk_parity;
+mod contract_location_query_sdk;
 mod fuel_capacity;
 #[path = "shield_generators/arena.rs"]
 mod original_item_arena;

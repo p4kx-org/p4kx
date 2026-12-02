@@ -84,6 +84,30 @@ pub(crate) fn malformed<'source>(
     })
 }
 
+/// The original Generator override array and the values it stores in authored order.
+pub(crate) struct PropertyOverrides<'tree, 'source> {
+    pub(crate) field: &'tree Value<'source>,
+    pub(crate) values: &'tree [Value<'source>],
+}
+
+pub(crate) fn overrides<'tree, 'source>(
+    parent: &'tree StructValue<'source>,
+    capture: &dyn FieldCapture<'source>,
+) -> Result<Option<PropertyOverrides<'tree, 'source>>, ReadError> {
+    capture.check_parent(parent)?;
+    match parent.field("propertyOverrides") {
+        None | Some(Value::Null) => Ok(None),
+        Some(field @ Value::Array(values)) => Ok(Some(PropertyOverrides { field, values })),
+        Some(value) => Err(malformed(
+            parent,
+            "propertyOverrides",
+            value,
+            "an authored property array",
+            capture,
+        )),
+    }
+}
+
 pub(crate) fn structure<'tree, 'source>(
     parent: &StructValue<'source>,
     value: &'tree Value<'source>,

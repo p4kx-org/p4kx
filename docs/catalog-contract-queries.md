@@ -7,6 +7,47 @@ form checks that the decoded Entry belongs to the opened Archive. Publish consum
 changes only after the outer query returns successfully; cancellation and Archive freshness are
 checked by the same session contract as other domain queries.
 
+## Location queries of a known physical owner
+
+Use `catalog_queries::contract_locations::with_contract_location_queries`, its
+`_from` form, or the method on a session or parsed view to inspect a Generator,
+Contract Template or Mission Broker Record. `ContractLocationSelection::owner(index)`
+returns the distinct normalized `/contractLocationQueries` rows stated by the
+selected Record. Generators use handler, contract and sub-contract overrides. Templates
+and Brokers use their root properties and the Catalog's admitted objective properties.
+`ContractLocationSelection::content(index, guid)` keeps one
+canonical content GUID and every matching original occurrence within that Record.
+The GUID is calculated from the query operands. To read by GUID the SDK evaluates
+candidate location properties in that owner. It opens tag ancestry only when an
+original tag reference needs it. Contract summaries, spawn pools, localization
+and other mission owners are outside the read scope.
+
+Each occurrence retains its original value ordinal and sourced content GUID.
+The snapshot identifies the Build, physical Record and original owner GUID. Cache physical indices with their Build. A duplicate
+owner GUID can have different declarations at another physical index. The
+`Full` profile retains the original inputs for the content calculation.
+The default profile preserves their encryption and completeness markers.
+
+Inspect `coverage`, `failures` and `owner_guid` before using an empty result as
+evidence of absence. A positive occurrence establishes the selected owner's
+declaration. Global Catalog admission, shadowing between Broker Records, and
+inherited template declarations on a resolved contract are separate queries.
+Use `with_contract` for the effective locations of a contract or sub-contract.
+
+The ignored `contract_location_queries_match_installed_physical_values` test reads
+one positive owner per family from `P4KX_DATA_P4K`. Set `P4KX_CONTRACT_LOCATION_OWNER`
+to repeat one physical case. An optional `P4KX_CONTRACT_LOCATION_EXPECTED_ROWS`
+JSONL file of canonical `contractLocationQueries` rows from the same Build adds
+a full row comparison for each selected content GUID.
+
+On LIVE 13220821 the three sampled physical owners (Broker 14, Generator 1335,
+Template 1362) matched their source property ordinals, count and condition shape,
+query flags and encryption markers. Every emitted row matched its content GUID
+in the retained 4,009-row MarkersOnly Catalog produced at `149878f5`. The
+Windows debug test used 1,091,473,408 bytes peak private commit in 8.55 seconds,
+including Archive opening, independent source reads and the reference comparison.
+Wider sets of owners and other Builds require their own measurements.
+
 ## Root selection and dependency scope
 
 `CatalogRecordSelection::Guid` selects every admitted physical `ContractGenerator` Record with

@@ -213,7 +213,7 @@ fn check_empty(snapshot: &ContractTemplateContextSnapshot<'_>) {
     assert!(snapshot.game_texts.is_empty());
 }
 
-fn template(guid: u128, name: &str, weight: i32) -> TestRecord {
+pub(super) fn template(guid: u128, name: &str, weight: i32) -> TestRecord {
     TestRecord::new(
         guid,
         "ContractTemplate",
