@@ -1,18 +1,24 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use std::time::UNIX_EPOCH;
 
-use p4kx_export::catalog_queries::{CatalogLanguageSelection, ReputationRows, ReputationSelection};
-use p4kx_export::{CatalogOptions, build_catalog_from};
-use p4kx_extraction::{Archive, DataForgeEntry, FieldOrigin, InputScope, SourceInventory};
+use p4kx_export::CatalogOptions;
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, FactionReputationDefinition, ReputationRows,
+    ReputationSelection, ScopeDefinition, StandingDefinition,
+};
+use p4kx_extraction::{Archive, DataForgeEntry, FieldOrigin};
 use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::super::{FACTION_REPUTATIONS, REPUTATION_SCOPES, REPUTATION_STANDINGS};
-use super::{Route, TestResult, reputation_fixture};
+use super::{
+    Route, TestResult,
+    fixture_catalogs::{FixtureCatalogs, assert_marker_inventory},
+    reputation_fixture,
+};
 
 pub(super) fn read() -> TestResult<[Route; 3]> {
     let folder = tempfile::tempdir()?;
@@ -21,13 +27,8 @@ pub(super) fn read() -> TestResult<[Route; 3]> {
         Some(p4kx_testkit::test_key()),
     )?;
     let entry = DataForgeEntry::read(&archive)?;
-    let built = build_catalog_from(
-        &archive,
-        &entry,
-        CatalogOptions::new(UNIX_EPOCH).with_full_provenance(),
-    )?;
-    let catalog: Value = serde_json::from_slice(built.json())?;
-    full_proof::from_entry(
+    let catalogs = FixtureCatalogs::build(&archive, &entry, CatalogOptions::new(UNIX_EPOCH))?;
+    CatalogQuerySession::from_entry(
         &archive,
         &entry,
         CatalogLanguageSelection::AllAvailable,
@@ -48,46 +49,76 @@ pub(super) fn read() -> TestResult<[Route; 3]> {
         let [standing, ..] = standings.rows.as_slice() else {
             return Err("the selected standing fixture".into());
         };
-        let slots = scope.standings().ok_or("ordered original standing slots")?;
-        let relations = faction.relations();
-        let hostile = relations
-            .hostility_params()
-            .value()
-            .ok_or("original hostile standing rule")?;
-        for origin in [
-            faction.display_name().origin(),
-            relations.allies().origin(),
-            hostile.scope().origin(),
-            hostile.standing().origin(),
-            slots.origin(),
-            standing.min_reputation().origin(),
-        ] {
-            check_original_origin(origin, &snapshot.source_inventory);
-        }
+        assert_marker_inventory(&snapshot.source_inventory);
+        check_fields(&catalogs, faction, scope, standing)?;
         Ok([
-            witness(FACTION_REPUTATIONS, &factions, &catalog)?,
-            witness(REPUTATION_SCOPES, &scopes, &catalog)?,
-            witness(REPUTATION_STANDINGS, &standings, &catalog)?,
+            witness(FACTION_REPUTATIONS, &factions, &catalogs.markers)?,
+            witness(REPUTATION_SCOPES, &scopes, &catalogs.markers)?,
+            witness(REPUTATION_STANDINGS, &standings, &catalogs.markers)?,
         ])
     })?
 }
 
-fn check_original_origin(origin: &FieldOrigin, inventory: &SourceInventory) {
+fn check_fields(
+    catalogs: &FixtureCatalogs,
+    faction: &FactionReputationDefinition<'_>,
+    scope: &ScopeDefinition<'_>,
+    standing: &StandingDefinition<'_>,
+) -> TestResult {
+    let slots = scope.standings().ok_or("ordered original standing slots")?;
+    let relations = faction.relations();
+    let hostile = relations
+        .hostility_params()
+        .value()
+        .ok_or("original hostile standing rule")?;
+    for (dataset, path, origin) in [
+        (
+            FACTION_REPUTATIONS,
+            "displayName",
+            faction.display_name().origin(),
+        ),
+        (FACTION_REPUTATIONS, "allies", relations.allies().origin()),
+        (
+            FACTION_REPUTATIONS,
+            "hostilityParams/value/scope",
+            hostile.scope().origin(),
+        ),
+        (
+            FACTION_REPUTATIONS,
+            "hostilityParams/value/standing",
+            hostile.standing().origin(),
+        ),
+        (
+            REPUTATION_SCOPES,
+            "standingMap/value/standings",
+            slots.origin(),
+        ),
+        (
+            REPUTATION_STANDINGS,
+            "minReputation",
+            standing.min_reputation().origin(),
+        ),
+    ] {
+        check_original_origin(origin, catalogs, &format!("{dataset}/rows/0/{path}"))?;
+    }
+    Ok(())
+}
+
+fn check_original_origin(
+    origin: &FieldOrigin,
+    catalogs: &FixtureCatalogs,
+    path: &str,
+) -> TestResult {
     assert_eq!(
         origin.contains_encrypted_source(),
         Some(true),
-        "the original reputation field comes from the encrypted DataForge Entry"
+        "original encrypted field at {path}"
     );
     assert!(
-        origin.source_set_complete(),
-        "the fixture field has complete evidence"
+        origin.source_set_complete() && origin.source_uses_refs().is_empty(),
+        "the public original marker is complete at {path}"
     );
-    assert!(
-        inventory.iter_uses().any(|used| {
-            origin.source_uses_refs().contains(used.id()) && used.scope() == InputScope::Payload
-        }),
-        "the field retains its original payload use in the query inventory"
-    );
+    catalogs.assert_payload(path)
 }
 
 fn witness<Row: JsonSchema + Serialize>(
@@ -101,7 +132,7 @@ fn witness<Row: JsonSchema + Serialize>(
     let table = json!({"availability": result.availability, "rows": &result.rows});
     assert_eq!(
         &table, expected,
-        "canonical rows and source references for {dataset}"
+        "canonical rows and encryption markers for {dataset}"
     );
     Route::queried_rows(dataset, &result.rows, None)
 }

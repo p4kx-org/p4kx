@@ -1,20 +1,21 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use std::time::UNIX_EPOCH;
 
+use p4kx_export::CatalogOptions;
 use p4kx_export::catalog_queries::equipment::mission_boards::{BoardDetails, MissionBoardSnapshot};
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
 };
-use p4kx_export::{CatalogOptions, build_catalog_from};
 use p4kx_extraction::{Archive, DataForgeEntry, InputScope, SourceLocation, SourceValueState};
 use p4kx_testkit::{ArchiveBuilder, DataForgeBuilder, TestEntry};
-use serde_json::Value;
+use serde_json::json;
 
-use super::component_parity::parity;
-use super::{Route, TestResult};
+use super::{
+    Route, TestResult,
+    fixture_catalogs::{FixtureCatalogs, assert_marker_inventory},
+};
 
 #[path = "../it/mission_board_fixture.rs"]
 mod fixture;
@@ -27,20 +28,25 @@ const GUILD_RECORD: u32 = 1;
 pub(super) fn read() -> TestResult<Route> {
     let (_directory, archive) = open_fixture(&fixture::database())?;
     let entry = DataForgeEntry::read(&archive)?;
-    let catalog: Value = serde_json::from_slice(
-        build_catalog_from(
-            &archive,
-            &entry,
-            CatalogOptions::new(UNIX_EPOCH).with_full_provenance(),
-        )?
-        .json(),
+    let catalogs = FixtureCatalogs::build(&archive, &entry, CatalogOptions::new(UNIX_EPOCH))?;
+    let session = CatalogQuerySession::from_entry(
+        &archive,
+        &entry,
+        CatalogLanguageSelection::Selected(&[]),
+        None,
     )?;
-    full_proof::from_entry(&archive, &entry, full_proof::NO_LANGUAGES, None)?.with_mission_boards(
+    session.with_mission_boards(
         CatalogRecordSelection::RecordIndex(BOARD_OWNER),
         None,
         |snapshot| {
             verify_rows(&snapshot)?;
-            parity(DATASET, &snapshot, &catalog)?;
+            let table = json!({"availability": snapshot.availability(), "rows": snapshot.rows()});
+            assert_eq!(
+                catalogs.markers.pointer(DATASET),
+                Some(&table),
+                "every original board field, slot and encryption marker"
+            );
+            verify_target_source(&catalogs)?;
             Route::queried_rows(DATASET, snapshot.rows(), None)
         },
     )?
@@ -93,8 +99,8 @@ fn verify_rows(snapshot: &MissionBoardSnapshot<'_>) -> TestResult<()> {
             .is_some_and(|row| matches!(row.details(), BoardDetails::Base)),
         "preserve the Base board"
     );
+    assert_marker_inventory(snapshot.source_inventory());
     verify_career(
-        snapshot,
         career
             .board_type()
             .value()
@@ -103,10 +109,7 @@ fn verify_rows(snapshot: &MissionBoardSnapshot<'_>) -> TestResult<()> {
     )
 }
 
-fn verify_career(
-    snapshot: &MissionBoardSnapshot<'_>,
-    details: &BoardDetails<'_>,
-) -> TestResult<()> {
+fn verify_career(details: &BoardDetails<'_>) -> TestResult<()> {
     let BoardDetails::Career {
         guild_faction_reputation,
         factions,
@@ -146,10 +149,25 @@ fn verify_career(
         Some(&GUILD_RECORD),
         "retain the exact guild target header"
     );
+    assert_eq!(
+        target.origin().contains_encrypted_source(),
+        Some(true),
+        "the guild index comes from the encrypted entry"
+    );
     assert!(
-        snapshot.source_inventory().iter_uses().any(|source| {
+        target.origin().source_set_complete() && target.origin().source_uses_refs().is_empty(),
+        "the target header has a complete public marker"
+    );
+    Ok(())
+}
+
+fn verify_target_source(catalogs: &FixtureCatalogs) -> TestResult {
+    let path = format!(
+        "{DATASET}/rows/0/boardType/value/details/guildFactionReputation/value/targetRecordIndex"
+    );
+    assert!(
+        catalogs.contributors(&path)?.iter().any(|source| {
             source.scope() == InputScope::Payload
-                && target.origin().source_uses_refs().contains(source.id())
                 && matches!(source.location(), SourceLocation::Subresource {
                     namespace, indices, field
                 } if namespace == "dataforgeRecordHeader"
@@ -166,8 +184,7 @@ fn board_provider_query_follows_physical_selection_for_owners_shared_with_items(
 {
     let (_directory, archive) = open_fixture(&fixture::shared_item_database())?;
     let session =
-        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?
-            .with_provenance_mode(full_proof::MODE);
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
     let parsed = session.parsed(None)?;
     parsed.with_mission_boards(
         CatalogRecordSelection::RecordIndex(BOARD_OWNER),
@@ -186,13 +203,7 @@ fn board_provider_query_follows_physical_selection_for_owners_shared_with_items(
                 matches!(snapshot.availability(), DatasetAvailability::Available),
                 "the exact provider declaration remains available"
             );
-            assert!(
-                snapshot.source_inventory().iter_uses().all(|used| {
-                    used.scope() == InputScope::ArchiveDirectoryMetadata
-                        && matches!(used.location(), SourceLocation::Metadata { .. })
-                }),
-                "a non-board selection retains only its DataForge Entry directory metadata"
-            );
+            assert_marker_inventory(snapshot.source_inventory());
             assert!(
                 snapshot.coverage().unreadable_bodies.is_empty(),
                 "the foreign Record body is outside scope"

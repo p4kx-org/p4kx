@@ -1,24 +1,25 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use std::time::UNIX_EPOCH;
 
+use p4kx_export::CatalogOptions;
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordSelection, ReputationRows, ReputationSelection,
-    ReputationSnapshot,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ReputationRows,
+    ReputationSelection, ReputationSnapshot,
 };
-use p4kx_export::{CatalogOptions, build_catalog_from};
-use p4kx_extraction::{
-    Archive, DataForgeEntry, FieldOrigin, InputScope, Language, SourceInventory,
-};
+use p4kx_extraction::{Archive, DataForgeEntry, FieldOrigin, Language};
 use p4kx_testkit::{ArchiveBuilder, DataForgeBuilder, TestEntry};
 use schemars::JsonSchema;
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::super::{REPUTATION_CONTEXTS, REPUTATION_PERKS, REPUTATION_TRIGGER_RECORDS};
-use super::{Route, TestResult, reputation_fixture, reputation_sandbox_fixture as trigger_fixture};
+use super::{
+    Route, TestResult,
+    fixture_catalogs::{FixtureCatalogs, assert_marker_inventory},
+    reputation_fixture, reputation_sandbox_fixture as trigger_fixture,
+};
 
 #[path = "../it/reputation_perk_fixture.rs"]
 mod perk_fixture;
@@ -45,7 +46,7 @@ fn read_contexts() -> TestResult<Route> {
             &rows,
             catalog,
             context.primary_scope_context_origin(),
-            &snapshot.source_inventory,
+            "primaryScopeContext",
         )
     })
 }
@@ -80,7 +81,7 @@ fn read_perks() -> TestResult<Route> {
             &rows,
             catalog,
             original.origin(),
-            &snapshot.source_inventory,
+            "perks/value/0/value/perk",
         )
     })
 }
@@ -117,7 +118,7 @@ fn read_triggers() -> TestResult<Route> {
             &rows,
             catalog,
             record.trigger_manual_params().origin(),
-            &snapshot.source_inventory,
+            "triggerManualParams",
         )
     })
 }
@@ -139,38 +140,37 @@ fn synthetic(database: &DataForgeBuilder) -> TestResult<(tempfile::TempDir, Arch
 fn compare(
     archive: &Archive,
     selection: ReputationSelection,
-    inspect: impl FnOnce(ReputationSnapshot<'_>, &Value) -> TestResult<Route>,
+    inspect: impl FnOnce(ReputationSnapshot<'_>, &FixtureCatalogs) -> TestResult<Route>,
 ) -> TestResult<Route> {
     let entry = DataForgeEntry::read(archive)?;
-    let built = build_catalog_from(
-        archive,
-        &entry,
-        CatalogOptions::new(UNIX_EPOCH).with_full_provenance(),
-    )?;
-    let catalog: Value = serde_json::from_slice(built.json())?;
-    full_proof::from_entry(
+    let catalogs = FixtureCatalogs::build(archive, &entry, CatalogOptions::new(UNIX_EPOCH))?;
+    CatalogQuerySession::from_entry(
         archive,
         &entry,
         CatalogLanguageSelection::AllAvailable,
         None,
     )?
-    .with_reputation(selection, None, |snapshot| inspect(snapshot, &catalog))?
+    .with_reputation(selection, None, |snapshot| {
+        assert_marker_inventory(&snapshot.source_inventory);
+        inspect(snapshot, &catalogs)
+    })?
 }
 
 fn witness<Row: JsonSchema + Serialize>(
     dataset: &'static str,
     result: &ReputationRows<Row>,
-    catalog: &Value,
+    catalog: &FixtureCatalogs,
     origin: &FieldOrigin,
-    inventory: &SourceInventory,
+    field: &str,
 ) -> TestResult<Route> {
     let expected = catalog
+        .markers
         .pointer(dataset)
         .ok_or("canonical reputation table")?;
     let table = json!({"availability": result.availability, "rows": &result.rows});
     assert_eq!(
         &table, expected,
-        "canonical rows and source references for {dataset}"
+        "canonical rows and encryption markers for {dataset}"
     );
     assert_eq!(
         origin.contains_encrypted_source(),
@@ -178,11 +178,10 @@ fn witness<Row: JsonSchema + Serialize>(
         "the original field comes from the encrypted DataForge Entry"
     );
     assert!(
-        origin.source_set_complete()
-            && inventory.iter_uses().any(|used| {
-                used.scope() == InputScope::Payload && origin.source_uses_refs().contains(used.id())
-            }),
-        "the original payload proof is retained in the snapshot inventory"
+        origin.source_set_complete() && origin.source_uses_refs().is_empty(),
+        "complete public marker"
     );
+    let path = format!("{dataset}/rows/0/{field}");
+    catalog.assert_payload(&path)?;
     Route::queried_rows(dataset, &result.rows, None)
 }

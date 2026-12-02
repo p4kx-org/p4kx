@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use std::time::UNIX_EPOCH;
 
 use p4kx_export::catalog_queries::mission_properties::{
@@ -11,14 +10,15 @@ use p4kx_export::catalog_queries::mission_properties::{
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
 };
-use p4kx_export::{CatalogOptions, CatalogPublicationMode, Language, build_catalog_from};
-use p4kx_extraction::{Archive, DataForgeEntry, InputScope, PhysicalSourceKind};
+use p4kx_export::{CatalogOptions, CatalogPublicationMode, Language};
+use p4kx_extraction::{Archive, DataForgeEntry, EntryReadError, find_entry, read_bytes};
 use p4kx_testkit::{
     ArchiveBuilder, DataForgeBuilder, TestEntry, TestInstance, TestRecord, TestStruct, TestType,
     TestValue,
 };
 use serde_json::Value;
 
+use super::super::fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 use super::{Route, TestResult};
 
 pub(super) const DATASET: &str = "/configurations/missionProperties";
@@ -45,16 +45,13 @@ pub(super) fn read() -> TestResult<Route> {
         publication_mode: CatalogPublicationMode::DiagnosticPartial,
         ..CatalogOptions::new(UNIX_EPOCH)
     };
-    let catalog: Value = serde_json::from_slice(
-        build_catalog_from(&archive, &entry, options.with_full_provenance())?.json(),
-    )?;
+    let catalog = FixtureCatalogs::build(&archive, &entry, options)?;
     let session = CatalogQuerySession::from_entry(
         &archive,
         &entry,
         CatalogLanguageSelection::AllAvailable,
         None,
-    )?
-    .with_provenance_mode(full_proof::MODE);
+    )?;
     let parsed = session.parsed(None)?;
     let mut rows = Vec::new();
     for family in [TEMPLATE, BROKER] {
@@ -71,6 +68,7 @@ pub(super) fn read() -> TestResult<Route> {
     assert_eq!(
         serde_json::to_value(&rows)?,
         *catalog
+            .markers
             .pointer("/configurations/missionProperties/rows")
             .ok_or("canonical property table")?,
         "one route across both families preserves canonical order, rows and per-value provenance",
@@ -79,7 +77,7 @@ pub(super) fn read() -> TestResult<Route> {
 }
 
 fn check_family(
-    catalog: &Value,
+    catalog: &FixtureCatalogs,
     family: MissionPropertyOwnerFamily,
     snapshot: MissionPropertySnapshot<'_>,
 ) -> TestResult<Vec<MissionPropertyConfiguration>> {
@@ -91,6 +89,7 @@ fn check_family(
         _ => return Err("unexpected owner family".into()),
     };
     let owners = catalog
+        .markers
         .pointer(definitions)
         .and_then(Value::as_array)
         .ok_or("canonical owners")?;
@@ -109,9 +108,10 @@ fn check_family(
     );
     for source in &snapshot.sources {
         let index = u64::from(source.owner.physical().record_index());
-        let original = owners
+        let (position, original) = owners
             .iter()
-            .find(|owner| {
+            .enumerate()
+            .find(|(_, owner)| {
                 owner.pointer("/recordIndex/value").and_then(Value::as_u64) == Some(index)
             })
             .ok_or("canonical definition for the original physical owner")?;
@@ -120,7 +120,8 @@ fn check_family(
             *original.get("source").ok_or("the original arena")?,
             "the exact owner Graph keeps canonical indexes, original shapes and origins",
         );
-        check_property_links(&snapshot, index)?;
+        let owner_path = format!("{definitions}/{position}/source/values");
+        check_property_links(&snapshot, index, catalog, &owner_path)?;
     }
     assert!(
         snapshot.coverage.unreadable_headers.is_empty()
@@ -128,24 +129,16 @@ fn check_family(
             && snapshot.coverage.incomplete_fields.is_empty(),
         "all original owners and retained fields are readable",
     );
-    assert!(
-        snapshot
-            .source_inventory
-            .iter_sources()
-            .all(|source| match source.kind() {
-                PhysicalSourceKind::ArchiveEntry(entry) => entry
-                    .path()
-                    .value()
-                    .is_none_or(|path| path.as_str() != Language::English.global_ini_path()),
-                PhysicalSourceKind::ArchiveEntryProof(entry) => entry.entry_index().get() == 0,
-                _ => true,
-            }),
-        "the original owner closure reads no locale payloads",
-    );
+    assert_marker_inventory(&snapshot.source_inventory);
     Ok(snapshot.rows)
 }
 
-fn check_property_links(snapshot: &MissionPropertySnapshot<'_>, index: u64) -> TestResult<()> {
+fn check_property_links(
+    snapshot: &MissionPropertySnapshot<'_>,
+    index: u64,
+    catalogs: &FixtureCatalogs,
+    owner_path: &str,
+) -> TestResult<()> {
     let source = snapshot
         .sources
         .iter()
@@ -192,12 +185,11 @@ fn check_property_links(snapshot: &MissionPropertySnapshot<'_>, index: u64) -> T
                 "complete original source receipt"
             );
             assert!(
-                snapshot.source_inventory.iter_uses().any(|usage| {
-                    usage.scope() == InputScope::Payload
-                        && origin.source_uses_refs().contains(usage.id())
-                }),
-                "each original property source resolves inside the selective inventory",
+                origin.source_uses_refs().is_empty(),
+                "the public property exposes an encryption marker"
             );
+            let path = format!("{owner_path}/{}/value", property.value_index());
+            catalogs.assert_payload(&path)?;
             found += usize::from(matches!(row.selection(), PropertySelection::Selected));
         }
     }
@@ -244,6 +236,48 @@ fn check_wrong_owner(snapshot: &MissionPropertySnapshot<'_>) {
         &[] as &[u32],
         "the other family is excluded before body reads",
     );
+}
+
+#[test]
+fn property_owners_are_read_with_an_unreadable_requested_language() -> TestResult {
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("locked-locale.p4k");
+    let locale = Language::English.global_ini_path();
+    ArchiveBuilder::new()
+        .entry(TestEntry::stored("Data/Game2.dcb", database()))
+        .entry(TestEntry::stored(locale, b"FixtureLocale=Locked language\n").encrypted())
+        .write_to(&path)?;
+    let archive = Archive::open_with_key(path, None)?;
+    let entry = find_entry(&archive, locale).ok_or("encrypted fixture locale")?;
+    assert!(
+        matches!(read_bytes(&archive, entry, 0, 1), Err(EntryReadError::Archive(error)) if error.is_key_required()),
+        "the requested language cannot be read with this archive key"
+    );
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::AllAvailable, None)?;
+    let visited = session.visit_mission_properties(
+        CatalogRecordSelection::All,
+        None,
+        |snapshot| -> TestResult {
+            assert_marker_inventory(&snapshot.source_inventory);
+            Ok(())
+        },
+    )?;
+    assert!(
+        visited.owner_count > 0,
+        "the owner visitor also succeeds with a locked locale"
+    );
+    for family in [TEMPLATE, BROKER] {
+        let selection = MissionPropertySelection::new(family, CatalogRecordSelection::All);
+        session.with_mission_properties(selection, None, |snapshot| {
+            assert!(
+                !snapshot.rows.is_empty(),
+                "the selected property owners were read"
+            );
+            assert_marker_inventory(&snapshot.source_inventory);
+        })?;
+    }
+    Ok(())
 }
 
 fn database() -> Vec<u8> {

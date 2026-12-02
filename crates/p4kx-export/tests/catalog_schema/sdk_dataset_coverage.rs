@@ -9,6 +9,8 @@ use super::{Entry, Owner, Shape, TestResult, dataset_owners};
 
 #[path = "sdk_dataset_audit.rs"]
 mod dataset_audit;
+#[path = "sdk_marker_wire.rs"]
+mod marker_wire;
 #[path = "sdk_route_contract.rs"]
 mod route_contract;
 #[path = "sdk_dataset_routes.rs"]
@@ -214,6 +216,9 @@ fn a_public_query_cannot_discharge_a_different_dataset_or_value_shape() -> TestR
 #[test]
 #[ignore = "strict SDK dataset gate: run explicitly to list outstanding routes"]
 fn every_catalog_v3_dataset_has_a_verified_sdk_query() -> TestResult {
-    let schema = p4kx_export::catalog_schema();
-    audit(schema, &dataset_owners::entries(), &routes::read()?)?.require_accepted()
+    let owners = dataset_owners::entries();
+    let routes = routes::read()?;
+    let acceptance = audit(p4kx_export::catalog_schema(), &owners, &routes)?;
+    marker_wire::validate(routes, &owners)?;
+    acceptance.require_accepted()
 }

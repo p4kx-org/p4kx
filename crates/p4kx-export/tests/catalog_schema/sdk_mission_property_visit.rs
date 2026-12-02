@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
+use super::super::super::fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 use std::time::UNIX_EPOCH;
 
 use p4kx_export::catalog_queries::mission_definitions::{
@@ -13,11 +13,11 @@ use p4kx_export::catalog_queries::mission_properties::{
     visit_mission_properties,
 };
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordCoverage, CatalogRecordSelection,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordCoverage, CatalogRecordSelection,
     OriginalValueErrorFacts,
 };
-use p4kx_export::{CatalogError, CatalogOptions, build_catalog_from};
-use p4kx_extraction::{Archive, CancelToken, DataForgeEntry, PhysicalSourceKind};
+use p4kx_export::{CatalogError, CatalogOptions};
+use p4kx_extraction::{CancelToken, DataForgeEntry};
 use serde_json::{Value, json};
 
 use super::{TEMPLATE_GUID, TEMPLATE_RECORD, TestResult, fixture};
@@ -32,15 +32,8 @@ const TEMPLATE_ALIAS: u32 = 2;
 fn mission_visit_matches_normal_tables_and_owner_arenas() -> TestResult {
     let (_folder, archive) = fixture::open_with_skipped_owners(DISTINCT_NULL_TEMPLATE_GUID)?;
     let entry = DataForgeEntry::read(&archive)?;
-    let catalog: Value = serde_json::from_slice(
-        build_catalog_from(
-            &archive,
-            &entry,
-            CatalogOptions::new(UNIX_EPOCH).with_full_provenance(),
-        )?
-        .json(),
-    )?;
-    let session = full_proof::from_entry(
+    let catalog = FixtureCatalogs::build(&archive, &entry, CatalogOptions::new(UNIX_EPOCH))?;
+    let session = CatalogQuerySession::from_entry(
         &archive,
         &entry,
         CatalogLanguageSelection::AllAvailable,
@@ -77,7 +70,7 @@ fn mission_visit_matches_normal_tables_and_owner_arenas() -> TestResult {
         [TEMPLATE_RECORD, ROOT_PROPERTY_TEMPLATE, TEMPLATE_ALIAS, 0],
         "Template-first and canonical GUID order"
     );
-    check_summary(summary, &catalog, &properties, &flows);
+    check_summary(summary, &catalog.markers, &properties, &flows);
     Ok(())
 }
 
@@ -119,7 +112,10 @@ fn check_summary(
     );
 }
 
-fn check_owner(snapshot: &MissionPropertyOwnerSnapshot<'_>, catalog: &Value) -> TestResult {
+fn check_owner(
+    snapshot: &MissionPropertyOwnerSnapshot<'_>,
+    catalog: &FixtureCatalogs,
+) -> TestResult {
     let path = match &snapshot.source.owner {
         MissionFlowOwnerRef::ContractTemplate(_) => "/definitions/contractTemplates/rows",
         MissionFlowOwnerRef::MissionBrokerEntry(_) => "/definitions/missionBrokerEntries/rows",
@@ -139,11 +135,12 @@ fn check_owner(snapshot: &MissionPropertyOwnerSnapshot<'_>, catalog: &Value) -> 
             "the authored root property is selected"
         );
     }
-    let original = catalog
+    let (position, original) = catalog
+        .markers
         .pointer(path)
         .and_then(Value::as_array)
         .and_then(|rows| {
-            rows.iter().find(|row| {
+            rows.iter().enumerate().find(|(_, row)| {
                 row.pointer("/recordIndex/value").and_then(Value::as_u64) == Some(index)
             })
         })
@@ -157,20 +154,8 @@ fn check_owner(snapshot: &MissionPropertyOwnerSnapshot<'_>, catalog: &Value) -> 
         snapshot.fields_complete,
         "the original fields for this owner are readable"
     );
-    assert!(
-        snapshot.source_inventory.use_count() > 0,
-        "owner-local origin references are resolvable"
-    );
-    assert!(
-        snapshot
-            .source_inventory
-            .iter_sources()
-            .all(|source| match source.kind() {
-                PhysicalSourceKind::ArchiveEntryProof(entry) => entry.entry_index().get() == 0,
-                _ => true,
-            }),
-        "locale projection is outside authored configuration reads"
-    );
+    assert_marker_inventory(&snapshot.source_inventory);
+    catalog.assert_row_sources(&format!("{path}/{position}/source"))?;
     Ok(())
 }
 
@@ -189,7 +174,7 @@ fn mission_queries_distinguish_missing_targets_from_malformed_values() -> TestRe
     ] {
         let (_folder, archive) = fixture::open_with_broker_fault(fault)?;
         let entry = DataForgeEntry::read(&archive)?;
-        let session = full_proof::from_entry(
+        let session = CatalogQuerySession::from_entry(
             &archive,
             &entry,
             CatalogLanguageSelection::AllAvailable,
@@ -197,7 +182,7 @@ fn mission_queries_distinguish_missing_targets_from_malformed_values() -> TestRe
         )?;
         let expected_incomplete = if expected { &[][..] } else { &[broker_record] };
         let catalog = expected
-            .then(|| full_catalog(&archive, &entry))
+            .then(|| FixtureCatalogs::build(&archive, &entry, CatalogOptions::new(UNIX_EPOCH)))
             .transpose()?;
         let summary =
             session.visit_mission_properties(selection, None, |snapshot| -> TestResult {
@@ -232,12 +217,6 @@ fn mission_queries_distinguish_missing_targets_from_malformed_values() -> TestRe
     Ok(())
 }
 
-fn full_catalog(archive: &Archive, entry: &DataForgeEntry) -> TestResult<Value> {
-    let options = CatalogOptions::new(UNIX_EPOCH);
-    let catalog = build_catalog_from(archive, entry, options.with_full_provenance())?;
-    Ok(serde_json::from_slice(catalog.json())?)
-}
-
 fn check_retained_error(arena: &TemplateSource<'_>, complete: bool) {
     let mut errors = arena
         .values()
@@ -262,7 +241,7 @@ fn check_retained_error(arena: &TemplateSource<'_>, complete: bool) {
 fn mission_visit_selects_duplicate_guids_and_exact_physical_records() -> TestResult {
     let (_folder, archive) = fixture::open_with_skipped_owners(TEMPLATE_GUID)?;
     let entry = DataForgeEntry::read(&archive)?;
-    let session = full_proof::from_entry(
+    let session = CatalogQuerySession::from_entry(
         &archive,
         &entry,
         CatalogLanguageSelection::AllAvailable,
@@ -271,25 +250,39 @@ fn mission_visit_selects_duplicate_guids_and_exact_physical_records() -> TestRes
     let selection = CatalogRecordSelection::RecordIndex(TEMPLATE_ALIAS);
     let owner =
         MissionPropertySelection::new(MissionPropertyOwnerFamily::ContractTemplates, selection);
-    let inventory = session.with_mission_properties(owner, None, |snapshot| {
-        serde_json::to_value(snapshot.source_inventory)
-    })??;
-    let selected = full_proof::from_entry(&archive, &entry, full_proof::NO_LANGUAGES, None)?
-        .visit_mission_properties(selection, None, |snapshot| -> TestResult {
-            assert_eq!(
-                snapshot.source.owner.physical().record_index(),
-                TEMPLATE_ALIAS,
-                "selected physical occurrence"
-            );
-            assert_eq!(
-                serde_json::to_value(&snapshot.source_inventory)?,
-                inventory,
-                "owner closure retains the existing selected query's exact sources"
-            );
-            Ok(())
-        })?;
+    let arena =
+        session.with_mission_properties(owner, None, |snapshot| -> TestResult<Value> {
+            assert_marker_inventory(&snapshot.source_inventory);
+            let [source] = snapshot.sources.as_slice() else {
+                return Err("original physical alias".into());
+            };
+            Ok(serde_json::to_value(&source.arena)?)
+        })??;
+    let selected = CatalogQuerySession::from_entry(
+        &archive,
+        &entry,
+        CatalogLanguageSelection::Selected(&[]),
+        None,
+    )?
+    .visit_mission_properties(selection, None, |snapshot| -> TestResult {
+        assert_eq!(
+            snapshot.source.owner.physical().record_index(),
+            TEMPLATE_ALIAS,
+            "selected physical occurrence"
+        );
+        assert_marker_inventory(&snapshot.source_inventory);
+        assert_eq!(
+            serde_json::to_value(&snapshot.source.arena)?,
+            arena,
+            "the physical owner's field arena and encryption markers match the aggregate selection"
+        );
+        Ok(())
+    })?;
     assert_eq!(selected.owner_count, 1, "one physical occurrence");
+    verify_guid_occurrences(&session)
+}
 
+fn verify_guid_occurrences(session: &CatalogQuerySession<'_>) -> TestResult {
     let mut duplicates = Vec::new();
     let parsed = session.parsed(None)?;
     let guid = "00000000-0000-0000-0000-000000000002".parse()?;

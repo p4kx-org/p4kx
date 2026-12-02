@@ -64,6 +64,8 @@ mod facility_placements;
 mod faction_definitions;
 #[path = "sdk_faction_trigger_configuration_route.rs"]
 mod faction_trigger_configuration;
+#[path = "sdk_fixture_catalogs.rs"]
+mod fixture_catalogs;
 #[path = "sdk_dataset_fixtures.rs"]
 mod fixtures;
 #[path = "sdk_flight_configuration_routes.rs"]
@@ -299,6 +301,27 @@ fn append_facility_routes(routes: &mut Vec<Route>) -> TestResult<()> {
     routes.push(facilities::read()?);
     routes.extend(facility_placements::read()?);
     routes.push(facility_interior_coverage::read()?);
+    Ok(())
+}
+
+#[test]
+fn public_mission_names_validate_against_the_marker_wire_and_reject_source_ids() -> TestResult {
+    let owners = super::super::dataset_owners::entries();
+    super::marker_wire::validate(vec![mission_type::read()?], &owners)?;
+    let mut route = mission_type::read()?;
+    let mut samples: serde_json::Value = serde_json::from_slice(&route.serialized_rows)?;
+    let name = samples
+        .pointer_mut("/0/typeName")
+        .ok_or("public mission name")?;
+    name["sourceUsesRefs"] = serde_json::json!([]);
+    route.serialized_rows = serde_json::to_vec(&samples)?;
+    let error = super::marker_wire::validate(vec![route], &owners)
+        .err()
+        .ok_or("a detailed field must violate the marker wire")?;
+    assert!(
+        error.to_string().contains("/0/typeName"),
+        "the actual protected name field is identified: {error}"
+    );
     Ok(())
 }
 

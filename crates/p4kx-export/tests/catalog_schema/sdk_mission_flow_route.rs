@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
+use super::super::fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 use std::time::UNIX_EPOCH;
 
+use p4kx_export::CatalogOptions;
 use p4kx_export::catalog_queries::mission_properties::{
     DeclarationBinding, FlowSelection, MissionFlowConfiguration, MissionPropertyOwnerFamily,
     MissionPropertySelection, MissionPropertySnapshot, MissionPropertySource,
@@ -11,7 +12,6 @@ use p4kx_export::catalog_queries::mission_properties::{
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
 };
-use p4kx_export::{CatalogOptions, build_catalog_from};
 use p4kx_extraction::DataForgeEntry;
 use serde_json::{Value, json};
 
@@ -47,38 +47,31 @@ const TEMPLATE_ALIAS: u32 = 2;
 pub(super) fn read() -> TestResult<[Route; 4]> {
     let (_folder, archive) = open(NULL_TEMPLATE_GUID)?;
     let entry = DataForgeEntry::read(&archive)?;
-    let catalog: Value = serde_json::from_slice(
-        build_catalog_from(
-            &archive,
-            &entry,
-            CatalogOptions::new(UNIX_EPOCH).with_full_provenance(),
-        )?
-        .json(),
-    )?;
+    let catalog = FixtureCatalogs::build(&archive, &entry, CatalogOptions::new(UNIX_EPOCH))?;
     let session = CatalogQuerySession::from_entry(
         &archive,
         &entry,
         CatalogLanguageSelection::AllAvailable,
         None,
-    )?
-    .with_provenance_mode(full_proof::MODE);
+    )?;
     let parsed = session.parsed(None)?;
     let mut rows = Vec::new();
     for family in [TEMPLATE, BROKER] {
         let selection = MissionPropertySelection::new(family, CatalogRecordSelection::All);
         rows.extend(parsed.with_mission_properties(selection, None, |snapshot| {
-            check_owner_graphs(&catalog, family, snapshot)
+            assert_marker_inventory(&snapshot.source_inventory);
+            check_owner_graphs(&catalog.markers, family, snapshot)
         })??);
     }
     let table = json!({"availability": DatasetAvailability::Available, "rows": &rows});
     assert_eq!(
         Some(&table),
-        catalog.pointer(DATASET),
+        catalog.markers.pointer(DATASET),
         "the same declarations retain Template-first order, original arena links and origins",
     );
     let flows = Route::queried_rows(DATASET, &rows, None)?;
-    template_definitions::check(&parsed, &catalog)?;
-    broker_definitions::check(&parsed, &catalog)?;
+    template_definitions::check(&parsed, &catalog.markers)?;
+    broker_definitions::check(&parsed, &catalog.markers)?;
     let [templates, brokers] = definition_visit::read(&parsed, &catalog)?;
     let contexts = template_contexts::read(&parsed, &catalog)?;
     Ok([flows, templates, brokers, contexts])
