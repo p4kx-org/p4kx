@@ -4027,6 +4027,34 @@ port route. An isolated Windows AMD64 debug process checked the group in
 working set was 1,033,297,920 bytes. Exact producer parity is a separate
 acceptance requirement.
 
+### Installed Crafting Group on PTU 13320575
+
+The Windows AMD64 verifier at `2f96f9714df44c2e7d27eacc5872292dc5a4fd8f`
+matched eight SDK tables against the retained Normal Full Catalog from
+producer merge `ee63dd6d1e5cfb4e969ee5c68764d6784cc54b7a`. The replay matched
+946,324 contributing source uses from one physical source. It took 511.591 s
+and peaked at 1,324,646,400 B private commit and 1,315,201,024 B working set.
+The original Archive and retained Catalog seals matched before and after the
+comparison.
+
+Each separate `MarkersOnly` SDK query ran in a fresh native process. The
+operating-system file cache was not reset. The SDK values, field markers and
+coverage matched the same scopes in the Full comparison.
+
+| Scope | Rows in canonical table order | Seconds | Peak private commit (B) | Peak working set (B) |
+| --- | --- | ---: | ---: | ---: |
+| Blueprints, tiers, presentation | 1,693 / 1,693 / 1,693 | 2.130 | 1,114,849,280 | 1,028,939,776 |
+| Blueprint pools and weights | 221 / 221 | 0.849 | 1,114,660,864 | 1,028,542,464 |
+| Reward sources | 1,124 | 14.644 | 1,114,689,536 | 1,028,317,184 |
+| Crafters | 4 | 0.847 | 1,114,689,536 | 1,028,526,080 |
+| Dismantle processes | 1 | 0.816 | 1,114,669,056 | 1,028,321,280 |
+
+Every standalone query stayed below 2,000,000,000 B in both counters. The
+paired-run summary SHA-256 was
+`c14ffc7d1353346634114b1924e1ef777c615157881ae4b1f8edba9d3f43a164`.
+The retained comparison receipt SHA-256 was
+`bd24b4a5a3d8d9f6ed7b01d4713f4473582b6d4c6469a68c836102389440d01e`.
+
 ## Cargo loading and shop fees
 
 Use `equipment::cargo_globals::with_cargo_loading_globals` and
