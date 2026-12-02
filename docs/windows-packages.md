@@ -255,6 +255,22 @@ cutoffs, respectively. Both results retain `native_completion_unproven` and
 [ARM64 control result](https://github.com/p4kx-org/p4kx/actions/runs/46818581151/artifacts/15574701877) ·
 [ARM64 original Wait evidence](https://github.com/p4kx-org/p4kx/actions/runs/46818581151/artifacts/15574946606)
 
+### Manual native Finish timing diagnostic
+
+A Windows-only branch dispatch can set `windows-msi-deferred-finish=true`
+along with `windows-only=true`. The real installer and its early Finish
+supervisor start first. The diagnostic observes them for 75 seconds within
+the original deadlines before the outer Finish Wait begins. The pre-Finish
+artifact includes the original request-bound `delays/02/delay-start.json`
+and `delays/02/delay-result.json` receipts.
+
+Compare the receipt timestamps with independent relay heartbeats and MSI
+phase events. An interruption before the outer wait begins establishes that
+the outer wait is unnecessary for that interruption. If the relay stops
+while the diagnostic finishes and publishes its receipts, the upload
+provides a later observation of the original runner. The same terminal
+native evidence and runtime checks govern package acceptance.
+
 The installer launch step starts the Finish supervisor after writing the original
 request and process handle. The launcher records the exact supervisor receipt
 digest. On both native Windows targets, a best-effort upload preserves the original
