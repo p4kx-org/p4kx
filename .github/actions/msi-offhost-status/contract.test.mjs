@@ -347,3 +347,17 @@ test('the local launcher emits only the fixed configuration diagnostic on guard 
   assert.equal(result.stdout, '');
   assert.equal(result.stderr.trim(), '::error title=MSI status admission::reason=configuration');
 });
+
+test('accepts opaque installation credentials with header-safe punctuation and variable length', async () => {
+  const credential = 'ghs_test_header.' + 'x-Y_'.repeat(160) + '.synthetic-signature';
+  assert.ok(credential.length > 512);
+  assert.deepEqual(configuration({ ...ENVIRONMENT, P4KX_MSI_STATUS_TOKEN: credential }, RUNTIME, NOW), IDENTITY);
+  for (const invalid of ['', ' ', 'two words', 'line\r\ninjection', undefined]) {
+    assert.throws(() => configuration({ ...ENVIRONMENT, P4KX_MSI_STATUS_TOKEN: invalid }, RUNTIME, NOW));
+  }
+  const post = createStatusTransport(IDENTITY, credential, async (_url, request) => {
+    assert.equal(request.headers.Authorization, 'Bearer ' + credential);
+    return createStatusResponse(JSON.parse(request.body), 9876);
+  });
+  assert.deepEqual(await post(ADMISSION_DESCRIPTION), { kind: 'accepted', id: 9876 });
+});

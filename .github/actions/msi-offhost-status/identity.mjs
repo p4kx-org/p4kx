@@ -45,7 +45,7 @@ export function configuration(env, runtime, now) {
       env.GITHUB_REF_TYPE !== 'branch' || env.GITHUB_REF !== DIAGNOSTIC_REF ||
       runtime.platform !== 'win32' || !architecture || runtime.arch !== architecture.native ||
       !/^[0-9a-f]{40}$/u.test(revision) || !positiveDecimal.test(run) || !positiveDecimal.test(attempt) ||
-      !/^[A-Za-z0-9_-]{1,128}$/u.test(tracking ?? '') || !/^[A-Za-z0-9_]{20,512}$/u.test(token ?? '') ||
+      !/^[A-Za-z0-9_-]{1,128}$/u.test(tracking ?? '') || (typeof token !== 'string' || !/^[\x21-\x7e]+$/u.test(token)) ||
       !isTaskDirectory(env.RUNNER_TEMP, task) ||
       !Number.isFinite(remaining) || remaining < MIN_ADMISSION_MILLISECONDS || remaining > MAX_DEADLINE_MILLISECONDS) {
     throw new Error('The original manual native MSI diagnostic identity is unavailable.');
