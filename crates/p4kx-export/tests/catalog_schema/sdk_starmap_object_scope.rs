@@ -1,16 +1,21 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use p4kx_export::catalog_queries::starmap::{
     StarmapDefinitionFamily, StarmapDefinitionRows, StarmapDefinitionSelection,
     StarmapDefinitionSnapshot, StarmapObjectDefinition,
 };
-use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogRecordSelection};
-use p4kx_extraction::{DataForgeEntry, Language, SourceLocation};
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
+};
+use p4kx_extraction::{DataForgeEntry, Language};
 use p4kx_testkit::{DataForgeBuilder, TestEntry, TestRecord, TestStruct, TestType, TestValue};
 
-use super::{LANGUAGES, TestResult, open_fixture, verify_encrypted_header};
+use super::{
+    LANGUAGES, OBJECTS, TestResult, open_fixture, readable_proof, verify_encrypted_header,
+    verify_owned_body,
+};
+use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 
 const OBJECT_TYPE: &str = "StarMapObject";
 const PU: &str = "libs/foundry/records/starmap/pu/fixture";
@@ -41,6 +46,7 @@ fn object(guid: u128, path: &str, name: &str) -> TestRecord {
 pub(super) fn verify_pu_objects(
     snapshot: &StarmapDefinitionSnapshot<'_>,
     rows: &[StarmapObjectDefinition<'_>],
+    catalog: &FixtureCatalogs,
 ) -> TestResult {
     let [row] = rows else {
         return Err("one starmap object under the PU path".into());
@@ -78,26 +84,7 @@ pub(super) fn verify_pu_objects(
         .value()
         .copied()
         .ok_or("original PU Record index")?;
-    let mut has_owner_evidence = false;
-    for used in snapshot.source_inventory.iter_uses() {
-        if let SourceLocation::Subresource {
-            namespace, indices, ..
-        } = used.location()
-            && namespace == "dataforgeValue"
-        {
-            assert_eq!(
-                indices.first(),
-                Some(&u64::from(index)),
-                "every original body occurrence belongs to the admitted PU object"
-            );
-            has_owner_evidence = true;
-        }
-    }
-    assert!(
-        has_owner_evidence,
-        "the query retains original payload evidence"
-    );
-    Ok(())
+    verify_owned_body(catalog, &format!("{OBJECTS}/rows/0"), index)
 }
 
 #[test]
@@ -118,8 +105,9 @@ fn starmap_object_scope_rejects_the_exact_out_of_pu_index() -> TestResult {
         StarmapDefinitionFamily::Objects,
         CatalogRecordSelection::RecordIndex(index),
     );
-    full_proof::open(&archive, CatalogLanguageSelection::AllAvailable, None)?
+    CatalogQuerySession::open(&archive, CatalogLanguageSelection::AllAvailable, None)?
         .with_starmap_definitions(selection, None, |snapshot| -> TestResult {
+            assert_marker_inventory(&snapshot.source_inventory);
             let StarmapDefinitionRows::Objects(rows) = snapshot.rows else {
                 return Err("typed starmap Objects selection".into());
             };
@@ -137,12 +125,14 @@ fn starmap_object_scope_rejects_the_exact_out_of_pu_index() -> TestResult {
         StarmapDefinitionFamily::Objects,
         CatalogRecordSelection::All,
     );
-    full_proof::open(
+    let catalog = readable_proof()?;
+    CatalogQuerySession::open(
         &archive,
         CatalogLanguageSelection::Selected(LANGUAGES),
         None,
     )?
     .with_starmap_definitions(selection, None, |snapshot| {
+        assert_marker_inventory(&snapshot.source_inventory);
         let StarmapDefinitionRows::Objects(rows) = &snapshot.rows else {
             return Err("typed starmap Objects selection".into());
         };
@@ -150,6 +140,11 @@ fn starmap_object_scope_rejects_the_exact_out_of_pu_index() -> TestResult {
             snapshot.available_languages, LANGUAGES,
             "the selected object reads only the requested text locale"
         );
-        verify_pu_objects(&snapshot, rows)
+        assert_eq!(
+            catalog.markers.pointer(&format!("{OBJECTS}/rows")),
+            Some(&serde_json::to_value(rows)?),
+            "the same selected PU objects match the independent marker Catalog"
+        );
+        verify_pu_objects(&snapshot, rows, &catalog)
     })?
 }
