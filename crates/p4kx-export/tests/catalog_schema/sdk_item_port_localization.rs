@@ -1,14 +1,20 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::time::UNIX_EPOCH;
+
 use p4kx_export::CatalogError;
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
 };
+use p4kx_export::{CatalogOptions, CatalogPublicationMode};
+use p4kx_extraction::DataForgeEntry;
 use p4kx_extraction::{Archive, Guid, Language};
 use p4kx_testkit::{ArchiveBuilder, TestEntry, TestInstance, TestRecord, TestValue};
+use serde_json::Value;
 
-use super::{TestResult, alignment, full_proof};
+use super::{TestResult, alignment};
+use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 
 const LANGUAGE: Language = Language::English;
 const OWNER_GUID: &str = "00000000-0000-0000-0000-000000001087";
@@ -25,8 +31,7 @@ fn item_ports_load_requested_localization_after_owner_admission() -> TestResult<
         &archive,
         CatalogLanguageSelection::Selected(&[LANGUAGE]),
         None,
-    )?
-    .with_provenance_mode(full_proof::MODE);
+    )?;
     let parsed = session.parsed(None)?;
     let absent_guid = Guid::from_stored([u8::MAX; 16]);
     for (selection, unreadable) in [
@@ -56,11 +61,7 @@ fn item_ports_load_requested_localization_after_owner_admission() -> TestResult<
                 snapshot.available_languages.is_empty() && snapshot.localization_notes.is_empty(),
                 "an empty scope must not read or index the malformed requested Entry",
             );
-            assert_eq!(
-                snapshot.source_inventory.use_count(),
-                0,
-                "there are no contributing source uses in the empty scope",
-            );
+            assert_marker_inventory(&snapshot.source_inventory);
             assert_eq!(
                 snapshot.coverage.unreadable_bodies, unreadable,
                 "physical absence remains distinct from an unreadable selected Record",
@@ -77,17 +78,16 @@ fn item_ports_load_requested_localization_after_owner_admission() -> TestResult<
 }
 
 #[test]
-fn item_ports_preserve_localization_and_physical_guid_aliases() -> TestResult<()> {
+fn item_ports_keep_localized_markers_and_full_catalog_sources_for_guid_aliases() -> TestResult<()> {
     let (_directory, archive) =
         port_archive(TestEntry::stored(LANGUAGE.global_ini_path(), fixture_ini()))?;
     let session = CatalogQuerySession::open(
         &archive,
         CatalogLanguageSelection::Selected(&[LANGUAGE]),
         None,
-    )?
-    .with_provenance_mode(full_proof::MODE);
+    )?;
     let selection = CatalogRecordSelection::Guid(OWNER_GUID.parse()?);
-    session.with_item_ports(selection, None, |snapshot| {
+    session.with_item_ports(selection, None, |snapshot| -> TestResult {
         let [first, alias] = snapshot.rows.as_slice() else {
             return Err("selected GUID must preserve both physical port containers".into());
         };
@@ -131,12 +131,34 @@ fn item_ports_preserve_localization_and_physical_guid_aliases() -> TestResult<()
                 .any(|row| { row.key.value().is_some_and(|key| key == "@LOC_EMPTY") }),
             "the other authored placeholder remains in the selected name table",
         );
-        assert!(
-            snapshot.source_inventory.use_count() > 0,
-            "keep original port and locale evidence"
-        );
+        assert_marker_inventory(&snapshot.source_inventory);
         Ok(())
-    })?
+    })??;
+    check_original_label(&archive)
+}
+
+fn check_original_label(archive: &Archive) -> TestResult {
+    let options = CatalogOptions {
+        publication_mode: CatalogPublicationMode::DiagnosticPartial,
+        ..CatalogOptions::new(UNIX_EPOCH)
+    };
+    let catalog = FixtureCatalogs::build(archive, &DataForgeEntry::read(archive)?, options)?;
+    let names = catalog
+        .markers
+        .pointer("/texts/publicNames")
+        .and_then(Value::as_array)
+        .ok_or("canonical public names")?;
+    let i = names
+        .iter()
+        .position(|row| {
+            row.pointer("/key/value").and_then(Value::as_str) == Some(alignment::PORT_KEY)
+        })
+        .ok_or("canonical port name")?;
+    let path = format!(
+        "/texts/publicNames/{i}/translations/value/{}/sourceText",
+        LANGUAGE.code()
+    );
+    catalog.assert_payload(&path)
 }
 
 fn port_archive(locale: TestEntry) -> TestResult<(tempfile::TempDir, Archive)> {

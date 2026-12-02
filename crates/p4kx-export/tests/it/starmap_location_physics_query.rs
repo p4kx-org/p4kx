@@ -9,9 +9,12 @@ use p4kx_extraction::SourceValueState;
 use p4kx_testkit::{TestContainer, TestElement, TestEntry};
 use serde_json::{Value, json};
 
-use super::{ROOT, TILE, child, entry_index, normalized, packed, read_occurrence, read_root};
+use super::{
+    ROOT, TILE, child, entry_index, marker_row_from_full, packed, read_occurrence, read_root,
+};
 use crate::health_origin_assertions as proof;
 use crate::health_origin_fixture::{self as fixture, Fixture, Input, TestResult};
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 const GRID: &[u8] = br#"<ObjectContainer gridRadius="4.0">
 <PhysicsGridPart shape="voxel">
@@ -55,13 +58,13 @@ fn shared_grid_matches_catalog_and_both_exact_sdk_routes() -> TestResult {
     let [left, right] = joined.as_slice() else {
         return Err("two original occurrences join to the same descriptor".into());
     };
-    let sdk = json!({"provenance": selected.source_inventory});
-    let sdk_row = serde_json::to_value(grid.as_ref())?;
+    let canonical_marker = marker_row_from_full(canonical, &catalog, &[])?;
     assert_eq!(
-        normalized(&sdk_row, &sdk)?,
-        normalized(canonical, &catalog)?,
-        "both producers retain the same fields and physical provenance"
+        serde_json::to_value(grid.as_ref())?,
+        canonical_marker,
+        "the system selection retains the canonical grid values and markers"
     );
+    check_descriptor(&fixture, &canonical_marker)?;
     assert_eq!(
         canonical.pointer("/declarations/1/fields/target/value/type"),
         Some(&json!("matched")),
@@ -75,8 +78,40 @@ fn shared_grid_matches_catalog_and_both_exact_sdk_routes() -> TestResult {
     for row in [left, right] {
         let key = row.instance_id.value().ok_or("complete occurrence")?;
         let queried = read_occurrence(&fixture.archive, key)?;
-        check_exact(&queried, key, canonical, &catalog)?;
+        check_exact(&queried, key, &canonical_marker)?;
     }
+    Ok(())
+}
+
+fn check_descriptor(fixture: &Fixture, canonical: &Value) -> TestResult {
+    let container = entry_index(&fixture.archive, TILE)?;
+    let snapshot = read_location_physics_descriptor(
+        &fixture.archive,
+        LocationPhysicsDescriptorSelection::new(container, 0),
+        None,
+    )?;
+    assert_marker_inventory(&snapshot.source_inventory);
+    assert_eq!(
+        snapshot.status,
+        LocationPhysicsDescriptorStatus::Read,
+        "the exact outer and inner indices identify a readable grid"
+    );
+    assert_eq!(
+        snapshot.present.value(),
+        Some(&true),
+        "authored grid present"
+    );
+    assert_eq!(
+        snapshot.present.origin().contains_encrypted_source(),
+        Some(true),
+        "the selected grid is from the encrypted container"
+    );
+    let grid = snapshot.grid.as_deref().ok_or("one physical descriptor")?;
+    assert_eq!(
+        &serde_json::to_value(grid)?,
+        canonical,
+        "descriptor selection retains the canonical grid values and markers"
+    );
     Ok(())
 }
 
@@ -84,7 +119,6 @@ fn check_exact(
     queried: &super::ContainerPlacementSnapshot,
     key: &super::ContainerInstanceKey,
     canonical: &Value,
-    catalog: &Value,
 ) -> TestResult {
     let [requested] = queried.container_instances.as_slice() else {
         return Err("one exact occurrence".into());
@@ -97,11 +131,10 @@ fn check_exact(
     let [definition] = queried.location_physics_grids.as_slice() else {
         return Err("one physical descriptor for the exact route".into());
     };
-    let snapshot = json!({"provenance": queried.source_inventory});
     assert_eq!(
-        normalized(&serde_json::to_value(definition.as_ref())?, &snapshot)?,
-        normalized(canonical, catalog)?,
-        "exact selection retains the canonical grid data and complete provenance"
+        &serde_json::to_value(definition.as_ref())?,
+        canonical,
+        "exact selection retains the canonical grid values and markers"
     );
     Ok(())
 }
@@ -117,6 +150,7 @@ fn descriptor_selection_proves_absence_only_here_and_rejects_an_inner_alias() ->
         LocationPhysicsDescriptorSelection::new(container, 0),
         None,
     )?;
+    assert_marker_inventory(&actual.source_inventory);
     assert_eq!(
         actual.status,
         LocationPhysicsDescriptorStatus::Read,
@@ -136,6 +170,7 @@ fn descriptor_selection_proves_absence_only_here_and_rejects_an_inner_alias() ->
         LocationPhysicsDescriptorSelection::new(container, 1),
         None,
     )?;
+    assert_marker_inventory(&alias.source_inventory);
     assert_eq!(
         alias.status,
         LocationPhysicsDescriptorStatus::SelectorMismatch,

@@ -3,10 +3,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use p4kx_extraction::SourceInventory;
 use serde_json::Value;
 
 use super::TestResult;
+use crate::marker_projection::project_full_value;
 
 struct Inventory<'rows> {
     uses: BTreeMap<&'rows str, &'rows Value>,
@@ -22,33 +22,25 @@ impl<'rows> Inventory<'rows> {
     }
 }
 
-pub(super) fn verify(
-    catalog: &Value,
-    endpoints: &Value,
-    inventory: &SourceInventory,
-) -> TestResult<()> {
+pub(in super::super) fn project_verified(catalog: &Value, value: &Value) -> TestResult<Value> {
+    verify(catalog, value)?;
+    let mut projected = value.clone();
+    project_full_value(&mut projected)?;
+    Ok(projected)
+}
+
+fn verify(catalog: &Value, value: &Value) -> TestResult<()> {
     let canonical = Inventory::read(catalog.get("provenance").ok_or("producer provenance")?)?;
-    let scoped = serde_json::to_value(inventory)?;
-    let scoped = Inventory::read(&scoped)?;
     let mut references = References::default();
-    references.visit(endpoints)?;
+    references.visit(value)?;
     let mut sources: Vec<_> = references.sources.into_iter().collect();
     for id in references.uses {
-        let observed = scoped
+        let used = canonical
             .uses
             .get(id)
-            .ok_or("endpoint use closes in the scoped inventory")?;
-        let expected = canonical
-            .uses
-            .get(id)
-            .ok_or("endpoint use closes in the producer inventory")?;
-        assert_eq!(
-            observed, expected,
-            "the source coordinates, role and encryption of {id} match"
-        );
+            .ok_or("placement use closes in the producer inventory")?;
         sources.push(
-            observed
-                .get("source")
+            used.get("source")
                 .and_then(Value::as_str)
                 .ok_or("physical source ID")?,
         );
@@ -58,19 +50,11 @@ pub(super) fn verify(
         if !seen.insert(id) {
             continue;
         }
-        let observed = scoped
+        let source = canonical
             .sources
             .get(id)
-            .ok_or("physical endpoint source closes in the scoped inventory")?;
-        let expected = canonical
-            .sources
-            .get(id)
-            .ok_or("physical endpoint source closes in the producer inventory")?;
-        assert_eq!(
-            observed, expected,
-            "the physical source and ancestry of {id} match"
-        );
-        let ancestors = observed
+            .ok_or("physical placement source closes in the producer inventory")?;
+        let ancestors = source
             .get("ancestors")
             .and_then(Value::as_array)
             .ok_or("original physical ancestry")?;

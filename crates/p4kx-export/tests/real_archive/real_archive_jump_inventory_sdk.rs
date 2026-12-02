@@ -4,7 +4,6 @@
 use std::env;
 
 use p4kx_export::StarmapTraversalBudget;
-use p4kx_export::catalog_queries::ProvenanceMode;
 use p4kx_export::catalog_queries::starmap::{self, JumpInventorySnapshot};
 use p4kx_extraction::Archive;
 use serde_json::Value;
@@ -45,12 +44,7 @@ pub(crate) struct RetainedJump {
 }
 
 pub(crate) fn capture_installed(archive: &Archive) -> TestResult<RetainedJump> {
-    let snapshot = starmap::read_jump_inventory_with_provenance_mode(
-        archive,
-        StarmapTraversalBudget::new(),
-        ProvenanceMode::Full,
-        None,
-    )?;
+    let snapshot = starmap::read_jump_inventory(archive, StarmapTraversalBudget::new(), None)?;
     let census = describe_scope(archive, &snapshot)?;
     let mut origins = Origins::default();
     let endpoints = parity::capture_rows(
@@ -69,10 +63,6 @@ pub(crate) fn capture_installed(archive: &Archive) -> TestResult<RetainedJump> {
             Err("the authored Jump connection inventory has no row shape".into())
         },
     )?;
-    let (uses, sources) = origins.contributing_counts();
-    if !snapshot.endpoints.is_empty() && (uses == 0 || sources == 0) {
-        return Err("observed endpoints require contributing Full source evidence".into());
-    }
     Ok(RetainedJump {
         tables: [endpoints, connections],
         origins,
@@ -92,7 +82,9 @@ fn installed_jump_inventory_cold_query() -> TestResult {
         let snapshot = starmap::read_jump_inventory(archive, StarmapTraversalBudget::new(), None)?;
         let census = describe_scope(archive, &snapshot)?;
         if census != expected {
-            return Err("standalone Jump inventory differs from the accepted Full census".into());
+            return Err(
+                "standalone Jump inventory differs from the accepted Catalog census".into(),
+            );
         }
         report_census(&census);
         Ok(())
@@ -108,6 +100,7 @@ fn endpoint_identity(row: &Value) -> TestResult<String> {
 }
 
 fn describe_scope(archive: &Archive, snapshot: &JumpInventorySnapshot) -> TestResult<String> {
+    parity::require_marker_inventory(&snapshot.source_inventory)?;
     let build = archive
         .build()
         .ok_or("the installed Archive lacks a Build")?;

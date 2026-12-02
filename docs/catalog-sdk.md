@@ -3414,6 +3414,8 @@ a selected placement, conflicting placements, and unresolved input. An admitted 
 with a conclusive result has one canonical row, including any absent placement fields.
 An unresolved input has no row and keeps its Record or traversal coverage. The caller
 may provide a `StarmapTraversalBudget`; exhausted allowances require an unresolved result.
+The row retains its physical identifiers, sourced states and game markers. Its source inventory
+is empty.
 
 ## Jump endpoint inventory
 
@@ -3426,10 +3428,11 @@ that share a Record and world position.
 The query checks every admitted system root and reads the Starmap classification,
 container descriptors, and original operating Entity dependencies. The snapshot
 keeps observed endpoints and coverage when some sources are unavailable. Both tables
-share the returned source inventory. The relationship table currently has an
+return marker-only rows with an empty source inventory. The relationship table currently has an
 uninhabited row type. Its availability reports surveyed absence of authored partners
 or an unavailable result when the required endpoint or partner scope is incomplete.
 
+The following measurements and source counts were taken with the full-evidence verifier.
 Both installed Jump queries matched their complete same-Build Catalogs.
 The LIVE query retained seven endpoints and the PTU query retained eight.
 Both Catalogs recorded unavailable endpoint and connection inventories with
@@ -3455,8 +3458,8 @@ The combined receipt SHA-256 is
 
 Use `starmap::read_container_system_roots` to enumerate the original root directory choices
 in the Normal writer's system order. Each normalized system folder retains the physical
-Entries at its winning path, including ambiguous choices, with original directory and Entry
-evidence. Check `directory_complete()` for complete enumeration and `is_complete()` for
+Entries at its winning path, including ambiguous choices and physical Entry identifiers.
+Check `directory_complete()` for complete enumeration and `is_complete()` for
 a unique observed candidate in every system. The root query reads directory metadata only.
 
 Use `starmap::read_container_placements` to read the canonical `placements.containerInstances` and
@@ -3471,19 +3474,22 @@ The query checks the selected root's reachable descriptor and placement graph. A
 selector limits the rows that are projected. The query reads the Archive directory and the reachable
 container descriptors and uses the canonical container projectors to produce the two tables.
 
-The result carries Build, original provenance and selected-scope coverage. Check
+The result carries Build, physical identifiers, game markers and selected-scope coverage.
+Its source inventory is empty. Check
 `coverage.is_complete()` before treating an empty row list as a confirmed absence. Root availability,
 Entry failures, malformed or blocked routes and caller-selected traversal allowances remain visible
 even if the query could emit some rows.
 
 Use `starmap::visit_container_placements` for both complete, unfiltered placement tables.
 Its visitor receives a single typed resolved or unresolved row in Normal traversal order.
-After each uniquely admitted root, `RootCompleted` supplies that root's coverage and original
-source inventory. The terminal summary retains the directory choices, row counts and table
+After each uniquely admitted root, `RootCompleted` supplies that root's coverage. The emitted
+rows and root summary are marker-only, with empty source registers. The terminal summary retains
+the directory choices, row counts and table
 availability. An observed missing target with complete lookup evidence contributes an
 unresolved row without making traversal incomplete. Commit caller-owned results after the
 visit succeeds and its terminal coverage passes the caller's requirements.
 
+The following measurements and source counts were taken with the full-evidence verifier.
 A fresh Windows AMD64 process visited both tables for each installed Build.
 The unresolved counts contain only links with conclusive missing-target evidence.
 
@@ -3517,7 +3523,8 @@ companions for that root. An exact occurrence limits the materialized rows. Sour
 coverage still describes the selected root. Input payloads are scoped to those
 descriptors and companions. Route keys, authored class names, transforms, metadata and
 the companion lookup states match the producer. Inspect `coverage.is_complete()`
-before interpreting empty results and retain the snapshot's own source inventory.
+before interpreting empty results. The snapshot retains game markers and an empty source
+inventory.
 
 ## Authored facilities
 
