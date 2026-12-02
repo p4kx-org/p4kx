@@ -743,17 +743,24 @@ all 1,184 Shop rows, 1,184 resolution rows, 119 inventory documents and 809
 physical target joins. The text witness matched all 8,960 public names and
 10,327 protected texts, with exact reference closure.
 
-The grouped equipment comparison stopped at the first Paint row. Its Item,
-Ship and Store witnesses remain unverified in this replay. The separate Paint
-readbacks above cover their recorded physical identities and compatibility links.
-The scoped replay leaves facilities, loadouts, facility instances and ship
-base facts uncompared. Item definitions matched in their independent witness.
+The grouped equipment comparison stopped at the first Paint row. The separate
+Paint readbacks above cover their recorded physical identities and compatibility
+links. This broad replay leaves facilities, loadouts, facility instances and
+ship base facts uncompared. Item definitions matched in their independent witness.
 
 The readback took 67.710 s, with 1,304,227,840 B peak Job commit and a minimum
 58,844,741,632 B of host physical memory available. It used 2,481,253,471 B
 of temporary selected data and removed the spools after verifying the result.
 The private receipt SHA-256 was
 `6e78d70ad1590f9e8ed78fddbc970a66da1085780e89022c95cf957b2ec1b7a7`.
+
+A separate equipment comparison streamed the same sealed frames and verified
+both decoded checksums again. It matched 23,685 Item rows, 1,033 Ship rows and
+227 Store Slug rows. It verified the seven missing vehicle-source cells on
+four Ship Records and reconciled those four owners against the Loadout
+source-absence evidence. The readback took 44.654 s and peaked at 371,716,096 B
+of Job commit. The private receipt SHA-256 was
+`1e0b91766cc7012bb3e0361f538b5cb6911a7f56705659a7e41523b6bb33b2f2`.
 
 The remaining selected families and downstream Basetool import have their
 own acceptance checks.
