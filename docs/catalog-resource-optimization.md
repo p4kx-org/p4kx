@@ -317,6 +317,28 @@ of 16,384 retained slots charges each Record and each coordinate. Incomplete
 projections and reads beyond the limit stay local to their owner. Direct
 single-owner reads and Full queries use the complete projection.
 
+A matched native AMD64 Release comparison used LIVE `13220821`,
+`MarkersOnly`, no locales, one Rayon worker, a fresh process per trial and
+the normal OS file cache. The probes used signed revisions `b7b74c68d` and
+`2094c04a6`.
+
+| Empty-callback order | Revision | Visit seconds | Process seconds | Peak private bytes | Peak working-set bytes |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1 | `b7b74c68d` | 77.616 | 78.490 | 1,090,838,528 | 1,022,390,272 |
+| 2 | `2094c04a6` | 73.767 | 74.629 | 1,090,826,240 | 1,022,443,520 |
+| 3 | `2094c04a6` | 73.056 | 73.840 | 1,090,269,184 | 1,015,578,624 |
+| 4 | `b7b74c68d` | 78.418 | 79.192 | 1,090,629,632 | 1,015,906,304 |
+
+The mean visit time fell from 78.017 s to 73.411 s (5.9%). The separate
+digest pair in candidate-then-baseline order took 73.710 s and 78.329 s.
+Ordered values, markers, owner dependency coverage and terminal coverage
+matched. All six trials visited 10,955 owners and emitted 10,812 rows,
+reporting 1,240 skipped leftovers and 226 incomplete fields. They stayed
+below 2 GB on both lifetime counters. This measures the SDK visitor. The
+integrated VerseKit refresh has a separate measurement. The private pair
+receipt SHA-256 is
+`7e594f5fe8454f045b783b5e507355384c6c826e106e954200e8d26182177bf8`.
+
 A matched Ship-only measurement used the same ignored timing test, LIVE Archive,
 English language and single worker on both signed release-profile Builds.
 An independent Interior parity verifier ran during both measurements. The
