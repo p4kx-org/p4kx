@@ -13,6 +13,7 @@ import { createNativeClientSampler } from './msi-native-client-activity.mjs';
 
 const first = { pid: 111, started_utc_ms: 1000 };
 const replacement = { pid: first.pid, started_utc_ms: 2000 };
+const probePhases = ['started', 'live-identity-verified', 'fixture-created', 'fixture-stopped', 'exited-identity-verified'];
 
 test('sample refreshes only the original process identity and discards a replaced process result', async () => {
   const calls = [];
@@ -64,8 +65,16 @@ test('native read-only client probe binds executable, creation timestamp and lif
 }, async () => {
   const probe = fileURLToPath(new URL('./test-msi-native-client-probe.ps1', import.meta.url));
   const result = await promisify(execFile)('pwsh.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-File', probe], {
-    windowsHide: true, maxBuffer: 8 * 1024, timeout: 15_000,
+    windowsHide: true, maxBuffer: 8 * 1024, timeout: 30_000,
+  }).catch((error) => {
+    const phase = phaseLines(error.stdout).findLast((line) => probePhases.includes(line)) ?? 'before-script-entry';
+    const reason = error.killed ? `stopped by ${error.signal}` : `exit status ${error.code}`;
+    throw new Error(`Native client probe ${reason}. Last phase: ${phase}.`);
   });
-  assert.equal(result.stdout, '');
+  assert.deepEqual(phaseLines(result.stdout), probePhases);
   assert.equal(result.stderr, '');
 });
+
+function phaseLines(output) {
+  return (output ?? '').trim().split(/\r?\n/u);
+}

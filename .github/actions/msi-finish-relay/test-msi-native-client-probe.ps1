@@ -1,4 +1,5 @@
 $ErrorActionPreference = 'Stop'
+[Console]::WriteLine('started')
 . (Join-Path $PSScriptRoot 'msi-native-client-probe.ps1')
 
 $self = [Diagnostics.Process]::GetCurrentProcess()
@@ -21,15 +22,18 @@ try {
         throw 'An absent process must not expose processor time.'
     }
 } finally { $self.Dispose() }
+[Console]::WriteLine('live-identity-verified')
 
 $fixture = Start-Process -FilePath ([Environment]::ProcessPath) -ArgumentList @(
     '-NoLogo', '-NoProfile', '-NonInteractive', '-Command', 'Start-Sleep -Seconds 15'
 ) -WindowStyle Hidden -PassThru
 try {
+    [Console]::WriteLine('fixture-created')
     $null = $fixture.SafeHandle
     $started = [DateTimeOffset]::new($fixture.StartTime).ToUnixTimeMilliseconds()
     $fixture.Kill($false)
     if (!$fixture.WaitForExit(3000)) { throw 'The owned synthetic process did not stop.' }
+    [Console]::WriteLine('fixture-stopped')
     $exited = Get-P4kxMsiNativeClientSample $fixture.Id $started ([IO.Path]::GetFileName([Environment]::ProcessPath))
     if ($exited.state -cne 'exited' -or $exited.cpu_ms -isnot [long] -or $exited.cpu_ms -lt 0) {
         throw "A matching exited client must retain its processor time, found $($exited.state)."
@@ -38,3 +42,4 @@ try {
     if (!$fixture.HasExited) { $fixture.Kill($false) }
     $fixture.Dispose()
 }
+[Console]::WriteLine('exited-identity-verified')
