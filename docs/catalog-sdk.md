@@ -4429,6 +4429,16 @@ Archive stamp and sealed input digests matched before and after each run.
 
 The verifier executable SHA-256 was
 `4e8117b4297ad8b9b96e9b085d53c2a5f1f2f7d978373a1c28b88a2f06758df0`.
+The paired LIVE and PTU receipt SHA-256 was
+`b8766f5f8f841ba50e84b7caa7398843933cd8bf413b4b7eac69413dc0bd93e8`.
+
+The SDK coverage audit accepts these five routes. Each uses the
+`All` selector. `missionPropertySets` comes from `with_contracts`.
+The route selectors, row projectors and source schema match the measured
+revision. The shared original-field index now skips rendering unused paths.
+Its fixture verifies the same original facts, container spans and
+reconstructed paths against the observed traversal and checks cancellation.
+The memory figures apply to the pinned verifier.
 
 ### Installed Mission Owner Definition visitor parity
 
@@ -4778,21 +4788,30 @@ The Windows AMD64 audit used Rust 1.100.0 and passed all 123 ordinary schema
 tests. The strict test identified 66 routes with outstanding acceptance. The
 paired comparison removed exactly `/placements/jumpEndpoints`,
 `/projections/jumpConnections` and `/placements/facilityInstances` from the
-69-route report. The current audit receipt SHA-256 is
+69-route report. That audit receipt SHA-256 is
 `822ef419537efa684a18f7bce0187eff7b5daeb0ccb695e501b98801afa447df`.
 Paired LIVE and PTU evidence also covers
 [Entity Tags](#original-entity-tag-declarations), [Loot and Harvest](#loot-and-harvest-ptu-comparison)
 and the [complete Flight fleet](#complete-flight-fleet-verification).
 
+The current Windows AMD64 audit passed all 123 ordinary schema tests. Its
+strict report lists 51 pending acceptance routes with a registered query
+witness for each. The report SHA-256 is
+`8283d4a32c2d89139ff42bc80b0ee7a16471f1624cf9f15b90bdbd6add89a6d0`.
+The ordinary schema test log SHA-256 is
+`c900bfcd184dd3efa6edf4a9fc2b520a0dbf822691bdf20b9f566524d1f7d1a8`.
+The five [installed mission routes](#installed-mission-context-query-parity)
+are absent from the remaining set.
+
 | Catalog boundary | Routes with pending acceptance |
 | --- | ---: |
-| Definitions | 25 |
-| Configurations | 7 |
+| Definitions | 14 |
+| Configurations | 5 |
 | Declarations | 2 |
 | Placements | 6 |
 | Projections | 10 |
 | Texts | 2 |
-| Standalone top-level datasets, including provenance | 14 |
+| Standalone top-level datasets, including provenance | 12 |
 
 Run the strict test for the outstanding evidence at the revision under test.
 For Harvestable Locations the integrated memory check remains open.

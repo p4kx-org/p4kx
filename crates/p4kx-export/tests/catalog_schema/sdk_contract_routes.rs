@@ -64,15 +64,20 @@ pub(super) fn read() -> TestResult<[Route; 15]> {
         None,
         |snapshot| -> TestResult<[Route; 3]> {
             Ok([
-                compare(&catalog, CONTRACTS, &snapshot.rows)?,
-                compare(&catalog, TITLES, &snapshot.mission_titles)?,
-                compare(&catalog, PROPERTY_SETS, &snapshot.mission_property_sets)?,
+                compare(&catalog, CONTRACTS, &snapshot.rows, Some(REMAINING))?,
+                compare(&catalog, TITLES, &snapshot.mission_titles, Some(REMAINING))?,
+                compare(
+                    &catalog,
+                    PROPERTY_SETS,
+                    &snapshot.mission_property_sets,
+                    None,
+                )?,
             ])
         },
     )??;
     let generators =
         parsed.with_contract_generators(CatalogRecordSelection::All, None, |snapshot| {
-            compare(&catalog, GENERATORS, &snapshot.rows)
+            compare(&catalog, GENERATORS, &snapshot.rows, None)
         })??;
     let [flows, templates, brokers, template_contexts] = mission_flows::read()?;
     let [ships, entities, locations, npcs] = read_spawn_rows()?;
@@ -111,6 +116,7 @@ fn compare<Row: Serialize + JsonSchema>(
     catalog: &Value,
     dataset: &'static str,
     rows: &[Row],
+    remaining: Option<&'static str>,
 ) -> TestResult<Route> {
     let table = catalog
         .pointer(dataset)
@@ -121,5 +127,5 @@ fn compare<Row: Serialize + JsonSchema>(
         canonical,
         "the same synthetic owner produces the canonical rows at {dataset}"
     );
-    Route::queried_rows(dataset, rows, REMAINING)
+    Route::queried_rows(dataset, rows, remaining)
 }

@@ -57,11 +57,7 @@ pub(super) fn read() -> TestResult<Route> {
                 "irrelevant authored source data cannot degrade the scope"
             );
             check_reputation_uses(&catalog, &snapshot.source_inventory)?;
-            Route::queried_rows(
-                DATASET,
-                &snapshot.rows,
-                "selected ScenarioProgress rows and source parity verified on a synthetic producer; installed producer parity, enumeration and memory open",
-            )
+            Route::queried_rows(DATASET, &snapshot.rows, None)
         },
     )?
 }

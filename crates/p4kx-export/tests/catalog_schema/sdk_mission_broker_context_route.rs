@@ -51,11 +51,7 @@ pub(super) fn read() -> TestResult<Route> {
             snapshot.coverage.incomplete_fields.is_empty(),
             "the owner body projects completely"
         );
-        Route::queried_rows(
-            DATASET,
-            &snapshot.rows,
-            "same-source synthetic canonical context and exact physical Reward origin; installed parity open",
-        )
+        Route::queried_rows(DATASET, &snapshot.rows, None)
     })
 }
 

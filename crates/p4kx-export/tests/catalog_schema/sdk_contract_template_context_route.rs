@@ -26,10 +26,13 @@ pub(super) fn read(parsed: &ParsedCatalogQueries<'_>, catalog: &Value) -> TestRe
             catalog.pointer("/definitions/contractTemplates/rows"),
             "context and normal output share the exact original owners"
         );
-        assert!(snapshot.coverage.incomplete_fields.is_empty(), "both owners are complete");
+        assert!(
+            snapshot.coverage.incomplete_fields.is_empty(),
+            "both owners are complete"
+        );
         check_reached(catalog, &snapshot)?;
         check_alias(parsed, catalog)?;
-        Route::queried_rows(DATASET, rows, "normal synthetic context, Tag ancestry and Locale origin parity; installed parity open")
+        Route::queried_rows(DATASET, rows, None)
     })?
 }
 
