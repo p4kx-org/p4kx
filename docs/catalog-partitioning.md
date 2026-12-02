@@ -1434,3 +1434,58 @@ in 1,906.328 s and peaked at 8,728,363,008 B of private commit and
 
 Replay receipt SHA-256
 `5b4c3afcde529ec1aca4e898a2293cf976ef8ebbdf4b5a1aa3cfb4e70e8051f4`.
+
+### Packaged Normal Full production on PTU 13329268
+
+The native Windows AMD64 portable package from merge
+`f02d20e15ee01d8c1a2fd513f61e495709ec17d6` processed the complete installed
+PTU `13329268` Archive in Normal mode with Full provenance, the default
+language set, one Rayon worker and Zstandard level 3. The Build manifest
+reports internal version `5.0.203.25460`. The Archive stamp and producer
+binary hash were stable. The producer's final exit code was 0.
+
+| Elapsed (s) | Peak private bytes | Peak working-set bytes | Compressed bytes | Producer decoded bytes |
+| ---: | ---: | ---: | ---: | ---: |
+| 2,428.178 | 36,800,397,312 | 34,031,857,664 | 1,623,906,219 | 98,565,305,345 |
+
+The Ryzen 9 9950X3D host ran Windows 11 Pro 26H2 (26300.10075) with
+100,573,523,968 B total physical memory. Available physical memory started
+at 54,697,631,744 B and reached a minimum of 22,070,919,168 B. System
+commit headroom started at 81,019,740,160 B and reached a minimum of
+44,148,305,920 B. Whole-host paging counters increased by 166,012 page
+reads, 121 page writes, 2,396,065 pages in and 15,196 pages out. The
+measurement did not instrument desktop responsiveness.
+
+The process passed the strict decimal 40 GB limit. Its observed private
+commit peak leaves an estimated 31,919,079,424 B for the system and other
+workloads on a 64 GiB host. Staged row spools used 847,651,708 B. Peak
+writer temporary storage was 2,471,557,927 B, and logical process writes
+were 2,471,568,042 B.
+
+The compressed frame SHA-256 is
+`b1c85d73574184916526b070f8f34825907dc6aa71074b27055abe9d14522c95`.
+The measurement receipt SHA-256 is
+`aff3a8652828da886d8d796db5789937f6789b3ffa3064a1b39c9e7d47a53c85`.
+The producer CLI SHA-256 is
+`89aacf7c8a87494676541a224120df3557788ced018bf1c22fb2cd0a38c45573`.
+The independent replay below confirmed this decoded count.
+[Native package](https://github.com/p4kx-org/p4kx/actions/runs/46818543523/artifacts/15576578773)
+
+### Independent readback on PTU 13329268
+
+The optimized native Windows AMD64 verifier from
+`c632c7013cb4226cdafb4ad70ac508d1c4a228c3` read the retained frame without
+opening the Archive. Both passes decoded 98,565,305,345 B and agreed on
+SHA-256 `ee7d9ae9326fe22a77d6b6a34ba0e3efb000b72aa6c25c434918c4a224c0dbf4`.
+The compressed frame SHA-256 matched before and after the replay.
+
+The first pass enumerated 254 sections, 116,721 physical sources and
+133,279,413 source uses. Each use retains the contribution of an indexed
+source to an exported value. The second pass checked 98,614,410 sourced
+cells against the inventory and reconciled 24,513 items and item definitions,
+1,693 Blueprint definitions and 228,542 container instances.
+
+The verifier exited 0 in 1,740.069 s. Its peak was 8,728,322,048 B private
+commit and 8,662,687,744 B working set. Its input was the full retained Catalog.
+The replay receipt SHA-256 is
+`8439d450ea4a259ef8d7d1150a7cff89c1991b3f6f9c3579e7d1b386ca6572cd`.

@@ -2144,3 +2144,38 @@ original MSI outcomes and the reason observation ceased remain unknown.
 [ARM64 first probe end](https://github.com/p4kx-org/p4kx/actions/runs/46818543523/artifacts/15577722913) ·
 [ARM64 latest activity](https://github.com/p4kx-org/p4kx/actions/runs/46818543523/artifacts/15576129695) ·
 [Workflow summary](https://github.com/p4kx-org/p4kx/actions/runs/46818543523/job/143293979278)
+
+### Matched original Finish and deferred Finish on 4f796c5e7
+
+The automatic and manual Windows-only release rehearsals used the same
+product tree. Both native package producers and the portable consumers
+passed. Each real MSI consumer was cancelled after approximately 55 minutes
+of registered job time with GitHub's 45-minute job-limit annotation.
+
+| Mode | CPU | Last recorded workflow step | Last independent MSI observation |
+| --- | --- | --- | --- |
+| Automatic | AMD64 | Original Finish | Finish preamble import began at 08:18:25.822 UTC |
+| Automatic | ARM64 | Original Finish | The installed-runtime check ended at 08:19:14.737 UTC in the pre-Finish ZIP |
+| Deferred | AMD64 | Delay before pre-Finish upload | Historical-upgrade client wait began at 08:24:35.371 UTC |
+| Deferred | ARM64 | Delay before pre-Finish upload | Installer input binding began at 08:24:46.299 UTC |
+
+In the deferred jobs the provider recorded the Delay step as active through
+cancellation. The pre-Finish upload, outer Finish and final upload never
+started. No request-bound Delay start or result reached the service. This
+reproduces loss of observation before the outer Finish workflow step. The
+records cannot establish whether the Delay script reached its timer or
+where execution or delivery stopped. All four native per-job logs returned
+HTTP 404. The independent Ubuntu summaries succeeded.
+
+The native synthetic step-fuse and dynamic parent-chain controls kept their
+expected evidence on both CPUs, including deliberate timeouts. Neither
+control ran the original MSI lifecycle. The original installers' terminal
+results and the cause of the observation loss are unresolved.
+
+[Automatic run and summary](https://github.com/p4kx-org/p4kx/actions/runs/46833201890/job/143346581893) ·
+[Automatic ARM64 pre-Finish ZIP](https://github.com/p4kx-org/p4kx/actions/runs/46833201890/artifacts/15583961247) ·
+[Deferred run and summary](https://github.com/p4kx-org/p4kx/actions/runs/46833229658/job/143349579665) ·
+[Deferred AMD64 activity](https://github.com/p4kx-org/p4kx/actions/runs/46833229658/artifacts/15584767237) ·
+[Deferred ARM64 activity](https://github.com/p4kx-org/p4kx/actions/runs/46833229658/artifacts/15583617836) ·
+[Step-fuse control](https://github.com/p4kx-org/p4kx/actions/runs/46833201104/artifacts/15579824803) ·
+[Parent-chain control](https://github.com/p4kx-org/p4kx/actions/runs/46833201401/artifacts/15580453990)

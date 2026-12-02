@@ -334,6 +334,27 @@ remained incomplete after the Windows AMD64 MSI job was cancelled.
 [Current runtime receipt](https://github.com/p4kx-org/p4kx/actions/runs/46786757136/artifacts/15562089776) ·
 [Assembled macOS payload](https://github.com/p4kx-org/p4kx/actions/runs/46786757136/artifacts/15562164650)
 
+CI run `46833201108` verified PR #1117 head `4f796c5e7` at merge
+`d066e1035ca4e7e5ec2915ac29163350f521269c`. On native macOS 26.7.2 (25G332),
+13,011 Nextest tests passed, followed by the required Clippy, doctest, schema,
+concurrency and Blender fixture checks. The runtime receipt records successful
+CLI and MCP checks, GUI frames, Metal readback and operation without an audio
+device. Physical desktop checks remain separate.
+[Apple Silicon CI job](https://github.com/p4kx-org/p4kx/actions/runs/46833201108/job/143295445079) ·
+[Native runtime receipt](https://github.com/p4kx-org/p4kx/actions/runs/46833201108/artifacts/15585315085)
+
+Release run `46833201890` used the same merge for the `0.4.2` rehearsal.
+Both native guests, macOS 26.7.2 (25G332) and 27.0.1 (26A434), mounted the
+same DMG read-only, launched the relocated CLI, MCP server and GUI, checked
+the CLI symlink and imported the same add-on with Blender 5.2.4. The producer
+passed native Metal readback. The DMG SHA-256 was
+`ae20c4bf994d3a036a159bf3c41f6a6d0ec1dc59482be65bdb430b6b3e301723`.
+Both receipts verified its ad-hoc signature in `package-dry-run` mode.
+The tagged v0.5.0 package requires its own paired runtime and signing evidence.
+[Minimum runtime receipt](https://github.com/p4kx-org/p4kx/actions/runs/46833201890/artifacts/15584679592) ·
+[Current runtime receipt](https://github.com/p4kx-org/p4kx/actions/runs/46833201890/artifacts/15585177007) ·
+[Assembled macOS payload](https://github.com/p4kx-org/p4kx/actions/runs/46833201890/artifacts/15585630367)
+
 ## References
 
 - [Shared native platform contract (ADR-0343)](adr/0343-one-native-platform-contract-and-target-bound-runtime-evidence.md)
