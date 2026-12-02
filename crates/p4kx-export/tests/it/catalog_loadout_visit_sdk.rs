@@ -4,7 +4,8 @@
 use std::error::Error;
 
 use p4kx_export::catalog_queries::equipment::{
-    Loadout, LoadoutOwnerSelection, LoadoutOwnerSnapshot, visit_loadouts_from,
+    AlignmentDependencyState, AlignmentRole, Loadout, LoadoutOwnerSelection, LoadoutOwnerSnapshot,
+    visit_loadouts_from,
 };
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ProvenanceMode,
@@ -154,6 +155,17 @@ fn shared_loadout_inputs_preserve_nested_rows_and_owner_evidence() -> TestResult
                     serde_json::to_value(&cold.source_inventory)?,
                     "each owner receives its complete independent source inventory"
                 );
+                assert_eq!(snapshot.dependencies.alignment, cold.dependencies.alignment);
+                for role in [AlignmentRole::Port, AlignmentRole::Attachment] {
+                    assert!(
+                        snapshot.dependencies.alignment.iter().any(|dependency| {
+                            dependency.record_index == 2
+                                && dependency.role == role
+                                && dependency.state == AlignmentDependencyState::Complete
+                        }),
+                        "both Ships reach the shared rack's {role:?} projection"
+                    );
+                }
                 assert!(snapshot.dependencies.is_complete());
                 seen.push(snapshot.record_index);
                 Ok(())
@@ -185,6 +197,7 @@ fn shared_xml_fixture() -> TestResult<(tempfile::TempDir, Archive)> {
             "ACME_Rack",
             "libs/foundry/records/entities/scitem/ships/rack.xml",
         )
+        .attach_type("WeaponGun")
         .port(TestPort::new("nested"))
         .record(),
     );
