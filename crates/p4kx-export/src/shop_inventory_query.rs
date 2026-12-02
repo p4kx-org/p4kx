@@ -31,13 +31,10 @@ pub use crate::shop_inventory_source::{
 pub use crate::shops::resolution_scope::{
     ShopInventoryResolutionCoverage, ShopInventoryResolutionSnapshot, ShopResolutionDiscovery,
     ShopResolutionSelection, read_shop_inventory_resolutions,
-    read_shop_inventory_resolutions_with_provenance_mode,
 };
 pub use crate::shops::row_query::{
     ShopNameCoverage, ShopRegistrySelection, ShopRowCoverage, ShopRowResult, ShopRowSnapshot,
-    ShopRowVisitSummary, ShopRowsSnapshot, read_shop, read_shop_with_provenance_mode, read_shops,
-    read_shops_with_provenance_mode, visit_shops, visit_shops_from,
-    visit_shops_with_provenance_mode,
+    ShopRowVisitSummary, ShopRowsSnapshot, read_shop, read_shops, visit_shops, visit_shops_from,
 };
 use crate::{
     CatalogError, ExportAccountingError, ExportDiagnosticCode, ExportDiagnosticStage, Kind,
@@ -80,7 +77,7 @@ pub struct ShopInventoryFailure {
     pub code: ExportDiagnosticCode,
 }
 
-/// Shop inventory definitions and their scoped source inventory.
+/// Shop inventory definitions with original value and encryption markers.
 #[derive(Debug)]
 #[must_use]
 #[non_exhaustive]
@@ -91,7 +88,7 @@ pub struct ShopInventorySnapshot {
     pub availability: DatasetAvailability,
     /// Canonical rows in normalized path and physical Entry order.
     pub rows: Vec<ShopInventoryDefinition>,
-    /// Source references used by these rows and their coverage.
+    /// Empty source inventory for this marker-only query.
     pub source_inventory: SourceInventory,
     /// Exact coverage of the selected roots and bodies.
     pub coverage: ShopInventoryCoverage,
@@ -110,24 +107,6 @@ pub fn read_shop_inventories(
     selection: ShopInventorySelection<'_>,
     cancel: Option<&CancelToken>,
 ) -> Result<ShopInventorySnapshot, CatalogError> {
-    read_shop_inventories_with_provenance_mode(
-        archive,
-        selection,
-        ProvenanceMode::MarkersOnly,
-        cancel,
-    )
-}
-
-/// Reads shop inventories with the selected source detail.
-///
-/// # Errors
-/// Returns the errors of `read_shop_inventories`.
-pub fn read_shop_inventories_with_provenance_mode(
-    archive: &Archive,
-    selection: ShopInventorySelection<'_>,
-    provenance_mode: ProvenanceMode,
-    cancel: Option<&CancelToken>,
-) -> Result<ShopInventorySnapshot, CatalogError> {
     checkpoint(cancel)?;
     let watch = ArchiveWatch::new(archive);
     watch.check()?;
@@ -143,7 +122,7 @@ pub fn read_shop_inventories_with_provenance_mode(
             (archive.entries(), Some(starmap_index::key(path)))
         }
     };
-    let snapshot = with_entry_capture_mode(archive, provenance_mode, |capture| {
+    let snapshot = with_entry_capture_mode(archive, ProvenanceMode::MarkersOnly, |capture| {
         let (mut table, ledger, complete) = shop_inventories::read_definitions(
             archive,
             candidates,

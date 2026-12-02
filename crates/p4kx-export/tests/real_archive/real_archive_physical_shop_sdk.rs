@@ -3,20 +3,20 @@
 
 use std::env;
 
+use p4kx_export::catalog_queries::DatasetAvailability;
 use p4kx_export::catalog_queries::shops::{
-    Shop, ShopRegistrySelection, ShopRowSnapshot, ShopRowVisitSummary,
-    read_shop_with_provenance_mode, visit_shops_with_provenance_mode,
+    Shop, ShopRegistrySelection, ShopRowSnapshot, ShopRowVisitSummary, read_shop, visit_shops,
 };
-use p4kx_export::catalog_queries::{DatasetAvailability, ProvenanceMode};
 use p4kx_export::{CatalogError, StarmapTraversalBudget};
-use p4kx_extraction::{Archive, PhysicalSourceKind, SourceInventory, SourceLocation, SourcedValue};
+use p4kx_extraction::{Archive, SourceEncryption};
 
 use serde_json::Value;
 
 use super::equipment_input::with_archive;
 use super::report_scoped_rows;
 use crate::real_archive_catalog_table_parity::{
-    Origins, TestResult, check_selected_row, wire_row, with_bound_measurement_from_producer,
+    Origins, TestResult, check_selected_marker_row, require_marker_inventory, wire_row,
+    with_bound_measurement_from_producer,
 };
 use crate::real_archive_verification::print_line;
 use crate::real_archive_weapon_combat::ammo_container_replay;
@@ -42,9 +42,8 @@ fn installed_physical_shop_located_cold_query() -> TestResult {
             .as_ref()
             .ok_or("the nominated Shop was not admitted")?;
         check_located(&snapshot, shop)?;
-        check_key_source(&snapshot, shop)?;
+        check_key_marker(archive, &snapshot, shop)?;
         let rows = [wire_row(shop)?];
-        Origins::default().extend(&snapshot.source_inventory, &rows)?;
         report_scoped_rows("Physical Shop", "located-cold", &rows)
     })
 }
@@ -65,13 +64,10 @@ fn installed_physical_shop_and_ammo_containers_match_retained_complete_catalog()
 #[ignore = "real Archive: run the complete Shop SDK visit once per Build in a measured process"]
 fn installed_all_shops_cold_query() -> TestResult {
     with_archive(|archive| {
-        let summary = visit_shops_with_provenance_mode::<CatalogError>(
-            archive,
-            StarmapTraversalBudget::default(),
-            ProvenanceMode::Full,
-            None,
-            |_| Ok(()),
-        )?;
+        let summary =
+            visit_shops::<CatalogError>(archive, StarmapTraversalBudget::default(), None, |_| {
+                Ok(())
+            })?;
         validate_all_shop_summary(archive, &summary)?;
         print_line(&format!(
             "complete Shop SDK cold visit: rows={}",
@@ -88,10 +84,9 @@ fn installed_all_shops_match_retained_complete_catalog() -> TestResult {
         .map_err(|_| "configure the exact Shop Catalog producer revision")?;
     with_bound_measurement_from_producer(&revision, |archive, measurement| {
         let mut rows = Vec::new();
-        let summary = visit_shops_with_provenance_mode::<CatalogError>(
+        let summary = visit_shops::<CatalogError>(
             archive,
             StarmapTraversalBudget::default(),
-            ProvenanceMode::Full,
             None,
             |shop| {
                 rows.push(serde_json::to_value(shop).map_err(CatalogError::Json)?);
@@ -103,10 +98,9 @@ fn installed_all_shops_match_retained_complete_catalog() -> TestResult {
             return Err("the complete Shop visit count differs from its output".into());
         }
         let mut origins = Origins::default();
-        origins.extend(&summary.source_inventory, &rows)?;
         drop(summary);
         let inventories = inventory::capture(archive, &mut origins)?;
-        let counts = measurement.verify_tables_and_arrays(
+        let counts = measurement.verify_tables_and_marker_arrays(
             [inventory::TABLE],
             &[inventories],
             &[("/shops", &rows)],
@@ -125,6 +119,7 @@ fn installed_all_shops_match_retained_complete_catalog() -> TestResult {
 }
 
 fn validate_all_shop_summary(archive: &Archive, summary: &ShopRowVisitSummary) -> TestResult {
+    require_marker_inventory(&summary.source_inventory)?;
     let coverage = &summary.coverage;
     let names = coverage
         .names
@@ -133,7 +128,6 @@ fn validate_all_shop_summary(archive: &Archive, summary: &ShopRowVisitSummary) -
     if archive.build().is_none()
         || summary.build.as_ref() != archive.build()
         || !matches!(summary.availability, DatasetAvailability::Available)
-        || summary.source_inventory.provenance_mode() != ProvenanceMode::Full
         || summary.row_count == 0
         || !coverage.registry_complete
         || coverage.declarations_complete != Some(true)
@@ -167,7 +161,7 @@ fn verify_retained_catalog(replay: Replay) -> TestResult {
             .as_ref()
             .ok_or("the nominated Shop was not admitted")?;
         check_located(&snapshot, shop)?;
-        check_key_source(&snapshot, shop)?;
+        check_key_marker(archive, &snapshot, shop)?;
         let key = shop
             .registry
             .key
@@ -176,12 +170,15 @@ fn verify_retained_catalog(replay: Replay) -> TestResult {
         let row = wire_row(shop)?;
         let rows = std::slice::from_ref(&row);
         let mut origins = Origins::default();
-        origins.extend(&snapshot.source_inventory, rows)?;
         let same_shop = |candidate: &Value| {
             candidate.pointer("/key/value").and_then(Value::as_str) == Some(key.as_str())
         };
         match replay {
-            Replay::Shop => measurement.verify_selected_row("/shops", &row, &origins, same_shop)?,
+            Replay::Shop => {
+                measurement.verify_selected_scope(&["/shops"], &origins, |catalog| {
+                    check_selected_marker_row(catalog, "/shops", &row, same_shop)
+                })?;
+            }
             Replay::ShopAndAmmo => {
                 let ammo = ammo_container_replay::read(archive, &mut origins)?;
                 let [containers, bindings] = ammo_container_replay::PATHS;
@@ -189,7 +186,7 @@ fn verify_retained_catalog(replay: Replay) -> TestResult {
                     &["/shops", containers, bindings],
                     &origins,
                     |catalog| {
-                        check_selected_row(catalog, "/shops", &row, same_shop)?;
+                        check_selected_marker_row(catalog, "/shops", &row, same_shop)?;
                         ammo_container_replay::verify(catalog, &ammo)
                     },
                 )?;
@@ -238,14 +235,9 @@ fn read_registry_node(archive: &Archive, node: u32) -> TestResult<ShopRowSnapsho
         return Err("the nominated Entry must be the original Shop registry".into());
     }
     let selection = ShopRegistrySelection::new(entry_index, node);
-    let snapshot = read_shop_with_provenance_mode(
-        archive,
-        selection,
-        StarmapTraversalBudget::default(),
-        ProvenanceMode::Full,
-        None,
-    )
-    .map_err(|_| "read the selected physical Shop from the installed Archive")?;
+    let snapshot = read_shop(archive, selection, StarmapTraversalBudget::default(), None)
+        .map_err(|_| "read the selected physical Shop from the installed Archive")?;
+    require_marker_inventory(&snapshot.source_inventory)?;
     if snapshot.build.as_ref() != archive.build()
         || snapshot.selection != selection
         || !matches!(snapshot.availability, DatasetAvailability::Available)
@@ -285,66 +277,24 @@ fn check_located(snapshot: &ShopRowSnapshot, shop: &Shop) -> TestResult {
     Ok(())
 }
 
-fn check_key_source(snapshot: &ShopRowSnapshot, shop: &Shop) -> TestResult {
-    let selection = registry_coordinate(&shop.registry.key, &snapshot.source_inventory)?;
-    if selection != snapshot.selection {
-        return Err("the Shop key refers to a different original registry node".into());
+fn check_key_marker(archive: &Archive, snapshot: &ShopRowSnapshot, shop: &Shop) -> TestResult {
+    let entry = archive
+        .entries()
+        .get(usize::try_from(snapshot.selection.entry_index)?)
+        .and_then(|entry| archive.observed_entry(entry))
+        .ok_or("the selected original registry Entry")?;
+    let marker = match entry.stored_encryption() {
+        SourceEncryption::Encrypted => Some(true),
+        SourceEncryption::Unencrypted => Some(false),
+        _ => None,
+    };
+    let origin = shop.registry.key.origin();
+    if shop.registry.key.value().is_none()
+        || !origin.source_set_complete()
+        || !origin.source_uses_refs().is_empty()
+        || origin.contains_encrypted_source() != marker
+    {
+        return Err("the selected Shop key must retain its original registry marker".into());
     }
     Ok(())
-}
-
-fn registry_coordinate(
-    key: &SourcedValue<String>,
-    inventory: &SourceInventory,
-) -> TestResult<ShopRegistrySelection> {
-    let origin = key.origin();
-    if key.value().is_none() || !origin.source_set_complete() {
-        return Err("the Shop key must retain its complete original registry source".into());
-    }
-    let mut coordinate = None;
-    for usage in inventory.iter_uses() {
-        if !origin.source_uses_refs().contains(usage.id()) {
-            continue;
-        }
-        let SourceLocation::Subresource {
-            namespace,
-            indices,
-            field,
-        } = usage.location()
-        else {
-            continue;
-        };
-        if namespace != "xml" || field != "@ID" {
-            continue;
-        }
-        let node = indices
-            .first()
-            .copied()
-            .ok_or("missing original @ID node index")?;
-        let Some(source) = inventory
-            .iter_sources()
-            .find(|source| source.id() == usage.source())
-        else {
-            return Err("the original @ID source is missing".into());
-        };
-        let PhysicalSourceKind::ArchiveEntry(entry) = source.kind() else {
-            continue;
-        };
-        if entry
-            .path()
-            .value()
-            .is_none_or(|path| !path.eq_ignore_ascii_case(REGISTRY))
-        {
-            continue;
-        }
-        let selection =
-            ShopRegistrySelection::new(u32::try_from(entry.entry_index())?, u32::try_from(node)?);
-        if coordinate
-            .replace(selection)
-            .is_some_and(|previous| previous != selection)
-        {
-            return Err("the Shop key refers to more than one original registry node".into());
-        }
-    }
-    coordinate.ok_or_else(|| "the Shop key lacks its original registry Entry and @ID node".into())
 }

@@ -2,21 +2,23 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_export::ExportEntryCounts;
+use p4kx_export::catalog_queries::DatasetAvailability;
 use p4kx_export::catalog_queries::shops::{
-    ShopInventorySelection, ShopInventorySnapshot, read_shop_inventories_with_provenance_mode,
+    ShopInventorySelection, ShopInventorySnapshot, read_shop_inventories,
 };
-use p4kx_export::catalog_queries::{DatasetAvailability, ProvenanceMode};
 use p4kx_extraction::Archive;
 use serde_json::Value;
 
 use super::with_archive;
-use crate::real_archive_catalog_table_parity::{Origins, Table, TestResult, capture_rows};
+use crate::real_archive_catalog_table_parity::{
+    Origins, Table, TestResult, capture_rows, require_marker_inventory,
+};
 use crate::real_archive_verification::print_line;
 
 pub(super) const TABLE: &str = "/definitions/shopInventories";
 
 #[test]
-#[ignore = "real Archive: read all original Shop inventories in one isolated Full SDK process"]
+#[ignore = "real Archive: read all original Shop inventories in one isolated SDK process"]
 fn installed_all_shop_inventories_cold_query() -> TestResult {
     with_archive(|archive| {
         let snapshot = read_all_inventories(archive)?;
@@ -44,12 +46,8 @@ pub(super) fn capture(archive: &Archive, origins: &mut Origins) -> TestResult<Ta
 }
 
 fn read_all_inventories(archive: &Archive) -> TestResult<ShopInventorySnapshot> {
-    let snapshot = read_shop_inventories_with_provenance_mode(
-        archive,
-        ShopInventorySelection::All,
-        ProvenanceMode::Full,
-        None,
-    )?;
+    let snapshot = read_shop_inventories(archive, ShopInventorySelection::All, None)?;
+    require_marker_inventory(&snapshot.source_inventory)?;
     let coverage = &snapshot.coverage;
     let rows = snapshot.rows.len();
     let expected = ExportEntryCounts {
@@ -61,7 +59,6 @@ fn read_all_inventories(archive: &Archive) -> TestResult<ShopInventorySnapshot> 
     if archive.build().is_none()
         || snapshot.build.as_ref() != archive.build()
         || !matches!(snapshot.availability, DatasetAvailability::Available)
-        || snapshot.source_inventory.provenance_mode() != ProvenanceMode::Full
         || rows == 0
         || !coverage.directory.source_set_complete()
         || coverage.entries != expected

@@ -64,7 +64,7 @@ pub struct ShopInventoryResolutionCoverage {
     pub entries: ExportEntryCounts,
 }
 
-/// Canonical offline inventory resolution rows and their source inventory.
+/// Canonical offline inventory resolution rows with encryption markers.
 #[derive(Debug)]
 #[must_use]
 #[non_exhaustive]
@@ -75,7 +75,7 @@ pub struct ShopInventoryResolutionSnapshot {
     pub availability: DatasetAvailability,
     /// Selected rows in canonical shop-key order.
     pub rows: Vec<ShopInventoryResolution>,
-    /// Original references used by these rows and their coverage.
+    /// Empty source inventory for this marker-only query.
     pub source_inventory: SourceInventory,
     /// Observations made within this query's scope.
     pub coverage: ShopInventoryResolutionCoverage,
@@ -95,28 +95,10 @@ pub fn read_shop_inventory_resolutions(
     selection: ShopResolutionSelection<'_>,
     cancel: Option<&CancelToken>,
 ) -> Result<ShopInventoryResolutionSnapshot, CatalogError> {
-    read_shop_inventory_resolutions_with_provenance_mode(
-        archive,
-        selection,
-        ProvenanceMode::MarkersOnly,
-        cancel,
-    )
-}
-
-/// Reads shop inventory resolutions with the selected source detail.
-///
-/// # Errors
-/// Returns the errors of `read_shop_inventory_resolutions`.
-pub fn read_shop_inventory_resolutions_with_provenance_mode(
-    archive: &Archive,
-    selection: ShopResolutionSelection<'_>,
-    provenance_mode: ProvenanceMode,
-    cancel: Option<&CancelToken>,
-) -> Result<ShopInventoryResolutionSnapshot, CatalogError> {
     checkpoint(cancel)?;
     let watch = ArchiveWatch::new(archive);
     watch.check()?;
-    let snapshot = with_entry_capture_mode(archive, provenance_mode, |capture| {
+    let snapshot = with_entry_capture_mode(archive, ProvenanceMode::MarkersOnly, |capture| {
         let resolved = read_scope(archive, selection, capture, cancel)?;
         let sources = export_health_entries::compile(resolved.ledger.entries)?;
         let entries = export_health_entries::counts(Kind::Shops, &sources.sources)?;

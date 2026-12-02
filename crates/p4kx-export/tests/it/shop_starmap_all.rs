@@ -3,9 +3,7 @@
 
 use std::time::UNIX_EPOCH;
 
-use p4kx_export::catalog_queries::shops::{
-    visit_shops, visit_shops_from, visit_shops_with_provenance_mode,
-};
+use p4kx_export::catalog_queries::shops::{visit_shops, visit_shops_from};
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, DatasetAvailability, ProvenanceMode,
 };
@@ -17,54 +15,61 @@ use p4kx_testkit::{ArchiveBuilder, TestEntry};
 use serde_json::{Value, json};
 
 use super::TestResult;
+use crate::catalog_shop_inventory_resolution::marker_projection::project_full_value;
 use crate::health_origin_assertions as health;
 use crate::shops_fixture::REGISTRY;
 
 #[test]
-fn complete_shop_visit_preserves_canonical_order_and_proof_modes() -> TestResult {
+fn complete_shop_visit_preserves_canonical_order_and_markers() -> TestResult {
     let directory = tempfile::tempdir()?;
     let path = crate::shop_items_fixture::write_archive(directory.path())?;
     let archive = Archive::open_with_key(path, Some(p4kx_testkit::test_key()))?;
     let budget = StarmapTraversalBudget::default();
-    for (mode, expected_path) in [
-        (ProvenanceMode::MarkersOnly, "/catalog/shops"),
-        (ProvenanceMode::Full, "/shops"),
-    ] {
-        let mut rows = Vec::new();
-        let all = visit_shops_with_provenance_mode::<CatalogError>(
-            &archive,
-            budget,
-            mode,
-            None,
-            |row| {
-                rows.push(serde_json::to_value(row).map_err(CatalogError::Json)?);
-                Ok(())
-            },
-        )?;
-        let mut options = CatalogOptions::new(UNIX_EPOCH);
-        options.publication_mode = CatalogPublicationMode::DiagnosticPartial;
-        let built = build_catalog(&archive, options.with_provenance_mode(mode))?;
-        let normal: Value = serde_json::from_slice(built.json())?;
-        let expected = normal
-            .pointer(expected_path)
-            .and_then(Value::as_array)
-            .ok_or_else(|| format!("missing expected Shop array at {expected_path}"))?;
-        assert!(matches!(all.availability, DatasetAvailability::Available));
-        assert_eq!(all.row_count, rows.len(), "one callback per admitted Shop");
-        assert!(rows.len() > 1, "the fixture exercises canonical key order");
-        assert_eq!(&rows, expected, "complete Shop array parity");
-        assert!(
-            !all.coverage.registry_complete,
-            "malformed registry evidence is retained"
-        );
-        assert!(
-            all.coverage.names.is_some(),
-            "located rows share one name survey"
-        );
-        if matches!(mode, ProvenanceMode::Full) {
-            health::closure(&json!({"provenance": all.source_inventory, "shops": rows}))?;
-        }
-    }
+    let mut rows = Vec::new();
+    let all = visit_shops::<CatalogError>(&archive, budget, None, |row| {
+        rows.push(serde_json::to_value(row).map_err(CatalogError::Json)?);
+        Ok(())
+    })?;
+    assert!(matches!(all.availability, DatasetAvailability::Available));
+    assert_eq!(all.row_count, rows.len(), "one callback per admitted Shop");
+    assert!(rows.len() > 1, "the fixture exercises canonical key order");
+    assert!(
+        !all.coverage.registry_complete,
+        "malformed registry evidence is retained"
+    );
+    assert!(
+        all.coverage.names.is_some(),
+        "located rows share one name survey"
+    );
+    assert_eq!(
+        (
+            all.source_inventory.use_count(),
+            all.source_inventory.source_count()
+        ),
+        (0, 0),
+        "the complete visit retains no contributor inventory"
+    );
+    let options = CatalogOptions {
+        publication_mode: CatalogPublicationMode::DiagnosticPartial,
+        ..CatalogOptions::new(UNIX_EPOCH)
+    };
+    let markers = build_catalog(
+        &archive,
+        options.with_provenance_mode(ProvenanceMode::MarkersOnly),
+    )?;
+    let markers: Value = serde_json::from_slice(markers.json())?;
+    let actual = json!(rows);
+    assert_eq!(
+        &actual,
+        health::at(&markers, "/catalog/shops")?,
+        "the visitor and marker file retain the same rows"
+    );
+    let full = build_catalog(&archive, options.with_full_provenance())?;
+    let full: Value = serde_json::from_slice(full.json())?;
+    health::closure(&full)?;
+    let mut expected = health::at(&full, "/shops")?.clone();
+    project_full_value(&mut expected)?;
+    assert_eq!(actual, expected, "complete Shop array parity");
     Ok(())
 }
 

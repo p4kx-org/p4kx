@@ -6,19 +6,15 @@ use std::io::Read as _;
 
 use p4kx_export::catalog_queries::DatasetAvailability;
 use p4kx_export::catalog_queries::shops::{
-    ExportEntryCounts, ShopInventorySelection, ShopInventorySnapshot, read_shop_inventories,
+    ExportEntryCounts, ShopInventoryDocument, ShopInventorySelection, ShopInventorySnapshot,
+    ShopInventoryToken, read_shop_inventories,
 };
-use p4kx_extraction::{
-    Archive, ArchiveWatch, ObservedEntry, PhysicalSourceKind, PhysicalSourceRef, SourceLocation,
-    SourceUseRole,
-};
+use p4kx_extraction::{Archive, ArchiveWatch, ObservedEntry, SourceEncryption};
 use p4kx_testkit::{real_archive_b_path, real_archive_key, real_archive_path};
 use serde_json::value::RawValue;
-use serde_json::{Value, json};
 
-use super::{
-    Arena, NUMBER_FIELDS, Survey, TestResult, inventory, rows, token_index, verify_decoded,
-};
+use super::{NUMBER_FIELDS, TestResult, inventory};
+use crate::real_archive_catalog_table_parity::require_marker_inventory;
 use crate::real_archive_verification;
 
 type Object<'source> = BTreeMap<&'source str, &'source RawValue>;
@@ -27,7 +23,6 @@ struct Number<'source> {
     layout: &'static str,
     line: usize,
     field: &'static str,
-    authored: &'static str,
     token: &'source RawValue,
 }
 
@@ -47,7 +42,7 @@ fn selective_shop_inventories_match_an_original_inventory_and_missing_index() ->
         check_missing(&archive)?;
         watch.check()?;
         real_archive_verification::print_line(&format!(
-            "Shop inventory SDK source witness {sample}: one physical inventory, {count} exact authored numeric cells, one missing index"
+            "Shop inventory SDK marker witness {sample}: one physical inventory, {count} exact authored numeric cells, one missing index"
         ));
     }
     Ok(())
@@ -85,9 +80,9 @@ fn numbers(bytes: &[u8]) -> Vec<Number<'_>> {
         .and_then(|value| serde_json::from_str::<Object<'_>>(value.get()).ok());
     let mut result = Vec::new();
     for (layout, inventory) in [
-        ("/fields/inventory/value", root.get("Inventory")),
+        ("/inventory/value", root.get("Inventory")),
         (
-            "/fields/collection/value/inventory/value",
+            "/collection/value/inventory/value",
             collection
                 .as_ref()
                 .and_then(|fields| fields.get("Inventory")),
@@ -108,7 +103,6 @@ fn numbers(bytes: &[u8]) -> Vec<Number<'_>> {
                             layout,
                             line,
                             field,
-                            authored,
                             token,
                         });
                     }
@@ -127,6 +121,7 @@ fn check_inventory(
     let index = original.entry_index();
     let snapshot = read_shop_inventories(archive, ShopInventorySelection::EntryIndex(index), None)
         .map_err(|_| "direct physical inventory query")?;
+    require_marker_inventory(&snapshot.source_inventory)?;
     check_build(archive, &snapshot)?;
     assert!(
         matches!(snapshot.availability, DatasetAvailability::Available),
@@ -151,32 +146,24 @@ fn check_inventory(
         index,
         "the row retains the requested physical Entry index"
     );
-    let mut sources = snapshot.source_inventory.iter_sources().filter(|source| {
-        matches!(
-            source.kind(),
-            PhysicalSourceKind::ArchiveEntry(_) | PhysicalSourceKind::ArchiveEntryProof(_)
-        )
-    });
-    let source = sources.next().ok_or("observed physical inventory input")?;
-    assert!(
-        source.id() == identity.input_ref() && sources.next().is_none(),
-        "the selected inventory is the only observed Entry"
+    assert_eq!(
+        identity.source_path().value().map(String::as_str),
+        Some(original.entry().path()),
+        "the physical row retains the exact original path"
     );
-    let PhysicalSourceKind::ArchiveEntry(source) = source.kind() else {
-        return Err("concrete stored identity of the inventory Entry".into());
+    check_directory(&snapshot);
+    let marker = match original.stored_encryption() {
+        SourceEncryption::Encrypted => Some(true),
+        SourceEncryption::Unencrypted => Some(false),
+        _ => None,
     };
-    assert!(
-        source.entry_index() == usize::try_from(index)?
-            && source.path().value().map(String::as_str) == Some(original.entry().path()),
-        "the physical source refers to the original directory occurrence"
+    assert_eq!(
+        row.document().origin().contains_encrypted_source(),
+        marker,
+        "the marker follows the selected physical inventory Entry"
     );
-    check_directory(&snapshot, identity.input_ref(), &["entryIndex", "path"])?;
-    let row = serde_json::to_value(row)?;
-    let wire = json!({ "provenance": snapshot.source_inventory });
-    let uses = token_index(&wire)?;
-    let mut survey = Survey::default();
-    verify_decoded(original, &row, &uses, &mut survey, Some(bytes))?;
-    check_numbers(&row, &uses, bytes, survey.number_tokens)
+    let body = row.document().value().ok_or("present original inventory")?;
+    check_numbers(body, bytes, marker)
 }
 
 fn check_build(archive: &Archive, snapshot: &ShopInventorySnapshot) -> TestResult {
@@ -197,27 +184,16 @@ fn check_build(archive: &Archive, snapshot: &ShopInventorySnapshot) -> TestResul
 }
 
 fn check_numbers(
-    row: &Value,
-    uses: &super::TokenUses<'_>,
+    body: &ShopInventoryDocument,
     bytes: &[u8],
-    projected: usize,
+    marker: Option<bool>,
 ) -> TestResult<usize> {
-    let body = row.pointer("/document/value").ok_or("present inventory")?;
-    let arena = Arena {
-        bytes,
-        id: super::text(row, "inputRef")?,
-        values: rows(body, "/source/values")?,
-        uses,
-    };
+    let fields = serde_json::to_value(body.fields())?;
     let expected = numbers(bytes);
-    assert_eq!(
-        projected,
-        expected.len(),
-        "every authored numeric slot contributes"
-    );
     for cell in &expected {
-        let field = rows(body, cell.layout)?
-            .get(cell.line)
+        let field = fields
+            .pointer(cell.layout)
+            .and_then(|lines| lines.get(cell.line))
             .and_then(|line| line.get("value"))
             .and_then(|line| line.get(cell.field))
             .ok_or("original inventory line and numeric field")?;
@@ -225,19 +201,42 @@ fn check_numbers(
             field["state"], "present",
             "the observed original numeric slot is present"
         );
-        let (raw, _) = arena.raw(field, cell.authored)?;
+        let index = field["value"]
+            .as_str()
+            .ok_or("the number's original token index")?
+            .parse::<usize>()?;
+        let token = body
+            .source()
+            .values()
+            .get(index)
+            .ok_or("the original numeric token")?;
+        assert_eq!(
+            field["containsEncryptedSource"].as_bool(),
+            marker,
+            "the selected inventory slot carries the physical entry marker"
+        );
+        assert_eq!(
+            token.origin().contains_encrypted_source(),
+            marker,
+            "the numeric token carries the physical entry marker"
+        );
         assert!(
-            std::ptr::eq(raw, cell.token.get().as_bytes()),
-            "the numeric value cites the exact decoded token span at its original line position"
+            matches!(token.value(), Some(ShopInventoryToken::Number { token, .. }) if token == cell.token.get()),
+            "the typed slot addresses the exact authored digits in its source arena"
         );
     }
     Ok(expected.len())
 }
 
 fn check_missing(archive: &Archive) -> TestResult {
-    let len = u32::try_from(archive.entries().len())?;
+    let len = u32::try_from(
+        archive
+            .root_directory_entry_count()
+            .ok_or("admitted root directory size")?,
+    )?;
     let empty = read_shop_inventories(archive, ShopInventorySelection::EntryIndex(len), None)
         .map_err(|_| "direct inventory query outside the admitted directory")?;
+    require_marker_inventory(&empty.source_inventory)?;
     assert!(
         matches!(empty.availability, DatasetAvailability::Absent),
         "the admitted directory proves this index is absent"
@@ -251,57 +250,18 @@ fn check_missing(archive: &Archive) -> TestResult {
         ExportEntryCounts::default(),
         "there is no selected body or failed Entry read"
     );
-    let mut sources = empty.source_inventory.iter_sources();
-    let source = sources.next().ok_or("original admitted directory")?;
-    let PhysicalSourceKind::ArchiveDirectory(directory) = source.kind() else {
-        return Err("negative index cites the parsed original root directory".into());
-    };
-    assert_eq!(
-        directory.admitted_entry_count().get(),
-        u64::from(len),
-        "the recorded count is the admitted directory size"
-    );
-    assert!(
-        sources.next().is_none(),
-        "the negative lookup reads no Entry"
-    );
-    check_directory(&empty, source.id(), &["entryCount"])
+    check_directory(&empty);
+    Ok(())
 }
 
-fn check_directory(
-    snapshot: &ShopInventorySnapshot,
-    physical: &PhysicalSourceRef,
-    expected: &[&str],
-) -> TestResult {
+fn check_directory(snapshot: &ShopInventorySnapshot) {
     let origin = &snapshot.coverage.directory;
     assert!(
         origin.source_set_complete(),
         "the directory observation must prove the lookup result"
     );
-    let refs = origin.source_uses_refs();
-    let mut fields = Vec::new();
-    for observed in snapshot.source_inventory.iter_uses() {
-        if refs.contains(observed.id()) {
-            let SourceLocation::Metadata { field } = observed.location() else {
-                return Err("a direct index addresses exact directory metadata".into());
-            };
-            assert!(
-                observed.source() == physical,
-                "the original physical directory source"
-            );
-            assert_eq!(
-                observed.role(),
-                SourceUseRole::Selector,
-                "directory metadata supplies the selection decision"
-            );
-            fields.push(field.as_str());
-        }
-    }
-    assert_eq!(refs.len(), fields.len(), "every citation resolves");
-    fields.sort_unstable();
-    assert_eq!(
-        fields, expected,
-        "only actual scope-specific metadata is cited"
+    assert!(
+        origin.source_uses_refs().is_empty(),
+        "the SDK retains only the directory marker"
     );
-    Ok(())
 }

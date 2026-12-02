@@ -485,14 +485,13 @@ every eligible Entry at a normalized Archive path. `All` includes every eligible
 file. Use the physical index from the opened Archive to read an individual file.
 
 The snapshot uses the same rows as `definitions.shopInventories`. It keeps the original JSON
-token order and numeric digits, typed navigation to inventory fields and per-value origins.
+token order and numeric digits, typed navigation to inventory fields and encryption markers.
 A verified empty file retains an absent document. An invalid or unreadable selected Entry
 retains its own document state and scoped failure count. `coverage.failures` identifies each
 failed Entry by physical index, stage and diagnostic code. Key-required and wrong-key failures
-retain their original reason. An indexed lookup cites the selected
-Entry path and position or, for an out-of-range index, the admitted root directory count.
-Path and full inventory searches cite the paths they consulted. The query opens neither the
-shop registry nor DataForge.
+retain their original reason. An indexed lookup retains the selected physical Entry index and
+original path. An out-of-range index returns an absent result when directory coverage establishes
+that outcome. The query opens neither the shop registry nor DataForge.
 
 Set `P4KX_DATA_P4K` and `P4KX_DATA_P4K_B` to the installed Archives to verify one
 original inventory from each Build and an index outside each admitted directory.
@@ -513,18 +512,19 @@ For a selected shop, the query searches all admitted shop container and prefab d
 sources. An unreadable or unattributable declaration can leave any dependent result incomplete.
 The query surveys the original inventory directory, then reads only uniquely targeted
 non-placeholder inventory bodies. Duplicate physical targets stay ambiguous and retain their
-individual identities. Per-value origins, including encryption and completeness, use the
-snapshot's own `SourceInventory`. Query coverage reports registry admission, declaration
+individual identities. Values and encryption markers match the canonical catalog rows.
+Query coverage reports registry admission, declaration
 discovery and required read outcomes. A lookup with no matching registry row skips declaration
 discovery.
 
 This query reads the Archive directly without loading DataForge or resolving starmap links.
 Use `read_shop_inventories` for the original contents of a specific inventory file.
 
-On LIVE 13220821 and PTU 13248297, the complete table and one exact key per Build
-matched the same-Build Catalog, including the reachable source inventory.
-A separate cold `All` query on each Build stayed below one billion bytes for
-both working set and private commit.
+The Full producer includes the source-use references for the same fields. The SDK parity test
+compares the complete table and one exact key on the same Build using values and encryption
+markers. Full-provenance comparisons on LIVE 13220821 and PTU 13248297 also validated the
+reachable source inventory. Those cold `All` measurements stayed below one billion bytes
+for both working set and private commit.
 
 To repeat the parity check, set `P4KX_DATA_P4K` and
 `P4KX_CATALOG_MEASUREMENT_DIR` to the Archive and its complete Catalog measurement
@@ -539,27 +539,26 @@ cargo test --locked -p p4kx-export --test real_archive real_archive_shop_resolut
 ## Physical shop rows
 
 Use `catalog_queries::shops::read_shop` to select a `/shops` row by the original registry
-Entry index and the XML node index of a `ShopBackup`. Resolve the latter from the first
-coordinate of the `@ID` use referenced by the Shop's sourced `key`. Only the first eligible
-occurrence of a duplicate normalized key has a row.
+Entry index and the XML node index of a `ShopBackup`. Obtain those coordinates from the
+original registry or from the `@ID` use referenced by the Shop's `key` in a Full catalog.
+Only the first eligible occurrence of a duplicate normalized key has a row.
 
 The result uses the same sourced fields as the normal catalog. Its compatibility list
 follows the catalog's last matching physical inventory rule. The inventory resolution
 table can independently report multiple candidates. A shop without a registry location
-needs no DataForge lookup. Resolve each field's source-use references in the returned
-inventory.
+needs no DataForge lookup. The standalone SDK lookup returns field values, states and
+encryption markers.
 
 `read_shops` accepts selections in request order and retains duplicates and missing
-positions. Its rows share one source inventory and at most one Starmap name survey.
+positions. Its rows share at most one Starmap name survey.
 The corresponding methods on `CatalogQuerySession` and `ParsedCatalogQueries` reuse the
 session's decoded DataForge and, in the parsed view, its indexes.
 
 Use `visit_shops` for the complete `/shops` array in canonical key order. It reads the
 registry and shop declarations once, opens the last matching physical inventory for
 each needed stem, and shares one Starmap survey across located shops. The terminal
-summary reports source availability, row count and coverage. In Full mode, resolve
-the emitted rows' source-use references in the summary's source inventory. Retain
-callback output only after checking the terminal result and its coverage.
+summary reports source availability, row count and coverage. Retain callback output only
+after checking the terminal result and its coverage.
 `visit_shops_from` reuses a decoded DataForge Entry, and sessions and parsed views
 expose the same visitor. A standalone visit with no located shops needs no DataForge.
 An exhaustive Archive directory with no registry yields `Absent` in this query.

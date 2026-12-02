@@ -22,9 +22,7 @@ mod placement;
 #[path = "shop_row_visit.rs"]
 mod visit;
 
-pub use visit::{
-    ShopRowVisitSummary, visit_shops, visit_shops_from, visit_shops_with_provenance_mode,
-};
+pub use visit::{ShopRowVisitSummary, visit_shops, visit_shops_from};
 
 /// A physical `ShopBackup` node in the original shop registry selected by the catalog.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -124,9 +122,7 @@ pub struct ShopRowsSnapshot {
 #[path = "shop_row_standalone.rs"]
 mod standalone;
 
-pub use standalone::{
-    read_shop, read_shop_with_provenance_mode, read_shops, read_shops_with_provenance_mode,
-};
+pub use standalone::{read_shop, read_shops};
 
 impl CatalogQuerySession<'_> {
     /// Reads physical Shops in request order with at most one location survey.

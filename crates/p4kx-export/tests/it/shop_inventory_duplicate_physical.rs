@@ -1,18 +1,16 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use std::time::UNIX_EPOCH;
 
-use p4kx_export::catalog_queries::CatalogLanguageSelection;
-use p4kx_export::catalog_queries::shops::{
-    ShopRegistrySelection, read_shop, read_shop_with_provenance_mode,
-};
+use p4kx_export::catalog_queries::shops::{ShopRegistrySelection, read_shop};
+use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession};
 use p4kx_export::{CatalogOptions, CatalogPublicationMode, StarmapTraversalBudget};
 use p4kx_extraction::{Archive, SourceEncryption};
 use p4kx_testkit::{TestContainer, TestElement, TestEntry};
 use serde_json::{Value, json};
 
+use super::marker_projection::project_full_value;
 use super::{TestResult, original, resolution_row};
 
 #[path = "shop_inventory_all_physical.rs"]
@@ -211,7 +209,7 @@ fn equivalent_inventory_paths_are_ambiguous_without_changing_legacy_shop_links()
     assert_compatibility_origin(&catalog, legacy, originals)?;
     assert_physical_shop_scope(&archive, &catalog, legacy)?;
     all::assert_scope(&archive, &catalog)?;
-    super::resolution_sdk::assert_physical_duplicate_scope(&archive, &catalog, row, key)
+    super::resolution_sdk::assert_physical_duplicate_scope(&archive, row, key)
 }
 
 fn assert_compatibility_origin(
@@ -286,13 +284,7 @@ fn assert_last_file(catalog: &Value, shop: &Value, definition: &Value) -> TestRe
 
 fn assert_physical_shop_scope(archive: &Archive, catalog: &Value, normal: &Value) -> TestResult {
     let selection = registry_selection(archive, catalog, normal)?;
-    let snapshot = read_shop_with_provenance_mode(
-        archive,
-        selection,
-        StarmapTraversalBudget::default(),
-        full_proof::MODE,
-        None,
-    )?;
+    let snapshot = read_shop(archive, selection, StarmapTraversalBudget::default(), None)?;
     assert!(
         !snapshot.coverage.registry_complete,
         "the registry fixture includes an unrelated row with mismatched ID and name counts"
@@ -302,14 +294,22 @@ fn assert_physical_shop_scope(archive: &Archive, catalog: &Value, normal: &Value
         "only the chosen last physical compatibility file was read"
     );
     let row = snapshot.row.ok_or("the exact admitted registry node")?;
-    let scoped_wire = serde_json::to_value(&row)?;
-    let scoped = json!({"provenance": snapshot.source_inventory});
+    let mut expected = normal.clone();
+    project_full_value(&mut expected)?;
     assert_eq!(
-        health::with_origins(scoped_wire, &scoped)?,
-        health::with_origins(normal.clone(), catalog)?,
-        "normal and scoped Shop fields resolve to the same exact physical inputs"
+        serde_json::to_value(&row)?,
+        expected,
+        "normal and scoped Shop fields have the same values and encryption markers"
     );
-    assert_session_shop_scope(archive, selection, catalog, normal)?;
+    assert_eq!(
+        (
+            snapshot.source_inventory.use_count(),
+            snapshot.source_inventory.source_count()
+        ),
+        (0, 0),
+        "a physical Shop lookup retains no proof inventory"
+    );
+    assert_session_shop_scope(archive, selection, &expected)?;
     let missing = ShopRegistrySelection::new(selection.entry_index, u32::MAX);
     let missing = read_shop(archive, missing, StarmapTraversalBudget::default(), None)?;
     assert!(
@@ -357,13 +357,12 @@ fn registry_selection(
 fn assert_session_shop_scope(
     archive: &Archive,
     selection: ShopRegistrySelection,
-    catalog: &Value,
     normal: &Value,
 ) -> TestResult {
     let budget = StarmapTraversalBudget::default();
-    let session = full_proof::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    let session =
+        CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
     let parsed = session.parsed(None)?;
-    let normal = health::with_origins(normal.clone(), catalog)?;
     for snapshot in [
         session.read_shop(selection, budget, None)?,
         parsed.read_shop(selection, budget, None)?,
@@ -375,11 +374,10 @@ fn assert_session_shop_scope(
         let scoped_row = snapshot
             .row
             .ok_or("one selected Shop from the existing session")?;
-        let scope = json!({"provenance": snapshot.source_inventory});
         assert_eq!(
-            health::with_origins(serde_json::to_value(scoped_row)?, &scope)?,
+            &serde_json::to_value(scoped_row)?,
             normal,
-            "both reusable paths retain the canonical Shop and actual original uses"
+            "both reusable paths retain the canonical Shop fields and markers"
         );
     }
     Ok(())

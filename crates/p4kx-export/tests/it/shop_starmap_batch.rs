@@ -6,17 +6,15 @@ use p4kx_export::catalog_queries::shops::{
     ShopRegistrySelection, ShopRowResult, read_shop, read_shops,
 };
 use p4kx_extraction::{Archive, cryxml, find_entry};
-use serde_json::{Value, json};
 
 use super::TestResult;
-use crate::health_origin_assertions as health;
 use crate::shops_fixture::{self, REGISTRY};
 
 #[path = "shop_starmap_all.rs"]
 mod all;
 
 #[test]
-fn physical_shop_batch_preserves_order_coverage_and_original_uses() -> TestResult {
+fn physical_shop_batch_preserves_order_coverage_and_markers() -> TestResult {
     let directory = tempfile::tempdir()?;
     let path = crate::shop_items_fixture::write_archive(directory.path())?;
     let archive = Archive::open_with_key(path, Some(p4kx_testkit::test_key()))?;
@@ -34,13 +32,20 @@ fn physical_shop_batch_preserves_order_coverage_and_original_uses() -> TestResul
         selections.len(),
         "the request defines output cardinality"
     );
-    let provenance = json!({"provenance": batch.source_inventory});
+    assert_eq!(
+        (
+            batch.source_inventory.use_count(),
+            batch.source_inventory.source_count()
+        ),
+        (0, 0),
+        "the batch keeps no proof inventory from its shared survey"
+    );
     for (row, (selection, expected_reads)) in batch
         .rows
         .iter()
         .zip(selections.into_iter().zip([1, 0, 0, 0, 1]))
     {
-        assert_position(&archive, row, selection, expected_reads, &provenance)?;
+        assert_position(&archive, row, selection, expected_reads)?;
         if selection == duplicate || selection == missing {
             assert!(
                 row.row.is_none(),
@@ -55,9 +60,6 @@ fn physical_shop_batch_preserves_order_coverage_and_original_uses() -> TestResul
             );
         }
     }
-    health::closure(
-        &json!({"provenance": provenance.get("provenance"), "shops": batch.rows.iter().map(|row| &row.row).collect::<Vec<_>>() }),
-    )?;
     let negatives = read_shops(&archive, &[duplicate, missing], budget, None)?;
     assert_eq!(
         negatives.name_surveys, 0,
@@ -100,7 +102,6 @@ fn assert_position(
     row: &ShopRowResult,
     selection: ShopRegistrySelection,
     expected_reads: usize,
-    provenance: &Value,
 ) -> TestResult {
     let cold = read_shop(archive, selection, StarmapTraversalBudget::default(), None)?;
     assert_eq!(
@@ -120,14 +121,10 @@ fn assert_position(
         row.coverage.inventory_payloads, expected_reads,
         "only admitted selected payloads count"
     );
-    let actual = health::with_origins(serde_json::to_value(&row.row)?, provenance)?;
-    let expected = health::with_origins(
-        serde_json::to_value(cold.row)?,
-        &json!({"provenance": cold.source_inventory}),
-    )?;
     assert_eq!(
-        actual, expected,
-        "the shared capture retains each row's exact contributing uses"
+        serde_json::to_value(&row.row)?,
+        serde_json::to_value(cold.row)?,
+        "the shared capture retains each row's exact values and markers"
     );
     Ok(())
 }

@@ -11,8 +11,7 @@ use p4kx_export::catalog_queries::particle_libraries::{
 use p4kx_export::catalog_queries::radar_audio::{RadarAudioSelection, read_radar_audio};
 use p4kx_export::catalog_queries::shops::{
     ResolutionStatus, Shop, ShopInventorySelection, ShopRegistrySelection, ShopResolutionSelection,
-    read_shop_inventories, read_shop_inventory_resolutions, read_shop_with_provenance_mode,
-    visit_shops_with_provenance_mode,
+    read_shop, read_shop_inventories, read_shop_inventory_resolutions, visit_shops,
 };
 use p4kx_export::catalog_queries::subsumption_events::{
     SubsumptionEventSelection, read_subsumption_events,
@@ -23,13 +22,14 @@ use p4kx_extraction::{Archive, Language, find_entry};
 use p4kx_testkit::{ArchiveBuilder, DataForgeBuilder, TestEntry, test_key};
 use serde_json::{Value, json};
 
-use crate::sdk_full_proof as full_proof;
-
 use super::super::{
     FLARE_LIBRARIES, LANGUAGE_POLICY, LANGUAGE_SOURCES, PARTICLE_LIBRARIES, RADAR_AUDIO,
     SHOP_INVENTORIES, SHOP_RESOLUTION, SHOPS, SUBSUMPTION_EVENTS,
 };
 use super::{Route, TestResult, fixtures};
+
+#[path = "../support/catalog_marker_projection.rs"]
+mod marker_projection;
 
 pub(super) fn read_radar_configuration(archive: &Archive) -> TestResult<Route> {
     let snapshot = read_radar_audio(archive, RadarAudioSelection::All, None)?;
@@ -179,13 +179,7 @@ pub(super) fn read_physical_shop() -> TestResult<Route> {
         return Err("one normal Shop row".into());
     };
     let selected = registry_selection(&archive, &document, expected)?;
-    let snapshot = read_shop_with_provenance_mode(
-        &archive,
-        selected,
-        StarmapTraversalBudget::default(),
-        full_proof::MODE,
-        None,
-    )?;
+    let snapshot = read_shop(&archive, selected, StarmapTraversalBudget::default(), None)?;
     assert!(
         snapshot.coverage.registry_complete && snapshot.coverage.names.is_none(),
         "the selected registry row was read and has no location dependency"
@@ -197,11 +191,21 @@ pub(super) fn read_physical_shop() -> TestResult<Route> {
     let row = snapshot.row.ok_or("one scoped Shop row")?;
     assert_shop_field_sources(&row)?;
     assert_eq!(
-        &serde_json::to_value(&row)?,
-        expected,
-        "the independently called physical route writes the exact normal Shop row"
+        (
+            snapshot.source_inventory.use_count(),
+            snapshot.source_inventory.source_count()
+        ),
+        (0, 0),
+        "the physical Shop query returns an empty marker inventory"
     );
-    assert_complete_shop_rows(&archive, rows)?;
+    let mut expected = expected.clone();
+    marker_projection::project_full_value(&mut expected)?;
+    assert_eq!(
+        serde_json::to_value(&row)?,
+        expected,
+        "the independently called physical route retains the normal Shop values and markers"
+    );
+    assert_complete_shop_rows(&archive, std::slice::from_ref(&expected))?;
     Route::queried_rows(
         SHOPS,
         std::slice::from_ref(&row),
@@ -237,19 +241,22 @@ fn assert_shop_field_sources(row: &Shop) -> TestResult<()> {
 
 fn assert_complete_shop_rows(archive: &Archive, expected: &[Value]) -> TestResult<()> {
     let mut all = Vec::new();
-    let summary = visit_shops_with_provenance_mode::<CatalogError>(
-        archive,
-        StarmapTraversalBudget::default(),
-        full_proof::MODE,
-        None,
-        |shop| {
+    let summary =
+        visit_shops::<CatalogError>(archive, StarmapTraversalBudget::default(), None, |shop| {
             all.push(serde_json::to_value(shop).map_err(CatalogError::Json)?);
             Ok(())
-        },
-    )?;
+        })?;
     assert!(
         matches!(summary.availability, DatasetAvailability::Available),
         "the complete visit observes the physical registry"
+    );
+    assert_eq!(
+        (
+            summary.source_inventory.use_count(),
+            summary.source_inventory.source_count()
+        ),
+        (0, 0),
+        "the complete Shop visit retains no contributor inventory"
     );
     assert_eq!(
         summary.row_count,
