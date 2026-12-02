@@ -35,11 +35,7 @@ pub(super) fn read() -> TestResult<Route> {
     verify_unselected(general, report.provenance())?;
     verify_selected(virtual_reality)?;
     verify_filtered_catalog(&archive, documents)?;
-    Route::queried_rows(
-        CLIENT_PROFILE_DOCUMENTS,
-        documents,
-        "scoped ProfileDocuments and filtered synthetic producer parity witnessed; complete installed producer parity open",
-    )
+    Route::queried_rows(CLIENT_PROFILE_DOCUMENTS, documents, None)
 }
 
 fn verify_unselected(document: &ProfileDocument, inventory: &SourceInventory) -> TestResult<()> {
