@@ -233,16 +233,16 @@ $cases=@(
         $tokens=$null; $errors=$null
         $script = [Management.Automation.Language.Parser]::ParseFile((Join-Path $SourceDirectory 'check-msi.ps1'), [ref]$tokens, [ref]$errors)
         Assert-JournalEncoding ($errors.Count -eq 0) 'The MSI worker does not parse.'
-        $section = $script.Find({param($node)
-            $node -is [Management.Automation.Language.TryStatementAst] -and
-                @($node.Body.Statements | Where-Object { $_.Extent.Text -ceq "Test-InstalledPayload 'repaired'" }).Count -eq 1
+        $preparations = $script.FindAll({param($node)
+            $node -is [Management.Automation.Language.CommandAst] -and
+                $node.GetCommandName() -ceq 'Invoke-TrackedLifecycleCheck' -and
+                $node.CommandElements.Count -eq 3 -and
+                $node.CommandElements[1] -is [Management.Automation.Language.StringConstantExpressionAst] -and
+                $node.CommandElements[1].Value -ceq 'rollback-prepare' -and
+                $node.CommandElements[2] -is [Management.Automation.Language.ScriptBlockExpressionAst]
         }, $true)
-        Assert-JournalEncoding ($null -ne $section) 'Missing the genuine rollback lifecycle block.'
-        $statements = @($section.Body.Statements | ForEach-Object { $_.Extent.Text })
-        $repair = [array]::IndexOf($statements, "Test-InstalledPayload 'repaired'")
-        $rollback = [array]::IndexOf($statements, 'Invoke-LifecycleMsi @(''/i'',$rollbackMsi) ''rollback'' 1603 | Out-Null')
-        Assert-JournalEncoding ($rollback -gt $repair+1) 'Missing the rollback preparation statements.'
-        $prepare = [scriptblock]::Create(($statements[($repair+1)..($rollback-1)] -join "`n"))
+        Assert-JournalEncoding ($preparations.Count -eq 1) 'Expected one genuine rollback preparation block.'
+        $prepare = $preparations[0].CommandElements[2].ScriptBlock.GetScriptBlock()
         function Get-FileHash([string]$Path) {
             if ($fault -ceq 'hash') { throw $operationFailure }
             Microsoft.PowerShell.Utility\Get-FileHash -LiteralPath $Path
@@ -257,6 +257,8 @@ $cases=@(
             $payload = Join-Path $folder 'p4kx.exe'
             [IO.File]::WriteAllText($payload, 'synthetic payload')
             $NextMsi = Join-Path $logs 'next.msi'
+            $before = @{}
+            $rollbackMsi = Join-Path $logs 'rollback-probe.msi'
             $diagnostics = New-P4kxMsiPhaseContext $logs $target
             $worker = Start-P4kxMsiPhase $diagnostics 'worker'
             $operationFailure = [IO.IOException]::new("Synthetic rollback preparation $fault failure.")
