@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use std::time::UNIX_EPOCH;
 
 use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession};
@@ -14,6 +13,7 @@ use p4kx_extraction::{DataForgeEntry, Language};
 use serde_json::Value;
 
 use super::{Route, TestResult};
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 #[path = "../../src/mining_location_reader_fixture.rs"]
 mod fixture;
@@ -35,11 +35,11 @@ pub(super) fn read() -> TestResult<Route> {
         &entry,
         CatalogLanguageSelection::Selected(&[Language::English]),
         None,
-    )?
-    .with_provenance_mode(full_proof::MODE);
+    )?;
     let snapshot = session
         .parsed(None)?
         .read_mining_locations(MiningLocationOptions::new(Language::English, None))?;
+    assert_marker_inventory(&snapshot.source_inventory);
     let rows = serde_json::to_value(&snapshot.harvestable_locations)?;
     assert_eq!(
         &rows,
@@ -76,14 +76,9 @@ fn assert_occurrences(snapshot: &MiningLocationSnapshot) -> TestResult {
             origin.source_set_complete(),
             "the fixture supplies the original preset source"
         );
-        let references = origin.source_uses_refs();
         assert!(
-            !references.is_empty()
-                && references.iter().all(|reference| snapshot
-                    .source_inventory
-                    .iter_uses()
-                    .any(|used| used.id() == reference)),
-            "the physical occurrence retains original SOC evidence"
+            origin.source_uses_refs().is_empty(),
+            "the SDK retains the physical SOC occurrence in the marker profile"
         );
         let logical = match &occurrence.route {
             HarvestableOccurrenceRoute::Reached(route) => {

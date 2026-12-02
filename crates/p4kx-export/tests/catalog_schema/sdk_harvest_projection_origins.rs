@@ -2,11 +2,15 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_export::catalog_queries::loot::{LootDefinitionSnapshot, SubHarvestableMultiConfig};
-use p4kx_export::catalog_schema;
-use p4kx_extraction::{FieldPath, SourceInventory, SourceLocation, SourceUseRole};
+use p4kx_export::{CatalogOptions, CatalogSummary, build_catalog_from, catalog_schema};
+use p4kx_extraction::{
+    Archive, DataForgeEntry, FieldPath, SourceLocation, SourceUseDescription, SourceUseRole,
+};
 use p4kx_testkit::{DataForgeBuilder, TestInstance, TestRecord, TestStruct, TestType, TestValue};
+use serde_json::Value;
 
-use super::{DEPENDENCY, EARLIER, LATER, TestResult};
+use super::{DATASET, DEPENDENCY, EARLIER, LATER, TestResult};
+use crate::marker_projection::project_full_value;
 
 const ENTITY: &str = "EntityClassDefinition";
 const MINEABLE: &str = "MineableParams";
@@ -70,13 +74,14 @@ pub(super) fn add_dependencies(data: DataForgeBuilder) -> DataForgeBuilder {
     ))
 }
 
-pub(super) fn assert_dependency_origins(snapshot: &LootDefinitionSnapshot<'_>) -> TestResult {
-    let [fallback, direct] = snapshot.sub_harvestable_multi_configs.as_slice() else {
-        return Err("two admitted slot presets".into());
-    };
+pub(super) fn assert_dependency_origins(
+    fallback: &SubHarvestableMultiConfig<'_>,
+    direct: &SubHarvestableMultiConfig<'_>,
+    catalog: &Producer,
+) -> TestResult {
     assert_link_values(fallback, direct)?;
-    assert_entity_sources(snapshot, fallback, direct)?;
-    assert_mining_sources(snapshot, fallback, direct)
+    assert_entity_sources(catalog)?;
+    assert_mining_sources(catalog)
 }
 
 fn assert_link_values(
@@ -120,13 +125,9 @@ fn assert_link_values(
     Ok(())
 }
 
-fn assert_entity_sources(
-    snapshot: &LootDefinitionSnapshot<'_>,
-    fallback: &SubHarvestableMultiConfig<'_>,
-    direct: &SubHarvestableMultiConfig<'_>,
-) -> TestResult {
-    let fallback_use = cell_uses(snapshot, fallback, "entityGuid", true)?;
-    let direct_use = cell_uses(snapshot, direct, "entityGuid", true)?;
+fn assert_entity_sources(catalog: &Producer) -> TestResult {
+    let fallback_use = cell_uses(catalog, 0, "entityGuid", true)?;
+    let direct_use = cell_uses(catalog, 1, "entityGuid", true)?;
     assert!(
         has(
             &fallback_use,
@@ -151,16 +152,12 @@ fn assert_entity_sources(
     Ok(())
 }
 
-fn assert_mining_sources(
-    snapshot: &LootDefinitionSnapshot<'_>,
-    fallback: &SubHarvestableMultiConfig<'_>,
-    direct: &SubHarvestableMultiConfig<'_>,
-) -> TestResult {
+fn assert_mining_sources(catalog: &Producer) -> TestResult {
     for (leaf, ordinal) in [
         ("mineableCompositionGuid", 3),
         ("miningGlobalParamsGuid", 4),
     ] {
-        let fallback_use = cell_uses(snapshot, fallback, leaf, true)?;
+        let fallback_use = cell_uses(catalog, 0, leaf, true)?;
         assert!(
             has(&fallback_use, [FALLBACK_INDEX, 1], SourceUseRole::Selector),
             "{leaf} retains the earlier null component in the actual selector prefix"
@@ -181,7 +178,7 @@ fn assert_mining_sources(
             ),
             "{leaf} excludes the later matching component"
         );
-        let direct_use = cell_uses(snapshot, direct, leaf, true)?;
+        let direct_use = cell_uses(catalog, 1, leaf, true)?;
         assert!(
             has(&direct_use, [DIRECT_INDEX, 0], SourceUseRole::Selector),
             "the direct Entity's empty component list proves absence"
@@ -192,30 +189,41 @@ fn assert_mining_sources(
 
 pub(super) fn assert_preset_failure(
     snapshot: &LootDefinitionSnapshot<'_>,
+    catalog: &Producer,
     direct: bool,
 ) -> TestResult {
     let row = snapshot
         .sub_harvestable_multi_configs
         .first()
         .ok_or("present slot row")?;
-    let attempts: Vec<_> = snapshot
-        .source_inventory
-        .iter_uses()
-        .filter(|source| source.role() == SourceUseRole::Attempted)
-        .collect();
-    assert!(
-        attempts.iter().any(|source| matches!(
-            source.location(),
-            SourceLocation::Subresource { namespace, indices, field }
-                if namespace == "dataforgeRecordBody" && field == "body"
-                && indices.as_slice() == [u64::from(DEPENDENCY)]
-        )),
-        "a failed preset body remains an observed attempt"
+    let index = usize::from(direct);
+    assert_eq!(
+        &serde_json::to_value(row)?,
+        catalog
+            .markers()
+            .get(index)
+            .ok_or("the same Full producer row")?,
+        "the failed reference preserves the identical fields and markers"
     );
-    let _ = cell_uses(snapshot, row, "presetClassName", false)?;
-    let _ = cell_uses(snapshot, row, "entityGuid", direct)?;
-    let _ = cell_uses(snapshot, row, "mineableCompositionGuid", direct)?;
-    let _ = cell_uses(snapshot, row, "miningGlobalParamsGuid", direct)?;
+    catalog.assert_attempted_preset()?;
+    for (leaf, complete) in [
+        ("presetClassName", false),
+        ("entityGuid", direct),
+        ("mineableCompositionGuid", direct),
+        ("miningGlobalParamsGuid", direct),
+    ] {
+        let path = FieldPath::parse(&format!("{SLOT}/harvestable/{leaf}"))?;
+        let origin = row
+            .field_origins
+            .get(&path)
+            .ok_or("immediate SDK dependency origin")?;
+        assert_eq!(
+            origin.source_set_complete(),
+            complete,
+            "{leaf} retains the dependency read state"
+        );
+        cell_uses(catalog, index, leaf, complete)?;
+    }
     Ok(())
 }
 
@@ -226,7 +234,7 @@ pub(super) fn assert_schema() -> TestResult {
         .ok_or("v3 slot-preset schema")?;
     let required = row
         .get("required")
-        .and_then(serde_json::Value::as_array)
+        .and_then(Value::as_array)
         .ok_or("required row fields")?;
     assert!(
         required.iter().any(|name| name == "fieldOrigins"),
@@ -251,76 +259,156 @@ pub(super) fn assert_schema() -> TestResult {
     Ok(())
 }
 
-pub(super) fn assert_normal_source_closure(
-    snapshot: &LootDefinitionSnapshot<'_>,
-    normal: &SourceInventory,
-) -> TestResult {
-    for row in &snapshot.sub_harvestable_multi_configs {
-        for (path, origin) in row.field_origins.iter() {
-            for reference in origin.source_uses_refs() {
-                let wire = normal
-                    .iter_uses()
-                    .find(|candidate| candidate.id() == reference)
-                    .ok_or("Normal field origin resolves in its original source inventory")?;
-                let sdk = snapshot
-                    .source_inventory
-                    .iter_uses()
-                    .find(|candidate| candidate.id() == reference)
-                    .ok_or("SDK field origin resolves in its original source inventory")?;
-                assert!(
-                    wire.source() == sdk.source()
-                        && wire.scope() == sdk.scope()
-                        && wire.role() == sdk.role()
-                        && wire.location() == sdk.location()
-                        && wire.effective_encryption() == sdk.effective_encryption(),
-                    "{path:?} binds the same physical contributor in Normal and SDK"
-                );
-            }
-        }
-    }
-    Ok(())
+pub(super) struct Producer {
+    full: Value,
+    markers: Value,
+    summary: CatalogSummary,
 }
 
-fn cell_uses<'snapshot>(
-    snapshot: &'snapshot LootDefinitionSnapshot<'_>,
-    row: &SubHarvestableMultiConfig<'_>,
+impl Producer {
+    pub(super) fn read(
+        archive: &Archive,
+        entry: &DataForgeEntry,
+        options: CatalogOptions<'_>,
+    ) -> TestResult<Self> {
+        let producer = build_catalog_from(archive, entry, options.with_full_provenance())?;
+        let (json, summary) = producer.into_parts();
+        let full: Value = serde_json::from_slice(&json)?;
+        let mut markers = full
+            .pointer(DATASET)
+            .ok_or("the Full slot presets")?
+            .clone();
+        project_full_value(&mut markers)?;
+        Ok(Self {
+            full,
+            markers,
+            summary,
+        })
+    }
+
+    pub(super) const fn markers(&self) -> &Value {
+        &self.markers
+    }
+
+    pub(super) fn assert_row_sources(
+        &self,
+        index: usize,
+        row: &SubHarvestableMultiConfig<'_>,
+    ) -> TestResult {
+        for (path, origin) in row.field_origins.iter() {
+            self.contributors(index, path, origin.source_set_complete())?;
+        }
+        Ok(())
+    }
+
+    fn contributors(
+        &self,
+        index: usize,
+        field: &FieldPath,
+        complete: bool,
+    ) -> TestResult<Vec<&SourceUseDescription>> {
+        let origin = self
+            .full
+            .pointer(DATASET)
+            .and_then(|rows| rows.get(index))
+            .and_then(|row| row.get("fieldOrigins"))
+            .and_then(|fields| fields.get(field.as_str()))
+            .ok_or("immediate Full field origin")?;
+        assert_eq!(
+            origin.get("sourceSetComplete").and_then(Value::as_bool),
+            Some(complete),
+            "{field:?} retains the dependency read state"
+        );
+        origin
+            .get("sourceUsesRefs")
+            .and_then(Value::as_array)
+            .ok_or("Full field references")?
+            .iter()
+            .map(|reference| {
+                let id = reference.as_str().ok_or("original use ID")?;
+                let used = self
+                    .summary
+                    .source_inventory()
+                    .iter_uses()
+                    .find(|used| used.id().as_str() == id)
+                    .ok_or("the original use resolves in the Full producer inventory")?;
+                self.assert_encoded_use(used)?;
+                assert_ne!(
+                    used.role(),
+                    SourceUseRole::Attempted,
+                    "failed reads are outside field contributions"
+                );
+                Ok(used)
+            })
+            .collect()
+    }
+
+    fn assert_attempted_preset(&self) -> TestResult {
+        let used = self
+            .summary
+            .source_inventory()
+            .iter_uses()
+            .find(|source| {
+                source.role() == SourceUseRole::Attempted
+                    && matches!(
+                        source.location(),
+                        SourceLocation::Subresource { namespace, indices, field }
+                            if namespace == "dataforgeRecordBody" && field == "body"
+                            && indices.as_slice() == [u64::from(DEPENDENCY)]
+                    )
+            })
+            .ok_or("the Full producer records the actual failed preset body read")?;
+        self.assert_encoded_use(used)
+    }
+
+    fn assert_encoded_use(&self, used: &SourceUseDescription) -> TestResult {
+        assert_eq!(
+            &serde_json::to_value(used)?,
+            self.encoded_input("/provenance/uses", used.id().as_str())?,
+            "the Full catalog wire preserves the original use, coordinate and role"
+        );
+        let inventory = self.summary.source_inventory();
+        let physical = inventory
+            .iter_sources()
+            .find(|source| source.id() == used.source())
+            .ok_or("the contributor's original physical source")?;
+        for id in std::iter::once(physical.id()).chain(physical.ancestors()) {
+            let source = inventory
+                .iter_sources()
+                .find(|source| source.id() == id)
+                .ok_or("closed original physical ancestry")?;
+            assert_eq!(
+                &serde_json::to_value(source)?,
+                self.encoded_input("/provenance/sources", id.as_str())?,
+                "the Full wire retains physical identity, ancestry and encryption"
+            );
+        }
+        Ok(())
+    }
+
+    fn encoded_input(&self, path: &str, id: &str) -> TestResult<&Value> {
+        self.full
+            .pointer(path)
+            .and_then(Value::as_array)
+            .and_then(|rows| {
+                rows.iter()
+                    .find(|row| row.get("id").and_then(Value::as_str) == Some(id))
+            })
+            .ok_or_else(|| format!("missing encoded input {id} at {path}").into())
+    }
+}
+
+fn cell_uses<'catalog>(
+    catalog: &'catalog Producer,
+    index: usize,
     leaf: &str,
     complete: bool,
-) -> TestResult<Vec<&'snapshot p4kx_extraction::SourceUseDescription>> {
+) -> TestResult<Vec<&'catalog SourceUseDescription>> {
     let pointer = FieldPath::parse(&format!("{SLOT}/harvestable/{leaf}"))?;
-    let origin = row
-        .field_origins
-        .get(&pointer)
-        .ok_or("immediate dependency origin")?;
-    assert_eq!(
-        origin.source_set_complete(),
-        complete,
-        "{leaf} retains the dependency read state"
-    );
-    origin
-        .source_uses_refs()
-        .iter()
-        .map(|reference| {
-            let source = snapshot
-                .source_inventory
-                .iter_uses()
-                .find(|source| source.id() == reference)
-                .ok_or("the origin reference resolves in the scoped inventory")?;
-            assert_ne!(
-                source.role(),
-                SourceUseRole::Attempted,
-                "failed payloads remain outside the contributing set"
-            );
-            Ok(source)
-        })
-        .collect()
+    catalog.contributors(index, &pointer, complete)
 }
 
-fn has(
-    uses: &[&p4kx_extraction::SourceUseDescription],
-    coordinate: [u64; 2],
-    role: SourceUseRole,
-) -> bool {
+fn has(uses: &[&SourceUseDescription], coordinate: [u64; 2], role: SourceUseRole) -> bool {
     uses.iter().any(|source| source.role() == role && matches!(
         source.location(),
         SourceLocation::Subresource { namespace, indices, field }
@@ -328,13 +416,12 @@ fn has(
     ))
 }
 
-pub(super) fn assert_local_origins(snapshot: &LootDefinitionSnapshot<'_>) -> TestResult {
+pub(super) fn assert_local_origins(
+    row: &SubHarvestableMultiConfig<'_>,
+    catalog: &Producer,
+) -> TestResult {
     use SourceUseRole::{Payload, Selector};
 
-    let row = snapshot
-        .sub_harvestable_multi_configs
-        .first()
-        .ok_or("selected slot preset")?;
     let [tagged] = row.tagged_configs.as_slice() else {
         return Err("one tagged config".into());
     };
@@ -361,22 +448,16 @@ pub(super) fn assert_local_origins(snapshot: &LootDefinitionSnapshot<'_>) -> Tes
             origin.source_set_complete(),
             "{leaf} has complete local inputs"
         );
-        let mut found = false;
-        for reference in origin.source_uses_refs() {
-            let source = snapshot
-                .source_inventory
-                .iter_uses()
-                .find(|source| source.id() == reference)
-                .ok_or("origin resolves in the scoped inventory")?;
-            found |= source.role() == role
+        let found = catalog.contributors(0, &path, true)?.iter().any(|source| {
+            source.role() == role
                 && matches!(
                     source.location(),
                     SourceLocation::Subresource { namespace, indices, field: actual }
                         if namespace == "dataforgeValue"
                             && indices.as_slice() == [u64::from(EARLIER), ordinal]
                             && actual == field
-                );
-        }
+                )
+        });
         assert!(
             found,
             "{leaf} observes {field} of original ordinal {ordinal}"

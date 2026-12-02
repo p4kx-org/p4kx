@@ -1,23 +1,21 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use std::time::UNIX_EPOCH;
 
+use super::{Route, TestResult};
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 use p4kx_export::catalog_queries::loot::{LootDefinitionKind, LootDefinitionSnapshot};
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
     ParsedCatalogQueries,
 };
-use p4kx_export::{CatalogOptions, CraftingWarning, build_catalog_from};
-use p4kx_extraction::{Archive, DataForgeEntry, SourceInventory};
+use p4kx_export::{CatalogOptions, CatalogPublicationMode, CraftingWarning};
+use p4kx_extraction::{Archive, DataForgeEntry};
 use p4kx_testkit::{
     ArchiveBuilder, DataForgeBuilder, TestEntry, TestInstance, TestRecord, TestStruct, TestType,
     TestValue,
 };
-use serde_json::Value;
-
-use super::{Route, TestResult};
 
 #[path = "sdk_harvest_projection_origins.rs"]
 mod origins;
@@ -42,23 +40,17 @@ const DEPENDENCY: u32 = 4;
 pub(super) fn read() -> TestResult<Route> {
     let (_folder, archive) = open(false)?;
     let entry = DataForgeEntry::read(&archive)?;
-    let producer = build_catalog_from(
-        &archive,
-        &entry,
-        CatalogOptions::new(UNIX_EPOCH).with_full_provenance(),
-    )?;
-    let catalog: Value = serde_json::from_slice(producer.json())?;
+    let catalog = origins::Producer::read(&archive, &entry, CatalogOptions::new(UNIX_EPOCH))?;
     let session = CatalogQuerySession::from_entry(
         &archive,
         &entry,
         CatalogLanguageSelection::Selected(&[]),
         None,
-    )?
-    .with_provenance_mode(full_proof::MODE);
+    )?;
     let parsed = session.parsed(None)?;
     let route =
         parsed.with_loot_definitions(FAMILY, CatalogRecordSelection::All, None, |snapshot| {
-            assert_producer_parity(&snapshot, &catalog, producer.summary().source_inventory())
+            assert_producer_parity(&snapshot, &catalog)
         })??;
     assert_physical_selection(&parsed)?;
     assert_failed_dependency()?;
@@ -68,15 +60,15 @@ pub(super) fn read() -> TestResult<Route> {
 
 fn assert_producer_parity(
     snapshot: &LootDefinitionSnapshot<'_>,
-    catalog: &Value,
-    sources: &SourceInventory,
+    catalog: &origins::Producer,
 ) -> TestResult<Route> {
+    assert_marker_inventory(&snapshot.source_inventory);
     let rows = &snapshot.sub_harvestable_multi_configs;
     let projected = serde_json::to_value(rows)?;
     assert_eq!(
-        Some(&projected),
-        catalog.pointer(DATASET),
-        "the scoped query returns the complete normal Catalog projection"
+        &projected,
+        catalog.markers(),
+        "the scoped query returns the complete normal Catalog marker projection"
     );
     let [earlier, later] = rows.as_slice() else {
         return Err("only two admitted slot presets".into());
@@ -96,9 +88,11 @@ fn assert_producer_parity(
         "all dependencies of the admitted owners are readable"
     );
     assert_preset(snapshot, Some("Selected"))?;
-    origins::assert_local_origins(snapshot)?;
-    origins::assert_dependency_origins(snapshot)?;
-    origins::assert_normal_source_closure(snapshot, sources)?;
+    origins::assert_local_origins(earlier, catalog)?;
+    origins::assert_dependency_origins(earlier, later, catalog)?;
+    for (index, row) in rows.iter().enumerate() {
+        catalog.assert_row_sources(index, row)?;
+    }
     Route::queried_rows(DATASET, rows, None)
 }
 
@@ -124,6 +118,7 @@ fn assert_record(
     index: u32,
     expected: Option<&str>,
 ) -> TestResult {
+    assert_marker_inventory(&snapshot.source_inventory);
     let [source] = snapshot.rows.as_slice() else {
         return Err("one selected physical multi-config definition".into());
     };
@@ -171,13 +166,15 @@ fn assert_failed_dependency() -> TestResult {
             "the selected dependency has a physically unreadable body"
         );
     }
+    let mut options = CatalogOptions::new(UNIX_EPOCH);
+    options.publication_mode = CatalogPublicationMode::DiagnosticPartial;
+    let catalog = origins::Producer::read(&archive, &entry, options)?;
     let session = CatalogQuerySession::from_entry(
         &archive,
         &entry,
         CatalogLanguageSelection::Selected(&[]),
         None,
-    )?
-    .with_provenance_mode(full_proof::MODE);
+    )?;
     let parsed = session.parsed(None)?;
     for index in [LATER, EARLIER] {
         parsed.with_loot_definitions(
@@ -185,7 +182,8 @@ fn assert_failed_dependency() -> TestResult {
             CatalogRecordSelection::RecordIndex(index),
             None,
             |snapshot| {
-                origins::assert_preset_failure(&snapshot, index == LATER)?;
+                assert_marker_inventory(&snapshot.source_inventory);
+                origins::assert_preset_failure(&snapshot, &catalog, index == LATER)?;
                 assert_unreadable_preset(snapshot)
             },
         )??;
@@ -195,6 +193,7 @@ fn assert_failed_dependency() -> TestResult {
         CatalogRecordSelection::RecordIndex(OFF_PATH),
         None,
         |snapshot| {
+            assert_marker_inventory(&snapshot.source_inventory);
             assert_eq!(
                 snapshot.rows.len(),
                 1,
