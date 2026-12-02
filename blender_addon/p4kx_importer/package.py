@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from . import collision_helpers as collisions
-from . import material_source, palette_provenance
+from . import material_source, palette_provenance, scene_provenance
 from . import ddna_pair
 from .body_zones import VERSION as BODY_ZONES_VERSION
 from .glb_preflight import check_glb as check_glb
@@ -152,6 +152,7 @@ def parse_manifest(data: object, root: Path) -> Package:
         manifest.get("nodes"), {mesh_id: mesh.rig is not None for mesh_id, mesh in meshes.items()}, warnings
     )
     palette_provenance.validate(manifest.get("palette_provenance"), manifest)
+    scene_provenance.validate(manifest)
     return Package(
         root=root,
         version=version,

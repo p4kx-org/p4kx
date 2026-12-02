@@ -869,6 +869,8 @@ fitted paint provenance.
 **1.25** adds `scene_provenance`. Its `fieldOrigins` keys are JSON Pointers rooted at
 `scene.json`. Resolve each field's `sourceUsesRefs` against the shared `sourceInventory`.
 The `summary` counts addressed fields and their encryption and completeness states.
+Before import, the add-on checks that every address resolves in the manifest, verifies each
+field's marker against its contributing uses and reconciles the summary counts.
 Those counts describe the addressed fields. An address can identify a finite renderer
 transform of a directly owned baked vehicle Interior light. A vector replaced during
 numeric sanitization can lack a source binding. The ordinary transform remains in `nodes`.
