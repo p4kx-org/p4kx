@@ -28,31 +28,14 @@ pub type ParticleLibrarySnapshot = LooseDefinitionSnapshot<ParticleLibrary>;
 /// Reads selected particle libraries and their typed original XML fields.
 ///
 /// Entry indices are local to the opened Archive. Read and parse failures are
-/// counted in the snapshot. The query opens no DataForge or referenced media.
+/// counted in the snapshot. Each sourced value carries its encryption marker.
+/// The query opens no DataForge or referenced media.
 ///
 /// # Errors
 /// Returns an Archive-change, source-accounting or cancellation error.
 pub fn read_particle_libraries(
     archive: &Archive,
     selection: ParticleLibrarySelection,
-    cancel: Option<&CancelToken>,
-) -> Result<ParticleLibrarySnapshot, CatalogError> {
-    read_particle_libraries_with_provenance_mode(
-        archive,
-        selection,
-        ProvenanceMode::MarkersOnly,
-        cancel,
-    )
-}
-
-/// Reads particle libraries with the selected source detail.
-///
-/// # Errors
-/// Returns the errors of `read_particle_libraries`.
-pub fn read_particle_libraries_with_provenance_mode(
-    archive: &Archive,
-    selection: ParticleLibrarySelection,
-    provenance_mode: ProvenanceMode,
     cancel: Option<&CancelToken>,
 ) -> Result<ParticleLibrarySnapshot, CatalogError> {
     let selection = match selection {
@@ -64,7 +47,7 @@ pub fn read_particle_libraries_with_provenance_mode(
         selection,
         cancel,
         Kind::ParticleLibraries,
-        provenance_mode,
+        ProvenanceMode::MarkersOnly,
         |capture, ledger, options| {
             particle_library::read_selected(
                 archive,

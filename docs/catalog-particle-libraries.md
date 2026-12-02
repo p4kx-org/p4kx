@@ -36,7 +36,8 @@ The Rust SDK exposes these rows through
 `ParticleLibrarySelection::EntryIndex` for the original root directory index or
 `ParticleLibrarySelection::All` for the family. Neither selection opens DataForge
 or referenced media. The result includes the directory proof, read outcomes and
-the source inventory used by the returned cells. Check `is_selection_complete()`
+the immediate encryption marker on each sourced cell. A Full catalog export supplies
+the original source inventory and per-field use references. Check `is_selection_complete()`
 before interpreting empty data as absence or replacing an existing cache.
 
 These declarations describe particle-library authoring data. Runtime assignment,

@@ -3,25 +3,23 @@
 
 use std::time::UNIX_EPOCH;
 
-use p4kx_extraction::{Archive, CancelToken, InputScope};
+use p4kx_extraction::{Archive, CancelToken};
 use serde_json::Value;
 
-use super::{BROKEN, NEW, OLD, TestResult, assert_rain_slots, synthetic_archive};
-use crate::catalog_queries::ProvenanceMode;
+use super::{BROKEN, NEW, OLD, TestResult, synthetic_archive};
 use crate::catalog_queries::particle_libraries::{
-    ParticleLibrarySelection, read_particle_libraries, read_particle_libraries_with_provenance_mode,
+    ParticleLibrarySelection, read_particle_libraries,
 };
 use crate::catalog_table::DatasetAvailability;
 use crate::{CatalogError, CatalogOptions, CatalogPublicationMode, build_catalog};
 
 #[test]
-fn selected_particle_entry_matches_catalog_cells_and_source_roles() -> TestResult {
+fn selected_particle_markers_match_the_full_catalog_values() -> TestResult {
     let (_folder, archive) = synthetic_archive(true)?;
     let new_index = entry_index(&archive, NEW)?;
-    let selected = read_particle_libraries_with_provenance_mode(
+    let selected = read_particle_libraries(
         &archive,
         ParticleLibrarySelection::EntryIndex(new_index),
-        ProvenanceMode::Full,
         None,
     )?;
     let [row] = selected.rows.as_slice() else {
@@ -31,15 +29,16 @@ fn selected_particle_entry_matches_catalog_cells_and_source_roles() -> TestResul
     assert!(selected.is_selection_complete());
     assert_eq!(selected.entries.selected, 1, "siblings are not read");
     assert_eq!(selected.entries.projected, 1, "the selected Entry projects");
-    assert!(
-        selected
-            .source_inventory
-            .iter_uses()
-            .filter(|used| used.scope() == InputScope::Payload)
-            .all(|used| used.source() == row.identity().input_ref()),
-        "payload uses are bound to the selected physical Entry"
+    assert_eq!(
+        selected.source_inventory.iter_sources().len(),
+        0,
+        "the SDK retains no physical source registry"
     );
-    assert_rain_slots(row, &selected.source_inventory)?;
+    assert_eq!(
+        selected.source_inventory.iter_uses().len(),
+        0,
+        "the SDK retains no source uses"
+    );
 
     let mut options = CatalogOptions::new(UNIX_EPOCH);
     options.publication_mode = CatalogPublicationMode::DiagnosticPartial;
@@ -53,14 +52,32 @@ fn selected_particle_entry_matches_catalog_cells_and_source_roles() -> TestResul
                 .find(|row| row["identity"]["entryIndex"] == new_index)
         })
         .ok_or("selected physical row in the canonical Catalog")?;
-    let mut expected = projected.clone();
-    resolve_uses(&mut expected, &catalog["provenance"]["uses"])?;
-    let source_inventory = serde_json::to_value(&selected.source_inventory)?;
-    let mut actual = serde_json::to_value(row)?;
-    resolve_uses(&mut actual, &source_inventory["uses"])?;
+    let root_name = projected
+        .pointer("/nodes/0/name")
+        .ok_or("first original XML element name")?;
+    let references = root_name["sourceUsesRefs"]
+        .as_array()
+        .ok_or("Full name evidence")?;
+    let uses = catalog["provenance"]["uses"]
+        .as_array()
+        .ok_or("Full inventory")?;
     assert_eq!(
-        actual, expected,
-        "typed SDK and Catalog cells retain the same values and per-use evidence"
+        root_name["containsEncryptedSource"], true,
+        "the selected XML is encrypted"
+    );
+    assert!(
+        !references.is_empty()
+            && references
+                .iter()
+                .all(|id| uses.iter().any(|source_use| &source_use["id"] == id)),
+        "the Full catalog retains the original uses for the element name"
+    );
+    let mut expected = projected.clone();
+    keep_encryption_markers(&mut expected);
+    assert_eq!(
+        serde_json::to_value(row)?,
+        expected,
+        "all selected values and immediate markers agree with the Full catalog"
     );
     Ok(())
 }
@@ -127,43 +144,22 @@ fn entry_index(archive: &Archive, path: &str) -> TestResult<u32> {
     Ok(u32::try_from(index)?)
 }
 
-fn resolve_uses(row: &mut Value, uses: &Value) -> TestResult {
-    match row {
+fn keep_encryption_markers(value: &mut Value) {
+    match value {
         Value::Object(fields) => {
-            for (key, field) in fields {
-                if key == "sourceUsesRefs" {
-                    *field = Value::Array(
-                        field
-                            .as_array()
-                            .ok_or("source-use references")?
-                            .iter()
-                            .map(|id| use_facts(uses, id))
-                            .collect::<TestResult<_>>()?,
-                    );
-                } else {
-                    resolve_uses(field, uses)?;
-                }
+            if fields.contains_key("containsEncryptedSource") {
+                fields.remove("sourceUsesRefs");
+                fields.remove("sourceSetComplete");
+            }
+            for child in fields.values_mut() {
+                keep_encryption_markers(child);
             }
         }
-        Value::Array(rows) => {
-            for row in rows {
-                resolve_uses(row, uses)?;
+        Value::Array(values) => {
+            for child in values {
+                keep_encryption_markers(child);
             }
         }
         _ => {}
     }
-    Ok(())
-}
-
-fn use_facts(uses: &Value, id: &Value) -> TestResult<Value> {
-    let mut fields = uses
-        .as_array()
-        .ok_or("source-use inventory")?
-        .iter()
-        .find(|source_use| source_use["id"] == *id)
-        .and_then(Value::as_object)
-        .ok_or("source use in its own inventory")?
-        .clone();
-    fields.remove("id");
-    Ok(Value::Object(fields))
 }
