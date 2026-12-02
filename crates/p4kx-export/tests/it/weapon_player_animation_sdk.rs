@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use p4kx_export::catalog_queries::equipment::{
     WeaponAnimationPlayback, WeaponAnimationTagEvidence, WeaponPlayerAnimationCandidate,
     visit_weapon_animation_candidates_from, with_weapon_animation_candidates_from,
@@ -10,7 +9,6 @@ use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
 };
 use p4kx_extraction::SourceValueState;
-use serde_json::json;
 
 use super::fixture::{OTHER_ITEM, WEAPON, database, database_with_player_assets, documents};
 use super::{Fixture, Input, TestResult, origin};
@@ -18,15 +16,15 @@ use super::{Fixture, Input, TestResult, origin};
 const ROWS: &str = "/projections/weaponPlayerAnimationCandidates/rows";
 
 #[test]
-fn weapon_animation_sdk_matches_scoped_canonical_candidates_and_origins() -> TestResult {
+fn weapon_animation_sdk_matches_scoped_canonical_candidates_and_markers() -> TestResult {
     let data = database();
     for input in [Input::Plain, Input::Encrypted] {
         let fixture = Fixture::open(&data, input, documents())?;
-        let (_, catalog) = fixture.diagnostic()?;
-        full_proof::from_entry(
+        let catalog = fixture.diagnostic_markers()?;
+        CatalogQuerySession::from_entry(
             &fixture.archive,
             &fixture.entry,
-            full_proof::NO_LANGUAGES,
+            CatalogLanguageSelection::Selected(&[]),
             None,
         )?
         .with_weapon_animation_candidates(WEAPON, None, |result| -> TestResult {
@@ -61,16 +59,20 @@ fn weapon_animation_sdk_matches_scoped_canonical_candidates_and_origins() -> Tes
             for row in &result.rows {
                 check_candidate(row, input);
             }
-            let scoped = json!({
-                "projections":{"weaponPlayerAnimationCandidates":{"rows":result.rows}},
-                "provenance": result.source_inventory,
-            });
             assert_eq!(
-                origin::rows(&scoped, ROWS)?,
-                origin::rows(&catalog, ROWS)?,
-                "same rows, order and exact contributors as the producer"
+                &serde_json::to_value(&result.rows)?,
+                origin::at(&catalog, ROWS)?,
+                "same rows, order and markers as the producer"
             );
-            origin::closure(&scoped)
+            assert_eq!(
+                (
+                    result.source_inventory.source_count(),
+                    result.source_inventory.use_count()
+                ),
+                (0, 0),
+                "candidate queries retain no detailed evidence inventory"
+            );
+            Ok(())
         })??;
     }
     Ok(())
@@ -173,17 +175,7 @@ fn weapon_animation_sdk_reports_wrong_kind_player_assets() -> TestResult {
 fn weapon_animation_visitor_preserves_catalog_marker_rows_and_reports_callback_failure()
 -> TestResult {
     let fixture = Fixture::open(&database(), Input::Encrypted, documents())?;
-    let options = p4kx_export::CatalogOptions {
-        publication_mode: p4kx_export::CatalogPublicationMode::DiagnosticPartial,
-        ..crate::health_origin_fixture::options()
-    };
-    let built = p4kx_export::build_catalog_from(
-        &fixture.archive,
-        &fixture.entry,
-        options.with_provenance_mode(p4kx_export::catalog_queries::ProvenanceMode::MarkersOnly),
-    )?;
-    let catalog: serde_json::Value = serde_json::from_slice(built.json())?;
-    let document = catalog.get("catalog").ok_or("canonical marker envelope")?;
+    let catalog = fixture.diagnostic_markers()?;
     let mut rows = Vec::new();
     let summary = visit_weapon_animation_candidates_from(
         &fixture.archive,
@@ -205,7 +197,7 @@ fn weapon_animation_visitor_preserves_catalog_marker_rows_and_reports_callback_f
     );
     assert_eq!(
         rows,
-        origin::rows(document, ROWS)?,
+        origin::rows(&catalog, ROWS)?,
         "streamed public output must match canonical marker values in source order"
     );
     let mut callbacks = 0;

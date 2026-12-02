@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use p4kx_export::CatalogError;
 use p4kx_export::catalog_queries::equipment::weapon_animation_sources::{
     MannequinBranchVisit, MannequinFragmentStatus, WeaponAnimationSourcesSnapshot,
@@ -19,30 +18,33 @@ use super::{Fixture, Input, TestResult, origin};
 const GRAPH: &str = "/definitions/weaponAnimationSources";
 
 #[test]
-fn reached_weapon_animation_graph_matches_canonical_sources_and_origins() -> TestResult {
+fn reached_weapon_animation_graph_matches_canonical_values_and_markers() -> TestResult {
     let data = database();
     for input in [Input::Plain, Input::Encrypted] {
         let fixture = Fixture::open(&data, input, documents())?;
-        let (_, catalog) = fixture.diagnostic()?;
-        full_proof::from_entry(
+        let catalog = fixture.diagnostic_markers()?;
+        CatalogQuerySession::from_entry(
             &fixture.archive,
             &fixture.entry,
-            full_proof::NO_LANGUAGES,
+            CatalogLanguageSelection::Selected(&[]),
             None,
         )?
         .with_player_weapon_animation_sources(None, |snapshot| -> TestResult {
             assert_authored_graph(&snapshot, input)?;
-            let query = json!({
-                "definitions": {"weaponAnimationSources": snapshot.sources},
-                "provenance": snapshot.source_inventory,
-            });
-            let actual = origin::with_origins(origin::at(&query, GRAPH)?.clone(), &query)?;
-            let expected = origin::with_origins(origin::at(&catalog, GRAPH)?.clone(), &catalog)?;
             assert_eq!(
-                actual, expected,
-                "all eight paths retain original ordering, values and physical use facts"
+                &serde_json::to_value(&snapshot.sources)?,
+                origin::at(&catalog, GRAPH)?,
+                "all eight paths retain original ordering, values and markers"
             );
-            origin::closure(&query)
+            assert_eq!(
+                (
+                    snapshot.source_inventory.source_count(),
+                    snapshot.source_inventory.use_count()
+                ),
+                (0, 0),
+                "graph queries retain no detailed evidence inventory"
+            );
+            Ok(())
         })??;
     }
     Ok(())

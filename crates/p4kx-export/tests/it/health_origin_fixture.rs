@@ -5,7 +5,7 @@ use std::error::Error;
 use std::time::UNIX_EPOCH;
 
 use p4kx_export::{BuiltCatalog, CatalogOptions, CatalogPublicationMode, build_catalog_from};
-use p4kx_extraction::{Archive, DataForgeEntry};
+use p4kx_extraction::{Archive, DataForgeEntry, ProvenanceMode};
 use p4kx_testkit::{
     ArchiveBuilder, DataForgeBuilder, TestEntry, TestRecord, TestStruct, TestType, TestValue,
 };
@@ -68,11 +68,27 @@ impl Fixture {
     }
 
     pub(crate) fn diagnostic(&self) -> TestResult<(BuiltCatalog, Value)> {
+        self.diagnostic_profile(ProvenanceMode::Full)
+    }
+
+    pub(crate) fn diagnostic_markers(&self) -> TestResult<Value> {
+        let (_, mut envelope) = self.diagnostic_profile(ProvenanceMode::MarkersOnly)?;
+        Ok(envelope
+            .get_mut("catalog")
+            .ok_or("canonical marker envelope")?
+            .take())
+    }
+
+    fn diagnostic_profile(&self, mode: ProvenanceMode) -> TestResult<(BuiltCatalog, Value)> {
         let options = CatalogOptions {
             publication_mode: CatalogPublicationMode::DiagnosticPartial,
             ..options()
         };
-        let built = build_catalog_from(&self.archive, &self.entry, options.with_full_provenance())?;
+        let built = build_catalog_from(
+            &self.archive,
+            &self.entry,
+            options.with_provenance_mode(mode),
+        )?;
         let catalog = serde_json::from_slice(built.json())?;
         Ok((built, catalog))
     }
