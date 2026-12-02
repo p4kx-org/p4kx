@@ -267,7 +267,7 @@ selectors. Both queries work without DataForge and leave texture payloads unopen
 Use `soils::read_soils` or `soils::read_soil_texture_sets` for `definitions.soils`
 and `definitions.soilTextureSets`. Both accept a `LooseDefinitionSelection` by
 all admitted Entries, physical Entry index, Archive path, or authored GUID.
-They retain physical Entry order and preserve original number tokens and field evidence.
+They retain physical Entry order, original number tokens and encryption markers.
 
 A direct Entry or path selection opens only its selected owner definitions.
 Owner duplicate diagnostics apply to returned rows. A direct selection gives no
@@ -277,8 +277,8 @@ physical owners and reports unreadable candidates separately.
 A nonzero texture-set GUID in a selected soil consults the original GUID fields of the
 four canonical terrain target families. Matching Entries retain their physical identities
 and families. An unreadable possible target can leave the link unavailable while a
-readable owner is complete. The per-value origin reports which original sources were
-actually recorded. Scope completeness describes the owner selection.
+readable owner is complete. Scope completeness describes the owner selection.
+The Full Catalog keeps the original field contributors for both datasets.
 
 Texture sets resolve texture paths from Archive directory metadata. Neither query
 opens DataForge, localization or texture payloads.
@@ -298,11 +298,12 @@ matching rows. Only a selected DataForge palette path requires a DataForge paylo
 `read_planet_resources_from` or the session and parsed-view methods to reuse an already
 decoded Entry. Directory-only palette resolution leaves the target payload unread.
 
-`PlanetResourceSnapshot` includes Build identity, physical Entry availability, original source
-uses and unsuccessful read, projection or GUID-candidate counts. A healthy directory and a
+`PlanetResourceSnapshot` includes Build identity, physical Entry availability, encryption
+markers and unsuccessful read, projection or GUID-candidate counts. A healthy directory and a
 complete selected scan allow the query to prove absence. Palette lookup can still report
 unresolved or ambiguous references on readable rows. Identity and links describe the loose
-definition, with no planet or biome assignment.
+definition, with no planet or biome assignment. The Full Catalog keeps the original
+contributors to the resource and palette-link fields.
 
 For the installed witnesses, set `P4KX_DATA_P4K`, the exact Build change number in
 `P4KX_PLANET_RESOURCE_BUILD` and one original resource Entry path in
@@ -4535,10 +4536,12 @@ Reputation and factions used signed verifier source
 
 ### World definitions
 
-The retained comparisons use one Windows AMD64 worker and the complete Normal
-Catalog for the same installed Build. They compare Starmap objects, types,
+The retained comparison uses one Windows AMD64 worker and the complete Normal
+Catalog for the same installed Build. It compares Starmap objects, types,
 presets and amenities, soil definitions, soil texture sets, planet resources
-and procedural planet audio in that order. An absent dataset remains distinct
+and procedural planet audio in that order. The current comparison uses marker rows for
+soils, soil texture sets and planet resources. It still checks exact source evidence for
+the other tables in the same Catalog pass. An absent dataset remains distinct
 from an available empty dataset. LIVE had no Starmap presets, soils, soil
 texture sets or planet resources. Both archives had 30 Starmap object leftovers.
 
@@ -4547,7 +4550,8 @@ texture sets or planet resources. Both archives had 30 Starmap object leftovers.
 | LIVE `13220821` | 2,094, 21, 0, 25, 0, 0, 0, 2 | 492,373 | 12 | 1,864,872 | 1,360,826,368 | 1,266,413,568 |
 | PTU `13260598` | 2,094, 22, 3, 31, 9, 2, 24, 2 | 496,579 | 48 | 2,004,311 | 1,373,339,648 | 1,267,765,248 |
 
-The retained verifier source was `be4c401b02dbcb91e54396397b439108cb4c3404`.
+The measurements above used Full rows for all tables at verifier revision
+`be4c401b02dbcb91e54396397b439108cb4c3404`.
 The producer revisions were `23addc5e164f65a28a6f258302b30453b331edce` on
 LIVE and `93d92ca20bef8a8c3731339214a3301124ade7ba` on PTU. The retained
 frame digests and installed Archive stamps matched in both runs.

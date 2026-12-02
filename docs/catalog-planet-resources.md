@@ -15,8 +15,9 @@ selection; `exportHealth` describes read and projection outcomes separately.
 | `bMinable` | `minable` | Original JSON Boolean. |
 | `tintPalettePath` | `tintPalettePath`, `tintPalette` | The authored path and its resolution state. |
 
-Every source-backed field exposes its actual contributor references and immediate
-encryption marker. Missing keys, explicit null, empty strings and invalid
+Source-backed fields carry immediate encryption markers. The Full Catalog also
+records their contributor references. Selective SDK reads return the markers,
+values, field states and coverage. Missing keys, explicit null, empty strings and invalid
 values preserve their source distinction. Duplicate JSON members contribute to
 an invalid scalar state rather than selecting a winner. Duplicate nonzero GUIDs
 within the selected physical definitions retain every row with a field issue.

@@ -13,9 +13,10 @@ use super::TestResult;
 use crate::catalog_queries::DatasetAvailability;
 use crate::catalog_queries::planet_resources::{
     ExportEntryCounts, PlanetResource, PlanetResourceSelection, PlanetResourceSnapshot,
-    read_planet_resources_with_provenance_mode,
+    read_planet_resources, read_planet_resources_for_evidence,
 };
 use crate::catalog_read::original::{EntryRead, EntryReceipt, with_entry_capture};
+use crate::marker_projection;
 use crate::{CatalogError, ExportAccountingError, starmap_index};
 
 struct InstalledResource {
@@ -70,12 +71,8 @@ fn installed_planet_resource_sdk_matches_one_physical_definition() -> TestResult
         return Err("one exact original resource Entry must qualify".into());
     };
     let original = original_json(archive, entry)?;
-    let snapshot = read_planet_resources_with_provenance_mode(
-        archive,
-        PlanetResourceSelection::ArchivePath(&installed.path),
-        ProvenanceMode::Full,
-        None,
-    )?;
+    let selection = PlanetResourceSelection::ArchivePath(&installed.path);
+    let snapshot = read_planet_resources_for_evidence(archive, selection)?;
     let [row] = snapshot.rows.as_slice() else {
         return Err("the selected resource Entry must project exactly once".into());
     };
@@ -84,6 +81,7 @@ fn installed_planet_resource_sdk_matches_one_physical_definition() -> TestResult
         snapshot.is_selection_complete(),
         "the verified original Entry has a complete selected projection"
     );
+    check_marker_snapshot(&snapshot, &read_planet_resources(archive, selection, None)?)?;
     installed.report(1);
     Ok(())
 }
@@ -97,12 +95,8 @@ fn installed_planet_resource_sdk_proves_exact_path_absent() -> TestResult {
         installed.matching_directory_entries().next().is_none(),
         "no original Entry has the selected path"
     );
-    let snapshot = read_planet_resources_with_provenance_mode(
-        archive,
-        PlanetResourceSelection::ArchivePath(&installed.path),
-        ProvenanceMode::Full,
-        None,
-    )?;
+    let selection = PlanetResourceSelection::ArchivePath(&installed.path);
+    let snapshot = read_planet_resources_for_evidence(archive, selection)?;
     assert_eq!(
         snapshot.build.as_ref(),
         archive.build(),
@@ -123,7 +117,51 @@ fn installed_planet_resource_sdk_proves_exact_path_absent() -> TestResult {
         "an absent path selects, reads and projects no Entry"
     );
     check_absence_provenance(&snapshot, archive)?;
+    check_marker_snapshot(&snapshot, &read_planet_resources(archive, selection, None)?)?;
     installed.report(0);
+    Ok(())
+}
+
+fn check_marker_snapshot(
+    proved: &PlanetResourceSnapshot,
+    sdk: &PlanetResourceSnapshot,
+) -> TestResult {
+    let inventory = &sdk.source_inventory;
+    assert_eq!(
+        inventory.provenance_mode(),
+        ProvenanceMode::MarkersOnly,
+        "the public route uses the marker profile"
+    );
+    assert_eq!(
+        (inventory.source_count(), inventory.use_count()),
+        (0, 0),
+        "the marker snapshot has an empty detailed registry"
+    );
+    assert_eq!(
+        sdk.build, proved.build,
+        "the snapshots select the same Build"
+    );
+    assert_eq!(
+        std::mem::discriminant(&sdk.availability),
+        std::mem::discriminant(&proved.availability),
+        "dataset availability is profile independent"
+    );
+    assert_eq!(
+        sdk.entries, proved.entries,
+        "selected Entry accounting is profile independent"
+    );
+    assert_eq!(
+        sdk.is_selection_complete(),
+        proved.is_selection_complete(),
+        "selection coverage is profile independent"
+    );
+    let mut expected = serde_json::to_value(&proved.rows)?;
+    marker_projection::project_full_value(&mut expected)?;
+    assert_eq!(
+        serde_json::to_value(&sdk.rows)?,
+        expected,
+        "the SDK preserves all selected Full values and markers"
+    );
     Ok(())
 }
 

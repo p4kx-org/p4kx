@@ -22,10 +22,10 @@ pub use soil::{
 };
 pub use soil_texture_set::SoilTextureSet;
 
-/// Selected original soils and the evidence for their physical owner Entries.
+/// Selected original soils with their encryption markers and coverage.
 pub type SoilSnapshot = LooseDefinitionSnapshot<Soil>;
 
-/// Selected original soil texture sets and their physical Entry evidence.
+/// Selected original soil texture sets with their encryption markers and coverage.
 pub type SoilTextureSetSnapshot = LooseDefinitionSnapshot<SoilTextureSet>;
 
 /// Reads selected soils and their authored texture-set links.
@@ -40,25 +40,12 @@ pub fn read_soils(
     selection: LooseDefinitionSelection<'_>,
     cancel: Option<&CancelToken>,
 ) -> Result<SoilSnapshot, CatalogError> {
-    read_soils_with_provenance_mode(archive, selection, ProvenanceMode::MarkersOnly, cancel)
-}
-
-/// Reads soil definitions with the selected source detail.
-///
-/// # Errors
-/// Returns the errors of `read_soils`.
-pub fn read_soils_with_provenance_mode(
-    archive: &Archive,
-    selection: LooseDefinitionSelection<'_>,
-    provenance_mode: ProvenanceMode,
-    cancel: Option<&CancelToken>,
-) -> Result<SoilSnapshot, CatalogError> {
     loose_definitions::read_with_provenance_mode(
         archive,
         selection,
         cancel,
         Kind::Soils,
-        provenance_mode,
+        ProvenanceMode::MarkersOnly,
         |capture, ledger, options| {
             let mut table = soil::read_selected(archive, capture, ledger, options, selection)?;
             let wanted = planet_tech_definitions::requested_terrain_guids(
@@ -93,30 +80,12 @@ pub fn read_soil_texture_sets(
     selection: LooseDefinitionSelection<'_>,
     cancel: Option<&CancelToken>,
 ) -> Result<SoilTextureSetSnapshot, CatalogError> {
-    read_soil_texture_sets_with_provenance_mode(
-        archive,
-        selection,
-        ProvenanceMode::MarkersOnly,
-        cancel,
-    )
-}
-
-/// Reads soil texture sets with the selected source detail.
-///
-/// # Errors
-/// Returns the errors of `read_soil_texture_sets`.
-pub fn read_soil_texture_sets_with_provenance_mode(
-    archive: &Archive,
-    selection: LooseDefinitionSelection<'_>,
-    provenance_mode: ProvenanceMode,
-    cancel: Option<&CancelToken>,
-) -> Result<SoilTextureSetSnapshot, CatalogError> {
     loose_definitions::read_with_provenance_mode(
         archive,
         selection,
         cancel,
         Kind::SoilTextureSets,
-        provenance_mode,
+        ProvenanceMode::MarkersOnly,
         |capture, ledger, options| {
             let mut paths = loose_archive_path::Resolver::new(archive, capture, cancel);
             soil_texture_set::read_selected(

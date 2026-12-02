@@ -7,11 +7,15 @@ use serde::de::{DeserializeSeed, Deserializer, Error as _, SeqAccess, Visitor};
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 
-use super::super::TestResult;
 use super::super::compare_rows::ship_row;
 use super::super::digest_parity::{PhysicalSlot, fingerprint};
 use super::super::selected_origins::SelectOrigin;
+use super::super::{TestResult, project_full_value};
 use super::digest_runs::{DigestRun, Fingerprint};
+
+#[path = "real_archive_catalog_definition_owner.rs"]
+mod definition_owner;
+pub(crate) use definition_owner::DefinitionOwner;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 enum RowOrder {
@@ -58,6 +62,7 @@ impl EncounterRow {
 #[derive(Default)]
 pub(super) struct OrderedRows {
     order: RowOrder,
+    project_markers: bool,
     previous: Option<PhysicalSlot>,
     count: usize,
     identities: Sha256,
@@ -74,6 +79,14 @@ impl OrderedRows {
 
     pub(super) fn with_definition(owner: DefinitionOwner) -> Self {
         Self::with_order(RowOrder::Definition(owner))
+    }
+
+    pub(super) fn use_marker_projection(&mut self) -> TestResult {
+        if self.count != 0 {
+            return Err("row comparison already contains exact observations".into());
+        }
+        self.project_markers = true;
+        Ok(())
     }
 
     pub(super) fn in_wire_order() -> Self {
@@ -123,6 +136,7 @@ impl OrderedRows {
     pub(super) fn finish(self) -> RowDigest {
         RowDigest {
             order: self.order,
+            project_markers: self.project_markers,
             count: self.count,
             identities: self.identities.finalize().into(),
             digest: self.digest.finalize().into(),
@@ -133,9 +147,16 @@ impl OrderedRows {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in super::super) struct RowDigest {
     order: RowOrder,
+    project_markers: bool,
     pub(super) count: usize,
     identities: Fingerprint,
     digest: Fingerprint,
+}
+
+impl RowDigest {
+    pub(super) const fn has_full_rows(&self) -> bool {
+        self.count != 0 && !self.project_markers
+    }
 }
 
 impl<'de> DeserializeSeed<'de> for RowDigest {
@@ -156,9 +177,10 @@ impl<'de> Visitor<'de> for RowDigest {
     fn visit_seq<A: SeqAccess<'de>>(self, mut sequence: A) -> Result<Value, A::Error> {
         let mut ordered = OrderedRows {
             order: self.order,
+            project_markers: self.project_markers,
             ..OrderedRows::default()
         };
-        while let Some(row) = sequence.next_element::<Value>()? {
+        while let Some(mut row) = sequence.next_element::<Value>()? {
             if self.order == RowOrder::Encounter(EncounterRow::InteriorPlacement)
                 && ship_row::interior_placement_root::<A::Error>(&row)?.is_none()
             {
@@ -169,6 +191,9 @@ impl<'de> Visitor<'de> for RowDigest {
                     "extra retained row after {} expected rows",
                     self.count
                 )));
+            }
+            if self.project_markers {
+                project_full_value(&mut row).map_err(A::Error::custom)?;
             }
             match self.order {
                 RowOrder::PhysicalSlot => {
@@ -208,89 +233,6 @@ impl<'de> Visitor<'de> for RowDigest {
         }
         Ok(Value::from(self.count))
     }
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum DefinitionOwner {
-    Record,
-    Loadout,
-    NestedRecord,
-    Entry,
-    CommodityPresentation,
-    Paint,
-    BlueprintTier,
-    BlueprintPresentation,
-    BlueprintPoolWeights,
-    BlueprintReward,
-}
-
-impl DefinitionOwner {
-    pub(super) fn key(self, row: &Value) -> TestResult<Fingerprint> {
-        let digest = match self {
-            Self::CommodityPresentation | Self::Paint => {
-                let path = if self == Self::Paint {
-                    "/fieldOrigins/~1itemGuid/sourceUsesRefs"
-                } else {
-                    "/commodityGuid/sourceUsesRefs"
-                };
-                Sha256::digest(header_reference(row, path)?.as_bytes())
-            }
-            Self::BlueprintTier | Self::BlueprintReward => {
-                let ordinal = self.crafting_ordinal(row)?;
-                let mut digest = Sha256::new();
-                digest.update(self.physical_index(row)?.to_be_bytes());
-                digest.update(ordinal.to_be_bytes());
-                digest.finalize()
-            }
-            _ => Sha256::digest(self.physical_index(row)?.to_be_bytes()),
-        };
-        Ok(digest.into())
-    }
-
-    pub(crate) fn physical_index(self, row: &Value) -> TestResult<u32> {
-        let position = match self {
-            Self::Record | Self::BlueprintReward => present_value(row.get("recordIndex")),
-            Self::Loadout => present_value(row.get("sourceRecordIndex")),
-            Self::NestedRecord => present_value(row.pointer("/source/recordIndex")),
-            Self::BlueprintTier | Self::BlueprintPresentation => {
-                row.pointer("/blueprint/recordIndex")
-            }
-            Self::BlueprintPoolWeights => present_value(row.pointer("/pool/recordIndex")),
-            Self::CommodityPresentation | Self::Paint => None,
-            Self::Entry => row.pointer("/identity/entryIndex"),
-        };
-        position
-            .and_then(Value::as_u64)
-            .and_then(|index| u32::try_from(index).ok())
-            .ok_or_else(|| "missing or unreadable physical definition owner index".into())
-    }
-
-    fn crafting_ordinal(self, row: &Value) -> TestResult<u64> {
-        let ordinal = match self {
-            Self::BlueprintTier => present_value(row.get("tierIndex"))
-                .and_then(Value::as_u64)
-                .filter(|value| u32::try_from(*value).is_ok()),
-            Self::BlueprintReward => present_value(row.get("sourceOrdinal"))
-                .and_then(Value::as_str)
-                .and_then(|value| value.parse().ok()),
-            _ => None,
-        };
-        ordinal.ok_or_else(|| "missing or unreadable crafting occurrence ordinal".into())
-    }
-}
-
-fn header_reference<'row>(row: &'row Value, path: &str) -> TestResult<&'row str> {
-    let Some([reference]) = row
-        .pointer(path)
-        .and_then(Value::as_array)
-        .map(Vec::as_slice)
-    else {
-        return Err("the identity lacks one original header use".into());
-    };
-    reference
-        .as_str()
-        .filter(|id| !id.is_empty())
-        .ok_or_else(|| "invalid original header use reference".into())
 }
 
 fn present_value(cell: Option<&Value>) -> Option<&Value> {

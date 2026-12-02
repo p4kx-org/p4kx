@@ -11,10 +11,8 @@ use crate::catalog_queries::particle_libraries::{
     ParticleLibrarySelection, read_particle_libraries,
 };
 use crate::catalog_table::DatasetAvailability;
+use crate::marker_projection;
 use crate::{CatalogError, CatalogOptions, CatalogPublicationMode, build_catalog};
-
-#[path = "../tests/support/catalog_marker_projection.rs"]
-mod marker_projection;
 
 #[test]
 fn selected_particle_markers_match_the_full_catalog_values() -> TestResult {
