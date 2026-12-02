@@ -436,14 +436,42 @@ encryption marker, source inventory and reached alignment dependency against
 an independent cold Record-index query. It covers shared nested equipment in
 `MarkersOnly` and uses Full as a control. The public visitor produced the same rows, markers and dependencies in both profiles.
 
-Installed elapsed time, process peaks and integrated consumer parity remain
-unmeasured for this Port-coordinate change. The preceding 5.9% result measures
-Attachment reuse. The Port follow-up requires matched ordinary Release builds
-on one identified Build with the same worker, locale, provenance and callback
-settings. Compare ordered rows, markers, per-owner dependency coverage and
-terminal counts before reporting elapsed time and both lifetime private-commit
-and working-set peaks. The consumer refresh needs its own output and peak
-comparison.
+### Installed all-owner Loadout comparison
+
+On Windows AMD64, the signed Release revisions `5c17b5b43` and `7188e6605`
+read the same installed LIVE Build `13220821` with `visit_loadouts(All)` in
+`MarkersOnly`, no locales and one Rayon worker. Each trial used a fresh process
+and the normal OS file cache. The Archive modification time was
+`2026-12-02T14:50:13.0190168Z` throughout the pair.
+
+| Empty-callback order | Revision | Visit seconds | Process seconds | Peak private bytes | Peak working-set bytes |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1 | `5c17b5b43` | 82.707 | 83.977 | 1,090,412,544 | 1,016,750,080 |
+| 2 | `7188e6605` | 76.641 | 77.790 | 1,090,433,024 | 1,016,750,080 |
+| 3 | `7188e6605` | 74.716 | 75.897 | 1,090,420,736 | 1,016,758,272 |
+| 4 | `5c17b5b43` | 94.118 | 95.492 | 1,090,449,408 | 1,016,713,216 |
+
+Mean visit time fell from 88.412 s to 75.679 s (14.4%) across the two
+samples per revision. All six timing and digest processes stayed below
+2,000,000,000 bytes for both lifetime memory counters. The revisions span
+several SDK changes, including Attachment and Port reuse. Isolating the
+contribution of Port-coordinate reuse requires its own before/after pair.
+The integrated consumer refresh also needs a separate measurement.
+
+All trials reported 10,955 owners, 10,812 rows, 1,240 skipped leftovers and
+226 incomplete fields. The digest runs matched per-owner dependency order,
+states and terminal coverage. The complete row digests differed. An
+independent streamed comparison reproduced both digests and checked every
+JSON leaf in owner and array order. It found exactly one added field,
+`fieldOrigins["/dockedVehicle"].containsEncryptedSource`, on all 284,838
+ports in 10,811 rows. Its value was false on 139,772 ports, null on 125,331
+and true on 19,735. Every shared value and marker matched, including the
+41 ports with `dockedVehicle` set to true.
+
+The private timing pair receipt SHA-256 is
+`9a6fde00aaefe4a07fdac64de1cbdcc5dfadfe0656ad5a24bda53bb34c2b9997`.
+The private field comparison receipt SHA-256 is
+`997d37cc2580691e8d1188cd18bbc64fa987e6d2db9e0f81b4a6b124858257b7`.
 
 ### Cross-owner inspection opportunity
 
