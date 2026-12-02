@@ -13,9 +13,9 @@ use serde_json::{Value, json};
 use super::ElectricalBehavior;
 use crate::catalog_queries::weather::{LightningTargetMode, LightningTargetPayload};
 use crate::catalog_queries::{
-    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ProvenanceMode,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
 };
-use crate::{CatalogOptions, build_catalog};
+use crate::{BuiltCatalog, CatalogOptions, build_catalog};
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
@@ -36,8 +36,7 @@ fn electrical_behaviors_share_catalog_and_selected_sdk_projection() -> TestResul
         .write_to(&path)?;
     let archive = Archive::open_with(&path, OpenOptions::new().key(Some(test_key())))?;
     let session =
-        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?
-            .with_provenance_mode(ProvenanceMode::Full);
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
     let projected = session.with_electrical_behaviors(
         CatalogRecordSelection::RecordIndex(0),
         None,
@@ -49,6 +48,8 @@ fn electrical_behaviors_share_catalog_and_selected_sdk_projection() -> TestResul
                 snapshot.coverage().incomplete_fields.is_empty(),
                 "null slots and unfamiliar declared types are fully represented"
             );
+            assert_eq!(snapshot.source_inventory().source_count(), 0);
+            assert_eq!(snapshot.source_inventory().use_count(), 0);
             verify_owner(owner)?;
             Ok::<_, Box<dyn std::error::Error>>(serde_json::to_value(snapshot.rows())?)
         },
@@ -57,28 +58,43 @@ fn electrical_behaviors_share_catalog_and_selected_sdk_projection() -> TestResul
         &archive,
         CatalogOptions::new(UNIX_EPOCH).with_full_provenance(),
     )?;
-    let json: Value = serde_json::from_slice(catalog.json())?;
+    verify_catalog_row(&catalog, &projected)
+}
+
+fn verify_catalog_row(catalog: &BuiltCatalog, projected: &Value) -> TestResult {
+    let mut json: Value = serde_json::from_slice(catalog.json())?;
     let rows = json
-        .pointer("/configurations/electricalBehaviors/rows")
-        .and_then(Value::as_array)
+        .pointer_mut("/configurations/electricalBehaviors/rows")
+        .and_then(Value::as_array_mut)
         .ok_or("electrical behaviour table")?;
-    let [row] = rows.as_slice() else {
+    let [row] = rows.as_mut_slice() else {
         return Err("only owners are selected by the table".into());
     };
-    let sdk = projected
-        .as_array()
-        .and_then(|rows| rows.first())
-        .ok_or("selected SDK row")?;
+    let field = "/lightning/value/effects/value/0/value/targetModes/value/0/value/payload";
     assert_eq!(
-        row, sdk,
-        "SDK and catalog share the same typed row and origin claims"
-    );
-    assert_eq!(
-        row.pointer(
-            "/lightning/value/effects/value/0/value/targetModes/value/0/value/payload/value/kind"
-        ),
+        row.pointer(&format!("{field}/value/kind")),
         Some(&json!("internalPlanet")),
         "v3 carries the original type as a stable classification"
+    );
+    let uses = row
+        .pointer(&format!("{field}/sourceUsesRefs"))
+        .and_then(Value::as_array)
+        .ok_or("the Full Catalog lightning reference list")?;
+    assert!(
+        !uses.is_empty()
+            && uses.iter().all(|id| catalog
+                .summary()
+                .source_inventory()
+                .iter_uses()
+                .any(|used| id.as_str() == Some(used.id().as_str()))),
+        "the classified source has complete references in the Full Catalog inventory"
+    );
+    crate::marker_projection::project_full_value(row)?;
+    let selected = projected.as_array().ok_or("the selected SDK rows")?;
+    assert_eq!(
+        rows.as_slice(),
+        selected.as_slice(),
+        "SDK and Full Catalog agree on values, states and markers"
     );
     Ok(())
 }

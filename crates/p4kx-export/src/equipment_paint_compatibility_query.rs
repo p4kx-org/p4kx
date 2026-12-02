@@ -136,6 +136,23 @@ impl ParsedCatalogQueries<'_> {
             snapshot(archive, &input, selection, cancel)
         })
     }
+
+    #[cfg(test)]
+    pub(crate) fn paint_source_witness(
+        &self,
+        selection: PaintSelection,
+    ) -> Result<PaintCompatibilitySnapshot, CatalogError> {
+        use p4kx_extraction::ProvenanceMode;
+
+        use crate::catalog_query_session::CatalogQuerySource;
+
+        self.project(None, |archive, source, forge| {
+            let origins =
+                CatalogQuerySource::new(source.entry(), ProvenanceMode::Full).records(archive)?;
+            let input = OriginalCatalogInput::new(forge, &origins);
+            snapshot(archive, &input, selection, None)
+        })
+    }
 }
 
 struct Fit {

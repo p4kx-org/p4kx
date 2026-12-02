@@ -12,7 +12,6 @@ use crate::catalog_projection::CatalogProjection;
 use crate::catalog_queries::equipment::paints::{PaintCompatibilityStatus, PaintSelection};
 use crate::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
-    ProvenanceMode,
 };
 use crate::catalog_read::original::OriginalValuePart;
 use crate::catalog_v3::catalog_item_components;
@@ -108,10 +107,10 @@ fn check_canonical<'source>(
 
 fn check_scoped(archive: &Archive, prefix: &SourceLocation) -> Result<(), CatalogError> {
     let session =
-        CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?
-            .with_provenance_mode(ProvenanceMode::Full);
-    let scoped =
-        session.read_paint_compatibility(PaintSelection::RecordIndex(PAINT_RECORD), None)?;
+        CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    let parsed = session.parsed(None)?;
+    let selection = PaintSelection::RecordIndex(PAINT_RECORD);
+    let scoped = parsed.read_paint_compatibility(selection, None)?;
     assert_eq!(
         scoped.status,
         PaintCompatibilityStatus::Unavailable,
@@ -130,13 +129,20 @@ fn check_scoped(archive: &Archive, prefix: &SourceLocation) -> Result<(), Catalo
         !scoped.paint_inputs.source_set_complete(),
         "readable type evidence does not close the missing prefix"
     );
-    let attempted = scoped
+    assert_eq!(scoped.paint_inputs.contains_encrypted_source(), None);
+    assert_eq!(scoped.source_inventory.source_count(), 0);
+    assert_eq!(scoped.source_inventory.use_count(), 0);
+    let original = parsed.paint_source_witness(selection)?;
+    assert_eq!(scoped.status, original.status);
+    assert_eq!(scoped.paint_records, original.paint_records);
+    assert_eq!(scoped.paint_record_indices, original.paint_record_indices);
+    let attempted = original
         .source_inventory
         .iter_uses()
         .find(|usage| usage.location() == prefix && usage.role() == SourceUseRole::Attempted)
         .ok_or(ExportAccountingError::MissingFieldInspection)?;
     assert!(
-        !scoped
+        !original
             .paint_inputs
             .source_uses_refs()
             .contains(attempted.id()),
