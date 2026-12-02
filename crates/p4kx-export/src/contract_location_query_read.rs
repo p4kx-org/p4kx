@@ -79,21 +79,19 @@ pub(super) fn selected<'source>(
 }
 
 fn selected_kind(record: &Record<'_>, coverage: &mut CatalogRecordCoverage) -> Option<Kind> {
-    let kind = match record.type_name() {
-        Ok(name) => FAMILIES
-            .into_iter()
-            .find(|kind| kind.records().type_name == name)?,
-        Err(_) => {
-            if record.record_path().map_or(true, |path| {
-                FAMILIES
-                    .iter()
-                    .any(|kind| kind.records().matches_path(path))
-            }) {
-                coverage.unreadable_headers.push(record.index());
-            }
-            return None;
+    let Ok(name) = record.type_name() else {
+        if record.record_path().map_or(true, |path| {
+            FAMILIES
+                .iter()
+                .any(|kind| kind.records().matches_path(path))
+        }) {
+            coverage.unreadable_headers.push(record.index());
         }
+        return None;
     };
+    let kind = FAMILIES
+        .into_iter()
+        .find(|kind| kind.records().type_name == name)?;
     rule_allows(record, kind.records(), coverage).then_some(kind)
 }
 
