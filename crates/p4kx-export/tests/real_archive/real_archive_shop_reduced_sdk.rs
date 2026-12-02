@@ -14,9 +14,9 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::real_archive_catalog_table_parity::TestResult;
+use crate::real_archive_marker_sdk_ab::finish_lower;
 use crate::real_archive_scoped_equipment_sdk::equipment_input;
 use crate::real_archive_verification;
-use crate::sdk_marker_ab_rows::finish_lower;
 
 const ROWS: usize = 1_184;
 const MAXIMUM_ROW_BYTES: usize = 1024 * 1024;
