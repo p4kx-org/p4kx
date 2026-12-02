@@ -1,5 +1,6 @@
 . (Join-Path $PSScriptRoot 'windows-job-summary.ps1')
 . (Join-Path $PSScriptRoot 'windows-msi-summary-relay.ps1')
+. (Join-Path $PSScriptRoot 'windows-msi-summary-installed-runtime.ps1')
 
 function Get-P4kxMsiSummaryApiPages {
     param([string]$Path)
@@ -334,11 +335,17 @@ function Get-P4kxMsiSummaryRow {
     $outcome = 'Unavailable for this attempt'
     $conclusion = $null
     $lastStep = '—'
+    $preFinishUpload = 'Upload original MSI phase diagnostics before Finish'
     if ($job) {
         $conclusion = Get-P4kxWindowsSummaryConclusion $job
         $outcome = "[$conclusion]($RunUrl/job/$($job.id))"
         $lastStep = Format-P4kxWindowsSummaryStep $job.steps @{
             'Installer metadata, upgrade, downgrade, rollback, CPU replacement and preservation' = 'Launch lifecycle'
+            'Preserve original MSI phase checkpoint 1' = 'Preserve lifecycle checkpoint'
+            'Observe the original ARM64 MSI Registry capture' = 'Observe Registry capture'
+            'Observe the first original MSI install outcome' = 'Observe initial install'
+            'Defer the outer MSI Finish wait for manual diagnosis' = 'Defer Finish'
+            $preFinishUpload = 'Upload pre-Finish evidence'
             'Finish the original native MSI lifecycle' = 'Finish lifecycle'
             'Upload final original MSI lifecycle evidence' = 'Upload final evidence'
             'Record executed release payload evidence' = 'Record execution evidence'
@@ -392,6 +399,7 @@ function Get-P4kxMsiSummaryRow {
         'Final evidence' = "windows-msi-observer-$suffix-final"
     }
     $finalEvidence = $false
+    $preFinishPublication = $null
     foreach ($entry in $evidenceNames.GetEnumerator()) {
         $artifact = Find-P4kxWindowsSummaryArtifacts $Artifacts ([long]$Run) ('^' + $entry.Value + '\z') |
             Sort-Object -Property name -Descending | Select-Object -First 1
@@ -399,7 +407,11 @@ function Get-P4kxMsiSummaryRow {
             if ($entry.Key -ceq 'Final evidence') { $finalEvidence = $true }
             if ($entry.Key -ceq 'Pre-Finish evidence' -and $ReadPreFinishEvidence) {
                 $preFinish = & $ReadPreFinishEvidence $artifact
-                foreach ($verified in @(Get-P4kxMsiSummaryPreFinishObservations $preFinish $Revision $Run $Attempt $Target)) {
+                $verifiedPreFinish = @(Get-P4kxMsiSummaryPreFinishObservations $preFinish $Revision $Run $Attempt $Target)
+                if ($verifiedPreFinish.Count -gt 0) {
+                    $preFinishPublication = ConvertFrom-P4kxMsiSummaryUtc $artifact.created_at
+                }
+                foreach ($verified in $verifiedPreFinish) {
                     $observations.Add($verified)
                 }
             }
@@ -426,6 +438,17 @@ function Get-P4kxMsiSummaryRow {
         $observation += '; No final evidence'
         $jobStart = ConvertFrom-P4kxMsiSummaryUtc $job.started_at
         $jobEnd = ConvertFrom-P4kxMsiSummaryUtc $job.completed_at
+        $upload = $job.steps | Where-Object {
+            $_.name -ceq $preFinishUpload -and $_.status -ceq 'in_progress' -and
+                $null -eq $_.conclusion -and $null -eq $_.completed_at
+        } | Select-Object -First 1
+        $uploadStart = ConvertFrom-P4kxMsiSummaryUtc $upload.started_at
+        if ($uploadStart -and $jobEnd -and $preFinishPublication -and
+            $preFinishPublication -ge $uploadStart -and $preFinishPublication -le $jobEnd) {
+            $published = $preFinishPublication.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss 'UTC'",
+                [Globalization.CultureInfo]::InvariantCulture)
+            $observation += "; Pre-Finish ZIP published; upload step has no recorded completion (published $published)"
+        }
         if ($jobStart -and $jobEnd -and $latestObservation -and $latestObservation -ge $jobStart -and $latestObservation -lt $jobEnd) {
             $gap = ($jobEnd - $latestObservation).TotalMinutes
             if ($gap -ge 1) {

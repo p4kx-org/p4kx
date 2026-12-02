@@ -1,5 +1,5 @@
 function Read-P4kxMsiSummaryZipJson {
-    param([IO.Compression.ZipArchive]$Archive, [string]$Name, [int]$MaximumBytes)
+    param([IO.Compression.ZipArchive]$Archive, [string]$Name, [int]$MaximumBytes, [switch]$WithDigest)
 
     $entries = @($Archive.Entries | Where-Object { $_.FullName -ceq $Name })
     if ($entries.Count -ne 1 -or $entries[0].Length -lt 1 -or $entries[0].Length -gt $MaximumBytes) { return }
@@ -10,7 +10,12 @@ function Read-P4kxMsiSummaryZipJson {
         $stream.ReadExactly($bytes, 0, $bytes.Length)
         if ($stream.ReadByte() -ne -1) { return }
         $utf8 = [Text.UTF8Encoding]::new($false, $true)
-        return ($utf8.GetString($bytes) | ConvertFrom-Json -AsHashtable -DateKind String -ErrorAction Stop)
+        $record = $utf8.GetString($bytes) | ConvertFrom-Json -AsHashtable -DateKind String -ErrorAction Stop
+        if ($WithDigest -and $record) {
+            $sha256 = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
+            return @{record=$record; sha256=$sha256}
+        }
+        return $record
     } catch {
         return
     } finally {
@@ -29,10 +34,13 @@ function ConvertFrom-P4kxMsiSummaryPreFinishArchive {
         $relay = Read-P4kxMsiSummaryZipJson $archive 'relay-status.json' 2048
         $checkpoints = @(foreach ($sequence in 3, 2, 1) {
             $name = 'checkpoints/{0:d2}/checkpoint.json' -f $sequence
-            $record = Read-P4kxMsiSummaryZipJson $archive $name 16KB
-            if ($record) { @{ sequence = $sequence; record = $record } }
+            $anchored = Read-P4kxMsiSummaryZipJson $archive $name 16KB -WithDigest
+            if ($anchored) { @{sequence=$sequence; record=$anchored.record; sha256=$anchored.sha256} }
         })
-        if ($relay -or $checkpoints.Count -gt 0) { return @{relay = $relay; checkpoints = $checkpoints} }
+        if ($relay -or $checkpoints.Count -gt 0) {
+            $installed = Read-P4kxMsiSummaryZipJson $archive 'checkpoints/03/installed-runtime.json' 4KB
+            return @{relay=$relay; checkpoints=$checkpoints; installed_runtime=$installed}
+        }
     } catch {
         return
     } finally {
@@ -88,7 +96,12 @@ function Get-P4kxMsiSummaryPreFinishObservations {
     if ($relay) { @{at=(ConvertFrom-P4kxMsiSummaryUtc $Evidence.relay.observed_utc); text=$relay} }
     foreach ($checkpoint in $Evidence.checkpoints) {
         $event = ConvertTo-P4kxMsiSummaryCheckpoint $checkpoint.record $Revision $Run $Attempt $Target $checkpoint.sequence
-        if ($event) { $event; break }
+        if (!$event) { continue }
+        $event
+        if ($checkpoint.sequence -eq 3) {
+            ConvertTo-P4kxMsiSummaryInstalledRuntime $Evidence.installed_runtime $checkpoint $event
+        }
+        break
     }
 }
 

@@ -2278,3 +2278,31 @@ payloads were absent. The independent Ubuntu summary completed at
 
 [AMD64 activity](https://github.com/p4kx-org/p4kx/actions/runs/46870500137/artifacts/15601073515) ·
 [ARM64 activity](https://github.com/p4kx-org/p4kx/actions/runs/46870500137/artifacts/15602242131)
+
+### Regular Windows package rehearsal on e6c205131
+
+Release run 46889644377 used merge 427f2cde9e1bb8d09f46c9ba54ca867c46bb0fe0.
+Both native package producers and the portable CLI, MCP and GUI checks passed.
+GitHub marked both MSI consumers cancelled and annotated a 45-minute job
+limit. The provider recorded admission at 13:54:30 UTC and terminal job
+timestamps at 14:49:30 UTC for AMD64 and 14:49:31 UTC for ARM64. Both native
+per-job log downloads returned BlobNotFound. The independent Ubuntu
+summary job completed.
+
+| CPU | Last reported lifecycle step | Latest independently verified boundary |
+| --- | --- | --- |
+| AMD64 | Finish lifecycle active | At 13:58:25.913 UTC the original post-rollback runtime checks ended, including CLI, MCP shutdown and GUI. The next upgrade entered the original msiexec client wait at 13:58:26.020 UTC. Its engine log reached InstallFinalize and the InstallFiles script entry. Activity 008 was registered at 13:58:36 UTC. |
+| ARM64 | Pre-Finish evidence upload active. Outer Finish pending. | The original installed-runtime scope ended at 13:58:04.686 UTC. The request-bound ZIP was registered at 13:58:06 UTC. GitHub did not record completion of that upload step. |
+
+The ARM64 publication and step status report different boundaries.
+Earlier ordinary runs lost observation during Finish, and the manual status
+run lost it during the pre-Finish Delay. The verified initial runtime and
+MSI engine entries establish the last surviving progress. The original
+workers' terminal MSI results and the cause of the loss of observation
+remain unresolved.
+
+[AMD64 job](https://github.com/p4kx-org/p4kx/actions/runs/46889644377/job/143514418111) ·
+[AMD64 activity 008](https://github.com/p4kx-org/p4kx/actions/runs/46889644377/artifacts/15615005111) ·
+[ARM64 job](https://github.com/p4kx-org/p4kx/actions/runs/46889644377/job/143514417888) ·
+[ARM64 pre-Finish ZIP](https://github.com/p4kx-org/p4kx/actions/runs/46889644377/artifacts/15614740127) ·
+[Independent diagnostic summary](https://github.com/p4kx-org/p4kx/actions/runs/46889644377/job/143552325004)

@@ -405,3 +405,4 @@ if ($null -ne (Format-P4kxMsiSummaryJournalEvent @{phase='rollback-prepare/priva
 }
 
 & (Join-Path $PSScriptRoot 'test-windows-msi-summary-wait.ps1')
+& (Join-Path $PSScriptRoot 'test-windows-msi-summary-terminal-control.ps1')
