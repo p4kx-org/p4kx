@@ -3,8 +3,8 @@
 
 use std::env;
 
-use p4kx_export::catalog_queries::ProvenanceMode;
-use p4kx_export::mining_locations::{self, MiningLocationOptions};
+use p4kx_export::catalog_queries::{CatalogLanguageSelection, ProvenanceMode};
+use p4kx_export::mining_locations::MiningLocationOptions;
 use p4kx_export::{ProfileDocument, ProfileKind, ProfileState};
 use p4kx_extraction::{Archive, ArchiveWatch, DataForgeEntry, Language};
 use serde_json::Value;
@@ -36,11 +36,11 @@ fn installed_mining_turret_and_profiles_match_one_complete_catalog() -> TestResu
                     &entry,
                     &mut origins,
                 )?;
-                let mining = mining_locations::read_mining_locations_from(
-                    archive,
-                    &entry,
-                    MiningLocationOptions::new(Language::English, None),
-                )?;
+                let languages = CatalogLanguageSelection::Selected(&[Language::English]);
+                let session =
+                    equipment_input::full_source_session_from(archive, &entry, languages)?;
+                let mining = session
+                    .read_mining_locations(MiningLocationOptions::new(Language::English, None))?;
                 (turret, mining)
             };
             let (turret_uses, turret_sources) = origins.contributing_counts();
