@@ -3,7 +3,7 @@
 
 use p4kx_export::catalog_queries::shops::{
     InventoryLines, ShopInventoryDefinition, ShopInventoryDocument, ShopInventorySelection,
-    ShopInventoryString, ShopInventoryToken, read_shop_inventories,
+    ShopInventorySnapshot, ShopInventoryString, ShopInventoryToken, read_shop_inventories,
 };
 use p4kx_export::{ExportEntryCounts, catalog_queries::DatasetAvailability};
 use p4kx_extraction::{Archive, DecimalU64, Entry, SourceValueState, SourcedValue};
@@ -25,26 +25,7 @@ fn installed_reduced_shop_inventory_documents_digest() -> TestResult {
 
 fn digest_inventories(archive: &Archive) -> TestResult<Value> {
     let snapshot = read_shop_inventories(archive, ShopInventorySelection::All, None)?;
-    let coverage = &snapshot.coverage;
-    let expected = ExportEntryCounts {
-        selected: ROWS,
-        read_successful: ROWS,
-        projected: ROWS,
-        ..ExportEntryCounts::default()
-    };
-    if snapshot.build.as_ref() != archive.build()
-        || !matches!(snapshot.availability, DatasetAvailability::Available)
-        || !coverage.directory.source_set_complete()
-        || coverage.entries != expected
-        || !coverage.failures.is_empty()
-        || snapshot.rows.len() != ROWS
-    {
-        return Err(
-            "the inventory witness requires exact, complete LIVE directory and body coverage"
-                .into(),
-        );
-    }
-    check_sources(&snapshot.source_inventory, &coverage.entries)?;
+    verify_coverage(archive, &snapshot)?;
 
     let mut admitted: Vec<_> = archive
         .entries()
@@ -91,9 +72,32 @@ fn digest_inventories(archive: &Archive) -> TestResult<Value> {
     Ok(serde_json::json!({
         "rows": witness.finish_count(ROWS)?,
         "availability": snapshot.availability,
-        "coverage": { "directoryComplete": true, "entries": coverage.entries },
+        "coverage": { "directoryComplete": true, "entries": snapshot.coverage.entries },
         "documentStates": { "present": ROWS - empty_documents, "absent": empty_documents },
     }))
+}
+
+fn verify_coverage(archive: &Archive, snapshot: &ShopInventorySnapshot) -> TestResult {
+    let coverage = &snapshot.coverage;
+    let expected = ExportEntryCounts {
+        selected: ROWS,
+        read_successful: ROWS,
+        projected: ROWS,
+        ..ExportEntryCounts::default()
+    };
+    if snapshot.build.as_ref() != archive.build()
+        || !matches!(snapshot.availability, DatasetAvailability::Available)
+        || !coverage.directory.source_set_complete()
+        || coverage.entries != expected
+        || !coverage.failures.is_empty()
+        || snapshot.rows.len() != ROWS
+    {
+        return Err(
+            "the inventory witness requires exact, complete LIVE directory and body coverage"
+                .into(),
+        );
+    }
+    check_sources(&snapshot.source_inventory, &coverage.entries)
 }
 
 fn admitted_entry(entry: &Entry) -> Option<(String, &Entry)> {

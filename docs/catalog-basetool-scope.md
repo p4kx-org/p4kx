@@ -296,7 +296,10 @@ Canonical Ship base facts supply the original cargo total and capacities per
 mount. A separate `cargo.freight` result excludes grids whose observed
 `miningOnly` flag is true. It reports an incomplete value when an occurrence
 lacks a unique physical configuration, matching capacity or known mining flag.
-The original cargo total and its marker still describe all canonical mounts.
+The original cargo total and its marker describe all canonical mounts. Facility
+placements can also describe typed configurations outside canonical Cargo mount
+admission. Consumers should use the canonical mount's port ordinals to join its
+placement and configuration for freight.
 
 ## Internal cargo loading and contract scope slices
 
