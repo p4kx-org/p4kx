@@ -8,6 +8,8 @@ mod broker;
 #[cfg(test)]
 mod broker_query;
 mod broker_structures;
+#[cfg(test)]
+pub(crate) mod contract_location_queries;
 pub(crate) mod generator_query;
 mod locales;
 mod npc;
