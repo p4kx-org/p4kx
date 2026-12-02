@@ -5,7 +5,8 @@ use std::collections::BTreeSet;
 
 use p4kx_export::{CatalogOptions, CatalogSummary, build_catalog_from};
 use p4kx_extraction::{
-    Archive, DataForgeEntry, InputScope, ProvenanceMode, SourceInventory, SourceUseDescription,
+    Archive, DataForgeEntry, InputScope, PhysicalSource, ProvenanceMode, SourceInventory,
+    SourceUseDescription,
 };
 use serde_json::Value;
 
@@ -72,6 +73,10 @@ impl FixtureCatalogs {
     }
 
     pub(crate) fn assert_row_sources(&self, path: &str) -> TestResult {
+        self.row_sources(path).map(|_| ())
+    }
+
+    pub(crate) fn row_sources(&self, path: &str) -> TestResult<Vec<&PhysicalSource>> {
         let row = self.full.pointer(path).ok_or("original physical row")?;
         let mut ids = BTreeSet::new();
         collect_refs(row, &mut ids)?;
@@ -84,6 +89,7 @@ impl FixtureCatalogs {
             sources.insert(self.resolve_use(id)?.source());
         }
         let inventory = self.summary.source_inventory();
+        let mut physical_sources = Vec::with_capacity(sources.len());
         for id in sources {
             let source = inventory
                 .iter_sources()
@@ -97,11 +103,12 @@ impl FixtureCatalogs {
                     .ok_or("unresolved physical ancestor")?;
                 self.assert_encoded_source(physical)?;
             }
+            physical_sources.push(source);
         }
-        Ok(())
+        Ok(physical_sources)
     }
 
-    fn assert_encoded_source(&self, source: &p4kx_extraction::PhysicalSource) -> TestResult {
+    fn assert_encoded_source(&self, source: &PhysicalSource) -> TestResult {
         let row = self.encoded_row("/provenance/sources", source.id().as_str())?;
         assert_eq!(
             &serde_json::to_value(source)?,
