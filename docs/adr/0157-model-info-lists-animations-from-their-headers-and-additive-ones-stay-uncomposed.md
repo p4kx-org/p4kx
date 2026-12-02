@@ -132,6 +132,30 @@ phase and weight, plus a verified observable relationship to the joint. The
 private numerical receipt SHA-256 was
 `eae0ef08f67fc77a765f9304f1b9ba28fcb4324540a16a28115e39f1988c6292`.
 
+### Generic player body and measured skin displacement
+
+On LIVE 13220821, the `player_human_male_generic` and
+`player_human_female_generic` actor Records both name `playerControllerDefs.xml`
+and `playerAnims.adb` and select their respective Preview skeletons.
+Their default loadout, `generic_body_protos_head.xml`, equips `body_01` on
+`Body_ItemPort`. The port accepts a skinned `Char_Body` item. The body Record
+selects `m_body.skin` for the male tag and `f_body.skin` for the female tag.
+The separate `player` Record refers to an empty base loadout.
+
+In a same-build male body GLB, all 220 joint paths and local bind transforms
+matched the clip rig. Of the 12,356 indexed body vertices, 1,700 had positive
+weight directly on `Hips` and 1,343 directly on `Spine3`.
+At source frame 7 and unit upper weight, applying the two rotation products
+to `Hips` alone moved corresponding vertices apart by up to 43.56 mm
+(median 20.75 mm). Applying the products to `Spine3` alone gave a maximum
+of 1.93 mm. Each comparison kept the other joints and all translations in
+bind pose. Blender 5.2.5 LTS independently reproduced all indexed vertex
+positions across seven diagnostic poses within 0.87 micrometres.
+
+This identifies a measurable surface on the declared generic male body.
+The actor actually instantiated, the active option, both clip phases,
+the upper weight and the product order in gameplay remain unresolved.
+
 ## Consequences
 
 - `AnimationInfo` has public fields and is `#[non_exhaustive]`; `ModelInfo::of_listing` takes the
