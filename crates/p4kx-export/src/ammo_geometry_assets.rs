@@ -17,6 +17,7 @@ use crate::source_value_catalog::SourceRecordReference;
 #[serde(rename_all = "camelCase")]
 #[schemars(transform = every_field_required)]
 pub(crate) struct GeometryAsset<'source> {
+    #[schemars(extend("x-gameMedia" = true))]
     path: SourcedValue<&'source str>,
 }
 

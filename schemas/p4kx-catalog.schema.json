@@ -1771,7 +1771,8 @@
       "properties": {
         "path": {
           "$ref": "#/$defs/LooseArchivePath",
-          "description": "Original path and physical directory candidates."
+          "description": "Original path and physical directory candidates.",
+          "x-gameMedia": true
         },
         "source": {
           "anyOf": [
@@ -10196,7 +10197,8 @@
       "properties": {
         "debrisPath": {
           "$ref": "#/$defs/SourcedValueOfstring",
-          "description": "The authored debris path."
+          "description": "The authored debris path.",
+          "x-gameMedia": true
         },
         "excludeFromSnow": {
           "$ref": "#/$defs/SourcedValueOfboolean",
@@ -10204,7 +10206,8 @@
         },
         "farLutPath": {
           "$ref": "#/$defs/SourcedValueOfstring",
-          "description": "The authored far lookup table path."
+          "description": "The authored far lookup table path.",
+          "x-gameMedia": true
         },
         "shadingClass": {
           "$ref": "#/$defs/SourcedValueOfGuid",
@@ -10521,7 +10524,8 @@
         },
         "geometryPath": {
           "$ref": "#/$defs/SourcedValueOfstring",
-          "description": "The authored geometry path."
+          "description": "The authored geometry path.",
+          "x-gameMedia": true
         },
         "gravityAligned": {
           "$ref": "#/$defs/SourcedValueOfboolean",
@@ -10579,7 +10583,8 @@
         },
         "materialPath": {
           "$ref": "#/$defs/SourcedValueOfstring",
-          "description": "The authored material path."
+          "description": "The authored material path.",
+          "x-gameMedia": true
         },
         "opacity": {
           "$ref": "#/$defs/SourcedValueOfCatalogJsonNumber",
@@ -14534,7 +14539,8 @@
       "properties": {
         "database": {
           "$ref": "#/$defs/PhysicalEntryRef",
-          "description": "Physical database that supplied both root selectors."
+          "description": "Physical database that supplied both root selectors.",
+          "x-gameMedia": true
         },
         "fragments": {
           "$ref": "#/$defs/Scope",
@@ -15337,7 +15343,8 @@
         },
         "locationMedicalImagePath": {
           "$ref": "#/$defs/SourcedValueOfstring",
-          "description": "The authored medical image path."
+          "description": "The authored medical image path.",
+          "x-gameMedia": true
         },
         "minimumDisplaySize": {
           "$ref": "#/$defs/SourcedValueOfResourceFloat32",
@@ -15356,15 +15363,18 @@
         },
         "starMapGeomPath": {
           "$ref": "#/$defs/SourcedValueOfstring",
-          "description": "The authored geometry path."
+          "description": "The authored geometry path.",
+          "x-gameMedia": true
         },
         "starMapMaterialPath": {
           "$ref": "#/$defs/SourcedValueOfstring",
-          "description": "The authored material path."
+          "description": "The authored material path.",
+          "x-gameMedia": true
         },
         "starMapShapePath": {
           "$ref": "#/$defs/SourcedValueOfstring",
-          "description": "The authored shape path."
+          "description": "The authored shape path.",
+          "x-gameMedia": true
         },
         "useHoloMaterial": {
           "$ref": "#/$defs/SourcedValueOfboolean",
@@ -15952,23 +15962,28 @@
       "properties": {
         "climate": {
           "$ref": "#/$defs/LooseArchivePath",
-          "description": "The original climate texture lookup."
+          "description": "The original climate texture lookup.",
+          "x-gameMedia": true
         },
         "data": {
           "$ref": "#/$defs/LooseArchivePath",
-          "description": "The original data texture lookup."
+          "description": "The original data texture lookup.",
+          "x-gameMedia": true
         },
         "elevation": {
           "$ref": "#/$defs/LooseArchivePath",
-          "description": "The original elevation texture lookup."
+          "description": "The original elevation texture lookup.",
+          "x-gameMedia": true
         },
         "normal": {
           "$ref": "#/$defs/LooseArchivePath",
-          "description": "The original normal texture lookup."
+          "description": "The original normal texture lookup.",
+          "x-gameMedia": true
         },
         "objectPresetSpawnMask": {
           "$ref": "#/$defs/LooseArchivePath",
-          "description": "The original object preset spawn mask lookup."
+          "description": "The original object preset spawn mask lookup.",
+          "x-gameMedia": true
         }
       },
       "required": [
@@ -15992,23 +16007,28 @@
         },
         "climate": {
           "$ref": "#/$defs/SourcedValueOfstring",
-          "description": "The original climate texture path."
+          "description": "The original climate texture path.",
+          "x-gameMedia": true
         },
         "data": {
           "$ref": "#/$defs/SourcedValueOfstring",
-          "description": "The original data texture path."
+          "description": "The original data texture path.",
+          "x-gameMedia": true
         },
         "elevation": {
           "$ref": "#/$defs/SourcedValueOfstring",
-          "description": "The original elevation texture path."
+          "description": "The original elevation texture path.",
+          "x-gameMedia": true
         },
         "normal": {
           "$ref": "#/$defs/SourcedValueOfstring",
-          "description": "The original normal texture path."
+          "description": "The original normal texture path.",
+          "x-gameMedia": true
         },
         "objectPresetSpawnMask": {
           "$ref": "#/$defs/SourcedValueOfstring",
-          "description": "The original object preset spawn mask path."
+          "description": "The original object preset spawn mask path.",
+          "x-gameMedia": true
         }
       },
       "required": [
@@ -16469,10 +16489,12 @@
           "$ref": "#/$defs/SourceArenaOutput"
         },
         "animationController": {
-          "$ref": "#/$defs/SourcedValueOfstring"
+          "$ref": "#/$defs/SourcedValueOfstring",
+          "x-gameMedia": true
         },
         "animationDatabase": {
-          "$ref": "#/$defs/SourcedValueOfstring"
+          "$ref": "#/$defs/SourcedValueOfstring",
+          "x-gameMedia": true
         },
         "componentOrdinal": {
           "$ref": "#/$defs/SourcedValueOfuint32"
@@ -18858,7 +18880,8 @@
             {
               "type": "null"
             }
-          ]
+          ],
+          "x-gameMedia": true
         },
         "value": {
           "$ref": "#/$defs/SourcedValueOfFlareValue"
@@ -20237,7 +20260,8 @@
         },
         "geometryPath": {
           "$ref": "#/$defs/SourcedValueOfstring",
-          "description": "The authored geometry path."
+          "description": "The authored geometry path.",
+          "x-gameMedia": true
         },
         "groundCover": {
           "$ref": "#/$defs/SourcedValueOfboolean",
@@ -20249,7 +20273,8 @@
         },
         "materialPath": {
           "$ref": "#/$defs/SourcedValueOfstring",
-          "description": "The authored material path."
+          "description": "The authored material path.",
+          "x-gameMedia": true
         },
         "promotionType": {
           "$ref": "#/$defs/SourcedValueOfstring",
@@ -20356,19 +20381,23 @@
       "properties": {
         "geometry": {
           "$ref": "#/$defs/LooseArchivePath",
-          "description": "The authored geometry path lookup."
+          "description": "The authored geometry path lookup.",
+          "x-gameMedia": true
         },
         "material": {
           "$ref": "#/$defs/LooseArchivePath",
-          "description": "The authored material path lookup."
+          "description": "The authored material path lookup.",
+          "x-gameMedia": true
         },
         "mineableConfig": {
           "$ref": "#/$defs/LooseArchivePath",
-          "description": "The authored mineable configuration geometry lookup."
+          "description": "The authored mineable configuration geometry lookup.",
+          "x-gameMedia": true
         },
         "mineableMaterial": {
           "$ref": "#/$defs/LooseArchivePath",
-          "description": "The authored mineable material lookup."
+          "description": "The authored mineable material lookup.",
+          "x-gameMedia": true
         }
       },
       "required": [
@@ -20675,7 +20704,8 @@
       "description": "The exact authored path of a geometry or material asset.",
       "properties": {
         "path": {
-          "$ref": "#/$defs/SourcedValueOfstring"
+          "$ref": "#/$defs/SourcedValueOfstring",
+          "x-gameMedia": true
         }
       },
       "required": [
@@ -20732,7 +20762,8 @@
           "$ref": "#/$defs/SourcedValueOfuint16"
         },
         "proxyCdfPath": {
-          "$ref": "#/$defs/SourcedValueOfstring"
+          "$ref": "#/$defs/SourcedValueOfstring",
+          "x-gameMedia": true
         },
         "renderLayer": {
           "$ref": "#/$defs/SourcedValueOfstring"
@@ -21387,7 +21418,8 @@
         },
         "textureName": {
           "$ref": "#/$defs/SourcedValueOfstring",
-          "description": "The authored texture selector."
+          "description": "The authored texture selector.",
+          "x-gameMedia": true
         }
       },
       "required": [
@@ -27630,7 +27662,8 @@
         },
         "logoPath": {
           "$ref": "#/$defs/SourcedValueOfstring",
-          "description": "Original logo path, without following its payload."
+          "description": "Original logo path, without following its payload.",
+          "x-gameMedia": true
         },
         "maxStolenGoodsPossessionScu": {
           "$ref": "#/$defs/SourcedValueOfResourceFloat32",
@@ -28403,7 +28436,8 @@
         },
         "target": {
           "$ref": "#/$defs/LooseArchivePath",
-          "description": "The original texture path lookup outcome."
+          "description": "The original texture path lookup outcome.",
+          "x-gameMedia": true
         }
       },
       "required": [
@@ -31573,7 +31607,8 @@
           "x-gameText": true
         },
         "frontendBackground": {
-          "$ref": "#/$defs/SourcedValueOfstring"
+          "$ref": "#/$defs/SourcedValueOfstring",
+          "x-gameMedia": true
         },
         "history": {
           "$ref": "#/$defs/SourcedValueOfGameTextRef",
@@ -31586,7 +31621,8 @@
           "$ref": "#/$defs/SourcedValueOfManufacturerAudioTrigger"
         },
         "logoSimplifiedWhite": {
-          "$ref": "#/$defs/SourcedValueOfstring"
+          "$ref": "#/$defs/SourcedValueOfstring",
+          "x-gameMedia": true
         },
         "sourceType": {
           "$ref": "#/$defs/SourcedValueOfstring"
@@ -34622,11 +34658,13 @@
       "properties": {
         "actionController": {
           "$ref": "#/$defs/SourcedValueOfstring",
-          "description": "Original action-controller locator."
+          "description": "Original action-controller locator.",
+          "x-gameMedia": true
         },
         "animDatabase3P": {
           "$ref": "#/$defs/SourcedValueOfstring",
-          "description": "Original third-person animation database locator."
+          "description": "Original third-person animation database locator.",
+          "x-gameMedia": true
         },
         "ordinal": {
           "$ref": "#/$defs/SourcedValueOfuint32",
@@ -37109,11 +37147,13 @@
         },
         "mineableConfigPath": {
           "$ref": "#/$defs/SourcedValueOfstring",
-          "description": "The original mineable configuration geometry path."
+          "description": "The original mineable configuration geometry path.",
+          "x-gameMedia": true
         },
         "mineableMaterialPath": {
           "$ref": "#/$defs/SourcedValueOfstring",
-          "description": "The original mineable material path."
+          "description": "The original mineable material path.",
+          "x-gameMedia": true
         },
         "placement": {
           "$ref": "#/$defs/GeologyPlacement",
@@ -38127,7 +38167,8 @@
       "description": "Original material resource path.",
       "properties": {
         "path": {
-          "$ref": "#/$defs/SourcedValueOfstring"
+          "$ref": "#/$defs/SourcedValueOfstring",
+          "x-gameMedia": true
         }
       },
       "required": [
@@ -43546,10 +43587,12 @@
           "$ref": "#/$defs/SourcedValueOfstring"
         },
         "defaultThumbnailPath": {
-          "$ref": "#/$defs/SourcedValueOfstring"
+          "$ref": "#/$defs/SourcedValueOfstring",
+          "x-gameMedia": true
         },
         "defaultThumbnailPathSVG": {
-          "$ref": "#/$defs/SourcedValueOfstring"
+          "$ref": "#/$defs/SourcedValueOfstring",
+          "x-gameMedia": true
         },
         "description": {
           "$ref": "#/$defs/SourcedValueOfGameTextRef",
@@ -44552,10 +44595,12 @@
           "$ref": "#/$defs/SourcedValueOfArray_of_SourcedValueOfResourceCargoSlot"
         },
         "defaultThumbnailPath": {
-          "$ref": "#/$defs/SourcedValueOfstring"
+          "$ref": "#/$defs/SourcedValueOfstring",
+          "x-gameMedia": true
         },
         "defaultThumbnailPathSVG": {
-          "$ref": "#/$defs/SourcedValueOfstring"
+          "$ref": "#/$defs/SourcedValueOfstring",
+          "x-gameMedia": true
         },
         "density": {
           "$ref": "#/$defs/SourcedValueOfResourceDensitySource"
@@ -46696,7 +46741,8 @@
               "type": "null"
             }
           ],
-          "description": "The original ground texture directory lookup."
+          "description": "The original ground texture directory lookup.",
+          "x-gameMedia": true
         },
         "guid": {
           "$ref": "#/$defs/SourcedValueOfGuid",
@@ -143520,11 +143566,13 @@
         },
         "previewIconPath": {
           "$ref": "#/$defs/SourcedValueOfstring",
-          "description": "The authored preview icon path."
+          "description": "The authored preview icon path.",
+          "x-gameMedia": true
         },
         "previewImagePath": {
           "$ref": "#/$defs/SourcedValueOfstring",
-          "description": "The authored preview image path."
+          "description": "The authored preview image path.",
+          "x-gameMedia": true
         },
         "sourceType": {
           "$ref": "#/$defs/SourcedValueOfstring",
@@ -143705,11 +143753,13 @@
         },
         "locationImagePath": {
           "$ref": "#/$defs/SourcedValueOfstring",
-          "description": "The authored location image path."
+          "description": "The authored location image path.",
+          "x-gameMedia": true
         },
         "locationMedicalImagePath": {
           "$ref": "#/$defs/SourcedValueOfstring",
-          "description": "The authored medical image path."
+          "description": "The authored medical image path.",
+          "x-gameMedia": true
         },
         "locationParams": {
           "$ref": "#/$defs/SourcedValueOfStarmapLocation",
@@ -143805,15 +143855,18 @@
         },
         "starMapGeomPath": {
           "$ref": "#/$defs/SourcedValueOfstring",
-          "description": "The authored geometry path."
+          "description": "The authored geometry path.",
+          "x-gameMedia": true
         },
         "starMapMaterialPath": {
           "$ref": "#/$defs/SourcedValueOfstring",
-          "description": "The authored material path."
+          "description": "The authored material path.",
+          "x-gameMedia": true
         },
         "starMapShapePath": {
           "$ref": "#/$defs/SourcedValueOfstring",
-          "description": "The authored shape path."
+          "description": "The authored shape path.",
+          "x-gameMedia": true
         },
         "type": {
           "$ref": "#/$defs/SourcedValueOfCatalogRecordReference",
@@ -144029,7 +144082,8 @@
           "$ref": "#/$defs/SourceArenaOutput"
         },
         "path": {
-          "$ref": "#/$defs/SourcedValueOfstring"
+          "$ref": "#/$defs/SourcedValueOfstring",
+          "x-gameMedia": true
         },
         "sourceType": {
           "$ref": "#/$defs/SourcedValueOfstring"
@@ -146727,7 +146781,8 @@
         },
         "textureName": {
           "$ref": "#/$defs/SourcedValueOfstring",
-          "description": "The authored texture selector."
+          "description": "The authored texture selector.",
+          "x-gameMedia": true
         }
       },
       "required": [
@@ -148567,7 +148622,8 @@
           "$ref": "#/$defs/SourcedValueOfuint32"
         },
         "branchDatabase": {
-          "$ref": "#/$defs/PhysicalEntryRef"
+          "$ref": "#/$defs/PhysicalEntryRef",
+          "x-gameMedia": true
         },
         "branchPosition": {
           "$ref": "#/$defs/SourcedValueOfSourceLocation"
@@ -148579,7 +148635,8 @@
           "type": "array"
         },
         "optionDatabase": {
-          "$ref": "#/$defs/PhysicalEntryRef"
+          "$ref": "#/$defs/PhysicalEntryRef",
+          "x-gameMedia": true
         },
         "optionPosition": {
           "$ref": "#/$defs/SourcedValueOfSourceLocation"

@@ -26,6 +26,7 @@ pub(crate) struct GeometryData<'source> {
     palette: SourcedValue<GeometryPalette<'source>>,
     slot: SourcedValue<String>,
     material_attachments: SourcedValue<&'source str>,
+    #[schemars(extend("x-gameMedia" = true))]
     proxy_cdf_path: SourcedValue<&'source str>,
     modifiers_path: SourcedValue<&'source str>,
     attach_flags: SourcedValue<u32>,

@@ -29,6 +29,7 @@ const TEXTURE: &str = "textureName";
 #[non_exhaustive]
 pub struct GroundLayer {
     /// The authored texture selector.
+    #[schemars(extend("x-gameMedia" = true))]
     pub texture_name: SourcedValue<String>,
     #[schemars(extend("x-gameText" = true))]
     /// The authored surface type.
@@ -51,6 +52,7 @@ pub struct GroundLayer {
 #[non_exhaustive]
 pub struct TextureLayer {
     /// The authored texture selector.
+    #[schemars(extend("x-gameMedia" = true))]
     pub texture_name: SourcedValue<String>,
     /// Additional unprojected original fields.
     pub additional_fields: Vec<RawPlanetAssetMember>,
@@ -74,6 +76,7 @@ pub struct LayerTextureLink {
     /// The physical position in the source layer array.
     pub ordinal: DecimalU64,
     /// The original texture path lookup outcome.
+    #[schemars(extend("x-gameMedia" = true))]
     pub target: LooseArchivePath,
 }
 

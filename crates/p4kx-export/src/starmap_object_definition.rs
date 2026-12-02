@@ -276,6 +276,7 @@ pub struct ObjectNavigation<'source> {
     /// Whether to disable automatic body recovery.
     pub no_auto_body_recovery: SourcedValue<bool>,
     /// The authored location image path.
+    #[schemars(extend("x-gameMedia" = true))]
     pub location_image_path: SourcedValue<&'source str>,
 }
 

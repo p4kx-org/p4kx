@@ -90,6 +90,7 @@ pub enum FlareValue {
 pub struct FlareField {
     key: &'static str,
     value: SourcedValue<FlareValue>,
+    #[schemars(extend("x-gameMedia" = true))]
     texture: Option<LooseArchivePath>,
 }
 

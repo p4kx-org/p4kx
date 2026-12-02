@@ -266,6 +266,7 @@ impl Scope {
 #[non_exhaustive]
 pub struct DatabaseScopes {
     /// Physical database that supplied both root selectors.
+    #[schemars(extend("x-gameMedia" = true))]
     pub database: PhysicalEntryRef,
     /// Authored tag scope and coverage.
     pub tags: Scope,

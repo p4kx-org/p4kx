@@ -35,7 +35,18 @@ The catalog carries media references and metadata, such as Archive paths, physic
 identities, material settings, animation selection and sound-event bindings. The normal file
 and media exporters write texture pixels, 3D model geometry and audio payloads on request,
 including the supported converted formats. Catalog references retain their existing path and
-metadata types. The Catalog schema has no shared Game-Media annotation for these references.
+metadata types.
+
+Both v3 schemas annotate fields with `x-gameMedia: true` when their declared role
+identifies a game media reference. Examples include Starmap preview images,
+terrain texture paths, geometry and material paths, and animation document
+locators. Consumers can inspect the property annotation when filtering or
+displaying references. The annotation is schema metadata and adds no member to
+catalog rows. Symbolic sound events, unclassified raw strings and shared
+reference types carry their existing semantics.
+
+The field's `containsEncryptedSource` reports its contributing inputs. A clear
+locator can refer to an encrypted asset that the Catalog has not read.
 
 Use the Archive view's file export in the GUI. In the CLI, use `p4kx extract` for original
 Entries, `p4kx texture png` or `p4kx texture merge` for textures, `p4kx model glb` or

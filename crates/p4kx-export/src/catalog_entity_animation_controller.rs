@@ -33,7 +33,9 @@ pub struct EntityAnimationController<'source> {
     owner: ComponentOwner,
     #[serde(flatten)]
     source: UnitSource<'source>,
+    #[schemars(extend("x-gameMedia" = true))]
     animation_controller: SourcedValue<&'source str>,
+    #[schemars(extend("x-gameMedia" = true))]
     animation_database: SourcedValue<&'source str>,
 }
 

@@ -31,8 +31,10 @@ pub struct ResourceGroupDefinition<'source> {
     pub(crate) name: SourcedValue<PublicNameRef>,
     #[schemars(extend("x-gameText" = true))]
     pub(crate) description: SourcedValue<GameTextRef>,
+    #[schemars(extend("x-gameMedia" = true))]
     pub(crate) default_thumbnail_path: SourcedValue<&'source str>,
     #[serde(rename = "defaultThumbnailPathSVG")]
+    #[schemars(extend("x-gameMedia" = true))]
     pub(crate) default_thumbnail_path_svg: SourcedValue<&'source str>,
 }
 

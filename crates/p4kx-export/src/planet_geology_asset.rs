@@ -54,8 +54,10 @@ pub struct PlanetGeologyAsset {
     /// The directory lookups for the authored geometry and material paths.
     pub references: GeologyReferences,
     /// The original mineable configuration geometry path.
+    #[schemars(extend("x-gameMedia" = true))]
     pub mineable_config_path: SourcedValue<String>,
     /// The original mineable material path.
+    #[schemars(extend("x-gameMedia" = true))]
     pub mineable_material_path: SourcedValue<String>,
     #[schemars(extend("x-gameText" = true))]
     /// The authored harvestable model tag.

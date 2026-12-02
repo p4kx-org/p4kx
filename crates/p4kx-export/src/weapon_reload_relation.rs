@@ -62,8 +62,10 @@ pub struct WeaponPlayerAnimationCandidate {
     attachment_component_ordinal: SourcedValue<u32>,
     player_record_index: SourcedValue<u32>,
     player_component_ordinal: SourcedValue<u32>,
+    #[schemars(extend("x-gameMedia" = true))]
     branch_database: PhysicalEntryRef,
     branch_position: SourcedValue<SourceLocation>,
+    #[schemars(extend("x-gameMedia" = true))]
     option_database: PhysicalEntryRef,
     option_position: SourcedValue<SourceLocation>,
     matches: Vec<TagMatch>,

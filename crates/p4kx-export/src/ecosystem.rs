@@ -86,14 +86,19 @@ pub struct EcosystemSoundEffect {
 #[non_exhaustive]
 pub struct EcosystemTextures {
     /// The original climate texture path.
+    #[schemars(extend("x-gameMedia" = true))]
     pub climate: SourcedValue<String>,
     /// The original data texture path.
+    #[schemars(extend("x-gameMedia" = true))]
     pub data: SourcedValue<String>,
     /// The original normal texture path.
+    #[schemars(extend("x-gameMedia" = true))]
     pub normal: SourcedValue<String>,
     /// The original elevation texture path.
+    #[schemars(extend("x-gameMedia" = true))]
     pub elevation: SourcedValue<String>,
     /// The original object preset spawn mask path.
+    #[schemars(extend("x-gameMedia" = true))]
     pub object_preset_spawn_mask: SourcedValue<String>,
     /// Additional original JSON members and their exact tokens.
     pub additional_fields: Vec<RawPlanetAssetMember>,
@@ -106,14 +111,19 @@ pub struct EcosystemTextures {
 #[non_exhaustive]
 pub struct EcosystemTextureLinks {
     /// The original climate texture lookup.
+    #[schemars(extend("x-gameMedia" = true))]
     pub climate: LooseArchivePath,
     /// The original data texture lookup.
+    #[schemars(extend("x-gameMedia" = true))]
     pub data: LooseArchivePath,
     /// The original normal texture lookup.
+    #[schemars(extend("x-gameMedia" = true))]
     pub normal: LooseArchivePath,
     /// The original elevation texture lookup.
+    #[schemars(extend("x-gameMedia" = true))]
     pub elevation: LooseArchivePath,
     /// The original object preset spawn mask lookup.
+    #[schemars(extend("x-gameMedia" = true))]
     pub object_preset_spawn_mask: LooseArchivePath,
 }
 

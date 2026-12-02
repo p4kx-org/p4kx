@@ -57,6 +57,7 @@ pub struct ClimateSubAsset {
     /// The authored slope alignment amount.
     pub slope_alignment_amount: Number,
     /// The authored geometry path.
+    #[schemars(extend("x-gameMedia" = true))]
     pub geometry_path: SourcedValue<String>,
     /// The authored loose planet-resource GUID.
     pub harvestable_resource: SourcedValue<CatalogGuid>,
@@ -73,6 +74,7 @@ pub struct ClimateSubAsset {
     /// The authored level-of-detail ratio.
     pub lod_ratio: Number,
     /// The authored material path.
+    #[schemars(extend("x-gameMedia" = true))]
     pub material_path: SourcedValue<String>,
     /// The authored growth bucket slots.
     pub growth_stage_bucket: Vector,

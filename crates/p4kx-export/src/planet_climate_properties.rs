@@ -122,8 +122,10 @@ pub struct ClimateAppearance {
     /// Candidate evidence for each authored shading-class selector.
     pub shading_links: Option<ClimateShadingLinks>,
     /// The authored debris path.
+    #[schemars(extend("x-gameMedia" = true))]
     pub debris_path: SourcedValue<String>,
     /// The authored far lookup table path.
+    #[schemars(extend("x-gameMedia" = true))]
     pub far_lut_path: SourcedValue<String>,
     /// The authored snow exclusion flag.
     pub exclude_from_snow: SourcedValue<bool>,

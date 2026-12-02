@@ -39,6 +39,7 @@ pub struct JurisdictionDefinition<'source> {
     /// Public name referenced by the jurisdiction.
     pub name: SourcedValue<PublicNameRef>,
     /// Original logo path, without following its payload.
+    #[schemars(extend("x-gameMedia" = true))]
     pub logo_path: SourcedValue<&'source str>,
     #[schemars(with = "SourcedValue<CatalogRecordReference>")]
     /// Authored parent link, without aggregating inherited rules.

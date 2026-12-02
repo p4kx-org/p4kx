@@ -49,6 +49,7 @@ pub enum AssetState {
 #[non_exhaustive]
 pub struct AssetLink {
     /// Original path and physical directory candidates.
+    #[schemars(extend("x-gameMedia" = true))]
     pub path: LooseArchivePath,
     /// Outcome of selecting and reading the source document.
     pub state: SourcedValue<AssetState>,

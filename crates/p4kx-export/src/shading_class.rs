@@ -51,6 +51,7 @@ pub struct ShadingClass {
     /// The original ground-layer declaration.
     pub ground_layer: SourcedValue<GroundLayer>,
     /// The original ground texture directory lookup.
+    #[schemars(extend("x-gameMedia" = true))]
     pub ground_texture: Option<LooseArchivePath>,
     /// The original numeric lighting model code.
     pub lighting_model: Number,

@@ -42,9 +42,11 @@ pub struct MotionComponent {
     /// Source component position in the Player Record.
     pub ordinal: SourcedValue<u32>,
     /// Original action-controller locator.
+    #[schemars(extend("x-gameMedia" = true))]
     pub action_controller: SourcedValue<String>,
     /// Original third-person animation database locator.
     #[serde(rename = "animDatabase3P")]
+    #[schemars(extend("x-gameMedia" = true))]
     pub anim_database_3p: SourcedValue<String>,
 }
 

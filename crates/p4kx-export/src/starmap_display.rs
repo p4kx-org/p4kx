@@ -32,12 +32,16 @@ pub struct DisplayFields<'source> {
     /// The authored holographic material flag.
     pub use_holo_material: SourcedValue<bool>,
     /// The authored geometry path.
+    #[schemars(extend("x-gameMedia" = true))]
     pub star_map_geom_path: SourcedValue<&'source str>,
     /// The authored material path.
+    #[schemars(extend("x-gameMedia" = true))]
     pub star_map_material_path: SourcedValue<&'source str>,
     /// The authored shape path.
+    #[schemars(extend("x-gameMedia" = true))]
     pub star_map_shape_path: SourcedValue<&'source str>,
     /// The authored medical image path.
+    #[schemars(extend("x-gameMedia" = true))]
     pub location_medical_image_path: SourcedValue<&'source str>,
     /// The authored display asset paths.
     pub asset_manager_location_params: SourcedValue<StarmapAssetManager<'source>>,
@@ -133,8 +137,10 @@ pub struct StarmapAssetManager<'source> {
     /// The original concrete type.
     pub source_type: SourcedValue<&'source str>,
     /// The authored preview image path.
+    #[schemars(extend("x-gameMedia" = true))]
     pub preview_image_path: SourcedValue<&'source str>,
     /// The authored preview icon path.
+    #[schemars(extend("x-gameMedia" = true))]
     pub preview_icon_path: SourcedValue<&'source str>,
     /// Additional original fields.
     pub authored_fields: SourceArenaOutput<'source>,

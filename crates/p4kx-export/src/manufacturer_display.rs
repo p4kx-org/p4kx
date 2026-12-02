@@ -26,11 +26,13 @@ pub struct ManufacturerDisplayFeatures<'source> {
     callout2: SourcedValue<GameTextRef>,
     #[schemars(extend("x-gameText" = true))]
     callout3: SourcedValue<GameTextRef>,
+    #[schemars(extend("x-gameMedia" = true))]
     frontend_background: SourcedValue<&'source str>,
     #[schemars(extend("x-gameText" = true))]
     history: SourcedValue<GameTextRef>,
     location_audio_play_trigger: SourcedValue<ManufacturerAudioTrigger<'source>>,
     location_audio_stop_trigger: SourcedValue<ManufacturerAudioTrigger<'source>>,
+    #[schemars(extend("x-gameMedia" = true))]
     logo_simplified_white: SourcedValue<&'source str>,
     ui_priority: SourcedValue<i32>,
 }

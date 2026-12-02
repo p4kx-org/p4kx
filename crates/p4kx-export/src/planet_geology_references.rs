@@ -15,12 +15,16 @@ use crate::schema_fields::every_field_required;
 #[non_exhaustive]
 pub struct GeologyReferences {
     /// The authored geometry path lookup.
+    #[schemars(extend("x-gameMedia" = true))]
     pub geometry: LooseArchivePath,
     /// The authored material path lookup.
+    #[schemars(extend("x-gameMedia" = true))]
     pub material: LooseArchivePath,
     /// The authored mineable configuration geometry lookup.
+    #[schemars(extend("x-gameMedia" = true))]
     pub mineable_config: LooseArchivePath,
     /// The authored mineable material lookup.
+    #[schemars(extend("x-gameMedia" = true))]
     pub mineable_material: LooseArchivePath,
 }
 

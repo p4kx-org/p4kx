@@ -52,8 +52,10 @@ pub struct ResourceDefinition<'source> {
     pub(crate) group_guids: SourcedValue<Vec<SourcedValue<CatalogGuid>>>,
     pub(crate) refined_version: SourcedValue<CatalogRecordReference>,
     pub(crate) density: SourcedValue<ResourceDensitySource<'source>>,
+    #[schemars(extend("x-gameMedia" = true))]
     pub(crate) default_thumbnail_path: SourcedValue<&'source str>,
     #[serde(rename = "defaultThumbnailPathSVG")]
+    #[schemars(extend("x-gameMedia" = true))]
     pub(crate) default_thumbnail_path_svg: SourcedValue<&'source str>,
     pub(crate) rtt_thumbnail_entity_class: SourcedValue<CatalogRecordReference>,
     pub(crate) validate_default_cargo_box: SourcedValue<bool>,

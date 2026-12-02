@@ -52,6 +52,7 @@ impl<'source> ProjectileVisual<'source> {
 #[serde(rename_all = "camelCase")]
 #[schemars(transform = every_field_required)]
 pub(crate) struct ProjectileMaterial<'source> {
+    #[schemars(extend("x-gameMedia" = true))]
     path: SourcedValue<&'source str>,
 }
 

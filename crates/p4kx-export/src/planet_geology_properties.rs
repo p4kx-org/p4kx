@@ -22,8 +22,10 @@ type Vector = SourcedValue<Vec<Number>>;
 #[non_exhaustive]
 pub struct GeologyGeometry {
     /// The authored geometry path.
+    #[schemars(extend("x-gameMedia" = true))]
     pub geometry_path: SourcedValue<String>,
     /// The authored material path.
+    #[schemars(extend("x-gameMedia" = true))]
     pub material_path: SourcedValue<String>,
     /// The authored geometry size vector.
     pub size: Vector,

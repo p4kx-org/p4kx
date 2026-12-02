@@ -293,6 +293,7 @@ impl TypeFlags {
 #[schemars(transform = every_field_required)]
 struct StarmapResourcePath<'source> {
     source_type: SourcedValue<&'source str>,
+    #[schemars(extend("x-gameMedia" = true))]
     path: SourcedValue<&'source str>,
     authored_fields: SourceArenaOutput<'source>,
 }
