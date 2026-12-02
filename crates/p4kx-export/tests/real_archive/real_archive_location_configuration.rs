@@ -183,27 +183,8 @@ fn compare(
     forge: &DataForge<'_>,
     tree: &RecordTree<'_>,
 ) -> TestResult {
-    let filter = Filter::new(tree.record_path());
-    let options = CatalogOptions {
-        filter: Some(&filter),
-        publication_mode: CatalogPublicationMode::DiagnosticPartial,
-        ..CatalogOptions::new(UNIX_EPOCH)
-    };
-    let built = build_catalog_from(archive, entry, options.with_full_provenance())
-        .map_err(|_| "build selected location")?;
-    let catalog: Value = serde_json::from_slice(built.json()).map_err(|_| "read catalog JSON")?;
-    crate::real_archive_shop_inventory_v3::verify_build(archive, &catalog)?;
-    let rows = consumer::rows(&catalog, KIND)?;
-    let guid = tree.guid().to_string();
-    let mut owners = rows.iter().filter(|row| {
-        row.pointer("/guid/value").and_then(Value::as_str) == Some(guid.as_str())
-            && row.pointer("/recordPath/value").and_then(Value::as_str) == Some(tree.record_path())
-    });
-    let row = owners.next().ok_or("selected original location row")?;
-    assert!(
-        owners.next().is_none(),
-        "one row for the selected physical owner"
-    );
+    let catalog = selected_catalog(archive, entry, tree)?;
+    let row = selected_catalog_row(&catalog, tree)?;
     let source = tree.field("locationData").ok_or("original location data")?;
     let Original::Struct(data) = source else {
         return Err("selected original location data must be a Struct".into());
@@ -225,6 +206,47 @@ fn compare(
         data,
         field(row, "configuration")?,
     )
+}
+
+fn selected_catalog(
+    archive: &Archive,
+    entry: &DataForgeEntry,
+    tree: &RecordTree<'_>,
+) -> TestResult<Value> {
+    let filter = Filter::new(tree.record_path());
+    let options = CatalogOptions {
+        filter: Some(&filter),
+        publication_mode: CatalogPublicationMode::DiagnosticPartial,
+        ..CatalogOptions::new(UNIX_EPOCH)
+    };
+    let built = build_catalog_from(archive, entry, options.with_full_provenance())
+        .map_err(|_| "build selected location")?;
+    let catalog: Value = serde_json::from_slice(built.json()).map_err(|_| "read catalog JSON")?;
+    crate::real_archive_shop_inventory_v3::verify_build(archive, &catalog)?;
+    Ok(catalog)
+}
+
+fn selected_catalog_row<'catalog>(
+    catalog: &'catalog Value,
+    tree: &RecordTree<'_>,
+) -> TestResult<&'catalog Value> {
+    let rows = consumer::rows(catalog, KIND)?;
+    let guid = tree.guid().to_string();
+    let mut owners = rows.iter().filter(|row| {
+        row.pointer("/guid/value").and_then(Value::as_str) == Some(guid.as_str())
+            && row.pointer("/recordPath/value").and_then(Value::as_str) == Some(tree.record_path())
+    });
+    let row = owners.next().ok_or("selected original location row")?;
+    assert!(
+        owners.next().is_none(),
+        "one row for the selected physical owner"
+    );
+    assert!(
+        row.pointer("/recordIndex/value").and_then(Value::as_u64)
+            == Some(u64::from(tree.record_index())),
+        "the catalog row retains the selected physical Record index"
+    );
+    Ok(row)
 }
 
 fn check_configuration<'source>(

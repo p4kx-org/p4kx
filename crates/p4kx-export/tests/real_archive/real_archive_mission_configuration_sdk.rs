@@ -12,10 +12,11 @@ use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
     ProvenanceMode,
 };
-use p4kx_extraction::{Archive, DataForgeEntry, SourceLocation};
+use p4kx_extraction::{Archive, DataForgeEntry};
 
 use crate::real_archive_catalog_table_parity::{
-    MissionDisposition, StreamedMissionDigests, TestResult, with_bound_measurement_from_producer,
+    MissionDisposition, StreamedMissionDigests, TestResult, require_marker_inventory,
+    with_bound_measurement_from_producer,
 };
 use crate::real_archive_scoped_equipment_sdk::equipment_input::with_archive;
 use crate::real_archive_verification::print_line;
@@ -41,8 +42,7 @@ fn installed_mission_configuration_matches_one_complete_catalog() -> TestResult 
     let producer = env::var(PRODUCER)?;
     let expected = parse_dispositions(&env::var(DISPOSITIONS)?)?;
     with_bound_measurement_from_producer(&producer, |archive, measurement| {
-        let scratch = tempfile::tempdir()?;
-        let mut evidence = StreamedMissionDigests::new(scratch.path());
+        let mut evidence = StreamedMissionDigests::new()?;
         let (summary, original) = read_all(archive, expected, |snapshot| {
             evidence.retain_owner(snapshot)
         })?;
@@ -50,6 +50,8 @@ fn installed_mission_configuration_matches_one_complete_catalog() -> TestResult 
             original.availability(),
             original.dispositions,
             evidence,
+            &original.input,
+            &original.physical_sources,
         )?;
         let [properties, flows, templates, brokers] = counts.rows;
         let [expected_templates, expected_brokers] = expected;
@@ -84,8 +86,7 @@ fn read_all(
         &input,
         CatalogLanguageSelection::Selected(&[]),
         None,
-    )?
-    .with_provenance_mode(ProvenanceMode::Full);
+    )?;
     let summary = session.visit_mission_properties(
         CatalogRecordSelection::All,
         None,
@@ -97,7 +98,7 @@ fn read_all(
     census.finish(archive, &original, &summary)?;
     let [templates, brokers] = original.dispositions;
     print_line(&format!(
-        "mission configuration SDK: availability={:?} templates={} templateLeftovers={} brokers={} brokerLeftovers={} properties={} flows={} sourceUseOccurrences={} physicalSourceOccurrences={}",
+        "mission configuration SDK: availability={:?} templates={} templateLeftovers={} brokers={} brokerLeftovers={} properties={} flows={} marker profile",
         summary.availability,
         templates.owners,
         templates.skipped,
@@ -105,8 +106,6 @@ fn read_all(
         brokers.skipped,
         census.properties,
         census.flows,
-        census.uses,
-        census.sources,
     ));
     Ok((summary, original))
 }
@@ -116,8 +115,6 @@ struct Census {
     owners: usize,
     properties: usize,
     flows: usize,
-    uses: usize,
-    sources: usize,
 }
 
 impl Census {
@@ -135,25 +132,10 @@ impl Census {
             .into());
         }
         check_links(snapshot)?;
-        let inventory = &snapshot.source_inventory;
-        if inventory.use_count() == 0
-            || !inventory
-                .iter_sources()
-                .any(|source| source.id() == snapshot.source.owner.physical().input_ref())
-            || inventory
-                .iter_uses()
-                .any(|used| matches!(used.location(), SourceLocation::LocalizationLookup { .. }))
-        {
-            return Err(
-                "mission authored declarations lack their original nonlocalized source inventory"
-                    .into(),
-            );
-        }
+        require_marker_inventory(&snapshot.source_inventory)?;
         self.owners += 1;
         self.properties += snapshot.rows.len();
         self.flows += snapshot.flows.len();
-        self.uses += inventory.use_count();
-        self.sources += inventory.source_count();
         Ok(())
     }
 
@@ -253,7 +235,8 @@ fn require_declaration(
     match (binding, index) {
         (DeclarationBinding::Present { field, .. }, Some(_)) => require_field(arena, *field),
         (DeclarationBinding::Absent { origin, .. }, None)
-            if !origin.source_uses_refs().is_empty() =>
+            if origin.provenance_mode() == ProvenanceMode::MarkersOnly
+                && origin.source_uses_refs().is_empty() =>
         {
             Ok(())
         }

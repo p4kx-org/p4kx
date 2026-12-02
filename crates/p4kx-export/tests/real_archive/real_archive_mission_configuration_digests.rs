@@ -1,23 +1,27 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use std::collections::HashSet;
-use std::path::Path;
-
 use p4kx_export::catalog_queries::DatasetAvailability;
 use p4kx_export::catalog_queries::mission_properties::{
     MissionFlowOwnerRef, MissionPropertyOwnerSnapshot,
 };
+use p4kx_extraction::{SourceInventory, SourceScope};
 use serde::de::{DeserializeSeed, Deserializer, Error as _};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use super::super::compare_rows::Projection;
-use super::super::digest_parity::{capture_inventory, fingerprint};
-use super::super::{BoundMeasurement, Counts, TestResult, collect_references, wire_row};
-use super::digest_runs::{DigestRuns, Fingerprint};
+use super::super::digest_parity::fingerprint;
+use super::super::selected_origins::SelectedOrigins;
+use super::super::{BoundMeasurement, Counts, SOURCES, TestResult, USES, measurement, wire_row};
+use super::digest_runs::Fingerprint;
 use super::wire::{EncounterRow, OrderedRows};
-use super::{StreamedComponentDigests, spill};
+use super::{require_availability, verify_tables};
+
+#[path = "real_archive_mission_configuration_full_evidence.rs"]
+mod full_evidence;
+use full_evidence::MissionEvidence;
+pub(in super::super) use full_evidence::{MissionRows, MissionUses};
 
 const KINDS: [&str; 2] = ["contractTemplates", "missionBrokerEntries"];
 const HEALTH: &str = "/exportHealth/kinds";
@@ -27,6 +31,12 @@ const PATHS: [&str; 4] = [
     "/definitions/contractTemplates",
     "/definitions/missionBrokerEntries",
 ];
+const SHAPES: [EncounterRow; 4] = [
+    EncounterRow::MissionProperties,
+    EncounterRow::MissionFlows,
+    EncounterRow::MissionArena,
+    EncounterRow::MissionArena,
+];
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) struct MissionDisposition {
@@ -34,43 +44,29 @@ pub(crate) struct MissionDisposition {
     pub(crate) skipped: usize,
 }
 
-pub(crate) struct StreamedMissionDigests<'directory> {
-    comparison: StreamedComponentDigests<'directory, 4>,
+pub(crate) struct StreamedMissionDigests {
+    rows: [OrderedRows; 4],
 }
 
-impl<'directory> StreamedMissionDigests<'directory> {
-    pub(crate) fn new(directory: &'directory Path) -> Self {
-        let orders = [
-            EncounterRow::MissionProperties,
-            EncounterRow::MissionFlows,
-            EncounterRow::MissionArena,
-            EncounterRow::MissionArena,
-        ];
-        Self {
-            comparison: StreamedComponentDigests {
-                rows: orders.map(OrderedRows::with_encounter),
-                uses: DigestRuns::new(directory),
-                sources: DigestRuns::new(directory),
-            },
+impl StreamedMissionDigests {
+    pub(crate) fn new() -> TestResult<Self> {
+        let mut rows = SHAPES.map(OrderedRows::with_encounter);
+        for row in &mut rows {
+            row.use_marker_projection()?;
         }
+        Ok(Self { rows })
     }
 
     pub(crate) fn retain_owner(
         &mut self,
         snapshot: &MissionPropertyOwnerSnapshot<'_>,
     ) -> TestResult {
-        let [properties, flows, templates, brokers] = &mut self.comparison.rows;
-        let mut references = HashSet::new();
+        let [properties, flows, templates, brokers] = &mut self.rows;
         for row in &snapshot.rows {
-            retain(
-                properties,
-                EncounterRow::MissionProperties,
-                row,
-                &mut references,
-            )?;
+            retain(properties, EncounterRow::MissionProperties, row)?;
         }
         for row in &snapshot.flows {
-            retain(flows, EncounterRow::MissionFlows, row, &mut references)?;
+            retain(flows, EncounterRow::MissionFlows, row)?;
         }
         let arenas = match &snapshot.source.owner {
             MissionFlowOwnerRef::ContractTemplate(_) => templates,
@@ -86,13 +82,7 @@ impl<'directory> StreamedMissionDigests<'directory> {
             }),
             source: &snapshot.source.arena,
         };
-        retain(arenas, EncounterRow::MissionArena, &row, &mut references)?;
-        capture_inventory(
-            &snapshot.source_inventory,
-            references,
-            |id, row| spill(&mut self.comparison.uses, id, row),
-            |id, row| spill(&mut self.comparison.sources, id, row),
-        )
+        retain(arenas, EncounterRow::MissionArena, &row)
     }
 }
 
@@ -103,20 +93,8 @@ struct ArenaRow<'source, Source> {
     source: &'source Source,
 }
 
-fn retain(
-    ordered: &mut OrderedRows,
-    shape: EncounterRow,
-    row: &impl Serialize,
-    references: &mut HashSet<String>,
-) -> TestResult {
+fn retain(ordered: &mut OrderedRows, shape: EncounterRow, row: &impl Serialize) -> TestResult {
     let (key, wire) = shape.project(wire_row(row)?)?;
-    let mut needed = HashSet::new();
-    collect_references(&wire, &mut needed);
-    for reference in needed {
-        if !references.contains(reference) {
-            references.insert(reference.to_owned());
-        }
-    }
     ordered.append_encounter_row(key, fingerprint(wire)?)
 }
 
@@ -197,21 +175,56 @@ impl BoundMeasurement {
         &self,
         availability: [DatasetAvailability; 4],
         dispositions: [MissionDisposition; 2],
-        evidence: StreamedMissionDigests<'_>,
+        evidence: StreamedMissionDigests,
+        input: &SourceScope,
+        physical_sources: &SourceInventory,
     ) -> TestResult<Counts<4>> {
-        self.verify_streamed_tables(
-            PATHS,
-            availability,
-            evidence.comparison,
-            |capture| {
-                capture.project(
-                    HEALTH,
-                    Projection::MissionDispositions(MissionDispositionRows),
-                );
-            },
-            |catalog| verify_health(catalog, dispositions),
-        )
+        self.watch.check()?;
+        let rows = evidence.rows.map(OrderedRows::finish);
+        let full = MissionEvidence::new(input);
+        let physical_sources = original_sources(physical_sources)?;
+        let mut capture = measurement::normal_capture();
+        for (((path, row), state), shape) in
+            PATHS.into_iter().zip(rows).zip(availability).zip(SHAPES)
+        {
+            require_availability(path, state, row.count)?;
+            capture.keep(&format!("{path}/availability"));
+            capture.project(
+                &format!("{path}/rows"),
+                Projection::MissionRows(full.rows(row, shape)),
+            );
+        }
+        capture.project(
+            HEALTH,
+            Projection::MissionDispositions(MissionDispositionRows),
+        );
+        capture.project(
+            SOURCES,
+            Projection::Origins(SelectedOrigins(&physical_sources)),
+        );
+        capture.project(USES, Projection::MissionUses(full.uses()));
+        let catalog = self.read_catalog(&capture)?;
+        verify_health(&catalog, dispositions)?;
+        verify_tables(&catalog, &PATHS, &availability, &rows)?;
+        if catalog.pointer(USES) != Some(&Value::from(full.count()))
+            || catalog.pointer(SOURCES).and_then(Value::as_object) != Some(&physical_sources)
+        {
+            return Err("the Full mission source-use closure or physical inventory differs".into());
+        }
+        self.watch.check()?;
+        Ok(Counts {
+            rows: rows.map(|row| row.count),
+            source_uses: full.count(),
+            physical_sources: physical_sources.len(),
+        })
     }
+}
+
+fn original_sources(inventory: &SourceInventory) -> TestResult<Map<String, Value>> {
+    inventory
+        .iter_sources()
+        .map(|source| Ok((source.id().as_str().to_owned(), wire_row(source)?)))
+        .collect()
 }
 
 #[derive(Clone, Copy)]

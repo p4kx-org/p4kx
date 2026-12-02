@@ -41,8 +41,8 @@ pub(crate) use flight::StreamedFlightDigests;
 pub(crate) use interior::StreamedInteriorDigests;
 pub(super) use interior_loadouts::ShipLoadoutRows;
 pub(crate) use loot_harvest::{LootHarvestDataset, LootHarvestDigests};
-pub(super) use mission::MissionDispositionRows;
 pub(crate) use mission::{MissionDisposition, StreamedMissionDigests};
+pub(super) use mission::{MissionDispositionRows, MissionRows, MissionUses};
 pub(crate) use placement::StreamedPlacementDigests;
 
 pub(crate) use definitions::StreamedDefinitionDigests;
