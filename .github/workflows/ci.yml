@@ -38,6 +38,9 @@ jobs:
       - name: Platform contract regression cases
         shell: pwsh
         run: .github/scripts/test-platform-contract.ps1
+      - name: Ubuntu package refresh regression cases
+        shell: pwsh
+        run: .github/scripts/test-ubuntu-ci-package-installation.ps1
       - name: Native image and archive evidence regression cases
         shell: pwsh
         run: .github/scripts/test-native-evidence.ps1 -Directory (Join-Path $env:RUNNER_TEMP 'native-evidence-fixtures')
