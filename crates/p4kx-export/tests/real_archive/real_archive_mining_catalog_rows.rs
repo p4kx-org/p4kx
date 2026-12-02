@@ -70,18 +70,18 @@ impl<'snapshot> SelectedKeys<'snapshot> {
         })
     }
 
-    pub(super) fn project<'selection>(
+    pub(super) fn project<'selection, P: From<Rows<'selection>>>(
         &'selection self,
-        paths: &mut CatalogCapture<Rows<'selection>>,
+        paths: &mut CatalogCapture<P>,
     ) {
-        paths.project(CONTAINERS, Rows::Routes(&self.routes));
-        paths.project(PUBLIC_NAMES, Rows::Texts(&self.public_names));
-        paths.project(GAME_TEXTS, Rows::Texts(&self.game_texts));
+        paths.project(CONTAINERS, P::from(Rows::Routes(&self.routes)));
+        paths.project(PUBLIC_NAMES, P::from(Rows::Texts(&self.public_names)));
+        paths.project(GAME_TEXTS, P::from(Rows::Texts(&self.game_texts)));
     }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) struct RouteKey<'route> {
+pub(crate) struct RouteKey<'route> {
     root: u32,
     ordinals: &'route [u32],
     external_steps: &'route [usize],
@@ -98,7 +98,7 @@ impl<'route> RouteKey<'route> {
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum Rows<'keys> {
+pub(crate) enum Rows<'keys> {
     Routes(&'keys BTreeSet<RouteKey<'keys>>),
     Texts(&'keys BTreeSet<&'keys str>),
 }

@@ -80,7 +80,7 @@ fn travel_oracle_distinguishes_absent_null_unreadable_and_invalid_sources() -> T
             "the original {expected} state is not interchangeable with {wrong}",
         );
         assert!(
-            super::verify_quantum_travel(source.as_ref(), &present(json!({}))).is_err(),
+            super::verify_quantum_travel(source.as_ref(), &present(&json!({}))).is_err(),
             "an original {expected} pointer cannot produce a present navigation block",
         );
     }
@@ -125,16 +125,16 @@ fn object() -> Value {
     for (field, value) in RADII {
         travel.insert(
             field.to_owned(),
-            present(json!({
+            present(&json!({
                 "rawBits": format!("{:08x}", value.to_bits()),
                 "finite": value.is_finite().then_some(value),
             })),
         );
     }
     let mut row = json!({
-        "size": present(json!({"rawBits": "4010000000000000", "finite": 4.0})),
-        "minimumDisplaySize": present(json!({"rawBits": "80000000", "finite": -0.0})),
-        "quantumTravelData": present(Value::Object(travel)),
+        "size": present(&json!({"rawBits": "4010000000000000", "finite": 4.0})),
+        "minimumDisplaySize": present(&json!({"rawBits": "80000000", "finite": -0.0})),
+        "quantumTravelData": present(&Value::Object(travel)),
     });
     for field in [
         "hideInStarmap",
@@ -154,7 +154,7 @@ fn object() -> Value {
     row
 }
 
-fn present(value: Value) -> Value {
+fn present(value: &Value) -> Value {
     json!({"state": "present", "value": value, "containsEncryptedSource": false})
 }
 

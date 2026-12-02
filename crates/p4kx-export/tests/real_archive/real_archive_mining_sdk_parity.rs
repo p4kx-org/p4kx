@@ -22,6 +22,8 @@ mod occurrence_text;
 #[path = "real_archive_mining_catalog_rows.rs"]
 mod rows;
 
+pub(crate) use rows::Rows as MiningRows;
+
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 const STARMAP_DEFINITIONS: &str = "/definitions/starmapObjects";
@@ -47,65 +49,101 @@ pub(crate) fn verify_mining_and_row_arrays(
         read_mining_locations(archive, MiningLocationOptions::new(Language::English, None))
             .map_err(|_| "read the mining SDK snapshot")?;
     watch.check()?;
-    let catalog = read_catalog(measurement, &snapshot, arrays)?;
-    check_mining_scope(&catalog, archive, &snapshot)?;
-    compare_rows(&catalog, &snapshot)?;
+    let proof = MiningProof::new(archive, &snapshot)?;
+    let catalog = read_catalog(measurement, &proof, arrays)?;
+    proof.verify(&catalog)?;
     for (path, expected) in arrays {
         compare_ordered(&catalog, path, expected)?;
     }
     watch.check()?;
-    print_line(&format!(
-        "mining SDK parity: elements={} compositions={} providers={} locations={} starmap={} resources={} cataloguedRoutes={} SDKOnlyOccurrences={} publicNames={} gameTexts={}",
-        snapshot.mineable_elements.len(),
-        snapshot.mineable_compositions.len(),
-        snapshot.harvestable_provider_presets.len(),
-        snapshot.harvestable_locations.len(),
-        snapshot.starmap_objects.len(),
-        snapshot.resource_types.len(),
-        rows_at(&catalog, rows::CONTAINERS)?.len(),
-        snapshot
-            .harvestable_occurrences
-            .len()
-            .checked_sub(rows_at(&catalog, rows::CONTAINERS)?.len())
-            .ok_or("Catalog routes outnumber SDK occurrences")?,
-        snapshot.public_names.len(),
-        snapshot.game_texts.len(),
-    ));
+    proof.report(&catalog)?;
     Ok(())
 }
 
 fn read_catalog(
     measurement: &BoundMeasurement,
-    snapshot: &MiningLocationSnapshot,
+    proof: &MiningProof<'_>,
     arrays: &[(&str, &[Value])],
 ) -> TestResult<Value> {
-    let keys = rows::SelectedKeys::for_snapshot(snapshot)?;
-    let mut paths = CatalogCapture::default();
-    for path in [
-        "/schemaVersion",
-        "/source",
-        "/completeness",
-        "/exportHealth/status",
-        "/exportHealth/read",
-        "/exportHealth/projection",
-        "/exportHealth/publicationMode",
-        "/texts/languageSources/en",
-        "/mineableElements",
-        "/mineableCompositions",
-        "/harvestableProviderPresets",
-        "/harvestableLocations",
-        STARMAP_DEFINITIONS,
-        STARMAP_PLACEMENTS,
-        RESOURCE_TYPES,
-        "/placements/containerInstances/availability",
-    ] {
-        paths.keep(path);
-    }
+    let mut paths = CatalogCapture::<MiningRows<'_>>::default();
+    proof.project(&mut paths);
     for (path, _) in arrays {
         paths.keep(path);
     }
-    keys.project(&mut paths);
     measurement.read_catalog(&paths)
+}
+
+pub(crate) struct MiningProof<'snapshot> {
+    archive: &'snapshot Archive,
+    snapshot: &'snapshot MiningLocationSnapshot,
+    keys: rows::SelectedKeys<'snapshot>,
+}
+
+impl<'snapshot> MiningProof<'snapshot> {
+    pub(crate) fn new(
+        archive: &'snapshot Archive,
+        snapshot: &'snapshot MiningLocationSnapshot,
+    ) -> TestResult<Self> {
+        Ok(Self {
+            archive,
+            snapshot,
+            keys: rows::SelectedKeys::for_snapshot(snapshot)?,
+        })
+    }
+
+    pub(crate) fn project<'scope, P: From<MiningRows<'scope>>>(
+        &'scope self,
+        paths: &mut CatalogCapture<P>,
+    ) {
+        for path in [
+            "/schemaVersion",
+            "/source",
+            "/completeness",
+            "/exportHealth/status",
+            "/exportHealth/read",
+            "/exportHealth/projection",
+            "/exportHealth/publicationMode",
+            "/texts/languageSources/en",
+            "/mineableElements",
+            "/mineableCompositions",
+            "/harvestableProviderPresets",
+            "/harvestableLocations",
+            STARMAP_DEFINITIONS,
+            STARMAP_PLACEMENTS,
+            RESOURCE_TYPES,
+            "/placements/containerInstances/availability",
+        ] {
+            paths.keep(path);
+        }
+        self.keys.project(paths);
+    }
+
+    pub(crate) fn verify(&self, catalog: &Value) -> TestResult {
+        check_mining_scope(catalog, self.archive, self.snapshot)?;
+        compare_rows(catalog, self.snapshot)
+    }
+
+    pub(crate) fn report(&self, catalog: &Value) -> TestResult {
+        let snapshot = self.snapshot;
+        print_line(&format!(
+            "mining SDK parity: elements={} compositions={} providers={} locations={} starmap={} resources={} cataloguedRoutes={} SDKOnlyOccurrences={} publicNames={} gameTexts={}",
+            snapshot.mineable_elements.len(),
+            snapshot.mineable_compositions.len(),
+            snapshot.harvestable_provider_presets.len(),
+            snapshot.harvestable_locations.len(),
+            snapshot.starmap_objects.len(),
+            snapshot.resource_types.len(),
+            rows_at(catalog, rows::CONTAINERS)?.len(),
+            snapshot
+                .harvestable_occurrences
+                .len()
+                .checked_sub(rows_at(catalog, rows::CONTAINERS)?.len())
+                .ok_or("Catalog routes outnumber SDK occurrences")?,
+            snapshot.public_names.len(),
+            snapshot.game_texts.len(),
+        ));
+        Ok(())
+    }
 }
 
 fn check_mining_scope(

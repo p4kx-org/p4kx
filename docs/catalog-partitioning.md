@@ -1523,3 +1523,21 @@ The verifier exited 0 in 1,740.069 s. Its peak was 8,728,322,048 B private
 commit and 8,662,687,744 B working set. Its input was the full retained Catalog.
 The replay receipt SHA-256 is
 `8439d450ea4a259ef8d7d1150a7cff89c1991b3f6f9c3579e7d1b386ca6572cd`.
+
+### Shared installed SDK parity replay
+
+`installed_mining_turret_and_profiles_match_one_complete_catalog` prepares the
+Mining, Turret Health and client profile source comparisons and reads one
+complete Normal Full frame. Each domain keeps its own ordered row, availability
+and source checks. The shared capture reads the selected Mining routes and
+localization entries, both profile document roles and the Turret Health table.
+Frame validation requires the exact installed Build, the producer revision,
+complete Normal scope, the declared decoded byte length and end of input.
+
+Set `P4KX_CATALOG_MEASUREMENT_DIR` to the matching complete producer and
+`P4KX_BATCHED_CATALOG_PRODUCER_REVISION` to its full commit SHA. Use the existing
+Archive and key environment. The small prefix preflight checks input binding.
+For isolated client profile memory, run
+`installed_profile_documents_sdk_cold_all` in a separate process with the
+expected `P4KX_NEW_SDK_BUILD`. A shared parity replay and a cold SDK query have
+separate lifetime memory measurements.

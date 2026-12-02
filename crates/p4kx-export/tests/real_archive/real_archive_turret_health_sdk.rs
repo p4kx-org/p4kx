@@ -9,12 +9,12 @@ use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogRecordSelection, DatasetAvailability, ProvenanceMode,
 };
 use p4kx_extraction::{
-    DataForge, DataForgeEntry, DataType, SourceValueState, StructValue, TreeBuilder,
+    Archive, DataForge, DataForgeEntry, DataType, SourceValueState, StructValue, TreeBuilder,
     Value as Original,
 };
 
 use crate::real_archive_catalog_table_parity::{
-    Origins, TestResult, capture_table, with_bound_measurement_from_producer,
+    Counts, Origins, Table, TestResult, capture_table, with_bound_measurement_from_producer,
 };
 use crate::real_archive_resource_configurations_sdk::component_identity;
 use crate::real_archive_scoped_equipment_sdk::equipment_input::{
@@ -71,32 +71,52 @@ fn installed_turret_health_sdk_matches_complete_catalog() -> TestResult {
     let revision = env::var(PRODUCER)?;
     with_bound_measurement_from_producer(&revision, |archive, measurement| {
         let entry = DataForgeEntry::read(archive)?;
-        let expected = original_pilot_states(&entry)?;
         let mut origins = Origins::default();
-        let (table, census) = {
-            let session =
-                full_source_session_from(archive, &entry, CatalogLanguageSelection::Selected(&[]))?;
-            let parsed = session.parsed(None)?;
-            parsed.with_turret_health(CatalogRecordSelection::All, None, |snapshot| {
-                let census = check_original_rows(snapshot.rows(), expected)?;
-                let table = capture_table(&snapshot, archive, &mut origins, component_identity)?;
-                Ok::<_, Box<dyn std::error::Error>>((table, census))
-            })??
-        };
-        let counts = measurement.verify_tables([TABLE_PATH], &[table], &origins)?;
+        let proof = prepare_turret_health(archive, &entry, &mut origins)?;
+        let counts = measurement.verify_tables([TABLE_PATH], &proof.tables, &origins)?;
+        proof.report(&counts);
+        Ok(())
+    })
+}
+
+pub(crate) struct TurretParity {
+    pub(crate) tables: [Table; 1],
+    census: PilotCensus,
+}
+
+impl TurretParity {
+    pub(crate) fn report(&self, counts: &Counts<1>) {
         let [rows] = counts.rows;
         print_line(&format!(
             "complete Turret Health SDK parity: rows={rows} true={} false={} null={} absent={} unsupported={} sourceUses={} physicalSources={}",
-            census.allowed,
-            census.denied,
-            census.null,
-            census.absent,
-            census.unsupported,
+            self.census.allowed,
+            self.census.denied,
+            self.census.null,
+            self.census.absent,
+            self.census.unsupported,
             counts.source_uses,
             counts.physical_sources,
         ));
-        Ok(())
-    })
+    }
+}
+
+pub(crate) fn prepare_turret_health(
+    archive: &Archive,
+    entry: &DataForgeEntry,
+    origins: &mut Origins,
+) -> TestResult<TurretParity> {
+    let expected = original_pilot_states(entry)?;
+    let session =
+        full_source_session_from(archive, entry, CatalogLanguageSelection::Selected(&[]))?;
+    let parsed = session.parsed(None)?;
+    parsed.with_turret_health(CatalogRecordSelection::All, None, |snapshot| {
+        let census = check_original_rows(snapshot.rows(), expected)?;
+        let table = capture_table(&snapshot, archive, origins, component_identity)?;
+        Ok::<_, Box<dyn std::error::Error>>(TurretParity {
+            tables: [table],
+            census,
+        })
+    })?
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

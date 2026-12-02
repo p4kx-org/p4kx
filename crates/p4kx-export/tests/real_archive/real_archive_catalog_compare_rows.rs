@@ -14,6 +14,7 @@ use super::selected_ships::SelectedShipIdentities;
 use super::selected_texts::SelectedTexts;
 use super::stream_parity::{MissionDispositionRows, RowDigest, ShipLoadoutRows, StreamOrigins};
 use crate::real_archive_catalog_size::replay::bindings::check_catalog_selection;
+use crate::real_archive_mining_sdk_parity::MiningRows;
 
 #[path = "real_archive_catalog_ship_row.rs"]
 pub(super) mod ship_row;
@@ -21,6 +22,7 @@ pub(super) mod ship_row;
 #[derive(Clone, Copy)]
 pub(super) enum Projection<'scope> {
     CompleteSelection,
+    MiningRows(MiningRows<'scope>),
     ShipIdentities(SelectedShipIdentities),
     Rows(ComparedRows<'scope>),
     Origins(SelectedOrigins<'scope>),
@@ -45,6 +47,7 @@ impl<'de> DeserializeSeed<'de> for Projection<'_> {
                 check_catalog_selection(&value).map_err(D::Error::custom)?;
                 Ok(value)
             }
+            Self::MiningRows(rows) => rows.deserialize(deserializer),
             Self::ShipIdentities(ships) => ships.deserialize(deserializer),
             Self::Rows(rows) => rows.deserialize(deserializer),
             Self::Origins(origins) => origins.deserialize(deserializer),
@@ -58,6 +61,12 @@ impl<'de> DeserializeSeed<'de> for Projection<'_> {
             Self::StreamOrigins(origins) => origins.deserialize(deserializer),
             Self::MissionDispositions(kinds) => kinds.deserialize(deserializer),
         }
+    }
+}
+
+impl<'scope> From<MiningRows<'scope>> for Projection<'scope> {
+    fn from(rows: MiningRows<'scope>) -> Self {
+        Self::MiningRows(rows)
     }
 }
 

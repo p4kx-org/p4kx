@@ -31,6 +31,8 @@ mod json_digest;
 mod loadout_census;
 #[path = "real_archive_catalog_measurement.rs"]
 mod measurement;
+#[path = "real_archive_catalog_scope_parity.rs"]
+mod scope_parity;
 #[path = "real_archive_catalog_stream_parity.rs"]
 mod stream_parity;
 
@@ -135,76 +137,6 @@ impl BoundMeasurement {
         check_row_array_count(&catalog, path, expected.len())?;
         self.watch.check()?;
         Ok(())
-    }
-
-    pub(crate) fn verify_tables<const TABLES: usize>(
-        &self,
-        paths: [&str; TABLES],
-        tables: &[Table; TABLES],
-        origins: &Origins,
-    ) -> TestResult<Counts<TABLES>> {
-        self.verify_tables_and_arrays(paths, tables, &[], origins)
-    }
-
-    pub(crate) fn verify_tables_and_arrays<const TABLES: usize>(
-        &self,
-        paths: [&str; TABLES],
-        tables: &[Table; TABLES],
-        arrays: &[(&str, &[Value])],
-        origins: &Origins,
-    ) -> TestResult<Counts<TABLES>> {
-        self.verify_table_scope(paths, tables, arrays, origins, None)
-    }
-
-    pub(crate) fn verify_table_scope<const TABLES: usize>(
-        &self,
-        paths: [&str; TABLES],
-        tables: &[Table; TABLES],
-        arrays: &[(&str, &[Value])],
-        origins: &Origins,
-        texts: Option<&ScopedTextProof>,
-    ) -> TestResult<Counts<TABLES>> {
-        self.watch.check()?;
-        let mut capture = measurement::normal_capture();
-        if let Some(texts) = texts {
-            texts.project(&mut capture);
-        }
-        for (path, table) in paths.iter().zip(tables) {
-            capture.keep(&format!("{path}/availability"));
-            capture.project(
-                &format!("{path}/rows"),
-                Projection::Rows(ComparedRows::table(path, &table.rows, table.selection)),
-            );
-        }
-        for &(path, rows) in arrays {
-            capture.project(
-                path,
-                Projection::Rows(ComparedRows::bare_array(path, rows, RowSelection::All)),
-            );
-        }
-        capture.project(USES, Projection::Origins(SelectedOrigins(&origins.uses)));
-        capture.project(
-            SOURCES,
-            Projection::Origins(SelectedOrigins(&origins.sources)),
-        );
-        let catalog = artifact::read_completed(&self.directory, |input| Ok(capture.read(input)?))?;
-        self.binding.check_catalog(&catalog)?;
-        for (path, table) in paths.into_iter().zip(tables) {
-            check_table(&catalog, path, table)?;
-        }
-        for &(path, rows) in arrays {
-            check_row_array_count(&catalog, path, rows.len())?;
-        }
-        origins.verify(&catalog)?;
-        if let Some(texts) = texts {
-            texts.verify(&catalog)?;
-        }
-        self.watch.check()?;
-        Ok(Counts {
-            rows: tables.each_ref().map(|table| table.rows.len()),
-            source_uses: origins.uses.len(),
-            physical_sources: origins.sources.len(),
-        })
     }
 }
 
