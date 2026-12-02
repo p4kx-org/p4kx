@@ -729,5 +729,31 @@ The private Shop and resolution SDK receipts had SHA-256 values
 The reduced replay receipt SHA-256 was
 `eb20fc6897e342f994c140b395f89a783bfb9e561612c2769b289c49bba9e04b`.
 
+#### Selected readback across the two retained producers
+
+An independent replay streamed the retained LIVE `13220821` Normal Marker
+Catalog from merge `149878f54861f93cb0fcae85b8e31771249d8adc` and the
+reduced frame above. Both inputs kept their original compressed hashes and
+each decoded as one checksummed frame. The canonical decoded SHA-256 was
+`521a1a816d244b4d47d10531d1678676e5a2ae07671747f806edc8d3e0457d0f`.
+
+All 65 reduced table censuses agreed with the output manifest. The comparison
+matched 59 of 67 selected table or text collections. The Shop witness matched
+all 1,184 Shop rows, 1,184 resolution rows, 119 inventory documents and 809
+physical target joins. The text witness matched all 8,960 public names and
+10,327 protected texts, with exact reference closure.
+
+The grouped equipment comparison stopped at the first Paint row. Its Item,
+Ship and Store witnesses remain unverified in this replay. The separate Paint
+readbacks above cover their recorded physical identities and compatibility links.
+The scoped replay leaves facilities, loadouts, facility instances and ship
+base facts uncompared. Item definitions matched in their independent witness.
+
+The readback took 67.710 s, with 1,304,227,840 B peak Job commit and a minimum
+58,844,741,632 B of host physical memory available. It used 2,481,253,471 B
+of temporary selected data and removed the spools after verifying the result.
+The private receipt SHA-256 was
+`6e78d70ad1590f9e8ed78fddbc970a66da1085780e89022c95cf957b2ec1b7a7`.
+
 The remaining selected families and downstream Basetool import have their
 own acceptance checks.
