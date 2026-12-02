@@ -58,9 +58,10 @@ acceptance. Delivery requires the evidence below.
   retry and 1 s before the second, clearing only its unsigned staging file
   before retrying. Successful creation moves the image to the package path
   without overwriting an existing file. Signing and verification follow.
-  Signed-image verification has the same retry delays for exit 1 with the
-  exact final stderr line `hdiutil: verify failed - Resource temporarily unavailable`.
-  It verifies the same DMG on each attempt and fails if verification never succeeds.
+  Signed-image verification retries after waits of 0.5, 1, 2, 4 and 8 seconds for exit 1 with
+  the exact final stderr line `hdiutil: verify failed - Resource temporarily unavailable`.
+  Verification checks the same signed DMG on every attempt. A checksum failure, unrelated
+  stderr or exhaustion of the retry schedule fails the package.
 - Store the bounded distribution identity in `Contents/Resources/p4kx-distribution.json`. All
   three binaries use the shared update selector with their running target and package identity.
   Cover a compatible DMG, a missing or incompatible asset, malformed identity, and Release-page
@@ -354,6 +355,18 @@ The tagged v0.5.0 package requires its own paired runtime and signing evidence.
 [Minimum runtime receipt](https://github.com/p4kx-org/p4kx/actions/runs/46833201890/artifacts/15584679592) ·
 [Current runtime receipt](https://github.com/p4kx-org/p4kx/actions/runs/46833201890/artifacts/15585177007) ·
 [Assembled macOS payload](https://github.com/p4kx-org/p4kx/actions/runs/46833201890/artifacts/15585630367)
+
+Release run `46870500137` tested merge `b9a179f1b42c9f64f9ef5f315ca5201cfa1f8337`
+from `3919dd871`. The Apple Silicon producer on macOS 26.7.2 (25G332) passed
+native Metal and created the unsigned disk image. The final image's `hdiutil verify`
+returned `Resource temporarily unavailable` on all three attempts between 12:17:00
+and 12:17:03 UTC. Verification stopped before the producer uploaded a DMG. Both native
+consumers skipped this attempt.
+
+The longer verification schedule is covered by synthetic tests for recovery after the
+three observed responses and persistent failure. Recovery on a hosted producer remains
+unverified.
+[Producer failure](https://github.com/p4kx-org/p4kx/actions/runs/46870500137/job/143423531139#step:8:1)
 
 ## References
 

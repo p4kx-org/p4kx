@@ -25,27 +25,33 @@ function Out-Host {
     process { $script:fixture.output.Add([string]$InputObject) }
 }
 
+$dmg = 'path with spaces/fixture.dmg'
 $success = @{ exitCode = 0; lines = @() }
 $busy = @{
     exitCode = 1
     lines = @(
-        'hdiutil: verify: unable to recognize "fixture.dmg" as a disk image. (Resource temporarily unavailable)'
+        ('hdiutil: verify: unable to recognize "{0}" as a disk image. (Resource temporarily unavailable)' -f $dmg)
         'hdiutil: verify failed - Resource temporarily unavailable'
     )
 }
 $checksum = @{ exitCode = 1; lines = @('hdiutil: verify: checksum is INVALID') }
 $otherExitWithBusy = @{ exitCode = 13; lines = $busy.lines }
 $busyBeforeChecksum = @{ exitCode = 1; lines = @($busy.lines[-1], $checksum.lines[0]) }
+$checksumBeforeBusy = @{ exitCode = 1; lines = @($checksum.lines[0], $busy.lines[-1]) }
+$busyAtWrongPath = @{ exitCode = 1; lines = @($busy.lines[0].Replace($dmg, 'unrelated.dmg'), $busy.lines[-1]) }
 $emptyFailure = @{ exitCode = 1; lines = @() }
 $fakeBusy = @{ exitCode = 1; lines = @(); stdout = $busy.lines[-1] }
 $cases = @(
     @{ name = 'clean'; responses = @($success); delays = @() }
     @{ name = 'transient'; responses = @($busy, $success); delays = @(500) }
     @{ name = 'transient twice'; responses = @($busy, $busy, $success); delays = @(500, 1000) }
-    @{ name = 'exhausted'; responses = @($busy, $busy, $busy); delays = @(500, 1000); failure = 1 }
+    @{ name = 'recovers after the observed three failures'; responses = @($busy, $busy, $busy, $success); delays = @(500, 1000, 2000) }
+    @{ name = 'exhausted'; responses = @($busy, $busy, $busy, $busy, $busy, $busy); delays = @(500, 1000, 2000, 4000, 8000); failure = 1 }
     @{ name = 'checksum failure'; responses = @($checksum); delays = @(); failure = 1 }
     @{ name = 'different exit'; responses = @($otherExitWithBusy); delays = @(); failure = 13 }
     @{ name = 'checksum after busy'; responses = @($busyBeforeChecksum); delays = @(); failure = 1 }
+    @{ name = 'checksum before busy'; responses = @($checksumBeforeBusy); delays = @(); failure = 1 }
+    @{ name = 'busy for a different file'; responses = @($busyAtWrongPath); delays = @(); failure = 1 }
     @{ name = 'other failure'; responses = @($emptyFailure); delays = @(); failure = 1 }
     @{ name = 'busy on stdout'; responses = @($fakeBusy); delays = @(); failure = 1 }
 )
@@ -56,7 +62,7 @@ $valueBeforeTest = if ($hadExitCode) { $originalExitCode.Value }
 try {
     foreach ($case in $cases) {
         $script:fixture = @{
-            dmg = 'path with spaces/fixture.dmg'
+            dmg = $dmg
             responses = $case.responses
             attempts = 0
             delays = [Collections.Generic.List[int]]::new()

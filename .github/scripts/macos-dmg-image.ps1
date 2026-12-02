@@ -4,12 +4,13 @@ function Invoke-P4kxMacDmgTool {
     param(
         [Parameter(Mandatory)][string[]]$Arguments,
         [Parameter(Mandatory)][string]$RetryError,
+        [int[]]$RetryDelays = @(0, 500, 1000),
+        [string]$RetryPrelude,
         [scriptblock]$BeforeRetry
     )
 
     $PSNativeCommandUseErrorActionPreference = $false
     $tool = '/usr/bin/hdiutil'
-    $retryDelays = @(0, 500, 1000)
     for ($index = 0; $index -lt $retryDelays.Count; $index++) {
         $delay = $retryDelays[$index]
         if ($delay -gt 0) {
@@ -26,6 +27,12 @@ function Invoke-P4kxMacDmgTool {
         if ($exitCode -ne 1 -or $lastLine -isnot [Management.Automation.ErrorRecord] -or
             [string]$lastLine -cne $RetryError -or $index -eq $retryDelays.Count - 1) {
             throw "macOS tool '$tool' failed with exit $exitCode."
+        }
+        if ($RetryPrelude) {
+            $errors = @($output | Where-Object { $_ -is [Management.Automation.ErrorRecord] })
+            if ($errors.Count -gt 2 -or ($errors.Count -eq 2 -and [string]$errors[0] -cne $RetryPrelude)) {
+                throw "macOS tool '$tool' failed with exit $exitCode."
+            }
         }
     }
 }
@@ -49,6 +56,9 @@ function New-P4kxMacDmgImage {
 function Assert-P4kxMacDmgImage {
     param([Parameter(Mandatory)][string]$Dmg)
 
+    $prelude = 'hdiutil: verify: unable to recognize "{0}" as a disk image. (Resource temporarily unavailable)' -f $Dmg
+    $retryDelays = @(0, 500, 1000, 2000, 4000, 8000)
     Invoke-P4kxMacDmgTool -Arguments @('verify', $Dmg) `
-        -RetryError 'hdiutil: verify failed - Resource temporarily unavailable'
+        -RetryError 'hdiutil: verify failed - Resource temporarily unavailable' `
+        -RetryPrelude $prelude -RetryDelays $retryDelays
 }
