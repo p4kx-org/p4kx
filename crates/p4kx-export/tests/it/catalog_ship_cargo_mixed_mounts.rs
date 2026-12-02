@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
-use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogRecordSelection, equipment};
-use p4kx_extraction::{SourceEncryptionState, SourceInventory};
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, equipment,
+};
 use p4kx_testkit::{DataForgeBuilder, TestCapacity, TestEntity, TestEntry, TestLoadout};
 use serde_json::Value;
 
 use super::fixture::{GRID, GRID_RECORD, INVENTORY, SHIP, item};
+use crate::health_origin_assertions as proof;
 use crate::health_origin_fixture::{Fixture, Input, TestResult};
+use crate::marker_projection::project_full_value;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 const HOST_FILE: &str = "Data/synthetic/cargo-host.xml";
 const DOCKED_FILE: &str = "Data/synthetic/cargo-docked.xml";
@@ -39,7 +42,7 @@ fn only_the_reached_encrypted_attachment_can_mark_the_plain_inventory_cargo() ->
         else {
             return Err("one selected physical host Ship".into());
         };
-        full_proof::from_entry(
+        CatalogQuerySession::from_entry(
             &fixtures.archive,
             &fixtures.entry,
             CatalogLanguageSelection::Selected(&[]),
@@ -48,7 +51,8 @@ fn only_the_reached_encrypted_attachment_can_mark_the_plain_inventory_cargo() ->
         .with_ship_sources(CatalogRecordSelection::All, None, |snapshot| {
             assert_sdk_cargo(&snapshot, projection, selected_encrypted)
         })??;
-        crate::health_origin_assertions::closure(&catalog)?;
+        assert_original_encryption(&catalog, projection, selected_encrypted)?;
+        proof::closure(&catalog)?;
     }
     Ok(())
 }
@@ -58,6 +62,7 @@ fn assert_sdk_cargo(
     projection: &Value,
     selected_encrypted: bool,
 ) -> TestResult {
+    assert_marker_inventory(snapshot.source_inventory());
     let [ship] = snapshot.rows() else {
         return Err("one scoped physical Ship".into());
     };
@@ -72,10 +77,12 @@ fn assert_sdk_cargo(
         Some(&0),
         "exactly one readable grid"
     );
+    let mut projected = proof::at(projection, "/cargo")?.clone();
+    project_full_value(&mut projected)?;
     assert_eq!(
-        projection["cargo"],
+        projected,
         serde_json::to_value(cargo)?,
-        "SDK and producer preserve the same cargo evidence"
+        "SDK and producer preserve the same cargo markers"
     );
     let [grid] = cargo.mounts() else {
         return Err("one actual loadout mount".into());
@@ -95,24 +102,36 @@ fn assert_sdk_cargo(
         selected_encrypted.then_some(true),
         "only the actually selected encrypted XML can prove an encrypted input"
     );
-    assert_marker_uses(snapshot.source_inventory(), cargo, selected_encrypted);
     Ok(())
 }
 
-fn assert_marker_uses(
-    inventory: &SourceInventory,
-    cargo: &equipment::ShipCargoSource,
+fn assert_original_encryption(
+    catalog: &Value,
+    projection: &Value,
     selected_encrypted: bool,
-) {
-    let source_uses = cargo.scu().origin().source_uses_refs();
-    let encrypted = inventory.iter_uses().any(|used| {
-        source_uses.contains(used.id())
-            && used.effective_encryption() == SourceEncryptionState::Encrypted
-    });
+) -> TestResult {
+    let inputs = proof::uses(catalog, proof::at(projection, "/cargo/scu")?)?;
+    let mut encrypted = false;
+    for used in inputs {
+        if used["effectiveEncryption"] != "encrypted" {
+            continue;
+        }
+        let source = proof::source(catalog, used)?;
+        let path = proof::at(source, "/path/value")?
+            .as_str()
+            .ok_or("encrypted input path")?;
+        assert_eq!(
+            path.replace('\\', "/"),
+            HOST_FILE,
+            "the only encrypted source can be the reached host Loadout"
+        );
+        encrypted = true;
+    }
     assert_eq!(
         encrypted, selected_encrypted,
         "only the reached encrypted selector contributes to the cargo total"
     );
+    Ok(())
 }
 
 fn database() -> Vec<u8> {

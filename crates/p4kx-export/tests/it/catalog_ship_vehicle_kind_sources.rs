@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use std::time::UNIX_EPOCH;
 
-use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogRecordSelection};
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
+};
 use p4kx_export::{ShipBaseOptions, build_ship_base};
 use p4kx_extraction::Archive;
 use p4kx_testkit::{ArchiveBuilder, DataForgeBuilder, TestEntity, TestEntry, entity_schema};
@@ -12,6 +13,8 @@ use serde_json::{Value, json};
 
 use crate::commodity_v3_fixture::TestResult;
 use crate::health_origin_assertions as proof;
+use crate::marker_projection::project_full_value;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 use super::fixture;
 
@@ -239,21 +242,24 @@ fn verify_parity(archive: &Archive, catalog: &Value, kind: &Value) -> TestResult
         json!(base.vehicle_kind),
         "the Catalog keeps the standalone vehicle classification"
     );
-    full_proof::open(archive, CatalogLanguageSelection::Selected(&[]), None)?.with_ship_sources(
-        CatalogRecordSelection::All,
-        None,
-        |snapshot| -> TestResult {
-            let [row] = snapshot.rows() else {
-                return Err("one selected SDK Ship".into());
-            };
-            let context = json!({"provenance": snapshot.source_inventory()});
-            assert_eq!(
-                proof::with_origins(serde_json::to_value(row.vehicle_kind())?, &context)?,
-                proof::with_origins(kind.clone(), catalog)?,
-                "the SDK and Catalog retain the same vehicle kind and source uses",
-            );
-            Ok(())
-        },
-    )??;
+    let mut expected = kind.clone();
+    project_full_value(&mut expected)?;
+    CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?
+        .with_ship_sources(
+            CatalogRecordSelection::All,
+            None,
+            |snapshot| -> TestResult {
+                assert_marker_inventory(snapshot.source_inventory());
+                let [row] = snapshot.rows() else {
+                    return Err("one selected SDK Ship".into());
+                };
+                assert_eq!(
+                    serde_json::to_value(row.vehicle_kind())?,
+                    expected,
+                    "the SDK and Catalog retain the same vehicle kind and marker",
+                );
+                Ok(())
+            },
+        )??;
     proof::closure(catalog)
 }

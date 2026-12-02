@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use p4kx_export::catalog_queries::equipment::{ShipSnapshot, ShipSource, with_ships};
 use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogRecordSelection};
 use p4kx_export::{
     CatalogError, CatalogOptions, CatalogPublicationMode, ExportDiagnosticCode, Kind, build_catalog,
 };
-use p4kx_extraction::{Archive, Filter, SourceLocation, SourceUseRole, SourceValueState};
-use serde_json::{Value, json};
+use p4kx_extraction::{Archive, Filter, SourceValueState};
+use serde_json::Value;
 
 use super::physical_fixture::{
     self, PATCH_BASE_CLASS, PATCH_OWNER_CLASS, PATCH_PEERS, PATCH_VARIANT_CLASS,
@@ -16,6 +15,8 @@ use super::physical_fixture::{
 use super::{EXPORTED_AT, UNIX_EPOCH};
 use crate::commodity_v3_fixture::TestResult;
 use crate::health_origin_assertions as proof;
+use crate::marker_projection::project_full_value;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 use crate::variants_fixture::{self, read_rows};
 
 const SELECTED: &str = "ACAS_Alpha_Edition";
@@ -48,10 +49,13 @@ fn filtered_ship_and_sdk_keep_the_same_original_base_and_sources() -> TestResult
         filtered_proof, full_proof,
         "a path filter preserves the complete physical decision and its source receipts"
     );
-    full_proof::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?.with_ships(
+    let markers = marker_variant(intended)?;
+    with_ships(
+        &archive,
         CatalogRecordSelection::RecordIndex(u32::try_from(physical)?),
+        CatalogLanguageSelection::Selected(&[]),
         None,
-        |snapshot| check_sdk(&snapshot, &full_proof, base_index),
+        |snapshot| check_sdk(&snapshot, &markers, base_index),
     )?
 }
 
@@ -78,10 +82,13 @@ fn proved_missing_explicit_patch_excludes_only_its_original_ship() -> TestResult
         .as_u64()
         .ok_or("the physical base Record index")?;
     let variant = read_rows::entry(&catalog, "ships", PATCH_VARIANT_CLASS)?;
-    let expected = canonical_variant(&catalog, variant)?;
+    let expected = marker_variant(variant)?;
 
-    full_proof::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?.with_ships(
+    verify_original_patch_absence(&archive)?;
+    with_ships(
+        &archive,
         CatalogRecordSelection::All,
+        CatalogLanguageSelection::Selected(&[]),
         None,
         |snapshot| {
             let omitted = sdk_ship(&snapshot, PATCH_OWNER_CLASS)?;
@@ -99,23 +106,29 @@ fn proved_missing_explicit_patch_excludes_only_its_original_ship() -> TestResult
                 omitted.variant_failed_source_uses().is_empty(),
                 "verified absence is not a failed payload read"
             );
-            let used = snapshot
-                .sources()
-                .source_inventory()
-                .select_uses(decision.origin().source_uses_refs())?;
             assert!(
-                used.iter_uses()
-                    .any(|source| source.role() == SourceUseRole::Selector
-                        && matches!(
-                            source.location(),
-                            SourceLocation::ArchiveDirectoryPaths { .. }
-                        )),
-                "the original directory provides the negative lookup evidence"
+                decision.origin().source_uses_refs().is_empty(),
+                "the SDK retains only the original absence marker"
             );
             let variant = sdk_ship(&snapshot, PATCH_VARIANT_CLASS)?;
             check_sdk_row(&snapshot, variant, &expected, base_index)
         },
     )?
+}
+
+fn verify_original_patch_absence(archive: &Archive) -> TestResult {
+    let full = normal(archive, None)?;
+    let owner = read_rows::entry(&full, "ships", PATCH_OWNER_CLASS)?;
+    let decision = proof::at(owner, "/variantOf")?;
+    assert!(
+        proof::uses(&full, decision)?.iter().any(|source| {
+            source["role"] == "selector"
+                && source.pointer("/location/type").and_then(Value::as_str)
+                    == Some("archiveDirectoryPaths")
+        }),
+        "the original directory provides the negative lookup evidence"
+    );
+    Ok(())
 }
 
 #[test]
@@ -268,6 +281,17 @@ fn canonical_variant(catalog: &Value, row: &Value) -> TestResult<Value> {
     proof::with_origins(decision, catalog)
 }
 
+fn marker_variant(row: &Value) -> TestResult<Value> {
+    let mut decision = proof::at(row, "/variantOf")?.clone();
+    let object = decision
+        .as_object_mut()
+        .ok_or("the original decision envelope")?;
+    object.remove("sourceUseSetRef");
+    object.remove("failedSourceUseRefs");
+    project_full_value(&mut decision)?;
+    Ok(decision)
+}
+
 fn check_sdk(snapshot: &ShipSnapshot<'_>, expected: &Value, base_index: u64) -> TestResult {
     let [ship] = snapshot.rows() else {
         return Err("one selected physical Ship SDK row".into());
@@ -299,12 +323,11 @@ fn check_sdk_row(
         ship.variant_failed_source_uses().is_empty(),
         "complete winning input scope contains no failed accesses"
     );
-    let provenance = json!({ "provenance": snapshot.provenance() });
+    assert_marker_inventory(snapshot.sources().source_inventory());
     let actual = serde_json::to_value(decision)?;
     assert_eq!(
-        proof::with_origins(actual, &provenance)?,
-        *expected,
-        "the SDK returns the same resolved variant and original physical contributors"
+        actual, *expected,
+        "the SDK returns the same resolved variant, physical owner and marker"
     );
     Ok(())
 }

@@ -12,13 +12,18 @@ use crate::canonical_header::originals;
 use crate::canonical_header::wire::Wire;
 use crate::catalog_resources::resource_consumer_walk;
 use crate::commodity_v3_fixture::TestResult;
+use crate::marker_projection::project_full_value;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 pub(super) fn row(
     row: &ShipSource<'_>,
     inventory: &SourceInventory,
     canonical: &Value,
 ) -> TestResult {
-    let wire = Wire::new(canonical, inventory);
+    assert_marker_inventory(inventory);
+    let mut markers = canonical.clone();
+    project_full_value(&mut markers)?;
+    let wire = Wire::new(&markers, inventory);
     resource_consumer_walk::visit_header(row.source(), wire)?;
     wire.field("name")?.leaf(row.name())?;
     wire.field("description")?.leaf(row.description())?;
@@ -33,8 +38,6 @@ pub(super) fn row(
     wire.field("mass")?.leaf(row.mass())?;
     wire.field("massBasis")?.leaf(row.mass_basis())?;
     wire.field("hullHealth")?.leaf(row.hull_health())?;
-    wire.field("vehicleKind")?.leaf(row.vehicle_kind())?;
-    wire.field("vehicleKind")?.leaf(row.vehicle_kind())?;
     wire.field("vehicleKind")?.leaf(row.vehicle_kind())?;
     wire.field("playability")?.leaf(row.playability())?;
     vehicle_manufacturer(
