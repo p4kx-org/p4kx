@@ -2583,6 +2583,29 @@ independently verified row count in `P4KX_SHIP_SOURCE_SDK_ROWS`, and the
 consumer's comma-separated locales in `P4KX_SHIP_SOURCE_SDK_LANGUAGES`.
 Record private-commit and working-set peaks in the same process.
 
+The installed `installed_ship_base_facts_match_every_canonical_marker_row`
+test compares `with_ship_sources(All)` against the complete matching producer
+table `/projections/shipBaseFacts`. Provide the separately captured ordered
+row stream in `P4KX_SHIP_BASE_ROWS` and its Build-bound receipt in
+`P4KX_SHIP_BASE_CAPTURE`. For a Full reference, retain the cells, states,
+encryption markers and order when deriving the marker-only comparison.
+The test checks every physical Record and all nested cargo fields.
+
+| Build | Ordered rows | Process seconds | Peak private bytes | Peak working-set bytes |
+| --- | ---: | ---: | ---: | ---: |
+| LIVE `13220821` | 1,033 | 132.339 | 1,768,996,864 | 1,781,776,384 |
+| PTU `13329268` | 1,043 | 135.965 | 1,814,736,896 | 1,810,223,104 |
+
+Both one-worker MarkersOnly processes compared all values and markers in
+order. Each retained four existing incomplete-field diagnostics and had
+zero unreadable headers or bodies. The timings include JSON comparison in
+the debug harness. The higher process peak leaves an estimated
+15,365,132,288 bytes on a 16 GiB host before the OS and other processes.
+Minimum available host RAM across the two runs was 56,592,244,736 bytes.
+These measurements cover the complete marker projection. Full source-use
+comparison is documented separately for individual physical Ships.
+[Installed Ship Base Facts verifier](../crates/p4kx-export/tests/real_archive/real_archive_ship_base_facts_parity.rs)
+
 Check `coverage()` for owner selection/read/field gaps and `dependency_coverage()` for actual
 failed Record/Entry operations, incomplete source coordinates and directory scope. Known absent,
 unreadable and available-but-incomplete cells remain distinct. Preserve the three-valued

@@ -94,7 +94,7 @@ fn compare(snapshot: &ShipSourceSnapshot<'_>, catalog: &Value) -> TestResult<Rou
     Route::queried_value(
         SHIP_BASE_FACTS,
         facts,
-        "synthetic and installed selected Ship parity witnessed; full installed producer parity open",
+        "installed all-owner MarkersOnly parity and peak verified on LIVE and PTU; all-owner Full source-use parity open",
     )
 }
 

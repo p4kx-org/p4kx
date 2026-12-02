@@ -162,6 +162,7 @@ mod real_archive_scoped_equipment_sdk;
 mod real_archive_security_manifests;
 mod real_archive_ship_b2;
 mod real_archive_ship_base;
+mod real_archive_ship_base_facts_parity;
 mod real_archive_ship_matrix;
 mod real_archive_ship_source_timing;
 mod real_archive_ship_systems_sdk;
