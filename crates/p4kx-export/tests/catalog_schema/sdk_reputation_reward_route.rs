@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
+use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 use std::time::UNIX_EPOCH;
 
 use p4kx_export::catalog_queries::{
@@ -13,7 +13,7 @@ use p4kx_extraction::{Archive, DataForgeEntry, InputScope, Language, SourceUseRo
 use p4kx_testkit::{
     ArchiveBuilder, DataForgeBuilder, TestEntry, TestRecord, TestStruct, TestType, TestValue,
 };
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::super::REPUTATION_REWARD_AMOUNTS;
 use super::{Route, TestResult};
@@ -43,21 +43,26 @@ pub(super) fn read() -> TestResult<Route> {
         publication_mode: CatalogPublicationMode::DiagnosticPartial,
         ..normal
     };
-    let catalog: Value = serde_json::from_slice(
-        build_catalog_from(&archive, &entry, options.with_full_provenance())?.json(),
-    )?;
-    full_proof::from_entry(&archive, &entry, full_proof::NO_LANGUAGES, None)?
-        .with_reputation_reward_amounts(CatalogRecordSelection::All, None, |snapshot| {
-            check_catalog_parity(&snapshot, &catalog)?;
-            Route::queried_rows(REPUTATION_REWARD_AMOUNTS, &snapshot.rows, None)
-        })?
+    let catalog = FixtureCatalogs::build(&archive, &entry, options)?;
+    CatalogQuerySession::from_entry(
+        &archive,
+        &entry,
+        CatalogLanguageSelection::Selected(&[]),
+        None,
+    )?
+    .with_reputation_reward_amounts(CatalogRecordSelection::All, None, |snapshot| {
+        check_catalog_parity(&snapshot, &catalog)?;
+        Route::queried_rows(REPUTATION_REWARD_AMOUNTS, &snapshot.rows, None)
+    })?
 }
 
 fn check_catalog_parity(
     snapshot: &ReputationRewardAmountSnapshot<'_>,
-    catalog: &Value,
+    catalog: &FixtureCatalogs,
 ) -> TestResult<()> {
+    assert_marker_inventory(&snapshot.source_inventory);
     let expected = catalog
+        .markers
         .pointer(REPUTATION_REWARD_AMOUNTS)
         .ok_or("canonical reward amount table")?;
     let table = json!({
@@ -79,7 +84,7 @@ fn check_catalog_parity(
             && snapshot.coverage.incomplete_fields.is_empty(),
         "the admitted reward scope is readable"
     );
-    for row in &snapshot.rows {
+    for (position, row) in snapshot.rows.iter().enumerate() {
         let origin = row.reputation_amount().origin();
         assert_eq!(
             origin.contains_encrypted_source(),
@@ -91,10 +96,13 @@ fn check_catalog_parity(
             "the exact amount has complete source evidence"
         );
         assert!(
-            snapshot.source_inventory.iter_uses().any(|used| {
-                origin.source_uses_refs().contains(used.id())
-                    && used.scope() == InputScope::Payload
-                    && used.role() == SourceUseRole::Payload
+            origin.source_uses_refs().is_empty(),
+            "the public reward row carries only markers"
+        );
+        let field = format!("{REPUTATION_REWARD_AMOUNTS}/rows/{position}/reputationAmount");
+        assert!(
+            catalog.contributors(&field)?.iter().any(|used| {
+                used.scope() == InputScope::Payload && used.role() == SourceUseRole::Payload
             }),
             "the signed amount names a physical payload use"
         );
@@ -194,10 +202,8 @@ fn reward_amount_queries_preserve_incompatible_source_width_and_health() -> Test
         .record(reward(DUPLICATE, "wide", TestValue::Int64(i64::MAX)))
         .build();
     let (_directory, archive) = fixture(database, Input::Plain)?;
-    full_proof::open(&archive, full_proof::NO_LANGUAGES, None)?.with_reputation_reward_amounts(
-        CatalogRecordSelection::All,
-        None,
-        |snapshot| {
+    CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?
+        .with_reputation_reward_amounts(CatalogRecordSelection::All, None, |snapshot| {
             let [row] = snapshot.rows.as_slice() else {
                 return Err("the retained incomplete reward row".into());
             };
@@ -221,8 +227,7 @@ fn reward_amount_queries_preserve_incompatible_source_width_and_health() -> Test
                 "the incompatible signed storage and the authored extra remain observable"
             );
             Ok(())
-        },
-    )?
+        })?
 }
 
 fn amounts(snapshot: &ReputationRewardAmountSnapshot<'_>) -> TestResult<Vec<i32>> {

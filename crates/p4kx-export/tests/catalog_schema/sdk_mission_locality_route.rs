@@ -1,17 +1,21 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use std::time::UNIX_EPOCH;
 
+use p4kx_export::CatalogOptions;
 use p4kx_export::catalog_queries::{
-    CatalogRecordSelection, MissionLocalitySnapshot, SourceRecordReference,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, MissionLocalitySnapshot,
+    SourceRecordReference,
 };
-use p4kx_export::{CatalogOptions, build_catalog_from};
-use p4kx_extraction::{Archive, DataForgeEntry, InputScope, SourceInventory, SourceLocation};
-use serde_json::{Value, json};
+use p4kx_extraction::{Archive, DataForgeEntry, InputScope, SourceLocation};
+use serde_json::json;
 
-use super::{Route, TestResult, reputation_fixture};
+use super::{
+    Route, TestResult,
+    fixture_catalogs::{FixtureCatalogs, assert_marker_inventory},
+    reputation_fixture,
+};
 
 pub(super) const DATASET: &str = "/definitions/missionLocalities";
 
@@ -20,23 +24,29 @@ pub(super) fn read() -> TestResult<Route> {
     let path = reputation_fixture::write_archive(folder.path())?;
     let archive = Archive::open_with_key(path, Some(p4kx_testkit::test_key()))?;
     let entry = DataForgeEntry::read(&archive)?;
-    let catalog: Value = serde_json::from_slice(
-        build_catalog_from(
-            &archive,
-            &entry,
-            CatalogOptions::new(UNIX_EPOCH).with_full_provenance(),
-        )?
-        .json(),
-    )?;
-    let expected = catalog.pointer(DATASET).ok_or("canonical locality table")?;
+    let catalogs = FixtureCatalogs::build(&archive, &entry, CatalogOptions::new(UNIX_EPOCH))?;
+    let expected = catalogs
+        .markers
+        .pointer(DATASET)
+        .ok_or("canonical locality table")?;
     let index = serde_json::from_value::<u32>(
         expected
             .pointer("/rows/0/recordIndex/value")
             .ok_or("physical locality index")?
             .clone(),
     )?;
-    full_proof::from_entry(&archive, &entry, full_proof::NO_LANGUAGES, None)?.with_mission_localities(CatalogRecordSelection::RecordIndex(index), None, |snapshot| {
-            verify_slots(&snapshot, index)?;
+    let session = CatalogQuerySession::from_entry(
+        &archive,
+        &entry,
+        CatalogLanguageSelection::Selected(&[]),
+        None,
+    )?;
+    session.with_mission_localities(
+        CatalogRecordSelection::RecordIndex(index),
+        None,
+        |snapshot| {
+            assert_marker_inventory(&snapshot.source_inventory);
+            verify_slots(&snapshot, &catalogs, index)?;
             assert_eq!(
                 &json!({"availability": snapshot.availability, "rows": snapshot.rows}),
                 expected,
@@ -50,7 +60,11 @@ pub(super) fn read() -> TestResult<Route> {
         })?
 }
 
-fn verify_slots(snapshot: &MissionLocalitySnapshot<'_>, index: u32) -> TestResult {
+fn verify_slots(
+    snapshot: &MissionLocalitySnapshot<'_>,
+    catalogs: &FixtureCatalogs,
+    index: u32,
+) -> TestResult {
     let [row] = snapshot.rows.as_slice() else {
         return Err("one physical locality".into());
     };
@@ -80,11 +94,11 @@ fn verify_slots(snapshot: &MissionLocalitySnapshot<'_>, index: u32) -> TestResul
         json!("dangling"),
         "the authored reference survives with its resolution status"
     );
-    verify_link_evidence(&snapshot.source_inventory, index, first)
+    verify_link_evidence(catalogs, index, first)
 }
 
 fn verify_link_evidence(
-    inventory: &SourceInventory,
+    catalogs: &FixtureCatalogs,
     index: u32,
     link: &SourceRecordReference<'_>,
 ) -> TestResult {
@@ -96,14 +110,16 @@ fn verify_link_evidence(
         .copied()
         .ok_or("resolved target Record index")?;
     let target_site = [u64::from(target)];
-    for (origin, namespace, positions, field) in [
+    for (name, origin, namespace, positions, field) in [
         (
+            "guid",
             guid.origin(),
             "dataforgeValue",
             owner_site.as_slice(),
             "$value",
         ),
         (
+            "targetRecordIndex",
             target_index.origin(),
             "dataforgeRecordHeader",
             target_site.as_slice(),
@@ -116,14 +132,18 @@ fn verify_link_evidence(
             "the field comes from the encrypted entry"
         );
         assert!(
-            origin.source_set_complete() && inventory.iter_uses().any(|used| {
+            origin.source_set_complete() && origin.source_uses_refs().is_empty(),
+            "the public field contains markers only"
+        );
+        let path = format!("{DATASET}/rows/0/availableLocations/value/0/value/{name}");
+        assert!(
+            catalogs.contributors(&path)?.iter().any(|used| {
                 used.scope() == InputScope::Payload
-                    && origin.source_uses_refs().contains(used.id())
                     && matches!(used.location(), SourceLocation::Subresource {
                         namespace: actual_namespace, indices, field: actual_field
                     } if actual_namespace == namespace && indices.as_slice() == positions && actual_field == field)
             }),
-            "the input inventory preserves distinct body and target-header evidence"
+            "the Full producer records distinct body and target-header evidence"
         );
     }
     Ok(())

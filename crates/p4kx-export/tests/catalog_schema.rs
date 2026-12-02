@@ -40,6 +40,8 @@ mod resource_groups;
 mod revision;
 #[path = "catalog_schema/schema_navigation.rs"]
 mod schema_navigation;
+#[path = "support/sdk_fixture_catalogs.rs"]
+mod sdk_fixture_catalogs;
 #[path = "catalog_schema/sdk_full_proof.rs"]
 mod sdk_full_proof;
 

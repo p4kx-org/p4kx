@@ -1,17 +1,20 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use std::time::UNIX_EPOCH;
 
-use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogRecordSelection};
-use p4kx_export::{CatalogOptions, CatalogPublicationMode, build_catalog_from};
-use p4kx_extraction::{Archive, DataForgeEntry, InputScope};
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
+};
+use p4kx_export::{CatalogOptions, CatalogPublicationMode};
+use p4kx_extraction::{Archive, DataForgeEntry};
 use p4kx_testkit::{ArchiveBuilder, TestEntry};
-use serde_json::Value;
 
 use super::super::MISSION_LOCATION_TEMPLATES;
-use super::{Route, TestResult};
+use super::{
+    Route, TestResult,
+    fixture_catalogs::{FixtureCatalogs, assert_marker_inventory},
+};
 
 #[path = "../it/mission_location_sdk_fixture.rs"]
 mod fixture;
@@ -28,10 +31,8 @@ pub(super) fn read() -> TestResult<Route> {
         publication_mode: CatalogPublicationMode::DiagnosticPartial,
         ..CatalogOptions::new(UNIX_EPOCH)
     };
-    let catalog: Value = serde_json::from_slice(
-        build_catalog_from(&archive, &entry, options.with_full_provenance())?.json(),
-    )?;
-    full_proof::from_entry(
+    let catalogs = FixtureCatalogs::build(&archive, &entry, options)?;
+    CatalogQuerySession::from_entry(
         &archive,
         &entry,
         CatalogLanguageSelection::AllAvailable,
@@ -41,7 +42,8 @@ pub(super) fn read() -> TestResult<Route> {
         let [row] = snapshot.rows.as_slice() else {
             return Err("exactly one authored location template".into());
         };
-        let expected = catalog
+        let expected = catalogs
+            .markers
             .pointer(MISSION_LOCATION_TEMPLATES)
             .ok_or("canonical mission location template array")?;
         assert_eq!(
@@ -59,12 +61,13 @@ pub(super) fn read() -> TestResult<Route> {
         assert!(
             cluster.value().is_some()
                 && origin.source_set_complete()
-                && snapshot.source_inventory.iter_uses().any(|used| {
-                    used.scope() == InputScope::Payload
-                        && origin.source_uses_refs().contains(used.id())
-                }),
-            "the authored cluster reference keeps its original payload evidence"
+                && origin.source_uses_refs().is_empty(),
+            "the authored cluster reference has a complete public marker",
         );
+        assert_marker_inventory(&snapshot.source_inventory);
+        catalogs.assert_payload(&format!(
+            "{MISSION_LOCATION_TEMPLATES}/0/entityClusterMember"
+        ))?;
         Route::queried_rows(MISSION_LOCATION_TEMPLATES, &snapshot.rows, None)
     })?
 }

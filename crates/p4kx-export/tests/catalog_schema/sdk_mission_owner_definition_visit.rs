@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
-use std::collections::BTreeSet;
 use std::time::UNIX_EPOCH;
 
 use p4kx_export::catalog_queries::mission_definitions::owner_visit::{
@@ -16,10 +14,11 @@ use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordCoverage, CatalogRecordSelection,
     DatasetAvailability, OriginalValueErrorFacts, ParsedCatalogQueries,
 };
-use p4kx_export::{CatalogError, CatalogOptions, build_catalog_from};
-use p4kx_extraction::{CancelToken, DataForgeEntry, SourceInventory};
+use p4kx_export::{CatalogError, CatalogOptions};
+use p4kx_extraction::{CancelToken, DataForgeEntry};
 use serde_json::{Value, json};
 
+use super::super::super::fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 use super::{Route, TestResult, broker_definitions, fixture, template_definitions};
 
 const ALL: CatalogRecordSelection = CatalogRecordSelection::All;
@@ -32,19 +31,20 @@ fn mission_owner_definition_visit_preserves_normal_rows_and_original_source_join
     let (_folder, archive) = fixture::open_with_skipped_owners(DISTINCT_NULL_TEMPLATE_GUID)?;
     let entry = DataForgeEntry::read(&archive)?;
     let options = CatalogOptions::new(UNIX_EPOCH);
-    let export = build_catalog_from(&archive, &entry, options.with_full_provenance())?;
-    let normal: Value = serde_json::from_slice(export.json())?;
+    let normal = FixtureCatalogs::build(&archive, &entry, options)?;
     let session = CatalogQuerySession::from_entry(
         &archive,
         &entry,
         CatalogLanguageSelection::AllAvailable,
         None,
-    )?
-    .with_provenance_mode(full_proof::MODE);
+    )?;
     read(&session.parsed(None)?, &normal).map(|_| ())
 }
 
-pub(super) fn read(parsed: &ParsedCatalogQueries<'_>, normal: &Value) -> TestResult<[Route; 2]> {
+pub(super) fn read(
+    parsed: &ParsedCatalogQueries<'_>,
+    normal: &FixtureCatalogs,
+) -> TestResult<[Route; 2]> {
     let templates = check_family(
         parsed,
         normal,
@@ -64,12 +64,12 @@ pub(super) fn read(parsed: &ParsedCatalogQueries<'_>, normal: &Value) -> TestRes
 
 fn check_family(
     parsed: &ParsedCatalogQueries<'_>,
-    normal: &Value,
+    normal: &FixtureCatalogs,
     family: MissionDefinitionFamily,
     selection: MissionOwnerDefinitionSelection,
     dataset: &'static str,
 ) -> TestResult<Route> {
-    let (original, coverage, inventory) = aggregate(parsed, family)?;
+    let (original, coverage) = aggregate(parsed, family)?;
     let mut rows = Vec::new();
     let mut route = None;
     let summary =
@@ -79,7 +79,8 @@ fn check_family(
                 "the admitted original fields project completely"
             );
             let row = definition_row(snapshot)?;
-            assert_owner_sources(&row, &snapshot.source_inventory, &inventory)?;
+            assert_marker_inventory(&snapshot.source_inventory);
+            normal.assert_row_sources(&format!("{dataset}/rows/{}", rows.len()))?;
             if route.is_none() {
                 route = Some(witness_route(&snapshot.row)?);
             }
@@ -91,7 +92,7 @@ fn check_family(
         "rows preserve the complete typed SDK definitions"
     );
     assert_eq!(
-        normal.pointer(dataset),
+        normal.markers.pointer(dataset),
         Some(&json!({"availability": summary.availability, "rows": rows})),
         "Normal order, physical indices, source arenas and all joins"
     );
@@ -126,7 +127,7 @@ fn witness_route(row: &MissionOwnerDefinitionRow<'_>) -> TestResult<Route> {
 fn aggregate(
     parsed: &ParsedCatalogQueries<'_>,
     family: MissionDefinitionFamily,
-) -> TestResult<(Vec<Value>, CatalogRecordCoverage, SourceInventory)> {
+) -> TestResult<(Vec<Value>, CatalogRecordCoverage)> {
     parsed.with_mission_definitions(
         MissionDefinitionSelection::new(family, ALL),
         None,
@@ -142,7 +143,8 @@ fn aggregate(
                     .collect::<Result<_, _>>()?,
                 _ => return Err("expected an owner definition family".into()),
             };
-            Ok((rows, snapshot.coverage, snapshot.source_inventory))
+            assert_marker_inventory(&snapshot.source_inventory);
+            Ok((rows, snapshot.coverage))
         },
     )?
 }
@@ -153,77 +155,6 @@ fn definition_row(snapshot: &MissionOwnerDefinitionSnapshot<'_>) -> TestResult<V
         MissionOwnerDefinitionRow::MissionBrokerEntry(row) => Ok(serde_json::to_value(row)?),
         _ => Err("expected a typed original owner definition".into()),
     }
-}
-
-fn assert_owner_sources(
-    row: &Value,
-    owner: &SourceInventory,
-    aggregate: &SourceInventory,
-) -> TestResult {
-    let mut needed = BTreeSet::new();
-    use_refs(row, &mut needed)?;
-    assert!(!needed.is_empty(), "a definition has observed source uses");
-    for id in needed {
-        let local = owner
-            .iter_uses()
-            .find(|used| used.id().as_str() == id)
-            .ok_or("missing owner use")?;
-        let expected = aggregate
-            .iter_uses()
-            .find(|used| used.id().as_str() == id)
-            .ok_or("missing aggregate use")?;
-        assert_eq!(
-            serde_json::to_value(local)?,
-            serde_json::to_value(expected)?,
-            "exact observed use {id}"
-        );
-        assert!(
-            owner
-                .iter_sources()
-                .any(|source| source.id() == local.source()),
-            "the owner inventory includes every referenced physical source"
-        );
-    }
-    for local in owner.iter_sources() {
-        let expected = aggregate
-            .iter_sources()
-            .find(|source| source.id() == local.id())
-            .ok_or("missing aggregate source")?;
-        assert_eq!(
-            serde_json::to_value(local)?,
-            serde_json::to_value(expected)?,
-            "exact original source and ancestry"
-        );
-        for ancestor in local.ancestors() {
-            assert!(
-                owner.iter_sources().any(|source| source.id() == ancestor),
-                "the owner inventory includes physical ancestors"
-            );
-        }
-    }
-    Ok(())
-}
-
-fn use_refs<'wire>(row: &'wire Value, needed: &mut BTreeSet<&'wire str>) -> TestResult {
-    if let Some(uses) = row.get("sourceUsesRefs").and_then(Value::as_array) {
-        for used in uses {
-            needed.insert(used.as_str().ok_or("source-use ID must be text")?);
-        }
-    }
-    match row {
-        Value::Object(fields) => {
-            for value in fields.values() {
-                use_refs(value, needed)?;
-            }
-        }
-        Value::Array(items) => {
-            for value in items {
-                use_refs(value, needed)?;
-            }
-        }
-        _ => {}
-    }
-    Ok(())
 }
 
 #[test]

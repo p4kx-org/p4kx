@@ -6,24 +6,30 @@ use p4kx_export::catalog_queries::contract_template_context::{
     TemplateTagInterpretation,
 };
 use p4kx_export::catalog_queries::{CatalogRecordSelection, ParsedCatalogQueries};
-use p4kx_extraction::{FieldOrigin, Language, SourceInventory};
+use p4kx_extraction::Language;
 use serde_json::{Value, json};
 
+use super::super::super::fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 use super::{Route, TEMPLATE_ALIAS, TEMPLATE_RECORD, TestResult};
 
 pub(in super::super) const DATASET: &str = "/configurations/contractTemplates";
 
-pub(super) fn read(parsed: &ParsedCatalogQueries<'_>, catalog: &Value) -> TestResult<Route> {
+pub(super) fn read(
+    parsed: &ParsedCatalogQueries<'_>,
+    catalog: &FixtureCatalogs,
+) -> TestResult<Route> {
     parsed.with_contract_template_context(CatalogRecordSelection::All, None, |snapshot| {
         let rows = &snapshot.rows;
         assert_eq!(
             Some(&json!({"availability": snapshot.availability, "rows": rows})),
-            catalog.pointer(DATASET),
+            catalog.markers.pointer(DATASET),
             "the contextual row of both physical owners matches the same normal producer"
         );
         assert_eq!(
             Some(&serde_json::to_value(&snapshot.owners)?),
-            catalog.pointer("/definitions/contractTemplates/rows"),
+            catalog
+                .markers
+                .pointer("/definitions/contractTemplates/rows"),
             "context and normal output share the exact original owners"
         );
         assert!(
@@ -31,12 +37,15 @@ pub(super) fn read(parsed: &ParsedCatalogQueries<'_>, catalog: &Value) -> TestRe
             "both owners are complete"
         );
         check_reached(catalog, &snapshot)?;
-        check_alias(parsed, catalog)?;
+        check_alias(parsed, &catalog.markers)?;
         Route::queried_rows(DATASET, rows, None)
     })?
 }
 
-fn check_reached(catalog: &Value, snapshot: &ContractTemplateContextSnapshot<'_>) -> TestResult {
+fn check_reached(
+    catalog: &FixtureCatalogs,
+    snapshot: &ContractTemplateContextSnapshot<'_>,
+) -> TestResult {
     let [reached, alias] = snapshot.rows.as_slice() else {
         return Err("expected both physical Template rows".into());
     };
@@ -79,8 +88,13 @@ fn check_reached(catalog: &Value, snapshot: &ContractTemplateContextSnapshot<'_>
         Some(true),
         "Tag ancestry retains encryption"
     );
-    origins(catalog, &snapshot.source_inventory, path.origin())?;
-    check_locale(catalog, snapshot, reached, owner)
+    assert_marker_inventory(&snapshot.source_inventory);
+    assert!(
+        path.origin().source_set_complete() && path.origin().source_uses_refs().is_empty(),
+        "the selected tag has a complete public marker"
+    );
+    catalog.assert_payload(&format!("{DATASET}/rows/0/tagPaths/0/path"))?;
+    check_locale(&catalog.markers, snapshot, reached, owner)
 }
 
 fn check_locale(
@@ -163,26 +177,4 @@ fn check_alias(parsed: &ParsedCatalogQueries<'_>, catalog: &Value) -> TestResult
             Ok(())
         },
     )?
-}
-
-fn origins(catalog: &Value, inventory: &SourceInventory, origin: &FieldOrigin) -> TestResult {
-    assert!(
-        origin.source_set_complete(),
-        "selected Tag path has complete ancestry"
-    );
-    let catalog_uses = catalog
-        .pointer("/provenance/uses")
-        .and_then(Value::as_array)
-        .ok_or("producer source use inventory")?;
-    for reference in origin.source_uses_refs() {
-        let row = inventory
-            .iter_uses()
-            .find(|row| row.id() == reference)
-            .ok_or("SDK source use")?;
-        assert!(
-            catalog_uses.contains(&serde_json::to_value(row)?),
-            "each actual Tag operand has the same original source-use details"
-        );
-    }
-    Ok(())
 }

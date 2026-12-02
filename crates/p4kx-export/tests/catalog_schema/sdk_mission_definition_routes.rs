@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use std::time::UNIX_EPOCH;
 
 use p4kx_export::catalog_queries::mission_definitions::{
@@ -12,7 +11,7 @@ use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
 };
 use p4kx_export::{CatalogOptions, Language};
-use p4kx_extraction::{Archive, DataForgeEntry, InputScope, PhysicalSourceKind};
+use p4kx_extraction::{Archive, DataForgeEntry};
 use p4kx_testkit::{
     ArchiveBuilder, DataForgeBuilder, TestEntry, TestInstance, TestRecord, TestStruct, TestType,
     TestValue,
@@ -20,7 +19,10 @@ use p4kx_testkit::{
 use serde::Serialize;
 use serde_json::Value;
 
-use super::{Route, TestResult};
+use super::{
+    Route, TestResult,
+    fixture_catalogs::{FixtureCatalogs, assert_marker_inventory},
+};
 
 const SCENARIOS: &str = "/definitions/missionScenarios";
 const MODULES: &str = "/definitions/missionModuleDeclarations";
@@ -43,21 +45,13 @@ pub(super) fn read() -> TestResult<[Route; 3]> {
         .write_to(&path)?;
     let archive = Archive::open_with_key(path, Some(p4kx_testkit::test_key()))?;
     let entry = DataForgeEntry::read(&archive)?;
-    let catalog: Value = serde_json::from_slice(
-        p4kx_export::build_catalog_from(
-            &archive,
-            &entry,
-            CatalogOptions::new(UNIX_EPOCH).with_full_provenance(),
-        )?
-        .json(),
-    )?;
+    let catalog = FixtureCatalogs::build(&archive, &entry, CatalogOptions::new(UNIX_EPOCH))?;
     let session = CatalogQuerySession::from_entry(
         &archive,
         &entry,
         CatalogLanguageSelection::AllAvailable,
         None,
-    )?
-    .with_provenance_mode(full_proof::MODE);
+    )?;
     let parsed = session.parsed(None)?;
     let read = |family| {
         parsed.with_mission_definitions(
@@ -72,7 +66,7 @@ pub(super) fn read() -> TestResult<[Route; 3]> {
             CatalogRecordSelection::RecordIndex(0),
         ),
         None,
-        assert_wrong_owner,
+        |snapshot| assert_wrong_owner(&snapshot),
     )??;
     Ok([
         read(MissionDefinitionFamily::Scenarios)??,
@@ -81,19 +75,23 @@ pub(super) fn read() -> TestResult<[Route; 3]> {
     ])
 }
 
-fn assert_wrong_owner(snapshot: MissionDefinitionSnapshot<'_>) -> TestResult {
-    let MissionDefinitionRows::Modules(rows) = snapshot.rows else {
+fn assert_wrong_owner(snapshot: &MissionDefinitionSnapshot<'_>) -> TestResult {
+    let MissionDefinitionRows::Modules(rows) = &snapshot.rows else {
         return Err("the selected module family".into());
     };
     assert!(
         rows.is_empty(),
         "an index in another family admits no module"
     );
-    assert_no_locale(&snapshot.source_inventory);
+    assert_no_locale(snapshot);
     Ok(())
 }
 
-fn witness(catalog: &Value, snapshot: &MissionDefinitionSnapshot<'_>) -> TestResult<Route> {
+fn witness(
+    catalog: &FixtureCatalogs,
+    snapshot: &MissionDefinitionSnapshot<'_>,
+) -> TestResult<Route> {
+    assert_marker_inventory(&snapshot.source_inventory);
     match &snapshot.rows {
         MissionDefinitionRows::Scenarios(rows) => {
             let [row] = rows.as_slice() else {
@@ -108,31 +106,29 @@ fn witness(catalog: &Value, snapshot: &MissionDefinitionSnapshot<'_>) -> TestRes
                 !row.authored_fields().roots().is_empty(),
                 "raw scenario member is available"
             );
-            assert_no_locale(&snapshot.source_inventory);
-            parity(catalog, SCENARIOS, rows)
+            assert_no_locale(snapshot);
+            parity(&catalog.markers, SCENARIOS, rows)
         }
         MissionDefinitionRows::Modules(rows) => {
             let [row] = rows.as_slice() else {
                 return Err("one physical module declaration".into());
             };
-            check_module(row, &snapshot.source_inventory)?;
-            parity(catalog, MODULES, rows)
+            assert_no_locale(snapshot);
+            check_module(row, catalog)?;
+            parity(&catalog.markers, MODULES, rows)
         }
         MissionDefinitionRows::Items(rows) => {
             let [row] = rows.as_slice() else {
                 return Err("one physical mission item".into());
             };
-            check_item(row, snapshot, catalog)?;
-            parity(catalog, ITEMS, rows)
+            check_item(row, snapshot, &catalog.markers)?;
+            parity(&catalog.markers, ITEMS, rows)
         }
         _ => Err("unexpected original mission definition family".into()),
     }
 }
 
-fn check_module(
-    row: &MissionModuleDeclaration<'_>,
-    inventory: &p4kx_extraction::SourceInventory,
-) -> TestResult {
+fn check_module(row: &MissionModuleDeclaration<'_>, catalogs: &FixtureCatalogs) -> TestResult {
     let module = row.module();
     assert_eq!(
         module.value().copied(),
@@ -145,19 +141,15 @@ fn check_module(
         "encrypted owner"
     );
     assert!(
-        module.origin().source_set_complete()
-            && inventory.iter_uses().any(|used| {
-                used.scope() == InputScope::Payload
-                    && module.origin().source_uses_refs().contains(used.id())
-            }),
-        "the module name resolves in its own exact source inventory"
+        module.origin().source_set_complete() && module.origin().source_uses_refs().is_empty(),
+        "the original encrypted module name retains a complete marker"
     );
+    catalogs.assert_payload(&format!("{MODULES}/rows/0/module"))?;
     let location = row.module_type().value().ok_or("authored module type")?;
     let persistence = location
         .is_persistent()
         .ok_or("authored location persistence")?;
     assert_eq!(persistence.value(), Some(&true), "typed location variant");
-    assert_no_locale(inventory);
     Ok(())
 }
 
@@ -199,17 +191,14 @@ fn check_item(
     Ok(())
 }
 
-fn assert_no_locale(inventory: &p4kx_extraction::SourceInventory) {
-    let locale = Language::English.global_ini_path();
+fn assert_no_locale(snapshot: &MissionDefinitionSnapshot<'_>) {
     assert!(
-        inventory.iter_sources().all(|source| match source.kind() {
-            PhysicalSourceKind::ArchiveEntry(entry) => entry
-                .path()
-                .value()
-                .is_none_or(|path| path.as_str() != locale),
-            _ => true,
-        }),
-        "a nonlocalized family leaves the installed locale payload outside its result"
+        snapshot.requested_languages.contains(&Language::English),
+        "the session requests the installed English fixture language"
+    );
+    assert!(
+        snapshot.available_languages.is_empty() && snapshot.game_texts.is_empty(),
+        "the nonlocalized selection does not read the installed English locale"
     );
 }
 

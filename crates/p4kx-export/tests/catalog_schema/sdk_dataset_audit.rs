@@ -70,7 +70,11 @@ pub(super) fn audit(
     Ok(CoverageGaps(gaps))
 }
 
-fn canonical_value<'s>(schema: &'s Value, dataset: &str, shape: Shape) -> TestResult<&'s Value> {
+pub(super) fn canonical_value<'s>(
+    schema: &'s Value,
+    dataset: &str,
+    shape: Shape,
+) -> TestResult<&'s Value> {
     let path = match shape {
         Shape::Table => format!("{dataset}/rows/[]"),
         Shape::Array => format!("{dataset}/[]"),

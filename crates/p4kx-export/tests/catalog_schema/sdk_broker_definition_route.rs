@@ -14,8 +14,8 @@ use p4kx_testkit::{
 };
 use serde_json::{Value, json};
 
+use super::super::super::fixture_catalogs::marker_payload;
 use super::TestResult;
-use crate::sdk_full_proof as full_proof;
 
 pub(in super::super) const DATASET: &str = "/definitions/missionBrokerEntries";
 
@@ -129,10 +129,9 @@ fn broker_definitions_apply_canonical_admission_to_all_and_guid() -> TestResult 
         .ok_or("explicit leftover Record")?
         .guid();
     let options = CatalogOptions::new(UNIX_EPOCH);
-    let catalog = serde_json::from_slice::<Value>(
-        p4kx_export::build_catalog_from(&archive, &entry, options.with_full_provenance())?.json(),
-    )?;
-    let session = full_proof::from_entry(
+    let catalog =
+        marker_payload(p4kx_export::build_catalog_from(&archive, &entry, &options)?.json())?;
+    let session = CatalogQuerySession::from_entry(
         &archive,
         &entry,
         CatalogLanguageSelection::AllAvailable,

@@ -360,6 +360,8 @@ mod scoped_location;
 mod scoped_location_failures;
 mod scoped_location_links;
 mod scoped_location_variants;
+#[path = "../support/sdk_fixture_catalogs.rs"]
+mod sdk_fixture_catalogs;
 mod ship_base;
 mod ship_base_fixture;
 mod ship_base_key;

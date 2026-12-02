@@ -1,22 +1,22 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use std::time::UNIX_EPOCH;
 
 use p4kx_export::catalog_queries::mission_broker_context::MissionBrokerContextSnapshot;
 use p4kx_export::catalog_queries::mission_properties::{DeclarationBinding, SourcePayload};
-use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogRecordSelection};
-use p4kx_export::{CatalogError, CatalogOptions, CatalogPublicationMode, build_catalog_from};
-use p4kx_extraction::{
-    Archive, DataForgeEntry, FieldOrigin, SourceInventory, SourceLocation, SourceValueState,
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
 };
+use p4kx_export::{CatalogError, CatalogOptions, CatalogPublicationMode, build_catalog_from};
+use p4kx_extraction::{Archive, DataForgeEntry, FieldOrigin, SourceLocation, SourceValueState};
 use p4kx_testkit::{
     ArchiveBuilder, DataForgeBuilder, TestEntry, TestInstance, TestRecord, TestStruct, TestType,
     TestValue,
 };
-use serde_json::{Value, json};
+use serde_json::json;
 
+use super::super::fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 use super::{Route, TestResult};
 
 pub(super) const DATASET: &str = "/configurations/missionBrokerEntries";
@@ -91,13 +91,13 @@ fn an_unreadable_reached_reward_keeps_its_unreadable_amount_and_no_nominal_fallb
             TARGET,
             "a readable equal-GUID peer is never substituted"
         );
-        check_uses(catalog, &snapshot.source_inventory, amount.origin())
+        check_uses(catalog, amount.origin())
     })
 }
 
 fn with_fixture<T>(
     body: Body,
-    inspect: impl FnOnce(MissionBrokerContextSnapshot<'_>, &Value) -> TestResult<T>,
+    inspect: impl FnOnce(MissionBrokerContextSnapshot<'_>, &FixtureCatalogs) -> TestResult<T>,
 ) -> TestResult<T> {
     let directory = tempfile::tempdir()?;
     let path = directory.path().join("broker-context.p4k");
@@ -106,24 +106,21 @@ fn with_fixture<T>(
         .write_to(&path)?;
     let archive = Archive::open_with_key(path, Some(p4kx_testkit::test_key()))?;
     let entry = DataForgeEntry::read(&archive)?;
-    let options = CatalogOptions::new(UNIX_EPOCH);
-    let normal = build_catalog_from(&archive, &entry, options.with_full_provenance());
-    let built = match body {
-        Body::Readable => normal?,
-        Body::Unreadable => {
+    let mut options = CatalogOptions::new(UNIX_EPOCH);
+    if matches!(body, Body::Unreadable) {
+        for build in [
+            build_catalog_from(&archive, &entry, &options),
+            build_catalog_from(&archive, &entry, options.with_full_provenance()),
+        ] {
             assert!(
-                matches!(normal, Err(CatalogError::IncompleteExport(_))),
-                "required Reward body failure refuses normal publication"
+                matches!(build, Err(CatalogError::IncompleteExport(_))),
+                "the missing required reward refuses normal publication in both profiles"
             );
-            let partial = CatalogOptions {
-                publication_mode: CatalogPublicationMode::DiagnosticPartial,
-                ..options
-            };
-            build_catalog_from(&archive, &entry, partial.with_full_provenance())?
         }
-    };
-    let catalog: Value = serde_json::from_slice(built.json())?;
-    full_proof::from_entry(
+        options.publication_mode = CatalogPublicationMode::DiagnosticPartial;
+    }
+    let catalog = FixtureCatalogs::build(&archive, &entry, options)?;
+    CatalogQuerySession::from_entry(
         &archive,
         &entry,
         CatalogLanguageSelection::Selected(&[]),
@@ -136,16 +133,22 @@ fn with_fixture<T>(
     )?
 }
 
-fn check_context(snapshot: &MissionBrokerContextSnapshot<'_>, catalog: &Value) -> TestResult {
+fn check_context(
+    snapshot: &MissionBrokerContextSnapshot<'_>,
+    catalog: &FixtureCatalogs,
+) -> TestResult {
+    assert_marker_inventory(&snapshot.source_inventory);
     let contexts = json!({"availability": snapshot.availability, "rows": &snapshot.rows});
     assert_eq!(
         Some(&contexts),
-        catalog.pointer(DATASET),
+        catalog.markers.pointer(DATASET),
         "scoped rows and all source links equal the producer"
     );
     assert_eq!(
         Some(&serde_json::to_value(&snapshot.owners)?),
-        catalog.pointer("/definitions/missionBrokerEntries/rows"),
+        catalog
+            .markers
+            .pointer("/definitions/missionBrokerEntries/rows"),
         "the canonical original Broker arena is shared, including authored references"
     );
     assert!(
@@ -157,7 +160,7 @@ fn check_context(snapshot: &MissionBrokerContextSnapshot<'_>, catalog: &Value) -
 
 fn check_row(
     snapshot: &MissionBrokerContextSnapshot<'_>,
-    catalog: &Value,
+    catalog: &FixtureCatalogs,
 ) -> TestResult<p4kx_export::catalog_queries::mission_broker_context::ResourceInt64> {
     check_context(snapshot, catalog)?;
     let [row] = snapshot.rows.as_slice() else {
@@ -206,30 +209,22 @@ fn check_row(
         Some(true),
         "the derived amount came from the encrypted DataForge"
     );
-    check_uses(catalog, &snapshot.source_inventory, amount.origin())?;
+    check_uses(catalog, amount.origin())?;
     amount
         .value()
         .copied()
         .ok_or_else(|| "the actual amount".into())
 }
 
-fn check_uses(catalog: &Value, inventory: &SourceInventory, origin: &FieldOrigin) -> TestResult {
-    let uses = catalog
-        .pointer("/provenance/uses")
-        .and_then(Value::as_array)
-        .ok_or("producer source uses")?;
-    for reference in origin.source_uses_refs() {
-        let actual = inventory
-            .iter_uses()
-            .find(|used| used.id() == reference)
-            .ok_or("retained reward source use")?;
-        assert!(
-            uses.contains(&serde_json::to_value(actual)?),
-            "each amount contributor is the same original producer observation"
-        );
-    }
+fn check_uses(catalogs: &FixtureCatalogs, origin: &FieldOrigin) -> TestResult {
     assert!(
-        !inventory.iter_uses().any(|used| match used.location() {
+        origin.source_uses_refs().is_empty(),
+        "the amount contains only a public marker"
+    );
+    let path = format!("{DATASET}/rows/0/reputationResults/0/amounts/0/amount");
+    let sources = catalogs.observed_uses(&path, origin.source_set_complete())?;
+    assert!(
+        !sources.iter().any(|used| match used.location() {
             SourceLocation::DataForge { record_index, .. } => *record_index == ALTERNATIVE,
             SourceLocation::Subresource {
                 namespace, indices, ..
@@ -238,7 +233,7 @@ fn check_uses(catalog: &Value, inventory: &SourceInventory, origin: &FieldOrigin
             }
             _ => false,
         }),
-        "the equal-GUID alternative does not contribute observations"
+        "the equal-GUID alternative contributes no original amount evidence"
     );
     Ok(())
 }
