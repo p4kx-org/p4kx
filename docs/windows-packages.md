@@ -2456,3 +2456,19 @@ snapshot was `InstallValidate`. The [regular ARM64 job](https://github.com/p4kx-
 also reached GitHub's 45-minute limit. Its Jobs API duration was 55 min.
 Its native completion receipt and consumer job log are absent. Both runs
 finished with a cancelled conclusion.
+
+### Rollback preflight failure in the extended comparison
+
+[Run 46977908804](https://github.com/p4kx-org/p4kx/actions/runs/46977908804)
+completed both producers and bound their inputs at revision
+`8bc9ae10f9d9b93ca6a777cc7857d11be2b576cf`. All four consumer jobs
+failed in the pure PATH and diagnostic preflight. The journal fixture
+looked for statements in the former inline rollback lifecycle and could
+no longer find the wrapped rollback preparation. The
+[x64 synchronous job log](https://github.com/p4kx-org/p4kx/actions/runs/46977908804/job/143843229866)
+records the fixture failure before any installer invocation.
+
+The corrected fixture executes the current rollback preparation block and
+checks the exact journal sequence for success, a file-hash failure and a
+probe-database failure. The complete local Windows workflow preflight passed
+with 33 recorded pass markers and exit code 0.
