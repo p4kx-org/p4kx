@@ -4,7 +4,7 @@
 use std::error::Error;
 
 use p4kx_extraction::{Archive, ArchiveKey, CancelToken, ProvenanceMode};
-use p4kx_testkit::{ArchiveBuilder, CryXmlByteOrder, CryXmlSignature, TestElement, TestEntry};
+use p4kx_testkit::{ArchiveBuilder, TestEntry};
 use serde_json::{Value, json};
 
 use super::{ClientProfileSettingsReport, GENERAL, VR, read_profile_report};
@@ -33,6 +33,9 @@ mod failures;
 
 #[path = "client_profile_catalog_tests.rs"]
 mod catalog;
+
+#[path = "client_profile_cryxml_tests.rs"]
+mod cryxml;
 
 #[path = "client_profile_namespaces_tests.rs"]
 mod namespaces;
@@ -194,25 +197,12 @@ fn text_location(namespace: &str, spelling: &str, field: &str) -> TestResult<Val
     ))
 }
 
-fn binary_profile() -> Vec<u8> {
-    fn setting(value: &str) -> TestElement {
-        TestElement::new("Attr")
-            .attribute("name", "fixture_setting")
-            .attribute("value", value)
-    }
-
-    TestElement::new("Attributes")
-        .child(setting("001.50"))
-        .child(setting("").content("raw&unchanged"))
-        .to_cryxml(CryXmlSignature::CryXmlB, CryXmlByteOrder::Little)
-}
-
 #[test]
 fn profile_fields_retain_original_text_extents_and_encrypted_cryxml_slots() -> TestResult {
     let report = observe(
         vec![
             TestEntry::stored(GENERAL_SOURCE, GENERAL_XML),
-            TestEntry::stored(VR, binary_profile()).encrypted(),
+            TestEntry::stored(VR, cryxml::profile()).encrypted(),
         ],
         Some(p4kx_testkit::test_key()),
     )?;
@@ -236,7 +226,7 @@ fn profile_fields_retain_original_text_extents_and_encrypted_cryxml_slots() -> T
     state(general, "read", true)?;
     state(vr, "read", true)?;
     check_text(&document, general)?;
-    check_binary(&document, vr)
+    cryxml::verify(&document, vr)
 }
 
 fn check_text(report: &Value, document: &Value) -> TestResult {
@@ -356,53 +346,4 @@ fn check_lexeme(
         "payload",
         span,
     )
-}
-
-fn check_binary(report: &Value, document: &Value) -> TestResult {
-    assert_eq!(
-        at(document, "/kind")?,
-        "virtualReality",
-        "the VR kind is explicit"
-    );
-    assert_eq!(at(document, "/requestedPath")?, VR, "canonical VR path");
-    let [entry] = rows(document, "/candidates")? else {
-        return Err("one physical candidate for VR".into());
-    };
-    let [_, first, second] = rows(document, "/elements")? else {
-        return Err("both authored CryXml settings".into());
-    };
-    for (element, node, slot, expected) in [(first, "1", "1", "001.50"), (second, "2", "3", "")] {
-        assert_eq!(
-            at(element, "/declarations/0/value/value/value")?,
-            "fixture_setting",
-            "duplicate CryXml names survive"
-        );
-        let property = at(element, "/declarations/1/value")?;
-        assert_eq!(
-            at(property, "/value/value")?,
-            expected,
-            "exact CryXml value"
-        );
-        assert!(
-            at(property, "/lexeme")?.is_null(),
-            "there is no alternate spelling"
-        );
-        let span = location("cryxmlAttribute", &[node, slot], "value");
-        coordinate(
-            report,
-            entry,
-            at(property, "/value")?,
-            true,
-            "payload",
-            &span,
-        )?;
-    }
-    let content = at(second, "/content/0/value")?;
-    assert_eq!(
-        at(content, "/value")?,
-        "raw&unchanged",
-        "original CryXml content"
-    );
-    let span = location("cryxmlContent", &["2"], "$content");
-    coordinate(report, entry, content, true, "payload", &span)
 }

@@ -19,6 +19,10 @@ use p4kx_testkit::{
 
 #[path = "sdk_harvest_projection_origins.rs"]
 mod origins;
+#[path = "sdk_harvest_projection_producer.rs"]
+mod producer;
+
+use producer::Producer;
 
 pub(super) const DATASET: &str = "/subHarvestableMultiConfigs";
 const FAMILY: LootDefinitionKind = LootDefinitionKind::SubHarvestableMultiConfig;
@@ -40,7 +44,7 @@ const DEPENDENCY: u32 = 4;
 pub(super) fn read() -> TestResult<Route> {
     let (_folder, archive) = open(false)?;
     let entry = DataForgeEntry::read(&archive)?;
-    let catalog = origins::Producer::read(&archive, &entry, CatalogOptions::new(UNIX_EPOCH))?;
+    let catalog = Producer::read(&archive, &entry, CatalogOptions::new(UNIX_EPOCH))?;
     let session = CatalogQuerySession::from_entry(
         &archive,
         &entry,
@@ -60,7 +64,7 @@ pub(super) fn read() -> TestResult<Route> {
 
 fn assert_producer_parity(
     snapshot: &LootDefinitionSnapshot<'_>,
-    catalog: &origins::Producer,
+    catalog: &Producer,
 ) -> TestResult<Route> {
     assert_marker_inventory(&snapshot.source_inventory);
     let rows = &snapshot.sub_harvestable_multi_configs;
@@ -168,7 +172,7 @@ fn assert_failed_dependency() -> TestResult {
     }
     let mut options = CatalogOptions::new(UNIX_EPOCH);
     options.publication_mode = CatalogPublicationMode::DiagnosticPartial;
-    let catalog = origins::Producer::read(&archive, &entry, options)?;
+    let catalog = Producer::read(&archive, &entry, options)?;
     let session = CatalogQuerySession::from_entry(
         &archive,
         &entry,
