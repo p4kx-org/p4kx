@@ -115,9 +115,9 @@ contributors are known and unencrypted, and null when the contributors are insuf
 either conclusion.
 
 Use `CatalogQuerySession::with_provenance_mode(ProvenanceMode::Full)` before calling
-`parsed` or a session method to retain contributor references and physical coordinates.
-Archive-only readers that expose a `*_with_provenance_mode` function accept the mode on
-that function. Descriptions of source uses, source inventories and physical coordinates in this guide use this mode.
+`parsed` or a session method to retain contributor references and physical coordinates on
+session-backed queries. Standalone archive readers use the marker profile. For a Catalog file
+with contributor references and physical coordinates, use `CatalogOptions::with_full_provenance`.
 
 ## Archive source metadata
 
