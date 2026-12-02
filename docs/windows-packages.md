@@ -2220,12 +2220,19 @@ sender's admission and its first sample of the original journal.
 | AMD64 | 11:35:18, 135 events | 11:35:27.259, 189 events. Repaired CLI validation began. |
 | ARM64 | 11:35:38, 133 events | 11:35:36.423, 131 events. The rollback installer wait began with an active native client. |
 
-The two REST contexts each held one admission and one sample at 11:48:10 UTC.
-Both jobs still reported the deferred Delay step as active, past its two-minute
-limit and the original observer cutoffs. The pre-Finish upload and outer Finish
-had yet to start. The last activity artifacts preserve the independent original
-states. The point at which the Windows runner or its observation paths stopped
-progressing remains unresolved.
+Both REST contexts retained one admission and one sample after the run. GitHub
+cancelled both consumers at 12:26:59 UTC and cited the 45-minute job limit.
+Both had been registered at 11:31:59 UTC. The deferred Delay step was still
+recorded as active beyond its own two-minute limit. The pre-Finish upload
+and outer Finish did not start.
+
+The Ubuntu status and artifact collectors completed independently at
+12:27:25 UTC. The status report ZIP has SHA-256
+`a9037e545f63e72d7ada2e846779ba57fc8c2924090f04d551464e063efe4446`.
+The original Activity #6 archives are the final surviving MSI observations.
+The loss of observable progress began before the outer Finish, and the
+terminal installer state and cause of the loss remain unresolved.
+[Independent status report](https://github.com/p4kx-org/p4kx/actions/runs/46864133712/artifacts/15603885434)
 
 A local AMD64 control used the same detached sender and a synthetic HTTP
 receiver with Node 26.12.1. The first and second pulses arrived 30,007 ms and
