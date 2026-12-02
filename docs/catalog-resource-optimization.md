@@ -339,6 +339,36 @@ integrated VerseKit refresh has a separate measurement. The private pair
 receipt SHA-256 is
 `7e594f5fe8454f045b783b5e507355384c6c826e106e954200e8d26182177bf8`.
 
+A private Release-profile build of signed source `2094c04a6` timed canonical
+field observation inside the Resolver on LIVE `13220821`. This single process
+used the same empty visitor, selection, provenance, locale and worker
+settings. It visited 10,955 owners and emitted 10,812 rows. The terminal
+coverage digest, dependency status and issue counts matched the ordinary
+build. The instrumented visit took 72.486 s and the process took 73.334 s.
+Peak private commit was 1,090,916,352 B and peak working set was
+1,022,468,096 B.
+
+| Interval | Calls | Inclusive seconds |
+| --- | ---: | ---: |
+| Resolver | 10,955 | 49.593 |
+| Canonical observation inside the Resolver | 19,941 | 7.227 |
+| Field inspection inside canonical observation | 19,941 | 7.194 |
+| Entity specification inside the Resolver | 89,482 | 9.406 |
+| Port preparation after the Resolver | 10,955 | 17.313 |
+
+Canonical observation accounted for 7.227 s of the Resolver and the
+surrounding observation work accounted for 0.033 s of that interval.
+The remaining 42.366 s of Resolver work includes the measured Entity
+specification interval. The remaining Resolver work is the next interval
+to subdivide. The profiler measures elapsed time and nested intervals.
+This run establishes phase attribution. The ordinary paired run above
+provides the timing comparison and ordered-output parity.
+
+The instrumented verifier SHA-256 was
+`87f65dcac2ac68e0669fe78fcff332daeb2edb8bc0108892505e3243a0d0c484`.
+Its private measurement receipt SHA-256 was
+`790b2a92718bb802d45a5c9e5fd5fc286ea817286f24c0db7e274e800508ca88`.
+
 A matched Ship-only measurement used the same ignored timing test, LIVE Archive,
 English language and single worker on both signed release-profile Builds.
 An independent Interior parity verifier ran during both measurements. The
