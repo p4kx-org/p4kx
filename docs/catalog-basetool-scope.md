@@ -720,7 +720,16 @@ retains its original anchor as an `unscanned` candidate. Conflicts and a
 sole explicit no-file declaration have their own statuses. Those source
 invariants and the measured empty candidate lists establish the absence of
 container observations and prefab rejections for the 45 ordered keys.
-The 119 inventory document payloads have separate acceptance checks.
+The independently replayed inventory scope matched all 119 ordered document
+rows and their immediate encryption markers between the same reduced frame
+and the native SDK on LIVE `13220821`. It retained 118 present payloads and
+one absent payload. The comparison covered 4,562,077 normalized bytes at
+SHA-256 `9a15ed8fdf9da1cfda36329478b7f43ed084d72ccacd1f6b1e57a3b11a5b66f7`.
+
+The signed Windows AMD64 release-profile verifier at `3919dd871` measured
+1.106 s, 953,405,440 B peak private commit and 955,809,792 B peak working
+set. The verifier receipt SHA-256 was
+`2b8a67a37644b7ddba7912817707ffdaa25c01f1f802275a53abee872b6d1f9e`.
 
 The ordered Shop digest was
 `75d5a4589a98f905bf67eb00e0c2ff7ae271d2e6c64b93b27ec9af93143606d0`
