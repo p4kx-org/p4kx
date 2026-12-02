@@ -1,23 +1,27 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_export::catalog_queries::law::{LawFamily, LawRows, LawSnapshot};
+use p4kx_export::catalog_queries::law::{LawFamily, LawSnapshot};
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ParsedCatalogQueries,
-    ProvenanceMode,
 };
 use p4kx_extraction::{Archive, ArchiveWatch, DataForgeEntry};
-use serde::Serialize;
-use serde_json::Value;
 
 use crate::real_archive_catalog_table_parity::{
-    Origins, Table, TestResult, capture_rows, verify_tables,
+    Origins, Table, TestResult, require_marker_inventory, verify_tables,
 };
 use crate::real_archive_verification::print_line;
 
 #[path = "real_archive_law_sdk_original.rs"]
 mod original;
 use original::{FAMILIES, OriginalLaws};
+
+#[path = "real_archive_law_sdk_producer.rs"]
+mod producer;
+use producer::LawProducer;
+
+#[path = "../catalog_schema/sdk_law_fixture.rs"]
+mod fixture;
 
 const BUILD: &str = "P4KX_LAW_SDK_BUILD";
 
@@ -52,12 +56,12 @@ pub(super) fn table_paths() -> [&'static str; 4] {
 }
 
 pub(super) fn capture_sdk(archive: &Archive, origins: &mut Origins) -> TestResult<[Table; 4]> {
-    inspect_laws(archive, |sdk, _| capture_tables(sdk, origins))
+    inspect_laws(archive, |producer, _| producer.capture_tables(origins))
 }
 
 fn inspect_laws<T>(
     archive: &Archive,
-    inspect: impl FnOnce(&LawSnapshot<'_>, [usize; 4]) -> TestResult<T>,
+    inspect: impl FnOnce(&LawProducer, [usize; 4]) -> TestResult<T>,
 ) -> TestResult<T> {
     let expected = std::env::var(BUILD)?;
     if archive
@@ -66,6 +70,13 @@ fn inspect_laws<T>(
     {
         return Err("Archive does not match the selected law SDK Build receipt".into());
     }
+    verify_original_and_sdk(archive, inspect)
+}
+
+fn verify_original_and_sdk<T>(
+    archive: &Archive,
+    inspect: impl FnOnce(&LawProducer, [usize; 4]) -> TestResult<T>,
+) -> TestResult<T> {
     let watch = ArchiveWatch::new(archive);
     watch.check()?;
     let entry =
@@ -74,20 +85,21 @@ fn inspect_laws<T>(
         .open()
         .map_err(|_| "open the original law DataForge")?;
     let original = OriginalLaws::read(&forge, &watch)?;
+    let producer = LawProducer::read(archive, &entry, original.filters()?)?;
+    let counts = original.verify(&producer, &forge, entry.origin(), &watch)?;
     let session = CatalogQuerySession::from_entry(
         archive,
         &entry,
         CatalogLanguageSelection::AllAvailable,
         None,
-    )?
-    .with_provenance_mode(ProvenanceMode::Full);
+    )?;
     let parsed = session.parsed(None)?;
     verify_known_absence(archive, &parsed, &original)?;
-    let result = parsed.with_law(LawFamily::All, CatalogRecordSelection::All, None, |sdk| {
+    parsed.with_law(LawFamily::All, CatalogRecordSelection::All, None, |sdk| {
         verify_health(archive, &sdk)?;
-        let counts = original.verify(&sdk, &forge, entry.origin(), &watch)?;
-        inspect(&sdk, counts)
-    })?;
+        producer.compare_markers(&sdk)
+    })??;
+    let result = inspect(&producer, counts);
     watch.check()?;
     result
 }
@@ -118,6 +130,7 @@ fn verify_health(archive: &Archive, sdk: &LawSnapshot<'_>) -> TestResult {
     if sdk.build.as_ref() != archive.build() {
         return Err("law SDK snapshot came from a different Build".into());
     }
+    require_marker_inventory(&sdk.source_inventory)?;
     let coverage = &sdk.coverage;
     if !coverage.unreadable_headers.is_empty()
         || !coverage.unreadable_bodies.is_empty()
@@ -136,30 +149,72 @@ fn verify_health(archive: &Archive, sdk: &LawSnapshot<'_>) -> TestResult {
     Ok(())
 }
 
-fn capture_tables(sdk: &LawSnapshot<'_>, origins: &mut Origins) -> TestResult<[Table; 4]> {
-    Ok([
-        capture(sdk.infractions.as_ref(), sdk, origins)?,
-        capture(sdk.infraction_sets.as_ref(), sdk, origins)?,
-        capture(sdk.jurisdictions.as_ref(), sdk, origins)?,
-        capture(sdk.security_network_manifests.as_ref(), sdk, origins)?,
-    ])
+#[test]
+fn law_marker_queries_match_scoped_full_writer_for_physical_records_and_texts() -> TestResult {
+    use fixture::FixtureMode;
+
+    for (mode, infractions) in [
+        (FixtureMode::Canonical, 1),
+        (FixtureMode::PhysicalAliases, 2),
+    ] {
+        let (_folder, archive) = fixture::archive(mode)?;
+        verify_original_and_sdk(&archive, |producer, counts| {
+            assert_eq!(
+                counts,
+                [infractions, 1, 1, 1],
+                "the scoped producer retains the physical families and aliases"
+            );
+            let mut origins = Origins::default();
+            producer.capture_tables(&mut origins)?;
+            assert!(
+                origins.contributing_counts().0 > 0,
+                "the full producer retains original selected law references"
+            );
+            Ok(())
+        })?;
+    }
+    Ok(())
 }
 
-fn capture<Row: Serialize>(
-    table: Option<&LawRows<Row>>,
-    sdk: &LawSnapshot<'_>,
-    origins: &mut Origins,
-) -> TestResult<Table> {
-    let table = table.ok_or("requested canonical law table")?;
-    capture_rows(
-        table.availability,
-        &table.rows,
-        &sdk.source_inventory,
-        origins,
-        |row| {
-            row.pointer("/recordIndex/value")
-                .and_then(Value::as_u64)
-                .ok_or_else(|| "original physical law Record identity".into())
-        },
-    )
+#[test]
+fn law_marker_witness_reads_security_from_its_own_original_folder() -> TestResult {
+    use p4kx_testkit::{
+        ArchiveBuilder, DataForgeBuilder, TestEntry, TestRecord, TestStruct, TestType, TestValue,
+    };
+
+    let folder = tempfile::tempdir()?;
+    let path = folder.path().join("split-law.p4k");
+    let forge = DataForgeBuilder::new()
+        .version(8)
+        .structure(TestStruct::new("InfractionDefinition"))
+        .structure(
+            TestStruct::new("SecurityNetworkManifest").field("isNeutralTerritory", TestType::Bool),
+        )
+        .record(TestRecord::new(
+            1,
+            "InfractionDefinition",
+            "FixtureInfraction",
+            "fixture/law/infraction.xml",
+        ))
+        .record(
+            TestRecord::new(
+                2,
+                "SecurityNetworkManifest",
+                "FixtureSecurity",
+                "fixture/security/manifest.xml",
+            )
+            .value("isNeutralTerritory", TestValue::Bool(true)),
+        );
+    ArchiveBuilder::new()
+        .entry(TestEntry::stored("Data/Game2.dcb", forge.build()))
+        .write_to(&path)?;
+    let archive = Archive::open(path)?;
+    verify_original_and_sdk(&archive, |_, counts| {
+        assert_eq!(
+            counts,
+            [1, 0, 0, 1],
+            "the independent folders preserve both presence and declared absence"
+        );
+        Ok(())
+    })
 }

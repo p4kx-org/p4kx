@@ -1,19 +1,21 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use p4kx_export::catalog_queries::equipment::EquipmentSnapshot;
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ParsedCatalogQueries,
-    ProvenanceMode,
 };
 use p4kx_extraction::{Archive, DataForge, DataForgeEntry, Record, RecordTree};
 use p4kx_testkit::{
     ArchiveBuilder, DataForgeBuilder, TestEntity, TestEntry, TestInstance, TestValue,
 };
+use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::TestResult;
 use super::compare::{self, Check};
 use super::selection;
+use crate::real_archive_catalog_table_parity::require_marker_inventory;
 
 #[path = "../it/catalog_inventory_entities_fixture.rs"]
 mod entities;
@@ -71,8 +73,7 @@ fn inventory_source_oracle_checks_original_storage_bounds_and_all_concrete_units
             entry,
             CatalogLanguageSelection::Selected(&[]),
             None,
-        )?
-        .with_provenance_mode(ProvenanceMode::MarkersOnly);
+        )?;
         let parsed = session.parsed(None)?;
         let check = Check::new(Some(false));
         let mut bounds = 0;
@@ -87,12 +88,18 @@ fn inventory_source_oracle_checks_original_storage_bounds_and_all_concrete_units
             bounds += parsed.with_item_bounds(
                 CatalogRecordSelection::RecordIndex(record.index()),
                 None,
-                |snapshot| compare::bounds(&tree, snapshot.rows(), check),
+                |snapshot| {
+                    require_marker_inventory(snapshot.source_inventory())?;
+                    compare::bounds(&tree, snapshot.rows(), check)
+                },
             )??;
             storage += parsed.with_inventory_configurations(
                 CatalogRecordSelection::RecordIndex(record.index()),
                 None,
-                |snapshot| compare::storage(&tree, snapshot.rows(), check),
+                |snapshot| {
+                    require_marker_inventory(snapshot.source_inventory())?;
+                    compare::storage(&tree, snapshot.rows(), check)
+                },
             )??;
         }
         assert_eq!(
@@ -125,11 +132,7 @@ fn invalid_inventory_dimension_retains_its_state_beside_a_valid_ui_override() ->
             None,
             |snapshot| -> TestResult {
                 let check = Check::new(Some(false));
-                let rows = snapshot
-                    .rows()
-                    .iter()
-                    .map(serde_json::to_value)
-                    .collect::<Result<Vec<_>, _>>()?;
+                let rows = marker_rows(&snapshot)?;
                 verify_invalid_dimension(&tree, rows, check)
             },
         )?
@@ -190,11 +193,7 @@ fn inventory_metadata_oracle_rejects_changed_false_missing_slot_and_marker() -> 
             None,
             |snapshot| -> TestResult {
                 let check = Check::new(Some(false));
-                let rows = snapshot
-                    .rows()
-                    .iter()
-                    .map(serde_json::to_value)
-                    .collect::<Result<Vec<_>, _>>()?;
+                let rows = marker_rows(&snapshot)?;
                 assert_eq!(
                     compare::bounds(&tree, &rows, check)?,
                     2,
@@ -254,11 +253,7 @@ fn linked_inventory_oracle_rejects_substituted_identity_and_reordered_subtypes()
             None,
             |snapshot| -> TestResult {
                 let check = Check::new(Some(false));
-                let rows = snapshot
-                    .rows()
-                    .iter()
-                    .map(serde_json::to_value)
-                    .collect::<Result<Vec<_>, _>>()?;
+                let rows = marker_rows(&snapshot)?;
                 compare::definition(&tree, &rows, check)?;
                 let mut changed = rows.clone();
                 let first = changed.first_mut().ok_or("fixture container row")?;
@@ -310,6 +305,7 @@ fn linked_inventory_oracle_rejects_changed_authored_capacity() -> TestResult {
             CatalogRecordSelection::RecordIndex(tree.record_index()),
             None,
             |snapshot| -> TestResult {
+                require_marker_inventory(snapshot.source_inventory())?;
                 let check = Check::new(Some(false));
                 let mut rows = snapshot
                     .rows()
@@ -345,6 +341,7 @@ fn verify_fixture_definitions(
         CatalogRecordSelection::All,
         None,
         |snapshot| -> TestResult<usize> {
+            require_marker_inventory(snapshot.source_inventory())?;
             for row in snapshot.rows() {
                 let index = row
                     .source()
@@ -361,6 +358,18 @@ fn verify_fixture_definitions(
             Ok(snapshot.rows().len())
         },
     )?
+}
+
+fn marker_rows<Row: Serialize, Dependencies>(
+    snapshot: &EquipmentSnapshot<'_, Row, Dependencies>,
+) -> TestResult<Vec<Value>> {
+    require_marker_inventory(snapshot.source_inventory())?;
+    snapshot
+        .rows()
+        .iter()
+        .map(serde_json::to_value)
+        .collect::<Result<_, _>>()
+        .map_err(Into::into)
 }
 
 fn with_input(check: impl FnOnce(&Archive, &DataForgeEntry) -> TestResult) -> TestResult {

@@ -125,8 +125,9 @@ fn index<'catalog>(
     Ok(indexed)
 }
 
-pub(super) fn compare_row(expected: &Value, actual: &Value) -> TestResult {
-    if let Some(path) = real_archive_catalog_table_parity::first_difference(expected, actual) {
+pub(super) fn compare_marker_row(mut expected: Value, actual: &Value) -> TestResult {
+    real_archive_catalog_table_parity::project_full_value(&mut expected)?;
+    if let Some(path) = real_archive_catalog_table_parity::first_difference(&expected, actual) {
         return Err(format!("SDK and Catalog FactionIdentity projection differs at {path}").into());
     }
     Ok(())
@@ -158,6 +159,38 @@ fn shared_text_retains_only_locale_uses_for_the_selected_physical_owner() -> Tes
         texts.for_owner("text", 9)?,
         expected,
         "same-key aliases contribute distinct Record and locale observations"
+    );
+    Ok(())
+}
+
+#[test]
+fn scoped_protected_marker_preserves_text_and_state() -> TestResult {
+    use serde_json::json;
+
+    let full = json!({
+        "state": "present",
+        "value": "Fixture description",
+        "containsEncryptedSource": true,
+        "sourceUsesRefs": ["locale-selector"],
+        "sourceSetComplete": true
+    });
+    let marker = json!({
+        "state": "present",
+        "value": "Fixture description",
+        "containsEncryptedSource": true
+    });
+    compare_marker_row(full.clone(), &marker)?;
+    let mut changed = marker;
+    *changed
+        .get_mut("containsEncryptedSource")
+        .ok_or("protected text marker")? = json!(false);
+    assert!(
+        compare_marker_row(full.clone(), &changed).is_err(),
+        "the protected text marker is checked explicitly"
+    );
+    assert!(
+        compare_marker_row(full.clone(), &full).is_err(),
+        "the protected SDK text cannot retain original references"
     );
     Ok(())
 }

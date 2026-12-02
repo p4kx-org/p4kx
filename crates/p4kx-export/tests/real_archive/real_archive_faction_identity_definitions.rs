@@ -9,7 +9,9 @@ use p4kx_export::catalog_queries::faction_identities::with_faction_identities_fr
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogRecordSelection, DatasetAvailability,
 };
-use p4kx_export::{CatalogOptions, CatalogPublicationMode, Filter, Kind, build_catalog_from};
+use p4kx_export::{
+    CatalogOptions, CatalogPublicationMode, CatalogSummary, Filter, Kind, build_catalog_from,
+};
 use p4kx_extraction::{
     Archive, ArchiveWatch, DataForge, DataForgeEntry, RecordTree, TreeBuilder, Value as Original,
 };
@@ -39,9 +41,9 @@ fn faction_identity_definitions_match_authored_records() -> TestResult {
     let filter = std::env::var("P4KX_FACTION_IDENTITY_FILTER")
         .map_err(|_| "configured identity Record filter")?;
     let filter = Filter::parse(&filter)?;
-    let catalog = read_selected_catalog(&archive, &entry, &filter)?;
+    let (catalog, summary) = read_selected_catalog(&archive, &entry, &filter)?;
     verify(&forge, &catalog, &watch, &filter)?;
-    sdk::verify(&archive, &entry, &catalog)?;
+    sdk::verify(&archive, &entry, &catalog, summary.source_inventory())?;
     print_line("Physical faction identities and protected text match their SDK source closure");
     watch
         .check()
@@ -65,7 +67,7 @@ fn undeclared_faction_identity_family_is_absent_in_the_catalog_and_sdk() -> Test
             );
         }
     }
-    let catalog = read_selected_catalog(&archive, &entry, &Filter::new("factionidentit"))?;
+    let (catalog, _) = read_selected_catalog(&archive, &entry, &Filter::new("factionidentit"))?;
     if catalog
         .pointer("/definitions/factionIdentities/availability")
         .and_then(Value::as_str)
@@ -81,6 +83,9 @@ fn undeclared_faction_identity_family_is_absent_in_the_catalog_and_sdk() -> Test
         CatalogLanguageSelection::AllAvailable,
         None,
         |snapshot| -> TestResult {
+            crate::real_archive_catalog_table_parity::require_marker_inventory(
+                &snapshot.source_inventory,
+            )?;
             if snapshot.build.as_ref() != archive.build()
                 || !matches!(snapshot.availability, DatasetAvailability::Absent)
                 || !snapshot.rows.is_empty()
@@ -103,7 +108,7 @@ fn read_selected_catalog(
     archive: &Archive,
     entry: &DataForgeEntry,
     filter: &Filter,
-) -> TestResult<Value> {
+) -> TestResult<(Value, CatalogSummary)> {
     let options = CatalogOptions {
         filter: Some(filter),
         publication_mode: CatalogPublicationMode::DiagnosticPartial,
@@ -111,9 +116,10 @@ fn read_selected_catalog(
     };
     let built = build_catalog_from(archive, entry, options.with_full_provenance())
         .map_err(|_| "build selected faction identities")?;
-    let catalog: Value = serde_json::from_slice(built.json())?;
+    let (bytes, summary) = built.into_parts();
+    let catalog: Value = serde_json::from_slice(&bytes)?;
     crate::real_archive_shop_inventory_v3::verify_build(archive, &catalog)?;
-    Ok(catalog)
+    Ok((catalog, summary))
 }
 
 fn verify(
