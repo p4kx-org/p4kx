@@ -121,9 +121,50 @@ fn proved_missing_explicit_patch_excludes_only_its_original_ship() -> TestResult
 #[test]
 fn malformed_explicit_patch_keeps_the_original_cohort_unreadable() -> TestResult {
     let (_folder, archive) = physical_fixture::open_explicit_patch(Some(b"CryXmlB\0not really"))?;
+    verify_normal_refusal(&archive)?;
+    verify_original_patch_attempt(&archive)?;
+
+    with_ships(
+        &archive,
+        CatalogRecordSelection::All,
+        CatalogLanguageSelection::Selected(&[]),
+        None,
+        |snapshot| {
+            let selected = sdk_ship(&snapshot, PATCH_OWNER_CLASS)?;
+            let decision = selected.variant_of().ok_or("the malformed Ship decision")?;
+            assert_eq!(
+                decision.state(),
+                SourceValueState::Unreadable,
+                "an attempted malformed patch cannot prove absence"
+            );
+            assert!(
+                !decision.origin().source_set_complete(),
+                "the failed payload leaves the sources incomplete"
+            );
+            assert!(
+                selected.variant_failed_source_uses().is_empty()
+                    && decision.origin().source_uses_refs().is_empty(),
+                "the public Ship marker omits detailed failure references"
+            );
+            assert_eq!(
+                decision.origin().contains_encrypted_source(),
+                None,
+                "incomplete original scope"
+            );
+            assert_eq!(
+                snapshot.sources().source_inventory().use_count(),
+                0,
+                "marker inventory"
+            );
+            Ok(())
+        },
+    )?
+}
+
+fn verify_normal_refusal(archive: &Archive) -> TestResult {
     let filter = Filter::new(PATCH_PEERS);
     let Err(CatalogError::IncompleteExport(refusal)) = build_catalog(
-        &archive,
+        archive,
         CatalogOptions {
             filter: Some(&filter),
             ..CatalogOptions::new(UNIX_EPOCH + EXPORTED_AT)
@@ -147,31 +188,31 @@ fn malformed_explicit_patch_keeps_the_original_cohort_unreadable() -> TestResult
                     .any(|example| example.field_text().value() == Some("variantOf"))),
         "the healthy output scope refuses the unresolved variant decision"
     );
+    Ok(())
+}
 
-    with_ships(
-        &archive,
-        CatalogRecordSelection::All,
-        CatalogLanguageSelection::Selected(&[]),
-        None,
-        |snapshot| {
-            let selected = sdk_ship(&snapshot, PATCH_OWNER_CLASS)?;
-            let decision = selected.variant_of().ok_or("the malformed Ship decision")?;
-            assert_eq!(
-                decision.state(),
-                SourceValueState::Unreadable,
-                "an attempted malformed patch cannot prove absence"
-            );
-            assert!(
-                !decision.origin().source_set_complete(),
-                "the failed payload leaves the sources incomplete"
-            );
-            assert!(
-                !selected.variant_failed_source_uses().is_empty(),
-                "the failed patch remains separately attributable"
-            );
-            Ok(())
-        },
-    )?
+fn verify_original_patch_attempt(archive: &Archive) -> TestResult {
+    let full = normal(archive, None)?;
+    let owner = read_rows::entry(&full, "ships", PATCH_OWNER_CLASS)?;
+    let failed = proof::rows(owner, "/variantOf/failedSourceUseRefs")?;
+    let inventory = proof::rows(&full, "/provenance/uses")?;
+    for id in failed {
+        let observation = inventory
+            .iter()
+            .find(|row| row.get("id") == Some(id))
+            .ok_or("the failed original use must resolve in the Full Catalog")?;
+        let source = proof::source(&full, observation)?;
+        let path = source.pointer("/path/value").and_then(Value::as_str);
+        if observation["role"] == "attempted"
+            && path.is_some_and(|path| {
+                path.replace('\\', "/")
+                    .eq_ignore_ascii_case(physical_fixture::PATCH_XML)
+            })
+        {
+            return Ok(());
+        }
+    }
+    Err("the unreadable Full Ship decision must name its actual malformed patch".into())
 }
 
 fn sdk_ship<'snapshot, 'source>(
