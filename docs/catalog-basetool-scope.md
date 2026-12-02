@@ -645,6 +645,20 @@ The fresh SDK process took 14.461 seconds and reached lifetime peaks of
 read-only Catalog replay ran on the host. The private SDK receipt SHA-256
 was `3902054e5a9bd8a5e1b4616e85d91fcd8036d3d0bde63bd73da7afb3f0a7f9b1`.
 
+#### Paint readback against the retained Full Catalog
+
+The retained Full Catalog from merge `8e2ab5df97cf7c08bd6378606ed232930875586e`
+matched the reduced frame on all 1,098 ordered Paint owner GUIDs and 10,740
+ordered Ship GUID links. Both inputs produced the same 491,338 normalized bytes
+and SHA-256
+`286d0b98d47ca488bfdfee9630627b5eb70417cf87b9d10e8d36dc8afbadb71c`.
+The Full Paint rows carry owner and Ship GUIDs. The SDK readback above proves
+physical Record positions and encryption markers for the reduced frame.
+
+The offline Full read checked the compressed and decoded hashes and took
+260.242 seconds at 263,286,784 bytes of peak job commit. The captured status
+lane required a 16 MiB read limit. The comparison reused the verified capture.
+
 #### Reputation readback against the retained Full Catalog
 
 The offline comparison streamed the retained native Full Catalog from
@@ -659,5 +673,5 @@ and one unresolved link.
 The replay took 273.383 seconds and its process job peaked at 272,637,952
 bytes of commit. The private comparison receipt SHA-256 was
 `cfe1c928c69d2dc5112605b359f8b38efa6d7c0a404bbd3b5cbb2363660ca3cd`.
-The full-catalog Paint comparison, remaining selected families and the
-downstream Basetool import have their own acceptance checks.
+The remaining selected families and downstream Basetool import have their
+own acceptance checks.
