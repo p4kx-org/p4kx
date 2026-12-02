@@ -616,6 +616,27 @@ Windows AMD64 MSI job was cancelled.
 [ARM64 package artifact](https://github.com/p4kx-org/p4kx/actions/runs/46786757136/artifacts/15560919881) ·
 [ARM64 execution logs](https://github.com/p4kx-org/p4kx/actions/runs/46786757136/artifacts/15561129443)
 
+CI run `46833201108` verified PR #1117 head `4f796c5e7` at merge
+`d066e1035ca4e7e5ec2915ac29163350f521269c`. Both native Linux CPUs passed both
+Nextest partitions, doctests, lint and schema checks. Their first partitions
+also passed the synthetic CLI and MCP checks, GUI frame checks under X11/Xvfb
+and HiDPI Weston/Wayland, and the Mesa software-adapter check.
+[AMD64 job](https://github.com/p4kx-org/p4kx/actions/runs/46833201108/job/143300081306) ·
+[ARM64 job](https://github.com/p4kx-org/p4kx/actions/runs/46833201108/job/143300984358) ·
+[AMD64 runtime receipt](https://github.com/p4kx-org/p4kx/actions/runs/46833201108/artifacts/15582212716) ·
+[ARM64 runtime receipt](https://github.com/p4kx-org/p4kx/actions/runs/46833201108/artifacts/15583241328)
+
+Release run `46833201890` exercised packages from the same merge on both native
+Linux CPUs at rehearsal version `0.4.2`. The two consumers passed the source-bound
+tar.gz, AppImage, deb and Flatpak launch checks for all three applications, including
+software-rendered GUI frames, AppImage with and without FUSE, Documents portal grants,
+and deb and Flatpak upgrade and removal. Both consumers published their execution
+receipts and package payloads.
+[AMD64 execution logs](https://github.com/p4kx-org/p4kx/actions/runs/46833201890/artifacts/15582963362) ·
+[AMD64 payload](https://github.com/p4kx-org/p4kx/actions/runs/46833201890/artifacts/15583755577) ·
+[ARM64 execution logs](https://github.com/p4kx-org/p4kx/actions/runs/46833201890/artifacts/15582483466) ·
+[ARM64 payload](https://github.com/p4kx-org/p4kx/actions/runs/46833201890/artifacts/15583630667)
+
 The tagged v0.5.0 candidate requires its own hosted Linux package evidence on both CPUs.
 
 For a branch-only native Linux validation, dispatch the existing `release.yml` workflow with
