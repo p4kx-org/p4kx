@@ -183,3 +183,10 @@ renders of the source-built package. Blender 5.2.5 LTS (5f2fd03c4701) matched th
 colour and coverage at all eight sampled texels in each case. The real-Archive Ursa test passed
 with 24 decal materials and 2,490 palettes on LIVE 13220821, and 24 decal materials and 2,562
 palettes on PTU 13284307.
+
+The [Respite palette source test](../../crates/p4kx-assembly/tests/real_archive/real_ursa_decals.rs)
+reads all nine original `decalColorR/G/B` bytes from the same physical DataForge Record as
+the palette decoder. It verifies the ordered mask colours after sRGB conversion. The test
+passed on LIVE 13220821 and PTU 13329268, with 24 decal materials and respectively 2,490
+and 2,567 palettes. The receipt SHA-256 values are `c01df56c16b3f5eac27ce3ea31267d1c3bbd07712faeaad2e08dd5940860bffc` for LIVE and
+`4121dcf5bf2679f80036eb93b4e5ffbc2483752c1a3891ae5e78aaaa07b84b13` for PTU.
