@@ -673,5 +673,26 @@ and one unresolved link.
 The replay took 273.383 seconds and its process job peaked at 272,637,952
 bytes of commit. The private comparison receipt SHA-256 was
 `cfe1c928c69d2dc5112605b359f8b38efa6d7c0a404bbd3b5cbb2363660ca3cd`.
+
+#### Jump readback against the retained Full Catalog
+
+The offline comparison streamed the same retained Full Catalog and reduced
+LIVE `13220821` frame and verified both compressed and decoded checksums.
+The selected projections matched for seven ordered jump endpoints, seven
+physical Starmap identity joins, one jump configuration and zero connections.
+The comparison used 2,094 Full Starmap rows as identity support.
+
+Both Catalogs report jump endpoints and connections as unavailable and the
+configuration as available. The reduced Catalog exposes the same three
+independently verified missing Container occurrences on each unavailable
+table through `verifiedMissingContainerTargets`. The seven observed endpoint
+rows remain available to consume under that diagnosis.
+
+The offline comparison took 267.167 seconds while local tests compiled.
+The process job peaked at 276,500,480 bytes of commit and the sampled host
+available physical memory stayed at or above 56,188,813,312 bytes.
+The private comparison receipt SHA-256 was
+`bd9fda68ca062831e65f670351d25cd2bc55883126cdf659bf904ad847c48b6f`.
+
 The remaining selected families and downstream Basetool import have their
 own acceptance checks.
