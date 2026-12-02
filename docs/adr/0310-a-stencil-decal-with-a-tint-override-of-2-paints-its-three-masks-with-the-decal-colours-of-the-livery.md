@@ -76,9 +76,8 @@ On PTU `13320575`, a targeted Archive read verified an override-1 reference cand
 `Data/Objects/buildingsets/human/brand/arccorp/signs/arccorp_screen_sp_cmc_flight_a.cgf`.
 Its LOD0 material slot 3 uses override 1 on six triangles. The model reader resolves the
 base `.cgfm` and both `.cgfm` LOD companions to separate Archive entries. The material
-library `arccorp_brand_a.mtl` names `arccorp_default_b` as its default palette. The placed
-instance, its effective palette, and the colour source selected by the renderer remain
-unverified.
+library `arccorp_brand_a.mtl` names `arccorp_default_b` as its default palette. The
+colour source selected by the renderer remains unverified.
 
 The same Build's `stanton3.xml` in `stanton3.socpak` names the authored child
 `Area18_City_objectContainer`. The path resolves to one physical Archive entry for
@@ -88,6 +87,23 @@ contains `a18_city.xml` and `a18_city.soc`. The city descriptor names
 `oc_a18_sp_int` in `a18_sp_int.socpak`. The literal model basename did not occur
 in the verified city or exterior spaceport `.soc` bytes. Those lexical checks leave
 placements through referenced classes or child containers unresolved.
+
+A CRC-verified read of `a18_sp_int.soc` on that same Build found the exact model
+path at IncludedObjects model slot 300. Placement row 1492 in chunk index 6
+selects that slot and explicitly selects palette slot 4, whose path ends in
+`TintPalettes/Brand/Arccorp/arccorp_default_b`. Its local translation is
+`(0, -92.25, 2)`. The Interior SOC's authored commercial hallway is adjacent to
+the atrium connector. The placement palette and the material default resolve the
+same palette path. The private physical placement receipt SHA-256 was
+`6b39f25d9929e624f331f95e6d3cbd926e7adf0572ff8c757fd076453becb10d`.
+
+On the same PTU Build, an exact `TintPaletteTree` query for this path and
+a separate path-only query for the `arccorp_default_b` suffix both returned
+zero rows. A positive control using the full Respite palette path returned
+one Record of the same type on that Build. The palette lookup folds ASCII
+case and separators and strips a trailing `.xml`. The authored palette
+selector supplies no resolved colour values for this comparison. The private path-query receipt
+SHA-256 was `599dc4510c7efe787c26cfae27b2ea8c9f4fd395b5b2da55e9b58f139d4bad75`.
 
 ## Decision
 
