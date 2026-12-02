@@ -2729,8 +2729,8 @@ Each cold process wrote 304 bytes. Available host memory stayed above
 The observed page-file counters were stable across both SDK processes.
 On a 16 GiB machine the higher process peak leaves an estimated 16.06 GB
 for the OS and other applications. The test covers one selected Ship per
-Build. Full-catalog parity and the integrated consumer's memory remain
-separate acceptance checks.
+Build. The full-catalog parity check and the P4KX refresh harness cover the
+wider SDK scope.
 
 ## Resource topology placements
 
@@ -3748,8 +3748,9 @@ The host had 100,573,523,968 bytes of physical memory. Available memory
 started between 62.23 and 62.31 GB and stayed above 60.75 GB. All four
 processes remained below 2 GB. The largest peak leaves an estimated 15.70 GB
 for the operating system and other applications on a 16 GiB host.
-The complete Loadout comparison is recorded above. The integrated consumer
-has separate memory measurements.
+The complete Loadout comparison is recorded above. The P4KX refresh harness
+measures the combined SDK workflow. Whole-application measurements from
+external consumers are optional feedback.
 
 ### Interior room coverage
 

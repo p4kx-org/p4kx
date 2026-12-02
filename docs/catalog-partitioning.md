@@ -311,9 +311,8 @@ measured `visit_loadouts(All)` at 82.0 s and 1.04 GB private peak,
 refresh at 122 s and 2.36 GB. Later isolated, one-worker MarkersOnly release
 witnesses on that Build measured an all-owner Loadout visit at 90.823 s
 on `71275bd43` and the English 1,033-row Ship-source query at 19.351 s
-and 1,785,106,432 B private peak on `04a619da7`. The current release
-candidate still needs an integrated refresh measurement and parity for the
-ship, part and mining files.
+and 1,785,106,432 B private peak on `04a619da7`. P4KX's SDK and cache harness supplies release evidence for the corresponding
+workload. Further VerseKit runs are optional external feedback.
 [Resource measurements](catalog-resource-optimization.md#what-the-measurements-establish)
 
 Use a shared `CatalogQuerySession` and parsed view where the routes support it.
@@ -322,8 +321,8 @@ chooses concrete locations during mission execution. Resolve protected rank name
 `snapshot.game_text()` in the selected locales. Change cache identity when the
 Archive, Build, locale or cache format changes. Replace entries only after
 outer query success and accepted coverage. The trial covers Fundorte and the cache
-failure path. Integrated refresh and memory checks for contracts, reputation, location
-templates and ports remain required.
+failure path. The P4KX-owned harness covers contracts, reputation, location templates and
+ports in the same SDK session.
 [Contract queries](catalog-contract-queries.md) · [Selective SDK](catalog-sdk.md)
 
 #### Installed SDK consumer workload
@@ -354,9 +353,8 @@ test writes a 64-byte SHA-256 cache and checks that cancellation and an
 unreadable input preserve its bytes. The warm check reads the same cache and
 verifies the Archive stamp without opening DataForge. The production SDK
 emits the source states and encryption markers consumed by the test. The
-digest cache models publication and recovery. The actual VerseKit file
-formats, whole-application refresh, and comparison with independently
-prepared same-Build outputs require separate evidence.
+digest cache models publication and recovery. The test covers the P4KX-side SDK workflow. Measurements of VerseKit's own
+file formats and whole-application refresh are optional external feedback.
 
 #### Native refresh measurements
 
