@@ -709,9 +709,15 @@ immediate encryption markers. Both row sets used the same ordered shop keys.
 | `read_shop_inventory_resolutions` | 3.885 | 953,257,984 | 955,052,032 |
 
 The 45 reduced `noObservedDeclaration` diagnostics match the public SDK's
-`unscanned` rows by key. The public query confirms their observable state.
-The original per-row rejection predicate and the 119 inventory document
-payloads have separate acceptance checks.
+`unscanned` rows by key. The SDK proved a complete declaration and inventory
+survey, a complete registry key and empty candidate and physical target
+lists for each row. The resolver creates a candidate for every file
+selection and rejected prefab path. An unresolved container observation
+retains its original anchor as an `unscanned` candidate. Conflicts and a
+sole explicit no-file declaration have their own statuses. Those source
+invariants and the measured empty candidate lists establish the absence of
+container observations and prefab rejections for the 45 ordered keys.
+The 119 inventory document payloads have separate acceptance checks.
 
 The ordered Shop digest was
 `75d5a4589a98f905bf67eb00e0c2ff7ae271d2e6c64b93b27ec9af93143606d0`
