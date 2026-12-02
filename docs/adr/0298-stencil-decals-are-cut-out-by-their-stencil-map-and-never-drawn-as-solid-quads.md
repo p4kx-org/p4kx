@@ -70,5 +70,5 @@ coverage when decal colours are available.
 
 The exporter retains the second and third authored stencil colours as custom
 properties. Their channel interpretation at override 0, the effective palette
-choice at override 1 and mask ordering with green coverage remain tracked in
+choice at override 1 and mask ordering with green coverage are documented v0.5.0 approximations or limitations in
 [ADR-0310](./0310-a-stencil-decal-with-a-tint-override-of-2-paints-its-three-masks-with-the-decal-colours-of-the-livery.md).

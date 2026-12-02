@@ -153,24 +153,18 @@ colours, and opacity takes the strongest mask. This approximates the coverage of
 - **Other positive overrides**, including the observed override of 1, keep the primary palette
   entry as the stand-in from ADR-0298.
 
-## Open
+## v0.5.0 acceptance and limits
 
-The remaining observations must distinguish the candidate inputs for each point.
+The release accepts the observed Respite mask colours and red-over-blue order when
+green is clear. GLB and the Blender package use the documented approximation for
+the remaining cases. The in-game check for override 2 covers one Ursa livery.
 
-1. **What an override of 1 takes.** Candidates: the primary palette entry (the stand-in), or a
-   decal colour. Observe the two materials `ident_a_primary_tint` (1) and `ident_a_secondary_stencil`
-   (2), which share one stencil map, on a livery whose primary entry and `decalColorR` differ.
-2. **The order with green coverage.** The rear Ursa marking establishes red above blue without
-   meaningful green coverage. Use a different decal whose rendered UVs sample overlapping
-   green and red or blue masks.
-3. **A second ship.** The decision rests on one livery of one ship. A cheap confirmation is a
-   second ship with a decal of an override of 2 in a livery whose three decal colours differ from
-   each other and from its paint entries; the census finds them.
-4. **The second and third stencil colour.** `StencilDiffuseColor2` and `StencilDiffuseColor3` stay
-   custom properties. For an override of 0, whether green and blue select them is unknown: 73
-   materials with one mask in three channels set colours of their own.
-5. **The livery emblem** (`$TintPaletteDecal`) is not drawn. The Freelancer emblem suggests it
-   takes `decalColorR` where the masks coincide; drawing it needs the order of item 2.
+| Case | v0.5.0 behaviour | Evidence limit |
+| --- | --- | --- |
+| Override 2, green overlaps red or blue | Blend blue above green above red. | The Ursa atlas has no such overlap. The synthetic render verifies the exported result. |
+| Override 1 | Use the primary palette entry. | The inspected placed materials do not distinguish this entry from the candidate decal colour. |
+| Override 0, second and third stencil colours | Retain both authored colours as custom properties. | The channel assignments for green and blue remain unknown. |
+| Livery emblem using `$TintPaletteDecal` | Omit the emblem. | The observed Freelancer emblem has coincident masks and does not resolve their order. |
 
 ## Consequences
 
