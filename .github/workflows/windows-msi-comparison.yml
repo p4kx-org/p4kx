@@ -1,0 +1,141 @@
+name: Compare native Windows MSI lifecycle callers
+
+on:
+  workflow_call:
+    inputs:
+      version: {type: string, required: true}
+      next-msi-version: {type: string, required: true}
+      matrix: {type: string, required: true}
+      source-run: {type: string, required: false, default: ''}
+
+permissions: {}
+
+jobs:
+  inputs:
+    name: Bind comparison inputs (${{ matrix.target }})
+    if: github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && github.event.inputs.windows-only == 'true' && github.event.inputs.windows-msi-comparison == 'true'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(inputs.matrix) }}
+    permissions:
+      contents: read
+      actions: read
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      P4KX_TARGET: ${{ matrix.target }}
+      SOURCE_RUN: ${{ inputs.source-run || github.run_id }}
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check comparison input and routing contracts
+        run: |
+          .github/scripts/test-msi-comparison.ps1 -Directory (Join-Path $env:RUNNER_TEMP 'msi-comparison-contract')
+          .github/scripts/test-msi-comparison-summary.ps1 -Directory (Join-Path $env:RUNNER_TEMP 'msi-comparison-report-contract')
+      - name: Validate producer identity before downloading inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          . .github/scripts/msi-comparison-inputs.ps1
+          if ($env:SOURCE_RUN -cnotmatch '^[1-9][0-9]{0,17}\z') { throw 'Invalid source run ID.' }
+          $sourceJson = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:SOURCE_RUN"
+          if ($LASTEXITCODE -ne 0) { throw 'The requested producer run is unavailable.' }
+          $source = $sourceJson | ConvertFrom-Json
+          Assert-P4kxMsiComparisonOrigin $source $env:SOURCE_RUN $env:GITHUB_REPOSITORY $env:GITHUB_REF_NAME $env:GITHUB_SHA
+          if ([string]$source.run_attempt -cnotmatch '^[1-9][0-9]{0,8}\z') { throw 'Invalid producer run attempt.' }
+          "P4KX_MSI_SOURCE_ATTEMPT=$($source.run_attempt)" >> $env:GITHUB_ENV
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ env.SOURCE_RUN }}
+          name: ${{ inputs.source-run && format('windows-build-{0}', matrix.target) || format('msi-comparison-source-{0}', matrix.target) }}
+          path: ${{ runner.temp }}/msi-pair
+          digest-mismatch: error
+      - uses: ./.github/actions/install-rust
+        with:
+          target: ${{ matrix.target }}
+          nextest: 'true'
+      - name: Bind native packages and stage the shared registry fixture
+        id: shared
+        env:
+          P4KX_FIXTURE_SOURCE_REVISION: ${{ github.sha }}
+        run: |
+          . .github/scripts/msi-comparison-inputs.ps1
+          $bundle = Join-Path $env:RUNNER_TEMP 'msi-pair'
+          $zip = Get-P4kxAssetName -Target $env:P4KX_TARGET -Version $env:VERSION -Package portable-zip
+          .github/scripts/check-native-platform.ps1 -Target $env:P4KX_TARGET -ArchivePath "$bundle/package/$zip" -MetadataPath "$bundle/validation/build.json" -ValidateArchive
+          $oldInventory = Join-Path $bundle 'msi-comparison-inputs.json'
+          if (Test-Path -LiteralPath $oldInventory -PathType Leaf) {
+            $old = Get-Content -LiteralPath $oldInventory -Raw | ConvertFrom-Json -AsHashtable
+            if ($old.attempt -cnotmatch '^[1-9][0-9]{0,8}\z' -or $old.producer_run -cnotmatch '^[1-9][0-9]{0,17}\z') { throw 'Invalid earlier comparison identity.' }
+            [void](Confirm-P4kxMsiComparisonInventory $bundle $env:P4KX_TARGET $old.producer_run $env:VERSION -Run $env:SOURCE_RUN -LatestAttempt $env:P4KX_MSI_SOURCE_ATTEMPT)
+            'retained=true' >> $env:GITHUB_OUTPUT
+            return
+          }
+          cargo build --release --locked --target $env:P4KX_TARGET -p p4kx-msi-path --example p4kx-msi-registry-fixture --features native-fixtures
+          if ($LASTEXITCODE -ne 0) { throw 'Shared registry fixture build failed.' }
+          $extra = New-Item -ItemType Directory -Path "$bundle/comparison"
+          Copy-Item -LiteralPath "target/$env:P4KX_TARGET/release/examples/p4kx-msi-registry-fixture.exe" -Destination $extra.FullName
+      - name: Stage the exact historical predecessor once
+        if: matrix.arch == 'amd64' && steps.shared.outputs.retained != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.2.0 --repo $env:GITHUB_REPOSITORY --pattern P4K-Extractor-0.2.0-x86_64.msi --dir "$env:RUNNER_TEMP/msi-pair/comparison"
+          if ($LASTEXITCODE -ne 0) { throw 'Exact historical AMD64 MSI download failed.' }
+      - name: Seal all role inputs for both callers
+        run: |
+          . .github/scripts/msi-comparison-inputs.ps1
+          Write-P4kxMsiComparisonInventory "$env:RUNNER_TEMP/msi-pair" $env:P4KX_TARGET $env:SOURCE_RUN $env:VERSION
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-build-${{ matrix.target }}
+          path: ${{ runner.temp }}/msi-pair/
+          if-no-files-found: error
+
+  callers:
+    name: Compare original and synchronous callers (${{ matrix.leg }})
+    needs: inputs
+    strategy:
+      fail-fast: false
+      matrix:
+        leg: [observed, synchronous]
+    permissions:
+      contents: read
+    uses: ./.github/workflows/release-windows-execute.yml
+    with:
+      version: ${{ inputs.version }}
+      next-msi-version: ${{ inputs.next-msi-version }}
+      matrix: ${{ inputs.matrix }}
+      comparison-leg: ${{ matrix.leg }}
+      comparison-source-run: ${{ inputs.source-run || github.run_id }}
+
+  compare-admissions:
+    name: Verify the native comparison inputs
+    if: ${{ always() && !cancelled() && needs.inputs.result == 'success' }}
+    needs: [inputs, callers]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: msi-comparison-admission-${{ github.run_attempt }}-*
+          path: ${{ runner.temp }}/msi-comparison-admissions
+          digest-mismatch: error
+      - name: Compare both native input inventories for every caller
+        env:
+          SOURCE_RUN: ${{ inputs.source-run || github.run_id }}
+        shell: pwsh
+        run: |
+          $directory = New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP/msi-comparison-admissions"
+          .github/scripts/write-msi-comparison-summary.ps1 -Directory $directory.FullName -SourceRun $env:SOURCE_RUN -Summary $env:GITHUB_STEP_SUMMARY

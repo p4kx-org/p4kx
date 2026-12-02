@@ -16,6 +16,8 @@ on:
         required: true
         type: string
 
+      windows-msi-comparison: {type: boolean, required: false, default: false}
+      windows-msi-source-run: {type: string, required: false, default: ''}
       windows-msi-deferred-finish:
         required: false
         type: boolean
@@ -25,6 +27,7 @@ permissions: {}
 
 jobs:
   build:
+    if: inputs.windows-msi-source-run == ''
     name: Build native Windows (${{ matrix.target }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
@@ -159,7 +162,7 @@ jobs:
           Copy-Item (Join-Path $env:P4KX_PACKAGE_TASK 'tools/package-tools.json') (Join-Path $env:P4KX_PACKAGE_TASK 'validation/package-tools.json')
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: windows-build-${{ matrix.target }}
+          name: ${{ inputs.windows-msi-comparison && format('msi-comparison-source-{0}', matrix.target) || format('windows-build-{0}', matrix.target) }}
           path: |
             ${{ env.P4KX_PACKAGE_TASK }}/package/*
             ${{ env.P4KX_PACKAGE_TASK }}/fixture/*
@@ -172,7 +175,7 @@ jobs:
   verify:
     name: Execute Windows packages
     needs: build
-    if: ${{ needs.build.result == 'success' }}
+    if: ${{ needs.build.result == 'success' && !inputs.windows-msi-comparison }}
     permissions:
       contents: read
     uses: ./.github/workflows/release-windows-execute.yml
@@ -181,3 +184,17 @@ jobs:
       next-msi-version: ${{ inputs.next-msi-version }}
       matrix: ${{ inputs.matrix }}
       windows-msi-deferred-finish: ${{ inputs.windows-msi-deferred-finish }}
+
+  compare:
+    name: Manual Windows MSI comparison
+    needs: build
+    if: ${{ always() && !cancelled() && inputs.windows-msi-comparison && ((inputs.windows-msi-source-run == '' && needs.build.result == 'success') || (inputs.windows-msi-source-run != '' && needs.build.result == 'skipped')) }}
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/windows-msi-comparison.yml
+    with:
+      version: ${{ inputs.version }}
+      next-msi-version: ${{ inputs.next-msi-version }}
+      matrix: ${{ inputs.matrix }}
+      source-run: ${{ inputs.windows-msi-source-run }}

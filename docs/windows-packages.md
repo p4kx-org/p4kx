@@ -257,6 +257,31 @@ cutoffs, respectively. Both results retain `native_completion_unproven` and
 
 ### Manual native Finish timing diagnostic
 
+A manual Windows-only comparison runs the full native MSI lifecycle twice on
+each CPU. One fresh runner executes the existing observed workflow. The other
+calls `check-msi.ps1` synchronously from its workflow step. Both retain the
+worker deadline, cleanup and native checks. A successful direct call requires a
+closed lifecycle journal and a successful worker result. Each leg publishes its
+input manifest before executing the packages. The two manifests for one CPU
+must have identical digests for both targets. Compare the host image versions
+in the admission records when interpreting a difference. The independent
+comparison summary lists both inventory hashes per CPU and flags any missing
+admission, differing hash or changed runner image.
+
+```powershell
+gh workflow run release.yml --ref <branch> -f windows-only=true -f windows-msi-comparison=true
+```
+
+With a compatible existing producer, append `-f windows-msi-source-run=<run-id>`.
+It must be a Windows package-producing Release dispatch from the same
+repository, branch and exact revision. Without a run ID the comparison builds
+one common package set. The per-CPU input stage includes both callers' native
+Registry fixture and the AMD64 historical predecessor. Both callers recompute
+all input hashes, including the current and next MSI, opposite-architecture MSI
+and portable ZIP. Results are diagnostic and carry the caller name. A missing
+terminal receipt leaves that caller's outcome unresolved. Release publication
+continues to require the regular native job and its execution evidence.
+
 A Windows-only branch dispatch can set `windows-msi-deferred-finish=true`
 along with `windows-only=true`. The real installer and its early Finish
 supervisor start first. The diagnostic observes them for 75 seconds within

@@ -63,7 +63,8 @@ Assert-FeedbackWorkflow ($verify -cmatch '(?ms)^      - name: Refresh installer 
 Assert-FeedbackWorkflow ($admission.Contains('check-msi.ps1 @parameters -AdmissionOnly') -and $admission.Contains("'msi-admission'") -and
     $admission -cmatch '(?m)^        timeout-minutes: 2\r?$' -and $admission -cmatch '(?m)^        continue-on-error: true\r?$') 'Read-only native admission requires a separately bounded step and diagnostic directory.'
 Assert-FeedbackWorkflow ($installer -cmatch '(?m)^        timeout-minutes: \$\{\{ fromJSON\(steps\.msi-budget\.outputs\.minutes\) \}\}\r?$') 'Installer workflow step lacks an independent deadline-derived runner timeout.'
-Assert-FeedbackWorkflow (-not ($installer -match '(?m)^        (continue-on-error|if):')) 'Installer failure must retain ordinary failure gating.'
+Assert-FeedbackWorkflow ($installer -cnotmatch '(?m)^        continue-on-error:' -and
+    [regex]::Matches($installer,'(?m)^        if:').Count -eq 1 -and $installer.Contains("if: inputs.comparison-leg != 'synchronous'")) 'The observed lifecycle remains mandatory except on the separate synchronous diagnostic caller.'
 $observerFinish=Get-FeedbackWorkflowStep $verify 'Finish the original native MSI lifecycle'
 Assert-FeedbackWorkflow ($observerFinish -cmatch '(?m)^        shell: pwsh -NoLogo -NoProfile -NonInteractive -File "\{0\}"\r?$') 'Finish must invoke the workflow script directly with a noninteractive, profile-free PowerShell.'
 $uploadPathPattern='(?m)^            ([^\r\n]+)\r?$'
@@ -235,7 +236,11 @@ $positions=@($localStages | ForEach-Object { $verify.IndexOf($_,[StringCompariso
 for ($index=1; $index -lt $positions.Count; $index++) {
     Assert-FeedbackWorkflow ($positions[$index-1] -lt $positions[$index]) 'Upload phase diagnostics before strict Finish collection and validate the lifecycle before the final evidence transfer.'
 }
-$beforeTransfer=$verify.Substring(0,$verify.IndexOf($observerFinish,[StringComparison]::Ordinal)).Replace($preFinishUpload,'')
+$comparisonAdmission=Get-FeedbackWorkflowStep $verify 'Publish common input identities before native execution'
+Assert-FeedbackWorkflow ($comparisonAdmission.Contains("if: inputs.comparison-leg != ''") -and
+    $comparisonAdmission.Contains('comparison-inputs.json') -and $comparisonAdmission.Contains('windows-build-*/msi-comparison-inputs.json') -and
+    [regex]::Matches($comparisonAdmission,'(?m)^            \S').Count -eq 2) 'The manual comparison admits only common input identity records.'
+$beforeTransfer=$verify.Substring(0,$verify.IndexOf($observerFinish,[StringComparison]::Ordinal)).Replace($preFinishUpload,'').Replace($comparisonAdmission,'')
 Assert-FeedbackWorkflow (-not $beforeTransfer.Contains('uses: actions/upload-artifact@')) 'Only the original phase allowlist can transfer before native lifecycle validation.'
 $defaultConsumer = $verify.Replace($deferredFinish, '')
 Assert-FeedbackWorkflow (([regex]::Matches($defaultConsumer,'invoke-msi-observer\.ps1 -Stage Snapshot').Count -eq 3) -and

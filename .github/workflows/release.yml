@@ -36,6 +36,16 @@ on:
         default: false
         required: false
 
+      windows-msi-comparison:
+        description: Compare observed and synchronous native MSI lifecycles on a Windows-only branch dispatch
+        type: boolean
+        default: false
+        required: false
+      windows-msi-source-run:
+        description: Optional same-revision Windows Release dispatch supplying the comparison packages
+        type: string
+        default: ''
+        required: false
       windows-msi-deferred-finish:
         description: Diagnose the outer MSI Finish wait after a bound delay on a Windows-only branch dispatch
         type: boolean
@@ -59,7 +69,7 @@ jobs:
     uses: ./.github/workflows/windows-msi-detached-control.yml
 
   prepare:
-    if: github.event_name != 'workflow_dispatch' || !inputs.windows-observation-control-only || inputs.windows-msi-deferred-finish
+    if: github.event_name != 'workflow_dispatch' || !inputs.windows-observation-control-only || inputs.windows-msi-deferred-finish || inputs.windows-msi-comparison || inputs.windows-msi-source-run != ''
     name: Release identity and package plan
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -82,9 +92,19 @@ jobs:
         env:
           LINUX_ONLY: ${{ inputs.linux-only }}
           WINDOWS_ONLY: ${{ inputs.windows-only }}
+          MSI_COMPARISON: ${{ inputs.windows-msi-comparison }}
+          MSI_SOURCE_RUN: ${{ inputs.windows-msi-source-run }}
           DEFER_MSI_FINISH: ${{ inputs.windows-msi-deferred-finish }}
           OBSERVATION_ONLY: ${{ inputs.windows-observation-control-only }}
         run: |
+          if ($env:MSI_COMPARISON -eq 'true' -or $env:MSI_SOURCE_RUN) {
+            if ($env:GITHUB_EVENT_NAME -cne 'workflow_dispatch' -or $env:GITHUB_REF_TYPE -cne 'branch' -or
+                $env:MSI_COMPARISON -ne 'true' -or $env:WINDOWS_ONLY -ne 'true' -or $env:OBSERVATION_ONLY -eq 'true' -or
+                $env:LINUX_ONLY -eq 'true' -or $env:DEFER_MSI_FINISH -eq 'true' -or
+                ($env:MSI_SOURCE_RUN -and $env:MSI_SOURCE_RUN -cnotmatch '^[1-9][0-9]{0,17}\z')) {
+              throw 'MSI comparison requires an exclusive Windows-only branch dispatch and an optional numeric producer run.'
+            }
+          }
           if ($env:LINUX_ONLY -eq 'true' -and $env:WINDOWS_ONLY -eq 'true') { throw 'Choose at most one native package scope.' }
           if ($env:DEFER_MSI_FINISH -eq 'true' -and ($env:GITHUB_EVENT_NAME -cne 'workflow_dispatch' -or
               $env:GITHUB_REF_TYPE -cne 'branch' -or $env:WINDOWS_ONLY -cne 'true' -or
@@ -147,18 +167,21 @@ jobs:
     needs: prepare
     permissions:
       contents: read
+      actions: read
     uses: ./.github/workflows/release-windows.yml
     with:
       version: ${{ needs.prepare.outputs.version }}
       msi-version: ${{ needs.prepare.outputs.msi-version }}
       next-msi-version: ${{ needs.prepare.outputs.next-msi-version }}
+      windows-msi-comparison: ${{ github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && inputs.windows-only && inputs.windows-msi-comparison }}
+      windows-msi-source-run: ${{ inputs.windows-msi-source-run || '' }}
       matrix: ${{ needs.prepare.outputs.windows-matrix }}
       windows-msi-deferred-finish: ${{ github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && inputs.windows-only && inputs.windows-msi-deferred-finish }}
 
   windows-msi-summary:
     name: Summarize native Windows MSI diagnostics
     needs: windows
-    if: ${{ always() && !cancelled() && needs.windows.result != 'skipped' }}
+    if: ${{ always() && !cancelled() && needs.windows.result != 'skipped' && !inputs.windows-msi-comparison }}
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     continue-on-error: true

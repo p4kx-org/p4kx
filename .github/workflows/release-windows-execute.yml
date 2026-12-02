@@ -13,6 +13,8 @@ on:
         required: true
         type: string
 
+      comparison-leg: {type: string, required: false, default: ''}
+      comparison-source-run: {type: string, required: false, default: ''}
       windows-msi-deferred-finish:
         required: false
         type: boolean
@@ -35,6 +37,8 @@ jobs:
         shell: pwsh
     env:
       P4KX_TARGET: ${{ matrix.target }}
+      MSI_COMPARISON_LEG: ${{ inputs.comparison-leg }}
+      MSI_COMPARISON_SOURCE_RUN: ${{ inputs.comparison-source-run }}
       VERSION: ${{ inputs.version }}
       NEXT_MSI_VERSION: ${{ inputs.next-msi-version }}
     steps:
@@ -49,6 +53,7 @@ jobs:
           $task = New-P4kxNativePackageTask -Directory $env:RUNNER_TEMP -RunId $env:GITHUB_RUN_ID -Attempt $env:GITHUB_RUN_ATTEMPT -Target $env:P4KX_TARGET -Role consumer
           "P4KX_PACKAGE_TASK=$task" >> $env:GITHUB_ENV
       - name: Stage the optional MSI diagnostic relay
+        if: inputs.comparison-leg != 'synchronous'
         id: msi-finish-relay-deps
         timeout-minutes: 2
         continue-on-error: true
@@ -88,6 +93,36 @@ jobs:
             throw 'The verified native package input directory is missing.'
           }
           "P4KX_WINDOWS_INPUTS=$env:P4KX_WINDOWS_INPUTS" >> $env:GITHUB_ENV
+      - name: Verify the common input hashes before native execution
+        if: inputs.comparison-leg != ''
+        env:
+          REQUESTED: ${{ github.event.inputs.windows-msi-comparison }}
+          WINDOWS_ONLY: ${{ github.event.inputs.windows-only }}
+        run: |
+          if ($env:GITHUB_EVENT_NAME -cne 'workflow_dispatch' -or $env:GITHUB_REF_TYPE -cne 'branch' -or
+              $env:REQUESTED -cne 'true' -or $env:WINDOWS_ONLY -cne 'true' -or
+              $env:MSI_COMPARISON_LEG -cnotin @('observed','synchronous')) { throw 'Invalid native MSI comparison admission.' }
+          . .github/scripts/msi-comparison-inputs.ps1
+          . .github/scripts/platform-contract.ps1
+          $digests = [ordered]@{}
+          foreach ($platform in (Get-P4kxPlatformContract).targets | Where-Object os -CEQ 'windows') {
+            $directory = Join-Path $env:P4KX_WINDOWS_INPUTS "windows-build-$($platform.target)"
+            $digests[$platform.target] = Confirm-P4kxMsiComparisonInventory $directory $platform.target $env:MSI_COMPARISON_SOURCE_RUN $env:VERSION
+          }
+          $identity = [ordered]@{leg=$env:MSI_COMPARISON_LEG;target=$env:P4KX_TARGET;revision=$env:GITHUB_SHA;
+            run=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT;producer_run=$env:MSI_COMPARISON_SOURCE_RUN;
+            manifests=$digests;image_version=$env:ImageVersion;image_os=$env:ImageOS}
+          $identity | ConvertTo-Json | Set-Content -LiteralPath "$env:P4KX_PACKAGE_TASK/comparison-inputs.json" -Encoding utf8NoBOM
+      - name: Publish common input identities before native execution
+        if: inputs.comparison-leg != ''
+        timeout-minutes: 1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: msi-comparison-admission-${{ github.run_attempt }}-${{ inputs.comparison-leg }}-${{ matrix.target }}
+          path: |
+            ${{ env.P4KX_PACKAGE_TASK }}/comparison-inputs.json
+            ${{ env.P4KX_WINDOWS_INPUTS }}/windows-build-*/msi-comparison-inputs.json
+          if-no-files-found: error
       - name: Validate release build source, native CPU and toolchain before execution
         run: |
           . .github/scripts/platform-contract.ps1
@@ -101,7 +136,7 @@ jobs:
           $zipName = Get-P4kxAssetName -Target $env:P4KX_TARGET -Version $env:VERSION -Package portable-zip
           .github/scripts/check-portable.ps1 -Target $env:P4KX_TARGET -Version $env:VERSION -Archive "$base/package/$zipName" -FixtureDirectory "$base/fixture" -OutputDirectory (Join-Path $env:P4KX_PACKAGE_TASK 'portable-check')
       - name: Exact AMD64 historical predecessor
-        if: matrix.arch == 'amd64'
+        if: matrix.arch == 'amd64' && inputs.comparison-leg == ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -132,6 +167,7 @@ jobs:
           .github/scripts/test-msi-raw-fixture.ps1
           .github/scripts/test-msi-path-verification.ps1
       - name: Compile source-bound opt-in raw Registry fixture
+        if: inputs.comparison-leg == ''
         run: |
           $original = $env:P4KX_FIXTURE_SOURCE_REVISION
           try {
@@ -164,6 +200,7 @@ jobs:
           $msiName = Get-P4kxAssetName -Target $row.target -Version $env:VERSION -Package msi
           $otherName = Get-P4kxAssetName -Target $other.target -Version $env:VERSION -Package msi
           $registryFixture = "target/$env:P4KX_TARGET/release/examples/p4kx-msi-registry-fixture.exe"
+          if ($env:MSI_COMPARISON_LEG) { $registryFixture = Join-Path $base 'comparison/p4kx-msi-registry-fixture.exe' }
           $output = Join-Path $env:P4KX_PACKAGE_TASK 'installer-check'
           $parameters = @{
             Target = $row.target
@@ -179,7 +216,9 @@ jobs:
             HelperExecutable = "$base/msi-helper/payload/p4kx-msi-path.exe"
           }
           if ($row.arch -ceq 'amd64') {
-            $parameters.PreviousMsi = Join-Path $env:P4KX_PACKAGE_TASK 'previous/P4K-Extractor-0.2.0-x86_64.msi'
+            $parameters.PreviousMsi = if ($env:MSI_COMPARISON_LEG) {
+              Join-Path $base 'comparison/P4K-Extractor-0.2.0-x86_64.msi'
+            } else { Join-Path $env:P4KX_PACKAGE_TASK 'previous/P4K-Extractor-0.2.0-x86_64.msi' }
           }
           $parameters | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath (Join-Path $env:P4KX_PACKAGE_TASK 'msi-invocation.json') -Encoding utf8NoBOM
           $feedback = Join-Path $output 'feedback'
@@ -200,6 +239,7 @@ jobs:
         timeout-minutes: 1
         run: .github/scripts/prepare-msi-feedback.ps1 -Directory (Join-Path $env:P4KX_PACKAGE_TASK 'installer-check/lifecycle-feedback')
       - name: Installer metadata, upgrade, downgrade, rollback, CPU replacement and preservation
+        if: inputs.comparison-leg != 'synchronous'
         id: msi-launch
         timeout-minutes: ${{ fromJSON(steps.msi-budget.outputs.minutes) }}
         run: |
@@ -225,6 +265,15 @@ jobs:
           } catch {
             Write-Warning "Could not prestart the original Finish supervisor ($($_.Exception.GetType().Name))."
           }
+      - name: Execute the native MSI lifecycle synchronously
+        id: msi-synchronous
+        if: inputs.comparison-leg == 'synchronous'
+        timeout-minutes: ${{ fromJSON(steps.msi-budget.outputs.minutes) }}
+        run: |
+          . .github/scripts/msi-diagnostic-budget.ps1
+          Assert-P4kxMsiStepAdmission $env:P4KX_MSI_DIAGNOSTIC_DEADLINE_UTC $env:P4KX_MSI_STEP_MINUTES $env:P4KX_MSI_STEP_COMPUTED_AT_UTC
+          $parameters = Get-Content -LiteralPath (Join-Path $env:P4KX_PACKAGE_TASK 'msi-invocation.json') -Raw | ConvertFrom-Json -AsHashtable
+          .github/scripts/check-msi.ps1 @parameters
       - name: Preserve original MSI phase checkpoint 1
         id: msi-checkpoint-1
         if: ${{ always() && !cancelled() && steps.msi-launch.outcome == 'success' && env.P4KX_MSI_OBSERVER_FINISHED != 'true' }}
@@ -380,7 +429,7 @@ jobs:
           .github/scripts/record-windows-release-runtime.ps1 -Target $env:P4KX_TARGET -Version $env:VERSION -AssetDirectory "$base/package" -PortableResult (Join-Path $env:P4KX_PACKAGE_TASK 'portable-check/smoke/runtime.json') -InstalledResult (Join-Path $env:P4KX_PACKAGE_TASK 'installer-check/installed/runtime.json') -InstallerResult (Join-Path $env:P4KX_PACKAGE_TASK 'installer-check/installer.json') -BuildMetadata "$base/validation/build.json" -OutputPath $output
           Copy-Item "$base/validation/package-tools.json" "$base/package/P4KX-$env:VERSION-$env:P4KX_TARGET-package-tools.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ steps.msi-release-record.outcome == 'success' }}
+        if: ${{ steps.msi-release-record.outcome == 'success' && inputs.comparison-leg == '' }}
         with:
           name: release-${{ matrix.target }}
           path: ${{ env.P4KX_WINDOWS_INPUTS }}/windows-build-${{ matrix.target }}/package/*
@@ -389,7 +438,7 @@ jobs:
         if: always()
         timeout-minutes: 5
         with:
-          name: windows-package-logs-${{ matrix.target }}
+          name: windows-package-logs-${{ matrix.target }}${{ inputs.comparison-leg && format('-{0}', inputs.comparison-leg) || '' }}
           path: |
             ${{ env.P4KX_PACKAGE_TASK }}/msi-admission/diagnostics/*.json
             ${{ env.P4KX_PACKAGE_TASK }}/msi-admission/diagnostics/*.jsonl
