@@ -241,6 +241,20 @@ rejected a substituted downloaded marker. The private control result SHA-256
 was `8bf98f36f3474d9a0d91520eba35af1f12477e47e4e8ece0e59a1ddce97adb5a`.
 The hosted dispatch and native installer lifecycle have separate acceptance.
 
+The `46818581151` dispatch used signed head
+`0674629665fada034cfacd21a348fca4a75065bb`. Both native controls passed.
+The independently retained artifacts match their first-probe begin and end
+markers, their unchanged heartbeat and their request-bound negative Wait
+receipt. The waits took 115.371 s on AMD64 and 116.209 s on ARM64. The negative
+receipts were written 9.41 ms and 20.12 ms after their bound collection
+cutoffs, respectively. Both results retain `native_completion_unproven` and
+`mutation_authority=false`. The native package lifecycle is checked separately.
+
+[AMD64 control result](https://github.com/p4kx-org/p4kx/actions/runs/46818581151/artifacts/15574416997) ·
+[AMD64 original Wait evidence](https://github.com/p4kx-org/p4kx/actions/runs/46818581151/artifacts/15574561649) ·
+[ARM64 control result](https://github.com/p4kx-org/p4kx/actions/runs/46818581151/artifacts/15574701877) ·
+[ARM64 original Wait evidence](https://github.com/p4kx-org/p4kx/actions/runs/46818581151/artifacts/15574946606)
+
 The installer launch step starts the Finish supervisor after writing the original
 request and process handle. The launcher records the exact supervisor receipt
 digest. On both native Windows targets, a best-effort upload preserves the original
