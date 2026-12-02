@@ -8,7 +8,7 @@ use p4kx_export::catalog_queries::contract_locations::{
     ContractLocationSelection, ContractLocationSnapshot,
 };
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogQuerySession, LocationCount, LocationQuery,
+    CatalogGuid, CatalogLanguageSelection, CatalogQuerySession, LocationCount, LocationQuery,
     ParsedCatalogQueries,
 };
 use p4kx_extraction::{
@@ -112,7 +112,11 @@ fn check_owner(
             let [only] = result.rows.as_slice() else {
                 return Err("one selected content GUID".into());
             };
-            assert_eq!(serde_json::to_value(only)?, expected);
+            assert_eq!(
+                serde_json::to_value(only)?,
+                expected,
+                "content selection preserves the complete row"
+            );
             Ok(())
         },
     )??;
@@ -150,9 +154,20 @@ fn compare(
     result: &ContractLocationSnapshot<'_>,
     encrypted: Option<bool>,
 ) -> TestResult {
-    assert_eq!(result.record_index, tree.record_index());
-    assert_eq!(result.owner_guid.map(|guid| guid.get()), Some(tree.guid()));
-    assert!(!result.occurrences.is_empty());
+    assert_eq!(
+        result.record_index,
+        tree.record_index(),
+        "same physical mission owner"
+    );
+    assert_eq!(
+        result.owner_guid.map(CatalogGuid::get),
+        Some(tree.guid()),
+        "same original owner GUID"
+    );
+    assert!(
+        !result.occurrences.is_empty(),
+        "the witnessed owner has an original location property"
+    );
     let mut observed = BTreeSet::new();
     for occurrence in &result.occurrences {
         let guid = occurrence.query_guid.value().ok_or("content GUID")?;
@@ -167,11 +182,16 @@ fn compare(
         check_fields(original, row)?;
         assert_eq!(
             occurrence.query_guid.origin().contains_encrypted_source(),
-            encrypted
+            encrypted,
+            "the content selector retains its owning DataForge encryption marker"
         );
         observed.insert(guid.get().to_string());
     }
-    assert_eq!(observed.len(), result.rows.len());
+    assert_eq!(
+        observed.len(),
+        result.rows.len(),
+        "every selected row is reached by an original occurrence"
+    );
     Ok(())
 }
 
@@ -202,7 +222,8 @@ fn check_published(rows: &[LocationQuery], path: &std::path::Path) -> TestResult
 fn check_fields(original: &StructValue<'_>, row: &LocationQuery) -> TestResult {
     assert_eq!(
         matches!(row.count, LocationCount::Many),
-        original.type_name() == "MissionPropertyValue_Locations"
+        original.type_name() == "MissionPropertyValue_Locations",
+        "the authored property type determines location cardinality"
     );
     let conditions = match original.field("matchConditions") {
         Some(Value::Array(values)) => values
@@ -213,7 +234,11 @@ fn check_fields(original: &StructValue<'_>, row: &LocationQuery) -> TestResult {
         None | Some(Value::Null) => 0,
         _ => return Err("expected original condition array".into()),
     };
-    assert_eq!(row.conditions.len(), conditions);
+    assert_eq!(
+        row.conditions.len(),
+        conditions,
+        "conditions follow the original physical array"
+    );
     let bool_field = |field| -> Result<Option<bool>, Box<dyn std::error::Error>> {
         match original.field(field) {
             Some(Value::Bool(value)) => Ok(Some(*value)),
@@ -223,12 +248,14 @@ fn check_fields(original: &StructValue<'_>, row: &LocationQuery) -> TestResult {
     };
     assert_eq!(
         row.log_error_on_search_fail,
-        bool_field("logErrorOnSearchFail")?
+        bool_field("logErrorOnSearchFail")?,
+        "the search-failure setting retains the original optional boolean"
     );
     if matches!(row.count, LocationCount::Many) {
         assert_eq!(
             row.fail_if_min_not_found,
-            bool_field("failIfMinAmountNotFound")?
+            bool_field("failIfMinAmountNotFound")?,
+            "the minimum-count behavior follows the original plural property"
         );
     }
     Ok(())
