@@ -8,14 +8,14 @@ use p4kx_export::catalog_queries::equipment::{
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ParsedCatalogQueries,
 };
-use p4kx_extraction::{CancelToken, DataForgeEntry, ProvenanceMode};
+use p4kx_extraction::{CancelToken, DataForgeEntry};
 use p4kx_testkit::{DataForgeBuilder, TestRecord};
 use serde_json::{Value, json};
 
 use super::{fixture, source};
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
 use crate::health_origin_assertions as proof;
-use crate::sdk_full_proof as full_proof;
+use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 
 const ROWS: &str = "/projections/weaponMagazineResolutions/rows";
 const ALIAS: u32 = 6;
@@ -62,13 +62,19 @@ fn database() -> DataForgeBuilder {
 }
 
 #[test]
-fn magazine_visitor_matches_complete_synthetic_catalog_rows_and_sources() -> TestResult {
+fn magazine_visitor_matches_marker_catalog_rows_and_resolves_original_sources() -> TestResult {
     let builder = fixture::magazine_database(fixture::MagazineCase::Resolved);
     for origin in [DcbOrigin::Plain, DcbOrigin::Encrypted] {
         let (_folder, archive) = common::open(&builder, origin)?;
-        let built = p4kx_export::build_catalog(&archive, common::options().with_full_provenance())?;
-        let catalog: Value = serde_json::from_slice(built.json())?;
-        let session = full_proof::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+        let entry = DataForgeEntry::read(&archive)?;
+        let catalogs = FixtureCatalogs::build(&archive, &entry, common::options())?;
+        let session = CatalogQuerySession::from_entry(
+            &archive,
+            &entry,
+            CatalogLanguageSelection::Selected(&[]),
+            None,
+        )?;
+
         let mut rows = Vec::new();
         let mut seen = Vec::new();
         let summary = session.visit_weapon_magazine_resolutions(
@@ -76,20 +82,21 @@ fn magazine_visitor_matches_complete_synthetic_catalog_rows_and_sources() -> Tes
             None,
             |index, snapshot| -> TestResult {
                 seen.push(index);
-                let mut scoped = payload(snapshot);
-                proof::closure(&scoped)?;
-                let Value::Array(mut owned) = scoped["rows"].take() else {
-                    return Err("serialized magazine rows".into());
-                };
-                rows.append(&mut owned);
+                assert_marker_inventory(snapshot.source_inventory());
+                for row in snapshot.rows() {
+                    rows.push(serde_json::to_value(row)?);
+                }
                 Ok(())
             },
         )?;
         assert_eq!(
             rows.as_slice(),
-            proof::rows(&catalog, ROWS)?,
+            proof::rows(&catalogs.markers, ROWS)?,
             "complete canonical row order and values"
         );
+        for index in 0..rows.len() {
+            catalogs.assert_row_sources(&format!("{ROWS}/{index}"))?;
+        }
         check_summary(&summary, &seen, &OWNERS, &[]);
     }
     Ok(())
@@ -109,18 +116,15 @@ fn magazine_visitor_preserves_aliases_empty_owners_and_scoped_unreadable_inputs(
         let encrypted = matches!(origin, DcbOrigin::Encrypted);
         let (_folder, archive) = common::open(&database(), origin)?;
         let entry = DataForgeEntry::read(&archive)?;
-        for mode in [ProvenanceMode::MarkersOnly, ProvenanceMode::Full] {
-            let session = CatalogQuerySession::from_entry(
-                &archive,
-                &entry,
-                CatalogLanguageSelection::Selected(&[]),
-                None,
-            )?
-            .with_provenance_mode(mode);
-            let parsed = session.parsed(None)?;
-            for (selection, expected, unreadable) in cases {
-                check_selected(&parsed, selection, expected, unreadable, encrypted)?;
-            }
+        let session = CatalogQuerySession::from_entry(
+            &archive,
+            &entry,
+            CatalogLanguageSelection::Selected(&[]),
+            None,
+        )?;
+        let parsed = session.parsed(None)?;
+        for (selection, expected, unreadable) in cases {
+            check_selected(&parsed, selection, expected, unreadable, encrypted)?;
         }
     }
     Ok(())
@@ -138,6 +142,7 @@ fn check_selected(
         selection,
         None,
         |index, snapshot| -> TestResult {
+            assert_marker_inventory(snapshot.source_inventory());
             parsed.with_weapon_magazine_resolutions(index, None, |point| {
                 assert_eq!(
                     payload(snapshot),
