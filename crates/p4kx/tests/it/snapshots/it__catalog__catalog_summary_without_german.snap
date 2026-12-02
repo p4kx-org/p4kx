@@ -99,7 +99,6 @@ npcClassPools: 0 written, 0 skipped, complete
 autoSpawns: 0 written, 0 skipped, complete
 autoSpawnSets: 0 written, 0 skipped, complete
 encounterIndices: 0 written, 0 skipped, complete
-loadoutAssortments: 0 written, 0 skipped, complete
 inventoryContainers: 0 written, 0 skipped, complete
 medicalItemTierConfigs: 0 written, 0 skipped, complete
 proceduralPlanetAudio: 0 written, 0 skipped, complete
@@ -115,6 +114,7 @@ cargoLoadingGlobals: 0 written, 0 skipped, complete
 shopCommodityGlobals: 0 written, 0 skipped, complete
 clientProfileSettings: 0 written, 0 skipped, complete
 radarAudio: 0 written, 0 skipped, complete
+loadoutAssortments: 0 written, 0 skipped, complete
 item classes: 1 read, 0 other values, 0 without a Class: line or English description
 paint assignment: 0 of 0 paints fit a ship, 0 fit none, 0 ships have paints, 0 vehicle files unreadable
 loadouts: 1 ships and 0 items, 0 ports, 0 hold an Entity (0 docked vehicles), 0 unresolved, 0 Entities without an entry in items or ships, 1 loadouts with issues
