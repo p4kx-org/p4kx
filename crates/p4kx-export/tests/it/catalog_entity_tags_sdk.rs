@@ -1,22 +1,21 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use p4kx_export::catalog_queries::tags::{EntityTagSnapshot, with_entity_tags};
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordReference, CatalogRecordSelection,
     DatasetAvailability,
 };
-use p4kx_export::{CatalogError, CatalogPublicationMode, build_catalog_from};
+use p4kx_export::{CatalogError, CatalogPublicationMode};
 use p4kx_extraction::{
-    CancelToken, DataForgeEntry, FieldOrigin, InputScope, SourceUseRole, SourceValueState,
-    SourcedValue,
+    CancelToken, DataForgeEntry, InputScope, SourceUseRole, SourceValueState, SourcedValue,
 };
 use p4kx_testkit::TestValue;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::catalog_tags_fixture as fixture;
 use crate::commodity_v3_fixture::{self as archive_fixture, DcbOrigin, TestResult};
+use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 
 const TABLE: &str = "/declarations/entityTags";
 const ITEM_RECORD: u32 = 5;
@@ -29,37 +28,32 @@ fn entity_tag_sdk_matches_catalog_rows_and_original_occurrence_evidence() -> Tes
     let entry = DataForgeEntry::read(&archive)?;
     let mut options = archive_fixture::options();
     options.publication_mode = CatalogPublicationMode::DiagnosticPartial;
-    let catalog: Value = serde_json::from_slice(
-        build_catalog_from(&archive, &entry, options.with_full_provenance())?.json(),
-    )?;
-    full_proof::from_entry(&archive, &entry, full_proof::NO_LANGUAGES, None)?.with_entity_tags(
-        CatalogRecordSelection::All,
+    let catalog = FixtureCatalogs::build(&archive, &entry, options)?;
+    let session = CatalogQuerySession::from_entry(
+        &archive,
+        &entry,
+        CatalogLanguageSelection::Selected(&[]),
         None,
-        |snapshot| {
-            assert_eq!(
-                Some(&json!({"availability": snapshot.availability, "rows": snapshot.rows})),
-                catalog.pointer(TABLE),
-                "SDK and staged Catalog preserve the same canonical rows and references"
-            );
-            let item = snapshot
-                .rows
-                .iter()
-                .find(|row| row.source().record_index().value() == Some(&ITEM_RECORD))
-                .ok_or("declared physical Entity")?;
-            verify_occurrences(
-                &snapshot,
-                &catalog,
-                item.tags().value().ok_or("authored tag array")?,
-            )
-        },
-    )?
+    )?;
+    session.with_entity_tags(CatalogRecordSelection::All, None, |snapshot| {
+        assert_eq!(
+            Some(&json!({"availability": snapshot.availability, "rows": snapshot.rows})),
+            catalog.markers.pointer(TABLE),
+            "SDK and staged marker Catalog preserve the same canonical rows and references"
+        );
+        assert_marker_inventory(&snapshot.source_inventory);
+        let (position, item) = snapshot
+            .rows
+            .iter()
+            .enumerate()
+            .find(|(_, row)| row.source().record_index().value() == Some(&ITEM_RECORD))
+            .ok_or("declared physical Entity")?;
+        verify_occurrences(item.tags().value().ok_or("authored tag array")?)?;
+        verify_producer_occurrence_sources(&catalog, position)
+    })?
 }
 
-fn verify_occurrences(
-    snapshot: &EntityTagSnapshot<'_>,
-    catalog: &Value,
-    tags: &[SourcedValue<CatalogRecordReference>],
-) -> TestResult {
+fn verify_occurrences(tags: &[SourcedValue<CatalogRecordReference>]) -> TestResult {
     let [first, repeated, last] = tags else {
         return Err("three physical tag array elements".into());
     };
@@ -80,42 +74,33 @@ fn verify_occurrences(
             origin.source_set_complete(),
             "the occurrence has complete source evidence"
         );
-        verify_occurrence_sources(snapshot, catalog, origin)?;
+        assert_eq!(
+            origin.source_uses_refs().len(),
+            0,
+            "authored SDK tag slots carry the marker without source-use identifiers"
+        );
     }
-    assert_ne!(
-        first.origin().source_uses_refs(),
-        repeated.origin().source_uses_refs(),
-        "repeated GUIDs retain distinct locations in the original array"
-    );
     Ok(())
 }
 
-fn verify_occurrence_sources(
-    snapshot: &EntityTagSnapshot<'_>,
-    catalog: &Value,
-    origin: &FieldOrigin,
-) -> TestResult {
-    let producer = catalog
-        .pointer("/provenance/uses")
-        .and_then(Value::as_array)
-        .ok_or("producer source-use ledger")?;
-    let mut payload = false;
-    for reference in origin.source_uses_refs() {
-        let used = snapshot
-            .source_inventory
-            .iter_uses()
-            .find(|used| used.id() == reference)
-            .ok_or("SDK occurrence source use")?;
-        assert!(
-            producer.contains(&serde_json::to_value(used)?),
-            "the producer retains the same physical source, role and occurrence coordinate"
-        );
-        payload |= used.scope() == InputScope::Payload && used.role() == SourceUseRole::Payload;
-    }
-    assert!(
-        payload,
-        "each selected occurrence is anchored in the Entity payload"
+fn verify_producer_occurrence_sources(catalog: &FixtureCatalogs, position: usize) -> TestResult {
+    let row = format!("{TABLE}/rows/{position}");
+    catalog.assert_row_sources(&row)?;
+    let payload = |index| -> TestResult<_> {
+        catalog
+            .contributors(&format!("{row}/tags/value/{index}"))?
+            .into_iter()
+            .find(|used| {
+                used.scope() == InputScope::Payload && used.role() == SourceUseRole::Payload
+            })
+            .ok_or_else(|| "the Full Catalog occurrence lacks the original Entity payload".into())
+    };
+    assert_ne!(
+        payload(0)?.location(),
+        payload(1)?.location(),
+        "repeated GUIDs retain distinct locations in the original array"
     );
+    payload(2)?;
     Ok(())
 }
 
@@ -142,8 +127,7 @@ fn entity_tag_sdk_keeps_aliases_and_selects_the_physical_owner() -> TestResult {
         &entry,
         CatalogLanguageSelection::Selected(&[]),
         None,
-    )?
-    .with_provenance_mode(full_proof::MODE);
+    )?;
     let parsed = session.parsed(None)?;
     for (selector, expected_indices) in [
         (

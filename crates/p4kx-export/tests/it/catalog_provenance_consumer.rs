@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ProvenanceMode,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
 };
 use p4kx_export::{build_catalog, catalog_marker_schema, catalog_schema};
 use p4kx_extraction::Language;
@@ -11,6 +11,8 @@ use serde_json::{Value, json};
 
 use crate::commodity_v3_fixture::{self as fixture, TestResult, at};
 use crate::health_origin_assertions as proof;
+use crate::marker_projection::project_full_value;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 const TRANSLATIONS: [(Language, &str, Option<bool>, &str); 3] = [
     (Language::English, "Shared text", Some(true), "encrypted"),
@@ -46,7 +48,7 @@ fn catalog_and_sdk_consumer_preserve_local_encryption_and_game_text_protection()
     let full_text = protected_text(&full)?;
     assert_translation_profiles(compact_text, full_text, &full)?;
     assert_protected_schema()?;
-    assert_sdk_profiles(&archive, compact_text, full_text, &full)
+    assert_sdk_markers(&archive, compact_text, full_text)
 }
 
 fn protected_text(catalog: &Value) -> TestResult<&Value> {
@@ -174,79 +176,38 @@ fn assert_protected_schema() -> TestResult {
     Ok(())
 }
 
-fn assert_sdk_profiles(
+fn assert_sdk_markers(
     archive: &p4kx_extraction::Archive,
     compact: &Value,
     full: &Value,
-    full_catalog: &Value,
 ) -> TestResult {
     let selection = CatalogRecordSelection::Guid(fixture::guid(fixture::ALPHA).parse()?);
-    for mode in [ProvenanceMode::MarkersOnly, ProvenanceMode::Full] {
-        let session =
-            CatalogQuerySession::open(archive, CatalogLanguageSelection::AllAvailable, None)?;
-        let (expected, session) = if mode == ProvenanceMode::Full {
-            (full, session.with_provenance_mode(mode))
-        } else {
-            (compact, session)
-        };
-        session.with_commodities(selection, None, |snapshot| -> TestResult {
+    CatalogQuerySession::open(archive, CatalogLanguageSelection::AllAvailable, None)?
+        .with_commodities(selection, None, |snapshot| -> TestResult {
+            assert_marker_inventory(&snapshot.source_inventory);
             let mut matching = snapshot
                 .game_texts
                 .iter()
                 .filter(|row| row.key().value().is_some_and(|key| *key == "@shared"));
             let actual = serde_json::to_value(matching.next().ok_or("scoped protected text")?)?;
             assert!(matching.next().is_none(), "one scoped protected row");
-            assert_sdk_translation_profiles(
-                &actual,
-                expected,
-                full_catalog,
-                &snapshot.source_inventory,
-                mode,
-            )
-        })??;
-    }
-    Ok(())
-}
-
-fn assert_sdk_translation_profiles(
-    actual: &Value,
-    expected: &Value,
-    full_catalog: &Value,
-    inventory: &p4kx_extraction::SourceInventory,
-    mode: ProvenanceMode,
-) -> TestResult {
-    assert_eq!(
-        inventory.provenance_mode(),
-        mode,
-        "the actual query provenance mode"
-    );
-    if mode == ProvenanceMode::Full {
-        let sdk = json!({"provenance": inventory});
-        for (language, _, _, _) in TRANSLATIONS {
-            assert_eq!(
-                proof::with_origins(translation(actual, language)?.clone(), &sdk)?,
-                proof::with_origins(translation(expected, language)?.clone(), full_catalog)?,
-                "SDK and catalog resolve the same physical {} references",
-                language.code()
-            );
-        }
-    } else {
-        assert_eq!(
-            inventory.iter_sources().len(),
-            0,
-            "default SDK physical inventory"
-        );
-        assert_eq!(inventory.iter_uses().len(), 0, "default SDK source uses");
-        for (language, _, _, _) in TRANSLATIONS {
-            assert_eq!(
-                translation(actual, language)?,
-                translation(expected, language)?,
-                "SDK and catalog preserve the same immediate {} cell",
-                language.code()
-            );
-        }
-    }
-    Ok(())
+            for (language, _, _, _) in TRANSLATIONS {
+                let actual = translation(&actual, language)?;
+                let mut projected = translation(full, language)?.clone();
+                project_full_value(&mut projected)?;
+                assert_eq!(
+                    actual,
+                    translation(compact, language)?,
+                    "SDK and marker catalog preserve the same immediate {} cell",
+                    language.code()
+                );
+                assert_eq!(
+                    actual, &projected,
+                    "the Full catalog carries the same marker"
+                );
+            }
+            Ok(())
+        })?
 }
 
 fn translation(row: &Value, language: Language) -> TestResult<&Value> {

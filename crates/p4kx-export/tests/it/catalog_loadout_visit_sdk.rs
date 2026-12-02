@@ -3,26 +3,23 @@
 
 use std::error::Error;
 
+use super::{fixture, record_index};
+use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
+use crate::loadouts_fixture::{ALPHA, BROKEN, EMPTY_LOADOUT, SNUB};
+use crate::loadouts_support;
+use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
+use crate::sdk_full_proof::NO_LANGUAGES;
+use p4kx_export::CatalogError;
 use p4kx_export::catalog_queries::equipment::{
-    AlignmentDependencyState, AlignmentRole, Loadout, LoadoutOwnerSelection, LoadoutOwnerSnapshot,
-    visit_loadouts_from,
+    AlignmentDependencyState, AlignmentRole, Loadout, LoadoutOwnerSelection, visit_loadouts_from,
 };
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ProvenanceMode,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
 };
-use p4kx_export::{CatalogError, build_catalog};
-use p4kx_extraction::{Archive, CancelToken, DataForgeEntry, Guid};
+use p4kx_extraction::{Archive, CancelToken, DataForgeEntry, Guid, PhysicalSourceKind};
 use p4kx_testkit::{
     ArchiveBuilder, DataForgeBuilder, TestEntity, TestEntry, TestLoadout, TestPort, entity_schema,
 };
-use serde_json::{Value, json};
-
-use super::{fixture, record_index};
-use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
-use crate::health_origin_assertions as source_checks;
-use crate::loadouts_fixture::{ALPHA, BROKEN, EMPTY_LOADOUT, SNUB};
-use crate::loadouts_support;
-use crate::sdk_full_proof as full_proof;
 
 #[path = "catalog_loadout_consumer_slots.rs"]
 mod consumer_slots;
@@ -33,27 +30,23 @@ const UNMOUNTED_PORT: &str = "spare_slot";
 #[test]
 fn owned_loadout_visits_match_catalog_rows_and_original_sources() -> TestResult {
     let (_folder, archive) = fixture()?;
-    let catalog: Value = serde_json::from_slice(
-        build_catalog(
-            &archive,
-            loadouts_support::options(None).with_full_provenance(),
-        )?
-        .json(),
-    )?;
-    let rows = catalog["loadouts"].as_array().ok_or("Catalog Loadouts")?;
-    let mut expected = rows.iter();
+    let entry = DataForgeEntry::read(&archive)?;
+    let catalog = FixtureCatalogs::build(&archive, &entry, loadouts_support::options(None))?;
+    let rows = catalog.markers["loadouts"]
+        .as_array()
+        .ok_or("Catalog Loadouts")?;
+    let mut expected = rows.iter().enumerate();
     let mut malformed_seen = false;
-    let result = full_proof::open(&archive, full_proof::NO_LANGUAGES, None)?
+    let result = CatalogQuerySession::from_entry(&archive, &entry, NO_LANGUAGES, None)?
         .visit_loadouts::<Box<dyn Error>>(CatalogRecordSelection::All, None, |snapshot| {
+            assert_marker_inventory(&snapshot.source_inventory);
             if let Some(row) = &snapshot.row {
                 let wire = serde_json::to_value(row)?;
-                assert_eq!(Some(&wire), expected.next(), "canonical row and order");
-                source_checks::closure(
-                    &json!({"loadouts": [wire], "provenance": snapshot.source_inventory}),
-                )?;
+                let (position, canonical) = expected.next().ok_or("canonical loadout row")?;
+                assert_eq!(&wire, canonical, "canonical row and order");
+                assert_owner_scope(&catalog, position, row.entity_guid())?;
                 verify_docking(row)?;
             }
-            assert_owner_scope(snapshot)?;
             if snapshot.entity_guid == loadouts_support::guid(BROKEN).parse::<Guid>()? {
                 malformed_seen = true;
                 assert!(
@@ -89,9 +82,10 @@ fn verify_docking(row: &Loadout) -> TestResult {
             dock.docked_vehicle() && dock.ports().is_empty(),
             "a docked vehicle's own Loadout is deferred"
         );
-        assert!(
-            !dock.docked_vehicle_origin().source_uses_refs().is_empty(),
-            "the SDK retains the docking classifier evidence"
+        assert_eq!(
+            dock.docked_vehicle_origin().contains_encrypted_source(),
+            Some(true),
+            "the SDK retains the marker of the encrypted classifier"
         );
     }
     if owner == loadouts_support::guid(SNUB) {
@@ -105,16 +99,16 @@ fn verify_docking(row: &Loadout) -> TestResult {
     Ok(())
 }
 
-fn assert_owner_scope(snapshot: &LoadoutOwnerSnapshot) -> TestResult {
-    let owner = snapshot.entity_guid.to_string();
+fn assert_owner_scope(catalog: &FixtureCatalogs, position: usize, owner: Guid) -> TestResult {
+    let owner = owner.to_string();
+    let sources = catalog.row_sources(&format!("/loadouts/{position}"))?;
     let owns_vehicle = owner == loadouts_support::guid(ALPHA);
     if owns_vehicle || owner == loadouts_support::guid(SNUB) {
-        let inventory = serde_json::to_value(&snapshot.source_inventory)?;
-        let vehicle_observed = source_checks::rows(&inventory, "/sources")?
-            .iter()
-            .filter_map(|source| source.pointer("/path/value").and_then(Value::as_str))
-            .filter_map(|path| path.rsplit(['\\', '/']).next())
-            .any(|name| name.eq_ignore_ascii_case("ACME_Alpha.xml"));
+        let vehicle_observed = sources.iter().any(|source| {
+            matches!(source.kind(), PhysicalSourceKind::ArchiveEntry(entry)
+                if entry.path().value().and_then(|path| path.rsplit(['\\', '/']).next())
+                    .is_some_and(|name| name.eq_ignore_ascii_case("ACME_Alpha.xml")))
+        });
         assert_eq!(
             vehicle_observed, owns_vehicle,
             "vehicle XML remains exclusive to the owner whose resolver read it"
@@ -126,55 +120,48 @@ fn assert_owner_scope(snapshot: &LoadoutOwnerSnapshot) -> TestResult {
 #[test]
 fn shared_loadout_inputs_preserve_nested_rows_and_owner_evidence() -> TestResult {
     let (_folder, archive) = shared_xml_fixture()?;
-    for mode in [ProvenanceMode::Full, ProvenanceMode::MarkersOnly] {
-        let session = CatalogQuerySession::open(&archive, full_proof::NO_LANGUAGES, None)?
-            .with_provenance_mode(mode);
-        let parsed = session.parsed(None)?;
-        let expected = [0, 1]
-            .map(|index| parsed.read_loadouts(CatalogRecordSelection::RecordIndex(index), None));
-        let [first, second] = expected;
-        let expected = [first?, second?];
-        let mut seen = Vec::new();
-        let summary = parsed.visit_loadout_owners::<Box<dyn Error>>(
-            LoadoutOwnerSelection::Ships,
-            None,
-            |snapshot| {
-                let index = usize::try_from(snapshot.record_index)?;
-                let cold = expected.get(index).ok_or("a physical fixture Ship")?;
-                let row = snapshot.row.as_ref().ok_or("a resolved Ship row")?;
+    let session = CatalogQuerySession::open(&archive, NO_LANGUAGES, None)?;
+    let parsed = session.parsed(None)?;
+    let expected =
+        [0, 1].map(|index| parsed.read_loadouts(CatalogRecordSelection::RecordIndex(index), None));
+    let [first, second] = expected;
+    let expected = [first?, second?];
+    let mut seen = Vec::new();
+    let summary = parsed.visit_loadout_owners::<Box<dyn Error>>(
+        LoadoutOwnerSelection::Ships,
+        None,
+        |snapshot| {
+            let index = usize::try_from(snapshot.record_index)?;
+            let cold = expected.get(index).ok_or("a physical fixture Ship")?;
+            let row = snapshot.row.as_ref().ok_or("a resolved Ship row")?;
+            assert!(
+                row.ports().iter().any(|port| !port.ports().is_empty()),
+                "the shared XML retains the mounted rack and its child ports"
+            );
+            assert_eq!(
+                serde_json::to_value(row)?,
+                serde_json::to_value(cold.rows.first().ok_or("an uncached Ship row")?)?
+            );
+            assert_marker_inventory(&snapshot.source_inventory);
+            assert_eq!(snapshot.dependencies.alignment, cold.dependencies.alignment);
+            for role in [AlignmentRole::Port, AlignmentRole::Attachment] {
                 assert!(
-                    row.ports().iter().any(|port| !port.ports().is_empty()),
-                    "the shared XML retains the mounted rack and its child ports"
+                    snapshot.dependencies.alignment.iter().any(|dependency| {
+                        dependency.record_index == 2
+                            && dependency.role == role
+                            && dependency.state == AlignmentDependencyState::Complete
+                    }),
+                    "both Ships reach the shared rack's {role:?} projection"
                 );
-                assert_eq!(
-                    serde_json::to_value(row)?,
-                    serde_json::to_value(cold.rows.first().ok_or("an uncached Ship row")?)?
-                );
-                assert_eq!(
-                    serde_json::to_value(&snapshot.source_inventory)?,
-                    serde_json::to_value(&cold.source_inventory)?,
-                    "each owner receives its complete independent source inventory"
-                );
-                assert_eq!(snapshot.dependencies.alignment, cold.dependencies.alignment);
-                for role in [AlignmentRole::Port, AlignmentRole::Attachment] {
-                    assert!(
-                        snapshot.dependencies.alignment.iter().any(|dependency| {
-                            dependency.record_index == 2
-                                && dependency.role == role
-                                && dependency.state == AlignmentDependencyState::Complete
-                        }),
-                        "both Ships reach the shared rack's {role:?} projection"
-                    );
-                }
-                assert!(snapshot.dependencies.is_complete());
-                seen.push(snapshot.record_index);
-                Ok(())
-            },
-        )?;
-        assert_eq!(seen, [0, 1]);
-        assert_eq!(summary.row_count, 2);
-        assert!(summary.dependencies_complete);
-    }
+            }
+            assert!(snapshot.dependencies.is_complete());
+            seen.push(snapshot.record_index);
+            Ok(())
+        },
+    )?;
+    assert_eq!(seen, [0, 1]);
+    assert_eq!(summary.row_count, 2);
+    assert!(summary.dependencies_complete);
     Ok(())
 }
 

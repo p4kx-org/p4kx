@@ -102,6 +102,29 @@ impl ParsedCatalogQueries<'_> {
         })
     }
 
+    #[cfg(test)]
+    pub(crate) fn with_item_variant_witness<T>(
+        &self,
+        selection: CatalogRecordSelection,
+        inspect: impl FnOnce(ItemSnapshot<'_>) -> T,
+    ) -> Result<T, CatalogError> {
+        use p4kx_extraction::ProvenanceMode;
+
+        use crate::catalog_query_session::CatalogQuerySource;
+
+        self.project(None, |archive, source, forge| {
+            read::with_parsed::<Items, _>(
+                archive,
+                CatalogQuerySource::new(source.entry(), ProvenanceMode::Full),
+                forge,
+                selection,
+                &[],
+                None,
+                |snapshot| inspect_item(snapshot, inspect),
+            )?
+        })
+    }
+
     pub(crate) fn with_reduced_items<T, E: From<CatalogError>>(
         &self,
         cancel: Option<&CancelToken>,
