@@ -35,6 +35,20 @@ function Get-P4kxMsiRawFixtureBudget {
     return @{capture_ms=[int]$captureMilliseconds;cleanup_ms=$cleanupMilliseconds}
 }
 
+function Get-P4kxMsiClientBudget {
+    param([string]$WorkerDeadline,[DateTimeOffset]$Now=[DateTimeOffset]::UtcNow)
+    $waitMilliseconds = 300000
+    $cleanupMilliseconds = 5000
+    if ($WorkerDeadline) {
+        $rawBudget = Get-P4kxMsiRawFixtureBudget $WorkerDeadline $Now
+        $postCaptureExecutionMilliseconds = 5000
+        $waitMilliseconds = [Math]::Min($waitMilliseconds, $rawBudget.capture_ms - $postCaptureExecutionMilliseconds)
+        $cleanupMilliseconds = $rawBudget.cleanup_ms
+        if ($waitMilliseconds -le 0) { throw 'MSI client cannot fit execution and post-capture in the original worker deadline.' }
+    }
+    return @{wait_ms=$waitMilliseconds;cleanup_ms=$cleanupMilliseconds}
+}
+
 function New-P4kxMsiStepBudget {
     param([string]$Deadline,[DateTimeOffset]$Now=[DateTimeOffset]::UtcNow)
     $remaining=Get-P4kxMsiRemainingBudget $Deadline $Now

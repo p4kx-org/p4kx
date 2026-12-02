@@ -1,5 +1,6 @@
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'msi-database.ps1')
+. (Join-Path $PSScriptRoot 'msi-diagnostic-budget.ps1')
 . (Join-Path $PSScriptRoot 'msi-diagnostic-phase.ps1')
 . (Join-Path $PSScriptRoot 'msi-invocation.ps1')
 . (Join-Path $PSScriptRoot 'msi-path.ps1')
@@ -33,9 +34,16 @@ function Invoke-P4kxMsiexec {
     }
     Stop-P4kxMsiPhase $Diagnostics $phase -RequiredCleanup
 
-    $process = $null; $completed = $false; $failure = $null
+    $process = $null
+    $launchAttempted = $false
+    $completed = $false
+    $failure = $null
     try {
         $phase = Start-P4kxMsiInvocationPhase $Diagnostics 'start'
+        $clientClock = [Diagnostics.Stopwatch]::StartNew()
+        $workerDeadline = if ($null -ne $RawFixture) { $RawFixture.worker_deadline_utc }
+        $budget = Get-P4kxMsiClientBudget $workerDeadline
+        $launchAttempted = $true
         $process = Start-P4kxMsiProcess $start
         if ($null -eq $process) { throw 'MSI process launch returned no handle.' }
         Stop-P4kxMsiPhase $Diagnostics $phase -RequiredCleanup
@@ -47,12 +55,15 @@ function Invoke-P4kxMsiexec {
             $client = @{pid=[int]$process.Id; started_utc_ms=$started; exit_code=$null}
         }
         $phase = Start-P4kxMsiInvocationPhase $Diagnostics 'wait' $client
-        if (-not $process.WaitForExit(300000)) {
+        $waitMilliseconds = [int][Math]::Max(0L, $budget.wait_ms - $clientClock.ElapsedMilliseconds)
+        if (-not $process.WaitForExit($waitMilliseconds)) {
             if ($null -ne $RawFixture) { $RawFixture.interrupted = $true }
             $termination = Start-P4kxMsiInvocationPhase $Diagnostics 'terminate'
             try {
                 $process.Kill($false)
-                if (-not $process.WaitForExit(5000)) { throw 'MSI process did not stop after its deadline.' }
+                $cleanupRemaining = $budget.wait_ms + $budget.cleanup_ms - $clientClock.ElapsedMilliseconds
+                $cleanupMilliseconds = [int][Math]::Clamp($cleanupRemaining, 0L, [long]$budget.cleanup_ms)
+                if (-not $process.WaitForExit($cleanupMilliseconds)) { throw 'MSI process did not stop after its deadline.' }
             } catch {
                 Stop-P4kxMsiPhase $Diagnostics $termination -Failure $_.Exception -RequiredCleanup
                 throw
@@ -78,7 +89,7 @@ function Invoke-P4kxMsiexec {
         }
     } catch {
         $failure = $_.Exception
-        if (-not $completed -and $null -ne $RawFixture) { $RawFixture.interrupted=$true }
+        if ($launchAttempted -and -not $completed -and $null -ne $RawFixture) { $RawFixture.interrupted=$true }
         Stop-P4kxMsiPhase $Diagnostics $phase -Failure $failure -RequiredCleanup
     }
     if ($null -ne $process) {

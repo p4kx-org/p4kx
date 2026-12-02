@@ -189,6 +189,12 @@ the persisted journal without a console replay. Native process startup, terminat
 filesystem availability can still affect when evidence reaches the runner. Existing inner
 installer and fixture limits, source/CPU guards and uncertainty fences remain required.
 
+The MSI client gets at most five minutes of the original worker allowance.
+Admission after the pre-capture reserves time for client cleanup and for
+the post-capture Registry proof. The wait and termination calls debit
+elapsed time from that allowance. Insufficient time before launch produces
+a start error before any client invocation.
+
 An independent runner limit also surrounds the installer step. Its allowance is the smaller of
 12 minutes and the remaining whole minutes of the original deadline. Preparation and admission
 reject expired, inflated or stale allowances before platform or installer work. The original

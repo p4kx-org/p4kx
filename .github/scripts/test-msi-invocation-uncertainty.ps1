@@ -46,6 +46,7 @@ function Reset-Test([string]$Role,[string]$Phase,[string]$Mode='unknown'){
     $script:faultRole=$Role;$script:faultPhase=$Phase;$script:mode=$Mode;$script:fired=$false;$script:unknown=$false
     $script:commands=[Collections.Generic.List[object]]::new();$script:after=[Collections.Generic.List[string]]::new()
     $script:inputs=@{};$script:outputs=@{};$script:seed=$null;$script:waits=0;$script:kills=0;$script:disposed=0;$script:starts=0;$script:jsonWrites=0;$script:rawBudget=$null
+    $script:waitMilliseconds=[Collections.Generic.List[int]]::new()
     $script:original=[AggregateException]::new('Synthetic native completion is unproven.',[Exception[]]@([InvalidOperationException]::new('Synthetic teardown failed.')))
     $script:disposeFailure=[IO.IOException]::new('Synthetic disposal failure.')
     $script:binding='v1|4|'+('1'*32)+'|'+('2'*32)+'|'+('3'*64)
@@ -114,7 +115,11 @@ function Invoke-P4kxPortalProcess {
         }
     }else{
         switch -CaseSensitive ($phase){
-            capture {}
+            capture {
+                if ($script:faultPhase -ceq 'budget-before-launch') {
+                    $script:fixture.worker_deadline_utc = [DateTimeOffset]::UtcNow.AddSeconds(12).ToString('o')
+                }
+            }
             'seed-path' {$script:state.image.path=Copy-TestValue $script:inputs[(Join-Path $Directory $Arguments[3])].path}
             restore {$script:state=Copy-TestValue $script:inputs[(Join-Path $Directory $Arguments[3])]}
             default {throw 'NATIVE SENTINEL: unexpected fixture command.'}
@@ -131,6 +136,7 @@ function Start-P4kxMsiProcess {
     $process | Add-Member ScriptMethod WaitForExit {
         param($Milliseconds)
         $script:waits++
+        $script:waitMilliseconds.Add($Milliseconds)
         if($script:faultPhase -ceq 'wait'){$script:unknown=$true;throw $script:original}
         if($script:faultPhase -cin @('timeout','terminate') -and $script:waits -eq 1){return $false}
         return $true
@@ -208,6 +214,17 @@ if($Expectation -ceq 'Green'){
         $blocked=$null;try{Set-P4kxRawMsiPath $script:fixture $script:state $null|Out-Null}catch{$blocked=$_.Exception}
         Assert-Test ($null -ne $blocked -and $script:jsonWrites -eq $before -and $script:after.Count -eq 0) 'MSI uncertainty allowed fixture mutation or input publication.'
     }
+    Reset-Test none none
+    $script:fixture.worker_deadline_utc = [DateTimeOffset]::UtcNow.AddSeconds(24).ToString('o')
+    Invoke-P4kxMsiexec @('/i','not-executed') 'not-written.log' -RawFixture $script:fixture | Out-Null
+    Assert-Test ($script:starts -eq 1 -and $script:waitMilliseconds.Count -eq 1 -and
+        $script:waitMilliseconds[0] -gt 0 -and $script:waitMilliseconds[0] -le 9000) 'The MSI wait must fit the remaining worker budget and leave time for post-capture.'
+    Reset-Test fixture budget-before-launch
+    $caught = $null
+    try {
+        Invoke-P4kxMsiexec @('/i','not-executed') 'not-written.log' -RawFixture $script:fixture | Out-Null
+    } catch { $caught = $_.Exception }
+    Assert-Test ($null -ne $caught -and $script:starts -eq 0 -and -not $script:fixture.interrupted) 'Pre-launch deadline refusal must neither start MSI nor latch uncertain native completion.'
     Reset-Test msi completed exit37
     $caught=$null;try{Invoke-P4kxMsiexec @('/i','not-executed') 'not-written.log' -RawFixture $script:fixture|Out-Null}catch{$caught=$_.Exception}
     Assert-Test ($null -ne $caught -and $caught.Message -match 'MSI exited 37, expected 0' -and -not $script:fixture.interrupted) 'A completed MSI failure lost its code or unnecessarily blocked recovery.'
@@ -230,6 +247,7 @@ if($Expectation -ceq 'Green'){
     $exited=$launched+@('wait:begin','wait:end')
     $cases=@(
         @{role='fixture'; fault='capture'; started=0; interrupted=$true; events=@('pre-capture:begin','pre-capture:error')}
+        @{role='fixture'; fault='budget-before-launch'; started=0; interrupted=$false; events=$casePrefix+@('start:begin','start:error')}
         @{role='msi'; fault='start'; started=1; interrupted=$true; events=$casePrefix+@('start:begin','start:error')}
         @{role='msi'; fault='timeout'; started=1; interrupted=$true; events=$launched+@('wait:begin','terminate:begin','terminate:end','wait:error')}
         @{role='msi'; fault='terminate'; started=1; interrupted=$true; events=$launched+@('wait:begin','terminate:begin','terminate:error','wait:error')}
