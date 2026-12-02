@@ -5,7 +5,8 @@ use p4kx_testkit::{TestBank, TestEntry};
 use serde_json::{Value, json};
 
 use crate::audio::{serve, stereo};
-use crate::audio_origin_assertions::{assert_marker, source_path, uses};
+use crate::audio_origin_assertions::{self, assert_marker, source_path, uses};
+use crate::audio_wem;
 use crate::support::{Install, TestResult};
 
 const WAV: &str = "/content/1/data";
@@ -31,15 +32,72 @@ fn an_encrypted_loose_excerpt_binds_the_exact_pcm_window_and_leaves_the_path_pla
     assert_marker(meta, "/structuredContent/source/path", false)?;
     assert_marker(meta, "/structuredContent/wem_id", false)?;
 
+    assert_loose_pcm_window(meta, path)
+}
+
+#[test]
+fn readable_unknown_declarations_remain_unknown_and_keep_wav_bytes_identical() -> TestResult {
+    let plain = "Data/Sounds/wwise/Media/7310.wem";
+    let unknown = "Data/Sounds/wwise/Media/7311.wem";
+    let pcm = stereo(8000, 1);
+    let install = Install::new(vec![
+        TestEntry::deflated(plain, &pcm[..]),
+        TestEntry::deflated(unknown, pcm)
+            .encrypted()
+            .with_encryption_field(7),
+    ])?;
+    let mut server = serve(&install)?;
+    let arguments = |path| json!({"path": path, "start_seconds": 0.25, "duration_seconds": 0.25});
+    let (plain_meta, plain_wav) = audio_wem::excerpt(&mut server, &arguments(plain))?;
+    let (unknown_meta, unknown_wav) = audio_wem::excerpt(&mut server, &arguments(unknown))?;
+    assert_eq!(
+        unknown_wav, plain_wav,
+        "encryption provenance cannot alter the decoded WAV byte stream"
+    );
+
+    let codec = "/structuredContent/codec";
+    for field in [WAV, codec] {
+        assert_marker(&plain_meta, field, false)?;
+        let origin = audio_origin_assertions::origin(&unknown_meta, field)?;
+        assert_eq!(
+            origin.get("containsEncryptedSource"),
+            Some(&Value::Null),
+            "{field}"
+        );
+        assert_eq!(
+            origin.get("sourceSetComplete"),
+            Some(&json!(true)),
+            "{field}"
+        );
+        let references = uses(&unknown_meta, field)?;
+        assert!(
+            !references.is_empty(),
+            "{field} needs original source references"
+        );
+        for site in references {
+            assert_eq!(source_path(&unknown_meta, site)?, unknown, "{field}");
+        }
+    }
+    assert_marker(&unknown_meta, "/structuredContent/source/path", false)?;
+    assert_loose_pcm_window(&plain_meta, plain)?;
+    assert_loose_pcm_window(&unknown_meta, unknown)
+}
+
+fn assert_loose_pcm_window(meta: &Value, path: &str) -> TestResult {
     let pcm = uses(meta, WAV)?
         .into_iter()
         .find(|site| site.pointer("/location/namespace") == Some(&json!("wemDecodedEntryBytes")))
         .ok_or("original PCM sample window")?;
     assert_eq!(
         pcm.pointer("/location/indices"),
-        Some(&json!(["8044", "16044"]))
+        Some(&json!(["8044", "16044"])),
+        "original PCM byte span"
     );
-    assert_eq!(source_path(meta, pcm)?, path);
+    assert_eq!(
+        source_path(meta, pcm)?,
+        path,
+        "the PCM span belongs to the selected WEM"
+    );
     Ok(())
 }
 
