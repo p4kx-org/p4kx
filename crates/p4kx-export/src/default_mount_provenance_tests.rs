@@ -65,7 +65,7 @@ fn original_override_and_absent_flags_match_in_both_provenance_modes() -> TestRe
             build_catalog(&archive, options.with_provenance_mode(mode))?.json(),
         )?;
         let catalog = match mode {
-            ProvenanceMode::MarkersOnly => &row["catalog"],
+            ProvenanceMode::MarkersOnly => at(&row, "/catalog")?,
             _ => &row,
         };
         let selected = check_counts(catalog)?;
@@ -74,8 +74,16 @@ fn original_override_and_absent_flags_match_in_both_provenance_modes() -> TestRe
     Ok(())
 }
 
+fn at<'value>(value: &'value Value, path: &str) -> TestResult<&'value Value> {
+    value
+        .pointer(path)
+        .ok_or_else(|| format!("missing fixture field {path}").into())
+}
+
 fn check_counts(catalog: &Value) -> TestResult<&Value> {
-    let items = catalog["items"].as_array().ok_or("physical Item rows")?;
+    let items = at(catalog, "/items")?
+        .as_array()
+        .ok_or("physical Item rows")?;
     let counts = |record: u32| -> TestResult<&Value> {
         Ok(items
             .iter()
@@ -85,23 +93,27 @@ fn check_counts(catalog: &Value) -> TestResult<&Value> {
     };
     let selected = counts(0)?;
     assert_eq!(
-        selected["value"]["editable"], 1,
+        at(selected, "/value/editable")?,
+        1,
         "the override attaches one editable target"
     );
     assert_eq!(
-        selected["value"]["absentFlags"], 1,
+        at(selected, "/value/absentFlags")?,
+        1,
         "the additional port has no effective definition"
     );
     assert_eq!(
-        selected["value"]["swapOnly"], 2,
+        at(selected, "/value/swapOnly")?,
+        2,
         "the original DCB and XML ports both carry the swap condition"
     );
     assert_eq!(
-        selected["containsEncryptedSource"], true,
+        at(selected, "/containsEncryptedSource")?,
+        true,
         "the archive encrypts the original DCB"
     );
     assert_eq!(
-        counts(1)?["value"]["vehicleRecordCount"],
+        at(counts(1)?, "/value/vehicleRecordCount")?,
         0,
         "the overridden default did not mount"
     );
@@ -109,46 +121,53 @@ fn check_counts(catalog: &Value) -> TestResult<&Value> {
 }
 
 fn check_occurrences(catalog: &Value, selected: &Value, mode: ProvenanceMode) -> TestResult {
-    let ship = catalog["loadouts"]
+    let ship = at(catalog, "/loadouts")?
         .as_array()
         .ok_or("Loadout rows")?
         .iter()
         .find(|loadout| loadout.pointer("/sourceRecordIndex/value") == Some(&json!(3)))
         .ok_or("ship Loadout")?;
-    let occurrence = &selected["value"]["mounts"][0];
-    let mounted = &ship["ports"][0]["ports"][0];
+    let occurrence = at(selected, "/value/mounts/0")?;
+    let mounted = at(ship, "/ports/0/ports/0")?;
     assert_eq!(
-        mounted["source"], "override",
+        at(mounted, "/source")?,
+        "override",
         "the ship's declaration selected the attached Item"
     );
     assert_eq!(
-        occurrence["position"]["portOrdinals"],
-        json!([0, 0]),
+        at(occurrence, "/position/portOrdinals")?,
+        &json!([0, 0]),
         "the mount is nested through the rack"
     );
     assert_eq!(
-        occurrence["flags"], mounted["flags"],
+        at(occurrence, "/flags")?,
+        at(mounted, "/flags")?,
         "the occurrence preserves the original port flags"
     );
     assert_eq!(
-        selected["value"]["mounts"][1]["flags"]["state"], "absent",
+        at(selected, "/value/mounts/1/flags/state")?,
+        "absent",
         "the missing declaration stays observable"
     );
-    let mounts = &selected["value"]["mounts"];
+    let mounts = at(selected, "/value/mounts")?;
     assert_eq!(
-        mounts[0]["rawFlags"]["value"], DCB_FLAGS,
+        at(mounts, "/0/rawFlags/value")?,
+        DCB_FLAGS,
         "DCB text preserves whitespace, dollar prefix and ASCII case"
     );
     assert_eq!(
-        mounts[1]["rawFlags"]["state"], "absent",
+        at(mounts, "/1/rawFlags/state")?,
+        "absent",
         "a missing flag value stays absent"
     );
     assert_eq!(
-        mounts[2]["rawFlags"]["value"], XML_FLAGS,
+        at(mounts, "/2/rawFlags/value")?,
+        XML_FLAGS,
         "the effective vehicle implementation supplies the original attribute"
     );
     assert_eq!(
-        selected["value"]["uneditable"], 1,
+        at(selected, "/value/uneditable")?,
+        1,
         "the normalized vehicle flags still classify the mount"
     );
     if mode == ProvenanceMode::Full {
@@ -164,25 +183,24 @@ fn check_contributors(
     occurrence: &Value,
     mounts: &Value,
 ) -> TestResult {
-    let outer = selected["sourceUsesRefs"]
+    let outer = at(selected, "/sourceUsesRefs")?
         .as_array()
         .ok_or("aggregate contributors")?;
     for field in [
-        &mounted["flags"],
-        &mounted["itemGuid"],
-        &ship["entityGuid"],
-        &occurrence["rawFlags"],
-        &mounts[2]["rawFlags"],
+        at(mounted, "/flags")?,
+        at(mounted, "/itemGuid")?,
+        at(ship, "/entityGuid")?,
+        at(occurrence, "/rawFlags")?,
+        at(mounts, "/2/rawFlags")?,
     ] {
-        let refs = field["sourceUsesRefs"]
+        let refs = at(field, "/sourceUsesRefs")?
             .as_array()
             .ok_or("mount input contributors")?;
+        let (first, rest) = refs
+            .split_first()
+            .ok_or("authored mount input has no physical evidence")?;
         assert!(
-            !refs.is_empty(),
-            "each authored mount input carries physical evidence"
-        );
-        assert!(
-            refs.iter().all(|source| outer.contains(source)),
+            outer.contains(first) && rest.iter().all(|source| outer.contains(source)),
             "the union covers every selected original"
         );
     }

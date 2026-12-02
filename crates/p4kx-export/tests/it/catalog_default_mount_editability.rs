@@ -67,18 +67,38 @@ fn same_vehicle_port_flags_reach_canonical_items_in_both_provenance_modes() -> T
                 })
                 .ok_or("expected physical port position")?;
             let flags = check::at(occurrence, "/flags")?;
-            assert_eq!(flags, check::at(port(&alpha["ports"], name)?, "/flags")?);
+            assert_eq!(
+                flags,
+                check::at(port(check::at(alpha, "/ports")?, name)?, "/flags")?
+            );
             assert_eq!(check::at(flags, "/containsEncryptedSource")?, true);
             let raw = check::at(occurrence, "/rawFlags")?;
             assert_eq!(check::at(raw, "/value")?, spelling);
             assert_eq!(check::at(raw, "/containsEncryptedSource")?, true);
             check_flag_origins(mode, catalog, cell, flags, raw, (namespace, field))?;
         }
-        let empty = check::at(item(catalog, EMPTY_LOADOUT)?, "/defaultMountEditability")?;
-        assert_eq!(check::at(empty, "/state")?, "present");
-        assert_eq!(check::at(empty, "/value/vehicleRecordCount")?, 0);
-        assert!(check::rows(empty, "/value/mounts")?.is_empty());
+        check_unmounted_item(catalog)?;
     }
+    Ok(())
+}
+
+fn check_unmounted_item(catalog: &Value) -> TestResult {
+    let empty = check::at(item(catalog, EMPTY_LOADOUT)?, "/defaultMountEditability")?;
+    assert_eq!(
+        check::at(empty, "/state")?,
+        "present",
+        "a surveyed item has a definite result"
+    );
+    assert_eq!(
+        check::at(empty, "/value/vehicleRecordCount")?,
+        0,
+        "an unmounted item has zero contributing vehicles"
+    );
+    assert_eq!(
+        check::at(empty, "/value/mounts")?,
+        &json!([]),
+        "a surveyed unmounted item has an empty occurrence list"
+    );
     Ok(())
 }
 
@@ -93,23 +113,34 @@ fn check_flag_origins(
     let (namespace, field) = location;
     if mode == ProvenanceMode::Full {
         let contributing = check::uses(catalog, cell)?;
-        let flag_sources = check::uses(catalog, flags)?;
-        assert!(!flag_sources.is_empty());
-        assert!(flag_sources.iter().all(|used| contributing.contains(used)));
-        let raw_sources = check::uses(catalog, raw)?;
-        assert!(
-            raw_sources.iter().any(|used| {
-                used["role"] == "payload"
-                    && used["location"]["namespace"] == namespace
-                    && used["location"]["field"] == field
-            }),
-            "{raw_sources:?}"
-        );
-        assert!(raw_sources.iter().all(|used| contributing.contains(used)));
+        for (carrier, role) in [(flags, "conversion"), (raw, "payload")] {
+            let sources = check::uses(catalog, carrier)?;
+            assert!(
+                sources.iter().any(|used| {
+                    used.get("role").and_then(Value::as_str) == Some(role)
+                        && used.pointer("/location/namespace").and_then(Value::as_str)
+                            == Some(namespace)
+                        && used.pointer("/location/field").and_then(Value::as_str) == Some(field)
+                }),
+                "expected {role} at {namespace}/{field} in the port flag sources: {sources:?}"
+            );
+            assert!(
+                sources.iter().all(|used| contributing.contains(used)),
+                "the aggregate must include every {role} flag input at {namespace}/{field}"
+            );
+        }
     } else {
-        assert!(cell.get("sourceUsesRefs").is_none());
-        assert!(flags.get("sourceUsesRefs").is_none());
-        assert!(raw.get("sourceUsesRefs").is_none());
+        for (name, carrier) in [
+            ("defaultMountEditability", cell),
+            ("flags", flags),
+            ("rawFlags", raw),
+        ] {
+            assert_eq!(
+                carrier.get("sourceUsesRefs"),
+                None,
+                "{name} uses marker-only evidence"
+            );
+        }
     }
     Ok(())
 }
@@ -132,7 +163,7 @@ fn an_item_selection_without_a_vehicle_scope_keeps_editability_unknown() -> Test
         let turret = item(catalog, TURRET)?;
         let mounted = check::at(turret, "/defaultMountEditability")?;
         assert_eq!(check::at(mounted, "/state")?, "unreadable");
-        assert!(check::at(mounted, "/value")?.is_null());
+        assert_eq!(check::at(mounted, "/value")?, &Value::Null);
     }
     let session = sdk_full_proof::open(&archive, sdk_full_proof::NO_LANGUAGES, None)?;
     let selection = CatalogRecordSelection::Guid(guid(TURRET).parse()?);
@@ -142,7 +173,10 @@ fn an_item_selection_without_a_vehicle_scope_keeps_editability_unknown() -> Test
         };
         let mounts = row.default_mount_editability();
         assert_eq!(mounts.state(), SourceValueState::Unreadable);
-        assert!(mounts.value().is_none());
+        assert!(
+            mounts.value().is_none(),
+            "the item-only reader leaves unsurveyed mounts unknown"
+        );
         Ok(())
     })??;
     Ok(())
