@@ -34,24 +34,25 @@ pub(super) fn read() -> TestResult<[Route; 3]> {
 
 fn pool_routes(parsed: &ParsedCatalogQueries<'_>) -> TestResult<[Route; 2]> {
     let selection = CatalogRecordSelection::RecordIndex(fixture::ALIAS);
-    let (routes, guid) = parsed.with_blueprint_pools(selection, None, |snapshot| -> TestResult<([Route; 2], Guid)> {
-        verify_pools(&snapshot, &[fixture::ALIAS])?;
-        let [row] = snapshot.rows() else {
-            return Err("expected the selected physical pool".into());
-        };
-        let guid = row.source().guid().value().copied().ok_or("original pool GUID")?;
-        let definitions = Route::queried_rows(
-            BLUEPRINT_POOLS,
-            snapshot.rows(),
-            "all, GUID and physical selectors exercised; complete installed producer parity open",
-        )?;
-        let weights = Route::queried_rows(
-            BLUEPRINT_POOL_WEIGHTS,
-            snapshot.weights(),
-            "physical projection and selected installed witness available; complete installed producer parity open",
-        )?;
-        Ok(([definitions, weights], guid))
-    })??;
+    let (routes, guid) = parsed.with_blueprint_pools(
+        selection,
+        None,
+        |snapshot| -> TestResult<([Route; 2], Guid)> {
+            verify_pools(&snapshot, &[fixture::ALIAS])?;
+            let [row] = snapshot.rows() else {
+                return Err("expected the selected physical pool".into());
+            };
+            let guid = row
+                .source()
+                .guid()
+                .value()
+                .copied()
+                .ok_or("original pool GUID")?;
+            let definitions = Route::queried_rows(BLUEPRINT_POOLS, snapshot.rows(), None)?;
+            let weights = Route::queried_rows(BLUEPRINT_POOL_WEIGHTS, snapshot.weights(), None)?;
+            Ok(([definitions, weights], guid))
+        },
+    )??;
     parsed.with_blueprint_pools(CatalogRecordSelection::Guid(guid), None, |snapshot| {
         verify_pools(&snapshot, &[0, fixture::ALIAS])
     })??;
@@ -85,22 +86,29 @@ fn reward_route(parsed: &ParsedCatalogQueries<'_>) -> TestResult<Route> {
     let source = BlueprintRewardSelection::SourceOwners(CatalogRecordSelection::RecordIndex(
         fixture::SOURCE,
     ));
-    let (route, guid) = parsed.with_blueprint_reward_sources(source, None, |snapshot| -> TestResult<(Route, Guid)> {
-        if snapshot.source_records_read() != 1 || snapshot.rows().iter().any(|row| {
-            row.source().record_index().value() != Some(&fixture::SOURCE)
-        }) {
-            return Err("a physical source query must isolate the requested reward owner".into());
-        }
-        let guid = snapshot.rows().first()
-            .and_then(|row| row.source().guid().value().copied())
-            .ok_or("original reward owner GUID")?;
-        let route = Route::queried_rows(
-            BLUEPRINT_REWARDS,
-            snapshot.rows(),
-            "owner and inverse target scopes exercised; complete installed producer and dependency parity open",
-        )?;
-        Ok((route, guid))
-    })??;
+    let (route, guid) = parsed.with_blueprint_reward_sources(
+        source,
+        None,
+        |snapshot| -> TestResult<(Route, Guid)> {
+            if snapshot.source_records_read() != 1
+                || snapshot
+                    .rows()
+                    .iter()
+                    .any(|row| row.source().record_index().value() != Some(&fixture::SOURCE))
+            {
+                return Err(
+                    "a physical source query must isolate the requested reward owner".into(),
+                );
+            }
+            let guid = snapshot
+                .rows()
+                .first()
+                .and_then(|row| row.source().guid().value().copied())
+                .ok_or("original reward owner GUID")?;
+            let route = Route::queried_rows(BLUEPRINT_REWARDS, snapshot.rows(), None)?;
+            Ok((route, guid))
+        },
+    )??;
     let owners = BlueprintRewardSelection::SourceOwners(CatalogRecordSelection::Guid(guid));
     parsed.with_blueprint_reward_sources(owners, None, |snapshot| -> TestResult {
         let indices: BTreeSet<_> = snapshot

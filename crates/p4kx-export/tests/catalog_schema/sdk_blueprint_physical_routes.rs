@@ -106,21 +106,9 @@ fn selected_routes(snapshot: &BlueprintSnapshot<'_>) -> TestResult<([Route; 3], 
         .ok_or("the original Blueprint GUID")?;
     Ok((
         [
-            Route::queried_rows(
-                BLUEPRINT_DEFINITIONS,
-                snapshot.definitions(),
-                "typed owner and synthetic producer parity witnessed; complete installed producer parity open",
-            )?,
-            Route::queried_rows(
-                BLUEPRINT_TIERS,
-                snapshot.tiers(),
-                "original tier positions and physical links exercised; complete installed producer parity open",
-            )?,
-            Route::queried_rows(
-                BLUEPRINT_PRESENTATION,
-                snapshot.presentations(),
-                "physical links and a default selection exercised; complete installed producer and dependency parity open",
-            )?,
+            Route::queried_rows(BLUEPRINT_DEFINITIONS, snapshot.definitions(), None)?,
+            Route::queried_rows(BLUEPRINT_TIERS, snapshot.tiers(), None)?,
+            Route::queried_rows(BLUEPRINT_PRESENTATION, snapshot.presentations(), None)?,
         ],
         guid,
     ))

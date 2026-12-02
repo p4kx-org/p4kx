@@ -36,10 +36,8 @@ pub(super) fn read() -> TestResult<Route> {
         CatalogOptions::new(UNIX_EPOCH).with_full_provenance(),
     )?;
     let catalog: Value = serde_json::from_slice(built.json())?;
-    full_proof::from_entry(&archive, &entry, full_proof::NO_LANGUAGES, None)?.with_dismantle_processes(
-        CatalogRecordSelection::RecordIndex(0),
-        None,
-        |snapshot| {
+    full_proof::from_entry(&archive, &entry, full_proof::NO_LANGUAGES, None)?
+        .with_dismantle_processes(CatalogRecordSelection::RecordIndex(0), None, |snapshot| {
             verify_selected(&snapshot)?;
             let expected = catalog
                 .pointer(DATASET)
@@ -49,13 +47,8 @@ pub(super) fn read() -> TestResult<Route> {
                 expected,
                 "direct query matches the canonical row, including its original authored payload"
             );
-            Route::queried_rows(
-                DATASET,
-                &snapshot.rows,
-                "exact synthetic producer and scope parity available; installed producer parity open",
-            )
-        },
-    )?
+            Route::queried_rows(DATASET, &snapshot.rows, None)
+        })?
 }
 
 fn verify_selected(snapshot: &DismantleProcessSnapshot<'_>) -> TestResult<()> {

@@ -4055,6 +4055,31 @@ paired-run summary SHA-256 was
 The retained comparison receipt SHA-256 was
 `bd24b4a5a3d8d9f6ed7b01d4713f4473582b6d4c6469a68c836102389440d01e`.
 
+### Installed Crafting Group on LIVE 13220821
+
+The same signed verifier matched the eight tables against the retained Normal
+Full Catalog from producer merge `8e2ab5df97cf7c08bd6378606ed232930875586e`.
+The replay matched 916,384 contributing source uses from one physical source.
+It took 493.693 s and reached 1,287,458,816 B peak private commit and
+1,280,569,344 B peak working set. The Archive stamp and retained Catalog seal
+matched before and after the replay.
+
+| Standalone `MarkersOnly` scope | Rows in canonical table order | Seconds | Peak private commit (B) | Peak working set (B) |
+| --- | --- | ---: | ---: | ---: |
+| Blueprints, tiers, presentation | 1,634 / 1,634 / 1,634 | 2.059 | 1,091,743,744 | 1,021,034,496 |
+| Blueprint pools and weights | 176 / 176 | 0.800 | 1,091,719,168 | 1,021,038,592 |
+| Reward sources | 1,056 | 13.829 | 1,091,805,184 | 1,021,042,688 |
+| Crafters | 2 | 0.812 | 1,091,772,416 | 1,021,054,976 |
+| Dismantle processes | 1 | 0.788 | 1,091,801,088 | 1,021,042,688 |
+
+Each separate query ran in a fresh native process and matched the values,
+field markers and coverage from the retained comparison. The largest cold
+private peak across LIVE and PTU leaves 16,065,019,904 B of a nominal 16 GiB
+before the OS and other applications. The LIVE paired-run summary SHA-256 was
+`66a594367d92cd8b9027de7e60da39f3ebaad705fad9bcd7a76cf780c725adfa`.
+The retained comparison receipt SHA-256 was
+`586cc07bc265d82a7d70f1c5e9ef8e9b7e1879b48621c39396f2d08ff7a46fb8`.
+
 ## Cargo loading and shop fees
 
 Use `equipment::cargo_globals::with_cargo_loading_globals` and
@@ -4822,22 +4847,25 @@ Paired LIVE and PTU evidence also covers
 [Entity Tags](#original-entity-tag-declarations), [Loot and Harvest](#loot-and-harvest-ptu-comparison)
 and the [complete Flight fleet](#complete-flight-fleet-verification).
 
-The current Windows AMD64 audit passed all 123 ordinary schema tests. Its
-strict report lists 51 pending acceptance routes with a registered query
-witness for each. The report SHA-256 is
-`8283d4a32c2d89139ff42bc80b0ee7a16471f1624cf9f15b90bdbd6add89a6d0`.
-The ordinary schema test log SHA-256 is
-`c900bfcd184dd3efa6edf4a9fc2b520a0dbf822691bdf20b9f566524d1f7d1a8`.
-The five [installed mission routes](#installed-mission-context-query-parity)
-are absent from the remaining set.
+The Windows AMD64 audit passed all 123 ordinary schema tests. Its strict
+report lists 43 pending acceptance routes with a registered query witness
+for each. That set excludes the five [installed mission routes](#installed-mission-context-query-parity)
+and the eight [installed Crafting routes](#installed-crafting-group-on-ptu-13320575).
+The ordinary and strict log SHA-256 values were
+`27a27fdbd5a223be51eb359f1c880b0a3626cd17614b30313b010898c8b0b2fc` and
+`affa7f64e09402bc4a932474f53b084a37e887228b90cc95e4d11e00f16ab1ff`.
+The direct Crafting readers were unchanged since the signed verifier.
+A separate regression matched the facts, paths and container events of the
+current common index traversal against its observed form. Its log SHA-256
+was `0db18dd7c697b0de053b172579bb30611f66810a3e718c18f8df2bd2e8e4acfb`.
 
 | Catalog boundary | Routes with pending acceptance |
 | --- | ---: |
-| Definitions | 14 |
-| Configurations | 5 |
-| Declarations | 2 |
+| Definitions | 10 |
+| Configurations | 4 |
+| Declarations | 1 |
 | Placements | 6 |
-| Projections | 10 |
+| Projections | 8 |
 | Texts | 2 |
 | Standalone top-level datasets, including provenance | 12 |
 

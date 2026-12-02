@@ -51,11 +51,7 @@ pub(super) fn read() -> TestResult<Route> {
             Some(&json!({"availability": snapshot.availability, "rows": snapshot.rows})),
             "both canonical rows match the Catalog producer including source uses"
         );
-        Route::queried_rows(
-            DATASET,
-            &snapshot.rows,
-            "exact synthetic producer and scope parity available; installed producer parity open",
-        )
+        Route::queried_rows(DATASET, &snapshot.rows, None)
     })?
 }
 
