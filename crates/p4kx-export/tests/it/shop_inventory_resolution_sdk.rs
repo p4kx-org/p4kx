@@ -1,25 +1,25 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use std::time::UNIX_EPOCH;
 
 use p4kx_export::catalog_queries::shops::{
     InventoryCandidate, ResolutionStatus, ShopInventoryResolutionSnapshot, ShopResolutionSelection,
-    read_shop_inventory_resolutions, read_shop_inventory_resolutions_with_provenance_mode,
+    read_shop_inventory_resolutions,
 };
 use p4kx_export::{CatalogOptions, CatalogPublicationMode, build_catalog};
 use p4kx_extraction::Archive;
 use p4kx_testkit::{ArchiveBuilder, TestEntry};
-use serde_json::{Value, json};
+use serde_json::Value;
 
+use super::marker_projection::project_full_value;
 use super::{CASES, PREFAB, REGISTRY, TestResult, key, prefab, registry};
 use crate::health_origin_assertions as health;
 
 const TABLE: &str = "/declarations/shopInventoryResolution";
 
 #[test]
-fn scoped_rows_match_canonical_shop_outcomes_and_field_origins() -> TestResult {
+fn scoped_rows_match_canonical_shop_outcomes_and_field_markers() -> TestResult {
     let (_folder, archive) = super::archive()?;
     let mut options = CatalogOptions::new(UNIX_EPOCH);
     options.publication_mode = CatalogPublicationMode::DiagnosticPartial;
@@ -39,31 +39,41 @@ fn scoped_rows_match_canonical_shop_outcomes_and_field_origins() -> TestResult {
         "XML admission keeps the first valid row"
     );
     let table = health::at(&catalog, TABLE)?;
-    let snapshot = read_shop_inventory_resolutions_with_provenance_mode(
-        &archive,
-        ShopResolutionSelection::All,
-        full_proof::MODE,
-        None,
-    )?;
-    let scoped = scoped_json(&snapshot);
-    health::closure(&scoped)?;
+    let snapshot = read_shop_inventory_resolutions(&archive, ShopResolutionSelection::All, None)?;
+    health::closure(&catalog)?;
     assert_eq!(
         snapshot.rows.len(),
         CASES.len(),
         "all admitted registry rows survive"
     );
     assert_eq!(
-        scoped["availability"], table["availability"],
+        serde_json::to_value(snapshot.availability)?,
+        table["availability"],
         "selection preserves canonical table availability"
     );
+    let mut expected = table["rows"].clone();
+    project_full_value(&mut expected)?;
     assert_eq!(
-        health::with_origins(scoped["rows"].clone(), &scoped)?,
-        health::with_origins(table["rows"].clone(), &catalog)?,
-        "all rows retain exact canonical values, provenance and order"
+        serde_json::to_value(&snapshot.rows)?,
+        expected,
+        "all rows retain exact canonical values, markers and order"
     );
+    assert_eq!(
+        (
+            snapshot.source_inventory.use_count(),
+            snapshot.source_inventory.source_count()
+        ),
+        (0, 0),
+        "the resolution query retains no contributor inventory"
+    );
+    assert_all_discovery(&snapshot)
+}
+
+fn assert_all_discovery(snapshot: &ShopInventoryResolutionSnapshot) -> TestResult {
     let discovery = snapshot
         .coverage
         .discovery
+        .as_ref()
         .ok_or("actual scoped discovery")?;
     assert!(
         snapshot.coverage.registry_complete,
@@ -181,16 +191,11 @@ fn unreadable_declarations_keep_the_selected_scope_incomplete_without_dataforge(
 
 pub(super) fn assert_physical_duplicate_scope(
     archive: &Archive,
-    catalog: &Value,
     canonical: &Value,
     key: &str,
 ) -> TestResult {
-    let snapshot = read_shop_inventory_resolutions_with_provenance_mode(
-        archive,
-        ShopResolutionSelection::Key(key),
-        full_proof::MODE,
-        None,
-    )?;
+    let snapshot =
+        read_shop_inventory_resolutions(archive, ShopResolutionSelection::Key(key), None)?;
     let [row] = snapshot.rows.as_slice() else {
         return Err("one requested registry key".into());
     };
@@ -226,19 +231,12 @@ pub(super) fn assert_physical_duplicate_scope(
         0,
         "duplicate directory entries are ambiguous without reading either body"
     );
-    let scoped = scoped_json(&snapshot);
+    let mut expected = canonical.clone();
+    project_full_value(&mut expected)?;
     assert_eq!(
-        health::with_origins(serde_json::to_value(row)?, &scoped)?,
-        health::with_origins(canonical.clone(), catalog)?,
-        "the scoped physical row and its evidence equal the normal producer"
+        serde_json::to_value(row)?,
+        expected,
+        "the scoped physical row and its markers agree with the normal producer"
     );
     Ok(())
-}
-
-fn scoped_json(snapshot: &ShopInventoryResolutionSnapshot) -> Value {
-    json!({
-        "availability": snapshot.availability,
-        "rows": snapshot.rows,
-        "provenance": snapshot.source_inventory,
-    })
 }

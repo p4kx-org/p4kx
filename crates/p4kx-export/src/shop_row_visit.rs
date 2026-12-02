@@ -47,20 +47,6 @@ pub fn visit_shops<E: From<CatalogError>>(
     cancel: Option<&CancelToken>,
     visit: impl FnMut(&Shop) -> Result<(), E>,
 ) -> Result<ShopRowVisitSummary, E> {
-    visit_shops_with_provenance_mode(archive, budget, ProvenanceMode::MarkersOnly, cancel, visit)
-}
-
-/// Visits every canonical Shop using the selected level of source detail.
-///
-/// # Errors
-/// Returns the errors of `visit_shops`.
-pub fn visit_shops_with_provenance_mode<E: From<CatalogError>>(
-    archive: &Archive,
-    budget: StarmapTraversalBudget,
-    provenance_mode: ProvenanceMode,
-    cancel: Option<&CancelToken>,
-    visit: impl FnMut(&Shop) -> Result<(), E>,
-) -> Result<ShopRowVisitSummary, E> {
     checkpoint(cancel)?;
     let watch = ArchiveWatch::new(archive);
     watch.check().map_err(CatalogError::from)?;
@@ -68,7 +54,7 @@ pub fn visit_shops_with_provenance_mode<E: From<CatalogError>>(
         archive,
         budget,
         NameInput::Standalone,
-        provenance_mode,
+        ProvenanceMode::MarkersOnly,
         cancel,
         visit,
     );

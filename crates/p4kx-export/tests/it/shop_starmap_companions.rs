@@ -1,21 +1,21 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use p4kx_export::catalog_queries::shops::read_shop_with_provenance_mode;
+use p4kx_export::catalog_queries::shops::read_shop;
 use p4kx_export::{
     CatalogError, CatalogOptions, CatalogPublicationMode, EntryOperation, ExportDiagnosticStage,
     ExportHealth, ExportSourceRole, Kind, StarmapTraversalBudget, build_catalog,
 };
-use p4kx_extraction::{Archive, PhysicalSourceKind};
+use p4kx_extraction::Archive;
 use p4kx_testkit::{ArchiveBuilder, TestContainer, TestElement, TestEntry};
 use serde_json::{Value, json};
 
 use super::batch::physical_registry_nodes;
 use super::{LOCATIONS, PLANET, REGISTRY, ROOT, Route, TestResult, archive, shop};
+use crate::catalog_shop_inventory_resolution::marker_projection::project_full_value;
 use crate::health_origin_assertions as health;
 use crate::shops_fixture;
 use crate::starmap_fixture;
@@ -87,13 +87,7 @@ fn unreadable_main_descriptor_still_prevents_a_complete_shop_name_survey() -> Te
 
 fn assert_shop_evidence(archive: &Archive, catalog: &Value, complete: bool) -> TestResult {
     let [_, selected, _] = physical_registry_nodes(archive)?;
-    let sdk = read_shop_with_provenance_mode(
-        archive,
-        selected,
-        StarmapTraversalBudget::new(),
-        full_proof::MODE,
-        None,
-    )?;
+    let sdk = read_shop(archive, selected, StarmapTraversalBudget::new(), None)?;
     let coverage = sdk
         .coverage
         .names
@@ -118,24 +112,29 @@ fn assert_shop_evidence(archive: &Archive, catalog: &Value, complete: bool) -> T
         cell["sourceSetComplete"], complete,
         "the original name evidence is complete exactly when its own source paths are complete"
     );
-    let sdk_inventory = json!({"provenance": sdk.source_inventory});
     assert_eq!(
-        health::with_origins(
-            serde_json::to_value(&row.starmap_object_guid)?,
-            &sdk_inventory
-        )?,
-        health::with_origins(cell.clone(), catalog)?,
-        "the SDK and Normal's Shop projection use the same exact original name evidence",
+        row.starmap_object_guid.origin().source_set_complete(),
+        complete,
+        "the marker query retains the original placement coverage"
     );
-    for source in sdk.source_inventory.iter_sources() {
-        if let PhysicalSourceKind::ArchiveEntry(entry) = source.kind() {
-            assert!(
-                entry.path().value().is_none_or(
+    let mut expected = cell.clone();
+    project_full_value(&mut expected)?;
+    assert_eq!(
+        serde_json::to_value(&row.starmap_object_guid)?,
+        expected,
+        "the Shop projection matches the original linked name and its marker",
+    );
+    for used in health::uses(catalog, cell)? {
+        let source = health::source(catalog, used)?;
+        assert!(
+            source
+                .pointer("/path/value")
+                .and_then(Value::as_str)
+                .is_none_or(
                     |path| !matches_companion(path, HCD) && !matches_companion(path, ENTITY)
                 ),
-                "the complete lookup opens no supplemental location member",
-            );
-        }
+            "the Full Shop name evidence does not require supplemental location members",
+        );
     }
     health::closure(catalog)
 }

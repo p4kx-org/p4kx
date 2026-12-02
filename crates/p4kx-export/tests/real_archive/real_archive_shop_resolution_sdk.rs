@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use p4kx_export::catalog_queries::DatasetAvailability;
 use p4kx_export::catalog_queries::shops::{
     self, ResolutionStatus, ShopInventoryResolution, ShopInventoryResolutionSnapshot,
     ShopResolutionSelection,
 };
-use p4kx_export::catalog_queries::{DatasetAvailability, ProvenanceMode};
-use p4kx_extraction::{Archive, ArchiveWatch, PhysicalSourceKind, SourceLocation, SourceUseRole};
+use p4kx_extraction::{Archive, ArchiveWatch};
 use p4kx_testkit::{real_archive_key, real_archive_path};
 use serde_json::Value;
 
@@ -88,13 +88,9 @@ fn read(
     archive: &Archive,
     selection: ShopResolutionSelection<'_>,
 ) -> TestResult<ShopInventoryResolutionSnapshot> {
-    let snapshot = shops::read_shop_inventory_resolutions_with_provenance_mode(
-        archive,
-        selection,
-        ProvenanceMode::Full,
-        None,
-    )
-    .map_err(|_| "read the requested Shop resolution SDK scope")?;
+    let snapshot = shops::read_shop_inventory_resolutions(archive, selection, None)
+        .map_err(|_| "read the requested Shop resolution SDK scope")?;
+    parity::require_marker_inventory(&snapshot.source_inventory)?;
     if archive.build().is_none()
         || snapshot.build.as_ref() != archive.build()
         || !matches!(snapshot.availability, DatasetAvailability::Available)
@@ -118,37 +114,17 @@ fn check_root_directory(
         .as_ref()
         .ok_or("selected registry rows require original declaration discovery")?
         .inventory_directory;
-    let [id] = directory.source_uses_refs() else {
-        return Err("exactly one source use must prove the Archive directory survey".into());
-    };
-    let usage = snapshot
-        .source_inventory
-        .iter_uses()
-        .find(|usage| usage.id() == id)
-        .ok_or("unresolved Shop directory source use")?;
-    let source = snapshot
-        .source_inventory
-        .iter_sources()
-        .find(|source| source.id() == usage.source())
-        .ok_or("unresolved physical Shop directory source")?;
-    let PhysicalSourceKind::ArchiveDirectory(source) = source.kind() else {
-        return Err("the survey must bind to the original root Archive directory".into());
-    };
-    let SourceLocation::ArchiveDirectoryPaths {
-        start_entry_index,
-        end_entry_index,
-    } = usage.location()
-    else {
-        return Err("the selector must retain its original directory path range".into());
-    };
-    let expected = u64::try_from(archive.entries().len())?;
     if !directory.source_set_complete()
-        || usage.role() != SourceUseRole::Selector
-        || start_entry_index.get() != 0
-        || end_entry_index.get() != expected
-        || source.admitted_entry_count().get() != expected
+        || !directory.source_uses_refs().is_empty()
+        || archive.root_directory_entry_count() != Some(archive.entries().len())
+        || archive
+            .issues()
+            .iter()
+            .any(|(_, issue)| issue.is_archive_wide())
     {
-        return Err("the source does not prove a complete original root directory survey".into());
+        return Err(
+            "the survey must confirm complete original directory coverage in marker mode".into(),
+        );
     }
     Ok(())
 }
@@ -156,7 +132,6 @@ fn check_root_directory(
 struct Sample {
     key: String,
     value: Value,
-    origins: Origins,
 }
 
 impl Sample {
@@ -177,21 +152,14 @@ impl Sample {
             .value()
             .ok_or("original admitted Shop key")?
             .clone();
-        let (value, origins) = row_with_origins(row, snapshot)?;
-        Ok(Self {
-            key,
-            value,
-            origins,
-        })
+        let value = parity::wire_row(row)?;
+        Ok(Self { key, value })
     }
 
     fn verify(&self, snapshot: &ShopInventoryResolutionSnapshot) -> TestResult {
         let row = require_key(snapshot, &self.key)?;
-        let (value, origins) = row_with_origins(row, snapshot)?;
-        if value != self.value || origins != self.origins {
-            return Err(
-                "the Key query differs from the verified All row and source closure".into(),
-            );
+        if parity::wire_row(row)? != self.value {
+            return Err("the Key query differs from the verified All row and markers".into());
         }
         Ok(())
     }
@@ -205,16 +173,6 @@ fn require_key<'row>(
         [row] if row.shop_key().value().is_some_and(|key| key == expected) => Ok(row),
         _ => Err("the SDK must reproduce exactly the nominated Shop key".into()),
     }
-}
-
-fn row_with_origins(
-    row: &ShopInventoryResolution,
-    snapshot: &ShopInventoryResolutionSnapshot,
-) -> TestResult<(Value, Origins)> {
-    let value = parity::wire_row(row)?;
-    let mut origins = Origins::default();
-    origins.extend(&snapshot.source_inventory, std::slice::from_ref(&value))?;
-    Ok((value, origins))
 }
 
 fn shop_key(row: &Value) -> TestResult<String> {

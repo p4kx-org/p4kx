@@ -1,20 +1,20 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use std::time::UNIX_EPOCH;
 
 use p4kx_export::catalog_queries::DatasetAvailability;
 use p4kx_export::catalog_queries::shops::{
-    ShopInventoryDefinition, ShopInventorySelection, ShopInventoryToken,
-    read_shop_inventories_with_provenance_mode,
+    ShopInventoryDefinition, ShopInventorySelection, ShopInventoryString, ShopInventoryToken,
+    read_shop_inventories,
 };
 use p4kx_export::{CatalogError, CatalogOptions, CatalogPublicationMode, build_catalog};
-use p4kx_extraction::{Archive, CancelToken, SourceValueState};
+use p4kx_extraction::{Archive, CancelToken, ProvenanceMode, SourceValueState};
 use p4kx_testkit::{ArchiveBuilder, DataForgeBuilder, TestEntry, TestStruct, test_key};
 use serde_json::{Value, json};
 
 use super::TestResult;
+use super::marker_projection::project_full_value;
 use crate::health_origin_assertions as proof;
 
 const NAME: &str = "Data\\Scripts\\ShopInventories\\Inv_Duplicate.json";
@@ -34,12 +34,7 @@ fn shop_inventory_sdk_matches_the_canonical_definition_table() -> TestResult {
     };
     let catalog: Value =
         serde_json::from_slice(build_catalog(&archive, options.with_full_provenance())?.json())?;
-    let result = read_shop_inventories_with_provenance_mode(
-        &archive,
-        ShopInventorySelection::All,
-        full_proof::MODE,
-        None,
-    )?;
+    let result = read_shop_inventories(&archive, ShopInventorySelection::All, None)?;
     assert!(matches!(
         result.availability,
         DatasetAvailability::Available
@@ -47,28 +42,40 @@ fn shop_inventory_sdk_matches_the_canonical_definition_table() -> TestResult {
     assert_eq!(result.rows.len(), 5);
     assert_eq!(result.coverage.entries.projected, 4);
     assert_eq!(result.coverage.entries.failed_projections, 1);
-    let scoped = json!({
-        "definitions": {"shopInventories": {"rows": result.rows}},
-        "provenance": result.source_inventory,
-        "directory": result.coverage.directory,
-    });
-    assert_eq!(
-        proof::rows(&scoped, DATASET)?,
-        proof::rows(&catalog, DATASET)?,
-        "the canonical rows, duplicate identities and original value evidence agree"
+    let mut tokens = result
+        .rows
+        .iter()
+        .filter_map(|row| row.document().value())
+        .flat_map(|document| document.source().values());
+    assert!(
+        tokens.any(|token| {
+            matches!(token.value(), Some(ShopInventoryToken::String {
+                value: ShopInventoryString::GameText { text },
+            }) if text == "Fixture protected text")
+                && token.origin().contains_encrypted_source() == Some(true)
+        }),
+        "the selected encrypted inventory retains its original GameText classification"
     );
-    proof::closure(&scoped)
+    proof::closure(&catalog)?;
+    let mut expected = proof::at(&catalog, DATASET)?.clone();
+    project_full_value(&mut expected)?;
+    assert_eq!(
+        serde_json::to_value(&result.rows)?,
+        expected,
+        "the canonical rows, duplicate identities and encryption markers agree"
+    );
+    assert_eq!(
+        serde_json::to_value(&result.source_inventory)?,
+        json!({"uses": [], "sources": []}),
+        "a marker query owns no physical contributor inventory"
+    );
+    Ok(())
 }
 
 #[test]
 fn shop_inventory_sdk_reads_selected_entries_without_dataforge_or_registry() -> TestResult {
     let (_directory, archive) = fixture(false)?;
-    let result = read_shop_inventories_with_provenance_mode(
-        &archive,
-        ShopInventorySelection::ArchivePath(ALIAS),
-        full_proof::MODE,
-        None,
-    )?;
+    let result = read_shop_inventories(&archive, ShopInventorySelection::ArchivePath(ALIAS), None)?;
     assert_eq!(result.coverage.entries.selected, 2);
     assert_eq!(result.coverage.entries.failed_required_reads, 0);
     let [first, second] = result.rows.as_slice() else {
@@ -77,10 +84,9 @@ fn shop_inventory_sdk_reads_selected_entries_without_dataforge_or_registry() -> 
     assert!(first.identity().entry_index() < second.identity().entry_index());
     assert_ne!(first.identity().input_ref(), second.identity().input_ref());
     assert_original_price(first)?;
-    let chosen = read_shop_inventories_with_provenance_mode(
+    let chosen = read_shop_inventories(
         &archive,
         ShopInventorySelection::EntryIndex(second.identity().entry_index()),
-        full_proof::MODE,
         None,
     )?;
     assert_eq!(chosen.rows.len(), 1);
@@ -88,18 +94,17 @@ fn shop_inventory_sdk_reads_selected_entries_without_dataforge_or_registry() -> 
         chosen.rows[0].identity().input_ref(),
         second.identity().input_ref()
     );
-    let raw =
-        json!({"provenance": chosen.source_inventory, "directory": chosen.coverage.directory});
-    let uses = proof::uses(&raw, proof::at(&raw, "/directory")?)?;
+    let original = &archive.entries()[usize::try_from(second.identity().entry_index())?];
     assert_eq!(
-        uses.len(),
-        2,
-        "an index lookup cites the selected Entry path and position"
+        chosen.rows[0]
+            .identity()
+            .source_path()
+            .value()
+            .map(String::as_str),
+        Some(original.path()),
+        "the selected index retains the actual original path"
     );
-    assert!(
-        uses.iter()
-            .all(|input| input.pointer("/location/type") == Some(&json!("metadata")))
-    );
+    assert_directory_marker(&chosen.coverage.directory);
     Ok(())
 }
 
@@ -138,12 +143,8 @@ fn shop_inventory_sdk_reports_distinct_empty_failed_and_absent_states() -> TestR
         (KEYED, SourceValueState::Unreadable, 0, 1, 0),
         (BAD, SourceValueState::Invalid, 0, 0, 1),
     ] {
-        let selected = read_shop_inventories_with_provenance_mode(
-            &archive,
-            ShopInventorySelection::ArchivePath(path),
-            full_proof::MODE,
-            None,
-        )?;
+        let selected =
+            read_shop_inventories(&archive, ShopInventorySelection::ArchivePath(path), None)?;
         let [row] = selected.rows.as_slice() else {
             return Err("one observed physical Entry".into());
         };
@@ -158,36 +159,33 @@ fn shop_inventory_sdk_reports_distinct_empty_failed_and_absent_states() -> TestR
             projection_failures
         );
     }
-    let missing = read_shop_inventories_with_provenance_mode(
-        &archive,
-        ShopInventorySelection::EntryIndex(u32::MAX),
-        full_proof::MODE,
-        None,
-    )?;
+    let missing =
+        read_shop_inventories(&archive, ShopInventorySelection::EntryIndex(u32::MAX), None)?;
     assert!(matches!(missing.availability, DatasetAvailability::Absent));
-    assert!(missing.coverage.directory.source_set_complete());
-    let raw =
-        json!({"provenance": missing.source_inventory, "directory": missing.coverage.directory});
-    let uses = proof::uses(&raw, proof::at(&raw, "/directory")?)?;
-    let [count_use] = uses.as_slice() else {
-        return Err("missing index must cite the admitted directory length alone".into());
-    };
-    assert_eq!(
-        count_use.pointer("/location/field"),
-        Some(&json!("entryCount"))
-    );
+    assert_directory_marker(&missing.coverage.directory);
     let cancel = CancelToken::new();
     cancel.cancel();
     assert!(matches!(
-        read_shop_inventories_with_provenance_mode(
-            &archive,
-            ShopInventorySelection::All,
-            full_proof::MODE,
-            Some(&cancel)
-        ),
+        read_shop_inventories(&archive, ShopInventorySelection::All, Some(&cancel)),
         Err(CatalogError::Cancelled)
     ));
     Ok(())
+}
+
+fn assert_directory_marker(origin: &p4kx_extraction::FieldOrigin) {
+    assert!(
+        origin.source_set_complete(),
+        "the directory observation is conclusive"
+    );
+    assert_eq!(
+        origin.provenance_mode(),
+        ProvenanceMode::MarkersOnly,
+        "index selection uses the public marker profile"
+    );
+    assert!(
+        origin.source_uses_refs().is_empty(),
+        "the SDK retains only the directory marker"
+    );
 }
 
 fn fixture(with_dataforge: bool) -> TestResult<(tempfile::TempDir, Archive)> {
@@ -201,7 +199,10 @@ fn fixture(with_dataforge: bool) -> TestResult<(tempfile::TempDir, Archive)> {
         .entry(TestEntry::stored(ALIAS, r#"{"Inventory":[]}"#))
         .entry(TestEntry::stored(BAD, b"{"))
         .entry(TestEntry::stored(EMPTY, Vec::new()))
-        .entry(TestEntry::stored(KEYED, r#"{"Inventory":[]}"#).encrypted());
+        .entry(
+            TestEntry::stored(KEYED, r#"{"Inventory":[],"Text":"Fixture protected text"}"#)
+                .encrypted(),
+        );
     let builder = if with_dataforge {
         builder.entry(TestEntry::stored(
             "Data\\Game2.dcb",

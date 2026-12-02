@@ -61,7 +61,7 @@ pub(crate) use selected_texts::ScopedTextProof;
 
 #[path = "real_archive_catalog_selected_ships.rs"]
 mod selected_ships;
-pub(crate) use selected_row::check_selected_row;
+pub(crate) use selected_row::{check_selected_marker_row, check_selected_row};
 
 pub(crate) use compare_rows::first_difference;
 use compare_rows::{ComparedRows, Projection, RowSelection};

@@ -7,21 +7,9 @@ use super::compare_rows::Projection;
 use super::measurement;
 use super::selected_origins::SelectedOrigins;
 use super::selected_ships::SelectedShipIdentities;
-use super::{BoundMeasurement, Origins, TestResult, first_difference};
+use super::{BoundMeasurement, Origins, TestResult, first_difference, project_full_value};
 
 impl BoundMeasurement {
-    pub(crate) fn verify_selected_row(
-        &self,
-        path: &str,
-        expected: &Value,
-        origins: &Origins,
-        same_identity: impl Fn(&Value) -> bool,
-    ) -> TestResult {
-        self.verify_selected_scope(&[path], origins, |catalog| {
-            check_selected_row(catalog, path, expected, same_identity)
-        })
-    }
-
     pub(crate) fn read_selected_ship_identities(
         &self,
         paths: &[&str],
@@ -66,6 +54,25 @@ pub(crate) fn check_selected_row(
     expected: &Value,
     same_identity: impl Fn(&Value) -> bool,
 ) -> TestResult {
+    compare_row(path, expected, selected_row(catalog, path, same_identity)?)
+}
+
+pub(crate) fn check_selected_marker_row(
+    catalog: &Value,
+    path: &str,
+    expected: &Value,
+    same_identity: impl Fn(&Value) -> bool,
+) -> TestResult {
+    let mut row = selected_row(catalog, path, same_identity)?.clone();
+    project_full_value(&mut row)?;
+    compare_row(path, expected, &row)
+}
+
+fn selected_row<'document>(
+    catalog: &'document Value,
+    path: &str,
+    same_identity: impl Fn(&Value) -> bool,
+) -> TestResult<&'document Value> {
     let rows = catalog
         .pointer(path)
         .and_then(Value::as_array)
@@ -77,7 +84,11 @@ pub(crate) fn check_selected_row(
     if matches.next().is_some() {
         return Err("the Catalog contains more than one row with the selected identity".into());
     }
-    if let Some(field) = first_difference(expected, row) {
+    Ok(row)
+}
+
+fn compare_row(path: &str, expected: &Value, actual: &Value) -> TestResult {
+    if let Some(field) = first_difference(expected, actual) {
         return Err(
             format!("Catalog and SDK payload or provenance differ at {path}[]{field}").into(),
         );
