@@ -381,8 +381,8 @@ reported 3,451 logical write bytes.
 The greater lifetime peak leaves about 14.29 GiB of a 16 GiB system for the
 operating system, desktop and other applications. The observer checked the
 host reserves during each run. These figures cover the native SDK harness
-process. Integrated VerseKit timing, total application memory and slot-file
-parity require the independent consumer run.
+process. VerseKit timing, total application memory and slot-file parity are
+optional feedback from its own integration.
 
 ### Current LIVE and PTU consumer refresh
 
@@ -408,15 +408,31 @@ resolution. The process wrote 1,697 B, 1,695 B and 3,451 B respectively.
 
 The highest measured private commit leaves an estimated 15,339,728,896 B
 for the system and other workloads on a 16 GiB host. The measurement covers
-the harness process lifetime. The external observer and the integrated
-VerseKit application require their own measurements. These results establish
-equality across the standalone and transition SDK paths. They do not compare
-the nine datasets against independently produced Catalog rows.
+the harness process lifetime. These results establish equality across the
+standalone and transition SDK paths. Catalog parity uses independent producer
+witnesses. Application-level VerseKit measurements remain optional feedback.
 
 The verifier SHA-256 is
 `19182f6b36ec84feda543d6cef859bf1fce1ab35b153bc7b8b4f23bbd6641961`.
 The combined measurement receipt SHA-256 is
 `695ff2129607ab3bbf257956499386f527896a159314c72eb8db1c0bba405d46`.
+
+The Windows AMD64 release verifier also passed at
+`6f0958625cbcb3f393b28b74346f3f3108bf976d` using one worker and the same Builds.
+The complete process took 388.042 s. The cold LIVE phase took 183.168 s and
+the changed PTU phase took 201.804 s. Loadout visitors produced 10,812 and
+10,363 rows and took 98.994 s and 110.890 s, respectively. The warm read
+rounded to 0 ms. Both cancellation and an unreadable Archive preserved the
+last cache.
+
+The 50 ms observer measured 1,839,288,320 B peak private commit and
+1,839,661,056 B peak working set. Available physical memory on the test host
+was 60,812,623,872 B before launch and 62,691,983,360 B after exit. The higher
+peak is below the 2,000,000,000 B SDK budget for this run. The executable
+SHA-256 is
+`e3612bec0fa471db5111fc1c1f78538525bbca5eb5c90ccbb90d138d5cac9a36`
+and the measurement receipt SHA-256 is
+`aeb2f418eacdee82824be9585cf83680143bca094577e0cf60e79427ee1a0219`.
 
 ## Proposed domains
 

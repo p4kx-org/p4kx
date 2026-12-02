@@ -2477,3 +2477,19 @@ also passed the corrected journal fixture. Its
 [service-bound verdict](https://github.com/p4kx-org/p4kx/actions/runs/46988303319/artifacts/15662083734)
 verified the completed control and the retained one-minute forced-timeout
 feedback on both CPUs.
+
+At revision `fc78947a7ea0b61cb4ae2e897adf9e919e689eb8`, the corrected
+[manual comparison](https://github.com/p4kx-org/p4kx/actions/runs/46988288926)
+completed both callers on x64 and ARM64. The final job verified all four
+completed comparisons against their bound inputs. Both synchronous callers
+provided separate acknowledgement-write and acknowledgement-consumption
+receipts, followed by completed rollback verification and upgrade.
+[Comparison verifier](https://github.com/p4kx-org/p4kx/actions/runs/46988288926/job/143872974161)
+
+The corresponding normal package run also completed the MSI lifecycle on
+[x64](https://github.com/p4kx-org/p4kx/actions/runs/46988304052/artifacts/15666362184)
+and [ARM64](https://github.com/p4kx-org/p4kx/actions/runs/46988304052/artifacts/15666108353).
+Its independent x64 control failed in two offline fixtures. The activity
+relay test observed no change receipt, and the fixture for sampling the
+native client process exceeded its 15 s child limit.
+[Offline control log](https://github.com/p4kx-org/p4kx/actions/runs/46988304052/job/143848198596)
