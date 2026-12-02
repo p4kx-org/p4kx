@@ -152,430 +152,362 @@ expression: report
       }
     ],
     "fieldOrigins": {
+      "/records/changes/0/change": {
+        "containsEncryptedSource": null,
+        "sourceUsesRefs": [
+          "u27",
+          "u28",
+          "u29",
+          "u30",
+          "u31",
+          "u32",
+          "u33",
+          "u34",
+          "u35",
+          "u36",
+          "u37",
+          "u38",
+          "u39",
+          "u40",
+          "u41",
+          "u42",
+          "u43",
+          "u44"
+        ],
+        "sourceSetComplete": false
+      },
       "/records/changes/0/fields/0/new/type": {
         "containsEncryptedSource": false,
         "sourceUsesRefs": [
-          "u33",
-          "u34",
-          "u35"
+          "u52",
+          "u53",
+          "u54"
         ],
         "sourceSetComplete": true
       },
       "/records/changes/0/fields/0/new/value": {
         "containsEncryptedSource": false,
         "sourceUsesRefs": [
-          "u33",
-          "u34",
-          "u35",
-          "u36"
+          "u52",
+          "u53",
+          "u54",
+          "u55"
         ],
         "sourceSetComplete": true
       },
       "/records/changes/0/fields/0/old/type": {
         "containsEncryptedSource": false,
         "sourceUsesRefs": [
-          "u29",
-          "u30",
-          "u31"
+          "u48",
+          "u49",
+          "u50"
         ],
         "sourceSetComplete": true
       },
       "/records/changes/0/fields/0/old/value": {
         "containsEncryptedSource": false,
         "sourceUsesRefs": [
-          "u29",
-          "u30",
-          "u31",
-          "u32"
+          "u48",
+          "u49",
+          "u50",
+          "u51"
         ],
         "sourceSetComplete": true
       },
       "/records/changes/0/fields/0/path": {
         "containsEncryptedSource": false,
         "sourceUsesRefs": [
-          "u23",
-          "u24",
-          "u25",
-          "u26",
-          "u27",
-          "u28"
+          "u31",
+          "u33",
+          "u35",
+          "u45",
+          "u46",
+          "u47"
         ],
         "sourceSetComplete": true
       },
       "/records/changes/0/fields/1/new/type": {
         "containsEncryptedSource": null,
         "sourceUsesRefs": [
-          "u33",
-          "u43",
-          "u44"
+          "u52",
+          "u62",
+          "u63"
         ],
         "sourceSetComplete": false
       },
       "/records/changes/0/fields/1/new/value": {
         "containsEncryptedSource": null,
         "sourceUsesRefs": [
-          "u33",
-          "u43",
-          "u45"
+          "u52",
+          "u62",
+          "u64"
         ],
         "sourceSetComplete": false
       },
       "/records/changes/0/fields/1/old/type": {
         "containsEncryptedSource": false,
         "sourceUsesRefs": [
-          "u29",
-          "u39",
-          "u40",
-          "u41"
+          "u48",
+          "u58",
+          "u59",
+          "u60"
         ],
         "sourceSetComplete": true
       },
       "/records/changes/0/fields/1/old/value": {
         "containsEncryptedSource": false,
         "sourceUsesRefs": [
-          "u29",
-          "u39",
-          "u40",
-          "u42"
+          "u48",
+          "u58",
+          "u59",
+          "u61"
         ],
         "sourceSetComplete": true
       },
       "/records/changes/0/fields/1/path": {
         "containsEncryptedSource": false,
         "sourceUsesRefs": [
-          "u23",
-          "u24",
-          "u37",
-          "u38"
+          "u31",
+          "u45",
+          "u56",
+          "u57"
         ],
         "sourceSetComplete": true
       },
       "/records/changes/0/fields/2/new/type": {
         "containsEncryptedSource": false,
         "sourceUsesRefs": [
-          "u49",
-          "u52"
+          "u68",
+          "u71"
         ],
         "sourceSetComplete": true
       },
       "/records/changes/0/fields/2/new/value": {
         "containsEncryptedSource": false,
         "sourceUsesRefs": [
-          "u49",
-          "u52",
-          "u53"
+          "u68",
+          "u71",
+          "u72"
         ],
         "sourceSetComplete": true
       },
       "/records/changes/0/fields/2/old/type": {
         "containsEncryptedSource": false,
         "sourceUsesRefs": [
-          "u48",
-          "u50"
+          "u67",
+          "u69"
         ],
         "sourceSetComplete": true
       },
       "/records/changes/0/fields/2/old/value": {
         "containsEncryptedSource": false,
         "sourceUsesRefs": [
-          "u48",
-          "u50",
-          "u51"
+          "u67",
+          "u69",
+          "u70"
         ],
         "sourceSetComplete": true
       },
       "/records/changes/0/fields/2/path": {
         "containsEncryptedSource": false,
         "sourceUsesRefs": [
-          "u46",
-          "u47",
-          "u48",
-          "u49"
+          "u65",
+          "u66",
+          "u67",
+          "u68"
         ],
         "sourceSetComplete": true
       },
       "/records/changes/0/fields/3/old/type": {
         "containsEncryptedSource": false,
         "sourceUsesRefs": [
-          "u48",
-          "u50"
+          "u67",
+          "u69"
         ],
         "sourceSetComplete": true
       },
       "/records/changes/0/fields/3/old/value": {
         "containsEncryptedSource": false,
         "sourceUsesRefs": [
-          "u48",
-          "u50",
-          "u54"
+          "u67",
+          "u69",
+          "u73"
         ],
         "sourceSetComplete": true
       },
       "/records/changes/0/fields/3/path": {
         "containsEncryptedSource": false,
         "sourceUsesRefs": [
-          "u46",
-          "u47",
-          "u48"
+          "u65",
+          "u66",
+          "u67"
         ],
         "sourceSetComplete": true
       },
       "/records/changes/0/fields/4/new/type": {
         "containsEncryptedSource": false,
         "sourceUsesRefs": [
-          "u59",
-          "u60"
+          "u78",
+          "u79"
         ],
         "sourceSetComplete": true
       },
       "/records/changes/0/fields/4/new/value": {
         "containsEncryptedSource": false,
         "sourceUsesRefs": [
-          "u59",
-          "u60",
-          "u61"
+          "u78",
+          "u79",
+          "u80"
         ],
         "sourceSetComplete": true
       },
       "/records/changes/0/fields/4/old/type": {
         "containsEncryptedSource": false,
         "sourceUsesRefs": [
-          "u57",
-          "u58"
+          "u76",
+          "u77"
         ],
         "sourceSetComplete": true
       },
       "/records/changes/0/fields/4/path": {
         "containsEncryptedSource": false,
         "sourceUsesRefs": [
-          "u55",
-          "u56"
+          "u74",
+          "u75"
         ],
         "sourceSetComplete": true
       },
       "/records/changes/0/fields/5/new/type": {
         "containsEncryptedSource": false,
         "sourceUsesRefs": [
-          "u35",
-          "u59",
-          "u60"
+          "u54",
+          "u78",
+          "u79"
         ],
         "sourceSetComplete": true
       },
       "/records/changes/0/fields/5/new/value": {
         "containsEncryptedSource": false,
         "sourceUsesRefs": [
-          "u35",
-          "u59",
-          "u60",
-          "u64"
+          "u54",
+          "u78",
+          "u79",
+          "u83"
         ],
         "sourceSetComplete": true
       },
       "/records/changes/0/fields/5/path": {
         "containsEncryptedSource": false,
         "sourceUsesRefs": [
-          "u55",
-          "u56",
-          "u62",
-          "u63"
+          "u74",
+          "u75",
+          "u81",
+          "u82"
         ],
         "sourceSetComplete": true
       },
       "/records/changes/0/fields/6/new/type": {
         "containsEncryptedSource": false,
         "sourceUsesRefs": [
-          "u59",
-          "u60",
-          "u67"
+          "u78",
+          "u79",
+          "u86"
         ],
         "sourceSetComplete": true
       },
       "/records/changes/0/fields/6/new/value": {
         "containsEncryptedSource": false,
         "sourceUsesRefs": [
-          "u59",
-          "u60",
-          "u67",
-          "u68"
+          "u78",
+          "u79",
+          "u86",
+          "u87"
         ],
         "sourceSetComplete": true
       },
       "/records/changes/0/fields/6/path": {
         "containsEncryptedSource": false,
         "sourceUsesRefs": [
-          "u55",
-          "u56",
-          "u65",
-          "u66"
+          "u74",
+          "u75",
+          "u84",
+          "u85"
         ],
         "sourceSetComplete": true
       },
       "/records/changes/0/fields/7/new/type": {
         "containsEncryptedSource": false,
         "sourceUsesRefs": [
-          "u78",
-          "u79",
-          "u80",
-          "u81",
-          "u82",
-          "u83"
+          "u100",
+          "u101",
+          "u102",
+          "u97",
+          "u98",
+          "u99"
         ],
         "sourceSetComplete": true
       },
       "/records/changes/0/fields/7/new/value/guid": {
         "containsEncryptedSource": false,
         "sourceUsesRefs": [
-          "u78",
-          "u84"
+          "u103",
+          "u97"
         ],
         "sourceSetComplete": true
       },
       "/records/changes/0/fields/7/new/value/record_path": {
         "containsEncryptedSource": false,
         "sourceUsesRefs": [
-          "u78",
-          "u79",
-          "u80",
-          "u81"
+          "u100",
+          "u97",
+          "u98",
+          "u99"
         ],
         "sourceSetComplete": true
       },
       "/records/changes/0/fields/7/new/value/type": {
         "containsEncryptedSource": false,
         "sourceUsesRefs": [
-          "u78",
-          "u79",
-          "u82",
-          "u83"
+          "u101",
+          "u102",
+          "u97",
+          "u98"
         ],
         "sourceSetComplete": true
       },
       "/records/changes/0/fields/7/old/type": {
         "containsEncryptedSource": false,
         "sourceUsesRefs": [
-          "u71",
-          "u72",
-          "u73",
-          "u74",
-          "u75",
-          "u76"
+          "u90",
+          "u91",
+          "u92",
+          "u93",
+          "u94",
+          "u95"
         ],
         "sourceSetComplete": true
       },
       "/records/changes/0/fields/7/old/value/guid": {
         "containsEncryptedSource": false,
         "sourceUsesRefs": [
-          "u71",
-          "u77"
+          "u90",
+          "u96"
         ],
         "sourceSetComplete": true
       },
       "/records/changes/0/fields/7/old/value/record_path": {
         "containsEncryptedSource": false,
         "sourceUsesRefs": [
-          "u71",
-          "u72",
-          "u73",
-          "u74"
+          "u90",
+          "u91",
+          "u92",
+          "u93"
         ],
         "sourceSetComplete": true
       },
       "/records/changes/0/fields/7/old/value/type": {
         "containsEncryptedSource": false,
         "sourceUsesRefs": [
-          "u71",
-          "u72",
-          "u75",
-          "u76"
-        ],
-        "sourceSetComplete": true
-      },
-      "/records/changes/0/fields/7/path": {
-        "containsEncryptedSource": false,
-        "sourceUsesRefs": [
-          "u69",
-          "u70"
-        ],
-        "sourceSetComplete": true
-      },
-      "/records/changes/0/fields/8/new/type": {
-        "containsEncryptedSource": false,
-        "sourceUsesRefs": [
-          "u100",
-          "u19",
-          "u61",
-          "u96",
-          "u97",
-          "u98",
-          "u99"
-        ],
-        "sourceSetComplete": true
-      },
-      "/records/changes/0/fields/8/new/value/at": {
-        "containsEncryptedSource": false,
-        "sourceUsesRefs": [
-          "u100",
-          "u101",
-          "u102",
-          "u96",
-          "u97",
-          "u99"
-        ],
-        "sourceSetComplete": true
-      },
-      "/records/changes/0/fields/8/new/value/guid": {
-        "containsEncryptedSource": false,
-        "sourceUsesRefs": [
-          "u100",
-          "u14",
-          "u96",
-          "u97",
-          "u99"
-        ],
-        "sourceSetComplete": true
-      },
-      "/records/changes/0/fields/8/new/value/record_path": {
-        "containsEncryptedSource": false,
-        "sourceUsesRefs": [
-          "u100",
-          "u19",
-          "u96",
-          "u97",
-          "u98",
-          "u99"
-        ],
-        "sourceSetComplete": true
-      },
-      "/records/changes/0/fields/8/new/value/type": {
-        "containsEncryptedSource": false,
-        "sourceUsesRefs": [
-          "u100",
-          "u61",
-          "u96",
-          "u97",
-          "u99"
-        ],
-        "sourceSetComplete": true
-      },
-      "/records/changes/0/fields/8/old/type": {
-        "containsEncryptedSource": false,
-        "sourceUsesRefs": [
-          "u15",
-          "u87",
-          "u88",
-          "u89",
-          "u90",
-          "u91",
-          "u92"
-        ],
-        "sourceSetComplete": true
-      },
-      "/records/changes/0/fields/8/old/value/at": {
-        "containsEncryptedSource": false,
-        "sourceUsesRefs": [
-          "u87",
-          "u88",
           "u90",
           "u91",
           "u94",
@@ -583,70 +515,184 @@ expression: report
         ],
         "sourceSetComplete": true
       },
+      "/records/changes/0/fields/7/path": {
+        "containsEncryptedSource": false,
+        "sourceUsesRefs": [
+          "u88",
+          "u89"
+        ],
+        "sourceSetComplete": true
+      },
+      "/records/changes/0/fields/8/new/type": {
+        "containsEncryptedSource": false,
+        "sourceUsesRefs": [
+          "u115",
+          "u116",
+          "u117",
+          "u118",
+          "u119",
+          "u23",
+          "u80"
+        ],
+        "sourceSetComplete": true
+      },
+      "/records/changes/0/fields/8/new/value/at": {
+        "containsEncryptedSource": false,
+        "sourceUsesRefs": [
+          "u115",
+          "u116",
+          "u118",
+          "u119",
+          "u120",
+          "u121"
+        ],
+        "sourceSetComplete": true
+      },
+      "/records/changes/0/fields/8/new/value/guid": {
+        "containsEncryptedSource": false,
+        "sourceUsesRefs": [
+          "u115",
+          "u116",
+          "u118",
+          "u119",
+          "u18"
+        ],
+        "sourceSetComplete": true
+      },
+      "/records/changes/0/fields/8/new/value/record_path": {
+        "containsEncryptedSource": false,
+        "sourceUsesRefs": [
+          "u115",
+          "u116",
+          "u117",
+          "u118",
+          "u119",
+          "u23"
+        ],
+        "sourceSetComplete": true
+      },
+      "/records/changes/0/fields/8/new/value/type": {
+        "containsEncryptedSource": false,
+        "sourceUsesRefs": [
+          "u115",
+          "u116",
+          "u118",
+          "u119",
+          "u80"
+        ],
+        "sourceSetComplete": true
+      },
+      "/records/changes/0/fields/8/old/type": {
+        "containsEncryptedSource": false,
+        "sourceUsesRefs": [
+          "u106",
+          "u107",
+          "u108",
+          "u109",
+          "u110",
+          "u111",
+          "u19"
+        ],
+        "sourceSetComplete": true
+      },
+      "/records/changes/0/fields/8/old/value/at": {
+        "containsEncryptedSource": false,
+        "sourceUsesRefs": [
+          "u106",
+          "u107",
+          "u109",
+          "u110",
+          "u113",
+          "u114"
+        ],
+        "sourceSetComplete": true
+      },
       "/records/changes/0/fields/8/old/value/guid": {
         "containsEncryptedSource": false,
         "sourceUsesRefs": [
-          "u87",
-          "u88",
-          "u90",
-          "u91",
-          "u93"
+          "u106",
+          "u107",
+          "u109",
+          "u110",
+          "u112"
         ],
         "sourceSetComplete": true
       },
       "/records/changes/0/fields/8/old/value/record_path": {
         "containsEncryptedSource": false,
         "sourceUsesRefs": [
-          "u15",
-          "u87",
-          "u88",
-          "u89",
-          "u90",
-          "u91"
+          "u106",
+          "u107",
+          "u108",
+          "u109",
+          "u110",
+          "u19"
         ],
         "sourceSetComplete": true
       },
       "/records/changes/0/fields/8/old/value/type": {
         "containsEncryptedSource": false,
         "sourceUsesRefs": [
-          "u87",
-          "u88",
-          "u90",
-          "u91",
-          "u92"
+          "u106",
+          "u107",
+          "u109",
+          "u110",
+          "u111"
         ],
         "sourceSetComplete": true
       },
       "/records/changes/0/fields/8/path": {
         "containsEncryptedSource": false,
         "sourceUsesRefs": [
-          "u85",
-          "u86"
+          "u104",
+          "u105"
         ],
         "sourceSetComplete": true
       },
       "/records/changes/0/guid": {
         "containsEncryptedSource": false,
         "sourceUsesRefs": [
-          "u14"
+          "u18"
         ],
         "sourceSetComplete": true
       },
       "/records/changes/0/new/name": {
         "containsEncryptedSource": false,
         "sourceUsesRefs": [
-          "u20"
+          "u24"
         ],
         "sourceSetComplete": true
       },
       "/records/changes/0/new/record_path": {
         "containsEncryptedSource": false,
         "sourceUsesRefs": [
-          "u19"
+          "u23"
         ],
         "sourceSetComplete": true
       },
       "/records/changes/0/new/type": {
+        "containsEncryptedSource": false,
+        "sourceUsesRefs": [
+          "u25",
+          "u26"
+        ],
+        "sourceSetComplete": true
+      },
+      "/records/changes/0/old/name": {
+        "containsEncryptedSource": false,
+        "sourceUsesRefs": [
+          "u20"
+        ],
+        "sourceSetComplete": true
+      },
+      "/records/changes/0/old/record_path": {
+        "containsEncryptedSource": false,
+        "sourceUsesRefs": [
+          "u19"
+        ],
+        "sourceSetComplete": true
+      },
+      "/records/changes/0/old/type": {
         "containsEncryptedSource": false,
         "sourceUsesRefs": [
           "u21",
@@ -654,27 +700,59 @@ expression: report
         ],
         "sourceSetComplete": true
       },
-      "/records/changes/0/old/name": {
+      "/records/counts/added": {
         "containsEncryptedSource": false,
         "sourceUsesRefs": [
-          "u16"
+          "u14",
+          "u15",
+          "u16",
+          "u17"
         ],
         "sourceSetComplete": true
       },
-      "/records/changes/0/old/record_path": {
+      "/records/counts/changed": {
+        "containsEncryptedSource": null,
+        "sourceUsesRefs": [
+          "u27",
+          "u28",
+          "u29",
+          "u30",
+          "u31",
+          "u32",
+          "u33",
+          "u34",
+          "u35",
+          "u36",
+          "u37",
+          "u38",
+          "u39",
+          "u40",
+          "u41",
+          "u42",
+          "u43",
+          "u44"
+        ],
+        "sourceSetComplete": false
+      },
+      "/records/counts/moved": {
+        "containsEncryptedSource": null,
+        "sourceUsesRefs": [],
+        "sourceSetComplete": false
+      },
+      "/records/counts/removed": {
         "containsEncryptedSource": false,
         "sourceUsesRefs": [
-          "u15"
+          "u14",
+          "u15",
+          "u16",
+          "u17"
         ],
         "sourceSetComplete": true
       },
-      "/records/changes/0/old/type": {
-        "containsEncryptedSource": false,
-        "sourceUsesRefs": [
-          "u17",
-          "u18"
-        ],
-        "sourceSetComplete": true
+      "/records/counts/unreadable": {
+        "containsEncryptedSource": null,
+        "sourceUsesRefs": [],
+        "sourceSetComplete": false
       }
     },
     "provenance": {
@@ -882,15 +960,15 @@ expression: report
           "id": "u100",
           "source": "a1.0",
           "scope": "payload",
-          "role": "selector",
+          "role": "payload",
           "location": {
             "type": "subresource",
             "namespace": "dataforgeDecodedBytes",
             "indices": [
-              "702",
-              "710"
+              "472",
+              "491"
             ],
-            "field": "arrayHeader"
+            "field": "text"
           },
           "effectiveEncryption": "unencrypted"
         },
@@ -900,12 +978,9 @@ expression: report
           "scope": "payload",
           "role": "selector",
           "location": {
-            "type": "subresource",
-            "namespace": "dataforgePropertyDefinition",
-            "indices": [
-              "9"
-            ],
-            "field": "name"
+            "type": "dataForge",
+            "recordIndex": 1,
+            "field": "sourceType"
           },
           "effectiveEncryption": "unencrypted"
         },
@@ -913,15 +988,123 @@ expression: report
           "id": "u102",
           "source": "a1.0",
           "scope": "payload",
+          "role": "payload",
+          "location": {
+            "type": "subresource",
+            "namespace": "dataforgeStructDefinition",
+            "indices": [
+              "2"
+            ],
+            "field": "name"
+          },
+          "effectiveEncryption": "unencrypted"
+        },
+        {
+          "id": "u103",
+          "source": "a1.0",
+          "scope": "payload",
+          "role": "payload",
+          "location": {
+            "type": "subresource",
+            "namespace": "dataforgeDecodedBytes",
+            "indices": [
+              "686",
+              "702"
+            ],
+            "field": "slot"
+          },
+          "effectiveEncryption": "unencrypted"
+        },
+        {
+          "id": "u104",
+          "source": "a0.0",
+          "scope": "payload",
+          "role": "selector",
+          "location": {
+            "type": "subresource",
+            "namespace": "dataforgePropertyDefinition",
+            "indices": [
+              "10"
+            ],
+            "field": "name"
+          },
+          "effectiveEncryption": "unencrypted"
+        },
+        {
+          "id": "u105",
+          "source": "a0.0",
+          "scope": "payload",
           "role": "conversion",
           "location": {
             "type": "subresource",
             "namespace": "dataforgeDecodedBytes",
             "indices": [
-              "589",
-              "594"
+              "604",
+              "609"
             ],
             "field": "text"
+          },
+          "effectiveEncryption": "unencrypted"
+        },
+        {
+          "id": "u106",
+          "source": "a0.0",
+          "scope": "payload",
+          "role": "conversion",
+          "location": {
+            "type": "subresource",
+            "namespace": "dataforgePropertyDefinition",
+            "indices": [
+              "10"
+            ],
+            "field": "instanceLayout"
+          },
+          "effectiveEncryption": "unencrypted"
+        },
+        {
+          "id": "u107",
+          "source": "a0.0",
+          "scope": "payload",
+          "role": "selector",
+          "location": {
+            "type": "subresource",
+            "namespace": "dataforgeDecodedBytes",
+            "indices": [
+              "714",
+              "722"
+            ],
+            "field": "slot"
+          },
+          "effectiveEncryption": "unencrypted"
+        },
+        {
+          "id": "u108",
+          "source": "a0.0",
+          "scope": "payload",
+          "role": "payload",
+          "location": {
+            "type": "subresource",
+            "namespace": "dataforgeDecodedBytes",
+            "indices": [
+              "501",
+              "523"
+            ],
+            "field": "text"
+          },
+          "effectiveEncryption": "unencrypted"
+        },
+        {
+          "id": "u109",
+          "source": "a0.0",
+          "scope": "payload",
+          "role": "conversion",
+          "location": {
+            "type": "subresource",
+            "namespace": "dataforgePropertyDefinition",
+            "indices": [
+              "9"
+            ],
+            "field": "targetedInstanceLayout"
           },
           "effectiveEncryption": "unencrypted"
         },
@@ -937,6 +1120,158 @@ expression: report
           "effectiveEncryption": "unencrypted"
         },
         {
+          "id": "u110",
+          "source": "a0.0",
+          "scope": "payload",
+          "role": "selector",
+          "location": {
+            "type": "subresource",
+            "namespace": "dataforgeDecodedBytes",
+            "indices": [
+              "706",
+              "714"
+            ],
+            "field": "arrayHeader"
+          },
+          "effectiveEncryption": "unencrypted"
+        },
+        {
+          "id": "u111",
+          "source": "a0.0",
+          "scope": "payload",
+          "role": "payload",
+          "location": {
+            "type": "subresource",
+            "namespace": "dataforgeStructDefinition",
+            "indices": [
+              "0"
+            ],
+            "field": "name"
+          },
+          "effectiveEncryption": "unencrypted"
+        },
+        {
+          "id": "u112",
+          "source": "a0.0",
+          "scope": "payload",
+          "role": "payload",
+          "location": {
+            "type": "dataForge",
+            "recordIndex": 2,
+            "field": "guid"
+          },
+          "effectiveEncryption": "unencrypted"
+        },
+        {
+          "id": "u113",
+          "source": "a0.0",
+          "scope": "payload",
+          "role": "selector",
+          "location": {
+            "type": "subresource",
+            "namespace": "dataforgePropertyDefinition",
+            "indices": [
+              "9"
+            ],
+            "field": "name"
+          },
+          "effectiveEncryption": "unencrypted"
+        },
+        {
+          "id": "u114",
+          "source": "a0.0",
+          "scope": "payload",
+          "role": "conversion",
+          "location": {
+            "type": "subresource",
+            "namespace": "dataforgeDecodedBytes",
+            "indices": [
+              "598",
+              "603"
+            ],
+            "field": "text"
+          },
+          "effectiveEncryption": "unencrypted"
+        },
+        {
+          "id": "u115",
+          "source": "a1.0",
+          "scope": "payload",
+          "role": "conversion",
+          "location": {
+            "type": "subresource",
+            "namespace": "dataforgePropertyDefinition",
+            "indices": [
+              "10"
+            ],
+            "field": "instanceLayout"
+          },
+          "effectiveEncryption": "unencrypted"
+        },
+        {
+          "id": "u116",
+          "source": "a1.0",
+          "scope": "payload",
+          "role": "selector",
+          "location": {
+            "type": "subresource",
+            "namespace": "dataforgeDecodedBytes",
+            "indices": [
+              "710",
+              "718"
+            ],
+            "field": "slot"
+          },
+          "effectiveEncryption": "unencrypted"
+        },
+        {
+          "id": "u117",
+          "source": "a1.0",
+          "scope": "payload",
+          "role": "payload",
+          "location": {
+            "type": "subresource",
+            "namespace": "dataforgeDecodedBytes",
+            "indices": [
+              "492",
+              "514"
+            ],
+            "field": "text"
+          },
+          "effectiveEncryption": "unencrypted"
+        },
+        {
+          "id": "u118",
+          "source": "a1.0",
+          "scope": "payload",
+          "role": "conversion",
+          "location": {
+            "type": "subresource",
+            "namespace": "dataforgePropertyDefinition",
+            "indices": [
+              "9"
+            ],
+            "field": "targetedInstanceLayout"
+          },
+          "effectiveEncryption": "unencrypted"
+        },
+        {
+          "id": "u119",
+          "source": "a1.0",
+          "scope": "payload",
+          "role": "selector",
+          "location": {
+            "type": "subresource",
+            "namespace": "dataforgeDecodedBytes",
+            "indices": [
+              "702",
+              "710"
+            ],
+            "field": "arrayHeader"
+          },
+          "effectiveEncryption": "unencrypted"
+        },
+        {
           "id": "u12",
           "source": "a1.0",
           "scope": "archiveDirectoryMetadata",
@@ -944,6 +1279,37 @@ expression: report
           "location": {
             "type": "metadata",
             "field": "encryptionDeclarations[0]"
+          },
+          "effectiveEncryption": "unencrypted"
+        },
+        {
+          "id": "u120",
+          "source": "a1.0",
+          "scope": "payload",
+          "role": "selector",
+          "location": {
+            "type": "subresource",
+            "namespace": "dataforgePropertyDefinition",
+            "indices": [
+              "9"
+            ],
+            "field": "name"
+          },
+          "effectiveEncryption": "unencrypted"
+        },
+        {
+          "id": "u121",
+          "source": "a1.0",
+          "scope": "payload",
+          "role": "conversion",
+          "location": {
+            "type": "subresource",
+            "namespace": "dataforgeDecodedBytes",
+            "indices": [
+              "589",
+              "594"
+            ],
+            "field": "text"
           },
           "effectiveEncryption": "unencrypted"
         },
@@ -960,6 +1326,64 @@ expression: report
         },
         {
           "id": "u14",
+          "source": "a0.0",
+          "scope": "payload",
+          "role": "selector",
+          "location": {
+            "type": "subresource",
+            "namespace": "dataforgeHeader",
+            "indices": [],
+            "field": "recordCount"
+          },
+          "effectiveEncryption": "unencrypted"
+        },
+        {
+          "id": "u15",
+          "source": "a0.0",
+          "scope": "payload",
+          "role": "selector",
+          "location": {
+            "type": "subresource",
+            "namespace": "dataforgeRecordHeaderRange",
+            "indices": [
+              "0",
+              "3"
+            ],
+            "field": "guid"
+          },
+          "effectiveEncryption": "unencrypted"
+        },
+        {
+          "id": "u16",
+          "source": "a1.0",
+          "scope": "payload",
+          "role": "selector",
+          "location": {
+            "type": "subresource",
+            "namespace": "dataforgeHeader",
+            "indices": [],
+            "field": "recordCount"
+          },
+          "effectiveEncryption": "unencrypted"
+        },
+        {
+          "id": "u17",
+          "source": "a1.0",
+          "scope": "payload",
+          "role": "selector",
+          "location": {
+            "type": "subresource",
+            "namespace": "dataforgeRecordHeaderRange",
+            "indices": [
+              "0",
+              "3"
+            ],
+            "field": "guid"
+          },
+          "effectiveEncryption": "unencrypted"
+        },
+        {
+          "id": "u18",
           "source": "a1.0",
           "scope": "payload",
           "role": "payload",
@@ -971,59 +1395,8 @@ expression: report
           "effectiveEncryption": "unencrypted"
         },
         {
-          "id": "u15",
-          "source": "a0.0",
-          "scope": "payload",
-          "role": "conversion",
-          "location": {
-            "type": "dataForge",
-            "recordIndex": 2,
-            "field": "fileName"
-          },
-          "effectiveEncryption": "unencrypted"
-        },
-        {
-          "id": "u16",
-          "source": "a0.0",
-          "scope": "payload",
-          "role": "conversion",
-          "location": {
-            "type": "dataForge",
-            "recordIndex": 2,
-            "field": "recordName"
-          },
-          "effectiveEncryption": "unencrypted"
-        },
-        {
-          "id": "u17",
-          "source": "a0.0",
-          "scope": "payload",
-          "role": "selector",
-          "location": {
-            "type": "dataForge",
-            "recordIndex": 2,
-            "field": "sourceType"
-          },
-          "effectiveEncryption": "unencrypted"
-        },
-        {
-          "id": "u18",
-          "source": "a0.0",
-          "scope": "payload",
-          "role": "payload",
-          "location": {
-            "type": "subresource",
-            "namespace": "dataforgeStructDefinition",
-            "indices": [
-              "3"
-            ],
-            "field": "name"
-          },
-          "effectiveEncryption": "unencrypted"
-        },
-        {
           "id": "u19",
-          "source": "a1.0",
+          "source": "a0.0",
           "scope": "payload",
           "role": "conversion",
           "location": {
@@ -1046,7 +1419,7 @@ expression: report
         },
         {
           "id": "u20",
-          "source": "a1.0",
+          "source": "a0.0",
           "scope": "payload",
           "role": "conversion",
           "location": {
@@ -1058,7 +1431,7 @@ expression: report
         },
         {
           "id": "u21",
-          "source": "a1.0",
+          "source": "a0.0",
           "scope": "payload",
           "role": "selector",
           "location": {
@@ -1070,7 +1443,7 @@ expression: report
         },
         {
           "id": "u22",
-          "source": "a1.0",
+          "source": "a0.0",
           "scope": "payload",
           "role": "payload",
           "location": {
@@ -1085,63 +1458,52 @@ expression: report
         },
         {
           "id": "u23",
-          "source": "a0.0",
+          "source": "a1.0",
           "scope": "payload",
-          "role": "selector",
+          "role": "conversion",
           "location": {
-            "type": "subresource",
-            "namespace": "dataforgePropertyDefinition",
-            "indices": [
-              "5"
-            ],
-            "field": "name"
+            "type": "dataForge",
+            "recordIndex": 2,
+            "field": "fileName"
           },
           "effectiveEncryption": "unencrypted"
         },
         {
           "id": "u24",
-          "source": "a0.0",
+          "source": "a1.0",
           "scope": "payload",
           "role": "conversion",
           "location": {
-            "type": "subresource",
-            "namespace": "dataforgeDecodedBytes",
-            "indices": [
-              "575",
-              "579"
-            ],
-            "field": "text"
+            "type": "dataForge",
+            "recordIndex": 2,
+            "field": "recordName"
           },
           "effectiveEncryption": "unencrypted"
         },
         {
           "id": "u25",
-          "source": "a0.0",
+          "source": "a1.0",
           "scope": "payload",
           "role": "selector",
           "location": {
-            "type": "subresource",
-            "namespace": "dataforgePropertyDefinition",
-            "indices": [
-              "2"
-            ],
-            "field": "name"
+            "type": "dataForge",
+            "recordIndex": 2,
+            "field": "sourceType"
           },
           "effectiveEncryption": "unencrypted"
         },
         {
           "id": "u26",
-          "source": "a0.0",
+          "source": "a1.0",
           "scope": "payload",
-          "role": "conversion",
+          "role": "payload",
           "location": {
             "type": "subresource",
-            "namespace": "dataforgeDecodedBytes",
+            "namespace": "dataforgeStructDefinition",
             "indices": [
-              "547",
-              "552"
+              "3"
             ],
-            "field": "text"
+            "field": "name"
           },
           "effectiveEncryption": "unencrypted"
         },
@@ -1151,12 +1513,9 @@ expression: report
           "scope": "payload",
           "role": "selector",
           "location": {
-            "type": "subresource",
-            "namespace": "dataforgePropertyDefinition",
-            "indices": [
-              "0"
-            ],
-            "field": "name"
+            "type": "dataForge",
+            "recordIndex": 2,
+            "field": "guid"
           },
           "effectiveEncryption": "unencrypted"
         },
@@ -1164,30 +1523,23 @@ expression: report
           "id": "u28",
           "source": "a0.0",
           "scope": "payload",
-          "role": "conversion",
+          "role": "selector",
           "location": {
-            "type": "subresource",
-            "namespace": "dataforgeDecodedBytes",
-            "indices": [
-              "530",
-              "535"
-            ],
-            "field": "text"
+            "type": "dataForge",
+            "recordIndex": 2,
+            "field": "fileName"
           },
           "effectiveEncryption": "unencrypted"
         },
         {
           "id": "u29",
-          "source": "a0.0",
+          "source": "a1.0",
           "scope": "payload",
-          "role": "conversion",
+          "role": "selector",
           "location": {
-            "type": "subresource",
-            "namespace": "dataforgePropertyDefinition",
-            "indices": [
-              "5"
-            ],
-            "field": "targetedInstanceLayout"
+            "type": "dataForge",
+            "recordIndex": 2,
+            "field": "guid"
           },
           "effectiveEncryption": "unencrypted"
         },
@@ -1204,16 +1556,13 @@ expression: report
         },
         {
           "id": "u30",
-          "source": "a0.0",
+          "source": "a1.0",
           "scope": "payload",
-          "role": "conversion",
+          "role": "selector",
           "location": {
-            "type": "subresource",
-            "namespace": "dataforgePropertyDefinition",
-            "indices": [
-              "2"
-            ],
-            "field": "targetedInstanceLayout"
+            "type": "dataForge",
+            "recordIndex": 2,
+            "field": "fileName"
           },
           "effectiveEncryption": "unencrypted"
         },
@@ -1221,14 +1570,14 @@ expression: report
           "id": "u31",
           "source": "a0.0",
           "scope": "payload",
-          "role": "conversion",
+          "role": "selector",
           "location": {
             "type": "subresource",
             "namespace": "dataforgePropertyDefinition",
             "indices": [
-              "0"
+              "5"
             ],
-            "field": "instanceLayout"
+            "field": "name"
           },
           "effectiveEncryption": "unencrypted"
         },
@@ -1236,76 +1585,77 @@ expression: report
           "id": "u32",
           "source": "a0.0",
           "scope": "payload",
-          "role": "payload",
+          "role": "selector",
           "location": {
             "type": "subresource",
             "namespace": "dataforgeDecodedBytes",
             "indices": [
-              "661",
-              "665"
+              "575",
+              "579"
             ],
-            "field": "slot"
+            "field": "text"
           },
           "effectiveEncryption": "unencrypted"
         },
         {
           "id": "u33",
-          "source": "a1.0",
+          "source": "a0.0",
           "scope": "payload",
-          "role": "conversion",
-          "location": {
-            "type": "subresource",
-            "namespace": "dataforgePropertyDefinition",
-            "indices": [
-              "5"
-            ],
-            "field": "targetedInstanceLayout"
-          },
-          "effectiveEncryption": "unencrypted"
-        },
-        {
-          "id": "u34",
-          "source": "a1.0",
-          "scope": "payload",
-          "role": "conversion",
+          "role": "selector",
           "location": {
             "type": "subresource",
             "namespace": "dataforgePropertyDefinition",
             "indices": [
               "2"
             ],
-            "field": "targetedInstanceLayout"
+            "field": "name"
+          },
+          "effectiveEncryption": "unencrypted"
+        },
+        {
+          "id": "u34",
+          "source": "a0.0",
+          "scope": "payload",
+          "role": "selector",
+          "location": {
+            "type": "subresource",
+            "namespace": "dataforgeDecodedBytes",
+            "indices": [
+              "547",
+              "552"
+            ],
+            "field": "text"
           },
           "effectiveEncryption": "unencrypted"
         },
         {
           "id": "u35",
-          "source": "a1.0",
+          "source": "a0.0",
           "scope": "payload",
-          "role": "conversion",
+          "role": "selector",
           "location": {
             "type": "subresource",
             "namespace": "dataforgePropertyDefinition",
             "indices": [
               "0"
             ],
-            "field": "instanceLayout"
+            "field": "name"
           },
           "effectiveEncryption": "unencrypted"
         },
         {
           "id": "u36",
-          "source": "a1.0",
+          "source": "a0.0",
           "scope": "payload",
-          "role": "payload",
+          "role": "selector",
           "location": {
             "type": "subresource",
             "namespace": "dataforgeDecodedBytes",
             "indices": [
-              "657",
-              "661"
+              "530",
+              "535"
             ],
-            "field": "slot"
+            "field": "text"
           },
           "effectiveEncryption": "unencrypted"
         },
@@ -1318,9 +1668,9 @@ expression: report
             "type": "subresource",
             "namespace": "dataforgePropertyDefinition",
             "indices": [
-              "3"
+              "5"
             ],
-            "field": "name"
+            "field": "targetedInstanceLayout"
           },
           "effectiveEncryption": "unencrypted"
         },
@@ -1328,15 +1678,14 @@ expression: report
           "id": "u38",
           "source": "a0.0",
           "scope": "payload",
-          "role": "conversion",
+          "role": "selector",
           "location": {
             "type": "subresource",
-            "namespace": "dataforgeDecodedBytes",
+            "namespace": "dataforgePropertyDefinition",
             "indices": [
-              "553",
-              "558"
+              "2"
             ],
-            "field": "text"
+            "field": "targetedInstanceLayout"
           },
           "effectiveEncryption": "unencrypted"
         },
@@ -1344,12 +1693,12 @@ expression: report
           "id": "u39",
           "source": "a0.0",
           "scope": "payload",
-          "role": "conversion",
+          "role": "selector",
           "location": {
             "type": "subresource",
             "namespace": "dataforgePropertyDefinition",
             "indices": [
-              "3"
+              "0"
             ],
             "field": "instanceLayout"
           },
@@ -1375,8 +1724,8 @@ expression: report
             "type": "subresource",
             "namespace": "dataforgeDecodedBytes",
             "indices": [
-              "666",
-              "670"
+              "661",
+              "665"
             ],
             "field": "slot"
           },
@@ -1384,33 +1733,31 @@ expression: report
         },
         {
           "id": "u41",
-          "source": "a0.0",
+          "source": "a1.0",
           "scope": "payload",
           "role": "selector",
           "location": {
             "type": "subresource",
-            "namespace": "dataforgeDecodedBytes",
+            "namespace": "dataforgePropertyDefinition",
             "indices": [
-              "456",
-              "460"
+              "5"
             ],
-            "field": "text"
+            "field": "targetedInstanceLayout"
           },
           "effectiveEncryption": "unencrypted"
         },
         {
           "id": "u42",
-          "source": "a0.0",
+          "source": "a1.0",
           "scope": "payload",
-          "role": "payload",
+          "role": "selector",
           "location": {
             "type": "subresource",
-            "namespace": "dataforgeDecodedBytes",
+            "namespace": "dataforgePropertyDefinition",
             "indices": [
-              "456",
-              "460"
+              "2"
             ],
-            "field": "text"
+            "field": "targetedInstanceLayout"
           },
           "effectiveEncryption": "unencrypted"
         },
@@ -1418,12 +1765,12 @@ expression: report
           "id": "u43",
           "source": "a1.0",
           "scope": "payload",
-          "role": "conversion",
+          "role": "selector",
           "location": {
             "type": "subresource",
             "namespace": "dataforgePropertyDefinition",
             "indices": [
-              "3"
+              "0"
             ],
             "field": "instanceLayout"
           },
@@ -1438,8 +1785,8 @@ expression: report
             "type": "subresource",
             "namespace": "dataforgeDecodedBytes",
             "indices": [
-              "662",
-              "666"
+              "657",
+              "661"
             ],
             "field": "slot"
           },
@@ -1447,17 +1794,17 @@ expression: report
         },
         {
           "id": "u45",
-          "source": "a1.0",
+          "source": "a0.0",
           "scope": "payload",
           "role": "conversion",
           "location": {
             "type": "subresource",
             "namespace": "dataforgeDecodedBytes",
             "indices": [
-              "662",
-              "666"
+              "575",
+              "579"
             ],
-            "field": "slot"
+            "field": "text"
           },
           "effectiveEncryption": "unencrypted"
         },
@@ -1465,14 +1812,15 @@ expression: report
           "id": "u46",
           "source": "a0.0",
           "scope": "payload",
-          "role": "selector",
+          "role": "conversion",
           "location": {
             "type": "subresource",
-            "namespace": "dataforgePropertyDefinition",
+            "namespace": "dataforgeDecodedBytes",
             "indices": [
-              "6"
+              "547",
+              "552"
             ],
-            "field": "name"
+            "field": "text"
           },
           "effectiveEncryption": "unencrypted"
         },
@@ -1485,8 +1833,8 @@ expression: report
             "type": "subresource",
             "namespace": "dataforgeDecodedBytes",
             "indices": [
-              "580",
-              "585"
+              "530",
+              "535"
             ],
             "field": "text"
           },
@@ -1496,31 +1844,29 @@ expression: report
           "id": "u48",
           "source": "a0.0",
           "scope": "payload",
-          "role": "selector",
+          "role": "conversion",
           "location": {
             "type": "subresource",
-            "namespace": "dataforgeDecodedBytes",
+            "namespace": "dataforgePropertyDefinition",
             "indices": [
-              "670",
-              "678"
+              "5"
             ],
-            "field": "arrayHeader"
+            "field": "targetedInstanceLayout"
           },
           "effectiveEncryption": "unencrypted"
         },
         {
           "id": "u49",
-          "source": "a1.0",
+          "source": "a0.0",
           "scope": "payload",
-          "role": "selector",
+          "role": "conversion",
           "location": {
             "type": "subresource",
-            "namespace": "dataforgeDecodedBytes",
+            "namespace": "dataforgePropertyDefinition",
             "indices": [
-              "666",
-              "674"
+              "2"
             ],
-            "field": "arrayHeader"
+            "field": "targetedInstanceLayout"
           },
           "effectiveEncryption": "unencrypted"
         },
@@ -1544,7 +1890,7 @@ expression: report
             "type": "subresource",
             "namespace": "dataforgePropertyDefinition",
             "indices": [
-              "6"
+              "0"
             ],
             "field": "instanceLayout"
           },
@@ -1559,10 +1905,10 @@ expression: report
             "type": "subresource",
             "namespace": "dataforgeDecodedBytes",
             "indices": [
-              "448",
-              "452"
+              "661",
+              "665"
             ],
-            "field": "arrayElement"
+            "field": "slot"
           },
           "effectiveEncryption": "unencrypted"
         },
@@ -1575,9 +1921,9 @@ expression: report
             "type": "subresource",
             "namespace": "dataforgePropertyDefinition",
             "indices": [
-              "6"
+              "5"
             ],
-            "field": "instanceLayout"
+            "field": "targetedInstanceLayout"
           },
           "effectiveEncryption": "unencrypted"
         },
@@ -1585,46 +1931,45 @@ expression: report
           "id": "u53",
           "source": "a1.0",
           "scope": "payload",
-          "role": "payload",
+          "role": "conversion",
           "location": {
             "type": "subresource",
-            "namespace": "dataforgeDecodedBytes",
+            "namespace": "dataforgePropertyDefinition",
             "indices": [
-              "448",
-              "452"
+              "2"
             ],
-            "field": "arrayElement"
+            "field": "targetedInstanceLayout"
           },
           "effectiveEncryption": "unencrypted"
         },
         {
           "id": "u54",
-          "source": "a0.0",
+          "source": "a1.0",
+          "scope": "payload",
+          "role": "conversion",
+          "location": {
+            "type": "subresource",
+            "namespace": "dataforgePropertyDefinition",
+            "indices": [
+              "0"
+            ],
+            "field": "instanceLayout"
+          },
+          "effectiveEncryption": "unencrypted"
+        },
+        {
+          "id": "u55",
+          "source": "a1.0",
           "scope": "payload",
           "role": "payload",
           "location": {
             "type": "subresource",
             "namespace": "dataforgeDecodedBytes",
             "indices": [
-              "452",
-              "456"
+              "657",
+              "661"
             ],
-            "field": "arrayElement"
-          },
-          "effectiveEncryption": "unencrypted"
-        },
-        {
-          "id": "u55",
-          "source": "a0.0",
-          "scope": "payload",
-          "role": "selector",
-          "location": {
-            "type": "subresource",
-            "namespace": "dataforgePropertyDefinition",
-            "indices": [
-              "7"
-            ],
-            "field": "name"
+            "field": "slot"
           },
           "effectiveEncryption": "unencrypted"
         },
@@ -1632,15 +1977,14 @@ expression: report
           "id": "u56",
           "source": "a0.0",
           "scope": "payload",
-          "role": "conversion",
+          "role": "selector",
           "location": {
             "type": "subresource",
-            "namespace": "dataforgeDecodedBytes",
+            "namespace": "dataforgePropertyDefinition",
             "indices": [
-              "586",
-              "591"
+              "3"
             ],
-            "field": "text"
+            "field": "name"
           },
           "effectiveEncryption": "unencrypted"
         },
@@ -1651,11 +1995,12 @@ expression: report
           "role": "conversion",
           "location": {
             "type": "subresource",
-            "namespace": "dataforgePropertyDefinition",
+            "namespace": "dataforgeDecodedBytes",
             "indices": [
-              "7"
+              "553",
+              "558"
             ],
-            "field": "instanceLayout"
+            "field": "text"
           },
           "effectiveEncryption": "unencrypted"
         },
@@ -1663,30 +2008,30 @@ expression: report
           "id": "u58",
           "source": "a0.0",
           "scope": "payload",
-          "role": "selector",
-          "location": {
-            "type": "subresource",
-            "namespace": "dataforgeDecodedBytes",
-            "indices": [
-              "678",
-              "686"
-            ],
-            "field": "slot"
-          },
-          "effectiveEncryption": "unencrypted"
-        },
-        {
-          "id": "u59",
-          "source": "a1.0",
-          "scope": "payload",
           "role": "conversion",
           "location": {
             "type": "subresource",
             "namespace": "dataforgePropertyDefinition",
             "indices": [
-              "7"
+              "3"
             ],
             "field": "instanceLayout"
+          },
+          "effectiveEncryption": "unencrypted"
+        },
+        {
+          "id": "u59",
+          "source": "a0.0",
+          "scope": "payload",
+          "role": "selector",
+          "location": {
+            "type": "subresource",
+            "namespace": "dataforgeDecodedBytes",
+            "indices": [
+              "666",
+              "670"
+            ],
+            "field": "slot"
           },
           "effectiveEncryption": "unencrypted"
         },
@@ -1703,32 +2048,33 @@ expression: report
         },
         {
           "id": "u60",
-          "source": "a1.0",
+          "source": "a0.0",
           "scope": "payload",
           "role": "selector",
           "location": {
             "type": "subresource",
             "namespace": "dataforgeDecodedBytes",
             "indices": [
-              "674",
-              "682"
+              "456",
+              "460"
             ],
-            "field": "pointerSelector"
+            "field": "text"
           },
           "effectiveEncryption": "unencrypted"
         },
         {
           "id": "u61",
-          "source": "a1.0",
+          "source": "a0.0",
           "scope": "payload",
           "role": "payload",
           "location": {
             "type": "subresource",
-            "namespace": "dataforgeStructDefinition",
+            "namespace": "dataforgeDecodedBytes",
             "indices": [
-              "0"
+              "456",
+              "460"
             ],
-            "field": "name"
+            "field": "text"
           },
           "effectiveEncryption": "unencrypted"
         },
@@ -1736,14 +2082,14 @@ expression: report
           "id": "u62",
           "source": "a1.0",
           "scope": "payload",
-          "role": "selector",
+          "role": "conversion",
           "location": {
             "type": "subresource",
             "namespace": "dataforgePropertyDefinition",
             "indices": [
-              "0"
+              "3"
             ],
-            "field": "name"
+            "field": "instanceLayout"
           },
           "effectiveEncryption": "unencrypted"
         },
@@ -1751,15 +2097,15 @@ expression: report
           "id": "u63",
           "source": "a1.0",
           "scope": "payload",
-          "role": "conversion",
+          "role": "selector",
           "location": {
             "type": "subresource",
             "namespace": "dataforgeDecodedBytes",
             "indices": [
-              "521",
-              "526"
+              "662",
+              "666"
             ],
-            "field": "text"
+            "field": "slot"
           },
           "effectiveEncryption": "unencrypted"
         },
@@ -1767,13 +2113,13 @@ expression: report
           "id": "u64",
           "source": "a1.0",
           "scope": "payload",
-          "role": "payload",
+          "role": "conversion",
           "location": {
             "type": "subresource",
             "namespace": "dataforgeDecodedBytes",
             "indices": [
-              "634",
-              "638"
+              "662",
+              "666"
             ],
             "field": "slot"
           },
@@ -1781,68 +2127,6 @@ expression: report
         },
         {
           "id": "u65",
-          "source": "a1.0",
-          "scope": "payload",
-          "role": "selector",
-          "location": {
-            "type": "subresource",
-            "namespace": "dataforgePropertyDefinition",
-            "indices": [
-              "1"
-            ],
-            "field": "name"
-          },
-          "effectiveEncryption": "unencrypted"
-        },
-        {
-          "id": "u66",
-          "source": "a1.0",
-          "scope": "payload",
-          "role": "conversion",
-          "location": {
-            "type": "subresource",
-            "namespace": "dataforgeDecodedBytes",
-            "indices": [
-              "527",
-              "532"
-            ],
-            "field": "text"
-          },
-          "effectiveEncryption": "unencrypted"
-        },
-        {
-          "id": "u67",
-          "source": "a1.0",
-          "scope": "payload",
-          "role": "conversion",
-          "location": {
-            "type": "subresource",
-            "namespace": "dataforgePropertyDefinition",
-            "indices": [
-              "1"
-            ],
-            "field": "instanceLayout"
-          },
-          "effectiveEncryption": "unencrypted"
-        },
-        {
-          "id": "u68",
-          "source": "a1.0",
-          "scope": "payload",
-          "role": "payload",
-          "location": {
-            "type": "subresource",
-            "namespace": "dataforgeDecodedBytes",
-            "indices": [
-              "638",
-              "639"
-            ],
-            "field": "slot"
-          },
-          "effectiveEncryption": "unencrypted"
-        },
-        {
-          "id": "u69",
           "source": "a0.0",
           "scope": "payload",
           "role": "selector",
@@ -1850,9 +2134,72 @@ expression: report
             "type": "subresource",
             "namespace": "dataforgePropertyDefinition",
             "indices": [
-              "8"
+              "6"
             ],
             "field": "name"
+          },
+          "effectiveEncryption": "unencrypted"
+        },
+        {
+          "id": "u66",
+          "source": "a0.0",
+          "scope": "payload",
+          "role": "conversion",
+          "location": {
+            "type": "subresource",
+            "namespace": "dataforgeDecodedBytes",
+            "indices": [
+              "580",
+              "585"
+            ],
+            "field": "text"
+          },
+          "effectiveEncryption": "unencrypted"
+        },
+        {
+          "id": "u67",
+          "source": "a0.0",
+          "scope": "payload",
+          "role": "selector",
+          "location": {
+            "type": "subresource",
+            "namespace": "dataforgeDecodedBytes",
+            "indices": [
+              "670",
+              "678"
+            ],
+            "field": "arrayHeader"
+          },
+          "effectiveEncryption": "unencrypted"
+        },
+        {
+          "id": "u68",
+          "source": "a1.0",
+          "scope": "payload",
+          "role": "selector",
+          "location": {
+            "type": "subresource",
+            "namespace": "dataforgeDecodedBytes",
+            "indices": [
+              "666",
+              "674"
+            ],
+            "field": "arrayHeader"
+          },
+          "effectiveEncryption": "unencrypted"
+        },
+        {
+          "id": "u69",
+          "source": "a0.0",
+          "scope": "payload",
+          "role": "conversion",
+          "location": {
+            "type": "subresource",
+            "namespace": "dataforgePropertyDefinition",
+            "indices": [
+              "6"
+            ],
+            "field": "instanceLayout"
           },
           "effectiveEncryption": "unencrypted"
         },
@@ -1871,28 +2218,28 @@ expression: report
           "id": "u70",
           "source": "a0.0",
           "scope": "payload",
-          "role": "conversion",
+          "role": "payload",
           "location": {
             "type": "subresource",
             "namespace": "dataforgeDecodedBytes",
             "indices": [
-              "592",
-              "597"
+              "448",
+              "452"
             ],
-            "field": "text"
+            "field": "arrayElement"
           },
           "effectiveEncryption": "unencrypted"
         },
         {
           "id": "u71",
-          "source": "a0.0",
+          "source": "a1.0",
           "scope": "payload",
           "role": "conversion",
           "location": {
             "type": "subresource",
             "namespace": "dataforgePropertyDefinition",
             "indices": [
-              "8"
+              "6"
             ],
             "field": "instanceLayout"
           },
@@ -1900,17 +2247,17 @@ expression: report
         },
         {
           "id": "u72",
-          "source": "a0.0",
+          "source": "a1.0",
           "scope": "payload",
-          "role": "selector",
+          "role": "payload",
           "location": {
             "type": "subresource",
             "namespace": "dataforgeDecodedBytes",
             "indices": [
-              "690",
-              "706"
+              "448",
+              "452"
             ],
-            "field": "slot"
+            "field": "arrayElement"
           },
           "effectiveEncryption": "unencrypted"
         },
@@ -1918,11 +2265,15 @@ expression: report
           "id": "u73",
           "source": "a0.0",
           "scope": "payload",
-          "role": "conversion",
+          "role": "payload",
           "location": {
-            "type": "dataForge",
-            "recordIndex": 0,
-            "field": "fileName"
+            "type": "subresource",
+            "namespace": "dataforgeDecodedBytes",
+            "indices": [
+              "452",
+              "456"
+            ],
+            "field": "arrayElement"
           },
           "effectiveEncryption": "unencrypted"
         },
@@ -1930,15 +2281,14 @@ expression: report
           "id": "u74",
           "source": "a0.0",
           "scope": "payload",
-          "role": "payload",
+          "role": "selector",
           "location": {
             "type": "subresource",
-            "namespace": "dataforgeDecodedBytes",
+            "namespace": "dataforgePropertyDefinition",
             "indices": [
-              "461",
-              "480"
+              "7"
             ],
-            "field": "text"
+            "field": "name"
           },
           "effectiveEncryption": "unencrypted"
         },
@@ -1946,11 +2296,15 @@ expression: report
           "id": "u75",
           "source": "a0.0",
           "scope": "payload",
-          "role": "selector",
+          "role": "conversion",
           "location": {
-            "type": "dataForge",
-            "recordIndex": 0,
-            "field": "sourceType"
+            "type": "subresource",
+            "namespace": "dataforgeDecodedBytes",
+            "indices": [
+              "586",
+              "591"
+            ],
+            "field": "text"
           },
           "effectiveEncryption": "unencrypted"
         },
@@ -1958,14 +2312,14 @@ expression: report
           "id": "u76",
           "source": "a0.0",
           "scope": "payload",
-          "role": "payload",
+          "role": "conversion",
           "location": {
             "type": "subresource",
-            "namespace": "dataforgeStructDefinition",
+            "namespace": "dataforgePropertyDefinition",
             "indices": [
-              "2"
+              "7"
             ],
-            "field": "name"
+            "field": "instanceLayout"
           },
           "effectiveEncryption": "unencrypted"
         },
@@ -1973,13 +2327,13 @@ expression: report
           "id": "u77",
           "source": "a0.0",
           "scope": "payload",
-          "role": "payload",
+          "role": "selector",
           "location": {
             "type": "subresource",
             "namespace": "dataforgeDecodedBytes",
             "indices": [
-              "690",
-              "706"
+              "678",
+              "686"
             ],
             "field": "slot"
           },
@@ -1994,7 +2348,7 @@ expression: report
             "type": "subresource",
             "namespace": "dataforgePropertyDefinition",
             "indices": [
-              "8"
+              "7"
             ],
             "field": "instanceLayout"
           },
@@ -2009,10 +2363,10 @@ expression: report
             "type": "subresource",
             "namespace": "dataforgeDecodedBytes",
             "indices": [
-              "686",
-              "702"
+              "674",
+              "682"
             ],
-            "field": "slot"
+            "field": "pointerSelector"
           },
           "effectiveEncryption": "unencrypted"
         },
@@ -2031,11 +2385,14 @@ expression: report
           "id": "u80",
           "source": "a1.0",
           "scope": "payload",
-          "role": "conversion",
+          "role": "payload",
           "location": {
-            "type": "dataForge",
-            "recordIndex": 1,
-            "field": "fileName"
+            "type": "subresource",
+            "namespace": "dataforgeStructDefinition",
+            "indices": [
+              "0"
+            ],
+            "field": "name"
           },
           "effectiveEncryption": "unencrypted"
         },
@@ -2043,15 +2400,14 @@ expression: report
           "id": "u81",
           "source": "a1.0",
           "scope": "payload",
-          "role": "payload",
+          "role": "selector",
           "location": {
             "type": "subresource",
-            "namespace": "dataforgeDecodedBytes",
+            "namespace": "dataforgePropertyDefinition",
             "indices": [
-              "472",
-              "491"
+              "0"
             ],
-            "field": "text"
+            "field": "name"
           },
           "effectiveEncryption": "unencrypted"
         },
@@ -2059,11 +2415,15 @@ expression: report
           "id": "u82",
           "source": "a1.0",
           "scope": "payload",
-          "role": "selector",
+          "role": "conversion",
           "location": {
-            "type": "dataForge",
-            "recordIndex": 1,
-            "field": "sourceType"
+            "type": "subresource",
+            "namespace": "dataforgeDecodedBytes",
+            "indices": [
+              "521",
+              "526"
+            ],
+            "field": "text"
           },
           "effectiveEncryption": "unencrypted"
         },
@@ -2074,11 +2434,12 @@ expression: report
           "role": "payload",
           "location": {
             "type": "subresource",
-            "namespace": "dataforgeStructDefinition",
+            "namespace": "dataforgeDecodedBytes",
             "indices": [
-              "2"
+              "634",
+              "638"
             ],
-            "field": "name"
+            "field": "slot"
           },
           "effectiveEncryption": "unencrypted"
         },
@@ -2086,61 +2447,61 @@ expression: report
           "id": "u84",
           "source": "a1.0",
           "scope": "payload",
-          "role": "payload",
-          "location": {
-            "type": "subresource",
-            "namespace": "dataforgeDecodedBytes",
-            "indices": [
-              "686",
-              "702"
-            ],
-            "field": "slot"
-          },
-          "effectiveEncryption": "unencrypted"
-        },
-        {
-          "id": "u85",
-          "source": "a0.0",
-          "scope": "payload",
           "role": "selector",
           "location": {
             "type": "subresource",
             "namespace": "dataforgePropertyDefinition",
             "indices": [
-              "10"
+              "1"
             ],
             "field": "name"
           },
           "effectiveEncryption": "unencrypted"
         },
         {
-          "id": "u86",
-          "source": "a0.0",
+          "id": "u85",
+          "source": "a1.0",
           "scope": "payload",
           "role": "conversion",
           "location": {
             "type": "subresource",
             "namespace": "dataforgeDecodedBytes",
             "indices": [
-              "604",
-              "609"
+              "527",
+              "532"
             ],
             "field": "text"
           },
           "effectiveEncryption": "unencrypted"
         },
         {
-          "id": "u87",
-          "source": "a0.0",
+          "id": "u86",
+          "source": "a1.0",
           "scope": "payload",
           "role": "conversion",
           "location": {
             "type": "subresource",
             "namespace": "dataforgePropertyDefinition",
             "indices": [
-              "10"
+              "1"
             ],
             "field": "instanceLayout"
+          },
+          "effectiveEncryption": "unencrypted"
+        },
+        {
+          "id": "u87",
+          "source": "a1.0",
+          "scope": "payload",
+          "role": "payload",
+          "location": {
+            "type": "subresource",
+            "namespace": "dataforgeDecodedBytes",
+            "indices": [
+              "638",
+              "639"
+            ],
+            "field": "slot"
           },
           "effectiveEncryption": "unencrypted"
         },
@@ -2151,12 +2512,11 @@ expression: report
           "role": "selector",
           "location": {
             "type": "subresource",
-            "namespace": "dataforgeDecodedBytes",
+            "namespace": "dataforgePropertyDefinition",
             "indices": [
-              "714",
-              "722"
+              "8"
             ],
-            "field": "slot"
+            "field": "name"
           },
           "effectiveEncryption": "unencrypted"
         },
@@ -2164,13 +2524,13 @@ expression: report
           "id": "u89",
           "source": "a0.0",
           "scope": "payload",
-          "role": "payload",
+          "role": "conversion",
           "location": {
             "type": "subresource",
             "namespace": "dataforgeDecodedBytes",
             "indices": [
-              "501",
-              "523"
+              "592",
+              "597"
             ],
             "field": "text"
           },
@@ -2196,9 +2556,9 @@ expression: report
             "type": "subresource",
             "namespace": "dataforgePropertyDefinition",
             "indices": [
-              "9"
+              "8"
             ],
-            "field": "targetedInstanceLayout"
+            "field": "instanceLayout"
           },
           "effectiveEncryption": "unencrypted"
         },
@@ -2211,10 +2571,10 @@ expression: report
             "type": "subresource",
             "namespace": "dataforgeDecodedBytes",
             "indices": [
-              "706",
-              "714"
+              "690",
+              "706"
             ],
-            "field": "arrayHeader"
+            "field": "slot"
           },
           "effectiveEncryption": "unencrypted"
         },
@@ -2222,14 +2582,11 @@ expression: report
           "id": "u92",
           "source": "a0.0",
           "scope": "payload",
-          "role": "payload",
+          "role": "conversion",
           "location": {
-            "type": "subresource",
-            "namespace": "dataforgeStructDefinition",
-            "indices": [
-              "0"
-            ],
-            "field": "name"
+            "type": "dataForge",
+            "recordIndex": 0,
+            "field": "fileName"
           },
           "effectiveEncryption": "unencrypted"
         },
@@ -2239,9 +2596,13 @@ expression: report
           "scope": "payload",
           "role": "payload",
           "location": {
-            "type": "dataForge",
-            "recordIndex": 2,
-            "field": "guid"
+            "type": "subresource",
+            "namespace": "dataforgeDecodedBytes",
+            "indices": [
+              "461",
+              "480"
+            ],
+            "field": "text"
           },
           "effectiveEncryption": "unencrypted"
         },
@@ -2251,12 +2612,9 @@ expression: report
           "scope": "payload",
           "role": "selector",
           "location": {
-            "type": "subresource",
-            "namespace": "dataforgePropertyDefinition",
-            "indices": [
-              "9"
-            ],
-            "field": "name"
+            "type": "dataForge",
+            "recordIndex": 0,
+            "field": "sourceType"
           },
           "effectiveEncryption": "unencrypted"
         },
@@ -2264,30 +2622,30 @@ expression: report
           "id": "u95",
           "source": "a0.0",
           "scope": "payload",
-          "role": "conversion",
+          "role": "payload",
           "location": {
             "type": "subresource",
-            "namespace": "dataforgeDecodedBytes",
+            "namespace": "dataforgeStructDefinition",
             "indices": [
-              "598",
-              "603"
+              "2"
             ],
-            "field": "text"
+            "field": "name"
           },
           "effectiveEncryption": "unencrypted"
         },
         {
           "id": "u96",
-          "source": "a1.0",
+          "source": "a0.0",
           "scope": "payload",
-          "role": "conversion",
+          "role": "payload",
           "location": {
             "type": "subresource",
-            "namespace": "dataforgePropertyDefinition",
+            "namespace": "dataforgeDecodedBytes",
             "indices": [
-              "10"
+              "690",
+              "706"
             ],
-            "field": "instanceLayout"
+            "field": "slot"
           },
           "effectiveEncryption": "unencrypted"
         },
@@ -2295,15 +2653,14 @@ expression: report
           "id": "u97",
           "source": "a1.0",
           "scope": "payload",
-          "role": "selector",
+          "role": "conversion",
           "location": {
             "type": "subresource",
-            "namespace": "dataforgeDecodedBytes",
+            "namespace": "dataforgePropertyDefinition",
             "indices": [
-              "710",
-              "718"
+              "8"
             ],
-            "field": "slot"
+            "field": "instanceLayout"
           },
           "effectiveEncryption": "unencrypted"
         },
@@ -2311,15 +2668,15 @@ expression: report
           "id": "u98",
           "source": "a1.0",
           "scope": "payload",
-          "role": "payload",
+          "role": "selector",
           "location": {
             "type": "subresource",
             "namespace": "dataforgeDecodedBytes",
             "indices": [
-              "492",
-              "514"
+              "686",
+              "702"
             ],
-            "field": "text"
+            "field": "slot"
           },
           "effectiveEncryption": "unencrypted"
         },
@@ -2329,12 +2686,9 @@ expression: report
           "scope": "payload",
           "role": "conversion",
           "location": {
-            "type": "subresource",
-            "namespace": "dataforgePropertyDefinition",
-            "indices": [
-              "9"
-            ],
-            "field": "targetedInstanceLayout"
+            "type": "dataForge",
+            "recordIndex": 1,
+            "field": "fileName"
           },
           "effectiveEncryption": "unencrypted"
         }
