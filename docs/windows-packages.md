@@ -2013,3 +2013,37 @@ observation loss remain unresolved.
 [AMD64 activity](https://github.com/p4kx-org/p4kx/actions/runs/46771034809/artifacts/15554613913) ·
 [ARM64 job](https://github.com/p4kx-org/p4kx/actions/runs/46771034809/job/143101354524) ·
 [ARM64 installed-runtime checkpoint](https://github.com/p4kx-org/p4kx/actions/runs/46771034809/artifacts/15554477051)
+
+### Rehearsal on f2620acd5
+
+Release run `46786757136` tested merge
+`e4fc9d3c917ed27ade6888167d739b0ffabbd0c5`. Both native producers and both
+portable consumers passed their CLI, MCP and GUI checks with egui 0.38.0.
+CI run `46786757098` completed successfully for the same pull request head.
+
+ARM64 completed its original MSI lifecycle. The archive binds 288 journal
+events and 144 closed phase pairs to the original run, attempt and CPU.
+Install, repair, rollback, upgrade, blocked downgrade, uninstall and both
+same-version CPU replacements passed. The supervisor exited at 02:20:56.504
+UTC and the bound Wait returned at 02:20:56.627 UTC, before the original
+02:32:14.846 UTC collection cutoff. The terminal archive SHA-256 is
+`9eba95f82a28b9c0ed22cf39b43f33c04225a1096a69e46beed8bf6efd24d3be`.
+The executed package ZIP SHA-256 is
+`874570c059394648165b5dc36c245b971cec7956b85f969720ddbe099e49d756`.
+
+AMD64 entered the native repair client wait at 02:19:51.801 UTC. Activity 7
+retained that open phase at 02:19:56.923 UTC with a client PID and no client
+sample or exit evidence. The 02:29:16.064 UTC worker deadline and 02:32:12.816
+UTC collection cutoff elapsed without a later retained activity. GitHub
+cancelled the job at 03:11:09 UTC after 55 minutes. Its sole failure
+annotation cites the configured 45-minute limit. Finish was the last active
+step. Direct job log retrieval returned HTTP 404. The terminal MSI archive
+and executed AMD64 payload are absent. The repair outcome and the reason
+both observer paths stopped reporting remain unresolved.
+
+[ARM64 job](https://github.com/p4kx-org/p4kx/actions/runs/46786757136/job/143162460032) ·
+[ARM64 terminal archive](https://github.com/p4kx-org/p4kx/actions/runs/46786757136/artifacts/15562922138) ·
+[ARM64 executed payload](https://github.com/p4kx-org/p4kx/actions/runs/46786757136/artifacts/15562907106) ·
+[AMD64 job](https://github.com/p4kx-org/p4kx/actions/runs/46786757136/job/143162460068) ·
+[AMD64 latest activity](https://github.com/p4kx-org/p4kx/actions/runs/46786757136/artifacts/15564105357) ·
+[CI run](https://github.com/p4kx-org/p4kx/actions/runs/46786757098)
