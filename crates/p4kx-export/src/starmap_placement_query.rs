@@ -50,7 +50,7 @@ pub use crate::location_physics::{
     LocationPhysicsDeclaration, LocationPhysicsDescriptorSelection,
     LocationPhysicsDescriptorSnapshot, LocationPhysicsDescriptorStatus, LocationPhysicsFields,
     LocationPhysicsGrid, LocationPhysicsGridControls, LocationVoxelTarget,
-    read_location_physics_descriptor, read_location_physics_descriptor_with_provenance_mode,
+    read_location_physics_descriptor,
 };
 pub use crate::starmap_containers::instance::{ContainerInstance, ContainerInstanceKey};
 pub use crate::starmap_containers::jump_endpoint::JumpEndpoint;
@@ -69,27 +69,23 @@ pub use definitions::{
 
 pub use jump_inventory::{
     JumpConnectionInventory, JumpInventoryCoverage, JumpInventorySnapshot, read_jump_inventory,
-    read_jump_inventory_with_provenance_mode,
 };
 pub use locations::{
     AreaEntity, ChildLocation, EntXmlCandidate, EntXmlDocument, EntXmlLink, HarvestableComponent,
     HcdAttribute, HcdDocument, HcdLink, HcdSelectionFailure, LocationAttribute, LocationInstance,
     LocationMetadataElement, LocationPlacementSnapshot, LocationTag, read_location_instances,
-    read_location_instances_with_provenance_mode,
 };
 pub use object_placements::{
     StarmapObjectPlacementCoverage, StarmapObjectPlacementSnapshot, StarmapObjectPlacementStatus,
-    read_starmap_object_placement, read_starmap_object_placement_with_provenance_mode,
+    read_starmap_object_placement,
 };
 
 pub use container_visit::{
     ContainerPlacementEvent, ContainerPlacementRootCoverage, ContainerPlacementRootVisit,
     ContainerPlacementRowCounts, ContainerPlacementVisitSummary, visit_container_placements,
-    visit_container_placements_with_provenance_mode,
 };
 pub use system_roots::{
     ContainerSystemRoot, ContainerSystemRootInventory, read_container_system_roots,
-    read_container_system_roots_with_provenance_mode,
 };
 
 /// A canonical physical system root or a Child route within it.
@@ -165,16 +161,14 @@ pub struct ContainerPlacementSnapshot {
     pub location_physics_grids: Vec<Arc<LocationPhysicsGrid>>,
     /// Measured coverage of the selected descriptor graph and traversal.
     pub coverage: ContainerPlacementCoverage,
-    /// Original sources and uses for the selected read and returned rows.
+    /// Empty source and use registers for the marker-only read.
     pub source_inventory: SourceInventory,
 }
 
 #[path = "starmap_container_query.rs"]
 mod container_query;
 
-pub use container_query::{
-    read_container_placements, read_container_placements_with_provenance_mode,
-};
+pub use container_query::read_container_placements;
 
 pub(super) struct SelectedPlacementRead {
     pub(super) root_entry_index: u32,
@@ -187,14 +181,13 @@ pub(super) fn read_placements(
     archive: &Archive,
     selection: ContainerPlacementSelection<'_>,
     budget: StarmapTraversalBudget,
-    provenance_mode: ProvenanceMode,
     cancel: Option<&CancelToken>,
     table: PlacementTable,
 ) -> Result<SelectedPlacementRead, CatalogError> {
     checkpoint(cancel)?;
     let watch = ArchiveWatch::new(archive);
     let (root_entry_index, mut rows) = selection.selected_rows(table);
-    with_entry_capture_mode(archive, provenance_mode, |capture| {
+    with_entry_capture_mode(archive, ProvenanceMode::MarkersOnly, |capture| {
         let coverage = read_selected(
             archive,
             root_entry_index,

@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use p4kx_export::catalog_queries::starmap::{
     ContainerRootStatus, ContainerSystemRoot, ContainerSystemRootInventory, PhysicalEntryRef,
-    read_container_system_roots_with_provenance_mode,
+    read_container_system_roots,
 };
 use p4kx_export::{CatalogError, HealthText};
-use p4kx_extraction::{Archive, CancelToken, EntryIssue, OpenOptions, SourceLocation};
+use p4kx_extraction::{Archive, CancelToken, EntryIssue, OpenOptions};
 use p4kx_testkit::{ArchiveBuilder, TestEntry};
 
 use crate::export_health_recovery::remove_directory_record_and_end;
 use crate::health_origin_fixture::TestResult;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 const ALPHA_FIRST: &str = r"Data\ObjectContainers\PU\system\alpha\asystem.socpak";
 const ALPHA_LAST: &str = r"Data\ObjectContainers\PU\system\alpha\zsystem.socpak";
@@ -23,7 +23,7 @@ const ZETA_ALTERNATIVE: &str = r"Data\ObjectContainers\PU\system\zeta\asystem.so
 const NESTED: &str = r"Data\ObjectContainers\PU\system\omega\other\omegasystem.socpak";
 
 #[test]
-fn system_root_inventory_preserves_preferred_fallback_and_ambiguous_winning_paths() -> TestResult {
+fn marker_system_roots_preserve_preferred_fallback_and_ambiguous_paths() -> TestResult {
     let paths = [
         ZETA,
         ALPHA_LAST,
@@ -35,8 +35,7 @@ fn system_root_inventory_preserves_preferred_fallback_and_ambiguous_winning_path
         ZETA_ALTERNATIVE,
     ];
     let (_folder, archive) = open(&paths, false)?;
-    let survey =
-        read_container_system_roots_with_provenance_mode(&archive, full_proof::MODE, None)?;
+    let survey = read_container_system_roots(&archive, None)?;
     assert!(
         survey.directory_complete(),
         "the complete physical directory was observed"
@@ -69,7 +68,7 @@ fn system_root_inventory_preserves_preferred_fallback_and_ambiguous_winning_path
         ContainerRootStatus::Selected,
         &[index(&archive, ZETA)?],
     )?;
-    verify_directory_evidence(&survey, archive.entries().len())?;
+    verify_marker_inventory(&survey);
     Ok(())
 }
 
@@ -84,8 +83,7 @@ fn system_root_inventory_preserves_observations_without_complete_recovered_membe
             .any(|(_, issue)| matches!(issue, EntryIssue::Recovered)),
         "the original root directory was recovered"
     );
-    let survey =
-        read_container_system_roots_with_provenance_mode(&archive, full_proof::MODE, None)?;
+    let survey = read_container_system_roots(&archive, None)?;
     assert!(
         !survey.directory_complete(),
         "recovering a prefix cannot prove directory membership"
@@ -107,29 +105,25 @@ fn system_root_inventory_preserves_observations_without_complete_recovered_membe
         !observed.status.origin().source_set_complete(),
         "an observed unique candidate retains incomplete directory evidence"
     );
+    verify_marker_inventory(&survey);
     Ok(())
 }
 
 #[test]
 fn system_root_inventory_distinguishes_complete_empty_from_cancellation() -> TestResult {
     let (_folder, archive) = open(&[NESTED], false)?;
-    let survey =
-        read_container_system_roots_with_provenance_mode(&archive, full_proof::MODE, None)?;
+    let survey = read_container_system_roots(&archive, None)?;
     assert!(
         survey.roots.is_empty(),
         "a nested system descriptor is never a root"
     );
     assert!(survey.is_complete(), "known empty root survey");
-    verify_directory_evidence(&survey, archive.entries().len())?;
+    verify_marker_inventory(&survey);
     let cancel = CancelToken::new();
     cancel.cancel();
     assert!(
         matches!(
-            read_container_system_roots_with_provenance_mode(
-                &archive,
-                full_proof::MODE,
-                Some(&cancel)
-            ),
+            read_container_system_roots(&archive, Some(&cancel)),
             Err(CatalogError::Cancelled)
         ),
         "a cancelled survey cannot establish a complete empty result"
@@ -180,45 +174,29 @@ fn verify_root(
     Ok(())
 }
 
-fn verify_directory_evidence(survey: &ContainerSystemRootInventory, count: usize) -> TestResult {
-    let expected_end = u64::try_from(count)?;
-    let directory = survey.directory_origin.source_uses_refs();
-    let inventory = survey.source_inventory.select_uses(directory)?;
-    let location = inventory
-        .iter_uses()
-        .next()
-        .ok_or("root path survey use")?
-        .location();
+fn verify_marker_inventory(survey: &ContainerSystemRootInventory) {
+    assert_marker_inventory(&survey.source_inventory);
     assert!(
-        matches!(
-            location,
-            SourceLocation::ArchiveDirectoryPaths { start_entry_index, end_entry_index }
-                if start_entry_index.get() == 0 && end_entry_index.get() == expected_end
-        ),
-        "the original directory path range covers all physical Entries"
+        survey.directory_origin.source_uses_refs().is_empty(),
+        "directory references"
     );
     for root in &survey.roots {
         assert!(
-            root.status.origin().source_set_complete(),
-            "classification has complete input"
-        );
-        assert!(
-            directory
-                .iter()
-                .all(|id| root.status.origin().source_uses_refs().contains(id)),
-            "root selection binds the actual directory range"
+            root.status.origin().source_uses_refs().is_empty(),
+            "root status references"
         );
         for candidate in &root.candidates {
-            let references = candidate.origin().source_uses_refs();
-            let provenance = survey.source_inventory.select_uses(references)?;
             assert_eq!(
-                provenance.iter_uses().len(),
-                2,
-                "physical path and directory ordinal"
+                candidate.origin().contains_encrypted_source(),
+                Some(false),
+                "candidate identity comes from the clear directory"
+            );
+            assert!(
+                candidate.origin().source_uses_refs().is_empty(),
+                "candidate references"
             );
         }
     }
-    Ok(())
 }
 
 fn index(archive: &Archive, path: &str) -> TestResult<u32> {

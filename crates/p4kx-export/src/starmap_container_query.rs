@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{Archive, CancelToken, ProvenanceMode};
+use p4kx_extraction::{Archive, CancelToken};
 
 use super::{
     ContainerPlacementSelection, ContainerPlacementSnapshot, SelectedPlacementRead, read_placements,
@@ -20,26 +20,6 @@ pub fn read_container_placements(
     budget: StarmapTraversalBudget,
     cancel: Option<&CancelToken>,
 ) -> Result<ContainerPlacementSnapshot, CatalogError> {
-    read_container_placements_with_provenance_mode(
-        archive,
-        selection,
-        budget,
-        ProvenanceMode::MarkersOnly,
-        cancel,
-    )
-}
-
-/// Reads container placements with the selected source detail.
-///
-/// # Errors
-/// Returns the errors of `read_container_placements`.
-pub fn read_container_placements_with_provenance_mode(
-    archive: &Archive,
-    selection: ContainerPlacementSelection<'_>,
-    budget: StarmapTraversalBudget,
-    provenance_mode: ProvenanceMode,
-    cancel: Option<&CancelToken>,
-) -> Result<ContainerPlacementSnapshot, CatalogError> {
     let SelectedPlacementRead {
         root_entry_index,
         rows,
@@ -49,7 +29,6 @@ pub fn read_container_placements_with_provenance_mode(
         archive,
         selection,
         budget,
-        provenance_mode,
         cancel,
         PlacementTable::Containers,
     )?;

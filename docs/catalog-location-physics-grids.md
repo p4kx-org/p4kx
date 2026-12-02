@@ -42,3 +42,6 @@ container and inner descriptor Entry indices in the same Build. A mismatch
 with the admitted main descriptor is `selectorMismatch`. The
 `read` status and a sourced `present: false` prove absence within that
 exact readable descriptor.
+
+Both SDK queries return the physical identifiers, sourced states and game
+markers. Their source and use registers are empty.

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use p4kx_export::StarmapTraversalBudget;
 use p4kx_export::catalog_queries::starmap;
 use p4kx_export::catalog_queries::starmap::{
@@ -10,26 +9,26 @@ use p4kx_export::catalog_queries::starmap::{
 use p4kx_testkit::{TestContainer, TestEntry};
 use serde_json::json;
 
-use super::{ROOT, TILE, UNRELATED, assert_no_entry, assert_table, entry_index};
-use crate::health_origin_assertions as proof;
+use super::{ROOT, TILE, UNRELATED, assert_marker_table, entry_index};
 use crate::health_origin_fixture::{self as fixture, Fixture, Input, TestResult};
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 const GUID: &str = "10000000-0000-4000-8000-000000000001";
 const PRESET: &str = "10000000-0000-4000-8000-000000000002";
 const TABLE: &str = "/placements/locationInstances/rows";
 
 #[test]
-fn location_instances_share_rows_and_source_coordinates_with_the_catalog() -> TestResult {
+fn location_instances_share_rows_and_encryption_markers_with_the_catalog() -> TestResult {
     let input = source()?;
     let root = entry_index(&input.archive, ROOT)?;
     let catalog = input.diagnostic()?.1;
-    let selected = starmap::read_location_instances_with_provenance_mode(
+    let selected = starmap::read_location_instances(
         &input.archive,
         ContainerPlacementSelection::SystemRoot(root),
         StarmapTraversalBudget::new(),
-        full_proof::MODE,
         None,
     )?;
+    assert_marker_inventory(&selected.source_inventory);
     assert!(
         selected.coverage.is_complete(),
         "both selected descriptors and their companions are available"
@@ -40,12 +39,14 @@ fn location_instances_share_rows_and_source_coordinates_with_the_catalog() -> Te
     );
     let document = json!({
         "placements": { "locationInstances": { "rows": selected.location_instances } },
-        "provenance": selected.source_inventory,
     });
-    assert_table(&catalog, &document, TABLE, root)?;
-    assert_no_entry(&document, UNRELATED)?;
-    assert_no_entry(&document, "Data\\Game2.dcb")?;
-    proof::closure(&document)
+    assert_marker_table(
+        &catalog,
+        &document,
+        TABLE,
+        root,
+        &[UNRELATED, "Data\\Game2.dcb"],
+    )
 }
 
 #[test]
