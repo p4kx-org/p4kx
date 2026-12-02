@@ -1,17 +1,73 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use std::collections::HashSet;
-
 use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::real_archive_catalog_size::replay::bindings::Receipt;
 
 use super::{
-    ArenaRow, EncounterRow, HEALTH, MissionDisposition, MissionDispositionRows, OrderedRows,
-    Projection, TestResult, fingerprint, retain, verify_health,
+    ArenaRow, EncounterRow, HEALTH, MissionDisposition, MissionDispositionRows, MissionEvidence,
+    OrderedRows, Projection, TestResult, fingerprint, retain, verify_health,
 };
+
+#[test]
+fn mission_configuration_marker_digest_requires_closed_full_evidence() -> TestResult {
+    use p4kx_extraction::{
+        InputScope, ProvenanceMode, SourceInput, SourceLocation, SourceUseRole, SourceUses,
+    };
+
+    use crate::catalog_capture::CatalogCapture;
+
+    let shape = EncounterRow::MissionArena;
+    let input = SourceUses::with_provenance_mode(ProvenanceMode::MarkersOnly)
+        .observe(SourceInput::Unknown, InputScope::Payload)?;
+    let used = input.at(
+        SourceLocation::Subresource {
+            namespace: "dataforgeRecordDeclarations".to_owned(),
+            indices: vec![11],
+            field: "$fields".to_owned(),
+        },
+        SourceUseRole::Selector,
+    )?;
+    let mut full = sample_arena(11, used.reference().as_str());
+    full["inputRef"] = json!(input.source_ref());
+    full["source"]["roots"][0]["containsEncryptedSource"] = Value::Null;
+    full["source"]["roots"][0]["sourceSetComplete"] = json!(true);
+    let mut marker = full.clone();
+    crate::real_archive_catalog_table_parity::project_full_value(&mut marker)?;
+    let mut rows = OrderedRows::with_encounter(shape);
+    rows.use_marker_projection()?;
+    retain(&mut rows, shape, &marker)?;
+    let digest = rows.finish();
+    let check = |uses: &[Value]| -> TestResult {
+        let evidence = MissionEvidence::new(&input);
+        let mut capture = CatalogCapture::default();
+        capture.project(
+            "/rows",
+            Projection::MissionRows(evidence.rows(digest, shape)),
+        );
+        capture.project("/uses", Projection::MissionUses(evidence.uses()));
+        let document = serde_json::to_vec(&json!({"rows": [&full], "uses": uses}))?;
+        let retained = capture.read(document.as_slice())?;
+        assert_eq!(retained["uses"], 1);
+        Ok(())
+    };
+    let original = serde_json::to_value(used.description())?;
+    check(std::slice::from_ref(&original))?;
+    assert!(check(&[]).is_err());
+    assert!(check(&[original.clone(), original.clone()]).is_err());
+    let mut localized = original.clone();
+    localized["location"]["type"] = json!("localizationLookup");
+    assert!(check(&[localized]).is_err());
+    let mut coordinate = original.clone();
+    coordinate["location"]["indices"][0] = json!("12");
+    assert!(check(&[coordinate]).is_err());
+    let mut foreign = original;
+    foreign["source"] = json!("foreign-input");
+    assert!(check(&[foreign]).is_err());
+    Ok(())
+}
 
 #[test]
 fn mission_arena_digest_separates_alias_order_and_wire_changes() -> TestResult {
@@ -68,12 +124,7 @@ fn mission_arena_digest_preserves_binary32_wire_projection() -> TestResult {
     };
     let producer = format!(r#"{{"rows":[{}]}}"#, serde_json::to_string(&row)?);
     let mut ordered = OrderedRows::with_encounter(EncounterRow::MissionArena);
-    retain(
-        &mut ordered,
-        EncounterRow::MissionArena,
-        &row,
-        &mut HashSet::new(),
-    )?;
+    retain(&mut ordered, EncounterRow::MissionArena, &row)?;
     let mut capture = CatalogCapture::default();
     capture.project("/rows", Projection::StreamRows(ordered.finish()));
     capture.read(producer.as_bytes())?;

@@ -5,12 +5,13 @@ use std::io::Write as _;
 
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
-    MissionLocationTemplateSnapshot, ProvenanceMode,
+    MissionLocationTemplateSnapshot,
 };
 use p4kx_extraction::TagTree;
 
 use super::{Archive, ArchiveWatch, DataForgeEntry, Filter, RecordTree, TestResult, TreeBuilder};
-use super::{Witnesses, real_archive_key, real_archive_path};
+use super::{Witnesses, real_archive_key, real_archive_path, selected_catalog};
+use crate::real_archive_catalog_table_parity::require_marker_inventory;
 
 #[path = "mission_location_sdk_tags.rs"]
 mod tags;
@@ -64,8 +65,7 @@ fn selected_mission_location_sdk_slots_match_original_sources() -> TestResult {
         CatalogLanguageSelection::Selected(&[]),
         None,
     )
-    .map_err(|_| "open location SDK session")?
-    .with_provenance_mode(ProvenanceMode::Full);
+    .map_err(|_| "open location SDK session")?;
     let parsed = session
         .parsed(None)
         .map_err(|_| "parse location SDK source")?;
@@ -86,11 +86,13 @@ fn selected_mission_location_sdk_slots_match_original_sources() -> TestResult {
         let tree = TreeBuilder::new()
             .build(&record)
             .map_err(|_| "original selected body")?;
+        let catalog = selected_catalog(&archive, &entry, &tree)?;
+        let evidence = tags::Evidence::read(&catalog, &entry, &tree)?;
         parsed
             .with_mission_location_templates(
                 CatalogRecordSelection::RecordIndex(index),
                 None,
-                |snapshot| compare(&archive, &entry, &tree, &tags, &snapshot, &mut counts),
+                |snapshot| compare(&archive, &tree, &tags, &snapshot, &evidence, &mut counts),
             )
             .map_err(|_| "selected location SDK projection")??;
         watch.check().map_err(|_| "Archive changed")?;
@@ -100,13 +102,14 @@ fn selected_mission_location_sdk_slots_match_original_sources() -> TestResult {
 
 fn compare(
     archive: &Archive,
-    entry: &DataForgeEntry,
     tree: &RecordTree<'_>,
     original_tags: &TagTree,
     snapshot: &MissionLocationTemplateSnapshot<'_>,
+    evidence: &tags::Evidence<'_, '_>,
     counts: &mut Counts,
 ) -> TestResult {
     check_build(archive, snapshot)?;
+    require_marker_inventory(&snapshot.source_inventory)?;
     if !matches!(snapshot.availability, DatasetAvailability::Available)
         || !snapshot.coverage.unreadable_headers.is_empty()
         || !snapshot.coverage.unreadable_bodies.is_empty()
@@ -125,7 +128,7 @@ fn compare(
     {
         return Err("SDK row identity differs from its original physical owner".into());
     }
-    tags::compare(entry, tree, row, original_tags, snapshot, counts)?;
+    tags::compare(tree, row, original_tags, evidence, counts)?;
     counts.records += 1;
     Ok(())
 }

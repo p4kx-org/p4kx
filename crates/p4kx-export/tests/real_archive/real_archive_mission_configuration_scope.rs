@@ -4,7 +4,10 @@
 use p4kx_export::catalog_queries::DatasetAvailability;
 use p4kx_export::catalog_queries::mission_properties::MissionFlowOwnerRef;
 use p4kx_export::{Kind, is_kind_leftover};
-use p4kx_extraction::{DataForge, DataForgeEntry};
+use p4kx_extraction::{
+    DataForge, DataForgeEntry, DataForgeOrigin, InputScope, ProvenanceMode, SourceInput,
+    SourceInventory, SourceScope, SourceUses,
+};
 
 use crate::real_archive_catalog_table_parity::{MissionDisposition, TestResult};
 
@@ -34,6 +37,8 @@ struct Header {
 pub(super) struct OriginalScope {
     declarations: Declarations,
     headers: Vec<Header>,
+    pub(super) input: SourceScope,
+    pub(super) physical_sources: SourceInventory,
     pub(super) dispositions: [MissionDisposition; 2],
 }
 
@@ -52,9 +57,12 @@ impl OriginalScope {
             .rule()
             .ok_or("Broker Record rule")?;
         let declarations = Declarations::survey(&forge, template.type_name, broker.type_name);
+        let (input, physical_sources) = observe_original_input(input)?;
         let mut scope = Self {
             declarations,
             headers: Vec::new(),
+            input,
+            physical_sources,
             dispositions: [MissionDisposition::default(); 2],
         };
         for record in forge.records() {
@@ -123,7 +131,9 @@ impl OriginalScope {
             guid: physical.record_guid().get().to_string(),
             record_index: physical.record_index(),
         };
-        if self.headers.get(ordinal) != Some(&current) {
+        if self.headers.get(ordinal) != Some(&current)
+            || physical.input_ref() != self.input.source_ref()
+        {
             return Err(format!(
                 "the callback owner differs from original physical GUID order at ordinal {ordinal}"
             )
@@ -144,6 +154,17 @@ impl OriginalScope {
             declared(self.declarations.broker, self.declarations.unreadable),
         ]
     }
+}
+
+fn observe_original_input(entry: &DataForgeEntry) -> TestResult<(SourceScope, SourceInventory)> {
+    let DataForgeOrigin::Archive(origin) = entry.origin() else {
+        return Err("the original DataForge is not an Archive Entry".into());
+    };
+    let full = SourceUses::with_compact_coordinates();
+    full.observe(SourceInput::Archive(origin), InputScope::Payload)?;
+    let input = SourceUses::with_provenance_mode(ProvenanceMode::MarkersOnly)
+        .observe(SourceInput::Archive(origin), InputScope::Payload)?;
+    Ok((input, full.freeze()?))
 }
 
 #[derive(Default)]

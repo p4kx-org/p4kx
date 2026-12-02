@@ -1,27 +1,28 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use std::collections::BTreeMap;
-
 use p4kx_export::catalog_queries::{
     MissionLocationTag, MissionLocationTagTerm, MissionLocationTemplate,
-    MissionLocationTemplateSnapshot,
 };
 use p4kx_extraction::{
-    DataForgeEntry, DataForgeOrigin, FieldOrigin, InputScope, RecordTree, SourceEncryption,
-    SourceInput, SourceLocation, SourceScope, SourceUseDescription, SourceUseRef, SourceUses,
-    SourceValueState, SourcedValue, StructValue, TagTree, Value as Original, ValueError,
+    DataForgeEntry, RecordTree, SourceEncryption, SourceValueState, SourcedValue, StructValue,
+    TagTree, Value as Original, ValueError,
 };
+use serde::Serialize;
+use serde_json::Value;
 
 use super::{Counts, TestResult};
+use crate::authored_definition_witness::field;
 use crate::real_archive_auto_spawns::original::Locations;
+use crate::real_archive_auto_spawns::provenance::Origins;
+use crate::real_archive_catalog_table_parity::{first_difference, project_full_value};
+use crate::real_archive_location_configuration::selected_catalog_row;
 
 pub(super) fn compare(
-    entry: &DataForgeEntry,
     tree: &RecordTree<'_>,
     row: &MissionLocationTemplate<'_>,
     tags: &TagTree,
-    snapshot: &MissionLocationTemplateSnapshot<'_>,
+    evidence: &Evidence<'_, '_>,
     counts: &mut Counts,
 ) -> TestResult {
     let Some(Original::Struct(data)) = tree.field("locationData") else {
@@ -34,16 +35,17 @@ pub(super) fn compare(
     if row.disabled().value().copied() != disabled {
         return Err("SDK disabled value differs from source".into());
     }
-    let evidence = Evidence::read(entry, tree, snapshot)?;
-    for (name, cell) in [
-        ("generalTags", row.tags()),
-        ("aiSpawnTags", row.ai_spawn_tags()),
+    evidence.field("disabled", row.disabled())?;
+    for (raw_name, field_name, cell) in [
+        ("generalTags", "tags", row.tags()),
+        ("aiSpawnTags", "aiSpawnTags", row.ai_spawn_tags()),
     ] {
         list(
-            nested(data.field(name), "tags"),
+            nested(data.field(raw_name), "tags"),
             cell,
+            &evidence.field(field_name, cell)?,
             tags,
-            &evidence,
+            evidence,
             counts,
         )?;
     }
@@ -51,7 +53,14 @@ pub(super) fn compare(
         ("producesTags", row.produces_tags()),
         ("consumesTags", row.consumes_tags()),
     ] {
-        term(data.field(name), cell, tags, &evidence, counts)?;
+        term(
+            data.field(name),
+            cell,
+            &evidence.field(name, cell)?,
+            tags,
+            evidence,
+            counts,
+        )?;
     }
     Ok(())
 }
@@ -59,15 +68,18 @@ pub(super) fn compare(
 fn term<'source>(
     raw: Option<&Original<'source>>,
     cell: &SourcedValue<MissionLocationTagTerm>,
+    full: &Value,
     tags: &TagTree,
     evidence: &Evidence<'_, 'source>,
     counts: &mut Counts,
 ) -> TestResult {
-    evidence.closed(cell.origin())?;
+    contributors(full)?;
     if let Some(value) = cell.value() {
+        let full = field(full, "value")?;
         list(
             nested(raw, "positiveTags"),
             &value.positive_tags,
+            field(full, "positiveTags")?,
             tags,
             evidence,
             counts,
@@ -75,6 +87,7 @@ fn term<'source>(
         list(
             nested(raw, "negativeTags"),
             &value.negative_tags,
+            field(full, "negativeTags")?,
             tags,
             evidence,
             counts,
@@ -113,107 +126,100 @@ fn nested<'tree, 'source>(
     structure(value).and_then(|data| data.field(name))
 }
 
-struct Evidence<'read, 'source> {
-    uses: BTreeMap<SourceUseRef, &'read SourceUseDescription>,
-    scope: SourceScope,
-    owner: u32,
+pub(super) struct Evidence<'read, 'source> {
+    row: &'read Value,
+    origins: Origins<'read>,
+    owner: String,
     locations: Locations<'source>,
-    encrypted: Option<bool>,
+    encrypted: Value,
 }
 
 impl<'read, 'source> Evidence<'read, 'source> {
-    fn read(
+    pub(super) fn read(
+        catalog: &'read Value,
         entry: &DataForgeEntry,
         tree: &RecordTree<'source>,
-        snapshot: &'read MissionLocationTemplateSnapshot<'_>,
     ) -> TestResult<Self> {
-        let DataForgeOrigin::Archive(original) = entry.origin() else {
-            return Err("source DataForge is not an Archive Entry".into());
-        };
-        let inventory = SourceUses::new();
-        let scope = inventory.observe(SourceInput::Archive(original), InputScope::Payload)?;
-        let uses = snapshot
-            .source_inventory
-            .iter_uses()
-            .map(|used| (used.id().clone(), used))
-            .collect();
         Ok(Self {
+            row: selected_catalog_row(catalog, tree)?,
+            origins: Origins::read(catalog, entry.origin())?,
             encrypted: match entry.origin().encryption() {
-                SourceEncryption::Encrypted => Some(true),
-                SourceEncryption::Unencrypted => Some(false),
-                _ => None,
+                SourceEncryption::Encrypted => Value::Bool(true),
+                SourceEncryption::Unencrypted => Value::Bool(false),
+                _ => Value::Null,
             },
-            uses,
-            scope,
-            owner: tree.record_index(),
+            owner: tree.record_index().to_string(),
             locations: Locations::read(tree.root()),
         })
     }
 
-    fn closed(&self, origin: &FieldOrigin) -> TestResult {
-        if origin.source_uses_refs().is_empty() {
-            return Err("selected field has no source evidence".into());
+    fn field(&self, name: &str, sdk: &impl Serialize) -> TestResult<Value> {
+        let full = field(self.row, name)?;
+        let mut marker = full.clone();
+        project_full_value(&mut marker)?;
+        if let Some(path) = first_difference(&marker, &serde_json::to_value(sdk)?) {
+            return Err(format!("SDK and Full catalog differ at {name}{path}").into());
         }
-        for reference in origin.source_uses_refs() {
-            let used = self
-                .uses
-                .get(reference)
-                .ok_or("dangling SDK source-use reference")?;
-            if used.source() != self.scope.source_ref() || used.scope() != InputScope::Payload {
-                return Err("tag source use addresses a foreign physical input".into());
-            }
-        }
-        Ok(())
+        self.origins.with_resolved_contributors(full)
     }
 
     fn operand(
         &self,
         original: &Original<'source>,
-        origin: &FieldOrigin,
-        field: &str,
+        full: &Value,
+        expected_field: &str,
     ) -> TestResult {
-        self.closed(origin)?;
-        if origin.contains_encrypted_source() != self.encrypted {
+        if full.get("containsEncryptedSource") != Some(&self.encrypted) {
             return Err("tag encryption marker differs from original DataForge".into());
         }
-        let ordinal = u64::try_from(self.locations.ordinal(original)?)?;
-        if origin.source_uses_refs().iter().any(|reference| {
-            self.uses.get(reference).is_some_and(|used| {
-                matches!(
-                    used.location(),
-                    SourceLocation::Subresource { namespace, indices, .. }
-                        if namespace == "dataforgeValue"
-                            && indices.first() == Some(&u64::from(self.owner))
-                            && indices.as_slice() != [u64::from(self.owner), ordinal]
-                )
-            })
-        }) {
-            return Err("tag path carries evidence of a different original operand".into());
+        let ordinal = self.locations.ordinal(original)?.to_string();
+        let mut exact_slot = false;
+        for used in contributors(full)? {
+            let location = field(used, "location")?;
+            if location.get("type").and_then(Value::as_str) != Some("subresource")
+                || location.get("namespace").and_then(Value::as_str) != Some("dataforgeValue")
+            {
+                continue;
+            }
+            let indices = array_field(location, "indices")?;
+            if indices.first().and_then(Value::as_str) != Some(self.owner.as_str()) {
+                continue;
+            }
+            if !matches!(indices, [_, coordinate] if coordinate.as_str() == Some(ordinal.as_str()))
+            {
+                return Err("tag path carries evidence of a different original operand".into());
+            }
+            exact_slot |= location.get("field").and_then(Value::as_str) == Some(expected_field);
         }
-        if !origin.source_uses_refs().iter().any(|reference| {
-            self.uses.get(reference).is_some_and(|used| {
-                matches!(
-                    used.location(),
-                    SourceLocation::Subresource { namespace, indices, field: actual }
-                        if namespace == "dataforgeValue"
-                            && indices == &[u64::from(self.owner), ordinal] && actual == field
-                )
-            })
-        }) {
-            return Err("SDK tag operand lost its exact authored slot".into());
+        if exact_slot {
+            Ok(())
+        } else {
+            Err("Full tag operand lost its exact authored slot".into())
         }
-        Ok(())
     }
+}
+
+fn array_field<'row>(row: &'row Value, name: &str) -> TestResult<&'row [Value]> {
+    Ok(field(row, name)?.as_array().ok_or("expected an array")?)
+}
+
+fn contributors(full: &Value) -> TestResult<&[Value]> {
+    let rows = array_field(full, "sourceUsesRefs")?;
+    if rows.is_empty() {
+        return Err("selected Full field has no source evidence".into());
+    }
+    Ok(rows)
 }
 
 fn list<'source>(
     original: Option<&Original<'source>>,
     projected: &SourcedValue<Vec<MissionLocationTag>>,
+    full: &Value,
     tags: &TagTree,
     evidence: &Evidence<'_, 'source>,
     counts: &mut Counts,
 ) -> TestResult {
-    evidence.closed(projected.origin())?;
+    contributors(full)?;
     let Some(Original::Array(raw)) = original else {
         if projected.value().is_some() || projected.state() != absent_state(original) {
             return Err("SDK tag list is present without an original Array".into());
@@ -223,12 +229,20 @@ fn list<'source>(
     let values = projected
         .value()
         .ok_or("authored tag array absent from SDK")?;
-    if raw.len() != values.len() {
+    let full_values = array_field(full, "value")?;
+    if raw.len() != values.len() || raw.len() != full_values.len() {
         return Err("SDK tag array lost an authored operand slot".into());
     }
     counts.lists += 1;
-    for (original, value) in raw.iter().zip(values) {
-        operand(original, value, tags, evidence, counts)?;
+    for ((original, value), full) in raw.iter().zip(values).zip(full_values) {
+        operand(
+            original,
+            value,
+            field(full, "path")?,
+            tags,
+            evidence,
+            counts,
+        )?;
         counts.operands += 1;
     }
     Ok(())
@@ -237,6 +251,7 @@ fn list<'source>(
 fn operand<'source>(
     original: &Original<'source>,
     value: &MissionLocationTag,
+    full: &Value,
     tags: &TagTree,
     evidence: &Evidence<'_, 'source>,
     counts: &mut Counts,
@@ -276,7 +291,7 @@ fn operand<'source>(
             "$value"
         }
     };
-    evidence.operand(original, path.origin(), field)
+    evidence.operand(original, full, field)
 }
 
 fn state(actual: SourceValueState, expected: SourceValueState) -> TestResult {

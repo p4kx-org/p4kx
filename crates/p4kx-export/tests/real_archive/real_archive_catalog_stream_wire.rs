@@ -157,45 +157,63 @@ impl RowDigest {
     pub(super) const fn has_full_rows(&self) -> bool {
         self.count != 0 && !self.project_markers
     }
+
+    pub(super) fn read_with_witness<'de, D: Deserializer<'de>>(
+        self,
+        deserializer: D,
+        inspect: impl FnMut(&Value) -> TestResult,
+    ) -> Result<Value, D::Error> {
+        deserializer.deserialize_seq(RowReader {
+            expected: self,
+            inspect,
+        })
+    }
 }
 
 impl<'de> DeserializeSeed<'de> for RowDigest {
     type Value = Value;
 
     fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<Value, D::Error> {
-        deserializer.deserialize_seq(self)
+        self.read_with_witness(deserializer, |_| Ok(()))
     }
 }
 
-impl<'de> Visitor<'de> for RowDigest {
+struct RowReader<Inspect> {
+    expected: RowDigest,
+    inspect: Inspect,
+}
+
+impl<'de, Inspect: FnMut(&Value) -> TestResult> Visitor<'de> for RowReader<Inspect> {
     type Value = Value;
 
     fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("a complete canonical row array in its original order")
     }
 
-    fn visit_seq<A: SeqAccess<'de>>(self, mut sequence: A) -> Result<Value, A::Error> {
+    fn visit_seq<A: SeqAccess<'de>>(mut self, mut sequence: A) -> Result<Value, A::Error> {
+        let expected = self.expected;
         let mut ordered = OrderedRows {
-            order: self.order,
-            project_markers: self.project_markers,
+            order: expected.order,
+            project_markers: expected.project_markers,
             ..OrderedRows::default()
         };
         while let Some(mut row) = sequence.next_element::<Value>()? {
-            if self.order == RowOrder::Encounter(EncounterRow::InteriorPlacement)
+            if expected.order == RowOrder::Encounter(EncounterRow::InteriorPlacement)
                 && ship_row::interior_placement_root::<A::Error>(&row)?.is_none()
             {
                 continue;
             }
-            if ordered.count == self.count {
+            if ordered.count == expected.count {
                 return Err(A::Error::custom(format!(
                     "extra retained row after {} expected rows",
-                    self.count
+                    expected.count
                 )));
             }
-            if self.project_markers {
+            (self.inspect)(&row).map_err(A::Error::custom)?;
+            if expected.project_markers {
                 project_full_value(&mut row).map_err(A::Error::custom)?;
             }
-            match self.order {
+            match expected.order {
                 RowOrder::PhysicalSlot => {
                     let slot = wire_slot(&row).map_err(A::Error::custom)?;
                     ordered.append(slot, fingerprint(row).map_err(A::Error::custom)?)
@@ -215,23 +233,23 @@ impl<'de> Visitor<'de> for RowDigest {
             .map_err(A::Error::custom)?;
         }
         let observed = ordered.finish();
-        if observed.count != self.count {
+        if observed.count != expected.count {
             return Err(A::Error::custom(format!(
                 "retained row count differs: expected {}, observed {}",
-                self.count, observed.count
+                expected.count, observed.count
             )));
         }
-        if observed.identities != self.identities {
+        if observed.identities != expected.identities {
             return Err(A::Error::custom(
                 "retained row identities or encounter order differ",
             ));
         }
-        if observed.digest != self.digest {
+        if observed.digest != expected.digest {
             return Err(A::Error::custom(
                 "retained row wire digests differ with matching identities and counts",
             ));
         }
-        Ok(Value::from(self.count))
+        Ok(Value::from(expected.count))
     }
 }
 
