@@ -60,15 +60,15 @@ draws their decals as it did before #937 and keeps no copy of the rule.
 **No motif, no quad.** A stencil decal with neither a stencil map nor a diffuse map has nothing to
 draw. `Material::is_colourless_decal` is true for it, so the GLB leaves it out.
 
-**`StencilTintOverride`.** Above 0 it is read as: the decal takes the livery's colour. The tint
-palette the package reads has no decal colours, so a decal drawn by its stencil map takes the primary
-entry, as the add-on already did for `$TintPaletteDecal`: `Material::palette` is `primary`, and the
-existing palette rule (entry tint wins over `StencilDiffuseColor`) applies in the GLB and the
-add-on alike. A decal without a motif is not drawn, so its override has nothing to tint and its
-`palette` stays absent; the same holds for a decal drawn by its diffuse map.
+**Palette selection.** A file-backed stencil motif uses the palette's decal colours when available
+and its positive override is closer than 0.5 to 2. Other positive overrides use
+the primary entry as an approximation. The diffuse-map route uses its own material
+colour and opacity. [ADR-0310](./0310-a-stencil-decal-with-a-tint-override-of-2-paints-its-three-masks-with-the-decal-colours-of-the-livery.md) defines palette lookup and RGB mask
+coverage when decal colours are available.
 
 ## Consequences
 
-`StencilDiffuseColor2` and `StencilDiffuseColor3` stay custom properties: whether the green and blue
-channels of the map select them is not settled by the files. The palette record's own decal colours
-are not read; reading them would replace the primary-entry approximation. Both are follow-ups.
+The exporter retains the second and third authored stencil colours as custom
+properties. Their channel interpretation at override 0, the effective palette
+choice at override 1 and mask ordering with green coverage remain tracked in
+[ADR-0310](./0310-a-stencil-decal-with-a-tint-override-of-2-paints-its-three-masks-with-the-decal-colours-of-the-livery.md).
