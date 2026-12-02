@@ -378,6 +378,17 @@ stamps before and after each comparison.
 The current SDK emits marker-only rows. The comparison validates the Full Catalog
 field origins before comparing the selected values, states and markers.
 
+On Windows AMD64 with the marker-only SDK, two fresh processes each completed
+one installed scope with an empty source-use and physical-source inventory.
+
+| Build | Definition | Rows | Process time (s) | Peak private memory (bytes) |
+| --- | --- | ---: | ---: | ---: |
+| LIVE `13220821` | `ecosystems` | 131 | 5.948 | 947,838,976 |
+| PTU `13329268` | `climateAssets` | 35 | 9.028 | 968,486,912 |
+
+These process measurements included Archive opening and sampled private memory
+every 50 ms. The Windows file cache was retained.
+
 ## Weather configurations
 
 Use `catalog_queries::weather::with_electrical_behaviors` for the canonical
