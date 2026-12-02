@@ -103,8 +103,7 @@ fn cold_markers_visit(family: Family, expected: MissionDisposition) -> TestResul
     equipment_input::with_archive(|archive| {
         let mode = ProbeMode::MarkersOnly;
         let session =
-            CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?
-                .with_provenance_mode(mode.sdk());
+            CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
         let mut rows = Rows::new(mode, Workload::Verification)?;
         let mut order = DefinitionOrder::default();
         let availability = visit_expected_definitions(&session, family, expected, |snapshot| {
