@@ -39,6 +39,10 @@ carrier or typed original branch. `localization.value.name`, `shortName` and `de
 The canonical and reduced v3 exports put `shortName` next to `name` on each attachment.
 In the reduced catalogue, join by physical Record index and inspect the ordered
 `kind: "attachment"` components in `definitions.items.rows[].components.value`.
+For the projected item name, use the first physical attachment. Read the short name
+from that same component even when a later attachment has its own short name.
+Match localized text within the selected language. A key or display string shared
+by several item Records leaves the item identity ambiguous.
 The SDK exposes the same cell through `ItemLocalization::short_name()`.
 Resolve a present short name through `texts.publicNames` using the same join as the full name.
 A missing field, empty Locale or recognized no-text key such as `@LOC_EMPTY` has state `absent` for the short name. Each populated field keeps its own key
