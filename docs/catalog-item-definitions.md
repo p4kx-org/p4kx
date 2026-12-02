@@ -130,6 +130,17 @@ turret records, the 7,060 verified mounts comprised 2,332 editable, 4,401
 fixed, 325 present without an editability word and two without a flag source.
 Seven carried the additional swap-only condition.
 
+The reduced CLI at `7188e6605` matched an independent reconstruction of all
+67,504 physical Item and vehicle pairs. Each of the 23,685 Item cells also
+matched the encryption marker reconstructed from its contributing source
+cells. The compressed frame was 5,903,873 bytes and decoded to 545,323,609
+bytes. The scan took 372.359 seconds and peaked at 3,365,146,624 bytes of
+private process memory. For the canonical Full and MarkersOnly profiles, a
+separate direct CLI check on the same Build matched 336 mount positions over
+nine Origin 600i variants and recovered the original XML flag on all nine
+top remote turrets.
+[Issue #1188 verification](https://github.com/p4kx-org/p4kx/issues/1188#issuecomment-7354110188)
+
 ## Installed Item text check
 
 Set `P4KX_DATA_P4K` to the installed LIVE Archive and use the configured Archive
