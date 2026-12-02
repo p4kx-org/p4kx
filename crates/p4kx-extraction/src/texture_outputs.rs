@@ -11,7 +11,7 @@ use p4kx_texture::MergeSpan;
 use crate::buffers::Buffers;
 use crate::output_file::StagedOutput;
 use crate::texture_convert::{Source, Step};
-use crate::texture_siblings::Capturing;
+use crate::texture_siblings::{CapturedPart, Capturing};
 use crate::textures::{FileMergeInputs, FilePartReads};
 use crate::tracker::Tracker;
 use crate::write::{Destination, EntryWriter, Outcome, write_error};
@@ -26,7 +26,7 @@ const WRITE_BUFFER_LEN: usize = 256 * 1024;
 
 impl EntryWriter<'_> {
     /// Writes the merged DDS of `source` to `destination` under the Conflict policy; while the
-    /// parts stream through, keeps the data of part `capture` in `buffers.data` and reports the
+    /// parts stream through, retains part `capture` with its input observation and reports the
     /// bytes written as progress within `counted`.
     pub(crate) fn write_merged(
         &self,
@@ -35,10 +35,10 @@ impl EntryWriter<'_> {
         counted: &mut Counted,
         buffers: &mut Buffers,
         output: &mut MergedOutput,
-    ) -> Result<(), ExtractionError> {
+    ) -> Result<Option<CapturedPart>, ExtractionError> {
         if destination.existing.is_some() && self.policy == ConflictPolicy::Skip {
             output.step = Some(Step::Kept);
-            return Ok(());
+            return Ok(None);
         }
         let (temporary, file, ownership) = self.temporary(&destination.folder)?;
         let staged = StagedOutput::new(
@@ -48,10 +48,12 @@ impl EntryWriter<'_> {
             self.protection,
             self.cancel,
         );
+        let mut captured = None;
         let decided = self
             .merge_to(file, source, (capture, counted), buffers)
             .map_err(|error| write_error_at(error, destination))
             .and_then(|bytes| {
+                captured = bytes.captured;
                 self.decide(
                     destination,
                     || (bytes.len, Checksum::Crc32c(bytes.crc)),
@@ -63,7 +65,7 @@ impl EntryWriter<'_> {
             Ok((None, evidence)) => {
                 let published = self.publish_merge(source, &staged, evidence, output);
                 if output.step == Some(Step::Written) {
-                    return published;
+                    return published.map(|()| captured);
                 }
                 if published.is_err() && destination.existing.is_some() {
                     output.step = Some(Step::Kept);
@@ -78,6 +80,7 @@ impl EntryWriter<'_> {
         };
         let resolved = self.resolve_uncommitted_merge(pending, output);
         crate::output_cleanup::extraction(resolved, &ownership, &temporary, self.cancel)
+            .map(|()| captured)
     }
 
     /// Streams the merged DDS of `source` into `file` and returns its length and CRC-32C.
@@ -102,8 +105,9 @@ impl EntryWriter<'_> {
             .then(|| RefCell::new(FilePartReads::default()));
         let siblings = Capturing {
             parts: source.texture.parts(),
-            capture,
-            data: RefCell::new(std::mem::take(&mut buffers.data)),
+            capture: capture.map(|index| {
+                RefCell::new(CapturedPart::new(index, std::mem::take(&mut buffers.data)))
+            }),
             file_reads: file_reads.as_ref(),
         };
         let merged = self
@@ -127,7 +131,7 @@ impl EntryWriter<'_> {
                 let digest = digest.finish().map_err(MergeError::Close)?;
                 Ok((digest, spans, header.file_origin()))
             });
-        buffers.data = siblings.data.into_inner();
+        let captured = siblings.capture.map(RefCell::into_inner);
         let (digest, spans, header) = merged?;
         let files = file_reads.map(|parts| FileMergeInputs {
             header,
@@ -138,11 +142,13 @@ impl EntryWriter<'_> {
             spans,
             files,
         };
-        let (len, crc) = (sink.len, sink.crc);
-        sink.writer
-            .into_inner()
-            .map_err(|error| MergeError::Close(error.into_error()))?;
-        Ok(MergedBytes { len, crc, evidence })
+        let (len, crc) = sink.finish().map_err(MergeError::Close)?;
+        Ok(MergedBytes {
+            len,
+            crc,
+            evidence,
+            captured,
+        })
     }
 }
 
@@ -150,6 +156,7 @@ struct MergedBytes {
     len: u64,
     crc: u32,
     evidence: MergedEvidence,
+    captured: Option<CapturedPart>,
 }
 
 struct MergedEvidence {
@@ -194,6 +201,15 @@ struct MergeSink<'t, 'c> {
     counted: &'c mut Counted,
     len: u64,
     crc: u32,
+}
+
+impl MergeSink<'_, '_> {
+    fn finish(self) -> io::Result<(u64, u32)> {
+        self.writer
+            .into_inner()
+            .map_err(io::IntoInnerError::into_error)?;
+        Ok((self.len, self.crc))
+    }
 }
 
 impl Write for MergeSink<'_, '_> {

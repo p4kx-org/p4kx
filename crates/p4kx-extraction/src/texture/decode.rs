@@ -7,10 +7,12 @@ use p4kx_texture::{
 };
 
 use super::disk_mip;
+use super::source_mip;
 use super::texture::Texture;
 use crate::ConversionError;
 use crate::texture_parts::Parts;
 use crate::texture_preview_png::input::{DiskSelection, PreviewInputs, TexturePreviewInput};
+use crate::texture_siblings::CapturedPart;
 
 type ObservedMip<'a> = (RgbaImage, PreviewInputs<'a, MipByteSpans>, Option<Vec<u8>>);
 
@@ -170,6 +172,14 @@ impl<'a> Texture<'a> {
         &self,
         level: u32,
     ) -> Result<(LocatedMip, TexturePreviewInput<'a, MipPayloadLocation>), ConversionError> {
+        self.read_color_mip_with_capture(level, None)
+    }
+
+    pub(crate) fn read_color_mip_with_capture(
+        &self,
+        level: u32,
+        captured: Option<&CapturedPart>,
+    ) -> Result<(LocatedMip, TexturePreviewInput<'a, MipPayloadLocation>), ConversionError> {
         let (read, input) = if let Parts::Files(parts) = self.parts() {
             let disk = disk_mip::read(parts, self.header_size(), level, self.name())?;
             let input = TexturePreviewInput::from_disk(
@@ -184,9 +194,7 @@ impl<'a> Texture<'a> {
             );
             (disk.mip, input)
         } else {
-            let read = self.read_mip_with_source(level)?;
-            let input = TexturePreviewInput::of_read(self.parts(), read.raw_header, read.payload);
-            (read, input)
+            source_mip::read(self, level, captured)?
         };
         Ok((read, input))
     }

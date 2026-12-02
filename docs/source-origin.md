@@ -826,9 +826,11 @@ texture's shared inventory. A `ddsMipPayload` use records the original
 decoded Entry's mip level, byte offset, span length, stride and span count.
 PNG uses the observed alpha tail when merged. OpenEXR uses the colour mip.
 Unused sibling parts are outside the image's contributor set. For a folder
-without proof of original P4K lineage, the marker is unknown. The bulk loose
-image reader reports incomplete coverage when it lacks an observation of its
-opened contributors. Every newly
+without proof of original P4K lineage, the marker is unknown. Stable loose image
+reads bind both the header that selected the layout and the actual decoder header
+and selected part. Replayed parts retain the observation of the read that filled
+their buffer; PNG also binds the alpha reads. Missing or unstable observations
+keep coverage incomplete. Every newly
 published image gets its own sibling file with suffix `.p4kx-origin.jsonl` and
 one `opaquePayload` field. Its inventory includes the image's referenced source
 uses and their physical ancestors. The report gives the companion's path

@@ -135,7 +135,7 @@ fn convert_writes_what_extract_with_convert_writes() -> TestResult {
     let opaque = json!({"type": "opaquePayload"});
     for (artifact, complete) in [
         ("Data/readme.bin", true),
-        ("Data/Textures/rock_diff.png", false),
+        ("Data/Textures/rock_diff.png", true),
     ] {
         check_receipt_pair(&mut archive, &mut loose, artifact, &opaque, complete)?;
     }

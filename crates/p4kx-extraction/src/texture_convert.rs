@@ -198,8 +198,8 @@ impl EntryWriter<'_> {
             })
             .map(|level| source.part_count - level);
         buffers.data.clear();
-        if self.textures.merge {
-            self.write_merged(
+        let captured = if self.textures.merge {
+            let captured = self.write_merged(
                 (&source, &destination),
                 capture,
                 &mut done.counted,
@@ -209,11 +209,24 @@ impl EntryWriter<'_> {
             if done.merged.step == Some(Step::Cancelled) {
                 return Ok(());
             }
-        }
+            captured
+        } else {
+            None
+        };
         let Some(level) = level else {
             return self.write_merged_tail(job, &source, buffers, done);
         };
-        let result = self.write_images(&source, &destination, level, buffers, &mut done.artifacts);
+        let result = self.write_images(
+            &source,
+            &destination,
+            level,
+            captured.as_ref(),
+            buffers,
+            &mut done.artifacts,
+        );
+        if let Some(captured) = captured {
+            buffers.data = captured.into_data();
+        }
         done.png = result
             .as_ref()
             .ok()
@@ -246,6 +259,7 @@ impl EntryWriter<'_> {
             buffers,
             &mut done.merged_tail,
         )
+        .map(drop)
     }
 
     fn open_source<'j>(&'j self, job: &'j TextureJob<'_>) -> Result<Source<'j>, ExtractionError> {

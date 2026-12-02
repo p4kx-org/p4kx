@@ -51,7 +51,7 @@ fn a_converted_folder_equals_what_extraction_with_conversion_writes() -> TestRes
     for (path, loose_complete) in [
         ("Data/Ships/text.xml", true),
         ("Data/readme.bin", true),
-        ("Data/Textures/rock_diff.png", false),
+        ("Data/Textures/rock_diff.png", true),
     ] {
         let receipt = format!("{path}.p4kx-origin.jsonl");
         let archive_raw = archived.remove(&receipt).ok_or("Archive raw receipt")?;

@@ -95,14 +95,14 @@ impl<'a> Texture<'a> {
             Parts::Source { header, .. } => {
                 let name = header.path().to_owned();
                 let size = header.uncompressed_size();
-                let reader = header
+                let mut reader = header
                     .open(false)
                     .map_err(|error| conversion_error(error, &name))?;
                 (
                     name.clone(),
                     size,
-                    texture_header::read(reader, &name)?,
-                    None,
+                    texture_header::read(&mut reader, &name)?,
+                    reader.file_origin(),
                 )
             }
             Parts::Files(parts) => {

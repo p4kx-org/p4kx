@@ -5,15 +5,15 @@ use std::ffi::OsString;
 
 use p4kx_archive::Checksum;
 use p4kx_texture::{
-    DdsAlphaTransform, DdsPngEncoding, LocatedMip, MipPayloadLocation, TextureError,
-    read_mip_with_location, write_exr, write_png_with_transfer,
+    DdsAlphaTransform, DdsPngEncoding, MipPayloadLocation, TextureError, write_exr,
+    write_png_with_transfer,
 };
 
 use crate::buffers::Buffers;
 use crate::texture_artifacts::TextureImageTransfer;
 use crate::texture_convert::{Source, Step};
-use crate::texture_preview_png::input::{PreviewInputs, TexturePreviewInput};
-use crate::texture_siblings::Replay;
+use crate::texture_preview_png::input::PreviewInputs;
+use crate::texture_siblings::CapturedPart;
 use crate::write::{Destination, EntryWriter, Outcome, write_error};
 use crate::{
     ConflictPolicy, CubemapLayout, ExtractionError, FieldOrigin, SourceInventory, SourceUses,
@@ -82,6 +82,7 @@ impl EntryWriter<'_> {
         source: &Source<'_>,
         header: &Destination,
         level: u32,
+        captured: Option<&CapturedPart>,
         buffers: &mut Buffers,
         artifacts: &mut Option<TextureArtifacts>,
     ) -> Result<Step, ExtractionError> {
@@ -104,7 +105,7 @@ impl EntryWriter<'_> {
         }
         let uses = SourceUses::with_compact_use_refs();
         let mut written = Vec::new();
-        let (images, inputs) = Self::decode_level(source, level, &buffers.data)?;
+        let (images, inputs) = Self::decode_level(source, level, captured)?;
         let transfer = TextureImageTransfer::capture(
             &inputs,
             inputs.source_transfer(),
@@ -229,7 +230,7 @@ impl EntryWriter<'_> {
     fn decode_level<'a>(
         source: &Source<'a>,
         level: u32,
-        captured: &[u8],
+        captured: Option<&CapturedPart>,
     ) -> Result<(Images, PreviewInputs<'a, MipPayloadLocation>), ExtractionError> {
         let texture = &source.texture;
         let hdr = texture.header().format().is_high_range();
@@ -240,8 +241,9 @@ impl EntryWriter<'_> {
                 .checked_alpha_tail(level)
                 .map_err(ExtractionError::Texture)?
         };
-        let read = Self::read_level(source, level, captured)?;
-        let color = TexturePreviewInput::of_read(texture.parts(), read.raw_header, read.payload);
+        let (read, color) = texture
+            .read_color_mip_with_capture(level, captured)
+            .map_err(ExtractionError::Texture)?;
         if hdr {
             let images = read
                 .mip
@@ -263,25 +265,6 @@ impl EntryWriter<'_> {
             Images::Png(images, encoding, transform),
             PreviewInputs { color, alpha },
         ))
-    }
-
-    fn read_level(
-        source: &Source<'_>,
-        level: u32,
-        captured: &[u8],
-    ) -> Result<LocatedMip, ExtractionError> {
-        let texture = &source.texture;
-        let replayed = (level < source.part_count
-            && !captured.is_empty()
-            && texture.header().mip_size(level) == Some(captured.len() as u64))
-        .then(|| (source.part_count - level, captured));
-        let siblings = Replay {
-            parts: texture.parts(),
-            captured: replayed,
-        };
-        let header = texture.open_header().map_err(ExtractionError::Texture)?;
-        read_mip_with_location(header, texture.header_size(), &siblings, level)
-            .map_err(|error| source.texture_error(error))
     }
 }
 
