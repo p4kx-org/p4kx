@@ -3,6 +3,7 @@
 `definitions.loadoutAssortments` contains every selected physical `SLoadoutAssortment`
 Record. Selection uses the concrete Record type across all paths and the ordinary Catalog
 Filter. It does not depend on admitting an Entity as a Ship, Item or NPC.
+The SDK lists `loadoutAssortments` immediately after `radarAudio` in `Kind::ALL` at zero-based index 110.
 
 Each row carries the canonical physical Record header, the sourced assortment-level
 `requirement`, ordered `groupedLoadouts` and `authoredFields` for remaining original members.

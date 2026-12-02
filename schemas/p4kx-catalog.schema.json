@@ -28253,10 +28253,6 @@
           "value": "encounterIndices"
         },
         {
-          "description": "Physical authored loadout assortment Records.",
-          "value": "loadoutAssortments"
-        },
-        {
           "description": "All physical inventory storage Records.",
           "value": "inventoryContainers"
         },
@@ -28315,6 +28311,10 @@
         {
           "description": "Authored `RadarAudioData` XML configurations.",
           "value": "radarAudio"
+        },
+        {
+          "description": "Physical authored loadout assortment Records.",
+          "value": "loadoutAssortments"
         }
       ]
     },

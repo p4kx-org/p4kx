@@ -242,8 +242,6 @@ pub enum Kind {
     AutoSpawnSets,
     /// Physical encounter index Records.
     EncounterIndices,
-    /// Physical authored loadout assortment Records.
-    LoadoutAssortments,
     /// All physical inventory storage Records.
     InventoryContainers,
     /// Physical shared medical tier and consumption configuration Records.
@@ -274,6 +272,8 @@ pub enum Kind {
     ClientProfileSettings,
     /// Authored `RadarAudioData` XML configurations.
     RadarAudio,
+    /// Physical authored loadout assortment Records.
+    LoadoutAssortments,
 }
 
 impl Kind {
@@ -374,7 +374,6 @@ impl Kind {
         Self::AutoSpawns,
         Self::AutoSpawnSets,
         Self::EncounterIndices,
-        Self::LoadoutAssortments,
         Self::InventoryContainers,
         Self::MedicalItemTierConfigs,
         Self::ProceduralPlanetAudio,
@@ -390,6 +389,7 @@ impl Kind {
         Self::ShopCommodityGlobals,
         Self::ClientProfileSettings,
         Self::RadarAudio,
+        Self::LoadoutAssortments,
     ];
 }
 

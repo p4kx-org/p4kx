@@ -329,6 +329,7 @@ const EXPECTED_KINDS: &[&str] = &[
     "shopCommodityGlobals",
     "clientProfileSettings",
     "radarAudio",
+    "loadoutAssortments",
 ];
 
 fn assert_kind_order() {

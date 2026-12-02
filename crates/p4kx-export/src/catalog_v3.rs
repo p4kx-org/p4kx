@@ -8,11 +8,6 @@ pub(crate) use catalog_numeric_modules::{
     resource_float, resource_integer, resource_number, resource_value_read,
 };
 
-#[path = "blueprint_category_list.rs"]
-pub(crate) mod blueprint_category_list;
-#[path = "blueprint_category_list_read.rs"]
-pub(crate) mod blueprint_category_list_read;
-
 #[path = "durability_damage.rs"]
 mod authored_damage;
 #[path = "authored_explosion.rs"]
@@ -31,8 +26,9 @@ pub(crate) mod catalog_harvest_modules;
 #[path = "catalog_industry_modules.rs"]
 pub(crate) mod industry_modules;
 pub(crate) use industry_modules::{
-    crafting_global, mineable_composition_definition, mineable_element_definition,
-    mineable_entity_definition, mining_process_catalog,
+    blueprint_category_list, blueprint_category_list_read, crafting_global,
+    mineable_composition_definition, mineable_element_definition, mineable_entity_definition,
+    mining_process_catalog,
 };
 
 #[path = "faction_definition.rs"]
