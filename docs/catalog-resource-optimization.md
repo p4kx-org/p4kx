@@ -351,18 +351,19 @@ Peak private commit was 1,090,916,352 B and peak working set was
 | Interval | Calls | Inclusive seconds |
 | --- | ---: | ---: |
 | Resolver | 10,955 | 49.593 |
-| Canonical observation inside the Resolver | 19,941 | 7.227 |
-| Field inspection inside canonical observation | 19,941 | 7.194 |
+| Canonical observation on the Resolver caller thread | 19,941 | 7.227 |
+| Field inspection inside the measured canonical observation | 19,941 | 7.194 |
 | Entity specification inside the Resolver | 89,482 | 9.406 |
 | Port preparation after the Resolver | 10,955 | 17.313 |
 
-Canonical observation accounted for 7.227 s of the Resolver and the
-surrounding observation work accounted for 0.033 s of that interval.
-The remaining 42.366 s of Resolver work includes the measured Entity
-specification interval. The remaining Resolver work is the next interval
-to subdivide. The profiler measures elapsed time and nested intervals.
-This run establishes phase attribution. The ordinary paired run above
-provides the timing comparison and ordered-output parity.
+The canonical counters used a thread-local gate on the Resolver caller.
+They exclude callbacks on the Rayon prefetch worker, which can run even
+with one worker configured. On the caller thread, 7.194 s of the measured
+7.227 s was field inspection. The Entity specification counter includes
+prefetch work. Resolver and port preparation are outer elapsed intervals.
+Measure the worker callbacks and separate prefetch, specification and
+expansion before attributing the rest of the Resolver. The ordinary
+paired run above provides the timing comparison and ordered-output parity.
 
 The instrumented verifier SHA-256 was
 `87f65dcac2ac68e0669fe78fcff332daeb2edb8bc0108892505e3243a0d0c484`.
