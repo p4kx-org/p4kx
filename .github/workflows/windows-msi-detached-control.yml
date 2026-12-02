@@ -194,13 +194,17 @@ jobs:
             ${{ env.P4KX_MSI_DELAY_CONTROL }}/split-delay-control-result.json
           if-no-files-found: error
 
-      - name: Stage production relay with a frozen ARM64 test journal
-        id: hosted-relay-fixture
+      - name: Stage production relay dependencies for harmless Finish
+        id: hosted-relay-deps
         if: >-
           github.event_name == 'workflow_dispatch' &&
-          github.event.inputs['windows-observation-control-only'] == 'true' &&
-          matrix.target == 'aarch64-pc-windows-msvc'
+          github.event.inputs['windows-observation-control-only'] == 'true'
         timeout-minutes: 2
+        run: .github/scripts/stage-msi-finish-relay.ps1 -TaskDirectory ($env:P4KX_CONTROL_TASK+'-activity')
+      - name: Prepare the bound harmless Finish fixture and frozen journal
+        id: hosted-relay-fixture
+        if: steps.hosted-relay-deps.outcome == 'success'
+        timeout-minutes: 1
         run: .github/scripts/invoke-msi-hosted-activity-control.ps1 -Stage Prepare -Directory ($env:P4KX_CONTROL_TASK+'-activity')
       - name: Start the production MSI diagnostic relay on the harmless task
         if: steps.hosted-relay-fixture.outcome == 'success'
@@ -209,24 +213,32 @@ jobs:
         env:
           P4KX_PACKAGE_TASK: ${{ env.P4KX_CONTROL_TASK }}-activity
           P4KX_MSI_DIAGNOSTIC_DEADLINE_UTC: ${{ env.P4KX_RELAY_CONTROL_DEADLINE_UTC }}
-      - name: Hold a later ARM64 step through an unchanged relay heartbeat
+      - name: Wait for an intentionally absent harmless Finish result
+        id: hosted-relay-wait
         if: steps.hosted-relay-fixture.outcome == 'success'
         timeout-minutes: 2
-        run: .github/scripts/invoke-msi-hosted-activity-control.ps1 -Stage Hold -Directory ($env:P4KX_CONTROL_TASK+'-activity')
+        shell: pwsh -NoLogo -NoProfile -NonInteractive -File "{0}"
+        env:
+          P4KX_MSI_DIAGNOSTIC_DEADLINE_UTC: ${{ env.P4KX_RELAY_CONTROL_DEADLINE_UTC }}
+        run: .github/scripts/invoke-msi-hosted-activity-control.ps1 -Stage Wait -Directory ($env:P4KX_CONTROL_TASK+'-activity')
       - name: Capture the last bounded local relay status
         if: ${{ always() && !cancelled() && steps.hosted-relay-fixture.outcome == 'success' }}
         timeout-minutes: 1
         run: .github/scripts/invoke-msi-hosted-activity-control.ps1 -Stage Capture -Directory ($env:P4KX_CONTROL_TASK+'-activity')
-      - name: Retain the sanitized ARM64 relay status before the download
+      - name: Retain the local relay status and original harmless Wait evidence
         if: ${{ always() && !cancelled() && steps.hosted-relay-fixture.outcome == 'success' }}
         timeout-minutes: 1
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-msi-hosted-relay-status-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.target }}
-          path: ${{ env.P4KX_CONTROL_TASK }}-activity/control-evidence/local-status.json
+          path: |
+            ${{ env.P4KX_CONTROL_TASK }}-activity/control-evidence/local-status.json
+            ${{ env.P4KX_CONTROL_TASK }}-activity/control-evidence/wait.json
+            ${{ env.P4KX_CONTROL_TASK }}-activity/installer-check/observer/finish-supervision/finishWaitFirstProbe-*.json
+            ${{ env.P4KX_CONTROL_TASK }}-activity/installer-check/observer/finish-supervision/wait-result.json
           if-no-files-found: error
       - name: Retrieve the production relay activity from Actions
-        if: steps.hosted-relay-fixture.outcome == 'success'
+        if: steps.hosted-relay-wait.outcome == 'success'
         timeout-minutes: 1
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -234,12 +246,21 @@ jobs:
           path: ${{ env.P4KX_CONTROL_TASK }}-activity/downloaded-activity
           merge-multiple: true
           digest-mismatch: error
-      - name: Verify the remote heartbeat against the frozen journal and local bytes
-        if: steps.hosted-relay-fixture.outcome == 'success'
+      - name: Retrieve both production relay first-probe markers from Actions
+        if: steps.hosted-relay-wait.outcome == 'success'
+        timeout-minutes: 1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: windows-msi-finish-relay-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.target }}-worker-finishWaitFirstProbe-*.json
+          path: ${{ env.P4KX_CONTROL_TASK }}-activity/downloaded-finish
+          merge-multiple: true
+          digest-mismatch: error
+      - name: Verify the bound refusal, remote first probe and unchanged heartbeat
+        if: steps.hosted-relay-wait.outcome == 'success'
         timeout-minutes: 1
         run: .github/scripts/invoke-msi-hosted-activity-control.ps1 -Stage Verify -Directory ($env:P4KX_CONTROL_TASK+'-activity')
-      - name: Retain the verified ARM64 relay control result
-        if: steps.hosted-relay-fixture.outcome == 'success'
+      - name: Retain the verified native hosted Finish control result
+        if: steps.hosted-relay-wait.outcome == 'success'
         timeout-minutes: 1
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

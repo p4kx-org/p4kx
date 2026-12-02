@@ -226,6 +226,21 @@ digest, the original receipt chain and the closed journal. The original terminal
 before package evidence and payload publication. The detached observer
 controls exercise startup and timeout paths with harmless native workers.
 
+The `windows-observation-control-only` dispatch exercises the bound hosted Finish
+wait and the production relay together on both Windows CPUs. The fixture has a
+frozen, source-bound journal and deliberately provides no terminal result. The
+control verifies both first-probe boundaries, an unchanged relay heartbeat
+emitted during the wait, and a negative receipt at the original collection
+deadline. The downloaded artifacts are checked against the original marker
+fields and exact staged bytes. This control uses no installer.
+
+The local AMD64 loopback exercised the real watchdog and relay with file copies
+as the upload transport. Both probe boundaries and the heartbeat were retained,
+the watchdog refused the missing result at the bound deadline, and the verifier
+rejected a substituted downloaded marker. The private control result SHA-256
+was `8bf98f36f3474d9a0d91520eba35af1f12477e47e4e8ece0e59a1ddce97adb5a`.
+The hosted dispatch and native installer lifecycle have separate acceptance.
+
 The installer launch step starts the Finish supervisor after writing the original
 request and process handle. The launcher records the exact supervisor receipt
 digest. On both native Windows targets, a best-effort upload preserves the original
