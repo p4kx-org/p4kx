@@ -155,6 +155,8 @@ mod inventory;
 pub(super) mod item_port_visit;
 #[path = "equipment_item_source_query.rs"]
 mod item_sources;
+#[path = "equipment_catalog_item_visit.rs"]
+mod item_visit;
 #[path = "equipment_catalog_item_query.rs"]
 mod items;
 #[path = "equipment_owner_groups.rs"]
@@ -263,6 +265,7 @@ pub use inventory::{
 #[cfg(test)]
 pub(crate) use item_sources::observe_item_source_query;
 pub use item_sources::{with_item_sources, with_item_sources_from};
+pub use item_visit::{ItemVisitSummary, visit_items, visit_items_from};
 pub use items::{with_items, with_items_from};
 pub use owner_visit::EquipmentVisitSummary;
 pub use projectile_ammo::{

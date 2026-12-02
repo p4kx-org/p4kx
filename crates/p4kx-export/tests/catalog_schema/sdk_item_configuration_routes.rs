@@ -67,7 +67,9 @@ fn read_item_rows_and_definitions(archive: &Archive) -> TestResult<[Route; 4]> {
 
 fn item_root(parsed: &ParsedCatalogQueries<'_>) -> TestResult<[Route; 2]> {
     let selection = CatalogRecordSelection::RecordIndex(fixtures::TOOL_RECORD_INDEX);
+    let visited = visited_fixture_item(parsed, selection)?;
     parsed.with_items(selection, None, |snapshot| {
+        assert_eq!(serde_json::to_value(snapshot.rows())?, visited, "the visitor delivers the complete canonical Item witness");
         let [item] = snapshot.rows() else {
             return Err("the Item witness returns one physical row".into());
         };
@@ -101,7 +103,7 @@ fn item_root(parsed: &ParsedCatalogQueries<'_>) -> TestResult<[Route; 2]> {
             Route::queried_rows(
                 ITEMS,
                 snapshot.rows(),
-                "typed physical Item query exercised; installed producer parity, cold memory and streaming acceptance open",
+                "historical LIVE and PTU marker fields and cold peaks verified; scoped mount state and empty fleet covered by fixtures; all-Item Full provenance parity and peak open",
             )?,
             Route::queried_value(
                 PROVENANCE,
@@ -110,6 +112,24 @@ fn item_root(parsed: &ParsedCatalogQueries<'_>) -> TestResult<[Route; 2]> {
             )?,
         ])
     })?
+}
+
+fn visited_fixture_item(
+    parsed: &ParsedCatalogQueries<'_>,
+    selection: CatalogRecordSelection,
+) -> TestResult<Value> {
+    let mut visited = Vec::new();
+    let summary = parsed.visit_items(selection, None, |index, row| -> TestResult<()> {
+        assert_eq!(
+            index,
+            fixtures::TOOL_RECORD_INDEX,
+            "the visitor preserves the selected physical owner"
+        );
+        visited.push(serde_json::to_value(row)?);
+        Ok(())
+    })?;
+    assert_eq!(summary.row_count, 1, "the selected Item is counted once");
+    Ok(Value::Array(visited))
 }
 
 pub(super) fn read() -> TestResult<[Route; 3]> {

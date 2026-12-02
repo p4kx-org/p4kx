@@ -165,7 +165,22 @@ pub(crate) struct ReducedItems<'source> {
     pub(crate) coverage: CatalogRecordCoverage,
 }
 
-struct Items;
+/// Supplies an empty mount index only when the original archive has no eligible vehicles.
+pub(super) fn verified_empty_mounts(
+    input: &OriginalCatalogInput<'_, '_>,
+    has_items: bool,
+    cancel: Option<&CancelToken>,
+) -> Result<Option<crate::default_mount_editability::DefaultMountIndex>, CatalogError> {
+    Ok(
+        (has_items && item::no_vehicle_sources(input.forge(), cancel)?).then(|| {
+            crate::default_mount_editability::DefaultMountIndex::for_provenance(
+                input.origins().uses.provenance_mode(),
+            )
+        }),
+    )
+}
+
+pub(super) struct Items;
 
 impl Projector for Items {
     type Row<'source> = Item<'source>;
@@ -198,11 +213,8 @@ impl Projector for Items {
         cancel: Option<&CancelToken>,
     ) -> Result<(), CatalogError> {
         item_variant_survey::project(input, rows, cancel)?;
-        if !rows.is_empty() && item::no_vehicle_sources(input.forge(), cancel)? {
-            let empty = crate::default_mount_editability::DefaultMountIndex::for_provenance(
-                input.origins().uses.provenance_mode(),
-            );
-            item::attach_default_mounts(rows, empty, &input.origins().uses, cancel)?;
+        if let Some(mut mounts) = verified_empty_mounts(input, !rows.is_empty(), cancel)? {
+            item::attach_default_mounts(rows, &mut mounts, &input.origins().uses, cancel)?;
         }
         for row in rows.iter() {
             checkpoint(cancel)?;

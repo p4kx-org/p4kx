@@ -4,8 +4,10 @@
 use std::env;
 use std::slice;
 
-use p4kx_export::catalog_queries::CatalogRecordSelection;
-use p4kx_export::catalog_queries::equipment::{Item, ItemSnapshot, with_items_from};
+use p4kx_export::catalog_queries::equipment::{Item, ItemSnapshot};
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ProvenanceMode,
+};
 use p4kx_extraction::{
     Archive, Checksum, DataForge, DataForgeEntry, FieldOrigin, Guid, SourceInventory,
     SourceLocation, SourceUseRole, SourceValueState,
@@ -147,14 +149,20 @@ fn query(
     selection: &Selection,
 ) -> TestResult<SelectedItem> {
     let guids = selection.authenticate(input)?;
-    let selected = with_items_from(
+    let session = CatalogQuerySession::from_entry(
         archive,
         input,
-        CatalogRecordSelection::RecordIndex(selection.owner),
+        CatalogLanguageSelection::Selected(&[]),
         None,
-        |snapshot| take_snapshot(archive, selection, &guids, &snapshot),
-    )
-    .map_err(|_| "the canonical Item query did not complete")??;
+    )?
+    .with_provenance_mode(ProvenanceMode::Full);
+    let selected = session
+        .with_items(
+            CatalogRecordSelection::RecordIndex(selection.owner),
+            None,
+            |snapshot| take_snapshot(archive, selection, &guids, &snapshot),
+        )
+        .map_err(|_| "the canonical Item query did not complete")??;
     Ok(selected)
 }
 

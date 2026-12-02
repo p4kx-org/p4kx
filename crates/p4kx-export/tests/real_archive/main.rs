@@ -6,6 +6,7 @@
 
 mod authored_component_witness;
 mod authored_definition_witness;
+mod canonical_item_visit;
 mod catalog_capture;
 mod catalog_v3_blueprint_category_tests;
 mod catalog_v3_consumer;

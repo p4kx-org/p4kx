@@ -213,6 +213,20 @@ ordered resolver tree, including repeated names, repeated attached Records and n
 ports. Query results expose independent owner and dependency coverage before callers publish
 their owned cache updates.
 
+## Canonical Item iteration
+
+The archive, decoded-entry, session and parsed-view visitors accept the same Item Record
+selection as the snapshot query. They visit rows in Catalog order, retaining distinct physical
+indices for equal GUIDs. The variant reader compares candidate Records once for the selection.
+It can use a base outside the requested output. The English classification source is opened
+when at least one selected Item body is readable.
+
+A visit keeps the original evidence authority across the entire selection. Its terminal result
+contains the inventory, shared variant use sets, field and owner coverage, and locale parsing
+diagnostics. Consumers can stage rows during the visit and publish after checking this result.
+Marker mode retains compact value origins. In Full mode the complete source inventory remains
+live until the visit finishes.
+
 ## Linked weapon recoil definitions
 
 Each weapon action exposes its authored regular and grappling recoil references and interval.

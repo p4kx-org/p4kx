@@ -111,6 +111,50 @@ fn relevant_header_failures_keep_their_original_attempts_and_no_variant_winner()
     Ok(())
 }
 
+#[test]
+fn canonical_item_visit_preserves_header_failure_and_incomplete_variant() -> TestResult {
+    let bytes = fixture_bytes(Fault::FileName, Scope::PossibleItem)?;
+    let (_folder, archive) = common::open_bytes(bytes, DcbOrigin::Encrypted)?;
+    let session = full_proof::open(&archive, full_proof::NO_LANGUAGES, None)?;
+    let selection = CatalogRecordSelection::RecordIndex(fixture::SELECTED_RECORD_INDEX);
+    let mut failed = Vec::new();
+    let summary = session.visit_items(selection, None, |index, item| -> TestResult {
+        assert_eq!(
+            index,
+            fixture::SELECTED_RECORD_INDEX,
+            "the incomplete owner remains in the output"
+        );
+        assert_eq!(
+            item.variant_of().state(),
+            SourceValueState::Unreadable,
+            "a competing unreadable header prevents a variant winner"
+        );
+        failed.extend_from_slice(item.variant_failed_source_uses());
+        Ok(())
+    })?;
+    assert_eq!(
+        summary.coverage.incomplete_fields,
+        [fixture::SELECTED_RECORD_INDEX],
+        "the selected physical owner carries the incomplete variant"
+    );
+    let selected = summary.provenance.inventory().select_uses(&failed)?;
+    let uses: Vec<_> = selected.iter_uses().collect();
+    let [attempt] = uses.as_slice() else {
+        return Err("one original failed header read".into());
+    };
+    assert_eq!(
+        attempt.role(),
+        SourceUseRole::Attempted,
+        "an unreadable filename remains an attempted source"
+    );
+    assert!(
+        matches!(attempt.location(), SourceLocation::Subresource { namespace, indices, field }
+        if namespace == "dataforgeRecordHeader" && indices.as_slice() == [u64::from(CANDIDATE_INDEX)] && field == "fileName"),
+        "the terminal inventory retains the failed physical header coordinate"
+    );
+    Ok(())
+}
+
 fn check_relevant_failure(snapshot: &ItemSnapshot<'_>, fault: Fault) -> TestResult {
     let row = selected(snapshot)?;
     let variant = row.variant_of();

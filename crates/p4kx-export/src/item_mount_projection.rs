@@ -30,7 +30,7 @@ pub(crate) fn no_vehicle_sources(
 /// Applies mounts observed in the selected vehicle scope to their physical Item rows.
 pub(crate) fn attach_default_mounts(
     items: &mut [Item<'_>],
-    mut mounts: crate::default_mount_editability::DefaultMountIndex,
+    mounts: &mut crate::default_mount_editability::DefaultMountIndex,
     uses: &SourceUses,
     cancel: Option<&CancelToken>,
 ) -> Result<(), CatalogError> {

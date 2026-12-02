@@ -1864,8 +1864,17 @@ The definition query reports coverage for the full Item definition. Use `equipme
 or `with_items_from` for the canonical Item row and its original variant decision. The session
 and parsed-view methods provide the same selection and result shape. Read `coverage()` for
 owner-level gaps and use `provenance()` for the query's inventory and shared variant use sets.
-See
-[ADR-0410](adr/0410-equipment-sdk-shares-original-family-readers-and-canonical-variant-choices.md).
+Use `visit_items` or `visit_items_from` to consume each selected canonical row in GUID and
+physical Record index order. Each callback receives the original index and a borrowed Item.
+The visit surveys the relevant variant cohorts once, including candidate bases outside the
+selection. It releases each projected Item after the callback. In Full mode the terminal
+`ItemVisitSummary.provenance` resolves field references and shared variant sets for the entire
+selection. Both Item query forms leave `defaultMountEditability` unreadable when the archive
+contains eligible vehicles or a vehicle header cannot be classified. When original headers
+prove the fleet is empty, the field contains zero counts. Catalog production can populate
+this field from a surveyed vehicle scope. Check terminal coverage before committing staged
+rows. Marker mode is the default.
+See [ADR-0410](adr/0410-equipment-sdk-shares-original-family-readers-and-canonical-variant-choices.md).
 
 An unclassifiable original component slot or unreadable possible occupancy definition keeps the
 queried source scope incomplete. Readable prefix rows remain available; `coverage.incomplete_fields`
