@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use super::read::Lookup;
+use super::test_fixture as fixture;
 use super::{Grants, Requirements};
 use crate::build::original_input::OriginalCatalogInput;
 use crate::build::original_input::test_support::{self, TestResult};
@@ -10,9 +11,6 @@ use crate::guid_text::CatalogGuid;
 use crate::mission_generator::entries as mission_generator_entries;
 use crate::record_fields::identity;
 use p4kx_extraction::{Guid, Record, SourceInventory, SourceLocation, SourcedValue};
-
-#[path = "mission_generator_entries_fixture.rs"]
-mod fixture;
 
 #[derive(Default)]
 struct Survey {

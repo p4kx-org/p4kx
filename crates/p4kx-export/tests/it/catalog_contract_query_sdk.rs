@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ContractSnapshot,
     SourcePayload,
@@ -17,6 +16,8 @@ mod query_source_fixture;
 use crate::commodity_v3_fixture;
 use crate::contracts_fixture;
 use crate::health_origin_assertions as proof;
+use crate::marker_projection::project_full_value;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 #[path = "catalog_contract_query_probe.rs"]
 mod probe;
@@ -46,27 +47,50 @@ fn contract_sdk_all_matches_canonical_rows_and_titles() -> TestResult {
         contracts_fixture::write_archive(folder.path())?,
         Some(p4kx_testkit::test_key()),
     )?;
-    let mut options = commodity_v3_fixture::options();
-    options.publication_mode = CatalogPublicationMode::DiagnosticPartial;
-    let built = build_catalog(&archive, options.with_full_provenance())?;
-    let expected: Value = serde_json::from_slice(built.json())?;
+    let expected = full_catalog(&archive)?;
+    verify_reward_origins(&expected)?;
     let session =
-        CatalogQuerySession::open(&archive, CatalogLanguageSelection::AllAvailable, None)?
-            .with_provenance_mode(full_proof::MODE);
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::AllAvailable, None)?;
     let parsed = session.parsed(None)?;
     parsed.with_contracts(CatalogRecordSelection::All, None, |snapshot| {
+        assert_marker_inventory(&snapshot.source_inventory);
         assert_eq!(
             serde_json::to_value(&snapshot.rows)?,
-            serde_json::to_value(proof::rows(&expected, "/projections/contracts/rows")?)?,
+            markers(proof::at(&expected, "/projections/contracts/rows")?)?,
             "the SDK shares the canonical contract constructor, ordering and intro join"
         );
         assert_eq!(
             serde_json::to_value(&snapshot.mission_titles)?,
-            serde_json::to_value(proof::rows(&expected, "/projections/missionTitles/rows")?)?,
+            markers(proof::at(&expected, "/projections/missionTitles/rows")?)?,
             "the SDK shares the canonical per-language mission title projection"
         );
         verify_typed_rows(&snapshot)
     })??;
+    Ok(())
+}
+
+fn full_catalog(archive: &Archive) -> TestResult<Value> {
+    let mut options = commodity_v3_fixture::options();
+    options.publication_mode = CatalogPublicationMode::DiagnosticPartial;
+    let built = build_catalog(archive, options.with_full_provenance())?;
+    Ok(serde_json::from_slice(built.json())?)
+}
+
+fn markers(full: &Value) -> TestResult<Value> {
+    let mut value = full.clone();
+    project_full_value(&mut value)?;
+    Ok(value)
+}
+
+fn verify_reward_origins(catalog: &Value) -> TestResult {
+    for row in proof::rows(catalog, "/projections/contracts/rows")? {
+        if let Some(rewards) = row.pointer("/fixedRewards/value").and_then(Value::as_array) {
+            for reward in rewards {
+                let uses = proof::uses(catalog, proof::at(reward, "/amount")?)?;
+                assert!(!uses.is_empty(), "the Full payout cites original fields");
+            }
+        }
+    }
     Ok(())
 }
 
@@ -97,12 +121,6 @@ fn verify_typed_rows(snapshot: &ContractSnapshot<'_>) -> TestResult {
                 let _tag = intro.tag_guid.value();
                 let _matching_contracts = intro.intro_contracts.value();
             }
-        }
-        for reward in row.base.fixed_rewards.value().into_iter().flatten() {
-            assert!(
-                !reward.amount.origin().source_uses_refs().is_empty(),
-                "payouts retain original field provenance"
-            );
         }
     }
     for title in &snapshot.mission_titles {

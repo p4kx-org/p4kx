@@ -261,6 +261,13 @@ pub(super) fn database(broken_outside: bool, unrelated_invalid: bool) -> Vec<u8>
     })
 }
 
+pub(crate) fn unreadable_outside_body_database() -> Vec<u8> {
+    database_with(Options {
+        outside_instance: Some(u16::MAX),
+        ..Options::default()
+    })
+}
+
 pub(super) fn database_with(options: Options) -> Vec<u8> {
     let mut outside = source(OUTSIDE, "outside", outside_handler(options));
     if let Some(index) = options.outside_instance {

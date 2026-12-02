@@ -5,15 +5,14 @@ use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ContractKey,
     ContractSnapshot, with_contract,
 };
-use p4kx_export::{CatalogPublicationMode, build_catalog};
 use p4kx_extraction::{Archive, Language};
 use p4kx_testkit::{ArchiveBuilder, TestEntry};
 use serde_json::Value;
 
-use super::TestResult;
+use super::{TestResult, full_catalog, markers};
 use crate::commodity_v3_fixture::{self, DcbOrigin, guid};
 use crate::health_origin_assertions as proof;
-use crate::sdk_full_proof as full_proof;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 use super::query_source_fixture as fixture;
 
@@ -29,6 +28,7 @@ fn sub_key() -> TestResult<ContractKey> {
 }
 
 fn verify_single(snapshot: &ContractSnapshot<'_>, key: ContractKey, owner: u32) -> TestResult {
+    assert_marker_inventory(&snapshot.source_inventory);
     let [row] = snapshot.rows.as_slice() else {
         return Err("one exact logical row".into());
     };
@@ -59,10 +59,7 @@ fn verify_single(snapshot: &ContractSnapshot<'_>, key: ContractKey, owner: u32) 
 fn contract_sdk_logical_parent_matches_complete_catalog_and_preserves_owner_api() -> TestResult {
     let (_folder, archive) =
         commodity_v3_fixture::open_bytes(fixture::database(false, false), DcbOrigin::Plain)?;
-    let mut options = commodity_v3_fixture::options();
-    options.publication_mode = CatalogPublicationMode::DiagnosticPartial;
-    let built = build_catalog(&archive, options.with_full_provenance())?;
-    let catalog: Value = serde_json::from_slice(built.json())?;
+    let catalog = full_catalog(&archive)?;
     let expected = proof::rows(&catalog, "/projections/contracts/rows")?
         .iter()
         .find(|row| {
@@ -73,7 +70,8 @@ fn contract_sdk_logical_parent_matches_complete_catalog_and_preserves_owner_api(
                     .is_none()
         })
         .ok_or("the canonical parent")?;
-    let session = full_proof::open(&archive, full_proof::NO_LANGUAGES, None)?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
     let parsed = session.parsed(None)?;
     parsed.with_contract(parent_key()?, None, |snapshot| {
         verify_single(&snapshot, parent_key()?, 1)?;
@@ -82,12 +80,13 @@ fn contract_sdk_logical_parent_matches_complete_catalog_and_preserves_owner_api(
         };
         assert_eq!(
             serde_json::to_value(actual)?,
-            *expected,
+            markers(expected)?,
             "the logical lookup uses the complete producer's canonical row and intro join"
         );
         Ok::<_, Box<dyn std::error::Error>>(())
     })??;
     parsed.with_contracts(CatalogRecordSelection::RecordIndex(1), None, |snapshot| {
+        assert_marker_inventory(&snapshot.source_inventory);
         assert_eq!(
             snapshot.rows.len(),
             2,
@@ -250,6 +249,7 @@ fn contract_sdk_unknown_logical_key_keeps_source_gaps_without_loading_locales() 
         CatalogLanguageSelection::AllAvailable,
         None,
         |snapshot| {
+            assert_marker_inventory(&snapshot.source_inventory);
             assert!(
                 snapshot.rows.is_empty(),
                 "a Generator GUID is not a logical contract identity"

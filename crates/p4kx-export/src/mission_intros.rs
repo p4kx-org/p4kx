@@ -84,3 +84,7 @@ pub(crate) fn resolve(
 #[cfg(test)]
 #[path = "mission_generator_entries_tests.rs"]
 mod generator_entries_tests;
+
+#[cfg(test)]
+#[path = "mission_generator_entries_fixture.rs"]
+pub(crate) mod test_fixture;
