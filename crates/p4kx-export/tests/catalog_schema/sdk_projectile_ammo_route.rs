@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use p4kx_export::catalog_queries::CatalogRecordSelection;
 use p4kx_export::catalog_queries::equipment::{
     AmmoSelection, DpsUnit, ProjectileAmmoChoice, ProjectileAmmoSnapshot, WeaponMagazineOutcome,
-    with_projectile_ammo, with_weapon_combat_bases, with_weapon_magazine_resolutions,
+    visit_projectile_ammo, visit_weapon_combat_bases, with_weapon_magazine_resolutions,
 };
 use p4kx_extraction::{Archive, DataForge, Filter};
 use p4kx_testkit::{ArchiveBuilder, TestEntry};
@@ -39,9 +40,7 @@ pub(super) fn read() -> TestResult<[Route; 4]> {
         .entry(TestEntry::stored("Data\\Game2.dcb", bytes))
         .write_to(&path)?;
     let archive = Archive::open(path)?;
-    let [projectile, ammo] = with_projectile_ammo(&archive, record_index, None, |snapshot| {
-        reached(&snapshot, record_index)
-    })??;
+    let [projectile, ammo] = projectile(&archive, record_index)?;
     Ok([
         projectile,
         ammo,
@@ -71,29 +70,69 @@ fn magazine(archive: &Archive, weapon: u32) -> TestResult<Route> {
     })?
 }
 
+fn projectile(archive: &Archive, weapon: u32) -> TestResult<[Route; 2]> {
+    let mut output = None;
+    let summary = visit_projectile_ammo(
+        archive,
+        CatalogRecordSelection::All,
+        None,
+        |index, snapshot| -> TestResult {
+            if snapshot.rows().is_empty() {
+                return Ok(());
+            }
+            if index != weapon || output.replace(reached(snapshot, weapon)?).is_some() {
+                return Err("one canonical projectile owner in the complete Item scan".into());
+            }
+            Ok(())
+        },
+    )?;
+    if summary.row_count() != 1 {
+        return Err("the projectile visit must retain one projected owner".into());
+    }
+    output.ok_or_else(|| "the physical weapon must occur in the projectile visit".into())
+}
+
 fn combat(archive: &Archive, weapon: u32) -> TestResult<Route> {
-    with_weapon_combat_bases(archive, weapon, None, |snapshot| {
-        let [owner] = snapshot.rows() else {
-            return Err("the public combat query must read one physical weapon".into());
-        };
-        if owner.combat_bases.len() != 2
-            || owner.combat_bases.iter().enumerate().any(|(index, row)| {
-                row.owner().record_index().value() != Some(&weapon)
-                    || row.mode_index().value().copied() != u32::try_from(index).ok()
-                    || row.formula_version() != 1
-                    || !matches!(row.units().nominal_dps(), DpsUnit::DamagePointsPerSecond)
-            })
-        {
-            return Err(
-                "the SDK combat rows must retain both original slots and their contract".into(),
-            );
-        }
-        Route::queried_rows(
-            WEAPON_COMBAT,
-            &owner.combat_bases,
-            "physical Item combat query available; owner enumeration and installed parity open",
-        )
-    })?
+    let mut output = None;
+    let summary = visit_weapon_combat_bases(
+        archive,
+        CatalogRecordSelection::All,
+        None,
+        |index, snapshot| -> TestResult {
+            if snapshot.rows().is_empty() {
+                return Ok(());
+            }
+            let [owner] = snapshot.rows() else {
+                return Err("the public combat visit must read one physical weapon".into());
+            };
+            if index != weapon
+                || owner.combat_bases.len() != 2
+                || owner.combat_bases.iter().enumerate().any(|(index, row)| {
+                    row.owner().record_index().value() != Some(&weapon)
+                        || row.mode_index().value().copied() != u32::try_from(index).ok()
+                        || row.formula_version() != 1
+                        || !matches!(row.units().nominal_dps(), DpsUnit::DamagePointsPerSecond)
+                })
+            {
+                return Err(
+                    "the SDK combat rows must retain both original slots and their contract".into(),
+                );
+            }
+            let route = Route::queried_rows(
+                WEAPON_COMBAT,
+                &owner.combat_bases,
+                "physical Item and owner visitor queries available; installed parity and peak acceptance open",
+            )?;
+            if output.replace(route).is_some() {
+                return Err("the physical weapon must occur only once in the combat visit".into());
+            }
+            Ok(())
+        },
+    )?;
+    if summary.row_count() != 1 {
+        return Err("the combat visit must retain one projected owner".into());
+    }
+    output.ok_or_else(|| "the physical weapon must occur in the combat visit".into())
 }
 
 fn reached(snapshot: &ProjectileAmmoSnapshot<'_>, weapon: u32) -> TestResult<[Route; 2]> {
@@ -133,7 +172,7 @@ fn reached(snapshot: &ProjectileAmmoSnapshot<'_>, weapon: u32) -> TestResult<[Ro
         Route::queried_rows(
             PROJECTILE_AMMUNITION,
             &owner.selections,
-            "physical Item query available; owner enumeration and installed parity open",
+            "physical Item and owner visitor queries available; installed parity and peak acceptance open",
         )?,
         Route::queried_rows(
             AMMUNITION,

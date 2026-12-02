@@ -4,7 +4,10 @@
 use crate::sdk_full_proof as full_proof;
 use std::time::UNIX_EPOCH;
 
-use p4kx_export::catalog_queries::equipment::{ProjectileAmmoOwner, ProjectileAmmoRole};
+use p4kx_export::catalog_queries::CatalogRecordSelection;
+use p4kx_export::catalog_queries::equipment::{
+    ProjectileAmmoOwner, ProjectileAmmoRole, ProjectileAmmoSnapshot,
+};
 use p4kx_export::{CatalogOptions, build_catalog};
 use p4kx_extraction::{Archive, DataForgeEntry, Filter};
 use p4kx_testkit::{ArchiveBuilder, TestEntry, test_key};
@@ -41,7 +44,7 @@ pub(super) fn read() -> TestResult<Route> {
         Route::queried_rows(
             COUNTERMEASURE_EMITTERS,
             &owner.countermeasure_emitters,
-            "physical Item query and encrypted synthetic producer parity witnessed; owner enumeration and installed parity open",
+            "physical Item owner visit and encrypted synthetic producer parity witnessed; installed parity and peak acceptance open",
         )
     })?;
 
@@ -128,25 +131,52 @@ fn with_weapon<T>(
     let (Some(weapon), None) = (selected.next(), selected.next()) else {
         return Err("exactly one physical fixture Item".into());
     };
-    let index = weapon.index();
-    full_proof::from_entry(archive, &entry, full_proof::NO_LANGUAGES, None)?.with_projectile_ammo(
-        index,
-        None,
-        |snapshot| {
-            let [owner] = snapshot.rows() else {
-                return Err("the selected Item's original ammunition routes".into());
-            };
-            assert_eq!(
-                snapshot.coverage().unreadable_bodies,
-                [] as [u32; 0],
-                "the selected original Item is readable"
-            );
-            assert_eq!(
-                owner.dependency_coverage.unreadable_bodies,
-                [] as [u32; 0],
-                "all admitted original dependencies are readable"
-            );
-            inspect(index, owner)
-        },
-    )?
+    let expected = weapon.index();
+    let mut inspect = Some(inspect);
+    let mut output = None;
+    let summary = full_proof::from_entry(archive, &entry, full_proof::NO_LANGUAGES, None)?
+        .visit_projectile_ammo(
+            CatalogRecordSelection::All,
+            None,
+            |index, snapshot| -> TestResult {
+                if snapshot.rows().is_empty() {
+                    return Ok(());
+                }
+                if index != expected {
+                    return Err("only the original fixture Item has a projectile owner row".into());
+                }
+                let inspect = inspect
+                    .take()
+                    .ok_or("the fixture Item is visited only once")?;
+                output = Some(inspect_snapshot(snapshot, index, inspect)?);
+                Ok(())
+            },
+        )?;
+    assert_eq!(
+        summary.row_count(),
+        1,
+        "the admitted fixture has one projectile owner row"
+    );
+    output.ok_or_else(|| "the selected Item's original ammunition routes".into())
+}
+
+fn inspect_snapshot<T>(
+    snapshot: &ProjectileAmmoSnapshot<'_>,
+    index: u32,
+    inspect: impl FnOnce(u32, &ProjectileAmmoOwner<'_>) -> TestResult<T>,
+) -> TestResult<T> {
+    let [owner] = snapshot.rows() else {
+        return Err("the selected Item's original ammunition routes".into());
+    };
+    assert_eq!(
+        snapshot.coverage().unreadable_bodies,
+        [] as [u32; 0],
+        "the selected original Item is readable"
+    );
+    assert_eq!(
+        owner.dependency_coverage.unreadable_bodies,
+        [] as [u32; 0],
+        "all admitted original dependencies are readable"
+    );
+    inspect(index, owner)
 }

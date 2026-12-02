@@ -234,7 +234,8 @@ pub use cargo::{
 };
 pub use configuration_visit::{
     visit_attachment_constraints, visit_attachment_constraints_from, visit_item_bounds,
-    visit_item_bounds_from,
+    visit_item_bounds_from, visit_projectile_ammo, visit_projectile_ammo_from,
+    visit_weapon_combat_bases, visit_weapon_combat_bases_from,
 };
 pub use declared::{
     DeclaredEquipment, DeclaredEquipmentSnapshot, visit_declared_equipment,

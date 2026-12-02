@@ -6,13 +6,15 @@ use p4kx_extraction::{Archive, CancelToken, DataForgeEntry};
 use super::owner_visit::{EntityScope, EquipmentVisitSummary};
 use super::rows::{Attachments, Bounds};
 use super::snapshot::{AttachmentConstraintSnapshot, ItemBoundsSnapshot};
+use super::weapon_rows::{ProjectileAmmo, WeaponCombatBases};
+use super::{ProjectileAmmoSnapshot, WeaponCombatSnapshot};
 use crate::CatalogError;
 use crate::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ParsedCatalogQueries,
 };
 
 macro_rules! configuration_visitor {
-    ($visit:ident, $visit_from:ident, $snapshot:ident, $projector:ident, $label:literal) => {
+    ($visit:ident, $visit_from:ident, $snapshot:ident, $projector:ident, $scope:expr, $label:literal) => {
         #[doc = concat!("Visits physical owners of ", $label, " in Record order.")]
         /// Stage changes until traversal succeeds and its coverage meets the caller's requirements.
         ///
@@ -80,7 +82,7 @@ macro_rules! configuration_visitor {
             ) -> Result<EquipmentVisitSummary, E> {
                 self.visit_equipment_owners::<$projector, E>(
                     selection,
-                    EntityScope::All,
+                    $scope,
                     cancel,
                     |index, snapshot| visit(index, &snapshot),
                 )
@@ -94,6 +96,7 @@ configuration_visitor!(
     visit_item_bounds_from,
     ItemBoundsSnapshot,
     Bounds,
+    EntityScope::All,
     "item bounds"
 );
 configuration_visitor!(
@@ -101,5 +104,23 @@ configuration_visitor!(
     visit_attachment_constraints_from,
     AttachmentConstraintSnapshot,
     Attachments,
+    EntityScope::All,
     "attachment constraints"
+);
+
+configuration_visitor!(
+    visit_projectile_ammo,
+    visit_projectile_ammo_from,
+    ProjectileAmmoSnapshot,
+    ProjectileAmmo,
+    EntityScope::Items(None),
+    "projectile routes, countermeasure emitters and reached ammunition"
+);
+configuration_visitor!(
+    visit_weapon_combat_bases,
+    visit_weapon_combat_bases_from,
+    WeaponCombatSnapshot,
+    WeaponCombatBases,
+    EntityScope::Items(None),
+    "weapon combat bases and their original dependencies"
 );

@@ -16,6 +16,8 @@ mod combat_sdk;
 mod countermeasure_emitters;
 #[path = "catalog_weapon_projectile_ammo_fixture.rs"]
 mod fixture;
+#[path = "catalog_weapon_projection_visit.rs"]
+mod projection_visit;
 #[path = "catalog_weapon_source_sdk.rs"]
 mod sdk;
 use fixture::Case;

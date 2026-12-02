@@ -43,7 +43,7 @@ impl EquipmentVisitSummary {
         self.owner_count
     }
 
-    /// Returns the number of physical component rows passed to the visitor.
+    /// Returns the number of rows across callback snapshots.
     #[must_use]
     pub const fn row_count(&self) -> usize {
         self.row_count

@@ -3033,6 +3033,19 @@ index. Magazine admission checks the original reference's physical header and un
 before opening the magazine body. The query reads only the requested Item and its admitted
 magazine and Ammo dependencies. It performs no localization lookups.
 
+Use `equipment::visit_projectile_ammo` or its decoded-Entry, session and parsed forms to
+consume this projection incrementally. `All` visits admitted Catalog Items in physical
+Record order. `Guid` retains every admitted physical occurrence, and `RecordIndex`
+selects one. Each borrowed snapshot contains only that owner's routes, countermeasure
+emitters and reached ammunition. Empty Item snapshots still reach the callback.
+`EquipmentVisitSummary::owner_count()` includes those callbacks, while `row_count()`
+counts nonempty projected owner rows. Count nested route or emitter rows in the callback.
+Inspect the final scoped coverage and each owner's dependency coverage before treating
+a missing route as absence. Stage results until successful traversal and the required
+coverage checks. Cancellation or a visitor error stops traversal. Reuse a parsed session
+for repeated selections. The session's provenance mode controls each snapshot's source
+inventory. Markers remain the default. These visitors create no Catalog JSON.
+
 Read the typed route outcome and its source completeness before treating a missing result
 as absence. A proved route can still name an unreadable Ammo body in dependency coverage.
 `AmmoSelection` reflects the unfiltered Catalog admission policy. The query returns the
@@ -3227,6 +3240,13 @@ session methods with one physical Item Record index. The result retains every or
 fire-action slot in Catalog order, with the same units, formula version, damage channels
 and source cells as `projections.weaponCombatBases`. The same read supplies the projectile
 route outcomes, reached Ammo definitions and their dependency coverage.
+
+Use `equipment::visit_weapon_combat_bases` or its decoded-Entry, session and parsed
+forms for the same incremental Item, GUID and Record-index selections as
+`visit_projectile_ammo`. The callback borrows one owner's combat rows and their
+projectile dependencies, including beam-only owners without a projectile route.
+The final summary counts projected owner rows. Count individual fire modes in the
+callback. The same staging, scoped coverage and provenance rules apply.
 
 Beam, burst, charge and conditional modes retain their classifications even if the weapon
 has no projectile route. Missing or unreadable action slots also retain their own outcomes.
