@@ -1541,3 +1541,21 @@ For isolated client profile memory, run
 `installed_profile_documents_sdk_cold_all` in a separate process with the
 expected `P4KX_NEW_SDK_BUILD`. A shared parity replay and a cold SDK query have
 separate lifetime memory measurements.
+
+The signed Windows AMD64 release verifier from `3919dd871` matched the
+complete Normal Full frame on installed PTU `13329268`, with producer
+`f02d20e15ee01d8c1a2fd513f61e495709ec17d6`. The replay matched 494 logical
+Mining locations, 478 Turret Health rows and both client profile documents.
+It verified 341,316 source uses and three physical sources across the Turret
+and profile projections. The independent single SDK query matched both
+client profile documents and verified 3,128 uses of two physical sources.
+
+| PTU witness | Time (s) | Peak private commit (B) | Peak working set (B) |
+| --- | ---: | ---: | ---: |
+| Shared Full Catalog comparison of the three routes | 655.009 | 3,924,193,280 | 3,732,512,768 |
+| Isolated cold client profile SDK query | 0.698 | 973,746,176 | 975,314,944 |
+
+The shared comparison is a producer-artifact replay combined with several
+SDK routes. The isolated query supplies the client-profile SDK memory
+measurement. The private verified replay receipt SHA-256 was
+`07fc74293de61557819d8b03f74f0934e79b019117e1da7c970e60f2924edad6`.
