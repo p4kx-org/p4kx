@@ -24,10 +24,22 @@ const TARGET_ARCH = new Map([
 ]);
 const RUNTIME_SCOPES = ['historical-upgrade', 'installed', 'repaired', 'rollback-restored', 'upgraded', 'native-replacement'];
 const RUNTIME_CHECKS = ['inventory', 'cli', 'mcp', 'gui', 'gui/launched', 'receipt', 'profile'];
-const RUNTIME_INVENTORY_LEAVES = new Map(
-  RUNTIME_SCOPES.flatMap((scope) => ['setup', 'runtime-dlls', 'distribution', 'binaries']
-    .map((check) => [`runtime/${scope}/inventory/${check}`, `runtime/${scope}/inventory`])),
-);
+const RUNTIME_DETAILS = {
+  inventory: ['setup', 'runtime-dlls', 'distribution', 'binaries'],
+  cli: ['version', 'help', 'list', 'extract', 'convert'],
+  mcp: ['help', 'start', 'initialize', 'initialized', 'list-tools', 'read-entry', 'write-receipt', 'close-input', 'shutdown'],
+};
+const RUNTIME_DETAIL_PARENTS = new Map(RUNTIME_SCOPES.flatMap((scope) =>
+  Object.entries(RUNTIME_DETAILS).flatMap(([group, checks]) => checks.flatMap((check) => {
+    const parent = `runtime/${scope}/${group}`;
+    const phase = `${parent}/${check}`;
+    const relations = [[phase, parent]];
+    if (group === 'cli' || (group === 'mcp' && ['help', 'start'].includes(check))) {
+      relations.push([`${phase}/launched`, phase]);
+    }
+    return relations;
+  })),
+));
 const PHASES = new Set([
   'worker', 'source-binding', 'input-binding', 'raw-path-cases', 'foreign-edit-probe', 'final-cleanup',
   'preamble/imports', 'preamble/guards', 'preamble/resolve-inputs', 'preamble/current-metadata',
@@ -37,7 +49,7 @@ const PHASES = new Set([
   ...RUNTIME_SCOPES.flatMap((scope) => [
     `runtime/${scope}`, ...RUNTIME_CHECKS.map((check) => `runtime/${scope}/${check}`),
   ]),
-  ...RUNTIME_INVENTORY_LEAVES.keys(),
+  ...RUNTIME_DETAIL_PARENTS.keys(),
   'rollback-prepare/payload-hashes', 'rollback-prepare/probe-database',
   ...MSI_LIFECYCLE_PHASES, 'restore/baseline',
   'msiexec/pre-capture', 'msiexec/start', 'msiexec/wait', 'msiexec/terminate', 'msiexec/post-capture',
@@ -218,7 +230,7 @@ function summarizeJournal(original, start, identity, request, now) {
     if (status === 'begin') {
       const owner = active.at(-1);
       if (id <= latestId || parent !== (owner?.id ?? 0) ||
-          (RUNTIME_INVENTORY_LEAVES.has(phase) && owner?.phase !== RUNTIME_INVENTORY_LEAVES.get(phase)) ||
+          (RUNTIME_DETAIL_PARENTS.has(phase) && owner?.phase !== RUNTIME_DETAIL_PARENTS.get(phase)) ||
           (events === 0 ? phase !== 'worker' : phase === 'worker')) return { status: 'invalid', ...empty };
       latestId = id;
       active.push(event);

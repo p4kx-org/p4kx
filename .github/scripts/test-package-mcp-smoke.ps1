@@ -58,6 +58,7 @@ function Start-InheritedStderrWriter {
 
 if ($Fixture) {
     if ($args.Count -ne 2 -or $args[0] -cne '--archive' -or $args[1] -cne 'synthetic-unused.p4k') { exit 8 }
+    if ($Fixture -ceq 'success') { [IO.File]::WriteAllText((Join-Path $Directory 'mcp.pid'), [string]$PID) }
     Invoke-SyntheticMcp
     if ($Fixture -ceq 'nonzero') { exit 37 }
     if ($Fixture -ceq 'inherit') { Start-InheritedStderrWriter }
@@ -69,11 +70,11 @@ if (-not $Directory -or [IO.Directory]::Exists($Directory)) { throw 'Specify a f
 [void][IO.Directory]::CreateDirectory($Directory)
 . (Join-Path $PSScriptRoot 'package-mcp-smoke.ps1')
 
-function Invoke-McpFixture([string]$Mode, [string]$Output) {
+function Invoke-McpFixture([string]$Mode, [string]$Output, [scriptblock]$OnLaunched, [scriptblock]$OnPhase) {
     [void][IO.Directory]::CreateDirectory($Output)
     $prefix = @('-NoLogo','-NoProfile','-NonInteractive','-File',$PSCommandPath,
         '-Directory',$Output,'-Fixture',$Mode)
-    Invoke-P4kxPackageMcpSmoke ([Environment]::ProcessPath) 'synthetic-unused.p4k' $Output 'synthetic Entry' $prefix
+    Invoke-P4kxPackageMcpSmoke ([Environment]::ProcessPath) 'synthetic-unused.p4k' $Output 'synthetic Entry' $prefix -OnLaunched $OnLaunched -OnPhase $OnPhase
 }
 
 function Assert-ReadFixture([string]$Path) {
@@ -81,10 +82,16 @@ function Assert-ReadFixture([string]$Path) {
     if ($result.structuredContent.text -cne 'synthetic Entry') { throw 'The MCP text receipt has different content.' }
 }
 
+$mcpLaunches = [Collections.Generic.List[int]]::new()
+$mcpPhases = [Collections.Generic.List[string]]::new()
 foreach ($mode in @('success','nonzero')) {
     $path = Join-Path $Directory $mode
     $failure = $null
-    try { Invoke-McpFixture $mode $path }
+    try {
+        $onLaunched = if ($mode -ceq 'success') { { param([int]$ProcessId) $mcpLaunches.Add($ProcessId) } }
+        $onPhase = if ($mode -ceq 'success') { { param([string]$Name) $mcpPhases.Add($Name) } }
+        Invoke-McpFixture $mode $path -OnLaunched $onLaunched -OnPhase $onPhase
+    }
     catch { $failure = $_.Exception.Message }
     if (($mode -ceq 'success' -and $null -ne $failure) -or
         ($mode -ceq 'nonzero' -and $failure -cne 'MCP exited 37.')) { throw "Unexpected $mode MCP verdict: $failure" }
@@ -92,6 +99,13 @@ foreach ($mode in @('success','nonzero')) {
     if ([IO.File]::ReadAllText((Join-Path $path 'mcp-stderr.log')).TrimEnd() -cne 'synthetic MCP diagnostic') {
         throw 'The MCP stderr log differs.'
     }
+}
+
+if ($mcpLaunches.Count -ne 1 -or $mcpLaunches[0] -ne [int][IO.File]::ReadAllText((Join-Path $Directory 'success/mcp.pid'))) {
+    throw 'The MCP launch observation did not identify the actual child exactly once.'
+}
+if (($mcpPhases -join '|') -cne 'initialize|initialized|list-tools|read-entry|write-receipt|close-input|shutdown') {
+    throw 'The MCP smoke no longer identifies its original protocol phases in order.'
 }
 
 $path = Join-Path $Directory 'inherit'

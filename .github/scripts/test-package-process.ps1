@@ -5,6 +5,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 if ($Fixture -ceq 'success' -or $Fixture -ceq 'failure') {
+    if ($Fixture -ceq 'success') { [IO.File]::WriteAllText((Join-Path $Directory 'cli.pid'), [string]$PID) }
     [Console]::Out.Write('synthetic stdout')
     [Console]::Error.Write('synthetic stderr')
     if ($Fixture -ceq 'failure') { exit 37 }
@@ -58,10 +59,10 @@ if ([IO.Directory]::Exists($Directory)) { throw 'Use a fresh package process fix
 [void][IO.Directory]::CreateDirectory($Directory)
 . (Join-Path $PSScriptRoot 'package-process.ps1')
 
-function Invoke-Fixture([string]$Mode, [int]$Seconds) {
+function Invoke-Fixture([string]$Mode, [int]$Seconds, [scriptblock]$OnLaunched) {
     $arguments = @('-NoLogo','-NoProfile','-NonInteractive','-File',$PSCommandPath,
         '-Directory',$Directory,'-Fixture',$Mode)
-    Invoke-P4kxPackageProcess ([Environment]::ProcessPath) $arguments $Directory (Join-Path $Directory "$Mode.log") -Seconds $Seconds
+    Invoke-P4kxPackageProcess ([Environment]::ProcessPath) $arguments $Directory (Join-Path $Directory "$Mode.log") -Seconds $Seconds -OnLaunched $OnLaunched
 }
 
 function Get-FixtureProcess([string]$Name) {
@@ -71,7 +72,14 @@ function Get-FixtureProcess([string]$Name) {
     Get-Process -Id $processId -ErrorAction SilentlyContinue
 }
 
-$stdout = Invoke-Fixture success 4
+$cliLaunches = [Collections.Generic.List[int]]::new()
+$stdout = Invoke-Fixture success 4 {
+    param([int]$ProcessId)
+    $cliLaunches.Add($ProcessId)
+}
+if ($cliLaunches.Count -ne 1 -or $cliLaunches[0] -ne [int][IO.File]::ReadAllText((Join-Path $Directory 'cli.pid'))) {
+    throw 'The CLI launch observation did not identify the actual child exactly once.'
+}
 if ($stdout -cne 'synthetic stdout' -or
     [IO.File]::ReadAllText((Join-Path $Directory 'success.log')).TrimEnd() -cne 'synthetic stdoutsynthetic stderr') {
     throw 'The helper did not preserve distinct stdout and the combined UTF-8 log.'

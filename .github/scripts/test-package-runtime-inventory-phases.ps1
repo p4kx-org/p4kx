@@ -36,13 +36,13 @@ $runtimeScopes = @($scopeContract[0].PositionalArguments | ForEach-Object Value)
 $phaseInitializers = @($runtimeSyntax.EndBlock.Statements | Where-Object {
     $_ -is [Management.Automation.Language.AssignmentStatementAst] -and
         $_.Left -is [Management.Automation.Language.VariableExpressionAst] -and
-        $_.Left.VariablePath.UserPath -cin @('runtimePhase', 'inventoryPhase')
+        $_.Left.VariablePath.UserPath -cin @('runtimePhase', 'detailPhase')
 })
 if ($phaseInitializers.Count -ne 2) {
     throw 'The runtime phase states are absent or ambiguous.'
 }
 
-foreach ($functionName in 'Move-P4kxPackageRuntimePhase', 'Write-P4kxPackageGuiLaunch') {
+foreach ($functionName in 'Move-P4kxPackageRuntimePhase', 'Write-P4kxPackageProcessLaunch', 'Write-P4kxPackageGuiLaunch') {
     $definitions = @($runtimeSyntax.EndBlock.Statements | Where-Object {
         $_ -is [Management.Automation.Language.FunctionDefinitionAst] -and $_.Name -ceq $functionName
     })
@@ -83,6 +83,8 @@ $nativeTarget = if ([Runtime.InteropServices.RuntimeInformation]::ProcessArchite
     'x86_64-pc-windows-msvc'
 }
 $inventoryChecks = @('setup', 'runtime-dlls', 'distribution', 'binaries')
+$cliChecks = @('version', 'help', 'list', 'extract', 'convert')
+$mcpChecks = @('help', 'start', 'initialize', 'initialized', 'list-tools', 'read-entry', 'write-receipt', 'close-input', 'shutdown')
 
 foreach ($MsiPhaseScope in $runtimeScopes) {
     foreach ($injectReadFailure in @($false, $true)) {
@@ -94,7 +96,7 @@ foreach ($MsiPhaseScope in $runtimeScopes) {
         foreach ($initializer in $phaseInitializers) {
             . ([scriptblock]::Create($initializer.Extent.Text))
         }
-        if ($null -eq $inventoryPhase) {
+        if ($null -eq $detailPhase) {
             throw "Inventory child phases are disabled for $MsiPhaseScope."
         }
 
@@ -106,12 +108,24 @@ foreach ($MsiPhaseScope in $runtimeScopes) {
 
         try {
             foreach ($inventoryCheck in $inventoryChecks) {
-                Move-P4kxPackageRuntimePhase "inventory/$inventoryCheck" $inventoryPhase
+                Move-P4kxPackageRuntimePhase "inventory/$inventoryCheck" $detailPhase
                 if ($injectReadFailure -and $inventoryCheck -ceq 'runtime-dlls') {
                     throw $expectedReadFailure
                 }
             }
-            Move-P4kxPackageRuntimePhase -State $inventoryPhase
+            Move-P4kxPackageRuntimePhase -State $detailPhase
+            Move-P4kxPackageRuntimePhase 'cli'
+            foreach ($command in $cliChecks) {
+                Move-P4kxPackageRuntimePhase "cli/$command" $detailPhase
+                Write-P4kxPackageProcessLaunch $detailPhase
+            }
+            Move-P4kxPackageRuntimePhase -State $detailPhase
+            Move-P4kxPackageRuntimePhase 'mcp'
+            foreach ($check in $mcpChecks) {
+                Move-P4kxPackageRuntimePhase "mcp/$check" $detailPhase
+                if ($check -cin @('help', 'start')) { Write-P4kxPackageProcessLaunch $detailPhase }
+            }
+            Move-P4kxPackageRuntimePhase -State $detailPhase
             Move-P4kxPackageRuntimePhase 'gui'
             Write-P4kxPackageGuiLaunch 123
             Move-P4kxPackageRuntimePhase
@@ -168,6 +182,35 @@ foreach ($MsiPhaseScope in $runtimeScopes) {
         }
 
         if (-not $injectReadFailure) {
+            foreach ($group in 'cli','mcp') {
+                $detailGroup = "runtime/$MsiPhaseScope/$group"
+                $parent = @($events | Where-Object { $_.phase -ceq $detailGroup -and $_.status -ceq 'begin' })
+                if ($parent.Count -ne 1) { throw 'A runtime detail group is absent.' }
+                $checks = if ($group -ceq 'cli') { $cliChecks } else { $mcpChecks }
+                $children = @($events | Where-Object parent -EQ $parent[0].id)
+                $openChildren = @($children | Where-Object status -CEQ 'begin')
+                $expectedChildren = @($checks | ForEach-Object { "$detailGroup/$_" })
+                if ($children.Count -ne (2*$checks.Count) -or
+                    ($openChildren.phase -join '|') -cne ($expectedChildren -join '|')) {
+                    throw 'A CLI command or MCP protocol phase lost its ordered owning runtime group.'
+                }
+                foreach ($child in $openChildren) {
+                    $phasePair = @($children | Where-Object id -EQ $child.id)
+                    if ($phasePair.Count -ne 2 -or $phasePair[1].status -cne 'end') {
+                        throw 'An observed runtime detail did not close.'
+                    }
+                    $launches = @($events | Where-Object parent -EQ $child.id)
+                    $expectsLaunch = $group -ceq 'cli' -or $child.phase -cmatch '/(help|start)$'
+                    if ($expectsLaunch) {
+                        if ($launches.Count -ne 2 -or $launches[0].phase -cne "$($child.phase)/launched" -or
+                            $launches[0].id -ne $launches[1].id -or $launches[0].status -cne 'begin' -or $launches[1].status -cne 'end') {
+                            throw 'The packaged child launch lost its exact owning command or receipt.'
+                        }
+                    } elseif ($launches.Count) {
+                        throw 'An MCP protocol phase incorrectly claims a child process launch.'
+                    }
+                }
+            }
             $guiPhases = @($events | Where-Object {
                 $_.phase -ceq "runtime/$MsiPhaseScope/gui" -and $_.status -ceq 'begin'
             })
@@ -180,6 +223,9 @@ foreach ($MsiPhaseScope in $runtimeScopes) {
     }
 
     $existingRuntimeChecks = @('inventory', 'cli', 'mcp', 'gui', 'gui/launched', 'receipt', 'profile')
+    $existingRuntimeChecks += @($cliChecks | ForEach-Object { "cli/$_"; "cli/$_/launched" })
+    $existingRuntimeChecks += @($mcpChecks | ForEach-Object { "mcp/$_" })
+    $existingRuntimeChecks += @('mcp/help/launched','mcp/start/launched')
     $existingRuntimePhases = @("runtime/$MsiPhaseScope") + @($existingRuntimeChecks | ForEach-Object {
         "runtime/$MsiPhaseScope/$_"
     })
@@ -192,7 +238,10 @@ foreach ($MsiPhaseScope in $runtimeScopes) {
         }
     }
 
-    $unapprovedPhases = @("runtime/$MsiPhaseScope/inventory/private-path", 'runtime/private/inventory/setup')
+    $unapprovedPhases = @(
+        "runtime/$MsiPhaseScope/inventory/private-path", 'runtime/private/inventory/setup',
+        "runtime/$MsiPhaseScope/cli/private-command", "runtime/$MsiPhaseScope/mcp/read-entry/launched"
+    )
     foreach ($unapprovedPhase in $unapprovedPhases) {
         if (Format-P4kxMsiSummaryJournalEvent @{phase = $unapprovedPhase; status = 'begin'}) {
             throw 'An unapproved inventory phase reached the summary.'
@@ -205,10 +254,10 @@ $MsiPhaseScope = ''
 foreach ($initializer in $phaseInitializers) {
     . ([scriptblock]::Create($initializer.Extent.Text))
 }
-if ($null -ne $inventoryPhase) {
+if ($null -ne $detailPhase) {
     throw 'A non-MSI runtime allocated inventory diagnostics.'
 }
 Move-P4kxPackageRuntimePhase 'inventory'
-Move-P4kxPackageRuntimePhase 'inventory/setup' $inventoryPhase
+Move-P4kxPackageRuntimePhase 'inventory/setup' $detailPhase
 
-'PASS: every declared MSI runtime scope preserves inventory child parentage, closure, error propagation, GUI nesting and fixed summary names; no package application or installer executed.'
+'PASS: every declared MSI runtime scope preserves inventory, CLI, MCP and GUI child parentage, closure, error propagation and fixed summary names; no package application or installer executed.'

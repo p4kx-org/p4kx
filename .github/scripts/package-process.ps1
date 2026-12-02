@@ -83,10 +83,10 @@ function Invoke-P4kxPackageCapture {
 
 function Invoke-P4kxPackageProcess {
     param([string]$Executable, [string[]]$Arguments, [string]$Directory, [string]$Log,
-        [ValidateRange(1,2147483)][int]$Seconds = 120)
+        [ValidateRange(1,2147483)][int]$Seconds = 120, [scriptblock]$OnLaunched)
     $process = New-P4kxPackageProcess -Executable $Executable -Arguments $Arguments -Directory $Directory
     $timeout = "Packaged application timed out: $Executable"
-    $result = Invoke-P4kxPackageCapture $process ([long]$Seconds * 1000) $Log "Packaged application $Executable" $timeout "$timeout; stdout/stderr did not reach EOF"
+    $result = Invoke-P4kxPackageCapture $process ([long]$Seconds * 1000) $Log "Packaged application $Executable" $timeout "$timeout; stdout/stderr did not reach EOF" -OnLaunched $OnLaunched
     if ($result.exit_code -ne 0) { throw "Packaged application exited $($result.exit_code): $Executable; see $Log" }
     return $result.stdout
 }

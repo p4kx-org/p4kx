@@ -1340,7 +1340,13 @@ runner interruption may leave only the admission artifact. The watchdog uses
 elapsed time from the original deadline, with two minutes reserved for
 diagnostics and cleanup.
 
-Native MSI execution is a separate 45-minute job.
+Native MSI execution is a separate 45-minute job. The original phase journal records
+the individual CLI version, help, list, extraction and conversion calls.
+MCP records help, server launch, initialization, tool listing, the fixture
+read, receipt write, input close and shutdown. A CLI `launched` event means
+the child started and both redirected output reads were initialized. The
+MCP server launch event follows successful process start. The activity
+relay and off-runner summary preserve the permitted phase names.
 The original journal records `runtime/<scope>/gui/launched` after a successful
 GUI process start. The worker log records the PID. The enclosing `gui` phase
 ends after the software-rendered smoke check returns successfully.
@@ -2242,3 +2248,24 @@ sender's schedule on that host.
 [Manual status run](https://github.com/p4kx-org/p4kx/actions/runs/46864133712) ·
 [AMD64 final retained activity](https://github.com/p4kx-org/p4kx/actions/runs/46864133712/artifacts/15597014562) ·
 [ARM64 final retained activity](https://github.com/p4kx-org/p4kx/actions/runs/46864133712/artifacts/15597239248)
+
+### Regular Windows package rehearsal on 3919dd871
+
+Release run `46870500137` built both native Windows packages from merge
+`b9a179f1b42c9f64f9ef5f315ca5201cfa1f8337`. Both consumers began outer
+Finish. Their final independently verified activity snapshots established
+the following boundaries.
+
+| CPU | Original event | Worker deadline (UTC) | Finish deadline (UTC) |
+| --- | --- | --- | --- |
+| AMD64 | 12:22:00.175, event 189. CLI validation began after successful MSI repair. | 12:31:23.174 | 12:34:16.968 |
+| ARM64 | 12:21:52.533, event 149. MCP validation began after rollback and successful restored CLI validation. | 12:31:27.718 | 12:34:21.728 |
+
+The AMD64 boundary matches the manual status rehearsal's final original
+event. ARM64 reached runtime validation after the intentional rollback
+and its restored-file comparisons. Both snapshots precede the original
+worker and Finish deadlines and lack a terminal worker result or
+application child launch proof.
+
+[AMD64 activity](https://github.com/p4kx-org/p4kx/actions/runs/46870500137/artifacts/15601073515) ·
+[ARM64 activity](https://github.com/p4kx-org/p4kx/actions/runs/46870500137/artifacts/15602242131)

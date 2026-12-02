@@ -265,6 +265,40 @@ test('relays only fixed runtime inventory checks under their own scope', async (
   }
 });
 
+test('relays fixed CLI and MCP details only under the matching runtime owners', async (context) => {
+  const fx = await fixture(context);
+  await fx.startReceipts();
+  const worker = fx.event(1, 1, 0, 'worker', 'begin');
+  const read = () => readLifecycleActivity(fx.task, IDENTITY, fx.request);
+  for (const [scope, group, check, hasLaunch] of [
+    ['repaired', 'cli', 'version', true],
+    ['repaired', 'cli', 'help', true],
+    ['repaired', 'cli', 'list', true],
+    ['repaired', 'cli', 'extract', true],
+    ['repaired', 'cli', 'convert', true],
+    ['rollback-restored', 'mcp', 'help', true],
+    ['rollback-restored', 'mcp', 'start', true],
+    ...['initialize', 'initialized', 'list-tools', 'read-entry', 'write-receipt', 'close-input', 'shutdown']
+      .map((phase) => ['rollback-restored', 'mcp', phase, false]),
+  ]) {
+    const runtime = fx.event(2, 2, 1, `runtime/${scope}`, 'begin');
+    const owner = fx.event(3, 3, 2, `${runtime.phase}/${group}`, 'begin');
+    const detail = fx.event(4, 4, 3, `${owner.phase}/${check}`, 'begin');
+    const launch = fx.event(5, 5, 4, `${detail.phase}/launched`, 'begin');
+    await fx.journal([worker, runtime, owner, detail, fx.event(5, 4, 3, detail.phase, 'error')]);
+    assert.equal((await read()).journal.last_event.phase, detail.phase);
+    assert.equal((await read()).journal.last_event.status, 'error');
+    await fx.journal([worker, runtime, owner, detail, launch]);
+    assert.equal((await read()).journal.status, hasLaunch ? 'observed' : 'invalid');
+    await fx.journal([worker, runtime, owner, { ...detail, phase: `${runtime.phase}/inventory/${check}` }]);
+    assert.equal((await read()).journal.status, 'invalid');
+    if (hasLaunch) {
+      await fx.journal([worker, runtime, owner, { ...launch, sequence: 4, parent: owner.id }]);
+      assert.equal((await read()).journal.status, 'invalid');
+    }
+  }
+});
+
 test('distinguishes malformed, out-of-bound, inaccessible, and unbound journal inputs', async (context) => {
   const fx = await fixture(context);
   assert.equal(await readLifecycleActivity(fx.task, IDENTITY, fx.request), null, 'no original files means no activity');

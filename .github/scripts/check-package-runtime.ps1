@@ -19,7 +19,7 @@ if (($null -ne $MsiPhaseContext) -ne [bool]$MsiPhaseScope) {
     throw 'MSI runtime phase scope requires its matching diagnostic context.'
 }
 $runtimePhase = @{token=$null}
-$inventoryPhase = if ($null -ne $MsiPhaseContext) { @{token=$null} }
+$detailPhase = if ($null -ne $MsiPhaseContext) { @{token=$null} }
 function Move-P4kxPackageRuntimePhase([string]$Name, [hashtable]$State=$runtimePhase) {
     if ($null -eq $MsiPhaseContext -or $null -eq $State) { return }
     $token = $State.token
@@ -30,15 +30,24 @@ function Move-P4kxPackageRuntimePhase([string]$Name, [hashtable]$State=$runtimeP
     }
 }
 
-function Write-P4kxPackageGuiLaunch([int]$ProcessId) {
-    $launched = Start-P4kxMsiPhase $MsiPhaseContext "runtime/$MsiPhaseScope/gui/launched"
+function Write-P4kxPackageProcessLaunch([hashtable]$State) {
+    $launched = Start-P4kxMsiPhase $MsiPhaseContext "$($State.token.phase)/launched"
     Stop-P4kxMsiPhase $MsiPhaseContext $launched
+}
+
+function Write-P4kxPackageGuiLaunch([int]$ProcessId) {
+    Write-P4kxPackageProcessLaunch $runtimePhase
     Write-Host "P4KX native package GUI started pid=$ProcessId"
+}
+
+$recordProcessLaunch = if ($null -ne $MsiPhaseContext) { { Write-P4kxPackageProcessLaunch $detailPhase } }
+$recordMcpPhase = if ($null -ne $MsiPhaseContext) {
+    { param([string]$Name) Move-P4kxPackageRuntimePhase "mcp/$Name" $detailPhase }
 }
 
 try {
     Move-P4kxPackageRuntimePhase 'inventory'
-    Move-P4kxPackageRuntimePhase 'inventory/setup' $inventoryPhase
+    Move-P4kxPackageRuntimePhase 'inventory/setup' $detailPhase
     . (Join-Path $PSScriptRoot 'platform-contract.ps1')
     . (Join-Path $PSScriptRoot 'native-application-binaries.ps1')
     . (Join-Path $PSScriptRoot 'package-mcp-smoke.ps1')
@@ -47,10 +56,10 @@ try {
     Assert-P4kxNativeHost -Platform $row
     if ($row.os -eq 'windows') {
         . (Join-Path $PSScriptRoot 'windows-runtime.ps1')
-        Move-P4kxPackageRuntimePhase 'inventory/runtime-dlls' $inventoryPhase
+        Move-P4kxPackageRuntimePhase 'inventory/runtime-dlls' $detailPhase
         Assert-P4kxWindowsRuntimeInventory -Directory $BinaryDirectory -Platform $row
     }
-    Move-P4kxPackageRuntimePhase 'inventory/distribution' $inventoryPhase
+    Move-P4kxPackageRuntimePhase 'inventory/distribution' $detailPhase
     if ($Package -cnotin $row.packages) { throw 'Package format does not belong to this target.' }
     $directory = [IO.Path]::GetFullPath($OutputDirectory)
     New-Item -ItemType Directory -Path $directory -Force | Out-Null
@@ -70,32 +79,41 @@ try {
     }
     $identity = Get-Content -LiteralPath $identityPath -Raw | ConvertFrom-Json
     if ($identity.target -cne $Target -or $identity.package -cne $Package) { throw 'Packaged distribution identity differs.' }
-    Move-P4kxPackageRuntimePhase 'inventory/binaries' $inventoryPhase
+    Move-P4kxPackageRuntimePhase 'inventory/binaries' $detailPhase
     $binaries = @(Get-P4kxApplicationBinaryEvidence -Directory $BinaryDirectory -Platform $row)
     if ($row.os -ceq 'macos') {
         Assert-P4kxMatchingApplicationBinaries -Actual $binaries -Expected $ExpectedBinaries -Platform $row
     }
     $commands = Get-P4kxPackageLaunchers -BinaryDirectory $BinaryDirectory -Os $row.os -Overrides $Launchers
-    Move-P4kxPackageRuntimePhase -State $inventoryPhase
+    Move-P4kxPackageRuntimePhase -State $detailPhase
     Move-P4kxPackageRuntimePhase 'cli'
     $cli = $commands['p4kx']
-    $version = Invoke-P4kxPackageProcess $cli.executable (Get-P4kxPackageArguments $cli @('--version')) $directory (Join-Path $directory 'cli-version.log')
+    Move-P4kxPackageRuntimePhase 'cli/version' $detailPhase
+    $version = Invoke-P4kxPackageProcess $cli.executable (Get-P4kxPackageArguments $cli @('--version')) $directory (Join-Path $directory 'cli-version.log') -OnLaunched $recordProcessLaunch
     if ($ExpectedVersion -and ($version -split '\r?\n')[0] -cne "p4kx $ExpectedVersion") { throw 'Packaged CLI version differs from the release.' }
-    $null = Invoke-P4kxPackageProcess $cli.executable (Get-P4kxPackageArguments $cli @('--help')) $directory (Join-Path $directory 'cli-help.log')
-    $list = Invoke-P4kxPackageProcess $cli.executable (Get-P4kxPackageArguments $cli @('list', $archive)) $directory (Join-Path $directory 'cli-list.log')
+    Move-P4kxPackageRuntimePhase 'cli/help' $detailPhase
+    $null = Invoke-P4kxPackageProcess $cli.executable (Get-P4kxPackageArguments $cli @('--help')) $directory (Join-Path $directory 'cli-help.log') -OnLaunched $recordProcessLaunch
+    Move-P4kxPackageRuntimePhase 'cli/list' $detailPhase
+    $list = Invoke-P4kxPackageProcess $cli.executable (Get-P4kxPackageArguments $cli @('list', $archive)) $directory (Join-Path $directory 'cli-list.log') -OnLaunched $recordProcessLaunch
     if ($list -cnotmatch 'Data/hello\.txt' -or $list -cnotmatch 'Data/smoke\.xml') { throw 'CLI omitted synthetic Entries.' }
+    Move-P4kxPackageRuntimePhase 'cli/extract' $detailPhase
     $extract = Join-Path $directory 'extract'
-    $null = Invoke-P4kxPackageProcess $cli.executable (Get-P4kxPackageArguments $cli @('extract', $archive, '--filter', '*', '--out', $extract)) $directory (Join-Path $directory 'cli-extract.log')
+    $null = Invoke-P4kxPackageProcess $cli.executable (Get-P4kxPackageArguments $cli @('extract', $archive, '--filter', '*', '--out', $extract)) $directory (Join-Path $directory 'cli-extract.log') -OnLaunched $recordProcessLaunch
     if ((Get-FileHash (Join-Path $extract 'Data/hello.txt')).Hash -cne
         (Get-FileHash (Join-Path $FixtureDirectory 'hello.txt')).Hash) { throw 'CLI extracted different bytes.' }
+    Move-P4kxPackageRuntimePhase 'cli/convert' $detailPhase
     $convert = Join-Path $directory 'convert'
-    $null = Invoke-P4kxPackageProcess $cli.executable (Get-P4kxPackageArguments $cli @('extract', $archive, '--filter', '*', '--out', $convert, '--convert')) $directory (Join-Path $directory 'cli-convert.log')
+    $null = Invoke-P4kxPackageProcess $cli.executable (Get-P4kxPackageArguments $cli @('extract', $archive, '--filter', '*', '--out', $convert, '--convert')) $directory (Join-Path $directory 'cli-convert.log') -OnLaunched $recordProcessLaunch
     $xml = [xml](Get-Content (Join-Path $convert 'Data/smoke.xml') -Raw)
     if ($xml.NativeSmoke.value -cne 'synthetic') { throw 'CLI CryXml conversion differs.' }
+    Move-P4kxPackageRuntimePhase -State $detailPhase
     Move-P4kxPackageRuntimePhase 'mcp'
+    Move-P4kxPackageRuntimePhase 'mcp/help' $detailPhase
     $mcp = $commands['p4kx-mcp']
-    $null = Invoke-P4kxPackageProcess $mcp.executable (Get-P4kxPackageArguments $mcp @('--help')) $directory (Join-Path $directory 'mcp-help.log')
-    Invoke-P4kxPackageMcpSmoke $mcp.executable $archive $directory $expected $mcp.prefix
+    $null = Invoke-P4kxPackageProcess $mcp.executable (Get-P4kxPackageArguments $mcp @('--help')) $directory (Join-Path $directory 'mcp-help.log') -OnLaunched $recordProcessLaunch
+    Move-P4kxPackageRuntimePhase 'mcp/start' $detailPhase
+    Invoke-P4kxPackageMcpSmoke $mcp.executable $archive $directory $expected $mcp.prefix -OnLaunched $recordProcessLaunch -OnPhase $recordMcpPhase
+    Move-P4kxPackageRuntimePhase -State $detailPhase
     Move-P4kxPackageRuntimePhase 'gui'
     $window = $commands['p4kx-gui']
     $recordGuiLaunch = if ($null -ne $MsiPhaseContext) { ${function:Write-P4kxPackageGuiLaunch} }
@@ -109,8 +127,8 @@ try {
 } catch {
     if ($null -ne $MsiPhaseContext) {
         $failure = $_.Exception
-        if ($null -ne $inventoryPhase) {
-            Stop-P4kxMsiPhase $MsiPhaseContext $inventoryPhase.token -Failure $failure -RequiredCleanup
+        if ($null -ne $detailPhase) {
+            Stop-P4kxMsiPhase $MsiPhaseContext $detailPhase.token -Failure $failure -RequiredCleanup
         }
         Stop-P4kxMsiPhase $MsiPhaseContext $runtimePhase.token -Failure $failure
     }
