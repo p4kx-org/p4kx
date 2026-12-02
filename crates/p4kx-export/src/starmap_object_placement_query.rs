@@ -120,7 +120,7 @@ pub struct StarmapObjectPlacementSnapshot {
     pub record_coverage: CatalogRecordCoverage,
     /// Coverage of the placement traversal when the Record was admitted.
     pub traversal: Option<StarmapObjectPlacementCoverage>,
-    /// Original sources and uses for this query.
+    /// Empty source and use registers for the marker-only read.
     pub source_inventory: SourceInventory,
 }
 
@@ -135,29 +135,9 @@ pub fn read_starmap_object_placement(
     budget: StarmapTraversalBudget,
     cancel: Option<&CancelToken>,
 ) -> Result<StarmapObjectPlacementSnapshot, CatalogError> {
-    read_starmap_object_placement_with_provenance_mode(
-        archive,
-        record_index,
-        budget,
-        ProvenanceMode::MarkersOnly,
-        cancel,
-    )
-}
-
-/// Reads a starmap object placement with the selected source detail.
-///
-/// # Errors
-/// Returns the errors of `read_starmap_object_placement`.
-pub fn read_starmap_object_placement_with_provenance_mode(
-    archive: &Archive,
-    record_index: u32,
-    budget: StarmapTraversalBudget,
-    provenance_mode: ProvenanceMode,
-    cancel: Option<&CancelToken>,
-) -> Result<StarmapObjectPlacementSnapshot, CatalogError> {
     checkpoint(cancel)?;
     let watch = ArchiveWatch::new(archive);
-    with_entry_capture_mode(archive, provenance_mode, |capture| {
+    with_entry_capture_mode(archive, ProvenanceMode::MarkersOnly, |capture| {
         let owner = read_owner(archive, capture, record_index, cancel)?;
         let (status, rows, traversal) = match &owner.admitted {
             Some(guid) => read_placement(

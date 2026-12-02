@@ -2,10 +2,12 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_export::catalog_queries::starmap::{DatasetAvailability, JumpInventorySnapshot};
-use p4kx_extraction::{FieldOrigin, SourceLocation, SourceValueState};
-use serde_json::json;
+use p4kx_extraction::SourceValueState;
+use serde_json::{Value, json};
 
-use super::{Fixture, TestResult, open_fixture, verify_parity};
+use super::{
+    ENDPOINTS, Fixture, TestResult, open_fixture, verify_parity, verify_parity_with_producer,
+};
 
 #[test]
 fn external_without_a_target_cannot_certify_partner_absence() -> TestResult<()> {
@@ -14,7 +16,7 @@ fn external_without_a_target_cannot_certify_partner_absence() -> TestResult<()> 
         (Fixture::ExternalNameEmpty, "@name"),
     ] {
         let (_directory, archive) = open_fixture(fixture)?;
-        let query = verify_parity(&archive)?;
+        let (query, catalog) = verify_parity_with_producer(&archive)?;
         assert_eq!(
             query.coverage.systems, 2,
             "the malformed beta declaration is examined with alpha"
@@ -57,45 +59,48 @@ fn external_without_a_target_cannot_certify_partner_absence() -> TestResult<()> 
             !partner.origin().source_set_complete(),
             "the missing locator leaves partner provenance incomplete"
         );
-        verify_selector_sources(&query, partner.origin(), name_field)?;
+        verify_selector_sources(&catalog, name_field)?;
     }
     verify_local_endpoint()?;
     verify_missing_gate_member()
 }
 
-fn verify_selector_sources(
-    query: &JumpInventorySnapshot,
-    origin: &FieldOrigin,
-    name_field: &str,
-) -> TestResult<()> {
-    let fields = origin
-        .source_uses_refs()
+fn verify_selector_sources(catalog: &Value, name_field: &str) -> TestResult<()> {
+    let references = catalog
+        .pointer(ENDPOINTS)
+        .and_then(|table| table.get("rows"))
+        .and_then(Value::as_array)
+        .and_then(|rows| rows.last())
+        .and_then(|beta| beta.pointer("/declaredPartner/sourceUsesRefs"))
+        .and_then(Value::as_array)
+        .ok_or("the Full endpoint carries the original partner selectors")?;
+    let uses = catalog
+        .pointer("/provenance/uses")
+        .and_then(Value::as_array)
+        .ok_or("the Full producer's original source uses")?;
+    let locations = references
         .iter()
         .map(|reference| {
-            let used = query
-                .source_inventory
-                .iter_uses()
-                .find(|used| used.id() == reference)
-                .ok_or("partner evidence resolves through the query inventory")?;
-            assert!(
-                query
-                    .source_inventory
-                    .iter_sources()
-                    .any(|source| source.id() == used.source()),
-                "the selector observation names an original physical source"
-            );
-            Ok(used.location())
+            uses.iter()
+                .find(|used| used.get("id") == Some(reference))
+                .and_then(|used| used.get("location"))
+                .ok_or("a Full endpoint selector resolves to an original location")
         })
-        .collect::<TestResult<Vec<_>>>()?;
+        .collect::<Result<Vec<_>, _>>()?;
     for field_name in ["@external", name_field] {
-        assert!(fields.iter().any(|location| {
-            matches!(location, SourceLocation::Subresource { namespace, field, .. } if namespace == "xml" && field == field_name)
-        }), "partner evidence retains the exact authored XML location {field_name}");
+        assert!(
+            locations.iter().any(|location| {
+                location.get("type").and_then(Value::as_str) == Some("subresource")
+                    && location.get("namespace").and_then(Value::as_str) == Some("xml")
+                    && location.get("field").and_then(Value::as_str) == Some(field_name)
+            }),
+            "the Full partner evidence retains the exact authored XML location {field_name}"
+        );
     }
     Ok(())
 }
 
-fn last_endpoint(query: &JumpInventorySnapshot) -> TestResult<serde_json::Value> {
+fn last_endpoint(query: &JumpInventorySnapshot) -> TestResult<Value> {
     Ok(serde_json::to_value(
         query.endpoints.last().ok_or("beta endpoint")?,
     )?)

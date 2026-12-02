@@ -5,17 +5,15 @@ use std::time::UNIX_EPOCH;
 
 use p4kx_export::catalog_queries::soils::{
     CatalogJsonNumber, LooseArchivePathState, LooseDefinitionSelection as Selection, Soil,
-    SoilSnapshot, TerrainGuidLinkState, read_soil_texture_sets_with_provenance_mode, read_soils,
-    read_soils_with_provenance_mode,
+    SoilSnapshot, TerrainGuidLinkState, read_soil_texture_sets, read_soils,
 };
-use p4kx_export::{CatalogOptions, ExportDiagnosticCode, Kind, build_catalog};
-use p4kx_extraction::Archive;
+use p4kx_export::{CatalogOptions, ExportDiagnosticCode, Kind};
+use p4kx_extraction::{Archive, DataForgeEntry};
 use p4kx_testkit::{ArchiveBuilder, DataForgeBuilder, TestEntry};
-use serde_json::{Value, json};
-
-use crate::sdk_full_proof as full_proof;
+use serde_json::json;
 
 use super::{Route, TestResult};
+use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 
 const SOILS: &str = "/definitions/soils";
 const TEXTURE_SETS: &str = "/definitions/soilTextureSets";
@@ -31,30 +29,25 @@ const TARGET_GUID: &str = "dddddddd-0000-0000-0000-000000000002";
 
 pub(super) fn read() -> TestResult<[Route; 2]> {
     let (_folder, archive) = open(normal_entries())?;
-    let built = build_catalog(
+    let catalogs = FixtureCatalogs::build(
         &archive,
-        CatalogOptions::new(UNIX_EPOCH).with_full_provenance(),
+        &DataForgeEntry::read(&archive)?,
+        CatalogOptions::new(UNIX_EPOCH),
     )?;
-    let catalog: Value = serde_json::from_slice(built.json())?;
-    let soils = read_soils_with_provenance_mode(
-        &archive,
-        Selection::ArchivePath(OWNER),
-        full_proof::MODE,
-        None,
-    )?;
+    let soils = read_soils(&archive, Selection::ArchivePath(OWNER), None)?;
+    assert_marker_inventory(&soils.source_inventory);
     let soil = verify_single_owner(&soils)?;
     verify_resolved_link(soil)?;
     assert_eq!(
-        json!({"availability": soils.availability, "rows": soils.rows}),
-        *catalog.pointer(SOILS).ok_or("normal soils table")?,
+        &json!({"availability": soils.availability, "rows": soils.rows}),
+        catalogs
+            .markers
+            .pointer("/definitions/soils")
+            .ok_or("canonical soils")?,
         "the selected single owner with no aliases matches the normal Catalog row"
     );
-    let sets = read_soil_texture_sets_with_provenance_mode(
-        &archive,
-        Selection::Guid(TARGET_GUID.parse()?),
-        full_proof::MODE,
-        None,
-    )?;
+    let sets = read_soil_texture_sets(&archive, Selection::Guid(TARGET_GUID.parse()?), None)?;
+    assert_marker_inventory(&sets.source_inventory);
     let [set] = sets.rows.as_slice() else {
         return Err("one original soil texture set".into());
     };
@@ -71,12 +64,15 @@ pub(super) fn read() -> TestResult<[Route; 2]> {
         "directory can resolve the path without texture payload"
     );
     assert_eq!(
-        json!({"availability": sets.availability, "rows": sets.rows}),
-        *catalog
-            .pointer(TEXTURE_SETS)
-            .ok_or("normal soil texture-set table")?,
+        &json!({"availability": sets.availability, "rows": sets.rows}),
+        catalogs
+            .markers
+            .pointer("/definitions/soilTextureSets")
+            .ok_or("canonical soil texture sets")?,
         "the canonical texture-set table matches without reading media"
     );
+    catalogs.assert_row_sources("/definitions/soils/rows/0")?;
+    catalogs.assert_row_sources("/definitions/soilTextureSets/rows/0")?;
     Ok([
         Route::queried_rows(SOILS, &soils.rows, None)?,
         Route::queried_rows(TEXTURE_SETS, &sets.rows, None)?,

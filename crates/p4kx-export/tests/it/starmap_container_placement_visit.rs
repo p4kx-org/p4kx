@@ -1,19 +1,18 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use p4kx_export::catalog_queries::starmap::{
     ContainerPlacementEvent, ContainerPlacementRootVisit, ContainerRootStatus, DatasetAvailability,
-    visit_container_placements, visit_container_placements_with_provenance_mode,
+    visit_container_placements,
 };
 use p4kx_export::{CatalogError, build_catalog};
 use p4kx_extraction::CancelToken;
 use p4kx_testkit::{TestElement, TestEntry};
 use serde_json::{Value, json};
 
-use super::{ROOT, TILE, child, entry_index, normalized, packed};
-use crate::health_origin_assertions as proof;
+use super::{ROOT, TILE, assert_marker_table, child, entry_index, packed};
 use crate::health_origin_fixture::{self as fixture, Fixture, Input, TestResult};
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 const SECOND: &str = r"Data\ObjectContainers\PU\system\zeta\zetasystem.socpak";
 const MISSING: &str = r"Data\ObjectContainers\PU\alpha\unavailable.socpak";
@@ -21,18 +20,15 @@ const INSTANCES: &str = "/placements/containerInstances/rows";
 const UNRESOLVED: &str = "/placements/unresolvedContainerLinks/rows";
 
 #[test]
-fn full_container_visit_matches_normal_and_closes_sources_at_each_root() -> TestResult {
+fn marker_container_visit_matches_normal_for_each_physical_root() -> TestResult {
     let input = source_fixture(false)?;
     let catalog: Value = serde_json::from_slice(
         build_catalog(&input.archive, fixture::options().with_full_provenance())?.json(),
     )?;
     let mut captured = Captured::default();
-    let summary = visit_container_placements_with_provenance_mode(
-        &input.archive,
-        full_proof::MODE,
-        None,
-        |event| captured.observe(&event),
-    )?;
+    let summary =
+        visit_container_placements(&input.archive, None, |event| captured.observe(&event))?;
+    assert_marker_inventory(&summary.root_inventory.source_inventory);
     assert!(
         summary.is_complete(),
         "a verified missing Child still has conclusive coverage"
@@ -73,14 +69,16 @@ fn full_container_visit_matches_normal_and_closes_sources_at_each_root() -> Test
         [1, 0],
         "scope of the verified absence"
     );
-    assert_table(&captured, &catalog, INSTANCES)?;
-    assert_table(&captured, &catalog, UNRESOLVED)?;
-    assert_other_root_not_in_inventory(first, SECOND)?;
-    assert_other_root_not_in_inventory(second, ROOT)
+    for (root, excluded) in [(first, SECOND), (second, ROOT)] {
+        for path in [INSTANCES, UNRESOLVED] {
+            assert_marker_table(&catalog, &root.document, path, root.entry, &[excluded])?;
+        }
+    }
+    Ok(())
 }
 
 #[test]
-fn full_container_visit_keeps_unreadable_root_coverage_and_cancellation_distinct() -> TestResult {
+fn container_visit_keeps_unreadable_root_coverage_and_cancellation_distinct() -> TestResult {
     let input = source_fixture(true)?;
     let mut roots = Vec::new();
     let summary = visit_container_placements(&input.archive, None, |event| {
@@ -134,7 +132,7 @@ fn full_container_visit_keeps_unreadable_root_coverage_and_cancellation_distinct
 }
 
 #[test]
-fn full_container_visit_reports_ambiguous_root_without_using_a_lower_priority_path() -> TestResult {
+fn container_visit_reports_ambiguous_root_without_using_a_lower_priority_path() -> TestResult {
     const ALIAS: &str = "DATA/objectcontainers/PU/system/ALPHA/ALPHASYSTEM.SOCPAK";
     const FALLBACK: &str = r"Data\ObjectContainers\PU\system\alpha\asystem.socpak";
     let input = Fixture::open(
@@ -203,13 +201,13 @@ impl Captured {
                 self.unresolved
                     .push(serde_json::to_value(row).map_err(CatalogError::Json)?);
             }
-            ContainerPlacementEvent::RootCompleted(root) => self.close(root)?,
+            ContainerPlacementEvent::RootCompleted(root) => self.close(root),
             _ => {}
         }
         Ok(())
     }
 
-    fn close(&mut self, root: &ContainerPlacementRootVisit) -> Result<(), CatalogError> {
+    fn close(&mut self, root: &ContainerPlacementRootVisit) {
         assert!(
             root.coverage.is_complete(),
             "a directory-proven absence permits full coverage"
@@ -224,7 +222,7 @@ impl Captured {
             root.rows.unresolved_links,
             "unresolved count is root-local"
         );
-        let sources = serde_json::to_value(&root.source_inventory).map_err(CatalogError::Json)?;
+        assert_marker_inventory(&root.source_inventory);
         self.roots.push(CapturedRoot {
             entry: root.root_entry_index,
             verified_missing: root.coverage.verified_missing_containers,
@@ -233,44 +231,9 @@ impl Captured {
                     "containerInstances": { "rows": std::mem::take(&mut self.instances) },
                     "unresolvedContainerLinks": { "rows": std::mem::take(&mut self.unresolved) },
                 },
-                "provenance": sources,
             }),
         });
-        Ok(())
     }
-}
-
-fn assert_table(captured: &Captured, catalog: &Value, path: &str) -> TestResult {
-    let expected = proof::rows(catalog, path)?
-        .iter()
-        .map(|row| normalized(row, catalog))
-        .collect::<TestResult<Vec<_>>>()?;
-    let mut observed = Vec::new();
-    for root in &captured.roots {
-        for row in proof::rows(&root.document, path)? {
-            assert_eq!(
-                row.pointer("/instanceId/value/rootEntryIndex"),
-                Some(&json!(root.entry)),
-                "each row belongs to its completed root"
-            );
-            observed.push(normalized(row, &root.document)?);
-        }
-    }
-    assert_eq!(
-        observed, expected,
-        "complete ordered Normal values and physical source evidence at {path}"
-    );
-    Ok(())
-}
-
-fn assert_other_root_not_in_inventory(root: &CapturedRoot, other: &str) -> TestResult {
-    assert!(
-        proof::rows(&root.document, "/provenance/sources")?
-            .iter()
-            .all(|source| source.pointer("/path/value") != Some(&json!(other))),
-        "a root inventory retains no Entry observations from the other independent root"
-    );
-    Ok(())
 }
 
 fn source_fixture(broken_tile: bool) -> TestResult<Fixture> {

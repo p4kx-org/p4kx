@@ -66,7 +66,7 @@ pub struct LocationPhysicsDescriptorSnapshot {
     pub present: SourcedValue<bool>,
     /// The canonical descriptor row if it contains authored location physics.
     pub grid: Option<Arc<LocationPhysicsGrid>>,
-    /// Exact original inputs and use sites of the response.
+    /// Empty source and use registers for the marker-only read.
     pub source_inventory: SourceInventory,
 }
 
@@ -79,19 +79,18 @@ pub fn read_location_physics_descriptor(
     selection: LocationPhysicsDescriptorSelection,
     cancel: Option<&CancelToken>,
 ) -> Result<LocationPhysicsDescriptorSnapshot, CatalogError> {
-    read_location_physics_descriptor_with_provenance_mode(
-        archive,
-        selection,
-        ProvenanceMode::MarkersOnly,
-        cancel,
-    )
+    read_snapshot(archive, selection, ProvenanceMode::MarkersOnly, cancel)
 }
 
-/// Reads a location physics descriptor with the selected source detail.
-///
-/// # Errors
-/// Returns the errors of `read_location_physics_descriptor`.
-pub fn read_location_physics_descriptor_with_provenance_mode(
+#[cfg(test)]
+pub(super) fn read_with_full_evidence(
+    archive: &Archive,
+    selection: LocationPhysicsDescriptorSelection,
+) -> Result<LocationPhysicsDescriptorSnapshot, CatalogError> {
+    read_snapshot(archive, selection, ProvenanceMode::Full, None)
+}
+
+fn read_snapshot(
     archive: &Archive,
     selection: LocationPhysicsDescriptorSelection,
     provenance_mode: ProvenanceMode,

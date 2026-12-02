@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::path::Path;
 
 use p4kx_export::catalog_queries::DatasetAvailability;
-use p4kx_extraction::SourceInventory;
+use p4kx_extraction::{ProvenanceMode, SourceInventory};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -48,6 +48,14 @@ impl<'directory, const TABLES: usize> StreamedDefinitionDigests<'directory, TABL
         inventory: &SourceInventory,
     ) -> TestResult {
         self.record_availability(table, availability)?;
+        let markers_only = inventory.provenance_mode() == ProvenanceMode::MarkersOnly;
+        if markers_only {
+            self.rows
+                .rows
+                .get_mut(table)
+                .ok_or("missing definition rows")?
+                .use_marker_projection()?;
+        }
         let mut identities = HashSet::new();
         let mut references = HashSet::new();
         for row in rows {
@@ -56,7 +64,12 @@ impl<'directory, const TABLES: usize> StreamedDefinitionDigests<'directory, TABL
                 return Err("the serialized definition family repeats a physical owner".into());
             }
         }
-        if !rows.is_empty() && references.is_empty() {
+        if markers_only {
+            if !references.is_empty() || inventory.use_count() != 0 || inventory.source_count() != 0
+            {
+                return Err("the marker definition table retains original evidence".into());
+            }
+        } else if !rows.is_empty() && references.is_empty() {
             return Err("the definition table has no contributing source uses".into());
         }
         spill_inventory(&mut self.rows, inventory, references)
@@ -223,173 +236,5 @@ fn spill_inventory<const TABLES: usize>(
     )
 }
 
-#[test]
-fn world_definition_stream_checks_every_row_in_guid_order() -> TestResult {
-    use serde::de::DeserializeSeed as _;
-    use serde_json::json;
-
-    let original = [
-        json!({"recordIndex":{"state":"present","value":7},"cell":{"sourceUsesRefs":["a7"]}}),
-        json!({"recordIndex":{"state":"present","value":2},"cell":{"sourceUsesRefs":["a2"]}}),
-    ];
-    let owner = DefinitionOwner::Record;
-    let mut ordered = OrderedRows::with_definition(owner);
-    for row in &original {
-        ordered.append_encounter_row(owner.key(row)?, fingerprint(row.clone())?)?;
-    }
-    let expected = ordered.finish();
-    let [first, second] = original;
-    assert_eq!(
-        expected.deserialize(&json!([&first, &second]))?,
-        json!(2),
-        "the authored order can differ from physical Record index order",
-    );
-    assert!(
-        expected.deserialize(&json!([&second, &first])).is_err(),
-        "complete row equality requires the canonical order",
-    );
-    let changed =
-        json!({"recordIndex":{"state":"present","value":7},"cell":{"sourceUsesRefs":["changed"]}});
-    assert!(
-        expected.deserialize(&json!([changed, &second])).is_err(),
-        "the comparison requires the original contributors in every row",
-    );
-    assert!(
-        expected.deserialize(&json!([&first])).is_err(),
-        "the comparison rejects a partial canonical table",
-    );
-    Ok(())
-}
-
-#[test]
-fn commodity_presentation_stream_matches_the_original_header_use() -> TestResult {
-    use serde::de::DeserializeSeed as _;
-    use serde_json::json;
-
-    let first = json!({"commodityGuid":{"value":"same","sourceUsesRefs":["first"]}});
-    let second = json!({"commodityGuid":{"value":"same","sourceUsesRefs":["second"]}});
-    let ambiguous = json!({"commodityGuid":{"value":"same","sourceUsesRefs":["first","second"]}});
-    let owner = DefinitionOwner::CommodityPresentation;
-    let mut ordered = OrderedRows::with_definition(owner);
-    for row in [&first, &second] {
-        ordered.append_encounter_row(owner.key(row)?, fingerprint(row.clone())?)?;
-    }
-    let expected = ordered.finish();
-    assert_eq!(
-        expected.deserialize(&json!([&first, &second]))?,
-        json!(2),
-        "nominal duplicates with distinct original headers survive",
-    );
-    assert!(
-        expected.deserialize(&json!([&second, &first])).is_err(),
-        "the canonical sequence must preserve the original headers",
-    );
-    assert!(
-        expected.deserialize(&json!([&first, &first])).is_err(),
-        "one owner cannot stand in for another with the same GUID",
-    );
-    assert!(
-        owner.key(&ambiguous).is_err(),
-        "a presentation requires one direct GUID header use",
-    );
-    assert!(
-        owner
-            .key(&json!({"commodityGuid":{"value":"same"}}))
-            .is_err(),
-        "a GUID value alone cannot identify its physical owner",
-    );
-    Ok(())
-}
-
-#[test]
-fn paint_stream_retains_physical_aliases_and_addressed_link_evidence() -> TestResult {
-    use serde::de::DeserializeSeed as _;
-    use serde_json::json;
-
-    let wire = |header: &str, encrypted: bool| {
-        json!({
-            "itemGuid":"same-paint-guid",
-            "shipGuids":["same-ship-guid"],
-            "fieldOrigins":{
-                "/itemGuid":{"sourceUsesRefs":[header]},
-                "/shipGuids/0":{"containsEncryptedSource":encrypted,"sourceUsesRefs":["ship"]}
-            }
-        })
-    };
-    let first = wire("first-header", false);
-    let second = wire("second-header", false);
-    let owner = DefinitionOwner::Paint;
-    let mut ordered = OrderedRows::with_definition(owner);
-    for row in [&first, &second] {
-        ordered.append_encounter_row(owner.key(row)?, fingerprint(row.clone())?)?;
-    }
-    let expected = ordered.finish();
-    assert_eq!(
-        expected.deserialize(&json!([&first, &second]))?,
-        json!(2),
-        "Paint aliases must remain distinct in encounter order",
-    );
-    for wrong in [
-        json!([&second, &first]),
-        json!([&first, &first]),
-        json!([&first, wire("second-header", true)]),
-    ] {
-        assert!(
-            expected.deserialize(&wrong).is_err(),
-            "a mismatched physical alias or link origin must be rejected",
-        );
-    }
-    assert!(
-        owner.key(&json!({"itemGuid":"same-paint-guid"})).is_err(),
-        "Paint identity requires the exact addressed header use",
-    );
-    Ok(())
-}
-
-#[test]
-fn deferred_paint_rows_require_registered_terminal_uses() -> TestResult {
-    use p4kx_extraction::SourceUses;
-    use serde_json::json;
-
-    let directory = tempfile::tempdir()?;
-    let mut proof = StreamedDefinitionDigests::new(directory.path(), [DefinitionOwner::Paint]);
-    let inventory = SourceUses::new().freeze()?;
-    assert!(
-        proof.retain_terminal_inventory(&inventory).is_err(),
-        "a terminal inventory requires an observed row scope",
-    );
-    proof.retain_pending_row(
-        0,
-        json!({"fieldOrigins":{"/itemGuid":{"sourceUsesRefs":["missing"]}}}),
-    )?;
-    let Err(error) = proof.retain_terminal_inventory(&inventory) else {
-        return Err("a Paint row accepted an unregistered header use".into());
-    };
-    assert_eq!(
-        error.to_string(),
-        "a value lacks its referenced SDK source use",
-        "the absent terminal registration must fail closed",
-    );
-    Ok(())
-}
-
-#[test]
-fn retained_definition_text_requires_contributors_for_a_selected_domain() -> TestResult {
-    use p4kx_extraction::SourceUses;
-    use serde_json::json;
-
-    let directory = tempfile::tempdir()?;
-    let mut proof = StreamedDefinitionDigests::new(directory.path(), [DefinitionOwner::Record]);
-    let inventory = SourceUses::new().freeze()?;
-    let empty = &[] as &[Value];
-    proof.retain_texts(empty, empty, &inventory)?;
-    let protected = [json!({"id":{"state":"present","value":"authored"}})];
-    let Err(error) = proof.retain_texts(empty, &protected, &inventory) else {
-        return Err("a selected text domain was accepted without provenance".into());
-    };
-    assert_eq!(
-        error.to_string(),
-        "a selected text domain has no contributing source uses",
-    );
-    Ok(())
-}
+#[path = "real_archive_catalog_definition_digests_tests.rs"]
+mod tests;

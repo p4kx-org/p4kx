@@ -77,7 +77,7 @@ pub struct JumpInventorySnapshot {
     pub connections: JumpConnectionInventory,
     /// Coverage of the sources used by this query.
     pub coverage: JumpInventoryCoverage,
-    /// Original sources and uses for the two tables.
+    /// Empty source and use registers for the marker-only read.
     pub source_inventory: SourceInventory,
 }
 
@@ -91,27 +91,17 @@ pub fn read_jump_inventory(
     budget: StarmapTraversalBudget,
     cancel: Option<&CancelToken>,
 ) -> Result<JumpInventorySnapshot, CatalogError> {
-    read_jump_inventory_with_provenance_mode(archive, budget, ProvenanceMode::MarkersOnly, cancel)
-}
-
-/// Reads the starmap jump inventory with the selected source detail.
-///
-/// # Errors
-/// Returns the errors of `read_jump_inventory`.
-pub fn read_jump_inventory_with_provenance_mode(
-    archive: &Archive,
-    budget: StarmapTraversalBudget,
-    provenance_mode: ProvenanceMode,
-    cancel: Option<&CancelToken>,
-) -> Result<JumpInventorySnapshot, CatalogError> {
     checkpoint(cancel)?;
     let watch = ArchiveWatch::new(archive);
     let entry =
         DataForgeEntry::read_until(archive, &|| cancel.is_some_and(CancelToken::is_cancelled))
             .map_err(load_error)?;
     let forge = entry.open().map_err(CatalogError::DataForge)?;
-    let origins =
-        CatalogOrigins::for_archive_records_with_provenance_mode(archive, &entry, provenance_mode)?;
+    let origins = CatalogOrigins::for_archive_records_with_provenance_mode(
+        archive,
+        &entry,
+        ProvenanceMode::MarkersOnly,
+    )?;
     let (mut placements, candidates) =
         read_placements(archive, &forge, &origins, budget, cancel, None)?;
     let entries = export_health_entries::compile(std::mem::take(&mut placements.ledger.entries))?;

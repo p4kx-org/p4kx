@@ -15,10 +15,14 @@ use p4kx_extraction::{
 };
 use p4kx_testkit::{real_archive_key, watchdog};
 use serde::Deserialize;
+use serde_json::{Value, json};
 
+use crate::marker_projection::project_full_value;
+
+use super::descriptor_query::read_with_full_evidence;
 use super::{
     LocationPhysicsDescriptorSelection, LocationPhysicsDescriptorSnapshot,
-    LocationPhysicsDescriptorStatus, read_location_physics_descriptor_with_provenance_mode,
+    LocationPhysicsDescriptorStatus, read_location_physics_descriptor,
 };
 
 #[path = "location_physics_installed_stage.rs"]
@@ -126,14 +130,12 @@ fn check_side(side: &Side, grid_expected: bool, cargo_target: &str, scratch: &Pa
         side.descriptor.outer.index,
         side.descriptor.leaf.index,
     );
-    let snapshot = read_location_physics_descriptor_with_provenance_mode(
-        &archive,
-        selection,
-        ProvenanceMode::Full,
-        None,
-    )
-    .map_err(|_| "physical location-grid SDK query failed")?;
+    let snapshot = read_with_full_evidence(&archive, selection)
+        .map_err(|_| "physical location-grid evidence query failed")?;
     check_descriptor(&snapshot, side, grid_expected)?;
+    let marker = read_location_physics_descriptor(&archive, selection, None)
+        .map_err(|_| "physical location-grid SDK query failed")?;
+    check_markers(&snapshot, &marker)?;
     let member = side.descriptor.read(&archive)?;
     let bytes = member
         .payload()
@@ -157,6 +159,34 @@ fn check_side(side: &Side, grid_expected: bool, cargo_target: &str, scratch: &Pa
         .check()
         .map_err(|_| "audited Archive changed during the witness")?;
     Ok(())
+}
+
+fn check_markers(
+    full: &LocationPhysicsDescriptorSnapshot,
+    marker: &LocationPhysicsDescriptorSnapshot,
+) -> TestResult {
+    let inventory = &marker.source_inventory;
+    if inventory.provenance_mode() != ProvenanceMode::MarkersOnly
+        || inventory.use_count() != 0
+        || inventory.source_count() != 0
+    {
+        return Err("the marker-only location grid retained original source evidence".into());
+    }
+    let mut expected = descriptor_value(full);
+    project_full_value(&mut expected)?;
+    if full.build != marker.build || descriptor_value(marker) != expected {
+        return Err("the descriptor SDK's marker result differs from the checked Full rows".into());
+    }
+    Ok(())
+}
+
+fn descriptor_value(snapshot: &LocationPhysicsDescriptorSnapshot) -> Value {
+    json!({
+        "status": snapshot.status,
+        "descriptor": snapshot.descriptor,
+        "present": snapshot.present,
+        "grid": snapshot.grid.as_deref(),
+    })
 }
 
 fn check_descriptor(

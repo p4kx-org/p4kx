@@ -26,7 +26,7 @@ pub enum ContainerPlacementEvent<'visit> {
     Instance(&'visit ContainerInstance),
     /// The next authored unresolved link in the Normal writer's traversal.
     UnresolvedLink(&'visit UnresolvedContainerLink),
-    /// The completed attempts and sealed source inventory for the preceding root's rows.
+    /// The completed attempts for the preceding root's rows.
     RootCompleted(&'visit ContainerPlacementRootVisit),
 }
 
@@ -69,7 +69,7 @@ pub struct ContainerPlacementRootVisit {
     pub rows: ContainerPlacementRowCounts,
     /// Observed root-relative descriptor and traversal coverage.
     pub coverage: ContainerPlacementRootCoverage,
-    /// Original sources and uses retained for this root.
+    /// Empty source registers for a marker-only result.
     pub source_inventory: SourceInventory,
 }
 
@@ -139,7 +139,7 @@ impl ContainerPlacementRootCoverage {
 #[non_exhaustive]
 #[must_use]
 pub struct ContainerPlacementVisitSummary {
-    /// Original system-root directory choices and their source inventory.
+    /// Original physical system-root directory choices.
     pub root_inventory: ContainerSystemRootInventory,
     /// Shared source-family availability for the two placement tables.
     pub availability: DatasetAvailability,
@@ -166,32 +166,13 @@ impl ContainerPlacementVisitSummary {
 pub fn visit_container_placements(
     archive: &Archive,
     cancel: Option<&CancelToken>,
-    visit: impl FnMut(ContainerPlacementEvent<'_>) -> Result<(), CatalogError>,
-) -> Result<ContainerPlacementVisitSummary, CatalogError> {
-    visit_container_placements_with_provenance_mode(
-        archive,
-        ProvenanceMode::MarkersOnly,
-        cancel,
-        visit,
-    )
-}
-
-/// Visits container placements with the selected source detail.
-///
-/// # Errors
-/// Returns the errors of `visit_container_placements`.
-pub fn visit_container_placements_with_provenance_mode(
-    archive: &Archive,
-    provenance_mode: ProvenanceMode,
-    cancel: Option<&CancelToken>,
     mut visit: impl FnMut(ContainerPlacementEvent<'_>) -> Result<(), CatalogError>,
 ) -> Result<ContainerPlacementVisitSummary, CatalogError> {
     checkpoint(cancel)?;
     let watch = ArchiveWatch::new(archive);
     let index = Index::new(archive);
     let choices = system_roots::choose_roots(&index, cancel)?;
-    let root_inventory =
-        system_roots::capture_roots(archive, &index, &choices, provenance_mode, cancel)?;
+    let root_inventory = system_roots::capture_roots(archive, &index, &choices, cancel)?;
     let directory_complete = root_inventory.directory_complete();
     let availability = availability(&root_inventory);
     let mut complete = root_inventory.is_complete();
@@ -210,7 +191,6 @@ pub fn visit_container_placements_with_provenance_mode(
             &index,
             (choice, **position, entry.entry_index()),
             directory_complete,
-            provenance_mode,
             cancel,
             &mut visit,
         )?;
@@ -236,11 +216,10 @@ fn visit_root(
     index: &Index<'_>,
     (choice, position, root_entry_index): (&RootChoice<'_>, usize, u32),
     directory_complete: bool,
-    provenance_mode: ProvenanceMode,
     cancel: Option<&CancelToken>,
     visit: &mut impl FnMut(ContainerPlacementEvent<'_>) -> Result<(), CatalogError>,
 ) -> Result<ContainerPlacementRootVisit, CatalogError> {
-    with_entry_capture_mode(archive, provenance_mode, |capture| {
+    with_entry_capture_mode(archive, ProvenanceMode::MarkersOnly, |capture| {
         let Read { bodies, ledger, .. } = starmap_parse::read_all_scoped(
             archive,
             index,

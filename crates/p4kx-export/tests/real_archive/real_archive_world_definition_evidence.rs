@@ -8,7 +8,7 @@ use p4kx_export::catalog_queries::starmap::StarmapDefinitionSnapshot;
 use p4kx_export::catalog_queries::{
     CatalogRecordCoverage, DatasetAvailability, LooseDefinitionSnapshot,
 };
-use p4kx_extraction::{Archive, Build, SourceInventory};
+use p4kx_extraction::{Archive, Build, ProvenanceMode, SourceInventory};
 use serde::Serialize;
 
 use crate::real_archive_catalog_table_parity::{
@@ -94,6 +94,9 @@ impl<'archive> Proof<'archive> {
         identity: impl Fn(&Row) -> Option<u32>,
     ) -> TestResult {
         self.check_build(scope.build)?;
+        if scope.inventory.provenance_mode() != ProvenanceMode::Full {
+            return Err(format!("{}: expected Full Record evidence", family.path()).into());
+        }
         let path = family.path();
         let coverage = scope.coverage;
         if !coverage.unreadable_headers.is_empty()
@@ -127,6 +130,13 @@ impl<'archive> Proof<'archive> {
         identity: impl Fn(&Row) -> u32,
     ) -> TestResult {
         self.check_build(snapshot.build.as_ref())?;
+        let inventory = &snapshot.source_inventory;
+        if inventory.provenance_mode() != ProvenanceMode::MarkersOnly
+            || inventory.use_count() != 0
+            || inventory.source_count() != 0
+        {
+            return Err(format!("{}: expected marker-only Entry results", family.path()).into());
+        }
         if !snapshot.is_selection_complete() || snapshot.entries.failed_dependencies != 0 {
             return Err(format!(
                 "{}: incomplete Archive Entry selection or dependency evidence: {:?}",
@@ -140,7 +150,7 @@ impl<'archive> Proof<'archive> {
                 family,
                 rows: &snapshot.rows,
                 availability: snapshot.availability,
-                inventory: &snapshot.source_inventory,
+                inventory,
                 skipped: snapshot.entries.intentionally_skipped,
             },
             |row| Some(identity(row)),
@@ -190,10 +200,16 @@ impl<'archive> Proof<'archive> {
         let expected_skipped = self.expected.leftovers(family);
         let uses = observed.inventory.use_count();
         let sources = observed.inventory.source_count();
+        let invalid_inventory =
+            if observed.inventory.provenance_mode() == ProvenanceMode::MarkersOnly {
+                uses != 0 || sources != 0
+            } else {
+                count != 0 && (uses == 0 || sources == 0)
+            };
         if !known_disposition(observed.availability, count)
             || count != expected
             || observed.skipped != expected_skipped
-            || (count != 0 && (uses == 0 || sources == 0))
+            || invalid_inventory
         {
             return Err(format!(
                 "{path}: expected {expected} rows and {expected_skipped} leftovers, observed {count} {:?}, leftovers={}, inventoryUses={uses} inventorySources={sources}",

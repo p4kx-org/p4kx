@@ -15,7 +15,7 @@ use crate::entry_source::EntrySource;
 use crate::starmap_index::{Index, SystemRootCandidates};
 use crate::{CatalogError, ExportAccountingError, HealthText, export_archive_health};
 
-/// Canonical system-root candidates and their original directory evidence.
+/// Canonical system-root candidates and directory coverage.
 #[derive(Debug)]
 #[non_exhaustive]
 #[must_use]
@@ -24,9 +24,9 @@ pub struct ContainerSystemRootInventory {
     pub build: Option<Build>,
     /// Observed winning-path groups in the same order as the Normal placement writer.
     pub roots: Vec<ContainerSystemRoot>,
-    /// Original directory path range used to enumerate the winning groups.
+    /// Encryption and completeness of the root-directory path observation.
     pub directory_origin: FieldOrigin,
-    /// Original directory and candidate Entry sources and uses.
+    /// Empty source and use registers for the marker-only read.
     pub source_inventory: SourceInventory,
 }
 
@@ -80,23 +80,11 @@ pub fn read_container_system_roots(
     archive: &Archive,
     cancel: Option<&CancelToken>,
 ) -> Result<ContainerSystemRootInventory, CatalogError> {
-    read_container_system_roots_with_provenance_mode(archive, ProvenanceMode::MarkersOnly, cancel)
-}
-
-/// Reads the container system roots with the selected source detail.
-///
-/// # Errors
-/// Returns the errors of `read_container_system_roots`.
-pub fn read_container_system_roots_with_provenance_mode(
-    archive: &Archive,
-    provenance_mode: ProvenanceMode,
-    cancel: Option<&CancelToken>,
-) -> Result<ContainerSystemRootInventory, CatalogError> {
     checkpoint(cancel)?;
     let watch = ArchiveWatch::new(archive);
     let index = Index::new(archive);
     let choices = choose_roots(&index, cancel)?;
-    let inventory = capture_roots(archive, &index, &choices, provenance_mode, cancel)?;
+    let inventory = capture_roots(archive, &index, &choices, cancel)?;
     watch.check()?;
     checkpoint(cancel)?;
     Ok(inventory)
@@ -128,34 +116,43 @@ pub(super) fn capture_roots(
     archive: &Archive,
     index: &Index<'_>,
     choices: &[RootChoice<'_>],
-    provenance_mode: ProvenanceMode,
     cancel: Option<&CancelToken>,
 ) -> Result<ContainerSystemRootInventory, CatalogError> {
-    with_entry_capture_mode(archive, provenance_mode, |capture| {
-        let sources = capture.source_uses();
-        let directory = sources.observe_root_directory_paths(archive)?;
-        let directory_complete =
-            directory.is_some() && export_archive_health::inventory(archive).is_none();
-        let directory_origin = sources.origin(directory.as_slice(), directory_complete);
-        let mut roots = Vec::with_capacity(choices.len());
-        for choice in choices {
-            checkpoint(cancel)?;
-            roots.push(read_root(
-                capture,
-                archive,
-                index,
-                choice,
-                (directory.as_slice(), directory_complete),
-                cancel,
-            )?);
-        }
-        let source_inventory = sources.finish_with(|| checkpoint(cancel))?;
-        Ok(ContainerSystemRootInventory {
-            build: archive.build().cloned(),
-            roots,
-            directory_origin,
-            source_inventory,
-        })
+    with_entry_capture_mode(archive, ProvenanceMode::MarkersOnly, |capture| {
+        read_root_inventory(capture, archive, index, choices, cancel)
+    })
+}
+
+fn read_root_inventory(
+    capture: &EntryCapture<'_>,
+    archive: &Archive,
+    index: &Index<'_>,
+    choices: &[RootChoice<'_>],
+    cancel: Option<&CancelToken>,
+) -> Result<ContainerSystemRootInventory, CatalogError> {
+    let sources = capture.source_uses();
+    let directory = sources.observe_root_directory_paths(archive)?;
+    let directory_complete =
+        directory.is_some() && export_archive_health::inventory(archive).is_none();
+    let directory_origin = sources.origin(directory.as_slice(), directory_complete);
+    let mut roots = Vec::with_capacity(choices.len());
+    for choice in choices {
+        checkpoint(cancel)?;
+        roots.push(read_root(
+            capture,
+            archive,
+            index,
+            choice,
+            (directory.as_slice(), directory_complete),
+            cancel,
+        )?);
+    }
+    let source_inventory = sources.finish_with(|| checkpoint(cancel))?;
+    Ok(ContainerSystemRootInventory {
+        build: archive.build().cloned(),
+        roots,
+        directory_origin,
+        source_inventory,
     })
 }
 
@@ -206,4 +203,77 @@ fn read_root(
         )?,
         candidates,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use p4kx_extraction::SourceLocation;
+    use p4kx_testkit::{ArchiveBuilder, TestEntry};
+
+    use super::{
+        Archive, Index, ProvenanceMode, choose_roots, read_root_inventory, with_entry_capture_mode,
+    };
+
+    #[test]
+    fn full_root_evidence_preserves_the_directory_range_and_candidate_coordinates()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("Data.p4k");
+        ArchiveBuilder::new()
+            .entry(TestEntry::stored(
+                r"Data\ObjectContainers\PU\system\alpha\alphasystem.socpak",
+                b"unopened root".as_slice(),
+            ))
+            .entry(TestEntry::stored(
+                r"Data\ObjectContainers\PU\system\alpha\other.socpak",
+                b"unopened lower-priority alternative".as_slice(),
+            ))
+            .write_to(&path)?;
+        let archive = Archive::open(path)?;
+        let index = Index::new(&archive);
+        let choices = choose_roots(&index, None)?;
+        let survey = with_entry_capture_mode(&archive, ProvenanceMode::Full, |capture| {
+            read_root_inventory(capture, &archive, &index, &choices, None)
+        })?;
+        let directory_refs = survey.directory_origin.source_uses_refs();
+        let directory_uses = survey.source_inventory.select_uses(directory_refs)?;
+        let location = directory_uses
+            .iter_uses()
+            .next()
+            .ok_or("directory observation")?
+            .location();
+        assert!(
+            matches!(
+                location,
+                SourceLocation::ArchiveDirectoryPaths { start_entry_index, end_entry_index }
+                    if start_entry_index.get() == 0 && end_entry_index.get() == 2
+            ),
+            "the observation covers the complete original directory range"
+        );
+        let [root] = survey.roots.as_slice() else {
+            return Err("only one system group".into());
+        };
+        assert!(
+            root.status.origin().source_set_complete(),
+            "complete root selection"
+        );
+        assert!(
+            directory_refs
+                .iter()
+                .all(|id| root.status.origin().source_uses_refs().contains(id)),
+            "root selection references the directory range"
+        );
+        let [candidate] = root.candidates.as_slice() else {
+            return Err("the preferred path identifies one physical candidate".into());
+        };
+        let candidate_uses = survey
+            .source_inventory
+            .select_uses(candidate.origin().source_uses_refs())?;
+        assert_eq!(
+            candidate_uses.iter_uses().len(),
+            2,
+            "physical path and directory ordinal"
+        );
+        Ok(())
+    }
 }

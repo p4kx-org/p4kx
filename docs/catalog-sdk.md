@@ -267,7 +267,7 @@ selectors. Both queries work without DataForge and leave texture payloads unopen
 Use `soils::read_soils` or `soils::read_soil_texture_sets` for `definitions.soils`
 and `definitions.soilTextureSets`. Both accept a `LooseDefinitionSelection` by
 all admitted Entries, physical Entry index, Archive path, or authored GUID.
-They retain physical Entry order and preserve original number tokens and field evidence.
+They retain physical Entry order, original number tokens and encryption markers.
 
 A direct Entry or path selection opens only its selected owner definitions.
 Owner duplicate diagnostics apply to returned rows. A direct selection gives no
@@ -277,8 +277,8 @@ physical owners and reports unreadable candidates separately.
 A nonzero texture-set GUID in a selected soil consults the original GUID fields of the
 four canonical terrain target families. Matching Entries retain their physical identities
 and families. An unreadable possible target can leave the link unavailable while a
-readable owner is complete. The per-value origin reports which original sources were
-actually recorded. Scope completeness describes the owner selection.
+readable owner is complete. Scope completeness describes the owner selection.
+The Full Catalog keeps the original field contributors for both datasets.
 
 Texture sets resolve texture paths from Archive directory metadata. Neither query
 opens DataForge, localization or texture payloads.
@@ -298,11 +298,12 @@ matching rows. Only a selected DataForge palette path requires a DataForge paylo
 `read_planet_resources_from` or the session and parsed-view methods to reuse an already
 decoded Entry. Directory-only palette resolution leaves the target payload unread.
 
-`PlanetResourceSnapshot` includes Build identity, physical Entry availability, original source
-uses and unsuccessful read, projection or GUID-candidate counts. A healthy directory and a
+`PlanetResourceSnapshot` includes Build identity, physical Entry availability, encryption
+markers and unsuccessful read, projection or GUID-candidate counts. A healthy directory and a
 complete selected scan allow the query to prove absence. Palette lookup can still report
 unresolved or ambiguous references on readable rows. Identity and links describe the loose
-definition, with no planet or biome assignment.
+definition, with no planet or biome assignment. The Full Catalog keeps the original
+contributors to the resource and palette-link fields.
 
 For the installed witnesses, set `P4KX_DATA_P4K`, the exact Build change number in
 `P4KX_PLANET_RESOURCE_BUILD` and one original resource Entry path in
@@ -3413,6 +3414,8 @@ a selected placement, conflicting placements, and unresolved input. An admitted 
 with a conclusive result has one canonical row, including any absent placement fields.
 An unresolved input has no row and keeps its Record or traversal coverage. The caller
 may provide a `StarmapTraversalBudget`; exhausted allowances require an unresolved result.
+The row retains its physical identifiers, sourced states and game markers. Its source inventory
+is empty.
 
 ## Jump endpoint inventory
 
@@ -3425,10 +3428,11 @@ that share a Record and world position.
 The query checks every admitted system root and reads the Starmap classification,
 container descriptors, and original operating Entity dependencies. The snapshot
 keeps observed endpoints and coverage when some sources are unavailable. Both tables
-share the returned source inventory. The relationship table currently has an
+return marker-only rows with an empty source inventory. The relationship table currently has an
 uninhabited row type. Its availability reports surveyed absence of authored partners
 or an unavailable result when the required endpoint or partner scope is incomplete.
 
+The following measurements and source counts were taken with the full-evidence verifier.
 Both installed Jump queries matched their complete same-Build Catalogs.
 The LIVE query retained seven endpoints and the PTU query retained eight.
 Both Catalogs recorded unavailable endpoint and connection inventories with
@@ -3454,8 +3458,8 @@ The combined receipt SHA-256 is
 
 Use `starmap::read_container_system_roots` to enumerate the original root directory choices
 in the Normal writer's system order. Each normalized system folder retains the physical
-Entries at its winning path, including ambiguous choices, with original directory and Entry
-evidence. Check `directory_complete()` for complete enumeration and `is_complete()` for
+Entries at its winning path, including ambiguous choices and physical Entry identifiers.
+Check `directory_complete()` for complete enumeration and `is_complete()` for
 a unique observed candidate in every system. The root query reads directory metadata only.
 
 Use `starmap::read_container_placements` to read the canonical `placements.containerInstances` and
@@ -3470,19 +3474,22 @@ The query checks the selected root's reachable descriptor and placement graph. A
 selector limits the rows that are projected. The query reads the Archive directory and the reachable
 container descriptors and uses the canonical container projectors to produce the two tables.
 
-The result carries Build, original provenance and selected-scope coverage. Check
+The result carries Build, physical identifiers, game markers and selected-scope coverage.
+Its source inventory is empty. Check
 `coverage.is_complete()` before treating an empty row list as a confirmed absence. Root availability,
 Entry failures, malformed or blocked routes and caller-selected traversal allowances remain visible
 even if the query could emit some rows.
 
 Use `starmap::visit_container_placements` for both complete, unfiltered placement tables.
 Its visitor receives a single typed resolved or unresolved row in Normal traversal order.
-After each uniquely admitted root, `RootCompleted` supplies that root's coverage and original
-source inventory. The terminal summary retains the directory choices, row counts and table
+After each uniquely admitted root, `RootCompleted` supplies that root's coverage. The emitted
+rows and root summary are marker-only, with empty source registers. The terminal summary retains
+the directory choices, row counts and table
 availability. An observed missing target with complete lookup evidence contributes an
 unresolved row without making traversal incomplete. Commit caller-owned results after the
 visit succeeds and its terminal coverage passes the caller's requirements.
 
+The following measurements and source counts were taken with the full-evidence verifier.
 A fresh Windows AMD64 process visited both tables for each installed Build.
 The unresolved counts contain only links with conclusive missing-target evidence.
 
@@ -3516,7 +3523,8 @@ companions for that root. An exact occurrence limits the materialized rows. Sour
 coverage still describes the selected root. Input payloads are scoped to those
 descriptors and companions. Route keys, authored class names, transforms, metadata and
 the companion lookup states match the producer. Inspect `coverage.is_complete()`
-before interpreting empty results and retain the snapshot's own source inventory.
+before interpreting empty results. The snapshot retains game markers and an empty source
+inventory.
 
 ## Authored facilities
 
@@ -4535,10 +4543,12 @@ Reputation and factions used signed verifier source
 
 ### World definitions
 
-The retained comparisons use one Windows AMD64 worker and the complete Normal
-Catalog for the same installed Build. They compare Starmap objects, types,
+The retained comparison uses one Windows AMD64 worker and the complete Normal
+Catalog for the same installed Build. It compares Starmap objects, types,
 presets and amenities, soil definitions, soil texture sets, planet resources
-and procedural planet audio in that order. An absent dataset remains distinct
+and procedural planet audio in that order. The current comparison uses marker rows for
+soils, soil texture sets and planet resources. It still checks exact source evidence for
+the other tables in the same Catalog pass. An absent dataset remains distinct
 from an available empty dataset. LIVE had no Starmap presets, soils, soil
 texture sets or planet resources. Both archives had 30 Starmap object leftovers.
 
@@ -4547,7 +4557,8 @@ texture sets or planet resources. Both archives had 30 Starmap object leftovers.
 | LIVE `13220821` | 2,094, 21, 0, 25, 0, 0, 0, 2 | 492,373 | 12 | 1,864,872 | 1,360,826,368 | 1,266,413,568 |
 | PTU `13260598` | 2,094, 22, 3, 31, 9, 2, 24, 2 | 496,579 | 48 | 2,004,311 | 1,373,339,648 | 1,267,765,248 |
 
-The retained verifier source was `be4c401b02dbcb91e54396397b439108cb4c3404`.
+The measurements above used Full rows for all tables at verifier revision
+`be4c401b02dbcb91e54396397b439108cb4c3404`.
 The producer revisions were `23addc5e164f65a28a6f258302b30453b331edce` on
 LIVE and `93d92ca20bef8a8c3731339214a3301124ade7ba` on PTU. The retained
 frame digests and installed Archive stamps matched in both runs.

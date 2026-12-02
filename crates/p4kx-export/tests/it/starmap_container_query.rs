@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use p4kx_export::StarmapTraversalBudget;
 use p4kx_export::catalog_queries::starmap::{
     ContainerInstanceKey, ContainerPlacementSelection, ContainerPlacementSnapshot,
     ContainerRootStatus, ContainerTargetReadStatus, ContainerTargetStatus,
-    read_container_placements_with_provenance_mode,
+    read_container_placements,
 };
 use p4kx_extraction::Archive;
 use p4kx_testkit::{TestContainer, TestElement, TestEntry};
@@ -26,6 +25,8 @@ mod visit;
 
 use crate::health_origin_assertions as proof;
 use crate::health_origin_fixture::{self as fixture, Fixture, Input, TestResult};
+use crate::marker_projection::project_full_value;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 const ROOT: &str = r"Data\ObjectContainers\PU\system\alpha\alphasystem.socpak";
 const UNRELATED: &str = r"Data\ObjectContainers\PU\system\other\othersystem.socpak";
@@ -74,12 +75,11 @@ fn scoped_container_rows_match_both_canonical_tables_and_skip_unrelated_roots() 
         "the unresolved row retains its exact route"
     );
     let scoped = document(&selected);
-    assert_no_entry(&scoped, UNRELATED)?;
     for table in ["containerInstances", "unresolvedContainerLinks"] {
         let path = format!("/placements/{table}/rows");
-        assert_table(&catalog, &scoped, &path, root)?;
+        assert_marker_table(&catalog, &scoped, &path, root, &[UNRELATED])?;
     }
-    proof::closure(&scoped)
+    Ok(())
 }
 
 #[test]
@@ -114,14 +114,13 @@ fn an_exact_occurrence_keeps_the_whole_route_and_selected_system_health() -> Tes
     assert_complete_system(&selected);
     let mut longer = vec![u32::MAX];
     longer.extend_from_slice(last.child_node_indices());
-    let impossible = read_container_placements_with_provenance_mode(
+    let impossible = read_container_placements(
         &source.archive,
         ContainerPlacementSelection::Occurrence {
             root_entry_index: root,
             child_node_indices: &longer,
         },
         StarmapTraversalBudget::new(),
-        full_proof::MODE,
         None,
     )?;
     assert!(
@@ -188,20 +187,21 @@ fn assert_complete_system(snapshot: &ContainerPlacementSnapshot) {
 }
 
 fn read_root(archive: &Archive, root: u32) -> TestResult<ContainerPlacementSnapshot> {
-    Ok(read_container_placements_with_provenance_mode(
+    let snapshot = read_container_placements(
         archive,
         ContainerPlacementSelection::SystemRoot(root),
         StarmapTraversalBudget::new(),
-        full_proof::MODE,
         None,
-    )?)
+    )?;
+    assert_marker_inventory(&snapshot.source_inventory);
+    Ok(snapshot)
 }
 
 fn read_occurrence(
     archive: &Archive,
     key: &ContainerInstanceKey,
 ) -> TestResult<ContainerPlacementSnapshot> {
-    let selected = read_container_placements_with_provenance_mode(
+    let selected = read_container_placements(
         archive,
         ContainerPlacementSelection::ExactOccurrence {
             root_entry_index: key.root_entry_index(),
@@ -209,9 +209,9 @@ fn read_occurrence(
             external_child_step_indices: key.external_child_step_indices(),
         },
         StarmapTraversalBudget::new(),
-        full_proof::MODE,
         None,
     )?;
+    assert_marker_inventory(&selected.source_inventory);
     assert_eq!(
         selected.external_child_step_indices.as_deref(),
         Some(key.external_child_step_indices()),
@@ -231,36 +231,62 @@ fn document(snapshot: &ContainerPlacementSnapshot) -> Value {
             "containerInstances": { "rows": snapshot.container_instances },
             "unresolvedContainerLinks": { "rows": snapshot.unresolved_container_links },
         },
-        "provenance": snapshot.source_inventory,
     })
 }
 
-fn assert_no_entry(scoped: &Value, path: &str) -> TestResult {
-    let sources = proof::rows(scoped, "/provenance/sources")?;
-    assert!(
-        sources
-            .iter()
-            .all(|source| source.pointer("/path/value") != Some(&json!(path))),
-        "the unrelated root supplies no Entry evidence"
+fn assert_marker_table(
+    catalog: &Value,
+    scoped: &Value,
+    path: &str,
+    root: u32,
+    excluded_entries: &[&str],
+) -> TestResult {
+    let expected = proof::rows(catalog, path)?
+        .iter()
+        .filter(|row| row.pointer("/instanceId/value/rootEntryIndex") == Some(&json!(root)))
+        .map(|row| marker_row_from_full(row, catalog, excluded_entries))
+        .collect::<Result<Vec<_>, _>>()?;
+    assert_eq!(
+        proof::rows(scoped, path)?,
+        expected.as_slice(),
+        "original rows, states and encryption markers in {path}"
     );
     Ok(())
 }
 
-fn assert_table(catalog: &Value, scoped: &Value, path: &str, root: u32) -> TestResult {
-    let present = proof::rows(catalog, path)?
-        .iter()
-        .filter(|row| row.pointer("/instanceId/value/rootEntryIndex") == Some(&json!(root)))
-        .map(|row| normalized(row, catalog))
-        .collect::<Result<Vec<_>, _>>()?;
-    let actual = proof::rows(scoped, path)?
-        .iter()
-        .map(|row| normalized(row, scoped))
-        .collect::<Result<Vec<_>, _>>()?;
-    assert_eq!(
-        actual, present,
-        "original rows and physical use coordinates in {path}"
-    );
-    Ok(())
+fn marker_row_from_full(
+    row: &Value,
+    catalog: &Value,
+    excluded_entries: &[&str],
+) -> TestResult<Value> {
+    assert_full_source_scope(&normalized(row, catalog)?, excluded_entries);
+    let mut projected = row.clone();
+    project_full_value(&mut projected)?;
+    Ok(projected)
+}
+
+fn assert_full_source_scope(value: &Value, excluded_entries: &[&str]) {
+    match value {
+        Value::Object(object) => {
+            if object.contains_key("storedEncryption")
+                && let Some(path) = object.get("path").and_then(Value::as_str)
+            {
+                assert!(
+                    !excluded_entries.contains(&path),
+                    "the Full row does not use the unrelated original {path}"
+                );
+            }
+            for field in object.values() {
+                assert_full_source_scope(field, excluded_entries);
+            }
+        }
+        Value::Array(values) => {
+            for field in values {
+                assert_full_source_scope(field, excluded_entries);
+            }
+        }
+        _ => {}
+    }
 }
 
 fn normalized(value: &Value, document: &Value) -> TestResult<Value> {

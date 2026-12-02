@@ -5,16 +5,16 @@ use std::env;
 use std::io;
 
 use p4kx_export::CatalogError;
-use p4kx_export::catalog_queries::ProvenanceMode;
 use p4kx_export::catalog_queries::starmap::{
     ContainerInstanceKey, ContainerPlacementEvent, ContainerPlacementRootVisit,
     ContainerPlacementRowCounts, ContainerPlacementVisitSummary, ContainerTargetReadStatus,
-    ContainerTargetStatus, DatasetAvailability, visit_container_placements_with_provenance_mode,
+    ContainerTargetStatus, DatasetAvailability, visit_container_placements,
 };
 use p4kx_extraction::{Archive, SourcedValue};
 
 use crate::real_archive_catalog_table_parity::{
-    StreamedPlacementDigests, TestResult, with_bound_measurement_from_producer,
+    StreamedPlacementDigests, TestResult, require_marker_inventory,
+    with_bound_measurement_from_producer,
 };
 use crate::real_archive_scoped_equipment_sdk::equipment_input::with_archive;
 use crate::real_archive_verification::print_line;
@@ -33,7 +33,7 @@ fn installed_container_placement_tables_match_one_complete_catalog() -> TestResu
     let producer = env::var(PRODUCER)?;
     with_bound_measurement_from_producer(&producer, |archive, measurement| {
         let scratch = tempfile::tempdir()?;
-        let mut evidence = StreamedPlacementDigests::new(scratch.path());
+        let mut evidence = StreamedPlacementDigests::new(scratch.path())?;
         let summary = read_all(archive, |event| evidence.observe(event))?;
         let counts =
             measurement.verify_streamed_placement_tables(summary.availability, evidence)?;
@@ -43,8 +43,7 @@ fn installed_container_placement_tables_match_one_complete_catalog() -> TestResu
             return Err("the Normal counts disagree with the terminal placement visit".into());
         }
         print_line(&format!(
-            "complete container placement SDK parity: instances={instances} unresolvedLinks={unresolved_links} sourceUses={} physicalSources={}",
-            counts.source_uses, counts.physical_sources,
+            "complete container placement SDK marker parity: instances={instances} unresolvedLinks={unresolved_links}",
         ));
         Ok(())
     })
@@ -55,20 +54,15 @@ fn read_all(
     mut inspect: impl FnMut(&ContainerPlacementEvent<'_>) -> TestResult,
 ) -> TestResult<ContainerPlacementVisitSummary> {
     let mut observed = Census::default();
-    let summary = visit_container_placements_with_provenance_mode(
-        archive,
-        ProvenanceMode::Full,
-        None,
-        |event| {
-            observed
-                .inspect(&event)
-                .and_then(|()| inspect(&event))
-                .map_err(|error| CatalogError::Write(io::Error::other(error.to_string())))
-        },
-    )?;
+    let summary = visit_container_placements(archive, None, |event| {
+        observed
+            .inspect(&event)
+            .and_then(|()| inspect(&event))
+            .map_err(|error| CatalogError::Write(io::Error::other(error.to_string())))
+    })?;
     observed.finish(archive, &summary)?;
     print_line(&format!(
-        "container placement SDK: availability={:?} roots={} instances={} unresolvedLinks={} descriptorReadOccurrences={} largestRootDescriptors={} verifiedMissing={} sourceUseOccurrences={} physicalSourceOccurrences={}",
+        "container placement SDK: availability={:?} roots={} instances={} unresolvedLinks={} descriptorReadOccurrences={} largestRootDescriptors={} verifiedMissing={}",
         summary.availability,
         summary.visited_roots,
         summary.rows.instances,
@@ -76,8 +70,6 @@ fn read_all(
         observed.descriptors,
         observed.largest_root,
         observed.verified_missing,
-        observed.uses,
-        observed.sources,
     ));
     Ok(summary)
 }
@@ -90,8 +82,6 @@ struct Census {
     descriptors: usize,
     largest_root: usize,
     verified_missing: usize,
-    uses: usize,
-    sources: usize,
 }
 
 struct PendingRoot {
@@ -147,8 +137,6 @@ impl Census {
     fn complete_root(&mut self, root: &ContainerPlacementRootVisit) -> TestResult {
         let ordinal = self.completed_roots.len();
         let coverage = &root.coverage;
-        let uses = root.source_inventory.use_count();
-        let sources = root.source_inventory.source_count();
         require_complete_root(ordinal, root)?;
         let pending = self.open_root.take();
         let observed = pending
@@ -161,10 +149,7 @@ impl Census {
         {
             return Err("a root's physical identity, rows or verified missing count disagree with its callbacks".into());
         }
-        if coverage.attempted_descriptors == 0
-            || ((observed.instances != 0 || observed.unresolved_links != 0)
-                && (uses == 0 || sources == 0))
-        {
+        if coverage.attempted_descriptors == 0 {
             return Err("a visited root lacks its physical descriptor observations".into());
         }
         self.completed_roots.push(root.root_entry_index);
@@ -176,10 +161,8 @@ impl Census {
             &mut self.verified_missing,
             coverage.verified_missing_containers,
         )?;
-        increment(&mut self.uses, uses)?;
-        increment(&mut self.sources, sources)?;
         print_line(&format!(
-            "container placement root SDK: ordinal={ordinal} descriptors={} instances={} unresolvedLinks={} verifiedMissing={} inventoryUses={uses} physicalSources={sources}",
+            "container placement root SDK: ordinal={ordinal} descriptors={} instances={} unresolvedLinks={} verifiedMissing={}",
             coverage.attempted_descriptors,
             observed.instances,
             observed.unresolved_links,
@@ -195,6 +178,7 @@ impl Census {
         if !summary.is_complete() || self.open_root.is_some() {
             return Err("the canonical directory or a root traversal did not establish complete placement coverage".into());
         }
+        require_marker_inventory(&summary.root_inventory.source_inventory)?;
         let expected_roots: Vec<_> = summary
             .root_inventory
             .roots
@@ -225,6 +209,7 @@ impl Census {
 }
 
 fn require_complete_root(ordinal: usize, root: &ContainerPlacementRootVisit) -> TestResult {
+    require_marker_inventory(&root.source_inventory)?;
     let coverage = &root.coverage;
     if !coverage.is_complete() {
         return Err(format!(
