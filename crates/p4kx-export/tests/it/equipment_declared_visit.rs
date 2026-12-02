@@ -5,20 +5,19 @@ use p4kx_export::catalog_queries::equipment::{self, DeclaredEquipmentSnapshot};
 use p4kx_export::catalog_queries::shops::{self, ShopInventorySelection};
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ParsedCatalogQueries,
-    ProvenanceMode,
 };
-use p4kx_export::{CatalogError, Kind};
-use p4kx_extraction::{Archive, CancelToken, SourceInventory};
+use p4kx_export::{CatalogError, CatalogPublicationMode, Kind};
+use p4kx_extraction::{Archive, CancelToken, DataForgeEntry, SourceLocation, SourceUseRole};
 use p4kx_testkit::{
     ArchiveBuilder, DataForgeBuilder, TestEntry, TestInstance, TestRecord, TestStruct, TestType,
     TestValue,
 };
-use serde::Serialize;
 use serde_json::Value;
 use tempfile::TempDir;
 
 use crate::commodity_v3_fixture::{self as fixture, DcbOrigin, TestResult};
 use crate::health_origin_assertions as proof;
+use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 
 const LANGUAGES: CatalogLanguageSelection<'static> = CatalogLanguageSelection::Selected(&[]);
 const ENTITY: &str = "EntityClassDefinition";
@@ -36,44 +35,41 @@ const SHOP: &str = "Data/Scripts/ShopInventories/Inv_DeclaredFixture.json";
 const SHARED_GUID: u128 = 0x1165_0001;
 
 #[test]
-fn declared_equipment_matches_both_canonical_visitors() -> TestResult {
+fn declared_equipment_markers_match_the_two_visitors_and_physical_catalog_owners() -> TestResult {
     let (_directory, archive) = fixture::open(&database(), DcbOrigin::Encrypted)?;
     let targets = [(0, Kind::Ships), (1, Kind::Items), (2, Kind::Items)];
-    for mode in [ProvenanceMode::Full, ProvenanceMode::MarkersOnly] {
-        let session =
-            CatalogQuerySession::open(&archive, LANGUAGES, None)?.with_provenance_mode(mode);
-        let parsed = session.parsed(None)?;
-        let expected = reference_declarations(&parsed, &targets)?;
-        let mut owners = Vec::new();
-        let summary = parsed.visit_declared_equipment(
-            CatalogRecordSelection::All,
-            None,
-            |snapshot| -> TestResult {
-                owners.push(verify_declared_owner(snapshot, &expected, mode)?);
-                Ok(())
-            },
-        )?;
-        assert_eq!(
-            owners, targets,
-            "Ships and Items retain physical Record order"
-        );
-        assert_eq!(
-            summary.owner_count(),
-            3,
-            "empty declarations still retain their owner"
-        );
-        assert_eq!(
-            summary.row_count(),
-            3,
-            "one row per readable selected owner"
-        );
-        assert_eq!(
-            summary.coverage().unreadable_bodies,
-            [3],
-            "the unreadable Item counts, while the unrelated Commodity is never opened"
-        );
-    }
-    Ok(())
+    let session = CatalogQuerySession::open(&archive, LANGUAGES, None)?;
+    let parsed = session.parsed(None)?;
+    let expected = reference_declarations(&parsed, &targets)?;
+    let mut owners = Vec::new();
+    let summary = parsed.visit_declared_equipment(
+        CatalogRecordSelection::All,
+        None,
+        |snapshot| -> TestResult {
+            owners.push(verify_declared_owner(snapshot, &expected)?);
+            Ok(())
+        },
+    )?;
+    assert_eq!(
+        owners, targets,
+        "Ships and Items retain physical Record order"
+    );
+    assert_eq!(
+        summary.owner_count(),
+        3,
+        "empty declarations still retain their owner"
+    );
+    assert_eq!(
+        summary.row_count(),
+        3,
+        "one row per readable selected owner"
+    );
+    assert_eq!(
+        summary.coverage().unreadable_bodies,
+        [3],
+        "the unreadable Item counts, while the unrelated Commodity is never opened"
+    );
+    check_catalog_declarations(&archive, &expected)
 }
 
 fn reference_declarations(
@@ -86,12 +82,14 @@ fn reference_declarations(
         let mut port_rows = Value::Null;
         let mut attachment_rows = Value::Null;
         let _ = parsed.visit_item_ports(selection, None, |_, snapshot| -> TestResult {
-            port_rows = normalized(&snapshot.rows, &snapshot.source_inventory)?;
+            assert_marker_inventory(&snapshot.source_inventory);
+            port_rows = serde_json::to_value(&snapshot.rows)?;
             Ok(())
         })?;
         let _ =
             parsed.visit_attachment_constraints(selection, None, |_, snapshot| -> TestResult {
-                attachment_rows = normalized(snapshot.rows(), snapshot.source_inventory())?;
+                assert_marker_inventory(snapshot.source_inventory());
+                attachment_rows = serde_json::to_value(snapshot.rows())?;
                 Ok(())
             })?;
         expected.push((port_rows, attachment_rows));
@@ -102,7 +100,6 @@ fn reference_declarations(
 fn verify_declared_owner(
     snapshot: &DeclaredEquipmentSnapshot<'_>,
     expected: &[(Value, Value)],
-    mode: ProvenanceMode,
 ) -> TestResult<(u32, Kind)> {
     let [owner] = snapshot.rows() else {
         return Err("one original owner per declared equipment callback".into());
@@ -111,16 +108,16 @@ fn verify_declared_owner(
     let (ports, attachments) = expected
         .get(usize::try_from(index)?)
         .ok_or("expected projections for the physical owner")?;
-    let provenance = snapshot.source_inventory();
+    assert_marker_inventory(snapshot.source_inventory());
     assert_eq!(
-        normalized(owner.port_containers(), provenance)?,
+        serde_json::to_value(owner.port_containers())?,
         *ports,
-        "authored ports and their exact original inputs for Record {index}"
+        "authored ports and their encryption markers for Record {index}"
     );
     assert_eq!(
-        normalized(owner.attachments(), provenance)?,
+        serde_json::to_value(owner.attachments())?,
         *attachments,
-        "authored attachments and their exact original inputs for Record {index}"
+        "authored attachments and their encryption markers for Record {index}"
     );
 
     let guid = owner.source().guid();
@@ -139,16 +136,7 @@ fn verify_declared_owner(
         Some(true),
         "identity retains its own DataForge encryption marker"
     );
-    assert_eq!(
-        provenance.provenance_mode(),
-        mode,
-        "session mode reaches the visitor"
-    );
-    assert_eq!(
-        provenance.uses().is_empty(),
-        mode == ProvenanceMode::MarkersOnly,
-        "only Full retains the physical uses"
-    );
+
     Ok((index, owner.kind()))
 }
 
@@ -220,9 +208,67 @@ fn declared_equipment_stops_after_cancellation_and_callback_errors() -> TestResu
     Ok(())
 }
 
-fn normalized<Row: Serialize>(rows: &[Row], inventory: &SourceInventory) -> TestResult<Value> {
-    let sources = serde_json::json!({"provenance": inventory});
-    proof::with_origins(serde_json::to_value(rows)?, &sources)
+fn check_catalog_declarations(archive: &Archive, expected: &[(Value, Value)]) -> TestResult {
+    let mut options = fixture::options();
+    options.publication_mode = CatalogPublicationMode::DiagnosticPartial;
+    let catalogs = FixtureCatalogs::build(archive, &DataForgeEntry::read(archive)?, options)?;
+    check_declared_table(
+        &catalogs,
+        "/configurations/itemPorts/rows",
+        expected.iter().map(|(ports, _)| ports),
+    )?;
+    check_declared_table(
+        &catalogs,
+        "/configurations/itemAttachmentConstraints/rows",
+        expected.iter().map(|(_, attachments)| attachments),
+    )
+}
+
+fn check_declared_table<'row>(
+    catalogs: &FixtureCatalogs,
+    path: &str,
+    declarations: impl Iterator<Item = &'row Value>,
+) -> TestResult {
+    let rows = proof::rows(&catalogs.markers, path)?;
+    assert_eq!(
+        rows.len(),
+        2,
+        "the two aliased physical owners declare {path}"
+    );
+    for (index, declaration) in declarations.enumerate() {
+        let index = u64::try_from(index)?;
+        let scoped = rows.iter().filter(|row| {
+            row.pointer("/ownerRecordIndex/value")
+                .and_then(Value::as_u64)
+                == Some(index)
+        });
+        assert!(
+            scoped.eq(declaration.as_array().ok_or("serialized equipment rows")?),
+            "the declaration for physical owner {index} matches the producer at {path}"
+        );
+    }
+    for (ordinal, row) in rows.iter().enumerate() {
+        let owner = row
+            .pointer("/ownerRecordIndex/value")
+            .and_then(Value::as_u64)
+            .ok_or("physical declaration index")?;
+        catalogs.assert_row_sources(&format!("{path}/{ordinal}"))?;
+        let uses = catalogs.contributors(&format!("{path}/{ordinal}/ownerGuid"))?;
+        let [header] = uses.as_slice() else {
+            return Err("one original use for the declared equipment GUID".into());
+        };
+        assert_eq!(
+            header.role(),
+            SourceUseRole::Payload,
+            "the declaration GUID is payload"
+        );
+        assert!(
+            matches!(header.location(), SourceLocation::Subresource {namespace, indices, field}
+                    if namespace == "dataforgeRecordHeader" && indices.as_slice() == [owner] && field == "guid"),
+            "the Full catalog links {path} to physical owner {owner}"
+        );
+    }
+    Ok(())
 }
 
 fn archive_without_key() -> TestResult<(TempDir, Archive)> {

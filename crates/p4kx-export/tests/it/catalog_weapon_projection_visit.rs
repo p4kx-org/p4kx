@@ -1,18 +1,21 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use p4kx_export::CatalogPublicationMode;
 use p4kx_export::catalog_queries::equipment::{
     self, EquipmentVisitSummary, ProjectileAmmoSnapshot, WeaponCombatSnapshot,
 };
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ParsedCatalogQueries,
 };
-use p4kx_extraction::{DataForgeEntry, ProvenanceMode};
+use p4kx_extraction::DataForgeEntry;
 use p4kx_testkit::{DataForgeBuilder, TestRecord};
 use serde_json::{Value, json};
 
 use super::fixture::{self, Case};
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
+use crate::health_origin_assertions as proof;
+use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 
 #[path = "catalog_weapon_projection_visit_lifecycle.rs"]
 mod lifecycle;
@@ -77,19 +80,16 @@ fn projection_visitors_match_point_reads_with_aliases_and_scoped_evidence() -> T
         let encrypted = matches!(origin, DcbOrigin::Encrypted);
         let (_folder, archive) = common::open(&database(), origin)?;
         let entry = DataForgeEntry::read(&archive)?;
-        for mode in [ProvenanceMode::MarkersOnly, ProvenanceMode::Full] {
-            let session = CatalogQuerySession::from_entry(
-                &archive,
-                &entry,
-                CatalogLanguageSelection::Selected(&[]),
-                None,
-            )?
-            .with_provenance_mode(mode);
-            let parsed = session.parsed(None)?;
-            for (selection, expected, unreadable) in cases {
-                check_projectiles(&parsed, selection, expected, unreadable, encrypted)?;
-                check_combat(&parsed, selection, expected, unreadable)?;
-            }
+        let session = CatalogQuerySession::from_entry(
+            &archive,
+            &entry,
+            CatalogLanguageSelection::Selected(&[]),
+            None,
+        )?;
+        let parsed = session.parsed(None)?;
+        for (selection, expected, unreadable) in cases {
+            check_projectiles(&parsed, selection, expected, unreadable, encrypted)?;
+            check_combat(&parsed, selection, expected, unreadable, encrypted)?;
         }
     }
     Ok(())
@@ -105,6 +105,7 @@ fn check_projectiles(
     let mut seen = Vec::new();
     let summary =
         parsed.visit_projectile_ammo(selection, None, |index, snapshot| -> TestResult {
+            assert_marker_inventory(snapshot.source_inventory());
             parsed.with_projectile_ammo(index, None, |point| {
                 assert_eq!(
                     projectile_payload(snapshot),
@@ -149,10 +150,12 @@ fn check_combat(
     selection: CatalogRecordSelection,
     expected: &[u32],
     unreadable: &[u32],
+    encrypted: bool,
 ) -> TestResult {
     let mut seen = Vec::new();
     let summary =
         parsed.visit_weapon_combat_bases(selection, None, |index, snapshot| -> TestResult {
+            assert_marker_inventory(snapshot.source_inventory());
             parsed.with_weapon_combat_bases(index, None, |point| {
                 assert_eq!(
                     combat_payload(snapshot),
@@ -175,6 +178,11 @@ fn check_combat(
             for owner in snapshot.rows() {
                 for row in &owner.combat_bases {
                     assert_eq!(
+                        row.model().origin().contains_encrypted_source(),
+                        Some(encrypted),
+                        "the projected combat model carries its original marker"
+                    );
+                    assert_eq!(
                         row.owner().record_index().value(),
                         Some(&index),
                         "each projected row retains its physical Record owner"
@@ -185,6 +193,57 @@ fn check_combat(
             Ok(())
         })?;
     check_summary(&summary, &seen, expected, unreadable);
+    Ok(())
+}
+
+#[test]
+fn weapon_visitors_match_both_catalog_projections_for_the_same_physical_owner() -> TestResult {
+    let source = fixture::build(Case::Unique);
+    for origin in [DcbOrigin::Plain, DcbOrigin::Encrypted] {
+        let (_folder, archive) = common::open(&source, origin)?;
+        let entry = DataForgeEntry::read(&archive)?;
+        let mut options = common::options();
+        options.publication_mode = CatalogPublicationMode::DiagnosticPartial;
+        let catalogs = FixtureCatalogs::build(&archive, &entry, options)?;
+        let session = CatalogQuerySession::from_entry(
+            &archive,
+            &entry,
+            CatalogLanguageSelection::Selected(&[]),
+            None,
+        )?;
+        let parsed = session.parsed(None)?;
+        let selected = CatalogRecordSelection::RecordIndex(WEAPON);
+        let mut selections = Vec::new();
+        let _ = parsed.visit_projectile_ammo(selected, None, |record, snapshot| -> TestResult {
+            assert_eq!(record, WEAPON, "the admitted projectile owner");
+            assert_marker_inventory(snapshot.source_inventory());
+            for row in snapshot.rows().iter().flat_map(|owner| &owner.selections) {
+                selections.push(serde_json::to_value(row)?);
+            }
+            Ok(())
+        })?;
+        let mut combat = Vec::new();
+        let _ =
+            parsed.visit_weapon_combat_bases(selected, None, |record, snapshot| -> TestResult {
+                assert_eq!(record, WEAPON, "the admitted combat owner");
+                assert_marker_inventory(snapshot.source_inventory());
+                for row in snapshot.rows().iter().flat_map(|owner| &owner.combat_bases) {
+                    combat.push(serde_json::to_value(row)?);
+                }
+                Ok(())
+            })?;
+        for (path, rows) in [(super::ROWS, selections), (super::COMBAT_ROWS, combat)] {
+            assert_eq!(rows.len(), 2, "both authored action modes for {path}");
+            assert_eq!(
+                rows.as_slice(),
+                proof::rows(&catalogs.markers, path)?,
+                "all SDK values and markers match those of the catalog for {path}"
+            );
+            for ordinal in 0..rows.len() {
+                catalogs.assert_row_sources(&format!("{path}/{ordinal}"))?;
+            }
+        }
+    }
     Ok(())
 }
 
