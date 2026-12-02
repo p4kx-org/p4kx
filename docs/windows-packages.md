@@ -2331,3 +2331,31 @@ remain unresolved.
 [ARM64 job](https://github.com/p4kx-org/p4kx/actions/runs/46889644377/job/143514417888) ·
 [ARM64 pre-Finish ZIP](https://github.com/p4kx-org/p4kx/actions/runs/46889644377/artifacts/15614740127) ·
 [Independent diagnostic summary](https://github.com/p4kx-org/p4kx/actions/runs/46889644377/job/143552325004)
+
+### Hosted MSI caller comparison on 2026-12-02
+
+[Manual run 46934902263](https://github.com/p4kx-org/p4kx/actions/runs/46934902263)
+tested revision `73efb0be61740404574587d21ac9f8f57d199f75` on four fresh
+Windows runners. All four callers verified both native file inventories before
+execution. The [Linux input check](https://github.com/p4kx-org/p4kx/actions/runs/46934902263/job/143724924511)
+passed. The x64 inventory SHA-256 was
+`24e43bb871698a2e7449f6ea231247b5c1720ed276fbd4f5f8941969c7b75b6e`
+and the ARM64 inventory SHA-256 was
+`6224fa8ac8a804931089c99ff0bdadb9097ea542ba097958570a48131c6aed8f`.
+Each covered its native MSI, portable ZIP, next-version MSI and raw Registry
+fixture. The x64 inventory also covered the historical predecessor.
+
+| Caller | Runner image | Hosted result | Retained native evidence |
+| --- | --- | --- | --- |
+| [x64 observed](https://github.com/p4kx-org/p4kx/actions/runs/46934902263/job/143685004327) | win25-vs2026 20261123.321.1 | Success | Worker exit 0 after 118.337 s, 524 events, closed journal |
+| [x64 synchronous](https://github.com/p4kx-org/p4kx/actions/runs/46934902263/job/143685004418) | win25-vs2026 20261123.321.1 | Success | Worker exit 0 after 120.993 s, 524 events, closed journal |
+| [ARM64 observed](https://github.com/p4kx-org/p4kx/actions/runs/46934902263/job/143685004668) | win11-vs2026-arm64 20261123.225.2 | Job timeout | First install and installed application checks completed. The pre-Finish upload began and produced a [readable artifact](https://github.com/p4kx-org/p4kx/actions/runs/46934902263/artifacts/15639674242). Finish has no recorded start. |
+| [ARM64 synchronous](https://github.com/p4kx-org/p4kx/actions/runs/46934902263/job/143685004303) | win11-vs2026-arm64 20261127.230.1 | Job timeout | The direct lifecycle step began at 18:47:40 UTC. Its worker result and final log artifact are missing. |
+
+The ARM64 installed-runtime observation contains 111 journal events and
+records the end of `runtime/installed` at 18:47:51.819 UTC. Both ARM64
+jobs received GitHub's 45-minute timeout annotation and reached their terminal
+state 55 minutes after job start. Their job-log endpoints returned HTTP 404.
+The synchronous caller also timed out with the outer Finish observer removed.
+The last operation inside its worker remains unknown. The two ARM64 runner
+image versions limit attribution to a specific image.
