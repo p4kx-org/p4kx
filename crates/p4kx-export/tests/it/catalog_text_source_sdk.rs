@@ -1,23 +1,24 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use std::time::UNIX_EPOCH;
 
 use p4kx_export::catalog_queries::CatalogLanguageSelection;
-use p4kx_export::catalog_queries::localization::{
-    SourceIniEncoding, with_language_sources, with_language_sources_with_provenance_mode,
-};
+use p4kx_export::catalog_queries::localization::{SourceIniEncoding, with_language_sources};
 use p4kx_export::{CatalogError, CatalogOptions, build_catalog};
-use p4kx_extraction::{Archive, CancelToken, Language, SourceValueState};
+use p4kx_extraction::{Archive, CancelToken, Language, ProvenanceMode, SourceValueState};
 use p4kx_testkit::{ArchiveBuilder, TestEntry, test_key};
 use serde_json::{Value, json};
 
 use super::{TestResult, database, english};
 use crate::health_origin_assertions as proof;
+use crate::text_forms_fixture::{self, Origin};
+
+#[path = "../support/catalog_marker_projection.rs"]
+mod marker_projection;
 
 #[test]
-fn language_source_sdk_matches_the_canonical_catalog() -> TestResult {
+fn language_source_markers_match_the_full_catalog_for_empty_and_absent_locales() -> TestResult {
     let (_directory, archive) = fixture(Some(database()))?;
     let catalog: Value = serde_json::from_slice(
         build_catalog(
@@ -26,23 +27,42 @@ fn language_source_sdk_matches_the_canonical_catalog() -> TestResult {
         )?
         .json(),
     )?;
-    with_language_sources_with_provenance_mode(
+    proof::closure(&catalog)?;
+    let mut expected = proof::at(&catalog, "/texts/languageSources")?.clone();
+    marker_projection::project_full_value(&mut expected)?;
+    with_language_sources(
         &archive,
         CatalogLanguageSelection::AllAvailable,
-        full_proof::MODE,
         None,
         |snapshot| -> TestResult {
             assert_eq!(snapshot.sources.len(), Language::ALL.len());
-            let scoped = json!({
-                "sources": snapshot.sources,
-                "provenance": snapshot.source_inventory,
-            });
             assert_eq!(
-                proof::at(&scoped, "/sources")?,
-                proof::at(&catalog, "/texts/languageSources")?,
-                "canonical fields and physical source references agree"
+                snapshot.source_inventory.provenance_mode(),
+                ProvenanceMode::MarkersOnly
             );
-            proof::closure(&scoped)
+            assert_eq!(snapshot.source_inventory.iter_sources().len(), 0);
+            assert_eq!(snapshot.source_inventory.iter_uses().len(), 0);
+            let actual = serde_json::to_value(snapshot.sources)?;
+            assert_eq!(actual, expected);
+            for (code, state, marker) in [
+                ("en", "present", Some(true)),
+                ("de", "present", Some(false)),
+                ("ja", "present", None),
+                ("it", "present", Some(false)),
+                ("fr", "absent", Some(false)),
+            ] {
+                assert_eq!(actual[code]["state"], state);
+                assert_eq!(
+                    actual[code].get("containsEncryptedSource"),
+                    Some(&json!(marker))
+                );
+            }
+            assert_eq!(
+                actual.pointer("/it/value/skippedMalformedLines/value"),
+                Some(&json!(0)),
+                "an empty physical locale is present and skips no lines"
+            );
+            Ok(())
         },
     )??;
     Ok(())
@@ -76,10 +96,9 @@ fn language_source_sdk_leaves_unrequested_payloads_outside_scope() -> TestResult
             let french = &snapshot.sources["fr"];
             assert_eq!(french.state(), SourceValueState::Absent);
             assert!(french.origin().source_set_complete());
-            proof::closure(&json!({
-                "sources": snapshot.sources,
-                "provenance": snapshot.source_inventory,
-            }))
+            assert_eq!(snapshot.source_inventory.iter_sources().len(), 0);
+            assert_eq!(snapshot.source_inventory.iter_uses().len(), 0);
+            Ok(())
         },
     )??;
     assert!(
@@ -116,6 +135,12 @@ fn fixture(
     let path = directory.path().join("language-sources.p4k");
     let builder = ArchiveBuilder::new()
         .entry(english().encrypted())
+        .entry(TestEntry::stored(Language::Italian.global_ini_path(), b""))
+        .entry(text_forms_fixture::locale(
+            Language::Japanese,
+            b"name=test".to_vec(),
+            Origin::Unknown,
+        ))
         .entry(TestEntry::stored(
             Language::German.global_ini_path(),
             b"\xef\xbb\xbfname=Deutsch\nmalformed\n",
