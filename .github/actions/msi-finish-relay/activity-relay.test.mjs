@@ -52,6 +52,7 @@ function activity(stage, resultStatus = 'missing') {
 
 test('retains the pre-request heartbeat, later changes and unchanged progress past the native cutoff', async (context) => {
   const source = await fixture(context);
+  context.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   const oldCutoff = Date.now() + 180;
   const digest = 'b'.repeat(64);
   const result = await relayLifecycleActivity({
@@ -60,7 +61,10 @@ test('retains the pre-request heartbeat, later changes and unchanged progress pa
     readRequest: async () => Date.now() >= oldCutoff
       ? { digest, parsed: { script: 'C:/PRIVATE/path.ps1', secret: 'private-test-token' } }
       : null,
-    readActivity: async (request) => request ? activity('finishWaitPoll') : null,
+    readActivity: async (request) => {
+      context.mock.timers.tick(source.pollMilliseconds);
+      return request ? activity('finishWaitPoll') : null;
+    },
     getFinishState: () => ({
       status: Date.now() >= oldCutoff ? 'deadline' : 'active',
       collectReturned: false,
@@ -69,6 +73,8 @@ test('retains the pre-request heartbeat, later changes and unchanged progress pa
   const first = source.published[0];
   assert.equal(first.snapshot.request_status, 'pending');
   assert.equal(first.snapshot.activity, null);
+  assert.ok(source.published.some(({ snapshot }) =>
+    snapshot.request_status === 'pending' && snapshot.reason === 'heartbeat'));
   const progress = source.published.filter(({ snapshot }) => snapshot.activity?.journal.active === 'finishWaitPoll');
   assert.ok(progress.some(({ snapshot }) => snapshot.reason === 'change'));
   assert.ok(progress.some(({ snapshot }) => snapshot.reason === 'heartbeat'));
