@@ -10,9 +10,10 @@ use serde_json::Value;
 use super::super::super::schema_navigation::{resolve, schema_at};
 use super::{Entry, Route, Shape, TestResult, row_schema};
 
-const EXPORT_ATTEMPT_FIELDS: &[&str] = &[
+const EXPORT_DOCUMENT_FIELDS: &[&str] = &[
     "/schemaVersion",
     "/completeness",
+    "/provenance",
     "/exportHealth",
     "/source/archiveKey",
     "/source/encryptedEntriesUnread",
@@ -39,7 +40,7 @@ pub(super) fn audit(
     let schema = schema.to_value();
     let mut gaps: BTreeMap<_, _> = registered
         .keys()
-        .filter(|path| !EXPORT_ATTEMPT_FIELDS.contains(&path.as_str()))
+        .filter(|path| !EXPORT_DOCUMENT_FIELDS.contains(&path.as_str()))
         .map(|path| (path.clone(), Gap::MissingWitness))
         .collect();
     let mut seen = BTreeSet::new();
@@ -47,7 +48,7 @@ pub(super) fn audit(
         let entry = registered
             .get(route.dataset)
             .ok_or_else(|| format!("SDK query claims an unknown dataset {}", route.dataset))?;
-        if !seen.insert(route.dataset) || EXPORT_ATTEMPT_FIELDS.contains(&route.dataset) {
+        if !seen.insert(route.dataset) || EXPORT_DOCUMENT_FIELDS.contains(&route.dataset) {
             return Err(format!("invalid SDK route claim for {}", route.dataset).into());
         }
         let catalog_row = canonical_value(&schema, route.dataset, entry.shape)?;
@@ -137,6 +138,22 @@ fn an_unclassified_source_member_still_fails_the_coverage_audit() -> TestResult 
             .to_string()
             .contains("/source/build/fixtureNewSourceField"),
         "the audit reports the exact new member without an export-metadata wildcard",
+    );
+    Ok(())
+}
+
+#[test]
+fn export_provenance_cannot_be_claimed_by_an_sdk_route() -> TestResult {
+    let schema = p4kx_export::catalog_schema();
+    let registered = super::super::dataset_owners::entries();
+    let claim = Route::queried_value("/provenance", &true, None)?;
+    let error = audit(schema, &registered, &[claim])
+        .err()
+        .ok_or("the export provenance field cannot have an SDK witness")?;
+    assert_eq!(
+        error.to_string(),
+        "invalid SDK route claim for /provenance",
+        "the public route cannot bypass the producer ownership rule"
     );
     Ok(())
 }

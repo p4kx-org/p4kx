@@ -17,7 +17,6 @@ use serde_json::Value;
 
 use super::super::{
     ATTACHMENT_CONSTRAINTS, ITEM_BOUNDS, ITEM_DEFINITIONS, ITEM_PORTS, ITEMS, MANUFACTURERS,
-    PROVENANCE,
 };
 use super::component_parity::parity;
 use super::{Route, TestResult, fixtures};
@@ -45,17 +44,15 @@ pub(super) fn append_item_routes(routes: &mut Vec<Route>, archive: &Archive) -> 
     Ok(())
 }
 
-fn read_item_rows_and_definitions(archive: &Archive) -> TestResult<[Route; 4]> {
+fn read_item_rows_and_definitions(archive: &Archive) -> TestResult<[Route; 3]> {
     const REMAINING: &str =
         "typed definitions and synthetic producer parity available; installed producer parity open";
-    let session = CatalogQuerySession::open(archive, CatalogLanguageSelection::AllAvailable, None)?
-        .with_provenance_mode(full_proof::MODE);
+    let session = CatalogQuerySession::open(archive, CatalogLanguageSelection::AllAvailable, None)?;
     let parsed = session.parsed(None)?;
     let selection = CatalogRecordSelection::All;
-    let [item, provenance] = item_root(&parsed)?;
+    let item = item_root(&parsed)?;
     Ok([
         item,
-        provenance,
         parsed.with_item_definitions(selection, None, |snapshot| {
             Route::queried_rows(ITEM_DEFINITIONS, snapshot.rows(), REMAINING)
         })??,
@@ -65,11 +62,15 @@ fn read_item_rows_and_definitions(archive: &Archive) -> TestResult<[Route; 4]> {
     ])
 }
 
-fn item_root(parsed: &ParsedCatalogQueries<'_>) -> TestResult<[Route; 2]> {
+fn item_root(parsed: &ParsedCatalogQueries<'_>) -> TestResult<Route> {
     let selection = CatalogRecordSelection::RecordIndex(fixtures::TOOL_RECORD_INDEX);
     let visited = visited_fixture_item(parsed, selection)?;
     parsed.with_items(selection, None, |snapshot| {
-        assert_eq!(serde_json::to_value(snapshot.rows())?, visited, "the visitor delivers the complete canonical Item witness");
+        assert_eq!(
+            serde_json::to_value(snapshot.rows())?,
+            visited,
+            "the visitor delivers the complete canonical Item witness"
+        );
         let [item] = snapshot.rows() else {
             return Err("the Item witness returns one physical row".into());
         };
@@ -94,23 +95,12 @@ fn item_root(parsed: &ParsedCatalogQueries<'_>) -> TestResult<[Route; 2]> {
                 && snapshot.coverage().incomplete_fields.is_empty(),
             "the Item and its absent variant have complete source evidence"
         );
-        let provenance = snapshot.provenance();
+        assert_eq!(snapshot.source_inventory().use_count(), 0, "marker uses");
         assert!(
-            std::ptr::eq(provenance.inventory(), snapshot.source_inventory()),
-            "the canonical provenance borrows the original query inventory"
+            snapshot.provenance().variant_source_use_sets().is_empty(),
+            "public Item results contain no proof cohorts"
         );
-        Ok([
-            Route::queried_rows(
-                ITEMS,
-                snapshot.rows(),
-                "historical LIVE and PTU marker fields and cold peaks verified; scoped mount state and empty fleet covered by fixtures; all-Item Full provenance parity and peak open",
-            )?,
-            Route::queried_value(
-                PROVENANCE,
-                &provenance,
-                "canonical Item SDK provenance shares the query inventory and variant use sets",
-            )?,
-        ])
+        Route::queried_rows(ITEMS, snapshot.rows(), None)
     })?
 }
 

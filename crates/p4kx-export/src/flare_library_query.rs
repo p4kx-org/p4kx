@@ -37,7 +37,7 @@ pub enum FlareLibrarySelection<'query> {
     ArchivePath(&'query str),
 }
 
-/// Selected authored flare libraries and their source inventory.
+/// Selected physical rows, encryption markers and source-family coverage.
 #[derive(Debug)]
 #[must_use]
 #[non_exhaustive]
@@ -48,11 +48,11 @@ pub struct FlareLibrarySnapshot {
     pub availability: DatasetAvailability,
     /// Selected libraries in physical directory order.
     pub rows: Vec<FlareLibrary>,
-    /// The exact directory evidence for the selection.
+    /// The encryption marker for the directory observations used by the selection.
     pub directory: FieldOrigin,
     /// Read outcomes for the selected source Entries.
     pub entries: ExportEntryCounts,
-    /// Original sources and uses referenced by the query.
+    /// The public query retains an empty marker-only inventory.
     pub source_inventory: SourceInventory,
 }
 
@@ -81,7 +81,7 @@ pub fn read_flare_libraries(
 ///
 /// # Errors
 /// Returns the errors of `read_flare_libraries`.
-pub fn read_flare_libraries_with_provenance_mode(
+pub(crate) fn read_flare_libraries_with_provenance_mode(
     archive: &Archive,
     selection: FlareLibrarySelection<'_>,
     provenance_mode: ProvenanceMode,

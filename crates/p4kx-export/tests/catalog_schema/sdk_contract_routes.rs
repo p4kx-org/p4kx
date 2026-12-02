@@ -105,7 +105,6 @@ fn read_spawn_rows() -> TestResult<[Route; 4]> {
     const LOCATION_REMAINING: &str = "synthetic and three installed physical owners match the producer within the measured budget; broader installed coverage remains open";
     let locations = spawns_fixture::contract_location_queries::with_direct_parity(
         spawns::generator(),
-        full_proof::MODE,
         |rows| Route::queried_rows(spawns::LOCATIONS, rows, LOCATION_REMAINING),
     )?;
     spawns::with_catalog_parity(|_, snapshot| {

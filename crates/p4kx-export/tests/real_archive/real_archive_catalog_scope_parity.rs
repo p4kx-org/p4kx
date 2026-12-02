@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use p4kx_extraction::ProvenanceMode;
 use serde_json::Value;
 
 use super::compare_rows::{ComparedRows, Projection, RowSelection};
@@ -32,6 +33,24 @@ impl BoundMeasurement {
         self.verify_table_scope(paths, tables, arrays, origins, None)
     }
 
+    /// Compares the selected tables and marker-only bare arrays in one Full-file pass.
+    pub(crate) fn verify_tables_and_marker_arrays<const TABLES: usize>(
+        &self,
+        paths: [&str; TABLES],
+        tables: &[Table; TABLES],
+        arrays: &[(&str, &[Value])],
+        origins: &Origins,
+    ) -> TestResult<Counts<TABLES>> {
+        self.verify_scope(
+            paths,
+            tables,
+            arrays,
+            ProvenanceMode::MarkersOnly,
+            origins,
+            &SupplementalScope::Texts(None),
+        )
+    }
+
     pub(crate) fn verify_table_scope<const TABLES: usize>(
         &self,
         paths: [&str; TABLES],
@@ -44,6 +63,7 @@ impl BoundMeasurement {
             paths,
             tables,
             arrays,
+            ProvenanceMode::Full,
             origins,
             &SupplementalScope::Texts(texts),
         )
@@ -61,6 +81,7 @@ impl BoundMeasurement {
             paths,
             tables,
             arrays,
+            ProvenanceMode::Full,
             origins,
             &SupplementalScope::Mining(mining),
         )
@@ -71,6 +92,7 @@ impl BoundMeasurement {
         paths: [&str; TABLES],
         tables: &[Table; TABLES],
         arrays: &[(&str, &[Value])],
+        array_mode: ProvenanceMode,
         origins: &Origins,
         scope: &SupplementalScope<'_>,
     ) -> TestResult<Counts<TABLES>> {
@@ -81,13 +103,16 @@ impl BoundMeasurement {
             capture.keep(&format!("{path}/availability"));
             capture.project(
                 &format!("{path}/rows"),
-                Projection::Rows(ComparedRows::table(path, &table.rows, table.selection)),
+                Projection::Rows(table.compared_rows(path)),
             );
         }
         for &(path, rows) in arrays {
             capture.project(
                 path,
-                Projection::Rows(ComparedRows::bare_array(path, rows, RowSelection::All)),
+                Projection::Rows(
+                    ComparedRows::bare_array(path, rows, RowSelection::All)
+                        .with_provenance_mode(array_mode),
+                ),
             );
         }
         capture.project(USES, Projection::Origins(SelectedOrigins(&origins.uses)));

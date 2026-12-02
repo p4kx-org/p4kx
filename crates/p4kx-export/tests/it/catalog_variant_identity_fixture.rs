@@ -21,7 +21,7 @@ pub(super) const PATCH_PEERS: &str = "acas_patchpeer_";
 pub(super) const PATCH_BASE_CLASS: &str = "ACAS_PatchPeer_Base";
 pub(super) const PATCH_VARIANT_CLASS: &str = "ACAS_PatchPeer_Variant";
 pub(super) const PATCH_OWNER_CLASS: &str = "ACAS_A_ExplicitPatch";
-const PATCH_XML: &str =
+pub(super) const PATCH_XML: &str =
     "Data/Scripts/Entities/Vehicles/Implementations/Xml/Modifications/explicit.xml";
 
 #[derive(Clone, Copy)]

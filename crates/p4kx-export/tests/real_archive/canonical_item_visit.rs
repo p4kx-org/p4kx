@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use std::collections::BTreeSet;
 use std::env;
 use std::fs::File;
 use std::io::{BufRead as _, BufReader, Write as _};
 
-use p4kx_export::catalog_queries::equipment::{Item, ItemVisitSummary};
+use p4kx_export::catalog_queries::equipment::Item;
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ProvenanceMode,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
 };
 use p4kx_extraction::{Archive, ArchiveWatch, Build, DataForge, DataForgeEntry, SourceValueState};
 use p4kx_testkit::{real_archive_key, real_archive_path};
@@ -19,16 +18,6 @@ use crate::real_archive_catalog_table_parity::{TestResult, first_difference};
 #[test]
 #[ignore = "real Archive: requires matching canonical marker Item rows and capture receipt"]
 fn installed_item_visit_matches_every_canonical_marker_row() -> TestResult {
-    verify_rows(ProvenanceMode::MarkersOnly)
-}
-
-#[test]
-#[ignore = "real Archive: requires original Full canonical Item rows and capture receipt"]
-fn installed_item_visit_matches_every_canonical_full_row() -> TestResult {
-    verify_rows(ProvenanceMode::Full)
-}
-
-fn verify_rows(mode: ProvenanceMode) -> TestResult {
     let archive = Archive::open_with_key(real_archive_path()?, Some(real_archive_key()?))?;
     let watch = ArchiveWatch::new(&archive);
     let build = archive.build().ok_or("Archive build required")?;
@@ -42,9 +31,7 @@ fn verify_rows(mode: ProvenanceMode) -> TestResult {
         &entry,
         CatalogLanguageSelection::Selected(&[]),
         None,
-    )?
-    .with_provenance_mode(mode);
-    let mut observed_sets = BTreeSet::new();
+    )?;
     let mut compared = 0_usize;
     let summary = session.visit_items(
         CatalogRecordSelection::All,
@@ -52,7 +39,11 @@ fn verify_rows(mode: ProvenanceMode) -> TestResult {
         |index, item| -> TestResult {
             let line = expected.next().ok_or("SDK emitted an extra Item")??;
             compare_row(&identities, index, item, &line, historical)?;
-            observed_sets.extend(item.variant_source_use_set_ref());
+            if item.variant_source_use_set_ref().is_some()
+                || !item.variant_failed_source_uses().is_empty()
+            {
+                return Err("the SDK returned detailed variant evidence".into());
+            }
             compared += 1;
             if compared.is_multiple_of(4096) {
                 writeln!(std::io::stderr().lock(), "Item rows compared={compared}")?;
@@ -64,33 +55,19 @@ fn verify_rows(mode: ProvenanceMode) -> TestResult {
         return Err("SDK and canonical Item counts differ".into());
     }
     watch.check()?;
-    verify_provenance(build.change_number(), mode, &summary, observed_sets)
-}
-
-fn verify_provenance(
-    change: &str,
-    mode: ProvenanceMode,
-    summary: &ItemVisitSummary,
-    observed_sets: BTreeSet<u32>,
-) -> TestResult {
-    let uses = summary.provenance.inventory().use_count();
-    let sets = summary.provenance.variant_source_use_sets();
-    if mode == ProvenanceMode::Full
-        && (uses == 0
-            || !sets
-                .iter_sets()
-                .map(p4kx_export::VariantSourceUseSet::id)
-                .eq(observed_sets))
+    let inventory = summary.provenance.inventory();
+    if inventory.use_count() != 0
+        || inventory.source_count() != 0
+        || !summary.provenance.variant_source_use_sets().is_empty()
     {
-        return Err("Full Item rows and terminal provenance disagree".into());
+        return Err("the marker visit returned an original source inventory".into());
     }
-
     writeln!(
         std::io::stderr().lock(),
-        "Item rows={} build={} uses={uses} sets={} unreadableHeaders={} unreadableBodies={} incompleteFields={}",
+        "Item rows={} build={} uses={} sets=0 unreadableHeaders={} unreadableBodies={} incompleteFields={}",
         summary.row_count,
-        change,
-        sets.iter_sets().len(),
+        build.change_number(),
+        inventory.use_count(),
         summary.coverage.unreadable_headers.len(),
         summary.coverage.unreadable_bodies.len(),
         summary.coverage.incomplete_fields.len()

@@ -115,9 +115,12 @@ fn relevant_header_failures_keep_their_original_attempts_and_no_variant_winner()
 fn canonical_item_visit_preserves_header_failure_and_incomplete_variant() -> TestResult {
     let bytes = fixture_bytes(Fault::FileName, Scope::PossibleItem)?;
     let (_folder, archive) = common::open_bytes(bytes, DcbOrigin::Encrypted)?;
-    let session = full_proof::open(&archive, full_proof::NO_LANGUAGES, None)?;
+    let session = p4kx_export::catalog_queries::CatalogQuerySession::open(
+        &archive,
+        full_proof::NO_LANGUAGES,
+        None,
+    )?;
     let selection = CatalogRecordSelection::RecordIndex(fixture::SELECTED_RECORD_INDEX);
-    let mut failed = Vec::new();
     let summary = session.visit_items(selection, None, |index, item| -> TestResult {
         assert_eq!(
             index,
@@ -129,7 +132,12 @@ fn canonical_item_visit_preserves_header_failure_and_incomplete_variant() -> Tes
             SourceValueState::Unreadable,
             "a competing unreadable header prevents a variant winner"
         );
-        failed.extend_from_slice(item.variant_failed_source_uses());
+        assert!(
+            item.variant_failed_source_uses().is_empty()
+                && item.variant_source_use_set_ref().is_none()
+                && item.variant_of().origin().source_uses_refs().is_empty(),
+            "an unreadable public variant has no physical evidence handles"
+        );
         Ok(())
     })?;
     assert_eq!(
@@ -137,21 +145,7 @@ fn canonical_item_visit_preserves_header_failure_and_incomplete_variant() -> Tes
         [fixture::SELECTED_RECORD_INDEX],
         "the selected physical owner carries the incomplete variant"
     );
-    let selected = summary.provenance.inventory().select_uses(&failed)?;
-    let uses: Vec<_> = selected.iter_uses().collect();
-    let [attempt] = uses.as_slice() else {
-        return Err("one original failed header read".into());
-    };
-    assert_eq!(
-        attempt.role(),
-        SourceUseRole::Attempted,
-        "an unreadable filename remains an attempted source"
-    );
-    assert!(
-        matches!(attempt.location(), SourceLocation::Subresource { namespace, indices, field }
-        if namespace == "dataforgeRecordHeader" && indices.as_slice() == [u64::from(CANDIDATE_INDEX)] && field == "fileName"),
-        "the terminal inventory retains the failed physical header coordinate"
-    );
+    assert_eq!(summary.provenance.inventory().use_count(), 0, "marker uses");
     Ok(())
 }
 

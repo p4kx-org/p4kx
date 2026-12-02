@@ -26,8 +26,8 @@ configuration rows retain physical Record/component order. Family absent, succes
 unavailable fields and unreadable source coverage remain distinct. Original text keys use the
 existing public-name and protected-text identities and their actual selected locale evidence.
 
-Borrowed snapshots provide complete immutable typed fields, text resolvers, source inventories and
-query coverage. Callers publish owned cache changes only after outer success and the necessary
+Borrowed SDK snapshots provide immutable typed fields, text resolvers, per-field encryption
+markers and query coverage. Callers publish owned cache changes only after outer success and the necessary
 coverage checks. Archive-change, origin-binding and cancellation checks remain in the shared query
 session. A narrow successful query does not certify full-Catalog publication. No default total-row
 quota or new full-Catalog dependency is introduced.
@@ -51,8 +51,8 @@ does not acquire a second mandatory spool or prepare unrelated Catalog domains.
 
 `variantOf` is a function of the Build's canonical unfiltered admissible family candidates.
 An output filter limits returned rows and does not redefine source facts, grouping or variant
-answers. A selected row can therefore name an original winner outside the returned owner set;
-its physical source and actual selection proof remain resolvable through the result inventory.
+answers. A selected row can name an original winner outside the returned owner set. Its
+physical source and selection proof resolve through the Full Catalog inventory.
 
 Preserve the existing key interpretation and base comparator: player playability first, then
 lexical class name, then textual GUID. A base, a singleton or a candidate without a usable key has
@@ -67,10 +67,10 @@ unknown source-set completeness and known actual encrypted contributions indepen
 
 The canonical Item and Ship SDK routes and Catalog export share the candidate survey and physical
 winner decision. `variantOf` stores a typed presence, proven absence or unreadable state.
-A present decision has sourced `targetRecordIndex` and `guid` cells. Original failed attempts
-remain independently queryable. Repeated cohort contributors share a set identified by the
-smallest original Record index across that comparison, and emitted owners retain their own
-additional uses. The typed SDK origin expands the same references that the Catalog wire shares.
+A present decision has sourced `targetRecordIndex` and `guid` cells. The SDK returns their
+values and original encryption markers. The Full Catalog records failed attempts separately.
+Repeated contributors share a set identified by the smallest physical Record index in the
+comparison, and emitted owners retain their own additional uses.
 
 ## Bounded Item source and classification projection
 
@@ -221,11 +221,10 @@ indices for equal GUIDs. The variant reader compares candidate Records once for 
 It can use a base outside the requested output. The English classification source is opened
 when at least one selected Item body is readable.
 
-A visit keeps the original evidence authority across the entire selection. Its terminal result
-contains the inventory, shared variant use sets, field and owner coverage, and locale parsing
-diagnostics. Consumers can stage rows during the visit and publish after checking this result.
-Marker mode retains compact value origins. In Full mode the complete source inventory remains
-live until the visit finishes.
+The public visit preserves per-field encryption markers, field and owner coverage, and locale
+parsing diagnostics. Its terminal inventory is empty. Consumers can stage rows during the
+visit and publish after checking the result. The Full Catalog carries the original source
+records and shared variant sets for producers that require detailed evidence.
 
 ## Linked weapon recoil definitions
 

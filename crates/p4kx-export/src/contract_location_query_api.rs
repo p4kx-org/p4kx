@@ -52,7 +52,7 @@ impl ContractLocationSelection {
 pub struct ContractLocationOccurrence {
     /// Original depth-first value ordinal within the physical Record.
     pub value_ordinal: u64,
-    /// The calculated content GUID with the effective input markers and optional Full evidence.
+    /// The calculated content GUID with the effective input markers.
     pub query_guid: SourcedValue<CatalogGuid>,
 }
 
@@ -79,7 +79,7 @@ pub struct ContractLocationSnapshot<'source> {
     pub failures: Vec<CatalogReadFailure<'source>>,
     /// Whether an original tag reference required the tag ancestry survey.
     pub tag_ancestry_surveyed: bool,
-    /// Original inputs and uses retained by this query.
+    /// Empty physical source inventory of the public marker query.
     pub source_inventory: SourceInventory,
 }
 

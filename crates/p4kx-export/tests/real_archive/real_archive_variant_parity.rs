@@ -5,7 +5,9 @@ use std::collections::BTreeSet;
 use std::io::{BufReader, BufWriter};
 use std::time::UNIX_EPOCH;
 
-use p4kx_export::{CatalogError, CatalogOptions, Compression, SCHEMA_VERSION, write_catalog_from};
+use p4kx_export::{
+    CatalogError, CatalogOptions, CatalogSummary, Compression, SCHEMA_VERSION, write_catalog_from,
+};
 use p4kx_extraction::{Archive, DataForgeEntry, FieldOrigin, Filter};
 use serde_json::Value;
 
@@ -23,6 +25,17 @@ pub(super) fn scoped_normal(
     table: &str,
     origins: &Origins,
 ) -> TestResult<Value> {
+    scoped_normal_with_inventory(archive, entry, filter, table, origins)
+        .map(|(_, document)| document)
+}
+
+pub(super) fn scoped_normal_with_inventory(
+    archive: &Archive,
+    entry: &DataForgeEntry,
+    filter: &Filter,
+    table: &str,
+    origins: &Origins,
+) -> TestResult<(CatalogSummary, Value)> {
     let options = CatalogOptions {
         filter: Some(filter),
         ..CatalogOptions::new(UNIX_EPOCH)
@@ -34,7 +47,7 @@ pub(super) fn scoped_normal(
         table,
         SHARED_SETS,
     ];
-    let (_, document) = pipe::transfer(
+    let (summary, document) = pipe::transfer(
         |reader| origins.read_scope(BufReader::new(reader), &sections),
         |writer| {
             let (summary, sink) = write_catalog_from(
@@ -60,7 +73,7 @@ pub(super) fn scoped_normal(
     {
         return Err("the scoped producer lacks the current normal Catalog wire contract".into());
     }
-    Ok(document)
+    Ok((summary, document))
 }
 
 pub(super) fn verify_expanded_origin(

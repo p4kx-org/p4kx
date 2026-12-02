@@ -2,23 +2,20 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use std::env;
-use std::slice;
 
-use p4kx_export::catalog_queries::equipment::{Item, ItemSnapshot};
+use p4kx_export::catalog_queries::equipment::ItemSnapshot;
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ProvenanceMode,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
 };
-use p4kx_extraction::{
-    Archive, Checksum, DataForge, DataForgeEntry, FieldOrigin, Guid, SourceInventory,
-    SourceLocation, SourceUseRole, SourceValueState,
-};
+use p4kx_extraction::{Archive, Checksum, DataForge, DataForgeEntry, Guid, SourceValueState};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use super::equipment_input::{dataforge, with_archive};
-use super::variant_parity;
+#[path = "canonical_item_producer_proof.rs"]
+mod producer;
 use super::{complete, literal_filter};
-use crate::real_archive_catalog_table_parity::{Origins, TestResult, wire_row};
+use crate::real_archive_catalog_table_parity::{TestResult, wire_row};
 use crate::real_archive_verification::print_line;
 
 const TABLE: &str = "/items";
@@ -99,12 +96,6 @@ struct OriginalGuids {
     base: Guid,
 }
 
-struct SelectedItem {
-    row: Value,
-    set: Value,
-    origins: Origins,
-}
-
 #[test]
 #[ignore = "real Archive: run one physical Item variant cold in its own measured process"]
 fn installed_canonical_item_variant_cold_query() -> TestResult {
@@ -124,38 +115,19 @@ fn installed_canonical_item_variant_matches_exact_scoped_normal_producer() -> Te
         let input = dataforge(archive)?;
         let expected = query(archive, &input, &selection)?;
         let filter = literal_filter(&input, selection.owner)?;
-        let normal =
-            variant_parity::scoped_normal(archive, &input, &filter, TABLE, &expected.origins)?;
-        let Some([row]) = normal
-            .pointer(TABLE)
-            .and_then(Value::as_array)
-            .map(Vec::as_slice)
-        else {
-            return Err("the exact Normal Item scope must publish only the selected owner".into());
-        };
-        if row != &expected.row
-            || variant_parity::selected_set(&normal, row)? != Some(&expected.set)
-        {
-            return Err("the exact Normal and SDK Item row or variant evidence differs".into());
-        }
-        expected.origins.verify(&normal)?;
+        producer::verify(archive, &input, &filter, &expected, selection.base)?;
         report("parity", &expected)
     })
 }
 
-fn query(
-    archive: &Archive,
-    input: &DataForgeEntry,
-    selection: &Selection,
-) -> TestResult<SelectedItem> {
+fn query(archive: &Archive, input: &DataForgeEntry, selection: &Selection) -> TestResult<Value> {
     let guids = selection.authenticate(input)?;
     let session = CatalogQuerySession::from_entry(
         archive,
         input,
         CatalogLanguageSelection::Selected(&[]),
         None,
-    )?
-    .with_provenance_mode(ProvenanceMode::Full);
+    )?;
     let selected = session
         .with_items(
             CatalogRecordSelection::RecordIndex(selection.owner),
@@ -171,7 +143,7 @@ fn take_snapshot(
     selection: &Selection,
     guids: &OriginalGuids,
     snapshot: &ItemSnapshot<'_>,
-) -> TestResult<SelectedItem> {
+) -> TestResult<Value> {
     if snapshot.build() != archive.build()
         || !complete(snapshot.coverage())
         || !snapshot.requested_languages().is_empty()
@@ -194,107 +166,31 @@ fn take_snapshot(
     {
         return Err("the selected Item differs from the retained physical Record".into());
     }
-    let proof = snapshot.provenance();
-    let sets = proof.variant_source_use_sets();
-    let id = item
-        .variant_source_use_set_ref()
-        .ok_or("the selected Item requires a shared variant cohort")?;
-    if sets.iter_sets().len() != 1 {
-        return Err("exactly one physical Item cohort is required".into());
-    }
-    let set = wire_row(sets.get(id).ok_or("the shared Item cohort is missing")?)?;
-    let row = wire_row(item)?;
-    let decision = item.variant_of();
-    verify_target(item, proof.inventory(), selection, guids)?;
-    let wire = row
-        .get("variantOf")
-        .ok_or("missing Item variant wire field")?;
-    let origin = decision.origin();
-    let encryption = serde_json::to_value(origin.contains_encrypted_source())?;
-    if decision.state() != SourceValueState::Present
-        || !origin.source_set_complete()
-        || wire.get("state").and_then(Value::as_str) != Some("present")
-        || wire.get("sourceSetComplete").and_then(Value::as_bool) != Some(true)
-        || wire.get("containsEncryptedSource") != Some(&encryption)
-        || wire.get("sourceUseSetRef").and_then(Value::as_u64) != Some(u64::from(id))
-        || !wire
-            .get("failedSourceUseRefs")
-            .and_then(Value::as_array)
-            .is_some_and(Vec::is_empty)
-    {
-        return Err("the canonical Item variant source health differs across API and wire".into());
-    }
-    variant_parity::verify_expanded_origin(wire, Some(&set), origin)?;
-    let mut origins = Origins::default();
-    origins.extend(proof.inventory(), slice::from_ref(&row))?;
-    origins.extend(proof.inventory(), slice::from_ref(&set))?;
-    Ok(SelectedItem { row, set, origins })
-}
-
-fn verify_target(
-    item: &Item<'_>,
-    inventory: &SourceInventory,
-    selection: &Selection,
-    guids: &OriginalGuids,
-) -> TestResult {
     let target = item
         .variant_of()
         .value()
-        .ok_or("a present original Item variant target is required")?;
-    if target.target_record_index().value() != Some(&selection.base)
+        .ok_or("present original Item variant")?;
+    if item.variant_of().state() != SourceValueState::Present
+        || !item.variant_of().origin().source_set_complete()
+        || target.target_record_index().value() != Some(&selection.base)
         || target.guid().value() != Some(&guids.base)
+    {
+        return Err("the Item marker does not bind the exact external base".into());
+    }
+    let proof = snapshot.provenance();
+    if proof.inventory().use_count() != 0
+        || proof.inventory().source_count() != 0
+        || !proof.variant_source_use_sets().is_empty()
+        || item.variant_source_use_set_ref().is_some()
         || !item.variant_failed_source_uses().is_empty()
     {
-        return Err("the selected Item does not resolve the exact external base".into());
+        return Err("the public Item query retained detailed provenance".into());
     }
-    verify_target_header(
-        inventory,
-        target.target_record_index().origin(),
-        selection.base,
-        "recordIndex",
-        SourceUseRole::Selector,
-    )?;
-    verify_target_header(
-        inventory,
-        target.guid().origin(),
-        selection.base,
-        "guid",
-        SourceUseRole::Payload,
-    )?;
-    Ok(())
+    wire_row(item)
 }
 
-fn verify_target_header(
-    inventory: &SourceInventory,
-    origin: &FieldOrigin,
-    index: u32,
-    field: &str,
-    role: SourceUseRole,
-) -> TestResult {
-    let [reference] = origin.source_uses_refs() else {
-        return Err("an Item base header must carry one immediate original use".into());
-    };
-    let used = inventory
-        .iter_uses()
-        .find(|used| used.id() == reference)
-        .ok_or("an Item base header use is absent from its inventory")?;
-    if !origin.source_set_complete()
-        || used.role() != role
-        || !matches!(
-            used.location(),
-            SourceLocation::Subresource { namespace, indices, field: original }
-                if namespace == "dataforgeRecordHeader"
-                    && indices.as_slice() == [u64::from(index)]
-                    && original == field
-        )
-    {
-        return Err("an Item base header use differs from its physical DCB coordinate".into());
-    }
-    Ok(())
-}
-
-fn report(phase: &str, item: &SelectedItem) -> TestResult {
-    let wire = serde_json::to_vec(&(&item.row, &item.set))?;
+fn report(phase: &str, item: &Value) -> TestResult {
+    let wire = serde_json::to_vec(item)?;
     let digest = Checksum::Sha256(Sha256::digest(wire).into()).hex();
     print_line(&format!(
         "Canonical Item {phase} rows=1 variant=present digest={digest}"

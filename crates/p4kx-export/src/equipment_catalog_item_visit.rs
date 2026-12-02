@@ -20,7 +20,7 @@ use crate::item_variant_survey::Selection;
 use crate::texts::Texts;
 use crate::{CatalogError, CatalogProvenance, ExportAccountingError, Kind};
 
-/// Build, source coverage and provenance of a completed canonical Item visit.
+/// Build, source coverage and marker metadata of a completed canonical Item visit.
 #[derive(Debug)]
 #[must_use]
 #[non_exhaustive]
@@ -35,7 +35,7 @@ pub struct ItemVisitSummary {
     pub localization_notes: Vec<LocalizationNote>,
     /// Physical records with unreadable headers, bodies or fields.
     pub coverage: CatalogRecordCoverage,
-    /// Original source inventory and shared variant sets for the emitted rows.
+    /// Empty physical source inventory and evidence sets of the public marker visit.
     pub provenance: CatalogProvenance,
 }
 

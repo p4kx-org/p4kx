@@ -3,16 +3,16 @@
 
 use std::env;
 
+use p4kx_export::catalog_queries::DatasetAvailability;
 use p4kx_export::catalog_queries::radar_audio::{
-    RadarAudioSelection, RadarAudioSnapshot, read_radar_audio_with_provenance_mode,
+    RadarAudioSelection, RadarAudioSnapshot, read_radar_audio,
 };
-use p4kx_export::catalog_queries::{DatasetAvailability, ProvenanceMode};
 use p4kx_extraction::Archive;
 use p4kx_testkit::{real_archive_key, real_archive_path};
 use serde_json::Value;
 
 use crate::real_archive_catalog_table_parity::{
-    Origins, Table, TestResult, capture_rows, verify_tables,
+    Origins, Table, TestResult, capture_rows, require_marker_inventory, verify_tables,
 };
 use crate::real_archive_verification::print_line;
 
@@ -70,13 +70,8 @@ pub(crate) fn read_sdk(archive: &Archive, origins: &mut Origins) -> TestResult<[
 }
 
 fn read_complete(archive: &Archive) -> TestResult<RadarAudioSnapshot> {
-    let sdk = read_radar_audio_with_provenance_mode(
-        archive,
-        RadarAudioSelection::All,
-        ProvenanceMode::Full,
-        None,
-    )
-    .map_err(|_| "read the nominated Archive's Radar Audio SDK scope")?;
+    let sdk = read_radar_audio(archive, RadarAudioSelection::All, None)?;
+    require_marker_inventory(&sdk.source_inventory)?;
     let rows = sdk.rows.len();
     let entries = sdk.entries;
     if sdk.build.as_ref() != archive.build()

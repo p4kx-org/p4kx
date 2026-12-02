@@ -168,6 +168,8 @@ fn compare(
         !result.occurrences.is_empty(),
         "the witnessed owner has an original location property"
     );
+    assert_eq!(result.source_inventory.use_count(), 0, "marker uses");
+    assert_eq!(result.source_inventory.source_count(), 0, "marker sources");
     let mut observed = BTreeSet::new();
     for occurrence in &result.occurrences {
         let guid = occurrence.query_guid.value().ok_or("content GUID")?;
@@ -184,6 +186,10 @@ fn compare(
             occurrence.query_guid.origin().contains_encrypted_source(),
             encrypted,
             "the content selector retains its owning DataForge encryption marker"
+        );
+        assert!(
+            occurrence.query_guid.origin().source_uses_refs().is_empty(),
+            "a marker occurrence exposes no original use references"
         );
         observed.insert(guid.get().to_string());
     }

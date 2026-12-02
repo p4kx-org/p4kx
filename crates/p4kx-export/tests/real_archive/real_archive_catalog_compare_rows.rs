@@ -3,6 +3,7 @@
 
 use std::fmt;
 
+use p4kx_extraction::ProvenanceMode;
 use serde::Deserialize;
 use serde::de::{DeserializeSeed, Deserializer, Error, IgnoredAny, SeqAccess, Visitor};
 use serde_json::Value;
@@ -111,6 +112,7 @@ pub(super) struct ComparedRows<'scope> {
     address: RowAddress<'scope>,
     expected: &'scope [Value],
     selection: RowSelection,
+    provenance_mode: ProvenanceMode,
 }
 
 impl<'scope> ComparedRows<'scope> {
@@ -123,6 +125,7 @@ impl<'scope> ComparedRows<'scope> {
             address: RowAddress::Table(dataset),
             expected,
             selection,
+            provenance_mode: ProvenanceMode::Full,
         }
     }
 
@@ -135,7 +138,13 @@ impl<'scope> ComparedRows<'scope> {
             address: RowAddress::BareArray(dataset),
             expected,
             selection,
+            provenance_mode: ProvenanceMode::Full,
         }
+    }
+
+    pub(super) const fn with_provenance_mode(mut self, mode: ProvenanceMode) -> Self {
+        self.provenance_mode = mode;
+        self
     }
 
     fn next_matching_row<'de, A: SeqAccess<'de>>(
@@ -168,9 +177,17 @@ impl<'de> Visitor<'de> for ComparedRows<'_> {
 
     fn visit_seq<A: SeqAccess<'de>>(self, mut sequence: A) -> Result<Value, A::Error> {
         for (index, expected) in self.expected.iter().enumerate() {
-            let row = self.next_matching_row(&mut sequence)?.ok_or_else(|| {
+            let mut row = self.next_matching_row(&mut sequence)?.ok_or_else(|| {
                 A::Error::custom(format!("missing compared row at {}/{index}", self.address))
             })?;
+            if self.provenance_mode == ProvenanceMode::MarkersOnly {
+                super::project_full_value(&mut row).map_err(|error| {
+                    A::Error::custom(format!(
+                        "invalid Full catalog origin at {}/{index}: {error}",
+                        self.address
+                    ))
+                })?;
+            }
             if let Some(path) = first_difference(expected, &row) {
                 return Err(A::Error::custom(format!(
                     "Catalog and SDK payload or provenance differ at {}/{index}{path}",
@@ -227,6 +244,9 @@ pub(crate) fn first_difference(expected: &Value, actual: &Value) -> Option<Strin
     }
 }
 
+#[cfg(test)]
+#[path = "real_archive_catalog_media_marker_tests.rs"]
+mod media_marker_tests;
 #[cfg(test)]
 #[path = "real_archive_catalog_compare_rows_tests.rs"]
 mod tests;
