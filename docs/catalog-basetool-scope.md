@@ -741,6 +741,22 @@ The private Shop and resolution SDK receipts had SHA-256 values
 The reduced replay receipt SHA-256 was
 `eb20fc6897e342f994c140b395f89a783bfb9e561612c2769b289c49bba9e04b`.
 
+The separate Full Shop SDK visitor at signed revision `3919dd871` emitted
+all 1,184 rows on each installed Build. Each query ran in its own
+release-profile Windows AMD64 process with one worker.
+
+| Installed Build | Time (s) | Peak private commit (B) | Peak working set (B) |
+| --- | ---: | ---: | ---: |
+| LIVE `13220821` | 8.671 | 1,164,173,312 | 1,092,304,896 |
+| PTU `13329268` | 9.463 | 1,191,456,768 | 1,106,026,496 |
+
+Both runs cleared the 2 GB SDK limit. The producer-parity check compares
+the ordered Shop array and the complete inventory table in one retained
+Normal Full frame. The inventory SDK has a separate cold check.
+The LIVE and PTU Shop measurement receipts have SHA-256 values
+`fa6ad220dd022c7535ab021d58ab24587db691d609003eee07c77a0330abe540` and
+`19216f89433b40926233f0e2740592d43ec4784127bd0041ffec4179afe60660`.
+
 #### Selected readback across the two retained producers
 
 An independent replay streamed the retained LIVE `13220821` Normal Marker

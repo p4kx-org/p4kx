@@ -24,6 +24,9 @@ use crate::real_archive_weapon_combat::ammo_container_replay;
 #[path = "real_archive_shop_original_nomination.rs"]
 mod original_nomination;
 
+#[path = "real_archive_full_shop_inventory_sdk.rs"]
+mod inventory;
+
 const REGISTRY: &str = r"Data\Libs\CosmoTools\LayerRecovery\LayerBackups.xml";
 const ENTRY: &str = "P4KX_SHOP_SDK_REGISTRY_ENTRY";
 const NODE: &str = "P4KX_SHOP_SDK_REGISTRY_NODE";
@@ -79,7 +82,7 @@ fn installed_all_shops_cold_query() -> TestResult {
 }
 
 #[test]
-#[ignore = "same Build: compare all ordered Shops and original field evidence with a retained Normal Catalog"]
+#[ignore = "same Build: compare all Shops and inventory definitions with a retained Normal Full Catalog"]
 fn installed_all_shops_match_retained_complete_catalog() -> TestResult {
     let revision = env::var("P4KX_SHOP_CATALOG_PRODUCER_REVISION")
         .map_err(|_| "configure the exact Shop Catalog producer revision")?;
@@ -101,19 +104,49 @@ fn installed_all_shops_match_retained_complete_catalog() -> TestResult {
         }
         let mut origins = Origins::default();
         origins.extend(&summary.source_inventory, &rows)?;
-        measurement.verify_tables_and_arrays([], &[], &[("/shops", &rows)], &origins)?;
-        report_scoped_rows("Physical Shop", "all-retained-parity", &rows)
+        drop(summary);
+        let inventories = inventory::capture(archive, &mut origins)?;
+        let counts = measurement.verify_tables_and_arrays(
+            [inventory::TABLE],
+            &[inventories],
+            &[("/shops", &rows)],
+            &origins,
+        )?;
+        report_scoped_rows("Physical Shop", "all-retained-parity", &rows)?;
+        print_line(&format!(
+            "complete Shop SDK parity: shops={} inventoryRows={} sourceUses={} physicalSources={}",
+            rows.len(),
+            counts.rows[0],
+            counts.source_uses,
+            counts.physical_sources,
+        ));
+        Ok(())
     })
 }
 
 fn validate_all_shop_summary(archive: &Archive, summary: &ShopRowVisitSummary) -> TestResult {
+    let coverage = &summary.coverage;
+    let names = coverage
+        .names
+        .as_ref()
+        .ok_or("the Shop visit did not survey location names")?;
     if archive.build().is_none()
         || summary.build.as_ref() != archive.build()
         || !matches!(summary.availability, DatasetAvailability::Available)
+        || summary.source_inventory.provenance_mode() != ProvenanceMode::Full
         || summary.row_count == 0
-        || summary.coverage.names.is_none()
+        || !coverage.registry_complete
+        || coverage.declarations_complete != Some(true)
+        || !names.routes_complete
+        || !names.records.unreadable_headers.is_empty()
+        || !names.records.unreadable_bodies.is_empty()
+        || !names.records.incomplete_fields.is_empty()
+        || coverage.entries.failed_required_reads != 0
+        || coverage.entries.failed_projections != 0
+        || coverage.entries.failed_dependencies != 0
+        || coverage.entries.failed_selection_candidates != 0
     {
-        return Err("expected actual located Shop rows from the exact measured Build".into());
+        return Err("expected complete located Shop rows from the exact Build".into());
     }
     Ok(())
 }
