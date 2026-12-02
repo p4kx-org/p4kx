@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{Archive, CancelToken, DataForgeEntry, Language};
+use p4kx_extraction::{
+    Archive, CancelToken, DataForgeEntry, Guid, Language, ProvenanceMode, SourcedValue,
+};
+use serde::Serialize;
+use serde_json::Value;
 
 #[path = "mining_location_reader_assertions.rs"]
 mod assertions;
@@ -11,10 +15,13 @@ mod fixture;
 
 use fixture::{PLANET, archive};
 
-use crate::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession, ProvenanceMode};
+use super::read_archive;
+use crate::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession};
+use crate::catalog_query_session::CatalogQuerySource;
+use crate::marker_projection;
 use crate::mining_locations::{
-    MiningLocationOptions, MiningLocationSnapshot, read_mining_locations,
-    read_mining_locations_from,
+    HarvestableOccurrence, HarvestableOccurrenceRoute, MiningGameText, MiningLocationOptions,
+    MiningLocationSnapshot, MiningStarmapObject, read_mining_locations, read_mining_locations_from,
 };
 use crate::{CatalogError, StarmapTraversalBudget};
 
@@ -25,19 +32,20 @@ pub(super) fn read_with_full_provenance(
     options: MiningLocationOptions<'_>,
 ) -> Result<MiningLocationSnapshot, CatalogError> {
     let languages = CatalogLanguageSelection::Selected(std::slice::from_ref(&options.language));
-    CatalogQuerySession::open(archive, languages, options.cancel)?
-        .with_provenance_mode(ProvenanceMode::Full)
-        .read_mining_locations(options)
+    let session = CatalogQuerySession::open(archive, languages, options.cancel)?;
+    let parsed = session.parsed(options.cancel)?;
+    parsed.project(options.cancel, |archive, entry, forge| {
+        let source = CatalogQuerySource::new(entry.entry(), ProvenanceMode::Full);
+        read_archive(archive, source, forge, options, parsed.languages())
+    })
 }
 
 #[test]
 fn reads_five_linked_tables_and_keeps_selected_locale_evidence() -> TestResult {
     let dir = tempfile::tempdir()?;
     let archive = archive(&dir.path().join("Data.p4k"))?;
-    let result = read_with_full_provenance(
-        &archive,
-        MiningLocationOptions::new(Language::English, None),
-    )?;
+    let options = MiningLocationOptions::new(Language::English, None);
+    let result = read_with_full_provenance(&archive, options)?;
     assert_eq!(
         result.mineable_elements.len(),
         1,
@@ -69,7 +77,122 @@ fn reads_five_linked_tables_and_keeps_selected_locale_evidence() -> TestResult {
             && result.coverage.locations_with_unresolved_parent == 0,
         "every selected synthetic input read successfully"
     );
+    check_marker_values(&read_mining_locations(&archive, options)?, &result)
+}
+
+fn check_marker_values(sdk: &MiningLocationSnapshot, full: &MiningLocationSnapshot) -> TestResult {
+    check_marker_inventory(sdk);
+    assert_eq!(
+        (sdk.build.as_ref(), sdk.language),
+        (full.build.as_ref(), full.language),
+        "the SDK selects the same Build and language"
+    );
+    let mut expected = mining_wire(full)?;
+    marker_projection::project_full_value(&mut expected)?;
+    assert_eq!(
+        mining_wire(sdk)?,
+        expected,
+        "the public route preserves mining values, typed states, localization and encryption markers"
+    );
     Ok(())
+}
+
+fn mining_wire(snapshot: &MiningLocationSnapshot) -> Result<Value, serde_json::Error> {
+    serde_json::to_value((
+        &snapshot.mineable_elements,
+        &snapshot.mineable_compositions,
+        &snapshot.harvestable_provider_presets,
+        &snapshot.harvestable_locations,
+        &snapshot.resource_types,
+        &snapshot.public_names,
+        snapshot
+            .harvestable_occurrences
+            .iter()
+            .map(occurrence_values)
+            .collect::<Vec<_>>(),
+        snapshot
+            .starmap_objects
+            .iter()
+            .map(starmap_values)
+            .collect::<Vec<_>>(),
+        snapshot
+            .game_texts
+            .iter()
+            .map(text_values)
+            .collect::<Vec<_>>(),
+    ))
+}
+
+fn occurrence_values(row: &HarvestableOccurrence) -> impl Serialize + '_ {
+    let reached = match &row.route {
+        HarvestableOccurrenceRoute::Reached(route) => Some((
+            &route.id,
+            &route.parent,
+            &route.root,
+            guid_values(&route.containing_record_guid),
+        )),
+        HarvestableOccurrenceRoute::Unreached => None,
+    };
+    (
+        guid_values(&row.preset_guid),
+        &row.container,
+        &row.container_path,
+        &row.system,
+        row.starmap_object_guid.as_ref().map(Guid::stored),
+        reached,
+    )
+}
+
+fn starmap_values(row: &MiningStarmapObject) -> impl Serialize + '_ {
+    (
+        &row.source,
+        &row.name,
+        &row.type_name,
+        &row.system,
+        &row.entity_name,
+        &row.parent,
+        guid_values(&row.placed_under_guid),
+        &row.position,
+        row.mining_claim,
+    )
+}
+
+fn text_values(row: &MiningGameText) -> impl Serialize + '_ {
+    let translations = row.translations.value().map(|forms| {
+        forms
+            .iter()
+            .map(|(key, values)| (key, &values.source_text, &values.display_text))
+            .collect::<Vec<_>>()
+    });
+    (
+        &row.id,
+        &row.key,
+        row.translations.state(),
+        row.translations.origin(),
+        translations,
+    )
+}
+
+fn guid_values(value: &SourcedValue<Guid>) -> impl Serialize + '_ {
+    (
+        value.state(),
+        value.value().map(Guid::stored),
+        value.origin(),
+    )
+}
+
+fn check_marker_inventory(snapshot: &MiningLocationSnapshot) {
+    let inventory = &snapshot.source_inventory;
+    assert_eq!(
+        inventory.provenance_mode(),
+        ProvenanceMode::MarkersOnly,
+        "the public mining reader uses the marker profile"
+    );
+    assert_eq!(
+        (inventory.source_count(), inventory.use_count()),
+        (0, 0),
+        "the public mining reader retains no detailed registry"
+    );
 }
 
 #[test]
@@ -83,6 +206,7 @@ fn caller_selected_child_budgets_keep_mining_coverage_incomplete() -> TestResult
     ] {
         options.starmap_budget = budget;
         let result = read_mining_locations(&archive, options)?;
+        check_marker_inventory(&result);
         assert!(
             result.coverage.placement_inventory_incomplete,
             "selected quota cannot certify complete placement inventory"
@@ -108,10 +232,10 @@ fn proved_absence_counts_each_route_without_blocking_complete_mining_placements(
             &dir.path().join(format!("{name}.p4k")),
             targets,
         )?;
-        let result = read_with_full_provenance(
-            &archive,
-            MiningLocationOptions::new(Language::English, None),
-        )?;
+        let options = MiningLocationOptions::new(Language::English, None);
+        let full = read_with_full_provenance(&archive, options)?;
+        let result = read_mining_locations(&archive, options)?;
+        check_marker_values(&result, &full)?;
         assert_eq!(
             result.coverage.verified_missing_placement_occurrences, 2,
             "{name}: one declared absence on each of the two tile routes"
@@ -125,7 +249,7 @@ fn proved_absence_counts_each_route_without_blocking_complete_mining_placements(
             unavailable == 0,
             "{name}: cache reconciliation requires complete placement coverage"
         );
-        assertions::check_occurrences(&result)?;
+        assertions::check_occurrences(&full)?;
     }
     Ok(())
 }
@@ -176,6 +300,7 @@ fn reads_installed_mining_locations_without_catalog_publication() -> TestResult 
         &archive,
         MiningLocationOptions::new(Language::English, None),
     )?;
+    check_marker_inventory(&snapshot);
     let counts = [
         snapshot.mineable_elements.len(),
         snapshot.mineable_compositions.len(),

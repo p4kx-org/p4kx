@@ -9,6 +9,7 @@ use p4kx_testkit::{
 };
 
 use super::{TestResult, fixture};
+use crate::catalog_queries::crafting::evidence::{self, RewardMarkers};
 use crate::catalog_queries::crafting::{self, BlueprintRewardSelection, BlueprintRewardSnapshot};
 use crate::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ProvenanceMode,
@@ -82,6 +83,17 @@ fn verify_identity(
         },
         "the existing GUID-only identity rule is unchanged"
     );
+    let inventory = snapshot.source_inventory();
+    assert_eq!(
+        inventory.provenance_mode(),
+        ProvenanceMode::MarkersOnly,
+        "informational identity errors keep the SDK marker profile"
+    );
+    assert_eq!(
+        (inventory.use_count(), inventory.source_count()),
+        (0, 0),
+        "the identity fixture retains no detailed source registry"
+    );
     for origin in [row.contract_id().origin(), row.contract_name().origin()] {
         verify_origin(origin, incomplete, encrypted);
     }
@@ -127,12 +139,13 @@ fn physically_excluded_source_owner_retains_no_orphan_source_uses() -> TestResul
     let selection =
         BlueprintRewardSelection::TargetPools(CatalogRecordSelection::RecordIndex(fixture::ALIAS));
     let session =
-        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?
-            .with_provenance_mode(ProvenanceMode::Full);
-    session.with_blueprint_reward_sources(selection, None, |snapshot| {
-        verify_filtered_uses(&snapshot, excluded)
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    let parsed = session.parsed(None)?;
+    let expected = evidence::with_reward_evidence(&parsed, selection, |original| {
+        verify_filtered_uses(&original, excluded)?;
+        RewardMarkers::from_evidence(&original)
     })??;
-    Ok(())
+    parsed.with_blueprint_reward_sources(selection, None, |snapshot| expected.compare(&snapshot))?
 }
 
 fn verify_filtered_uses(snapshot: &BlueprintRewardSnapshot<'_>, excluded: u64) -> TestResult {
