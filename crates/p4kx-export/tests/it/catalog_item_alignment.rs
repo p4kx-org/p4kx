@@ -10,6 +10,8 @@ use crate::health_origin_assertions as proof;
 
 #[path = "catalog_item_port_axis_sdk.rs"]
 mod axis_sdk;
+#[path = "catalog_item_port_direction.rs"]
+mod detach_direction;
 #[path = "catalog_item_alignment_display_names.rs"]
 mod display_names;
 #[path = "catalog_item_alignment_links.rs"]

@@ -26570,6 +26570,9 @@
         "attachAxesToAlign": {
           "$ref": "#/$defs/AlignmentAxis"
         },
+        "detachDirection": {
+          "$ref": "#/$defs/SourcedValueOfInventoryVector3"
+        },
         "displayName": {
           "$ref": "#/$defs/SourcedValueOfPublicNameRef"
         },
@@ -26585,6 +26588,7 @@
       },
       "required": [
         "attachAxesToAlign",
+        "detachDirection",
         "displayName",
         "name",
         "portOrdinal",

@@ -955,6 +955,14 @@ is included in the terminal
 coverage. Commit consumer-owned output only after a successful traversal whose coverage
 meets the consumer's requirements.
 
+`ItemPort::detach_direction()` borrows the sourced original `detachDirection` as an
+`InventoryVector3`. The vector retains its concrete source type, additional original
+members, and separate sourced `x`, `y` and `z` coordinates. Each coordinate keeps its
+`ResourceFloat32` IEEE bits and nullable finite value. Coordinates retain their authored
+magnitude and sign. An absent declaration stays absent, and a malformed declaration
+or coordinate retains its failure state and scoped coverage. The inline `Vec3` field
+has no pointer-null representation.
+
 `ItemPort::alignment_axis()` borrows the original axis label.
 `alignment_axis_option_status()` borrows its optional `SourcedValue<AttachmentAxisOptionStatus>`.
 `Declared` and `Undeclared` describe membership in the original axis enumeration; an undeclared

@@ -6,6 +6,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use super::authored_fields::{AuthoredRestriction, Observed};
+use super::inventory_dimensions::InventoryVector3;
 use super::item_alignment_options::AlignmentAxis;
 pub(crate) use super::item_alignment_options::AlignmentOptions;
 pub use super::item_alignment_options::AttachmentAxisOptionStatus;
@@ -187,6 +188,7 @@ pub struct ItemPort<'source> {
     #[serde(skip)]
     name_use: Option<SourceUse>,
     restrictions: PortRestrictions<'source>,
+    detach_direction: SourcedValue<InventoryVector3<'source>>,
     attach_axes_to_align: AlignmentAxis<'source>,
 }
 
@@ -261,6 +263,7 @@ impl<'source> ItemPortContainer<'source> {
                 display_name: port.port_display_name(&names, notes)?,
                 name_use: port.selector_use("Name")?,
                 restrictions: PortRestrictions::read(port, notes)?,
+                detach_direction: InventoryVector3::class_field(port, "detachDirection", notes)?,
                 attach_axes_to_align: port.alignment_axis("attachAxesToAlign", options, notes)?,
             })
         })?;
@@ -295,6 +298,12 @@ impl<'source> ItemPort<'source> {
     #[must_use]
     pub const fn restrictions(&self) -> &PortRestrictions<'source> {
         &self.restrictions
+    }
+
+    /// Borrows the original detach direction and its coordinate source states.
+    #[must_use]
+    pub const fn detach_direction(&self) -> &SourcedValue<InventoryVector3<'source>> {
+        &self.detach_direction
     }
 
     /// Borrows the authored alignment axis label.

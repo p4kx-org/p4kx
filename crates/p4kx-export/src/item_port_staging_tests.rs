@@ -206,6 +206,7 @@ fn row(
             display_name: sources.value(SourceValue::Absent, &[], true),
             name_use: None,
             restrictions: PortRestrictions::fixture(sources),
+            detach_direction: sources.value(SourceValue::Absent, &[], true),
             attach_axes_to_align: AlignmentAxis {
                 label: sources.value(SourceValue::Absent, &[], true),
                 option_status: None,
