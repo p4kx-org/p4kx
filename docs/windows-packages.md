@@ -2179,3 +2179,21 @@ results and the cause of the observation loss are unresolved.
 [Deferred ARM64 activity](https://github.com/p4kx-org/p4kx/actions/runs/46833229658/artifacts/15583617836) ·
 [Step-fuse control](https://github.com/p4kx-org/p4kx/actions/runs/46833201104/artifacts/15579824803) ·
 [Parent-chain control](https://github.com/p4kx-org/p4kx/actions/runs/46833201401/artifacts/15580453990)
+
+### Rehearsal on cb6da00ef
+
+Release run `46850434899` exercised merge
+`e8e2dfb56ab5455b2a04fdbcbe7bc267bce0e562`. The original ARM64 MSI consumer
+completed the installation, repair, rollback, uninstall, native and AMD64
+replacement, and cleanup. The Finish caller exited zero at 10:24:26.530 UTC.
+The detached observer verified 288 ordered journal events and no open
+spans. The original worker exited zero after 87,962 ms within its deadline.
+
+The terminal observer ZIP SHA-256 is
+`f7dda10ba4fb4d7a1755eeb570158b9cd10ae53efe5cf2a8cc142d7ecb4f6906`.
+The executed package artifact ZIP SHA-256 is
+`f0ced075401ab70038e73ca6776128d97578cfbb50f1e6c87110616b54a14e3e`.
+
+[ARM64 job](https://github.com/p4kx-org/p4kx/actions/runs/46850434899/job/143386651252) ·
+[Terminal observer ZIP](https://github.com/p4kx-org/p4kx/actions/runs/46850434899/artifacts/15593094515) ·
+[Executed package artifact](https://github.com/p4kx-org/p4kx/actions/runs/46850434899/artifacts/15594270101)
