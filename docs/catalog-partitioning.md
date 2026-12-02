@@ -434,6 +434,16 @@ SHA-256 is
 and the measurement receipt SHA-256 is
 `aeb2f418eacdee82824be9585cf83680143bca094577e0cf60e79427ee1a0219`.
 
+A second run with the same executable recorded the same ordered counts and
+SHA-256 digests for all 18 route results. It sampled memory and temporary
+files 1,537 times over 405.878 s. Peak private commit was 1,837,719,552 B for
+the SDK and 1,965,748,224 B combined with the observer. The combined peak
+leaves an estimated 15,214,120,960 B on a 16 GiB host. The test host's
+minimum available physical memory was 45,931,810,816 B. Workload scratch
+held up to 64 B of logical file content. The SDK process reported 3,459 B
+of writes, including its activity log. The second receipt SHA-256 is
+`57d78c44f72b83ed886ba5c375a216e4c20f7f5b74f4ae451707425d137d39e7`.
+
 ## Proposed domains
 
 | Domain | Canonical data | Example cross-domain links |
