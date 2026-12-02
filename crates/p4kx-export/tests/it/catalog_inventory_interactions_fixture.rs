@@ -44,7 +44,13 @@ pub(super) fn database() -> DataForgeBuilder {
     let builder = p4kx_testkit::entity_schema(DataForgeBuilder::new().version(8));
     let builder = condition_schema(interaction_schema(builder));
     let builder = hackable_device::schema(modifier_schema(state_schema(builder)))
-        .instance("fixture-initial", initial_state());
+        .instance("fixture-initial", initial_state())
+        .instance(
+            "fixture-alternate",
+            TestInstance::new(STATE)
+                .value("StateName", TestValue::text("FixtureAlternate"))
+                .value("StateAutoChange", auto_change("fixture-alternate")),
+        );
     builder
         .record(
             TestEntity::new(
@@ -289,19 +295,25 @@ fn condition_list() -> TestValue {
             )
             .value(
                 "conditionParams",
-                TestValue::Array(vec![TestValue::Struct(
-                    TestInstance::new(FIXTURE_CONDITION)
-                        .value("fixtureFlag", TestValue::Bool(false)),
-                )]),
+                TestValue::Array(
+                    [false, true]
+                        .map(|value| {
+                            TestValue::Struct(
+                                TestInstance::new(FIXTURE_CONDITION)
+                                    .value("fixtureFlag", TestValue::Bool(value)),
+                            )
+                        })
+                        .into(),
+                ),
             )
             .value("conditionToHideParams", TestValue::Array(Vec::new())),
     )
 }
 
-fn auto_change() -> TestValue {
+fn auto_change(next: &str) -> TestValue {
     TestValue::Struct(
         TestInstance::new(AUTO_CHANGE)
-            .value("NextState", TestValue::pointer("fixture-initial"))
+            .value("NextState", TestValue::pointer(next))
             .value("Delay", TestValue::Single(f32::from_bits(DELAY_BITS)))
             .value("RunWhenStreamedOut", TestValue::Bool(false)),
     )
@@ -318,7 +330,7 @@ fn initial_state() -> TestInstance {
                 TestValue::pointer("fixture-point"),
             ]),
         )
-        .value("StateAutoChange", auto_change())
+        .value("StateAutoChange", auto_change("fixture-initial"))
         .value(
             "Interactions",
             TestValue::Array(vec![TestValue::Struct(
@@ -334,7 +346,11 @@ fn machine() -> TestValue {
         .value("DefaultState", TestValue::pointer("fixture-initial"))
         .value(
             "States",
-            TestValue::Array(vec![TestValue::pointer("fixture-initial"), TestValue::Null]),
+            TestValue::Array(vec![
+                TestValue::pointer("fixture-initial"),
+                TestValue::Null,
+                TestValue::pointer("fixture-alternate"),
+            ]),
         )
         .value(
             "StateModifiers",

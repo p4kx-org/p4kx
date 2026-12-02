@@ -54,3 +54,13 @@ concrete source types and raw original members. Additional fields also preserve 
 presentation and unmodeled source extensions. The inventory configuration's interaction link
 can join to the same physical owned instance as a point or state link. These declarations
 describe authoring data and carry the per-value encryption marker.
+
+## Installed interaction source check
+
+On LIVE 13220821, the [scoped source check](../crates/p4kx-export/tests/real_archive/real_archive_inventory_interactions.rs)
+matched three original components across two physical owners. It checked one authored
+condition member, one ordered action slot, two modifier payloads and 35 WeakPointer
+instance targets. The selected original action has no extra parameter members. The synthetic
+mutation check exercises stored additional action parameters and rejects omitted or reordered
+source slots. The LIVE check ran in 6.87 s at 1,091,928,064 bytes of peak private commit.
+The receipt SHA-256 is `3697af3aae65c31d6c6a7ea5f40b7752ba2e0f7b98ed445a277b9fb62b25c54d`.

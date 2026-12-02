@@ -32,3 +32,21 @@ The coordinates describe the authoring definition's dimensions, offsets or local
 Zero, signed zero and non-finite bits remain distinguishable; the finite projection is null
 for a non-finite original. Stored volume is independent of vector dimensions. The existing
 ShipBase cargo calculation retains its existing numeric and geometry rules.
+
+## Installed source checks
+
+The [scoped inventory test](../crates/p4kx-export/tests/real_archive/real_archive_inventory_storage.rs)
+reads the original DataForge components and follows their container references. It compares
+the SDK's values, physical Record indices, component ordinals, field states and encryption
+markers for item and ship bounds, a wearable UI override, the stored metadata Bool and item
+and vehicle storage. Each build contributes four physical owners, six bounds rows, two storage
+rows and one linked InventoryContainer definition.
+
+| Build | Elapsed | Peak private commit | Peak working set |
+| --- | ---: | ---: | ---: |
+| LIVE 13220821 | 10.53 s | 1,091,948,544 bytes | 1,022,332,928 bytes |
+| PTU 13320575 | 10.22 s | 1,115,414,528 bytes | 1,032,380,416 bytes |
+
+Each check ran in a separate Windows AMD64 process with one Rayon worker. The receipt SHA-256
+values are `b07c3ff544f4c49d156447249f59af198a79436c5e7bc47f461f365744c8cf29` for LIVE and
+`1a41936b73780d962dad7a01d99c5f7bdb98dceeefa6e84295fc4bc29ec6f0ee` for PTU.

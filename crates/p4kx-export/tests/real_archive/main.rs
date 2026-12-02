@@ -62,6 +62,7 @@ mod real_archive_crafting_details;
 mod real_archive_crafting_group_sdk;
 mod real_archive_crafting_metadata_sdk_parity;
 mod real_archive_definition_sdk;
+mod real_archive_degradation_distortion;
 mod real_archive_economy_definition_sdk_parity;
 mod real_archive_emp;
 mod real_archive_equipment_catalog;
@@ -82,7 +83,11 @@ mod real_archive_hacking_components;
 mod real_archive_hacking_device;
 mod real_archive_hauling;
 mod real_archive_insurance;
+mod real_archive_inventory_container_sdk;
 mod real_archive_inventory_interactions;
+
+#[path = "../it/hackable_device_fixture.rs"]
+mod hackable_device_fixture;
 mod real_archive_inventory_storage;
 mod real_archive_item_alignment;
 mod real_archive_item_components;

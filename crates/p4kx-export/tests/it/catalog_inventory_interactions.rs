@@ -3,6 +3,7 @@
 
 use serde_json::{Value, json};
 
+use crate::catalog_v3_consumer::source_values::marker_source_value;
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
 use crate::health_origin_assertions as proof;
 
@@ -80,6 +81,10 @@ fn check_interactable(row: &Value) -> TestResult {
         return Err("expected three original shared interaction slots".into());
     };
     assert_eq!(empty["state"], "null", "null remains at its original slot");
+    assert!(
+        marker_source_value(empty)?.is_none(),
+        "the null slot has no payload and retains its immediate marker"
+    );
     for slot in [first, third] {
         let source = proof::at(slot, "/value")?;
         proof::present(
@@ -205,9 +210,13 @@ fn check_state_machine(row: &Value) -> TestResult {
     let default = proof::at(initial, "/defaultState/value")?;
     check_owned_link(default)?;
     let states = proof::rows(initial, "/states/value")?;
-    let [state, null] = states else {
-        return Err("expected two original state pointer slots".into());
+    let [state, null, alternate] = states else {
+        return Err("expected three original state pointer slots".into());
     };
+    assert_eq!(
+        alternate["state"], "present",
+        "a second physical state remains distinct"
+    );
     assert_eq!(null["state"], "null", "state list preserves null slot");
     check_modifiers(initial)?;
     let state = proof::at(state, "/value")?;

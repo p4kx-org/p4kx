@@ -109,3 +109,13 @@ Set `P4KX_DATA_P4K` and configure the Archive key through the testkit. The sibli
 ```powershell
 cargo test -p p4kx-export --test real_archive source_selected_health_only_shield_and_armour_match_original_durability -- --ignored --nocapture
 ```
+
+## Installed degradation and distortion source check
+
+On LIVE 13220821 the
+[scoped condition test](../crates/p4kx-export/tests/real_archive/real_archive_degradation_distortion.rs)
+matched three original components on three physical owners, including one Wear accumulator.
+It verified 48 present source cells and one null source cell. The selected source rows
+contain no curve points. The synthetic mutation test exercises variant fields, curve point
+ordering, marker states and physical component identity. The LIVE receipt SHA-256 is
+`f28c55b840de1e30a360bd06e7d92f03bfb94e003d94f697e8fe693bfc9673a1`.

@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 use p4kx_extraction::{DataType, Field, StructValue, Value as Original};
 use serde_json::Value;
 
+use crate::catalog_v3_consumer::source_values::marker_source_value;
 use crate::original_item_scalar as scalar;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -14,6 +15,15 @@ use crate::real_archive_item_durability::{self as proof, Trace};
 
 pub(super) fn source_type<'source>(
     trace: &Trace<'_, 'source>,
+    raw: &Original<'source>,
+    source: &StructValue<'source>,
+    exported: &Value,
+) -> TestResult {
+    check_type(&Witness::Full(trace), raw, source, exported)
+}
+
+fn check_type<'source>(
+    trace: &Witness<'_, '_, 'source>,
     raw: &Original<'source>,
     source: &StructValue<'source>,
     exported: &Value,
@@ -51,6 +61,57 @@ pub(crate) fn compare<'read, 'source: 'read>(
     fields: impl Iterator<Item = &'read Field<'source>>,
     arena: &Value,
 ) -> TestResult<Coverage> {
+    compare_with(&Witness::Full(trace), fields, arena)
+}
+
+pub(crate) fn compare_markers<'read, 'source: 'read>(
+    fields: impl Iterator<Item = &'read Field<'source>>,
+    arena: &Value,
+    encrypted: Option<bool>,
+) -> TestResult<usize> {
+    Ok(compare_with(&Witness::Markers(encrypted), fields, arena)?.roots)
+}
+
+enum Witness<'trace, 'input, 'source> {
+    Full(&'trace Trace<'input, 'source>),
+    Markers(Option<bool>),
+}
+
+impl<'source> Witness<'_, '_, 'source> {
+    fn part(&self, carrier: &Value, raw: &Original<'source>, part: &str, role: &str) -> TestResult {
+        match self {
+            Self::Full(trace) => trace.part(carrier, raw, part, role),
+            Self::Markers(encrypted) => {
+                if marker_source_value(carrier)?.is_some()
+                    && carrier.get("containsEncryptedSource") != Some(&Value::from(*encrypted))
+                {
+                    return Err("authored arena encryption marker differs".into());
+                }
+                Ok(())
+            }
+        }
+    }
+
+    fn check(&self, carrier: &Value, raw: &Original<'source>) -> TestResult {
+        match self {
+            Self::Full(trace) => trace.check(carrier, raw, "payload"),
+            Self::Markers(_) => self.part(carrier, raw, "$value", "payload"),
+        }
+    }
+
+    fn attempted_value(&self, carrier: &Value, raw: &Original<'source>) -> TestResult {
+        match self {
+            Self::Full(trace) => trace.attempted_value(carrier, raw),
+            Self::Markers(_) => self.part(carrier, raw, "$value", "attempted"),
+        }
+    }
+}
+
+fn compare_with<'read, 'source: 'read>(
+    trace: &Witness<'_, '_, 'source>,
+    fields: impl Iterator<Item = &'read Field<'source>>,
+    arena: &Value,
+) -> TestResult<Coverage> {
     let mut pending = Vec::new();
     let nodes = proof::rows(arena, "/values")?;
     let roots = proof::rows(arena, "/roots")?;
@@ -80,7 +141,7 @@ pub(crate) fn compare<'read, 'source: 'read>(
 type Pending<'read, 'source, 'catalog> = Vec<(&'read Original<'source>, &'catalog Value)>;
 
 fn push_fields<'read, 'source: 'read, 'catalog>(
-    trace: &Trace<'_, 'source>,
+    trace: &Witness<'_, '_, 'source>,
     original: impl Iterator<Item = &'read Field<'source>>,
     exported: &'catalog [Value],
     pending: &mut Pending<'read, 'source, 'catalog>,
@@ -108,7 +169,7 @@ fn push_fields<'read, 'source: 'read, 'catalog>(
 }
 
 fn declaration<'source>(
-    trace: &Trace<'_, 'source>,
+    trace: &Witness<'_, '_, 'source>,
     original: &Field<'source>,
     exported: &Value,
 ) -> TestResult {
@@ -155,7 +216,7 @@ const fn data_type(value: DataType) -> &'static str {
 }
 
 fn compare_node<'read, 'source, 'catalog>(
-    trace: &Trace<'_, 'source>,
+    trace: &Witness<'_, '_, 'source>,
     raw: &'read Original<'source>,
     node: &'catalog Value,
     pending: &mut Pending<'read, 'source, 'catalog>,
@@ -174,7 +235,7 @@ fn compare_node<'read, 'source, 'catalog>(
         error.is_null(),
         "readable original nodes have no decode error"
     );
-    trace.check(value, raw, "payload")?;
+    trace.check(value, raw)?;
     let body = cell(value, "value")?;
     if matches!(raw, Original::Null) {
         require_state(value, "null")?;
@@ -188,7 +249,7 @@ fn compare_node<'read, 'source, 'catalog>(
                 proof::text(body, "/type")? == "struct",
                 "original struct node"
             );
-            source_type(trace, raw, structure, body)?;
+            check_type(trace, raw, structure, body)?;
             push_fields(
                 trace,
                 structure.fields().iter(),

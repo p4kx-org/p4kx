@@ -25,10 +25,9 @@ pub(super) fn compare(raw: &Original<'_>, output: &Value) -> TestResult {
                 && numbers::expected(raw)?.is_some_and(|number| numbers::equal(&number, value))
         }
     };
-    assert!(
-        matches,
-        "the authored node retains the original scalar payload"
-    );
+    if !matches {
+        return Err("authored node differs from the original scalar payload".into());
+    }
     Ok(())
 }
 
