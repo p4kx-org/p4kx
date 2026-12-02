@@ -4,10 +4,9 @@
 //! Selective access to the Catalog's localization Entry metadata.
 
 use p4kx_extraction::{
-    Archive, ArchiveWatch, Build, CancelToken, LocalizationNote, SourceInventory, SourceUses,
+    Archive, ArchiveWatch, Build, CancelToken, LocalizationNote, ProvenanceMode, SourceInventory,
+    SourceUses,
 };
-
-use p4kx_extraction::ProvenanceMode;
 
 use crate::CatalogError;
 use crate::catalog_origins::CatalogLocaleOrigins;
@@ -33,7 +32,7 @@ pub struct LanguageSourcesSnapshot<'source> {
     pub sources: CatalogLanguageSources<'source>,
     /// Notes from opening and indexing the requested localization Entries.
     pub notes: Vec<LocalizationNote>,
-    /// Physical source references used by the result.
+    /// Empty source and use registries for marker-only language metadata.
     pub source_inventory: SourceInventory,
 }
 
@@ -47,26 +46,6 @@ pub fn with_language_sources<T>(
     cancel: Option<&CancelToken>,
     inspect: impl FnOnce(LanguageSourcesSnapshot<'_>) -> T,
 ) -> Result<T, CatalogError> {
-    with_language_sources_with_provenance_mode(
-        archive,
-        selection,
-        ProvenanceMode::MarkersOnly,
-        cancel,
-        inspect,
-    )
-}
-
-/// Supplies original localization Entry metadata with the selected source detail.
-///
-/// # Errors
-/// Returns the errors of `with_language_sources`.
-pub fn with_language_sources_with_provenance_mode<T>(
-    archive: &Archive,
-    selection: CatalogLanguageSelection<'_>,
-    provenance_mode: ProvenanceMode,
-    cancel: Option<&CancelToken>,
-    inspect: impl FnOnce(LanguageSourcesSnapshot<'_>) -> T,
-) -> Result<T, CatalogError> {
     checkpoint(cancel)?;
     let watch = ArchiveWatch::new(archive);
     watch.check()?;
@@ -76,7 +55,7 @@ pub fn with_language_sources_with_provenance_mode<T>(
     let inputs = inputs?;
     checkpoint(cancel)?;
     let texts = Texts::parse(&inputs)?;
-    let registry = SourceUses::with_provenance_mode(provenance_mode);
+    let registry = SourceUses::with_provenance_mode(ProvenanceMode::MarkersOnly);
     let origins = CatalogLocaleOrigins::read(archive, &inputs, &registry)?;
     let sources = language_sources(&texts, &registry, &origins, &languages)?;
     let source_inventory = registry.finish_with(|| checkpoint(cancel))?;

@@ -12,8 +12,7 @@ use crate::real_archive_catalog_preflight;
 use crate::real_archive_catalog_size::{artifact, replay::bindings::Receipt};
 
 use super::compare_rows::Projection;
-use super::selected_origins::SelectedOrigins;
-use super::{BoundMeasurement, Origins, TestResult};
+use super::{BoundMeasurement, TestResult, project_full_value};
 
 pub(crate) fn with_bound_measurement<T>(
     verify: impl FnOnce(&Archive, &BoundMeasurement) -> TestResult<T>,
@@ -60,22 +59,19 @@ fn with_measurement<T>(
 }
 
 impl BoundMeasurement {
-    pub(crate) fn verify_sourced_value(
-        &self,
-        path: &str,
-        expected: &Value,
-        origins: &Origins,
-    ) -> TestResult {
+    /// Compares the immediate SDK markers and data with a member of the completed Full file.
+    pub(crate) fn verify_marker_sourced_value(&self, path: &str, expected: &Value) -> TestResult {
         let mut capture = normal_capture();
         capture.keep(path);
-        for (path, expected) in origins.inventories() {
-            capture.project(path, Projection::Origins(SelectedOrigins(expected)));
+        let mut catalog = self.read_catalog(&capture)?;
+        let value = catalog
+            .pointer_mut(path)
+            .ok_or_else(|| format!("missing Full Catalog value at {path}"))?;
+        project_full_value(value)?;
+        if value != expected {
+            return Err(format!("the retained Catalog value or marker differs at {path}").into());
         }
-        let catalog = self.read_catalog(&capture)?;
-        if catalog.pointer(path) != Some(expected) {
-            return Err(format!("the retained Catalog value differs at {path}").into());
-        }
-        origins.verify(&catalog)
+        Ok(())
     }
 
     pub(crate) fn read_catalog<P>(&self, capture: &CatalogCapture<P>) -> TestResult<Value>
