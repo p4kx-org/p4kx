@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use p4kx_export::catalog_queries::DatasetAvailability;
 use p4kx_export::catalog_queries::flares::{self, FlareLibrarySelection, FlareLibrarySnapshot};
-use p4kx_export::catalog_queries::{DatasetAvailability, ProvenanceMode};
 use p4kx_extraction::Archive;
 use serde_json::Value;
 
@@ -45,12 +45,8 @@ fn installed_flare_libraries_cold_query() -> TestResult {
 }
 
 fn read_complete(archive: &Archive) -> TestResult<FlareLibrarySnapshot> {
-    let snapshot = flares::read_flare_libraries_with_provenance_mode(
-        archive,
-        FlareLibrarySelection::All,
-        ProvenanceMode::Full,
-        None,
-    )?;
+    let snapshot = flares::read_flare_libraries(archive, FlareLibrarySelection::All, None)?;
+    real_archive_catalog_table_parity::require_marker_inventory(&snapshot.source_inventory)?;
     let rows = snapshot.rows.len();
     let entries = snapshot.entries;
     if snapshot.build.as_ref() != archive.build()

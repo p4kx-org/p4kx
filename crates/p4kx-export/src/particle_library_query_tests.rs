@@ -13,6 +13,9 @@ use crate::catalog_queries::particle_libraries::{
 use crate::catalog_table::DatasetAvailability;
 use crate::{CatalogError, CatalogOptions, CatalogPublicationMode, build_catalog};
 
+#[path = "../tests/support/catalog_marker_projection.rs"]
+mod marker_projection;
+
 #[test]
 fn selected_particle_markers_match_the_full_catalog_values() -> TestResult {
     let (_folder, archive) = synthetic_archive(true)?;
@@ -73,7 +76,7 @@ fn selected_particle_markers_match_the_full_catalog_values() -> TestResult {
         "the Full catalog retains the original uses for the element name"
     );
     let mut expected = projected.clone();
-    keep_encryption_markers(&mut expected);
+    marker_projection::project_full_value(&mut expected)?;
     assert_eq!(
         serde_json::to_value(row)?,
         expected,
@@ -142,24 +145,4 @@ fn entry_index(archive: &Archive, path: &str) -> TestResult<u32> {
         .position(|entry| entry.path().eq_ignore_ascii_case(path))
         .ok_or("the fixture contains the selected Entry")?;
     Ok(u32::try_from(index)?)
-}
-
-fn keep_encryption_markers(value: &mut Value) {
-    match value {
-        Value::Object(fields) => {
-            if fields.contains_key("containsEncryptedSource") {
-                fields.remove("sourceUsesRefs");
-                fields.remove("sourceSetComplete");
-            }
-            for child in fields.values_mut() {
-                keep_encryption_markers(child);
-            }
-        }
-        Value::Array(values) => {
-            for child in values {
-                keep_encryption_markers(child);
-            }
-        }
-        _ => {}
-    }
 }

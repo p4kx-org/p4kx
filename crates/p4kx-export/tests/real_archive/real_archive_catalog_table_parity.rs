@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use p4kx_channels::PublicPatches;
 use p4kx_export::catalog_queries::DatasetAvailability;
 use p4kx_export::catalog_queries::equipment::EquipmentSnapshot;
-use p4kx_extraction::{Archive, ArchiveWatch, SourceInventory};
+use p4kx_extraction::{Archive, ArchiveWatch, ProvenanceMode, SourceInventory};
 use serde::Serialize;
 use serde::de::DeserializeSeed;
 use serde_json::map::Entry;
@@ -17,7 +17,6 @@ use serde_json::{Map, Value};
 
 use crate::catalog_capture::CatalogCapture;
 use crate::real_archive_catalog_preflight;
-use crate::real_archive_catalog_size::artifact;
 use crate::real_archive_catalog_size::replay::bindings::Binding;
 
 #[path = "real_archive_catalog_compare_rows.rs"]
@@ -66,6 +65,9 @@ pub(crate) use selected_row::check_selected_row;
 
 pub(crate) use compare_rows::first_difference;
 use compare_rows::{ComparedRows, Projection, RowSelection};
+#[path = "../support/catalog_marker_projection.rs"]
+mod marker_projection;
+pub(crate) use marker_projection::project_full_value;
 use selected_origins::SelectedOrigins;
 
 pub(crate) type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -124,26 +126,11 @@ fn installed_public_patch_matches_the_same_catalog_build() -> TestResult {
     })
 }
 
-impl BoundMeasurement {
-    pub(crate) fn verify_row_array(&self, path: &str, expected: &[Value]) -> TestResult {
-        self.watch.check()?;
-        let mut capture = measurement::normal_capture();
-        capture.project(
-            path,
-            Projection::Rows(ComparedRows::bare_array(path, expected, RowSelection::All)),
-        );
-        let catalog = artifact::read_completed(&self.directory, |input| Ok(capture.read(input)?))?;
-        self.binding.check_catalog(&catalog)?;
-        check_row_array_count(&catalog, path, expected.len())?;
-        self.watch.check()?;
-        Ok(())
-    }
-}
-
 pub(crate) struct Table {
     availability: Value,
     rows: Vec<Value>,
     selection: RowSelection,
+    provenance_mode: ProvenanceMode,
 }
 
 impl Table {
@@ -152,22 +139,34 @@ impl Table {
         ship: u32,
         rows: Vec<Value>,
     ) -> TestResult<Self> {
-        Self::from_wire(availability, rows, RowSelection::PhysicalShip(ship))
+        Self::from_wire(
+            availability,
+            rows,
+            RowSelection::PhysicalShip(ship),
+            ProvenanceMode::Full,
+        )
     }
 
     pub(crate) fn rows(&self) -> &[Value] {
         &self.rows
     }
 
+    fn compared_rows<'scope>(&'scope self, path: &'scope str) -> ComparedRows<'scope> {
+        ComparedRows::table(path, &self.rows, self.selection)
+            .with_provenance_mode(self.provenance_mode)
+    }
+
     fn from_wire(
         availability: DatasetAvailability,
         rows: Vec<Value>,
         selection: RowSelection,
+        provenance_mode: ProvenanceMode,
     ) -> TestResult<Self> {
         Ok(Self {
             availability: serde_json::to_value(availability)?,
             rows,
             selection,
+            provenance_mode,
         })
     }
 }
@@ -212,10 +211,24 @@ pub(crate) fn capture_rows<Row: Serialize, Id: Eq + Hash>(
         }
         rows.push(row);
     }
-    if !rows.is_empty() {
+    let mode = inventory.provenance_mode();
+    if mode == ProvenanceMode::MarkersOnly {
+        require_marker_inventory(inventory)?;
+    } else if !rows.is_empty() {
         origins.extend(inventory, &rows)?;
     }
-    Table::from_wire(availability, rows, RowSelection::All)
+    Table::from_wire(availability, rows, RowSelection::All, mode)
+}
+
+/// Requires the public SDK inventory to retain only the marker profile.
+pub(crate) fn require_marker_inventory(inventory: &SourceInventory) -> TestResult {
+    if inventory.provenance_mode() != ProvenanceMode::MarkersOnly
+        || inventory.iter_sources().len() != 0
+        || inventory.iter_uses().len() != 0
+    {
+        return Err("the marker-only SDK retained a source inventory".into());
+    }
+    Ok(())
 }
 
 pub(crate) fn wire_row(row: &impl Serialize) -> TestResult<Value> {

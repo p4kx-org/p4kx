@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_export::catalog_queries::DatasetAvailability;
+use p4kx_extraction::ProvenanceMode;
 use serde_json::Value;
 
 use super::{
@@ -18,7 +19,12 @@ impl Table {
         availability: DatasetAvailability,
         rows: Vec<Value>,
     ) -> TestResult<Self> {
-        Self::from_wire(availability, rows, RowSelection::LoadoutFacilities)
+        Self::from_wire(
+            availability,
+            rows,
+            RowSelection::LoadoutFacilities,
+            ProvenanceMode::Full,
+        )
     }
 
     pub(crate) fn interior_placements(
@@ -26,11 +32,29 @@ impl Table {
         ship: u32,
         rows: Vec<Value>,
     ) -> TestResult<Self> {
-        Self::from_wire(availability, rows, RowSelection::InteriorPlacement(ship))
+        Self::from_wire(
+            availability,
+            rows,
+            RowSelection::InteriorPlacement(ship),
+            ProvenanceMode::Full,
+        )
     }
 }
 
 impl BoundMeasurement {
+    pub(crate) fn verify_row_array(&self, path: &str, expected: &[Value]) -> TestResult {
+        self.watch.check()?;
+        let mut capture = measurement::normal_capture();
+        capture.project(
+            path,
+            Projection::Rows(ComparedRows::bare_array(path, expected, RowSelection::All)),
+        );
+        let catalog = self.read_catalog(&capture)?;
+        check_row_array_count(&catalog, path, expected.len())?;
+        self.watch.check()?;
+        Ok(())
+    }
+
     pub(crate) fn verify_interior_ship_rows(
         &self,
         path: &str,
@@ -58,11 +82,7 @@ impl BoundMeasurement {
             capture.keep(PLACEMENTS_AVAILABILITY);
             capture.project(
                 PLACEMENTS_ROWS,
-                Projection::Rows(ComparedRows::table(
-                    PLACEMENTS,
-                    &table.rows,
-                    table.selection,
-                )),
+                Projection::Rows(table.compared_rows(PLACEMENTS)),
             );
         }
         capture.project(USES, Projection::Origins(SelectedOrigins(&origins.uses)));
