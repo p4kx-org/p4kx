@@ -36,6 +36,12 @@ on:
         default: false
         required: false
 
+      windows-msi-deferred-finish:
+        description: Diagnose the outer MSI Finish wait after a bound delay on a Windows-only branch dispatch
+        type: boolean
+        default: false
+        required: false
+
 concurrency:
   group: release-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -53,7 +59,7 @@ jobs:
     uses: ./.github/workflows/windows-msi-detached-control.yml
 
   prepare:
-    if: github.event_name != 'workflow_dispatch' || !inputs.windows-observation-control-only
+    if: github.event_name != 'workflow_dispatch' || !inputs.windows-observation-control-only || inputs.windows-msi-deferred-finish
     name: Release identity and package plan
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -76,8 +82,15 @@ jobs:
         env:
           LINUX_ONLY: ${{ inputs.linux-only }}
           WINDOWS_ONLY: ${{ inputs.windows-only }}
+          DEFER_MSI_FINISH: ${{ inputs.windows-msi-deferred-finish }}
+          OBSERVATION_ONLY: ${{ inputs.windows-observation-control-only }}
         run: |
           if ($env:LINUX_ONLY -eq 'true' -and $env:WINDOWS_ONLY -eq 'true') { throw 'Choose at most one native package scope.' }
+          if ($env:DEFER_MSI_FINISH -eq 'true' -and ($env:GITHUB_EVENT_NAME -cne 'workflow_dispatch' -or
+              $env:GITHUB_REF_TYPE -cne 'branch' -or $env:WINDOWS_ONLY -cne 'true' -or
+              $env:LINUX_ONLY -eq 'true' -or $env:OBSERVATION_ONLY -eq 'true')) {
+            throw 'Deferred MSI Finish requires an explicit Windows-only branch dispatch.'
+          }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -140,6 +153,7 @@ jobs:
       msi-version: ${{ needs.prepare.outputs.msi-version }}
       next-msi-version: ${{ needs.prepare.outputs.next-msi-version }}
       matrix: ${{ needs.prepare.outputs.windows-matrix }}
+      windows-msi-deferred-finish: ${{ github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && inputs.windows-only && inputs.windows-msi-deferred-finish }}
 
   windows-msi-summary:
     name: Summarize native Windows MSI diagnostics
@@ -373,7 +387,7 @@ jobs:
   publish:
     name: Publish
     needs: [prepare, assemble]
-    if: github.ref_type == 'tag'
+    if: github.ref_type == 'tag' && !inputs.windows-msi-deferred-finish
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

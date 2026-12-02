@@ -16,6 +16,11 @@ on:
         required: true
         type: string
 
+      windows-msi-deferred-finish:
+        required: false
+        type: boolean
+        default: false
+
 permissions: {}
 
 jobs:
@@ -175,3 +180,4 @@ jobs:
       version: ${{ inputs.version }}
       next-msi-version: ${{ inputs.next-msi-version }}
       matrix: ${{ inputs.matrix }}
+      windows-msi-deferred-finish: ${{ inputs.windows-msi-deferred-finish }}

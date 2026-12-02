@@ -158,6 +158,7 @@ $firstCheckpoint=Get-FeedbackWorkflowStep $verify 'Preserve original MSI phase c
 $passive=Get-FeedbackWorkflowStep $verify 'Observe the original ARM64 MSI Registry capture'
 $install=Get-FeedbackWorkflowStep $verify 'Observe the first original MSI install outcome'
 $preFinishUpload=Get-FeedbackWorkflowStep $verify 'Upload original MSI phase diagnostics before Finish'
+$deferredFinish=Get-FeedbackWorkflowStep $verify 'Defer the outer MSI Finish wait for manual diagnosis'
 $expectedPreFinishPaths=@(
     '${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/runner-host.json',
     '${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/relay-status.json',
@@ -170,7 +171,9 @@ $expectedPreFinishPaths=@(
     '${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/checkpoints/03/installed-runtime.json',
     '${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/snapshots/01/caller-result.json',
     '${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/snapshots/02/caller-result.json',
-    '${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/snapshots/03/caller-result.json'
+    '${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/snapshots/03/caller-result.json',
+    '${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/delays/02/delay-start.json',
+    '${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/delays/02/delay-result.json'
 )
 $preFinishPaths=@([regex]::Matches($preFinishUpload,$uploadPathPattern) | ForEach-Object { $_.Groups[1].Value })
 Assert-FeedbackWorkflow ($preFinishUpload.Contains("always() && !cancelled() && steps.msi-launch.outcome == 'success'") -and
@@ -227,15 +230,17 @@ foreach ($receipt in 'finish-supervision/launch.json','checkpoints/09/checkpoint
     $included=@($finalPaths | Where-Object { ($observerPrefix + $receipt) -clike $_ })
     Assert-FeedbackWorkflow ($included.Count -eq 1) "Final evidence must retain the original $receipt exactly once."
 }
-$localStages=@($installer,$firstCheckpoint,$passive,$install,$preFinishUpload,$observerFinish,$finalUpload)
+$localStages=@($installer,$firstCheckpoint,$passive,$install,$deferredFinish,$preFinishUpload,$observerFinish,$finalUpload)
 $positions=@($localStages | ForEach-Object { $verify.IndexOf($_,[StringComparison]::Ordinal) })
 for ($index=1; $index -lt $positions.Count; $index++) {
     Assert-FeedbackWorkflow ($positions[$index-1] -lt $positions[$index]) 'Upload phase diagnostics before strict Finish collection and validate the lifecycle before the final evidence transfer.'
 }
 $beforeTransfer=$verify.Substring(0,$verify.IndexOf($observerFinish,[StringComparison]::Ordinal)).Replace($preFinishUpload,'')
 Assert-FeedbackWorkflow (-not $beforeTransfer.Contains('uses: actions/upload-artifact@')) 'Only the original phase allowlist can transfer before native lifecycle validation.'
-Assert-FeedbackWorkflow (([regex]::Matches($verify,'invoke-msi-observer\.ps1 -Stage Snapshot').Count -eq 3) -and
-    -not ($verify -match 'invoke-msi-observer\.ps1 -Stage Delay|\s-WaitMilliseconds [1-9]|-ScheduledDelay')) 'The installer must not depend on a fixed observation wait.'
+$defaultConsumer = $verify.Replace($deferredFinish, '')
+Assert-FeedbackWorkflow (([regex]::Matches($defaultConsumer,'invoke-msi-observer\.ps1 -Stage Snapshot').Count -eq 3) -and
+    -not ($defaultConsumer -match 'invoke-msi-observer\.ps1 -Stage Delay|\s-WaitMilliseconds [1-9]|-ScheduledDelay')) 'The default installer must not depend on a fixed observation wait.'
+& (Join-Path $PSScriptRoot 'test-msi-deferred-finish-workflow.ps1') -Repository $Repository -ReadStep ${function:Get-FeedbackWorkflowStep}
 $observerEntry=Get-Content -Raw -LiteralPath (Join-Path $Repository '.github/scripts/invoke-msi-observer.ps1')
 Assert-FeedbackWorkflow ($observerEntry.Contains('Invoke-P4kxMsiObserverSnapshot $Directory 9 0 -Finish') -and
     $snapshotWorker.Contains('Assert-P4kxMsiObserverOriginalResult $request $handle $snapshot') -and

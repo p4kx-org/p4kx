@@ -13,6 +13,11 @@ on:
         required: true
         type: string
 
+      windows-msi-deferred-finish:
+        required: false
+        type: boolean
+        default: false
+
 permissions: {}
 
 jobs:
@@ -137,7 +142,19 @@ jobs:
       - name: Prepare installer inputs and the independent step allowance
         id: msi-preflight
         timeout-minutes: 1
+        env:
+          DEFER_MSI_FINISH: ${{ inputs.windows-msi-deferred-finish }}
+          DEFER_MSI_DISPATCH: ${{ github.event.inputs.windows-msi-deferred-finish }}
+          WINDOWS_ONLY: ${{ github.event.inputs.windows-only }}
+          LINUX_ONLY: ${{ github.event.inputs.linux-only }}
+          OBSERVATION_ONLY: ${{ github.event.inputs.windows-observation-control-only }}
         run: |
+          if ($env:DEFER_MSI_FINISH -eq 'true' -and ($env:GITHUB_EVENT_NAME -cne 'workflow_dispatch' -or
+              $env:GITHUB_REF_TYPE -cne 'branch' -or $env:WINDOWS_ONLY -cne 'true' -or
+              $env:DEFER_MSI_DISPATCH -cne 'true' -or $env:LINUX_ONLY -eq 'true' -or
+              $env:OBSERVATION_ONLY -eq 'true')) {
+            throw 'Deferred MSI Finish requires an authentic Windows-only branch dispatch.'
+          }
           . .github/scripts/platform-contract.ps1
           . .github/scripts/msi-diagnostic-runner.ps1
           $row = Get-P4kxPlatform -Target $env:P4KX_TARGET
@@ -258,6 +275,17 @@ jobs:
               [IO.File]::WriteAllText((Join-Path $observer 'relay-status.json'),$wire)
             }
           } catch { Write-Warning "Native relay status unavailable ($($_.Exception.GetType().Name))." }
+      - name: Defer the outer MSI Finish wait for manual diagnosis
+        id: msi-deferred-finish
+        if: ${{ always() && !cancelled() && github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && inputs.windows-msi-deferred-finish && github.event.inputs.windows-only == 'true' && github.event.inputs.windows-msi-deferred-finish == 'true' && steps.msi-launch.outcome == 'success' && env.P4KX_MSI_OBSERVER_FINISHED != 'true' }}
+        timeout-minutes: 2
+        continue-on-error: true
+        run: |
+          $observer = Join-Path $env:P4KX_PACKAGE_TASK 'installer-check/observer'
+          .github/scripts/invoke-msi-observer.ps1 -Stage Delay -Directory $observer -Sequence 2 -WaitMilliseconds 75000
+          . .github/scripts/msi-detached-control.ps1
+          . .github/scripts/msi-observer-snapshot-delay.ps1
+          [void](Read-P4kxMsiCheckpoint2Delay $observer)
       - name: Upload original MSI phase diagnostics before Finish
         if: ${{ always() && !cancelled() && steps.msi-launch.outcome == 'success' }}
         timeout-minutes: 1
@@ -278,6 +306,8 @@ jobs:
             ${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/snapshots/01/caller-result.json
             ${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/snapshots/02/caller-result.json
             ${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/snapshots/03/caller-result.json
+            ${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/delays/02/delay-start.json
+            ${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/delays/02/delay-result.json
           if-no-files-found: warn
           overwrite: false
       - name: Finish the original native MSI lifecycle
