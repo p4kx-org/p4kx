@@ -3194,6 +3194,14 @@ Each comparison used one Windows AMD64 worker.
 
 ## Player weapon animation candidates
 
+Use `equipment::visit_weapon_animation_candidates` for a physical Item selection
+or an all-Item scan. The SDK prepares the reachable Player graph once and
+visits candidate rows in canonical order, including distinct options for the
+same authored fragment. The `_from` entry point and the methods on a session
+or parsed view share that projection. The terminal result reports the row
+count, Item coverage and reached graph and Entry observations. Stage consumer
+updates until the visit returns successfully and its coverage is accepted.
+
 Use `equipment::with_weapon_animation_candidates` to read the canonical
 `projections.weaponPlayerAnimationCandidates` rows for one physical Item.
 The decoded-Entry, session and parsed forms share the Catalog's AttachDef,

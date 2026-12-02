@@ -120,18 +120,28 @@ impl WeaponAnimationProjection<'_> {
     }
 }
 
-pub(crate) fn project<'source>(
+pub(crate) fn project<'source, E: From<CatalogError>>(
     archive: &Archive,
     players: &[Record<'source>],
     input: &OriginalCatalogInput<'_, 'source>,
     weapons: &[WeaponAttachment<'source>],
     cancel: Option<&CancelToken>,
-    candidate: impl FnMut(WeaponPlayerAnimationCandidate) -> Result<(), CatalogError>,
-) -> Result<WeaponAnimationProjection<'source>, CatalogError> {
+    candidate: impl FnMut(WeaponPlayerAnimationCandidate) -> Result<(), E>,
+) -> Result<WeaponAnimationProjection<'source>, E> {
     if weapons.is_empty() {
         return Ok(WeaponAnimationProjection::absent());
     }
-    collect_graph(archive, players, input, weapons, cancel, candidate)
+    project_graph(
+        archive,
+        players,
+        input,
+        weapons,
+        cancel,
+        GraphRows {
+            candidate,
+            fragment: |_| Ok(()),
+        },
+    )
 }
 
 pub(crate) fn project_sources<'source>(
@@ -175,17 +185,17 @@ struct GraphRows<Candidate, Fragment> {
     fragment: Fragment,
 }
 
-fn project_graph<'source>(
+fn project_graph<'source, E: From<CatalogError>>(
     archive: &Archive,
     players: &[Record<'source>],
     input: &OriginalCatalogInput<'_, 'source>,
     weapons: &[WeaponAttachment<'source>],
     cancel: Option<&CancelToken>,
     mut rows: GraphRows<
-        impl FnMut(WeaponPlayerAnimationCandidate) -> Result<(), CatalogError>,
-        impl FnMut(FragmentMatch) -> Result<(), CatalogError>,
+        impl FnMut(WeaponPlayerAnimationCandidate) -> Result<(), E>,
+        impl FnMut(FragmentMatch) -> Result<(), E>,
     >,
-) -> Result<WeaponAnimationProjection<'source>, CatalogError> {
+) -> Result<WeaponAnimationProjection<'source>, E> {
     let entry = EntryCapture::for_input(input);
     let mut assets = Assets::new(archive, &entry, cancel);
     let sources = entry.source_uses();
@@ -251,7 +261,7 @@ fn bindings(
         .collect()
 }
 
-fn build_rows(
+fn build_rows<E: From<CatalogError>>(
     actors: &[ActorBinding],
     branches: &[BranchLink],
     scopes: &[DatabaseScopes],
@@ -259,10 +269,10 @@ fn build_rows(
     weapons: &[WeaponAttachment<'_>],
     (sources, cancel): (&SourceUses, Option<&CancelToken>),
     rows: &mut GraphRows<
-        impl FnMut(WeaponPlayerAnimationCandidate) -> Result<(), CatalogError>,
-        impl FnMut(FragmentMatch) -> Result<(), CatalogError>,
+        impl FnMut(WeaponPlayerAnimationCandidate) -> Result<(), E>,
+        impl FnMut(FragmentMatch) -> Result<(), E>,
     >,
-) -> Result<(), CatalogError> {
+) -> Result<(), E> {
     let scope_by_entry = scopes
         .iter()
         .map(|scope| (&scope.database, scope))

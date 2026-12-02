@@ -4,10 +4,10 @@
 use crate::sdk_full_proof as full_proof;
 use p4kx_export::catalog_queries::equipment::{
     WeaponAnimationPlayback, WeaponAnimationTagEvidence, WeaponPlayerAnimationCandidate,
-    with_weapon_animation_candidates_from,
+    visit_weapon_animation_candidates_from, with_weapon_animation_candidates_from,
 };
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogQuerySession, DatasetAvailability,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
 };
 use p4kx_extraction::SourceValueState;
 use serde_json::json;
@@ -166,5 +166,70 @@ fn weapon_animation_sdk_reports_wrong_kind_player_assets() -> TestResult {
             );
         },
     )?;
+    Ok(())
+}
+
+#[test]
+fn weapon_animation_visitor_preserves_catalog_marker_rows_and_reports_callback_failure()
+-> TestResult {
+    let fixture = Fixture::open(&database(), Input::Encrypted, documents())?;
+    let options = p4kx_export::CatalogOptions {
+        publication_mode: p4kx_export::CatalogPublicationMode::DiagnosticPartial,
+        ..crate::health_origin_fixture::options()
+    };
+    let built = p4kx_export::build_catalog_from(
+        &fixture.archive,
+        &fixture.entry,
+        options.with_provenance_mode(p4kx_export::catalog_queries::ProvenanceMode::MarkersOnly),
+    )?;
+    let catalog: serde_json::Value = serde_json::from_slice(built.json())?;
+    let document = catalog.get("catalog").ok_or("canonical marker envelope")?;
+    let mut rows = Vec::new();
+    let summary = visit_weapon_animation_candidates_from(
+        &fixture.archive,
+        &fixture.entry,
+        CatalogRecordSelection::All,
+        None,
+        |row| -> TestResult {
+            rows.push(serde_json::to_value(row)?);
+            assert!(
+                row.tag_evidence().origin().source_uses_refs().is_empty(),
+                "the public visitor keeps the marker without detailed references"
+            );
+            Ok(())
+        },
+    )?;
+    assert_eq!(
+        summary.row_count, 2,
+        "both options are visited even with a non-weapon Item in the selection"
+    );
+    assert_eq!(
+        rows,
+        origin::rows(document, ROWS)?,
+        "streamed public output must match canonical marker values in source order"
+    );
+    let mut callbacks = 0;
+    let stopped = visit_weapon_animation_candidates_from(
+        &fixture.archive,
+        &fixture.entry,
+        CatalogRecordSelection::All,
+        None,
+        |_| -> TestResult {
+            callbacks += 1;
+            Err("reject staged output".into())
+        },
+    );
+    let Err(error) = stopped else {
+        return Err("a failed visitor must not report successful coverage".into());
+    };
+    assert_eq!(
+        error.to_string(),
+        "reject staged output",
+        "the user's callback error must reach the caller"
+    );
+    assert_eq!(
+        callbacks, 1,
+        "stop before delivering any further candidates"
+    );
     Ok(())
 }

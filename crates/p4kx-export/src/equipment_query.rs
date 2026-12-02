@@ -301,8 +301,10 @@ pub use weapon_magazine::{
 pub use crate::catalog_v3::catalog_weapon_actions::WeaponActionRecoil;
 pub use weapon_animation::{
     WeaponAnimationGraphCoverage, WeaponAnimationPlayback, WeaponAnimationSnapshot,
-    WeaponAnimationTagEvidence, WeaponAnimationTagMatch, WeaponPlayerAnimationCandidate,
-    with_weapon_animation_candidates, with_weapon_animation_candidates_from,
+    WeaponAnimationTagEvidence, WeaponAnimationTagMatch, WeaponAnimationVisitSummary,
+    WeaponPlayerAnimationCandidate, visit_weapon_animation_candidates,
+    visit_weapon_animation_candidates_from, with_weapon_animation_candidates,
+    with_weapon_animation_candidates_from,
 };
 pub use weapon_recoil::{
     WeaponActionRecoilDefinition, WeaponRecoilSnapshot, with_weapon_recoil_definitions,
