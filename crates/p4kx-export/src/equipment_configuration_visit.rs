@@ -6,8 +6,8 @@ use p4kx_extraction::{Archive, CancelToken, DataForgeEntry};
 use super::owner_visit::{EntityScope, EquipmentVisitSummary};
 use super::rows::{Attachments, Bounds};
 use super::snapshot::{AttachmentConstraintSnapshot, ItemBoundsSnapshot};
-use super::weapon_rows::{ProjectileAmmo, WeaponCombatBases};
-use super::{ProjectileAmmoSnapshot, WeaponCombatSnapshot};
+use super::weapon_rows::{MagazineResolutions, ProjectileAmmo, WeaponCombatBases};
+use super::{ProjectileAmmoSnapshot, WeaponCombatSnapshot, WeaponMagazineSnapshot};
 use crate::CatalogError;
 use crate::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ParsedCatalogQueries,
@@ -123,4 +123,13 @@ configuration_visitor!(
     WeaponCombatBases,
     EntityScope::Items(None),
     "weapon combat bases and their original dependencies"
+);
+
+configuration_visitor!(
+    visit_weapon_magazine_resolutions,
+    visit_weapon_magazine_resolutions_from,
+    WeaponMagazineSnapshot,
+    MagazineResolutions,
+    EntityScope::Items(None),
+    "primary weapon magazine resolutions"
 );

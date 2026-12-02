@@ -27,6 +27,8 @@ mod resolution;
 mod sdk;
 #[path = "catalog_weapon_magazine_slots_source.rs"]
 mod source;
+#[path = "catalog_weapon_magazine_visit.rs"]
+mod visit;
 
 const ROWS: &str = "/declarations/ammoBindings/rows";
 const IGNORE: &str = "shouldIgnorePrimaryAmmoContainer";

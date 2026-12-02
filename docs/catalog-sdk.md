@@ -2997,6 +2997,16 @@ Use `equipment::with_weapon_magazine_resolutions` with the physical Item index.
 The decoded-Entry, session and parsed forms return the same
 `projections.weaponMagazineResolutions` rows and source evidence.
 
+Use `equipment::visit_weapon_magazine_resolutions` and its decoded-Entry,
+session or parsed-view forms to scan admitted physical Items incrementally.
+`All`, `Guid` and `RecordIndex` keep canonical Item admission and physical Record
+order, including every admitted same-GUID alias. Each callback supplies one
+owner index and its canonical primary routes, source inventory and coverage.
+Readable Items without a primary route produce an empty callback. The terminal
+summary counts those owners separately from projected rows and retains unreadable
+owner coverage. Keep output staged until traversal succeeds and its coverage
+meets the caller's requirements.
+
 This query reports the primary route observed by the Catalog, including an
 on-item container, a linked physical magazine and slot, a readable target
 without a container, an undetermined container and an unreadable target.

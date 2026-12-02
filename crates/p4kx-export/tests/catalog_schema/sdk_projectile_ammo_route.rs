@@ -4,7 +4,7 @@
 use p4kx_export::catalog_queries::CatalogRecordSelection;
 use p4kx_export::catalog_queries::equipment::{
     AmmoSelection, DpsUnit, ProjectileAmmoChoice, ProjectileAmmoSnapshot, WeaponMagazineOutcome,
-    visit_projectile_ammo, visit_weapon_combat_bases, with_weapon_magazine_resolutions,
+    visit_projectile_ammo, visit_weapon_combat_bases, visit_weapon_magazine_resolutions,
 };
 use p4kx_extraction::{Archive, DataForge, Filter};
 use p4kx_testkit::{ArchiveBuilder, TestEntry};
@@ -50,24 +50,42 @@ pub(super) fn read() -> TestResult<[Route; 4]> {
 }
 
 fn magazine(archive: &Archive, weapon: u32) -> TestResult<Route> {
-    with_weapon_magazine_resolutions(archive, weapon, None, |snapshot| {
-        let [row] = snapshot.rows() else {
-            return Err("one observed legacy route for the physical weapon".into());
-        };
-        if row.owner().record_index().value() != Some(&weapon)
-            || !matches!(
-                row.outcome().value(),
-                Some(WeaponMagazineOutcome::LinkedContainer { .. })
-            )
-        {
-            return Err("one original linked primary magazine route".into());
-        }
-        Route::queried_rows(
-            MAGAZINE_RESOLUTION,
-            snapshot.rows(),
-            "physical Item query available; owner enumeration and installed parity open",
-        )
-    })?
+    let mut output = None;
+    let summary = visit_weapon_magazine_resolutions(
+        archive,
+        CatalogRecordSelection::All,
+        None,
+        |index, snapshot| -> TestResult {
+            if snapshot.rows().is_empty() {
+                return Ok(());
+            }
+            let [row] = snapshot.rows() else {
+                return Err("one primary route for the physical weapon".into());
+            };
+            if index != weapon
+                || row.owner().record_index().value() != Some(&weapon)
+                || !matches!(
+                    row.outcome().value(),
+                    Some(WeaponMagazineOutcome::LinkedContainer { .. })
+                )
+            {
+                return Err("one original linked primary magazine route".into());
+            }
+            let route = Route::queried_rows(
+                MAGAZINE_RESOLUTION,
+                snapshot.rows(),
+                "physical Item and owner visitor queries available; installed parity and peak acceptance open",
+            )?;
+            if output.replace(route).is_some() {
+                return Err("the physical weapon must occur once in the magazine visit".into());
+            }
+            Ok(())
+        },
+    )?;
+    if summary.row_count() != 1 {
+        return Err("the magazine visit must retain one canonical primary route".into());
+    }
+    output.ok_or_else(|| "the physical weapon must occur in the magazine visit".into())
 }
 
 fn projectile(archive: &Archive, weapon: u32) -> TestResult<[Route; 2]> {
