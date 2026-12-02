@@ -74,11 +74,10 @@ impl Material {
         mtl_observe_ignore::result(mtl_stencil_read::motif(self, &mut |_| Ok(())))
     }
 
-    /// Returns the stencil map a [stencil decal](Self::is_stencil_decal) is drawn by: the file of
-    /// `TexSlot7`, whose red channel is the opacity of the motif. `None` for any other material,
-    /// for a decal whose slot holds an engine placeholder such as `$TintPaletteDecal`, which the
-    /// game fills with a livery's emblem at run time, and for a decal with a diffuse map of its
-    /// own, which is drawn by that map.
+    /// Returns the file-backed `TexSlot7` mask of a [stencil decal](Self::is_stencil_decal).
+    /// Exported coverage uses the red channel for a single-colour motif and the strongest RGB
+    /// channel for a bound decal-colour palette.
+    /// Returns `None` for other materials, engine placeholders or decals with a diffuse map.
     #[must_use]
     pub fn stencil_texture(&self) -> Option<&TextureSlot> {
         mtl_observe_ignore::result(mtl_stencil_read::texture(self, &mut |_| Ok(())))

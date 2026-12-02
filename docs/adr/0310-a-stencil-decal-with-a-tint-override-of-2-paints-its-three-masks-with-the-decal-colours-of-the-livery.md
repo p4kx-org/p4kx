@@ -155,13 +155,14 @@ colours, and opacity takes the strongest mask. This approximates the coverage of
 
 ## Open
 
-Each point is settled by one observation in the game.
+The remaining observations must distinguish the candidate inputs for each point.
 
 1. **What an override of 1 takes.** Candidates: the primary palette entry (the stand-in), or a
    decal colour. Observe the two materials `ident_a_primary_tint` (1) and `ident_a_secondary_stencil`
    (2), which share one stencil map, on a livery whose primary entry and `decalColorR` differ.
 2. **The order with green coverage.** The rear Ursa marking establishes red above blue without
-   meaningful green coverage. Establish where green belongs with a separate registered overlap.
+   meaningful green coverage. Use a different decal whose rendered UVs sample overlapping
+   green and red or blue masks.
 3. **A second ship.** The decision rests on one livery of one ship. A cheap confirmation is a
    second ship with a decal of an override of 2 in a livery whose three decal colours differ from
    each other and from its paint entries; the census finds them.
