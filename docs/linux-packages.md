@@ -637,6 +637,28 @@ receipts and package payloads.
 [ARM64 execution logs](https://github.com/p4kx-org/p4kx/actions/runs/46833201890/artifacts/15582483466) ·
 [ARM64 payload](https://github.com/p4kx-org/p4kx/actions/runs/46833201890/artifacts/15583630667)
 
+CI run `46870500315` exercised PR #1117 head `3919dd871` at merge
+`b9a179f1b42c9f64f9ef5f315ca5201cfa1f8337`. Both Linux CPUs passed both
+Nextest partitions, doctests and the schema and concurrency checks. The
+first partitions executed the synthetic CLI and MCP checks, GUI frames
+under X11/Xvfb and 2× Weston/Wayland, Mesa software-adapter verification
+and the missing-audio-device fixture. Both lint jobs failed the source-size
+gate on the same two Rust test modules. Commit `d2542c0d2` splits both modules.
+The final candidate needs a complete successful CI run.
+[AMD64 job](https://github.com/p4kx-org/p4kx/actions/runs/46870500315/job/143432210257) ·
+[ARM64 job](https://github.com/p4kx-org/p4kx/actions/runs/46870500315/job/143431860580) ·
+[AMD64 runtime receipt](https://github.com/p4kx-org/p4kx/actions/runs/46870500315/artifacts/15601175779) ·
+[ARM64 runtime receipt](https://github.com/p4kx-org/p4kx/actions/runs/46870500315/artifacts/15599009429)
+
+Release run `46870500137` used the same merge. The AMD64 AppImage build
+timed out retrieving the pinned musl source from the original host.
+The ARM64 producer succeeded. The paired Linux package execution required
+both producers. The collector stages the exact pinned musl tarball from
+the Alpine distfile mirror and verifies the digest before running the
+original recipe.
+[AMD64 producer](https://github.com/p4kx-org/p4kx/actions/runs/46870500137/job/143423531267) ·
+[Linux package execution](https://github.com/p4kx-org/p4kx/actions/runs/46870500137/job/143444125022)
+
 The tagged v0.5.0 candidate requires its own hosted Linux package evidence on both CPUs.
 
 For a branch-only native Linux validation, dispatch the existing `release.yml` workflow with
