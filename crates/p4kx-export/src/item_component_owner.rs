@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{RecordTree, SourceUseRole, SourceValue, SourcedValue};
+use p4kx_extraction::{Guid, RecordTree, SourceUseRole, SourceValue, SourcedValue};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -44,16 +44,27 @@ impl ComponentOwner {
         original: &OriginalFlowFields<'scope, 'read, 'source>,
         component: &OriginalValueFact<'scope, 'read, 'source>,
     ) -> Result<Self, CatalogError> {
+        Self::with_ordinal(context, tree.guid(), tree.record_index(), || {
+            Self::ordinal(original, component)
+        })
+    }
+
+    fn with_ordinal(
+        context: &CatalogRecordContext<'_>,
+        guid: Guid,
+        record_index: u32,
+        bind_ordinal: impl FnOnce() -> Result<SourcedValue<u32>, CatalogError>,
+    ) -> Result<Self, CatalogError> {
         Ok(Self {
             owner_guid: context.header_value(
                 RecordHeaderField::Guid,
-                SourceValue::Present(CatalogGuid(tree.guid())),
+                SourceValue::Present(CatalogGuid(guid)),
             )?,
             owner_record_index: context.header_selector(
                 RecordHeaderField::RecordIndex,
-                SourceValue::Present(tree.record_index()),
+                SourceValue::Present(record_index),
             )?,
-            component_ordinal: Self::ordinal(original, component)?,
+            component_ordinal: bind_ordinal()?,
         })
     }
 
@@ -62,10 +73,7 @@ impl ComponentOwner {
         component: &OriginalValueFact<'scope, 'read, 'source>,
     ) -> Result<SourcedValue<u32>, CatalogError> {
         original.span(component)?;
-        let OriginalValueEdge::Element { ordinal } = component.edge() else {
-            return Err(ExportAccountingError::ConflictingSourceDatum.into());
-        };
-        let ordinal = u32::try_from(ordinal).map_err(|_| ExportAccountingError::CounterOverflow)?;
+        let ordinal = component_ordinal(component)?;
         Ok(component
             .bind(
                 OriginalValuePart::Value,
@@ -100,4 +108,54 @@ impl ComponentOwner {
             self.component_ordinal.value().copied(),
         )
     }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct AttachmentOwnerCoordinate {
+    event_ordinal: u64,
+    ordinal: u32,
+    record_index: u32,
+}
+
+impl AttachmentOwnerCoordinate {
+    pub(super) fn from_fact(
+        record_index: u32,
+        component: &OriginalValueFact<'_, '_, '_>,
+    ) -> Result<Self, CatalogError> {
+        Ok(Self {
+            ordinal: component_ordinal(component)?,
+            event_ordinal: component.location_ordinal(OriginalValuePart::Value),
+            record_index,
+        })
+    }
+
+    pub(crate) const fn ordinal(&self) -> u32 {
+        self.ordinal
+    }
+
+    pub(crate) fn bind(
+        &self,
+        context: &CatalogRecordContext<'_>,
+        guid: Guid,
+    ) -> Result<ComponentOwner, CatalogError> {
+        if context.record_position() != Some(self.record_index) {
+            return Err(ExportAccountingError::ConflictingSourceDatum.into());
+        }
+        ComponentOwner::with_ordinal(context, guid, self.record_index, || {
+            Ok(context.sources().value_at(
+                context.dataforge(),
+                OriginalValuePart::Value.location(self.record_index, self.event_ordinal),
+                SourceUseRole::Conversion,
+                SourceValue::Present(self.ordinal),
+                true,
+            )?)
+        })
+    }
+}
+
+fn component_ordinal(component: &OriginalValueFact<'_, '_, '_>) -> Result<u32, CatalogError> {
+    let OriginalValueEdge::Element { ordinal } = component.edge() else {
+        return Err(ExportAccountingError::ConflictingSourceDatum.into());
+    };
+    Ok(u32::try_from(ordinal).map_err(|_| ExportAccountingError::CounterOverflow)?)
 }

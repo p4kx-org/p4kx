@@ -6,10 +6,13 @@ use std::sync::Arc;
 use p4kx_assembly::{ENTITY_TYPE, LoadoutRecordReader};
 use p4kx_extraction::{CancelToken, DataForgeError, Record, RecordTree, TreeBuilder};
 
+use super::attachments::AttachmentOwnerProjection;
 use super::{AlignmentDependencyState, AlignmentRole, Prepared, Rows};
 use crate::catalog_projection::CatalogProjection;
 use crate::catalog_v3::catalog_entity_configurations;
-use crate::catalog_v3::catalog_item_alignment::AlignmentOptions;
+use crate::catalog_v3::catalog_item_alignment::{
+    AlignmentOptions, AttachmentDefinitionLink, AttachmentOwnerCoordinate,
+};
 use crate::entity_selection::{self, Selected};
 use crate::record_observation::RecordObservation;
 use crate::scan::{CRAFTER_FIELD, CRAFTER_STRUCT};
@@ -60,20 +63,8 @@ impl<'source> DemandReader<'source> {
         };
         let projection = self.projection;
         let admission = RecordObservation::capture(projection.original(), &record)?;
-        let options = if let Some(options) = self.shared_options {
-            options
-        } else {
-            if self.options.is_none() {
-                self.options = Some(AlignmentOptions::read(
-                    projection.original().forge(),
-                    self.cancel,
-                )?);
-            }
-            self.options
-                .as_ref()
-                .ok_or(ExportAccountingError::ConflictingSourceDatum)?
-        };
         let cancel = self.cancel;
+        let options = self.alignment_options()?;
         match role {
             AlignmentRole::Port => catalog_entity_configurations::read_item_ports_scoped(
                 tree.as_ref(),
@@ -94,6 +85,66 @@ impl<'source> DemandReader<'source> {
                 .map(|read| Prepared::read(read, Rows::Attachments))
             }
         }
+    }
+
+    pub(super) fn read_attachment_owners(
+        &mut self,
+        index: u32,
+    ) -> Result<AttachmentOwnerProjection, CatalogError> {
+        let (record, tree) = match self.read_owner(index)? {
+            Ok(owner) => owner,
+            Err(state) => {
+                return Ok(AttachmentOwnerProjection {
+                    state,
+                    owners: None,
+                });
+            }
+        };
+        let projection = self.projection;
+        let admission = RecordObservation::capture(projection.original(), &record)?;
+        let cancel = self.cancel;
+        let read = catalog_entity_configurations::read_attachment_owner_coordinates(
+            tree.as_ref(),
+            projection,
+            &admission,
+            self.alignment_options()?,
+            cancel,
+        )?;
+        Ok(AttachmentOwnerProjection {
+            state: AlignmentDependencyState::from_scoped_read(&read),
+            owners: Some(read.value),
+        })
+    }
+
+    pub(super) fn bind_attachment_owner(
+        &self,
+        index: u32,
+        coordinate: AttachmentOwnerCoordinate,
+    ) -> Result<AttachmentDefinitionLink, CatalogError> {
+        let input = self.projection.original();
+        let record = input
+            .forge()
+            .record(index)
+            .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
+        let context = input.origins().record(index).with_cancel(self.cancel);
+        Ok(AttachmentDefinitionLink::Projected {
+            owner: coordinate.bind(&context, record.guid())?,
+        })
+    }
+
+    fn alignment_options(&mut self) -> Result<&AlignmentOptions<'source>, CatalogError> {
+        if let Some(options) = self.shared_options {
+            return Ok(options);
+        }
+        if self.options.is_none() {
+            self.options = Some(AlignmentOptions::read(
+                self.projection.original().forge(),
+                self.cancel,
+            )?);
+        }
+        self.options
+            .as_ref()
+            .ok_or_else(|| ExportAccountingError::ConflictingSourceDatum.into())
     }
 
     pub(super) fn read_configuration<T>(

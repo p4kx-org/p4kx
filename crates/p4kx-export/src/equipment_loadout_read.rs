@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::cell::RefCell;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 
 use p4kx_assembly::{ArchiveFiles, Entities, LoadoutRecordCache, LoadoutRecordReader};
-use p4kx_extraction::{Archive, CancelToken, DataForge};
+use p4kx_extraction::{Archive, CancelToken, DataForge, ProvenanceMode};
 
 use super::super::dependency_coverage::EquipmentDependencyCoverage;
 use super::{LoadoutDependencyCoverage, LoadoutSnapshot, scope};
@@ -18,7 +19,10 @@ use crate::catalog_v3::catalog_item_alignment::AlignmentOptions;
 use crate::contract_loadout::Loadout;
 use crate::export_ledger::ExportLedger;
 use crate::loadout::Wanted;
-use crate::loadout::alignment::direct::DirectAlignment;
+use crate::loadout::alignment::AlignmentLookup;
+use crate::loadout::alignment::direct::{
+    AttachmentAlignment, AttachmentOwnerCache, DirectAlignment,
+};
 use crate::loadout::issue_reporting::LoadoutIssueReporting;
 use crate::loadout::resolution::{self, LoadoutRetention, ResolverEvidence, UseCompaction};
 use crate::texts::{TextSources, Texts};
@@ -41,6 +45,7 @@ pub(super) struct ResolverInputs<'source> {
     entities: Arc<Entities<'source>>,
     records: Option<LoadoutRecordCache<'source>>,
     alignment_options: Option<AlignmentOptions<'source>>,
+    attachment_cache: Option<RefCell<AttachmentOwnerCache>>,
     retention: LoadoutRetention,
 }
 
@@ -51,6 +56,7 @@ impl<'source> ResolverInputs<'source> {
             entities: Arc::new(Entities::new(forge)),
             records: None,
             alignment_options: None,
+            attachment_cache: None,
             retention: LoadoutRetention::Projection,
         }
     }
@@ -88,6 +94,13 @@ impl<'source> ResolverInputs<'source> {
             Some((options, records)) => alignment.with_shared_inputs(options, records),
             None => alignment,
         }
+    }
+
+    pub(super) fn with_attachment_reuse(mut self, provenance: ProvenanceMode) -> Self {
+        if provenance == ProvenanceMode::MarkersOnly {
+            self.attachment_cache = Some(RefCell::new(AttachmentOwnerCache::new()));
+        }
+        self
     }
 
     fn record_reader(&self) -> Option<&dyn LoadoutRecordReader> {
@@ -248,10 +261,36 @@ impl Query<'_> {
         input: &OriginalCatalogInput<'_, '_>,
         sources: &ResolverInputs<'_>,
         wanted: impl Iterator<Item = Wanted>,
-        mut coverage: LoadoutCoverage<'_>,
+        coverage: LoadoutCoverage<'_>,
         alignment: &mut DirectAlignment<'_>,
-        mut accept: impl FnMut(Loadout) -> Result<(), CatalogError>,
+        accept: impl FnMut(Loadout) -> Result<(), CatalogError>,
     ) -> Result<LoadoutDependencyCoverage, CatalogError> {
+        let (resolver, alignment) = if let Some(cache) = &sources.attachment_cache {
+            let mut cache = cache.borrow_mut();
+            let mut cached = AttachmentAlignment::new(alignment, &mut cache);
+            let resolver =
+                self.resolve_prepared(input, sources, wanted, coverage, &mut cached, accept)?;
+            (resolver, cached.dependencies())
+        } else {
+            let resolver =
+                self.resolve_prepared(input, sources, wanted, coverage, alignment, accept)?;
+            (resolver, alignment.dependencies().collect())
+        };
+        Ok(LoadoutDependencyCoverage {
+            resolver,
+            alignment,
+        })
+    }
+
+    fn resolve_prepared(
+        &self,
+        input: &OriginalCatalogInput<'_, '_>,
+        sources: &ResolverInputs<'_>,
+        wanted: impl Iterator<Item = Wanted>,
+        mut coverage: LoadoutCoverage<'_>,
+        alignment: &mut dyn AlignmentLookup,
+        mut accept: impl FnMut(Loadout) -> Result<(), CatalogError>,
+    ) -> Result<EquipmentDependencyCoverage, CatalogError> {
         let mut resolver = EquipmentDependencyCoverage::default();
         let seed = ExportLedger::default();
         let issue_reporting = coverage.issue_reporting();
@@ -285,9 +324,6 @@ impl Query<'_> {
             resolver.record_failure(index);
         }
         resolver.finish(self.archive, &read.ledger)?;
-        Ok(LoadoutDependencyCoverage {
-            resolver,
-            alignment: alignment.dependencies().collect(),
-        })
+        Ok(resolver)
     }
 }

@@ -1,33 +1,22 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use std::cell::RefCell;
-use std::ops::Range;
-
-use p4kx_extraction::{CancelToken, RecordTree, Value};
+use p4kx_extraction::{CancelToken, RecordTree};
 
 use super::{
-    ConfigurationKind, EntityConfigurationRows, FuelConfigurationKind, FuelIntake, FuelTank,
-    ResourceComponent, ResourceConnection, ResourceContainer, ResourceTopologyKind, VehicleArmor,
+    EntityConfigurationRows, FuelConfigurationKind, FuelIntake, FuelTank, ResourceComponent,
+    ResourceConnection, ResourceContainer, ResourceTopologyKind, VehicleArmor,
 };
 use crate::CatalogError;
-use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_projection::CatalogProjection;
-use crate::catalog_read::original::OriginalFlowFields;
 use crate::catalog_read::scoped_source_read::ScopedSourceRead;
-use crate::catalog_v3::authored_fields::Observed;
-use crate::catalog_v3::catalog_facility::{Facility, OwnerComponents};
 use crate::catalog_v3::catalog_item_alignment::{ItemAttachmentComponent, ItemPortContainer};
 use crate::catalog_v3::inventory_owner_bounds::InventoryOwnerBounds;
 use crate::catalog_v3::inventory_owner_storage::InventoryOwnerStorage;
 use crate::catalog_v3::item_alignment_options::AlignmentOptions;
-use crate::catalog_v3::item_component_owner::ComponentOwner;
 use crate::catalog_v3::resource_topology_declarations::ResourceTopologyDeclarations;
-use crate::export_field_inspection::ConfigurationInspection;
-use crate::export_field_walk;
 use crate::record_observation::RecordObservation;
 use crate::source_fields::FieldError;
-use crate::template_field_capture::TemplateFieldCapture;
 
 pub(crate) fn read<'source>(
     tree: &RecordTree<'source>,
@@ -64,7 +53,12 @@ pub(crate) fn read_item_ports_scoped<'source>(
 
 #[path = "catalog_configuration_scope.rs"]
 mod scope;
-use self::scope::{ConfigurationOwner, Scope};
+pub(crate) use self::projection::read_attachment_owner_coordinates;
+use self::projection::read_scope;
+use self::scope::Scope;
+
+#[path = "catalog_configuration_projection.rs"]
+mod projection;
 pub(crate) use self::scope::{read_declared_equipment, read_interactions};
 
 pub(crate) fn read_attachment_constraints<'source>(
@@ -275,115 +269,4 @@ pub(crate) fn read_resource_topology<'source>(
         Scope::ResourceTopology(declaration),
     )?;
     Ok(read.map(|rows| rows.topology))
-}
-
-fn read_scope<'source>(
-    tree: &RecordTree<'source>,
-    projection: &CatalogProjection<'_, 'source>,
-    admission: &RecordObservation<'_, 'source>,
-    options: &AlignmentOptions<'_>,
-    cancel: Option<&CancelToken>,
-    requested: Scope,
-) -> Result<ScopedSourceRead<EntityConfigurationRows<'source>>, CatalogError> {
-    let input = projection.original();
-    let scope = input.record_scope(admission.record(), tree)?;
-    let mut selection_complete = requested.selection_complete(tree, input, cancel)?;
-    let mut rows = EntityConfigurationRows::default();
-    let mut notes = Vec::new();
-    let Some((authored_components, components)) = selected_components(tree, input, requested)
-    else {
-        return Ok(ScopedSourceRead::new(rows, notes, selection_complete));
-    };
-    let mut components = components.peekable();
-    if components.peek().is_none() {
-        return Ok(ScopedSourceRead::new(rows, notes, selection_complete));
-    }
-    let originals = OriginalFlowFields::read(&scope, cancel)?;
-    let capture = TemplateFieldCapture::new(&originals, input, admission)?;
-    let context = input
-        .origins()
-        .record(tree.record_index())
-        .with_cancel(cancel);
-    let numbers = RefCell::new(Vec::new());
-    let inspection = requested.inspection();
-    let mut spans = Vec::new();
-    for (component, configuration) in components {
-        originals.check_cancel()?;
-        let component = originals.fact(component)?;
-        let owner = ComponentOwner::read(tree, &context, &originals, component)?;
-        let source = Observed::new(&originals, input, component, &capture, &numbers);
-        let selected = ConfigurationOwner {
-            configuration,
-            owner,
-        };
-        requested.project(&mut rows, selected, source, options, projection, &mut notes)?;
-        if inspection.is_some() {
-            requested.append_inspection_spans(&originals, component, &mut spans)?;
-        }
-    }
-    if let Some(inspection) = inspection {
-        if requested.inspected_members().is_some() {
-            spans.sort_unstable_by_key(|span| span.start);
-        }
-        selection_complete &=
-            inspected_scope_complete(input, tree, admission, &spans, inspection, cancel)?;
-    }
-    retain_cargo_owner(
-        &mut rows,
-        tree.record_index(),
-        &originals,
-        authored_components,
-    )?;
-    rows.numbers = numbers.into_inner();
-    Ok(ScopedSourceRead::new(rows, notes, selection_complete))
-}
-
-fn inspected_scope_complete<'source>(
-    input: &OriginalCatalogInput<'_, 'source>,
-    tree: &RecordTree<'source>,
-    admission: &RecordObservation<'_, 'source>,
-    spans: &[Range<usize>],
-    inspection: ConfigurationInspection,
-    cancel: Option<&CancelToken>,
-) -> Result<bool, CatalogError> {
-    let evidence = export_field_walk::inspect_configuration(
-        input, tree, admission, spans, inspection, cancel,
-    )?;
-    Ok(evidence.field_projection_complete(0, 0))
-}
-
-fn retain_cargo_owner(
-    rows: &mut EntityConfigurationRows<'_>,
-    index: u32,
-    originals: &OriginalFlowFields<'_, '_, '_>,
-    components: &Value<'_>,
-) -> Result<(), CatalogError> {
-    if rows.facilities.iter().any(Facility::cargo_grid) {
-        rows.cargo_owners
-            .push(OwnerComponents::read(index, originals, components)?);
-    }
-    Ok(())
-}
-
-fn selected_components<'scope, 'source>(
-    tree: &'scope RecordTree<'source>,
-    input: &'scope OriginalCatalogInput<'_, 'source>,
-    requested: Scope,
-) -> Option<(
-    &'scope Value<'source>,
-    impl Iterator<Item = (&'scope Value<'source>, ConfigurationKind)> + 'scope,
-)> {
-    let authored @ Value::Array(components) = tree.field("Components")? else {
-        return None;
-    };
-    let requested = requested.for_owner(components)?;
-    let selected = components.iter().filter_map(move |component| {
-        let Value::Struct(value) = component else {
-            return None;
-        };
-        requested
-            .configuration(value, input)
-            .map(|kind| (component, kind))
-    });
-    Some((authored, selected))
 }

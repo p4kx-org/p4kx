@@ -22,6 +22,10 @@ use crate::{CatalogError, ExportAccountingError};
 mod read;
 use read::DemandReader;
 
+#[path = "loadout_attachment_cache.rs"]
+mod attachments;
+pub(crate) use attachments::{AttachmentAlignment, AttachmentOwnerCache};
+
 /// Canonical configuration family reached by a resolved Loadout.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[non_exhaustive]

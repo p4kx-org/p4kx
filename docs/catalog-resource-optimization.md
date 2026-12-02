@@ -309,6 +309,14 @@ callback overhead and ran in 79.814 s with peaks of 1,090,867,200 private
 bytes and 1,022,472,192 working-set bytes. The private census receipt SHA-256
 was `e7eec4a3f53c1e266ee9db437be707a6f0a7bc21fb3260d342937005155c9696`.
 
+The multi-owner Loadout visitor in `MarkersOnly` reuses complete Attachment
+projections by physical Record within one visit. It retains only the original
+component and value coordinates. Links bind those coordinates to each owner's
+source inventory and keep each owner's dependency order and states. The limit
+of 16,384 retained slots charges each Record and each coordinate. Incomplete
+projections and reads beyond the limit stay local to their owner. Direct
+single-owner reads and Full queries use the complete projection.
+
 A matched Ship-only measurement used the same ignored timing test, LIVE Archive,
 English language and single worker on both signed release-profile Builds.
 An independent Interior parity verifier ran during both measurements. The

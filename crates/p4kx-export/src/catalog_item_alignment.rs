@@ -9,6 +9,7 @@ use super::authored_fields::{AuthoredRestriction, Observed};
 use super::item_alignment_options::AlignmentAxis;
 pub(crate) use super::item_alignment_options::AlignmentOptions;
 pub use super::item_alignment_options::AttachmentAxisOptionStatus;
+pub(crate) use super::item_component_owner::AttachmentOwnerCoordinate;
 pub use super::item_component_owner::ComponentOwner;
 pub use super::port_restrictions::{PortItemType, PortRestrictions};
 use crate::catalog_projection::{CatalogProjection, TextOwner};
