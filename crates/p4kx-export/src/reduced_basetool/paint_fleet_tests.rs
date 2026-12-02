@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::time::UNIX_EPOCH;
 
-use p4kx_extraction::{Archive, ProvenanceMode, SourceLocation, SourceUseRole};
+use p4kx_extraction::{Archive, ProvenanceMode, SourceInventory, SourceLocation, SourceUseRole};
 use p4kx_testkit::{
     ArchiveBuilder, DataForgeBuilder, TestEntity, TestEntry, TestInstance, TestLoadout,
     TestLoadoutEntry, TestPort, TestRecord, TestStruct, TestType, TestValue, entity_schema,
@@ -115,17 +115,74 @@ fn unreadable_exosuit_driver_leaves_paint_fleet_coverage_partial() -> TestResult
     let scratch = tempfile::tempdir()?;
     let archive = open_archive(scratch.path(), driver().with_instance_index(u16::MAX), None)?;
     let session =
-        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?
-            .with_provenance_mode(ProvenanceMode::Full);
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
     let parsed = session.parsed(None)?;
     let exact = parsed.read_paint_compatibility(PaintSelection::RecordIndex(PAINT_RECORD), None)?;
 
     assert_eq!(exact.status, PaintCompatibilityStatus::Partial);
-    check_paint_owner_header(&exact)?;
+    check_marker_inventory(&exact.source_inventory);
+    let private = parsed.paint_source_witness(PaintSelection::RecordIndex(PAINT_RECORD))?;
+    assert_eq!(
+        exact.status, private.status,
+        "both readers report the same incomplete ship fleet"
+    );
+    assert_eq!(
+        exact.ship_record_indices, private.ship_record_indices,
+        "both readers keep the same physical ships"
+    );
+    check_paint_owner_header(&private)?;
     let records = exact.ship_records.as_ref().ok_or("Ship coverage")?;
     assert_eq!(records.incomplete_fields, [ATLS_RECORD]);
-    let inputs = exact.compatibility_inputs.ok_or("Paint fit evidence")?;
+    let inputs = exact
+        .compatibility_inputs
+        .as_ref()
+        .ok_or("Paint fit evidence")?;
     assert!(!inputs.source_set_complete());
+    assert!(
+        inputs.source_uses_refs().is_empty(),
+        "the public partial fit carries immediate markers"
+    );
+    let original = private
+        .compatibility_inputs
+        .as_ref()
+        .ok_or("original partial compatibility input")?;
+    assert_eq!(
+        inputs.contains_encrypted_source(),
+        original.contains_encrypted_source(),
+        "both reads identify the same input encryption"
+    );
+    assert!(
+        !original.source_set_complete(),
+        "the original fit is incomplete"
+    );
+    check_failed_driver(&private)?;
+
+    parsed.with_reduced_items(None, |archive, input, _| {
+        let fleet = ObservedPaintFleet::read(archive, input, None)?;
+        assert!(
+            !fleet.complete,
+            "the reduced fleet cannot certify every Ship"
+        );
+        Ok::<(), CatalogError>(())
+    })?;
+    Ok(())
+}
+
+fn check_marker_inventory(inventory: &SourceInventory) {
+    assert_eq!(
+        inventory.provenance_mode(),
+        ProvenanceMode::MarkersOnly,
+        "the public SDK evidence profile"
+    );
+    assert_eq!(inventory.source_count(), 0, "marker sources");
+    assert_eq!(inventory.use_count(), 0, "marker uses");
+}
+
+fn check_failed_driver(exact: &PaintCompatibilitySnapshot) -> TestResult {
+    let inputs = exact
+        .compatibility_inputs
+        .as_ref()
+        .ok_or("original compatibility inputs")?;
     let attempt = exact
         .source_inventory
         .iter_uses()
@@ -144,15 +201,6 @@ fn unreadable_exosuit_driver_leaves_paint_fleet_coverage_partial() -> TestResult
         !inputs.source_uses_refs().contains(attempt.id()),
         "a failed driver read supplies no compatibility input"
     );
-
-    parsed.with_reduced_items(None, |archive, input, _| {
-        let fleet = ObservedPaintFleet::read(archive, input, None)?;
-        assert!(
-            !fleet.complete,
-            "the reduced fleet cannot certify every Ship"
-        );
-        Ok::<(), CatalogError>(())
-    })?;
     Ok(())
 }
 
