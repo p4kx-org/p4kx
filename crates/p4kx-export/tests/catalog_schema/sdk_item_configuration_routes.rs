@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
+use std::collections::BTreeMap;
 use std::time::UNIX_EPOCH;
 
+use p4kx_export::catalog_queries::equipment::ItemDefinitionSelection;
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ParsedCatalogQueries,
 };
-use p4kx_export::{CatalogOptions, CatalogPublicationMode, build_catalog_from};
+use p4kx_export::{CatalogOptions, CatalogPublicationMode};
 use p4kx_extraction::{
     Archive, DataForgeEntry, FieldOrigin, InputScope, SourceInventory, SourceLocation,
     SourceValueState,
@@ -18,8 +19,8 @@ use serde_json::Value;
 use super::super::{
     ATTACHMENT_CONSTRAINTS, ITEM_BOUNDS, ITEM_DEFINITIONS, ITEM_PORTS, ITEMS, MANUFACTURERS,
 };
-use super::component_parity::parity;
 use super::{Route, TestResult, fixtures};
+use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 
 #[path = "../it/catalog_item_alignment_fixture.rs"]
 #[expect(
@@ -47,19 +48,85 @@ pub(super) fn append_item_routes(routes: &mut Vec<Route>, archive: &Archive) -> 
 fn read_item_rows_and_definitions(archive: &Archive) -> TestResult<[Route; 3]> {
     const REMAINING: &str =
         "typed definitions and synthetic producer parity available; installed producer parity open";
-    let session = CatalogQuerySession::open(archive, CatalogLanguageSelection::AllAvailable, None)?;
+    let entry = DataForgeEntry::read(archive)?;
+    let catalog = catalog(archive, &entry, CatalogPublicationMode::DiagnosticPartial)?;
+    let session = CatalogQuerySession::from_entry(
+        archive,
+        &entry,
+        CatalogLanguageSelection::AllAvailable,
+        None,
+    )?;
     let parsed = session.parsed(None)?;
     let selection = CatalogRecordSelection::All;
     let item = item_root(&parsed)?;
+    let visited = visited_definitions(&parsed)?;
     Ok([
         item,
         parsed.with_item_definitions(selection, None, |snapshot| {
+            assert_marker_inventory(snapshot.source_inventory());
+            let expected = catalog
+                .markers
+                .pointer("/definitions/items/rows")
+                .ok_or("all canonical Item definitions")?;
+            assert_eq!(
+                serde_json::to_value(snapshot.rows())?,
+                *expected,
+                "definition query preserves canonical GUID and physical tie order"
+            );
+            assert_eq!(
+                visited.len(),
+                snapshot.rows().len(),
+                "every emitted definition has one visited owner"
+            );
+            for (position, row) in snapshot.rows().iter().enumerate() {
+                let index = row
+                    .source()
+                    .record_index()
+                    .value()
+                    .ok_or("actual definition owner")?;
+                assert_eq!(
+                    visited.get(index),
+                    Some(&serde_json::to_value(row)?),
+                    "visitor preserves the complete row for physical owner {index}"
+                );
+                catalog.assert_row_sources(&format!(
+                    "{ITEM_DEFINITIONS}/rows/{position}/recordIndex"
+                ))?;
+            }
             Route::queried_rows(ITEM_DEFINITIONS, snapshot.rows(), REMAINING)
         })??,
         parsed.with_manufacturers(selection, None, |snapshot| {
             Route::queried_rows(MANUFACTURERS, &snapshot.rows, None)
         })??,
     ])
+}
+
+fn visited_definitions(parsed: &ParsedCatalogQueries<'_>) -> TestResult<BTreeMap<u32, Value>> {
+    let mut rows = BTreeMap::new();
+    let completion = parsed.visit_item_definitions(
+        ItemDefinitionSelection::Records(ALL),
+        None,
+        |owner, snapshot| -> TestResult {
+            assert_marker_inventory(snapshot.source_inventory());
+            for row in snapshot.rows() {
+                assert_eq!(
+                    row.source().record_index().value(),
+                    Some(&owner),
+                    "the callback retains the current physical owner"
+                );
+                if rows.insert(owner, serde_json::to_value(row)?).is_some() {
+                    return Err("duplicate physical Item definition delivered by visitor".into());
+                }
+            }
+            Ok(())
+        },
+    )?;
+    assert_eq!(
+        completion.row_count(),
+        rows.len(),
+        "visitor terminal row count"
+    );
+    Ok(rows)
 }
 
 fn item_root(parsed: &ParsedCatalogQueries<'_>) -> TestResult<Route> {
@@ -95,7 +162,7 @@ fn item_root(parsed: &ParsedCatalogQueries<'_>) -> TestResult<Route> {
                 && snapshot.coverage().incomplete_fields.is_empty(),
             "the Item and its absent variant have complete source evidence"
         );
-        assert_eq!(snapshot.source_inventory().use_count(), 0, "marker uses");
+        assert_marker_inventory(snapshot.source_inventory());
         assert!(
             snapshot.provenance().variant_source_use_sets().is_empty(),
             "public Item results contain no proof cohorts"
@@ -132,11 +199,45 @@ fn alignment_routes() -> TestResult<[Route; 2]> {
         encrypted_archive(&alignment::database(alignment::Layout::Complete))?;
     let entry = DataForgeEntry::read(&archive)?;
     let catalog = catalog(&archive, &entry, CatalogPublicationMode::Normal)?;
-    let session = CatalogQuerySession::from_entry(&archive, &entry, LANGUAGES, None)?
-        .with_provenance_mode(full_proof::MODE);
+    let session = CatalogQuerySession::from_entry(&archive, &entry, LANGUAGES, None)?;
     let parsed = session.parsed(None)?;
-    let ports = parsed.with_item_ports(ALL, None, |snapshot| {
+    let ports = read_ports(&parsed, &catalog)?;
+    let attachments = parsed.with_attachment_constraints(ALL, None, |snapshot| {
+        let expected = catalog
+            .markers
+            .pointer(ATTACHMENT_CONSTRAINTS)
+            .ok_or("canonical attachment constraints")?;
+        assert_eq!(
+            &serde_json::json!({"availability": snapshot.availability(), "rows": snapshot.rows()}),
+            expected,
+            "complete attachment constraints including markers"
+        );
+        let row = snapshot
+            .rows()
+            .first()
+            .ok_or("a physical attachment component")?;
+        let definition = row
+            .definition()
+            .value()
+            .ok_or("the original attachment definition")?;
+        check_origin(
+            &catalog,
+            &format!("{ATTACHMENT_CONSTRAINTS}/rows/0/definition/value/attachAxesToAlign/label"),
+            *row.owner_record_index()
+                .value()
+                .ok_or("physical owner index")?,
+            definition.alignment_axis().origin(),
+            snapshot.source_inventory(),
+        )?;
+        Route::queried_rows(ATTACHMENT_CONSTRAINTS, snapshot.rows(), None)
+    })??;
+    Ok([ports, attachments])
+}
+
+fn read_ports(parsed: &ParsedCatalogQueries<'_>, catalog: &FixtureCatalogs) -> TestResult<Route> {
+    parsed.with_item_ports(ALL, None, |snapshot| {
         let canonical = catalog
+            .markers
             .pointer(ITEM_PORTS)
             .ok_or("canonical port containers")?;
         assert_eq!(
@@ -156,60 +257,48 @@ fn alignment_routes() -> TestResult<[Route; 2]> {
             .and_then(|slot| slot.value())
             .ok_or("a physical port")?;
         check_origin(
-            "port name",
+            catalog,
+            &format!("{ITEM_PORTS}/rows/0/ports/value/0/value/name"),
             *first
                 .owner_record_index()
                 .value()
                 .ok_or("physical owner index")?,
             port.name().origin(),
             &snapshot.source_inventory,
-        );
+        )?;
         Route::queried_rows(ITEM_PORTS, &snapshot.rows, None)
-    })??;
-    let attachments = parsed.with_attachment_constraints(ALL, None, |snapshot| {
-        parity(ATTACHMENT_CONSTRAINTS, &snapshot, &catalog)?;
-        let row = snapshot
-            .rows()
-            .first()
-            .ok_or("a physical attachment component")?;
-        let definition = row
-            .definition()
-            .value()
-            .ok_or("the original attachment definition")?;
-        check_origin(
-            "alignment axis",
-            *row.owner_record_index()
-                .value()
-                .ok_or("physical owner index")?,
-            definition.alignment_axis().origin(),
-            snapshot.source_inventory(),
-        );
-        Route::queried_rows(ATTACHMENT_CONSTRAINTS, snapshot.rows(), None)
-    })??;
-    Ok([ports, attachments])
+    })?
 }
 
 fn bounds_route() -> TestResult<Route> {
     let (_directory, archive) = encrypted_archive(&bounds::complete())?;
     let entry = DataForgeEntry::read(&archive)?;
     let catalog = catalog(&archive, &entry, CatalogPublicationMode::DiagnosticPartial)?;
-    let session = CatalogQuerySession::from_entry(&archive, &entry, LANGUAGES, None)?
-        .with_provenance_mode(full_proof::MODE);
+    let session = CatalogQuerySession::from_entry(&archive, &entry, LANGUAGES, None)?;
     session.with_item_bounds(ALL, None, |snapshot| {
-        parity(ITEM_BOUNDS, &snapshot, &catalog)?;
+        let expected = catalog
+            .markers
+            .pointer(ITEM_BOUNDS)
+            .ok_or("canonical item bounds")?;
+        assert_eq!(
+            &serde_json::json!({"availability": snapshot.availability(), "rows": snapshot.rows()}),
+            expected,
+            "complete item bounds including markers"
+        );
         let first = snapshot
             .rows()
             .first()
             .ok_or("a physical bounds component")?;
         check_origin(
-            "bound component ordinal",
+            &catalog,
+            &format!("{ITEM_BOUNDS}/rows/0/componentOrdinal"),
             *first
                 .owner_record_index()
                 .value()
                 .ok_or("physical owner index")?,
             first.component_ordinal().origin(),
             snapshot.source_inventory(),
-        );
+        )?;
         Route::queried_rows(ITEM_BOUNDS, snapshot.rows(), None)
     })?
 }
@@ -218,12 +307,10 @@ fn catalog(
     archive: &Archive,
     entry: &DataForgeEntry,
     publication_mode: CatalogPublicationMode,
-) -> TestResult<Value> {
+) -> TestResult<FixtureCatalogs> {
     let mut options = CatalogOptions::new(UNIX_EPOCH);
     options.publication_mode = publication_mode;
-    Ok(serde_json::from_slice(
-        build_catalog_from(archive, entry, options.with_full_provenance())?.json(),
-    )?)
+    FixtureCatalogs::build(archive, entry, options)
 }
 
 fn encrypted_archive(database: &DataForgeBuilder) -> TestResult<(tempfile::TempDir, Archive)> {
@@ -238,24 +325,34 @@ fn encrypted_archive(database: &DataForgeBuilder) -> TestResult<(tempfile::TempD
     ))
 }
 
-fn check_origin(label: &str, owner: u32, origin: &FieldOrigin, inventory: &SourceInventory) {
+fn check_origin(
+    catalog: &FixtureCatalogs,
+    field: &str,
+    owner: u32,
+    origin: &FieldOrigin,
+    inventory: &SourceInventory,
+) -> TestResult {
+    assert_marker_inventory(inventory);
     assert_eq!(
         origin.contains_encrypted_source(),
         Some(true),
-        "{label} uses the encrypted DataForge"
+        "encrypted component field {field}"
     );
     assert!(
-        inventory.iter_uses().any(|usage| {
-            origin.source_uses_refs().contains(usage.id())
-                && usage.scope() == InputScope::Payload
-                && matches!(
-                    usage.location(),
+        origin.source_uses_refs().is_empty(),
+        "marker-only component field {field}"
+    );
+    assert!(
+        catalog.observed_uses(field, origin.source_set_complete())?.iter().any(|usage| {
+            usage.scope() == InputScope::Payload
+                && matches!(usage.location(),
                     SourceLocation::Subresource { namespace, indices, field }
                         if namespace == "dataforgeValue"
                             && matches!(indices.as_slice(), [record, _] if *record == u64::from(owner))
                             && field == "$value"
                 )
         }),
-        "the authored use for {label} closes at the physical owner in the SDK result"
+        "the physical declared operand of {field} resolves in the Full producer"
     );
+    Ok(())
 }

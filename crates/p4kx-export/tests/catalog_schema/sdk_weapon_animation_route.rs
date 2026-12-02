@@ -7,6 +7,7 @@ use p4kx_extraction::Archive;
 use p4kx_testkit::{ArchiveBuilder, TestEntry};
 
 use super::super::{Route, TestResult, WEAPON_ANIMATION};
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 #[expect(
     dead_code,
@@ -36,24 +37,9 @@ pub(super) fn read() -> TestResult<Vec<Route>> {
     }
     archive.write_to(&path)?;
     let archive = Archive::open(path)?;
-    let candidate = with_weapon_animation_candidates(&archive, fixture::WEAPON, None, |result| {
-        if result.rows.len() != 2
-            || result
-                .rows
-                .iter()
-                .any(|row| row.weapon_record_index().value() != Some(&fixture::WEAPON))
-        {
-            return Err(
-                "the query witness must retain both physical options of the selected weapon".into(),
-            );
-        }
-        Route::queried_rows(
-            WEAPON_ANIMATION,
-            &result.rows,
-            "physical Item query available; installed producer parity and owner enumeration open",
-        )
-    })??;
+    let candidate = read_candidates(&archive)?;
     let mut routes = with_player_weapon_animation_sources(&archive, None, |result| {
+        assert_marker_inventory(&result.source_inventory);
         let graph = result.sources;
         if graph
             .player
@@ -86,4 +72,25 @@ pub(super) fn read() -> TestResult<Vec<Route>> {
     })??;
     routes.push(candidate);
     Ok(routes)
+}
+
+fn read_candidates(archive: &Archive) -> TestResult<Route> {
+    with_weapon_animation_candidates(archive, fixture::WEAPON, None, |result| {
+        assert_marker_inventory(&result.source_inventory);
+        if result.rows.len() != 2
+            || result
+                .rows
+                .iter()
+                .any(|row| row.weapon_record_index().value() != Some(&fixture::WEAPON))
+        {
+            return Err(
+                "the query witness must retain both physical options of the selected weapon".into(),
+            );
+        }
+        Route::queried_rows(
+            WEAPON_ANIMATION,
+            &result.rows,
+            "physical Item query available; installed producer parity and owner enumeration open",
+        )
+    })?
 }
