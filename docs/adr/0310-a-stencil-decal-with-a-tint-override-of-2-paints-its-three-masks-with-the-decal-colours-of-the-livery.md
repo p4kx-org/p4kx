@@ -102,8 +102,18 @@ a separate path-only query for the `arccorp_default_b` suffix both returned
 zero rows. A positive control using the full Respite palette path returned
 one Record of the same type on that Build. The palette lookup folds ASCII
 case and separators and strips a trailing `.xml`. The authored palette
-selector supplies no resolved colour values for this comparison. The private path-query receipt
-SHA-256 was `599dc4510c7efe787c26cfae27b2ea8c9f4fd395b5b2da55e9b58f139d4bad75`.
+selector supplies no resolved colour values for this comparison. The private
+path-query receipt SHA-256 was
+`599dc4510c7efe787c26cfae27b2ea8c9f4fd395b5b2da55e9b58f139d4bad75`.
+
+A second placement in `a18_sp_int.soc`, row 8, selects
+`lowtech_signage_1_1x2_a.cgf` and palette `arccorp_area18_signage_red_grey`.
+Its LOD0 mesh 0, submesh 3 draws four stencil triangles with material slot 7
+and override 1. In DataForge Record 68731, `entryA.tintColor` and `decalColorR`
+are at separate original byte offsets and both equal `(200, 200, 200)`.
+This placement yields the same red-mask colour under either selector hypothesis.
+The private indexed readback receipt SHA-256 was
+`2a8f1bc1e3e9d4179bc0f2a3cb86b9bbe201f7a509dac03f98bd0929839d13f1`.
 
 ## Decision
 
