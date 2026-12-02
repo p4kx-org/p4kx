@@ -603,6 +603,19 @@ Each architecture published its `0.4.2` rehearsal payload.
 [ARM64 runtime receipts](https://github.com/p4kx-org/p4kx/actions/runs/46771034809/artifacts/15554627381) ·
 [ARM64 payload](https://github.com/p4kx-org/p4kx/actions/runs/46771034809/artifacts/15554682311)
 
+Release run `46786757136` verified merge
+`e4fc9d3c917ed27ade6888167d739b0ffabbd0c5` from signed head `f2620acd5`.
+Both native Ubuntu 24.04.5 consumers executed tar.gz, AppImage, deb and Flatpak.
+Their `executed-packages.json` receipts cover each package on its matching CPU,
+including AppImage FUSE, Documents portal access and the deb and Flatpak
+lifecycles. All four package formats for each CPU were retained as `0.4.2`
+rehearsal artifacts. The full release matrix remained incomplete after the
+Windows AMD64 MSI job was cancelled.
+[AMD64 package artifact](https://github.com/p4kx-org/p4kx/actions/runs/46786757136/artifacts/15561194523) ·
+[AMD64 execution logs](https://github.com/p4kx-org/p4kx/actions/runs/46786757136/artifacts/15562975353) ·
+[ARM64 package artifact](https://github.com/p4kx-org/p4kx/actions/runs/46786757136/artifacts/15560919881) ·
+[ARM64 execution logs](https://github.com/p4kx-org/p4kx/actions/runs/46786757136/artifacts/15561129443)
+
 The tagged v0.5.0 candidate requires its own hosted Linux package evidence on both CPUs.
 
 For a branch-only native Linux validation, dispatch the existing `release.yml` workflow with

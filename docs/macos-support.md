@@ -320,6 +320,20 @@ Assembly published the paired package archive with SHA-256
 [Current runtime receipt](https://github.com/p4kx-org/p4kx/actions/runs/46771034809/artifacts/15554158727) ·
 [Assembled payload](https://github.com/p4kx-org/p4kx/actions/runs/46771034809/artifacts/15556145720)
 
+Release run `46786757136` verified merge
+`e4fc9d3c917ed27ade6888167d739b0ffabbd0c5` from signed head `f2620acd5`.
+The native Apple Silicon guests on macOS 26.7.2 (25G332) and 27.0.1 (26A434)
+executed the same read-only DMG. Both receipts bind the packaged CLI, MCP and
+GUI and the native Blender import to DMG SHA-256
+`0a23d032b196c4a6ce735d195b1b6722049144f55d89feb9a6fc4067203ba7a2`.
+The assembled macOS `0.4.2` rehearsal archive has SHA-256
+`ae96673c3b5ffe30f21a008d8a5ca7a184550f9b6ee780a812a436be25ae1642`.
+The run retained the macOS package and its receipts. The full release matrix
+remained incomplete after the Windows AMD64 MSI job was cancelled.
+[Minimum runtime receipt](https://github.com/p4kx-org/p4kx/actions/runs/46786757136/artifacts/15562946546) ·
+[Current runtime receipt](https://github.com/p4kx-org/p4kx/actions/runs/46786757136/artifacts/15562089776) ·
+[Assembled macOS payload](https://github.com/p4kx-org/p4kx/actions/runs/46786757136/artifacts/15562164650)
+
 ## References
 
 - [Shared native platform contract (ADR-0343)](adr/0343-one-native-platform-contract-and-target-bound-runtime-evidence.md)
