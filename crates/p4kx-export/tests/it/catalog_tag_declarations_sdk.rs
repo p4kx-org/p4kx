@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use p4kx_export::catalog_queries::tags::{
     TagDeclarationFamily, TagDeclarationSnapshot, with_tag_declarations,
 };
@@ -9,13 +8,16 @@ use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
 };
 use p4kx_export::{CatalogError, CatalogPublicationMode, build_catalog_from};
-use p4kx_extraction::{CancelToken, DataForgeEntry, InputScope, SourceLocation, SourceValueState};
+use p4kx_extraction::{CancelToken, DataForgeEntry, SourceValueState};
 use p4kx_testkit::DataForgeBuilder;
 use serde_json::{Value, json};
 
 use crate::catalog_tags_fixture as fixture;
 use crate::commodity_v3_fixture::{self as archive_fixture, DcbOrigin, TestResult};
 use crate::commodity_v3_source_inventory::{body, reference_closure, uses};
+use crate::marker_projection::project_full_value;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
+use crate::sdk_full_proof::NO_LANGUAGES;
 
 #[test]
 fn tag_declaration_sdk_matches_the_encrypted_catalog_graph() -> TestResult {
@@ -26,53 +28,54 @@ fn tag_declaration_sdk_matches_the_encrypted_catalog_graph() -> TestResult {
     let catalog: Value = serde_json::from_slice(
         build_catalog_from(&archive, &entry, options.with_full_provenance())?.json(),
     )?;
-    full_proof::from_entry(&archive, &entry, full_proof::NO_LANGUAGES, None)?
-        .with_tag_declarations(
-            TagDeclarationFamily::All,
-            CatalogRecordSelection::All,
-            None,
-            |snapshot| verify_graph(&snapshot, &catalog),
-        )?
+    CatalogQuerySession::from_entry(&archive, &entry, NO_LANGUAGES, None)?.with_tag_declarations(
+        TagDeclarationFamily::All,
+        CatalogRecordSelection::All,
+        None,
+        |snapshot| verify_graph(&snapshot, &catalog),
+    )??;
+    verify_edges(&catalog)
 }
 
 fn verify_graph(snapshot: &TagDeclarationSnapshot<'_>, catalog: &Value) -> TestResult {
+    assert_marker_inventory(&snapshot.source_inventory);
     let definitions = snapshot
         .definitions
         .as_ref()
         .ok_or("requested definitions")?;
     let roots = snapshot.roots.as_ref().ok_or("requested root arrays")?;
     let document = json!({
-        "provenance": snapshot.source_inventory,
         "definitions": {"tags": {"availability": definitions.availability, "rows": definitions.rows}},
         "declarations": {"tagRoots": {"availability": roots.availability, "rows": roots.rows}},
     });
     for pointer in ["/definitions/tags", "/declarations/tagRoots"] {
+        let mut expected = fixture::at(catalog, pointer)?.clone();
+        project_full_value(&mut expected)?;
         assert_eq!(
             document.pointer(pointer),
-            catalog.pointer(pointer),
+            Some(&expected),
             "the SDK preserves the canonical table at {pointer}"
         );
     }
-    reference_closure(&document)?;
+    Ok(())
+}
+
+fn verify_edges(catalog: &Value) -> TestResult {
+    reference_closure(catalog)?;
     let vertex = "/definitions/tags/rows/0/children/value";
-    let edge = fixture::at(&document, &format!("{vertex}/3"))?;
+    let edge = fixture::at(catalog, &format!("{vertex}/3"))?;
     assert_eq!(
         edge.get("containsEncryptedSource"),
         Some(&json!(true)),
         "the authored child slot is encrypted"
     );
-    assert_eq!(
-        uses(&document, edge)?,
-        uses(catalog, edge)?,
-        "the child slot resolves through the same original ledger uses"
-    );
     assert!(
-        uses(&document, edge)?.contains(&(0, body("children[3]"), String::from("payload"))),
+        uses(catalog, edge)?.contains(&(0, body("children[3]"), String::from("payload"))),
         "the authored edge keeps its physical array coordinate"
     );
     assert_ne!(
         edge.get("sourceUsesRefs"),
-        fixture::at(&document, &format!("{vertex}/4"))?.get("sourceUsesRefs"),
+        fixture::at(catalog, &format!("{vertex}/4"))?.get("sourceUsesRefs"),
         "two repeated edges preserve their separate source positions"
     );
     Ok(())
@@ -158,16 +161,7 @@ fn verify_root(snapshot: TagDeclarationSnapshot<'_>) -> TestResult {
             "the original slot is plaintext"
         );
     }
-    let inventory = serde_json::to_value(&snapshot.source_inventory)?;
-    let uses = inventory
-        .get("uses")
-        .and_then(Value::as_array)
-        .ok_or("SDK uses")?;
-    assert!(
-        uses.iter()
-            .all(|used| used.pointer("/location/field") != Some(&json!("tagName"))),
-        "resolving target headers does not project their authored names"
-    );
+    assert_marker_inventory(&snapshot.source_inventory);
     Ok(())
 }
 
@@ -178,7 +172,7 @@ fn tag_declaration_sdk_distinguishes_absent_families_from_empty_selection() -> T
         (fixture::schema(), "available"),
     ] {
         let (_directory, archive) = archive_fixture::open(&database, DcbOrigin::Plain)?;
-        full_proof::open(&archive, full_proof::NO_LANGUAGES, None)?.with_tag_declarations(
+        CatalogQuerySession::open(&archive, NO_LANGUAGES, None)?.with_tag_declarations(
             TagDeclarationFamily::All,
             CatalogRecordSelection::RecordIndex(u32::MAX),
             None,
@@ -206,18 +200,7 @@ fn check_empty(snapshot: TagDeclarationSnapshot<'_>, expected: &str) -> TestResu
             "selection is independent of the declared source family"
         );
     }
-    let mut uses = snapshot.source_inventory.iter_uses().peekable();
-    assert!(
-        uses.peek().is_some(),
-        "physical DataForge Entry metadata is retained"
-    );
-    assert!(
-        uses.all(|usage| {
-            usage.scope() == InputScope::ArchiveDirectoryMetadata
-                && matches!(usage.location(), SourceLocation::Metadata { .. })
-        }),
-        "a missing Record index uses only Archive directory metadata",
-    );
+    assert_marker_inventory(&snapshot.source_inventory);
     Ok(())
 }
 
