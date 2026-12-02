@@ -13,10 +13,10 @@ pub(crate) mod image_receipt;
 mod merge_inputs;
 #[path = "texture/merge_receipt.rs"]
 mod merge_receipt;
-#[path = "texture/source_mip.rs"]
-mod source_mip;
 #[path = "texture_preview_png/input/header.rs"]
 pub(crate) mod preview_header;
+#[path = "texture/source_mip.rs"]
+mod source_mip;
 #[path = "texture/texture.rs"]
 mod texture;
 
