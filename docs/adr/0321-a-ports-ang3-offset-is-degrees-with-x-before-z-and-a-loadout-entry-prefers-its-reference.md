@@ -103,6 +103,16 @@ therefore supplies no direct model binding to either rotating helper.
 The private model verification receipt has SHA-256
 `fd75c784856aa9e25870c8e819374db41a6cb880f1c60f6170d3f1eea53ea06a`.
 
+On the same LIVE Build, `hardpoint_fuel_port` binds the Hammerhead fuel
+connection in Entity space with `noRotation = true` and empty helper names.
+The original root geometry and seven sub-geometry selections all name the
+same exterior CGA. Archive Entry 1326304 supplied 182 model nodes. No node
+matches the exact port name. The fallback uses an exact port-named node
+when the helper is empty. This geometry therefore supplies no moving anchor
+for the fuel-port reference case. The private source and model receipt
+SHA-256 was
+`154a726a2b91546b34a6c268fdcd3022cc696866fcc1b8fba1e2cb9d9ffe718b`.
+
 ## Runtime interpretation
 
 The meaning of `no_rotation` during animation is unresolved. A discriminating
