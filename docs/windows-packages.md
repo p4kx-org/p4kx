@@ -2062,3 +2062,26 @@ both observer paths stopped reporting remain unresolved.
 [AMD64 job](https://github.com/p4kx-org/p4kx/actions/runs/46786757136/job/143162460068) ·
 [AMD64 latest activity](https://github.com/p4kx-org/p4kx/actions/runs/46786757136/artifacts/15564105357) ·
 [CI run](https://github.com/p4kx-org/p4kx/actions/runs/46786757098)
+
+### Rehearsal on 7e7e463e8
+
+Release run `46806669039` tested merge
+`f7ae90ea25d7e1070e65d86121e62babba22afc5`. Both Windows package producers
+passed. Both consumers entered the original MSI Finish step. The last
+ARM64 activity at 04:44:40.418 UTC has 153 journal events and observes the
+rollback-restored GUI launch. The last AMD64 activity at 04:44:54.465 UTC
+has 173 events and reaches admission of the original repair client.
+
+The independently uploaded Wait boundaries end near the first probe's
+begin marker on both targets. No later observer or relay activity was
+retained across the worker and collection deadlines. GitHub cancelled
+both jobs at 05:36:04 UTC, 55 minutes after they started. Each annotation
+cites the configured 45-minute job limit. Both final evidence upload
+steps remain pending in the provider records. The native MSI outcomes
+and the reason for the missing later diagnostics are still unresolved.
+
+[ARM64 job](https://github.com/p4kx-org/p4kx/actions/runs/46806669039/job/143222971816) ·
+[ARM64 latest activity](https://github.com/p4kx-org/p4kx/actions/runs/46806669039/artifacts/15571761732) ·
+[AMD64 job](https://github.com/p4kx-org/p4kx/actions/runs/46806669039/job/143222971845) ·
+[AMD64 latest activity](https://github.com/p4kx-org/p4kx/actions/runs/46806669039/artifacts/15570758155) ·
+[CI run](https://github.com/p4kx-org/p4kx/actions/runs/46806668831)
