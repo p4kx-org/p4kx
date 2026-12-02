@@ -2,19 +2,20 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_extraction::{
-    Archive, ArchiveWatch, DataForge, ProvenanceMode, RecordText, RecordTree, SourceValueState,
-    SourcedValue, Step, StructValue, Value, ValueError,
+    Archive, ArchiveWatch, DataForge, RecordText, RecordTree, SourceValueState, SourcedValue, Step,
+    StructValue, Value, ValueError,
 };
 use p4kx_testkit::watchdog;
 use serde_json::Value as Json;
 
 use crate::canonical_record_header::CanonicalRecordHeader;
+use crate::catalog_queries::crafting::evidence;
 use crate::catalog_queries::crafting::{
     BlueprintPoolDefinition, BlueprintPoolEntry, BlueprintPoolSnapshot, observe_pool_query,
 };
 use crate::catalog_queries::{
-    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
-    ResourceFloat32,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordCoverage, CatalogRecordSelection,
+    DatasetAvailability, ResourceFloat32,
 };
 use crate::catalog_read::original::OriginalValuePart;
 use crate::definition_reference::DefinitionStatus;
@@ -33,8 +34,7 @@ fn installed_blueprint_pool_sdk_matches_one_original_record() -> TestResult {
     let archive = open_archive()?;
     let watch = ArchiveWatch::new(&archive);
     let session = CatalogQuerySession::open(&archive, CatalogLanguageSelection::AllAvailable, None)
-        .map_err(|_| "installed pool SDK session open failed")?
-        .with_provenance_mode(ProvenanceMode::Full);
+        .map_err(|_| "installed pool SDK session open failed")?;
     let parsed = session
         .parsed(None)
         .map_err(|_| "installed pool DataForge open failed")?;
@@ -44,11 +44,18 @@ fn installed_blueprint_pool_sdk_matches_one_original_record() -> TestResult {
         .map_err(|_| "selected original pool body is unreadable")?;
     let index = original.record_index();
     let proof = Proof::read(session.dataforge_origin())?;
-    let (checked, reads) = observe_pool_query(
-        &parsed,
-        CatalogRecordSelection::RecordIndex(index),
-        |snapshot| check_snapshot(&archive, &parsed.forge, &original, &proof, &snapshot),
-    )?;
+    let selection = CatalogRecordSelection::RecordIndex(index);
+    let (coverage, expected) = evidence::with_pool_evidence(&parsed, selection, |full| {
+        check_snapshot(&archive, &parsed.forge, &original, &proof, &full)?;
+        let rows = evidence::marker_wire(&(full.rows(), full.weights()))?;
+        Ok::<_, Box<dyn std::error::Error>>((full.coverage().clone(), rows))
+    })??;
+    parsed.with_blueprint_pools(selection, None, |snapshot| {
+        compare_pool_markers(&archive, &coverage, &expected, &snapshot)
+    })??;
+    let (checked, reads) = observe_pool_query(&parsed, selection, |snapshot| {
+        compare_pool_markers(&archive, &coverage, &expected, &snapshot)
+    })?;
     checked?;
     if reads != [(index, true)] {
         return Err(
@@ -59,6 +66,25 @@ fn installed_blueprint_pool_sdk_matches_one_original_record() -> TestResult {
         .check()
         .map_err(|_| "installed Archive changed during the Blueprint-pool witness")?;
     Ok(())
+}
+
+fn compare_pool_markers(
+    archive: &Archive,
+    coverage: &CatalogRecordCoverage,
+    expected: &Json,
+    snapshot: &BlueprintPoolSnapshot<'_>,
+) -> TestResult {
+    if snapshot.build() != archive.build()
+        || !matches!(snapshot.availability(), DatasetAvailability::Available)
+        || snapshot.coverage() != coverage
+    {
+        return Err("the pool SDK Build or coverage differs from the original evidence".into());
+    }
+    evidence::compare_marker_rows(
+        snapshot.source_inventory(),
+        &(snapshot.rows(), snapshot.weights()),
+        expected,
+    )
 }
 
 fn check_snapshot(

@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{Archive, ArchiveWatch, DataForge, ProvenanceMode, Record};
+use p4kx_extraction::{Archive, ArchiveWatch, DataForge, Record};
 use serde::Serialize;
 
+use crate::catalog_queries::crafting::evidence::{self, RewardMarkers};
 use crate::catalog_queries::crafting::{
     BlueprintRewardSelection, BlueprintRewardSnapshot, BlueprintRewardSource,
 };
@@ -53,8 +54,7 @@ fn installed_blueprint_reward_sdk_matches_original_target_and_sampled_sources() 
     let archive = open_archive()?;
     let watch = ArchiveWatch::new(&archive);
     let session = CatalogQuerySession::open(&archive, CatalogLanguageSelection::AllAvailable, None)
-        .map_err(|_| "installed reward SDK session open failed")?
-        .with_provenance_mode(ProvenanceMode::Full);
+        .map_err(|_| "installed reward SDK session open failed")?;
     let parsed = session
         .parsed(None)
         .map_err(|_| "installed reward DataForge open failed")?;
@@ -63,9 +63,14 @@ fn installed_blueprint_reward_sdk_matches_original_target_and_sampled_sources() 
     let proof = Proof::read(session.dataforge_origin())?;
     let selection =
         BlueprintRewardSelection::TargetPools(CatalogRecordSelection::RecordIndex(target.index()));
-    let observation = parsed
+    let (observation, expected) = evidence::with_reward_evidence(&parsed, selection, |full| {
+        let observation = check_snapshot(&archive, &parsed.forge, &target, &proof, &full)?;
+        Ok::<_, Box<dyn std::error::Error>>((observation, RewardMarkers::from_evidence(&full)?))
+    })??;
+    parsed
         .with_blueprint_reward_sources(selection, None, |snapshot| {
-            check_snapshot(&archive, &parsed.forge, &target, &proof, &snapshot)
+            check_selection(&snapshot, target.index())?;
+            expected.compare(&snapshot)
         })
         .map_err(|_| "installed reward SDK inverse query failed")??;
     watch
@@ -91,14 +96,10 @@ fn check_snapshot(
 ) -> TestResult<Observation> {
     if snapshot.build() != archive.build()
         || !matches!(snapshot.availability(), DatasetAvailability::Available)
-        || !matches!(snapshot.selection(),
-            BlueprintRewardSelection::TargetPools(CatalogRecordSelection::RecordIndex(index))
-                if index == target.index())
     {
-        return Err(
-            "inverse result Build, family or selection differs from the original target".into(),
-        );
+        return Err("inverse result Build or family differs from the original target".into());
     }
+    check_selection(snapshot, target.index())?;
     let pool_record_attempts = snapshot.pool_records_read();
     let pools = checked_pool_inputs(forge, target, pool_record_attempts)?;
     let mut admitted_pools = pools.admitted;
@@ -136,6 +137,16 @@ fn check_snapshot(
         source_coverage: receipt::coverage(snapshot.source_coverage()),
         pool_coverage: receipt::coverage(snapshot.pool_coverage()),
     })
+}
+
+fn check_selection(snapshot: &BlueprintRewardSnapshot<'_>, index: u32) -> TestResult {
+    if !matches!(
+        snapshot.selection(),
+        BlueprintRewardSelection::TargetPools(CatalogRecordSelection::RecordIndex(value)) if value == index
+    ) {
+        return Err("inverse selection differs from the original physical target".into());
+    }
+    Ok(())
 }
 
 #[derive(Default)]

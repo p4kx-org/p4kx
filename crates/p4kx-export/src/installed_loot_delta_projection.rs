@@ -2,8 +2,8 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_extraction::{
-    Archive, DataForge, DataForgeEntry, FieldOrigin, PhysicalSourceKind, Record, RecordTree,
-    SourceInventory, SourceLocation, SourceUseRole,
+    Archive, Build, DataForge, DataForgeEntry, FieldOrigin, PhysicalSourceKind, ProvenanceMode,
+    Record, RecordTree, SourceInventory, SourceLocation, SourceUseRole,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -17,6 +17,7 @@ use crate::catalog_queries::loot::{
     LootDefinition, LootDefinitionKind, LootDefinitionSnapshot, LootTable,
 };
 use crate::loot_kinds::{LootKinds, LootPick};
+use crate::marker_projection;
 use crate::resource_number::ResourceNumber;
 use crate::source_value_catalog::SourcePayload;
 use crate::texts::{TextSources, Texts};
@@ -62,39 +63,39 @@ pub(super) fn producer<'source>(
     output.push(pick);
     output.order();
     let mut definitions = wire(&output.definitions.tables(forge))?;
-    let definition = definitions
+    let mut definition = definitions
         .as_object_mut()
         .and_then(|tables| tables.remove("lootTables"))
         .ok_or("scoped normal producer did not emit the canonical table")?;
+    let mut weighted = wire(&output.tables)?;
+    marker_projection::project_full_value(&mut definition)?;
+    marker_projection::project_full_value(&mut weighted)?;
     Ok(Produced {
         definition,
-        weighted: wire(&output.tables)?,
+        weighted,
     })
 }
 
 pub(super) fn compare(
     snapshot: &LootDefinitionSnapshot<'_>,
     produced: &Produced,
-    side: &Side,
-    original: &OriginalEntry,
+    build: Option<&Build>,
 ) -> TestResult {
-    let ([definition], [weighted]) = (snapshot.rows.as_slice(), snapshot.tables.as_slice()) else {
-        return Err("physical Loot SDK selection did not produce one original owner".into());
-    };
-    if !matches!(snapshot.availability, DatasetAvailability::Available)
+    let inventory = &snapshot.source_inventory;
+    if inventory.provenance_mode() != ProvenanceMode::MarkersOnly
+        || inventory.use_count() != 0
+        || inventory.source_count() != 0
+    {
+        return Err("the Loot SDK snapshot retains a detailed source inventory".into());
+    }
+    if snapshot.build.as_ref() != build
+        || !matches!(snapshot.availability, DatasetAvailability::Available)
         || !snapshot.coverage.unreadable_headers.is_empty()
         || !snapshot.coverage.unreadable_bodies.is_empty()
         || !snapshot.archetypes.is_empty()
     {
-        return Err("incomplete or unexpected coverage for selected Loot owner".into());
+        return Err("unexpected Build or coverage for selected Loot owner".into());
     }
-    check_entry(
-        definition,
-        weighted,
-        &snapshot.source_inventory,
-        &side.dataforge,
-        original,
-    )?;
     let definition = json!({
         "availability": snapshot.availability,
         "rows": wire(&snapshot.rows)?

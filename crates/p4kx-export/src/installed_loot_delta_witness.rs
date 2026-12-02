@@ -3,9 +3,7 @@
 
 use std::error::Error;
 
-use p4kx_extraction::{
-    Archive, ArchiveWatch, DataForgeEntry, ProvenanceMode, RecordTree, Step, Value,
-};
+use p4kx_extraction::{Archive, ArchiveWatch, DataForgeEntry, RecordTree, Step, Value};
 use p4kx_testkit::{real_archive_key, watchdog};
 
 use crate::Kind;
@@ -82,14 +80,13 @@ fn run(side: &Side) -> TestResult<u32> {
         CatalogLanguageSelection::Selected(&[]),
         None,
     )
-    .map_err(|_| "could not bind the scoped Loot SDK session")?
-    .with_provenance_mode(ProvenanceMode::Full);
+    .map_err(|_| "could not bind the scoped Loot SDK session")?;
     session
         .with_loot_definitions(
             LootDefinitionKind::Table,
             CatalogRecordSelection::RecordIndex(record.index()),
             None,
-            |snapshot| projection::compare(&snapshot, &producer, side, &original),
+            |snapshot| projection::compare(&snapshot, &producer, archive.build()),
         )
         .map_err(|_| "scoped Loot SDK query could not complete")??;
     watch

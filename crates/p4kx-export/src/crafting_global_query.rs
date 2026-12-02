@@ -76,3 +76,7 @@ pub use reward_snapshot::{BlueprintRewardSelection, BlueprintRewardSnapshot};
 #[cfg(test)]
 #[path = "blueprint_reward_query_tests.rs"]
 mod reward_tests;
+
+#[cfg(test)]
+#[path = "crafting_query_evidence.rs"]
+pub(crate) mod evidence;
