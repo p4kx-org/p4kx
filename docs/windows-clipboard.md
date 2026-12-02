@@ -1,12 +1,11 @@
 # Native Windows text clipboard
 
 The GUI enables `eframe/clipboard` in the shared `cfg(any(unix, windows))` dependency table.
-Windows therefore uses egui-winit's arboard backend for existing copy and paste actions.
-The Unix table still covers Linux and macOS; field behavior and the P4KX design are unchanged.
+On Windows, egui-winit 0.38 uses arboard for text copy and paste.
+The same feature declaration also covers Linux and macOS.
 
-The resolved dependency versions are recorded in `Cargo.lock`. The feature uses arboard and
-its clipboard-win Windows dependency already present in that lockfile. Licence generation must
-use the final feature graph and every native release target.
+`Cargo.lock` records arboard 3.7.0 and its Windows dependency clipboard-win 5.4.1.
+Licence generation uses the final feature graph for every native release target.
 
 ## Checks
 
@@ -68,7 +67,6 @@ field rules still apply.
 
 ## Sources
 
-- [eframe 0.37.0 clipboard feature](https://github.com/emilk/egui/blob/0.37.0/crates/eframe/Cargo.toml)
-- [egui-winit 0.37.0 clipboard backend](https://github.com/emilk/egui/blob/0.37.0/crates/egui-winit/src/clipboard.rs)
-- [egui-winit 0.37.0 input/output handling](https://github.com/emilk/egui/blob/0.37.0/crates/egui-winit/src/lib.rs)
-- [arboard 3.7.0 Windows acquisition](https://github.com/1Password/arboard/blob/v3.7.0/src/platform/windows.rs)
+- [P4KX GUI feature declaration](../crates/p4kx-gui/Cargo.toml) and [resolved Cargo versions](../Cargo.lock)
+- `eframe` 0.38.0 `Cargo.toml` and `egui-winit` 0.38.0 `src/clipboard.rs` and `src/lib.rs`
+- `arboard` 3.7.0 `src/platform/windows.rs`
