@@ -604,11 +604,19 @@ and 522,789,421 decoded bytes. Its SHA-256 is
 The original Archive stamp matched before and after generation.
 [Native producer](https://github.com/p4kx-org/p4kx/actions/runs/46734375699/job/142954547380)
 
-The two-process job peaked at 3,354,828,800 bytes of commit and had a
-3,297,079,296-byte combined working-set upper bound. Available physical
-memory stayed at or above 58,886,144,000 bytes. Generation met the
-40 GB process budget, 64,000,000-byte compressed limit and
-1,000,000,000-byte decoded limit.
+The P4KX process reached 3,353,354,240 bytes of lifetime private commit and
+3,287,973,888 bytes of lifetime working set. Its only helper, `conhost`,
+reached 1,703,936 and 9,105,408 bytes respectively. The two-process job
+peaked at 3,354,828,800 bytes of commit. The sum of both lifetime peaks
+bounds the combined working set at 3,297,079,296 bytes.
+
+One-second samples recorded up to 29,910,061 bytes of temporary storage.
+The host had 100,573,523,968 bytes of physical RAM. It showed at least
+58,886,144,000 bytes available and 89,286,811,648 bytes of commit headroom
+in those samples. Subtracting the measured job commit from 64 GiB leaves
+60.88 GiB for the OS and other applications. Generation met the 40 GB
+process budget, 64,000,000-byte compressed limit and 1,000,000,000-byte
+decoded limit.
 
 The independent replay verified a single Zstd frame, exact decoded length,
 76 scope entries and the row counts and availability of all 65 selected
