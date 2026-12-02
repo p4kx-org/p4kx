@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use std::time::UNIX_EPOCH;
 
 use p4kx_export::catalog_queries::equipment::ResourceCapacity;
@@ -12,13 +11,13 @@ use p4kx_export::catalog_queries::equipment::mining_tools::{
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ResourceFloat32,
 };
-use p4kx_export::{CatalogOptions, CatalogPublicationMode, build_catalog_from};
+use p4kx_export::{CatalogOptions, CatalogPublicationMode};
 use p4kx_extraction::{DataForgeEntry, SourceValueState};
-use serde_json::Value;
 
 use super::super::{ATTACHABLE_MODIFIERS, CONSUMABLE_CONFIGURATIONS, MINING_LASERS};
-use super::component_parity::parity;
+use super::component_parity::marker_parity;
 use super::{Route, TestResult};
+use crate::sdk_fixture_catalogs::FixtureCatalogs;
 
 #[path = "sdk_component_tool_fixture.rs"]
 mod fixture;
@@ -44,30 +43,33 @@ pub(super) fn read() -> TestResult<[Route; 3]> {
 }
 
 #[test]
-fn mining_tools_and_consumables_match_synthetic_producer_rows() -> TestResult<()> {
+fn mining_tools_and_consumables_match_marker_rows_and_full_source_operands() -> TestResult<()> {
     let (_directory, archive) = fixture::archive()?;
     let entry = DataForgeEntry::read(&archive)?;
     let mut options = CatalogOptions::new(UNIX_EPOCH);
     options.publication_mode = CatalogPublicationMode::DiagnosticPartial;
-    let catalog: Value = serde_json::from_slice(
-        build_catalog_from(&archive, &entry, options.with_full_provenance())?.json(),
-    )?;
+    let catalog = FixtureCatalogs::build(&archive, &entry, options)?;
     let session = CatalogQuerySession::from_entry(
         &archive,
         &entry,
         CatalogLanguageSelection::Selected(&[]),
         None,
-    )?
-    .with_provenance_mode(full_proof::MODE);
+    )?;
     let parsed = session.parsed(None)?;
     parsed.with_mining_lasers(ALL, None, |snapshot| {
-        parity(MINING_LASERS, &snapshot, &catalog)
+        marker_parity(MINING_LASERS, &snapshot, &catalog)?;
+        let alias = snapshot
+            .rows()
+            .iter()
+            .position(|row| row.owner().record_index().value() == Some(&fixture::ALIAS))
+            .ok_or("the physical mining laser alias")?;
+        catalog.assert_payload(&format!("{MINING_LASERS}/rows/{alias}/throttleMinimum"))
     })??;
     parsed.with_attachable_modifiers(ALL, None, |snapshot| {
-        parity(ATTACHABLE_MODIFIERS, &snapshot, &catalog)
+        marker_parity(ATTACHABLE_MODIFIERS, &snapshot, &catalog)
     })??;
     parsed.with_consumables(ALL, None, |snapshot| {
-        parity(CONSUMABLE_CONFIGURATIONS, &snapshot, &catalog)
+        marker_parity(CONSUMABLE_CONFIGURATIONS, &snapshot, &catalog)
     })??;
     Ok(())
 }
@@ -86,16 +88,20 @@ fn component_tools_keep_original_slots_and_independent_dependencies() -> TestRes
         &entry,
         CatalogLanguageSelection::AllAvailable,
         None,
-    )?
-    .with_provenance_mode(full_proof::MODE);
+    )?;
     let parsed = session.parsed(None)?;
     let global =
         parsed.with_mining_lasers(CatalogRecordSelection::Guid(guid), None, |snapshot| {
             check_lasers(&snapshot)
         })??;
     let item = CatalogRecordSelection::RecordIndex(fixture::ITEM);
-    let subtype = full_proof::from_entry(&archive, &entry, full_proof::NO_LANGUAGES, None)?
-        .with_consumables(item, None, |snapshot| check_consumable(&snapshot))??;
+    let subtype = CatalogQuerySession::from_entry(
+        &archive,
+        &entry,
+        CatalogLanguageSelection::Selected(&[]),
+        None,
+    )?
+    .with_consumables(item, None, |snapshot| check_consumable(&snapshot))??;
     parsed.with_attachable_modifiers(item, None, |snapshot| check_effects(&snapshot))??;
     parsed.with_mining_laser_globals(
         CatalogRecordSelection::RecordIndex(global),
@@ -158,8 +164,8 @@ fn check_lasers(snapshot: &MiningLaserSnapshot<'_>) -> TestResult<u32> {
         "authored minimum carries immediate encryption"
     );
     assert!(
-        !minimum.origin().source_uses_refs().is_empty(),
-        "minimum refers to its original source use"
+        minimum.origin().source_uses_refs().is_empty(),
+        "the public throttle value retains only markers"
     );
     assert_eq!(
         alias

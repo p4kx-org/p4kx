@@ -3,21 +3,21 @@
 
 use std::time::UNIX_EPOCH;
 
+use p4kx_export::CatalogOptions;
 use p4kx_export::catalog_queries::equipment::{
     CapacityStatus, FacilityKind, FacilityOwner, FacilitySnapshot,
 };
-use p4kx_export::catalog_queries::{CatalogRecordSelection, ParsedCatalogQueries};
-use p4kx_export::{CatalogOptions, build_catalog_from};
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ParsedCatalogQueries,
+};
 use p4kx_extraction::{Archive, DataForgeEntry};
 use p4kx_testkit::{
     ArchiveBuilder, DataForgeBuilder, TestEntry, cargo_grid_facility_database, test_key,
 };
-use serde_json::Value;
-
-use crate::sdk_full_proof as full_proof;
 
 use super::super::FACILITIES;
 use super::{Route, TestResult, facility_medbed_fixture as medical_bed};
+use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 
 #[path = "../it/catalog_facility_capabilities_fixture.rs"]
 mod capabilities;
@@ -64,15 +64,14 @@ pub(super) fn read() -> TestResult<Route> {
             .write_to(&path)?;
         let archive = Archive::open_with_key(path, Some(test_key()))?;
         let entry = DataForgeEntry::read(&archive)?;
-        let catalog: Value = serde_json::from_slice(
-            build_catalog_from(
-                &archive,
-                &entry,
-                CatalogOptions::new(UNIX_EPOCH).with_full_provenance(),
-            )?
-            .json(),
+        let catalog = FixtureCatalogs::build(&archive, &entry, CatalogOptions::new(UNIX_EPOCH))?;
+        let session = CatalogQuerySession::from_entry(
+            &archive,
+            &entry,
+            CatalogLanguageSelection::Selected(&[]),
+            None,
         )?;
-        let session = full_proof::from_entry(&archive, &entry, full_proof::NO_LANGUAGES, None)?;
+
         let parsed = session.parsed(None)?;
         if route.is_none() {
             verify_other_selections(&parsed, &entry, &catalog, record, kinds)?;
@@ -102,7 +101,7 @@ pub(super) fn read() -> TestResult<Route> {
 fn verify_other_selections(
     parsed: &ParsedCatalogQueries<'_>,
     entry: &DataForgeEntry,
-    catalog: &Value,
+    catalog: &FixtureCatalogs,
     record: u32,
     kinds: &[FacilityKind],
 ) -> TestResult {
@@ -123,22 +122,25 @@ fn verify_other_selections(
 
 fn check(
     snapshot: &FacilitySnapshot<'_>,
-    catalog: &Value,
+    catalog: &FixtureCatalogs,
     record: u32,
     kinds: &[FacilityKind],
 ) -> TestResult {
     let [owner] = snapshot.rows() else {
         return Err("one selected physical facility owner".into());
     };
+    assert_marker_inventory(snapshot.source_inventory());
     let actual = serde_json::to_value(&owner.facilities)?;
     let expected = catalog
+        .markers
         .pointer("/configurations/facilities/rows")
         .ok_or("Catalog Facility rows")?;
     assert_eq!(
         &actual, expected,
-        "original facility rows and their provenance refs match"
+        "original facility rows and their encryption markers match"
     );
-    for (row, kind) in owner.facilities.iter().zip(kinds) {
+    for (index, (row, kind)) in owner.facilities.iter().zip(kinds).enumerate() {
+        catalog.assert_payload(&format!("{FACILITIES}/rows/{index}/sourceType"))?;
         assert_eq!(
             row.owner().record_index().value(),
             Some(&record),
@@ -173,7 +175,11 @@ fn check(
     check_capacity(owner, catalog, kinds.contains(&FacilityKind::CargoGrid))
 }
 
-fn check_capacity(owner: &FacilityOwner<'_>, catalog: &Value, has_grid: bool) -> TestResult {
+fn check_capacity(
+    owner: &FacilityOwner<'_>,
+    catalog: &FixtureCatalogs,
+    has_grid: bool,
+) -> TestResult {
     if has_grid {
         let capacity = owner
             .facilities
@@ -201,10 +207,12 @@ fn check_capacity(owner: &FacilityOwner<'_>, catalog: &Value, has_grid: bool) ->
         assert_eq!(
             serde_json::to_value(owner.inventory_container.as_slice())?,
             *catalog
+                .markers
                 .pointer("/definitions/inventoryContainers/rows")
                 .ok_or("linked inventory row")?,
-            "the query preserves the original capacity dependency and its origin references"
+            "the query preserves the original capacity dependency and its markers"
         );
+        catalog.assert_row_sources("/definitions/inventoryContainers/rows/0")?;
     } else {
         let ([], None) = (
             owner.inventory_configurations.as_slice(),

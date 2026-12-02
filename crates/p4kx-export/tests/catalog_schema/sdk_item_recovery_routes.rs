@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use std::time::UNIX_EPOCH;
 
+use p4kx_export::CatalogOptions;
 use p4kx_export::catalog_queries::item_recovery::{
     ItemRecoveryOverrides, ItemRecoverySnapshot, RecoveryConditionPayload, RecoveryEconomy,
     with_item_recovery,
@@ -11,14 +11,14 @@ use p4kx_export::catalog_queries::item_recovery::{
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogRecordSelection, DatasetAvailability, ResourceNumber,
 };
-use p4kx_export::{CatalogOptions, build_catalog};
-use p4kx_extraction::{Language, SourceValueState};
+use p4kx_extraction::{DataForgeEntry, Language, SourceValueState};
 use schemars::JsonSchema;
 use serde::Serialize;
-use serde_json::{Value, json};
 
 use super::super::{ITEM_RECOVERY_ECONOMY, ITEM_RECOVERY_OVERRIDES, ITEM_RECOVERY_POLICY};
+use super::component_parity::marker_rows;
 use super::{Route, TestResult};
+use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 
 #[path = "sdk_item_recovery_fixture.rs"]
 mod fixture;
@@ -31,52 +31,51 @@ const FIRST_READABLE_INDEX: u32 = 3;
 
 pub(super) fn read() -> TestResult<[Route; 3]> {
     let (_folder, archive) = archive(&full_database(), true)?;
-    let full = build_catalog(
+    let catalog = FixtureCatalogs::build(
         &archive,
-        CatalogOptions::new(UNIX_EPOCH).with_full_provenance(),
+        &DataForgeEntry::read(&archive)?,
+        CatalogOptions::new(UNIX_EPOCH),
     )?;
-    let full: Value = serde_json::from_slice(full.json())?;
-    full_proof::open(
+    with_item_recovery(
         &archive,
+        CatalogRecordSelection::All,
         CatalogLanguageSelection::Selected(&[Language::English]),
         None,
+        |snapshot| {
+            assert_marker_inventory(&snapshot.source_inventory);
+            verify_policy(&snapshot)?;
+            Ok([
+                parity(
+                    &catalog,
+                    snapshot.availability,
+                    snapshot.economy.as_slice(),
+                    ITEM_RECOVERY_ECONOMY,
+                )?,
+                parity(
+                    &catalog,
+                    snapshot.availability,
+                    snapshot.overrides.as_slice(),
+                    ITEM_RECOVERY_OVERRIDES,
+                )?,
+                parity(
+                    &catalog,
+                    snapshot.availability,
+                    snapshot.policy.as_slice(),
+                    ITEM_RECOVERY_POLICY,
+                )?,
+            ])
+        },
     )?
-    .with_item_recovery(CatalogRecordSelection::All, None, |snapshot| {
-        verify_policy(&snapshot)?;
-        Ok([
-            parity(
-                &full,
-                snapshot.availability,
-                snapshot.economy.as_slice(),
-                ITEM_RECOVERY_ECONOMY,
-            )?,
-            parity(
-                &full,
-                snapshot.availability,
-                snapshot.overrides.as_slice(),
-                ITEM_RECOVERY_OVERRIDES,
-            )?,
-            parity(
-                &full,
-                snapshot.availability,
-                snapshot.policy.as_slice(),
-                ITEM_RECOVERY_POLICY,
-            )?,
-        ])
-    })?
 }
 
 fn parity<Row: Serialize + JsonSchema>(
-    full: &Value,
+    catalog: &FixtureCatalogs,
     availability: DatasetAvailability,
     rows: &[Row],
     dataset: &'static str,
 ) -> TestResult<Route> {
-    assert_eq!(
-        full.pointer(dataset),
-        Some(&json!({"availability": availability, "rows": rows})),
-        "selected original policy projection matches Catalog at {dataset}"
-    );
+    marker_rows(dataset, availability, rows, catalog)?;
+
     Route::queried_rows(dataset, rows, None)
 }
 
@@ -155,6 +154,10 @@ fn verify_economy(economy: &RecoveryEconomy) {
         matches!(multiplier.value(), Some(ResourceNumber::Single(value)) if value.raw_bits() == 0.25_f32.to_bits()),
         "the active owner's original floating-point bits survive"
     );
+    assert!(
+        multiplier.origin().source_uses_refs().is_empty(),
+        "the public recovery claim contains marker evidence"
+    );
     assert_eq!(
         multiplier.origin().contains_encrypted_source(),
         Some(true),
@@ -224,6 +227,7 @@ fn exact_recovery_scope_skips_an_unreadable_earlier_policy_and_an_outsider() -> 
         CatalogLanguageSelection::Selected(&[]),
         None,
         |snapshot| {
+            assert_marker_inventory(&snapshot.source_inventory);
             assert!(
                 snapshot.coverage.unreadable_bodies.is_empty(),
                 "exact selection does not read other policy bodies"
@@ -247,6 +251,7 @@ fn exact_recovery_scope_skips_an_unreadable_earlier_policy_and_an_outsider() -> 
         CatalogLanguageSelection::Selected(&[]),
         None,
         |snapshot| {
+            assert_marker_inventory(&snapshot.source_inventory);
             assert_eq!(
                 snapshot.coverage.unreadable_bodies,
                 [0],
@@ -265,7 +270,7 @@ fn exact_recovery_scope_skips_an_unreadable_earlier_policy_and_an_outsider() -> 
 }
 
 #[test]
-fn exact_recovery_scope_does_not_read_an_outside_policy_record() -> TestResult {
+fn marker_recovery_scope_skips_outside_policy_records_and_texts() -> TestResult {
     let (_folder, archive) = archive(&outside_database(), true)?;
     with_item_recovery(
         &archive,
@@ -273,6 +278,7 @@ fn exact_recovery_scope_does_not_read_an_outside_policy_record() -> TestResult {
         CatalogLanguageSelection::Selected(&[Language::English]),
         None,
         |snapshot| {
+            assert_marker_inventory(&snapshot.source_inventory);
             assert!(
                 snapshot.policy.is_none(),
                 "the exact scope still requires the entitlement-policy folder"
