@@ -2197,3 +2197,14 @@ The executed package artifact ZIP SHA-256 is
 [ARM64 job](https://github.com/p4kx-org/p4kx/actions/runs/46850434899/job/143386651252) ·
 [Terminal observer ZIP](https://github.com/p4kx-org/p4kx/actions/runs/46850434899/artifacts/15593094515) ·
 [Executed package artifact](https://github.com/p4kx-org/p4kx/actions/runs/46850434899/artifacts/15594270101)
+
+The AMD64 job was cancelled at 11:14:58 UTC, 55 minutes after admission. The
+provider annotation cites the 45-minute job limit. The last independently
+verified pre-Finish archive records checkpoint 3 at 10:22:45.602 UTC. Its
+73 events end at the start of the historical rename-upgrade installer wait.
+The package runtime receipt is absent. GitHub recorded the original Finish
+step as active through cancellation. The final evidence step never started.
+The terminal installer outcome remains unresolved.
+
+[AMD64 job](https://github.com/p4kx-org/p4kx/actions/runs/46850434899/job/143386651184) ·
+[AMD64 pre-Finish ZIP](https://github.com/p4kx-org/p4kx/actions/runs/46850434899/artifacts/15594810144)
