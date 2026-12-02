@@ -76,6 +76,32 @@ complete contributor set. When two positions establish ambiguity, the absent pla
 cells cite their actual comparison inputs. An absence without a selected placement or
 an established source survey has incomplete origin and unknown encryption.
 
+## Player storage at starmap locations
+
+The DataForge Records of type `LandingZoneInventory` identify locations with a declared
+player inventory. To inspect them, run `p4kx dcb fields Data.p4k LandingZoneInventory`.
+Each `locations` slot links to a `StarMapObject` and carries `visibleToPlayer`, `lawful`
+and `impoundLocation`. The starmap object's `hideInStarmap` controls map visibility
+independently. Compare original location GUIDs when joining the two sources.
+
+LIVE 13220821 and PTU 13329268 each have 782 slots for 776 distinct location GUIDs.
+The Pyro Record contains eight explicit `locationRedirects`. Follow each slot's
+`location` to `inventoryLocation` to identify the destination inventory. Six connect
+Lazarus complexes to their corresponding transport hubs. Two connect Contested Zone
+reward rooms to their stations.
+
+QV Logistics has 306 distinct registered locations including `Nyx_Kaboos`. A player
+confirmed depositing items at one QV Logistics station and withdrawing them at a second
+station on the same account. Consumers can represent these access points with one shared
+player inventory. This evidence comes from gameplay. The eight authored redirects cover
+other locations. QV Extraction has 50 distinct location GUIDs and requires its own access
+evidence. A shared display name or missing position leaves the inventory relationship open.
+
+An inventory declaration establishes which location is registered. To establish freight
+elevator access, track evidence of depositing and withdrawing at the location. A shop
+terminal, a map amenity or a successful inventory lookup alone leaves those operations
+unverified.
+
 ## Original source verification
 
 The ignored `original_starmap_types_presets_and_amenities_match_the_catalog` test
