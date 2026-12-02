@@ -2,12 +2,12 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_export::CatalogError;
-use p4kx_export::catalog_queries::equipment::{visit_items, visit_items_from};
+use p4kx_export::catalog_queries::equipment::{Item, visit_items, visit_items_from};
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
     ParsedCatalogQueries, ProvenanceMode,
 };
-use p4kx_extraction::{CancelToken, DataForgeEntry};
+use p4kx_extraction::{Archive, CancelToken, DataForgeEntry, SourceValueState};
 use serde_json::Value;
 
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
@@ -62,6 +62,7 @@ fn compare(
     let mut order = Vec::new();
     let mut actual_rows = Vec::new();
     let summary = parsed.visit_items(selection, None, |index, row| -> TestResult {
+        check_empty_fleet(row)?;
         order.push(index);
         actual_rows.push(serde_json::to_value(row)?);
         Ok(())
@@ -97,6 +98,67 @@ fn compare(
         matches!(summary.availability, DatasetAvailability::Available),
         "the authored family exists"
     );
+    Ok(())
+}
+
+fn check_empty_fleet(row: &Item<'_>) -> TestResult {
+    let mounts = row.default_mount_editability();
+    let value = mounts.value().ok_or("archive has no vehicle sources")?;
+    assert_eq!(
+        mounts.state(),
+        SourceValueState::Present,
+        "a proven empty physical fleet yields known zero counts"
+    );
+    assert_eq!(
+        value.vehicle_record_count, 0,
+        "verified empty vehicle fleet"
+    );
+    assert!(
+        value.by_vehicle.is_empty(),
+        "no vehicle contributes an occurrence"
+    );
+    Ok(())
+}
+
+#[test]
+fn canonical_item_visit_keeps_unsurveyed_vehicle_mounts_unreadable() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let archive = Archive::open_with_key(
+        crate::loadouts_fixture::write_archive(dir.path())?,
+        Some(p4kx_testkit::test_key()),
+    )?;
+    let guid = crate::loadouts_support::guid(crate::loadouts_fixture::TURRET).parse()?;
+    for mode in [ProvenanceMode::MarkersOnly, ProvenanceMode::Full] {
+        let session =
+            CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?
+                .with_provenance_mode(mode);
+        for selection in [
+            CatalogRecordSelection::Guid(guid),
+            CatalogRecordSelection::All,
+        ] {
+            let summary = session.visit_items(selection, None, |_, row| -> TestResult {
+                let mounts = row.default_mount_editability();
+                assert_eq!(
+                    mounts.state(),
+                    SourceValueState::Unreadable,
+                    "a vehicle exists outside this item-only query"
+                );
+                assert!(
+                    mounts.value().is_none(),
+                    "item-only scope did not resolve vehicle loadouts"
+                );
+                assert!(
+                    !mounts.origin().source_set_complete(),
+                    "the vehicle evidence is incomplete"
+                );
+                Ok(())
+            })?;
+            assert!(
+                summary.row_count > 0,
+                "the selected mounted turret is represented"
+            );
+        }
+    }
     Ok(())
 }
 

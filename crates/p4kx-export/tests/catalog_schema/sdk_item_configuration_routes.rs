@@ -103,7 +103,7 @@ fn item_root(parsed: &ParsedCatalogQueries<'_>) -> TestResult<[Route; 2]> {
             Route::queried_rows(
                 ITEMS,
                 snapshot.rows(),
-                "complete LIVE and PTU marker iteration, producer parity and cold peaks verified; all-Item Full provenance parity and peak open",
+                "historical LIVE and PTU marker fields and cold peaks verified; scoped mount state and empty fleet covered by fixtures; all-Item Full provenance parity and peak open",
             )?,
             Route::queried_value(
                 PROVENANCE,

@@ -3,7 +3,7 @@
 
 use p4kx_extraction::{Archive, Build, CancelToken, DataForgeEntry, LocalizationNote, TreeBuilder};
 
-use super::items::Items;
+use super::items::{Items, verified_empty_mounts};
 use super::read::{self, Query};
 use super::rows::Family;
 use crate::build::catalog_queries::unlocalized_record_query::{self, plan};
@@ -39,7 +39,9 @@ pub struct ItemVisitSummary {
     pub provenance: CatalogProvenance,
 }
 
-/// Visits selected canonical Items in GUID and physical Record index order.
+/// Visits selected physical Items in GUID and Record index order.
+///
+/// Mount counts are unreadable while a vehicle fleet remains unsurveyed.
 /// Stage callback results until the visit succeeds and its coverage has been checked.
 ///
 /// # Errors
@@ -129,6 +131,7 @@ fn visit_selected<E: From<CatalogError>>(
     let texts = Texts::parse(&sources)?;
     let origins = query.entry.with_texts(query.archive, &sources)?;
     let input = OriginalCatalogInput::new(query.forge, &origins);
+    let mut empty_mounts = verified_empty_mounts(&input, !selection.is_empty(), query.cancel)?;
     let mut variants = selection.prepare(&input, query.cancel)?;
     let sets = variants.sets()?;
     let options = query.read_options(Family::Items, None)?;
@@ -136,7 +139,7 @@ fn visit_selected<E: From<CatalogError>>(
     let mut coverage = plan.visit::<E>(query.cancel, |owner, coverage| {
         let registry = CatalogTextRegistry::default();
         let projection = CatalogProjection::new(&texts, &input, &registry).for_kind(Kind::Items);
-        let rows = read::project_owner::<Items>(
+        let mut rows = read::project_owner::<Items>(
             query.forge,
             &owner,
             &projection,
@@ -144,6 +147,9 @@ fn visit_selected<E: From<CatalogError>>(
             coverage,
             query.cancel,
         )?;
+        if let Some(mounts) = &mut empty_mounts {
+            crate::item::attach_default_mounts(&mut rows, mounts, &origins.uses, query.cancel)?;
+        }
         let index = owner.record.index();
         for mut row in rows {
             variants.apply(&mut row)?;

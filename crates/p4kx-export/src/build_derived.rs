@@ -176,7 +176,7 @@ pub(crate) fn add_loadouts<'f>(
         .map(|item| item.identity.guid.0)
         .chain(collected.ships.iter().map(|ship| ship.identity.guid.0))
         .collect();
-    let built = loadouts(
+    let mut built = loadouts(
         files,
         entities,
         wanted,
@@ -202,7 +202,7 @@ pub(crate) fn add_loadouts<'f>(
     {
         crate::item::attach_default_mounts(
             &mut collected.items,
-            built.mounts,
+            &mut built.mounts,
             &input.origins().uses,
             cancel,
         )?;
