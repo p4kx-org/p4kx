@@ -124,3 +124,32 @@ pub(super) fn record_header(row: &Value) -> TestResult<()> {
     }
     Ok(())
 }
+
+#[test]
+fn marker_payload_keeps_values_without_full_source_metadata() -> TestResult<()> {
+    let value = serde_json::json!(42);
+    let mut carrier = serde_json::json!({
+        "state": "present",
+        "value": value,
+        "containsEncryptedSource": false
+    });
+    assert_eq!(
+        marker_source_value(&carrier)?,
+        Some(&value),
+        "a marker-only carrier preserves the sourced value"
+    );
+    let error = source_value(&carrier)
+        .err()
+        .ok_or("a Full carrier must have source-set metadata")?;
+    assert_eq!(
+        error.to_string(),
+        "source-set completeness",
+        "Full validation reports missing origin metadata before joining the value"
+    );
+    carrier["containsEncryptedSource"] = serde_json::json!("false");
+    assert!(
+        marker_source_value(&carrier).is_err(),
+        "a marker-only carrier still requires a valid immediate marker"
+    );
+    Ok(())
+}
