@@ -395,11 +395,14 @@ The cache attempted 66,108 insertions. These counts measure invocations and
 carry no unique Record or cache retention count. The TreeBuilder fallback and
 observations outside the measured Resolver both recorded zero calls.
 
-Prioritize eliminating repeated full canonical inspection on exact shared
-Record bodies while preserving the original read counts, diagnostics and
-per-owner evidence. Then separate cache eviction and repeated decode costs
-before raising cache limits. Any measured saving requires a paired ordinary
-build with identical ordered values, markers and terminal coverage.
+The SDK creates a fresh original input and evidence inventory per owner. The
+resolver already retains parsed specifications within that scope. Shared tree
+hits therefore do not measure reusable inspections within one evidence
+inventory. Reuse across owners would need to retain source-independent
+inspection facts and bind their references afresh to each owner's inventory.
+Measure the reusable work and distinguish cache eviction from repeated decode
+before raising cache limits. Validate any change with paired ordinary builds
+and compare ordered values, markers, read counts and terminal coverage.
 
 The second instrumented verifier SHA-256 was
 `698c4d07500068307b7863b767e4ad8de6c385bc4fb5cc7761f61d58cf0bba87`.
