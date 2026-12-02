@@ -2208,3 +2208,30 @@ The terminal installer outcome remains unresolved.
 
 [AMD64 job](https://github.com/p4kx-org/p4kx/actions/runs/46850434899/job/143386651184) ·
 [AMD64 pre-Finish ZIP](https://github.com/p4kx-org/p4kx/actions/runs/46850434899/artifacts/15594810144)
+
+### Manual off-host status observation on 0251e112e
+
+The separate Windows-only run exercised the original installer on both native
+CPUs with the deferred outer Finish. GitHub accepted each status-pulse
+sender's admission and its first sample of the original journal.
+
+| CPU | First journal status (UTC) | Last independently verified activity |
+| --- | --- | --- |
+| AMD64 | 11:35:18, 135 events | 11:35:27.259, 189 events. Repaired CLI validation began. |
+| ARM64 | 11:35:38, 133 events | 11:35:36.423, 131 events. The rollback installer wait began with an active native client. |
+
+The two REST contexts each held one admission and one sample at 11:48:10 UTC.
+Both jobs still reported the deferred Delay step as active, past its two-minute
+limit and the original observer cutoffs. The pre-Finish upload and outer Finish
+had yet to start. The last activity artifacts preserve the independent original
+states. The point at which the Windows runner or its observation paths stopped
+progressing remains unresolved.
+
+A local AMD64 control used the same detached sender and a synthetic HTTP
+receiver with Node 26.12.1. The first and second pulses arrived 30,007 ms and
+60,013 ms after the launcher exited. The control verifies the detached
+sender's schedule on that host.
+
+[Manual status run](https://github.com/p4kx-org/p4kx/actions/runs/46864133712) ·
+[AMD64 final retained activity](https://github.com/p4kx-org/p4kx/actions/runs/46864133712/artifacts/15597014562) ·
+[ARM64 final retained activity](https://github.com/p4kx-org/p4kx/actions/runs/46864133712/artifacts/15597239248)
