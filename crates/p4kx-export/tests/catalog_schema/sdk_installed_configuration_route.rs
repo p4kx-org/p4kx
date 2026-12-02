@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use std::time::UNIX_EPOCH;
 
 use p4kx_export::catalog_queries::equipment::{
     FlightConfigurationKind, InstalledConfiguration, InstalledConfigurationSnapshot,
 };
-use p4kx_export::{CatalogOptions, CatalogPublicationMode, build_catalog_from};
-use p4kx_extraction::{Archive, DataForgeEntry, SourceInventory, SourceValueState};
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, ParsedCatalogQueries,
+};
+use p4kx_export::{CatalogOptions, CatalogPublicationMode};
+use p4kx_extraction::{Archive, DataForgeEntry, SourceValueState};
 use p4kx_testkit::{
     ArchiveBuilder, DataForgeBuilder, TestEntity, TestEntry, TestInstance, TestLoadout, TestRecord,
     TestValue, test_key,
@@ -17,6 +19,7 @@ use serde_json::Value;
 
 use super::super::{Route, TestResult};
 use super::{DECK_RECORD, DOCKED_RECORD, SEAT_RECORD, SHIP_RECORD, UNSELECTED_RECORD, fixture};
+use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 
 #[path = "sdk_installed_configuration_fleet.rs"]
 mod fleet;
@@ -37,27 +40,53 @@ pub(super) fn read() -> TestResult<Route> {
         publication_mode: CatalogPublicationMode::DiagnosticPartial,
         ..CatalogOptions::new(UNIX_EPOCH)
     };
-    let catalog: Value = serde_json::from_slice(
-        build_catalog_from(&archive, &entry, options.with_full_provenance())?.json(),
+    let catalogs = FixtureCatalogs::build(&archive, &entry, options)?;
+    let catalog = &catalogs.markers;
+    check_competing_alias(catalog)?;
+    let session = CatalogQuerySession::from_entry(
+        &archive,
+        &entry,
+        CatalogLanguageSelection::Selected(&[]),
+        None,
     )?;
-    check_competing_alias(&catalog)?;
-    let snapshot = full_proof::from_entry(&archive, &entry, full_proof::NO_LANGUAGES, None)?
-        .read_installed_configurations(SHIP_RECORD, None)?;
-    compare(&snapshot, &catalog, SHIP_RECORD)?;
+    let parsed = session.parsed(None)?;
+    let snapshot = parsed.read_installed_configurations(SHIP_RECORD, None)?;
+    compare(&snapshot, catalog, SHIP_RECORD)?;
+    check_selected_sources(&catalogs)?;
     check_occurrences(&snapshot)?;
-    let docked = full_proof::from_entry(&archive, &entry, full_proof::NO_LANGUAGES, None)?
-        .read_installed_configurations(DOCKED_RECORD, None)?;
-    compare(&docked, &catalog, DOCKED_RECORD)?;
+    let docked = parsed.read_installed_configurations(DOCKED_RECORD, None)?;
+    compare(&docked, catalog, DOCKED_RECORD)?;
     assert_eq!(
         docked.rows.len(),
         2,
         "the docked vehicle has its own root and seat installation"
     );
-    check_broken_sibling(&archive, &entry, &catalog)?;
-    refuse_non_ship(&archive, &entry)?;
-    let queries = full_proof::from_entry(&archive, &entry, full_proof::NO_LANGUAGES, None)?;
-    fleet::check_fleet(&queries.parsed(None)?, &catalog)?;
+    check_broken_sibling(&parsed, catalog)?;
+    refuse_non_ship(&parsed)?;
+    fleet::check_fleet(&parsed, catalog)?;
+
     Route::queried_rows(DATASET, &snapshot.rows, None)
+}
+
+fn check_selected_sources(catalogs: &FixtureCatalogs) -> TestResult {
+    for (index, row) in catalogs
+        .markers
+        .pointer(DATASET)
+        .and_then(|table| table.get("rows"))
+        .and_then(Value::as_array)
+        .ok_or("canonical installed configurations")?
+        .iter()
+        .enumerate()
+    {
+        if row
+            .pointer("/shipRecordIndex/value")
+            .and_then(Value::as_u64)
+            == Some(u64::from(SHIP_RECORD))
+        {
+            catalogs.assert_row_sources(&format!("{DATASET}/rows/{index}"))?;
+        }
+    }
+    Ok(())
 }
 
 fn flight_database() -> DataForgeBuilder {
@@ -129,9 +158,9 @@ fn broken_ship() -> TestRecord {
     .record()
 }
 
-fn check_broken_sibling(archive: &Archive, entry: &DataForgeEntry, catalog: &Value) -> TestResult {
-    let snapshot = full_proof::from_entry(archive, entry, full_proof::NO_LANGUAGES, None)?
-        .read_installed_configurations(BROKEN_SHIP_RECORD, None)?;
+fn check_broken_sibling(parsed: &ParsedCatalogQueries<'_>, catalog: &Value) -> TestResult {
+    let snapshot = parsed.read_installed_configurations(BROKEN_SHIP_RECORD, None)?;
+
     compare(&snapshot, catalog, BROKEN_SHIP_RECORD)?;
     let [root] = snapshot.rows.as_slice() else {
         return Err("the valid Thruster survives its damaged sibling".into());
@@ -171,6 +200,7 @@ fn check_competing_alias(catalog: &Value) -> TestResult {
 }
 
 fn compare(snapshot: &InstalledConfigurationSnapshot, catalog: &Value, root: u32) -> TestResult {
+    assert_marker_inventory(&snapshot.source_inventory);
     let expected = catalog
         .pointer(DATASET)
         .ok_or("canonical installed configurations table")?;
@@ -211,7 +241,7 @@ fn check_occurrences(snapshot: &InstalledConfigurationSnapshot) -> TestResult {
     );
     let paths: [&[u32]; 3] = [&[0], &[1], &[2, 0]];
     for (row, expected) in snapshot.rows.iter().zip(paths) {
-        check_occurrence(row, expected, &snapshot.source_inventory)?;
+        check_occurrence(row, expected)?;
     }
     assert_eq!(
         snapshot
@@ -232,11 +262,7 @@ fn check_occurrences(snapshot: &InstalledConfigurationSnapshot) -> TestResult {
     Ok(())
 }
 
-fn check_occurrence(
-    row: &InstalledConfiguration,
-    expected: &[u32],
-    inventory: &SourceInventory,
-) -> TestResult {
+fn check_occurrence(row: &InstalledConfiguration, expected: &[u32]) -> TestResult {
     let position = row
         .position()
         .value()
@@ -271,19 +297,16 @@ fn check_occurrence(
     );
     for origin in [owner.origin(), row.position().origin()] {
         assert!(
-            origin
-                .source_uses_refs()
-                .iter()
-                .all(|reference| { inventory.iter_uses().any(|used| used.id() == reference) }),
-            "all original contribution IDs resolve in the query inventory"
+            origin.source_uses_refs().is_empty(),
+            "public placement cells retain only markers"
         );
     }
     Ok(())
 }
 
-fn refuse_non_ship(archive: &Archive, entry: &DataForgeEntry) -> TestResult {
-    let refused = full_proof::from_entry(archive, entry, full_proof::NO_LANGUAGES, None)?
-        .read_installed_configurations(UNSELECTED_RECORD, None)?;
+fn refuse_non_ship(parsed: &ParsedCatalogQueries<'_>) -> TestResult {
+    let refused = parsed.read_installed_configurations(UNSELECTED_RECORD, None)?;
+
     assert_eq!(
         refused.loadout_state,
         SourceValueState::Absent,

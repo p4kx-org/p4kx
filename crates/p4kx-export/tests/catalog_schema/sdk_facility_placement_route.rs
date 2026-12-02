@@ -1,20 +1,21 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use std::time::UNIX_EPOCH;
 
 use p4kx_export::catalog_queries::equipment::{
     AlignmentDependencyState, FacilityConfigurationKind, FacilityInstance,
     LoadoutFacilityPlacementSnapshot,
 };
-use p4kx_export::{CatalogOptions, CatalogPublicationMode, build_catalog_from};
+use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession};
+use p4kx_export::{CatalogOptions, CatalogPublicationMode};
 use p4kx_extraction::{Archive, DataForgeEntry, SourceLocation, SourceUseRole, SourceValueState};
 use p4kx_testkit::{ArchiveBuilder, TestEntry, test_key};
 use serde_json::Value;
 
 use super::super::FACILITY_INSTANCES;
 use super::{Route, TestResult};
+use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 
 #[path = "../it/catalog_facility_instance_fixture.rs"]
 mod fixture;
@@ -43,7 +44,12 @@ fn read_facilities() -> TestResult<Route> {
     let archive = Archive::open_with_key(path, Some(test_key()))?;
     let entry = DataForgeEntry::read(&archive)?;
     let catalog = normal_placements(&archive, &entry)?;
-    let queries = full_proof::from_entry(&archive, &entry, full_proof::NO_LANGUAGES, None)?;
+    let queries = CatalogQuerySession::from_entry(
+        &archive,
+        &entry,
+        CatalogLanguageSelection::Selected(&[]),
+        None,
+    )?;
     let snapshot = queries.read_loadout_facility_placements(SHIP_RECORD, None)?;
     compare(
         &snapshot,
@@ -85,29 +91,31 @@ fn read_facilities() -> TestResult<Route> {
         "an unadmitted root skips configuration reads"
     );
 
-    visit::compare(&archive, &entry, &catalog)?;
+    visit::compare(&archive, &entry, placement_rows(&catalog)?)?;
     check_encrypted_ancestor()?;
     Route::queried_rows(FACILITY_INSTANCES, &snapshot.rows, None)
 }
 
-fn normal_placements(archive: &Archive, entry: &DataForgeEntry) -> TestResult<Vec<Value>> {
+fn normal_placements(archive: &Archive, entry: &DataForgeEntry) -> TestResult<FixtureCatalogs> {
     let options = CatalogOptions {
         publication_mode: CatalogPublicationMode::DiagnosticPartial,
         ..CatalogOptions::new(UNIX_EPOCH)
     };
-    let catalog: Value = serde_json::from_slice(
-        build_catalog_from(archive, entry, options.with_full_provenance())?.json(),
-    )?;
+    FixtureCatalogs::build(archive, entry, options)
+}
+
+fn placement_rows(catalog: &FixtureCatalogs) -> TestResult<&[Value]> {
     catalog
+        .markers
         .pointer("/placements/facilityInstances/rows")
         .and_then(Value::as_array)
-        .cloned()
+        .map(Vec::as_slice)
         .ok_or_else(|| "canonical FacilityInstance rows".into())
 }
 
 fn compare(
     snapshot: &LoadoutFacilityPlacementSnapshot,
-    normal: &[Value],
+    normal: &FixtureCatalogs,
     ship_record: u32,
     ports: &[&[u32]],
 ) -> TestResult {
@@ -116,7 +124,8 @@ fn compare(
         SourceValueState::Present,
         "the physical Loadout root resolved"
     );
-    let selected: Vec<_> = normal
+    assert_marker_inventory(&snapshot.source_inventory);
+    let selected: Vec<_> = placement_rows(normal)?
         .iter()
         .filter(|row| {
             row.pointer("/source/kind").and_then(Value::as_str) == Some("loadout")
@@ -136,7 +145,20 @@ fn compare(
         ports.len(),
         "the same admitted installations are retained"
     );
+    for row in &snapshot.rows {
+        let path = source_path(normal, row)?;
+        normal.assert_row_sources(&path)?;
+    }
     check_positions(snapshot, ship_record, ports)
+}
+
+fn source_path(catalog: &FixtureCatalogs, row: &FacilityInstance) -> TestResult<String> {
+    let actual = serde_json::to_value(row)?;
+    let index = placement_rows(catalog)?
+        .iter()
+        .position(|element| element == &actual)
+        .ok_or("physical facility placement in producer")?;
+    Ok(format!("{FACILITY_INSTANCES}/rows/{index}/source/position"))
 }
 
 fn check_positions(
@@ -165,18 +187,10 @@ fn check_positions(
             "the path retains the original nested array positions"
         );
         assert!(
-            placement
-                .origin()
-                .source_uses_refs()
-                .iter()
-                .all(|required| {
-                    snapshot
-                        .source_inventory
-                        .iter_uses()
-                        .any(|source_use| source_use.id() == required)
-                }),
-            "the SDK source inventory resolves every placement use",
+            placement.origin().source_uses_refs().is_empty(),
+            "placement position carries only its public marker"
         );
+
         if expected.is_empty() {
             assert!(
                 row.attached_item().is_none(),
@@ -191,13 +205,18 @@ fn check_encrypted_ancestor() -> TestResult {
     let (_directory, archive) = fixture::encrypted_xml_archive()?;
     let entry = DataForgeEntry::read(&archive)?;
     let catalog = normal_placements(&archive, &entry)?;
-    let snapshot = full_proof::from_entry(&archive, &entry, full_proof::NO_LANGUAGES, None)?
-        .read_loadout_facility_placements(SHIP_RECORD, None)?;
+    let snapshot = CatalogQuerySession::from_entry(
+        &archive,
+        &entry,
+        CatalogLanguageSelection::Selected(&[]),
+        None,
+    )?
+    .read_loadout_facility_placements(SHIP_RECORD, None)?;
     compare(&snapshot, &catalog, SHIP_RECORD, &[&[0], &[0, 0], &[1, 0]])?;
     let [deck, seat, rack_seat] = snapshot.rows.as_slice() else {
         return Err("the deck, its seat and the seat below the empty rack".into());
     };
-    check_empty_parent_selector(&snapshot, rack_seat)?;
+    check_empty_parent_selector(&catalog, rack_seat)?;
     for (row, kind, record) in [
         (deck, FacilityConfigurationKind::Inventory, DECK_RECORD),
         (seat, FacilityConfigurationKind::Facility, SEAT_RECORD),
@@ -236,10 +255,7 @@ fn check_encrypted_ancestor() -> TestResult {
     Ok(())
 }
 
-fn check_empty_parent_selector(
-    snapshot: &LoadoutFacilityPlacementSnapshot,
-    seat: &FacilityInstance,
-) -> TestResult {
+fn check_empty_parent_selector(catalog: &FixtureCatalogs, seat: &FacilityInstance) -> TestResult {
     let xml = roxmltree::Document::parse(fixture::LOADOUT_XML_SOURCE)?;
     let rack = xml
         .descendants()
@@ -251,11 +267,13 @@ fn check_empty_parent_selector(
         .ok_or("the exact original port name attribute")?;
     let expected = [u64::from(rack.id().get()), u64::try_from(attribute)?];
     let position = seat.loadout_position().ok_or("the seat's resolved path")?;
-    let used = position.origin().source_uses_refs();
+    let used = catalog.observed_uses(
+        &source_path(catalog, seat)?,
+        position.origin().source_set_complete(),
+    )?;
     assert!(
-        snapshot.source_inventory.iter_uses().any(|source| {
-            used.contains(source.id())
-                && source.role() == SourceUseRole::Selector
+        used.iter().any(|source| {
+            source.role() == SourceUseRole::Selector
                 && matches!(
                     source.location(),
                     SourceLocation::Subresource { namespace, indices, field }

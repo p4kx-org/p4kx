@@ -4,19 +4,27 @@
 use p4kx_export::CatalogError;
 use p4kx_export::catalog_queries::DatasetAvailability;
 use p4kx_export::catalog_queries::equipment::visit_loadout_facility_placements_from;
+use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession};
 use p4kx_extraction::{Archive, CancelToken, DataForgeEntry, SourceValueState};
 use p4kx_testkit::{ArchiveBuilder, TestEntity, TestEntry, test_key};
 use serde_json::Value;
 
-use super::{DOCKED_RECORD, SHIP_RECORD, TestResult, fixture, full_proof, normal_placements};
+use super::{DOCKED_RECORD, SHIP_RECORD, TestResult, fixture, normal_placements, placement_rows};
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 const EMPTY_SHIP: u32 = 5;
 
 pub(super) fn compare(archive: &Archive, entry: &DataForgeEntry, normal: &[Value]) -> TestResult {
-    let parsed = full_proof::from_entry(archive, entry, full_proof::NO_LANGUAGES, None)?;
+    let parsed = CatalogQuerySession::from_entry(
+        archive,
+        entry,
+        CatalogLanguageSelection::Selected(&[]),
+        None,
+    )?;
     let mut owners = Vec::new();
     let mut rows = Vec::new();
     let summary = parsed.visit_loadout_facility_placements(None, |snapshot| -> TestResult {
+        assert_marker_inventory(&snapshot.source_inventory);
         owners.push(snapshot.ship_record_index);
         for row in &snapshot.rows {
             assert_eq!(
@@ -58,7 +66,7 @@ pub(super) fn compare(archive: &Archive, entry: &DataForgeEntry, normal: &[Value
     );
     assert!(
         rows.iter().eq(normal),
-        "canonical ordered rows and Full evidence are identical"
+        "the ordered placement rows and all public markers agree"
     );
     Ok(())
 }
@@ -71,10 +79,17 @@ fn is_loadout(row: &Value) -> bool {
 fn the_loadout_facility_visit_keeps_empty_roots_and_marker_values() -> TestResult {
     let (_directory, archive) = archive_with_empty_ship()?;
     let entry = DataForgeEntry::read(&archive)?;
-    let normal = normal_placements(&archive, &entry)?;
-    let parsed = full_proof::from_entry(&archive, &entry, full_proof::NO_LANGUAGES, None)?;
+    let catalogs = normal_placements(&archive, &entry)?;
+    let normal = placement_rows(&catalogs)?;
+    let parsed = CatalogQuerySession::from_entry(
+        &archive,
+        &entry,
+        CatalogLanguageSelection::Selected(&[]),
+        None,
+    )?;
     let mut owners = Vec::new();
     let summary = parsed.visit_loadout_facility_placements(None, |snapshot| -> TestResult {
+        assert_marker_inventory(&snapshot.source_inventory);
         owners.push(snapshot.ship_record_index);
         if snapshot.ship_record_index == EMPTY_SHIP {
             assert_eq!(
@@ -117,7 +132,7 @@ fn the_loadout_facility_visit_keeps_empty_roots_and_marker_values() -> TestResul
         })?;
     assert_eq!(
         marker.placement_count, summary.placement_count,
-        "marker and Full rows cover the same scope"
+        "the free visitor and session visitor cover the same owners"
     );
     Ok(())
 }
