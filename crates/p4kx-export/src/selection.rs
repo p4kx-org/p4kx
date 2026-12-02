@@ -242,6 +242,8 @@ pub enum Kind {
     AutoSpawnSets,
     /// Physical encounter index Records.
     EncounterIndices,
+    /// Physical authored loadout assortment Records.
+    LoadoutAssortments,
     /// All physical inventory storage Records.
     InventoryContainers,
     /// Physical shared medical tier and consumption configuration Records.
@@ -276,7 +278,7 @@ pub enum Kind {
 
 impl Kind {
     /// Every kind, in the order of the catalog.
-    pub const ALL: [Self; 110] = [
+    pub const ALL: [Self; 111] = [
         Self::Manufacturers,
         Self::Items,
         Self::Ships,
@@ -372,6 +374,7 @@ impl Kind {
         Self::AutoSpawns,
         Self::AutoSpawnSets,
         Self::EncounterIndices,
+        Self::LoadoutAssortments,
         Self::InventoryContainers,
         Self::MedicalItemTierConfigs,
         Self::ProceduralPlanetAudio,

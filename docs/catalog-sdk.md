@@ -971,6 +971,15 @@ state to distinguish absent and unreadable input. A retained membership cell pre
 value state, encryption marker, completeness and original source uses, including unavailable
 option evidence. This status describes the declaration and does not infer an alignment transform.
 
+## Original loadout assortments
+
+Use `equipment::with_loadout_assortments` or `with_loadout_assortments_from` to read
+`definitions.loadoutAssortments` by original Record type. Sessions and parsed queries
+provide the same method for all physical Records, a GUID or a Record index. The snapshot
+retains the original groups, every alternative, requirements and their complete source arenas.
+Repeated labels and pointer slots keep their physical positions. Source-family availability
+and read coverage remain explicit. [Original assortment contract](catalog-loadout-assortments.md)
+
 ## Original tag definitions and root declarations
 
 Use `catalog_queries::tags::with_tag_declarations` or a parsed session's

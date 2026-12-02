@@ -135,6 +135,11 @@ fn append_indexed_gameplay_rows(emitted: &mut Vec<CatalogRow>, collected: &Colle
                 ),
             )
             .chain(collected.location_vocabulary.catalog_rows())
+            .chain(
+                crate::catalog_v3::loadout_assortment_definition::catalog_rows(
+                    &collected.loadout_assortments,
+                ),
+            )
             .chain(collected.npc_spawn_definitions.catalog_rows())
             .chain(collected.starmap_definitions.catalog_rows()),
     );

@@ -80,6 +80,8 @@ pub(crate) mod infraction_parameters;
 pub(crate) mod jurisdiction_definition;
 #[path = "law_kinds.rs"]
 pub(crate) mod law_kinds;
+#[path = "loadout_assortment_definition.rs"]
+pub(crate) mod loadout_assortment_definition;
 #[path = "loadout_position.rs"]
 mod loadout_position;
 #[path = "location_classification.rs"]

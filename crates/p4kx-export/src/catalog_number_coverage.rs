@@ -51,6 +51,7 @@ pub(super) const fn uses_owned_number(kind: Kind) -> bool {
                 | Kind::ContractScopes
                 | Kind::NpcArchetypes
                 | Kind::NpcClassPools
+                | Kind::LoadoutAssortments
                 | Kind::AutoSpawns
                 | Kind::AutoSpawnSets
                 | Kind::EncounterIndices
@@ -107,6 +108,7 @@ pub(super) const fn expected_owned_number(
             | Kind::StarmapTypes
             | Kind::StarmapPresets
             | Kind::NpcClassPools
+            | Kind::LoadoutAssortments
             | Kind::AutoSpawns
             | Kind::AutoSpawnSets
             | Kind::FactionIdentities,
@@ -157,6 +159,7 @@ const fn uses_authored_raw_number(kind: Kind) -> bool {
             | Kind::ContractScopes
             | Kind::NpcArchetypes
             | Kind::NpcClassPools
+            | Kind::LoadoutAssortments
             | Kind::AutoSpawns
             | Kind::AutoSpawnSets
             | Kind::EncounterIndices

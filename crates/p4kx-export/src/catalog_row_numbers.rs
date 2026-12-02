@@ -4,6 +4,7 @@
 use crate::catalog_number_capture::CapturedNumber;
 use crate::catalog_number_health::EmittedNumber;
 use crate::catalog_v3::catalog_resource_network_read::resource_network_global;
+use crate::catalog_v3::loadout_assortment_definition;
 use crate::catalog_v3::medical::medical_tier_config;
 use crate::catalog_v3::procedural_planet_audio;
 use crate::collected::Collected;
@@ -108,6 +109,10 @@ fn definition_number_groups<'rows>(
         .chain(collected.mission_kinds.reputation_number_groups())
         .chain(collected.law.number_groups())
         .chain(collected.location_vocabulary.number_groups())
+        .chain(
+            loadout_assortment_definition::sources(&collected.loadout_assortments)
+                .map(|(kind, _, _, numbers)| (kind, numbers)),
+        )
         .chain(collected.npc_spawn_definitions.number_groups())
         .chain(
             crate::catalog_v3::faction_identity_definition::sources(&collected.faction_identities)

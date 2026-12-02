@@ -269,6 +269,10 @@ pub(super) fn assemble<R>(
             reputation_reward_amounts: reputation_tables.reward_amounts,
             law: law_tables,
             location_vocabulary: collected.location_vocabulary.into_tables(&forge),
+            loadout_assortments: crate::catalog_v3::loadout_assortment_definition::table(
+                &forge,
+                collected.loadout_assortments,
+            ),
             npc_spawn_definitions: collected.npc_spawn_definitions.into_tables(&forge),
             starmap: collected.starmap_definitions.into_tables(&forge),
         },

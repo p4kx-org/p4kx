@@ -83,7 +83,7 @@ fn check_record(forge: &DataForge<'_>, ordinal: usize, label: &str) -> TestResul
         return Err("original group instance".into());
     };
     assert!(
-        matches!(group.field("Group"), Some(Value::String(actual)) if *actual == label),
+        matches!(group.field("Group"), Some(Value::Enum(actual)) if *actual == label),
         "the exact original group name exists before MCP"
     );
     Ok(record.guid())

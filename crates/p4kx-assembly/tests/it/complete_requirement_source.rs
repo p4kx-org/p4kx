@@ -17,7 +17,7 @@ pub(crate) fn requirement<'tree, 'source>(
         .iter()
         .map(|value| {
             let group = structure(value)?;
-            let Some(Value::String(name)) = group.field("Group") else {
+            let Some(Value::Enum(name)) = group.field("Group") else {
                 return Err("original group name".into());
             };
             Ok(*name)

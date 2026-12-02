@@ -104,6 +104,10 @@ impl Kind {
                 prefixes: &[""],
                 type_name: crate::catalog_v3::npc_spawn_definitions::SET_TYPE,
             },
+            Self::LoadoutAssortments => KindRule {
+                prefixes: &[""],
+                type_name: crate::catalog_v3::loadout_assortment_definition::SOURCE_TYPE,
+            },
             Self::EncounterIndices => KindRule {
                 prefixes: &[""],
                 type_name: crate::catalog_v3::npc_spawn_definitions::ENCOUNTER_TYPE,

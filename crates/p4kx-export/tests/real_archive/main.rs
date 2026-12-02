@@ -204,3 +204,6 @@ mod commodity_v3_fixture_records;
 mod commodity_v3_fixture_schema;
 
 mod real_archive_resource_topology;
+
+mod real_archive_loadout_assortment_sdk_parity;
+mod real_archive_loadout_assortments;

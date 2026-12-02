@@ -60,6 +60,8 @@ pub(crate) struct Completeness<'a> {
     pub(crate) dismantle_processes: KindCompleteness<'a>,
     /// The completeness of `paints`.
     pub(crate) paints: KindCompleteness<'a>,
+    /// The selection scope of original loadout assortments.
+    pub(crate) loadout_assortments: KindCompleteness<'a>,
     /// The completeness of `loadouts`.
     pub(crate) loadouts: KindCompleteness<'a>,
     /// The completeness of `starmapObjects`.
@@ -239,6 +241,7 @@ impl<'a> Completeness<'a> {
             blueprint_pools: completeness,
             dismantle_processes: completeness,
             paints: completeness,
+            loadout_assortments: completeness,
             loadouts: completeness,
             starmap_objects: completeness,
             contracts: completeness,
@@ -348,5 +351,36 @@ impl<'a> KindCompleteness<'a> {
         filter.map_or(Self::Complete, |filter| Self::Partial {
             filter: filter.as_str(),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Completeness, KindCompleteness};
+    use crate::Kind;
+
+    #[test]
+    fn every_kind_publishes_its_filter_scope() -> Result<(), serde_json::Error> {
+        let complete = serde_json::to_value(KindCompleteness::Complete)?;
+        for selection in [
+            KindCompleteness::Complete,
+            KindCompleteness::Partial { filter: "ships/*" },
+        ] {
+            let scopes = serde_json::to_value(Completeness::of_every_kind(selection))?;
+            let filtered = serde_json::to_value(selection)?;
+            for kind in Kind::ALL {
+                let expected = match kind {
+                    Kind::Tags | Kind::ShopInventories => &complete,
+                    _ => &filtered,
+                };
+                assert_eq!(
+                    scopes.get(kind.name()),
+                    Some(expected),
+                    "selection scope for {}",
+                    kind.name()
+                );
+            }
+        }
+        Ok(())
     }
 }

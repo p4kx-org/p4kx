@@ -29,6 +29,7 @@ impl Collected<'_> {
             Kind::Tags => self.tags.count(),
             Kind::Manufacturers => self.manufacturers.len(),
             Kind::Factions => self.factions.len(),
+            Kind::LoadoutAssortments => self.loadout_assortments.len(),
             Kind::FactionIdentities => self.faction_identities.len(),
             Kind::Infractions
             | Kind::InfractionSets

@@ -30,6 +30,7 @@ use crate::catalog_v3::industry_modules::crafter_definition::PreparedCrafter;
 use crate::catalog_v3::industry_modules::dismantle_process_definition::PreparedDismantleProcess;
 use crate::catalog_v3::inventory_container_definition::PreparedInventoryContainer;
 use crate::catalog_v3::law_kinds::LawKinds;
+use crate::catalog_v3::loadout_assortment_definition::PreparedLoadoutAssortment;
 use crate::catalog_v3::location_vocabulary::LocationVocabulary;
 use crate::catalog_v3::loot_definition_catalog::LootDefinitionKind;
 use crate::catalog_v3::medical::medical_tier_config::PreparedMedicalTier;
@@ -82,6 +83,7 @@ pub(crate) struct Collected<'f> {
     pub(crate) factions: Vec<PreparedFaction<'f>>,
     pub(crate) law: LawKinds<'f>,
     pub(crate) location_vocabulary: LocationVocabulary<'f>,
+    pub(crate) loadout_assortments: Vec<PreparedLoadoutAssortment<'f>>,
     pub(crate) npc_spawn_definitions: NpcSpawnDefinitions<'f>,
     pub(crate) items: Vec<Item<'f>>,
     pub(crate) item_definitions: StagedItemDefinitions<'f>,
@@ -250,6 +252,7 @@ impl<'f> Collected<'f> {
             mission_kinds: MissionKinds::default(),
             law: LawKinds::default(),
             location_vocabulary: LocationVocabulary::default(),
+            loadout_assortments: Vec::new(),
             npc_spawn_definitions: NpcSpawnDefinitions::default(),
             loot_kinds: LootKinds::default(),
             vehicles: Vec::new(),
@@ -336,6 +339,7 @@ impl<'f> Collected<'f> {
             Picked::Mission(entity) => self.mission_kinds.push(entity),
             Picked::Law(entity) => self.law.push(entity),
             Picked::LocationVocabulary(entity) => self.location_vocabulary.push(entity),
+            Picked::LoadoutAssortment(entity) => self.loadout_assortments.push(*entity),
             Picked::NpcSpawnDefinitions(entity) => self.npc_spawn_definitions.push(entity),
             Picked::Loot(entity) => self.loot_kinds.push(entity),
             Picked::Crafter(entity) => self.crafters.push(*entity),

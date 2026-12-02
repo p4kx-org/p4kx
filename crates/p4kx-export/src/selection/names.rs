@@ -113,6 +113,7 @@ impl Kind {
             Self::AutoSpawns => "autoSpawns",
             Self::AutoSpawnSets => "autoSpawnSets",
             Self::EncounterIndices => "encounterIndices",
+            Self::LoadoutAssortments => "loadoutAssortments",
             Self::InventoryContainers => "inventoryContainers",
             Self::MedicalItemTierConfigs => "medicalItemTierConfigs",
             Self::ProceduralPlanetAudio => "proceduralPlanetAudio",

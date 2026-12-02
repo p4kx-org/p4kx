@@ -69,6 +69,7 @@ pub fn is_kind_leftover(kind: Kind, record_path: &str, name: &str) -> bool {
         | Kind::AutoSpawns
         | Kind::AutoSpawnSets
         | Kind::EncounterIndices
+        | Kind::LoadoutAssortments
         | Kind::MissionScenarios
         | Kind::MissionModuleDeclarations
         | Kind::MissionItems

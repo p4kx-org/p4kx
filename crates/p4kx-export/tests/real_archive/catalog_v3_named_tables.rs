@@ -21,6 +21,7 @@ pub(super) const fn uses_named_definition_table(kind: Kind) -> bool {
             | Kind::Soils
             | Kind::SoilTextureSets
             | Kind::ShadingClasses
+            | Kind::LoadoutAssortments
             | Kind::InventoryContainers
             | Kind::CargoManifests
             | Kind::MedicalItemTierConfigs

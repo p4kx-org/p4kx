@@ -91,6 +91,7 @@ fn record_types_disambiguate_kinds_that_share_a_path() {
                 | Kind::AutoSpawns
                 | Kind::AutoSpawnSets
                 | Kind::EncounterIndices
+                | Kind::LoadoutAssortments
                 | Kind::InventoryContainers
                 | Kind::MedicalItemTierConfigs
                 | Kind::ProceduralPlanetAudio

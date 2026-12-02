@@ -44,6 +44,7 @@ impl<'f> SelectedProjection<'_, '_, '_, 'f> {
                 self.scan.options.cancel,
             )?,
             Kind::Factions => self.faction_definition(admission, tree)?,
+            Kind::LoadoutAssortments => self.loadout_assortment(admission, tree)?,
             Kind::StarmapTypes | Kind::StarmapPresets | Kind::StarmapAmenities => {
                 self.starmap_definition(kind, admission, tree)?
             }
@@ -139,6 +140,20 @@ impl<'f> SelectedProjection<'_, '_, '_, 'f> {
         )?;
         Ok((Picked::FactionIdentity(Box::new(value)), notes))
     }
+    fn loadout_assortment(
+        &self,
+        admission: &RecordObservation<'_, 'f>,
+        tree: &RecordTree<'f>,
+    ) -> Result<(Picked<'f>, Vec<FieldError>), ScanError> {
+        let read = crate::catalog_v3::loadout_assortment_definition::read(
+            tree,
+            self.projection.original(),
+            admission,
+            self.scan.options.cancel,
+        )?;
+        Ok((Picked::LoadoutAssortment(Box::new(read.value)), read.notes))
+    }
+
     fn npc_spawn_definition(
         &self,
         kind: Kind,

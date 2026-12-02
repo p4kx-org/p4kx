@@ -10,6 +10,9 @@ use crate::catalog_v3_consumer::source_values::marker_source_value;
 use crate::original_item_scalar as scalar;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
+#[path = "../original_item_arena_context.rs"]
+mod context;
 use crate::real_archive_item_components::{cell, require_state};
 use crate::real_archive_item_durability::{self as proof, Trace};
 
@@ -126,7 +129,11 @@ fn compare_with<'read, 'source: 'read>(
             "a local authored occurrence has one parent"
         );
         let node = nodes.get(index).ok_or("local authored value")?;
-        compare_node(trace, raw, node, &mut pending)?;
+        compare_node(trace, raw, node, &mut pending).map_err(|error| {
+            let location = context::location(arena, index)
+                .unwrap_or_else(|| format!("unresolved original valueIndex={index}"));
+            format!("{location}: {error}")
+        })?;
     }
     assert!(
         visited.len() == nodes.len(),

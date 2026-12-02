@@ -13,6 +13,7 @@ use crate::{DataForgeBuilder, TestInstance, TestRecord, TestStruct, TestType, Te
 /// `SItemPortContainerComponentParams` with `SItemPortDef` ports.
 #[must_use]
 pub fn entity_schema(builder: DataForgeBuilder) -> DataForgeBuilder {
+    let builder = builder.enumeration("ELoadoutGroup", ["FixtureDeclaredGroup"]);
     loadout_structs()
         .into_iter()
         .chain(port_structs())
@@ -233,7 +234,7 @@ fn loadout_structs() -> Vec<TestStruct> {
             .field("Requirement", pointer("SLoadoutRequirementBase"))
             .array("GroupedLoadouts", class("SGroupedLoadouts")),
         TestStruct::new("SGroupedLoadouts")
-            .field("Group", TestType::String)
+            .field("Group", TestType::Enum("ELoadoutGroup".to_owned()))
             .field("Requirement", pointer("SLoadoutRequirementBase"))
             .array("Loadouts", pointer("SItemPortLoadoutBaseParams")),
         TestStruct::new("SLoadoutRequirementBase"),

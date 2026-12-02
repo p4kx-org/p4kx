@@ -29,6 +29,7 @@ fn add_empty_definitions(catalog: &mut Value) {
         "shadingClasses",
         "proceduralPlanetAudio",
         "resourceNetworkGlobals",
+        "loadoutAssortments",
         "lootTables",
         "lootArchetypes",
     ] {

@@ -7,6 +7,8 @@ use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_read_failure::CatalogReadFailure;
 use crate::catalog_v3::catalog_entity_configurations::EntityConfigurationRows;
 use crate::catalog_v3::catalog_resource_network_read::resource_network_global;
+use crate::catalog_v3::faction_identity_definition;
+use crate::catalog_v3::loadout_assortment_definition;
 use crate::catalog_v3::loot_definition_catalog::LootDefinitionKind;
 use crate::catalog_v3::tag_catalog::EntityTags;
 use crate::export_diagnostic::ExportSourceRole;
@@ -100,9 +102,8 @@ impl SourceTrace {
                         Some(Kind::MissionItems)
                     }
                     crate::catalog_v3::faction_definition::SOURCE_TYPE => Some(Kind::Factions),
-                    crate::catalog_v3::faction_identity_definition::SOURCE_TYPE => {
-                        Some(Kind::FactionIdentities)
-                    }
+                    loadout_assortment_definition::SOURCE_TYPE => Some(Kind::LoadoutAssortments),
+                    faction_identity_definition::SOURCE_TYPE => Some(Kind::FactionIdentities),
                     crate::catalog_v3::inventory_container_definition::SOURCE_TYPE => {
                         Some(Kind::InventoryContainers)
                     }

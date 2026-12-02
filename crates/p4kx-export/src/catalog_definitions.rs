@@ -26,6 +26,7 @@ use crate::catalog_v3::gameplay_property_catalog::GameplayPropertyDefinition;
 use crate::catalog_v3::industry_modules::dismantle_process_definition::DismantleProcessDefinition;
 use crate::catalog_v3::inventory_container_definition::InventoryContainerDefinition;
 use crate::catalog_v3::law_kinds::LawTables;
+use crate::catalog_v3::loadout_assortment_definition::LoadoutAssortmentDefinition;
 use crate::catalog_v3::location_vocabulary::LocationVocabularyTables;
 use crate::catalog_v3::loot_definition_catalog::LootDefinitionTables;
 use crate::catalog_v3::medical::medical_tier_config::MedicalItemTierConfig;
@@ -190,6 +191,7 @@ pub(crate) struct CatalogDefinitions<'source> {
     pub(crate) manufacturers: CatalogTable<ManufacturerDefinition<'source>>,
     pub(crate) faction_identities: CatalogTable<FactionIdentityDefinition<'source>>,
     pub(crate) factions: CatalogTable<FactionDefinition<'source>>,
+    pub(crate) loadout_assortments: CatalogTable<LoadoutAssortmentDefinition<'source>>,
     pub(crate) faction_reputations: CatalogTable<FactionReputationDefinition<'source>>,
     pub(crate) reputation_perks: CatalogTable<ReputationPerkList<'source>>,
     pub(crate) reputation_trigger_records: CatalogTable<SandboxTriggerRecordDefinition<'source>>,

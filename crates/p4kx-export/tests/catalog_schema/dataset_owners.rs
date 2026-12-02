@@ -93,6 +93,7 @@ const GROUPS: &[Group] = &[
             "locationRegistries/sizes",
             "locationResourceSlots",
             "locationSizes",
+            "loadoutAssortments",
             "lootGenerationGlobalParams",
             "lootArchetypes",
             "lootPoolFilters",

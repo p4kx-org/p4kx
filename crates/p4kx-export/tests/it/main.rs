@@ -54,6 +54,7 @@ mod catalog_infractions;
 mod catalog_insurance;
 mod catalog_item_stats;
 mod catalog_items;
+mod catalog_loadout_assortments;
 mod catalog_loadouts;
 mod catalog_loadouts_edges;
 mod catalog_loadouts_references;

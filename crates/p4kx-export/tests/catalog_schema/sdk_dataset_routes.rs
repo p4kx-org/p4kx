@@ -92,6 +92,8 @@ mod jump_inventory;
 mod law;
 #[path = "sdk_loadout_route.rs"]
 mod loadout;
+#[path = "sdk_loadout_assortment_route.rs"]
+mod loadout_assortments;
 #[path = "sdk_location_vocabulary_route.rs"]
 mod location_vocabulary;
 #[path = "sdk_loot_routes.rs"]
@@ -218,6 +220,7 @@ pub(super) fn read() -> TestResult<Vec<Route>> {
         archive_entries::read_subsumption_event(&archive)?,
         archive_entries::read_radar_configuration(&archive)?,
         read_weather(&archive)?,
+        loadout_assortments::read()?,
     ];
     routes.extend(container_placements::read(&archive, fixtures::ROOT)?);
     routes.push(starmap_object_placement::read()?);

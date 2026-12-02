@@ -41,16 +41,16 @@ pub(super) fn marked(carrier: &Value, encrypted: Option<bool>) -> TestResult<Opt
     Ok(value)
 }
 
-pub(super) fn present(carrier: &Value, encrypted: Option<bool>) -> TestResult<&Value> {
+pub(crate) fn present(carrier: &Value, encrypted: Option<bool>) -> TestResult<&Value> {
     marked(carrier, encrypted)?.ok_or_else(|| "required original source value".into())
 }
 
-pub(super) fn state(carrier: &Value, expected: &str) -> TestResult {
+pub(crate) fn state(carrier: &Value, expected: &str) -> TestResult {
     marker_source_value(carrier)?;
     require_state(carrier, expected)
 }
 
-pub(super) fn equivalent(
+pub(crate) fn equivalent(
     carrier: &Value,
     expected: impl Into<Value>,
     encrypted: Option<bool>,

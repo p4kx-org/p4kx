@@ -31,6 +31,13 @@ pub mod contract_scopes;
 #[path = "equipment_entity_animation_query.rs"]
 pub mod entity_animation;
 
+#[path = "equipment_loadout_assortment_query.rs"]
+mod loadout_assortment;
+pub use loadout_assortment::{
+    LoadoutAssortmentDefinition, LoadoutAssortmentGroup, LoadoutAssortmentSnapshot,
+    with_loadout_assortments, with_loadout_assortments_from,
+};
+
 #[path = "equipment_loadout_query.rs"]
 mod loadout_query;
 

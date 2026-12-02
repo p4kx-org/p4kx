@@ -70,6 +70,7 @@ impl Collected<'_> {
         self.mission_kinds.order();
         self.law.order();
         self.location_vocabulary.order();
+        crate::catalog_v3::loadout_assortment_definition::order(&mut self.loadout_assortments);
         self.npc_spawn_definitions.order();
         crate::catalog_v3::faction_identity_definition::order(&mut self.faction_identities);
         self.loot_kinds.order();

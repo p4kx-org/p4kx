@@ -18,6 +18,7 @@ use crate::catalog_v3::faction_definition::PreparedFaction;
 use crate::catalog_v3::industry_modules::crafter_definition::PreparedCrafter;
 use crate::catalog_v3::inventory_container_definition::PreparedInventoryContainer;
 use crate::catalog_v3::law_kinds::LawPick;
+use crate::catalog_v3::loadout_assortment_definition::PreparedLoadoutAssortment;
 use crate::catalog_v3::location_vocabulary::LocationVocabularyPick;
 use crate::catalog_v3::loot_definition_catalog::LootDefinition;
 use crate::catalog_v3::medical::medical_tier_config::PreparedMedicalTier;
@@ -83,6 +84,7 @@ pub(crate) enum Picked<'f> {
     Faction(Box<PreparedFaction<'f>>),
     Law(LawPick<'f>),
     LocationVocabulary(LocationVocabularyPick<'f>),
+    LoadoutAssortment(Box<PreparedLoadoutAssortment<'f>>),
     NpcSpawnDefinitions(NpcSpawnDefinitionsPick<'f>),
     /// A starmap object.
     Starmap(Box<StarmapObjectRead<'f>>),

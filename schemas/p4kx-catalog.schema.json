@@ -5871,6 +5871,9 @@
         "jurisdictions": {
           "$ref": "#/$defs/CatalogTableOfJurisdictionDefinition"
         },
+        "loadoutAssortments": {
+          "$ref": "#/$defs/CatalogTableOfLoadoutAssortmentDefinition"
+        },
         "locationClasses": {
           "$ref": "#/$defs/CatalogTableOfLocationClassDefinition"
         },
@@ -6087,6 +6090,7 @@
         "inventoryContainers",
         "items",
         "jurisdictions",
+        "loadoutAssortments",
         "locationClasses",
         "locationEntityDeclarations",
         "locationFunctions",
@@ -8031,6 +8035,25 @@
         "rows": {
           "items": {
             "$ref": "#/$defs/JurisdictionDefinition"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "availability",
+        "rows"
+      ],
+      "type": "object"
+    },
+    "CatalogTableOfLoadoutAssortmentDefinition": {
+      "description": "One named typed dataset with its measured source-family availability.",
+      "properties": {
+        "availability": {
+          "$ref": "#/$defs/DatasetAvailability"
+        },
+        "rows": {
+          "items": {
+            "$ref": "#/$defs/LoadoutAssortmentDefinition"
           },
           "type": "array"
         }
@@ -11476,6 +11499,10 @@
           "$ref": "#/$defs/KindCompleteness",
           "description": "The completeness of `legacyLootTables`."
         },
+        "loadoutAssortments": {
+          "$ref": "#/$defs/KindCompleteness",
+          "description": "The selection scope of original loadout assortments."
+        },
         "loadouts": {
           "$ref": "#/$defs/KindCompleteness",
           "description": "The completeness of `loadouts`."
@@ -11774,6 +11801,7 @@
         "jurisdictions",
         "legacyLootArchetypes",
         "legacyLootTables",
+        "loadoutAssortments",
         "loadouts",
         "locationClassRegistries",
         "locationClasses",
@@ -28128,6 +28156,10 @@
           "value": "encounterIndices"
         },
         {
+          "description": "Physical authored loadout assortment Records.",
+          "value": "loadoutAssortments"
+        },
+        {
           "description": "All physical inventory storage Records.",
           "value": "inventoryContainers"
         },
@@ -29003,6 +29035,89 @@
       "required": [
         "attachedItem",
         "portDefinition"
+      ],
+      "type": "object"
+    },
+    "LoadoutAssortmentDefinition": {
+      "description": "One physical assortment and all of its authored loadout alternatives.",
+      "properties": {
+        "authoredFields": {
+          "$ref": "#/$defs/SourceArenaOutput",
+          "description": "Original fields outside the typed assortment fields."
+        },
+        "className": {
+          "$ref": "#/$defs/SourcedValueOfstring"
+        },
+        "fileName": {
+          "$ref": "#/$defs/SourcedValueOfstring"
+        },
+        "groupedLoadouts": {
+          "$ref": "#/$defs/SourcedValueOfArray_of_SourcedValueOfLoadoutAssortmentGroup",
+          "description": "The original groups in physical array order."
+        },
+        "guid": {
+          "$ref": "#/$defs/SourcedValueOfGuid"
+        },
+        "metadataTag": {
+          "$ref": "#/$defs/SourcedValueOfstring"
+        },
+        "recordIndex": {
+          "$ref": "#/$defs/SourcedValueOfuint32"
+        },
+        "recordName": {
+          "$ref": "#/$defs/SourcedValueOfstring"
+        },
+        "recordPath": {
+          "$ref": "#/$defs/SourcedValueOfstring"
+        },
+        "requirement": {
+          "$ref": "#/$defs/SourcedValueOfUnitSource",
+          "description": "The original assortment-level requirement pointer."
+        },
+        "sourceType": {
+          "$ref": "#/$defs/SourcedValueOfstring"
+        }
+      },
+      "required": [
+        "authoredFields",
+        "className",
+        "fileName",
+        "groupedLoadouts",
+        "guid",
+        "metadataTag",
+        "recordIndex",
+        "recordName",
+        "recordPath",
+        "requirement",
+        "sourceType"
+      ],
+      "type": "object"
+    },
+    "LoadoutAssortmentGroup": {
+      "description": "One authored assortment group and its ordered alternative slots.",
+      "properties": {
+        "authoredFields": {
+          "$ref": "#/$defs/SourceArenaOutput",
+          "description": "Original fields outside the typed group fields."
+        },
+        "group": {
+          "$ref": "#/$defs/SourcedValueOfstring",
+          "description": "The original technical group label."
+        },
+        "loadouts": {
+          "$ref": "#/$defs/SourcedValueOfArray_of_SourcedValueOfUnitSource",
+          "description": "Every original alternative, including unavailable slots."
+        },
+        "requirement": {
+          "$ref": "#/$defs/SourcedValueOfUnitSource",
+          "description": "The original group-level requirement pointer."
+        }
+      },
+      "required": [
+        "authoredFields",
+        "group",
+        "loadouts",
+        "requirement"
       ],
       "type": "object"
     },
@@ -64658,6 +64773,139 @@
               "value": {
                 "items": {
                   "$ref": "#/$defs/SourcedValueOfLinkedInteraction"
+                },
+                "type": "array"
+              }
+            }
+          }
+        }
+      ],
+      "description": "A typed data value with its immediate, materialized source origin.",
+      "properties": {
+        "containsEncryptedSource": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "sourceSetComplete": {
+          "type": "boolean"
+        },
+        "sourceUsesRefs": {
+          "items": {
+            "$ref": "#/$defs/SourceUseRef"
+          },
+          "type": "array"
+        },
+        "state": {
+          "$ref": "#/$defs/SourceValueState"
+        },
+        "value": true
+      },
+      "required": [
+        "containsEncryptedSource",
+        "sourceSetComplete",
+        "sourceUsesRefs",
+        "state",
+        "value"
+      ],
+      "type": "object"
+    },
+    "SourcedValueOfArray_of_SourcedValueOfLoadoutAssortmentGroup": {
+      "allOf": [
+        {
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "containsEncryptedSource": {
+                    "const": false
+                  }
+                },
+                "required": [
+                  "containsEncryptedSource"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "sourceSetComplete": {
+                    "const": true
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "sourceUsesRefs": {
+                    "maxItems": 0
+                  }
+                },
+                "required": [
+                  "sourceUsesRefs"
+                ]
+              },
+              "then": {
+                "else": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "type": "null"
+                    }
+                  }
+                },
+                "if": {
+                  "properties": {
+                    "sourceSetComplete": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "sourceSetComplete"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "const": false
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "properties": {
+            "sourceUsesRefs": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "uniqueItems": true
+            }
+          }
+        },
+        {
+          "else": {
+            "properties": {
+              "value": {
+                "type": "null"
+              }
+            }
+          },
+          "if": {
+            "properties": {
+              "state": {
+                "const": "present"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "items": {
+                  "$ref": "#/$defs/SourcedValueOfLoadoutAssortmentGroup"
                 },
                 "type": "array"
               }
@@ -106141,6 +106389,136 @@
             "properties": {
               "value": {
                 "$ref": "#/$defs/LinkedInteraction"
+              }
+            }
+          }
+        }
+      ],
+      "description": "A typed data value with its immediate, materialized source origin.",
+      "properties": {
+        "containsEncryptedSource": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "sourceSetComplete": {
+          "type": "boolean"
+        },
+        "sourceUsesRefs": {
+          "items": {
+            "$ref": "#/$defs/SourceUseRef"
+          },
+          "type": "array"
+        },
+        "state": {
+          "$ref": "#/$defs/SourceValueState"
+        },
+        "value": true
+      },
+      "required": [
+        "containsEncryptedSource",
+        "sourceSetComplete",
+        "sourceUsesRefs",
+        "state",
+        "value"
+      ],
+      "type": "object"
+    },
+    "SourcedValueOfLoadoutAssortmentGroup": {
+      "allOf": [
+        {
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "containsEncryptedSource": {
+                    "const": false
+                  }
+                },
+                "required": [
+                  "containsEncryptedSource"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "sourceSetComplete": {
+                    "const": true
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "sourceUsesRefs": {
+                    "maxItems": 0
+                  }
+                },
+                "required": [
+                  "sourceUsesRefs"
+                ]
+              },
+              "then": {
+                "else": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "type": "null"
+                    }
+                  }
+                },
+                "if": {
+                  "properties": {
+                    "sourceSetComplete": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "sourceSetComplete"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "const": false
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "properties": {
+            "sourceUsesRefs": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "uniqueItems": true
+            }
+          }
+        },
+        {
+          "else": {
+            "properties": {
+              "value": {
+                "type": "null"
+              }
+            }
+          },
+          "if": {
+            "properties": {
+              "state": {
+                "const": "present"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/LoadoutAssortmentGroup"
               }
             }
           }

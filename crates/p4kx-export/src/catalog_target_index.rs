@@ -231,6 +231,7 @@ const fn uses_physical_row_identity(kind: Kind) -> bool {
                 | Kind::AutoSpawns
                 | Kind::AutoSpawnSets
                 | Kind::EncounterIndices
+                | Kind::LoadoutAssortments
                 | Kind::ContractTemplates
                 | Kind::MissionBrokerEntries
                 | Kind::GameplayProperties
