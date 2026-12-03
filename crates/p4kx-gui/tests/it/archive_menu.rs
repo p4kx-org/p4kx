@@ -22,7 +22,8 @@ fn opened() -> Result<(TempDir, Harness<'static, Model>), Box<dyn Error>> {
 }
 
 fn opened_on(os: OperatingSystem) -> Result<(TempDir, Harness<'static, Model>), Box<dyn Error>> {
-    let dir = tempfile::tempdir()?;
+    // The status path deliberately contains the complete menu label.
+    let dir = tempfile::Builder::new().prefix("Reload F5-").tempdir()?;
     let path: PathBuf = dir.path().join("Data.p4k");
     ArchiveBuilder::new()
         .entry(TestEntry::stored("Data\\config.xml", "config"))
@@ -97,7 +98,7 @@ fn the_menu_entry_extracts_with_the_platform_shortcut_label() -> TestResult {
         check_first(&mut harness)?;
         harness.get_by_label("Archive").click_accesskit();
         harness.run_quiet();
-        click_shown_once(&mut harness, hint)?;
+        click_shown_once(&mut harness, &format!("Extract selected… {hint}"))?;
         harness.run_quiet();
         assert!(
             harness.state().extraction_setup().is_some(),
@@ -144,7 +145,7 @@ fn the_menu_entry_opens_the_archive_again() -> TestResult {
 
     harness.get_by_label("Archive").click_accesskit();
     harness.run_quiet();
-    click_shown_once(&mut harness, "F5")?;
+    click_shown_once(&mut harness, "Reload F5")?;
     wait_until(&mut harness, reopened)?;
 
     assert_eq!(checked(&harness), 0, "a fresh index");
