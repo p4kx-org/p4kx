@@ -24,6 +24,7 @@ const AMMO: &str = "AmmoParams";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Case {
     Unique,
+    NoActions,
     NoContainer,
     MultipleContainers,
     TrailingUnreadable,
@@ -130,7 +131,11 @@ fn weapon(case: Case) -> TestRecord {
     let weapon = TestInstance::new(WEAPON_COMPONENT)
         .value(
             "fireActions",
-            TestValue::Array(vec![fire("Primary"), fire("Secondary")]),
+            TestValue::Array(if case == Case::NoActions {
+                Vec::new()
+            } else {
+                vec![fire("Primary"), fire("Secondary")]
+            }),
         )
         .value("ammoContainerRecord", TestValue::Reference(linked))
         .value("secondaryAmmoContainers", TestValue::Array(secondary))

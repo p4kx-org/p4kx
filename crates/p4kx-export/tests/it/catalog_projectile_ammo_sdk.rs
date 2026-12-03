@@ -6,7 +6,9 @@ use p4kx_export::catalog_queries::equipment::{
     AmmoSelection, ProjectileAmmoChoice, ProjectileAmmoOwner, ProjectileAmmoRole,
     ProjectileAmmoSnapshot, with_projectile_ammo, with_projectile_ammo_from,
 };
-use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession};
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
+};
 use p4kx_extraction::{DataForge, DataForgeEntry};
 use p4kx_testkit::TestRecord;
 
@@ -216,6 +218,99 @@ fn a_proved_route_retains_an_unreadable_ammo_dependency() -> TestResult {
                     if ammo_record_index.value() == Some(&secondary)
             )),
             "the unreadable Ammo body has a proved route and physical target header"
+        );
+        Ok(())
+    })?
+}
+
+#[test]
+fn primary_dependency_without_actions_is_reachable() -> TestResult {
+    let database =
+        fixture::with_ammo_names(fixture::Case::NoActions, "debug_primary", "debug_secondary");
+    let (_folder, archive) = common::open(&database, DcbOrigin::Encrypted)?;
+    let entry = DataForgeEntry::read(&archive)?;
+    let forge = entry.open()?;
+    let weapon = physical(&forge, fixture::WEAPON)?;
+    let primary = physical(&forge, fixture::PRIMARY)?;
+    let mut options = common::options();
+    options.publication_mode = CatalogPublicationMode::DiagnosticPartial;
+    let catalog = FixtureCatalogs::build(&archive, &entry, options)?;
+    let session = CatalogQuerySession::from_entry(
+        &archive,
+        &entry,
+        CatalogLanguageSelection::Selected(&[]),
+        None,
+    )?;
+    let parsed = session.parsed(None)?;
+    for selection in [
+        CatalogRecordSelection::All,
+        CatalogRecordSelection::RecordIndex(primary),
+    ] {
+        parsed.with_ammo_definitions(selection, None, |snapshot| {
+            assert!(
+                snapshot.rows().is_empty(),
+                "independent admission excludes both debug records"
+            );
+        })?;
+    }
+    parsed.with_projectile_ammo(weapon, None, |snapshot| {
+        assert!(snapshot.rows().is_empty(), "there are no action rows");
+    })?;
+    parsed.with_weapon_magazine_dependencies(weapon, None, None, |snapshot| -> TestResult {
+        let [owner] = snapshot.rows() else {
+            return Err("one primary route".into());
+        };
+        assert_marker_inventory(snapshot.source_inventory());
+        assert_eq!(
+            owner.dependencies.len(),
+            1,
+            "the linked container and binding remain available"
+        );
+        let row = owner
+            .primary_ammo_definition
+            .as_ref()
+            .ok_or("the primary definition")?;
+        assert_eq!(
+            row.selection(),
+            AmmoSelection::Dependency,
+            "the owner admits the excluded target"
+        );
+        assert_eq!(
+            row.source().record_index().value(),
+            Some(&primary),
+            "the exact reached physical target"
+        );
+        marker::rows(&catalog, AMMO, std::slice::from_ref(row))
+    })?
+}
+
+#[test]
+fn unreadable_primary_definition_preserves_its_route_and_coverage() -> TestResult {
+    let mut bytes = fixture::build(fixture::Case::NoActions).build();
+    let forge = DataForge::open(&bytes)?;
+    let weapon = physical(&forge, fixture::WEAPON)?;
+    let primary = physical(&forge, fixture::PRIMARY)?;
+    super::super::resolution::break_instance(&mut bytes, primary)?;
+    let (_folder, archive) = common::open_bytes(bytes, DcbOrigin::Plain)?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    session.with_weapon_magazine_dependencies(weapon, None, None, |snapshot| -> TestResult {
+        let [owner] = snapshot.rows() else {
+            return Err("one retained primary route".into());
+        };
+        assert!(
+            owner.primary_ammo_definition.is_none(),
+            "an unreadable body supplies no definition"
+        );
+        assert_eq!(
+            owner.dependency_coverage.unreadable_bodies,
+            [primary],
+            "the failed record stays identifiable"
+        );
+        assert_eq!(
+            snapshot.coverage().incomplete_fields,
+            [weapon],
+            "the affected owner reports incomplete coverage"
         );
         Ok(())
     })?

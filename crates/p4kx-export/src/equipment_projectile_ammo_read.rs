@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use p4kx_extraction::{CancelToken, DataForge, DataForgeError, RecordTree};
+use p4kx_extraction::{CancelToken, DataForge, DataForgeError, Filter, RecordTree};
 
 use crate::catalog_projection::CatalogProjection;
 use crate::catalog_queries::CatalogRecordCoverage;
@@ -169,7 +169,7 @@ fn reached_ammo<'source>(
     let projection = projection.for_kind(Kind::AmmoDefinitions);
     let mut ammo = Vec::new();
     for index in indices {
-        if let Some(definition) = read_ammo(forge, &projection, index, cancel, coverage)? {
+        if let Some(definition) = read_ammo(forge, &projection, index, None, cancel, coverage)? {
             ammo.push(definition);
         }
     }
@@ -177,10 +177,11 @@ fn reached_ammo<'source>(
     Ok(ammo)
 }
 
-fn read_ammo<'source>(
+pub(super) fn read_ammo<'source>(
     forge: &'source DataForge<'source>,
     projection: &CatalogProjection<'_, 'source>,
     index: u32,
+    filter: Option<&Filter>,
     cancel: Option<&CancelToken>,
     coverage: &mut CatalogRecordCoverage,
 ) -> Result<Option<PreparedAmmoDefinition<'source>>, CatalogError> {
@@ -198,7 +199,7 @@ fn read_ammo<'source>(
     };
     let input = projection.original();
     let admission = RecordObservation::capture(input, &record)?;
-    let selection = AmmoSelection::for_reached_record(&record, None);
+    let selection = AmmoSelection::for_reached_record(&record, filter);
     let inspected = crate::export_field_walk::inspect_observed(
         Some(input),
         &tree,

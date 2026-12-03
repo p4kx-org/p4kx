@@ -21,9 +21,9 @@ pub use super::weapon_magazine_dependency_read::{
 pub type WeaponMagazineDependencySnapshot<'source> =
     super::EquipmentSnapshot<'source, WeaponMagazineDependencyOwner<'source>>;
 
-/// Supplies one physical Item's primary route and any out-of-selection container and binding.
+/// Supplies one physical Item's primary route, linked rows and reached definition.
 ///
-/// The optional filter applies the Catalog Item admission policy to the weapon and magazine.
+/// The filter controls Item admission and the definition's selected or dependency role.
 ///
 /// # Errors
 /// Returns input, source-evidence, Archive-change or cancellation errors.
