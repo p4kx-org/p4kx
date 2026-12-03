@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{Guid, SourceUseRole, SourceValue, Value};
+use p4kx_extraction::{Guid, Value};
 
 use super::PortDefinitionLink;
 use crate::catalog_read::CatalogRecordContext;
@@ -45,13 +45,9 @@ impl PortOwnerCoordinate {
         guid: Guid,
     ) -> Result<PortDefinitionLink, CatalogError> {
         let owner = self.component.bind(context, guid)?;
-        let port_ordinal = context.sources().value_at(
-            context.dataforge(),
-            OriginalValuePart::Value.location(self.component.record_index(), self.event_ordinal),
-            SourceUseRole::Conversion,
-            SourceValue::Present(self.port_ordinal),
-            true,
-        )?;
+        let port_ordinal =
+            self.component
+                .bind_ordinal(context, self.event_ordinal, self.port_ordinal)?;
         Ok(PortDefinitionLink::Projected {
             owner,
             port_ordinal,

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::SourceLocation;
+use p4kx_extraction::{SourceLocation, SourceSubresource};
 
 /// One actual original field or array edge beneath a root or owned value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -53,11 +53,11 @@ impl OriginalValuePart {
     }
 
     pub(crate) fn location(self, record: u32, ordinal: u64) -> SourceLocation {
-        SourceLocation::Subresource {
-            namespace: Self::NAMESPACE.to_owned(),
-            indices: vec![u64::from(record), ordinal],
-            field: self.label().to_owned(),
-        }
+        self.site(&[u64::from(record), ordinal]).to_owned_location()
+    }
+
+    pub(crate) const fn site(self, indices: &[u64; 2]) -> SourceSubresource<'_> {
+        SourceSubresource::new(Self::NAMESPACE, indices, self.label())
     }
 
     pub(crate) const fn label(self) -> &'static str {

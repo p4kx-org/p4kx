@@ -45,6 +45,14 @@ cloning the handle does not copy its reference/location strings or create a regi
 the classification captured for that byte domain. `reference`, `role` and `encryption`
 are ordinary methods, so callers cannot use them in const evaluation.
 
+For a subresource value, pass `SourceSubresource::new(namespace, indices, field)`
+to `SourceUses::value_at_subresource`. The call borrows all three arguments.
+Ordinary observations in the same marker inventory can compute their marker
+without copying the coordinates. Full observations, attempts and foreign
+scopes follow the same registration rules as `SourceUses::value_at` with an
+owned `SourceLocation::Subresource`. Both entry points check the inventory
+state. The resulting value can outlive the borrowed coordinates.
+
 Current use descriptions always serialize `effectiveEncryption` with the closed states
 `encrypted`, `unencrypted` and `unknown`. It is captured at original use registration
 and shared immutably by the handle and description; the description's

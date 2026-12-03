@@ -97,6 +97,7 @@ pub use crate::source_inventory::{
 pub use crate::source_scope::{SourceInput, SourceScope};
 pub use crate::source_use::{
     InputScope, SourceLocation, SourceUse, SourceUseDescription, SourceUseRef, SourceUseRole,
+    Subresource as SourceSubresource,
 };
 pub use crate::source_uses::{SourceInventoryFreezeError, SourceUses};
 pub use crate::source_value::{SourceValue, SourceValueState, SourcedValue};

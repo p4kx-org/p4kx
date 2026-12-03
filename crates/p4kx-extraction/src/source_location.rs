@@ -176,13 +176,29 @@ impl DataForgeField<'_> {
     }
 }
 
-pub(crate) struct Subresource<'location> {
+/// Borrowed coordinates for binding a value before deciding whether to retain its location.
+#[derive(Debug)]
+pub struct Subresource<'location> {
     pub(crate) namespace: &'location str,
     pub(crate) indices: &'location [u64],
     pub(crate) field: &'location str,
 }
 
-impl Subresource<'_> {
+impl<'location> Subresource<'location> {
+    /// Identifies an original field and its ordered physical positions in a namespace.
+    #[must_use]
+    pub const fn new(
+        namespace: &'location str,
+        indices: &'location [u64],
+        field: &'location str,
+    ) -> Self {
+        Self {
+            namespace,
+            indices,
+            field,
+        }
+    }
+
     fn key(&self) -> String {
         use std::fmt::Write as _;
 
@@ -199,12 +215,39 @@ impl Subresource<'_> {
         key
     }
 
-    pub(crate) fn to_owned_location(&self) -> SourceLocation {
+    /// Copies these coordinates into a retained source location.
+    #[must_use]
+    pub fn to_owned_location(&self) -> SourceLocation {
         SourceLocation::Subresource {
             namespace: self.namespace.to_owned(),
             indices: self.indices.to_vec(),
             field: self.field.to_owned(),
         }
+    }
+}
+
+pub(crate) trait ValueLocation {
+    fn is_opaque(&self) -> bool;
+    fn into_location(self) -> SourceLocation;
+}
+
+impl ValueLocation for SourceLocation {
+    fn is_opaque(&self) -> bool {
+        matches!(self, Self::Opaque { .. })
+    }
+
+    fn into_location(self) -> SourceLocation {
+        self
+    }
+}
+
+impl ValueLocation for Subresource<'_> {
+    fn is_opaque(&self) -> bool {
+        false
+    }
+
+    fn into_location(self) -> SourceLocation {
+        self.to_owned_location()
     }
 }
 
