@@ -4,15 +4,17 @@
 use p4kx_export::catalog_queries::game_modes::{
     ResourceNetworkParametersSnapshot, with_resource_network_parameters,
 };
-use p4kx_export::catalog_queries::{CatalogRecordSelection, ResourceFloat32};
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ResourceFloat32,
+};
 use p4kx_export::{CatalogOptions, CatalogPublicationMode, build_catalog};
 use p4kx_extraction::{DataForgeEntry, SourceValueState};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use super::fixture::{self, Layout};
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
 use crate::health_origin_assertions as proof;
-use crate::sdk_full_proof as full_proof;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 const DATASET: &str = "/configurations/resourceNetworkParameters";
 
@@ -26,16 +28,22 @@ fn network_sdk_matches_canonical_rules_despite_an_unsupported_radar_sibling() ->
         publication_mode: CatalogPublicationMode::DiagnosticPartial,
         ..common::options()
     };
-    let catalog: Value =
+    let mut catalog: Value =
         serde_json::from_slice(build_catalog(&archive, options.with_full_provenance())?.json())?;
     let radar = proof::at(&catalog, "/configurations/radarOptions/rows/0/params/value")?;
     proof::cell(radar, "radarOptionParams", "unsupported")?;
+    proof::project_marker_tables(&mut catalog, &[&format!("{DATASET}/rows")])?;
     let entry = DataForgeEntry::read(&archive)?;
-    full_proof::from_entry(&archive, &entry, full_proof::NO_LANGUAGES, None)?
-        .with_resource_network_parameters(CatalogRecordSelection::All, None, |snapshot| {
-            check_rules(&snapshot)?;
-            parity(&snapshot, &catalog)
-        })??;
+    CatalogQuerySession::from_entry(
+        &archive,
+        &entry,
+        CatalogLanguageSelection::Selected(&[]),
+        None,
+    )?
+    .with_resource_network_parameters(CatalogRecordSelection::All, None, |snapshot| {
+        check_rules(&snapshot)?;
+        parity(&snapshot, &catalog)
+    })??;
     Ok(())
 }
 
@@ -89,6 +97,7 @@ fn check_rules(snapshot: &ResourceNetworkParametersSnapshot<'_>) -> TestResult {
 }
 
 fn parity(snapshot: &ResourceNetworkParametersSnapshot<'_>, catalog: &Value) -> TestResult {
+    assert_marker_inventory(snapshot.source_inventory());
     assert!(
         snapshot.requested_languages().is_empty()
             && snapshot.coverage().incomplete_fields.is_empty()
@@ -101,12 +110,11 @@ fn parity(snapshot: &ResourceNetworkParametersSnapshot<'_>, catalog: &Value) -> 
         Some(&serde_json::to_value(snapshot.availability())?),
         "identical source-family availability",
     );
-    let provenance = json!({"provenance": snapshot.source_inventory()});
     let canonical = table.get("rows").ok_or("original network rows")?;
     assert_eq!(
-        proof::with_origins(serde_json::to_value(snapshot.rows())?, &provenance)?,
-        proof::with_origins(canonical.clone(), catalog)?,
-        "all original source uses and scoped rows match the producer",
+        &serde_json::to_value(snapshot.rows())?,
+        canonical,
+        "scoped rows and markers match the producer",
     );
     Ok(())
 }

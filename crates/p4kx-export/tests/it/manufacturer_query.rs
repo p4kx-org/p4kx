@@ -1,18 +1,19 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ManufacturerSnapshot,
     with_manufacturers,
 };
 use p4kx_export::{CatalogError, build_catalog};
-use p4kx_extraction::{Archive, CancelToken, DataForgeEntry, FieldOrigin, Language};
+use p4kx_extraction::{Archive, CancelToken, DataForgeEntry, Language};
 use p4kx_testkit::{ArchiveBuilder, TestEntry, TestRecord, TestValue};
 use serde_json::Value;
 
 use crate::commodity_v3_fixture::{self as archive_fixture, DcbOrigin};
+use crate::health_origin_assertions as proof;
 use crate::manufacturer_v3_fixture::{self as fixture, TestResult};
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 #[test]
 fn manufacturers_match_the_catalog_and_resolve_both_text_domains() -> TestResult {
@@ -27,9 +28,18 @@ fn manufacturers_match_the_catalog_and_resolve_both_text_domains() -> TestResult
     );
     let (_folder, archive) = archive_fixture::open(&database, DcbOrigin::Plain)?;
     let built = build_catalog(&archive, archive_fixture::options().with_full_provenance())?;
-    let catalog: Value = serde_json::from_slice(built.json())?;
+    let mut catalog: Value = serde_json::from_slice(built.json())?;
+    verify_full_localization(&catalog)?;
+    proof::project_marker_tables(
+        &mut catalog,
+        &[
+            "/definitions/manufacturers/rows",
+            "/texts/publicNames",
+            "/texts/gameTexts",
+        ],
+    )?;
     let entry = DataForgeEntry::read(&archive)?;
-    let session = full_proof::from_entry(
+    let session = CatalogQuerySession::from_entry(
         &archive,
         &entry,
         CatalogLanguageSelection::AllAvailable,
@@ -67,6 +77,7 @@ fn manufacturers_match_the_catalog_and_resolve_both_text_domains() -> TestResult
 }
 
 fn verify_texts(snapshot: &ManufacturerSnapshot<'_>, catalog: &Value) -> TestResult {
+    assert_marker_inventory(&snapshot.source_inventory);
     let owner = snapshot.rows.first().ok_or("manufacturer owner")?;
     let localization = owner.localization().value().ok_or("localization")?;
     let public_id = localization.name().value().ok_or("public name")?;
@@ -108,34 +119,25 @@ fn verify_texts(snapshot: &ManufacturerSnapshot<'_>, catalog: &Value) -> TestRes
         Some(false),
         "German came from the clear Entry"
     );
-    assert_source_use_closure(
-        snapshot,
-        [
-            localization.name().origin(),
-            protected.key().origin(),
-            english.source_text.origin(),
-        ],
-    );
     Ok(())
 }
 
-fn assert_source_use_closure(snapshot: &ManufacturerSnapshot<'_>, origins: [&FieldOrigin; 3]) {
-    for origin in origins {
+fn verify_full_localization(catalog: &Value) -> TestResult {
+    let owner = fixture::row(catalog)?;
+    let public = fixture::text(catalog, "publicNames", "name")?;
+    let protected = fixture::text(catalog, "gameTexts", "description")?;
+    for cell in [
+        proof::at(owner, "/localization/value/name")?,
+        proof::at(protected, "/key")?,
+        proof::at(public, "/translations/value/en/sourceText")?,
+    ] {
         assert_ne!(
-            origin.source_uses_refs(),
-            [],
-            "each selected value retains its source references"
+            proof::uses(catalog, cell)?,
+            [] as [&Value; 0],
+            "each selected value retains its physical Full Catalog source references"
         );
-        for reference in origin.source_uses_refs() {
-            assert!(
-                snapshot
-                    .source_inventory
-                    .iter_uses()
-                    .any(|item| item.id() == reference),
-                "the selected result resolves each retained source use"
-            );
-        }
     }
+    Ok(())
 }
 
 #[test]

@@ -1,25 +1,26 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordSelection, DatasetAvailability,
-    DisplayTransformationPayload, GameplayPropertySnapshot, read_gameplay_properties,
-    read_gameplay_properties_from,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
+    DisplayTransformationPayload, GameplayPropertySnapshot, PublicNameRef,
+    read_gameplay_properties, read_gameplay_properties_from,
 };
 use p4kx_export::{CatalogError, build_catalog_from};
-use p4kx_extraction::{Archive, DataForgeEntry, FieldOrigin, Language, LocalizationNote};
+use p4kx_extraction::{Archive, DataForgeEntry, Language, LocalizationNote};
 use p4kx_testkit::{ArchiveBuilder, TestEntry, TestRecord, TestStruct, TestValue};
 use serde_json::Value;
 
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
+use crate::health_origin_assertions as proof;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 use crate::{gameplay_v3_support as support, gameplay_v3_values as values};
 
 #[test]
 fn selected_gameplay_fields_match_catalog_values_and_original_source_uses() -> TestResult {
     let (_folder, archive) = common::open(&values::simple(), DcbOrigin::Encrypted)?;
     let entry = DataForgeEntry::read(&archive)?;
-    let snapshot = full_proof::from_entry(
+    let snapshot = CatalogQuerySession::from_entry(
         &archive,
         &entry,
         CatalogLanguageSelection::AllAvailable,
@@ -27,9 +28,14 @@ fn selected_gameplay_fields_match_catalog_values_and_original_source_uses() -> T
     )?
     .read_gameplay_properties(CatalogRecordSelection::All, None)?;
     let full = build_catalog_from(&archive, &entry, common::options().with_full_provenance())?;
-    let catalog: Value = serde_json::from_slice(full.json())?;
+    let mut catalog: Value = serde_json::from_slice(full.json())?;
+    support::row(&catalog, 0)?;
+    proof::project_marker_tables(
+        &mut catalog,
+        &["/definitions/gameplayProperties/rows", "/texts/publicNames"],
+    )?;
     assert_eq!(snapshot.rows.len(), 1);
-    let (row, expected) = (&snapshot.rows[0], support::row(&catalog, 0)?);
+    let (row, expected) = (&snapshot.rows[0], proof::at(&catalog, support::FIRST)?);
     assert_eq!(&serde_json::to_value(row)?, expected);
     let transform = row
         .fields
@@ -45,6 +51,28 @@ fn selected_gameplay_fields_match_catalog_values_and_original_source_uses() -> T
         .property_name
         .value()
         .ok_or("original public name reference")?;
+    assert_eq!(snapshot.localization_notes, [] as [LocalizationNote; 0]);
+    assert_eq!(snapshot.coverage.incomplete_fields, [] as [u32; 0]);
+    assert_marker_inventory(&snapshot.source_inventory);
+    assert_eq!(
+        scale.origin().contains_encrypted_source(),
+        Some(true),
+        "original scale marker"
+    );
+    assert_eq!(
+        scale.origin().source_uses_refs(),
+        [],
+        "the marker carries no source uses"
+    );
+    verify_localized_text(&snapshot, key, &catalog, expected)
+}
+
+fn verify_localized_text(
+    snapshot: &GameplayPropertySnapshot,
+    key: &PublicNameRef,
+    catalog: &Value,
+    expected: &Value,
+) -> TestResult {
     let text = snapshot
         .public_names
         .iter()
@@ -55,49 +83,39 @@ fn selected_gameplay_fields_match_catalog_values_and_original_source_uses() -> T
         })
         .ok_or("public-name definition referenced by the gameplay field")?;
     let translated = text.translations.value().ok_or("selected translations")?;
+    let english = translated.get("en").ok_or("English translation")?;
+    let german = translated.get("de").ok_or("German translation")?;
     assert_eq!(
-        translated["de"].source_text.value().map(AsRef::as_ref),
-        Some("Ressource Deutsch")
+        german.source_text.value().map(AsRef::as_ref),
+        Some("Ressource Deutsch"),
+        "the exact authored German source text"
     );
     assert_eq!(
-        translated["en"].display_text.value().map(AsRef::as_ref),
-        Some("Resource English")
+        english.display_text.value().map(AsRef::as_ref),
+        Some("Resource English"),
+        "the resolved English display text"
     );
     assert_eq!(
         &serde_json::to_value(text)?,
-        common::text_row(&catalog, "publicNames", &expected["propertyName"]["value"])?
+        common::text_row(
+            catalog,
+            "publicNames",
+            proof::at(expected, "/propertyName/value")?
+        )?,
+        "the protected-source marker and both locale forms match the selected public name"
     );
-    assert_eq!(snapshot.localization_notes, [] as [LocalizationNote; 0]);
-    assert_eq!(snapshot.coverage.incomplete_fields, [] as [u32; 0]);
-    assert_field_origins(
-        &snapshot,
-        [scale.origin(), translated["en"].source_text.origin()],
+    let origin = english.source_text.origin();
+    assert_eq!(
+        origin.contains_encrypted_source(),
+        Some(true),
+        "original English text marker"
+    );
+    assert_eq!(
+        origin.source_uses_refs(),
+        [],
+        "the marker carries no source uses"
     );
     Ok(())
-}
-
-fn assert_field_origins(snapshot: &GameplayPropertySnapshot, origins: [&FieldOrigin; 2]) {
-    for origin in origins {
-        assert_eq!(
-            origin.contains_encrypted_source(),
-            Some(true),
-            "the field uses the encrypted source"
-        );
-        assert_ne!(
-            origin.source_uses_refs(),
-            [],
-            "the field retains its source-use references"
-        );
-        for reference in origin.source_uses_refs() {
-            assert!(
-                snapshot
-                    .source_inventory
-                    .iter_uses()
-                    .any(|source| source.id() == reference),
-                "the query inventory resolves each retained source use"
-            );
-        }
-    }
 }
 
 fn localization_selection_archive() -> TestResult<(tempfile::TempDir, Archive)> {
@@ -211,7 +229,7 @@ fn scopes_without_admitted_gameplay_properties_skip_localization_payloads() -> T
         (CatalogRecordSelection::RecordIndex(leftover.index()), 1),
         (CatalogRecordSelection::Guid(leftover.guid()), 1),
     ] {
-        let result = full_proof::from_entry(&archive, &entry, selection, None)?
+        let result = CatalogQuerySession::from_entry(&archive, &entry, selection, None)?
             .read_gameplay_properties(record, None)?;
         assert!(result.rows.is_empty(), "no projected gameplay property");
         assert!(matches!(
@@ -229,11 +247,7 @@ fn scopes_without_admitted_gameplay_properties_skip_localization_payloads() -> T
             result.localization_notes.is_empty(),
             "no locale was decoded"
         );
-        assert_eq!(
-            result.source_inventory.source_count(),
-            1,
-            "only DataForge evidence"
-        );
+        assert_marker_inventory(&result.source_inventory);
     }
     assert_eq!(
         archive.key_demand().snapshot().unread(),
