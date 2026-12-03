@@ -248,3 +248,55 @@ fn incomplete_catalog_header_fails_before_the_bulk_payload() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn scoped_starmap_stream_checks_selected_aliases_and_marker_order() -> TestResult {
+    use serde_json::json;
+
+    let row = |index, position, encrypted| {
+        json!({
+            "objectRecordIndex": {"state": "present", "value": index},
+            "objectGuid": "duplicate-nominal-guid",
+            "position": {
+                "state": "present",
+                "value": position,
+                "containsEncryptedSource": encrypted,
+                "sourceSetComplete": true,
+                "sourceUsesRefs": ["fixture-position"],
+            },
+        })
+    };
+    let first = row(7, [1, 2, 3], false);
+    let second = row(9, [4, 5, 6], true);
+    let unselected = row(5, [7, 8, 9], false);
+    let mut expected = [first.clone(), second.clone()];
+    for item in &mut expected {
+        super::super::project_full_value(item)?;
+    }
+    let seed = ComparedRows::table(
+        "/placements/starmapPlacements",
+        &expected,
+        RowSelection::StarmapPlacementRecords([7, 9]),
+    )
+    .with_provenance_mode(p4kx_extraction::ProvenanceMode::MarkersOnly);
+    let compare =
+        |rows: Value| seed.deserialize(&mut serde_json::Deserializer::from_str(&rows.to_string()));
+    assert_eq!(
+        compare(json!([unselected, first, second]))?,
+        json!(2),
+        "only the nominated physical aliases contribute to the scoped count",
+    );
+    for invalid in [
+        json!([first, second, first]),
+        json!([first, unselected]),
+        json!([second, first]),
+        json!([first, row(9, [4, 5, 6], false)]),
+        json!([first, second, {"objectRecordIndex":{"state":"absent","value":5}}]),
+    ] {
+        assert!(
+            compare(invalid).is_err(),
+            "a duplicate, missing, reordered, changed or invalid physical row must be rejected"
+        );
+    }
+    Ok(())
+}
