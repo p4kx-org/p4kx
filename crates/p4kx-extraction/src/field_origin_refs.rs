@@ -13,7 +13,7 @@ use super::{FieldOrigin, OriginFacts, SharedFieldOrigin};
 #[derive(Debug)]
 pub(super) enum OriginRefs {
     Single(SourceUseRef),
-    Flat(Vec<SourceUseRef>),
+    Flat(Box<[SourceUseRef]>),
     Basis(Arc<[SourceUseRef]>),
     Shared(Box<SharedRefs>),
 }
@@ -25,15 +25,7 @@ impl OriginRefs {
         {
             Self::Single(reference)
         } else {
-            Self::Flat(references)
-        }
-    }
-
-    pub(super) fn compact(references: Vec<SourceUseRef>) -> Self {
-        if references.len() <= 1 {
-            Self::flat(references)
-        } else {
-            Self::Basis(references.into())
+            Self::Flat(references.into_boxed_slice())
         }
     }
 
@@ -45,7 +37,7 @@ impl OriginRefs {
         } else {
             Self::Shared(Box::new(SharedRefs {
                 basis: Arc::clone(basis),
-                additions,
+                additions: additions.into_boxed_slice(),
                 expanded: OnceLock::new(),
             }))
         }
@@ -93,8 +85,8 @@ impl Serialize for OriginRefs {
 #[derive(Debug)]
 pub(super) struct SharedRefs {
     basis: Arc<[SourceUseRef]>,
-    additions: Vec<SourceUseRef>,
-    expanded: OnceLock<Vec<SourceUseRef>>,
+    additions: Box<[SourceUseRef]>,
+    expanded: OnceLock<Box<[SourceUseRef]>>,
 }
 
 impl SharedRefs {

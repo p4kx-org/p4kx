@@ -186,13 +186,8 @@ impl SourceUses {
             }
         }
         drop(registry);
-        let identity = Arc::clone(&self.identity);
-        if let Some(seen) = seen {
-            drop(seen);
-            Ok(accumulator.finish_compact(identity))
-        } else {
-            Ok(accumulator.finish(identity))
-        }
+        drop(seen);
+        Ok(accumulator.finish(Arc::clone(&self.identity)))
     }
 
     fn combine_markers<'a>(

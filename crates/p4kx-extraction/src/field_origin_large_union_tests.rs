@@ -2,14 +2,14 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use crate::{
-    FieldOrigin, InputScope, SourceCoordinateOmission, SourceEvidenceError, SourceInput,
-    SourceUseRole, SourceUses,
+    FieldOrigin, InputScope, ProvenanceMode, SourceCoordinateOmission, SourceEvidenceError,
+    SourceInput, SourceUseRole, SourceUses,
 };
 
 use super::{OriginRefs, TestResult, archive_scope, evidence};
 
 #[test]
-fn repeated_mount_contributors_keep_distinct_reference_storage() -> TestResult {
+fn repeated_mount_contributors_retain_only_distinct_references() -> TestResult {
     const SELECTORS: usize = 512;
     const MOUNTS: usize = 256;
 
@@ -56,41 +56,59 @@ fn verify_storage(
     repeated: &[&FieldOrigin],
     expected: &FieldOrigin,
 ) -> TestResult {
-    let candidate = sources.origin_with_origins(repeated.iter().copied(), true)?;
-    let mut input = repeated.iter().copied();
-    let reference = sources.origin_with_origins(std::iter::from_fn(|| input.next()), true)?;
     let expected_bytes = serde_json::to_vec(expected)?;
-    assert_eq!(
-        serde_json::to_vec(&candidate)?,
-        expected_bytes,
-        "distinct local roles, incomplete scope and encryption have the same wire bytes"
-    );
-    assert_eq!(
-        serde_json::to_vec(&reference)?,
-        expected_bytes,
-        "the ordinary and deduplicated collectors produce identical wire bytes"
-    );
-    let (OriginRefs::Flat(previous), OriginRefs::Basis(retained)) = (
-        &reference.fields.source_uses_refs,
-        &candidate.fields.source_uses_refs,
-    ) else {
-        return Err("the large union retains an exact-length reference slice".into());
-    };
-    assert_eq!(
-        retained.len(),
-        expected.source_uses_refs().len(),
-        "the durable slice contains exactly the distinct use IDs"
-    );
     let incoming = repeated
         .iter()
         .map(|origin| origin.iter_source_use_refs().len())
         .sum::<usize>();
-    assert!(
-        previous.capacity() >= incoming && retained.len() < incoming,
-        "the ordinary collector retains {} slots for {} distinct references",
-        previous.capacity(),
-        retained.len(),
-    );
+    for origin in unions(sources, repeated)? {
+        assert_eq!(
+            serde_json::to_vec(&origin)?,
+            expected_bytes,
+            "both collectors preserve roles, completeness, encryption and wire order"
+        );
+        let OriginRefs::Flat(retained) = &origin.fields.source_uses_refs else {
+            return Err("independent unions must own an exact-length reference slice".into());
+        };
+        let distinct = Box::as_ref(retained);
+        assert_eq!(
+            distinct,
+            expected.source_uses_refs(),
+            "the boxed slice retains exactly one slot per distinct reference"
+        );
+        assert!(distinct.len() < incoming, "the fixture repeats references");
+    }
+    Ok(())
+}
+
+fn unions(sources: &SourceUses, repeated: &[&FieldOrigin]) -> TestResult<[FieldOrigin; 2]> {
+    let mut input = repeated.iter().copied();
+    Ok([
+        sources.origin_with_origins(repeated.iter().copied(), true)?,
+        sources.origin_with_origins(std::iter::from_fn(|| input.next()), true)?,
+    ])
+}
+
+#[test]
+fn repeated_marker_unions_keep_encryption_and_incomplete_coverage() -> TestResult {
+    let folder = tempfile::tempdir()?;
+    let sources = SourceUses::with_provenance_mode(ProvenanceMode::MarkersOnly);
+    let encrypted = archive_scope(folder.path(), &sources, true)?;
+    let raw = evidence(&encrypted, "Flags", SourceUseRole::Payload)?;
+    let complete = sources.origin(&[raw], true);
+    let incomplete = sources.origin(&[], false);
+    for origin in unions(&sources, &[&complete, &incomplete].repeat(256))? {
+        assert!(!origin.source_set_complete(), "missing coverage survives");
+        assert!(
+            origin.source_uses_refs().is_empty(),
+            "markers retain no IDs"
+        );
+        assert_eq!(
+            serde_json::to_value(origin)?,
+            serde_json::json!({"containsEncryptedSource": true}),
+            "an encrypted contributor remains visible in both marker unions"
+        );
+    }
     Ok(())
 }
 
