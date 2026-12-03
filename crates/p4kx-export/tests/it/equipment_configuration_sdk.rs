@@ -2,13 +2,14 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_export::CatalogPublicationMode;
-use p4kx_extraction::Archive;
+use p4kx_extraction::{Archive, DataForgeEntry, SourceLocation};
 use serde_json::Value;
 
 use super::{Layout, database};
 use crate::catalog_item_stats::inventory_entities as entities;
 use crate::commodity_v3_fixture::{self as common, TestResult};
 use crate::health_origin_assertions as proof;
+use crate::sdk_fixture_catalogs::FixtureCatalogs;
 
 #[path = "equipment_attachment_walk.rs"]
 mod attachment_walk;
@@ -35,9 +36,27 @@ const BOUNDS: &str = "/configurations/itemBounds";
 fn catalog(archive: &Archive, mode: CatalogPublicationMode) -> TestResult<Value> {
     let mut options = common::options();
     options.publication_mode = mode;
-    Ok(serde_json::from_slice(
-        p4kx_export::build_catalog(archive, options.with_full_provenance())?.json(),
-    )?)
+    let catalogs = FixtureCatalogs::build(archive, &DataForgeEntry::read(archive)?, options)?;
+    for table in [ATTACHMENTS, BOUNDS] {
+        let path = format!("{table}/rows");
+        for (ordinal, row) in proof::rows(&catalogs.markers, &path)?.iter().enumerate() {
+            let index = row
+                .pointer("/ownerRecordIndex/value")
+                .and_then(Value::as_u64)
+                .ok_or("physical configuration Record")?;
+            catalogs.assert_row_sources(&format!("{path}/{ordinal}"))?;
+            let contributors = catalogs.contributors(&format!("{path}/{ordinal}/ownerGuid"))?;
+            let [header] = contributors.as_slice() else {
+                return Err("one original owner GUID header".into());
+            };
+            assert!(
+                matches!(header.location(), SourceLocation::Subresource {namespace, indices, field}
+                if namespace == "dataforgeRecordHeader" && indices.as_slice() == [index] && field == "guid"),
+                "the {table} original GUID belongs to physical Record {index}"
+            );
+        }
+    }
+    Ok(catalogs.markers)
 }
 
 fn selected_rows<'a>(

@@ -1,20 +1,20 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
+use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
+use p4kx_export::CatalogError;
 use p4kx_export::catalog_queries::{
     self, CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
     DatasetAvailability, ItemPortSnapshot,
 };
-use p4kx_export::{CatalogError, build_catalog};
-use p4kx_extraction::{CancelToken, DataForgeEntry, Language};
+use p4kx_extraction::{CancelToken, DataForgeEntry, Language, SourceLocation, SourceUseRole};
 use p4kx_testkit::{DataForgeBuilder, TestEntry, TestRecord, TestStruct, TestType, TestValue};
 use serde_json::Value;
 
 use super::{Layout, OWNER, PORT_KEY, PORTS, TestResult, common, database, proof};
 
 #[test]
-fn item_port_visitor_retains_canonical_rows_and_owner_local_origins() -> TestResult {
+fn item_port_visitor_keeps_original_localized_labels_in_the_marker_profile() -> TestResult {
     let (_folder, archive) = common::open_bytes_with_entries(
         database(Layout::Localized).build(),
         common::DcbOrigin::Encrypted,
@@ -24,21 +24,20 @@ fn item_port_visitor_retains_canonical_rows_and_owner_local_origins() -> TestRes
         )],
     )?;
     let entry = DataForgeEntry::read(&archive)?;
-    let catalog: Value = serde_json::from_slice(
-        build_catalog(&archive, common::options().with_full_provenance())?.json(),
-    )?;
+    let catalogs = FixtureCatalogs::build(&archive, &entry, common::options())?;
     let languages = CatalogLanguageSelection::Selected(&[Language::French]);
     let mut indices = Vec::new();
     let mut observed = Vec::new();
-    let summary = full_proof::from_entry(&archive, &entry, languages, None)?.visit_item_ports(
-        CatalogRecordSelection::All,
-        None,
-        |index, snapshot| -> TestResult {
-            indices.push(index);
-            observed.push(observed_port(index, snapshot)?);
-            Ok(())
-        },
-    )?;
+    let summary = CatalogQuerySession::from_entry(&archive, &entry, languages, None)?
+        .visit_item_ports(
+            CatalogRecordSelection::All,
+            None,
+            |index, snapshot| -> TestResult {
+                indices.push(index);
+                observed.push(observed_port(index, snapshot)?);
+                Ok(())
+            },
+        )?;
     assert_eq!(indices, [0, 1], "physical Record order");
     assert_eq!(summary.owner_count(), 2, "each selected owner visited");
     assert_eq!(
@@ -56,13 +55,43 @@ fn item_port_visitor_retains_canonical_rows_and_owner_local_origins() -> TestRes
     );
     assert_eq!(
         observed.as_slice(),
-        proof::rows(&catalog, PORTS)?,
-        "Normal rows and origin references"
+        proof::rows(&catalogs.markers, PORTS)?,
+        "Normal rows and encryption markers"
+    );
+    for index in 0..observed.len() {
+        catalogs.assert_row_sources(&format!("{PORTS}/{index}"))?;
+    }
+    check_original_translation(&catalogs)
+}
+
+fn check_original_translation(catalogs: &FixtureCatalogs) -> TestResult {
+    let names = proof::rows(&catalogs.markers, "/texts/publicNames")?;
+    let label = names
+        .iter()
+        .position(|row| row.pointer("/key/value").and_then(Value::as_str) == Some(PORT_KEY))
+        .ok_or("the declared original public port name")?;
+    catalogs.assert_payload(&format!("/texts/publicNames/{label}/id"))?;
+    let translated = catalogs.contributors(&format!(
+        "/texts/publicNames/{label}/translations/value/fr/sourceText"
+    ))?;
+    assert!(
+        translated
+            .iter()
+            .any(|source| source.role() == SourceUseRole::Payload
+                && matches!(
+                    source.location(),
+                    SourceLocation::LocalizationLookup {
+                        language: Language::French,
+                        ..
+                    }
+                )),
+        "the localized port label comes from the French entry"
     );
     Ok(())
 }
 
 fn observed_port(index: u32, snapshot: &ItemPortSnapshot<'_>) -> TestResult<Value> {
+    assert_marker_inventory(&snapshot.source_inventory);
     let [row] = snapshot.rows.as_slice() else {
         return Err("one physical port component per selected fixture owner".into());
     };
@@ -111,17 +140,16 @@ fn check_localized_label(index: u32, snapshot: &ItemPortSnapshot<'_>) -> TestRes
         Some("Point de fixation"),
         "authored French translation is retained"
     );
-    let references = name.id.origin().source_uses_refs();
-    assert!(!references.is_empty(), "authored public label origin");
-    for reference in references {
-        assert!(
-            snapshot
-                .source_inventory
-                .iter_uses()
-                .any(|row| row.id() == reference),
-            "owner-local public label origin is closed"
-        );
-    }
+    assert_eq!(
+        name.id.origin().contains_encrypted_source(),
+        Some(true),
+        "the ID originates in the encrypted DataForge"
+    );
+    assert!(
+        name.id.origin().source_uses_refs().is_empty(),
+        "the public name carries its marker"
+    );
+
     Ok(())
 }
 

@@ -1,30 +1,31 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
+use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordSelection, DatasetAvailability, ItemPortSnapshot,
-    with_item_ports,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
+    ItemPortSnapshot, with_item_ports,
 };
 use p4kx_export::{CatalogError, build_catalog};
-use p4kx_extraction::{CancelToken, DataForgeEntry, Filter};
-use serde_json::Value;
+use p4kx_extraction::{
+    CancelToken, DataForgeEntry, Filter, SourceLocation, SourceUseRole, Value as Raw,
+};
 
 use super::{Layout, OWNER, PORTS, TestResult, common, database, proof};
 
 #[test]
-fn selected_item_ports_keep_canonical_rows_and_direct_encrypted_origins() -> TestResult {
+fn selected_item_ports_keep_canonical_markers_and_original_encrypted_port_names() -> TestResult {
     let (_folder, archive) =
         common::open(&database(Layout::Complete), common::DcbOrigin::Encrypted)?;
     let entry = DataForgeEntry::read(&archive)?;
     let filter = Filter::parse("*align_owner*")?;
     let mut options = common::options();
     options.filter = Some(&filter);
-    let built = build_catalog(&archive, options.with_full_provenance())?;
-    let catalog: Value = serde_json::from_slice(built.json())?;
-    let expected = proof::rows(&catalog, PORTS)?;
+    let catalogs = FixtureCatalogs::build(&archive, &entry, options)?;
+    let expected = proof::rows(&catalogs.markers, PORTS)?;
+    check_original_names(&catalogs, &entry)?;
     assert_eq!(expected.len(), 1, "exactly the selected owner's container");
-    full_proof::from_entry(
+    CatalogQuerySession::from_entry(
         &archive,
         &entry,
         CatalogLanguageSelection::Selected(&[]),
@@ -49,7 +50,40 @@ fn selected_item_ports_keep_canonical_rows_and_direct_encrypted_origins() -> Tes
     )?
 }
 
+fn check_original_names(catalogs: &FixtureCatalogs, entry: &DataForgeEntry) -> TestResult {
+    let source = entry.open()?;
+    let tree = source
+        .record(0)
+        .ok_or("physical owner with two declared ports")?
+        .tree()?;
+    let mut names = Vec::new();
+    tree.root().visit_owned_values(|value| {
+        if let Raw::String(name) = value.value()
+            && value.field_name() == "Name"
+            && matches!(*name, "mount" | "future")
+        {
+            names.push((*name, value.ordinal()));
+        }
+    });
+    assert!(
+        names.iter().map(|(name, _)| *name).eq(["mount", "future"]),
+        "both original port fields keep their authored order"
+    );
+    for (ordinal, (name, event)) in names.into_iter().enumerate() {
+        let event = u64::try_from(event)?;
+
+        let path = format!("{PORTS}/0/ports/value/{ordinal}/value/name");
+        let inputs = catalogs.contributors(&path)?;
+        assert!(inputs.iter().any(|source| source.role() == SourceUseRole::Payload &&
+            matches!(source.location(), SourceLocation::Subresource {namespace, indices, field}
+            if namespace == "dataforgeValue" && indices.as_slice() == [0, event] && field == "$value")),
+            "the {name} field uses its original physical slot");
+    }
+    Ok(())
+}
+
 fn check_names_and_sources(snapshot: &ItemPortSnapshot<'_>) -> TestResult {
+    assert_marker_inventory(&snapshot.source_inventory);
     let [container] = snapshot.rows.as_slice() else {
         return Err("one physical port container".into());
     };
@@ -73,16 +107,10 @@ fn check_names_and_sources(snapshot: &ItemPortSnapshot<'_>) -> TestResult {
             Some(true),
             "the port name uses the encrypted DCB"
         );
-        assert!(!origin.source_uses_refs().is_empty(), "actual source uses");
-        for id in origin.source_uses_refs() {
-            assert!(
-                snapshot
-                    .source_inventory
-                    .iter_uses()
-                    .any(|row| row.id() == id),
-                "exact field origins close within this result"
-            );
-        }
+        assert!(
+            origin.source_uses_refs().is_empty(),
+            "the public port name carries the encryption marker"
+        );
     }
     Ok(())
 }

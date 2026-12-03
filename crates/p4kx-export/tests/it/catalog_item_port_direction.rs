@@ -10,7 +10,8 @@ use p4kx_extraction::{Archive, DataForgeEntry, SourceValueState, SourcedValue};
 use serde_json::{Value, json};
 
 use crate::canonical_header::wire::Wire;
-use crate::sdk_full_proof as full_proof;
+use crate::marker_projection::project_full_value;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 use super::{TestResult, common, proof};
 
@@ -71,20 +72,36 @@ fn detach_direction_distinguishes_absence_and_malformed_sources() -> TestResult 
 
 fn compare(archive: &Archive, case: Case, encrypted: bool) -> TestResult {
     let catalog = canonical(archive, case)?;
-    let expected = proof::at(&catalog, ROW)?;
+    let original = proof::at(&catalog, ROW)?;
+    if matches!(case, Case::Complete) {
+        for axis in ["x", "y", "z"] {
+            let path = format!("/ports/value/0/value/detachDirection/value/{axis}");
+            let observations = proof::uses(&catalog, proof::at(original, &path)?)?;
+            assert!(
+                observations.iter().any(|used| used
+                    .pointer("/location/namespace")
+                    .and_then(Value::as_str)
+                    == Some("dataforgeValue")
+                    && used.pointer("/location/indices/0").and_then(Value::as_str) == Some("0")),
+                "the {axis} component comes from the original owner Record"
+            );
+        }
+    }
+    let mut expected = original.clone();
+    project_full_value(&mut expected)?;
     let validator = jsonschema::validator_for(&p4kx_export::catalog_schema())?;
     validator
         .validate(&catalog)
         .map_err(|error| error.to_string())?;
     let entry = DataForgeEntry::read(archive)?;
-    full_proof::from_entry(
+    CatalogQuerySession::from_entry(
         archive,
         &entry,
         CatalogLanguageSelection::Selected(&[]),
         None,
     )?
     .with_item_ports(CatalogRecordSelection::RecordIndex(0), None, |snapshot| {
-        check_snapshot(&snapshot, expected, case, encrypted)
+        check_snapshot(&snapshot, &expected, case, encrypted)
     })??;
     proof::closure(&catalog)
 }
@@ -114,6 +131,7 @@ fn check_snapshot(
     case: Case,
     encrypted: bool,
 ) -> TestResult {
+    assert_marker_inventory(&snapshot.source_inventory);
     let [container] = snapshot.rows.as_slice() else {
         return Err("one admitted original port-container component".into());
     };
@@ -212,10 +230,9 @@ fn check_axes(vector: &InventoryVector3<'_>, case: Case, encrypted: bool) {
             Some(encrypted),
             "each coordinate retains its original source marker"
         );
-        assert_eq!(
+        assert!(
             axis.origin().source_uses_refs().is_empty(),
-            axis.origin().provenance_mode() == p4kx_extraction::ProvenanceMode::MarkersOnly,
-            "physical axis uses follow the requested proof profile"
+            "SDK coordinates expose their encryption markers"
         );
     }
     if let Some(z) = vector.z().value() {
