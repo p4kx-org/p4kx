@@ -213,7 +213,7 @@ fn compare_direct_cells(capture: &SourceUses, scope: &SourceScope) -> TestResult
 }
 
 #[test]
-fn direct_cell_rejects_sealed_scope_and_keeps_foreign_contributions_incomplete() -> TestResult {
+fn direct_cell_keeps_foreign_contributions_incomplete() -> TestResult {
     for mode in [ProvenanceMode::Full, ProvenanceMode::MarkersOnly] {
         let owner = SourceUses::with_provenance_mode(mode);
         let foreign = SourceUses::with_provenance_mode(mode);
@@ -250,6 +250,16 @@ fn direct_cell_rejects_sealed_scope_and_keeps_foreign_contributions_incomplete()
             None,
             "foreign encryption stays unknown"
         );
+    }
+    Ok(())
+}
+
+#[test]
+fn direct_cell_rejects_sealed_scopes_in_both_inventories() -> TestResult {
+    for mode in [ProvenanceMode::Full, ProvenanceMode::MarkersOnly] {
+        let owner = SourceUses::with_provenance_mode(mode);
+        let foreign = SourceUses::with_provenance_mode(mode);
+        let scope = owner.observe(SourceInput::Unknown, InputScope::Payload)?;
         let _inventory = owner.finish_with(|| Ok::<(), SourceEvidenceError>(()))?;
         for destination in [&owner, &foreign] {
             let binding = destination.value_at(
