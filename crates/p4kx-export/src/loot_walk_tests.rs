@@ -16,6 +16,9 @@ use crate::export_entry_ledger::EntryOperation;
 use crate::export_ledger::SourceDisposition;
 use crate::loot_container_source::EntXmlAuthor;
 
+#[path = "loot_walk_batch_tests.rs"]
+mod batches;
+
 #[path = "loot_walk_document_retention_tests.rs"]
 mod document_retention;
 
@@ -63,40 +66,14 @@ fn summary(nested: &[usize], placed_paths: &[&str]) -> Summary {
     }
 }
 
+fn below(root: usize, summaries: &HashMap<usize, Summary>) -> Vec<&Placed> {
+    placement_batches(root, summaries).flatten().collect()
+}
+
 fn paths(found: &[&Placed]) -> Vec<String> {
     let mut paths: Vec<String> = found.iter().map(|placed| placed.path.clone()).collect();
     paths.sort_unstable();
     paths
-}
-
-#[test]
-fn below_collects_the_root_and_everything_it_places() {
-    let summaries = HashMap::from([
-        (0, summary(&[1, 2], &["root"])),
-        (1, summary(&[3], &["one"])),
-        (2, summary(&[3], &["two"])),
-        (3, summary(&[], &["three"])),
-        (9, summary(&[], &["elsewhere"])),
-    ]);
-    assert_eq!(
-        paths(&below(0, &summaries)),
-        ["one", "root", "three", "two"],
-        "a container reached twice counts once"
-    );
-}
-
-#[test]
-fn below_ends_a_cycle_where_it_returns() {
-    let summaries = HashMap::from([(0, summary(&[1], &["a"])), (1, summary(&[0], &["b"]))]);
-    assert_eq!(paths(&below(0, &summaries)), ["a", "b"]);
-    assert_eq!(paths(&below(1, &summaries)), ["a", "b"]);
-}
-
-#[test]
-fn below_skips_a_container_that_was_not_read() {
-    let summaries = HashMap::from([(0, summary(&[7], &["a"]))]);
-    assert_eq!(paths(&below(0, &summaries)), ["a"]);
-    assert_eq!(below(5, &summaries).len(), 0);
 }
 
 fn entity(container: &str, config: Option<&str>) -> String {

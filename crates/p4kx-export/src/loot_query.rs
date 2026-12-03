@@ -9,7 +9,9 @@ use crate::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordCoverage, CatalogRecordSelection,
     DatasetAvailability, ParsedCatalogQueries,
 };
-use crate::{CatalogError, CraftingWarning};
+use crate::export_entry_counts::ExportEntryCounts;
+use crate::export_health_entries;
+use crate::{CatalogError, CraftingWarning, Kind};
 
 pub use crate::catalog_v3::loot_definition_catalog::{LootDefinition, LootDefinitionKind};
 pub use crate::contract_harvest::HarvestableLink;
@@ -32,6 +34,10 @@ mod read;
 
 #[path = "loot_document_query.rs"]
 mod documents;
+
+#[path = "loot_container_list_query.rs"]
+mod list;
+pub use list::{LootContainerCoverage, LootContainerListSnapshot, read_loot_containers};
 
 #[path = "loot_container_query.rs"]
 mod containers;
@@ -153,4 +159,19 @@ impl ParsedCatalogQueries<'_> {
             .run(inspect)
         })
     }
+}
+
+pub(crate) fn entry_counts(
+    observed: Vec<crate::export_entry_ledger::ArchiveEntryObservation>,
+    kind: Kind,
+) -> Result<ExportEntryCounts, CatalogError> {
+    let entries = export_health_entries::compile(observed)?;
+    Ok(export_health_entries::counts(kind, &entries.sources)?)
+}
+
+pub(crate) const fn entries_complete(entries: ExportEntryCounts) -> bool {
+    entries.failed_required_reads == 0
+        && entries.failed_projections == 0
+        && entries.failed_dependencies == 0
+        && entries.failed_selection_candidates == 0
 }

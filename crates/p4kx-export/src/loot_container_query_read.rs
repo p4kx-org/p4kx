@@ -24,7 +24,7 @@ use crate::loot_entxml::documents::LootEntityContainerDocument;
 use crate::loot_walk::{self, DocumentVisit};
 use crate::starmap_containers::Placements;
 use crate::starmap_index::Index;
-use crate::{CatalogError, ExportAccountingError};
+use crate::{CatalogError, ExportAccountingError, Filter};
 
 #[path = "loot_container_lookup.rs"]
 mod lookup;
@@ -34,7 +34,8 @@ mod requested_ancestor;
 
 use requested_ancestor::RequestedOwner;
 
-type DocumentCallback = fn(usize, LootEntityContainerDocument) -> Result<(), CatalogError>;
+pub(super) type DocumentCallback =
+    fn(usize, LootEntityContainerDocument) -> Result<(), CatalogError>;
 
 struct Outcome {
     status: LootContainerStatus,
@@ -201,9 +202,20 @@ fn linked_inputs(
     folder: &str,
     cancel: Option<&CancelToken>,
 ) -> Result<(Placements, loot_walk::Walked), CatalogError> {
-    let targets = placement_targets(forge, query, cancel)?;
-    let placements =
-        Placements::read_for_objects(archive, cancel, query.placement_budget, capture, &targets)?;
+    let targets = placement_targets(
+        forge,
+        query.catalog_filter,
+        &mut CatalogRecordCoverage::default(),
+        cancel,
+    )?;
+    let placements = Placements::read_for_objects(
+        archive,
+        index,
+        cancel,
+        query.placement_budget,
+        capture,
+        &targets,
+    )?;
     let walked = loot_walk::visit_documents(
         archive,
         index,
@@ -243,16 +255,16 @@ impl Outcome {
     }
 }
 
-fn placement_targets(
+pub(super) fn placement_targets(
     forge: &DataForge<'_>,
-    query: LootContainerQuery<'_>,
+    filter: Option<&Filter>,
+    coverage: &mut CatalogRecordCoverage,
     cancel: Option<&CancelToken>,
 ) -> Result<Vec<Guid>, CatalogError> {
     let mut targets = Vec::new();
-    let mut coverage = CatalogRecordCoverage::default();
     for record in forge.records() {
         checkpoint(cancel)?;
-        if starmap_name_owners::selected(&record, query.catalog_filter, &mut coverage) {
+        if starmap_name_owners::selected(&record, filter, coverage) {
             targets.push(record.guid());
         }
     }

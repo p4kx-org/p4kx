@@ -11,11 +11,13 @@ use crate::catalog_read::original::{AuthoredEntryPath, EntryCapture, PhysicalEnt
 use crate::catalog_rows::spool::RowSpoolWriter;
 use crate::harvest_locations::HarvestSurvey;
 use crate::starmap_containers::Limits;
+#[cfg(test)]
 use crate::starmap_containers::instance::ContainerInstance;
 use crate::starmap_containers::jump_class::JumpEndpointRecords;
 use crate::starmap_containers::jump_endpoint::JumpEndpoint;
 use crate::starmap_containers::location_instance::LocationInstance;
 use crate::starmap_containers::proof::{PlacementProof, PlacementStep};
+#[cfg(test)]
 use crate::starmap_containers::unresolved::UnresolvedContainerLink;
 use crate::starmap_index::Index;
 use crate::starmap_parse::{Body, Child};
@@ -57,7 +59,7 @@ pub(crate) struct SystemRead {
     pub(crate) report: StarmapReport,
     pub(crate) containers: Vec<Opened>,
     pub(crate) harvest_occurrences: Vec<HarvestOccurrence>,
-    pub(crate) harvest_reached: HashSet<usize>,
+    pub(crate) distinct_entries: HashSet<usize>,
     #[cfg(test)]
     pub(crate) instances: Vec<ContainerInstance>,
     #[cfg(test)]
@@ -163,63 +165,12 @@ impl WalkPath {
     }
 }
 
-#[derive(Clone, Copy)]
-pub(crate) enum PlacementTable {
-    Containers,
-    Locations,
-}
-
-pub(crate) struct SelectedPlacementRows {
-    pub(crate) table: PlacementTable,
-    pub(crate) child_node_indices: Option<Vec<u32>>,
-    pub(crate) external_child_step_indices: Option<Vec<usize>>,
-    pub(crate) instances: Vec<ContainerInstance>,
-    pub(crate) unresolved: Vec<UnresolvedContainerLink>,
-    pub(crate) location_instances: Vec<LocationInstance>,
-    pub(crate) location_physics: crate::location_physics::GridObservations,
-}
-
-impl SelectedPlacementRows {
-    pub(crate) fn new(
-        table: PlacementTable,
-        child_node_indices: Option<Vec<u32>>,
-        external_child_step_indices: Option<Vec<usize>>,
-    ) -> Self {
-        Self {
-            child_node_indices,
-            table,
-            external_child_step_indices,
-            instances: Vec::new(),
-            unresolved: Vec::new(),
-            location_instances: Vec::new(),
-            location_physics: crate::location_physics::GridObservations::default(),
-        }
-    }
-
-    pub(super) fn matches(&self, route: Option<&PlacementStep>) -> bool {
-        let Some(indices) = &self.child_node_indices else {
-            return true;
-        };
-        let steps = || route.into_iter().flat_map(PlacementStep::steps);
-        steps()
-            .map(PlacementStep::child_index)
-            .eq(indices.iter().copied().rev())
-            && self
-                .external_child_step_indices
-                .as_ref()
-                .is_none_or(|expected| {
-                    (0..indices.len())
-                        .rev()
-                        .zip(steps())
-                        .filter_map(|(index, step)| step.via.as_ref().map(|_| index))
-                        .eq(expected.iter().copied().rev())
-                })
-    }
-}
+#[path = "starmap_walk_selection.rs"]
+mod selection;
+pub(crate) use selection::{PlacementTable, SelectedPlacementRows};
 
 #[derive(Clone, Copy)]
 pub(crate) enum ObjectSelection<'records> {
-    One(Guid),
     Records(&'records [Guid]),
     Loot(&'records [Guid]),
 }
@@ -227,7 +178,6 @@ pub(crate) enum ObjectSelection<'records> {
 impl ObjectSelection<'_> {
     fn matches(self, guid: Guid) -> bool {
         match self {
-            Self::One(selected) => selected == guid,
             Self::Records(records) | Self::Loot(records) => records.binary_search(&guid).is_ok(),
         }
     }
@@ -247,6 +197,7 @@ pub(crate) enum PlacementRows<'writer> {
     Harvest(&'writer HarvestSurvey<'writer>),
     Selected(&'writer mut SelectedPlacementRows),
     ContainerVisitor(&'writer mut ContainerPlacementSink<'writer>),
+    LocationVisitor(&'writer mut dyn FnMut(&LocationInstance) -> Result<(), CatalogError>),
     OpenedContainers,
     Object(ObjectSelection<'writer>),
     ShopNames(&'writer [Guid]),
@@ -258,9 +209,11 @@ impl PlacementRows<'_> {
             Self::Selected(rows) => {
                 matches!(rows.table, PlacementTable::Containers) && rows.matches(route)
             }
-            Self::Harvest(_) | Self::OpenedContainers | Self::Object(_) | Self::ShopNames(_) => {
-                false
-            }
+            Self::LocationVisitor(_)
+            | Self::Harvest(_)
+            | Self::OpenedContainers
+            | Self::Object(_)
+            | Self::ShopNames(_) => false,
             Self::Spool { .. } | Self::ContainerVisitor(_) => true,
             #[cfg(test)]
             Self::Typed => true,
@@ -271,7 +224,10 @@ impl PlacementRows<'_> {
         match self {
             Self::Object(selection) => selection.matches(guid),
             Self::ShopNames(guids) => guids.binary_search(&guid).is_ok(),
-            Self::Selected(_) | Self::OpenedContainers | Self::ContainerVisitor(_) => false,
+            Self::Selected(_)
+            | Self::OpenedContainers
+            | Self::ContainerVisitor(_)
+            | Self::LocationVisitor(_) => false,
             Self::Spool { .. } | Self::Harvest(_) => true,
             #[cfg(test)]
             Self::Typed => true,
@@ -321,6 +277,16 @@ impl System<'_> {
     /// Notes that the container at `entry`, `external` containers below the system container,
     /// was opened and hangs below the record `under`.
     fn opened(&mut self, entry: usize, path: &WalkPath) -> Result<(), CatalogError> {
+        self.read.deepest = self.read.deepest.max(path.external);
+        // A pure object lookup needs only physical membership for the unreferenced report.
+        if matches!(
+            self.rows,
+            PlacementRows::Object(ObjectSelection::Records(_))
+        ) && self.endpoints.is_none()
+        {
+            self.read.distinct_entries.insert(entry);
+            return Ok(());
+        }
         let opened = Opened {
             system: Arc::clone(&self.name),
             system_entry: self.root_slot,
@@ -336,7 +302,7 @@ impl System<'_> {
             },
         };
         if let PlacementRows::Harvest(harvest) = &self.rows {
-            self.read.harvest_reached.insert(entry);
+            self.read.distinct_entries.insert(entry);
             if harvest
                 .probe(self.archive, entry, self.capture, self.cancel)?
                 .is_some()
@@ -354,11 +320,12 @@ impl System<'_> {
             }
         } else if !matches!(
             &self.rows,
-            PlacementRows::Selected(_) | PlacementRows::ContainerVisitor(_)
+            PlacementRows::Selected(_)
+                | PlacementRows::ContainerVisitor(_)
+                | PlacementRows::LocationVisitor(_)
         ) {
             self.read.containers.push(opened);
         }
-        self.read.deepest = self.read.deepest.max(path.external);
         Ok(())
     }
 

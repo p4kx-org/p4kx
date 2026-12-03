@@ -16,7 +16,9 @@ use sha2::{Digest, Sha256};
 use super::equipment_input::{dataforge, record_index, with_archive};
 use super::variant_parity;
 use super::{complete, literal_filter, ship_row};
-use crate::real_archive_catalog_table_parity::{Origins, TestResult, wire_row};
+use crate::real_archive_catalog_table_parity::{
+    Origins, TestResult, require_marker_inventory, ship_markers, wire_row,
+};
 use crate::real_archive_verification::print_line;
 
 const RECORD: &str = "P4KX_SHIP_SDK_RECORD";
@@ -75,8 +77,7 @@ fn optional_expected(name: &str) -> TestResult<Option<String>> {
 
 struct SelectedShip {
     row: Value,
-    set: Option<Value>,
-    origins: Origins,
+
     state: &'static str,
 }
 
@@ -118,25 +119,50 @@ fn installed_canonical_ship_matches_exact_scoped_normal_producer() -> TestResult
             verify_manufacturer_target(&input, &expected.row, code)?;
         }
         let filter = literal_filter(&input, selection.index)?;
-        let normal =
-            variant_parity::scoped_normal(archive, &input, &filter, "/ships", &expected.origins)?;
+        let (summary, normal) = variant_parity::scoped_normal_with_inventory(
+            archive,
+            &input,
+            &filter,
+            "/ships",
+            &Origins::default(),
+        )?;
         if selection.evidence == Evidence::ExosuitLocalAbsence
             && normal.get("ships").and_then(Value::as_array).map(Vec::len) != Some(1)
         {
             return Err("the exosuit scope must publish exactly one physical Ship".into());
         }
         let row = ship_row(&normal, selection.index)?;
-        if row != &expected.row
-            || variant_parity::selected_set(&normal, row)? != expected.set.as_ref()
-        {
-            return Err("the exact Normal and SDK Ship row or variant evidence differs".into());
+        let set = variant_parity::selected_set(&normal, row)?;
+        verify_variant(row, set, selection.evidence)?;
+        let mut projected = row.clone();
+        if ship_markers::project(&mut projected)?.owner || projected != expected.row {
+            return Err("the exact Normal and SDK Ship fields or markers differ".into());
         }
-        expected.origins.verify(&normal)?;
+        let mut origins = Origins::default();
+        origins.extend(summary.source_inventory(), slice::from_ref(row))?;
+        if let Some(set) = set {
+            origins.extend(summary.source_inventory(), slice::from_ref(set))?;
+        }
+        drop(summary);
+        let replay = variant_parity::scoped_normal(archive, &input, &filter, "/ships", &origins)?;
+        if ship_row(&replay, selection.index)? != row
+            || variant_parity::selected_set(&replay, row)? != set
+        {
+            return Err("the scoped Ship changed between evidence collection and replay".into());
+        }
+        origins.verify(&replay)?;
         if selection.name_key.is_some() && selection.manufacturer.is_some() {
             print_line("Canonical Ship authored presentation verified");
         }
         report("parity", &expected)
     })
+}
+
+fn verify_variant(row: &Value, set: Option<&Value>, evidence: Evidence) -> TestResult {
+    if set.is_some() != (evidence == Evidence::Cohort) {
+        return Err("the nominated Ship needs the configured Full variant evidence".into());
+    }
+    variant_parity::verify_variant_inputs(row.get("variantOf").ok_or("missing Full variant")?, set)
 }
 
 fn take_snapshot(
@@ -166,26 +192,26 @@ fn take_snapshot(
     }
     verify_presentation_sources(selection, ship, snapshot)?;
     let row = wire_row(ship.catalog_row().ok_or("canonical Ship row unavailable")?)?;
-    let provenance = snapshot.provenance();
-    let set = snapshot_set(snapshot, ship, selection.evidence)?;
+    require_marker_inventory(sources.source_inventory())?;
+    if !snapshot.provenance().variant_source_use_sets().is_empty()
+        || ship.variant_source_use_set_ref().is_some()
+        || !ship.variant_failed_source_uses().is_empty()
+    {
+        return Err("the SDK retained detailed Ship evidence".into());
+    }
     let decision = ship
         .variant_of()
         .ok_or("canonical Ship variant decision unavailable")?;
-    let state = verify_decision(&row, set.as_ref(), decision, selection.index)?;
-    if !ship.variant_failed_source_uses().is_empty() {
-        return Err("a complete selected Ship has failed variant inputs".into());
+    let state = verify_decision(&row, decision, selection.index)?;
+    if selection.evidence == Evidence::ExosuitLocalAbsence
+        && (ship.vehicle_kind().value() != Some(&VehicleKind::Exosuit)
+            || ship.playability().value() != Some(&Playability::Player)
+            || state != "absent"
+            || row.pointer("/variantOf/value") != Some(&Value::Null))
+    {
+        return Err("the selected playable exosuit must have an absent variant".into());
     }
-    let mut origins = Origins::default();
-    origins.extend(provenance.inventory(), slice::from_ref(&row))?;
-    if let Some(set) = &set {
-        origins.extend(provenance.inventory(), slice::from_ref(set))?;
-    }
-    Ok(SelectedShip {
-        row,
-        set,
-        origins,
-        state,
-    })
+    Ok(SelectedShip { row, state })
 }
 
 fn verify_presentation_sources(
@@ -246,44 +272,9 @@ fn verify_manufacturer_target(input: &DataForgeEntry, row: &Value, code: &str) -
     Ok(())
 }
 
-fn snapshot_set(
-    snapshot: &ShipSnapshot<'_>,
-    ship: &ShipSource<'_>,
-    evidence: Evidence,
-) -> TestResult<Option<Value>> {
-    let set = match evidence {
-        Evidence::Cohort => {
-            let sets = snapshot.provenance().variant_source_use_sets();
-            let id = ship
-                .variant_source_use_set_ref()
-                .ok_or("the selected Ship must run its physical cohort comparison")?;
-            if sets.iter_sets().len() != 1 {
-                return Err("exactly one physical Ship cohort is required".into());
-            }
-            Some(wire_row(
-                sets.get(id)
-                    .ok_or("the selected shared source-use set is missing")?,
-            )?)
-        }
-        Evidence::ExosuitLocalAbsence => {
-            if ship.vehicle_kind().value() != Some(&VehicleKind::Exosuit)
-                || ship.playability().value() != Some(&Playability::Player)
-                || ship.variant_source_use_set_ref().is_some()
-                || !snapshot.provenance().variant_source_use_sets().is_empty()
-            {
-                return Err(
-                    "the selected playable exosuit must use only local variant evidence".into(),
-                );
-            }
-            None
-        }
-    };
-    Ok(set)
-}
-
 fn verify_decision(
     row: &Value,
-    set: Option<&Value>,
+
     decision: &SourcedValue<VariantTarget>,
     index: u32,
 ) -> TestResult<&'static str> {
@@ -307,34 +298,28 @@ fn verify_decision(
         _ => return Err("the selected Ship's variant comparison is unresolved".into()),
     };
     let origin = decision.origin();
-    if set.is_none()
-        && (state != "absent"
-            || wire.get("value") != Some(&Value::Null)
-            || wire.get("sourceUseSetRef") != Some(&Value::Null)
-            || origin.source_uses_refs().is_empty())
-    {
-        return Err("the physical exosuit absence must close over original local evidence".into());
-    }
+
     let encryption = serde_json::to_value(origin.contains_encrypted_source())?;
     if !origin.source_set_complete()
         || wire.get("state").and_then(Value::as_str) != Some(state)
-        || wire.get("sourceSetComplete").and_then(Value::as_bool) != Some(true)
+        || !origin.source_uses_refs().is_empty()
         || wire.get("containsEncryptedSource") != Some(&encryption)
-        || !wire
-            .get("failedSourceUseRefs")
-            .and_then(Value::as_array)
-            .is_some_and(Vec::is_empty)
+        || [
+            "sourceUsesRefs",
+            "sourceUseSetRef",
+            "failedSourceUseRefs",
+            "sourceSetComplete",
+        ]
+        .iter()
+        .any(|field| wire.get(*field).is_some())
     {
-        return Err(
-            "the canonical Ship decision's source health differs across API and wire".into(),
-        );
+        return Err("the Ship marker differs across the API and wire".into());
     }
-    variant_parity::verify_expanded_origin(wire, set, origin)?;
     Ok(state)
 }
 
 fn report(phase: &str, ship: &SelectedShip) -> TestResult {
-    let wire = serde_json::to_vec(&(&ship.row, &ship.set))?;
+    let wire = serde_json::to_vec(&ship.row)?;
     let digest = Checksum::Sha256(Sha256::digest(wire).into()).hex();
     print_line(&format!(
         "Canonical Ship {phase} rows=1 variant={} digest={digest}",

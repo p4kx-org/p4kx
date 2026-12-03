@@ -24,6 +24,11 @@ use crate::real_archive_catalog_table_parity::{
 use crate::real_archive_shop_inventory_v3::verify_build;
 use crate::real_archive_verification::print_line;
 
+#[path = "real_archive_crafter_fleet.rs"]
+mod fleet;
+#[path = "../support/crafter_mounts.rs"]
+mod mounts;
+
 #[path = "real_archive_crafter_nomination.rs"]
 mod nomination;
 
@@ -216,10 +221,22 @@ fn verify_mounts(
     snapshot: &CrafterHostSnapshot,
     expected: &original::Mounts,
 ) -> TestResult {
+    verify_covered_mounts(archive, index, snapshot, expected, &[])
+}
+
+fn verify_covered_mounts(
+    archive: &Archive,
+    index: u32,
+    snapshot: &CrafterHostSnapshot,
+    expected: &original::Mounts,
+    reported_issue_owners: &[u32],
+) -> TestResult {
     if snapshot.build.as_ref() != archive.build()
         || !matches!(snapshot.availability, DatasetAvailability::Available)
         || snapshot.host_state != SourceValueState::Present
-        || !complete(&snapshot.loadout_coverage)
+        || !snapshot.loadout_coverage.unreadable_headers.is_empty()
+        || !snapshot.loadout_coverage.unreadable_bodies.is_empty()
+        || snapshot.loadout_coverage.incomplete_fields != reported_issue_owners
         || !complete(&snapshot.crafter_coverage)
         || !snapshot.dependencies.is_complete()
         || snapshot.rows.len() != expected.len()

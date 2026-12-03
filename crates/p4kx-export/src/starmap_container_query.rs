@@ -6,6 +6,7 @@ use p4kx_extraction::{Archive, CancelToken};
 use super::{
     ContainerPlacementSelection, ContainerPlacementSnapshot, SelectedPlacementRead, read_placements,
 };
+use crate::catalog_table::DatasetAvailability;
 use crate::starmap_walk::{PlacementTable, SelectedPlacementRows};
 use crate::{CatalogError, StarmapTraversalBudget};
 
@@ -49,7 +50,7 @@ pub fn read_container_placements(
         external_child_step_indices,
         container_instances: instances,
         unresolved_container_links: unresolved,
-        location_physics_availability: crate::location_physics::stage::availability(
+        location_physics_availability: DatasetAvailability::from_observation(
             complete,
             !grids.is_empty(),
         ),

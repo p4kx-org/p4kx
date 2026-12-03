@@ -315,6 +315,18 @@ impl SupplementalScope<'_> {
 }
 
 impl Table {
+    pub(crate) fn complete_marker_rows(
+        availability: DatasetAvailability,
+        rows: Vec<Value>,
+    ) -> TestResult<Self> {
+        Self::from_wire(
+            availability,
+            rows,
+            RowSelection::All,
+            ProvenanceMode::MarkersOnly,
+        )
+    }
+
     pub(crate) fn selected_starmap_placement_markers(
         indices: [u32; 2],
         rows: Vec<Value>,

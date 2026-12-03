@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
 use p4kx_export::catalog_queries::DatasetAvailability;
@@ -102,6 +102,38 @@ impl<'directory, const TABLES: usize> StreamedDefinitionDigests<'directory, TABL
         require_marker_inventory(inventory)?;
         require_marker_row(&row)?;
         self.append_wire(table, row)?;
+        Ok(())
+    }
+
+    /// Orders physical visitor rows by the Catalog key while retaining only their digests.
+    pub(crate) fn retain_sorted_markers<Key: Ord>(
+        &mut self,
+        table: usize,
+        visit: impl FnOnce(&mut dyn FnMut(Key, Value) -> TestResult) -> TestResult<DatasetAvailability>,
+    ) -> TestResult {
+        self.prepare_marker_table(table)?;
+        let owner = self
+            .owners
+            .get(table)
+            .ok_or("missing definition identity")?;
+        let mut sorted = BTreeMap::new();
+        let availability = visit(&mut |key, row| {
+            require_marker_row(&row)?;
+            let digest = (owner.key(&row)?, fingerprint(row)?);
+            if sorted.insert(key, digest).is_some() {
+                return Err("duplicate canonical definition key".into());
+            }
+            Ok(())
+        })?;
+        self.record_availability(table, availability)?;
+        let ordered = self
+            .rows
+            .rows
+            .get_mut(table)
+            .ok_or("missing definition rows")?;
+        for (identity, row) in sorted.into_values() {
+            ordered.append_encounter_row(identity, row)?;
+        }
         Ok(())
     }
 
@@ -300,3 +332,6 @@ fn spill_inventory<const TABLES: usize>(
 
 #[path = "real_archive_catalog_definition_digests_tests.rs"]
 mod tests;
+
+#[path = "real_archive_catalog_sorted_marker_tests.rs"]
+mod sorted_marker_tests;

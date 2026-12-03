@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use p4kx_export::StarmapTraversalBudget;
 use p4kx_export::catalog_queries::loot::{
     LootAncestorSelection, LootContainerQuery, LootContainerStatus, read_loot_container,
+    read_loot_containers,
 };
 use p4kx_extraction::{Archive, find_entry};
 use p4kx_testkit::{
@@ -33,10 +35,17 @@ pub(super) fn read() -> TestResult<Route> {
         "complete original scope"
     );
     let row = selected.row.ok_or("one typed physical Loot row")?;
+    let all = read_loot_containers(&archive, StarmapTraversalBudget::new(), None)?;
+    assert!(all.coverage.is_complete(), "all original keys examined");
+    assert_eq!(
+        serde_json::to_value(&all.rows)?,
+        serde_json::to_value([row])?,
+        "the exact lookup and enumeration agree on the only row and its markers"
+    );
     Route::queried_rows(
         LOOT_CONTAINERS,
-        std::slice::from_ref(&row),
-        "one installed row and its sources match the focused Normal producer on LIVE and PTU, with full scope enumeration and final package verification open",
+        &all.rows,
+        "one installed row matches the focused Normal producer on LIVE and PTU. Complete enumeration, peak memory and final package verification remain open",
     )
 }
 

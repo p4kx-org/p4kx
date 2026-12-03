@@ -22,6 +22,15 @@ pub enum DatasetAvailability {
 }
 
 impl DatasetAvailability {
+    /// A positive declaration survives incomplete enumeration. Absence requires a complete scope.
+    pub(crate) const fn from_observation(complete: bool, present: bool) -> Self {
+        match (complete, present) {
+            (_, true) => Self::Available,
+            (true, false) => Self::Absent,
+            (false, false) => Self::Unavailable,
+        }
+    }
+
     pub(crate) fn from_source_declarations(
         forge: &DataForge<'_>,
         matches_source_type: impl Fn(&str) -> bool,

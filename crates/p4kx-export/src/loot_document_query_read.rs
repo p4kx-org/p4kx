@@ -9,10 +9,10 @@ use super::{
 };
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_queries::DatasetAvailability;
+use crate::catalog_queries::loot::{entries_complete, entry_counts};
 use crate::catalog_query_session::{CatalogQuerySource, checkpoint};
 use crate::catalog_read::original::EntryCapture;
 use crate::export_entry_counts::ExportEntryCounts;
-use crate::export_health_entries;
 use crate::loot_containers::admission::{RecordPaths, scan};
 use crate::loot_entxml::documents::LootEntityContainerDocument;
 use crate::loot_walk::{self, DocumentVisit, SelectedDocument};
@@ -109,8 +109,11 @@ fn read_selected(
             return Ok(Vec::new());
         }
     };
+    checkpoint(cancel)?;
+    let index = Index::new(archive);
     let placements = Placements::read_loot_seeds(
         archive,
+        &index,
         cancel,
         query.placement_budget,
         capture,
@@ -121,9 +124,9 @@ fn read_selected(
         .as_ref()
         .is_some_and(PlacementSurvey::is_complete);
     coverage.placement_entries = entry_counts(placements.ledger.entries, Kind::StarmapObjects)?;
-    coverage.placements_complete =
-        coverage.directory_complete && routes_complete && successful(coverage.placement_entries);
-    let index = Index::new(archive);
+    coverage.placements_complete = coverage.directory_complete
+        && routes_complete
+        && entries_complete(coverage.placement_entries);
     let mut rows = Vec::new();
     let walked = loot_walk::visit_documents(
         archive,
@@ -141,8 +144,9 @@ fn read_selected(
     )?;
     coverage.visited_loot_containers = walked.summaries.len();
     coverage.loot_entries = entry_counts(walked.ledger.entries, Kind::LootContainers)?;
-    let exhausted =
-        coverage.placements_complete && walked.routes_complete && successful(coverage.loot_entries);
+    let exhausted = coverage.placements_complete
+        && walked.routes_complete
+        && entries_complete(coverage.loot_entries);
     coverage.reachability = reachability(query.selection, walked.found_owner, exhausted);
     coverage.documents_complete = walked.documents_complete && (walked.found_owner || exhausted);
     rows.sort_unstable_by_key(|(key, _)| *key);
@@ -200,19 +204,4 @@ const fn reachability(
     } else {
         LootDocumentReachability::Unavailable
     }
-}
-
-fn entry_counts(
-    observed: Vec<crate::export_entry_ledger::ArchiveEntryObservation>,
-    kind: Kind,
-) -> Result<ExportEntryCounts, CatalogError> {
-    let entries = export_health_entries::compile(observed)?;
-    Ok(export_health_entries::counts(kind, &entries.sources)?)
-}
-
-const fn successful(entries: ExportEntryCounts) -> bool {
-    entries.failed_required_reads == 0
-        && entries.failed_projections == 0
-        && entries.failed_dependencies == 0
-        && entries.failed_selection_candidates == 0
 }

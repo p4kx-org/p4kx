@@ -46,17 +46,18 @@ pub(super) fn read(archive: &Archive, root_path: &str) -> TestResult<[Route; 5]>
         StarmapTraversalBudget::new(),
         None,
     )?;
+    verify_shared_visit(archive, &locations.location_instances, grid.as_ref())?;
     Ok([
         Route::queried_rows(CONTAINERS, &starmap.container_instances, None)?,
         Route::queried_rows(
             LOCATION_INSTANCES,
             &locations.location_instances,
-            "system-root and exact occurrence query with synthetic Catalog parity; installed parity open",
+            "location visitor and exact occurrences have synthetic parity, installed parity open",
         )?,
         Route::queried_value(
             LOCATION_PHYSICS_GRIDS,
             grid.as_ref(),
-            "direct descriptor and its native producer-stage parity verified; installed canonical occurrence parity open",
+            "physical grid visitor and direct descriptor have synthetic parity, installed parity open",
         )?,
         Route::queried_rows(
             LOOT_DOCUMENTS,
@@ -65,4 +66,34 @@ pub(super) fn read(archive: &Archive, root_path: &str) -> TestResult<[Route; 5]>
         )?,
         Route::queried_rows(UNRESOLVED, &starmap.unresolved_container_links, None)?,
     ])
+}
+
+fn verify_shared_visit(
+    archive: &Archive,
+    locations: &[starmap::LocationInstance],
+    grid: &starmap::LocationPhysicsGrid,
+) -> TestResult<()> {
+    let mut observed = Vec::new();
+    let summary = starmap::visit_location_placements(archive, None, |row| {
+        observed.push(serde_json::to_value(row).map_err(p4kx_export::CatalogError::Json)?);
+        Ok(())
+    })?;
+    assert!(
+        summary.is_complete(),
+        "all location and grid sources were accounted for"
+    );
+    assert_eq!(
+        serde_json::to_value(locations)?,
+        serde_json::Value::Array(observed),
+        "shared and selected location traversal"
+    );
+    let [visited_grid] = summary.location_physics_grids.as_slice() else {
+        return Err("one visited physical grid".into());
+    };
+    assert_eq!(
+        serde_json::to_value(visited_grid.as_ref())?,
+        serde_json::to_value(grid)?,
+        "shared and selected physical grid"
+    );
+    Ok(())
 }

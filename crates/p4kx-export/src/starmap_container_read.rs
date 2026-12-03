@@ -20,7 +20,6 @@ use crate::{CatalogError, ExportAccountingError, Kind};
 
 #[path = "starmap_container_systems.rs"]
 mod systems;
-use systems::SystemDescriptors;
 pub(crate) use systems::unique_system_roots;
 
 #[path = "starmap_shop_name_routes.rs"]
@@ -55,8 +54,7 @@ impl PlacementStorage<'_> {
         match self {
             Self::Harvest(_) => DescriptorScope::Harvest,
             Self::Object(ObjectSelection::Loot(_)) => DescriptorScope::LootPlacements,
-            Self::OpenedContainers
-            | Self::Object(ObjectSelection::One(_) | ObjectSelection::Records(_)) => {
+            Self::OpenedContainers | Self::Object(ObjectSelection::Records(_)) => {
                 DescriptorScope::OpenedContainers
             }
             Self::ShopNames(_) => DescriptorScope::ShopNames,
@@ -91,7 +89,7 @@ impl Placements {
         directory: &Path,
     ) -> Result<Self, CatalogError> {
         Self::read_scoped(
-            archive,
+            (archive, None),
             cancel,
             limits,
             capture,
@@ -110,7 +108,7 @@ impl Placements {
         scope: PlacementScope,
     ) -> Result<Self, CatalogError> {
         Self::read_scoped(
-            archive,
+            (archive, None),
             cancel,
             limits,
             capture,
@@ -128,7 +126,7 @@ impl Placements {
         harvest: &HarvestSurvey<'_>,
     ) -> Result<Self, CatalogError> {
         Self::read_scoped(
-            archive,
+            (archive, None),
             cancel,
             limits,
             capture,
@@ -140,6 +138,7 @@ impl Placements {
 
     pub(crate) fn read_loot_seeds(
         archive: &Archive,
+        index: &Index<'_>,
         cancel: Option<&CancelToken>,
         limits: Limits,
         capture: &EntryCapture<'_>,
@@ -147,10 +146,10 @@ impl Placements {
     ) -> Result<Self, CatalogError> {
         match scope {
             PlacementScope::RecordSelection => {
-                Self::read_for_objects(archive, cancel, limits, capture, &[])
+                Self::read_for_objects(archive, index, cancel, limits, capture, &[])
             }
             PlacementScope::ArchiveInventory => Self::read_scoped(
-                archive,
+                (archive, Some(index)),
                 cancel,
                 limits,
                 capture,
@@ -164,6 +163,7 @@ impl Placements {
     /// Retains the sorted requested Record placements and all physical Loot seeds.
     pub(crate) fn read_for_objects(
         archive: &Archive,
+        index: &Index<'_>,
         cancel: Option<&CancelToken>,
         limits: Limits,
         capture: &EntryCapture<'_>,
@@ -173,7 +173,7 @@ impl Placements {
             return Err(ExportAccountingError::ConflictingSourceDatum.into());
         }
         Self::read_scoped(
-            archive,
+            (archive, Some(index)),
             cancel,
             limits,
             capture,
@@ -183,21 +183,24 @@ impl Placements {
         )
     }
 
-    pub(crate) fn read_for_object(
+    pub(crate) fn read_for_placement_records(
         archive: &Archive,
         cancel: Option<&CancelToken>,
         limits: Limits,
         capture: &EntryCapture<'_>,
-        guid: Guid,
+        guids: &[Guid],
     ) -> Result<Self, CatalogError> {
+        if !guids.is_sorted() {
+            return Err(ExportAccountingError::ConflictingSourceDatum.into());
+        }
         Self::read_scoped(
-            archive,
+            (archive, None),
             cancel,
             limits,
             capture,
             PlacementScope::ArchiveInventory,
             None,
-            PlacementStorage::Object(ObjectSelection::One(guid)),
+            PlacementStorage::Object(ObjectSelection::Records(guids)),
         )
     }
 
@@ -214,7 +217,7 @@ impl Placements {
             return Err(ExportAccountingError::ConflictingSourceDatum.into());
         }
         Self::read_scoped(
-            archive,
+            (archive, None),
             cancel,
             limits,
             capture,
@@ -236,13 +239,11 @@ impl Placements {
                 .source_uses()
                 .observe_root_directory_paths(archive)?;
         }
+        let availability = DatasetAvailability::from_observation(directory_complete, false);
         Ok(Self {
-            instance_availability: Some(DatasetAvailability::Absent),
+            instance_availability: Some(availability),
             spools: PlacementSpools {
-                location_physics_availability: Some(crate::location_physics::stage::availability(
-                    directory_complete,
-                    false,
-                )),
+                location_physics_availability: Some(availability),
                 ..PlacementSpools::default()
             },
             endpoint_inventory_complete: directory_complete
@@ -257,7 +258,7 @@ impl Placements {
     }
 
     fn read_scoped(
-        archive: &Archive,
+        (archive, index): (&Archive, Option<&Index<'_>>),
         cancel: Option<&CancelToken>,
         limits: Limits,
         capture: &EntryCapture<'_>,
@@ -267,9 +268,13 @@ impl Placements {
     ) -> Result<Self, CatalogError> {
         check_cancelled(cancel)?;
         let started = Instant::now();
-        let index = Index::new(archive);
+        let owned = index.is_none().then(|| Index::new(archive));
+        let index = index
+            .or(owned.as_ref())
+            .filter(|index| std::ptr::eq(index.entries, archive.entries()))
+            .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
         let systems = index.systems();
-        let directory_complete = grid_directory_complete(archive);
+        let directory_complete = crate::export_archive_health::inventory(archive).is_none();
         if systems.is_empty() && matches!(scope, PlacementScope::ArchiveInventory) {
             return Self::empty_inventory(archive, capture, endpoints, directory_complete, storage);
         }
@@ -277,24 +282,20 @@ impl Placements {
             limits.source_children,
             storage.descriptor_scope(endpoints.is_some()),
         );
-        let SystemDescriptors {
-            systems,
-            system_count,
-            all_roots,
-            names_complete,
-            read:
-                Read {
-                    bodies,
-                    mut ledger,
-                    survey,
-                    ..
-                },
-        } = systems::read_descriptors(archive, &index, systems, cancel, bounds, capture)?;
+        let descriptors =
+            systems::read_descriptors(archive, index, systems, cancel, bounds, capture)?;
+        let Read {
+            bodies,
+            mut ledger,
+            survey,
+            ..
+        } = descriptors.read;
+        let system_count = descriptors.system_count;
         check_cancelled(cancel)?;
         let (read, mut spools) = systems::walk_systems(
-            &index,
+            index,
             &bodies,
-            &systems,
+            &descriptors.systems,
             cancel,
             limits,
             (archive, capture, endpoints),
@@ -303,18 +304,22 @@ impl Placements {
         drop(bodies);
         check_cancelled(cancel)?;
         let routes_complete = finish_route_coverage(&read, &mut ledger);
-        spools.finish_grid_scope(storage, archive, routes_complete && all_roots, &ledger);
+        let complete = directory_complete && routes_complete && descriptors.all_roots;
+        spools.finish_grid_scope(storage, complete, &ledger);
+        let availability =
+            DatasetAvailability::from_observation(directory_complete, system_count != 0);
         let mut placements = Self {
+            instance_availability: Some(availability),
             ledger,
             spools,
             name_coverage: PlacementNameCoverage {
                 directory_complete,
-                descriptors_complete: names_complete,
+                descriptors_complete: descriptors.names_complete,
                 routes_complete: storage.covers_all_names() && routes_complete,
             },
             ..Self::default()
         };
-        placements.finish(&index, system_count, read, scope, (archive, capture))?;
+        placements.finish(index, system_count, read, scope, (archive, capture))?;
         placements.finish_scope_coverage(capture, endpoints, routes_complete, survey);
         placements.report.elapsed = started.elapsed();
         Ok(placements)
@@ -340,15 +345,13 @@ impl PlacementSpools {
     fn finish_grid_scope(
         &mut self,
         storage: PlacementStorage<'_>,
-        archive: &Archive,
-        routes_complete: bool,
+        complete: bool,
         ledger: &ExportLedger,
     ) {
         if !matches!(storage, PlacementStorage::Spool(_)) {
             return;
         }
-        let readable = routes_complete
-            && grid_directory_complete(archive)
+        let readable = complete
             && !ledger
                 .incomplete_inventories
                 .contains(&Kind::StarmapObjects);
@@ -364,10 +367,6 @@ impl PlacementSpools {
             self.location_physics_availability = Some(DatasetAvailability::Absent);
         }
     }
-}
-
-fn grid_directory_complete(archive: &Archive) -> bool {
-    crate::export_archive_health::inventory(archive).is_none()
 }
 
 pub(crate) fn finish_route_coverage(read: &[SystemRead], ledger: &mut ExportLedger) -> bool {

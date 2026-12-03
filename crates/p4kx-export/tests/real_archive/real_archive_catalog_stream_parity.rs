@@ -29,6 +29,8 @@ mod loot_harvest;
 mod mission;
 #[path = "real_archive_mission_context_routes_sdk.rs"]
 mod mission_routes;
+#[path = "real_archive_ordered_placement_evidence.rs"]
+mod ordered_placements;
 #[path = "real_archive_container_placement_digests.rs"]
 mod placement;
 #[path = "real_archive_retained_marker_stream.rs"]
@@ -50,6 +52,7 @@ pub(super) use loot_documents::LootDocumentProjection;
 pub(crate) use loot_harvest::{LootHarvestDataset, LootHarvestDigests};
 pub(crate) use mission::{MissionDisposition, StreamedMissionDigests};
 pub(super) use mission::{MissionDispositionRows, MissionRows, MissionUses};
+pub(crate) use ordered_placements::OrderedPlacementEvidence;
 pub(crate) use placement::StreamedPlacementDigests;
 use retained_marker::RetainedMarkerEvidence;
 pub(crate) use retained_marker::StreamedMarkerComponents;

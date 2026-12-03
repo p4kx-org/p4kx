@@ -17,7 +17,7 @@ impl Placements {
         names: &AllStarmapNames,
     ) -> Result<Self, CatalogError> {
         Self::read_scoped(
-            archive,
+            (archive, None),
             cancel,
             limits,
             capture,

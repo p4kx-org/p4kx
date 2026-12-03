@@ -19,6 +19,10 @@ pub(super) struct ShipLoadoutDigest {
 }
 
 impl ShipLoadoutDigest {
+    pub(super) fn bind_roots(&self, claim: &mut Sha256) {
+        claim.update(self.identities.clone().finalize());
+    }
+
     pub(super) fn append(&mut self, record: u32) -> Result<(), &'static str> {
         self.count = self
             .count

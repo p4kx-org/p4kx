@@ -6,6 +6,9 @@
 use std::cell::Cell;
 use std::time::UNIX_EPOCH;
 
+use p4kx_export::catalog_queries::starmap::{
+    visit_container_placements, visit_location_placements,
+};
 use p4kx_export::{
     CatalogError, CatalogFile, CatalogOptions, CatalogPublicationMode, Compression,
     ExportDiagnosticCode, ExportStageStatus, Kind, build_catalog, write_catalog_from,
@@ -23,8 +26,6 @@ pub(crate) use damaged_archive::remove_directory_record_and_end;
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 fn archive(damaged: bool) -> Result<(tempfile::TempDir, Archive), Box<dyn std::error::Error>> {
-    let directory = tempfile::tempdir()?;
-    let path = directory.path().join("Data.p4k");
     let database = DataForgeBuilder::new()
         .version(8)
         .structure(TestStruct::new("SCItemManufacturer").field("Code", TestType::String))
@@ -38,6 +39,15 @@ fn archive(damaged: bool) -> Result<(tempfile::TempDir, Archive), Box<dyn std::e
             .value("Code", TestValue::text("ONE")),
         )
         .build();
+    archive_with_database(damaged, database)
+}
+
+fn archive_with_database(
+    damaged: bool,
+    database: Vec<u8>,
+) -> Result<(tempfile::TempDir, Archive), Box<dyn std::error::Error>> {
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("Data.p4k");
     let mut bytes = ArchiveBuilder::new()
         .entry(TestEntry::stored("Data\\Game2.dcb", database))
         .entry(TestEntry::stored(
@@ -64,6 +74,74 @@ fn archive(damaged: bool) -> Result<(tempfile::TempDir, Archive), Box<dyn std::e
         "only actual recovery sets the root-wide marker"
     );
     Ok((directory, archive))
+}
+
+#[test]
+fn empty_placement_tables_require_a_complete_root_directory_in_both_scopes() -> TestResult {
+    for damaged in [false, true] {
+        let expected = if damaged { "unavailable" } else { "absent" };
+        let (_directory, inventory) = archive(damaged)?;
+        verify_empty_placements(&inventory, expected, !damaged)?;
+        let database = DataForgeBuilder::new()
+            .version(8)
+            .structure(TestStruct::new("StarMapObject").field("hideInStarmap", TestType::Bool))
+            .record(
+                TestRecord::new(
+                    2,
+                    "StarMapObject",
+                    "StarMapObject.One",
+                    "libs/foundry/records/starmap/pu/fixture/one.xml",
+                )
+                .value("hideInStarmap", TestValue::Bool(false)),
+            )
+            .build();
+        let (_directory, selected) = archive_with_database(damaged, database)?;
+        verify_empty_placements(&selected, expected, !damaged)?;
+    }
+    Ok(())
+}
+
+fn verify_empty_placements(archive: &Archive, expected: &str, complete: bool) -> TestResult {
+    let options = CatalogOptions {
+        publication_mode: CatalogPublicationMode::DiagnosticPartial,
+        ..CatalogOptions::new(UNIX_EPOCH)
+    };
+    let built = build_catalog(archive, options.with_full_provenance())?;
+    let catalog: Value = serde_json::from_slice(built.json())?;
+    let containers = visit_container_placements(archive, None, |_| Ok(()))?;
+    let locations = visit_location_placements(archive, None, |_| Ok(()))?;
+    assert_eq!(
+        containers.is_complete(),
+        complete,
+        "container directory coverage"
+    );
+    assert_eq!(
+        locations.is_complete(),
+        complete,
+        "location directory coverage"
+    );
+    for (table, observed) in [
+        ("containerInstances", containers.availability),
+        ("unresolvedContainerLinks", containers.availability),
+        ("locationInstances", locations.availability),
+        (
+            "locationPhysicsGrids",
+            locations.location_physics_availability,
+        ),
+    ] {
+        let path = format!("/placements/{table}/availability");
+        assert_eq!(
+            catalog.pointer(&path).and_then(Value::as_str),
+            Some(expected),
+            "{path}"
+        );
+        assert_eq!(
+            serde_json::to_value(observed)?.as_str(),
+            Some(expected),
+            "SDK {path}"
+        );
+    }
+    Ok(())
 }
 
 #[test]

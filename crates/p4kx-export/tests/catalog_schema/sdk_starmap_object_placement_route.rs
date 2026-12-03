@@ -3,8 +3,10 @@
 
 use std::time::UNIX_EPOCH;
 
+use p4kx_export::catalog_queries::CatalogRecordSelection;
 use p4kx_export::catalog_queries::starmap::{
-    StarmapObjectPlacementSnapshot, StarmapObjectPlacementStatus, read_starmap_object_placement,
+    StarmapObjectPlacementSnapshot, StarmapObjectPlacementStatus, StarmapPlacement,
+    read_starmap_object_placement, read_starmap_object_placements,
 };
 use p4kx_export::{CatalogOptions, CatalogPublicationMode, StarmapTraversalBudget, build_catalog};
 use p4kx_extraction::Archive;
@@ -35,22 +37,80 @@ pub(super) fn read() -> TestResult<Route> {
     let catalog: Value =
         serde_json::from_slice(build_catalog(&archive, options.with_full_provenance())?.json())?;
 
-    let first = verify_repeated_placement(&archive, &catalog)?;
+    verify_repeated_placement(&archive, &catalog)?;
     verify_ambiguous_and_absent_placements(&archive, &catalog)?;
     verify_outside_pu(&archive)?;
     verify_refused(&archive)?;
 
     Route::queried_rows(
         DATASET,
-        &first.rows,
+        &verify_batch(&archive, &catalog)?,
         "multi-root synthetic parity and refusal available; installed producer parity and SDK-only memory open",
     )
 }
 
-fn verify_repeated_placement(
-    archive: &Archive,
-    catalog: &Value,
-) -> TestResult<StarmapObjectPlacementSnapshot> {
+fn verify_batch(archive: &Archive, catalog: &Value) -> TestResult<Vec<StarmapPlacement>> {
+    let batch = read_starmap_object_placements(
+        archive,
+        CatalogRecordSelection::All,
+        StarmapTraversalBudget::new(),
+        None,
+    )?;
+    assert!(batch.is_complete(), "every admitted owner and route");
+    assert_marker_inventory(&batch.source_inventory);
+    let expected = catalog
+        .pointer("/placements/starmapPlacements/rows")
+        .and_then(Value::as_array)
+        .ok_or("canonical Starmap rows")?;
+    assert_eq!(
+        batch.rows.len(),
+        expected.len(),
+        "the complete canonical owner sequence"
+    );
+    let statuses: Vec<_> = batch.rows.iter().map(|owner| owner.status).collect();
+    assert_eq!(
+        statuses,
+        [
+            StarmapObjectPlacementStatus::Placed,
+            StarmapObjectPlacementStatus::Placed,
+            StarmapObjectPlacementStatus::Ambiguous,
+            StarmapObjectPlacementStatus::Unplaced,
+        ],
+        "duplicate, ambiguous and unplaced owners survive the shared traversal"
+    );
+    for (owner, row) in batch.rows.iter().zip(expected) {
+        assert_eq!(
+            serde_json::to_value(&owner.row)?,
+            provenance::project_verified(catalog, row)?,
+            "canonical order, values and markers"
+        );
+    }
+    let retained = batch
+        .rows
+        .first()
+        .and_then(|owner| owner.row.object_guid().value())
+        .ok_or("missing physical alias GUID")?;
+    let group = read_starmap_object_placements(
+        archive,
+        CatalogRecordSelection::Guid(retained.get()),
+        StarmapTraversalBudget::new(),
+        None,
+    )?;
+    assert!(group.is_complete(), "complete alias survey");
+    let indices: Vec<_> = group
+        .rows
+        .iter()
+        .map(|owner| owner.row.object_record_index().value().copied())
+        .collect();
+    assert_eq!(
+        indices,
+        [Some(FIRST_INDEX), Some(DUPLICATE_INDEX)],
+        "physical aliases remain distinct"
+    );
+    Ok(batch.rows.into_iter().map(|owner| owner.row).collect())
+}
+
+fn verify_repeated_placement(archive: &Archive, catalog: &Value) -> TestResult<()> {
     let first = complete_query(
         archive,
         catalog,
@@ -96,7 +156,7 @@ fn verify_repeated_placement(
         Some(&DUPLICATE_INDEX),
         "the selected physical alias keeps its distinct Record index"
     );
-    Ok(first)
+    Ok(())
 }
 
 fn verify_ambiguous_and_absent_placements(archive: &Archive, catalog: &Value) -> TestResult<()> {
@@ -216,6 +276,12 @@ fn verify_refused(complete: &Archive) -> TestResult<()> {
     );
 
     let budget = StarmapTraversalBudget::new().with_placed_children_per_system(1);
+    let batch =
+        read_starmap_object_placements(complete, CatalogRecordSelection::All, budget, None)?;
+    assert!(
+        !batch.is_complete() && batch.rows.is_empty(),
+        "a truncated common walk cannot certify any owner"
+    );
     let truncated = read_starmap_object_placement(complete, FIRST_INDEX, budget, None)?;
     assert_eq!(
         truncated.status,

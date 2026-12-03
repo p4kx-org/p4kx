@@ -3,14 +3,14 @@
 
 use std::collections::HashMap;
 
-use p4kx_extraction::{Guid, SourceUses, SourceValue, SourceValueState};
+use p4kx_extraction::{CancelToken, Guid, SourceUses, SourceValue, SourceValueState};
 use p4kx_extraction::{InputScope, SourceInput, SourceLocation, SourceUseRole};
 
 use super::selection::first_placements;
 use super::{PlacementValues, Tags, row, rows};
 use crate::contract_loot::LootContainer;
 use crate::guid_text::CatalogGuid;
-use crate::harvest_locations::Objects;
+use crate::harvest_locations::{NoObject, Objects};
 use crate::loot_container_source::EntXmlAuthor;
 use crate::loot_soc::EntityTags;
 use crate::loot_unreadable::Unreadable;
@@ -128,9 +128,10 @@ fn duplicate_rows_keep_the_first_placement_with_canonical_order()
     ];
     let tags = fixture_tags(first_config, second_config, sources)?;
     let result = rows(
-        first_placements(&roots, &Objects::new(&[]), &summaries),
+        first_placements(&roots, &Objects::new(&[]), &summaries, None)?,
         &tags,
         sources,
+        None,
         |root, _| Ok(placement(sources, &root.system)),
     )?;
     let signatures: Vec<_> = result
@@ -169,6 +170,90 @@ fn duplicate_rows_keep_the_first_placement_with_canonical_order()
         (count.tag_guid.value(), count.entities.value()),
         (Some(&CatalogGuid(first_config)), Some(&2)),
         "the first physical placement supplies the selected tag counts"
+    );
+    Ok(())
+}
+
+#[test]
+fn interleaved_seeds_preserve_the_first_author_and_null_parent_reason()
+-> Result<(), Box<dyn std::error::Error>> {
+    let sources = SourceUses::with_compact_use_refs();
+    let mut summaries = placement_summaries(CONFIG.parse()?, &sources);
+    summaries.get_mut(&10).ok_or("first seed")?.nested.push(20);
+    summaries.get_mut(&20).ok_or("second seed")?.nested.push(10);
+    let roots = [
+        opened(10, "nyx"),
+        Opened {
+            under: Some(CONFIG.parse()?),
+            ..opened(20, "stanton")
+        },
+        opened(10, "stanton"),
+        opened(20, "nyx"),
+        opened(20, "stanton"),
+    ];
+    let winners: Vec<_> = first_placements(&roots, &Objects::new(&[]), &summaries, None)?
+        .filter(|winner| winner.placed.path == "a.socpak")
+        .map(|winner| {
+            (
+                winner.root.system.as_ref(),
+                winner.root.entry,
+                winner.placed.target,
+                winner.location,
+            )
+        })
+        .collect();
+    assert_eq!(
+        winners,
+        [
+            (
+                "nyx",
+                10,
+                PlacedTarget::Resolved(1),
+                Err(NoObject::NoneAbove)
+            ),
+            (
+                "stanton",
+                20,
+                PlacedTarget::Resolved(2),
+                Err(NoObject::NotInCatalog)
+            ),
+        ],
+        "each system keeps its first root and first reachable author despite the cycle"
+    );
+    Ok(())
+}
+
+#[test]
+fn cancellation_stops_selection_and_row_projection() -> Result<(), Box<dyn std::error::Error>> {
+    let sources = SourceUses::with_compact_use_refs();
+    let summaries = placement_summaries(CONFIG.parse()?, &sources);
+    let roots = [opened(10, "nyx")];
+    let objects = Objects::new(&[]);
+    let cancel = CancelToken::new();
+    let selected = first_placements(&roots, &objects, &summaries, Some(&cancel))?;
+    let mut projected = 0;
+    let result = rows(
+        selected,
+        &HashMap::new(),
+        &sources,
+        Some(&cancel),
+        |root, _| {
+            projected += 1;
+            cancel.cancel();
+            Ok(placement(&sources, &root.system))
+        },
+    );
+    assert!(
+        matches!(result, Err(crate::CatalogError::Cancelled)),
+        "cancelled projection cannot publish a partial row list"
+    );
+    assert_eq!(projected, 1, "the second placement must remain untouched");
+    assert!(
+        matches!(
+            first_placements(&roots, &objects, &summaries, Some(&cancel)),
+            Err(crate::CatalogError::Cancelled)
+        ),
+        "cancelled selection cannot return winners"
     );
     Ok(())
 }

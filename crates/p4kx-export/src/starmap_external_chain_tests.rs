@@ -8,9 +8,10 @@ use p4kx_testkit::{TestContainer, TestElement, TestEntry};
 
 use super::{Limits, child, external, external_at, guid, open, read, root, socpak, system};
 use crate::catalog_read::original::with_entry_capture;
+use crate::starmap_containers::jump_class::JumpEndpointRecords;
 use crate::starmap_index::Index;
 use crate::starmap_parse::read_all;
-use crate::starmap_walk::{System, SystemRead};
+use crate::starmap_walk::{ObjectSelection, PlacementRows, System, SystemRead};
 use crate::{ExportDiagnosticCode, ExportDiagnosticStage, Kind};
 
 use crate::starmap_containers::Placements;
@@ -82,7 +83,7 @@ fn a_shared_container_keeps_each_route_and_only_its_active_cycle_is_skipped() ->
         )],
     );
     let archive = open(dir.path(), entries);
-    let result = walk(&archive)?;
+    let result = walk(&archive, None, None)?;
 
     let placed: Vec<_> = result
         .placed
@@ -228,7 +229,65 @@ fn candidates(placements: Placements) -> TestResult<Vec<(Option<usize>, Option<u
         .collect())
 }
 
-fn walk(archive: &Archive) -> TestResult<SystemRead> {
+#[test]
+fn object_only_walk_keeps_physical_membership_without_occurrence_storage() -> TestResult {
+    let directory = tempfile::tempdir()?;
+    let entries = system(
+        &root(vec![
+            external_at("tile", "10,0,0"),
+            external_at("tile", "20,0,0"),
+        ]),
+        &[("tile", root(vec![child("1,0,0", 1)]))],
+    );
+    let archive = open(directory.path(), entries);
+    let records = [guid(1)];
+    let objects = ObjectSelection::Records(&records);
+    let selected = walk(&archive, Some(objects), None)?;
+    assert_eq!(
+        selected.containers.capacity(),
+        0,
+        "no per-occurrence storage"
+    );
+    assert_eq!(
+        selected.distinct_entries.len(),
+        2,
+        "system and physical tile"
+    );
+    assert_eq!(selected.deepest, 1, "external depth is retained");
+    let [(_, first), (_, second)] = selected.placed.as_slice() else {
+        return Err("expected both placements of the same object".into());
+    };
+    assert_eq!(first.position, [11.0, 0.0, 0.0], "first occurrence");
+    assert_eq!(second.position, [21.0, 0.0, 0.0], "second occurrence");
+    let jumps = JumpEndpointRecords::default();
+    for (selection, endpoints) in [
+        (objects, Some(&jumps)),
+        (ObjectSelection::Loot(&records), None),
+    ] {
+        let combined = walk(&archive, Some(selection), endpoints)?;
+        assert_eq!(
+            combined.containers.len(),
+            3,
+            "root and both physical routes"
+        );
+        let entries: std::collections::HashSet<_> = combined
+            .containers
+            .iter()
+            .map(|opened| opened.entry)
+            .collect();
+        assert_eq!(
+            selected.distinct_entries, entries,
+            "same unreferenced report membership"
+        );
+    }
+    Ok(())
+}
+
+fn walk(
+    archive: &Archive,
+    selection: Option<ObjectSelection<'_>>,
+    endpoints: Option<&JumpEndpointRecords>,
+) -> TestResult<SystemRead> {
     let index = Index::new(archive);
     let systems = index.systems();
     let (name, root) = systems
@@ -245,14 +304,15 @@ fn walk(archive: &Archive) -> TestResult<SystemRead> {
             capture,
         )?;
         assert_eq!(sources.parsed, 2, "each physical container is parsed once");
-        System::run(
+        let rows = selection.map_or(PlacementRows::Typed, PlacementRows::Object);
+        System::run_with_output(
             &index,
             &sources.bodies,
             name,
             *root,
             None,
             limits,
-            (archive, capture, None),
+            (archive, capture, endpoints, rows),
         )
     })?)
 }

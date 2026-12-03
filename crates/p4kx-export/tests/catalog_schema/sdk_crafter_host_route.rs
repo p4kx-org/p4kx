@@ -16,6 +16,9 @@ use serde_json::json;
 
 use super::{Route, TestResult};
 
+#[path = "../support/crafter_mounts.rs"]
+mod mounts;
+
 pub(in super::super) const DATASET: &str = "/projections/crafterHosts";
 
 const HOST: u32 = 0;
@@ -78,6 +81,62 @@ pub(super) fn read() -> TestResult<Route> {
         &snapshot.rows,
         "exact synthetic single-host producer parity available; installed producer parity open",
     )
+}
+
+#[test]
+fn fleet_candidates_preserve_physical_mounts_and_empty_ships() -> TestResult<()> {
+    use p4kx_export::catalog_queries::equipment::LoadoutOwnerSelection;
+    use std::collections::{BTreeMap, BTreeSet};
+
+    const OTHER_STATION: u32 = 2;
+    let (_directory, archive) = open()?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    let parsed = session.parsed(None)?;
+    let stations = BTreeSet::from([MOUNTED, OTHER_STATION]);
+    let mut observed = BTreeMap::new();
+    let selected = [HOST, OTHER_HOST, EMPTY_SHIP];
+    let summary = parsed.visit_loadout_owners(
+        LoadoutOwnerSelection::RecordIndices(&selected),
+        None,
+        |owner| -> TestResult<()> {
+            let loadout = owner.row.as_ref().ok_or("missing fixture Loadout")?;
+            observed.insert(
+                owner.record_index,
+                mounts::station_routes(loadout.ports(), &stations)?,
+            );
+            Ok(())
+        },
+    )?;
+    assert_eq!(
+        summary.owner_count,
+        selected.len(),
+        "every selected physical Ship is visited"
+    );
+    for index in selected {
+        let snapshot = parsed.read_crafter_hosts(index, None)?;
+        let mut expected = mounts::Mounts::new();
+        for row in &snapshot.rows {
+            let target = *row
+                .crafter()
+                .target_record_index()
+                .value()
+                .ok_or("missing physical crafter")?;
+            for mount in row.mount_positions() {
+                let position = mount.value().ok_or("missing physical route")?;
+                expected
+                    .entry(target)
+                    .or_default()
+                    .push(position.port_ordinals().to_vec());
+            }
+        }
+        assert_eq!(
+            observed.get(&index),
+            Some(&expected),
+            "the complete Loadout visit must reproduce each scoped ordered mount group"
+        );
+    }
+    Ok(())
 }
 
 #[test]

@@ -73,6 +73,7 @@ impl System<'_> {
                 visit(ContainerPlacementEvent::UnresolvedLink(&row))
             }
             PlacementRows::Harvest(_)
+            | PlacementRows::LocationVisitor(_)
             | PlacementRows::OpenedContainers
             | PlacementRows::Object(_)
             | PlacementRows::ShopNames(_) => Ok(()),

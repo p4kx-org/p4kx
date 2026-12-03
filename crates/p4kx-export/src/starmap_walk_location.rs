@@ -17,6 +17,12 @@ impl System<'_> {
         path: &WalkPath,
         file: &ContainerFile,
     ) -> Result<(), CatalogError> {
+        if matches!(&self.rows, PlacementRows::LocationVisitor(_)) {
+            return self
+                .read
+                .location_physics
+                .record(file.reference(), &file.location_physics);
+        }
         if !self.rows.includes_container(path.route.as_deref()) {
             return Ok(());
         }
@@ -54,6 +60,7 @@ impl System<'_> {
                 visit(ContainerPlacementEvent::Instance(&row))
             }
             PlacementRows::Harvest(_)
+            | PlacementRows::LocationVisitor(_)
             | PlacementRows::OpenedContainers
             | PlacementRows::Object(_)
             | PlacementRows::ShopNames(_) => Ok(()),
@@ -95,6 +102,9 @@ impl System<'_> {
                 self.read
                     .locations
                     .push(occurrence.project(location, file, self.capture)?);
+            }
+            PlacementRows::LocationVisitor(visit) => {
+                visit(&occurrence.project(location, file, self.capture)?)?;
             }
             PlacementRows::Selected(rows) if matches!(rows.table, PlacementTable::Locations) => {
                 if rows.matches(Some(route)) {

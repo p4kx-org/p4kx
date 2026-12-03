@@ -48,6 +48,13 @@ mod system_roots;
 #[path = "starmap_container_placement_visit.rs"]
 mod container_visit;
 
+#[path = "starmap_location_placement_visit.rs"]
+mod location_visit;
+
+pub use location_visit::{
+    LocationPlacementRootVisit, LocationPlacementVisitSummary, visit_location_placements,
+};
+
 pub use crate::catalog_projections::JumpConnection;
 pub use crate::catalog_read::original::{PhysicalEntryRef, SourcedXmlAttribute};
 pub use crate::catalog_table::DatasetAvailability;
@@ -90,8 +97,9 @@ pub use locations::{
     LocationMetadataElement, LocationPlacementSnapshot, LocationTag, read_location_instances,
 };
 pub use object_placements::{
-    StarmapObjectPlacementCoverage, StarmapObjectPlacementSnapshot, StarmapObjectPlacementStatus,
-    read_starmap_object_placement,
+    StarmapObjectPlacement, StarmapObjectPlacementCoverage, StarmapObjectPlacementSnapshot,
+    StarmapObjectPlacementStatus, StarmapObjectPlacementsSnapshot, read_starmap_object_placement,
+    read_starmap_object_placements,
 };
 
 pub use container_visit::{

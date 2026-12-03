@@ -3,8 +3,9 @@
 
 use std::collections::BTreeSet;
 
+use p4kx_export::StarmapTraversalBudget;
 use p4kx_export::catalog_queries::loot::{
-    LootAncestorSelection, LootContainerQuery, LootContainerStatus,
+    self, LootAncestorSelection, LootContainerQuery, LootContainerStatus,
 };
 use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession};
 use p4kx_extraction::find_entry;
@@ -20,6 +21,9 @@ use crate::health_origin_assertions as proof;
 use crate::health_origin_fixture::{self as fixture, Fixture, Input, TestResult};
 use crate::marker_projection::project_full_value;
 use crate::sdk_fixture_catalogs::assert_marker_inventory;
+
+#[path = "loot_container_list_tests.rs"]
+mod list_tests;
 
 const PLANET: u128 = 0x4101;
 const MARKER: u128 = 0x4102;
@@ -60,6 +64,16 @@ fn physical_loot_query_matches_the_published_row_and_its_author() -> TestResult 
         selected.requested_aliases,
         [0],
         "the only terminal physical Record"
+    );
+    let list = loot::read_loot_containers(&fixture.archive, StarmapTraversalBudget::new(), None)?;
+    assert!(
+        list.coverage.is_complete(),
+        "the linked physical placement supports complete enumeration"
+    );
+    assert_eq!(
+        list.rows.len(),
+        1,
+        "the complete list reaches the same unique row"
     );
     let occurrence = selected.occurrence.ok_or("the physical author")?;
     assert_eq!(
@@ -159,6 +173,15 @@ fn explicit_root_and_fallback_parent_absence_have_different_evidence() -> TestRe
         [target()],
     )?;
     let catalog = normal_catalog(&fixture)?;
+    let snapshot =
+        loot::read_loot_containers(&fixture.archive, StarmapTraversalBudget::new(), None)?;
+    let mut expected = proof::at(&catalog, "/lootContainers")?.clone();
+    project_full_value(&mut expected)?;
+    assert_eq!(
+        serde_json::to_value(snapshot.rows)?,
+        expected,
+        "the full list keeps both system occurrences in canonical order"
+    );
     let [fallback, root] = proof::rows(&catalog, "/lootContainers")? else {
         return Err("both physical system occurrences must publish".into());
     };
@@ -236,6 +259,13 @@ fn branch(outer: u128, marker: u128, position: &str, add_target: bool) -> String
 }
 
 fn with_parent(children: &str) -> TestResult<Fixture> {
+    with_parent_entries(children, [])
+}
+
+fn with_parent_entries(
+    children: &str,
+    extra_entries: impl IntoIterator<Item = TestEntry>,
+) -> TestResult<Fixture> {
     let xml = format!(
         r#"<ObjectContainer version="14"><ChildObjectContainers>{children}</ChildObjectContainers></ObjectContainer>"#
     );
@@ -258,14 +288,12 @@ fn with_parent(children: &str) -> TestResult<Fixture> {
             .value("description", TestValue::text(description)),
         );
     }
-    Fixture::open(
-        &database.build(),
-        Input::Encrypted,
-        vec![
-            TestEntry::stored(fixture::REGISTRY, b"<LayerBackups/>"),
-            TestEntry::stored(ROOT, root.build()),
-            system(REACHED, "reached.xml", LITERAL),
-            target(),
-        ],
-    )
+    let mut entries = vec![
+        TestEntry::stored(fixture::REGISTRY, b"<LayerBackups/>"),
+        TestEntry::stored(ROOT, root.build()),
+        system(REACHED, "reached.xml", LITERAL),
+        target(),
+    ];
+    entries.extend(extra_entries);
+    Fixture::open(&database.build(), Input::Encrypted, entries)
 }

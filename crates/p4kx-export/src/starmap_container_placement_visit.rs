@@ -168,17 +168,77 @@ pub fn visit_container_placements(
     cancel: Option<&CancelToken>,
     mut visit: impl FnMut(ContainerPlacementEvent<'_>) -> Result<(), CatalogError>,
 ) -> Result<ContainerPlacementVisitSummary, CatalogError> {
+    let mut output = Containers {
+        visit: &mut visit,
+        complete: true,
+        visited_roots: 0,
+        rows: ContainerPlacementRowCounts::default(),
+    };
+    let root_inventory = visit_roots(archive, cancel, &mut output)?;
+    Ok(ContainerPlacementVisitSummary {
+        availability: availability(&root_inventory),
+        complete: root_inventory.is_complete() && output.complete,
+        root_inventory,
+        visited_roots: output.visited_roots,
+        rows: output.rows,
+    })
+}
+
+struct Containers<'visit, Visit> {
+    visit: &'visit mut Visit,
+    complete: bool,
+    visited_roots: usize,
+    rows: ContainerPlacementRowCounts,
+}
+
+impl<Visit: FnMut(ContainerPlacementEvent<'_>) -> Result<(), CatalogError>> RootOutput
+    for Containers<'_, Visit>
+{
+    const SCOPE: DescriptorScope = DescriptorScope::ContainerRows;
+
+    fn rows(&mut self) -> PlacementRows<'_> {
+        PlacementRows::ContainerVisitor(self.visit)
+    }
+
+    fn complete(&mut self, root: RootRead) -> Result<(), CatalogError> {
+        self.rows = self.rows.add(root.read.visited_container_rows)?;
+        self.visited_roots = add_count(self.visited_roots, 1)?;
+        self.complete &= root.coverage.is_complete();
+        (self.visit)(ContainerPlacementEvent::RootCompleted(
+            &ContainerPlacementRootVisit {
+                root_entry_index: root.root_entry_index,
+                rows: root.read.visited_container_rows,
+                coverage: root.coverage,
+                source_inventory: root.source_inventory,
+            },
+        ))
+    }
+}
+
+pub(super) struct RootRead {
+    pub(super) root_entry_index: u32,
+    pub(super) read: SystemRead,
+    pub(super) coverage: ContainerPlacementRootCoverage,
+    pub(super) source_inventory: SourceInventory,
+}
+
+pub(super) trait RootOutput {
+    const SCOPE: DescriptorScope;
+    fn rows(&mut self) -> PlacementRows<'_>;
+    fn complete(&mut self, root: RootRead) -> Result<(), CatalogError>;
+}
+
+pub(super) fn visit_roots(
+    archive: &Archive,
+    cancel: Option<&CancelToken>,
+    output: &mut impl RootOutput,
+) -> Result<ContainerSystemRootInventory, CatalogError> {
     checkpoint(cancel)?;
     let watch = ArchiveWatch::new(archive);
     let index = Index::new(archive);
     let choices = system_roots::choose_roots(&index, cancel)?;
-    let root_inventory = system_roots::capture_roots(archive, &index, &choices, cancel)?;
-    let directory_complete = root_inventory.directory_complete();
-    let availability = availability(&root_inventory);
-    let mut complete = root_inventory.is_complete();
-    let mut visited_roots = 0;
-    let mut rows = ContainerPlacementRowCounts::default();
-    for (choice, root) in choices.iter().zip(&root_inventory.roots) {
+    let inventory = system_roots::capture_roots(archive, &index, &choices, cancel)?;
+    for (choice, root) in choices.iter().zip(&inventory.roots) {
         checkpoint(cancel)?;
         let SystemRootCandidates::Unique(position) = &choice.candidates else {
             continue;
@@ -190,42 +250,33 @@ pub fn visit_container_placements(
             archive,
             &index,
             (choice, **position, entry.entry_index()),
-            directory_complete,
+            inventory.directory_complete(),
             cancel,
-            &mut visit,
+            output,
         )?;
-        rows = rows.add(completed.rows)?;
-        visited_roots = add_count(visited_roots, 1)?;
-        complete &= completed.coverage.is_complete();
         watch.check()?;
-        visit(ContainerPlacementEvent::RootCompleted(&completed))?;
+        output.complete(completed)?;
     }
     checkpoint(cancel)?;
     watch.check()?;
-    Ok(ContainerPlacementVisitSummary {
-        root_inventory,
-        availability,
-        visited_roots,
-        rows,
-        complete,
-    })
+    Ok(inventory)
 }
 
-fn visit_root(
+fn visit_root<Output: RootOutput>(
     archive: &Archive,
     index: &Index<'_>,
     (choice, position, root_entry_index): (&RootChoice<'_>, usize, u32),
     directory_complete: bool,
     cancel: Option<&CancelToken>,
-    visit: &mut impl FnMut(ContainerPlacementEvent<'_>) -> Result<(), CatalogError>,
-) -> Result<ContainerPlacementRootVisit, CatalogError> {
+    output: &mut Output,
+) -> Result<RootRead, CatalogError> {
     with_entry_capture_mode(archive, ProvenanceMode::MarkersOnly, |capture| {
         let Read { bodies, ledger, .. } = starmap_parse::read_all_scoped(
             archive,
             index,
             &[position],
             cancel,
-            (None, DescriptorScope::ContainerRows),
+            (None, Output::SCOPE),
             capture,
         )?;
         checkpoint(cancel)?;
@@ -237,41 +288,31 @@ fn visit_root(
             position,
             cancel,
             StarmapTraversalBudget::new(),
-            (
-                archive,
-                capture,
-                None,
-                PlacementRows::ContainerVisitor(visit),
-            ),
+            (archive, capture, None, output.rows()),
         )?;
         drop(bodies);
         checkpoint(cancel)?;
-        let rows = read.visited_container_rows;
         let coverage = ContainerPlacementRootCoverage::measure(
             directory_complete,
             attempted_descriptors,
             &read,
             ledger,
         )?;
-        drop(read);
         let source_inventory = capture.source_uses().finish_with(|| checkpoint(cancel))?;
-        Ok(ContainerPlacementRootVisit {
+        Ok(RootRead {
             root_entry_index,
-            rows,
+            read,
             coverage,
             source_inventory,
         })
     })
 }
 
-fn availability(inventory: &ContainerSystemRootInventory) -> DatasetAvailability {
-    if !inventory.roots.is_empty() {
-        DatasetAvailability::Available
-    } else if inventory.directory_complete() {
-        DatasetAvailability::Absent
-    } else {
-        DatasetAvailability::Unavailable
-    }
+pub(super) fn availability(inventory: &ContainerSystemRootInventory) -> DatasetAvailability {
+    DatasetAvailability::from_observation(
+        inventory.directory_complete(),
+        !inventory.roots.is_empty(),
+    )
 }
 
 fn add_count(left: usize, right: usize) -> Result<usize, CatalogError> {

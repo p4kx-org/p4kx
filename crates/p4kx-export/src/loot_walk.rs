@@ -4,10 +4,9 @@
 //! The walk through the containers that entities of containers place.
 
 use std::collections::{HashMap, HashSet};
-use std::convert::Infallible;
 use std::ops::ControlFlow;
 
-use p4kx_extraction::{Archive, CancelToken, FieldOrigin, Guid, SourceUse, SourceUses};
+use p4kx_extraction::{Archive, CancelToken, FieldOrigin, Guid};
 use rayon::prelude::{IntoParallelRefIterator, ParallelIterator};
 
 use crate::catalog_query_session::checkpoint;
@@ -22,9 +21,12 @@ use crate::starmap_index::Index;
 use crate::starmap_walk::Opened;
 use crate::{CatalogError, ExportAccountingError};
 
+#[path = "loot_walk_census.rs"]
+mod census;
 #[path = "loot_walk_container.rs"]
 mod container;
 
+use census::LinkCensus;
 use container::{ContainerRead, DocumentOutput};
 
 /// An entity of a container that carries a multi config.
@@ -170,7 +172,7 @@ pub(crate) fn visit_documents(
     let selected = documents.as_ref().and_then(|documents| documents.selected);
     let mut census = documents
         .is_none()
-        .then(|| directory.iter().cloned().collect());
+        .then(|| LinkCensus::new(capture.source_uses(), directory.as_ref()));
     let frontier_output = match (&census, selected) {
         (Some(_), _) => DocumentOutput::LinkCensus,
         (None, Some(_)) => DocumentOutput::LinksOnly,
@@ -205,7 +207,9 @@ pub(crate) fn visit_documents(
     }
     checkpoint(cancel)?;
     if let Some(census) = census {
-        walked.finish_census(census, directory.is_some(), capture.source_uses());
+        let origin = census.finish(directory.is_some() && walked.routes_complete)?;
+        walked.routes_complete = origin.source_set_complete();
+        walked.document_census = Some(origin);
     }
     Ok(walked)
 }
@@ -248,7 +252,7 @@ impl Walked {
                 impl FnMut(usize, LootEntityContainerDocument) -> Result<(), CatalogError>,
             >,
         >,
-        census: &mut Option<Vec<SourceUse>>,
+        census: &mut Option<LinkCensus<'_>>,
         cancel: Option<&CancelToken>,
     ) -> Result<(), CatalogError> {
         let batch_width = if census.is_some() {
@@ -265,26 +269,16 @@ impl Walked {
             for (entry, mut read) in batch {
                 frontier.extend(read.summary.nested.iter().copied());
                 if let Some(census) = census {
-                    census.extend(
+                    census.include(
                         read.census
                             .take()
                             .ok_or(ExportAccountingError::ConflictingSourceDatum)?,
-                    );
+                    )?;
                 }
                 self.merge(entry, read, documents)?;
             }
         }
         Ok(())
-    }
-
-    fn finish_census(&mut self, mut census: Vec<SourceUse>, directory: bool, sources: &SourceUses) {
-        census.sort_unstable_by(|left, right| left.reference().cmp(right.reference()));
-        census.dedup_by(|left, right| left.reference() == right.reference());
-        self.document_census = Some(sources.origin(&census, directory && self.routes_complete));
-        self.routes_complete = self
-            .document_census
-            .as_ref()
-            .is_some_and(FieldOrigin::source_set_complete);
     }
 
     fn merge(
@@ -311,36 +305,38 @@ impl Walked {
     }
 }
 
-/// Returns every [`Placed`] in `root` and the containers below it, each container once; a cycle
-/// of containers ends where it returns to a container already seen. The cost is the size of the
-/// subgraph below `root`, once per distinct root.
-pub(crate) fn below(root: usize, summaries: &HashMap<usize, Summary>) -> Vec<&Placed> {
-    let mut found = Vec::new();
-    let _: ControlFlow<Infallible> = visit_below(root, summaries, |placed| {
-        found.push(placed);
-        ControlFlow::Continue(())
-    });
-    found
+/// Yields each reached container's placements once in writer order, including empty steps.
+pub(crate) fn placement_batches(
+    root: usize,
+    summaries: &HashMap<usize, Summary>,
+) -> impl Iterator<Item = &[Placed]> {
+    let mut seen: HashSet<usize> = HashSet::from([root]);
+    let mut pending = vec![root];
+    let mut children: &[usize] = &[];
+    std::iter::from_fn(move || {
+        // A scoped lookup can stop at the current author without expanding its descendants.
+        pending.extend(children.iter().filter(|&&next| seen.insert(next)));
+        let entry = pending.pop()?;
+        let batch: &[Placed] = if let Some(summary) = summaries.get(&entry) {
+            children = &summary.nested;
+            &summary.placed
+        } else {
+            children = &[];
+            &[]
+        };
+        Some(batch)
+    })
 }
 
 /// Visits original placements in writer order until the caller stops.
 pub(crate) fn visit_below<'source, Match>(
     root: usize,
     summaries: &'source HashMap<usize, Summary>,
-    mut visit: impl FnMut(&'source Placed) -> ControlFlow<Match>,
+    visit: impl FnMut(&'source Placed) -> ControlFlow<Match>,
 ) -> ControlFlow<Match> {
-    let mut seen: HashSet<usize> = HashSet::from([root]);
-    let mut pending = vec![root];
-    while let Some(entry) = pending.pop() {
-        let Some(summary) = summaries.get(&entry) else {
-            continue;
-        };
-        for placed in &summary.placed {
-            visit(placed)?;
-        }
-        pending.extend(summary.nested.iter().filter(|&&next| seen.insert(next)));
-    }
-    ControlFlow::Continue(())
+    placement_batches(root, summaries)
+        .flatten()
+        .try_for_each(visit)
 }
 
 /// Returns the path of the Archive entry `entry`, empty for none.

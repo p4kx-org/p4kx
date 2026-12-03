@@ -90,7 +90,7 @@ pub(crate) fn write(
             && read.missing == 0
             && read.malformed == 0
     });
-    let availability = availability(complete, !rows.is_empty());
+    let availability = DatasetAvailability::from_observation(complete, !rows.is_empty());
     checkpoint(cancel)?;
     let spool = if rows.is_empty() {
         None
@@ -105,12 +105,4 @@ pub(crate) fn write(
         spool,
         availability,
     })
-}
-
-pub(crate) const fn availability(complete: bool, present: bool) -> DatasetAvailability {
-    match (complete, present) {
-        (_, true) => DatasetAvailability::Available,
-        (true, false) => DatasetAvailability::Absent,
-        (false, false) => DatasetAvailability::Unavailable,
-    }
 }

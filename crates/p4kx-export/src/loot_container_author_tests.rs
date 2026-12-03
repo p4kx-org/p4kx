@@ -62,7 +62,8 @@ fn duplicate_config_only_entxml_members_keep_the_first_physical_author() -> Test
         "selected placements preserve the exact verified physical receipts"
     );
     let roots = std::slice::from_ref(&root);
-    let rows: Vec<_> = first_placements(roots, &Objects::new(&[]), &walked.summaries).collect();
+    let rows: Vec<_> =
+        first_placements(roots, &Objects::new(&[]), &walked.summaries, None)?.collect();
     let [winner] = rows.as_slice() else {
         return Err("one logical key from two physical authors".into());
     };

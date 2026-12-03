@@ -256,9 +256,13 @@ playability alone cannot establish a pledge, ownership or a loaner.
 ### Separate a warehouse from its access points
 
 Use [Starmap definitions](catalog-starmap-definitions.md#player-storage-at-starmap-locations)
-for location identity, names and amenities. Fetch `read_starmap_object_placement`
-only for selected physical Records. Each lookup can traverse several systems.
-Preserve hidden, unplaced and ambiguous locations.
+for location identity, names and amenities. If the map also needs positions,
+use [`read_starmap_object_placements`](catalog-sdk.md#starmap-object-placement)
+to resolve a set of physical Records in one system traversal. Use the singular
+`read_starmap_object_placement` for an individual detail view. Preserve hidden,
+unplaced and ambiguous locations. Check coverage before replacing cached
+positions. A physical placement identifies an occurrence. Several occurrences
+can lead to the same warehouse.
 
 Read [location inventories](catalog-location-inventories.md) with
 `with_location_inventories`. Build `owner.location_index()` once per declaration.

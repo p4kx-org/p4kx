@@ -5,13 +5,13 @@ use std::collections::HashSet;
 use std::env;
 
 use p4kx_export::catalog_queries::equipment::component_definitions::{
-    ComponentDefinitionSnapshot, ConsumableSubtype,
+    ComponentDefinitionSnapshot, ConsumableSubtype, RadarSystemSharedParams,
 };
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
     GameTextRef, ParsedCatalogQueries, PublicNameRef,
 };
-use p4kx_extraction::Archive;
+use p4kx_extraction::{Archive, DataForgeEntry};
 use serde::Serialize;
 
 use crate::real_archive_catalog_table_parity::{
@@ -23,7 +23,7 @@ use crate::real_archive_verification::print_line;
 
 const PRODUCER: &str = "P4KX_COMPONENT_DEFINITION_CATALOG_PRODUCER_REVISION";
 const COLD_DATASET: &str = "P4KX_COMPONENT_DEFINITION_SDK_COLD_DATASET";
-const COUNT: usize = 5;
+const COUNT: usize = 6;
 
 #[derive(Clone, Copy)]
 enum Family {
@@ -32,6 +32,7 @@ enum Family {
     TurretHealthModifiers,
     ConsumableTypes,
     ConsumableSubtypes,
+    RadarSystemSharedParams,
 }
 
 const FAMILIES: [Family; COUNT] = [
@@ -40,6 +41,7 @@ const FAMILIES: [Family; COUNT] = [
     Family::TurretHealthModifiers,
     Family::ConsumableTypes,
     Family::ConsumableSubtypes,
+    Family::RadarSystemSharedParams,
 ];
 
 impl Family {
@@ -50,6 +52,7 @@ impl Family {
             Self::TurretHealthModifiers => "/definitions/turretHealthModifiers",
             Self::ConsumableTypes => "/definitions/consumableTypes",
             Self::ConsumableSubtypes => "/definitions/consumableSubtypes",
+            Self::RadarSystemSharedParams => "/definitions/radarSystemSharedParams",
         }
     }
 
@@ -57,7 +60,8 @@ impl Family {
         match self {
             Self::DamageResistanceMacros
             | Self::MiningLaserGlobals
-            | Self::TurretHealthModifiers => DefinitionOwner::NestedRecord,
+            | Self::TurretHealthModifiers
+            | Self::RadarSystemSharedParams => DefinitionOwner::NestedRecord,
             Self::ConsumableTypes | Self::ConsumableSubtypes => DefinitionOwner::Record,
         }
     }
@@ -69,6 +73,7 @@ impl Family {
 
 struct Retention<'proof, 'scratch> {
     table: usize,
+    entry: &'proof DataForgeEntry,
     proof: &'proof mut StreamedDefinitionDigests<'scratch, COUNT>,
 }
 
@@ -99,8 +104,13 @@ fn installed_component_definitions_match_one_complete_catalog() -> TestResult {
         let scratch = tempfile::tempdir()?;
         let mut proof = StreamedDefinitionDigests::new(scratch.path(), FAMILIES.map(Family::owner));
         {
-            let session =
-                CatalogQuerySession::open(archive, CatalogLanguageSelection::AllAvailable, None)?;
+            let entry = DataForgeEntry::read(archive)?;
+            let session = CatalogQuerySession::from_entry(
+                archive,
+                &entry,
+                CatalogLanguageSelection::AllAvailable,
+                None,
+            )?;
             let parsed = session.parsed(None)?;
             for (table, family) in FAMILIES.into_iter().enumerate() {
                 read_family(
@@ -109,6 +119,7 @@ fn installed_component_definitions_match_one_complete_catalog() -> TestResult {
                     family,
                     Some(Retention {
                         table,
+                        entry: &entry,
                         proof: &mut proof,
                     }),
                 )?;
@@ -149,7 +160,46 @@ fn read_family(
             verify_subtype_text_ids(&sdk)?;
             observe(archive, family, &sdk, retention)
         })?,
+        Family::RadarSystemSharedParams => {
+            parsed.with_radar_system_shared_params(all, None, |sdk| {
+                if sdk.coverage().skipped_leftovers != 0 {
+                    return Err("unexpected exclusions in the shared definition query".into());
+                }
+                if let Some(evidence) = &retention {
+                    verify_shared_headers(evidence.entry, sdk.rows())?;
+                }
+                observe(archive, family, &sdk, retention)
+            })?
+        }
     }
+}
+
+fn verify_shared_headers(
+    entry: &DataForgeEntry,
+    rows: &[RadarSystemSharedParams<'_>],
+) -> TestResult {
+    let forge = entry.open()?;
+    let mut actual = rows.iter();
+    for record in forge.records() {
+        if record.type_name()? != "RadarSystemSharedParams" {
+            continue;
+        }
+        let owner = actual
+            .next()
+            .ok_or("missing physical shared definition")?
+            .source();
+        if owner.record_index().value() != Some(&record.index())
+            || owner.guid().value() != Some(&record.guid())
+        {
+            return Err(
+                "shared definition differs from the original physical header sequence".into(),
+            );
+        }
+    }
+    if actual.next().is_some() {
+        return Err("unexpected extra shared definition".into());
+    }
+    Ok(())
 }
 
 fn observe<Row: Serialize>(
@@ -282,80 +332,5 @@ const fn known_population(availability: DatasetAvailability, rows: usize) -> boo
     )
 }
 
-#[test]
-fn component_definition_parity_requires_exact_scoped_text_ids() {
-    let expected = || HashSet::from(["first", "second"]);
-    assert!(
-        matches_text_ids(expected(), [Some("second"), Some("first")].into_iter()),
-        "unique referenced text IDs resolve independently of their row order",
-    );
-    for rows in [
-        [Some("first"), Some("first")],
-        [Some("first"), Some("unselected")],
-        [Some("first"), None],
-    ] {
-        assert!(
-            !matches_text_ids(expected(), rows.into_iter()),
-            "duplicate, foreign and unreadable text IDs cannot establish the requested scope",
-        );
-    }
-    assert!(
-        !matches_text_ids(expected(), [Some("first")].into_iter()),
-        "a missing protected or public text row cannot establish the requested scope",
-    );
-}
-
-#[test]
-fn component_definition_parity_retains_declared_empty_and_absent_flows() {
-    assert!(
-        known_population(DatasetAvailability::Available, 0),
-        "a declared empty definition family remains available",
-    );
-    assert!(
-        known_population(DatasetAvailability::Absent, 0),
-        "an undeclared definition family remains absent",
-    );
-    assert!(
-        !known_population(DatasetAvailability::Absent, 1),
-        "no authored row belongs to an absent family",
-    );
-}
-
-#[test]
-fn component_definition_parity_uses_each_exact_physical_header() -> TestResult {
-    use serde_json::json;
-
-    let flat = json!({"recordIndex":{"state":"present","value":7}});
-    let nested = json!({"source":{"recordIndex":{"state":"present","value":11}}});
-    for family in [Family::ConsumableTypes, Family::ConsumableSubtypes] {
-        assert_eq!(
-            family.owner().physical_index(&flat)?,
-            7,
-            "{}",
-            family.path()
-        );
-        assert!(
-            family.owner().physical_index(&nested).is_err(),
-            "a nested header cannot replace the flat identity for {}",
-            family.path(),
-        );
-    }
-    for family in [
-        Family::DamageResistanceMacros,
-        Family::MiningLaserGlobals,
-        Family::TurretHealthModifiers,
-    ] {
-        assert_eq!(
-            family.owner().physical_index(&nested)?,
-            11,
-            "{}",
-            family.path()
-        );
-        assert!(
-            family.owner().physical_index(&flat).is_err(),
-            "a flat header cannot replace the nested identity for {}",
-            family.path(),
-        );
-    }
-    Ok(())
-}
+#[path = "real_archive_component_definition_scope_tests.rs"]
+mod tests;

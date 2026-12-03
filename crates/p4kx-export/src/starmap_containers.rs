@@ -249,11 +249,6 @@ impl Placements {
         (archive, capture): (&Archive, &EntryCapture<'_>),
     ) -> Result<(), CatalogError> {
         self.counts.systems = roots;
-        self.instance_availability = Some(if roots == 0 {
-            DatasetAvailability::Absent
-        } else {
-            DatasetAvailability::Available
-        });
         let mut opened = HashSet::new();
         let named = self.merge_systems(read, &mut opened, scope);
         self.counts.ambiguous = self.ambiguous.len();
@@ -279,7 +274,7 @@ impl Placements {
         let mut named = 0;
         for system in systems {
             opened.extend(system.containers.iter().map(|container| container.entry));
-            opened.extend(system.harvest_reached);
+            opened.extend(system.distinct_entries);
             self.report.deepest_external = self.report.deepest_external.max(system.deepest);
             named += system.named;
             self.counts.unreadable += system.unreadable;

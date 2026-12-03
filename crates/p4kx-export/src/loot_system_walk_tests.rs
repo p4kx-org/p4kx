@@ -67,6 +67,32 @@ fn system_anchor_is_classified_from_its_exact_directory_slot() -> TestResult {
 }
 
 #[test]
+fn placement_rejects_an_index_from_an_independent_archive_open() -> TestResult {
+    let (directory, archive) = fixture()?;
+    let foreign = Archive::open(directory.path().join("Data.p4k"))?;
+    with_entry_capture(&archive, |capture| {
+        assert!(
+            matches!(
+                Placements::read_for_objects(
+                    &archive,
+                    &Index::new(&foreign),
+                    None,
+                    Limits::default(),
+                    capture,
+                    &[],
+                ),
+                Err(CatalogError::Accounting(
+                    crate::ExportAccountingError::ConflictingSourceDatum
+                ))
+            ),
+            "the borrowed index must belong to the same Archive open"
+        );
+        Ok(())
+    })?;
+    Ok(())
+}
+
+#[test]
 fn exact_system_walk_exhausts_selected_links_after_global_fallback_suppression() -> TestResult {
     let (_folder, archive) = fixture()?;
     let anchor = slot(&archive, ANCHOR)?;
@@ -80,6 +106,7 @@ fn exact_system_walk_exhausts_selected_links_after_global_fallback_suppression()
         let folder = systems.at(anchor)?.value().map(String::as_str);
         let placements = Placements::read_loot_seeds(
             &archive,
+            &index,
             None,
             Limits::default(),
             capture,

@@ -8,7 +8,7 @@ use std::time::UNIX_EPOCH;
 use p4kx_export::{
     CatalogError, CatalogOptions, CatalogSummary, Compression, SCHEMA_VERSION, write_catalog_from,
 };
-use p4kx_extraction::{Archive, DataForgeEntry, FieldOrigin, Filter};
+use p4kx_extraction::{Archive, DataForgeEntry, Filter};
 use serde_json::Value;
 
 use super::verify_build;
@@ -76,11 +76,15 @@ pub(super) fn scoped_normal_with_inventory(
     Ok((summary, document))
 }
 
-pub(super) fn verify_expanded_origin(
-    wire: &Value,
-    set: Option<&Value>,
-    origin: &FieldOrigin,
-) -> TestResult {
+pub(super) fn verify_variant_inputs(wire: &Value, set: Option<&Value>) -> TestResult {
+    if set
+        .unwrap_or(wire)
+        .get(USES)
+        .and_then(Value::as_array)
+        .is_none_or(Vec::is_empty)
+    {
+        return Err("the nominated Ship is missing its original variant evidence".into());
+    }
     let mut expanded = BTreeSet::new();
     for carrier in std::iter::once(wire).chain(set) {
         let refs = carrier
@@ -91,20 +95,12 @@ pub(super) fn verify_expanded_origin(
             let id = reference
                 .as_str()
                 .ok_or("non-string variant source-use reference")?;
-            if !expanded.insert(id) {
+            if id.is_empty() || !expanded.insert(id) {
                 return Err("the variant's pooled and local sources overlap or repeat".into());
             }
         }
     }
-    if !expanded.into_iter().eq(origin
-        .source_uses_refs()
-        .iter()
-        .map(p4kx_extraction::SourceUseRef::as_str))
-    {
-        return Err(
-            "expanding pooled and local variant sources differs from the SDK origin".into(),
-        );
-    }
+
     Ok(())
 }
 

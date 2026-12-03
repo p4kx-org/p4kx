@@ -3,17 +3,15 @@
 
 use p4kx_extraction::{Archive, ArchiveWatch, Build, CancelToken, ProvenanceMode, SourceInventory};
 
-use crate::catalog_origins::CatalogOrigins;
 use crate::catalog_queries::starmap_name_owners;
 use crate::catalog_queries::{CatalogRecordCoverage, CatalogRecordSelection};
 use crate::catalog_query_session::checkpoint;
-use crate::catalog_read::original::{EntryCapture, with_entry_capture_mode};
+use crate::catalog_read::original::with_entry_capture_mode;
 use crate::catalog_table::DatasetAvailability;
 use crate::catalog_v3::starmap_placement::StarmapPlacement;
 use crate::export_archive_health;
 use crate::export_entry_counts::ExportEntryCounts;
 use crate::export_health_entries;
-use crate::guid_text::CatalogGuid;
 use crate::starmap::ObjectPlacement;
 use crate::starmap_containers::Placements;
 use crate::starmap_containers::proof::PlacementEvidence;
@@ -135,111 +133,139 @@ pub fn read_starmap_object_placement(
     budget: StarmapTraversalBudget,
     cancel: Option<&CancelToken>,
 ) -> Result<StarmapObjectPlacementSnapshot, CatalogError> {
+    let mut batch = read_starmap_object_placements(
+        archive,
+        CatalogRecordSelection::RecordIndex(record_index),
+        budget,
+        cancel,
+    )?;
+    let (status, rows) = match batch.rows.pop() {
+        Some(selected) if batch.rows.is_empty() => (selected.status, vec![selected.row]),
+        Some(_) => return Err(ExportAccountingError::ConflictingSourceDatum.into()),
+        None if batch.is_complete() => (StarmapObjectPlacementStatus::NotAdmitted, Vec::new()),
+        None => (StarmapObjectPlacementStatus::Unavailable, Vec::new()),
+    };
+    Ok(StarmapObjectPlacementSnapshot {
+        build: batch.build,
+        record_index,
+        availability: batch.availability,
+        status,
+        rows,
+        record_coverage: batch.record_coverage,
+        traversal: batch.traversal,
+        source_inventory: batch.source_inventory,
+    })
+}
+
+/// One physical object and the result of joining its GUID to the system routes.
+#[derive(Debug)]
+#[non_exhaustive]
+pub struct StarmapObjectPlacement {
+    /// Placed, ambiguous or unplaced within the complete traversal.
+    pub status: StarmapObjectPlacementStatus,
+    /// Canonical row including null placement cells.
+    pub row: StarmapPlacement,
+}
+
+/// Selected Starmap placements in canonical GUID and physical Record order.
+#[derive(Debug)]
+#[non_exhaustive]
+#[must_use]
+pub struct StarmapObjectPlacementsSnapshot {
+    /// Build metadata present in the watched Archive.
+    pub build: Option<Build>,
+    /// Availability of the canonical object source declaration.
+    pub availability: DatasetAvailability,
+    /// One row per readable selected object when the system traversal is complete.
+    pub rows: Vec<StarmapObjectPlacement>,
+    /// Coverage of the requested physical Records.
+    pub record_coverage: CatalogRecordCoverage,
+    /// Coverage of the common system walk, omitted when no object was admitted.
+    pub traversal: Option<StarmapObjectPlacementCoverage>,
+    /// Empty source and use registers for this marker-only query.
+    pub source_inventory: SourceInventory,
+}
+
+impl StarmapObjectPlacementsSnapshot {
+    /// Whether owner selection and all required system routes are conclusive.
+    #[must_use]
+    pub fn is_complete(&self) -> bool {
+        self.record_coverage.unreadable_headers.is_empty()
+            && self.record_coverage.unreadable_bodies.is_empty()
+            && self.record_coverage.incomplete_fields.is_empty()
+            && self
+                .traversal
+                .as_ref()
+                .is_none_or(StarmapObjectPlacementCoverage::is_complete)
+    }
+}
+
+/// Joins selected physical objects against one shared traversal of the canonical system roots.
+/// An incomplete traversal yields no rows, since another route could change any placement.
+///
+/// # Errors
+/// Returns input, evidence, Archive mutation or cancellation errors.
+pub fn read_starmap_object_placements(
+    archive: &Archive,
+    selection: CatalogRecordSelection,
+    budget: StarmapTraversalBudget,
+    cancel: Option<&CancelToken>,
+) -> Result<StarmapObjectPlacementsSnapshot, CatalogError> {
     checkpoint(cancel)?;
     let watch = ArchiveWatch::new(archive);
     with_entry_capture_mode(archive, ProvenanceMode::MarkersOnly, |capture| {
-        let owner = read_owner(archive, capture, record_index, cancel)?;
-        let (status, rows, traversal) = match &owner.admitted {
-            Some(guid) => read_placement(
-                archive,
-                capture,
-                record_index,
-                *guid,
-                &owner.origins,
-                budget,
-                cancel,
-            )?,
-            None if owner.selection_complete() => {
-                (StarmapObjectPlacementStatus::NotAdmitted, Vec::new(), None)
+        let mut owners = Vec::new();
+        let survey =
+            starmap_name_owners::visit(archive, capture, selection, cancel, |index, name| {
+                let guid = name
+                    .guid
+                    .value()
+                    .copied()
+                    .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
+                owners.push((index, guid));
+                Ok(())
+            })?;
+        let mut rows = Vec::new();
+        let traversal = if owners.is_empty() {
+            None
+        } else {
+            crate::guid_text::sort_by_guid(&mut owners, |(_, guid)| *guid);
+            let mut guids: Vec<_> = owners.iter().map(|(_, guid)| guid.get()).collect();
+            guids.sort_unstable();
+            guids.dedup();
+            let mut placements =
+                Placements::read_for_placement_records(archive, cancel, budget, capture, &guids)?;
+            let coverage = StarmapObjectPlacementCoverage::measure(archive, &mut placements)?;
+            if coverage.is_complete() {
+                for (index, guid) in owners {
+                    checkpoint(cancel)?;
+                    let placement = ObjectPlacement::select(guid, &placements);
+                    let status = match &placement.proof {
+                        Some(PlacementEvidence::Selected(_)) => {
+                            StarmapObjectPlacementStatus::Placed
+                        }
+                        Some(PlacementEvidence::Ambiguous(_)) => {
+                            StarmapObjectPlacementStatus::Ambiguous
+                        }
+                        None => StarmapObjectPlacementStatus::Unplaced,
+                    };
+                    let row =
+                        StarmapPlacement::from_placement(index, guid, placement, &survey.origins)?;
+                    rows.push(StarmapObjectPlacement { status, row });
+                }
             }
-            None => (StarmapObjectPlacementStatus::Unavailable, Vec::new(), None),
+            Some(coverage)
         };
         let source_inventory = capture.source_uses().finish_with(|| checkpoint(cancel))?;
         watch.check()?;
         checkpoint(cancel)?;
-        Ok(StarmapObjectPlacementSnapshot {
+        Ok(StarmapObjectPlacementsSnapshot {
             build: archive.build().cloned(),
-            record_index,
-            availability: owner.availability,
-            status,
+            availability: survey.availability,
             rows,
-            record_coverage: owner.coverage,
+            record_coverage: survey.coverage,
             traversal,
             source_inventory,
         })
     })
-}
-
-struct ObjectOwner {
-    availability: DatasetAvailability,
-    coverage: CatalogRecordCoverage,
-    admitted: Option<CatalogGuid>,
-    origins: CatalogOrigins,
-}
-
-impl ObjectOwner {
-    const fn selection_complete(&self) -> bool {
-        self.coverage.unreadable_headers.is_empty()
-            && self.coverage.unreadable_bodies.is_empty()
-            && self.coverage.incomplete_fields.is_empty()
-    }
-}
-
-fn read_owner(
-    archive: &Archive,
-    capture: &EntryCapture<'_>,
-    record_index: u32,
-    cancel: Option<&CancelToken>,
-) -> Result<ObjectOwner, CatalogError> {
-    let mut admitted = None;
-    let survey = starmap_name_owners::visit(
-        archive,
-        capture,
-        CatalogRecordSelection::RecordIndex(record_index),
-        cancel,
-        |_, name| {
-            admitted = name.guid.value().copied();
-            Ok(())
-        },
-    )?;
-    Ok(ObjectOwner {
-        availability: survey.availability,
-        coverage: survey.coverage,
-        admitted,
-        origins: survey.origins,
-    })
-}
-
-type PlacementResult = (
-    StarmapObjectPlacementStatus,
-    Vec<StarmapPlacement>,
-    Option<StarmapObjectPlacementCoverage>,
-);
-
-fn read_placement(
-    archive: &Archive,
-    capture: &EntryCapture<'_>,
-    record_index: u32,
-    guid: CatalogGuid,
-    origins: &CatalogOrigins,
-    budget: StarmapTraversalBudget,
-    cancel: Option<&CancelToken>,
-) -> Result<PlacementResult, CatalogError> {
-    let mut placements = Placements::read_for_object(archive, cancel, budget, capture, guid.get())?;
-    let coverage = StarmapObjectPlacementCoverage::measure(archive, &mut placements)?;
-    if !coverage.is_complete() {
-        return Ok((
-            StarmapObjectPlacementStatus::Unavailable,
-            Vec::new(),
-            Some(coverage),
-        ));
-    }
-    let placement = ObjectPlacement::select(guid, &placements);
-    let status = match &placement.proof {
-        Some(PlacementEvidence::Selected(_)) => StarmapObjectPlacementStatus::Placed,
-        Some(PlacementEvidence::Ambiguous(_)) => StarmapObjectPlacementStatus::Ambiguous,
-        None => StarmapObjectPlacementStatus::Unplaced,
-    };
-    let row = StarmapPlacement::from_placement(record_index, guid, placement, origins)?;
-    Ok((status, vec![row], Some(coverage)))
 }

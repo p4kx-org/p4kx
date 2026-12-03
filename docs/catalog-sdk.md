@@ -3,6 +3,8 @@
 For a desktop companion migrating from 0.4.2, the [VerseKit integration guide](versekit-integration.md)
 maps each page to selective queries, identity joins and cache checks.
 
+For installed comparisons, see [checking SDK results against a complete Catalog](catalog-sdk-comparisons.md).
+
 ## Pick an entry point
 
 Use `p4kx_extraction::Archive` for the opened input and `p4kx_export` for Catalog output and
@@ -1725,6 +1727,21 @@ The SDK query and replay took 642.495 s, with 1,114,333,184 bytes of private
 commit and 1,059,139,584 bytes of working set. Both replay workers wrote
 zero scratch bytes.
 
+## Complete Loot container list
+
+Use `catalog_queries::loot::read_loot_containers` or the corresponding session
+method with `StarmapTraversalBudget::new()` to enumerate `/lootContainers`.
+The marker-only query walks the system placements and reachable entity links
+once. It keeps the first occurrence of each canonical key in producer order.
+The key combines configuration GUID, container path, system and optional
+Starmap parent GUID. Keep the parent's source state when the GUID is null.
+
+Check `coverage.is_complete()` before treating an omitted key as absent.
+This covers the search and required reads. Individual rows retain missing
+targets, unresolved parents and count states. The coverage also reports
+competing document declarations. Use `read_loot_container` when the exact
+key and physical system anchor are already known.
+
 ## Loot container row scope
 
 `catalog_queries::loot::read_loot_container` and the session methods read one
@@ -1779,6 +1796,16 @@ can still report the documents it observed under partial reachability. Rows use 
 order. The query opens the DataForge Record header index and skips Record bodies, mission and
 reward projectors, geometry, location physics grids and SOC tag counts. The complete selection stores the returned typed rows in
 memory. Exact selection stops the Loot search as soon as its containing physical Entry is admitted.
+
+For installed verification, run `installed_loot_documents_match_the_same_complete_catalog_and_exact_member`
+against the complete catalog for that Build. Its `lootDocumentMarkerExpected`
+line gives the containing and nested Entry indices in that order. Use the
+same Archive and Build for two fresh processes. Set `P4KX_DATA_P4K`,
+`P4KX_NEW_SDK_BUILD` and the usual Archive key input. Run
+`installed_loot_documents_cold_all` for enumeration. For
+`installed_loot_documents_cold_exact`, also set `P4KX_LOOT_CONTAINER_ENTRY`
+and `P4KX_LOOT_DOCUMENT_ENTRY` to those decimal indices. Measure each process
+separately so reading the comparison catalog does not affect the SDK peak.
 
 ## Physical mineable entities
 
@@ -3623,6 +3650,18 @@ The only payloads read are the selected Record bodies and the requested localiza
 
 ## Starmap object placement
 
+For several objects, call `starmap::read_starmap_object_placements` with the
+Archive, a `CatalogRecordSelection`, the traversal budget and cancellation
+token. `All` reads the admitted objects in one system traversal. Each result
+pairs a status with a canonical row. Keep physical aliases separate even
+when they share a GUID. A conclusive unplaced object still has a row with
+absent placement cells.
+
+Check the snapshot's `availability`, `record_coverage` and `is_complete()`.
+If no owner was admitted, there is no traversal to report. If the traversal
+is incomplete, the query withholds all placements because another route
+could change the selection. An empty result alone cannot prove absence.
+
 Use `starmap::read_starmap_object_placement` with a physical DataForge Record index
 from the queried Build. It returns the canonical `placements.starmapPlacements` row for
 that Record. Records with the same GUID have separate physical indices and share the
@@ -3677,6 +3716,27 @@ The combined receipt SHA-256 is
 `7297907aecf6e4ccc87a2faa9596b5c036706e267aa3eecc82d4f108edad5d4e`.
 
 ## Starmap container placements
+
+For `placements.locationInstances` and `placements.locationPhysicsGrids`,
+use `starmap::visit_location_placements(archive, cancel, visit)`. The callback
+borrows one location occurrence at a time in system and Child order. The
+same physical container can occur along several routes. Preserve those
+occurrences. The returned `location_physics_grids` contains each physical
+grid descriptor once in canonical container order.
+
+Stage changes until the visit succeeds. Check `is_complete()` and inspect
+both `availability` and `location_physics_availability` before replacing
+an existing cache. Keep per-root diagnostics when a descriptor cannot be
+read. A callback may have received rows before an error or cancellation.
+
+An empty system directory establishes `absent` only when directory
+enumeration is complete. If recovery leaves no observed roots, the Catalog
+and both visitors report `unavailable` for the instance and link tables.
+A verified missing Child can still have conclusive route coverage. If the
+walk finds no grid and a referenced container is missing, the grid table
+remains `unavailable` and the location visit returns `is_complete() == false`.
+A positive grid declaration establishes `available`. Check root coverage
+for any remaining failures.
 
 Use `starmap::read_container_system_roots` to enumerate the original root directory choices
 in the Normal writer's system order. Each normalized system folder retains the physical

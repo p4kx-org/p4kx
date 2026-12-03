@@ -7,6 +7,7 @@ use std::slice::from_ref;
 use p4kx_extraction::{Archive, CancelToken, SourceUses, SourceValue, SourcedValue};
 use rayon::prelude::*;
 
+use crate::catalog_query_session::checkpoint;
 use crate::catalog_read::original::EntryCapture;
 use crate::catalog_rows::staged::StagedCatalogTable;
 use crate::contract_loot::{LootContainer, TagCount};
@@ -33,6 +34,10 @@ mod ancestor_resolution;
 #[path = "loot_container_query_read.rs"]
 mod scoped;
 pub(crate) use scoped::read_physical_container;
+
+#[path = "loot_container_list_read.rs"]
+mod list;
+pub(crate) use list::read_all;
 
 #[path = "loot_system_origin.rs"]
 mod system_origin;
@@ -78,33 +83,62 @@ pub(crate) fn locate(
         mut ledger,
         original_documents,
     } = explore(archive, &index, opened, cancel, capture)?;
+    let projected = project(
+        archive, &index, opened, objects, cancel, capture, &summaries,
+    )?;
+    ledger.merge(projected.ledger);
+    checkpoint(cancel)?;
+    ledger.inventory(Kind::LootContainers);
+    Ok(Located {
+        ledger,
+        containers: projected.containers,
+        original_documents,
+        unreadable: projected.unreadable,
+        several: projected.several,
+    })
+}
+
+struct Projected {
+    ledger: ExportLedger,
+    containers: Vec<LootContainer>,
+    unreadable: Vec<UnreadableContainer>,
+    several: Vec<String>,
+}
+
+fn project(
+    archive: &Archive,
+    index: &Index<'_>,
+    opened: &[Opened],
+    objects: &Objects<'_>,
+    cancel: Option<&CancelToken>,
+    capture: &EntryCapture<'_>,
+    summaries: &HashMap<usize, Summary>,
+) -> Result<Projected, CatalogError> {
     let counted_targets = summaries
         .values()
         .flat_map(|summary| summary.placed.iter())
         .filter_map(|placed| placed.target.entry());
-    let (tags, observed) = read_tags(archive, counted_targets, cancel, capture)?;
-    ledger.merge(observed);
-    let mut systems = SystemOrigins::try_new(archive, capture, &index)?;
+    let (tags, ledger) = read_tags(archive, counted_targets, cancel, capture)?;
+    checkpoint(cancel)?;
+    let mut systems = SystemOrigins::try_new(archive, capture, index)?;
     let mut parents = ParentOrigins::new(objects, capture.source_uses());
     let containers = rows(
-        selection::first_placements(opened, objects, &summaries),
+        selection::first_placements(opened, objects, summaries, cancel)?,
         &tags,
         capture.source_uses(),
+        cancel,
         |root, location| {
             let system = systems.project(root)?;
             let object = parents.project(root, location, &system)?;
             Ok(PlacementValues { system, object })
         },
     )?;
-    if !cancel.is_some_and(CancelToken::is_cancelled) {
-        ledger.inventory(Kind::LootContainers);
-    }
-    Ok(Located {
+    checkpoint(cancel)?;
+    Ok(Projected {
         ledger,
         containers,
-        original_documents,
-        unreadable: unreadable(archive, &summaries, &tags),
-        several: several(archive, &summaries),
+        unreadable: unreadable(archive, summaries, &tags),
+        several: several(archive, summaries),
     })
 }
 
@@ -117,6 +151,7 @@ fn rows<'source>(
     selected: impl Iterator<Item = SelectedPlacement<'source>>,
     tags: &HashMap<usize, Tags>,
     sources: &SourceUses,
+    cancel: Option<&CancelToken>,
     mut placement: impl FnMut(
         &Opened,
         Result<CatalogGuid, NoObject>,
@@ -129,6 +164,7 @@ fn rows<'source>(
                  placed,
                  location,
              }| {
+                checkpoint(cancel)?;
                 row(
                     placed,
                     placement(root, location)?,

@@ -23,6 +23,8 @@ use crate::real_archive_catalog_table_parity::{
 };
 use crate::real_archive_verification::print_line;
 
+#[path = "real_archive_topology_sdk_fleet.rs"]
+mod fleet;
 #[path = "real_archive_topology_sdk_memory.rs"]
 mod memory;
 #[path = "real_archive_topology_sdk_receipt.rs"]

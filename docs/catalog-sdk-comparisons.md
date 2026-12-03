@@ -1,0 +1,56 @@
+# Checking selective SDK results against a complete Catalog
+
+Use the same installed Archive, Build and complete Normal Full export for
+each comparison. Keep the producer revision, executable identity, measurement
+directory and frame hash together. Record the SDK verifier revision separately.
+An installed comparison proves only the selected Build and the rows it checks.
+
+## Comparison and process peaks
+
+Run the ignored cases in the `p4kx-export` target `real_archive`. Resolve each
+name below to its full module path with `-- --ignored --list`, then run one
+case per process with `-- --ignored --exact <path> --nocapture`. Supply the
+usual Archive key input, `P4KX_DATA_P4K` and the expected change number in
+`P4KX_NEW_SDK_BUILD`. For comparisons set `P4KX_CATALOG_MEASUREMENT_DIR` and
+the producer revision variable listed below. Use the revision embedded in
+the producer measurement, which can be a CI merge.
+
+| Scope | Installed comparison | Producer revision variable | Separate SDK process |
+| --- | --- | --- | --- |
+| Ships | `installed_ships_match_complete_catalog` | `P4KX_SHIP_FLEET_PRODUCER_REVISION` | `installed_ships_cold_all` |
+| Item definitions | `installed_item_definitions_match_complete_catalog` | `P4KX_ITEM_DEFINITION_CATALOG_PRODUCER_REVISION` | `installed_item_definition_cold_query` |
+| Crafting hosts | `installed_crafter_fleet_matches_retained_complete_catalog` | `P4KX_CRAFTER_CATALOG_PRODUCER_REVISION` | `installed_crafter_fleet_cold_query` |
+| Loot containers | `installed_all_loot_containers_match_retained_complete_catalog` | `P4KX_LOOT_CONTAINER_CATALOG_PRODUCER_REVISION` | `installed_all_loot_containers_cold_query` |
+| Game texts and public names | `installed_sdk_texts_match_the_complete_catalog` | `P4KX_TEXT_CATALOG_PRODUCER_REVISION` | Measure the owning queries separately. |
+| Locations and grids | `installed_all_location_placements_match_complete_catalog` | `P4KX_PLACEMENT_CATALOG_PRODUCER_REVISION` | `installed_all_location_placements_cold_query` |
+| Starmap objects | `installed_all_starmap_placements_match_complete_catalog` | `P4KX_PLACEMENT_CATALOG_PRODUCER_REVISION` | `installed_all_starmap_placements_cold_query` |
+| Resource topology | `installed_all_topology_placements_match_complete_catalog` | `P4KX_PLACEMENT_CATALOG_PRODUCER_REVISION` | `installed_all_topology_placements_cold_query` |
+
+Copy the entire value after the first `=` on the indicated output line.
+Keep punctuation, order and case intact. Set the variable for the fresh
+process that reads the same Archive.
+
+| Comparison output | Cold process variable |
+| --- | --- |
+| `shipFleetMarkerExpected` | `P4KX_SHIP_FLEET_EXPECTED` |
+| `locationAllExpected` | `P4KX_LOCATION_ALL_EXPECTED` |
+| `starmapAllExpected` | `P4KX_STARMAP_ALL_EXPECTED` |
+| `topologyAllExpected` | `P4KX_TOPOLOGY_ALL_EXPECTED` |
+
+For Items, hosts and Loot containers compare the printed ordered marker digest across the
+two processes. Keep the independent single-owner and occurrence checks.
+The [Loot document checks](catalog-sdk.md#loot-container-document-source-scope) use
+two physical Entry indices from their own comparison.
+
+Compare the SDK values, source states, ordered identities and immediate
+markers with the marker projection of the Full rows. Check the original
+Full reference closure in the matching replay. The text comparison combines
+the owners' public names and protected texts across languages. An owner
+slice can omit keys that remain present elsewhere in the complete tables.
+
+Use fresh processes for SDK peaks. Include opening, parsing and all workers.
+Record elapsed time, peak private bytes, peak working set, available RAM,
+scratch bytes and the exact selection. Apply the 2,000,000,000-byte SDK
+limit to the standalone reads. Report verifier and producer costs separately.
+A passing synthetic fixture, a matching row count or a successful comparison
+alone cannot establish the installed memory result.

@@ -76,6 +76,20 @@ fn loot_query_keeps_encrypted_root_failure_without_marker_proof_refs() -> TestRe
         "Data/ObjectContainers/PU/synthetic/loottarget.socpak",
         LootAncestorSelection::WithoutResolvedObject,
     );
+    let list = loot::read_loot_containers(
+        &fixture.archive,
+        p4kx_export::StarmapTraversalBudget::new(),
+        None,
+    )?;
+    assert_marker_inventory(&list.source_inventory);
+    assert!(
+        !list.coverage.is_complete(),
+        "an unreadable root keeps enumeration incomplete"
+    );
+    assert!(
+        list.rows.is_empty(),
+        "the failed root supplies no canonical placements"
+    );
     let markers = loot::read_loot_container(&fixture.archive, query, None)?;
     assert_marker_inventory(&markers.source_inventory);
     assert_eq!(markers.status, LootContainerStatus::Unavailable);

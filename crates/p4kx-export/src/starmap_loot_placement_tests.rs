@@ -78,10 +78,12 @@ fn descriptor_only_loot_dependencies_preserve_canonical_documents_and_physical_o
 fn descriptor_only_loot_dependencies_preserve_scope_and_cancellation() -> TestResult {
     let directory = tempfile::tempdir()?;
     let archive = fixture(directory.path())?;
+    let index = Index::new(&archive);
     with_entry_capture(&archive, |capture| {
         let budget = StarmapTraversalBudget::new().with_placed_children_per_system(0);
         let limited = Placements::read_loot_seeds(
             &archive,
+            &index,
             None,
             budget,
             capture,
@@ -93,6 +95,7 @@ fn descriptor_only_loot_dependencies_preserve_scope_and_cancellation() -> TestRe
         );
         let inventory = Placements::read_loot_seeds(
             &archive,
+            &index,
             None,
             StarmapTraversalBudget::new(),
             capture,
@@ -108,6 +111,7 @@ fn descriptor_only_loot_dependencies_preserve_scope_and_cancellation() -> TestRe
             matches!(
                 Placements::read_loot_seeds(
                     &archive,
+                    &index,
                     Some(&cancelled),
                     StarmapTraversalBudget::new(),
                     capture,
@@ -156,6 +160,7 @@ fn a_foreign_system_open_suppresses_the_home_system_fallback() -> TestResult {
         let canonical = Placements::read(&archive, None, capture, scope)?;
         let scoped = Placements::read_for_objects(
             &archive,
+            &Index::new(&archive),
             None,
             StarmapTraversalBudget::new(),
             capture,
@@ -245,6 +250,7 @@ fn a_failed_competing_descriptor_cannot_certify_the_directory_fallback() -> Test
         with_entry_capture(&archive, |capture| {
             let placements = Placements::read_for_objects(
                 &archive,
+                &Index::new(&archive),
                 None,
                 StarmapTraversalBudget::new(),
                 capture,
@@ -310,11 +316,13 @@ fn assert_descriptor_uses(
 }
 
 fn read(archive: &Archive, descriptors_only: bool) -> TestResult<(Placements, Value)> {
+    let index = Index::new(archive);
     with_entry_capture(archive, |capture| {
         let scope = PlacementScope::RecordSelection;
         let placements = if descriptors_only {
             Placements::read_loot_seeds(
                 archive,
+                &index,
                 None,
                 StarmapTraversalBudget::new(),
                 capture,
@@ -323,7 +331,6 @@ fn read(archive: &Archive, descriptors_only: bool) -> TestResult<(Placements, Va
         } else {
             Placements::read(archive, None, capture, scope)?
         };
-        let index = Index::new(archive);
         let explored = loot_walk::explore(archive, &index, &placements.opened, None, capture)?;
         let rows = serde_json::to_value(explored.original_documents).map_err(CatalogError::Json)?;
         Ok((placements, rows))

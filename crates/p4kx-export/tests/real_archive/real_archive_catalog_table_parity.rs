@@ -12,7 +12,6 @@ use p4kx_export::catalog_queries::equipment::EquipmentSnapshot;
 use p4kx_extraction::{Archive, ArchiveWatch, ProvenanceMode, SourceInventory};
 use serde::Serialize;
 use serde::de::DeserializeSeed;
-use serde_json::map::Entry;
 use serde_json::{Map, Value};
 
 use crate::catalog_capture::CatalogCapture;
@@ -21,6 +20,8 @@ use crate::real_archive_catalog_size::replay::bindings::Binding;
 
 #[path = "real_archive_catalog_compare_rows.rs"]
 mod compare_rows;
+#[path = "real_archive_complete_texts.rs"]
+mod complete_texts;
 
 #[path = "real_archive_catalog_digest_parity.rs"]
 mod digest_parity;
@@ -30,10 +31,16 @@ mod json_digest;
 mod loadout_census;
 #[path = "real_archive_catalog_measurement.rs"]
 mod measurement;
+#[path = "real_archive_catalog_placement_scope.rs"]
+pub(crate) mod placement_scope;
 #[path = "real_archive_retained_full_origins.rs"]
 mod retained_origins;
 #[path = "real_archive_catalog_scope_parity.rs"]
 mod scope_parity;
+#[path = "real_archive_ship_fleet.rs"]
+mod ship_fleet;
+#[path = "real_archive_ship_markers.rs"]
+pub(crate) mod ship_markers;
 #[path = "real_archive_catalog_stream_parity.rs"]
 mod stream_parity;
 
@@ -44,8 +51,9 @@ pub(crate) use measurement::{with_bound_measurement, with_bound_measurement_from
 pub(crate) use retained_origins::RetainedOriginClosure;
 pub(crate) use stream_parity::{
     DefinitionOwner, LootDocumentDigests, LootHarvestDataset, LootHarvestDigests,
-    MissionDisposition, StreamedDefinitionDigests, StreamedFlightDigests, StreamedInteriorDigests,
-    StreamedMarkerComponents, StreamedMissionDigests, StreamedPlacementDigests,
+    MissionDisposition, OrderedPlacementEvidence, StreamedDefinitionDigests, StreamedFlightDigests,
+    StreamedInteriorDigests, StreamedMarkerComponents, StreamedMissionDigests,
+    StreamedPlacementDigests,
 };
 
 #[path = "real_archive_catalog_selected_origins.rs"]
@@ -54,6 +62,10 @@ mod selected_origins;
 #[path = "real_archive_catalog_selected_array.rs"]
 mod selected_array;
 use selected_array::check_row_array_count;
+
+#[path = "real_archive_catalog_inventory_rows.rs"]
+mod inventory_rows;
+use inventory_rows::{retain, select_export_rows, verify_inventory};
 
 #[path = "real_archive_catalog_selected_row.rs"]
 mod selected_row;
@@ -347,52 +359,5 @@ impl Origins {
 
     const fn inventories(&self) -> [(&'static str, &Map<String, Value>); 2] {
         [(USES, &self.uses), (SOURCES, &self.sources)]
-    }
-}
-
-fn select_export_rows<'document>(
-    document: &'document Value,
-    path: &str,
-    mut needed: HashSet<&str>,
-    mut select: impl FnMut(&'document str, &'document Value) -> TestResult,
-) -> TestResult {
-    let rows = document
-        .pointer(path)
-        .and_then(Value::as_array)
-        .ok_or("missing source inventory in standalone export")?;
-    for row in rows {
-        let id = row
-            .get("id")
-            .and_then(Value::as_str)
-            .ok_or("source identity")?;
-        if needed.remove(id) {
-            select(id, row)?;
-        }
-    }
-    if !needed.is_empty() {
-        return Err("unresolved source reference in standalone export".into());
-    }
-    Ok(())
-}
-
-fn verify_inventory(
-    path: &str,
-    actual: Option<&Value>,
-    expected: &Map<String, Value>,
-) -> TestResult {
-    if actual.and_then(Value::as_object) != Some(expected) {
-        return Err(format!("Catalog and SDK contributing provenance differ at {path}").into());
-    }
-    Ok(())
-}
-
-fn retain(rows: &mut Map<String, Value>, id: String, row: Value) -> TestResult {
-    match rows.entry(id) {
-        Entry::Occupied(existing) if existing.get() == &row => Ok(()),
-        Entry::Occupied(_) => Err("the SDK produced conflicting source observations".into()),
-        Entry::Vacant(slot) => {
-            slot.insert(row);
-            Ok(())
-        }
     }
 }

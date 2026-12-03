@@ -14,6 +14,7 @@ use super::retained_origins::RetainedOriginClosure;
 use super::selected_origins::SelectedOrigins;
 use super::selected_ships::SelectedShipIdentities;
 use super::selected_texts::SelectedTexts;
+use super::ship_fleet::ShipRows;
 use super::stream_parity::{
     LootDocumentProjection, MissionDispositionRows, MissionRows, MissionUses, RowDigest,
     ShipLoadoutRows, StreamOrigins,
@@ -28,10 +29,12 @@ pub(super) mod ship_row;
 pub(super) enum Projection<'scope> {
     CompleteSelection,
     MiningRows(MiningRows<'scope>),
+    CanonicalShips(ShipRows<'scope>),
     ShipIdentities(SelectedShipIdentities),
     Rows(ComparedRows<'scope>),
     Origins(SelectedOrigins<'scope>),
     ScopedTexts(SelectedTexts<'scope>),
+    CompleteTexts(&'scope super::complete_texts::DomainRows),
     StreamRows(RowDigest),
     NpcSpawnRows(RowDigest, &'scope RetainedOriginClosure),
     ShipLoadoutRows(ShipLoadoutRows),
@@ -56,10 +59,12 @@ impl<'de> DeserializeSeed<'de> for Projection<'_> {
                 Ok(value)
             }
             Self::MiningRows(rows) => rows.deserialize(deserializer),
+            Self::CanonicalShips(ships) => ships.deserialize(deserializer),
             Self::ShipIdentities(ships) => ships.deserialize(deserializer),
             Self::Rows(rows) => rows.deserialize(deserializer),
             Self::Origins(origins) => origins.deserialize(deserializer),
             Self::ScopedTexts(texts) => texts.deserialize(deserializer),
+            Self::CompleteTexts(texts) => texts.deserialize(deserializer),
             Self::StreamRows(rows) => rows.deserialize(deserializer),
             Self::NpcSpawnRows(rows, origins) => rows.read_with_witness(deserializer, |row| {
                 // Only embedded names carry source uses in a canonical NPC pool.
@@ -117,22 +122,44 @@ pub(super) enum RowSelection {
     InteriorShip(u32),
     InteriorPlacement(u32),
     StarmapPlacementRecords([u32; 2]),
+    NetworkRoot(u32),
+    BindingRoot(u32),
+    GridContainer(u32),
+    ExactOccurrence,
     LoadoutFacilities,
 }
 
+fn physical_index<E: Error>(row: &Value, path: &str) -> Result<u32, E> {
+    row.pointer(path)
+        .and_then(Value::as_u64)
+        .and_then(|index| u32::try_from(index).ok())
+        .ok_or_else(|| E::custom(format!("invalid physical index at {path}")))
+}
+
 impl RowSelection {
-    fn includes<E: Error>(self, row: &Value) -> Result<bool, E> {
+    fn includes<E: Error>(self, row: &Value, expected: &[Value]) -> Result<bool, E> {
         match self {
             Self::All => Ok(true),
             Self::PhysicalShip(ship) => ship_row::flight_includes(ship, row),
             Self::InteriorShip(ship) => ship_row::interior_includes(ship, row),
             Self::InteriorPlacement(ship) => ship_row::interior_placement_includes(ship, row),
+            Self::NetworkRoot(root) => {
+                Ok(physical_index::<E>(row, "/position/loadoutRecordIndex")? == root)
+            }
+            Self::BindingRoot(root) => {
+                Ok(physical_index::<E>(row, "/context/loadoutRecordIndex")? == root)
+            }
+            Self::GridContainer(index) => {
+                if row.pointer("/container/state").and_then(Value::as_str) != Some("present") {
+                    return Err(E::custom("a grid has no present physical container"));
+                }
+                Ok(physical_index::<E>(row, "/container/value/entryIndex")? == index)
+            }
+            Self::ExactOccurrence => {
+                super::placement_scope::matches_occurrence(row, expected).map_err(E::custom)
+            }
             Self::StarmapPlacementRecords(indices) => {
-                let index = row
-                    .pointer("/objectRecordIndex/value")
-                    .and_then(Value::as_u64)
-                    .and_then(|index| u32::try_from(index).ok())
-                    .ok_or_else(|| E::custom("a placement has no physical Starmap Record"))?;
+                let index = physical_index::<E>(row, "/objectRecordIndex/value")?;
                 if row
                     .pointer("/objectRecordIndex/state")
                     .and_then(Value::as_str)
@@ -219,7 +246,7 @@ impl<'scope> ComparedRows<'scope> {
         sequence: &mut A,
     ) -> Result<Option<Value>, A::Error> {
         while let Some(row) = sequence.next_element::<Value>()? {
-            if self.selection.includes::<A::Error>(&row)? {
+            if self.selection.includes::<A::Error>(&row, self.expected)? {
                 return Ok(Some(row));
             }
         }
@@ -272,6 +299,10 @@ impl<'de> Visitor<'de> for ComparedRows<'_> {
             RowSelection::PhysicalShip(_)
             | RowSelection::InteriorShip(_)
             | RowSelection::InteriorPlacement(_)
+            | RowSelection::NetworkRoot(_)
+            | RowSelection::BindingRoot(_)
+            | RowSelection::GridContainer(_)
+            | RowSelection::ExactOccurrence
             | RowSelection::StarmapPlacementRecords(_)
             | RowSelection::LoadoutFacilities => self.next_matching_row(&mut sequence)?.is_some(),
         };
@@ -323,3 +354,7 @@ mod media_marker_tests;
 #[cfg(test)]
 #[path = "real_archive_catalog_compare_rows_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "real_archive_catalog_placement_scope_tests.rs"]
+mod placement_scope_tests;

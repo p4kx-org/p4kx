@@ -4,10 +4,10 @@
 use std::collections::HashMap;
 use std::ops::ControlFlow;
 
-use p4kx_extraction::SourceLocation;
+use p4kx_extraction::{FieldOrigin, ProvenanceMode, SourceInventory, SourceLocation};
 
-use super::{CONFIG, entity, open, root_of, socpak, summary, written};
-use crate::catalog_read::original::with_entry_capture;
+use super::{CONFIG, below, entity, open, root_of, socpak, summary, written};
+use crate::catalog_read::original::with_entry_capture_mode;
 use crate::loot_entxml::documents::LootEntityContainerDocument;
 use crate::loot_walk::{self, DocumentVisit};
 use crate::starmap_index::Index;
@@ -17,8 +17,14 @@ type DocumentCallback = fn(usize, LootEntityContainerDocument) -> Result<(), Cat
 
 #[test]
 fn census_includes_checked_empty_links_and_cannot_close_over_failed_documents() {
-    for (second, complete) in [("<Entity/>", true), ("<Entity", false)] {
+    for (second, complete, encrypted) in [
+        ("<Entity/>", true, false),
+        ("<Entity", false, false),
+        ("<Entity/>", true, true),
+    ] {
         let directory = tempfile::tempdir().expect("fixture directory");
+        let child = socpak("b", &[second.into()]);
+        let child = if encrypted { child.encrypted() } else { child };
         let archive = open(
             directory.path(),
             vec![
@@ -26,34 +32,69 @@ fn census_includes_checked_empty_links_and_cannot_close_over_failed_documents() 
                     "a",
                     &["<Entity/>".into(), entity(&written("b"), Some(CONFIG))],
                 ),
-                socpak("b", &[second.into()]),
+                child,
             ],
         );
         let root = root_of(&archive, "a");
         let index = Index::new(&archive);
-        with_entry_capture(&archive, |capture| {
-            let walked = loot_walk::visit_documents(
-                &archive,
-                &index,
-                std::iter::once(root.entry),
-                None,
-                capture,
-                None::<DocumentVisit<DocumentCallback>>,
-            )?;
-            let census = walked.document_census
-                .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
-            assert_eq!(walked.summaries.len(), 2, "both seeded and reached owners are visited");
-            assert_eq!(census.source_set_complete(), complete, "failed EntXML blocks a definitive search");
-            let inventory = capture.source_uses().finish_with(|| Ok::<(), CatalogError>(()))?;
-            let documents = inventory.iter_uses().filter(|used| {
-                census.source_uses_refs().contains(used.id())
-                    && matches!(used.location(), SourceLocation::Subresource { namespace, field, .. }
-                        if namespace == "archiveEntryRead" && field == "content")
-            }).count();
-            assert_eq!(documents, 2 + usize::from(complete), "parsed empty links prove no matching declaration");
-            Ok(())
-        }).expect("original EntXML census");
+        for mode in [ProvenanceMode::Full, ProvenanceMode::MarkersOnly] {
+            with_entry_capture_mode(&archive, mode, |capture| {
+                let walked = loot_walk::visit_documents(
+                    &archive,
+                    &index,
+                    std::iter::once(root.entry),
+                    None,
+                    capture,
+                    None::<DocumentVisit<DocumentCallback>>,
+                )?;
+                let census = walked
+                    .document_census
+                    .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
+                assert_eq!(walked.summaries.len(), 2, "both owners are visited");
+                assert_eq!(walked.routes_complete, complete, "all routes checked");
+                assert_eq!(
+                    census.source_set_complete(),
+                    complete,
+                    "all documents checked"
+                );
+                assert_eq!(
+                    census.contains_encrypted_source(),
+                    encrypted.then_some(true),
+                    "encrypted input dominates an otherwise unknown marker"
+                );
+                let inventory = capture
+                    .source_uses()
+                    .finish_with(|| Ok::<(), CatalogError>(()))?;
+                if mode == ProvenanceMode::Full {
+                    assert_full_census(&inventory, &census, complete);
+                } else {
+                    assert!(census.source_uses_refs().is_empty(), "no marker references");
+                    assert_eq!(inventory.iter_uses().count(), 0, "no marker inventory");
+                }
+                Ok(())
+            })
+            .expect("original EntXML census");
+        }
     }
+}
+
+fn assert_full_census(inventory: &SourceInventory, census: &FieldOrigin, complete: bool) {
+    let documents = inventory
+        .iter_uses()
+        .filter(|used| census.source_uses_refs().contains(used.id()))
+        .filter(|used| {
+            matches!(
+                used.location(),
+                SourceLocation::Subresource { namespace, field, .. }
+                    if namespace == "archiveEntryRead" && field == "content"
+            )
+        })
+        .count();
+    assert_eq!(
+        documents,
+        2 + usize::from(complete),
+        "parsed empty links prove no matching declaration"
+    );
 }
 
 #[test]
@@ -63,7 +104,7 @@ fn a_scoped_leaf_stops_at_the_same_physical_occurrence_as_the_writer() {
         (1, summary(&[], &["match", "unvisited"])),
         (2, summary(&[0], &["match"])),
     ]);
-    let canonical = loot_walk::below(0, &summaries);
+    let canonical = below(0, &summaries);
     let preferred = canonical
         .iter()
         .find(|placed| placed.path == "match")

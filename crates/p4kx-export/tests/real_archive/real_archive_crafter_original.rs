@@ -14,7 +14,7 @@ use super::TestResult;
 const COMPONENTS: &str = "Components";
 const CRAFTER: &str = "CrafterComponentParams";
 
-pub(super) type Mounts = BTreeMap<u32, Vec<Vec<u32>>>;
+pub(super) use super::mounts::Mounts;
 
 pub(super) struct MountedHost {
     pub(super) record_index: u32,

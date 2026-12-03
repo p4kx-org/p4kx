@@ -3,7 +3,7 @@
 
 use p4kx_export::catalog_queries::starmap::{
     ContainerPlacementEvent, ContainerPlacementRootVisit, ContainerRootStatus, DatasetAvailability,
-    visit_container_placements,
+    visit_container_placements, visit_location_placements,
 };
 use p4kx_export::{CatalogError, build_catalog};
 use p4kx_extraction::CancelToken;
@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 
 use super::{ROOT, TILE, assert_marker_table, child, entry_index, packed};
 use crate::health_origin_fixture::{self as fixture, Fixture, Input, TestResult};
+use crate::marker_projection::project_full_value;
 use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 const SECOND: &str = r"Data\ObjectContainers\PU\system\zeta\zetasystem.socpak";
@@ -259,4 +260,137 @@ fn source_fixture(broken_tile: bool) -> TestResult<Fixture> {
             tile,
         ],
     )
+}
+
+fn shared_grid_fixture() -> TestResult<Fixture> {
+    let children = TestElement::new("ChildObjectContainers")
+        .child(
+            child(TILE, "2,0,0")
+                .attribute("locationType", "1")
+                .attribute("class", "FixtureRoot"),
+        )
+        .child(child(MISSING, "7,0,0"));
+    let main = TestElement::new("ObjectContainer").child(children).to_xml();
+    let tile = br#"<ObjectContainer gridRadius="4"><PhysicsGrid/><ChildObjectContainers>
+        <Child locationType="3" class="FixtureSettlement" pos="3,0,0"/>
+    </ChildObjectContainers></ObjectContainer>"#;
+    Fixture::open(
+        &fixture::empty_database(),
+        Input::Plain,
+        vec![
+            packed(SECOND, "zetasystem.xml", main.as_bytes()),
+            packed(ROOT, "alphasystem.xml", main.as_bytes()).encrypted(),
+            packed(TILE, "tile.xml", tile),
+        ],
+    )
+}
+
+#[test]
+fn location_visit_preserves_repeated_routes_and_shares_one_physical_grid() -> TestResult {
+    let input = shared_grid_fixture()?;
+    let catalog: Value = serde_json::from_slice(
+        build_catalog(&input.archive, fixture::options().with_full_provenance())?.json(),
+    )?;
+    let mut locations = Vec::new();
+    let summary = visit_location_placements(&input.archive, None, |row| {
+        locations.push(serde_json::to_value(row).map_err(CatalogError::Json)?);
+        Ok(())
+    })?;
+    assert!(
+        summary.is_complete(),
+        "verified missing siblings have conclusive outcomes"
+    );
+    assert_marker_inventory(&summary.root_inventory.source_inventory);
+    assert_eq!(summary.roots.len(), 2, "both physical systems");
+    for root in &summary.roots {
+        assert_eq!(
+            root.coverage.verified_missing_containers, 1,
+            "one missing sibling"
+        );
+        assert_marker_inventory(&root.source_inventory);
+    }
+    assert_eq!(summary.instances, 4, "two nested occurrences per system");
+    assert_eq!(
+        summary.location_physics_grids.len(),
+        1,
+        "one shared descriptor"
+    );
+    let grids = summary
+        .location_physics_grids
+        .iter()
+        .map(|grid| serde_json::to_value(grid.as_ref()))
+        .collect::<Result<Vec<_>, _>>()?;
+    for (path, actual) in [
+        ("/placements/locationInstances/rows", locations),
+        ("/placements/locationPhysicsGrids/rows", grids),
+    ] {
+        let mut expected = catalog
+            .pointer(path)
+            .cloned()
+            .ok_or("missing canonical placement table")?;
+        project_full_value(&mut expected)?;
+        assert_eq!(
+            Value::Array(actual),
+            expected,
+            "all ordered rows and markers at {path}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn location_visit_propagates_cancellation_and_consumer_errors() -> TestResult {
+    let input = shared_grid_fixture()?;
+    let cancel = CancelToken::new();
+    let interrupted = visit_location_placements(&input.archive, Some(&cancel), |_| {
+        cancel.cancel();
+        Ok(())
+    });
+    assert!(
+        matches!(interrupted, Err(CatalogError::Cancelled)),
+        "cancelled traversal cannot seal a root"
+    );
+    let refused = visit_location_placements(&input.archive, None, |_| {
+        Err(CatalogError::Write(std::io::Error::other(
+            "consumer refused",
+        )))
+    });
+    assert!(
+        matches!(refused, Err(CatalogError::Write(_))),
+        "a visitor failure reaches the caller"
+    );
+    Ok(())
+}
+
+#[test]
+fn missing_or_unreadable_routes_prevent_a_conclusive_empty_grid_survey() -> TestResult {
+    for broken in [false, true] {
+        let input = source_fixture(broken)?;
+        let (_, catalog) = input.diagnostic()?;
+        let summary = visit_location_placements(&input.archive, None, |_| Ok(()))?;
+        assert_eq!(
+            summary.roots.iter().all(|root| root.coverage.is_complete()),
+            !broken,
+            "verified missing links are conclusive route outcomes"
+        );
+        assert!(
+            !summary.is_complete(),
+            "the empty grid survey remains unavailable"
+        );
+        assert!(
+            matches!(
+                summary.location_physics_availability,
+                DatasetAvailability::Unavailable
+            ),
+            "no conclusive grid absence"
+        );
+        assert_eq!(
+            catalog
+                .pointer("/placements/locationPhysicsGrids/availability")
+                .and_then(Value::as_str),
+            Some("unavailable"),
+            "same conservative absence rule as the producer"
+        );
+    }
+    Ok(())
 }
