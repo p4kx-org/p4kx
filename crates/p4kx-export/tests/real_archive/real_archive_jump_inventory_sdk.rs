@@ -21,12 +21,9 @@ const CENSUS_PREFIX: &str = "Jump SDK census: ";
 fn installed_jump_inventory_matches_retained_complete_catalog() -> TestResult {
     let revision = env::var("P4KX_JUMP_CATALOG_PRODUCER_REVISION")?;
     parity::with_bound_measurement_from_producer(&revision, |archive, measurement| {
-        let RetainedJump {
-            tables,
-            origins,
-            census,
-        } = capture_installed(archive)?;
-        let counts = measurement.verify_tables([ENDPOINTS, CONNECTIONS], &tables, &origins)?;
+        let RetainedJump { tables, census } = capture_installed(archive)?;
+        let counts = measurement
+            .verify_tables_with_retained_marker_origins([ENDPOINTS, CONNECTIONS], &tables)?;
         real_archive_verification::print_line(&format!(
             "Jump SDK retained parity: endpoints={} connections={} \
              sourceUses={} physicalSources={}",
@@ -39,7 +36,6 @@ fn installed_jump_inventory_matches_retained_complete_catalog() -> TestResult {
 
 pub(crate) struct RetainedJump {
     pub(crate) tables: [Table; 2],
-    pub(crate) origins: Origins,
     pub(crate) census: String,
 }
 
@@ -65,7 +61,6 @@ pub(crate) fn capture_installed(archive: &Archive) -> TestResult<RetainedJump> {
     )?;
     Ok(RetainedJump {
         tables: [endpoints, connections],
-        origins,
         census,
     })
 }

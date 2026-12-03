@@ -23,7 +23,7 @@ impl Table {
             availability,
             rows,
             RowSelection::LoadoutFacilities,
-            ProvenanceMode::Full,
+            ProvenanceMode::MarkersOnly,
         )
     }
 
