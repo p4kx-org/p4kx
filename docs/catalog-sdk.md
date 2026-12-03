@@ -409,6 +409,33 @@ payload. The typed rows retain ordered markup, typed rain occlusion and encrypti
 markers. Use the returned Entry counts to check read and selection coverage.
 [Particle library sources](catalog-particle-libraries.md)
 
+## Subsumption Event documents
+
+Use `catalog_queries::subsumption_events::read_subsumption_events` for the
+canonical `definitions.subsumptionEvents` documents. An Event ID lookup selects
+documents containing that exact ID. Each returned document retains its other
+events and their original order. Check the returned selection and read coverage
+when distinguishing an unmatched ID from an unavailable configuration.
+
+### Installed Archive XML cold queries
+
+The signed Windows AMD64 debug verifier `db8aab0526b1ba0fcc19359404116791fd7794da`
+ran both All queries in fresh processes with one Rayon worker. Archive and
+Build stamps stayed stable. Both queries emitted marker rows with zero
+physical sources and source uses in their result inventories.
+
+| Build | Dataset | Rows | Elapsed s | Peak private bytes | Peak working set bytes |
+| --- | --- | ---: | ---: | ---: | ---: |
+| LIVE `13220821` | `particleLibraries` | 877 | 11.574 | 953,372,672 | 957,464,576 |
+| LIVE `13220821` | `subsumptionEvents` | 1,455 | 4.905 | 953,393,152 | 957,493,248 |
+| PTU `13340069` | `particleLibraries` | 882 | 12.818 | 974,225,408 | 994,947,072 |
+| PTU `13340069` | `subsumptionEvents` | 1,484 | 5.167 | 974,086,144 | 978,018,304 |
+
+The verifier SHA-256 was
+`fc011a15db1d40eca82c6603d4938c453efc7bc3f4adb012f6f211b31c41c0aa`.
+The paired complete Catalog comparison covers both tables in one stream
+and checks Event ID lookup. The installed comparison remains pending.
+
 ## Radar audio configuration
 
 Use `catalog_queries::radar_audio::read_radar_audio` to read original rows from
