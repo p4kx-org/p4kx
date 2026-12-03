@@ -1,65 +1,45 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use std::collections::HashSet;
-use std::path::Path;
-
 use p4kx_export::catalog_queries::DatasetAvailability;
 use p4kx_export::catalog_queries::equipment::InstalledConfigurationSnapshot;
 use p4kx_extraction::SourceValueState;
 use serde_json::Value;
 
 use super::super::compare_rows::{Projection, ship_row};
-use super::super::digest_parity::{capture_inventory, fingerprint};
-use super::super::{BoundMeasurement, Counts, TestResult, collect_references, wire_row};
+use super::super::digest_parity::fingerprint;
+use super::super::{BoundMeasurement, Counts, TestResult, require_marker_inventory, wire_row};
 use super::digest_runs::Fingerprint;
 use super::interior_loadouts::{LOADOUTS, ShipLoadoutDigest};
 use super::wire::{EncounterRow, OrderedRows};
-use super::{StreamedComponentDigests, spill};
+use super::{RetainedMarkerEvidence, StreamedRowPaths};
 
-pub(crate) struct StreamedFlightDigests<'directory> {
-    comparison: StreamedComponentDigests<'directory>,
+pub(crate) struct StreamedFlightDigests {
+    rows: OrderedRows,
     roots: ShipLoadoutDigest,
 }
 
-impl<'directory> StreamedFlightDigests<'directory> {
-    pub(crate) fn new(directory: &'directory Path) -> Self {
-        let mut comparison = StreamedComponentDigests::new(directory);
-        comparison.rows[0] = OrderedRows::with_encounter(EncounterRow::InstalledFlight);
-        Self {
-            comparison,
+impl StreamedFlightDigests {
+    pub(crate) fn new() -> TestResult<Self> {
+        let mut rows = OrderedRows::with_encounter(EncounterRow::InstalledFlight);
+        rows.use_marker_projection()?;
+        Ok(Self {
+            rows,
             roots: ShipLoadoutDigest::default(),
-        }
+        })
     }
 
     pub(crate) fn retain(&mut self, snapshot: &InstalledConfigurationSnapshot) -> TestResult {
+        require_marker_inventory(&snapshot.source_inventory)?;
         if snapshot.loadout_state == SourceValueState::Present {
             self.roots.append(snapshot.ship_record_index)?;
         }
-        if snapshot.rows.is_empty() {
-            return Ok(());
-        }
-        let mut uses = HashSet::new();
         for row in &snapshot.rows {
             let wire = wire_row(row)?;
-            let mut row_uses = HashSet::new();
-            collect_references(&wire, &mut row_uses);
-            if row_uses.is_empty() {
-                return Err(
-                    "an installed Flight occurrence lacks original contributing uses".into(),
-                );
-            }
-            uses.extend(row_uses.into_iter().map(str::to_owned));
             let key = occurrence_key(&wire)?;
-            self.comparison.rows[0].append_encounter_row(key, fingerprint(wire)?)?;
+            self.rows.append_encounter_row(key, fingerprint(wire)?)?;
         }
-        let inventory = &snapshot.source_inventory;
-        capture_inventory(
-            inventory,
-            uses,
-            |id, row| spill(&mut self.comparison.uses, id, row),
-            |id, row| spill(&mut self.comparison.sources, id, row),
-        )
+        Ok(())
     }
 
     pub(crate) fn compare(
@@ -69,10 +49,14 @@ impl<'directory> StreamedFlightDigests<'directory> {
         availability: DatasetAvailability,
     ) -> TestResult<Counts<1>> {
         let roots = self.roots.finish();
-        measurement.verify_streamed_tables(
-            [path],
+        measurement.verify_retained_marker_scope(
+            StreamedRowPaths::Tables([path]),
             [availability],
-            self.comparison,
+            RetainedMarkerEvidence {
+                rows: [self.rows.finish()],
+                members: &[],
+                texts: None,
+            },
             |capture| capture.project(LOADOUTS, Projection::ShipLoadoutRows(roots)),
             |catalog| {
                 if catalog.pointer(LOADOUTS) != Some(&Value::from(roots.count())) {

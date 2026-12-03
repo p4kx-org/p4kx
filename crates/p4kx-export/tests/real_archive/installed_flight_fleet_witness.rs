@@ -22,9 +22,7 @@ use crate::real_archive_catalog_table_parity::{
     StreamedFlightDigests, TestResult, with_bound_measurement_from_producer,
 };
 use crate::real_archive_marker_sdk_ab::{ProbeMode, Rows, Workload, finish_lower, write_receipt};
-use crate::real_archive_scoped_equipment_sdk::equipment_input::{
-    full_source_session, with_archive,
-};
+use crate::real_archive_scoped_equipment_sdk::equipment_input::with_archive;
 use crate::real_archive_verification::print_line;
 
 const PRODUCER: &str = "P4KX_FLIGHT_CATALOG_PRODUCER_REVISION";
@@ -40,9 +38,7 @@ fn installed_flight_fleet_cold_marker_visit() -> TestResult {
     with_archive(|archive| {
         let session =
             CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
-        let flight = read_fleet(archive, &session, ProbeMode::MarkersOnly, &revision, |_| {
-            Ok(())
-        })?;
+        let flight = read_fleet(archive, &session, &revision, |_| Ok(()))?;
         flight.report("Marker cold visit and verification", &clock)?;
         receipt = Some(json!({
             "witnessLane": "default-marker",
@@ -65,21 +61,21 @@ fn installed_flight_fleet_matches_retained_complete_catalog() -> TestResult {
     }
     let revision = requested_revision()?;
     with_bound_measurement_from_producer(&revision, |archive, measurement| {
-        let scratch = tempfile::tempdir()?;
-        let mut comparison = StreamedFlightDigests::new(scratch.path());
+        let mut comparison = StreamedFlightDigests::new()?;
         let clock = Instant::now();
         let flight = {
-            let session = full_source_session(archive, CatalogLanguageSelection::Selected(&[]))?;
-            read_fleet(archive, &session, ProbeMode::Full, &revision, |owner| {
+            let session =
+                CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
+            read_fleet(archive, &session, &revision, |owner| {
                 comparison.retain(owner)
             })?
         };
         if marker.get("comparison") != Some(&flight.comparison) {
             return Err(
-                "Flight Marker and Full Build, census, values, or encryption markers differ".into(),
+                "Flight Marker receipt differs from the verification run's Build, census, values, or markers".into(),
             );
         }
-        flight.report("Full visit and verification", &clock)?;
+        flight.report("Marker visit for retained Full comparison", &clock)?;
         let counts = comparison.compare(measurement, TABLE, flight.summary.availability)?;
         if counts.rows != [flight.summary.placement_count] {
             return Err("the retained Flight table has a different terminal row count".into());
@@ -114,26 +110,20 @@ impl FleetEvidence {
 fn read_fleet(
     archive: &Archive,
     session: &CatalogQuerySession<'_>,
-    mode: ProbeMode,
     revision: &str,
     mut retain: impl FnMut(&InstalledConfigurationSnapshot) -> TestResult,
 ) -> TestResult<FleetEvidence> {
-    if session.provenance_mode() != mode.sdk() {
-        return Err("the session uses a different Flight provenance mode".into());
-    }
     let build = archive
         .build()
         .ok_or("the installed Archive has no Build")?;
     let mut census = FleetCensus::default();
-    let mut rows = Rows::new(mode, Workload::Verification)?;
+    let mut rows = Rows::new(ProbeMode::MarkersOnly, Workload::Verification)?;
     let summary = session.visit_installed_configurations(None, |owner| -> TestResult {
         if owner.build.as_ref() != Some(build) {
             return Err("a Flight owner has a different Build from the Archive".into());
         }
         census.observe(owner)?;
-        if matches!(mode, ProbeMode::MarkersOnly) || !owner.rows.is_empty() {
-            rows.observe_inventory(&owner.source_inventory)?;
-        }
+        rows.observe_inventory(&owner.source_inventory)?;
         for row in &owner.rows {
             rows.observe_row(row)?;
         }

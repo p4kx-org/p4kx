@@ -1,0 +1,210 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-FileCopyrightText: 2026 the P4KX contributors
+
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::fmt;
+
+use serde::Deserialize;
+use serde::de::{DeserializeSeed, Deserializer, Error as _, SeqAccess, Visitor};
+use serde_json::{Value, json};
+
+use super::compare_rows::Projection;
+use super::selected_origins::SelectOrigin;
+use super::stream_parity::RowDigest;
+use super::{SOURCES, TestResult, USES, collect_references, project_full_value};
+use crate::catalog_capture::CatalogCapture;
+
+#[derive(Default)]
+pub(super) struct RetainedOriginClosure {
+    references: RefCell<HashSet<String>>,
+    sources: RefCell<HashMap<String, Vec<String>>>,
+}
+
+impl RetainedOriginClosure {
+    pub(super) fn record_row(&self, row: &Value) -> TestResult {
+        let mut references = HashSet::new();
+        collect_references(row, &mut references);
+        if references.is_empty() {
+            return Err("a retained Full row lacks contributing source uses".into());
+        }
+        let mut union = self.references.borrow_mut();
+        for reference in references {
+            if !union.contains(reference) {
+                union.insert(reference.to_owned());
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn project<'scope>(&'scope self, capture: &mut CatalogCapture<Projection<'scope>>) {
+        capture.project(
+            SOURCES,
+            Projection::RetainedOrigins(RetainedOriginProjection::Sources(self)),
+        );
+        capture.project(
+            USES,
+            Projection::RetainedOrigins(RetainedOriginProjection::Uses(self)),
+        );
+    }
+
+    pub(super) fn project_member<'scope>(
+        &'scope self,
+        capture: &mut CatalogCapture<Projection<'scope>>,
+        path: &str,
+        markers: &'scope Value,
+    ) {
+        capture.project(
+            path,
+            Projection::RetainedOrigins(RetainedOriginProjection::Member(markers, self)),
+        );
+    }
+
+    pub(super) fn counts(&self, catalog: &Value) -> TestResult<(usize, usize)> {
+        let evidence = catalog
+            .pointer(USES)
+            .ok_or("missing retained Full source usage")?;
+        let read_count = |name| -> TestResult<usize> {
+            Ok(usize::try_from(
+                evidence
+                    .get(name)
+                    .and_then(Value::as_u64)
+                    .ok_or("retained Full inventory count")?,
+            )?)
+        };
+        let uses = read_count("uses")?;
+        let sources = read_count("sources")?;
+        if catalog.pointer(SOURCES).is_none()
+            || uses != self.references.borrow().len()
+            || (uses == 0) != (sources == 0)
+        {
+            return Err(
+                "the retained Full use and physical source inventories do not close".into(),
+            );
+        }
+        Ok((uses, sources))
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum RetainedOriginProjection<'scope> {
+    Rows(RowDigest, &'scope RetainedOriginClosure),
+    Member(&'scope Value, &'scope RetainedOriginClosure),
+    Sources(&'scope RetainedOriginClosure),
+    Uses(&'scope RetainedOriginClosure),
+}
+
+impl<'de> DeserializeSeed<'de> for RetainedOriginProjection<'_> {
+    type Value = Value;
+
+    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<Value, D::Error> {
+        match self {
+            Self::Rows(rows, origins) => {
+                rows.read_with_witness(deserializer, |row| origins.record_row(row))
+            }
+            Self::Member(markers, origins) => {
+                let mut row = Value::deserialize(deserializer)?;
+                origins.record_row(&row).map_err(D::Error::custom)?;
+                project_full_value(&mut row).map_err(D::Error::custom)?;
+                if &row != markers {
+                    return Err(D::Error::custom(
+                        "the retained Full member or its marker differs",
+                    ));
+                }
+                Ok(row)
+            }
+            Self::Sources(origins) => deserializer.deserialize_seq(SourceRows(origins)),
+            Self::Uses(origins) => deserializer.deserialize_seq(UseRows(origins)),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct PhysicalSource {
+    id: String,
+    ancestors: Vec<String>,
+}
+
+struct SourceRows<'scope>(&'scope RetainedOriginClosure);
+
+impl<'de> Visitor<'de> for SourceRows<'_> {
+    type Value = Value;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("the retained Full physical source inventory")
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut sequence: A) -> Result<Value, A::Error> {
+        let mut sources = self.0.sources.borrow_mut();
+        while let Some(source) = sequence.next_element::<PhysicalSource>()? {
+            if sources.insert(source.id, source.ancestors).is_some() {
+                return Err(A::Error::custom(
+                    "duplicate retained Full physical source ID",
+                ));
+            }
+        }
+        Ok(Value::from(sources.len()))
+    }
+}
+
+struct UseRows<'scope>(&'scope RetainedOriginClosure);
+
+impl<'de> Visitor<'de> for UseRows<'_> {
+    type Value = Value;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("the retained Full row source-use closure")
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut sequence: A) -> Result<Value, A::Error> {
+        let references = self.0.references.borrow();
+        let sources = self.0.sources.borrow();
+        let mut includes = |id: &str| Ok(references.contains(id));
+        let mut seen = HashSet::with_capacity(references.len());
+        let mut physical = HashSet::new();
+        while let Some(selected) = sequence.next_element_seed(SelectOrigin(&mut includes))? {
+            let Some((id, row)) = selected else { continue };
+            if !seen.insert(id) {
+                return Err(A::Error::custom("duplicate retained Full source-use ID"));
+            }
+            let source = row
+                .get("source")
+                .and_then(Value::as_str)
+                .ok_or_else(|| A::Error::custom("missing retained Full source ID"))?;
+            collect_lineage(&sources, &mut physical, source).map_err(A::Error::custom)?;
+        }
+        if seen.len() != references.len() {
+            return Err(A::Error::custom(
+                "a retained Full source-use reference is unresolved",
+            ));
+        }
+        Ok(json!({"uses": seen.len(), "sources": physical.len()}))
+    }
+}
+
+fn collect_lineage<'sources>(
+    sources: &'sources HashMap<String, Vec<String>>,
+    physical: &mut HashSet<&'sources str>,
+    source: &str,
+) -> TestResult {
+    if physical.contains(source) {
+        return Ok(());
+    }
+    let (source, _) = sources
+        .get_key_value(source)
+        .ok_or("a retained Full use has no physical source")?;
+    let mut pending = vec![source.as_str()];
+    while let Some(id) = pending.pop() {
+        if physical.insert(id) {
+            let parents = sources
+                .get(id)
+                .ok_or("a retained Full physical ancestor is absent")?;
+            pending.extend(parents.iter().map(String::as_str));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "real_archive_retained_full_origins_tests.rs"]
+mod tests;

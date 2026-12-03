@@ -9,18 +9,17 @@ use p4kx_export::catalog_queries::equipment::resource_topology::{
     LoadoutPosition, ResourceNetworkNode, ResourceTopologyDependencyRole as Role,
     ResourceTopologyPlacementSnapshot,
 };
-use p4kx_extraction::{DataForge, DataForgeOrigin, TreeBuilder};
-use serde_json::json;
+use serde_json::Value;
 
-use super::super::{Ship, TestResult, relay_slots};
-use crate::real_archive_auto_spawns::{original::Locations, provenance::Origins};
-use crate::real_archive_catalog_table_parity::wire_row;
+use super::super::{Ship, TestResult};
+use crate::authored_component_witness::compare_marker_row;
+
+pub(super) type RelayProof = BTreeMap<u32, BTreeMap<u32, Value>>;
 
 pub(super) fn check(
     ship: &Ship<'_>,
     snapshot: &ResourceTopologyPlacementSnapshot,
-    original: &DataForge<'_>,
-    origin: &DataForgeOrigin,
+    relays: &RelayProof,
 ) -> TestResult {
     check_roles(ship, snapshot)?;
     for row in snapshot.placements.resource_network_nodes().rows {
@@ -46,7 +45,7 @@ pub(super) fn check(
             row.owner().record_index().value().copied(),
         )?;
     }
-    check_relays(ship, snapshot, original, origin)
+    check_relays(ship, snapshot, relays)
 }
 
 fn check_attachment(row: &ResourceNetworkNode, port: &PortNode) -> TestResult {
@@ -234,12 +233,8 @@ fn check_owner(ship: &Ship<'_>, position: &LoadoutPosition, actual: Option<u32>)
 fn check_relays(
     ship: &Ship<'_>,
     snapshot: &ResourceTopologyPlacementSnapshot,
-    original: &DataForge<'_>,
-    origin: &DataForgeOrigin,
+    relays: &RelayProof,
 ) -> TestResult {
-    let evidence = json!({"provenance": &snapshot.source_inventory});
-    let origins = Origins::read(&evidence, origin)?;
-    let mut trees = TreeBuilder::new();
     for (&ordinal, &target) in &ship.relays {
         let ordinal = u32::try_from(ordinal)?;
         let mut selected = snapshot
@@ -254,15 +249,10 @@ fn check_relays(
         if selected.next().is_some() {
             return Err("an original direct relay occurrence was duplicated".into());
         }
-        let record = original
-            .record(target)
-            .ok_or("original relay Record is missing")?;
-        let tree = trees
-            .build(&record)
-            .map_err(|_| "read the original attached relay Record")?;
-        let positions = Locations::read(tree.root());
-        for (slot, raw) in relay_slots(&tree) {
-            let slot = u32::try_from(slot)?;
+        let proof = relays
+            .get(&target)
+            .ok_or("missing original relay Record evidence")?;
+        for (&slot, full) in proof {
             let original = placement
                 .resource_components()
                 .iter()
@@ -275,7 +265,7 @@ fn check_relays(
             if cell.value() != Some(&true) {
                 return Err("the original direct relay classifier differs".into());
             }
-            origins.occurrence(&wire_row(cell)?, target, positions.ordinal(raw)?, "$value")?;
+            compare_marker_row(full, cell)?;
         }
     }
     Ok(())

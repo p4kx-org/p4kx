@@ -13,10 +13,11 @@ use serde::{Deserialize, Serialize};
 
 use super::super::bindings::Counts;
 use super::TestResult;
+use crate::real_archive_catalog_table_parity::{fingerprint, require_marker_inventory, wire_row};
 
 const RECEIPT_VAR: &str = "P4KX_SDK_WITNESS_FILE";
 const MAX_BYTES: u64 = 4 * 1024;
-const RECEIPT_SCHEMA: u8 = 2;
+const RECEIPT_SCHEMA: u8 = 3;
 
 #[derive(Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -87,8 +88,7 @@ pub(super) struct Sample {
     direct_relay_ports: usize,
     declaration_roles: usize,
     alignment_roles: usize,
-    source_uses: usize,
-    physical_sources: usize,
+    marker_sha256: [u8; 32],
 }
 
 impl Report {
@@ -150,8 +150,9 @@ impl Sample {
         snapshot: &ResourceTopologyPlacementSnapshot,
         direct: &Counts,
         direct_relay_ports: usize,
-    ) -> Self {
-        Self {
+    ) -> TestResult<Self> {
+        require_marker_inventory(&snapshot.source_inventory)?;
+        Ok(Self {
             record_index,
             rows: rows(snapshot),
             loadout_issue_codes: issues(snapshot)
@@ -163,12 +164,12 @@ impl Sample {
             direct_relay_ports,
             declaration_roles: snapshot.declaration_dependencies.len(),
             alignment_roles: snapshot.loadout_dependencies.alignment.len(),
-            source_uses: snapshot.source_inventory.use_count(),
-            physical_sources: snapshot.source_inventory.source_count(),
-        }
+            marker_sha256: marker_digest(snapshot)?,
+        })
     }
 
     pub(super) fn verify(&self, snapshot: &ResourceTopologyPlacementSnapshot) -> TestResult {
+        require_marker_inventory(&snapshot.source_inventory)?;
         if self.rows != rows(snapshot)
             || !self
                 .loadout_issue_codes
@@ -177,8 +178,7 @@ impl Sample {
                 .eq(issues(snapshot).iter().copied())
             || self.declaration_roles != snapshot.declaration_dependencies.len()
             || self.alignment_roles != snapshot.loadout_dependencies.alignment.len()
-            || self.source_uses != snapshot.source_inventory.use_count()
-            || self.physical_sources != snapshot.source_inventory.source_count()
+            || self.marker_sha256 != marker_digest(snapshot)?
         {
             return Err(
                 "the cold query differs from the verified topology sample inventory".into(),
@@ -186,6 +186,10 @@ impl Sample {
         }
         Ok(())
     }
+}
+
+fn marker_digest(snapshot: &ResourceTopologyPlacementSnapshot) -> TestResult<[u8; 32]> {
+    Ok(fingerprint(wire_row(&snapshot.placements)?)?)
 }
 
 fn issues(snapshot: &ResourceTopologyPlacementSnapshot) -> &[&'static str] {

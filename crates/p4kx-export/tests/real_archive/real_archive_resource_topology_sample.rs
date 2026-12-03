@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::UNIX_EPOCH;
 
-use p4kx_assembly::{ArchiveFiles, Attachment, EntityNode, LoadoutResolver};
+use p4kx_assembly::{ArchiveFiles, Attachment, ENTITY_TYPE, EntityNode, LoadoutResolver};
 use p4kx_export::{CatalogOptions, CatalogPublicationMode, Filter, Kind, build_catalog_from};
 use p4kx_extraction::{
     Archive, ArchiveWatch, DataForge, DataForgeEntry, Record, RecordTree, StructValue, TreeBuilder,
@@ -14,6 +14,7 @@ use p4kx_testkit::{real_archive_key, real_archive_path};
 use serde_json::Value;
 
 use super::{Declaration, TestResult};
+use crate::authored_component_witness::read_scoped_full_catalog;
 use crate::real_archive_auto_spawns::provenance::Origins;
 use crate::real_archive_item_components as components;
 use crate::real_archive_item_durability as proof;
@@ -225,13 +226,27 @@ fn compare_relay(
     forge: &DataForge<'_>,
     index: u32,
 ) -> TestResult {
+    let evidence = relay_evidence(archive, entry, forge, index)?;
+    print_line(&format!(
+        "Resource topology: {} original relay component slots joined",
+        evidence.len()
+    ));
+    Ok(())
+}
+
+fn relay_evidence(
+    archive: &Archive,
+    entry: &DataForgeEntry,
+    forge: &DataForge<'_>,
+    index: u32,
+) -> TestResult<BTreeMap<u32, Value>> {
     let record = forge.record(index).ok_or("original relay target")?;
     let tree = record.tree().map_err(|_| "read original relay target")?;
-    let catalog = build(archive, entry, tree.record_path())?;
+    let (catalog, _) = read_scoped_full_catalog(archive, entry, forge, index, ENTITY_TYPE)?;
     let rows = components::component_rows(&catalog, ITEM_RESOURCES)?;
     let origins = Origins::read(&catalog, entry.origin())?;
     let locations = crate::real_archive_auto_spawns::original::Locations::read(tree.root());
-    let mut matched = 0;
+    let mut matched = BTreeMap::new();
     for (slot, raw) in relay_slots(&tree) {
         let row = rows
             .get(&(index, slot))
@@ -243,16 +258,13 @@ fn compare_relay(
             "the contextual relay target joins its original true component discriminator"
         );
         origins.occurrence(cell, index, locations.ordinal(raw)?, "$value")?;
-        matched += 1;
+        matched.insert(u32::try_from(slot)?, cell.clone());
     }
     assert!(
-        matched > 0,
+        !matched.is_empty(),
         "the original relay target has structural source evidence"
     );
-    print_line(&format!(
-        "Resource topology: {matched} original relay component slots joined"
-    ));
-    Ok(())
+    Ok(matched)
 }
 
 fn build(archive: &Archive, entry: &DataForgeEntry, path: &str) -> TestResult<Value> {

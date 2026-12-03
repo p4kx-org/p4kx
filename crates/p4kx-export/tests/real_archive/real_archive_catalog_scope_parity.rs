@@ -6,6 +6,7 @@ use serde_json::Value;
 
 use super::compare_rows::{ComparedRows, Projection, RowSelection};
 use super::measurement;
+use super::retained_origins::RetainedOriginClosure;
 use super::selected_origins::SelectedOrigins;
 use super::{BoundMeasurement, Counts, Origins, ScopedTextProof, Table, TestResult};
 use super::{SOURCES, USES};
@@ -14,6 +15,27 @@ use crate::real_archive_catalog_size::artifact;
 use crate::real_archive_mining_sdk_parity::MiningProof;
 
 impl BoundMeasurement {
+    pub(crate) fn verify_tables_with_retained_marker_origins<const TABLES: usize>(
+        &self,
+        paths: [&str; TABLES],
+        tables: &[Table; TABLES],
+    ) -> TestResult<Counts<TABLES>> {
+        if tables
+            .iter()
+            .any(|table| table.provenance_mode != ProvenanceMode::MarkersOnly)
+        {
+            return Err("a retained marker table has the wrong provenance profile".into());
+        }
+        self.verify_scope(
+            paths,
+            tables,
+            &[],
+            ProvenanceMode::MarkersOnly,
+            &Origins::default(),
+            &SupplementalScope::RetainedMarker(&RetainedOriginClosure::default()),
+        )
+    }
+
     pub(crate) fn verify_tables<const TABLES: usize>(
         &self,
         paths: [&str; TABLES],
@@ -98,12 +120,16 @@ impl BoundMeasurement {
     ) -> TestResult<Counts<TABLES>> {
         self.watch.check()?;
         let mut capture = measurement::normal_capture();
-        scope.project(&mut capture);
+        scope.project(&mut capture, origins);
         for (path, table) in paths.iter().zip(tables) {
             capture.keep(&format!("{path}/availability"));
             capture.project(
                 &format!("{path}/rows"),
-                Projection::Rows(table.compared_rows(path)),
+                Projection::Rows(
+                    table
+                        .compared_rows(path)
+                        .with_retained_origins(scope.retained_marker()),
+                ),
             );
         }
         for &(path, rows) in arrays {
@@ -115,11 +141,6 @@ impl BoundMeasurement {
                 ),
             );
         }
-        capture.project(USES, Projection::Origins(SelectedOrigins(&origins.uses)));
-        capture.project(
-            SOURCES,
-            Projection::Origins(SelectedOrigins(&origins.sources)),
-        );
         let catalog = artifact::read_completed(&self.directory, |input| Ok(capture.read(input)?))?;
         self.binding.check_catalog(&catalog)?;
         for (path, table) in paths.into_iter().zip(tables) {
@@ -128,13 +149,13 @@ impl BoundMeasurement {
         for &(path, rows) in arrays {
             super::check_row_array_count(&catalog, path, rows.len())?;
         }
-        origins.verify(&catalog)?;
+        let (source_uses, physical_sources) = scope.counts(&catalog, origins)?;
         scope.verify(&catalog)?;
         self.watch.check()?;
         Ok(Counts {
             rows: tables.each_ref().map(|table| table.rows.len()),
-            source_uses: origins.uses.len(),
-            physical_sources: origins.sources.len(),
+            source_uses,
+            physical_sources,
         })
     }
 }
@@ -142,10 +163,24 @@ impl BoundMeasurement {
 enum SupplementalScope<'scope> {
     Texts(Option<&'scope ScopedTextProof>),
     Mining(&'scope MiningProof<'scope>),
+    RetainedMarker(&'scope RetainedOriginClosure),
 }
 
 impl SupplementalScope<'_> {
-    fn project<'scope>(&'scope self, capture: &mut CatalogCapture<Projection<'scope>>) {
+    fn project<'scope>(
+        &'scope self,
+        capture: &mut CatalogCapture<Projection<'scope>>,
+        origins: &'scope Origins,
+    ) {
+        if let Some(retained) = self.retained_marker() {
+            retained.project(capture);
+        } else {
+            capture.project(USES, Projection::Origins(SelectedOrigins(&origins.uses)));
+            capture.project(
+                SOURCES,
+                Projection::Origins(SelectedOrigins(&origins.sources)),
+            );
+        }
         match self {
             Self::Texts(texts) => {
                 if let Some(texts) = texts {
@@ -153,13 +188,30 @@ impl SupplementalScope<'_> {
                 }
             }
             Self::Mining(mining) => mining.project(capture),
+            Self::RetainedMarker(_) => {}
+        }
+    }
+
+    const fn retained_marker(&self) -> Option<&RetainedOriginClosure> {
+        match self {
+            Self::RetainedMarker(origins) => Some(origins),
+            _ => None,
+        }
+    }
+
+    fn counts(&self, catalog: &Value, origins: &Origins) -> TestResult<(usize, usize)> {
+        if let Some(retained) = self.retained_marker() {
+            retained.counts(catalog)
+        } else {
+            origins.verify(catalog)?;
+            Ok(origins.contributing_counts())
         }
     }
 
     fn verify(&self, catalog: &Value) -> TestResult {
         match self {
             Self::Texts(Some(texts)) => texts.verify(catalog),
-            Self::Texts(None) => Ok(()),
+            Self::Texts(None) | Self::RetainedMarker(_) => Ok(()),
             Self::Mining(mining) => {
                 mining.verify(catalog)?;
                 mining.report(catalog)

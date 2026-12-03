@@ -32,8 +32,8 @@ fn installed_inventory_container_definitions_match_one_complete_catalog() -> Tes
     with_bound_measurement_from_producer(&producer, |archive, measurement| {
         let scratch = tempfile::tempdir()?;
         let mut retained = Retained::new(scratch.path(), [DefinitionOwner::Record]);
-        let expected = read(archive, ProbeMode::Full, Some(&mut retained))?;
-        let counts = retained.compare(measurement, [DATASET])?;
+        let expected = read(archive, Some(&mut retained))?;
+        let counts = retained.compare_with_retained_origins(measurement, DATASET)?;
         real_archive_verification::print_line(&format!(
             "complete InventoryContainer SDK parity: rows={:?} sourceUses={} physicalSources={}",
             counts.rows, counts.source_uses, counts.physical_sources,
@@ -50,7 +50,7 @@ fn installed_inventory_container_definitions_match_one_complete_catalog() -> Tes
 fn installed_inventory_container_definitions_marker_cold_query() -> TestResult {
     let expected: Value = serde_json::from_str(&env::var(EXPECTED)?)?;
     equipment_input::with_archive(|archive| {
-        let actual = read(archive, ProbeMode::MarkersOnly, None)?;
+        let actual = read(archive, None)?;
         if actual != expected {
             return Err(
                 "InventoryContainer SDK values, markers or scope differ from the retained witness"
@@ -64,11 +64,7 @@ fn installed_inventory_container_definitions_marker_cold_query() -> TestResult {
     })
 }
 
-fn read(
-    archive: &Archive,
-    mode: ProbeMode,
-    retain: Option<&mut Retained<'_>>,
-) -> TestResult<Value> {
+fn read(archive: &Archive, retain: Option<&mut Retained<'_>>) -> TestResult<Value> {
     let build = archive
         .build()
         .ok_or("the installed Archive lacks a Build")?;
@@ -81,10 +77,6 @@ fn read(
         CatalogLanguageSelection::Selected(&[]),
         None,
     )?;
-    let session = match mode {
-        ProbeMode::Full => session.with_provenance_mode(mode.sdk()),
-        ProbeMode::MarkersOnly => session,
-    };
     session.with_inventory_containers(CatalogRecordSelection::All, None, |snapshot| {
         let coverage = snapshot.coverage();
         let rows = snapshot.rows();
@@ -100,7 +92,7 @@ fn read(
                 "InventoryContainer SDK selection is incomplete for the configured Build".into(),
             );
         }
-        let mut proof = Rows::new(mode, Workload::Verification)?;
+        let mut proof = Rows::new(ProbeMode::MarkersOnly, Workload::Verification)?;
         proof.observe_inventory(inventory)?;
         observe_rows(&mut proof, rows, &expected)?;
         if let Some(retained) = retain {
