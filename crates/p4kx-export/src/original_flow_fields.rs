@@ -43,6 +43,29 @@ impl<'scope, 'read, 'source> OriginalFlowFields<'scope, 'read, 'source> {
         Self::collect(scope, cancel, Some(observe))
     }
 
+    /// Indexes the inspection's events while preserving the inspection's error priority.
+    pub(crate) fn read_inspected(
+        scope: &'scope OriginalRecordScope<'read, 'source>,
+        cancel: Option<&'scope CancelToken>,
+        inspect: impl FnMut(&OriginalValueEvent<'_, 'scope, 'read, 'source>) -> Result<(), CatalogError>,
+    ) -> Result<Self, CatalogError> {
+        let mut fields = Self::empty(scope, cancel);
+        let mut indexed = Ok(());
+        scope.visit_index(
+            cancel,
+            |event| {
+                if indexed.is_ok() {
+                    indexed = fields.index_event(event);
+                }
+                Ok(())
+            },
+            Some(inspect),
+        )?;
+        fields.check_cancel()?;
+        indexed?;
+        fields.finish()
+    }
+
     fn collect(
         scope: &'scope OriginalRecordScope<'read, 'source>,
         cancel: Option<&'scope CancelToken>,
@@ -50,7 +73,16 @@ impl<'scope, 'read, 'source> OriginalFlowFields<'scope, 'read, 'source> {
             impl FnMut(&OriginalValueEvent<'_, 'scope, 'read, 'source>) -> Result<(), CatalogError>,
         >,
     ) -> Result<Self, CatalogError> {
-        let mut fields = Self {
+        let mut fields = Self::empty(scope, cancel);
+        scope.visit_index(cancel, |event| fields.index_event(event), observe)?;
+        fields.finish()
+    }
+
+    fn empty(
+        scope: &'scope OriginalRecordScope<'read, 'source>,
+        cancel: Option<&'scope CancelToken>,
+    ) -> Self {
+        Self {
             scope,
             cancel,
             facts: Vec::new(),
@@ -58,17 +90,22 @@ impl<'scope, 'read, 'source> OriginalFlowFields<'scope, 'read, 'source> {
             values: HashMap::new(),
             structures: HashMap::new(),
             first_fields: RefCell::new(HashMap::new()),
-        };
-        scope.visit_index(
-            cancel,
-            |event| match event {
-                OriginalIndexEvent::Fact(fact) => fields.retain(fact),
-                OriginalIndexEvent::EndContainer { ordinal, kind } => fields.end(ordinal, kind),
-            },
-            observe,
-        )?;
-        for (index, end) in fields.ends.iter().enumerate() {
-            fields.check_cancel()?;
+        }
+    }
+
+    fn index_event(
+        &mut self,
+        event: OriginalIndexEvent<'scope, 'read, 'source>,
+    ) -> Result<(), CatalogError> {
+        match event {
+            OriginalIndexEvent::Fact(fact) => self.retain(fact),
+            OriginalIndexEvent::EndContainer { ordinal, kind } => self.end(ordinal, kind),
+        }
+    }
+
+    fn finish(self) -> Result<Self, CatalogError> {
+        for (index, end) in self.ends.iter().enumerate() {
+            self.check_cancel()?;
             if end.is_none() {
                 return Err(ExportAccountingError::UnfilledLootValue {
                     ordinal: u64::try_from(index)
@@ -77,7 +114,7 @@ impl<'scope, 'read, 'source> OriginalFlowFields<'scope, 'read, 'source> {
                 .into());
             }
         }
-        Ok(fields)
+        Ok(self)
     }
 
     fn retain(

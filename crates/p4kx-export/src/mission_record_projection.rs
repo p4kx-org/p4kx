@@ -5,12 +5,13 @@ use p4kx_extraction::{CancelToken, RecordTree, TagTree};
 
 use super::{ContractPiece, ObservedPiece, Piece, PieceError, ProjectedContracts, project};
 use crate::build::original_input::OriginalCatalogInput;
-use crate::catalog_read::original::{OriginalFlowFields, OriginalRecordScope};
+use crate::catalog_read::original::OriginalFlowFields;
 use crate::catalog_v3::mission_sources::contract_generator_facets::{
     self, AuthoredGeneratorFacets,
 };
 use crate::contract_generator_definition::{self, DefinitionProjection, OccurrenceFacts};
 use crate::export_diagnostic::ExportSourceRole;
+use crate::export_field_walk;
 use crate::export_ledger::{ExportLedger, SourceDisposition};
 use crate::mission_entry_source::MissionEntryContext;
 use crate::mission_generator::GeneratorDefinition;
@@ -63,29 +64,8 @@ pub(crate) enum GeneratorFacets {
     Summaries,
 }
 
-impl GeneratorFacets {
-    fn source<'scope, 'read, 'source>(
-        self,
-        scope: &'scope OriginalRecordScope<'read, 'source>,
-        cancel: Option<&'scope CancelToken>,
-    ) -> Result<GeneratorSource<'scope, 'read, 'source>, CatalogError> {
-        match self {
-            Self::Summaries => Ok(GeneratorSource {
-                fields: OriginalFlowFields::read(scope, cancel)?,
-                arena: None,
-            }),
-            Self::All | Self::Contracts => {
-                let indexed = source_value_catalog::read_indexed_arena(scope, cancel, |_| {})?;
-                Ok(GeneratorSource {
-                    fields: indexed.facts,
-                    arena: Some(indexed.source),
-                })
-            }
-        }
-    }
-}
-
 struct GeneratorSource<'scope, 'read, 'source> {
+    ledger: ExportLedger,
     fields: OriginalFlowFields<'scope, 'read, 'source>,
     arena: Option<SourceArenaOutput<'source>>,
 }
@@ -99,22 +79,61 @@ pub(crate) fn project_observed<'source>(
         &ProjectContracts<'_, 'source>,
     ) -> Result<ProjectedContracts<'source>, PieceError>,
 ) -> Result<ObservedPiece<'source>, CatalogError> {
-    let GeneratorProjection {
-        role,
-        cancel,
-        facets,
-        ..
-    } = options;
-    let mut ledger = crate::export_field_walk::inspect_observed(
-        Some(input),
-        tree,
-        admission,
-        Some(Kind::Contracts),
-        role,
-        cancel,
-    )?;
-    let scope = input.record_scope(admission.record(), tree)?;
-    let GeneratorSource { fields, arena } = facets.source(&scope, cancel)?;
+    let project = |source: GeneratorSource<'_, '_, 'source>| {
+        project_source(input, admission, tree, options, source, resolve)
+    };
+    match options.facets {
+        GeneratorFacets::Summaries => export_field_walk::with_inspected_fields(
+            input,
+            tree,
+            admission,
+            Kind::Contracts,
+            options.role,
+            options.cancel,
+            |ledger, fields| {
+                project(GeneratorSource {
+                    ledger,
+                    fields,
+                    arena: None,
+                })
+            },
+        ),
+        GeneratorFacets::All | GeneratorFacets::Contracts => {
+            let ledger = export_field_walk::inspect_observed(
+                Some(input),
+                tree,
+                admission,
+                Some(Kind::Contracts),
+                options.role,
+                options.cancel,
+            )?;
+            let scope = input.record_scope(admission.record(), tree)?;
+            let indexed = source_value_catalog::read_indexed_arena(&scope, options.cancel, |_| {})?;
+            project(GeneratorSource {
+                ledger,
+                fields: indexed.facts,
+                arena: Some(indexed.source),
+            })
+        }
+    }
+}
+
+fn project_source<'source>(
+    input: &OriginalCatalogInput<'_, 'source>,
+    admission: &RecordObservation<'_, 'source>,
+    tree: &RecordTree<'source>,
+    options: GeneratorProjection<'_>,
+    source: GeneratorSource<'_, '_, 'source>,
+    resolve: impl FnOnce(
+        &ProjectContracts<'_, 'source>,
+    ) -> Result<ProjectedContracts<'source>, PieceError>,
+) -> Result<ObservedPiece<'source>, CatalogError> {
+    let GeneratorProjection { role, facets, .. } = options;
+    let GeneratorSource {
+        mut ledger,
+        fields,
+        arena,
+    } = source;
     let capture = TemplateFieldCapture::new(&fields, input, admission)?;
     let (definition, OccurrenceFacts { item_error, notes }) = if let Some(arena) = arena {
         let DefinitionProjection {
