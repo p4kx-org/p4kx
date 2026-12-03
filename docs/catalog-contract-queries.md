@@ -102,8 +102,8 @@ Spawn tables may include other declarations in an admitted complete source trans
 join them using the ordinary pool and query GUIDs; they need not recompute stable identifiers.
 The SDK pool arrays are scoped to reached Generator transactions and their admitted dependencies.
 The complete Catalog also includes independently admitted Template and Broker property pools.
-Use the selected Generator's original arena and source inventory for per-value evidence on its
-authored operands. The content-addressed ship and entity descriptions and location queries carry
+Read authored operands from the selected Generator's original arena. Each sourced cell carries
+its read state and encryption marker. The content-addressed ship and entity descriptions and location queries carry
 their normalized values directly.
 
 All exported nested data has a public typed view: layered facts, cooldowns, rewards, hauling
@@ -114,10 +114,10 @@ physical owner and original arena value references; `GeneratorDefinition.source(
 shared original ordered typed arena. A consumer can follow the derived row to its exact source
 without serializing either value.
 
-`public_names` and `game_texts` contain referenced canonical text rows. Per-datum source origins
-and encryption markers retain the same meaning as Catalog v3. All field source-use references
-resolve through the snapshot's own `source_inventory`. Requested language policy is preserved;
-`available_languages` lists only payloads actually available and read. A selection without an
+`public_names` and `game_texts` contain referenced canonical text rows. Each sourced value carries its
+immediate encryption marker. The public snapshot's `source_inventory` is empty. For per-field
+source-use references, generate a Full Catalog for the same Build. The query preserves the
+requested language policy. `available_languages` lists only payloads actually available and read. A selection without an
 admitted logical contract does not open localization or world/media payloads. Contract place
 joins use only starmap name/type facets; container placement, SOC scenes and world coordinates
 are separate domain queries.
@@ -155,7 +155,7 @@ The summary projection skips building Generator source arenas, retains neither s
 entity spawn pools across Generator transactions, and skips property-set text publication. It
 still reads each required whole Generator and performs the canonical dependency, intro and alias
 joins. The ordinary contract queries supply the complete derived and original-source projections.
-The session's provenance policy applies to summaries as it does to the other typed queries.
+Summary cells follow the same marker-only contract as the other public queries.
 
 ### Installed LIVE comparison
 
@@ -257,8 +257,8 @@ unreadable and invalid values.
 A consumer may refresh the selected roots and their joined dependencies after the complete query
 returns successfully. It must not interpret a coverage gap as proof that cached rows were removed.
 It must also preserve globally shadowed-row information rather than resurrecting a selected loser
-as a local winner. Query results are independent inventories; retain each result's inventory with
-its values instead of mixing source-use references from different callbacks.
+as a local winner. Keep each result's Build, physical owner, field states, text domains and coverage
+with its cached values. Public query results have empty source inventories.
 
 The SDK adds no Catalog wire fields or schema-version change. Public visibility and documentation
 can regenerate equivalent schema annotations; Catalog schema v3 remains the emitted contract.
@@ -273,8 +273,7 @@ The logical planner retains trees only for exact matching owners and keeps compa
 authored-set identity summaries for the remaining owners. Once the target's dependencies are known,
 it materializes only related outside owners again for their canonical whole-owner transaction.
 The decoded DataForge Entry and parsed layout/reference indexes are reused; this trades extra tree
-materialization for avoiding retention of every Generator tree. Source-use evidence and survey
-coverage are still retained and contribute to memory use.
+materialization for avoiding retention of every Generator tree. Survey coverage and the selected owners' source arenas contribute to memory use.
 
 Whole-owner validation may return other source declarations and spawn pools from an admitted
 transaction. The exact-key row and title projection remains singular; extra source closure data
@@ -321,8 +320,8 @@ exercise a parent, a sub-contract, an effective property-set link and a direct R
 The witness decodes one DataForge Entry, shares one parsed SDK session across the three queries,
 and opens an independent original view over those same bytes. It checks exact original handler,
 contract and sub-contract value positions, logical IDs, direct source fields and reference targets,
-property-set source locations and typed Boolean values when present. Source-use references and
-per-cell encryption markers are checked against the independently observed physical Entry. A
+property-set source locations and typed Boolean values when present. The verifier checks
+the public cells' encryption markers against the independently observed physical Entry. A
 shadowed owner must be explicitly covered; a logical query's actual winner is compared to its own
 original physical body. Known source-coverage gaps fail this focused acceptance run.
 

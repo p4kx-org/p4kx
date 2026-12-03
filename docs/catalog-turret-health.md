@@ -38,15 +38,14 @@ Each definition's `damageMovementModifier.value` contains the inline
 cells. Each coordinate keeps the original Single's `rawBits` and nullable
 `finite` value. This is the authored curve. The catalog supplies no evaluated
 movement, aiming or damage value. `additionalFields` carries other authored
-values at each level. Each sourced cell and source-arena value has its own
-provenance and `containsEncryptedSource` marker.
+values at each level. SDK cells and source-arena values carry their own
+`containsEncryptedSource` marker. The public snapshot's source inventory is empty.
 
-The installed-Archive witness compares a selected component's complete SDK
-and filtered Catalog rows after resolving every contributor to its physical
-source. It also compares the independently selected definition's raw curve
+The installed-Archive witness compares the selected component's SDK markers with
+the filtered Full Catalog and resolves the Catalog contributors to their physical sources. It also compares the independently selected definition's raw curve
 points with the original DataForge values.
 
-## Installed Full SDK cold measurements
+## Historical Full SDK cold measurements
 
 A signed Windows AMD64 Release verifier from
 `2f96f9714df44c2e7d27eacc5872292dc5a4fd8f` ran `with_turret_health(All)`
@@ -66,7 +65,7 @@ summary SHA-256 is
 The complete same-Build Catalog comparisons are tracked separately.
 
 
-## Complete same-Build Turret Health parity on PTU 13320575
+## Historical same-Build Turret Health parity on PTU 13320575
 
 The signed `2f96f9714df44c2e7d27eacc5872292dc5a4fd8f` verifier
 compared the installed PTU DataForge, the Full SDK query and the retained

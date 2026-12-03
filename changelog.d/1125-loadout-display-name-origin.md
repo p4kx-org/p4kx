@@ -1,4 +1,4 @@
 ### Changed
 
-- Catalog v3 and the resolved Loadout SDK retain the original source of port display name keys,
-  including authored empty and placeholder values.
+- The resolved Loadout SDK and Catalog v3 preserve authored port display name keys, including empty
+  and placeholder values. Full Catalog documents identify the source of each key.

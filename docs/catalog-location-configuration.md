@@ -31,8 +31,9 @@ change. Null/unreadable slots have no invented name. Repeated slots preserve phy
 positions even when their text reference is shared. The existing classification and
 configuration projections remain independent of these additional source cells.
 
-The SDK's `source()`, sourced Bool/cluster getters and `names()` expose this same form, with
-the callback's own SourceInventory. There is no second `entityClusterMemberGuid` wire value.
+The SDK's `source()`, sourced Bool/cluster getters and `names()` expose the same values and
+immediate encryption markers. The callback's source inventory is empty. The Full Catalog
+records the original contributors for the single `entityClusterMemberGuid` wire value.
 
 ## Location-owned configuration
 

@@ -39,13 +39,13 @@ provide `with_loadout_assortments` as well. Choose all Records, every occurrence
 one physical Record index with `CatalogRecordSelection`.
 
 The callback borrows `LoadoutAssortmentSnapshot`, containing Build, source-family availability,
-ordered rows, source inventory and scoped coverage. Rows order by GUID then physical Record
+ordered rows, an empty source inventory and scoped coverage. Rows order by GUID then physical Record
 index. An absent source declaration and an available family with no selected rows remain
 distinct. Unreadable selected bodies remain in coverage. Publish consumer-owned output after
 the query succeeds and its coverage meets the consumer's requirements.
 
-The ordinary marker profile preserves immediate encryption-origin markers on every datum.
-The optional Full profile includes exact source-use references, completeness and inventory.
+Every sourced datum returned by the public SDK has its immediate encryption marker.
+Generate a Full Catalog to inspect exact source-use references, completeness and source inventory.
 Nested values use the same common source arena and text contract as other original definitions.
 
 ## Wire contract

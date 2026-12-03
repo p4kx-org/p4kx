@@ -19,14 +19,13 @@ and leaves targeting, strike frequency and intensity calculation to the game.
 
 Original members outside typed fields remain in each owner's `additionalFields` arena.
 If a typed array has a malformed or unsupported slot, its original member also remains in
-the arena. A sourced cell delivers its exact state, contributor uses and encryption marker
-independently of other values.
+the arena. Each sourced cell delivers its exact state and encryption marker.
 
 The selective SDK route `catalog_queries::weather::with_electrical_behaviors` returns the same
-canonical rows and original source inventory without producing a full catalog. Its
-`RecordIndex` selection is scoped directly to one physical Record.
+canonical rows with an empty source inventory. A Full Catalog supplies the contributor uses for
+each cell. SDK `RecordIndex` selection is scoped directly to one physical Record.
 
-Windows AMD64 cold queries and replay of each complete Normal Catalog matched the
+Historical Windows AMD64 cold queries and replay of each complete Normal Catalog matched the
 availability, ordered rows and source uses for both installed Builds.
 
 | Build | Rows | Cold peak private commit (bytes) | Retained comparison peak private commit (bytes) |

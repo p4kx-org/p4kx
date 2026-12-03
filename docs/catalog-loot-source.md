@@ -84,7 +84,7 @@ including the original error facts and the positions of invalid or unreadable va
 Applications can read one family with `catalog_queries::loot::with_loot_definitions`
 or the equivalent method on `CatalogQuerySession` and `ParsedCatalogQueries`.
 `All`, `Guid` and `RecordIndex` use the same source admission as Catalog generation.
-The snapshot supplies canonical rows, their independently frozen source inventory,
+The snapshot supplies canonical rows with per-value encryption markers, an empty source inventory,
 owner coverage and the weighted view for table or archetype families. It reads
 the DataForge Entry without opening localization, world containers or media.
 The full Catalog retains the placed-container and harvestable location datasets.
@@ -94,7 +94,7 @@ The full Catalog retains the placed-container and harvestable location datasets.
 Each node has `value: SourcedValue<SourcePayload>` and required nullable `originalError`. A scalar's
 immediate `node.value` is its one source-backed datum. Its typed scalar encoding inside that cell
 carries a single origin. Consumers can filter that immediate cell using `containsEncryptedSource`.
-Full provenance adds `sourceUsesRefs` and `sourceSetComplete`. Distinct source facts,
+Full Catalog documents also include `sourceUsesRefs` and `sourceSetComplete`. Distinct source facts,
 such as a declaration name/type/array flag/target, nested concrete type, Reference target metadata
 or original error parameter, retain their own immediate sourced cell. Variant labels, local indices
 and null `originalError` applicability are controls and do not acquire invented source witnesses.
