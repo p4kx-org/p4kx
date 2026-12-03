@@ -2,14 +2,16 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_export::catalog_queries::{
-    CatalogRecordSelection, SourceArenaOutput, SourceNode, SourcePayload, SourceValueRef,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, SourceArenaOutput,
+    SourceNode, SourcePayload, SourceValueRef,
 };
 use p4kx_export::{CatalogOptions, CatalogPublicationMode, build_catalog};
 use serde_json::{Value, json};
 
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
 use crate::health_origin_assertions as proof;
-use crate::sdk_full_proof as full_proof;
+use crate::marker_projection::project_full_value;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 use super::{MODIFIER, MODIFIER_PRIORITY, database_with_modifiers};
 
@@ -29,32 +31,42 @@ fn populated_tagged_modifiers_preserve_order_types_and_source_values() -> TestRe
         .iter()
         .find(|row| row.pointer("/recordIndex/value").and_then(Value::as_u64) == Some(0))
         .ok_or("the original tagged mineable in the Catalog")?;
-    full_proof::open(&archive, full_proof::NO_LANGUAGES, None)?.with_mineable_entities(
-        CatalogRecordSelection::RecordIndex(0),
-        None,
-        |snapshot| -> TestResult {
-            let [row] = snapshot.rows() else {
-                return Err("physical selection must return the single tagged owner".into());
-            };
-            let inventory = json!({"provenance": snapshot.source_inventory()});
-            assert_eq!(
-                proof::with_origins(serde_json::to_value(row)?, &inventory)?,
-                proof::with_origins(expected.clone(), &catalog)?,
-                "both projections retain the populated array and its original contributors"
-            );
-            let [component] = row.radar.as_slice() else {
-                return Err("the tagged owner must have one radar component".into());
-            };
-            let properties = component
-                .properties
-                .value()
-                .ok_or("original radar properties")?;
-            verify_tagged_arena(&properties.authored_fields, &inventory)
-        },
-    )?
+    proof::with_origins(expected.clone(), &catalog)?;
+    proof::closure(&catalog)?;
+    let mut markers = expected.clone();
+    project_full_value(&mut markers)?;
+    let original_arena = proof::at(expected, "/radar/0/properties/value/authoredFields")?;
+    CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?
+        .with_mineable_entities(
+            CatalogRecordSelection::RecordIndex(0),
+            None,
+            |snapshot| -> TestResult {
+                let [row] = snapshot.rows() else {
+                    return Err("physical selection must return the single tagged owner".into());
+                };
+                assert_marker_inventory(snapshot.source_inventory());
+                assert_eq!(
+                    serde_json::to_value(row)?,
+                    markers,
+                    "both projections retain the populated array and its markers"
+                );
+                let [component] = row.radar.as_slice() else {
+                    return Err("the tagged owner must have one radar component".into());
+                };
+                let properties = component
+                    .properties
+                    .value()
+                    .ok_or("original radar properties")?;
+                verify_tagged_arena(&properties.authored_fields, original_arena, &catalog)
+            },
+        )?
 }
 
-fn verify_tagged_arena(arena: &SourceArenaOutput<'_>, inventory: &Value) -> TestResult {
+fn verify_tagged_arena(
+    arena: &SourceArenaOutput<'_>,
+    original: &Value,
+    catalog: &Value,
+) -> TestResult {
     let root = arena
         .roots()
         .iter()
@@ -70,14 +82,15 @@ fn verify_tagged_arena(arena: &SourceArenaOutput<'_>, inventory: &Value) -> Test
         "the authored array keeps both original class elements"
     );
     for (reference, expected) in elements.iter().zip(PRIORITIES) {
-        verify_tagged_element(arena, inventory, *reference, expected)?;
+        verify_tagged_element(arena, original, catalog, *reference, expected)?;
     }
     Ok(())
 }
 
 fn verify_tagged_element(
     arena: &SourceArenaOutput<'_>,
-    inventory: &Value,
+    original: &Value,
+    catalog: &Value,
     reference: SourceValueRef,
     expected: u32,
 ) -> TestResult {
@@ -118,7 +131,13 @@ fn verify_tagged_element(
         Some(true),
         "the individual authored modifier value is sourced from the encrypted database"
     );
-    let uses = proof::uses(inventory, &carrier)?;
+    let uses = proof::uses(
+        catalog,
+        proof::at(
+            original,
+            &format!("/values/{}/value", priority.value().value_index()),
+        )?,
+    )?;
     assert!(
         uses.iter().any(|used| {
             used.get("role").and_then(Value::as_str) == Some("payload")

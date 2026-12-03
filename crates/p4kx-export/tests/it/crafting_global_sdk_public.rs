@@ -6,15 +6,13 @@ use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
 };
 use p4kx_export::{CatalogError, CatalogOptions, CatalogPublicationMode, build_catalog};
-use p4kx_extraction::{
-    Archive, CancelToken, DataForgeEntry, PhysicalSourceKind, SourceValueState, SourcedValue,
-};
+use p4kx_extraction::{Archive, CancelToken, DataForgeEntry, SourceValueState, SourcedValue};
 use serde_json::Value;
 
 use super::{fixture, walk};
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
 use crate::health_origin_assertions as proof;
-use crate::sdk_full_proof as full_proof;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 #[test]
 fn crafting_globals_getters_match_actual_canonical_rows_in_all_origin_states() -> TestResult {
@@ -25,7 +23,8 @@ fn crafting_globals_getters_match_actual_canonical_rows_in_all_origin_states() -
     ] {
         let (_folder, archive) = common::open(&fixture::database(), origin)?;
         let catalog = canonical(&archive)?;
-        let session = full_proof::open(&archive, full_proof::NO_LANGUAGES, None)?;
+        let session =
+            CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
         session.with_crafting_global_params(CatalogRecordSelection::All, None, |snapshot| {
             assert_eq!(
                 snapshot.rows().len(),
@@ -44,20 +43,7 @@ fn crafting_globals_getters_match_actual_canonical_rows_in_all_origin_states() -
                 snapshot.coverage().incomplete_fields.is_empty(),
                 "all selected original cells read"
             );
-            assert!(
-                snapshot
-                    .source_inventory()
-                    .iter_sources()
-                    .all(|source| match source.kind() {
-                        PhysicalSourceKind::ArchiveEntry(entry) =>
-                            entry.path().value().is_some_and(|path| path
-                                .replace('\\', "/")
-                                .eq_ignore_ascii_case("Data/Game2.dcb")),
-                        PhysicalSourceKind::ArchiveDirectory(_) => true,
-                        _ => false,
-                    }),
-                "no locale or foreign payload enters this source inventory"
-            );
+            assert_marker_inventory(snapshot.source_inventory());
             for row in snapshot.rows() {
                 assert_eq!(
                     row.source().guid().origin().contains_encrypted_source(),
@@ -74,7 +60,6 @@ fn crafting_globals_getters_match_actual_canonical_rows_in_all_origin_states() -
             }
             walk::snapshot(&snapshot, &catalog)
         })??;
-        proof::closure(&catalog)?;
     }
     Ok(())
 }
@@ -84,7 +69,7 @@ fn crafting_global_entry_session_and_parsed_selection_keep_original_slots() -> T
     let (_folder, archive) = common::open(&fixture::database(), DcbOrigin::Plain)?;
     let entry = DataForgeEntry::read(&archive)?;
     let catalog = canonical(&archive)?;
-    let session = full_proof::from_entry(
+    let session = CatalogQuerySession::from_entry(
         &archive,
         &entry,
         CatalogLanguageSelection::AllAvailable,
@@ -187,7 +172,8 @@ fn crafting_global_query_rejects_foreign_decoded_entries() -> TestResult {
 fn canonical(archive: &Archive) -> TestResult<Value> {
     let mut options = CatalogOptions::new(std::time::UNIX_EPOCH);
     options.publication_mode = CatalogPublicationMode::DiagnosticPartial;
-    Ok(serde_json::from_slice(
-        build_catalog(archive, options.with_full_provenance())?.json(),
-    )?)
+    let mut catalog =
+        serde_json::from_slice(build_catalog(archive, options.with_full_provenance())?.json())?;
+    proof::project_marker_tables(&mut catalog, &["/configurations/craftingGlobal/rows"])?;
+    Ok(catalog)
 }

@@ -2,7 +2,9 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_export::catalog_queries::crafting;
-use p4kx_export::catalog_queries::{self, CatalogRecordSelection};
+use p4kx_export::catalog_queries::{
+    self, CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
+};
 use p4kx_export::{CatalogOptions, CatalogPublicationMode, Crafting, build_catalog, read_crafting};
 use p4kx_extraction::{Archive, DataForgeEntry, Filter};
 use p4kx_testkit::{DataForgeBuilder, TestInstance, TestRecord, TestStruct, TestType, TestValue};
@@ -12,7 +14,9 @@ use super::{fixture, walk};
 use crate::catalog_crafting_support::blueprint;
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
 use crate::crafting_detail_fixture as detail;
-use crate::sdk_full_proof as full_proof;
+use crate::health_origin_assertions as proof;
+use crate::marker_projection::project_full_value;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 #[test]
 fn multiple_original_global_owners_preserve_blueprint_defaults_and_dismantle_rules() -> TestResult {
@@ -29,7 +33,7 @@ fn multiple_original_global_owners_preserve_blueprint_defaults_and_dismantle_rul
     let interpreted = read_crafting(&forge, None, None)?;
     let mut options = CatalogOptions::new(std::time::UNIX_EPOCH);
     options.publication_mode = CatalogPublicationMode::DiagnosticPartial;
-    let catalog: Value =
+    let mut catalog: Value =
         serde_json::from_slice(build_catalog(&archive, options.with_full_provenance())?.json())?;
     assert!(
         catalog.get("craftingGlobal").is_none(),
@@ -37,15 +41,22 @@ fn multiple_original_global_owners_preserve_blueprint_defaults_and_dismantle_rul
     );
     assert_blueprint_rules(&catalog, &interpreted)?;
     assert_filtered_rules(&archive, &entry)?;
-    full_proof::from_entry(&archive, &entry, full_proof::NO_LANGUAGES, None)?
-        .with_crafting_global_params(CatalogRecordSelection::All, None, |snapshot| {
-            assert_eq!(
-                snapshot.rows().len(),
-                3,
-                "master, repair and baseline owners remain physical rows"
-            );
-            walk::snapshot(&snapshot, &catalog)
-        })??;
+    proof::project_marker_tables(&mut catalog, &["/configurations/craftingGlobal/rows"])?;
+    CatalogQuerySession::from_entry(
+        &archive,
+        &entry,
+        CatalogLanguageSelection::Selected(&[]),
+        None,
+    )?
+    .with_crafting_global_params(CatalogRecordSelection::All, None, |snapshot| {
+        assert_eq!(
+            snapshot.rows().len(),
+            3,
+            "master, repair and baseline owners remain physical rows"
+        );
+        assert_marker_inventory(snapshot.source_inventory());
+        walk::snapshot(&snapshot, &catalog)
+    })??;
     Ok(())
 }
 
@@ -84,15 +95,35 @@ fn assert_filtered_rules(archive: &Archive, entry: &DataForgeEntry) -> TestResul
         Some("absent"),
         "The second additional global excludes the produced item outside the filter"
     );
-    assert_selected_sdk_rules(archive, entry, u32::try_from(record_index)?)
+    let mut expected = [
+        proof::at(presentation, "/defaultAvailable")?.clone(),
+        proof::at(presentation, "/dismantle")?.clone(),
+    ];
+    for cell in &mut expected {
+        assert_eq!(
+            cell.get("sourceSetComplete").and_then(Value::as_bool),
+            Some(true),
+            "both outside-filter source sets close independently"
+        );
+        proof::with_origins(cell.clone(), &catalog)?;
+        project_full_value(cell)?;
+    }
+    assert_selected_sdk_rules(archive, entry, u32::try_from(record_index)?, &expected)
 }
 
 fn assert_selected_sdk_rules(
     archive: &Archive,
     entry: &DataForgeEntry,
     record_index: u32,
+    expected: &[Value; 2],
 ) -> TestResult {
-    full_proof::from_entry(archive, entry, full_proof::NO_LANGUAGES, None)?.with_blueprints(
+    CatalogQuerySession::from_entry(
+        archive,
+        entry,
+        CatalogLanguageSelection::Selected(&[]),
+        None,
+    )?
+    .with_blueprints(
         CatalogRecordSelection::RecordIndex(record_index),
         None,
         |snapshot| {
@@ -109,10 +140,14 @@ fn assert_selected_sdk_rules(
                 p4kx_extraction::SourceValueState::Absent,
                 "SDK item exclusion rule"
             );
-            assert!(
-                row.default_available().origin().source_set_complete()
-                    && row.dismantle().origin().source_set_complete(),
-                "Both outside-filter source sets close independently"
+            assert_marker_inventory(snapshot.source_inventory());
+            assert_eq!(
+                &[
+                    serde_json::to_value(row.default_available())?,
+                    serde_json::to_value(row.dismantle())?,
+                ],
+                expected,
+                "SDK values and markers agree with the filtered producer"
             );
             Ok::<_, Box<dyn std::error::Error>>(())
         },

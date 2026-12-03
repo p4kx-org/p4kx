@@ -1,16 +1,13 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordSelection, CompositionPart, MineableCompositionSnapshot,
-    MineableElementSnapshot, ResourceNumber, ResourceTypeSnapshot, with_mineable_compositions,
-    with_mineable_elements, with_resource_types,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, CompositionPart,
+    MineableCompositionSnapshot, MineableElementSnapshot, ResourceNumber,
+    with_mineable_compositions, with_mineable_elements, with_resource_types,
 };
 use p4kx_export::{CatalogPublicationMode, build_catalog};
-use p4kx_extraction::{
-    Archive, CancelToken, DataForgeEntry, Language, SourceInventory, SourcedValue,
-};
+use p4kx_extraction::{Archive, CancelToken, DataForgeEntry, Language, SourceInventory};
 use serde_json::Value;
 
 use crate::canonical_header::json::canonical_value;
@@ -19,6 +16,13 @@ use super::mining_resource_query_archive as archive_fixture;
 use super::mining_resource_query_fixture as fixture;
 use super::resource_consumer_walk::{visit_leaf, visit_resource};
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
+use crate::health_origin_assertions as proof;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
+
+#[path = "mining_resource_query_texts.rs"]
+mod text_checks;
+
+use text_checks::verify_resource_texts;
 
 #[test]
 fn direct_mining_and_resource_queries_preserve_canonical_rows_and_all_origin_states() -> TestResult
@@ -32,9 +36,19 @@ fn direct_mining_and_resource_queries_preserve_canonical_rows_and_all_origin_sta
         let mut options = common::options();
         options.publication_mode = CatalogPublicationMode::DiagnosticPartial;
         let built = build_catalog(&archive, options.with_full_provenance())?;
-        let catalog: Value = serde_json::from_slice(built.json())?;
+        let mut catalog: Value = serde_json::from_slice(built.json())?;
+        proof::project_marker_tables(
+            &mut catalog,
+            &[
+                "/mineableElements",
+                "/mineableCompositions",
+                "/definitions/resourceTypes/rows",
+                "/texts/publicNames",
+                "/texts/gameTexts",
+            ],
+        )?;
         let entry = DataForgeEntry::read(&archive)?;
-        let session = full_proof::from_entry(
+        let session = CatalogQuerySession::from_entry(
             &archive,
             &entry,
             CatalogLanguageSelection::AllAvailable,
@@ -56,7 +70,8 @@ fn direct_mining_and_resource_queries_preserve_canonical_rows_and_all_origin_sta
                     *at(&catalog, "/definitions/resourceTypes/rows")?,
                     "Resource rows match the canonical Catalog"
                 );
-                verify_resource_texts(&snapshot, expected)?;
+                assert_marker_inventory(snapshot.source_inventory());
+                verify_resource_texts(&snapshot, &catalog, expected)?;
                 let canonical = at(&catalog, "/definitions/resourceTypes/rows")?
                     .as_array()
                     .ok_or("canonical Resource array")?;
@@ -75,6 +90,7 @@ fn verify_elements(
     catalog: &Value,
     expected: Option<bool>,
 ) -> TestResult {
+    assert_marker_inventory(snapshot.source_inventory());
     assert_eq!(
         canonical_value(snapshot.rows())?,
         *at(catalog, "/mineableElements")?,
@@ -111,9 +127,9 @@ fn verify_elements(
             &row.cluster_factor,
         ];
         for cell in cells {
-            assert_cell(cell, snapshot.source_inventory())?;
+            visit_leaf(cell, snapshot.source_inventory())?;
         }
-        assert_cell(&row.resource_type, snapshot.source_inventory())?;
+        visit_leaf(&row.resource_type, snapshot.source_inventory())?;
     }
     assert_eq!(
         snapshot.available_languages().len(),
@@ -133,6 +149,7 @@ fn verify_compositions(
     catalog: &Value,
     expected: Option<bool>,
 ) -> TestResult {
+    assert_marker_inventory(snapshot.source_inventory());
     assert_eq!(
         canonical_value(snapshot.rows())?,
         *at(catalog, "/mineableCompositions")?,
@@ -166,14 +183,14 @@ fn verify_compositions(
     let parts = row.parts.value().ok_or("composition slots")?;
     assert_eq!(parts.len(), 3, "Repeated slots retain original positions");
     for part in parts {
-        assert_cell(part, snapshot.source_inventory())?;
+        visit_leaf(part, snapshot.source_inventory())?;
         verify_part(
             part.value().ok_or("original part")?,
             snapshot.source_inventory(),
         )?;
     }
-    assert_cell(&row.parts, snapshot.source_inventory())?;
-    assert_cell(&row.deposit_name, snapshot.source_inventory())?;
+    visit_leaf(&row.parts, snapshot.source_inventory())?;
+    visit_leaf(&row.deposit_name, snapshot.source_inventory())?;
     assert_eq!(
         snapshot.public_names().len(),
         0,
@@ -224,9 +241,9 @@ fn verify_part(part: &CompositionPart, inventory: &SourceInventory) -> TestResul
         &part.curve_exponent,
         &part.quality_scale,
     ] {
-        assert_cell(cell, inventory)?;
+        visit_leaf(cell, inventory)?;
     }
-    assert_cell(&part.mineable_element, inventory)?;
+    visit_leaf(&part.mineable_element, inventory)?;
     Ok(())
 }
 
@@ -234,64 +251,6 @@ fn at<'value>(value: &'value Value, pointer: &str) -> TestResult<&'value Value> 
     value
         .pointer(pointer)
         .ok_or_else(|| format!("actual canonical field {pointer}").into())
-}
-
-fn assert_cell<T>(cell: &SourcedValue<T>, inventory: &SourceInventory) -> TestResult {
-    assert_ne!(
-        cell.origin().source_uses_refs().len(),
-        0,
-        "Every checked datum has original evidence"
-    );
-    visit_leaf(cell, inventory)
-}
-
-fn verify_resource_texts(
-    snapshot: &ResourceTypeSnapshot<'_>,
-    expected: Option<bool>,
-) -> TestResult {
-    let row = snapshot.rows().first().ok_or("resource row")?;
-    let name = snapshot
-        .public_name(row.name().value().ok_or("public name identity")?)
-        .ok_or("public name row")?;
-    let description = snapshot
-        .game_text(row.description().value().ok_or("protected identity")?)
-        .ok_or("protected row")?;
-    assert_eq!(
-        name.key().value().copied(),
-        Some("@fixture_resource_name"),
-        "Names retain their public source key"
-    );
-    assert_eq!(
-        description.key().value().copied(),
-        Some("@fixture_resource_description"),
-        "Descriptions retain their protected source key"
-    );
-    assert_eq!(
-        name.key().origin().contains_encrypted_source(),
-        expected,
-        "The key retains its original encryption state"
-    );
-    let translations = name.translations().value().ok_or("name translations")?;
-    let english = translations.get("en").ok_or("English name")?;
-    let german = translations.get("de").ok_or("German name")?;
-    assert_eq!(
-        english.source_text.origin().contains_encrypted_source(),
-        Some(true),
-        "Encrypted English contributes to translated text"
-    );
-    assert_eq!(
-        german.source_text.origin().contains_encrypted_source(),
-        expected,
-        "German retains the original key contribution"
-    );
-    assert_eq!(
-        snapshot.available_languages(),
-        [Language::English, Language::German],
-        "Only present requested locales are opened"
-    );
-    assert_cell(&english.source_text, snapshot.source_inventory())?;
-    assert_cell(description.key(), snapshot.source_inventory())?;
-    Ok(())
 }
 
 #[test]
