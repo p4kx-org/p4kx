@@ -17,10 +17,10 @@ from pathlib import Path
 from typing import Any
 
 from . import collision_helpers as collisions
-from . import material_source, palette_provenance, scene_provenance
-from . import ddna_pair
+from . import ddna_pair, material_source, palette_provenance, scene_provenance
+from . import glb_preflight as _glb_preflight
+from . import package_paths as _package_paths
 from .body_zones import VERSION as BODY_ZONES_VERSION
-from .glb_preflight import check_glb as check_glb
 from .manifest_fields import (
     PackageError,
     PackageTooNewError,
@@ -33,10 +33,12 @@ from .manifest_fields import (
 from .material_model import MaterialDesc, Palette, parse_materials, parse_palettes
 from .node_model import Node, parse_nodes
 from .package_digests import is_sha256
-from .package_paths import require_exact_asset_case
-from .package_paths import resolve_file as resolve_file
 from .rig_model import Rig, RigError, parse_rig
 from .soc_scene import parse_ref as parse_soc_ref
+
+check_glb = _glb_preflight.check_glb
+resolve_file = _package_paths.resolve_file
+require_exact_asset_case = _package_paths.require_exact_asset_case
 
 FORMAT_NAME = "p4kx-blender-package"
 SUPPORTED_MAJOR = 1

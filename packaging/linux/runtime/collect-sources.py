@@ -15,7 +15,6 @@ import urllib.error
 import urllib.request
 
 import build_inputs
-from build_inputs import digest
 
 
 DOWNLOAD_ATTEMPTS = 4
@@ -49,7 +48,7 @@ def download(url, destination, expected=None):
                 delay = 2 ** (attempt - 1)
                 logging.getLogger(__name__).warning("%s (%s). Retrying in %d s.", context, error, delay)
                 time.sleep(delay)
-        actual = digest(partial)
+        actual = build_inputs.digest(partial)
         if expected is not None and actual != expected:
             raise ValueError(f"source digest mismatch for {destination}")
         partial.replace(destination)
@@ -81,7 +80,7 @@ def copy_licences(source, destination):
             output = destination / relative
             output.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(path, output)
-            copied.append({"path": str(relative), "sha256": digest(output)})
+            copied.append({"path": str(relative), "sha256": build_inputs.digest(output)})
     if not copied:
         raise ValueError(f"no original licence notices found in {source}")
     return copied
@@ -183,7 +182,7 @@ def linked_archives(upstream, installed, expected, built):
             if owner not in owners or owners[owner]["P"] not in expected:
                 raise ValueError(f"unlocked static archive: {name}: {output}")
             source = owners[owner]["o"]
-        result.append({"path": str(path), "sha256": digest(path), "source": source})
+        result.append({"path": str(path), "sha256": build_inputs.digest(path), "source": source})
     return result
 
 
@@ -230,12 +229,12 @@ def main():
     inventory = {
         "runtime_source_commit": inputs["source_commit"],
         "builder_image": inputs["builder_image"],
-        "runtime_sha256": digest(arguments.output / "runtime"),
+        "runtime_sha256": build_inputs.digest(arguments.output / "runtime"),
         "dependencies": dependencies,
         "linked_archives": archives,
         "build_inputs": built,
-        "original_runtime_makefile_sha256": digest(arguments.dependencies / "upstream-runtime-Makefile"),
-        "runtime_makefile_sha256": digest(arguments.upstream / "src/runtime/Makefile"),
+        "original_runtime_makefile_sha256": build_inputs.digest(arguments.dependencies / "upstream-runtime-Makefile"),
+        "runtime_makefile_sha256": build_inputs.digest(arguments.upstream / "src/runtime/Makefile"),
     }
     (arguments.output / "runtime-inventory.json").write_text(json.dumps(inventory, indent=2) + "\n")
     shutil.copy2(arguments.inputs, sources / "inputs.json")

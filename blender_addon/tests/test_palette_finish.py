@@ -51,7 +51,8 @@ def evaluate(spec, value, smoothness, rgb=None, alpha=None, vertex_red=0.25):
         return smoothness if alpha is None else alpha
     if node.kind == "ShaderNodeTexImage" and value.socket == "Color":
         assert node.texture in ("t0001", "t0003")
-        return (*rgb, 1.0) if rgb is not None and node.texture == "t0001" else (smoothness,) * 3 + (1.0,)
+        red, green, blue = rgb if rgb is not None and node.texture == "t0001" else (smoothness,) * 3
+        return red, green, blue, 1.0
     def source(socket):
         linked = spec.linked(node.key, socket)
         return evaluate(spec, linked if linked is not None else node.inputs[socket], smoothness, rgb, alpha, vertex_red)
@@ -85,6 +86,14 @@ def roughness(spec, smoothness, rgb=None, alpha=None, vertex_red=0.25):
 
 
 class PaletteFinishTest(unittest.TestCase):
+    def test_texture_color_has_exactly_four_channels(self):
+        spec = graph({"paletteByte": 204, "multiplier": 0.5}, carrier="gloss")
+        sample = Ref(next(node.key for node in spec.nodes if node.texture == "t0001"), "Color")
+        self.assertEqual(evaluate(spec, sample, 0.5), (0.5, 0.5, 0.5, 1.0))
+        self.assertEqual(evaluate(spec, sample, 0.5, (0.1, 0.2, 0.3)), (0.1, 0.2, 0.3, 1.0))
+        with self.assertRaises(ValueError):
+            evaluate(spec, sample, 0.5, (0.1, 0.2))
+
     def test_shared_finish_vectors_and_disabled_detail(self):
         for case in finish_cases():
             for detail in (None, 0.0, 1.0):

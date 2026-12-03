@@ -3,8 +3,7 @@
 import importlib.util
 from pathlib import Path
 import signal
-import unittest
-from unittest import mock
+from unittest import TestCase, main, mock
 
 SPEC = importlib.util.spec_from_file_location("owned_portal", Path(__file__).with_name("stop-owned-portals.py"))
 PORTAL = importlib.util.module_from_spec(SPEC)
@@ -42,7 +41,7 @@ class Fake:
             raise self.close_error
 
 
-class CleanupTests(unittest.TestCase):
+class CleanupTests(TestCase):
     def test_matching_identity_gets_term_and_exact_close(self):
         native = Fake([False, True])
         PORTAL.stop_owned(RECORD, native)
@@ -105,4 +104,4 @@ class CleanupTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    main()

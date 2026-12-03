@@ -12,13 +12,27 @@ from typing import Any
 
 import pytest
 
-from p4kx_importer import manifest_fields, package
+from p4kx_importer import (
+    glb_material_slots,
+    glb_preflight,
+    manifest_fields,
+    material_pairing,
+    package,
+    package_paths,
+)
 from p4kx_importer.package import PackageError, PackageTooNewError
 from synthetic import glb, manifest, write_package
 
 
 def parse(data: dict[str, Any], root: Path = Path(".")) -> package.Package:
     return package.parse_manifest(data, root)
+
+
+def test_public_helpers_share_the_canonical_implementations() -> None:
+    assert package.check_glb is glb_preflight.check_glb
+    assert package.resolve_file is package_paths.resolve_file
+    assert package.require_exact_asset_case is package_paths.require_exact_asset_case
+    assert material_pairing.INDEX_PROPERTY == glb_material_slots.INDEX_PROPERTY
 
 
 def test_reads_a_valid_package() -> None:

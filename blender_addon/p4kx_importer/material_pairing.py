@@ -7,8 +7,10 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from .glb_material_slots import INDEX_PROPERTY
+from . import glb_material_slots as _glb_material_slots
 from .package import pair_materials
+
+INDEX_PROPERTY = _glb_material_slots.INDEX_PROPERTY
 
 
 def index_of(value: object) -> int | None:
