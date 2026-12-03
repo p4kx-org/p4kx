@@ -5,8 +5,8 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use p4kx_extraction::{
-    CancelToken, CanonicalReadObserver, DataForge, DataType, Record, RecordTree, Struct,
-    TreeBuilder,
+    CancelToken, CanonicalReadObserver, DataForge, DataType, PointerProbe, Record, RecordTree,
+    Struct, TreeBuilder,
 };
 
 use crate::catalog_queries::record_selection::RecordVisit;
@@ -69,6 +69,24 @@ impl<'source> Plan<'source> {
     ) -> Result<Self, CatalogError> {
         let may_match = component_candidate(forge, component_types, cancel)?;
         Self::read_entities_matching(forge, selection, cancel, observer, may_match)
+    }
+
+    pub(in crate::build::catalog_queries) fn read_checked_entity_components(
+        forge: &'source DataForge<'source>,
+        component_types: &[&str],
+        selection: CatalogRecordSelection,
+        cancel: Option<&CancelToken>,
+        observer: Option<Arc<dyn CanonicalReadObserver>>,
+    ) -> Result<Self, CatalogError> {
+        checkpoint(cancel)?;
+        let probe = forge.checked_pointer_probe(COMPONENTS, component_types);
+        Self::read_entities_matching(
+            forge,
+            selection,
+            cancel,
+            observer,
+            component_filter(forge, [probe]),
+        )
     }
 
     pub(in crate::build::catalog_queries) fn visit_entity_components<E: From<CatalogError>>(
@@ -265,6 +283,13 @@ fn component_candidate<'source>(
         .iter()
         .filter_map(|name| forge.strict_pointer_probe(COMPONENTS, name))
         .collect();
+    Ok(component_filter(forge, probes))
+}
+
+fn component_filter<'source, Probes: AsRef<[PointerProbe<'source>]>>(
+    forge: &'source DataForge<'source>,
+    probes: Probes,
+) -> impl FnMut(&Record<'source>, &mut TreeBuilder<'source>) -> bool + use<'source, Probes> {
     let strong_arrays: HashSet<_> = forge
         .structs()
         .filter(|structure| {
@@ -275,17 +300,16 @@ fn component_candidate<'source>(
         })
         .map(|structure| structure.index())
         .collect();
-    Ok(
-        move |record: &Record<'source>, trees: &mut TreeBuilder<'source>| {
-            // Only a proven negative can exclude a Record before the canonical body read.
-            !record
-                .struct_type()
-                .is_ok_and(|structure| strong_arrays.contains(&structure.index()))
-                || probes
-                    .iter()
-                    .any(|probe| !matches!(trees.holds(probe, record), Ok(false)))
-        },
-    )
+    move |record: &Record<'source>, trees: &mut TreeBuilder<'source>| {
+        // Only a proven negative can exclude a Record before the canonical body read.
+        !record
+            .struct_type()
+            .is_ok_and(|structure| strong_arrays.contains(&structure.index()))
+            || probes
+                .as_ref()
+                .iter()
+                .any(|probe| !matches!(trees.holds(probe, record), Ok(false)))
+    }
 }
 
 fn strong_component_array(forge: &DataForge<'_>, mut structure: Struct<'_>) -> bool {

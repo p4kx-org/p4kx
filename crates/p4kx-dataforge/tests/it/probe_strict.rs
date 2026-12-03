@@ -11,6 +11,37 @@ const COMPONENTS: &str = "Components";
 const INVALID_INSTANCE: u64 = 77;
 
 #[test]
+fn checked_probe_requires_readable_siblings_even_without_a_matching_type() -> TestResult {
+    let bytes = forge_bytes();
+    let forge = DataForge::open(&bytes)?;
+    let mut trees = TreeBuilder::new();
+    let both = forge.checked_pointer_probe(COMPONENTS, &[UNPOPULATED, COMPONENT, OTHER]);
+    assert!(
+        trees.holds(&both, &record(&forge, 1)?)?,
+        "a match may come from any selected declaration"
+    );
+    for names in [&[COMPONENT][..], &["Missing"][..], &[]] {
+        let probe = forge.checked_pointer_probe(COMPONENTS, names);
+        assert!(
+            matches!(
+                trees.holds(&probe, &record(&forge, 13)?),
+                Err(DataForgeError::IndexOutOfRange {
+                    target: "struct instance",
+                    target_index: INVALID_INSTANCE,
+                    ..
+                })
+            ),
+            "a missing sibling must reach canonical inspection even for {names:?}"
+        );
+        assert!(
+            !trees.holds(&probe, &record(&forge, 4)?)?,
+            "a readable empty array can be excluded"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn strict_probe_checks_all_slots_after_a_positive_match() -> TestResult {
     let bytes = forge_bytes();
     let forge = DataForge::open(&bytes)?;

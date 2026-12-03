@@ -5,13 +5,19 @@ use crate::build::{element_bytes, pointer, words};
 use crate::dataforge::out_of_range;
 use crate::{DataForge, DataForgeError, DataType, Record, Struct, TreeBuilder, ValueKind};
 
-/// A cheap test whether a Record's strong pointer array holds an instance of one struct, without
-/// building the Record tree.
+/// Tests a Record's strong pointer array for exact struct types without building the tree.
 #[derive(Debug, Clone)]
 pub struct PointerProbe<'f> {
     field: &'f str,
     struct_indices: Box<[u32]>,
-    strict: bool,
+    validation: Validation,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Validation {
+    Populated,
+    MatchingTargets,
+    AllTargets,
 }
 
 impl<'f> DataForge<'f> {
@@ -33,7 +39,7 @@ impl<'f> DataForge<'f> {
         Some(PointerProbe {
             field,
             struct_indices: named.iter().map(Struct::index).collect(),
-            strict: false,
+            validation: Validation::Populated,
         })
     }
 
@@ -47,35 +53,45 @@ impl<'f> DataForge<'f> {
         field: &'f str,
         struct_name: &str,
     ) -> Option<PointerProbe<'f>> {
-        let struct_indices: Box<[u32]> = self
+        let mut probe = self.checked_pointer_probe(field, &[struct_name]);
+        probe.validation = Validation::MatchingTargets;
+        (!probe.struct_indices.is_empty()).then_some(probe)
+    }
+
+    /// Matches any listed exact type and checks the storage of every reached pointer target.
+    ///
+    /// Even an empty type selection checks the array and its targets for unreadable slots.
+    #[must_use]
+    pub fn checked_pointer_probe(
+        &'f self,
+        field: &'f str,
+        struct_names: &[&str],
+    ) -> PointerProbe<'f> {
+        let struct_indices = self
             .structs()
             .filter_map(|structure| match structure.name() {
-                Ok(name) if name != struct_name => None,
+                Ok(name) if !struct_names.contains(&name) => None,
                 _ => Some(structure.index()),
             })
             .collect();
-        (!struct_indices.is_empty()).then_some(PointerProbe {
+        PointerProbe {
             field,
             struct_indices,
-            strict: true,
-        })
+            validation: Validation::AllTargets,
+        }
     }
 }
 
 impl<'f> TreeBuilder<'f> {
-    /// Returns whether the array field of `record` named by `probe` holds a strong pointer to an
-    /// existing instance of a struct the probe names, which is what the tree of the Record shows
-    /// as a struct of that type. Only the pointer array is read, never the tree; the match is
-    /// exact, so an instance of a derived struct does not count. A null pointer, a pointer to a
-    /// struct of another name do not match. A legacy probe ignores missing instances, while a
-    /// strict probe reports unreadable targets and missing exact-family instances.
+    /// Tests whether the selected array points to an existing instance of an exact target type.
+    ///
+    /// Null pointers and derived types do not match.
     ///
     /// # Errors
     ///
-    /// Returns the [`DataForgeError`] of the Record's struct layout,
-    /// [`DataForgeError::IndexOutOfRange`] when the array exceeds the pool. A strict probe
-    /// also returns errors for missing owner storage, unclassifiable targets and missing
-    /// instances of the exact type.
+    /// Reports invalid layouts and out-of-range arrays. Strict and checked probes also reject
+    /// missing owners, unclassifiable targets and missing matching instances. Checked probes
+    /// additionally reject missing instances of other types.
     pub fn holds(
         &mut self,
         probe: &PointerProbe<'f>,
@@ -112,7 +128,7 @@ impl<'f> TreeBuilder<'f> {
             });
         match bytes {
             Ok(bytes) => array_holds(forge, probe, record_index, words(bytes)),
-            Err(error) if probe.strict => Err(error),
+            Err(error) if probe.validation != Validation::Populated => Err(error),
             Err(_) => Ok(false),
         }
     }
@@ -135,7 +151,7 @@ fn array_holds(
         pointer(element_bytes(forge, ValueKind::StrongPointer, element))
             .map(|target| (element, target))
     });
-    if probe.strict {
+    if probe.validation != Validation::Populated {
         return strict_array_holds(forge, probe, pointers);
     }
     Ok(pointers.any(|(_, (struct_index, instance))| {
@@ -159,7 +175,8 @@ fn strict_array_holds(
                 struct_index.into(),
             ));
         };
-        if !probe.struct_indices.contains(&struct_index) {
+        let selected = probe.struct_indices.contains(&struct_index);
+        if !selected && probe.validation == Validation::MatchingTargets {
             continue;
         }
         structure.name()?;
@@ -171,7 +188,7 @@ fn strict_array_holds(
                 instance.into(),
             ));
         }
-        matched = true;
+        matched |= selected;
     }
     Ok(matched)
 }

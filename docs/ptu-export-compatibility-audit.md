@@ -39,7 +39,7 @@ issues. The complete Audio Control comparison finished its original
 source census and reached archive hashing. Its development verifier
 reached the 12-minute bound before serialized parity checks.
 
-Four independent SDK cold queries ran with the current manifest pinned
+Seven independent SDK cold queries ran with the current manifest pinned
 and one worker. The development verifier checked each result against
 the installed Archive identity and its route-specific coverage contract.
 
@@ -49,6 +49,16 @@ the installed Archive identity and its route-specific coverage contract.
 | Turret health | 478 | 10.606 | 1,032,212,480 | 1,115,471,872 |
 | Shops | 1,184 | 73.363 | 1,067,761,664 | 1,142,927,360 |
 | Shop inventory definitions | 119 | 4.732 | 975,704,064 | 973,725,696 |
+| Starmap placement, first selected object | 1 | 24.051 | 1,049,235,456 | 1,115,463,680 |
+| Starmap placement, second selected object | 1 | 18.463 | 1,032,536,064 | 1,115,422,720 |
+| Authored facilities, all owners | 802 | 13.105 | 1,031,847,936 | 1,115,078,656 |
+
+Each selected Starmap query traversed three systems and returned one
+placed object. The facility query covered 762 owners and 802 components.
+All three queries returned empty source inventories. These are lifetime
+peaks for the individual SDK processes. Other build work ran on the host.
+The selected placement checks do not measure an all-object traversal.
+Comparison with the completed Normal Full document is a separate check.
 
 The change number and display version alone do not identify a
 delivery. The existing Archive Build ID distinguishes these manifests.

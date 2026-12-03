@@ -72,6 +72,7 @@ mod real_archive_equipment_catalog;
 mod real_archive_explosive_components;
 mod real_archive_facility_interior_sdk;
 mod real_archive_facility_placements;
+mod real_archive_facility_sdk;
 mod real_archive_facility_seats;
 mod real_archive_faction_identity_definitions;
 mod real_archive_faction_reputation_source;

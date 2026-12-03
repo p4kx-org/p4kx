@@ -3695,6 +3695,21 @@ caching the result. Use the typed kind to distinguish facility families. A seria
 row includes all authored fields and encryption markers for that family. The Cargo Grid accessor also
 provides typed capacity and its operands.
 
+For a strong-pointer `Components` array, the SDK checks the component types
+before decoding the owner. An owner with no matching component can be skipped
+when the array and its target slots are readable. Ambiguous layouts and failed
+checks go through the ordinary Record reader. A matching Cargo Grid still
+brings its co-owned storage and the selected inventory dependency into scope.
+
+To measure this query separately, set `P4KX_DATA_P4K` and
+`P4KX_NEW_SDK_BUILD` for the installed Build. Run the ignored `real_archive`
+test `real_archive_facility_sdk::installed_facilities_cold_query` in a fresh
+process. For complete ordered row and marker comparison, also set
+`P4KX_CATALOG_MEASUREMENT_DIR` and `P4KX_FACILITY_CATALOG_PRODUCER_REVISION`
+to identify the same Build's completed Normal Full export. Run
+`real_archive_facility_sdk::installed_facilities_match_retained_complete_catalog`
+separately so the comparison's memory stays outside the SDK measurement.
+
 ## Authored inventory configurations
 
 Use `equipment::with_inventory_configurations`, its decoded-Entry form or the equivalent

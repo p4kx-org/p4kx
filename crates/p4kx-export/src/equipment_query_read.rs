@@ -249,10 +249,16 @@ impl<'query> Query<'query> {
             | Family::ItemPorts
             | Family::DeclaredEquipment
             | Family::Bounds
-            | Family::CargoGrids
-            | Family::Facilities => {
+            | Family::CargoGrids => {
                 Plan::read_entities(self.forge, self.selection, self.cancel, observer)?
             }
+            Family::Facilities => Plan::read_checked_entity_components(
+                self.forge,
+                crate::catalog_v3::catalog_facility::SOURCE_TYPES,
+                self.selection,
+                self.cancel,
+                observer,
+            )?,
         };
         order(family, &mut plan.owners);
         Ok(plan)
@@ -392,3 +398,7 @@ pub(super) fn project_owner<'source, P: Projector>(
     }
     Ok(read.value)
 }
+
+#[cfg(test)]
+#[path = "equipment_facility_plan_tests.rs"]
+mod facility_plan_tests;
