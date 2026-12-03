@@ -5,16 +5,17 @@ use p4kx_export::catalog_queries::faction_identities::{
     FactionIdentityDefinition, FactionIdentitySnapshot,
 };
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordSelection, DatasetAvailability,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
+    ParsedCatalogQueries,
 };
 use p4kx_export::{CatalogError, CatalogOptions, CatalogPublicationMode, Filter, build_catalog};
-use p4kx_extraction::Guid;
+use p4kx_extraction::{DataForgeEntry, Guid};
 use p4kx_testkit::TestType;
 use serde_json::{Value, json};
 
 use crate::canonical_header::json::assert_canonical;
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult, at, guid};
-use crate::sdk_full_proof as full_proof;
+use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 
 #[path = "catalog_faction_identity/fixture.rs"]
 mod fixture;
@@ -238,15 +239,30 @@ fn faction_identity_sdk_selects_canonical_rows_and_physical_duplicates() -> Test
         publication_mode: CatalogPublicationMode::DiagnosticPartial,
         ..common::options()
     };
-    let catalog = build_catalog(&archive, options.with_full_provenance())?;
-    let catalog: Value = serde_json::from_slice(catalog.json())?;
-    let definitions = at(&catalog, "/definitions/factionIdentities/rows")?;
-    let session = full_proof::open(&archive, CatalogLanguageSelection::AllAvailable, None)?;
+    let entry = DataForgeEntry::read(&archive)?;
+    let catalogs = FixtureCatalogs::build(&archive, &entry, options)?;
+    let definitions = at(&catalogs.markers, "/definitions/factionIdentities/rows")?;
+    catalogs.assert_row_sources("/definitions/factionIdentities/rows")?;
+    catalogs.assert_row_sources("/texts/gameTexts")?;
+    let session = CatalogQuerySession::from_entry(
+        &archive,
+        &entry,
+        CatalogLanguageSelection::AllAvailable,
+        None,
+    )?;
     let parsed = session.parsed(None)?;
     let (duplicate_guid, index) =
         parsed.with_faction_identities(CatalogRecordSelection::All, None, |snapshot| {
-            inspect_all(&snapshot, definitions, &catalog)
+            inspect_all(&snapshot, definitions, &catalogs.markers)
         })??;
+    check_duplicate_selection(&parsed, duplicate_guid, index)
+}
+
+fn check_duplicate_selection(
+    parsed: &ParsedCatalogQueries<'_>,
+    duplicate_guid: Guid,
+    index: u32,
+) -> TestResult {
     let duplicate_indices = parsed.with_faction_identities(
         CatalogRecordSelection::Guid(duplicate_guid),
         None,
@@ -286,6 +302,7 @@ fn inspect_all(
     definitions: &Value,
     catalog: &Value,
 ) -> TestResult<(Guid, u32)> {
+    assert_marker_inventory(&snapshot.source_inventory);
     assert!(
         matches!(snapshot.availability, DatasetAvailability::Available),
         "the FactionIdentity family is declared"
@@ -327,6 +344,7 @@ fn inspect_all(
 }
 
 fn physical_indices(snapshot: &FactionIdentitySnapshot<'_>) -> TestResult<Vec<u32>> {
+    assert_marker_inventory(&snapshot.source_inventory);
     snapshot.rows.iter().map(physical_index).collect()
 }
 

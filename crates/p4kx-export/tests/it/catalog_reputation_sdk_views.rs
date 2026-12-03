@@ -6,10 +6,11 @@ use p4kx_export::catalog_queries::{
     FactionReputationDefinition, FactionReputationPresentation, FactionText, GameTextRef,
     ReputationRelation, ReputationSelection, ReputationSnapshot, ResourceNumber, SourcePayload,
 };
-use p4kx_extraction::{Language, SourceEncryptionState, SourceUseRole, SourcedValue};
+use p4kx_extraction::{Language, SourcedValue};
 
 use super::TestResult;
 use crate::commodity_v3_fixture::{self as archive_fixture, DcbOrigin};
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 use crate::catalog_reputation::owner_fixture as fixture;
 #[path = "catalog_reputation_sdk_progression.rs"]
@@ -48,6 +49,7 @@ fn check_owner(
     literal: bool,
     marker: Option<bool>,
 ) -> TestResult {
+    assert_marker_inventory(&snapshot.source_inventory);
     let rows = &snapshot
         .faction_reputations
         .as_ref()
@@ -68,8 +70,8 @@ fn check_owner(
         Some(&true),
         "the actual source flag remains present"
     );
-    check_origin(snapshot, presentation.geid(), marker)?;
-    check_origin(snapshot, presentation.background(), marker)?;
+    check_origin(presentation.geid(), marker);
+    check_origin(presentation.background(), marker);
     check_description(snapshot, presentation, literal, marker)?;
     let hostility = owner
         .relations()
@@ -77,7 +79,7 @@ fn check_owner(
         .value()
         .ok_or("owned hostile rule")?;
     check_relation(snapshot, hostility, marker)?;
-    check_properties(snapshot, owner, marker)?;
+    check_properties(owner, marker)?;
     assert!(
         snapshot.public_names.is_empty(),
         "protected reputation texts do not move to the public-name domain"
@@ -91,11 +93,7 @@ fn check_owner(
     Ok(())
 }
 
-fn check_properties(
-    snapshot: &ReputationSnapshot<'_>,
-    owner: &FactionReputationDefinition<'_>,
-    marker: Option<bool>,
-) -> TestResult {
+fn check_properties(owner: &FactionReputationDefinition<'_>, marker: Option<bool>) -> TestResult {
     let properties = owner
         .properties_bb()
         .value()
@@ -119,14 +117,12 @@ fn check_properties(
         .find(|row| row.name().value() == Some(&"fixtureUnknown"))
         .ok_or("original unknown property")?;
     check_unknown(
-        snapshot,
         unknown
             .dynamic_property()
             .value()
             .ok_or("unknown dynamic body")?,
         marker,
-    )?;
-    Ok(())
+    )
 }
 
 fn check_description(
@@ -135,7 +131,7 @@ fn check_description(
     literal: bool,
     marker: Option<bool>,
 ) -> TestResult {
-    check_origin(snapshot, presentation.description(), marker)?;
+    check_origin(presentation.description(), marker);
     match presentation.description().value() {
         Some(FactionText::Literal { text }) if literal => {
             assert_eq!(
@@ -170,7 +166,7 @@ fn check_relation(
         Some(&"SReputationScopeParams"),
         "the retained target keeps its original declared family"
     );
-    check_origin(snapshot, relation.scope(), marker)?;
+    check_origin(relation.scope(), marker);
     let relation_marker = relation
         .marker_params()
         .value()
@@ -179,7 +175,7 @@ fn check_relation(
         return Err("the original marker description is a protected locale".into());
     };
     check_locales(snapshot, reference, marker)?;
-    check_origin(snapshot, relation_marker.icon(), marker)?;
+    check_origin(relation_marker.icon(), marker);
     for root in relation_marker.authored_fields().roots() {
         assert!(
             relation_marker
@@ -193,7 +189,6 @@ fn check_relation(
 }
 
 fn check_unknown(
-    snapshot: &ReputationSnapshot<'_>,
     body: &p4kx_export::catalog_queries::BlackboardPropertyBody<'_>,
     marker: Option<bool>,
 ) -> TestResult {
@@ -214,7 +209,8 @@ fn check_unknown(
         matches!(node.value().value(), Some(SourcePayload::Number { value: ResourceNumber::Single(value) }) if value.raw_bits() == fixture::RAW_BITS),
         "the unclassified field retains its exact original NaN bits"
     );
-    check_origin(snapshot, node.value(), marker)
+    check_origin(node.value(), marker);
+    Ok(())
 }
 
 fn check_locales(
@@ -235,59 +231,20 @@ fn check_locales(
         let forms = translations
             .get(language)
             .ok_or("the requested original locale")?;
-        check_origin(snapshot, &forms.source_text, encrypted)?;
-        check_origin(snapshot, &forms.display_text, encrypted)?;
+        check_origin(&forms.source_text, encrypted);
+        check_origin(&forms.display_text, encrypted);
     }
     Ok(())
 }
 
-pub(super) fn check_origin<T>(
-    snapshot: &ReputationSnapshot<'_>,
-    cell: &SourcedValue<T>,
-    marker: Option<bool>,
-) -> TestResult {
+pub(super) fn check_origin<T>(cell: &SourcedValue<T>, marker: Option<bool>) {
     assert_eq!(
         cell.origin().contains_encrypted_source(),
         marker,
         "the cell keeps its own actual input encryption state"
     );
-    for reference in cell.origin().source_uses_refs() {
-        let used = snapshot
-            .source_inventory
-            .iter_uses()
-            .find(|row| row.id() == reference)
-            .ok_or("the originating query's retained use")?;
-        assert!(
-            snapshot
-                .source_inventory
-                .iter_sources()
-                .any(|row| row.id() == used.source()),
-            "every contributing use resolves to the same snapshot's physical source"
-        );
-    }
-    Ok(())
-}
-
-pub(super) fn check_mixed_translation<T>(
-    snapshot: &ReputationSnapshot<'_>,
-    cell: &SourcedValue<T>,
-) -> TestResult {
-    let mut plain_payload = false;
-    let mut encrypted_selector = false;
-    for reference in cell.origin().source_uses_refs() {
-        let used = snapshot
-            .source_inventory
-            .iter_uses()
-            .find(|row| row.id() == reference)
-            .ok_or("the actual mixed translation input")?;
-        plain_payload |= used.role() == SourceUseRole::Payload
-            && used.effective_encryption() == SourceEncryptionState::Unencrypted;
-        encrypted_selector |= used.role() == SourceUseRole::Selector
-            && used.effective_encryption() == SourceEncryptionState::Encrypted;
-    }
     assert!(
-        plain_payload && encrypted_selector,
-        "the plain locale payload and encrypted authored selector remain distinct"
+        cell.origin().source_uses_refs().is_empty(),
+        "the SDK field retains its marker without source-use identifiers"
     );
-    Ok(())
 }

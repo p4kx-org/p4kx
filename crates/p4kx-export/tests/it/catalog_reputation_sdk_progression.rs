@@ -2,17 +2,23 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_export::catalog_queries::{
-    ReputationSnapshot, ResourceNumber, ScopeStandingMap, StandingDefinition, StandingPresentation,
-    StandingProgression,
+    GameTextRef, ReputationSnapshot, ResourceNumber, ScopeStandingMap, StandingDefinition,
+    StandingPresentation, StandingProgression,
 };
 
 use p4kx_export::mining_locations::ResourceFloat32;
+use p4kx_extraction::{SourceEncryptionState, SourceUseRole};
+use serde_json::Value;
 
-use super::{check_mixed_translation, check_origin};
+use super::{TestResult, check_origin};
 use crate::commodity_v3_fixture::guid;
 use crate::reputation_fixture::{STANDING_HIGH, STANDING_LOW};
+use crate::sdk_fixture_catalogs::FixtureCatalogs;
 
-pub(crate) fn check_scope_progression(snapshot: &ReputationSnapshot<'_>) -> super::TestResult {
+pub(crate) fn check_scope_progression(
+    snapshot: &ReputationSnapshot<'_>,
+    catalogs: &FixtureCatalogs,
+) -> TestResult {
     let scopes = snapshot.scopes.as_ref().ok_or("scope table")?;
     let [scope] = scopes.rows.as_slice() else {
         return Err("one original scope".into());
@@ -29,7 +35,7 @@ pub(crate) fn check_scope_progression(snapshot: &ReputationSnapshot<'_>) -> supe
         matches!(map.initial_reputation().value(), Some(ResourceNumber::Int64 { value }) if value.get() == 0),
         "zero is a present original value"
     );
-    check_origin(snapshot, map.reputation_ceiling(), Some(true))?;
+    check_origin(map.reputation_ceiling(), Some(true));
     for root in map.authored_fields().roots() {
         assert!(
             map.authored_fields().value(root.value()).is_some(),
@@ -47,7 +53,7 @@ pub(crate) fn check_scope_progression(snapshot: &ReputationSnapshot<'_>) -> supe
             .iter()
             .find(|row| row.source().guid().value() == Some(&wanted))
             .ok_or("original standing")?;
-        check_standing(snapshot, standing, bits, gated)?;
+        check_standing(snapshot, standing, bits, gated, catalogs)?;
     }
     Ok(())
 }
@@ -57,7 +63,8 @@ fn check_standing(
     standing: &StandingDefinition<'_>,
     bits: u32,
     gated: bool,
-) -> super::TestResult {
+    catalogs: &FixtureCatalogs,
+) -> TestResult {
     let progression: &StandingProgression = standing.progression();
     let presentation: &StandingPresentation<'_> = standing.presentation();
     assert_eq!(
@@ -77,7 +84,7 @@ fn check_standing(
         matches!(progression.drift_reputation().value(), Some(ResourceNumber::Int64 { value }) if value.get() == -5),
         "negative drift remains the original signed integer"
     );
-    check_origin(snapshot, progression.drift_time_hours(), Some(true))?;
+    check_origin(progression.drift_time_hours(), Some(true));
     let reference = presentation
         .perk_description()
         .value()
@@ -90,13 +97,44 @@ fn check_standing(
         .value()
         .and_then(|rows| rows.get("en"))
         .ok_or("original English perk text")?;
-    check_origin(snapshot, &translated.display_text, Some(true))?;
-    check_mixed_translation(snapshot, &translated.display_text)?;
+    check_origin(&translated.display_text, Some(true));
+    check_mixed_translation(catalogs, reference)?;
     for field in standing.additional_fields().roots() {
         assert!(
             standing.additional_fields().value(field.value()).is_some(),
             "standing extras remain traversable in their original arena"
         );
     }
+    Ok(())
+}
+
+fn check_mixed_translation(catalogs: &FixtureCatalogs, reference: &GameTextRef) -> TestResult {
+    let path = "/texts/gameTexts";
+    let rows = catalogs
+        .full
+        .pointer(path)
+        .and_then(Value::as_array)
+        .ok_or("Full protected text rows")?;
+    let position = rows
+        .iter()
+        .position(|row| {
+            row.pointer("/id/value").and_then(Value::as_str) == Some(reference.as_str())
+        })
+        .ok_or("the Full producer retains the selected protected perk")?;
+    let uses = catalogs.contributors(&format!(
+        "{path}/{position}/translations/value/en/displayText"
+    ))?;
+    let plain_payload = uses.iter().any(|used| {
+        used.role() == SourceUseRole::Payload
+            && used.effective_encryption() == SourceEncryptionState::Unencrypted
+    });
+    let encrypted_selector = uses.iter().any(|used| {
+        used.role() == SourceUseRole::Selector
+            && used.effective_encryption() == SourceEncryptionState::Encrypted
+    });
+    assert!(
+        plain_payload && encrypted_selector,
+        "the Full translation retains the distinct locale payload and authored selector"
+    );
     Ok(())
 }

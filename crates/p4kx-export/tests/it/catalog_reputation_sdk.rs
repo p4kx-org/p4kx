@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use std::error::Error;
 use std::time::UNIX_EPOCH;
 
@@ -9,19 +8,19 @@ use std::time::UNIX_EPOCH;
 mod views;
 
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordSelection, ReputationSelection, ReputationSnapshot,
-    ResourceNumber, with_reputation_from,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ReputationSelection,
+    ReputationSnapshot, ResourceNumber, with_reputation_from,
 };
-use p4kx_export::{CatalogError, CatalogOptions, build_catalog};
-use p4kx_extraction::{Archive, CancelToken, DataForgeEntry, Language};
+use p4kx_export::{CatalogError, CatalogOptions};
+use p4kx_extraction::{Archive, CancelToken, DataForgeEntry, Language, SourceUseRole};
 use p4kx_testkit::{
     ArchiveBuilder, DataForgeBuilder, TestEntry, TestRecord, TestStruct, TestType, TestValue,
 };
 use serde::Serialize;
-use serde_json::Value;
 
 use super::{TestResult, guid};
 use crate::reputation_fixture::{FACTION, STANDING_HIGH, STANDING_LOW, write_archive};
+use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 
 #[test]
 fn reputation_queries_preserve_canonical_rows_and_scope_links() -> TestResult {
@@ -30,12 +29,14 @@ fn reputation_queries_preserve_canonical_rows_and_scope_links() -> TestResult {
         write_archive(folder.path())?,
         Some(p4kx_testkit::test_key()),
     )?;
-    let built = build_catalog(
+    let entry = DataForgeEntry::read(&archive)?;
+    let catalogs = FixtureCatalogs::build(&archive, &entry, CatalogOptions::new(UNIX_EPOCH))?;
+    let session = CatalogQuerySession::from_entry(
         &archive,
-        CatalogOptions::new(UNIX_EPOCH).with_full_provenance(),
+        &entry,
+        CatalogLanguageSelection::AllAvailable,
+        None,
     )?;
-    let catalog: Value = serde_json::from_slice(built.json())?;
-    let session = full_proof::open(&archive, CatalogLanguageSelection::AllAvailable, None)?;
     let parsed = session.parsed(None)?;
     let high_index = parsed.with_reputation(ReputationSelection::all(), None, |snapshot| {
         let factions = snapshot
@@ -44,12 +45,14 @@ fn reputation_queries_preserve_canonical_rows_and_scope_links() -> TestResult {
             .ok_or("requested faction reputations")?;
         let scopes = snapshot.scopes.as_ref().ok_or("requested scopes")?;
         let standings = snapshot.standings.as_ref().ok_or("requested standings")?;
-        compare_rows(&factions.rows, &catalog, "factionReputations")?;
-        compare_rows(&scopes.rows, &catalog, "reputationScopes")?;
-        compare_rows(&standings.rows, &catalog, "reputationStandings")?;
+        assert_marker_inventory(&snapshot.source_inventory);
+        compare_rows(&factions.rows, &catalogs, "factionReputations")?;
+        compare_rows(&scopes.rows, &catalogs, "reputationScopes")?;
+        compare_rows(&standings.rows, &catalogs, "reputationStandings")?;
+        catalogs.assert_row_sources("/texts/gameTexts")?;
         check_faction_name(&snapshot)?;
-        views::check_scope_progression(&snapshot)?;
-        check_scope_links(&snapshot)
+        views::check_scope_progression(&snapshot, &catalogs)?;
+        check_scope_links(&snapshot, &catalogs)
     })??;
     let selections = [
         CatalogRecordSelection::Guid(guid(STANDING_HIGH).parse()?),
@@ -59,6 +62,7 @@ fn reputation_queries_preserve_canonical_rows_and_scope_links() -> TestResult {
         let mut request = ReputationSelection::default();
         request.standings = Some(selection);
         parsed.with_reputation(request, None, |snapshot| {
+            assert_marker_inventory(&snapshot.source_inventory);
             assert!(snapshot.faction_reputations.is_none(), "the query only selects standings");
             assert!(snapshot.scopes.is_none(), "the query leaves scopes out of the result");
             let standings = snapshot.standings.ok_or("selected standing table")?;
@@ -73,16 +77,15 @@ fn reputation_queries_preserve_canonical_rows_and_scope_links() -> TestResult {
     Ok(())
 }
 
-fn compare_rows(rows: &[impl Serialize], catalog: &Value, dataset: &str) -> TestResult {
-    let expected = catalog
-        .pointer(&format!("/definitions/{dataset}/rows"))
-        .ok_or("definition table")?;
+fn compare_rows(rows: &[impl Serialize], catalogs: &FixtureCatalogs, dataset: &str) -> TestResult {
+    let path = format!("/definitions/{dataset}/rows");
+    let expected = catalogs.markers.pointer(&path).ok_or("definition table")?;
     assert_eq!(
         &serde_json::to_value(rows)?,
         expected,
-        "canonical {dataset} rows"
+        "canonical {dataset} rows and encryption markers"
     );
-    Ok(())
+    catalogs.assert_row_sources(&path)
 }
 
 fn check_faction_name(snapshot: &ReputationSnapshot<'_>) -> TestResult {
@@ -122,7 +125,10 @@ fn check_faction_name(snapshot: &ReputationSnapshot<'_>) -> TestResult {
     Ok(())
 }
 
-fn check_scope_links(snapshot: &ReputationSnapshot<'_>) -> Result<u32, Box<dyn Error>> {
+fn check_scope_links(
+    snapshot: &ReputationSnapshot<'_>,
+    catalogs: &FixtureCatalogs,
+) -> Result<u32, Box<dyn Error>> {
     let scopes = snapshot.scopes.as_ref().ok_or("requested scope table")?;
     let [scope] = scopes.rows.as_slice() else {
         return Err("one authored scope".into());
@@ -134,7 +140,10 @@ fn check_scope_links(snapshot: &ReputationSnapshot<'_>) -> Result<u32, Box<dyn E
     let [low, high] = slots.as_slice() else {
         return Err("two authored standing references".into());
     };
-    for (slot, expected) in [(low, STANDING_LOW), (high, STANDING_HIGH)] {
+    for (position, (slot, expected)) in [(low, STANDING_LOW), (high, STANDING_HIGH)]
+        .into_iter()
+        .enumerate()
+    {
         let link = slot.value().ok_or("original link")?;
         let joined = snapshot.standing(link).ok_or("physical standing target")?;
         assert_eq!(
@@ -147,15 +156,16 @@ fn check_scope_links(snapshot: &ReputationSnapshot<'_>) -> Result<u32, Box<dyn E
             link.target_record_index().value(),
             "the join uses the physical DataForge Record"
         );
-        for reference in slot.origin().source_uses_refs() {
-            assert!(
-                snapshot
-                    .source_inventory
-                    .iter_uses()
-                    .any(|item| item.id() == reference),
-                "the slot origin resolves within the snapshot inventory"
-            );
-        }
+        let path = format!(
+            "/definitions/reputationScopes/rows/0/standingMap/value/standings/value/{position}"
+        );
+        assert!(
+            catalogs
+                .contributors(&path)?
+                .iter()
+                .any(|used| used.role() == SourceUseRole::Selector),
+            "the Full reference cites its original authored occurrence"
+        );
     }
     Ok(high
         .value()
@@ -223,6 +233,7 @@ fn out_of_family_reputation_lookup_does_not_open_a_locked_locale() -> TestResult
 }
 
 fn check_empty_standing_selection(snapshot: ReputationSnapshot<'_>) {
+    assert_marker_inventory(&snapshot.source_inventory);
     assert!(
         snapshot.faction_reputations.is_none(),
         "the query only selects standings"
