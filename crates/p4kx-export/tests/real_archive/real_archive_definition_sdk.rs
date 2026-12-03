@@ -27,6 +27,10 @@ mod values;
 #[path = "definition_sdk_witness_selection.rs"]
 mod selection;
 
+#[path = "definition_sdk_linked_marker.rs"]
+mod linked_marker;
+pub(crate) use linked_marker::verify_linked_tool_definitions;
+
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 #[derive(Deserialize)]
@@ -210,48 +214,6 @@ fn prove_consumables(
     Ok(())
 }
 
-pub(super) fn verify_linked_tool_definitions<'source>(
-    sdk: &ParsedCatalogQueries<'_>,
-    forge: &'source DataForge<'source>,
-    origin: &DataForgeOrigin,
-    build: &'source Build,
-    globals: impl IntoIterator<Item = u32>,
-    subtypes: impl IntoIterator<Item = u32>,
-) -> TestResult {
-    let evidence = Evidence::new(forge, origin, build)?;
-    for index in globals {
-        sdk.with_mining_laser_globals(
-            CatalogRecordSelection::RecordIndex(index),
-            None,
-            |result| {
-                evidence.verify(
-                    &result,
-                    index,
-                    selection::MINING_LASER_GLOBAL,
-                    MiningLaserGlobalDefinition::source,
-                    values::mining,
-                )
-            },
-        )??;
-    }
-    for index in subtypes {
-        sdk.with_consumable_subtypes(
-            CatalogRecordSelection::RecordIndex(index),
-            None,
-            |result| {
-                evidence.verify(
-                    &result,
-                    index,
-                    selection::CONSUMABLE_SUBTYPE,
-                    ConsumableSubtype::source,
-                    |row, tree, trace| values::text(row.type_name(), tree.field("typeName"), trace),
-                )
-            },
-        )??;
-    }
-    Ok(())
-}
-
 struct Evidence<'source> {
     forge: &'source DataForge<'source>,
     build: &'source Build,
@@ -288,9 +250,28 @@ impl<'source> Evidence<'source> {
         result: &ComponentDefinitionSnapshot<'sdk, Row>,
         index: u32,
         family: &str,
-        header: impl for<'row> FnOnce(&'row Row) -> &'row CanonicalRecordHeader<'sdk>,
+        header: impl for<'row> Fn(&'row Row) -> &'row CanonicalRecordHeader<'sdk>,
         compare: impl for<'record> FnOnce(&Row, &RecordTree<'record>, &Trace<'_, 'record>) -> TestResult,
     ) -> TestResult {
+        let (row, tree) = self.checked_row(result, index, family, &header)?;
+        let inventory = serde_json::to_value(result.source_inventory())?;
+        let uses = indexed(&inventory, "/uses", "id")?;
+        let trace = Trace::of(&tree, &uses, &self.scope, self.encrypted);
+        trace.header(
+            &serde_json::to_value(header(row).record_index())?,
+            "recordIndex",
+            "selector",
+        )?;
+        compare(row, &tree, &trace)
+    }
+
+    fn checked_row<'result, 'sdk, Row>(
+        &self,
+        result: &'result ComponentDefinitionSnapshot<'sdk, Row>,
+        index: u32,
+        family: &str,
+        header: impl for<'row> FnOnce(&'row Row) -> &'row CanonicalRecordHeader<'sdk>,
+    ) -> TestResult<(&'result Row, RecordTree<'source>)> {
         let tree = self
             .forge
             .record(index)
@@ -341,14 +322,6 @@ impl<'source> Evidence<'source> {
             "{family} complete selected discovery"
         );
 
-        let inventory = serde_json::to_value(result.source_inventory())?;
-        let uses = indexed(&inventory, "/uses", "id")?;
-        let trace = Trace::of(&tree, &uses, &self.scope, self.encrypted);
-        trace.header(
-            &serde_json::to_value(source.record_index())?,
-            "recordIndex",
-            "selector",
-        )?;
-        compare(row, &tree, &trace)
+        Ok((row, tree))
     }
 }

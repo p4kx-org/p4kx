@@ -8,11 +8,15 @@ use p4kx_export::catalog_queries::equipment::consumables::Consumable;
 use p4kx_export::catalog_queries::equipment::mining_tools::AttachableModifier;
 use p4kx_export::catalog_queries::{ResourceFloat32, SourceRecordReference};
 use p4kx_extraction::{SourceValueState, SourcedValue, StructValue, Value as Original};
+use serde_json::Value;
 
 use super::{TestResult, Trace};
+use crate::real_archive_item_components::cell as field;
+use crate::real_archive_item_durability::rows;
 
 pub(super) fn record_link<'source>(
     cell: &SourcedValue<Box<SourceRecordReference<'_>>>,
+    full: &Value,
     raw: Option<&Original<'source>>,
     family: &str,
     trace: &Trace<'_, 'source>,
@@ -28,7 +32,7 @@ pub(super) fn record_link<'source>(
                     && link.guid().value() == Some(&target.guid()),
                 "the original link resolves the exact physical definition"
             );
-            trace.check(&serde_json::to_value(cell)?, raw, "selector")?;
+            trace.check(full, raw, "selector")?;
             Ok(Some(target.record_index()))
         }
         Some(Original::Null) => {
@@ -51,6 +55,7 @@ pub(super) fn record_link<'source>(
 
 pub(super) fn attachable_slots<'source>(
     row: &AttachableModifier<'_>,
+    full: &Value,
     original: &StructValue<'source>,
     trace: &Trace<'_, 'source>,
 ) -> TestResult {
@@ -58,24 +63,30 @@ pub(super) fn attachable_slots<'source>(
         return Err("authored attachable modifier slots".into());
     };
     if matches!(original.field("charges"), Some(Original::Int32(_))) {
-        integer(row.charges(), original.field("charges"), trace)?;
+        integer(
+            row.charges(),
+            field(full, "charges")?,
+            original.field("charges"),
+            trace,
+        )?;
     }
     let slots = row
         .modifiers()
         .value()
         .ok_or("the SDK retains the attachment array")?;
+    let full_slots = rows(full, "/modifiers/value")?;
     assert!(
-        slots.len() == modifiers.len(),
-        "one SDK slot per original effect occurrence"
+        slots.len() == modifiers.len() && full_slots.len() == modifiers.len(),
+        "one marker and Full slot per original effect occurrence"
     );
-    trace.check(&serde_json::to_value(row.modifiers())?, raw, "selector")?;
-    for (raw, slot) in modifiers.iter().zip(slots) {
+    trace.check(field(full, "modifiers")?, raw, "selector")?;
+    for ((raw, slot), output) in modifiers.iter().zip(slots).zip(full_slots) {
         if matches!(raw, Original::Null) {
             assert!(
                 slot.state() == SourceValueState::Null,
                 "the null effect retains its position"
             );
-            trace.check(&serde_json::to_value(slot)?, raw, "selector")?;
+            trace.check(output, raw, "selector")?;
         }
     }
     Ok(())
@@ -83,11 +94,12 @@ pub(super) fn attachable_slots<'source>(
 
 pub(super) fn consumable<'source>(
     row: &Consumable<'_>,
+    full: &Value,
     original: &StructValue<'source>,
     trace: &Trace<'_, 'source>,
     subtypes: &mut BTreeSet<u32>,
 ) -> TestResult {
-    verify_capacity(row, original, trace)?;
+    verify_capacity(row, field(full, "consumableVolume")?, original, trace)?;
     let Some(raw @ Original::Array(contents)) = original.field("defaultContents") else {
         return Err("authored consumable contents slots".into());
     };
@@ -95,23 +107,21 @@ pub(super) fn consumable<'source>(
         .default_contents()
         .value()
         .ok_or("the SDK retains the original contents")?;
+    let full_slots = rows(full, "/defaultContents/value")?;
     assert!(
-        slots.len() == contents.len(),
-        "one SDK slot per original contents occurrence"
+        slots.len() == contents.len() && full_slots.len() == contents.len(),
+        "one marker and Full slot per original contents occurrence"
     );
-    trace.check(
-        &serde_json::to_value(row.default_contents())?,
-        raw,
-        "selector",
-    )?;
-    for (raw, slot) in contents.iter().zip(slots) {
+    trace.check(field(full, "defaultContents")?, raw, "selector")?;
+    for ((raw, slot), output) in contents.iter().zip(slots).zip(full_slots) {
         let Original::Struct(original) = raw else {
             return Err("an original populated contents slot".into());
         };
         let item = slot
             .value()
             .ok_or("the SDK retains each original contents slot")?;
-        trace.part(&serde_json::to_value(slot)?, raw, "$type", "selector")?;
+        trace.part(output, raw, "$type", "selector")?;
+        let output = field(output, "value")?;
         let Some(raw @ Original::Single(ratio)) = original.field("ratio") else {
             return Err("an original contents ratio".into());
         };
@@ -119,9 +129,10 @@ pub(super) fn consumable<'source>(
             item.ratio().value().map(ResourceFloat32::raw_bits) == Some(ratio.to_bits()),
             "the contents ratio retains the exact original bits"
         );
-        trace.check(&serde_json::to_value(item.ratio())?, raw, "payload")?;
+        trace.check(field(output, "ratio")?, raw, "payload")?;
         subtypes.extend(record_link(
             item.consumable_subtype(),
+            field(output, "consumableSubtype")?,
             original.field("consumableSubtype"),
             "ConsumableSubtype",
             trace,
@@ -132,6 +143,7 @@ pub(super) fn consumable<'source>(
 
 fn verify_capacity<'source>(
     row: &Consumable<'_>,
+    full: &Value,
     original: &StructValue<'source>,
     trace: &Trace<'_, 'source>,
 ) -> TestResult {
@@ -142,19 +154,21 @@ fn verify_capacity<'source>(
         .consumable_volume()
         .value()
         .ok_or("the authored capacity is present")?;
-    trace.part(
-        &serde_json::to_value(row.consumable_volume())?,
-        raw,
-        "$type",
-        "selector",
-    )?;
+    trace.part(full, raw, "$type", "selector")?;
+    let full = field(full, "value")?;
     match (volume.type_name(), capacity) {
-        ("SMicroCargoUnit", ResourceCapacity::MicroCargoUnit { micro_scu, .. }) => {
-            integer(micro_scu, volume.field("microSCU"), trace)
-        }
-        ("SCentiCargoUnit", ResourceCapacity::CentiCargoUnit { centi_scu, .. }) => {
-            integer(centi_scu, volume.field("centiSCU"), trace)
-        }
+        ("SMicroCargoUnit", ResourceCapacity::MicroCargoUnit { micro_scu, .. }) => integer(
+            micro_scu,
+            field(full, "microSCU")?,
+            volume.field("microSCU"),
+            trace,
+        ),
+        ("SCentiCargoUnit", ResourceCapacity::CentiCargoUnit { centi_scu, .. }) => integer(
+            centi_scu,
+            field(full, "centiSCU")?,
+            volume.field("centiSCU"),
+            trace,
+        ),
         (
             "SStandardCargoUnit",
             ResourceCapacity::StandardCargoUnit {
@@ -170,7 +184,7 @@ fn verify_capacity<'source>(
                     == Some(amount.to_bits()),
                 "the original standard cargo amount retains its authored bits"
             );
-            trace.check(&serde_json::to_value(standard_cargo_units)?, raw, "payload")
+            trace.check(field(full, "standardCargoUnits")?, raw, "payload")
         }
         _ => Err("the capacity must retain the concrete source unit".into()),
     }
@@ -178,6 +192,7 @@ fn verify_capacity<'source>(
 
 fn integer<'source>(
     cell: &SourcedValue<i32>,
+    full: &Value,
     raw: Option<&Original<'source>>,
     trace: &Trace<'_, 'source>,
 ) -> TestResult {
@@ -188,5 +203,5 @@ fn integer<'source>(
         cell.value() == Some(amount),
         "the integer amount stays in its source unit"
     );
-    trace.check(&serde_json::to_value(cell)?, raw, "payload")
+    trace.check(full, raw, "payload")
 }

@@ -4,7 +4,7 @@
 use p4kx_export::Kind;
 use p4kx_export::catalog_queries::equipment::vehicle_armor::{VehicleArmor, VehicleArmorSnapshot};
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ProvenanceMode,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
 };
 use p4kx_extraction::{
     Archive, ArchiveWatch, DataForge, DataForgeEntry, Filter, StructValue, TreeBuilder,
@@ -14,7 +14,7 @@ use p4kx_testkit::{real_archive_key, real_archive_path};
 use serde_json::Value;
 
 use super::{ARMOR, DAMAGE, FILTER, TestResult, compare_armor, slots};
-use crate::authored_component_witness::ComponentEvidence;
+use crate::authored_component_witness::CatalogComponentEvidence;
 use crate::real_archive_item_components as components;
 use crate::real_archive_item_durability::Trace;
 use crate::real_archive_verification::print_line;
@@ -68,15 +68,14 @@ fn installed_vehicle_armor_sdk_matches_the_original_physical_tuning() -> TestRes
     let entry = DataForgeEntry::read(&archive).map_err(|_| "read the installed DataForge")?;
     let original = entry.open().map_err(|_| "open the installed DataForge")?;
     let owner = discover(&original, &watch)?;
-    let evidence = ComponentEvidence::new(&original, entry.origin(), build)?;
+    let evidence = CatalogComponentEvidence::new(&archive, &entry, &original, build)?;
     let session = CatalogQuerySession::from_entry(
         &archive,
         &entry,
         CatalogLanguageSelection::Selected(&[]),
         None,
     )
-    .map_err(|_| "prepare the vehicle armor SDK session from the decoded DataForge")?
-    .with_provenance_mode(ProvenanceMode::Full);
+    .map_err(|_| "prepare the vehicle armor SDK session from the decoded DataForge")?;
     let sdk = session
         .parsed(None)
         .map_err(|_| "open the parsed vehicle armor SDK session")?;
@@ -153,7 +152,7 @@ fn nested<'value, 'source>(
 }
 
 fn compare_snapshot(
-    evidence: &ComponentEvidence<'_>,
+    evidence: &CatalogComponentEvidence<'_>,
     owner: u32,
     snapshot: &VehicleArmorSnapshot<'_>,
 ) -> TestResult<(usize, usize)> {
@@ -166,15 +165,15 @@ fn compare_snapshot(
         snapshot,
         owner,
         &[ARMOR],
+        super::TABLE,
         VehicleArmor::owner,
-        |row, source, trace| {
+        |row, output, source, trace| {
             assert!(
                 row.source_type().value() == Some(&source.type_name()),
                 "the typed row agrees with its concrete original component"
             );
-            let output = serde_json::to_value(row)?;
-            compare_armor(source, &output)?;
-            nested_values += trace_tuning(source, &output, trace)?;
+            compare_armor(source, output)?;
+            nested_values += trace_tuning(source, output, trace)?;
             Ok(())
         },
     )?;

@@ -73,20 +73,30 @@ pub(super) fn record_index(variable: &str) -> TestResult<u32> {
         .ok_or_else(|| "configure a private physical Ship Record index".into())
 }
 
-pub(crate) fn literal_filter(input: &DataForgeEntry, index: u32) -> TestResult<Filter> {
+pub(super) fn literal_filter(input: &DataForgeEntry, index: u32) -> TestResult<Filter> {
     let forge = input.open().map_err(|_| "parse the original DataForge")?;
+    exact_record_path_filter(&forge, index, ENTITY_TYPE)
+}
+
+pub(crate) fn exact_record_path_filter(
+    forge: &DataForge<'_>,
+    index: u32,
+    family: &str,
+) -> TestResult<Filter> {
     let record = forge
         .record(index)
-        .ok_or("the nominated physical Ship Record is missing")?;
+        .ok_or("the nominated physical Record is missing")?;
     let path = record
         .record_path()
-        .map_err(|_| "the original Ship path is unreadable")?;
-    if record.type_name().ok() != Some(ENTITY_TYPE) || path.contains(['*', '?']) {
-        return Err("the nominated Ship lacks a literal Entity Record path".into());
+        .map_err(|_| "the original Record path is unreadable")?;
+    if record.type_name().ok() != Some(family) || path.contains(['*', '?']) {
+        return Err(
+            "the nominated original Record lacks a literal path and the expected type".into(),
+        );
     }
     let anchor = path
         .find(|character: char| character.is_ascii_alphabetic())
-        .ok_or("the original Ship path has no ASCII anchor")?;
+        .ok_or("the original Record path has no ASCII anchor")?;
     let mut glob = path.to_owned();
     glob.replace_range(anchor..=anchor, "?");
     let filter = Filter::parse(&glob)?;
@@ -94,8 +104,8 @@ pub(crate) fn literal_filter(input: &DataForgeEntry, index: u32) -> TestResult<F
         .records_at_path(path)
         .map(|record| record.index())
         .collect();
-    if matching(&forge, &filter) != exact {
-        return Err("the anchored literal Store Filter admits an unrelated Record".into());
+    if matching(forge, &filter) != exact {
+        return Err("the anchored literal Filter admits an unrelated Record".into());
     }
     Ok(filter)
 }

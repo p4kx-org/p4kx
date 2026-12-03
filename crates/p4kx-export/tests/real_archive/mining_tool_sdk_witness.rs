@@ -7,14 +7,14 @@ use p4kx_export::catalog_queries::equipment::consumables::Consumable;
 use p4kx_export::catalog_queries::equipment::mining_tools::{AttachableModifier, MiningLaser};
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ParsedCatalogQueries,
-    ProvenanceMode,
 };
 use p4kx_extraction::{Archive, ArchiveWatch, DataForgeEntry};
 use p4kx_testkit::{real_archive_key, real_archive_path};
 
 use super::{TestResult, check_attachable, single};
-use crate::authored_component_witness::ComponentEvidence;
+use crate::authored_component_witness::CatalogComponentEvidence;
 use crate::real_archive_definition_sdk;
+use crate::real_archive_item_components::cell;
 use crate::real_archive_item_durability::Trace;
 use crate::real_archive_verification::print_line;
 
@@ -58,18 +58,18 @@ fn installed_mining_tools_and_consumables_preserve_original_values_and_links() -
         CatalogLanguageSelection::Selected(&[]),
         None,
     )
-    .map_err(|_| "prepare the equipment SDK session from the decoded DataForge")?
-    .with_provenance_mode(ProvenanceMode::Full);
+    .map_err(|_| "prepare the equipment SDK session from the decoded DataForge")?;
     let sdk = session
         .parsed(None)
         .map_err(|_| "reuse the parsed equipment SDK session")?;
-    let context = ComponentEvidence::new(&original, entry.origin(), build)?;
+    let context = CatalogComponentEvidence::new(&archive, &entry, &original, build)?;
     let links = context.verify_components(&sdk, selected)?;
     let followed = links.globals.len() + links.subtypes.len();
     real_archive_definition_sdk::verify_linked_tool_definitions(
         &sdk,
+        &archive,
+        &entry,
         &original,
-        entry.origin(),
         build,
         links.globals,
         links.subtypes,
@@ -90,7 +90,7 @@ struct LinkedDefinitions {
     subtypes: BTreeSet<u32>,
 }
 
-impl ComponentEvidence<'_> {
+impl CatalogComponentEvidence<'_> {
     fn verify_components(
         &self,
         sdk: &ParsedCatalogQueries<'_>,
@@ -117,14 +117,15 @@ impl ComponentEvidence<'_> {
                     &snapshot,
                     index,
                     &[LASER],
+                    "/configurations/miningLasers/rows",
                     MiningLaser::owner,
-                    |row, original, trace| {
-                        let wire = serde_json::to_value(row)?;
+                    |row, output, original, trace| {
                         for key in ["throttleMinimum", "throttleLerpSpeed"] {
-                            single(&wire, original, trace, key)?;
+                            single(output, original, trace, key)?;
                         }
                         globals.extend(values::record_link(
                             row.global_params(),
+                            cell(output, "globalParams")?,
                             original.field("globalParams"),
                             "MiningLaserGlobalParams",
                             trace,
@@ -146,10 +147,11 @@ impl ComponentEvidence<'_> {
                     &snapshot,
                     index,
                     &[ATTACHABLE],
+                    "/configurations/attachableModifiers/rows",
                     AttachableModifier::owner,
-                    |row, original, trace| {
-                        check_attachable(&serde_json::to_value(row)?, original, trace)?;
-                        values::attachable_slots(row, original, trace)
+                    |row, output, original, trace| {
+                        check_attachable(output, original, trace)?;
+                        values::attachable_slots(row, output, original, trace)
                     },
                 )
             },
@@ -171,8 +173,11 @@ impl ComponentEvidence<'_> {
                     &snapshot,
                     index,
                     &[CONSUMABLE],
+                    "/configurations/consumables/rows",
                     Consumable::owner,
-                    |row, original, trace| values::consumable(row, original, trace, subtypes),
+                    |row, output, original, trace| {
+                        values::consumable(row, output, original, trace, subtypes)
+                    },
                 )
             },
         )
