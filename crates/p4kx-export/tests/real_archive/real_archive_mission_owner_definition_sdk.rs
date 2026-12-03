@@ -8,7 +8,7 @@ use p4kx_export::catalog_queries::mission_definitions::{
     MissionDefinitionSnapshot, TemplateDefinition,
 };
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordSelection, ParsedCatalogQueries,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ParsedCatalogQueries,
 };
 use p4kx_extraction::Archive;
 use serde::Serialize;
@@ -16,7 +16,7 @@ use serde::Serialize;
 use super::{require_no_locales, require_record_order};
 use crate::real_archive_catalog_table_parity::{
     DefinitionOwner, MissionDisposition, StreamedDefinitionDigests, TestResult,
-    with_bound_measurement_from_producer,
+    require_marker_inventory, with_bound_measurement_from_producer,
 };
 use crate::real_archive_mission_configuration_sdk::parse_dispositions;
 use crate::real_archive_scoped_equipment_sdk::{component_family_parity, equipment_input};
@@ -72,7 +72,7 @@ fn installed_mission_owner_definition_cold_query() -> TestResult {
         .ok_or("configure one exact Template or Broker definition path")?;
     equipment_input::with_archive(|archive| {
         let session =
-            equipment_input::full_source_session(archive, CatalogLanguageSelection::AllAvailable)?;
+            CatalogQuerySession::open(archive, CatalogLanguageSelection::AllAvailable, None)?;
         read_family(archive, &session.parsed(None)?, family, disposition, None)
     })
 }
@@ -87,10 +87,8 @@ fn installed_mission_owner_definitions_match_one_complete_catalog() -> TestResul
         let mut proof =
             StreamedDefinitionDigests::new(scratch.path(), [DefinitionOwner::Record; COUNT]);
         {
-            let session = equipment_input::full_source_session(
-                archive,
-                CatalogLanguageSelection::AllAvailable,
-            )?;
+            let session =
+                CatalogQuerySession::open(archive, CatalogLanguageSelection::AllAvailable, None)?;
             let parsed = session.parsed(None)?;
             for (table, (family, disposition)) in FAMILIES.into_iter().zip(expected).enumerate() {
                 read_family(
@@ -105,7 +103,8 @@ fn installed_mission_owner_definitions_match_one_complete_catalog() -> TestResul
                 )?;
             }
         }
-        let compared = proof.compare(measurement, FAMILIES.map(Family::path))?;
+        let compared =
+            proof.compare_tables_with_retained_origins(measurement, FAMILIES.map(Family::path))?;
         print_line(&format!(
             "complete mission owner definition SDK parity: rows={:?} sourceUses={} physicalSources={}",
             compared.rows, compared.source_uses, compared.physical_sources
@@ -160,9 +159,7 @@ fn observe<Row: Serialize>(
     let inventory = &snapshot.source_inventory;
     let uses = inventory.use_count();
     let sources = inventory.source_count();
-    if !rows.is_empty() && (uses == 0 || sources == 0) {
-        return Err(format!("{path}: the owner rows lack original source evidence").into());
-    }
+    require_marker_inventory(inventory)?;
     if let Some(retention) = retention {
         retention
             .proof

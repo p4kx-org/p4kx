@@ -7,15 +7,17 @@ use p4kx_export::catalog_queries::location_vocabulary::{
     LocationVocabularyFamily as Family, LocationVocabularyRows, LocationVocabularySnapshot,
 };
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordSelection, DatasetAvailability, ParsedCatalogQueries,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
+    ParsedCatalogQueries,
 };
 use p4kx_extraction::Archive;
 use serde::Serialize;
 use serde_json::Value;
 
-use super::equipment_input::{full_source_session, with_archive};
+use super::equipment_input::with_archive;
 use crate::real_archive_catalog_table_parity::{
-    Origins, Table, TestResult, capture_rows, with_bound_measurement_from_producer,
+    Origins, Table, TestResult, capture_rows, require_marker_inventory,
+    with_bound_measurement_from_producer,
 };
 use crate::real_archive_verification::print_line;
 
@@ -44,17 +46,17 @@ fn installed_location_vocabulary_matches_one_complete_catalog() -> TestResult {
     let revision = env::var("P4KX_LOCATION_VOCABULARY_CATALOG_PRODUCER_REVISION")
         .map_err(|_| "configure the exact location vocabulary Catalog producer revision")?;
     with_bound_measurement_from_producer(&revision, |archive, measurement| {
-        let session = full_source_session(archive, CatalogLanguageSelection::Selected(&[]))?;
+        let session =
+            CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
         let parsed = session.parsed(None)?;
-        let mut origins = Origins::default();
         let tables: [Table; FAMILIES.len()] = FAMILIES
             .into_iter()
-            .map(|family| read_family(archive, &parsed, family, &mut origins))
+            .map(|family| read_family(archive, &parsed, family))
             .collect::<TestResult<Vec<_>>>()?
             .try_into()
             .map_err(|_| "expected every location vocabulary family")?;
         let paths = FAMILIES.map(|(_, path)| path);
-        let counts = measurement.verify_tables(paths, &tables, &origins)?;
+        let counts = measurement.verify_tables_with_retained_marker_origins(paths, &tables)?;
         print_line(&format!(
             "complete location vocabulary SDK parity: rows={:?} sourceUses={} physicalSources={}",
             counts.rows, counts.source_uses, counts.physical_sources,
@@ -73,13 +75,12 @@ fn installed_location_vocabulary_cold_query() -> TestResult {
         .find(|(_, path)| *path == selected_path)
         .ok_or("expected one exact location vocabulary dataset path")?;
     with_archive(|archive| {
-        let session = full_source_session(archive, CatalogLanguageSelection::Selected(&[]))?;
+        let session =
+            CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
         let parsed = session.parsed(None)?;
-        let mut origins = Origins::default();
-        let table = read_family(archive, &parsed, selected, &mut origins)?;
-        let (source_uses, physical_sources) = origins.contributing_counts();
+        let table = read_family(archive, &parsed, selected)?;
         print_line(&format!(
-            "location vocabulary SDK cold: dataset={} rows={} sourceUses={source_uses} physicalSources={physical_sources}",
+            "location vocabulary SDK cold: dataset={} rows={} sourceUses=0 physicalSources=0",
             selected.1,
             table.rows().len(),
         ));
@@ -91,9 +92,9 @@ fn read_family(
     archive: &Archive,
     parsed: &ParsedCatalogQueries<'_>,
     (family, path): (Family, &str),
-    origins: &mut Origins,
 ) -> TestResult<Table> {
     parsed.with_location_vocabulary(family, CatalogRecordSelection::All, None, |snapshot| {
+        require_marker_inventory(&snapshot.source_inventory)?;
         let coverage = &snapshot.coverage;
         if snapshot.build.is_none()
             || snapshot.build.as_ref() != archive.build()
@@ -108,17 +109,17 @@ fn read_family(
             return Err(format!("{path}: expected complete original coverage of the matching Build").into());
         }
         let table = match &snapshot.rows {
-            LocationVocabularyRows::Classes(rows) => capture_family_rows(&snapshot, rows, origins),
+            LocationVocabularyRows::Classes(rows) => capture_family_rows(&snapshot, rows),
             LocationVocabularyRows::Functions(rows) | LocationVocabularyRows::Sizes(rows) => {
-                capture_family_rows(&snapshot, rows, origins)
+                capture_family_rows(&snapshot, rows)
             }
             LocationVocabularyRows::ResourceSlots(rows) => {
-                capture_family_rows(&snapshot, rows, origins)
+                capture_family_rows(&snapshot, rows)
             }
             LocationVocabularyRows::ClassRegistries(rows)
             | LocationVocabularyRows::FunctionRegistries(rows)
             | LocationVocabularyRows::SizeRegistries(rows) => {
-                capture_family_rows(&snapshot, rows, origins)
+                capture_family_rows(&snapshot, rows)
             }
             _ => Err(format!("{path}: unrecognized typed location vocabulary family").into()),
         }?;
@@ -135,13 +136,12 @@ fn read_family(
 fn capture_family_rows<Row: Serialize>(
     snapshot: &LocationVocabularySnapshot<'_>,
     rows: &[Row],
-    origins: &mut Origins,
 ) -> TestResult<Table> {
     capture_rows(
         snapshot.availability,
         rows,
         &snapshot.source_inventory,
-        origins,
+        &mut Origins::default(),
         |row| {
             row.pointer("/recordIndex/value")
                 .and_then(Value::as_u64)

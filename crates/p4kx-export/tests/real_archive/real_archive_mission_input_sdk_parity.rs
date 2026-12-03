@@ -5,14 +5,14 @@ use std::collections::HashSet;
 use std::env;
 
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordSelection, ContractGeneratorFacetSnapshot,
-    MissionLocationTemplateSnapshot, ParsedCatalogQueries,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
+    ContractGeneratorFacetSnapshot, MissionLocationTemplateSnapshot, ParsedCatalogQueries,
 };
 use p4kx_extraction::{Archive, Build, SourcedValue};
 use serde_json::Value;
 
 use crate::real_archive_catalog_table_parity::{
-    self, MissionDisposition, Origins, ScopedTextProof, Table, TestResult,
+    self, MissionDisposition, Origins, ScopedTextProof, Table, TestResult, require_marker_inventory,
 };
 use crate::real_archive_scoped_equipment_sdk::{component_family_parity, equipment_input};
 use crate::real_archive_verification::print_line;
@@ -34,26 +34,21 @@ fn installed_mission_inputs_match_one_complete_catalog() -> TestResult {
     real_archive_catalog_table_parity::with_bound_measurement_from_producer(
         &revision,
         |archive, measurement| {
-            let mut origins = Origins::default();
             let (locations, facets) = {
-                let session = equipment_input::full_source_session(
+                let session = CatalogQuerySession::open(
                     archive,
                     CatalogLanguageSelection::AllAvailable,
+                    None,
                 )?;
                 let parsed = session.parsed(None)?;
-                let locations = with_locations(archive, &parsed, expected, |snapshot| {
-                    LocationProof::retain(snapshot, &mut origins)
-                })?;
-                let facets = with_facets(archive, &parsed, |snapshot| {
-                    retain_facets(snapshot, &mut origins)
-                })?;
+                let locations = with_locations(archive, &parsed, expected, LocationProof::retain)?;
+                let facets = with_facets(archive, &parsed, retain_facets)?;
                 (locations, facets)
             };
-            let counts = measurement.verify_table_scope(
+            let counts = measurement.verify_table_scope_with_retained_marker_origins(
                 FACETS,
                 &facets,
                 &[(LOCATION, &locations.rows)],
-                &origins,
                 Some(&locations.texts),
             )?;
             print_line(&format!(
@@ -74,19 +69,15 @@ fn installed_mission_input_cold_query() -> TestResult {
     let scope = env::var(COLD_SCOPE)?;
     equipment_input::with_archive(|archive| match scope.as_str() {
         "locations" => {
-            let session = equipment_input::full_source_session(
-                archive,
-                CatalogLanguageSelection::AllAvailable,
-            )?;
+            let session =
+                CatalogQuerySession::open(archive, CatalogLanguageSelection::AllAvailable, None)?;
             with_locations(archive, &session.parsed(None)?, location_census()?, |_| {
                 Ok(())
             })
         }
         "generator-facets" => {
-            let session = equipment_input::full_source_session(
-                archive,
-                CatalogLanguageSelection::Selected(&[]),
-            )?;
+            let session =
+                CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
             with_facets(archive, &session.parsed(None)?, |_| Ok(()))
         }
         _ => Err("configure locations or generator-facets for the cold witness".into()),
@@ -117,6 +108,7 @@ fn with_locations<T>(
     inspect: impl FnOnce(&MissionLocationTemplateSnapshot<'_>) -> TestResult<T>,
 ) -> TestResult<T> {
     parsed.with_mission_location_templates(CatalogRecordSelection::All, None, |snapshot| {
+        require_marker_inventory(&snapshot.source_inventory)?;
         require_build(archive, snapshot.build.as_ref())?;
         component_family_parity::require_complete(
             LOCATION,
@@ -146,6 +138,7 @@ fn with_facets<T>(
     inspect: impl FnOnce(&ContractGeneratorFacetSnapshot<'_>) -> TestResult<T>,
 ) -> TestResult<T> {
     parsed.with_contract_generator_facets(CatalogRecordSelection::All, None, |snapshot| {
+        require_marker_inventory(&snapshot.source_inventory)?;
         require_build(archive, snapshot.build.as_ref())?;
         if snapshot.coverage.skipped_leftovers != 0 {
             return Err("the original Generator scope excluded records".into());
@@ -193,10 +186,7 @@ struct LocationProof {
 }
 
 impl LocationProof {
-    fn retain(
-        snapshot: &MissionLocationTemplateSnapshot<'_>,
-        origins: &mut Origins,
-    ) -> TestResult<Self> {
+    fn retain(snapshot: &MissionLocationTemplateSnapshot<'_>) -> TestResult<Self> {
         let mut rows = Vec::with_capacity(snapshot.rows.len());
         let mut identities = HashSet::new();
         for row in &snapshot.rows {
@@ -209,12 +199,10 @@ impl LocationProof {
             }
             rows.push(real_archive_catalog_table_parity::wire_row(row)?);
         }
-        let inventory = &snapshot.source_inventory;
-        origins.extend(inventory, &rows)?;
         check_location_text_scope(snapshot)?;
         let mut texts = ScopedTextProof::default();
         let no_public_texts: &[Value] = &[];
-        texts.retain(no_public_texts, &snapshot.game_texts, inventory, origins)?;
+        texts.retain_markers(no_public_texts, &snapshot.game_texts)?;
         Ok(Self { rows, texts })
     }
 }
@@ -254,24 +242,22 @@ fn check_location_text_scope(snapshot: &MissionLocationTemplateSnapshot<'_>) -> 
     Ok(())
 }
 
-fn retain_facets(
-    snapshot: &ContractGeneratorFacetSnapshot<'_>,
-    origins: &mut Origins,
-) -> TestResult<[Table; 2]> {
+fn retain_facets(snapshot: &ContractGeneratorFacetSnapshot<'_>) -> TestResult<[Table; 2]> {
     let inventory = &snapshot.source_inventory;
+    let mut origins = Origins::default();
     Ok([
         real_archive_catalog_table_parity::capture_rows(
             snapshot.local_generator_availability,
             &snapshot.local_generators,
             inventory,
-            origins,
+            &mut origins,
             |row| facet_identity(row, "/source/handler/valueIndex"),
         )?,
         real_archive_catalog_table_parity::capture_rows(
             snapshot.scenario_requirement_availability,
             &snapshot.scenario_requirements,
             inventory,
-            origins,
+            &mut origins,
             |row| facet_identity(row, "/source/scenariosValue/valueIndex"),
         )?,
     ])
