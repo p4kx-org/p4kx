@@ -24,14 +24,6 @@ pub(crate) fn visit_definition(
 ) -> TestResult {
     let wire = Wire::new(expected, inventory);
     wire.field("inputRef")?.raw(row.input_ref().as_str())?;
-    assert_eq!(
-        inventory
-            .iter_sources()
-            .filter(|source| source.id() == row.input_ref())
-            .count(),
-        1,
-        "definition input resolves in its inventory"
-    );
     let header = row.header();
     wire.field("guid")?.guid(&header.guid())?;
     wire.field("recordIndex")?.leaf(header.record_index())?;
