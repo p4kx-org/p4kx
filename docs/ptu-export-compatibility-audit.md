@@ -39,6 +39,10 @@ localization changes update existing item descriptions.
 
 The changed projectable values use existing selectors and state handling. The
 three new traffic members are readable in the generic DataForge readers.
+The native development CLI at `4b2b67792` also read the Commodity Tag in both
+provenance profiles. The standard result has 1,329 bytes. Full has 62,385,569
+bytes and an inventory of 157,595 uses. The values and all 17 field markers
+match after reducing the Full field maps to their marker representation.
 A complete Catalog publication and independent replay remain pending for this Build.
 
 ## PTU 13329268 comparison
