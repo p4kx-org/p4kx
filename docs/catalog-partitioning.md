@@ -1740,6 +1740,73 @@ private memory. The stop left no complete Catalog.
 The stopped run's receipt SHA-256 is
 `3a411cdd8ffb86f05362f3a17b7e5beecc182f8bc89a5920607d5148097245cc`.
 
+### Port coordinates and Contract inspection
+
+Two experiments aimed to reduce the work per Record. The first borrowed port
+and header coordinates during marker queries. The second also indexed Contract
+fields during inspection, which required deferring some errors to preserve
+their order. Neither change earned its extra complexity in the measured workload.
+
+On LIVE 13220821, three rotating rounds ran the nine SDK queries sequentially
+in fresh Windows AMD64 processes with marker output, eight Rayon workers and a
+32-owner Loadout window. The OS cache stayed warm. Times are medians in seconds.
+Private memory is the largest process peak, rounded up to decimal MB.
+
+| Revision | Loadouts | Contracts | Total (range) | Private GB |
+| --- | ---: | ---: | ---: | ---: |
+| Reference `01ea77d51` | 29.908 | 17.109 | 99.197 (99.147–101.582) | 1.231 |
+| Borrow coordinates `ff2b87d48` | 30.769 | 17.071 | 100.435 (98.926–102.436) | 1.227 |
+| Also index during inspection `fc4b6f531` | 30.218 | 17.493 | 100.165 (99.752–101.210) | 1.228 |
+
+All nine runs matched the independent reference for each query's row count
+and ordered digest and for the combined cache digest. The ranges overlap.
+The implementation retains the simpler readers. This sequence excludes the
+standalone Crafting call and uses a different schedule from concurrent refreshes.
+
+### Standalone Crafting query
+
+`read_crafting(&forge, None, None)` searches every Record for placements of
+selected reward pools. The direct reader keeps the matches and the information
+needed to warn about unreadable Records. The Catalog also inspects the fields
+of those Records and keeps an accounting ledger. Constructing that ledger
+inside the direct search was expensive because the caller discards it.
+
+The table compares `4da76c4ee` with `47e766d5a` on Windows AMD64, Ryzen 9
+9950X3D, Rust 1.100.0, optimization level 2, 64 codegen units and LTO off.
+Each cell reports three fresh processes per revision in alternating order
+with the OS file cache retained. Times cover the call only, after parsing and
+before result verification. Peaks include opening, parsing and verification.
+GB uses decimal bytes.
+
+| Build | Rayon threads | Earlier median (range), s | Revised median (range), s | Peak private GB, earlier → revised | Peak working set GB, earlier → revised |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| LIVE 13220821 | 1 | 22.925 (22.894–22.942) | 10.809 (10.661–10.989) | 1.612 → 1.092 | 1.572 → 1.021 |
+| LIVE 13220821 | 8 | 4.958 (4.946–5.092) | 2.193 (2.021–2.351) | 1.645 → 1.092 | 1.610 → 1.021 |
+| LIVE 13220821 | 32 | 2.227 (2.168–2.300) | 1.056 (0.949–1.089) | 1.675 → 1.092 | 1.644 → 1.024 |
+| PTU 13340069 | 32 | 2.146 (2.137–2.158) | 0.860 (0.851–0.881) | 1.728 → 1.116 | 1.699 → 1.031 |
+
+Memory figures round up to the next MB. Across all 24 processes, ordered
+section fingerprints, counts and the additional floating-point bit checks
+matched within each Build. The fingerprints use the same compiler's Rust debug
+representation and serve only this comparison. LIVE returned 1,634 Blueprints,
+176 pools and 1,056 reward sources. PTU returned 1,693, 221 and 1,129.
+Neither Build produced warnings or failures. Synthetic tests exercise unreadable
+Records, duplicates, ordering across chunk sizes and cancellation.
+
+To repeat the timing, configure the installed Archive and key, set
+`RAYON_NUM_THREADS` before starting the process, and run the ignored
+test below. It prints the active pool width and aggregate counts.
+
+```powershell
+cargo test --locked --release -p p4kx-export --test real_archive real_archive_crafting_details::times_the_crafting_phase_of_a_real_archive -- --ignored --exact --nocapture
+```
+
+Measure peak memory in a fresh process. Use the packaged producer separately
+for the complete Catalog. A host application can call the reader inside its
+own Rayon pool. Check the active width at that call site when comparing times.
+These measurements cover two development revisions of the direct reader.
+Application refreshes and the 0.4.2 implementation need separate comparisons.
+
 ### Packaged Normal Full completion on LIVE 13220821
 
 The native AMD64 package from Actions run `47099511976`, artifact `15721342002`,

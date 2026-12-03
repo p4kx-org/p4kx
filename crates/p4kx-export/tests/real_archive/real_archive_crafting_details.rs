@@ -5,12 +5,9 @@
 //! `P4KX_DATA_P4K` names one.
 
 use std::error::Error;
-use std::time::{Instant, SystemTime};
+use std::time::Instant;
 
-use p4kx_export::{
-    BlueprintTiers, CatalogOptions, Cost, Crafting, ModifierKind, Tier, build_catalog,
-    read_crafting,
-};
+use p4kx_export::{BlueprintTiers, Cost, Crafting, ModifierKind, Tier, read_crafting};
 use p4kx_extraction::{Archive, DataForge, DataForgeEntry, Guid, is_placeholder_key};
 use p4kx_testkit::real_archive_path;
 
@@ -67,7 +64,7 @@ fn reads_the_crafting_data_of_a_real_archive() -> TestResult {
 #[ignore = "real Archive: set P4KX_DATA_P4K and pass --ignored"]
 #[expect(
     clippy::print_stdout,
-    reason = "the times are the measurement the crafting phase is judged by"
+    reason = "the installed timing test reports the isolated call and its coverage"
 )]
 fn times_the_crafting_phase_of_a_real_archive() -> TestResult {
     let archive = Archive::open_with_key(
@@ -78,22 +75,20 @@ fn times_the_crafting_phase_of_a_real_archive() -> TestResult {
     let forge = entry.open()?;
     let started = Instant::now();
     let crafting = read_crafting(&forge, None, None)?;
+    let elapsed = started.elapsed();
+    assert!(!crafting.pools.is_empty(), "the reward scan needs a pool");
+    assert!(
+        !crafting.reward_sources.is_empty(),
+        "the scan must find placements"
+    );
     println!(
-        "read_crafting: {:?}, {} pools, {} reward sources, warnings {:?}",
-        started.elapsed(),
+        "read_crafting elapsed={elapsed:?} rayonThreads={} blueprints={} pools={} rewardSources={} warnings={} failures={}",
+        rayon::current_num_threads(),
+        crafting.blueprints.len(),
         crafting.pools.len(),
         crafting.reward_sources.len(),
-        crafting.warnings
-    );
-    let started = Instant::now();
-    let built = build_catalog(
-        &archive,
-        CatalogOptions::new(SystemTime::now()).with_full_provenance(),
-    )?;
-    println!(
-        "build_catalog: {:?}, {} bytes",
-        started.elapsed(),
-        built.json().len()
+        crafting.warnings.len(),
+        crafting.failures.len(),
     );
     Ok(())
 }
