@@ -14,19 +14,29 @@ Record dialects, [#269](https://github.com/p4kx-org/p4kx/issues/269) and
 
 The 76 prerequisite links formed an acyclic graph. The only prerequisite outside the milestone
 was [#318](https://github.com/p4kx-org/p4kx/issues/318), already complete and required by
-[#1144](https://github.com/p4kx-org/p4kx/issues/1144). Of the gate's 15 direct prerequisites, nine were complete ([#827](https://github.com/p4kx-org/p4kx/issues/827), [#1030](https://github.com/p4kx-org/p4kx/issues/1030), [#1040](https://github.com/p4kx-org/p4kx/issues/1040), [#1042](https://github.com/p4kx-org/p4kx/issues/1042),
-[#1088](https://github.com/p4kx-org/p4kx/issues/1088), [#1103](https://github.com/p4kx-org/p4kx/issues/1103), [#1113](https://github.com/p4kx-org/p4kx/issues/1113), [#1165](https://github.com/p4kx-org/p4kx/issues/1165) and [#1169](https://github.com/p4kx-org/p4kx/issues/1169)). Six remained open.
+[#1144](https://github.com/p4kx-org/p4kx/issues/1144). Ten of the gate's 15 direct prerequisites were complete
+([#827](https://github.com/p4kx-org/p4kx/issues/827),
+[#1030](https://github.com/p4kx-org/p4kx/issues/1030),
+[#1040](https://github.com/p4kx-org/p4kx/issues/1040),
+[#1042](https://github.com/p4kx-org/p4kx/issues/1042),
+[#1048](https://github.com/p4kx-org/p4kx/issues/1048),
+[#1088](https://github.com/p4kx-org/p4kx/issues/1088),
+[#1103](https://github.com/p4kx-org/p4kx/issues/1103),
+[#1113](https://github.com/p4kx-org/p4kx/issues/1113),
+[#1165](https://github.com/p4kx-org/p4kx/issues/1165) and
+[#1169](https://github.com/p4kx-org/p4kx/issues/1169)).
+The [field verification report](catalog-field-verification.md) records reader and consumer coverage.
 
 | Open prerequisite | Evidence to reconcile |
 | --- | --- |
-| [#1048](https://github.com/p4kx-org/p4kx/issues/1048) | Match every [catalog field](catalog-field-verification.md), kind and consumer to its canonical reader. Exercise each supported CLI, GUI and MCP route. Distinguish unavailable, filtered and empty results. |
 | [#1114](https://github.com/p4kx-org/p4kx/issues/1114) | Collect completed MSI lifecycle and portable runtime receipts for both Windows CPUs. A progress log alone cannot establish completion. |
 | [#1125](https://github.com/p4kx-org/p4kx/issues/1125) | Compare all 45 field-origin families across the supported output profiles, including companions and nested values. |
 | [#1151](https://github.com/p4kx-org/p4kx/issues/1151) | Bind complete packaged LIVE and current PTU exports, replay and memory measurements to the candidate. |
 | [#1166](https://github.com/p4kx-org/p4kx/issues/1166) | Compare selective SDK datasets, stable lookups and joins with the same Build's marker projection. Measure each query. |
-| [#1177](https://github.com/p4kx-org/p4kx/issues/1177) | After [#1048](https://github.com/p4kx-org/p4kx/issues/1048), [#1151](https://github.com/p4kx-org/p4kx/issues/1151) and [#1166](https://github.com/p4kx-org/p4kx/issues/1166), reconcile the reduced export with the selected fields, links, diagnostics and size limits. |
+| [#1177](https://github.com/p4kx-org/p4kx/issues/1177) | After [#1151](https://github.com/p4kx-org/p4kx/issues/1151) and [#1166](https://github.com/p4kx-org/p4kx/issues/1166), reconcile the reduced export with the selected fields, links, diagnostics and size limits. |
 
-The other open issues were the plan, the gate and [SDK timing](https://github.com/p4kx-org/p4kx/issues/1185).
+Only the plan and gate remained open alongside these five prerequisites.
+The [SDK timing comparison](https://github.com/p4kx-org/p4kx/issues/1185) is complete.
 The P4KX refresh harness supplies the required cache checks. External application timings are optional.
 The consuming application owns its separate importer migration.
 
