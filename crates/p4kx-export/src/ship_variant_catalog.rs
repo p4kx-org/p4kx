@@ -23,6 +23,8 @@ pub(crate) fn project_for_catalog<'source>(
     ledger: &mut ExportLedger,
     cancel: Option<&CancelToken>,
 ) -> Result<VariantCounts, CatalogError> {
+    let uses = &input.origins().uses;
+    uses.compact_record_uses(|| checkpoint(cancel))?;
     let mut survey = super::read(
         archive,
         input,
@@ -52,6 +54,7 @@ pub(crate) fn project_for_catalog<'source>(
             retain_failure(input, row, ledger)?;
         }
     }
+    uses.compact_record_uses(|| checkpoint(cancel))?;
     Ok(VariantCounts {
         groups: groups.len(),
         variants: count,

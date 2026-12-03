@@ -5,14 +5,27 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use p4kx_extraction::{
-    Archive, DataForgeEntry, DataForgeOrigin, IniEncoding, InputScope, Language, ProvenanceMode,
-    SourceInput, SourceScope, SourceUse, SourceUses,
+    Archive, CancelToken, DataForgeEntry, DataForgeOrigin, IniEncoding, InputScope, Language,
+    ProvenanceMode, SourceInput, SourceScope, SourceUse, SourceUses,
 };
 
 use crate::CatalogError;
 use crate::catalog_read::CatalogRecordContext;
 use crate::catalog_read::original::{EntryFrame, HealthTextCapture};
 use crate::texts::TextSources;
+
+pub(crate) fn compact_record_use_batch(
+    uses: &SourceUses,
+    completed: usize,
+    cancel: Option<&CancelToken>,
+) -> Result<(), CatalogError> {
+    const RECORDS_PER_BATCH: usize = 64;
+    if completed.is_multiple_of(RECORDS_PER_BATCH) && uses.provenance_mode() == ProvenanceMode::Full
+    {
+        uses.compact_record_use_batch(|| crate::catalog_query_session::checkpoint(cancel))?;
+    }
+    Ok(())
+}
 
 /// Source scopes captured from the actual successfully read catalog inputs.
 pub(crate) struct CatalogOrigins {

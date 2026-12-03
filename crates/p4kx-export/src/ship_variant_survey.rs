@@ -11,6 +11,7 @@ use p4kx_extraction::{
 };
 
 use crate::build::original_input::OriginalCatalogInput;
+use crate::catalog_origins;
 use crate::catalog_query_session::checkpoint;
 use crate::catalog_v3::authored_fields::ship_source_read::DefinitionMembership;
 use crate::digest::Digest;
@@ -101,10 +102,12 @@ pub(crate) fn read<'row, 'source: 'row>(
     let files = ArchiveFiles::new(archive).with_verified_entries();
     let mut trees = TreeBuilder::new();
     let mut census = 0;
+    let uses = &input.origins().uses;
     for record in input.forge().records() {
         checkpoint(cancel)?;
         survey.observe(input, &files, &record, &mut trees, cancel)?;
         census += 1;
+        catalog_origins::compact_record_use_batch(uses, census, cancel)?;
     }
     survey.finish(input, Some(candidate::definition_census(input, census)?))
 }

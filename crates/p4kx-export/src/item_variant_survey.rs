@@ -8,6 +8,7 @@ use p4kx_extraction::{
 };
 
 use crate::build::original_input::{self, OriginalCatalogInput};
+use crate::catalog_origins;
 use crate::catalog_query_session::checkpoint;
 use crate::catalog_read::original::OriginalFlowFields;
 use crate::catalog_v3::catalog_item_components::read_item_purchase_rank;
@@ -172,17 +173,19 @@ fn read<'source>(
         uncertain_types: HashMap::new(),
         requested_types,
     };
+    let uses = &input.origins().uses;
     let mut trees = TreeBuilder::new();
     if state.selection.components.is_empty() {
         let mut owners: Vec<_> = state.selection.owners.iter().copied().collect();
         owners.sort_unstable();
-        for index in owners {
+        for (offset, index) in owners.into_iter().enumerate() {
             checkpoint(cancel)?;
             let record = input
                 .forge()
                 .record(index)
                 .ok_or(ExportAccountingError::MissingPhysicalReferenceTarget { index })?;
             state.observe(input, &record, &mut trees, cancel)?;
+            catalog_origins::compact_record_use_batch(uses, offset + 1, cancel)?;
         }
         return state.finish(input, None);
     }
@@ -191,6 +194,7 @@ fn read<'source>(
         checkpoint(cancel)?;
         state.observe(input, &record, &mut trees, cancel)?;
         inspected_headers += 1;
+        catalog_origins::compact_record_use_batch(uses, inspected_headers, cancel)?;
     }
     state.finish(input, Some(inspected_headers))
 }
