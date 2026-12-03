@@ -387,6 +387,14 @@ jobs:
           Invoke-P4kxMsiFinishPhase -Directory $observer -Phase collect -EntryPoint $observerEntry -Arguments (@('-Stage','CollectFinish') + $directory + @('-LaunchDigest',$launchDigest))
           Write-Host '::notice title=Native MSI Finish outer Collect::state=returned completion=unproven'
           Write-P4kxMsiFinishStamp $stamps 9 collect return
+      - name: Retain relay status after MSI Finish failure
+        if: ${{ always() && !cancelled() && steps.msi-finish.outcome != 'success' && steps.msi-finish.outputs.launch_digest != '' }}
+        timeout-minutes: 1
+        continue-on-error: true
+        run: |
+          . .github/scripts/windows-msi-summary.ps1
+          $observer = Join-Path $env:P4KX_PACKAGE_TASK 'installer-check/observer'
+          Copy-P4kxMsiRelayStatus (Join-Path $observer 'finish-supervision/relay-status.json')
       - name: Upload final original MSI lifecycle evidence
         id: msi-finish-evidence
         if: ${{ always() && !cancelled() && steps.msi-launch.outcome == 'success' && steps.msi-finish.outputs.launch_digest != '' }}
@@ -400,14 +408,6 @@ jobs:
             ${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/finish-supervision/*
             ${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/observer-result.json
           if-no-files-found: error
-      - name: Retain relay status after MSI Finish failure
-        if: ${{ always() && !cancelled() && steps.msi-finish.outcome != 'success' && steps.msi-finish.outputs.launch_digest != '' }}
-        timeout-minutes: 1
-        continue-on-error: true
-        run: |
-          . .github/scripts/windows-msi-summary.ps1
-          $observer = Join-Path $env:P4KX_PACKAGE_TASK 'installer-check/observer'
-          Copy-P4kxMsiRelayStatus (Join-Path $observer 'finish-supervision/relay-status.json')
       - name: Record executed release payload evidence
         id: msi-release-record
         if: ${{ steps.msi-finish.outcome == 'success' && steps.msi-finish-evidence.outcome == 'success' }}
