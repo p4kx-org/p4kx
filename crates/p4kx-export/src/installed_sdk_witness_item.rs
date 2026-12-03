@@ -11,12 +11,14 @@ use p4kx_extraction::{
 };
 use p4kx_testkit::watchdog;
 use serde::Serialize;
+use serde_json::Value;
 
 use crate::catalog_queries::equipment::{
-    ItemSource, ItemSourceSnapshot, observe_item_source_query,
+    ItemSource, ItemSourceSnapshot, observe_item_source_query, with_item_source_evidence,
 };
 use crate::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
+    ParsedCatalogQueries,
 };
 use crate::catalog_read::original::OriginalValuePart;
 
@@ -70,8 +72,7 @@ fn installed_item_source_sdk_matches_one_original_record() -> TestResult {
     let archive = open_archive()?;
     let watch = ArchiveWatch::new(&archive);
     let session = CatalogQuerySession::open(&archive, CatalogLanguageSelection::AllAvailable, None)
-        .map_err(|_| "installed Item SDK session open failed")?
-        .with_provenance_mode(ProvenanceMode::Full);
+        .map_err(|_| "installed Item SDK session open failed")?;
     let parsed = session
         .parsed(None)
         .map_err(|_| "installed Item SDK parsed view failed")?;
@@ -80,27 +81,8 @@ fn installed_item_source_sdk_matches_one_original_record() -> TestResult {
     let original = original_item(&parsed.forge)?
         .tree()
         .map_err(|_| "selected original Item body is unreadable")?;
-    let english = LocalizationEntry::read(&archive, Language::English)
-        .map_err(|_| "original English locale is unreadable")?;
-    let locale = english
-        .origin()
-        .ok_or("original English Entry binding missing")?;
-    let proof = Proof::read_with_payload(session.dataforge_origin(), Some(locale))?;
-    let read_count = Arc::new(ReadCount {
-        expected: original.record_index(),
-        count: AtomicUsize::new(0),
-    });
-    let stats = observe_item_source_query(
-        &parsed,
-        CatalogRecordSelection::RecordIndex(original.record_index()),
-        read_count.clone(),
-        |snapshot| check_snapshot(&archive, &original, &english, &proof, &snapshot),
-    )
-    .map_err(|_| "observed Item SDK query failed")??;
-    let body_reads = read_count.count.load(Ordering::Relaxed);
-    if body_reads != 1 {
-        return Err("Item SDK query must decode exactly one physical Record".into());
-    }
+    let (stats, expected) = read_evidence(&archive, &session, &parsed, &original)?;
+    let body_reads = verify_marker_read(&archive, &parsed, original.record_index(), &expected)?;
     watch.check().map_err(|_| "installed Archive changed")?;
     receipt::publish(
         &destination,
@@ -116,6 +98,63 @@ fn installed_item_source_sdk_matches_one_original_record() -> TestResult {
             verified_cells: stats.cells,
         },
     )
+}
+
+fn read_evidence(
+    archive: &Archive,
+    session: &CatalogQuerySession<'_>,
+    parsed: &ParsedCatalogQueries<'_>,
+    original: &RecordTree<'_>,
+) -> TestResult<(Stats, Value)> {
+    let english = LocalizationEntry::read(archive, Language::English)
+        .map_err(|_| "original English locale is unreadable")?;
+    let locale = english
+        .origin()
+        .ok_or("original English Entry binding missing")?;
+    let proof = Proof::read_with_payload(session.dataforge_origin(), Some(locale))?;
+    with_item_source_evidence(
+        parsed,
+        CatalogRecordSelection::RecordIndex(original.record_index()),
+        |snapshot| check_snapshot(archive, original, &english, &proof, &snapshot),
+    )
+    .map_err(|_| "scoped Item evidence capture failed")?
+}
+
+fn verify_marker_read(
+    archive: &Archive,
+    parsed: &ParsedCatalogQueries<'_>,
+    owner: u32,
+    expected: &Value,
+) -> TestResult<usize> {
+    let read_count = Arc::new(ReadCount {
+        expected: owner,
+        count: AtomicUsize::new(0),
+    });
+    observe_item_source_query(
+        parsed,
+        CatalogRecordSelection::RecordIndex(owner),
+        read_count.clone(),
+        |snapshot| -> TestResult {
+            let row = checked_row(archive, &snapshot)?;
+            let inventory = snapshot.source_inventory();
+            if inventory.provenance_mode() != ProvenanceMode::MarkersOnly
+                || inventory.source_count() != 0
+                || inventory.use_count() != 0
+            {
+                return Err("the public Item SDK retained detailed source evidence".into());
+            }
+            if &wire(row)? != expected {
+                return Err("the Item SDK row differs from the original values and markers".into());
+            }
+            Ok(())
+        },
+    )
+    .map_err(|_| "observed Item SDK query failed")??;
+    let body_reads = read_count.count.load(Ordering::Relaxed);
+    if body_reads != 1 {
+        return Err("Item SDK query must decode exactly one physical Record".into());
+    }
+    Ok(body_reads)
 }
 
 fn original_item<'source>(forge: &'source DataForge<'source>) -> TestResult<Record<'source>> {
@@ -149,27 +188,13 @@ fn check_snapshot(
     english: &LocalizationEntry,
     proof: &Proof,
     snapshot: &ItemSourceSnapshot<'_>,
-) -> TestResult<Stats> {
-    if snapshot.build() != archive.build()
-        || !matches!(snapshot.availability(), DatasetAvailability::Available)
-        || !snapshot.requested_languages().is_empty()
-        || !snapshot.available_languages().is_empty()
-        || !snapshot.public_names().is_empty()
-        || !snapshot.game_texts().is_empty()
-    {
-        return Err(
-            "Item source query returned unexpected Build, dataset or presentation scope".into(),
-        );
-    }
-    verify::coverage(snapshot.coverage(), 0)?;
-    let [row] = snapshot.rows() else {
-        return Err("Item source query must return its one physical owner".into());
-    };
+) -> TestResult<(Stats, Value)> {
+    let row = checked_row(archive, snapshot)?;
     let inventory = snapshot.source_inventory();
     let leaf = proof.mapped_leaf(inventory)?;
     let graph = Graph::read(inventory)?;
     graph.physical_closure(archive, proof)?;
-    let row_wire = wire(row)?;
+    let mut row_wire = wire(row)?;
     check_header(original, row.source(), &row_wire, &graph)?;
     let source = OriginalItem::read(original)?;
     source.check_values(row, english)?;
@@ -193,12 +218,39 @@ fn check_snapshot(
         leaf.id(),
         locale.id(),
     )?;
-    Ok(Stats {
-        locale_entries: 1,
-        sources: inventory.source_count(),
-        uses: inventory.use_count(),
-        cells: graph.walk(&row_wire)?,
-    })
+    let cells = graph.walk(&row_wire)?;
+    crate::marker_projection::project_full_value(&mut row_wire)?;
+    Ok((
+        Stats {
+            locale_entries: 1,
+            sources: inventory.source_count(),
+            uses: inventory.use_count(),
+            cells,
+        },
+        row_wire,
+    ))
+}
+
+fn checked_row<'snapshot, 'source>(
+    archive: &Archive,
+    snapshot: &'snapshot ItemSourceSnapshot<'source>,
+) -> TestResult<&'snapshot ItemSource<'source>> {
+    if snapshot.build() != archive.build()
+        || !matches!(snapshot.availability(), DatasetAvailability::Available)
+        || !snapshot.requested_languages().is_empty()
+        || !snapshot.available_languages().is_empty()
+        || !snapshot.public_names().is_empty()
+        || !snapshot.game_texts().is_empty()
+    {
+        return Err(
+            "Item source query returned unexpected Build, dataset or presentation scope".into(),
+        );
+    }
+    verify::coverage(snapshot.coverage(), 0)?;
+    let [row] = snapshot.rows() else {
+        return Err("Item source query must return its one physical owner".into());
+    };
+    Ok(row)
 }
 
 fn location(tree: &RecordTree<'_>, steps: &[Step<'_>]) -> TestResult<SourceLocation> {

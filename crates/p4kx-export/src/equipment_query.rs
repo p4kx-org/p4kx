@@ -263,7 +263,7 @@ pub use inventory::{
     with_inventory_configurations_from, with_inventory_containers, with_inventory_containers_from,
 };
 #[cfg(test)]
-pub(crate) use item_sources::observe_item_source_query;
+pub(crate) use item_sources::{observe_item_source_query, with_item_source_evidence};
 pub use item_sources::{with_item_sources, with_item_sources_from};
 pub use item_visit::{ItemVisitSummary, visit_items, visit_items_from};
 pub use items::{with_items, with_items_from};

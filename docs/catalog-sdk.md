@@ -2372,14 +2372,25 @@ cargo test --locked -p p4kx-export --lib -- `
 
 For a direct Item check, also set `P4KX_CATALOG_ITEM_TEXT_RECORD` to an exact private Record
 path with a readable English description. The Item test compares the 13 source fields with
-the original Record and checks the English lookup, per-value provenance and physical decode
-count. Use a fresh `P4KX_SDK_WITNESS_FILE` on each run.
+the original Record and verifies the English lookup and field coordinates with a private
+diagnostic capture. It compares the public marker row with those values and requires one
+physical Record decode and an empty SDK source inventory. The receipt counts diagnostic
+sources and uses separately from the SDK decode count. Use a fresh `P4KX_SDK_WITNESS_FILE`
+on each run.
 
 ```powershell
 cargo test --locked -p p4kx-export --lib -- `
     catalog_query_session::installed_sdk_witness::item::installed_item_source_sdk_matches_one_original_record `
     --ignored --exact --test-threads=1
 ```
+
+On LIVE `13220821`, the unoptimized native Windows AMD64 test executable took 14.33 s
+to verify the Item. The SDK read one physical body and retained zero sources or uses.
+The diagnostic capture verified 13 fields, the English locale lookup, three physical
+sources and 123 uses. The executable SHA-256 is
+`647ccbbca9ef6c1584be67edebec4be2ddb08117d87ec1f72bc1087067ac93dd`.
+The receipt SHA-256 is
+`d7800c96ba8a58df1934e937f41b7fedeb55da5d8da5796957ea0c325de315c`.
 
 To verify the five component definition families, run the installed definition test. It chooses
 the first suitable physical Record for each family in original order. The query session and
