@@ -1,50 +1,59 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
+use crate::canonical_header::json::assert_canonical;
+use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 use p4kx_export::catalog_queries::equipment::ship_systems::{
     QuantumInterdictionGeneratorSnapshot, with_quantum_interdiction_generators_from,
 };
-use p4kx_export::catalog_queries::{CatalogRecordSelection, ResourceNumber};
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ResourceNumber,
+};
 use p4kx_extraction::DataForgeEntry;
-use serde_json::{Value, json};
+use serde_json::Value;
 
-use super::{CatalogError, DcbOrigin, ROWS, TestResult, build_catalog, common, fixture, proof};
+use super::{CatalogError, DcbOrigin, ROWS, TestResult, common, fixture, proof};
 
 #[test]
-fn quantum_interdiction_sdk_preserves_original_graph_and_encryption() -> TestResult {
+fn quantum_interdiction_sdk_matches_the_marker_graph_and_original_jammer() -> TestResult {
     for (origin, encrypted) in [(DcbOrigin::Plain, false), (DcbOrigin::Encrypted, true)] {
         let (_folder, archive) = common::open(&fixture::database(false), origin)?;
-        let catalog: Value = serde_json::from_slice(
-            build_catalog(&archive, common::options().with_full_provenance())?.json(),
-        )?;
-        let [expected] = proof::rows(&catalog, ROWS)? else {
+        let entry = DataForgeEntry::read(&archive)?;
+        let catalogs = FixtureCatalogs::build(&archive, &entry, common::options())?;
+        catalogs.assert_row_sources(&format!("{ROWS}/0"))?;
+        catalogs.assert_payload(&format!("{ROWS}/0/jammerSettings/value/jammerRange"))?;
+
+        let [expected] = proof::rows(&catalogs.markers, ROWS)? else {
             return Err("one canonical interdiction generator is expected".into());
         };
-        full_proof::open(&archive, full_proof::NO_LANGUAGES, None)?
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?
             .with_quantum_interdiction_generators(
                 CatalogRecordSelection::All,
                 None,
-                |snapshot| verify(&snapshot, &catalog, expected, encrypted),
+                |snapshot| verify(&snapshot, expected, encrypted),
             )??;
-        let entry = DataForgeEntry::read(&archive)?;
-        full_proof::from_entry(&archive, &entry, full_proof::NO_LANGUAGES, None)?
-            .with_quantum_interdiction_generators(
-                CatalogRecordSelection::RecordIndex(0),
-                None,
-                |snapshot| verify(&snapshot, &catalog, expected, encrypted),
-            )??;
-        full_proof::from_entry(&archive, &entry, full_proof::NO_LANGUAGES, None)?
-            .with_quantum_interdiction_generators(
-                CatalogRecordSelection::RecordIndex(1),
-                None,
-                |snapshot| {
-                    assert!(
-                        snapshot.rows().is_empty(),
-                        "a tag Record is not a device owner"
-                    );
-                },
-            )?;
+        let session = CatalogQuerySession::from_entry(
+            &archive,
+            &entry,
+            CatalogLanguageSelection::Selected(&[]),
+            None,
+        )?;
+        session.with_quantum_interdiction_generators(
+            CatalogRecordSelection::RecordIndex(0),
+            None,
+            |snapshot| verify(&snapshot, expected, encrypted),
+        )??;
+        session.with_quantum_interdiction_generators(
+            CatalogRecordSelection::RecordIndex(1),
+            None,
+            |snapshot| {
+                assert_marker_inventory(snapshot.source_inventory());
+                assert!(
+                    snapshot.rows().is_empty(),
+                    "a tag Record is not a device owner"
+                );
+            },
+        )?;
     }
     Ok(())
 }
@@ -73,7 +82,6 @@ fn quantum_interdiction_sdk_rejects_a_foreign_dataforge_origin() -> TestResult {
 
 fn verify(
     snapshot: &QuantumInterdictionGeneratorSnapshot<'_>,
-    catalog: &Value,
     expected: &Value,
     encrypted: bool,
 ) -> TestResult {
@@ -110,12 +118,12 @@ fn verify(
         Some(2),
         "the graph exposes each authored transition"
     );
-    let sdk = json!({"provenance":snapshot.source_inventory()});
-    let row = serde_json::from_slice(&serde_json::to_vec(row)?)?;
-    assert_eq!(
-        proof::with_origins(row, &sdk)?,
-        proof::with_origins(expected.clone(), catalog)?,
-        "the SDK and catalog have identical authored values and original receipts"
-    );
+    assert_marker_inventory(snapshot.source_inventory());
+    assert_canonical(
+        row,
+        expected,
+        "the interdiction graph and its complete set of markers",
+    )?;
+
     Ok(())
 }
