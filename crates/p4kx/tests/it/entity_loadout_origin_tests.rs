@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use std::error::Error;
+use std::path::Path;
 
 use p4kx_testkit::{
     ArchiveBuilder, DataForgeBuilder, TestEntity, TestEntry, TestLoadout, TestLoadoutEntry,
@@ -54,21 +55,33 @@ fn json_names_keep_exact_mixed_sources_and_the_winning_loadout_occurrence() -> T
         .entry(TestEntry::stored(BASE_PATH, BASE.as_bytes()).encrypted())
         .entry(TestEntry::stored(LOCAL_PATH, LOCAL.as_bytes()))
         .write_to(&archive)?;
+    let mut full = read_report(&archive, &["--provenance", "full"])?;
+    verify_xml_names(&full)?;
+    verify_xml_attachment(&full)?;
+    verify_record_fields(&full, &database)?;
+    verify_emitted_fields(&full)?;
+    crate::query_profiles::retain_markers(&mut full)?;
+    assert_eq!(
+        read_report(&archive, &[])?,
+        full,
+        "the default keeps the exact loadout values and markers"
+    );
+    Ok(())
+}
+
+fn read_report(archive: &Path, options: &[&str]) -> Result<Value, Box<dyn Error>> {
     let result = p4kx_testkit::p4kx()?
         .env("P4KX_ARCHIVE_KEY", p4kx_testkit::test_key().to_hex())
         .args(["--json", "entity", "loadout"])
-        .arg(&archive)
+        .arg(archive)
         .arg("Root")
+        .args(options)
         .output()?;
     assert!(
         result.status.success(),
         "synthetic loadout resolves: {result:?}"
     );
-    let json: Value = serde_json::from_slice(&result.stdout)?;
-    verify_xml_names(&json)?;
-    verify_xml_attachment(&json)?;
-    verify_record_fields(&json, &database)?;
-    verify_emitted_fields(&json)
+    Ok(serde_json::from_slice(&result.stdout)?)
 }
 
 fn verify_xml_names(json: &Value) -> TestResult {
