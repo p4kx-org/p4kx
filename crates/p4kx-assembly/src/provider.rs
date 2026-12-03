@@ -36,7 +36,7 @@ pub struct ProvidedModel {
     /// The path of the model's file in the source, which companions and bare material library
     /// names are looked up beside.
     pub entry: String,
-    /// The model, read without its material library, see [`MaterialReading::Skipped`].
+    /// The model read with [`MaterialReading::Skipped`](p4kx_extraction::model::MaterialReading::Skipped).
     pub model: Model,
     /// The files of the attachments of a character definition (`.cdf`) that are neither `model`
     /// nor in `attachments`; empty for every other file.

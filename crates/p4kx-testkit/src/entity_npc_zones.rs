@@ -34,7 +34,7 @@ pub struct NpcZoneOptions {
     pub second_body: bool,
 }
 
-/// Returns the Entries of [`zone_entries`] with a character whose body Entity names the zoned
+/// Returns the Entries of [`crate::zone_entries`] with a character whose body Entity names the zoned
 /// body skin and holds [`ZONE_SHIRT`], which covers `chunks`.
 ///
 /// [`NPC_ZONE_CLASS`] has the Loadout `Body_ItemPort` holding `TEST_ZoneNpcBody` (`Char_Body`,

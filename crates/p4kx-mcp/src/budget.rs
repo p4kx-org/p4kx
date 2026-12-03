@@ -75,8 +75,7 @@ pub(crate) fn fill<T: Serialize>(
 /// The room a cursor and the commas between items take in a response.
 const ENVELOPE_SLACK: usize = 64;
 
-/// Like [`fill`], for a result whose other fields take `reserved` bytes of JSON: the whole
-/// response, not just the items, stays within [`MAX_RESPONSE_LEN`].
+/// Fills a page within [`MAX_RESPONSE_LEN`], reserving `reserved` JSON bytes for other fields.
 pub(crate) fn fill_within<T: Serialize>(
     page: Page,
     total: usize,

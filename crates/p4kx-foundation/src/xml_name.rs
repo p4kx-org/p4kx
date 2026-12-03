@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-//! Namespace-free name characters from XML 1.0 productions [4] and [4a].
+//! Namespace-free name characters from XML 1.0 productions `[4]` and `[4a]`.
 
 /// Returns whether `character` can start an XML 1.0 `NCName`.
 #[must_use]
