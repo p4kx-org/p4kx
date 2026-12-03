@@ -7,27 +7,32 @@ use p4kx_export::catalog_queries::equipment::hacking::{
     HackableDeviceSnapshot, HackingChipSnapshot, HackingConfiguration,
 };
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordSelection, ResourceFloat32,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ResourceFloat32,
 };
 use p4kx_extraction::{DataForgeEntry, SourceValueState};
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
 use crate::health_origin_assertions as proof;
-use crate::sdk_full_proof as full_proof;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 #[path = "../catalog_schema/sdk_hacking_fixture.rs"]
 mod fixture;
 
+const CHIPS: &str = "/configurations/hackingChips";
+const DEVICES: &str = "/configurations/hackableDevices";
+
 #[test]
 fn hacking_sdk_preserves_canonical_rows_and_distinct_physical_owner_scopes() -> TestResult {
     let (_folder, archive) = common::open(&fixture::database(), DcbOrigin::Encrypted)?;
-    let catalog: Value = serde_json::from_slice(
+    let mut catalog = serde_json::from_slice(
         build_catalog(&archive, common::options().with_full_provenance())?.json(),
     )?;
+    let paths = [CHIPS, DEVICES].map(|table| format!("{table}/rows"));
+    proof::project_marker_tables(&mut catalog, &paths.each_ref().map(String::as_str))?;
     let entry = DataForgeEntry::read(&archive)?;
-    let session = full_proof::from_entry(
+    let session = CatalogQuerySession::from_entry(
         &archive,
         &entry,
         CatalogLanguageSelection::AllAvailable,
@@ -94,7 +99,7 @@ fn check_chips(snapshot: &HackingChipSnapshot<'_>, catalog: &Value) -> TestResul
         Some(true),
         "the exact second modifier derives from the encrypted Entry"
     );
-    parity("/configurations/hackingChips", snapshot, catalog)
+    parity(CHIPS, snapshot, catalog)
 }
 
 fn check_device(snapshot: &HackableDeviceSnapshot<'_>, catalog: &Value) -> TestResult {
@@ -143,7 +148,7 @@ fn check_device(snapshot: &HackableDeviceSnapshot<'_>, catalog: &Value) -> TestR
         Some(true),
         "the audio parameter retains per-value encryption provenance"
     );
-    parity("/configurations/hackableDevices", snapshot, catalog)
+    parity(DEVICES, snapshot, catalog)
 }
 
 fn parity<Row: Serialize>(
@@ -168,12 +173,12 @@ fn parity<Row: Serialize>(
         Some(&serde_json::to_value(snapshot.availability())?),
         "canonical availability for {dataset}"
     );
-    let provenance = json!({"provenance": snapshot.source_inventory()});
+    assert_marker_inventory(snapshot.source_inventory());
     let expected = table.get("rows").ok_or("canonical rows")?;
     assert_eq!(
-        proof::with_origins(serde_json::to_value(snapshot.rows())?, &provenance)?,
-        proof::with_origins(expected.clone(), catalog)?,
-        "rows and exact original per-datum uses for {dataset}"
+        &serde_json::to_value(snapshot.rows())?,
+        expected,
+        "rows and per-datum markers for {dataset}"
     );
     Ok(())
 }

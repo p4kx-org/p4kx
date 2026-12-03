@@ -3,32 +3,34 @@
 
 use p4kx_export::catalog_queries::equipment::vehicle_armor::VehicleArmorDamage;
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordSelection, ParsedCatalogQueries, ResourceFloat32,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ParsedCatalogQueries,
+    ResourceFloat32,
 };
 use p4kx_export::{CatalogOptions, CatalogPublicationMode, build_catalog};
 use p4kx_extraction::{DataForgeEntry, Guid};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use super::{TABLE, fixture};
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
 use crate::health_origin_assertions as proof;
-use crate::sdk_full_proof as full_proof;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 #[test]
 fn vehicle_armor_query_keeps_producer_rows_and_physical_origins() -> TestResult {
     let database = fixture::database(fixture::Layout::Complete);
     for origin in [DcbOrigin::Plain, DcbOrigin::Encrypted] {
         let (_directory, archive) = common::open(&database, origin)?;
-        let catalog: Value = serde_json::from_slice(
+        let mut catalog = serde_json::from_slice(
             build_catalog(&archive, common::options().with_full_provenance())?.json(),
         )?;
+        proof::project_marker_tables(&mut catalog, &[TABLE])?;
         let entry = DataForgeEntry::read(&archive)?;
         let forge = entry.open()?;
         let known = forge
             .record(0)
             .ok_or("known physical fixture owner")?
             .guid();
-        let session = full_proof::from_entry(
+        let session = CatalogQuerySession::from_entry(
             &archive,
             &entry,
             CatalogLanguageSelection::AllAvailable,
@@ -55,12 +57,11 @@ fn check_all(parsed: &ParsedCatalogQueries<'_>, catalog: &Value) -> TestResult {
                     && snapshot.available_languages().is_empty(),
                 "armor consumes no locale payloads"
             );
-            let inventory = json!({"provenance": snapshot.source_inventory()});
-            let actual = proof::with_origins(serde_json::to_value(snapshot.rows())?, &inventory)?;
-            let expected = proof::with_origins(proof::at(catalog, TABLE)?.clone(), catalog)?;
+            assert_marker_inventory(snapshot.source_inventory());
             assert_eq!(
-                actual, expected,
-                "selected armor rows retain producer values and exact source coordinates"
+                &serde_json::to_value(snapshot.rows())?,
+                proof::at(catalog, TABLE)?,
+                "selected armor rows retain the producer values and markers"
             );
             Ok(())
         },
@@ -112,10 +113,17 @@ fn a_malformed_armor_curve_reports_incomplete_scope_without_losing_the_original(
         publication_mode: CatalogPublicationMode::DiagnosticPartial,
         ..common::options()
     };
-    let catalog: Value =
+    let mut catalog =
         serde_json::from_slice(build_catalog(&archive, options.with_full_provenance())?.json())?;
+    proof::project_marker_tables(&mut catalog, &[TABLE])?;
     let entry = DataForgeEntry::read(&archive)?;
-    full_proof::from_entry(&archive, &entry, full_proof::NO_LANGUAGES, None)?.with_vehicle_armor(
+    let session = CatalogQuerySession::from_entry(
+        &archive,
+        &entry,
+        CatalogLanguageSelection::Selected(&[]),
+        None,
+    )?;
+    session.with_vehicle_armor(
         CatalogRecordSelection::RecordIndex(0),
         None,
         |snapshot| -> TestResult {
@@ -127,15 +135,11 @@ fn a_malformed_armor_curve_reports_incomplete_scope_without_losing_the_original(
             let [row] = snapshot.rows() else {
                 return Err("the diagnostic armor row".into());
             };
-            let inventory = json!({"provenance": snapshot.source_inventory()});
-            let actual = proof::with_origins(serde_json::to_value(row)?, &inventory)?;
-            let expected = proof::with_origins(
-                proof::at(&catalog, "/configurations/vehicleArmor/rows/0")?.clone(),
-                &catalog,
-            )?;
+            assert_marker_inventory(snapshot.source_inventory());
             assert_eq!(
-                actual, expected,
-                "the scope preserves the authored error and its physical proof"
+                &serde_json::to_value(row)?,
+                proof::at(&catalog, "/configurations/vehicleArmor/rows/0")?,
+                "the scope preserves the authored error and its marker"
             );
             Ok(())
         },

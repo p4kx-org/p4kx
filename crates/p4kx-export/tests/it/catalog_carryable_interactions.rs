@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_export::catalog_queries::{CatalogRecordSelection, ResourceFloat32};
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ResourceFloat32,
+};
 use p4kx_export::{CatalogPublicationMode, build_catalog_from};
 use p4kx_extraction::{Archive, DataForgeEntry, SourceValueState, SourcedValue};
 use p4kx_testkit::{DataForgeBuilder, TestEntity, TestInstance, TestStruct, TestType, TestValue};
 use serde_json::{Value, json};
 
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
-use crate::{health_origin_assertions as proof, sdk_full_proof as full_proof};
+use crate::health_origin_assertions as proof;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 #[path = "catalog_carryable_offsets.rs"]
 mod offsets;
@@ -140,7 +143,14 @@ fn check_original_extensions(row: &Value, grip: &Value, hand: &Value) -> TestRes
 }
 
 fn check_typed_sdk(archive: &Archive, entry: &DataForgeEntry, row: &Value) -> TestResult {
-    let session = full_proof::from_entry(archive, entry, full_proof::NO_LANGUAGES, None)?;
+    let mut expected = row.clone();
+    crate::marker_projection::project_full_value(&mut expected)?;
+    let session = CatalogQuerySession::from_entry(
+        archive,
+        entry,
+        CatalogLanguageSelection::Selected(&[]),
+        None,
+    )?;
     session.with_interactions(
         CatalogRecordSelection::RecordIndex(0),
         None,
@@ -148,10 +158,11 @@ fn check_typed_sdk(archive: &Archive, entry: &DataForgeEntry, row: &Value) -> Te
             let [component] = snapshot.rows() else {
                 return Err("expected one carryable on the selected physical owner".into());
             };
+            assert_marker_inventory(snapshot.source_inventory());
             assert_eq!(
-                &serde_json::to_value(component)?,
-                row,
-                "the scoped SDK preserves the same source evidence and values"
+                serde_json::to_value(component)?,
+                expected,
+                "the scoped SDK preserves the same values and markers"
             );
             let grip_data = component
                 .grip_data()

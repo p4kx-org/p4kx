@@ -3,27 +3,29 @@
 
 use p4kx_export::catalog_queries::equipment::fuel::{ResourceCapacity, ResourceContainerSnapshot};
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordSelection, ParsedCatalogQueries, ResourceFloat32,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ParsedCatalogQueries,
+    ResourceFloat32,
 };
 use p4kx_export::{CatalogOptions, CatalogPublicationMode, build_catalog};
-use p4kx_extraction::DataForgeEntry;
-use serde_json::{Value, json};
+use p4kx_extraction::{DataForgeEntry, SourceInventory, SourceValueState};
+use serde_json::Value;
 
 use super::{CONTAINERS, INTAKES, TANKS, fixture};
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
 use crate::health_origin_assertions as proof;
-use crate::sdk_full_proof as full_proof;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 #[test]
 fn fuel_source_queries_keep_original_rows_links_and_origin() -> TestResult {
     let database = fixture::database(fixture::Layout::Full);
     for origin in [DcbOrigin::Plain, DcbOrigin::Encrypted] {
         let (_directory, archive) = common::open(&database, origin)?;
-        let catalog: Value = serde_json::from_slice(
+        let mut catalog = serde_json::from_slice(
             build_catalog(&archive, common::options().with_full_provenance())?.json(),
         )?;
+        proof::project_marker_tables(&mut catalog, &[TANKS, INTAKES, CONTAINERS])?;
         let entry = DataForgeEntry::read(&archive)?;
-        let session = full_proof::from_entry(
+        let session = CatalogQuerySession::from_entry(
             &archive,
             &entry,
             CatalogLanguageSelection::AllAvailable,
@@ -51,12 +53,7 @@ fn check_components(parsed: &ParsedCatalogQueries<'_>, catalog: &Value) -> TestR
                 snapshot.requested_languages().is_empty(),
                 "the fuel query reads no locale payloads"
             );
-            compare_rows(
-                TANKS,
-                snapshot.rows(),
-                &json!({"provenance": snapshot.source_inventory()}),
-                catalog,
-            )
+            compare_rows(TANKS, snapshot.rows(), snapshot.source_inventory(), catalog)
         },
     )??;
     parsed.with_fuel_intakes(
@@ -79,7 +76,7 @@ fn check_components(parsed: &ParsedCatalogQueries<'_>, catalog: &Value) -> TestR
             compare_rows(
                 INTAKES,
                 snapshot.rows(),
-                &json!({"provenance": snapshot.source_inventory()}),
+                snapshot.source_inventory(),
                 catalog,
             )
         },
@@ -105,7 +102,7 @@ fn check_containers(snapshot: &ResourceContainerSnapshot<'_>, catalog: &Value) -
     compare_rows(
         CONTAINERS,
         snapshot.rows(),
-        &json!({"provenance": snapshot.source_inventory()}),
+        snapshot.source_inventory(),
         catalog,
     )
 }
@@ -118,9 +115,15 @@ fn malformed_fuel_intake_isolated_from_other_owner_components() -> TestResult {
         publication_mode: CatalogPublicationMode::DiagnosticPartial,
         ..common::options()
     };
-    let catalog: Value =
+    let mut catalog =
         serde_json::from_slice(build_catalog(&archive, options.with_full_provenance())?.json())?;
-    let session = full_proof::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    let [original] = proof::rows(&catalog, INTAKES)? else {
+        return Err("the canonical malformed intake".into());
+    };
+    proof::cell(original, "fuelPushRate", "invalid")?;
+    proof::project_marker_tables(&mut catalog, &[TANKS, INTAKES])?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
     let selection = CatalogRecordSelection::RecordIndex(0);
     let parsed = session.parsed(None)?;
     parsed.with_fuel_intakes(selection, None, |snapshot| -> TestResult {
@@ -132,11 +135,11 @@ fn malformed_fuel_intake_isolated_from_other_owner_components() -> TestResult {
         let [intake] = snapshot.rows() else {
             return Err("the original malformed intake".into());
         };
-        proof::cell(&serde_json::to_value(intake)?, "fuelPushRate", "invalid")?;
+        assert_eq!(intake.fuel_push_rate.state(), SourceValueState::Invalid);
         compare_rows(
             INTAKES,
             snapshot.rows(),
-            &json!({"provenance": snapshot.source_inventory()}),
+            snapshot.source_inventory(),
             &catalog,
         )
     })??;
@@ -148,7 +151,7 @@ fn malformed_fuel_intake_isolated_from_other_owner_components() -> TestResult {
         compare_rows(
             TANKS,
             snapshot.rows(),
-            &json!({"provenance": snapshot.source_inventory()}),
+            snapshot.source_inventory(),
             &catalog,
         )
     })??;
@@ -158,14 +161,14 @@ fn malformed_fuel_intake_isolated_from_other_owner_components() -> TestResult {
 fn compare_rows(
     path: &str,
     actual: &[impl serde::Serialize],
-    inventory: &Value,
+    inventory: &SourceInventory,
     catalog: &Value,
 ) -> TestResult {
-    let actual = proof::with_origins(serde_json::to_value(actual)?, inventory)?;
-    let expected = proof::with_origins(proof::at(catalog, path)?.clone(), catalog)?;
+    assert_marker_inventory(inventory);
     assert_eq!(
-        actual, expected,
-        "{path} original rows and physical source uses"
+        &serde_json::to_value(actual)?,
+        proof::at(catalog, path)?,
+        "{path} original rows and markers"
     );
     Ok(())
 }

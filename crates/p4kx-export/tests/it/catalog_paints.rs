@@ -24,7 +24,7 @@ use paints_fixture::{
 };
 use serde_json::Value;
 
-type TestResult = Result<(), Box<dyn Error>>;
+type TestResult<T = ()> = Result<T, Box<dyn Error>>;
 
 const EXPORTED_AT: Duration = Duration::from_secs(1_792_000_000);
 
