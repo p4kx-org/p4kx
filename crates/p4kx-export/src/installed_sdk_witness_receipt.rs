@@ -35,6 +35,8 @@ pub(super) struct Report {
     rows_per_table: Vec<usize>,
     sources: usize,
     uses: usize,
+    sdk_sources: usize,
+    sdk_uses: usize,
     cells: usize,
     ancestor_links: usize,
     selected_coverage: [usize; 4],
@@ -77,6 +79,8 @@ impl Report {
             rows_per_table,
             sources: evidence.inventory.source_count(),
             uses: evidence.inventory.use_count(),
+            sdk_sources: 0,
+            sdk_uses: 0,
             cells,
             ancestor_links: evidence
                 .inventory
@@ -144,11 +148,11 @@ pub(super) fn build_digest(archive: &Archive) -> TestResult<String> {
 
 pub(super) fn write(path: &Path, archive: &Archive, reports: &[Report]) -> TestResult {
     let receipt = Receipt {
-        schema_version: 1,
+        schema_version: 2,
         build_sha256: build_digest(archive)?,
         archive_bytes: archive.file_len(),
         decoded_entries: 1,
-        parsed_views: 1,
+        parsed_views: 2,
         requested_locales: 0,
         pre_cancel_probes: reports.len(),
         after_callback_cancel_probe: true,
