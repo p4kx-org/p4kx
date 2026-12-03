@@ -69,7 +69,7 @@ try {
     $direct=$base + @{leg='synchronous'; binding=$binding}
     $marker=$direct + @{role='native-msi-sync-marker'; sequence=38; phase='upgrade'; status='end'
         utc_ms=[DateTimeOffset]::Parse('2026-12-03T17:03:00Z').ToUnixTimeMilliseconds()}
-    $event=@{sequence=490; phase='final-cleanup'; status='begin'}
+    $event=@{sequence=490; phase='final-cleanup'; status='begin'; utc_ms=$marker.utc_ms + 1500}
     $activity=$direct + @{role='native-msi-sync-activity'; sequence=1; observed_utc='2026-12-03T17:03:20.000Z'
         diagnostic_only=$true; activity=@{inputs='observed'; worker=@{status='observed'}
         result=@{status='observed'; reported_success=$false}; journal=@{status='observed'; events=490; last_event=$event}}}
@@ -89,11 +89,25 @@ try {
     $report=Invoke-Report 'matched'
     foreach ($required in 'AMD64 synchronous | Unavailable','ARM64 observed | [cancelled]','ARM64 synchronous | [cancelled]',
         'Synchronous lifecycle (in_progress)', 'Marker 38, upgrade/end','event 490 final-cleanup/begin',
+        '2026-12-03 17:03:01.500 UTC (18.5 s before latest relay)',
         'worker reported failure','job 3300s, last verified observation at +200s, gap 3100s',
         'last verified observation at +210s, gap 3090s','/artifacts/901)','/artifacts/902)','/artifacts/903)') {
         if (!$report.Contains($required)) { throw "Missing comparison result $required." }
     }
     if ($report -match '/artifacts/(904|999)') { throw 'A stale or unverified receipt displaced the matching sample.' }
+    $later = $activity.Clone()
+    $later.sequence = 3
+    $later.observed_utc = '2026-12-03T17:04:20.000Z'
+    $later.activity = @{inputs='timed-out'}
+    $script:samples = @($script:samples | Where-Object { $_.id -ne 999 })
+    $script:samples += New-Sample 905 "msi-sync-activity-123-2-$target-003.json" $later
+    $retained = Invoke-Report 'earlier-worker'
+    foreach ($required in 'Activity 3, worker binding unavailable', 'event 490 final-cleanup/begin',
+        '78.5 s before latest relay', 'last verified observation at +260s, gap 3040s',
+        '/artifacts/905)', '/artifacts/902)') {
+        if (!$retained.Contains($required)) { throw "Missing earlier synchronous evidence $required." }
+    }
+    if ($retained.Contains('worker reported failure')) { throw 'An earlier worker result replaced the current observation.' }
     $mismatch=Invoke-Report 'wrong-producer' '124'
     if ($mismatch -notmatch 'No verified marker, No verified activity, job 3300s, gap unavailable' -or
         $mismatch -match '/artifacts/90[12]' -or !$mismatch.Contains('/artifacts/903)')) {

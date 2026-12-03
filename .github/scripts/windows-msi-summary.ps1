@@ -1,4 +1,5 @@
 . (Join-Path $PSScriptRoot 'windows-job-summary.ps1')
+. (Join-Path $PSScriptRoot 'windows-msi-summary-activity.ps1')
 . (Join-Path $PSScriptRoot 'windows-msi-summary-relay.ps1')
 . (Join-Path $PSScriptRoot 'windows-msi-summary-installed-runtime.ps1')
 
@@ -183,6 +184,7 @@ function Format-P4kxMsiSummaryJournalEvent {
     $runtime = '^runtime/' + $runtimeScope + '(/' + $runtimeCheck + ')?\z'
     $msiexec = '^msiexec/(pre-capture|start|wait|terminate|post-capture)\z'
     $namedPhases = @(
+        'worker', 'source-binding', 'input-binding', 'raw-path-cases', 'foreign-edit-probe', 'final-cleanup', 'restore/baseline',
         'preamble/imports', 'preamble/guards', 'preamble/resolve-inputs', 'preamble/current-metadata',
         'preamble/next-metadata', 'preamble/opposite-metadata', 'preamble/transport', 'preamble/helper-binding',
         'preamble/current-embedded-helper', 'preamble/next-embedded-helper', 'preamble/fixture-create',
@@ -247,7 +249,6 @@ function ConvertTo-P4kxMsiSummaryActivity {
     $journal = $Record.activity.journal
     if ($Record.activity_status -is [string] -and $Record.activity_status -ceq 'observed' -and
         $journal.status -is [string] -and $journal.status -ceq 'observed') {
-        $values += @(Format-P4kxMsiSummaryJournalEvent $journal.last_event)
         $values += @(Format-P4kxMsiSummaryClient $journal.recent)
         $sample = Get-P4kxMsiSummaryActiveClient $Record.activity
         if ($sample) {
@@ -376,43 +377,13 @@ function Get-P4kxMsiSummaryRow {
     $suffix = "$Run-$Attempt-$Target"
     $activities = @(Find-P4kxWindowsSummaryArtifacts $Artifacts ([long]$Run) "^windows-msi-activity-$suffix-[0-9]{3}\.json\z" |
         Sort-Object -Property name -Descending | Select-Object -First 3)
-    $observation = 'Unavailable'
-    $activityTimestamp = $null
-    $activeClient = $null
-    $activityRequest = $null
+    $observation = if ($activities.Count) { 'Activity receipt unavailable or unverified' } else { 'Unavailable' }
     $observations = [Collections.Generic.List[hashtable]]::new()
     $links = @()
-    foreach ($activity in $activities) {
-        if (!$activityTimestamp) { $observation = 'Activity receipt unavailable or unverified' }
-        $sequence = [int]($activity.name.Substring($activity.name.Length - 8, 3))
-        $record = & $ReadActivity $activity
-        $verified = ConvertTo-P4kxMsiSummaryActivity $record $Revision $Run $Attempt $Target $sequence
-        if (!$verified) { continue }
-
-        $observedAt = ConvertFrom-P4kxMsiSummaryUtc $record.observed_utc
-        $sample = if ($record.activity_status -ceq 'observed') { Get-P4kxMsiSummaryActiveClient $record.activity }
-        if (!$activityTimestamp) {
-            $observation = $verified
-            $activityTimestamp = $observedAt
-            if ($record.request_status -ceq 'bound' -and $record.request_sha256 -is [string] -and
-                $record.request_sha256 -cmatch '^[0-9a-f]{64}\z') {
-                $activityRequest = $record.request_sha256
-            }
-            $links += "[Activity $sequence]($RunUrl/artifacts/$($activity.id))"
-            $activeClient = $sample
-            if ($null -eq $activeClient.cpu_ms) { break }
-        } elseif ($observedAt -lt $activityTimestamp -and
-            $sample.phase -ceq $activeClient.phase -and
-            $sample.pid -eq $activeClient.pid -and $sample.started_utc_ms -eq $activeClient.started_utc_ms -and
-            $null -ne $sample.cpu_ms -and $sample.cpu_ms -lt $activeClient.cpu_ms) {
-            $observation += ", $($activeClient.label) CPU advanced by $($activeClient.cpu_ms - $sample.cpu_ms) ms"
-            $links += "[Previous $($activeClient.label) sample]($RunUrl/artifacts/$($activity.id))"
-            break
-        }
-    }
-
-    if ($activityTimestamp) {
-        $observations.Add(@{at=$activityTimestamp; text=$observation; request_sha256=$activityRequest})
+    $activity = Get-P4kxMsiActivityEvidence $activities $ReadActivity $Revision $Run $Attempt $Target $RunUrl
+    if ($activity) {
+        $observations.Add($activity)
+        $links += $activity.links
     }
     $evidenceNames = [ordered]@{
         'Outer Finish stamp' = "windows-msi-finish-relay-$suffix-0[1-9]\.json"
@@ -453,7 +424,7 @@ function Get-P4kxMsiSummaryRow {
         $ordered = @($observations | Sort-Object -Property at -Stable)
         $latestObservation = $ordered[-1].at
         $verifiedTimeline = @($ordered.text)
-        if (!$activityTimestamp) { $verifiedTimeline = @($observation) + $verifiedTimeline }
+        if (!$activity) { $verifiedTimeline = @($observation) + $verifiedTimeline }
         $observation = $verifiedTimeline -join '; '
     }
     if ($ComparisonJob) { $observation += Format-P4kxComparisonTiming $job $latestObservation }

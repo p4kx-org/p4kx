@@ -67,8 +67,19 @@ test('the comparison reports only source-bound markers and permitted journal fie
   const valid = [encode('20', name, marker),encode('21', sample, activity)];
   assert.deepEqual(observations([...invalid,...valid], identity, binding), {
     marker:{id:'20',label:'Marker 1, initial-install/begin',at:new Date(marker.utc_ms).toISOString()},
-    activity:{id:'21',label:'Activity 1, journal boundary unavailable, worker reported success',at:activity.observed_utc},
+    activities:[{id:'21',label:'Activity 1, worker reported success',at:activity.observed_utc}],
   });
+  const event = {sequence:17, utc_ms:marker.utc_ms, phase:'final-cleanup', status:'end'};
+  const journal = {status:'observed', events:17, last_event:{...event, detail:'private detail'}};
+  const earlier = encode('22', sample, {...activity, activity:{...activity.activity, journal}});
+  const latest = encode('23', sample.replace('001.json', '002.json'), {
+    ...activity, sequence:2, activity:{inputs:'timed-out'},
+  });
+  assert.deepEqual(observations([latest, ...invalid, earlier], identity, binding).activities, [
+    {id:'23', label:'Activity 2, worker binding unavailable', at:activity.observed_utc},
+    {id:'22', label:'Activity 1, worker reported success', at:activity.observed_utc,
+      journal:{events:17, last_event:event}},
+  ]);
 });
 
 test('the service acknowledges only the exact hash of the named raw file and returns its artifact ID', async (t) => {

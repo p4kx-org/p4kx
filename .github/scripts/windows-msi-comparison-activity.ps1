@@ -73,7 +73,7 @@ function Get-P4kxSyncSummaryRow {
     $latest = $null
     $links = @()
     $observations = foreach ($kind in 'marker', 'activity') {
-        $entry = $records.$kind
+        $entry = if ($kind -eq 'marker') { $records.marker } else { $records.activities | Select-Object -First 1 }
         $at = ConvertFrom-P4kxMsiSummaryUtc $entry.at
         if (!$at) {
             "No verified $kind"
@@ -81,7 +81,23 @@ function Get-P4kxSyncSummaryRow {
         }
         if (!$latest -or $at -gt $latest) { $latest = $at }
         $links += "[$kind]($RunUrl/artifacts/$($entry.id))"
-        "$($at.UtcDateTime.ToString('yyyy-MM-dd HH:mm:ss')) UTC $($entry.label)"
+        $time = $at.UtcDateTime.ToString('yyyy-MM-dd HH:mm:ss')
+        if ($kind -eq 'marker') {
+            "$time UTC $($entry.label)"
+            continue
+        }
+        "Relay $time UTC $($entry.label)"
+        $worker = $null
+        foreach ($sample in $records.activities) {
+            $observed = ConvertFrom-P4kxMsiSummaryUtc $sample.at
+            if (!$observed) { continue }
+            $worker = Format-P4kxMsiWorkerBoundary $sample.journal $observed $at
+            if (!$worker) { continue }
+            $worker
+            if ($sample.id -ne $entry.id) { $links += "[Earlier worker event]($RunUrl/artifacts/$($sample.id))" }
+            break
+        }
+        if (!$worker) { 'journal boundary unavailable' }
     }
     if (!$links.Count) { $links = @('—') }
     $detail = ($observations -join ', ') + (Format-P4kxComparisonTiming $Job $latest)

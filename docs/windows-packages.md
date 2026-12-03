@@ -1475,9 +1475,19 @@ affected target. Sequence numbers order the available observations.
 The **Summarize native Windows MSI diagnostics** job runs on Ubuntu after
 both Windows consumers finish. Its job summary links the exact attempt's
 native jobs and preserved artifacts. It checks up to three activity snapshots
-per CPU, newest sequence first, and retains the first verified snapshot.
-It validates the original Wait entry and up to three candidate worker phase
-receipts per CPU. The summary orders the verified relay snapshot, pre-Finish
+per CPU, newest sequence first. The latest verified relay time measures
+reporting activity. The summary gives the worker event number, phase,
+runner UTC and age at that relay sample separately. A heartbeat can
+therefore show the same event with a greater age.
+
+If the newest sample lacks a usable journal, the summary can link an
+earlier event from those same three snapshots. Regular and observed runs
+require the same bound request digest. Synchronous comparisons require
+the same verified admission and package inputs. An older event supplies
+only the journal boundary. Job status and release checks remain independent.
+
+The summary validates the original Wait entry and up to three candidate
+worker phase receipts per CPU. It orders the verified relay snapshot, pre-Finish
 observations and Wait worker phase by their recorded runner UTC. It lists
 the producer steps and artifacts separately by CPU and works from published
 evidence when the native job log is unavailable. For a cancelled or timed-out

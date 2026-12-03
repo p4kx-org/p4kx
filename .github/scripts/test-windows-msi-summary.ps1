@@ -12,9 +12,13 @@ $receipt = @{
     native_completion_unproven = $true; mutation_authority = $false
     observed_utc = '2026-12-01T04:05:06.789Z'; reason = 'heartbeat'; finish_relay_status = 'active'
     finish_launch_activity = @{status = 'observed'; last = @{stage = 'finishLaunchReceipt'; status = 'end'}}
+    request_status = 'bound'; request_sha256 = 'f' * 64
     activity_status = 'observed'
     activity = @{
-        journal = @{status = 'observed'; last_event = @{phase = 'msiexec/wait'; status = 'begin'}}
+        journal = @{status = 'observed'; events = 3; last_event = @{
+            phase = 'msiexec/wait'; status = 'begin'; sequence = 3
+            utc_ms = [DateTimeOffset]::Parse('2026-12-01T04:05:05Z').ToUnixTimeMilliseconds()
+        }}
         engine = @{operation = 'rollback'; status = 'observed'; events = @(
             @{event = 'action_end'; action = 'InstallValidate'; return_value = 1},
             @{event = 'action_start'; action = 'InstallFinalize'},
@@ -60,7 +64,7 @@ $row = Get-P4kxMsiSummaryRow AMD64 $target $revision $run $attempt $url $jobs $a
     $receipt
 }
 if ($row -cnotmatch '\[cancelled\].*/job/100\)' -or $row -cnotmatch 'Finish lifecycle \(in_progress\)' -or
-    $row -cnotmatch '2026-12-01 04:05:06 UTC, heartbeat, relay active, finishLaunchReceipt/end, msiexec/wait/begin, MSI rollback, InstallFinalize start' -or
+    $row -cnotmatch '2026-12-01 04:05:06 UTC, heartbeat, request bound, relay active, finishLaunchReceipt/end, MSI rollback, InstallFinalize start, worker event 3 msiexec/wait/begin' -or
     $row -cnotmatch '/artifacts/202\)' -or $row -cnotmatch '/artifacts/205\)' -or $row -cnotmatch '/artifacts/206\)' -or
     $row -cmatch 'RAW-LOG-CONTENT|UNSTRUCTURED-(STEP-NAME|MSI-ACTION)|InstallValidate|/artifacts/(201|203|204|207|208|209|210|211)\)') {
     throw 'The native MSI summary did not preserve the exact attempt and permitted activity.'
@@ -176,15 +180,16 @@ $receipt.activity_status = 'observed'
 $journal = $receipt.activity.journal
 $recordedStart = [DateTimeOffset]::Parse('2026-12-01T04:05:05.001Z').ToUnixTimeMilliseconds()
 $waitEventTime = $recordedStart + 10
-$journal.last_event = @{phase = 'msiexec/post-capture'; status = 'begin'}
+$journal.last_event = @{phase = 'msiexec/post-capture'; status = 'begin'; sequence = 3; utc_ms = $waitEventTime}
 $journal.recent = @(
     @{id = 4; phase = 'msiexec/wait'; status = 'end'; utc_ms = $waitEventTime;
       native_client = @{pid = 4268; started_utc_ms = $recordedStart; exit_code = -1073741510}},
     @{id = 5; phase = 'msiexec/post-capture'; status = 'begin'},
     @{id = 6; phase = 'msiexec/terminate'; status = 'error'; parent = 2}
 )
-$client = ConvertTo-P4kxMsiSummaryActivity $receipt $revision $run $attempt $target 8
-if ($client -cnotmatch 'msiexec/post-capture/begin, client PID 4268 wait end, client started 2026-12-01 04:05:05.001 UTC, client exit -1073741510' -or
+$client = Get-P4kxMsiSummaryRow AMD64 $target $revision $run $attempt $url $jobs $artifacts { $receipt }
+if ($client -cnotmatch 'worker event 3 msiexec/post-capture/begin' -or
+    $client -cnotmatch 'client PID 4268 wait end, client started 2026-12-01 04:05:05.001 UTC, client exit -1073741510' -or
     $client -cmatch 'client termination') {
     throw 'The post-capture summary lost the exact native client identity or displayed unrelated termination.'
 }
@@ -251,10 +256,11 @@ foreach ($scope in 'historical-upgrade', 'installed', 'repaired', 'rollback-rest
 $convertPhase = 'runtime/repaired/cli/convert/process-wait'
 $convertWait = @{id=4; phase=$convertPhase; status='end'; utc_ms=$waitEventTime;
     native_client=@{pid=5192; started_utc_ms=$recordedStart; exit_code=[int]::MinValue}}
-$journal.last_event = @{phase='runtime/repaired/cli/convert/output-eof'; status='begin'}
+$journal.last_event = @{phase='runtime/repaired/cli/convert/output-eof'; status='begin'; sequence=3; utc_ms=$waitEventTime}
 $journal.recent = @($convertWait, @{phase='msiexec/terminate'; status='error'; parent=4})
-$trace = ConvertTo-P4kxMsiSummaryActivity $receipt $revision $run $attempt $target 8
-if ($trace -cnotmatch 'runtime/repaired/cli/convert/output-eof/begin, CLI convert PID 5192 wait end, CLI convert started 2026-12-01 04:05:05.001 UTC, CLI convert exit -2147483648' -or
+$trace = Get-P4kxMsiSummaryRow AMD64 $target $revision $run $attempt $url $jobs $artifacts { $receipt }
+if ($trace -cnotmatch 'worker event 3 runtime/repaired/cli/convert/output-eof/begin' -or
+    $trace -cnotmatch 'CLI convert PID 5192 wait end, CLI convert started 2026-12-01 04:05:05.001 UTC, CLI convert exit -2147483648' -or
     $trace -cmatch 'client (PID|termination)|CLI convert termination') {
     throw 'The verified installed conversion identity or exact exit was lost or mislabeled as MSI.'
 }
@@ -315,7 +321,7 @@ $receipt.finish_launch_activity.last.stage = 'UNSTRUCTURED-LAUNCH-PHASE'
 $receipt.activity.journal.last_event.phase = @('msiexec/wait', 'UNSTRUCTURED-JOURNAL-PHASE')
 $receipt.activity.engine.operation = 'UNSTRUCTURED-MSI-OPERATION'
 $display = ConvertTo-P4kxMsiSummaryActivity $receipt $revision $run $attempt $target 8
-if ($display -cne '2026-12-01 04:05:06 UTC, relay active') { throw 'Unapproved MSI activity fields reached the summary.' }
+if ($display -cne '2026-12-01 04:05:06 UTC, request bound, relay active') { throw 'Unapproved MSI activity fields reached the summary.' }
 
 $misbound = ConvertTo-P4kxMsiSummaryActivity $receipt $revision $run 1 $target 8
 if ($misbound) { throw 'The summary accepted a receipt from the wrong attempt.' }
@@ -476,5 +482,6 @@ if ($null -ne (Format-P4kxMsiSummaryJournalEvent @{phase='rollback-prepare/priva
     throw 'The summary accepted an unapproved rollback preparation name.'
 }
 
+& (Join-Path $PSScriptRoot 'test-windows-msi-summary-activity.ps1')
 & (Join-Path $PSScriptRoot 'test-windows-msi-summary-wait.ps1')
 & (Join-Path $PSScriptRoot 'test-windows-msi-summary-terminal-control.ps1')

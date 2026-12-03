@@ -25,7 +25,10 @@ $fixtureActivity = $identity + @{
     role='native-msi-lifecycle-diagnostic'; sequence=1; reason='change'; request_status='bound'
     request_sha256=$requestHash; observed_utc='2026-12-01T04:05:00Z'; activity_status='observed'
     diagnostic_only=$true; native_completion_unproven=$true; mutation_authority=$false
-    activity=@{journal=@{status='observed'; last_event=@{phase='preamble/current-metadata'; status='begin'}}}
+    activity=@{journal=@{status='observed'; events=4; last_event=@{
+        phase='preamble/current-metadata'; status='begin'; sequence=4
+        utc_ms=[DateTimeOffset]::Parse('2026-12-01T04:04:59Z').ToUnixTimeMilliseconds()
+    }}}
 }
 $checkpoint = $identity + @{
     role='native-msi-observer-checkpoint'; mode='Lifecycle'; sequence=3; request_sha256=$requestHash

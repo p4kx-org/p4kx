@@ -75,17 +75,10 @@ function ConvertTo-P4kxMsiSummaryCheckpoint {
     $observed = ConvertFrom-P4kxMsiSummaryUtc $Record.observed_utc
     $journal = $Record.journal
     if ($null -eq $observed -or $journal -isnot [Collections.IDictionary] -or
-        $journal.present -isnot [bool] -or !$journal.present -or $journal.complete -isnot [bool] -or
-        !(Test-P4kxMsiSummaryNumber $journal.events 2048 1)) { return }
-    $event = $journal.last_event
-    if ($event -isnot [Collections.IDictionary] -or
-        !(Test-P4kxMsiSummaryNumber $event.sequence $journal.events $journal.events) -or
-        !(Test-P4kxMsiSummaryNumber $event.utc_ms ($observed.ToUnixTimeMilliseconds()) 1)) { return }
-    $phase = Format-P4kxMsiSummaryJournalEvent $event
-    if (!$phase) { return }
-    $time = [DateTimeOffset]::FromUnixTimeMilliseconds($event.utc_ms)
-    $text = $time.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss.fff 'UTC'", [Globalization.CultureInfo]::InvariantCulture)
-    return @{at=$time; text=('Pre-Finish checkpoint {0:d2}, {1}, {2}' -f $Sequence, $text, $phase)
+        $journal.present -isnot [bool] -or !$journal.present -or $journal.complete -isnot [bool]) { return }
+    $event = Get-P4kxMsiJournalBoundary $journal $observed
+    if (!$event) { return }
+    return @{at=$event.at; text=('Pre-Finish checkpoint {0:d2}, {1}, {2}' -f $Sequence, $event.utc, $event.phase)
         request_sha256=$Record.request_sha256}
 }
 
