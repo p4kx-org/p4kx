@@ -153,8 +153,20 @@ and original coordinates. The ignored
 `faction_definitions_and_incoming_scenario_links_match_the_original_records` test uses one
 `MarkersOnly` SDK session. It compares the physical Faction inventory, original reaction and legal
 fields, and the original ordered ScenarioProgress faction references. It checks the complete
-selected scenario census and requires a resolved incoming reference. Set `P4KX_DATA_P4K` and
-`P4KX_NEW_SDK_BUILD` to the installed Archive path and expected change number.
+selected scenario census and requires a resolved incoming reference.
+
+The same test compares each ordered ally, enemy and friendly-fire slot and each reputation
+reference with the original DataForge tree. Resolved references must match the physical index,
+GUID, path and type. Dangling references keep their GUID. Each override retains its source
+type, reaction label and permission flag. The test reports slot counts and resolved and
+dangling reputation counts so an empty list is distinguishable from a positive example.
+Synthetic mutations exercise reordered slots, omitted enemies, changed override values and
+substituted targets. Set `P4KX_DATA_P4K` and `P4KX_NEW_SDK_BUILD` to the installed Archive path
+and expected change number.
+
+The following receipts cover the physical inventory, reaction and legal fields and incoming
+scenario references. They provide no installed measurements for the outgoing relationships,
+overrides or reputation references.
 
 The installed Windows AMD64 debug verifier matched 60 Factions on LIVE
 `13220821` and 92 on PTU `13320575`. Each Build had two admitted ScenarioProgress

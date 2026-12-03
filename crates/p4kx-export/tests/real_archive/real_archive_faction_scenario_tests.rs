@@ -79,7 +79,7 @@ fn faction_scenario_oracle_rejects_missing_records_and_reordered_slots() -> Test
                 .ok_or("swapping distinct original Factions must fail")?;
             assert_eq!(
                 failure.to_string(),
-                "scenario Faction link differs from its original slot",
+                "reference identity differs from its original slot",
                 "the value comparison detects the swapped positive positions"
             );
             Ok(())
