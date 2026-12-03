@@ -459,7 +459,8 @@ for the detailed evidence, including source-use references, when the report supp
   through `--origin-stderr` or `--origin-out <file>`. See [localisation origins](source-origin.md#localisation-tables).
   `--fallback en` is the usual choice; there is no default. `--json` gives the shapes in [docs/cli-json.md](cli-json.md).
 - `p4kx actionmap settings <archive>` reports the authored general and VR client profile
-  attribute files with ordered XML and exact source origins. See
+  attribute files with ordered XML and encryption markers. Add `--provenance full` for exact
+  source references. See
   [client profile settings](client-profile-settings.md).
 - `p4kx actionmap export <archive> [--format json|csv|csv-strict] [--csv-raw] [--language <language>]
   [--out <file>]` writes the action maps of `Data\Libs\Config\defaultProfile.xml`: every action with the

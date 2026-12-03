@@ -1922,7 +1922,9 @@ file. For stdout use `--origin-stderr` or `--origin-out <file>`. See
 ## `p4kx actionmap settings <archive>`
 
 The command writes the structured JSON [client profile report](client-profile-settings.md)
-to stdout, including the profile documents and their per-value provenance.
+to stdout. Both profiles preserve `settings.documents`, original XML positions and encryption
+markers, including on partial failure (exit 1). Pass `--provenance full` to add source references
+and their `provenance` inventory.
 
 ## `p4kx actionmap export <archive> [--format json|csv] [--csv-raw] [--language <language>] [--out <file>]`
 
