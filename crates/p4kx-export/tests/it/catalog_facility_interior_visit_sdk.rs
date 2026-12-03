@@ -3,53 +3,66 @@
 
 use std::collections::BTreeMap;
 
-use p4kx_export::catalog_queries::DatasetAvailability;
 use p4kx_export::catalog_queries::equipment::FacilityInteriorPlacementSnapshot;
-use p4kx_extraction::SourceValueState;
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, DatasetAvailability,
+};
+use p4kx_extraction::{DataForgeEntry, SourceValueState};
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 
-use super::{TestResult, build, fixture, interior_rows, proof};
-use crate::sdk_full_proof as full_proof;
+use super::scoped_coverage::coverage_markers;
+use super::scoped_placement::placement_markers;
+use super::{TestResult, common, fixture};
+use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 
 #[test]
 fn interior_visitor_preserves_physical_roots_catalog_order_and_sources() -> TestResult {
     let (_folder, archive) = fixture::archive(fixture::Case::VisitorRoots)?;
-    let catalog = build(&archive)?;
-    let session = full_proof::open(&archive, full_proof::NO_LANGUAGES, None)?;
+    let entry = DataForgeEntry::read(&archive)?;
+    let catalog = FixtureCatalogs::build(&archive, &entry, common::options())?;
+    let session = CatalogQuerySession::from_entry(
+        &archive,
+        &entry,
+        CatalogLanguageSelection::Selected(&[]),
+        None,
+    )?;
     let mut seen = VisitedRooms::default();
     let summary = session
         .parsed(None)?
         .visit_facility_interior_placements(None, |snapshot| seen.retain(snapshot))?;
-    assert!(matches!(
-        summary.availability,
-        DatasetAvailability::Available
-    ));
+    assert!(
+        matches!(summary.availability, DatasetAvailability::Available),
+        "the fixture declares interior locations"
+    );
     assert_eq!(
         seen.roots,
         [3, 4, 5, 0],
         "the physical Ship callbacks follow GUID order"
     );
-    assert_eq!(summary.owner_count, 4);
-    assert_eq!(summary.placement_count, 8);
-    assert_eq!(summary.coverage_count, 5);
-    assert_eq!(summary.incomplete_owner_count, seen.incomplete_owners);
+    assert_eq!(summary.owner_count, 4, "all admitted physical Ship Records");
+    assert_eq!(
+        summary.placement_count, 8,
+        "all direct and attached placements"
+    );
+    assert_eq!(summary.coverage_count, 5, "all observed room declarations");
+    assert_eq!(
+        summary.incomplete_owner_count, seen.incomplete_owners,
+        "the terminal count agrees with the incomplete callbacks"
+    );
     assert!(
         summary.incomplete_owner_count > 0,
         "missing rooms stay incomplete"
     );
     assert_eq!(
         seen.placements.in_catalog_order(),
-        proof::with_origins(serde_json::to_value(interior_rows(&catalog)?)?, &catalog)?,
+        serde_json::to_value(placement_markers(&catalog)?)?,
         "direct placements follow physical Record order and attached placements keep Loadout order"
     );
     assert_eq!(
         seen.coverage.in_catalog_order(),
-        proof::with_origins(
-            proof::at(&catalog, "/placements/facilityInteriorCoverage")?.clone(),
-            &catalog
-        )?,
-        "room declarations, including missing containers, retain order and actual sources"
+        *coverage_markers(&catalog)?,
+        "room declarations, including missing containers, retain order and markers"
     );
     Ok(())
 }
@@ -65,6 +78,7 @@ struct VisitedRooms {
 impl VisitedRooms {
     fn retain(&mut self, snapshot: &FacilityInteriorPlacementSnapshot) -> TestResult {
         let coverage = &snapshot.coverage;
+        assert_marker_inventory(&coverage.source_inventory);
         let ship = coverage.ship_record_index;
         assert_eq!(
             coverage.root_state,
@@ -84,7 +98,6 @@ impl VisitedRooms {
             ),
             _ => {}
         }
-        let sources = json!({ "provenance": coverage.source_inventory });
         for row in &snapshot.rows {
             let placement = row
                 .interior_placement()
@@ -95,11 +108,11 @@ impl VisitedRooms {
                 "the Interior placement retains its physical Ship Record"
             );
             self.placements
-                .retain(ship, placement.loadout_position().is_some(), row, &sources)?;
+                .retain(ship, placement.loadout_position().is_some(), row)?;
         }
         for row in &coverage.rows {
             self.coverage
-                .retain(ship, row.loadout_position().is_some(), row, &sources)?;
+                .retain(ship, row.loadout_position().is_some(), row)?;
         }
         Ok(())
     }
@@ -112,14 +125,8 @@ struct RoomOrder {
 }
 
 impl RoomOrder {
-    fn retain(
-        &mut self,
-        ship: u32,
-        attached: bool,
-        row: &impl Serialize,
-        sources: &Value,
-    ) -> TestResult {
-        let row = proof::with_origins(serde_json::to_value(row)?, sources)?;
+    fn retain(&mut self, ship: u32, attached: bool, row: &impl Serialize) -> TestResult {
+        let row = serde_json::to_value(row)?;
         if attached {
             self.attached.push(row);
         } else {

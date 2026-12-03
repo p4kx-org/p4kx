@@ -3,13 +3,15 @@
 
 use p4kx_export::build_catalog;
 use p4kx_export::catalog_queries::equipment::FacilityInteriorPlacementSnapshot;
-use p4kx_export::catalog_queries::{CatalogQuerySession, DatasetAvailability, ProvenanceMode};
-use p4kx_extraction::SourceValueState;
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, DatasetAvailability,
+};
+use p4kx_extraction::{DataForgeEntry, SourceValueState};
 use serde_json::{Value, json};
 
-use super::{TestResult, build, fixture, interior_rows, proof};
-use crate::commodity_v3_fixture as common;
-use crate::sdk_full_proof as full_proof;
+use super::scoped_coverage::coverage_markers;
+use super::{TestResult, common, fixture, interior_rows, proof};
+use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 
 #[test]
 fn sdk_interior_placements_match_the_canonical_ship_rows_and_sources() -> TestResult {
@@ -20,8 +22,14 @@ fn sdk_interior_placements_match_the_canonical_ship_rows_and_sources() -> TestRe
         (fixture::Case::AmbiguousClass, 0, false),
     ] {
         let (_folder, archive) = fixture::archive(case)?;
-        let canonical = build(&archive)?;
-        let session = full_proof::open(&archive, full_proof::NO_LANGUAGES, None)?;
+        let entry = DataForgeEntry::read(&archive)?;
+        let catalog = FixtureCatalogs::build(&archive, &entry, common::options())?;
+        let session = CatalogQuerySession::from_entry(
+            &archive,
+            &entry,
+            CatalogLanguageSelection::Selected(&[]),
+            None,
+        )?;
         let parsed = session.parsed(None)?;
         let sdk = parsed.read_facility_interior_placements(0, None)?;
         assert!(
@@ -50,8 +58,9 @@ fn sdk_interior_placements_match_the_canonical_ship_rows_and_sources() -> TestRe
                 "only the attached rooms carry their exact Loadout path"
             );
         }
-        verify_wire_and_evidence(&sdk, &canonical, case)?;
+        verify_wire_and_evidence(&sdk, &catalog, case)?;
         let foreign_root = parsed.read_facility_interior_placements(u32::MAX, None)?;
+        assert_marker_inventory(&foreign_root.coverage.source_inventory);
         assert!(
             foreign_root.coverage.root_state != SourceValueState::Present
                 && foreign_root.rows.is_empty()
@@ -64,36 +73,22 @@ fn sdk_interior_placements_match_the_canonical_ship_rows_and_sources() -> TestRe
 
 fn verify_wire_and_evidence(
     sdk: &FacilityInteriorPlacementSnapshot,
-    canonical: &Value,
+    catalog: &FixtureCatalogs,
     case: fixture::Case,
 ) -> TestResult {
-    let selected = json!({
-        "data": {
-            "placements": sdk.rows,
-            "coverage": sdk.coverage.rows,
-        },
-        "provenance": sdk.coverage.source_inventory,
-    });
-    let expected = json!({
-        "placements": interior_rows(canonical)?,
-        "coverage": proof::at(canonical, "/placements/facilityInteriorCoverage")?,
-    });
-    let rows = proof::at(&selected, "/data")?;
+    assert_marker_inventory(&sdk.coverage.source_inventory);
     assert_eq!(
-        rows, &expected,
-        "the selected row order, source values, transforms, coverage and configuration joins match"
+        serde_json::to_value(&sdk.rows)?,
+        serde_json::to_value(placement_markers(catalog)?)?,
+        "selected placement order, transforms and configuration joins keep their markers"
     );
     assert_eq!(
-        proof::with_origins(rows.clone(), &selected)?,
-        proof::with_origins(expected, canonical)?,
-        "each reference resolves to the same original coordinates and encryption evidence"
+        serde_json::to_value(&sdk.coverage.rows)?,
+        *coverage_markers(catalog)?,
+        "selected coverage keeps the original values and markers"
     );
     if matches!(case, fixture::Case::HelperFrame) {
-        let inventory = serde_json::to_string(&sdk.coverage.source_inventory)?;
-        assert!(
-            inventory.to_ascii_lowercase().contains("room_hull.cg"),
-            "selected placements retain the original model helper evidence"
-        );
+        verify_original_model(&catalog.full)?;
     }
     if matches!(case, fixture::Case::AmbiguousClass) {
         assert!(
@@ -101,7 +96,49 @@ fn verify_wire_and_evidence(
             "the ambiguous physical class remains visible as incomplete coverage"
         );
     }
-    proof::closure(&selected)
+    Ok(())
+}
+
+pub(super) fn placement_markers(catalog: &FixtureCatalogs) -> TestResult<Vec<&Value>> {
+    let path = "/placements/facilityInstances/rows";
+    for (index, row) in proof::rows(&catalog.full, path)?.iter().enumerate() {
+        if row.pointer("/source/kind").and_then(Value::as_str) == Some("interior") {
+            catalog.assert_row_sources(&format!("{path}/{index}"))?;
+        }
+    }
+    interior_rows(&catalog.markers)
+}
+
+fn verify_original_model(catalog: &Value) -> TestResult {
+    let placements = interior_rows(catalog)?;
+    let [first, ..] = placements.as_slice() else {
+        return Err("a physical placement using the fixture model helper".into());
+    };
+    let transform = proof::at(first, "/source/shipFrameTransform")?;
+    assert_eq!(
+        transform["containsEncryptedSource"], true,
+        "the valid selected transform uses an encrypted model"
+    );
+    let selected = json!(format!("Data/{}", fixture::MODEL));
+    let mut matrices = 0;
+    for used in proof::uses(catalog, transform)? {
+        if used.pointer("/location/namespace").and_then(Value::as_str)
+            == Some("modelNodePlacementBytes")
+            && used.pointer("/location/field").and_then(Value::as_str) == Some("localTransform")
+        {
+            assert_eq!(
+                proof::source(catalog, used)?.pointer("/path/value"),
+                Some(&selected),
+                "the selected transform uses the physical model helper Entry"
+            );
+            matrices += 1;
+        }
+    }
+    assert_eq!(
+        matrices, 2,
+        "the helper and parent supply two original matrices"
+    );
+    Ok(())
 }
 
 #[test]
@@ -110,7 +147,8 @@ fn default_interior_placement_query_preserves_the_canonical_markers() -> TestRes
     let built = build_catalog(&archive, &common::options())?;
     let envelope: Value = serde_json::from_slice(built.json())?;
     let catalog = proof::at(&envelope, "/catalog")?;
-    let session = CatalogQuerySession::open(&archive, full_proof::NO_LANGUAGES, None)?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
     let sdk = session.read_facility_interior_placements(0, None)?;
     assert_eq!(
         serde_json::to_value(&sdk.rows)?,
@@ -122,9 +160,6 @@ fn default_interior_placement_query_preserves_the_canonical_markers() -> TestRes
         *proof::at(catalog, "/placements/facilityInteriorCoverage")?,
         "the default placement query preserves the coverage markers"
     );
-    let inventory = &sdk.coverage.source_inventory;
-    assert_eq!(inventory.provenance_mode(), ProvenanceMode::MarkersOnly);
-    assert_eq!(inventory.iter_sources().len(), 0);
-    assert_eq!(inventory.iter_uses().len(), 0);
+    assert_marker_inventory(&sdk.coverage.source_inventory);
     Ok(())
 }
