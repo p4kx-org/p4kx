@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use std::collections::BTreeSet;
 
 use p4kx_export::{Kind, build_catalog};
@@ -172,12 +171,26 @@ fn assert_resource_backfill(catalog: &Value) -> TestResult {
 
 #[test]
 fn sdk_commodities_match_the_selected_catalog_rows_and_their_original_sources() -> TestResult {
-    use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogRecordSelection};
+    use crate::health_origin_assertions as proof;
+    use p4kx_export::catalog_queries::{
+        CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
+    };
 
     let (_folder, archive) = fixture::open(&fixture::database(), fixture::DcbOrigin::Encrypted)?;
     let built = build_catalog(&archive, fixture::options().with_full_provenance())?;
-    let catalog = serde_json::from_slice(built.json())?;
-    let session = full_proof::open(&archive, CatalogLanguageSelection::AllAvailable, None)?;
+    let mut catalog = serde_json::from_slice(built.json())?;
+    let definitions = "/definitions/commodities/rows";
+    let presentations = "/projections/commodityPresentation/rows";
+    assert_commodity_source_uses(
+        proof::rows(&catalog, definitions)?
+            .iter()
+            .chain(proof::rows(&catalog, presentations)?),
+        built.summary().source_inventory(),
+        &catalog,
+    )?;
+    proof::project_marker_tables(&mut catalog, &[definitions, presentations])?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::AllAvailable, None)?;
     let parsed = session.parsed(None)?;
     let alpha = fixture::guid(fixture::ALPHA).parse()?;
     let fallback = fixture::guid(fixture::RESOURCE_FALLBACK).parse()?;
@@ -276,11 +289,8 @@ fn assert_commodity_snapshot(
             "all presentations match the canonical catalog order and values"
         );
     }
-    assert_commodity_source_uses(
-        definitions.iter().chain(&presentations),
-        &snapshot.source_inventory,
-        catalog,
-    )
+    crate::sdk_fixture_catalogs::assert_marker_inventory(&snapshot.source_inventory);
+    Ok(())
 }
 
 fn assert_commodity_source_uses<'row>(

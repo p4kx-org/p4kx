@@ -1,16 +1,21 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
-use p4kx_export::catalog_queries::CatalogRecordSelection;
 use p4kx_export::catalog_queries::equipment::ItemSnapshot;
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
+};
+use p4kx_export::{CatalogPublicationMode, build_catalog};
 use p4kx_extraction::{
-    DataForge, DataForgeError, SourceLocation, SourceUseDescription, SourceUseRole,
-    SourceValueState,
+    Archive, DataForge, DataForgeError, SourceInventory, SourceLocation, SourceUseDescription,
+    SourceUseRole, SourceValueState,
 };
 use p4kx_testkit::{TestRecord, TestStruct, TestType};
+use serde_json::{Value, json};
 
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
+use crate::health_origin_assertions as proof;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 use crate::variants_fixture::item_rank as fixture;
 
 const CANDIDATE_INDEX: u32 = 5;
@@ -46,21 +51,19 @@ fn disjoint_headers_cannot_make_a_known_item_variant_incomplete() -> TestResult 
     for fault in [Fault::FileName, Fault::SourceType] {
         let bytes = fixture_bytes(fault, Scope::Excluded)?;
         let (_folder, archive) = common::open_bytes(bytes, DcbOrigin::Encrypted)?;
+        verify_full_header(&archive, fault, Scope::Excluded)?;
         for selection in [
             CatalogRecordSelection::RecordIndex(fixture::SELECTED_RECORD_INDEX),
             CatalogRecordSelection::All,
         ] {
-            full_proof::open(&archive, full_proof::NO_LANGUAGES, None)?.with_items(
-                selection,
-                None,
-                |snapshot| check_exclusion(&snapshot, fault),
-            )??;
+            CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?
+                .with_items(selection, None, |snapshot| check_exclusion(&snapshot))??;
         }
     }
     Ok(())
 }
 
-fn check_exclusion(snapshot: &ItemSnapshot<'_>, fault: Fault) -> TestResult {
+fn check_exclusion(snapshot: &ItemSnapshot<'_>) -> TestResult {
     assert!(
         snapshot.coverage().unreadable_headers.is_empty()
             && snapshot.coverage().incomplete_fields.is_empty(),
@@ -74,26 +77,7 @@ fn check_exclusion(snapshot: &ItemSnapshot<'_>, fault: Fault) -> TestResult {
         Some(&fixture::BASE_RECORD_INDEX),
         "the original complete cohort retains its physical winner"
     );
-    assert!(
-        variant.origin().source_set_complete() && row.variant_failed_source_uses().is_empty(),
-        "an exclusion supplies no failed input to the variant decision"
-    );
-    let attempted = header_use(snapshot, fault.field(), SourceUseRole::Attempted);
-    match fault {
-        Fault::FileName => {
-            assert!(attempted.is_some(), "the filename read was attempted");
-            let exclusion = header_use(snapshot, "sourceType", SourceUseRole::Selector)
-                .ok_or("the original non-Item type selector")?;
-            assert!(
-                variant.origin().source_uses_refs().contains(exclusion.id()),
-                "the exact readable type proves exclusion from the family"
-            );
-        }
-        Fault::SourceType => assert!(
-            attempted.is_none(),
-            "the readable outside path excludes the Record before its type is consulted"
-        ),
-    }
+    assert_marker_inventory(snapshot.source_inventory());
     Ok(())
 }
 
@@ -102,11 +86,13 @@ fn relevant_header_failures_keep_their_original_attempts_and_no_variant_winner()
     for fault in [Fault::FileName, Fault::SourceType] {
         let bytes = fixture_bytes(fault, Scope::PossibleItem)?;
         let (_folder, archive) = common::open_bytes(bytes, DcbOrigin::Encrypted)?;
-        full_proof::open(&archive, full_proof::NO_LANGUAGES, None)?.with_items(
-            CatalogRecordSelection::RecordIndex(fixture::SELECTED_RECORD_INDEX),
-            None,
-            |snapshot| check_relevant_failure(&snapshot, fault),
-        )??;
+        verify_full_header(&archive, fault, Scope::PossibleItem)?;
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?
+            .with_items(
+                CatalogRecordSelection::RecordIndex(fixture::SELECTED_RECORD_INDEX),
+                None,
+                |snapshot| check_relevant_failure(&snapshot),
+            )??;
     }
     Ok(())
 }
@@ -115,11 +101,8 @@ fn relevant_header_failures_keep_their_original_attempts_and_no_variant_winner()
 fn canonical_item_visit_preserves_header_failure_and_incomplete_variant() -> TestResult {
     let bytes = fixture_bytes(Fault::FileName, Scope::PossibleItem)?;
     let (_folder, archive) = common::open_bytes(bytes, DcbOrigin::Encrypted)?;
-    let session = p4kx_export::catalog_queries::CatalogQuerySession::open(
-        &archive,
-        full_proof::NO_LANGUAGES,
-        None,
-    )?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
     let selection = CatalogRecordSelection::RecordIndex(fixture::SELECTED_RECORD_INDEX);
     let summary = session.visit_items(selection, None, |index, item| -> TestResult {
         assert_eq!(
@@ -149,7 +132,7 @@ fn canonical_item_visit_preserves_header_failure_and_incomplete_variant() -> Tes
     Ok(())
 }
 
-fn check_relevant_failure(snapshot: &ItemSnapshot<'_>, fault: Fault) -> TestResult {
+fn check_relevant_failure(snapshot: &ItemSnapshot<'_>) -> TestResult {
     let row = selected(snapshot)?;
     let variant = row.variant_of();
     assert_eq!(
@@ -166,17 +149,102 @@ fn check_relevant_failure(snapshot: &ItemSnapshot<'_>, fault: Fault) -> TestResu
         &[fixture::SELECTED_RECORD_INDEX],
         "the selected original Item retains its partial derivation coverage"
     );
-    let attempted = header_use(snapshot, fault.field(), SourceUseRole::Attempted)
-        .ok_or("the physical failed header read")?;
+    assert_marker_inventory(snapshot.source_inventory());
     assert_eq!(
         row.variant_failed_source_uses(),
-        std::slice::from_ref(attempted.id()),
-        "only the relevant physical header failure belongs to the decision"
+        [],
+        "the SDK delivers no failed-use handles"
     );
-    assert!(
-        !variant.origin().source_uses_refs().contains(attempted.id()),
-        "an attempted read remains separate from contributing selectors"
-    );
+    Ok(())
+}
+
+fn verify_full_header(archive: &Archive, fault: Fault, scope: Scope) -> TestResult {
+    let mut options = common::options();
+    options.publication_mode = CatalogPublicationMode::DiagnosticPartial;
+    let built = build_catalog(archive, options.with_full_provenance())?;
+    let catalog: Value = serde_json::from_slice(built.json())?;
+    let decision = proof::rows(&catalog, "/items")?
+        .iter()
+        .find(|row| {
+            row.pointer("/recordIndex/value").and_then(Value::as_u64)
+                == Some(u64::from(fixture::SELECTED_RECORD_INDEX))
+        })
+        .and_then(|row| row.get("variantOf"))
+        .ok_or("the selected original decision")?;
+    let inventory = built.summary().source_inventory();
+    let attempted = header_use(inventory, fault.field(), SourceUseRole::Attempted);
+    let failed = proof::rows(decision, "/failedSourceUseRefs")?;
+    let uses = proof::rows(decision, "/sourceUsesRefs")?;
+    if matches!(scope, Scope::PossibleItem) {
+        let attempted = attempted.ok_or("the failed physical header read")?;
+        let reference = json!(attempted.id());
+        assert_eq!(
+            failed,
+            std::slice::from_ref(&reference),
+            "only the relevant failed header"
+        );
+        assert!(
+            !uses.contains(&reference),
+            "attempted reads remain separate"
+        );
+        assert_eq!(
+            decision.get("sourceSetComplete"),
+            Some(&Value::Bool(false)),
+            "no complete winner"
+        );
+    } else {
+        assert_eq!(
+            failed,
+            [] as [Value; 0],
+            "the exclusion supplies no failed decision input"
+        );
+        assert_eq!(
+            decision.get("sourceSetComplete"),
+            Some(&Value::Bool(true)),
+            "complete physical cohort"
+        );
+        verify_exclusion(&catalog, decision, inventory, fault, attempted)?;
+    }
+    proof::closure(&catalog)
+}
+
+fn verify_exclusion(
+    catalog: &Value,
+    decision: &Value,
+    inventory: &SourceInventory,
+    fault: Fault,
+    attempted: Option<&SourceUseDescription>,
+) -> TestResult {
+    let set_id = decision
+        .get("sourceUseSetRef")
+        .ok_or("shared cohort use set")?;
+    let shared = proof::rows(catalog, "/provenance/variantSourceUseSets")?
+        .iter()
+        .find(|set| set.get("id") == Some(set_id))
+        .ok_or("the original shared cohort use set")?;
+    let local_uses = proof::rows(decision, "/sourceUsesRefs")?;
+    let shared_uses = proof::rows(shared, "/sourceUsesRefs")?;
+    match fault {
+        Fault::FileName => {
+            assert!(attempted.is_some(), "the filename read was attempted");
+            let exclusion = header_use(inventory, "sourceType", SourceUseRole::Selector)
+                .ok_or("the original non-Item type selector")?;
+            let reference = json!(exclusion.id());
+            assert!(
+                local_uses.contains(&reference) || shared_uses.contains(&reference),
+                "the exact readable type proves exclusion from the family"
+            );
+        }
+        Fault::SourceType => {
+            if let Some(attempted) = attempted {
+                let reference = json!(attempted.id());
+                assert!(
+                    !local_uses.contains(&reference) && !shared_uses.contains(&reference),
+                    "the outside-path exclusion keeps the global type attempt out of the Item cohort"
+                );
+            }
+        }
+    }
     Ok(())
 }
 
@@ -193,11 +261,11 @@ fn selected<'snapshot, 'source>(
 }
 
 fn header_use<'snapshot>(
-    snapshot: &'snapshot ItemSnapshot<'_>,
+    inventory: &'snapshot SourceInventory,
     expected_field: &str,
     expected_role: SourceUseRole,
 ) -> Option<&'snapshot SourceUseDescription> {
-    snapshot.source_inventory().iter_uses().find(|used| {
+    inventory.iter_uses().find(|used| {
         used.role() == expected_role
             && matches!(
                 used.location(),

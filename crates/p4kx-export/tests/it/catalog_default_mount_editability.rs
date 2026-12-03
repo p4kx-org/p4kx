@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_export::catalog_queries::CatalogRecordSelection;
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
+};
 use p4kx_export::{CatalogPublicationMode, Filter, build_catalog};
 use p4kx_extraction::{Archive, ProvenanceMode, SourceValueState};
 use serde_json::{Value, json};
@@ -10,7 +12,7 @@ use crate::health_origin_assertions as check;
 use crate::health_origin_fixture::TestResult;
 use crate::loadouts_fixture::{ALPHA, EMPTY_LOADOUT, GUN, TURRET, write_archive};
 use crate::loadouts_support::{guid, loadout, options, port};
-use crate::sdk_full_proof;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 fn item(catalog: &Value, id: u128) -> TestResult<&Value> {
     let guid = guid(id);
@@ -165,13 +167,15 @@ fn an_item_selection_without_a_vehicle_scope_keeps_editability_unknown() -> Test
         assert_eq!(check::at(mounted, "/state")?, "unreadable");
         assert_eq!(check::at(mounted, "/value")?, &Value::Null);
     }
-    let session = sdk_full_proof::open(&archive, sdk_full_proof::NO_LANGUAGES, None)?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
     let selection = CatalogRecordSelection::Guid(guid(TURRET).parse()?);
     session.with_items(selection, None, |snapshot| -> TestResult {
         let [row] = snapshot.rows() else {
             return Err("one selected turret".into());
         };
         let mounts = row.default_mount_editability();
+        assert_marker_inventory(snapshot.source_inventory());
         assert_eq!(mounts.state(), SourceValueState::Unreadable);
         assert!(
             mounts.value().is_none(),

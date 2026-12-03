@@ -1,28 +1,31 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use p4kx_export::catalog_queries::equipment::resource_network::{
     ResourceNetworkGlobalSnapshot, with_resource_network_globals,
 };
-use p4kx_export::catalog_queries::{CatalogRecordSelection, ResourceFloat32};
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ResourceFloat32,
+};
 use p4kx_testkit::{DataForgeBuilder, TestRecord, TestStruct, TestType, TestValue};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use super::fixture;
 use crate::health_origin_assertions as origin;
 use crate::health_origin_fixture::{Fixture, Input, TestResult};
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 const DATASET: &str = "/definitions/resourceNetworkGlobals";
 
 #[test]
 fn resource_network_global_sdk_retains_canonical_rows_and_per_value_evidence() -> TestResult {
     let fixture = Fixture::open(&fixture::database(), Input::Encrypted, Vec::new())?;
-    let (_, catalog) = fixture.diagnostic()?;
-    full_proof::from_entry(
+    let (_, mut catalog) = fixture.diagnostic()?;
+    origin::project_marker_tables(&mut catalog, &[&format!("{DATASET}/rows")])?;
+    CatalogQuerySession::from_entry(
         &fixture.archive,
         &fixture.entry,
-        full_proof::NO_LANGUAGES,
+        CatalogLanguageSelection::Selected(&[]),
         None,
     )?
     .with_resource_network_globals(
@@ -85,6 +88,7 @@ fn check_row(snapshot: &ResourceNetworkGlobalSnapshot<'_>, catalog: &Value) -> T
 }
 
 fn check_parity(snapshot: &ResourceNetworkGlobalSnapshot<'_>, catalog: &Value) -> TestResult {
+    assert_marker_inventory(snapshot.source_inventory());
     let coverage = snapshot.coverage();
     assert!(
         snapshot.requested_languages().is_empty()
@@ -98,12 +102,11 @@ fn check_parity(snapshot: &ResourceNetworkGlobalSnapshot<'_>, catalog: &Value) -
         Some(&serde_json::to_value(snapshot.availability())?),
         "the query and producer share source declaration availability"
     );
-    let provenance = json!({"provenance": snapshot.source_inventory()});
     let rows = table.get("rows").ok_or("canonical resource-network rows")?;
     assert_eq!(
-        origin::with_origins(serde_json::to_value(snapshot.rows())?, &provenance)?,
-        origin::with_origins(rows.clone(), catalog)?,
-        "the canonical rows and exact original field and slot origins agree"
+        &serde_json::to_value(snapshot.rows())?,
+        rows,
+        "the canonical physical rows and per-field markers agree"
     );
     Ok(())
 }

@@ -1,21 +1,20 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use std::cell::Cell;
 
 use p4kx_export::catalog_queries::equipment::{ItemSnapshot, with_items};
-use p4kx_export::catalog_queries::{CatalogRecordSelection, DatasetAvailability};
-use p4kx_export::{CatalogError, CatalogOptions, build_catalog};
-use p4kx_extraction::{
-    Archive, CancelToken, FieldOrigin, Filter, InputScope, Language, PhysicalSourceKind,
-    SourceEncryptionState, SourceInventory, SourceLocation,
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
 };
+use p4kx_export::{CatalogError, CatalogOptions, build_catalog};
+use p4kx_extraction::{Archive, CancelToken, Filter};
 use serde_json::{Value, json};
 
 use crate::catalog_variants::decision_reader::variant_cell;
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
 use crate::health_origin_assertions as proof;
+use crate::sdk_fixture_catalogs::{assert_marker_inventory, marker_payload};
 use crate::variants_fixture::item_rank as fixture;
 
 #[test]
@@ -42,109 +41,127 @@ fn filtered_mission_item_keeps_the_player_variant_base_outside_output() -> TestR
     );
     assert_player_base(selected, &expected_base)?;
     proof::closure(&filtered)?;
-    check_sdk(&archive, &full, &filtered, selected, &expected_base)
+    check_sdk(&archive, &filter, &full, &filtered, selected)
 }
 
 fn check_sdk(
     archive: &Archive,
+    filter: &Filter,
     full: &Value,
     filtered: &Value,
     filtered_row: &Value,
-    expected_base: &Value,
 ) -> TestResult {
-    let full_row = at_record(proof::rows(full, "/items")?, fixture::SELECTED_RECORD_INDEX)?;
-    full_proof::open(archive, full_proof::NO_LANGUAGES, None)?.with_items(
+    check_full_scoped(full, filtered, filtered_row)?;
+    let options = CatalogOptions {
+        filter: Some(filter),
+        ..common::options()
+    };
+    let encoded = build_catalog(archive, &options)?;
+    let markers = marker_payload(encoded.json())?;
+    let [expected] = proof::rows(&markers, "/items")? else {
+        return Err("one expected marker Item".into());
+    };
+    CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?.with_items(
         CatalogRecordSelection::RecordIndex(fixture::SELECTED_RECORD_INDEX),
         None,
         |snapshot| {
-            check_sdk_scope(&snapshot)?;
+            check_sdk_scope(&snapshot);
             let [row] = snapshot.rows() else {
                 return Err("one selected physical Item SDK row".into());
             };
-            let decision = row.variant_of();
-            let target = decision
-                .value()
-                .ok_or("the original winning physical Item")?;
+            let target = row.variant_of().value().ok_or("physical variant winner")?;
             let guid = target.guid();
-            check_origin(snapshot.source_inventory(), decision.origin())?;
-            check_origin(
-                snapshot.source_inventory(),
-                target.target_record_index().origin(),
-            )?;
-            check_origin(snapshot.source_inventory(), guid.origin())?;
-            check_target_coordinate(
-                snapshot.source_inventory(),
-                target.target_record_index().origin(),
-            );
-
-            let actual = serde_json::to_value(row)?;
-            assert_player_base(&actual, expected_base)?;
-            let sdk_set = verify_sdk_set(&snapshot, &actual)?;
-            let sdk = json!({ "provenance": snapshot.provenance() });
             assert_eq!(
-                sdk.pointer("/provenance/variantSourceUseSets/0"),
-                Some(&sdk_set),
-                "the query serializes its shared decision set in the canonical provenance"
+                target.target_record_index().value(),
+                Some(&fixture::BASE_RECORD_INDEX),
+                "the selected variant points to the exact winning alias"
             );
-            let observed = proof::with_origins(actual, &sdk)?;
-            for (label, document, expected) in [
-                ("full", full, full_row),
-                ("filtered", filtered, filtered_row),
+            for origin in [
+                row.variant_of().origin(),
+                target.target_record_index().origin(),
+                guid.origin(),
             ] {
                 assert_eq!(
-                    observed,
-                    proof::with_origins(expected.clone(), document)?,
-                    "the complete selected SDK Item and physical origins match {label} Normal"
+                    origin.contains_encrypted_source(),
+                    Some(true),
+                    "original DCB marker"
                 );
-                let expected_set = catalog_set(document, fixture::OTHER_PLAYER_RECORD_INDEX)?;
                 assert_eq!(
-                    proof::with_origins(sdk_set.clone(), &sdk)?,
-                    proof::with_origins(expected_set.clone(), document)?,
-                    "the pooled physical proof matches {label} Normal"
+                    origin.source_uses_refs(),
+                    [],
+                    "the SDK delivers no source uses"
                 );
             }
+            assert_eq!(
+                &serde_json::to_value(row)?,
+                expected,
+                "canonical marker Item"
+            );
             Ok(())
         },
     )?
 }
 
-fn verify_sdk_set(snapshot: &ItemSnapshot<'_>, actual: &Value) -> TestResult<Value> {
-    let set_id = fixture::OTHER_PLAYER_RECORD_INDEX;
-    let [row] = snapshot.rows() else {
-        return Err("one selected physical Item".into());
-    };
+fn check_full_scoped(full: &Value, filtered: &Value, filtered_row: &Value) -> TestResult {
+    let full_row = at_record(proof::rows(full, "/items")?, fixture::SELECTED_RECORD_INDEX)?;
     assert_eq!(
-        row.variant_source_use_set_ref(),
-        Some(set_id),
-        "the minimum comparable Record outside the selection anchors the set"
+        proof::with_origins(filtered_row.clone(), filtered)?,
+        proof::with_origins(full_row.clone(), full)?,
+        "filtering the producer preserves the entire physical decision"
     );
-    let sets = snapshot.variant_source_use_sets();
+    let id = fixture::OTHER_PLAYER_RECORD_INDEX;
+    let filtered_set = catalog_set(filtered, id)?;
     assert_eq!(
-        sets.iter_sets().len(),
-        1,
-        "only the emitted cohort is retained"
+        proof::with_origins(filtered_set.clone(), filtered)?,
+        proof::with_origins(catalog_set(full, id)?.clone(), full)?,
+        "the filtered producer retains the original cohort proof"
     );
-    let set = sets.get(set_id).ok_or("the referenced cohort")?;
-    let local = proof::at(actual, "/variantOf/sourceUsesRefs")?
-        .as_array()
-        .ok_or("local variant use references")?;
-    let expanded = proof::at(&serde_json::to_value(row.variant_of())?, "/sourceUsesRefs")?.clone();
-    let mut union: Vec<_> = serde_json::to_value(set.source_uses_refs())?
-        .as_array()
-        .ok_or("actual pooled refs")?
-        .clone();
-    union.extend(local.iter().cloned());
-    union.sort_by(|left, right| left.as_str().cmp(&right.as_str()));
+    let decision = proof::at(filtered_row, "/variantOf")?;
     assert_eq!(
-        json!(union),
-        expanded,
-        "the disjoint compact and local refs are exactly the typed full origin"
+        decision.get("sourceUseSetRef"),
+        Some(&json!(id)),
+        "physical cohort anchor"
     );
+    let target_index = proof::at(decision, "/value/targetRecordIndex")?;
+    let target_guid = proof::at(decision, "/value/guid")?;
+    for cell in [filtered_set, target_index, target_guid] {
+        let uses = proof::uses(filtered, cell)?;
+        assert_ne!(
+            uses,
+            [] as [&Value; 0],
+            "the physical operands remain reachable"
+        );
+        for used in uses {
+            assert_eq!(
+                used.get("scope"),
+                Some(&json!("payload")),
+                "DCB payload scope"
+            );
+            assert_eq!(
+                used.get("effectiveEncryption"),
+                Some(&json!("encrypted")),
+                "original encryption"
+            );
+            let source = proof::source(filtered, used)?;
+            assert!(
+                source
+                    .pointer("/path/value")
+                    .and_then(Value::as_str)
+                    .is_some_and(|path| path.eq_ignore_ascii_case("Data\\Game2.dcb")),
+                "the operand closes to the original Archive DCB"
+            );
+        }
+    }
     assert!(
-        local.len() < set.source_uses_refs().len(),
-        "the selected row omits the shared cohort references"
+        proof::uses(filtered, target_index)?.iter().any(|used| {
+            used.pointer("/location/namespace") == Some(&json!("dataforgeRecordHeader"))
+                && used.pointer("/location/indices")
+                    == Some(&json!([fixture::BASE_RECORD_INDEX.to_string()]))
+                && used.pointer("/location/field") == Some(&json!("recordIndex"))
+        }),
+        "the target index cites its exact physical original header"
     );
-    Ok(serde_json::to_value(set)?)
+    Ok(())
 }
 
 fn catalog_set(catalog: &Value, id: u32) -> TestResult<&Value> {
@@ -154,7 +171,7 @@ fn catalog_set(catalog: &Value, id: u32) -> TestResult<&Value> {
         .ok_or_else(|| "exact shared group proof missing in Catalog".into())
 }
 
-fn check_sdk_scope(snapshot: &ItemSnapshot<'_>) -> TestResult {
+fn check_sdk_scope(snapshot: &ItemSnapshot<'_>) {
     assert!(
         matches!(snapshot.availability(), DatasetAvailability::Available),
         "the Item family contains the selected physical source"
@@ -172,76 +189,7 @@ fn check_sdk_scope(snapshot: &ItemSnapshot<'_>) -> TestResult {
             && snapshot.game_texts().is_empty(),
         "the Item rank query opens no presentation language or text dataset"
     );
-    for source in snapshot.source_inventory().iter_sources() {
-        if let PhysicalSourceKind::ArchiveEntry(entry) = source.kind() {
-            let path = entry
-                .path()
-                .value()
-                .ok_or("actual SDK Archive Entry path")?;
-            assert!(
-                path.eq_ignore_ascii_case("Data\\Game2.dcb")
-                    || Language::from_global_ini_path(path) == Some(Language::English),
-                "only the original DataForge and semantic English entries are read"
-            );
-        }
-    }
-    Ok(())
-}
-
-fn check_origin(inventory: &SourceInventory, origin: &FieldOrigin) -> TestResult {
-    assert_eq!(
-        origin.contains_encrypted_source(),
-        Some(true),
-        "the actual captured DCB inputs are encrypted"
-    );
-    assert!(
-        origin.source_set_complete(),
-        "the variant Datum is fully sourced"
-    );
-    assert!(
-        !origin.source_uses_refs().is_empty(),
-        "the decision retains its actual source uses"
-    );
-    for reference in origin.source_uses_refs() {
-        let used = inventory
-            .iter_uses()
-            .find(|used| used.id() == reference)
-            .ok_or("original Item SDK source-use reference")?;
-        assert_eq!(
-            used.scope(),
-            InputScope::Payload,
-            "the evidenced DCB byte domain is payload"
-        );
-        assert_eq!(
-            used.effective_encryption(),
-            SourceEncryptionState::Encrypted,
-            "the use has actual stored-source lineage"
-        );
-        let source = inventory
-            .iter_sources()
-            .find(|source| source.id() == used.source())
-            .ok_or("original physical SDK source")?;
-        assert!(
-            matches!(source.kind(), PhysicalSourceKind::ArchiveEntry(entry)
-                if entry.path().value().is_some_and(|path| path.eq_ignore_ascii_case("Data\\Game2.dcb"))),
-            "the operand closes to the original Archive DCB Entry"
-        );
-    }
-    Ok(())
-}
-
-fn check_target_coordinate(inventory: &SourceInventory, origin: &FieldOrigin) {
-    let index = u64::from(fixture::BASE_RECORD_INDEX);
-    assert!(
-        inventory.iter_uses().any(|used| {
-            origin.source_uses_refs().contains(used.id())
-                && matches!(used.location(), SourceLocation::Subresource { namespace, indices, field }
-                    if namespace == "dataforgeRecordHeader"
-                        && indices.as_slice() == [index]
-                        && field == "recordIndex")
-        }),
-        "the typed target RecordIndex cites the chosen alias's exact physical header"
-    );
+    assert_marker_inventory(snapshot.source_inventory());
 }
 
 #[test]

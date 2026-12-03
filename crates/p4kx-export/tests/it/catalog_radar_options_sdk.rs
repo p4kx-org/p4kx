@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_export::catalog_queries::CatalogRecordSelection;
 use p4kx_export::catalog_queries::game_modes::{RadarOptionsSnapshot, with_radar_options};
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
+};
 use p4kx_export::{CatalogOptions, CatalogPublicationMode, build_catalog};
 use p4kx_extraction::{DataForgeEntry, SourceValueState};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use super::fixture::{self, Layout};
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
 use crate::health_origin_assertions as proof;
-use crate::sdk_full_proof as full_proof;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 const DATASET: &str = "/configurations/radarOptions";
 
@@ -22,19 +24,24 @@ fn radar_sdk_matches_the_producer_with_a_malformed_resource_network_sibling() ->
         publication_mode: CatalogPublicationMode::DiagnosticPartial,
         ..common::options()
     };
-    let catalog: Value =
+    let mut catalog: Value =
         serde_json::from_slice(build_catalog(&archive, options.with_full_provenance())?.json())?;
     let network = proof::at(
         &catalog,
         "/configurations/resourceNetworkParameters/rows/0/params/value",
     )?;
     proof::cell(network, "resourceNetworkParams", "invalid")?;
+    proof::project_marker_tables(&mut catalog, &[&format!("{DATASET}/rows")])?;
     let entry = DataForgeEntry::read(&archive)?;
-    full_proof::from_entry(&archive, &entry, full_proof::NO_LANGUAGES, None)?.with_radar_options(
-        CatalogRecordSelection::All,
+    CatalogQuerySession::from_entry(
+        &archive,
+        &entry,
+        CatalogLanguageSelection::Selected(&[]),
         None,
-        |snapshot| check_rows(&snapshot, &catalog),
-    )??;
+    )?
+    .with_radar_options(CatalogRecordSelection::All, None, |snapshot| {
+        check_rows(&snapshot, &catalog)
+    })??;
     Ok(())
 }
 
@@ -128,6 +135,7 @@ fn radar_sdk_flags_a_malformed_selected_radar_branch_and_retains_its_raw_value()
 }
 
 fn parity(snapshot: &RadarOptionsSnapshot<'_>, catalog: &Value) -> TestResult {
+    assert_marker_inventory(snapshot.source_inventory());
     assert!(
         snapshot.requested_languages().is_empty(),
         "physical game modes require no localization inputs"
@@ -138,12 +146,11 @@ fn parity(snapshot: &RadarOptionsSnapshot<'_>, catalog: &Value) -> TestResult {
         Some(&serde_json::to_value(snapshot.availability())?),
         "identical source declaration availability"
     );
-    let provenance = json!({"provenance": snapshot.source_inventory()});
     let rows = table.get("rows").ok_or("canonical radar-option rows")?;
     assert_eq!(
-        proof::with_origins(serde_json::to_value(snapshot.rows())?, &provenance)?,
-        proof::with_origins(rows.clone(), catalog)?,
-        "physical radar rows and original per-field origins match the producer"
+        &serde_json::to_value(snapshot.rows())?,
+        rows,
+        "physical radar rows and their markers match the producer"
     );
     Ok(())
 }
