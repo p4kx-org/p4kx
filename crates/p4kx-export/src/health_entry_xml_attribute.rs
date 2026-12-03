@@ -74,23 +74,13 @@ pub(super) fn capture_value(
     location: SourceLocation,
     value: &str,
 ) -> Result<AuthoredEntryPath, CatalogError> {
-    let origin = entry.clone();
-    AuthoredEntryPath::captured(
-        capture,
-        value,
-        vec![
-            EntrySelectionUse {
-                source: SelectionSource::Entry(origin.clone()),
-                location: location.clone(),
-                role: SourceUseRole::Payload,
-            },
-            EntrySelectionUse {
-                source: SelectionSource::Entry(origin),
-                location,
-                role: SourceUseRole::Conversion,
-            },
-        ],
-    )
+    let payload = EntrySelectionUse::entry(
+        SelectionSource::Entry(entry.clone()),
+        location,
+        SourceUseRole::Payload,
+    );
+    let conversion = payload.with_role(SourceUseRole::Conversion);
+    AuthoredEntryPath::captured(capture, value, vec![payload, conversion])
 }
 
 #[cfg(test)]

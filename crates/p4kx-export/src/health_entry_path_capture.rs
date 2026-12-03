@@ -3,13 +3,13 @@
 
 use std::sync::Arc;
 
-use p4kx_extraction::{RecordTree, SourceLocation, SourceUseRole, StructValue, Value};
+use p4kx_extraction::{RecordTree, SourceUseRole, StructValue, Value};
 
 use super::authored_entry_text::AuthoredEntryText;
-use super::entry_selection_input::{EntrySelectionUse, SelectionSource};
+use super::entry_selection_input::EntrySelectionUse;
 use super::health_entry_frame::EntryCapture;
 use super::health_entry_selection::AuthoredEntryPath;
-use super::health_reference_receipt::ReferenceFrame;
+use super::health_reference_receipt::{ReferenceFrame, ReferenceSite};
 use super::{OriginalRecordScope, OriginalValueEdge, OriginalValueFact, OriginalValuePart};
 use crate::build::original_input::OriginalCatalogInput;
 use crate::record_header_field::RecordHeaderField;
@@ -70,17 +70,20 @@ impl<'scope, 'read, 'source> EntryPathCapture<'scope, 'read, 'source> {
             return Err(ExportAccountingError::ConflictingSourceDatum.into());
         };
         let mut inputs = vec![self.input(
-            fact.location(OriginalValuePart::Value),
+            ReferenceSite::for_fact(fact, OriginalValuePart::Value),
             SourceUseRole::Payload,
         )];
         inputs.push(self.input(
-            RecordHeaderField::SourceType.location(fact.scope().record().index()),
+            ReferenceSite::Header {
+                record_index: fact.scope().record().index(),
+                field: RecordHeaderField::SourceType,
+            },
             SourceUseRole::Selector,
         ));
         for ancestor in ancestors.iter().copied().chain(std::iter::once(fact)) {
             if matches!(ancestor.edge(), OriginalValueEdge::Field { .. }) {
                 inputs.push(self.input(
-                    ancestor.location(OriginalValuePart::FieldName),
+                    ReferenceSite::for_fact(ancestor, OriginalValuePart::FieldName),
                     SourceUseRole::Selector,
                 ));
             }
@@ -90,7 +93,10 @@ impl<'scope, 'read, 'source> EntryPathCapture<'scope, 'read, 'source> {
                 _ => None,
             };
             if let Some(part) = part {
-                inputs.push(self.input(ancestor.location(part), SourceUseRole::Selector));
+                inputs.push(self.input(
+                    ReferenceSite::for_fact(ancestor, part),
+                    SourceUseRole::Selector,
+                ));
             }
         }
         AuthoredEntryText::captured(&self.entries, value, inputs)
@@ -107,17 +113,16 @@ impl<'scope, 'read, 'source> EntryPathCapture<'scope, 'read, 'source> {
             &self.entries,
             tree.name(),
             vec![self.input(
-                RecordHeaderField::RecordName.location(self.original_scope.record().index()),
+                ReferenceSite::Header {
+                    record_index: self.original_scope.record().index(),
+                    field: RecordHeaderField::RecordName,
+                },
                 SourceUseRole::Payload,
             )],
         )
     }
 
-    fn input(&self, location: SourceLocation, role: SourceUseRole) -> EntrySelectionUse {
-        EntrySelectionUse {
-            source: SelectionSource::Record(Arc::clone(&self.record)),
-            location,
-            role,
-        }
+    fn input(&self, site: ReferenceSite, role: SourceUseRole) -> EntrySelectionUse {
+        EntrySelectionUse::record(Arc::clone(&self.record), site, role)
     }
 }

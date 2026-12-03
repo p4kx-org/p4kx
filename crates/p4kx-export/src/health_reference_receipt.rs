@@ -16,7 +16,8 @@ use crate::{CatalogError, ExportAccountingError};
 #[path = "health_reference_coordinate.rs"]
 mod coordinate;
 
-use self::coordinate::{ReferenceCoordinate, ReferenceSite};
+use self::coordinate::ReferenceCoordinate;
+pub(super) use self::coordinate::ReferenceSite;
 
 /// The original read frame shared by one Record's retained Reference receipts.
 #[derive(Debug, Clone)]
@@ -119,10 +120,8 @@ impl ReferenceUse {
         part: OriginalValuePart,
         role: SourceUseRole,
     ) -> Self {
-        Self::positioned(
-            fact.scope().record().index(),
-            fact.location_ordinal(part),
-            part,
+        Self::new(
+            ReferenceCoordinate::Site(ReferenceSite::for_fact(fact, part)),
             role,
         )
     }

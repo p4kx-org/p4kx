@@ -3,16 +3,17 @@
 
 use std::sync::Arc;
 
-use p4kx_extraction::{SourceUseRole, SourceValue};
-use p4kx_testkit::{DataForgeBuilder, TestRecord, TestStruct};
+use p4kx_extraction::{SourceLocation, SourceUseRole, SourceValue, Value};
+use p4kx_testkit::{DataForgeBuilder, TestInstance, TestRecord, TestStruct, TestType, TestValue};
 
-use super::super::entry_selection_input::{EntrySelectionUse, SelectionSource};
+use super::super::entry_selection_input::EntrySelectionUse;
 use super::AuthoredEntryPath;
 use crate::build::original_input::OriginalCatalogInput;
 use crate::build::original_input::test_support::{self, TestResult};
-use crate::catalog_read::original::health_reference_receipt::ReferenceFrame;
+use crate::catalog_read::original::health_reference_receipt::{ReferenceFrame, ReferenceSite};
 use crate::catalog_read::original::{
-    EntryCapture, EntryDiagnosis, EntryPathCapture, OriginalDatum,
+    EntryCapture, EntryDiagnosis, EntryPathCapture, OriginalDatum, OriginalFlowFields,
+    OriginalValuePart,
 };
 use crate::entry_source::EntrySource;
 use crate::export_ledger::SourceDisposition;
@@ -53,11 +54,14 @@ fn foreign_genuine_record_selection_is_refused_before_capture() -> TestResult {
             let outcome = AuthoredEntryPath::captured(
                 &EntryCapture::for_input(other),
                 tree.name(),
-                vec![EntrySelectionUse {
-                    source: SelectionSource::Record(Arc::clone(&frame)),
-                    location: RecordHeaderField::RecordName.location(record.index()),
-                    role: SourceUseRole::Payload,
-                }],
+                vec![EntrySelectionUse::record(
+                    Arc::clone(&frame),
+                    ReferenceSite::Header {
+                        record_index: record.index(),
+                        field: RecordHeaderField::RecordName,
+                    },
+                    SourceUseRole::Payload,
+                )],
             );
             assert!(
                 matches!(
@@ -121,11 +125,14 @@ fn genuine_own_record_selection_keeps_its_exact_original_name_use() -> TestResul
         let path = AuthoredEntryPath::captured(
             &EntryCapture::for_input(input),
             tree.name(),
-            vec![EntrySelectionUse {
-                source: SelectionSource::Record(frame),
-                location: location.clone(),
-                role: SourceUseRole::Payload,
-            }],
+            vec![EntrySelectionUse::record(
+                frame,
+                ReferenceSite::Header {
+                    record_index: record.index(),
+                    field: RecordHeaderField::RecordName,
+                },
+                SourceUseRole::Payload,
+            )],
         )?;
         path.check_input(input)?;
         let fact = path.retain()?;
@@ -198,6 +205,82 @@ fn independent_receipts_merge_without_changing_other_owners() -> TestResult {
             "merging a receipt does not mutate its other owners"
         );
         assert_eq!(locations(&combined), [first_location, second_location]);
+        Ok(())
+    })
+}
+
+fn nested_path() -> Vec<u8> {
+    DataForgeBuilder::new()
+        .version(8)
+        .structure(TestStruct::new("Owner").field("body", TestType::Class("Body".to_owned())))
+        .structure(TestStruct::new("Body").field("path", TestType::String))
+        .record(
+            TestRecord::new(1, "Owner", "Owner.Source", "source.xml").value(
+                "body",
+                TestValue::Struct(
+                    TestInstance::new("Body").value("path", TestValue::text("file.xml")),
+                ),
+            ),
+        )
+        .build()
+}
+
+#[test]
+fn record_text_roles_keep_their_order_and_exact_coordinates() -> TestResult {
+    test_support::with_input(&nested_path(), |forge, input| {
+        let record = forge.record(0).ok_or("the original Record")?;
+        let tree = record.tree()?;
+        let scope = input.record_scope(&record, &tree)?;
+        let admission = RecordObservation::capture(input, &record)?;
+        let fields = OriginalFlowFields::read(&scope, None)?;
+        let leaf = fields
+            .facts()
+            .iter()
+            .find(|fact| matches!(fact.value(), Value::String("file.xml")))
+            .ok_or("the original text field")?;
+        let ancestors = fields.ancestors(leaf)?;
+        let [ancestor] = ancestors.as_slice() else {
+            return Err("the original text is nested in one Struct".into());
+        };
+        let payload = leaf.location(OriginalValuePart::Value);
+        let source_type = RecordHeaderField::SourceType.location(record.index());
+        let field_name = ancestor.location(OriginalValuePart::FieldName);
+        let concrete_type = ancestor.location(OriginalValuePart::ConcreteType);
+        let text_name = leaf.location(OriginalValuePart::FieldName);
+        let capture = EntryPathCapture::new(input, &admission, &scope)?;
+        let path = capture.value_fact(fields.guard_parent(leaf)?, leaf, &ancestors)?;
+        let converted = path
+            .convert(&EntryCapture::for_input(input), |text| {
+                Some(text.to_ascii_uppercase())
+            })?
+            .ok_or("the original text and its conversion")?;
+        let fact = converted.retain()?;
+        let (uses, complete) = fact.contributions();
+        assert!(complete, "the admitted Record provides every source");
+        assert!(
+            matches!(fact.value(), SourceValue::Present(text) if text.as_str() == "FILE.XML"),
+            "conversion preserves the interpreted text"
+        );
+        let actual: Vec<_> = uses
+            .iter()
+            .map(|used| (used.description().location(), used.role()))
+            .collect();
+        assert_eq!(
+            actual,
+            [
+                (&payload, SourceUseRole::Payload),
+                (&source_type, SourceUseRole::Selector),
+                (&field_name, SourceUseRole::Selector),
+                (&concrete_type, SourceUseRole::Selector),
+                (&text_name, SourceUseRole::Selector),
+                (&payload, SourceUseRole::Conversion),
+            ],
+            "the Full receipt preserves each original declaration and conversion use in order"
+        );
+        assert!(
+            size_of::<EntrySelectionUse>() < size_of::<SourceLocation>(),
+            "a deferred use fits in less space than a materialized coordinate"
+        );
         Ok(())
     })
 }
