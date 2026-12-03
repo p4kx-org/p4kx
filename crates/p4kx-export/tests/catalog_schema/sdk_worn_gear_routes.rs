@@ -1,19 +1,18 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
+use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 use std::time::UNIX_EPOCH;
 
 use p4kx_export::catalog_queries::equipment::worn_gear::{SuitArmorSnapshot, with_suit_armor_from};
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ResourceFloat32,
 };
-use p4kx_export::{CatalogOptions, CatalogPublicationMode, build_catalog_from};
+use p4kx_export::{CatalogOptions, CatalogPublicationMode};
 use p4kx_extraction::DataForgeEntry;
-use serde_json::Value;
 
 use super::super::{CLOTHING, ITEM_RADARS, SUIT_ARMOR};
-use super::component_parity::parity;
+use super::component_parity::marker_parity;
 use super::{Route, TestResult};
 
 #[path = "sdk_worn_gear_fixture.rs"]
@@ -25,21 +24,28 @@ const ALL: CatalogRecordSelection = CatalogRecordSelection::All;
 
 pub(super) fn read() -> TestResult<[Route; 4]> {
     let (_directory, archive) = fixture::archive()?;
-    let session =
-        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?
-            .with_provenance_mode(full_proof::MODE);
+    let entry = DataForgeEntry::read(&archive)?;
+    let session = CatalogQuerySession::from_entry(
+        &archive,
+        &entry,
+        CatalogLanguageSelection::Selected(&[]),
+        None,
+    )?;
     let parsed = session.parsed(None)?;
     Ok([
         parsed.with_suit_armor(ALL, None, |snapshot| {
+            assert_marker_inventory(snapshot.source_inventory());
             Route::queried_rows(SUIT_ARMOR, snapshot.rows(), None)
         })??,
         parsed.with_clothing(ALL, None, |snapshot| {
+            assert_marker_inventory(snapshot.source_inventory());
             Route::queried_rows(CLOTHING, snapshot.rows(), None)
         })??,
         parsed.with_item_radars(ALL, None, |snapshot| {
+            assert_marker_inventory(snapshot.source_inventory());
             Route::queried_rows(ITEM_RADARS, snapshot.rows(), None)
         })??,
-        shared_radar::read(&archive, &parsed)?,
+        shared_radar::read(&archive, &entry, &parsed)?,
     ])
 }
 
@@ -57,8 +63,7 @@ fn worn_gear_queries_keep_original_positions_and_resolve_a_macro_separately() ->
         &entry,
         CatalogLanguageSelection::AllAvailable,
         None,
-    )?
-    .with_provenance_mode(full_proof::MODE);
+    )?;
     let parsed = session.parsed(None)?;
     let target =
         parsed.with_suit_armor(CatalogRecordSelection::Guid(guid), None, |snapshot| {
@@ -92,6 +97,7 @@ fn worn_gear_queries_keep_original_positions_and_resolve_a_macro_separately() ->
 }
 
 fn selected_resistance_macro(snapshot: &SuitArmorSnapshot<'_>) -> TestResult<u32> {
+    assert_marker_inventory(snapshot.source_inventory());
     let [first, alias] = snapshot.rows() else {
         return Err("both physical suit records for the shared GUID".into());
     };
@@ -147,22 +153,19 @@ fn worn_gear_queries_match_synthetic_producer_rows() -> TestResult<()> {
     let entry = DataForgeEntry::read(&archive)?;
     let mut options = CatalogOptions::new(UNIX_EPOCH);
     options.publication_mode = CatalogPublicationMode::DiagnosticPartial;
-    let catalog: Value = serde_json::from_slice(
-        build_catalog_from(&archive, &entry, options.with_full_provenance())?.json(),
-    )?;
+    let catalog = FixtureCatalogs::build(&archive, &entry, options)?;
     let session = CatalogQuerySession::from_entry(
         &archive,
         &entry,
         CatalogLanguageSelection::Selected(&[]),
         None,
-    )?
-    .with_provenance_mode(full_proof::MODE);
+    )?;
     let parsed = session.parsed(None)?;
     parsed.with_suit_armor(ALL, None, |snapshot| {
-        parity(SUIT_ARMOR, &snapshot, &catalog)
+        marker_parity(SUIT_ARMOR, &snapshot, &catalog)
     })??;
     parsed.with_clothing(ALL, None, |snapshot| -> TestResult<()> {
-        parity(CLOTHING, &snapshot, &catalog)?;
+        marker_parity(CLOTHING, &snapshot, &catalog)?;
         let [row] = snapshot.rows() else {
             return Err("one original clothing component".into());
         };
@@ -181,7 +184,7 @@ fn worn_gear_queries_match_synthetic_producer_rows() -> TestResult<()> {
         Ok(())
     })??;
     parsed.with_item_radars(ALL, None, |snapshot| -> TestResult<()> {
-        parity(ITEM_RADARS, &snapshot, &catalog)?;
+        marker_parity(ITEM_RADARS, &snapshot, &catalog)?;
         let [row] = snapshot.rows() else {
             return Err("one original radar component".into());
         };

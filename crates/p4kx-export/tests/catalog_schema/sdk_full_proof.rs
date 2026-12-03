@@ -9,14 +9,6 @@ pub(super) const MODE: ProvenanceMode = ProvenanceMode::Full;
 pub(super) const NO_LANGUAGES: CatalogLanguageSelection<'static> =
     CatalogLanguageSelection::Selected(&[]);
 
-pub(super) fn open<'archive>(
-    archive: &'archive Archive,
-    languages: CatalogLanguageSelection<'_>,
-    cancel: Option<&CancelToken>,
-) -> Result<CatalogQuerySession<'archive>, CatalogError> {
-    Ok(CatalogQuerySession::open(archive, languages, cancel)?.with_provenance_mode(MODE))
-}
-
 pub(super) fn from_entry<'archive>(
     archive: &'archive Archive,
     entry: &'archive DataForgeEntry,

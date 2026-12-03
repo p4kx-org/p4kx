@@ -1,32 +1,32 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
+use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 use std::time::UNIX_EPOCH;
 
-use p4kx_export::catalog_queries::CatalogRecordSelection;
+use p4kx_export::CatalogOptions;
 use p4kx_export::catalog_queries::equipment::{
     InventoryConfigurationSnapshot, with_inventory_configurations,
 };
-use p4kx_export::{CatalogOptions, build_catalog_from};
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
+};
 use p4kx_extraction::DataForgeEntry;
-use serde_json::{Value, json};
 
 use super::super::super::INVENTORY_CONFIGURATIONS;
+use super::super::component_parity::marker_parity;
 use super::{DataForgeStorage, Route, TestResult, entities, open};
 
 pub(super) fn read() -> TestResult<Route> {
     let (_folder, archive) = open(&entities::database(), DataForgeStorage::Encrypted)?;
     let entry = DataForgeEntry::read(&archive)?;
-    let catalog: Value = serde_json::from_slice(
-        build_catalog_from(
-            &archive,
-            &entry,
-            CatalogOptions::new(UNIX_EPOCH).with_full_provenance(),
-        )?
-        .json(),
+    let catalog = FixtureCatalogs::build(&archive, &entry, CatalogOptions::new(UNIX_EPOCH))?;
+    let session = CatalogQuerySession::from_entry(
+        &archive,
+        &entry,
+        CatalogLanguageSelection::Selected(&[]),
+        None,
     )?;
-    let session = full_proof::from_entry(&archive, &entry, full_proof::NO_LANGUAGES, None)?;
     let parsed = session.parsed(None)?;
     let (route, vehicle_record) =
         parsed.with_inventory_configurations(CatalogRecordSelection::All, None, |snapshot| {
@@ -41,9 +41,12 @@ pub(super) fn read() -> TestResult<Route> {
                     "only the requested physical Vehicle storage row should project".into(),
                 );
             };
+            assert_marker_inventory(snapshot.source_inventory());
             assert_eq!(
                 Some(&serde_json::to_value(vehicle)?),
-                catalog.pointer("/configurations/inventoryConfigurations/rows/2"),
+                catalog
+                    .markers
+                    .pointer("/configurations/inventoryConfigurations/rows/2"),
                 "physical selection retains the exact canonical Vehicle storage row"
             );
             Ok(())
@@ -55,17 +58,12 @@ pub(super) fn read() -> TestResult<Route> {
 
 fn check(
     snapshot: &InventoryConfigurationSnapshot<'_>,
-    catalog: &Value,
+    catalog: &FixtureCatalogs,
 ) -> TestResult<(Route, u32)> {
     let [item, repeated, vehicle] = snapshot.rows() else {
         return Err("the fixture has two Item components and one Vehicle component".into());
     };
-    let actual = json!({"availability": snapshot.availability(), "rows": snapshot.rows()});
-    assert_eq!(
-        Some(&actual),
-        catalog.pointer(INVENTORY_CONFIGURATIONS),
-        "the selective query retains the canonical ordered storage rows and their origins"
-    );
+    marker_parity(INVENTORY_CONFIGURATIONS, snapshot, catalog)?;
     assert_eq!(
         item.owner().record_index().value(),
         repeated.owner().record_index().value(),

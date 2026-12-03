@@ -7,23 +7,27 @@ use p4kx_export::catalog_queries::equipment::component_definitions::{
     RadarSystemSharedParams, RadarSystemSharedParamsSnapshot,
 };
 use p4kx_export::catalog_queries::{CatalogRecordSelection, ParsedCatalogQueries, SourcePayload};
-use p4kx_export::{CatalogOptions, CatalogPublicationMode, build_catalog};
-use p4kx_extraction::{Archive, Filter, InputScope};
-use serde_json::Value;
+use p4kx_export::{CatalogOptions, CatalogPublicationMode};
+use p4kx_extraction::{Archive, DataForgeEntry, Filter, InputScope, SourceLocation};
+
+use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 
 use super::fixture;
-use super::{Route, TestResult, parity};
+use super::{Route, TestResult, marker_parity};
 
 const DATASET: &str = "/definitions/radarSystemSharedParams";
 
-pub(super) fn read(archive: &Archive, parsed: &ParsedCatalogQueries<'_>) -> TestResult<Route> {
+pub(super) fn read(
+    archive: &Archive,
+    entry: &DataForgeEntry,
+    parsed: &ParsedCatalogQueries<'_>,
+) -> TestResult<Route> {
     check_original_link(parsed)?;
     let options = CatalogOptions {
         publication_mode: CatalogPublicationMode::DiagnosticPartial,
         ..CatalogOptions::new(UNIX_EPOCH)
     };
-    let catalog: Value =
-        serde_json::from_slice(build_catalog(archive, options.with_full_provenance())?.json())?;
+    let catalog = FixtureCatalogs::build(archive, entry, options)?;
     let route = parsed.with_radar_system_shared_params(
         CatalogRecordSelection::All,
         None,
@@ -36,7 +40,7 @@ pub(super) fn read(archive: &Archive, parsed: &ParsedCatalogQueries<'_>) -> Test
             )
         },
     )??;
-    check_filtered_target(archive, parsed, options)?;
+    check_filtered_target(archive, entry, parsed, options)?;
     Ok(route)
 }
 
@@ -45,6 +49,7 @@ fn check_original_link(parsed: &ParsedCatalogQueries<'_>) -> TestResult<()> {
         CatalogRecordSelection::RecordIndex(fixture::FIRST),
         None,
         |snapshot| -> TestResult<()> {
+            assert_marker_inventory(snapshot.source_inventory());
             let [radar] = snapshot.rows() else {
                 return Err("one original radar component".into());
             };
@@ -82,9 +87,9 @@ fn check_original_link(parsed: &ParsedCatalogQueries<'_>) -> TestResult<()> {
 
 fn check_definitions(
     snapshot: &RadarSystemSharedParamsSnapshot<'_>,
-    catalog: &Value,
+    catalog: &FixtureCatalogs,
 ) -> TestResult<()> {
-    parity(DATASET, snapshot, catalog)?;
+    marker_parity(DATASET, snapshot, catalog)?;
     let [first, second] = snapshot.rows() else {
         return Err("both physical definitions of the same GUID".into());
     };
@@ -103,15 +108,33 @@ fn check_definitions(
         Some(&fixture::RADAR_TARGET_ALIAS),
         "same-GUID sibling remains a distinct physical definition",
     );
-    check_arena_value(snapshot, first, true)?;
-    check_arena_value(snapshot, second, false)
+    assert_eq!(
+        snapshot.available_languages(),
+        [],
+        "the radar definition needs no locale"
+    );
+    check_arena_value(first, true)?;
+    check_arena_value(second, false)?;
+    for (row, owner) in [fixture::RADAR_TARGET, fixture::RADAR_TARGET_ALIAS]
+        .into_iter()
+        .enumerate()
+    {
+        let mut original = false;
+        for used in catalog.row_contributors(&format!("{DATASET}/rows/{row}"))? {
+            let used = used?;
+            original |= used.scope() == InputScope::Payload
+                && matches!(used.location(), SourceLocation::Subresource { namespace, indices, .. }
+                    if namespace == "dataforgeValue" && indices.first() == Some(&u64::from(owner)));
+        }
+        assert!(
+            original,
+            "the Full Catalog references original physical radar {owner}"
+        );
+    }
+    Ok(())
 }
 
-fn check_arena_value(
-    snapshot: &RadarSystemSharedParamsSnapshot<'_>,
-    row: &RadarSystemSharedParams<'_>,
-    expected: bool,
-) -> TestResult<()> {
+fn check_arena_value(row: &RadarSystemSharedParams<'_>, expected: bool) -> TestResult<()> {
     let arena = row.authored_fields();
     let [settings] = arena.roots() else {
         return Err("one authored settings root".into());
@@ -140,23 +163,15 @@ fn check_arena_value(
         "encrypted DataForge value"
     );
     assert!(
-        origin.source_set_complete()
-            && snapshot.source_inventory().iter_uses().any(|usage| {
-                usage.scope() == InputScope::Payload
-                    && origin.source_uses_refs().contains(usage.id())
-            }),
-        "the original field resolves in the selective query inventory",
-    );
-    assert_eq!(
-        snapshot.available_languages(),
-        [],
-        "the radar definition needs no locale"
+        origin.source_set_complete() && origin.source_uses_refs().is_empty(),
+        "the complete original field retains the encryption marker",
     );
     Ok(())
 }
 
 fn check_filtered_target(
     archive: &Archive,
+    entry: &DataForgeEntry,
     parsed: &ParsedCatalogQueries<'_>,
     options: CatalogOptions<'_>,
 ) -> TestResult<()> {
@@ -165,14 +180,13 @@ fn check_filtered_target(
         filter: Some(&filter),
         ..options
     };
-    let filtered: Value =
-        serde_json::from_slice(build_catalog(archive, options.with_full_provenance())?.json())?;
+    let filtered = FixtureCatalogs::build(archive, entry, options)?;
     parsed.with_radar_system_shared_params(
         CatalogRecordSelection::RecordIndex(fixture::RADAR_TARGET),
         None,
         |snapshot| {
             assert_eq!(snapshot.rows().len(), 1, "one exact target definition");
-            parity(DATASET, &snapshot, &filtered)
+            marker_parity(DATASET, &snapshot, &filtered)
         },
     )?
 }

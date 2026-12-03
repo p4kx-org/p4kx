@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
+use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 use std::time::UNIX_EPOCH;
 
 use p4kx_export::catalog_queries::medical::{
@@ -10,14 +10,17 @@ use p4kx_export::catalog_queries::medical::{
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
 };
-use p4kx_export::{CatalogError, CatalogOptions, build_catalog_from};
-use p4kx_extraction::{Archive, CancelToken, DataForgeEntry, InputScope, Language, SourceUseRole};
+use p4kx_export::{CatalogError, CatalogOptions};
+use p4kx_extraction::{
+    Archive, CancelToken, DataForgeEntry, FieldOrigin, InputScope, Language, SourceLocation,
+    SourceUseRole,
+};
 use p4kx_testkit::{
     ArchiveBuilder, DataForgeBuilder, TestEntry, TestRecord, TestStruct, TestType, TestValue,
 };
-use serde_json::{Value, json};
 
 use super::super::MEDICAL_ITEM_TIER_CONFIGS;
+use super::component_parity::marker_rows;
 use super::{Route, TestResult, facility_medbed_fixture as fixture};
 
 const FAMILY: &str = "MedicalItemTierConfig";
@@ -32,28 +35,27 @@ enum SourceStorage {
 pub(super) fn read() -> TestResult<Route> {
     let (_directory, archive) = open(&fixture::database(), SourceStorage::Encrypted)?;
     let entry = DataForgeEntry::read(&archive)?;
-    let catalog: Value = serde_json::from_slice(
-        build_catalog_from(
-            &archive,
-            &entry,
-            CatalogOptions::new(UNIX_EPOCH).with_full_provenance(),
-        )?
-        .json(),
-    )?;
-    full_proof::from_entry(&archive, &entry, full_proof::NO_LANGUAGES, None)?
-        .with_medical_item_tier_configs(CatalogRecordSelection::All, None, |snapshot| {
-            verify_catalog(&snapshot, &catalog)?;
-            Route::queried_rows(MEDICAL_ITEM_TIER_CONFIGS, &snapshot.rows, None)
-        })?
+    let catalog = FixtureCatalogs::build(&archive, &entry, CatalogOptions::new(UNIX_EPOCH))?;
+    CatalogQuerySession::from_entry(
+        &archive,
+        &entry,
+        CatalogLanguageSelection::Selected(&[]),
+        None,
+    )?
+    .with_medical_item_tier_configs(CatalogRecordSelection::All, None, |snapshot| {
+        verify_catalog(&snapshot, &catalog)?;
+        Route::queried_rows(MEDICAL_ITEM_TIER_CONFIGS, &snapshot.rows, None)
+    })?
 }
 
-fn verify_catalog(snapshot: &MedicalItemTierSnapshot<'_>, catalog: &Value) -> TestResult {
-    let table = json!({"availability": snapshot.availability, "rows": snapshot.rows});
-    assert_eq!(
-        Some(&table),
-        catalog.pointer(MEDICAL_ITEM_TIER_CONFIGS),
-        "the same producer row retains all properties and origin references"
-    );
+fn verify_catalog(snapshot: &MedicalItemTierSnapshot<'_>, catalog: &FixtureCatalogs) -> TestResult {
+    assert_marker_inventory(&snapshot.source_inventory);
+    marker_rows(
+        MEDICAL_ITEM_TIER_CONFIGS,
+        snapshot.availability,
+        &snapshot.rows,
+        catalog,
+    )?;
     assert_eq!(
         positions(snapshot)?,
         [CONFIG_RECORD],
@@ -98,14 +100,10 @@ fn verify_catalog(snapshot: &MedicalItemTierSnapshot<'_>, catalog: &Value) -> Te
             "original respawn range"
         );
     }
-    verify_origin(snapshot, catalog, consumption.surgery_t1().origin())
+    verify_origin(catalog, consumption.surgery_t1().origin())
 }
 
-fn verify_origin(
-    snapshot: &MedicalItemTierSnapshot<'_>,
-    catalog: &Value,
-    origin: &p4kx_extraction::FieldOrigin,
-) -> TestResult {
+fn verify_origin(catalog: &FixtureCatalogs, origin: &FieldOrigin) -> TestResult {
     assert_eq!(
         origin.contains_encrypted_source(),
         Some(true),
@@ -115,30 +113,21 @@ fn verify_origin(
         origin.source_set_complete(),
         "the original capacity evidence is complete"
     );
-    let producer = catalog
-        .pointer("/provenance/uses")
-        .and_then(Value::as_array)
-        .ok_or("producer source use ledger")?;
-    let mut payload_or_selector = false;
-    for reference in origin.source_uses_refs() {
-        let used = snapshot
-            .source_inventory
-            .iter_uses()
-            .find(|used| used.id() == reference)
-            .ok_or("selected capacity source use")?;
-        assert!(
-            producer.contains(&serde_json::to_value(used)?),
-            "physical SourceUse ID, role and original location are shared"
-        );
-        payload_or_selector |= used.scope() == InputScope::Payload
-            && matches!(
-                used.role(),
-                SourceUseRole::Payload | SourceUseRole::Selector
-            );
-    }
+    let path = format!(
+        "{MEDICAL_ITEM_TIER_CONFIGS}/rows/0/resourceConsumption/value/resourceAmountForSurgeryT1"
+    );
     assert!(
-        payload_or_selector,
-        "one contributing use belongs to the encrypted payload"
+        origin.source_uses_refs().is_empty(),
+        "the SDK retains the capacity marker"
+    );
+    assert!(
+        catalog.contributors(&path)?.iter().any(|used| {
+            used.scope() == InputScope::Payload
+                && matches!(used.role(), SourceUseRole::Payload | SourceUseRole::Selector)
+                && matches!(used.location(), SourceLocation::Subresource { namespace, indices, .. }
+                    if namespace == "dataforgeValue" && indices.first() == Some(&u64::from(CONFIG_RECORD)))
+        }),
+        "the Full Catalog retains the original medical capacity operand"
     );
     Ok(())
 }
