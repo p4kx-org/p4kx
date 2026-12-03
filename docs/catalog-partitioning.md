@@ -1814,6 +1814,33 @@ Both final private peaks rose by about 48 MB. The last revision derives
 the payload scope from the checked file binding, avoiding a second directory
 observation. These runs show no additional elapsed-time gain for that step.
 
+### Reading mining locations before the join
+
+For a single cache publication, run the mining query on the Contract branch
+immediately after reputation and rewards. The index and Loadout visitor can
+continue while mining runs. Join every branch, check coverage and the Archive
+stamp, then publish in the original order. This needs no extra worker. If the
+application already reads mining there, the saving is already included.
+
+A separate comparison used the immediate visitor above, one executable built
+with `0f6ccb9b3` and the same settings. Only the mining call moved. Each Build
+had three alternating pairs of fresh processes. The starting order reversed
+between Builds. All 12 matched the independent same-Build counts, ordered
+digests and cache digest. Compare within this table. It includes neither the
+embedding application's storage nor its UI.
+
+| Build | Mining starts | Nine queries, median seconds (range) | Index branch seconds | Visitor seconds | Private MB | Working set MB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| LIVE 13220821 | After join | 42.746 (41.402–43.638) | 31.107 | 29.873 | 1,601 | 1,603 |
+| LIVE 13220821 | After reputation | 34.902 (34.726–34.912) | 33.844 | 32.420 | 1,589 | 1,603 |
+| PTU 13340069 | After join | 44.813 (44.359–45.296) | 32.533 | 31.817 | 1,624 | 1,636 |
+| PTU 13340069 | After reputation | 36.959 (35.631–37.231) | 35.858 | 35.105 | 1,626 | 1,642 |
+
+The earlier mining call saved 18.4% on LIVE and 17.5% on PTU. Both individual
+equipment branches took longer. Their medians measure overlapping intervals.
+For the earliest possible slot display, defer mining until both are ready.
+Memory columns show the largest process peaks rounded up to decimal MB.
+
 ### Port coordinates and Contract inspection
 
 Two experiments aimed to reduce the work per Record. The first borrowed port

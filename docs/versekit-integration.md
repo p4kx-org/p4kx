@@ -108,6 +108,14 @@ first and measure again before reducing the visitor window.
 
 ### Stage Loadouts before matching owners
 
+For one combined cache, start the visit immediately and read mining locations
+on the Contract branch just after reputation and rewards. The
+[paired schedule comparison](catalog-partitioning.md#reading-mining-locations-before-the-join)
+saved 7.8 s on each Build when moving mining ahead of the join. Keep mining
+later if the first priority is showing slots. The equipment index took
+about three seconds longer with mining active. Measure the application's
+own peak including retained indices.
+
 If a consumer can index slot data without waiting for the Ship and Item
 tables, it can start the all-owner visit alongside both queries. Keep the
 small per-owner result and its physical identity. Release the borrowed
