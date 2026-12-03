@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
+use p4kx_export::CatalogPublicationMode;
 use p4kx_export::catalog_queries::equipment::component_definitions::{
     DamageResistanceMacroBody, DurabilityResistanceEntry, MiningLaserGlobalDefinition,
 };
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordSelection, ParsedCatalogQueries, ResourceFloat32,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ParsedCatalogQueries,
+    ResourceFloat32,
 };
-use p4kx_export::{CatalogPublicationMode, build_catalog_from};
 use p4kx_extraction::{Archive, DataForgeEntry, SourcedValue};
 use serde_json::Value;
 
@@ -17,6 +17,10 @@ use crate::catalog_resources::resource_consumer_walk;
 use crate::commodity_v3_fixture::{self as common, TestResult};
 use crate::gear_fixture;
 use crate::health_origin_assertions as proof;
+use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
+
+const MACROS: &str = "/definitions/damageResistanceMacros/rows";
+const MINING: &str = "/definitions/miningLaserGlobals/rows";
 
 #[test]
 fn gear_definition_queries_keep_typed_catalog_values_and_origins() -> TestResult {
@@ -28,9 +32,8 @@ fn gear_definition_queries_keep_typed_catalog_values_and_origins() -> TestResult
     let entry = DataForgeEntry::read(&archive)?;
     let mut options = common::options();
     options.publication_mode = CatalogPublicationMode::DiagnosticPartial;
-    let built = build_catalog_from(&archive, &entry, options.with_full_provenance())?;
-    let catalog: Value = serde_json::from_slice(built.json())?;
-    let session = full_proof::from_entry(
+    let catalog = FixtureCatalogs::build(&archive, &entry, options)?;
+    let session = CatalogQuerySession::from_entry(
         &archive,
         &entry,
         CatalogLanguageSelection::Selected(&[]),
@@ -41,21 +44,25 @@ fn gear_definition_queries_keep_typed_catalog_values_and_origins() -> TestResult
     mining_global(&parsed, &catalog)
 }
 
-fn damage_macros(parsed: &ParsedCatalogQueries<'_>, catalog: &Value) -> TestResult {
-    let expected = proof::rows(catalog, "/definitions/damageResistanceMacros/rows")?;
+fn damage_macros(parsed: &ParsedCatalogQueries<'_>, catalog: &FixtureCatalogs) -> TestResult {
+    let expected = proof::rows(&catalog.markers, MACROS)?;
     assert_eq!(
         expected.len(),
         2,
         "both physical fixture records share the macro GUID"
     );
     parsed.with_damage_resistance_macros(CatalogRecordSelection::All, None, |snapshot| {
+        assert_marker_inventory(snapshot.source_inventory());
         let rows = snapshot.rows();
         assert_eq!(
             rows.len(),
             expected.len(),
             "the SDK keeps both physical records"
         );
-        for ((row, expected), multiplier) in rows.iter().zip(expected).zip([0.6, 0.25]) {
+        for (index, ((row, expected), multiplier)) in
+            rows.iter().zip(expected).zip([0.6, 0.25]).enumerate()
+        {
+            catalog.assert_row_sources(&format!("{MACROS}/{index}"))?;
             let wire = Wire::new(expected, snapshot.source_inventory());
             wire.raw(row)?;
             resource_consumer_walk::visit_header(row.source(), wire.field("source")?)?;
@@ -116,8 +123,8 @@ fn resistance_entry(value: &DurabilityResistanceEntry, wire: Wire<'_>) -> TestRe
     Ok(())
 }
 
-fn mining_global(parsed: &ParsedCatalogQueries<'_>, catalog: &Value) -> TestResult {
-    let [expected] = proof::rows(catalog, "/definitions/miningLaserGlobals/rows")? else {
+fn mining_global(parsed: &ParsedCatalogQueries<'_>, catalog: &FixtureCatalogs) -> TestResult {
+    let [expected] = proof::rows(&catalog.markers, MINING)? else {
         return Err("one canonical mining laser global".into());
     };
     let index = expected
@@ -125,7 +132,9 @@ fn mining_global(parsed: &ParsedCatalogQueries<'_>, catalog: &Value) -> TestResu
         .and_then(Value::as_u64)
         .ok_or("physical mining laser global index")?;
     let selected = CatalogRecordSelection::RecordIndex(u32::try_from(index)?);
+    catalog.assert_row_sources(&format!("{MINING}/0"))?;
     parsed.with_mining_laser_globals(selected, None, |snapshot| {
+        assert_marker_inventory(snapshot.source_inventory());
         let [row] = snapshot.rows() else {
             return Err("one selected mining laser global".into());
         };

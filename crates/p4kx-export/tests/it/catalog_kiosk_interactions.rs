@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_export::catalog_queries::CatalogRecordSelection;
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
+};
 use p4kx_export::{CatalogPublicationMode, build_catalog_from};
 use p4kx_extraction::{Archive, DataForgeEntry, SourceValueState};
 use p4kx_testkit::{DataForgeBuilder, TestEntity, TestInstance, TestStruct, TestType, TestValue};
@@ -9,7 +11,8 @@ use serde_json::{Value, json};
 
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
 use crate::health_origin_assertions as proof;
-use crate::sdk_full_proof as full_proof;
+use crate::marker_projection::project_full_value;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 const COMPONENT: &str = "KioskInteractionEntityComponentParams";
 const FLAG: &str = "supportWalkToAlignInVR";
@@ -72,18 +75,26 @@ fn check_sdk_row(
     state: SourceValueState,
     expected_value: Option<bool>,
 ) -> TestResult {
-    let session = full_proof::from_entry(archive, entry, full_proof::NO_LANGUAGES, None)?;
+    let mut expected = row.clone();
+    project_full_value(&mut expected)?;
+    let session = CatalogQuerySession::from_entry(
+        archive,
+        entry,
+        CatalogLanguageSelection::Selected(&[]),
+        None,
+    )?;
     session.with_interactions(
         CatalogRecordSelection::RecordIndex(0),
         None,
         |snapshot| -> TestResult {
+            assert_marker_inventory(snapshot.source_inventory());
             let [component] = snapshot.rows() else {
                 return Err("expected one kiosk on the selected physical owner".into());
             };
             assert_eq!(
-                &serde_json::to_value(component)?,
-                row,
-                "the same owner, field states and source references reach the SDK"
+                serde_json::to_value(component)?,
+                expected,
+                "the SDK retains the same physical owner, field states and markers"
             );
             let flag = component
                 .support_walk_to_align_in_vr()
