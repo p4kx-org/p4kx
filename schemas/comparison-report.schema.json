@@ -950,7 +950,6 @@
       "required": [
         "record_path",
         "name",
-        "tag",
         "type"
       ],
       "type": "object"

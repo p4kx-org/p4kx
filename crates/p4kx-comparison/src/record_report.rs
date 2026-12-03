@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use schemars::JsonSchema;
+use schemars::{JsonSchema, Schema};
 use serde::Serialize;
 
 #[path = "report_record_origins.rs"]
@@ -81,11 +81,15 @@ struct RecordStateReport<'a> {
     /// The Record tag, e.g. `SystemsDesign`; absent in a version 6 DataForge and for a Record
     /// without tag.
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[schemars(with = "String")]
+    #[schemars(transform = record_tag_schema)]
     tag: Option<&'a str>,
     /// The name of the Record's struct.
     #[serde(rename = "type")]
     type_name: &'a str,
+}
+
+fn record_tag_schema(schema: &mut Schema) {
+    schema.insert("type".into(), "string".into());
 }
 
 /// One field or array element whose value differs, or that only one side has.
