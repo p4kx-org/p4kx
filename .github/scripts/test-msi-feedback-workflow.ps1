@@ -68,9 +68,12 @@ Assert-FeedbackWorkflow ($installer -cnotmatch '(?m)^        continue-on-error:'
 $observerFinish=Get-FeedbackWorkflowStep $verify 'Finish the original native MSI lifecycle'
 Assert-FeedbackWorkflow ($observerFinish -cmatch '(?m)^        shell: pwsh -NoLogo -NoProfile -NonInteractive -File "\{0\}"\r?$') 'Finish must invoke the workflow script directly with a noninteractive, profile-free PowerShell.'
 $uploadPathPattern='(?m)^            ([^\r\n]+)\r?$'
+$finishSequence='(?ms)^      - name: Finish the original native MSI lifecycle\r?\n(?:(?!^      - ).)*' +
+    '^      - name: Retain relay status after MSI Finish failure\r?\n(?:(?!^      - ).)*' +
+    '^      - name: Upload final original MSI lifecycle evidence\r?$'
 Assert-FeedbackWorkflow (-not $verify.Contains('-Stage ProbeFinish') -and
     -not $verify.Contains('}}-finish-launch') -and
-    $verify -cmatch '(?ms)^      - name: Finish the original native MSI lifecycle\r?\n(?:(?!^      - ).)*^      - name: Upload final original MSI lifecycle evidence\r?$') 'The final evidence upload must immediately follow the combined original Finish step.'
+    $verify -cmatch $finishSequence) 'The bounded relay capture and final evidence upload must immediately follow the original Finish step.'
 $detachedControl=Get-Content -Raw -LiteralPath (Join-Path $Repository '.github/workflows/windows-msi-detached-control.yml')
 $harmless=Get-FeedbackWorkflowStep $detachedControl 'Check harmless ownership and deadline controls'
 Assert-FeedbackWorkflow ($harmless -cmatch '(?m)^        timeout-minutes: 1\r?$' -and
@@ -232,14 +235,14 @@ $expectedFinalPaths=@(
 )
 Assert-FeedbackWorkflow ([string]::Join([char]10,$finalPaths) -ceq [string]::Join([char]10,$expectedFinalPaths)) 'Final compact proof must contain exactly the original terminal checkpoint, bounded Finish progress and observer verdict.'
 $observerPrefix='${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/'
-foreach ($receipt in 'finish-supervision/launch.json','checkpoints/09/checkpoint.json','snapshots/09/caller-result.json') {
+foreach ($receipt in 'finish-supervision/launch.json','finish-supervision/relay-status.json','checkpoints/09/checkpoint.json','snapshots/09/caller-result.json') {
     $included=@($finalPaths | Where-Object { ($observerPrefix + $receipt) -clike $_ })
     Assert-FeedbackWorkflow ($included.Count -eq 1) "Final evidence must retain the original $receipt exactly once."
 }
-$localStages=@($installer,$firstCheckpoint,$passive,$install,$deferredFinish,$preFinishUpload,$observerFinish,$finalUpload,$failedFinishRelay)
+$localStages=@($installer,$firstCheckpoint,$passive,$install,$deferredFinish,$preFinishUpload,$observerFinish,$failedFinishRelay,$finalUpload)
 $positions=@($localStages | ForEach-Object { $verify.IndexOf($_,[StringComparison]::Ordinal) })
 for ($index=1; $index -lt $positions.Count; $index++) {
-    Assert-FeedbackWorkflow ($positions[$index-1] -lt $positions[$index]) 'Upload phase diagnostics before strict Finish collection and validate the lifecycle before the final evidence transfer.'
+    Assert-FeedbackWorkflow ($positions[$index-1] -lt $positions[$index]) 'Preserve the original phase diagnostics before Finish and capture the failure relay status before the final upload.'
 }
 $comparisonAdmission=Get-FeedbackWorkflowStep $verify 'Publish common input identities before native execution'
 Assert-FeedbackWorkflow ($comparisonAdmission.Contains("if: inputs.comparison-leg != ''") -and
