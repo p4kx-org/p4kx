@@ -18,6 +18,10 @@ use super::{
 };
 use crate::catalog_capture::CatalogCapture;
 
+#[path = "real_archive_retained_origin_constraints.rs"]
+mod constraints;
+use constraints::{ContributorCounts, NonlocalizedOrigins};
+
 #[derive(Default)]
 pub(crate) struct RetainedOriginClosure {
     references: RefCell<HashSet<String>>,
@@ -26,15 +30,10 @@ pub(crate) struct RetainedOriginClosure {
     checked_scope: Cell<Option<ContributorCounts>>,
     expected: Origins,
     addressed: AddressedOrigins,
+    nonlocalized: NonlocalizedOrigins,
 }
 
 pub(super) type AddressedOrigins = HashMap<String, Vec<(String, String)>>;
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct ContributorCounts {
-    uses: usize,
-    inputs: usize,
-}
 
 impl RetainedOriginClosure {
     pub(super) fn with_expected(expected: Origins) -> Self {
@@ -58,6 +57,10 @@ impl RetainedOriginClosure {
     }
 
     pub(crate) fn record_row(&self, row: &Value) -> TestResult {
+        self.record_scoped_row(row, false)
+    }
+
+    pub(super) fn record_scoped_row(&self, row: &Value, nonlocalized: bool) -> TestResult {
         let mut references = HashSet::new();
         collect_references(row, &mut references);
         if references.is_empty() {
@@ -65,6 +68,9 @@ impl RetainedOriginClosure {
         }
         if let Some(inputs) = &self.inputs {
             collect_input_refs(row, &mut inputs.borrow_mut())?;
+        }
+        if nonlocalized {
+            self.nonlocalized.record(&references);
         }
         for (path, expected) in references
             .iter()
@@ -134,6 +140,7 @@ impl RetainedOriginClosure {
                 .inputs
                 .as_ref()
                 .map_or(0, |inputs| inputs.borrow().len()),
+            nonlocalized: self.nonlocalized.len(),
         }
     }
 
@@ -293,6 +300,10 @@ impl<'de> Visitor<'de> for UseRows<'_> {
         }
         while let Some(selected) = sequence.next_element_seed(SelectOrigin(&mut includes))? {
             let Some((id, row)) = selected else { continue };
+            self.0
+                .nonlocalized
+                .verify(&id, &row)
+                .map_err(A::Error::custom)?;
             if self
                 .0
                 .expected

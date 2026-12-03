@@ -5,14 +5,17 @@ use std::env;
 
 use p4kx_export::catalog_queries::equipment::EquipmentSnapshot;
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordSelection, DatasetAvailability, ParsedCatalogQueries,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
+    ParsedCatalogQueries,
 };
 use p4kx_extraction::Archive;
 use serde::Serialize;
 use serde_json::Value;
 
 use super::equipment_input;
-use crate::real_archive_catalog_table_parity::{self, Origins, Table, TestResult};
+use crate::real_archive_catalog_table_parity::{
+    self, Origins, Table, TestResult, require_marker_inventory,
+};
 use crate::real_archive_verification;
 
 const CONTRACT_SCOPES: &str = "/definitions/contractScopes";
@@ -28,6 +31,12 @@ enum PhysicalRow {
     },
 }
 
+#[derive(Clone, Copy)]
+enum Observation {
+    Cold,
+    Compare,
+}
+
 #[test]
 #[ignore = "same Build: configure the installed Archive and exact completed Normal producer"]
 fn installed_contract_metadata_matches_one_complete_catalog() -> TestResult {
@@ -36,21 +45,22 @@ fn installed_contract_metadata_matches_one_complete_catalog() -> TestResult {
     real_archive_catalog_table_parity::with_bound_measurement_from_producer(
         &revision,
         |archive, measurement| {
-            let mut origins = Origins::default();
             let tables = {
-                let session = equipment_input::full_source_session(
+                let session = CatalogQuerySession::open(
                     archive,
                     CatalogLanguageSelection::Selected(&[]),
+                    None,
                 )?;
                 let parsed = session.parsed(None)?;
                 [
-                    query(archive, &parsed, CONTRACT_SCOPES, Some(&mut origins))?
+                    query(archive, &parsed, CONTRACT_SCOPES, Observation::Compare)?
                         .ok_or("missing complete contract scope table")?,
-                    query(archive, &parsed, MISSION_BOARDS, Some(&mut origins))?
+                    query(archive, &parsed, MISSION_BOARDS, Observation::Compare)?
                         .ok_or("missing complete mission board table")?,
                 ]
             };
-            let counts = measurement.verify_tables(DATASETS, &tables, &origins)?;
+            let counts =
+                measurement.verify_tables_with_retained_marker_origins(DATASETS, &tables)?;
             real_archive_verification::print_line(&format!(
                 "complete contract metadata SDK parity: rows={:?} sourceUses={} physicalSources={}",
                 counts.rows, counts.source_uses, counts.physical_sources,
@@ -70,9 +80,9 @@ fn installed_contract_metadata_cold_query() -> TestResult {
     }
     equipment_input::with_archive(|archive| {
         let session =
-            equipment_input::full_source_session(archive, CatalogLanguageSelection::Selected(&[]))?;
+            CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
         let parsed = session.parsed(None)?;
-        let _ = query(archive, &parsed, &path, None)?;
+        let _ = query(archive, &parsed, &path, Observation::Cold)?;
         Ok(())
     })
 }
@@ -81,15 +91,15 @@ fn query(
     archive: &Archive,
     parsed: &ParsedCatalogQueries<'_>,
     path: &str,
-    origins: Option<&mut Origins>,
+    observation: Observation,
 ) -> TestResult<Option<Table>> {
     let all = CatalogRecordSelection::All;
     match path {
         CONTRACT_SCOPES => parsed.with_contract_scopes(all, None, |snapshot| {
-            observe(archive, path, &snapshot, origins)
+            observe(archive, path, &snapshot, observation)
         })?,
         MISSION_BOARDS => parsed.with_mission_boards(all, None, |snapshot| {
-            observe(archive, path, &snapshot, origins)
+            observe(archive, path, &snapshot, observation)
         })?,
         _ => Err("unknown contract metadata dataset path".into()),
     }
@@ -99,7 +109,7 @@ fn observe<Row: Serialize>(
     archive: &Archive,
     path: &str,
     sdk: &EquipmentSnapshot<'_, Row>,
-    origins: Option<&mut Origins>,
+    observation: Observation,
 ) -> TestResult<Option<Table>> {
     let rows = sdk.rows();
     let availability = sdk.availability();
@@ -122,18 +132,16 @@ fn observe<Row: Serialize>(
         .into());
     }
     let inventory = sdk.source_inventory();
+    require_marker_inventory(inventory)?;
     let uses = inventory.use_count();
     let sources = inventory.source_count();
-    if !rows.is_empty() && (uses == 0 || sources == 0) {
-        return Err(format!("{path}: physical rows have no original source inventory").into());
-    }
-    let retained = origins
-        .map(|origins| {
+    let retained = matches!(observation, Observation::Compare)
+        .then(|| {
             real_archive_catalog_table_parity::capture_rows(
                 availability,
                 rows,
                 inventory,
-                origins,
+                &mut Origins::default(),
                 |row| physical_row(path, row),
             )
         })

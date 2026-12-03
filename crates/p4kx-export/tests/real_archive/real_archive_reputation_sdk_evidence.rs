@@ -13,6 +13,7 @@ use serde_json::Value;
 
 use crate::real_archive_catalog_table_parity::{
     BoundMeasurement, Counts, Origins, ScopedTextProof, Table, TestResult, capture_rows,
+    require_marker_inventory,
 };
 use crate::real_archive_verification::print_line;
 
@@ -29,7 +30,6 @@ pub(super) struct Proof<'scope> {
 struct Retained {
     tables: BTreeMap<Family, Table>,
     texts: ScopedTextProof,
-    origins: Origins,
 }
 
 impl<'scope> Proof<'scope> {
@@ -63,6 +63,7 @@ impl<'scope> Proof<'scope> {
         position: impl Fn(&Row) -> TestResult<Position>,
     ) -> TestResult {
         let path = family.path();
+        require_marker_inventory(observed.inventory)?;
         let [uses, sources] = [
             observed.inventory.use_count(),
             observed.inventory.source_count(),
@@ -78,9 +79,14 @@ impl<'scope> Proof<'scope> {
                 observed.availability,
                 observed.rows,
                 observed.inventory,
-                &mut retained.origins,
+                &mut Origins::default(),
                 |row| wire_position(family, row),
             )?;
+            let table = if matches!(family, Family::Triggers | Family::Rewards) {
+                table.require_nonlocalized_origins()
+            } else {
+                table
+            };
             retained.tables.insert(family, table);
         }
         print_line(&format!(
@@ -95,6 +101,7 @@ impl<'scope> Proof<'scope> {
         texts: &Localized<'_>,
         inventory: &SourceInventory,
     ) -> TestResult {
+        require_marker_inventory(inventory)?;
         if texts
             .available
             .iter()
@@ -107,23 +114,12 @@ impl<'scope> Proof<'scope> {
             );
         }
         if let Some(retained) = &mut self.retained {
-            retained.texts.retain(
-                texts.public,
-                texts.protected,
-                inventory,
-                &mut retained.origins,
-            )?;
+            retained
+                .texts
+                .retain_markers(texts.public, texts.protected)?;
         } else {
-            let mut wires = Vec::new();
-            for row in texts.public {
-                wires.push(serde_json::to_value(row)?);
-            }
-            for row in texts.protected {
-                wires.push(serde_json::to_value(row)?);
-            }
-            if !wires.is_empty() {
-                Origins::default().extend(inventory, &wires)?;
-            }
+            check_cold_text_markers(texts.public)?;
+            check_cold_text_markers(texts.protected)?;
         }
         Ok(())
     }
@@ -143,12 +139,7 @@ impl<'scope> Proof<'scope> {
     }
 
     pub(super) fn compare(self, measurement: &BoundMeasurement) -> TestResult<Counts<COUNT>> {
-        let Some(Retained {
-            mut tables,
-            texts,
-            origins,
-        }) = self.retained
-        else {
+        let Some(Retained { mut tables, texts }) = self.retained else {
             return Err("the retained proof was not captured".into());
         };
         let tables: [Table; COUNT] = FAMILIES
@@ -161,14 +152,35 @@ impl<'scope> Proof<'scope> {
             .collect::<Result<Vec<_>, _>>()?
             .try_into()
             .map_err(|_| "the retained Reputation routes are incomplete")?;
-        measurement.verify_table_scope(
+        measurement.verify_table_scope_with_retained_marker_origins(
             FAMILIES.map(Family::path),
             &tables,
             &[],
-            &origins,
             Some(&texts),
         )
     }
+}
+
+fn check_cold_text_markers<R>(rows: &[CanonicalText<'_, R>]) -> TestResult {
+    for row in rows {
+        let fields = [
+            row.id().origin(),
+            row.key().origin(),
+            row.translations().origin(),
+        ];
+        let forms = row
+            .translations()
+            .value()
+            .into_iter()
+            .flat_map(|forms| forms.values());
+        let mut origins = fields.into_iter().chain(
+            forms.flat_map(|forms| [forms.source_text.origin(), forms.display_text.origin()]),
+        );
+        if origins.any(|origin| !origin.source_uses_refs().is_empty()) {
+            return Err("a cold marker text retained a provenance reference".into());
+        }
+    }
+    Ok(())
 }
 
 pub(super) struct Localized<'read> {
@@ -215,8 +227,6 @@ fn verify_coverage<Row>(
         || !coverage.unreadable_bodies.is_empty()
         || !coverage.incomplete_fields.is_empty()
         || coverage.skipped_leftovers != 0
-        || (count != 0
-            && (observed.inventory.source_count() == 0 || observed.inventory.use_count() == 0))
     {
         return Err(format!(
             "{}: expected {expected} rows with complete original coverage, observed {count} {:?}, unreadableHeaders={} unreadableBodies={} incompleteFields={} skippedLeftovers={}",

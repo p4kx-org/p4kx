@@ -128,6 +128,7 @@ pub(crate) struct Table {
     rows: Vec<Value>,
     selection: RowSelection,
     provenance_mode: ProvenanceMode,
+    nonlocalized_origins: bool,
 }
 
 impl Table {
@@ -151,6 +152,7 @@ impl Table {
     fn compared_rows<'scope>(&'scope self, path: &'scope str) -> ComparedRows<'scope> {
         ComparedRows::table(path, &self.rows, self.selection)
             .with_provenance_mode(self.provenance_mode)
+            .with_nonlocalized_origins(self.nonlocalized_origins)
     }
 
     fn from_wire(
@@ -164,6 +166,7 @@ impl Table {
             rows,
             selection,
             provenance_mode,
+            nonlocalized_origins: false,
         })
     }
 }

@@ -168,6 +168,57 @@ fn retained_facility_rows_close_physical_input_refs_without_source_uses() -> Tes
     Ok(())
 }
 
+#[test]
+fn retained_nonlocalized_table_rejects_late_localization_use() -> TestResult {
+    let rows = [json!({"state":"present","value":7,"containsEncryptedSource":true})];
+    let original = json!({
+        "state":"present","value":7,"containsEncryptedSource":true,
+        "sourceSetComplete":true,"sourceUsesRefs":["reused-use"]
+    });
+    let read = |location, constrained| {
+        let origins = RetainedOriginClosure::default();
+        let mut capture = CatalogCapture::default();
+        for (path, nonlocalized) in [("/first", false), ("/last", constrained)] {
+            capture.project(
+                &format!("{path}/rows"),
+                Projection::Rows(
+                    ComparedRows::table(path, &rows, RowSelection::All)
+                        .with_provenance_mode(ProvenanceMode::MarkersOnly)
+                        .with_retained_origins(Some(&origins))
+                        .with_nonlocalized_origins(nonlocalized),
+                ),
+            );
+        }
+        origins.project(&mut capture);
+        let bytes = format!(
+            r#"{{"first":{{"rows":[{original}]}},"provenance":{{"sources":[{{"id":"entry","ancestors":[]}}],"uses":[{{"id":"reused-use","source":"entry","location":{location}}}]}},"last":{{"rows":[{original}]}}}}"#
+        );
+        let observed = capture.read(bytes.as_bytes())?;
+        origins.finish(&observed, || {
+            let mut inventory = CatalogCapture::default();
+            origins.project(&mut inventory);
+            Ok(inventory.read(bytes.as_bytes())?)
+        })
+    };
+    let ordinary = json!({"type":"dataForge","recordIndex":5,"field":"name"});
+    let locale = json!({"type":"localizationLookup","language":"en","selector":"selector"});
+    assert_eq!(
+        read(&ordinary, true)?,
+        (1, 1),
+        "authored DataForge evidence is accepted"
+    );
+    assert_eq!(
+        read(&locale, false)?,
+        (1, 1),
+        "unrestricted table evidence may use a locale"
+    );
+    assert!(
+        read(&locale, true).is_err_and(|error| error.to_string().contains("nonlocalized row")),
+        "a later constrained table rejects localization even if the use ID was already seen"
+    );
+    Ok(())
+}
+
 fn compare(sources: &Value, uses: &Value, member_marker: bool) -> TestResult<(usize, usize)> {
     let markers = [json!({"state":"present","value":7,"containsEncryptedSource":true})];
     let member = json!({"state":"present","value":8,"containsEncryptedSource":member_marker});
