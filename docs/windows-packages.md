@@ -2557,3 +2557,28 @@ Each phase records an error when that operation fails. While the process wait
 is active, the relay can sample CPU time only for the matching `p4kx.exe`
 identity. These phase records supplement the terminal lifecycle
 checks. A successful process exit by itself cannot establish package success.
+
+### Isolated AMD64 retry of the native lifecycle
+
+The ARM64 consumer completed the original native lifecycle on the tested tree.
+The AMD64 consumer passed portable checks and reached the original Finish
+step twice with the same package inputs. GitHub cancelled each AMD64 job 55
+minutes after it started. [ARM64 native job](https://github.com/p4kx-org/p4kx/actions/runs/47030832766/job/144016483770) · [AMD64 retry](https://github.com/p4kx-org/p4kx/actions/runs/47030832766/job/144039814343)
+
+In attempt 1, the last activity at 04:47:01.081 UTC recorded event 437, waiting
+for MSI client PID 2632 during upgrade. It observed a successful
+`RemoveExistingProducts` action and the following `P4kxPathRollback` action
+start. The latter is a schedule entry. [Attempt 1 Activity 008](https://github.com/p4kx-org/p4kx/actions/runs/47030832766/artifacts/15686757223)
+
+In attempt 2, the first Finish probe returned at 05:43:01.284 UTC. Activity
+005 at 05:43:05.944 UTC recorded event 73, waiting for MSI client PID 8664
+during the historical rename upgrade. The MSI service had reached its
+deferred `P4kxPathPrepare` action. Helper entry and the native outcome remain
+unverified. GitHub completed cancellation at 06:34:49 UTC and the individual
+job log was unavailable. [Attempt 2 Activity 005](https://github.com/p4kx-org/p4kx/actions/runs/47030832766/artifacts/15690381148)
+
+The relay now retires a timed-out native-client sampler before starting
+another. The diagnostic upload can also retain the last validated relay
+status when Finish fails and the runner still schedules the upload. These
+checks give additional observations on a subsequent run. The two retained
+snapshots leave the common cause of the ended reporting unresolved.
