@@ -143,8 +143,8 @@ cargo test --locked -p p4kx-export --test real_archive real_archive_catalog_tabl
 ```
 
 The catalog's writer version, timestamp and Archive-key usage describe its export.
-Each selective result carries its own `SourceInventory` for resolving per-value
-origins.
+Use immediate field markers in a selective result. A Full Catalog carries the
+physical source inventory for resolving its contributor references.
 
 ## Original location vocabulary
 
@@ -479,12 +479,12 @@ the isolated Entry readers. The combined receipt SHA-256 is
 Localized owner queries supply the typed `texts.publicNames` and `texts.gameTexts` rows
 referenced by their selected records. For example, use the query for manufacturer definitions
 or `catalog_queries::law::with_law` for the original infraction records and their texts.
-Follow a `PublicNameRef` or `GameTextRef` to the corresponding row's `id().value()` and
-retain that query's source inventory. The text domain is set by the original owner field.
+Follow a `PublicNameRef` or `GameTextRef` to the corresponding row's `id().value()` in
+that query. The original owner field sets the text domain.
 The encryption marker describes the contributing inputs independently of that domain.
 
-Each row's provenance covers the authored key occurrences in the selected scope. The same
-identifier in a complete Catalog can cite additional occurrences from other owners. Use
+Each row's marker reflects the contributing key lookups and inputs in the selected scope.
+The same identifier in a Full Catalog can cite additional occurrences from other owners. Use
 `CatalogLanguageSelection::AllAvailable` for all available supported locales or `Selected`
 for a language subset. Missing translations stay absent in their language.
 
@@ -977,8 +977,8 @@ has no pointer-null representation.
 `Declared` and `Undeclared` describe membership in the original axis enumeration; an undeclared
 label remains unchanged. An unavailable label has no membership cell, so inspect the label's own
 state to distinguish absent and unreadable input. A retained membership cell preserves its own
-value state, encryption marker, completeness and original source uses, including unavailable
-option evidence. This status describes the declaration and does not infer an alignment transform.
+value state and encryption marker, including unavailable option evidence. A Full Catalog records
+the contributor references and their completeness. This status describes enumeration membership.
 
 ## Original loadout assortments
 
@@ -1126,7 +1126,7 @@ Use `catalog_queries::tags::with_entity_tags` or a parsed session's
 `with_entity_tags` to read `/declarations/entityTags`. Select all Entities
 admitted by the normal Catalog policy, all physical Records with a GUID, or
 one physical Record index. The snapshot contains Build identity, declaration
-availability, Record coverage and the original source inventory.
+availability, Record coverage and per-value encryption markers.
 
 The shared projector preserves each root `tags[]` occurrence in authored order,
 including repeated, null and unresolved references. The Entity Record owns the
@@ -1173,7 +1173,7 @@ read `definitions.missionTypes` by GUID, physical Record index or for the datase
 Each row has the physical Record header and the protected `LocalisedTypeName`
 reference. Use `snapshot.game_text(reference)` to look up its requested translations.
 The query reads the selected mission types and their requested localization inputs.
-Use the per-field source uses and the snapshot's inventory to trace their origin.
+Read the field's immediate encryption marker. The Full Catalog traces the original contributors.
 
 ## Mission locality definitions
 
@@ -1672,8 +1672,9 @@ optional Catalog filter and placement budget apply to the original source walk.
 
 The query uses the writer's order for physical seeds and reached placements.
 The occurrence identifies the system, seed, outer Archive Entry and nested
-EntXML Entry that contributed the row. The source inventory also carries
-placement and link survey inputs and the references for failed reads.
+EntXML Entry that contributed the row. Inspect the snapshot's scoped coverage
+for failed reads. A Full Catalog includes the physical sources of its
+placement and link survey inputs.
 
 `Found` identifies a row with complete competing placement and owner evidence.
 `NotFound` requires complete coverage of the relevant selection.
@@ -1760,9 +1761,9 @@ sourced Record link, retaining its authored GUID even when resolution is danglin
 names() returns a sourced collection whose individual slots retain their original states and
 positions; present members expose the existing Tag operand and protected display-name reference.
 
-Inspect state() and value() independently of origin().contains_encrypted_source(). Resolve
-actual source uses only in the snapshot's SourceInventory. An incomplete first-owner selection
-remains visible on each dependent cell, independently of complete intrinsic Header metadata.
+Inspect `state()` and `value()` independently of `origin().contains_encrypted_source()`.
+An incomplete first-owner selection remains visible on each dependent cell, independently of
+complete intrinsic Header metadata. The Full Catalog also supplies the actual source uses.
 These values share the same original reader, identities, ordering and text domains in direct
 queries and full Catalog production. The old nullable entity_cluster_member_guid() projection is
 replaced by the typed link; no legacy wire mirror is emitted.
@@ -2112,8 +2113,8 @@ the items and ships datasets.
 Each row retains its physical owner and original component ordinal. The sourced
 board type exposes Base, Career, Notice, and other authored variants. Career rows
 retain the guild reference and the entire ordered faction list, including null,
-duplicated, and dangling slots. The snapshot supplies immediate source uses for
-original values and resolved target headers. The query reads the selected owners
+duplicated, and dangling slots. The snapshot supplies immediate encryption
+markers for original values and resolved target headers. The query reads the selected owners
 that carry a provider component and uses the original header for referenced factions.
 
 ### Installed mission board and contract scope queries
@@ -2654,9 +2655,9 @@ comparison is documented separately for individual physical Ships.
 Check `coverage()` for owner selection/read/field gaps and `dependency_coverage()` for actual
 failed Record/Entry operations, incomplete source coordinates and directory scope. Known absent,
 unreadable and available-but-incomplete cells remain distinct. Preserve the three-valued
-encryption marker independently of source completeness, and resolve every use against this
-result's own `source_inventory()`. Return consumer-owned values from the callback, and replace
-persistent state only after the outer operation succeeds and the required coverage is accepted.
+encryption marker independently of the dependency coverage. Return consumer-owned values from
+the callback, and replace persistent state after the outer operation succeeds and meets the
+required coverage.
 
 The sourced `playability()` getter retains the canonical classification and the original
 rule inputs, including linked crew or tag results and their physical Record lookup. A computed
@@ -2664,7 +2665,7 @@ classification can carry incomplete source coverage. A failed linked Record read
 the decision yields `unreadable`. Use `equipment::with_ships`, `with_ships_from` or the session
 and parsed-view methods for canonical Ships including variant decisions. Each selected
 `ShipSource` exposes its canonical `catalog_row()` and `variant_of()`. The snapshot provides
-original field coverage through `sources()` and shared variant evidence through `provenance()`.
+original field coverage through `sources()` and the marker-only inventory through `provenance()`.
 See
 [the Ship contract](catalog.md#ship-dcb-source-fields) and
 [ADR-0410](adr/0410-equipment-sdk-shares-original-family-readers-and-canonical-variant-choices.md).
@@ -2923,18 +2924,17 @@ completed the two comparisons in 15.22 s and 16.15 s respectively.
 Use `equipment::visit_loadouts`, `equipment::visit_loadouts_from`, or a session or
 parsed view's `visit_loadouts` method for a large owner selection. The visitor
 follows the canonical GUID order and preserves distinct physical Records and
-stable ties. It receives one admitted owner, the canonical row when resolution
-emits one, and the original source inventory and dependency diagnostics for that
-owner. The scan reuses the entity and XML directory indexes. Visits of multiple
+stable ties. Each callback receives one admitted owner, its canonical row when
+resolution emits one, and its field markers and dependency diagnostics.
+The scan reuses the entity and XML directory indexes. Visits of multiple
 owners also reuse completed canonical Entity trees and decoded XML payloads
 from the same inputs. The per-visit cache keeps up to 2,048 Record trees within
 a 32 MiB estimated retained-tree budget and 256 XML payloads within 8 MiB of
 decoded byte capacity. All-owner and batch visits can retain the admitted Item
 trees already decoded during selection in the same tree cache. Seeding fills
-spare capacity. Resolver reads can still evict trees and reread them. Each owner
-receives its own original source observations, file dependencies and alignment
-coverage. The visit releases the owner's resolved row and source
-inventory before resolving the next owner.
+spare capacity. Resolver reads can still evict trees and reread them. Dependency
+diagnostics include file dependencies and alignment coverage. The visit releases
+each resolved row before resolving the next owner.
 
 The original visitor accepts the same all-owner, GUID and physical Record selections as
 `read_loadouts`. Use `visit_loadout_owners(LoadoutOwnerSelection::Ships, ...)` for Ship roots,
@@ -3042,14 +3042,14 @@ their dependency selection are separate datasets.
 Use `equipment::with_weapon_sources`, its decoded-Entry form or the corresponding session
 methods with one physical Item Record index. The snapshot contains the authored rows of
 `configurations.weaponActions`, `configurations.ammoContainers` and `declarations.ammoBindings`
-for that Item, with the same value states and source references as the Catalog.
+for that Item, with the same values, states and encryption markers as the Catalog.
 
 Use `equipment::visit_weapon_sources` and its decoded-Entry, session or parsed forms for a
 full or GUID-scoped scan. It calls the visitor in physical Record order with one owner index
-and that owner's typed rows, field coverage and original source inventory. The callback can
-consume or serialize each snapshot before the next owner is read. Repeated physical source
-identities can occur across snapshots. Use the final availability, owner and row counts, and
-combined coverage before concluding that an owner or component is absent. Keep any results
+and that owner's typed rows, field coverage and encryption markers. The callback can
+consume or serialize each snapshot before the next owner is read. Use the final
+availability, owner and row counts, and combined coverage before concluding that an owner
+or component is absent. Keep any results
 staged until the visitor returns success if a callback error, cancellation or Archive change
 must preserve the previous output. `All` selects admitted Catalog Items. `Guid` keeps every
 admitted physical occurrence of the requested GUID. `RecordIndex` addresses one owner.
@@ -3122,7 +3122,7 @@ magazine. With no filter, an ordinary Item magazine can be read with
 `equipment::with_weapon_sources`. A linked magazine outside the ordinary Item selection
 contributes the container slot and its binding to this dependency query. Those two rows share
 the magazine's physical Record index and component ordinal, and carry each original field's
-source evidence. Both rows belong to the snapshot's source inventory.
+encryption marker. The Full Catalog supplies the contributor references.
 
 This query follows the Catalog's legacy first primary route. Read the typed resolution and
 dependency coverage to distinguish a proved absence from unreadable or incomplete source
@@ -3194,8 +3194,7 @@ counts nonempty projected owner rows. Count nested route or emitter rows in the 
 Inspect the final scoped coverage and each owner's dependency coverage before treating
 a missing route as absence. Stage results until successful traversal and the required
 coverage checks. Cancellation or a visitor error stops traversal. Reuse a parsed session
-for repeated selections. The session's provenance mode controls each snapshot's source
-inventory. Markers remain the default. These visitors create no Catalog JSON.
+for repeated selections. These visitors return marker-only snapshots and create no Catalog JSON.
 
 Read the typed route outcome and its source completeness before treating a missing result
 as absence. A proved route can still name an unreadable Ammo body in dependency coverage.
@@ -3206,7 +3205,7 @@ Read `ProjectileAmmoOwner::countermeasure_emitters` for the selected Item's
 `configurations.countermeasureEmitters` rows. One row identifies a proved physical
 weapon component, ammunition role, container component and countermeasure Ammo
 Record. Repeated actions using that same combination share one row. The sourced
-route and its fields retain the original contributor evidence. Join the route's
+route and its fields retain their immediate encryption markers. Join the route's
 `ammo_record_index()` to `ammo_definitions` for the projectile parameters.
 Check `dependency_coverage` before treating an empty emitter list as absence.
 
@@ -3639,17 +3638,16 @@ The dimensions retain the authored Single bits. Serialize the row for the
 complete original component, including authored Tag references and additional
 fields. [Interaction contract](catalog-inventory-interactions.md)
 
-Use the snapshot's protected-text lookup for reached display names and keep its
-source inventory with the result. References retain the authored target and
-resolution state. Use the target's physical Record index with the Tag declaration
+Use the snapshot's protected-text lookup for reached display names. References retain
+the authored target and resolution state. Use the target's physical Record index with the Tag declaration
 query to read a linked Tag definition.
 
 For an incremental read, use `visit_interactions` or
 `visit_interactions_from` in the same module, or their session and parsed
 methods. Each callback borrows one readable physical Record's rows, protected
-text definitions and source inventory. Callbacks run in physical Record order,
-including readable candidates with no rows. Text origins cover the uses reached
-by that Record. A canonical Catalog text row can combine uses from several
+text definitions and field markers. Callbacks run in physical Record order,
+including readable candidates with no rows. Text markers cover the inputs reached
+by that Record. A Full Catalog text row can combine contributor references from several
 Records. The terminal summary reports family availability, total owner and row
 counts, and full selection coverage. Stage consumer changes until the visit
 returns successfully and the coverage meets the caller's requirements.
@@ -4165,7 +4163,7 @@ Use `catalog_queries::crafting::with_crafters` to read `definitions.crafters`.
 The decoded-Entry form and the session methods support All, GUID and physical Record index
 selection. The query reads admitted Entity Records and their original authored crafting
 component, plus the selected attachable component. It does not read localization or Loadouts.
-Check record coverage and the snapshot's own source inventory before caching a result.
+Check Record coverage before caching a result.
 
 Crafting station rows carry their exact original values and independently sourced array slots.
 Use `crafting::read_crafter_hosts` or the decoded-Entry, session or parsed-view form for

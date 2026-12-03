@@ -431,10 +431,10 @@ before the port container and an unnamed port before the selected port.
 Both original ordinals remained 1. The other cases checked cancellation,
 complete-empty retention and owner-local handling of incomplete results.
 
-The public All-owner parity fixture separately compares each emitted row,
-encryption marker, source inventory and reached alignment dependency against
-an independent cold Record-index query. It covers shared nested equipment in
-`MarkersOnly` and uses Full as a control. The public visitor produced the same rows, markers and dependencies in both profiles.
+The public All-owner parity fixture compares each emitted row, encryption marker
+and reached alignment dependency against an independent cold Record-index query.
+It covers shared nested equipment in `MarkersOnly` and verifies the empty SDK
+inventory. A separate Full Catalog control covers the original source references.
 
 ### Installed all-owner Loadout comparison
 
