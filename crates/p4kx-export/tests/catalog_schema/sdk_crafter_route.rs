@@ -4,17 +4,19 @@
 use std::time::UNIX_EPOCH;
 
 use p4kx_export::catalog_queries::crafting::{CrafterDefinition, with_crafters_from};
-use p4kx_export::catalog_queries::{CatalogRecordSelection, ResourceNumber};
-use p4kx_export::{CatalogOptions, CatalogPublicationMode, build_catalog_from};
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ResourceNumber,
+};
+use p4kx_export::{CatalogOptions, CatalogPublicationMode};
 use p4kx_extraction::{Archive, DataForgeEntry};
 use p4kx_testkit::{
     ArchiveBuilder, DataForgeBuilder, TestEntry, TestInstance, TestRecord, TestStruct, TestType,
     TestValue, test_key,
 };
-use serde_json::{Value, json};
 
+use super::component_parity::marker_rows;
 use super::{Route, TestResult};
-use crate::sdk_full_proof as full_proof;
+use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 
 pub(in super::super) const DATASET: &str = "/definitions/crafters";
 
@@ -28,9 +30,13 @@ pub(super) fn read() -> TestResult<Route> {
     let entry = DataForgeEntry::read(&archive)?;
     let mut options = CatalogOptions::new(UNIX_EPOCH);
     options.publication_mode = CatalogPublicationMode::DiagnosticPartial;
-    let built = build_catalog_from(&archive, &entry, options.with_full_provenance())?;
-    let catalog: Value = serde_json::from_slice(built.json())?;
-    let session = full_proof::from_entry(&archive, &entry, full_proof::NO_LANGUAGES, None)?;
+    let catalog = FixtureCatalogs::build(&archive, &entry, options)?;
+    let session = CatalogQuerySession::from_entry(
+        &archive,
+        &entry,
+        CatalogLanguageSelection::Selected(&[]),
+        None,
+    )?;
     session.with_crafters(CatalogRecordSelection::All, None, |snapshot| {
         let [first, second] = snapshot.rows.as_slice() else {
             return Err("exactly two admitted physical crafting owners".into());
@@ -46,11 +52,8 @@ pub(super) fn read() -> TestResult<Route> {
             Some(&1),
             "physical order resolves the serialization tie"
         );
-        assert_eq!(
-            catalog.pointer(DATASET),
-            Some(&json!({"availability": snapshot.availability, "rows": snapshot.rows})),
-            "both canonical rows match the Catalog producer including source uses"
-        );
+        assert_marker_inventory(&snapshot.source_inventory);
+        marker_rows(DATASET, snapshot.availability, &snapshot.rows, &catalog)?;
         Route::queried_rows(DATASET, &snapshot.rows, None)
     })?
 }

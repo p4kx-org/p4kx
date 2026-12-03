@@ -4,17 +4,20 @@
 use std::borrow::Cow;
 use std::time::UNIX_EPOCH;
 
+use p4kx_export::CatalogOptions;
 use p4kx_export::catalog_queries::equipment::interactions::{
     InteractionSnapshot, SharedInteraction,
 };
-use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogRecordSelection};
-use p4kx_export::{CatalogOptions, build_catalog_from};
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
+};
 use p4kx_extraction::{Archive, DataForgeEntry, Language, SourceLocation, SourceValueState};
 use p4kx_testkit::{ArchiveBuilder, TestEntry};
-use serde_json::{Value, json};
+use serde_json::Value;
 
+use super::component_parity::marker_parity;
 use super::{Route, TestResult};
-use crate::sdk_full_proof as full_proof;
+use crate::sdk_fixture_catalogs::FixtureCatalogs;
 
 #[path = "../it/catalog_inventory_interactions_fixture.rs"]
 mod fixture;
@@ -30,10 +33,8 @@ pub(super) fn read() -> TestResult<Route> {
     let (_folder, archive) = open()?;
     let entry = DataForgeEntry::read(&archive)?;
     let options = CatalogOptions::new(UNIX_EPOCH);
-    let catalog: Value = serde_json::from_slice(
-        build_catalog_from(&archive, &entry, options.with_full_provenance())?.json(),
-    )?;
-    let session = full_proof::from_entry(
+    let catalog = FixtureCatalogs::build(&archive, &entry, options)?;
+    let session = CatalogQuerySession::from_entry(
         &archive,
         &entry,
         CatalogLanguageSelection::Selected(LANGUAGES),
@@ -49,13 +50,8 @@ pub(super) fn read() -> TestResult<Route> {
     )?
 }
 
-fn check_table(snapshot: &InteractionSnapshot<'_>, catalog: &Value) -> TestResult {
-    let table = json!({ "availability": snapshot.availability(), "rows": snapshot.rows() });
-    assert_eq!(
-        Some(&table),
-        catalog.pointer(DATASET),
-        "the selected owner retains the producer's complete interaction rows and their origins"
-    );
+fn check_table(snapshot: &InteractionSnapshot<'_>, catalog: &FixtureCatalogs) -> TestResult {
+    marker_parity(DATASET, snapshot, catalog)?;
     let [row, machine] = snapshot.rows() else {
         return Err("expected two distinct interaction components on the selected owner".into());
     };
@@ -91,14 +87,11 @@ fn check_table(snapshot: &InteractionSnapshot<'_>, catalog: &Value) -> TestResul
     };
     assert_eq!(empty.state(), SourceValueState::Null, "original null slot");
     let interaction = first.value().ok_or("original shared interaction")?;
-    check_tag(snapshot, interaction)?;
+    check_tag(catalog, interaction)?;
     check_localization(snapshot, catalog, interaction)
 }
 
-fn check_tag(
-    snapshot: &InteractionSnapshot<'_>,
-    interaction: &SharedInteraction<'_>,
-) -> TestResult {
+fn check_tag(catalog: &FixtureCatalogs, interaction: &SharedInteraction<'_>) -> TestResult {
     let Some([present, empty]) = interaction.query_tags().value().map(Vec::as_slice) else {
         return Err("expected the two original Tag slots".into());
     };
@@ -113,18 +106,20 @@ fn check_tag(
         "original null Tag slot"
     );
     let mut observed_owner = false;
-    for used in snapshot.source_inventory().iter_uses() {
-        if let SourceLocation::Subresource {
-            namespace, indices, ..
-        } = used.location()
-            && namespace == "dataforgeValue"
-        {
-            assert_eq!(
-                indices.first(),
-                Some(&u64::from(OWNER)),
-                "the physical interaction request observes only the selected owner body",
-            );
-            observed_owner = true;
+    for row in 0..2 {
+        for used in catalog.row_contributors(&format!("{DATASET}/rows/{row}"))? {
+            if let SourceLocation::Subresource {
+                namespace, indices, ..
+            } = used?.location()
+                && namespace == "dataforgeValue"
+            {
+                assert_eq!(
+                    indices.first(),
+                    Some(&u64::from(OWNER)),
+                    "the interaction rows depend on the exact selected owner body",
+                );
+                observed_owner = true;
+            }
         }
     }
     assert!(observed_owner, "the query reports original body evidence");
@@ -133,7 +128,7 @@ fn check_tag(
 
 fn check_localization(
     snapshot: &InteractionSnapshot<'_>,
-    catalog: &Value,
+    catalog: &FixtureCatalogs,
     interaction: &SharedInteraction<'_>,
 ) -> TestResult {
     assert_eq!(
@@ -158,12 +153,30 @@ fn check_localization(
         "the typed reference resolves to the original English text",
     );
     let producer = catalog
+        .markers
         .pointer("/texts/gameTexts")
         .and_then(Value::as_array)
         .ok_or("producer protected-text rows")?;
+    let wire = serde_json::to_value(text)?;
+    let index = producer
+        .iter()
+        .position(|row| row == &wire)
+        .ok_or("the exact protected text and its markers in the producer")?;
+    let path = format!("/texts/gameTexts/{index}");
+    catalog.assert_row_sources(&path)?;
+    let mut english = false;
+    for used in catalog.row_contributors(&path)? {
+        english |= matches!(
+            used?.location(),
+            SourceLocation::LocalizationLookup {
+                language: Language::English,
+                ..
+            }
+        );
+    }
     assert!(
-        producer.contains(&serde_json::to_value(text)?),
-        "the exact protected text and its original origins match the producer"
+        english,
+        "the Full Catalog references the original English lookup"
     );
     Ok(())
 }

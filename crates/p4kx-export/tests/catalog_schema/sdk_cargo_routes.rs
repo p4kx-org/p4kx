@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
+use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 use std::time::UNIX_EPOCH;
 
 use p4kx_export::catalog_queries::cargo_manifests::{
@@ -9,9 +9,10 @@ use p4kx_export::catalog_queries::cargo_manifests::{
 };
 use p4kx_export::catalog_queries::equipment::cargo_globals;
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordSelection, DatasetAvailability, ResourceNumber,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
+    ResourceNumber,
 };
-use p4kx_export::{CatalogError, CatalogOptions, build_catalog_from};
+use p4kx_export::{CatalogError, CatalogOptions};
 use p4kx_extraction::{
     Archive, CancelToken, DataForgeEntry, FieldOrigin, Language, SourceLocation,
 };
@@ -19,9 +20,9 @@ use p4kx_testkit::{
     ArchiveBuilder, DataForgeBuilder, TestEntry, TestInstance, TestRecord, TestStruct, TestType,
     TestValue, test_key,
 };
-use serde_json::{Value, json};
 
 use super::super::{CARGO_LOADING_GLOBALS, CARGO_MANIFESTS, SHOP_COMMODITY_GLOBALS};
+use super::component_parity::marker_rows;
 use super::{Route, TestResult};
 
 const MANIFEST: &str = "CargoManifest";
@@ -41,29 +42,29 @@ enum DataForgeStorage {
 pub(super) fn read_manifests() -> TestResult<Route> {
     let (_directory, archive) = open(&manifest_database(), DataForgeStorage::Encrypted)?;
     let entry = DataForgeEntry::read(&archive)?;
-    let built = build_catalog_from(
+    let catalog = FixtureCatalogs::build(&archive, &entry, CatalogOptions::new(UNIX_EPOCH))?;
+    let session = CatalogQuerySession::from_entry(
         &archive,
         &entry,
-        CatalogOptions::new(UNIX_EPOCH).with_full_provenance(),
-    )?;
-    let catalog: Value = serde_json::from_slice(built.json())?;
-    full_proof::from_entry(&archive, &entry, full_proof::NO_LANGUAGES, None)?.with_cargo_manifests(
-        CatalogRecordSelection::All,
+        CatalogLanguageSelection::Selected(&[]),
         None,
-        |snapshot| {
-            verify_parity(&snapshot, &catalog)?;
-            Route::queried_rows(CARGO_MANIFESTS, &snapshot.rows, None)
-        },
-    )?
+    )?;
+    session.with_cargo_manifests(CatalogRecordSelection::All, None, |snapshot| {
+        verify_parity(&snapshot, &catalog)?;
+        Route::queried_rows(CARGO_MANIFESTS, &snapshot.rows, None)
+    })?
 }
 
-fn verify_parity(snapshot: &CargoManifestSnapshot<'_>, catalog: &Value) -> TestResult<()> {
-    let table = json!({"availability": snapshot.availability, "rows": snapshot.rows});
-    assert_eq!(
-        catalog.pointer(CARGO_MANIFESTS),
-        Some(&table),
-        "query shares the canonical row and origins"
-    );
+fn verify_parity(
+    snapshot: &CargoManifestSnapshot<'_>,
+    catalog: &FixtureCatalogs,
+) -> TestResult<()> {
+    marker_rows(
+        CARGO_MANIFESTS,
+        snapshot.availability,
+        &snapshot.rows,
+        catalog,
+    )?;
     verify_selection(snapshot, &[0, 1])?;
     let [first, second] = snapshot.rows.as_slice() else {
         return Err("two physical rows for the aliased CargoManifest".into());
@@ -74,25 +75,15 @@ fn verify_parity(snapshot: &CargoManifestSnapshot<'_>, catalog: &Value) -> TestR
             Some(&authored_lock),
             "physical owner retains its distinct lock value"
         );
-        verify_resource(row, snapshot)?;
+        verify_resource(row)?;
     }
-    let original_uses = catalog
-        .pointer("/provenance/uses")
-        .and_then(Value::as_array)
-        .ok_or("producer source use inventory")?;
-    for used in snapshot.source_inventory.iter_uses() {
-        assert!(
-            original_uses.contains(&serde_json::to_value(used)?),
-            "each selected query use exists in the same-source producer inventory"
-        );
+    for row in 0..2 {
+        verify_original_probability(catalog, row)?;
     }
     Ok(())
 }
 
-fn verify_resource(
-    row: &CargoManifestDefinition<'_>,
-    snapshot: &CargoManifestSnapshot<'_>,
-) -> TestResult<()> {
+fn verify_resource(row: &CargoManifestDefinition<'_>) -> TestResult<()> {
     let fill = row
         .cargo_fill_capacity()
         .value()
@@ -134,11 +125,11 @@ fn verify_resource(
         0.25_f32.to_bits(),
         "exact original probability bits"
     );
-    verify_probability_origin(probability.origin(), snapshot);
+    verify_probability_marker(probability.origin());
     Ok(())
 }
 
-fn verify_probability_origin(origin: &FieldOrigin, snapshot: &CargoManifestSnapshot<'_>) {
+fn verify_probability_marker(origin: &FieldOrigin) {
     assert_eq!(
         origin.contains_encrypted_source(),
         Some(true),
@@ -149,18 +140,23 @@ fn verify_probability_origin(origin: &FieldOrigin, snapshot: &CargoManifestSnaps
         "the authored probability has complete source evidence"
     );
     assert!(
-        !origin.source_uses_refs().is_empty(),
-        "there is source evidence to resolve"
+        origin.source_uses_refs().is_empty(),
+        "the SDK retains only the marker"
     );
-    for reference in origin.source_uses_refs() {
-        assert!(
-            snapshot
-                .source_inventory
-                .iter_uses()
-                .any(|used| used.id() == reference),
-            "each field reference resolves in this query inventory"
-        );
-    }
+}
+
+fn verify_original_probability(catalog: &FixtureCatalogs, row: u64) -> TestResult<()> {
+    let path = format!(
+        "{CARGO_MANIFESTS}/rows/{row}/cargoFillCapacity/value/resources/value/0/value/probability"
+    );
+    assert!(
+        catalog.contributors(&path)?.iter().any(|used| {
+            matches!(used.location(), SourceLocation::Subresource { namespace, indices, .. }
+                if namespace == "dataforgeValue" && indices.first() == Some(&row))
+        }),
+        "the exact original probability belongs to physical manifest {row}"
+    );
+    Ok(())
 }
 
 #[test]
@@ -169,7 +165,7 @@ fn cargo_manifest_sdk_uses_physical_selection_and_restricts_source_reads() -> Te
     let entry = DataForgeEntry::read(&archive)?;
     let forge = entry.open()?;
     let guid = forge.record(0).ok_or("manifest GUID")?.guid();
-    let session = full_proof::from_entry(
+    let session = CatalogQuerySession::from_entry(
         &archive,
         &entry,
         CatalogLanguageSelection::Selected(&[Language::English]),
@@ -195,6 +191,7 @@ fn cargo_manifest_sdk_uses_physical_selection_and_restricts_source_reads() -> Te
 }
 
 fn verify_selection(snapshot: &CargoManifestSnapshot<'_>, expected: &[u32]) -> TestResult<()> {
+    assert_marker_inventory(&snapshot.source_inventory);
     let positions = snapshot
         .rows
         .iter()
@@ -221,20 +218,6 @@ fn verify_selection(snapshot: &CargoManifestSnapshot<'_>, expected: &[u32]) -> T
             && coverage.unreadable_bodies.is_empty(),
         "fixture selected owners have no missing coverage"
     );
-    for used in snapshot.source_inventory.iter_uses() {
-        if let SourceLocation::DataForge {
-            record_index,
-            field,
-        } = used.location()
-        {
-            assert!(
-                expected.contains(record_index)
-                    || (*record_index == RESOURCE_INDEX
-                        && !field.contains("validateDefaultCargoBox")),
-                "only selected manifest values and referenced target header facts are observed"
-            );
-        }
-    }
     Ok(())
 }
 

@@ -44,8 +44,6 @@ mod revision;
 mod schema_navigation;
 #[path = "support/sdk_fixture_catalogs.rs"]
 mod sdk_fixture_catalogs;
-#[path = "catalog_schema/sdk_full_proof.rs"]
-mod sdk_full_proof;
 
 use std::error::Error;
 use std::path::PathBuf;

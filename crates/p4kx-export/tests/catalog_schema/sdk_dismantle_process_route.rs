@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
+use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 use std::time::UNIX_EPOCH;
 
-use p4kx_export::catalog_queries::CatalogRecordSelection;
+use p4kx_export::CatalogOptions;
 use p4kx_export::catalog_queries::crafting::{
     DismantleProcessSnapshot, with_dismantle_processes_from,
 };
-use p4kx_export::{CatalogOptions, build_catalog_from};
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
+};
 use p4kx_extraction::{Archive, DataForgeEntry};
 use p4kx_testkit::{
     ArchiveBuilder, DataForgeBuilder, TestEntry, TestInstance, TestRecord, TestStruct, TestType,
@@ -16,6 +18,7 @@ use p4kx_testkit::{
 };
 use serde_json::{Value, json};
 
+use super::component_parity::marker_rows;
 use super::{Route, TestResult};
 
 pub(in super::super) const DATASET: &str = "/definitions/dismantleProcesses";
@@ -30,25 +33,19 @@ const GUID: u128 = 0xb100_0000_0000_4000_8000_0000_0000_0001;
 pub(super) fn read() -> TestResult<Route> {
     let (_folder, archive) = archive(&database())?;
     let entry = DataForgeEntry::read(&archive)?;
-    let built = build_catalog_from(
+    let catalog = FixtureCatalogs::build(&archive, &entry, CatalogOptions::new(UNIX_EPOCH))?;
+    CatalogQuerySession::from_entry(
         &archive,
         &entry,
-        CatalogOptions::new(UNIX_EPOCH).with_full_provenance(),
-    )?;
-    let catalog: Value = serde_json::from_slice(built.json())?;
-    full_proof::from_entry(&archive, &entry, full_proof::NO_LANGUAGES, None)?
-        .with_dismantle_processes(CatalogRecordSelection::RecordIndex(0), None, |snapshot| {
-            verify_selected(&snapshot)?;
-            let expected = catalog
-                .pointer(DATASET)
-                .ok_or("canonical dismantle process table")?;
-            assert_eq!(
-                &json!({"availability": snapshot.availability, "rows": snapshot.rows}),
-                expected,
-                "direct query matches the canonical row, including its original authored payload"
-            );
-            Route::queried_rows(DATASET, &snapshot.rows, None)
-        })?
+        CatalogLanguageSelection::Selected(&[]),
+        None,
+    )?
+    .with_dismantle_processes(CatalogRecordSelection::RecordIndex(0), None, |snapshot| {
+        verify_selected(&snapshot)?;
+        assert_marker_inventory(&snapshot.source_inventory);
+        marker_rows(DATASET, snapshot.availability, &snapshot.rows, &catalog)?;
+        Route::queried_rows(DATASET, &snapshot.rows, None)
+    })?
 }
 
 fn verify_selected(snapshot: &DismantleProcessSnapshot<'_>) -> TestResult<()> {
