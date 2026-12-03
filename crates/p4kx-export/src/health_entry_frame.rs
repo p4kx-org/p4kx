@@ -107,7 +107,11 @@ impl<'input> EntryCapture<'input> {
     }
 
     pub(super) fn frame(&self) -> Arc<EntryFrame> {
-        Arc::clone(self.frame)
+        Arc::clone(self.frame_handle())
+    }
+
+    pub(super) const fn frame_handle(&self) -> &Arc<EntryFrame> {
+        self.frame
     }
 
     pub(crate) fn source_uses(&self) -> &SourceUses {

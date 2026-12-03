@@ -4,13 +4,18 @@
 use p4kx_assembly::{LoadoutDocumentKind, LoadoutFileObservation, VehicleXmlSite};
 use p4kx_extraction::{
     FieldOrigin, InputScope, SourceCoordinateOmission, SourceInput, SourceLocation, SourceScope,
-    SourceUseRole, SourceUses, SourceValue,
+    SourceUse, SourceUseRole, SourceUses, SourceValue,
 };
 
 use super::{AuthoredEntryPath, FileGraph};
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_read::original::{EntryCapture, OriginalDatum, RecordSubject};
 use crate::{CatalogError, ExportAccountingError};
+
+#[path = "health_loadout_vehicle_sites.rs"]
+mod sites;
+
+use sites::VehicleXmlSites;
 
 /// Original recipes belonging to one current physical vehicle caller.
 #[derive(Debug, Clone)]
@@ -103,6 +108,7 @@ impl VehicleCaller {
 pub(crate) struct VehicleFileSelection {
     original: LoadoutFileObservation,
     caller: VehicleCaller,
+    sites: VehicleXmlSites,
 }
 
 impl FileGraph {
@@ -125,6 +131,7 @@ impl FileGraph {
         Ok(VehicleFileSelection {
             original: original.clone(),
             caller,
+            sites: VehicleXmlSites::default(),
         })
     }
 }
@@ -168,7 +175,10 @@ impl VehicleFileSelection {
         if !self.original.is_same_operation(site.file()) {
             return Err(ExportAccountingError::UnobservedFailure.into());
         }
-        capture.vehicle_xml_site(site, role)
+        self.sites
+            .recorded(capture.frame_handle(), site.location(), role, || {
+                capture.vehicle_xml_inputs(site)
+            })
     }
     pub(crate) fn projected_payload(
         &self,
@@ -205,7 +215,7 @@ impl VehicleFileSelection {
     pub(crate) fn attempt(
         &self,
         capture: &EntryCapture<'_>,
-        directory: Option<&p4kx_extraction::SourceUse>,
+        directory: Option<&SourceUse>,
         directory_complete: bool,
     ) -> Result<OriginalDatum<()>, CatalogError> {
         let source = self.original.source();
@@ -303,6 +313,7 @@ impl EntryCapture<'_> {
     }
 }
 
+#[derive(Debug)]
 struct VehicleXmlInputs {
     directory: SourceScope,
     payload: SourceScope,
@@ -314,9 +325,21 @@ impl VehicleXmlInputs {
         location: Option<&SourceLocation>,
         role: SourceUseRole,
     ) -> Result<OriginalDatum<()>, CatalogError> {
-        let path = self
+        self.recorded_at(self.path()?, location, role)
+    }
+
+    fn path(&self) -> Result<SourceUse, CatalogError> {
+        Ok(self
             .directory
-            .at(Self::path_location(), SourceUseRole::Selector)?;
+            .at(Self::path_location(), SourceUseRole::Selector)?)
+    }
+
+    fn recorded_at(
+        &self,
+        path: SourceUse,
+        location: Option<&SourceLocation>,
+        role: SourceUseRole,
+    ) -> Result<OriginalDatum<()>, CatalogError> {
         let original = self.payload.at(Self::payload_location(location), role)?;
         Ok(OriginalDatum::observed(
             SourceValue::Present(()),

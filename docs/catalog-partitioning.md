@@ -1740,6 +1740,20 @@ private memory. The stop left no complete Catalog.
 The stopped run's receipt SHA-256 is
 `3a411cdd8ffb86f05362f3a17b7e5beecc182f8bc89a5920607d5148097245cc`.
 
+### Reusing a selected vehicle XML file
+
+A marker query can read many coordinates from one selected vehicle document.
+P4KX checks the original file operation on every access. Within that selection
+and input frame it reuses the checked file scopes and directory path after the
+first successful read. Each payload still supplies its own coordinate, role
+and completeness. Another input frame performs its own checks. Failed reads
+can be retried. The selection owns the cached binding and releases it with
+the selection.
+
+Full provenance registers both the path and payload each time. This keeps
+each streamed batch self-contained when the previous batch has been drained.
+The public query signatures and returned fields are unchanged.
+
 ### Port coordinates and Contract inspection
 
 Two experiments aimed to reduce the work per Record. The first borrowed port
