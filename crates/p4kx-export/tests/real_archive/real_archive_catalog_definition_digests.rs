@@ -10,8 +10,9 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::super::digest_parity::{capture_inventory, fingerprint};
+use super::super::retained_origins::{AddressedOrigins, RetainedOriginClosure};
 use super::super::{
-    BoundMeasurement, Counts, ScopedTextProof, TestResult, collect_references,
+    BoundMeasurement, Counts, Origins, ScopedTextProof, TestResult, collect_references,
     require_marker_inventory, wire_row,
 };
 use super::digest_runs::{DigestRuns, Fingerprint};
@@ -23,7 +24,8 @@ pub(crate) struct StreamedDefinitionDigests<'directory, const TABLES: usize> {
     available: [Option<DatasetAvailability>; TABLES],
     rows: StreamedComponentDigests<'directory, TABLES>,
     texts: ScopedTextProof,
-    pending_references: HashSet<String>,
+    addressed_origins: AddressedOrigins,
+    original_headers: Origins,
 }
 
 impl StreamedDefinitionDigests<'_, 1> {
@@ -47,7 +49,8 @@ impl<'directory, const TABLES: usize> StreamedDefinitionDigests<'directory, TABL
             },
             owners,
             texts: ScopedTextProof::default(),
-            pending_references: HashSet::new(),
+            addressed_origins: AddressedOrigins::default(),
+            original_headers: Origins::default(),
         }
     }
 
@@ -111,13 +114,51 @@ impl<'directory, const TABLES: usize> StreamedDefinitionDigests<'directory, TABL
         inventory: &SourceInventory,
     ) -> TestResult {
         require_marker_inventory(inventory)?;
-        let mut references = HashSet::new();
-        collect_references(&row, &mut references);
-        if !references.is_empty() {
-            return Err("a visited marker definition carries original source-use IDs".into());
-        }
+        require_marker_row(&row)?;
         self.append_wire(table, row)?;
         Ok(())
+    }
+
+    pub(crate) fn retain_addressed_marker_row(
+        &mut self,
+        table: usize,
+        row: Value,
+        header_use: &str,
+    ) -> TestResult {
+        require_marker_row(&row)?;
+        let owner = self
+            .owners
+            .get(table)
+            .ok_or("missing definition identity")?;
+        let ordered = self
+            .rows
+            .rows
+            .get_mut(table)
+            .ok_or("missing definition rows")?;
+        ordered.append_encounter_row(owner.header_key(header_use)?, fingerprint(row)?)
+    }
+
+    pub(crate) fn require_addressed_origin(
+        &mut self,
+        header_use: &str,
+        path: String,
+        expected: String,
+    ) {
+        self.addressed_origins
+            .entry(header_use.to_owned())
+            .or_default()
+            .push((path, expected));
+    }
+
+    pub(crate) fn retain_independent_header_inventory(
+        &mut self,
+        inventory: &SourceInventory,
+    ) -> TestResult {
+        let used = inventory
+            .iter_uses()
+            .map(|usage| usage.id().as_str())
+            .collect();
+        self.original_headers.extend_uses(inventory, used)
     }
 
     pub(crate) fn retain_marker_texts(
@@ -126,25 +167,6 @@ impl<'directory, const TABLES: usize> StreamedDefinitionDigests<'directory, TABL
         protected: &[impl Serialize],
     ) -> TestResult {
         self.texts.retain_markers(public, protected)
-    }
-
-    pub(crate) fn retain_pending_row(&mut self, table: usize, row: Value) -> TestResult {
-        if !add_references(&row, &mut self.pending_references) {
-            return Err("the visited definition lacks contributing source uses".into());
-        }
-        self.append_wire(table, row)?;
-        Ok(())
-    }
-
-    pub(crate) fn retain_terminal_inventory(&mut self, inventory: &SourceInventory) -> TestResult {
-        if self.pending_references.is_empty() {
-            return Err("no visited definition references are awaiting inventory".into());
-        }
-        spill_inventory(
-            &mut self.rows,
-            inventory,
-            std::mem::take(&mut self.pending_references),
-        )
     }
 
     pub(crate) fn record_availability(
@@ -242,24 +264,40 @@ impl<'directory, const TABLES: usize> StreamedDefinitionDigests<'directory, TABL
         measurement: &BoundMeasurement,
         paths: [&str; TABLES],
     ) -> TestResult<Counts<TABLES>> {
+        self.compare_paths_with_retained_origins(measurement, StreamedRowPaths::Tables(paths))
+    }
+
+    pub(crate) fn compare_arrays_with_retained_origins(
+        self,
+        measurement: &BoundMeasurement,
+        paths: [&str; TABLES],
+    ) -> TestResult<Counts<TABLES>> {
+        self.compare_paths_with_retained_origins(measurement, StreamedRowPaths::Arrays(paths))
+    }
+
+    fn compare_paths_with_retained_origins(
+        self,
+        measurement: &BoundMeasurement,
+        paths: StreamedRowPaths<'_, TABLES>,
+    ) -> TestResult<Counts<TABLES>> {
         let availability = self.observed_availability()?;
-        measurement.verify_retained_marker_scope(
-            StreamedRowPaths::Tables(paths),
+        let origins = RetainedOriginClosure::with_expected(self.original_headers)
+            .with_addressed_origins(self.addressed_origins);
+        measurement.verify_retained_marker_scope_with_origins(
+            paths,
             availability,
             RetainedMarkerEvidence {
                 rows: self.rows.rows.map(OrderedRows::finish),
                 members: &[],
                 texts: Some(&self.texts),
             },
+            &origins,
             |_| {},
             |_| Ok(()),
         )
     }
 
     fn observed_availability(&self) -> TestResult<[DatasetAvailability; TABLES]> {
-        if !self.pending_references.is_empty() {
-            return Err("the visited definitions lack their terminal source inventory".into());
-        }
         self.available
             .into_iter()
             .collect::<Option<Vec<_>>>()
@@ -267,6 +305,15 @@ impl<'directory, const TABLES: usize> StreamedDefinitionDigests<'directory, TABL
             .try_into()
             .map_err(|_| "the definition observation count differs".into())
     }
+}
+
+fn require_marker_row(row: &Value) -> TestResult {
+    let mut references = HashSet::new();
+    collect_references(row, &mut references);
+    if !references.is_empty() {
+        return Err("a marker definition carries original source-use IDs".into());
+    }
+    Ok(())
 }
 
 fn add_references(wire: &Value, retained: &mut HashSet<String>) -> bool {

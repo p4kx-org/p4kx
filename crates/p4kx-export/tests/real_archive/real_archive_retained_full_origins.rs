@@ -21,7 +21,10 @@ pub(crate) struct RetainedOriginClosure {
     inputs: Option<RefCell<HashSet<String>>>,
     sources: RefCell<HashMap<String, Vec<String>>>,
     expected: Origins,
+    addressed: AddressedOrigins,
 }
+
+pub(super) type AddressedOrigins = HashMap<String, Vec<(String, String)>>;
 
 impl RetainedOriginClosure {
     pub(super) fn with_expected(expected: Origins) -> Self {
@@ -39,6 +42,11 @@ impl RetainedOriginClosure {
         }
     }
 
+    pub(super) fn with_addressed_origins(mut self, addressed: AddressedOrigins) -> Self {
+        self.addressed = addressed;
+        self
+    }
+
     pub(crate) fn record_row(&self, row: &Value) -> TestResult {
         let mut references = HashSet::new();
         collect_references(row, &mut references);
@@ -47,6 +55,19 @@ impl RetainedOriginClosure {
         }
         if let Some(inputs) = &self.inputs {
             collect_input_refs(row, &mut inputs.borrow_mut())?;
+        }
+        for (path, expected) in references
+            .iter()
+            .filter_map(|id| self.addressed.get(*id))
+            .flatten()
+        {
+            let actual = row.pointer(path).and_then(Value::as_array);
+            if !actual.is_some_and(|ids| ids.iter().any(|id| id.as_str() == Some(expected))) {
+                return Err(format!(
+                    "the retained Full row lacks its addressed source use at {path}"
+                )
+                .into());
+            }
         }
         let mut union = self.references.borrow_mut();
         for reference in references {

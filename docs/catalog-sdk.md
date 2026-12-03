@@ -2745,11 +2745,12 @@ Modification, patch and overrides, and the fields consulted for each metric. A P
 includes the operand used by ShipReader. Source sets distinguish a failed read from a successful
 read whose original field coordinates are unavailable.
 
-The installed Ship witness compares one original physical Record through the shared producer
-and SDK. Set `P4KX_CATALOG_SHIP_SOURCE_RECORD` to a literal Record path or a unique
+The installed Ship witness compares the SDK markers and values for one physical Record with
+the scoped Full producer. The producer's inventory establishes the original input coordinates.
+Set `P4KX_CATALOG_SHIP_SOURCE_RECORD` to a literal Record path or a unique
 `class:<name>` selector. Set `P4KX_DATA_P4K` for the installed Archive and
-`P4KX_SDK_WITNESS_FILE` for the private technical receipt. The receipt records evidence counts
-and metric states after the Archive identity check.
+`P4KX_SDK_WITNESS_FILE` for the private technical receipt. The receipt records distinct SDK
+and producer inventory counts and verifies the producer's metric states against the SDK result.
 
 ```powershell
 cargo test --locked -p p4kx-export --lib -- `
@@ -3742,8 +3743,8 @@ Stage updates until the visit returns and `is_complete()` is true. When
 source coverage is incomplete the visitor can still emit rows justified by
 the readable portion of the source. Its summary distinguishes an absent
 selection from unavailable input. It reports coverage for Paint and Ship
-Records, the Tag taxonomy, and vehicle inputs. Full mode retains the source
-inventory in the summary.
+Records, the Tag taxonomy, and vehicle inputs. The visit summary carries the markers and
+coverage. The Full Catalog retains the contributing input references.
 The exact `read_paint_compatibility` query stays available for single-owner
 lookup and detects ambiguous GUIDs.
 
@@ -3755,9 +3756,8 @@ its DataForge GUID header. Use `P4KX_CATALOG_MEASUREMENT_DIR` for the measuremen
 and `P4KX_DATA_P4K` for the matching Archive.
 
 For cold memory measurements on LIVE and PTU, run
-`installed_paint_visitor_cold_all` in a fresh process for each
-`P4KX_PAINT_VISITOR_MODE` (`markers-only` and `full`), with `P4KX_NEW_SDK_BUILD`.
-The cold check runs directly against the installed Archive.
+`installed_paint_visitor_cold_all` in a fresh process with `P4KX_NEW_SDK_BUILD`.
+The cold check runs directly against the installed Archive and requires an empty SDK inventory.
 
 ## Cargo Grid configurations
 
