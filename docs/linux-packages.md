@@ -671,6 +671,17 @@ also confirm candidate launch, profile preservation and removal.
 | AMD64 | `143625079284` | `15631354807` |
 | ARM64 | `143625079235` | `15633070175` |
 
+Release rehearsal `47030832766` built package version `0.4.2` at merge
+`f85e76603440df27b51c8ad4b3176df775fae625` from PR #1117 head `216baa144`.
+Both native Linux jobs passed launcher checks for the CLI, MCP server and GUI
+from tar.gz, AppImage, deb and Flatpak. The jobs also passed software-rendered
+GUI frame checks and Flatpak Documents portal grants.
+
+| CPU | Package execution | Runtime logs | Executed packages |
+| --- | --- | --- | --- |
+| AMD64 | [Job](https://github.com/p4kx-org/p4kx/actions/runs/47030832766/job/144008958466) | [Logs](https://github.com/p4kx-org/p4kx/actions/runs/47030832766/artifacts/15685359650) | [Packages](https://github.com/p4kx-org/p4kx/actions/runs/47030832766/artifacts/15685742277) |
+| ARM64 | [Job](https://github.com/p4kx-org/p4kx/actions/runs/47030832766/job/144008958397) | [Logs](https://github.com/p4kx-org/p4kx/actions/runs/47030832766/artifacts/15685958510) | [Packages](https://github.com/p4kx-org/p4kx/actions/runs/47030832766/artifacts/15685614417) |
+
 The tagged v0.5.0 candidate requires its own hosted Linux package evidence on both CPUs.
 
 For a branch-only native Linux validation, dispatch the existing `release.yml` workflow with
