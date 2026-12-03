@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_export::catalog_queries::{BlueprintSnapshot, CatalogRecordSelection};
+use p4kx_export::catalog_queries::{
+    BlueprintSnapshot, CatalogQuerySession, CatalogRecordSelection,
+};
 use p4kx_export::{CatalogPublicationMode, build_catalog};
 use p4kx_extraction::{Archive, DataForge};
 use p4kx_testkit::{TestRecord, TestStruct};
@@ -10,7 +12,10 @@ use serde_json::Value;
 use super::blueprint_query_fixture as fixture;
 use crate::canonical_header::wire::Wire;
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
-use crate::sdk_full_proof as full_proof;
+use crate::health_origin_assertions as proof;
+use crate::marker_projection::project_full_value;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
+use crate::sdk_full_proof::NO_LANGUAGES;
 
 const FOREIGN_PATH: &str = "libs/foundry/records/unrelated/sdk/category_alias.xml";
 
@@ -39,7 +44,7 @@ fn unreadable_same_guid_foreign_header_does_not_poison_category_knowledge() -> T
 fn verify_candidate(candidate: Candidate, origin: DcbOrigin) -> TestResult {
     let (bytes, physical) = malformed_header(candidate)?;
     let (_folder, archive) = common::open_bytes(bytes, origin)?;
-    let cell = canonical_category(&archive)?;
+    let mut cell = canonical_category(&archive)?;
     let complete = matches!(candidate, Candidate::ProvenForeign);
     assert_eq!(
         cell.get("state").and_then(Value::as_str),
@@ -66,7 +71,8 @@ fn verify_candidate(candidate: Candidate, origin: DcbOrigin) -> TestResult {
         marker,
         "Incomplete plain knowledge cannot establish a wholly plain source set"
     );
-    full_proof::open(&archive, full_proof::NO_LANGUAGES, None)?.with_blueprints(
+    project_full_value(&mut cell)?;
+    CatalogQuerySession::open(&archive, NO_LANGUAGES, None)?.with_blueprints(
         CatalogRecordSelection::Guid(common::guid(fixture::OWNER).parse()?),
         None,
         |snapshot| verify_selected(&snapshot, &cell, physical, complete),
@@ -80,6 +86,7 @@ fn verify_selected(
     physical: u32,
     complete: bool,
 ) -> TestResult {
+    assert_marker_inventory(snapshot.source_inventory());
     let [presentation] = snapshot.presentations() else {
         return Err("one selected physical Blueprint presentation".into());
     };
@@ -121,6 +128,7 @@ fn canonical_category(archive: &Archive) -> TestResult<Value> {
     options.publication_mode = CatalogPublicationMode::DiagnosticPartial;
     let catalog: Value =
         serde_json::from_slice(build_catalog(archive, options.with_full_provenance())?.json())?;
+    proof::closure(&catalog)?;
     let owner = common::guid(fixture::OWNER);
     let physical = catalog
         .pointer("/definitions/blueprints/rows")

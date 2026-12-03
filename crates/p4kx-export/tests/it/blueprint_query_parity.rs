@@ -3,19 +3,21 @@
 
 use p4kx_export::catalog_queries::{
     BlueprintPresentation, BlueprintSnapshot, CatalogGuid, CatalogLanguageSelection,
-    CatalogRecordSelection, with_blueprints,
+    CatalogQuerySession, CatalogRecordSelection, with_blueprints,
 };
 use p4kx_export::{CatalogPublicationMode, build_catalog};
 use p4kx_extraction::{CancelToken, DataForgeEntry, SourcedValue};
 use serde_json::Value;
 
 use crate::canonical_header::json::assert_canonical;
-use crate::sdk_full_proof as full_proof;
 
 use super::blueprint_consumer_walk::{visit_definition, visit_presentation, visit_tier};
 use super::blueprint_query_archive as archive_fixture;
 use super::blueprint_query_fixture as fixture;
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
+use crate::health_origin_assertions as proof;
+use crate::marker_projection::project_full_value;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 #[test]
 fn selected_blueprints_match_full_canonical_rows_and_all_origin_states() -> TestResult {
@@ -28,9 +30,21 @@ fn selected_blueprints_match_full_canonical_rows_and_all_origin_states() -> Test
         let mut options = common::options();
         options.publication_mode = CatalogPublicationMode::DiagnosticPartial;
         let built = build_catalog(&archive, options.with_full_provenance())?;
-        let catalog: Value = serde_json::from_slice(built.json())?;
+        let mut catalog: Value = serde_json::from_slice(built.json())?;
+        proof::closure(&catalog)?;
+        for path in [
+            "/definitions/blueprints/rows",
+            "/projections/blueprintPresentation/rows",
+            "/configurations/blueprintTiers/rows",
+        ] {
+            project_full_value(
+                catalog
+                    .pointer_mut(path)
+                    .ok_or("a canonical Blueprint table")?,
+            )?;
+        }
         let entry = DataForgeEntry::read(&archive)?;
-        let session = full_proof::from_entry(
+        let session = CatalogQuerySession::from_entry(
             &archive,
             &entry,
             CatalogLanguageSelection::AllAvailable,
@@ -51,6 +65,7 @@ fn verify_snapshot(
     catalog: &Value,
     expected: Option<bool>,
 ) -> TestResult {
+    assert_marker_inventory(snapshot.source_inventory());
     let [definition] = snapshot.definitions() else {
         return Err("one selected physical Blueprint".into());
     };
@@ -67,6 +82,15 @@ fn verify_snapshot(
             row.pointer("/recordIndex/value").and_then(Value::as_u64) == Some(u64::from(physical))
         })
         .ok_or("canonical selected definition")?;
+    assert_eq!(
+        proof::rows(catalog, "/provenance/sources")?
+            .iter()
+            .filter(|source| source.get("id").and_then(Value::as_str)
+                == Some(definition.input_ref().as_str()))
+            .count(),
+        1,
+        "the shared physical input identity resolves in the independent Full catalog"
+    );
     visit_definition(definition, snapshot.source_inventory(), canonical)?;
     assert_canonical(
         definition,

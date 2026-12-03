@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use p4kx_export::catalog_queries::{
-    BlueprintCategoryListSnapshot, CatalogRecordSelection, read_blueprint_category_lists,
-    read_blueprint_category_lists_from,
+    BlueprintCategoryListSnapshot, CatalogQuerySession, CatalogRecordSelection,
+    read_blueprint_category_lists, read_blueprint_category_lists_from,
 };
 use p4kx_export::{CatalogError, build_catalog, build_catalog_from};
 use p4kx_extraction::{Archive, CancelToken, DataForgeEntry, Guid, Language};
@@ -13,6 +12,10 @@ use serde_json::Value;
 
 use crate::category_lists_v3_fixture as fixture;
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
+use crate::health_origin_assertions as proof;
+use crate::marker_projection::project_full_value;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
+use crate::sdk_full_proof::NO_LANGUAGES;
 
 #[test]
 fn category_list_queries_match_the_catalog_and_close_encrypted_source_uses() -> TestResult {
@@ -20,35 +23,33 @@ fn category_list_queries_match_the_catalog_and_close_encrypted_source_uses() -> 
     let entry = DataForgeEntry::read(&archive)?;
     let full = build_catalog_from(&archive, &entry, common::options().with_full_provenance())?;
     let catalog: Value = serde_json::from_slice(full.json())?;
-    let snapshot = full_proof::from_entry(&archive, &entry, full_proof::NO_LANGUAGES, None)?
-        .read_blueprint_category_lists(CatalogRecordSelection::All, None)?;
-    let expected = fixture::rows(&catalog)?;
+    let session = CatalogQuerySession::from_entry(&archive, &entry, NO_LANGUAGES, None)?;
+    let snapshot = session.read_blueprint_category_lists(CatalogRecordSelection::All, None)?;
+    assert_marker_inventory(&snapshot.source_inventory);
+    let mut expected = serde_json::to_value(fixture::rows(&catalog)?)?;
+    project_full_value(&mut expected)?;
     let projected = snapshot
         .rows
         .iter()
         .map(serde_json::to_value)
         .collect::<Result<Vec<_>, _>>()?;
     assert_eq!(
-        projected.as_slice(),
+        Value::Array(projected),
         expected,
-        "all value and source-use fields match on the same DCB"
+        "all values and markers match on the same DCB"
     );
     assert_eq!(
         snapshot.coverage.skipped_leftovers, 1,
         "the canonical leftover policy applies"
     );
-    assert_eq!(
-        snapshot.source_inventory.source_count(),
-        1,
-        "only the DCB was observed"
-    );
+    verify_original_dcb(&catalog)?;
     let (source_guid, position) = selected_record(&snapshot)?;
     for selection in [
         CatalogRecordSelection::Guid(source_guid),
         CatalogRecordSelection::RecordIndex(position),
     ] {
-        let selected = full_proof::from_entry(&archive, &entry, full_proof::NO_LANGUAGES, None)?
-            .read_blueprint_category_lists(selection, None)?;
+        let selected = session.read_blueprint_category_lists(selection, None)?;
+        assert_marker_inventory(&selected.source_inventory);
         assert_eq!(
             selected.rows.len(),
             1,
@@ -57,8 +58,25 @@ fn category_list_queries_match_the_catalog_and_close_encrypted_source_uses() -> 
         assert_eq!(
             serde_json::to_value(&selected.rows[0])?,
             expected[0],
-            "selection preserves row provenance"
+            "selection preserves the immediate row markers"
         );
+    }
+    proof::closure(&catalog)
+}
+
+fn verify_original_dcb(catalog: &Value) -> TestResult {
+    let row = fixture::row(catalog, 0)?;
+    for path in ["/guid", "/categories"] {
+        let uses = proof::uses(catalog, proof::at(row, path)?)?;
+        assert!(!uses.is_empty(), "the original DCB supplied {path}");
+        for used in uses {
+            let source = proof::source(catalog, used)?;
+            assert_eq!(
+                proof::at(source, "/path/value")?,
+                "Data\\Game2.dcb",
+                "only the selected DCB supplies the category declaration"
+            );
+        }
     }
     Ok(())
 }
@@ -80,18 +98,9 @@ fn selected_record(
             "same encrypted DCB"
         );
         assert!(
-            !origin.source_uses_refs().is_empty(),
-            "scope includes actual field uses"
+            origin.source_uses_refs().is_empty(),
+            "the SDK retains only the marker"
         );
-        for reference in origin.source_uses_refs() {
-            assert!(
-                snapshot
-                    .source_inventory
-                    .iter_uses()
-                    .any(|description| description.id() == reference),
-                "each selected field resolves its original use"
-            );
-        }
     }
     Ok((source_guid, position))
 }
@@ -166,17 +175,13 @@ fn category_list_queries_are_independent_of_unreadable_localization_payloads() -
         ),
         "the unrelated localization is present and actually unreadable"
     );
-    let selected = full_proof::open(&archive, full_proof::NO_LANGUAGES, None)?
+    let selected = CatalogQuerySession::open(&archive, NO_LANGUAGES, None)?
         .read_blueprint_category_lists(CatalogRecordSelection::RecordIndex(0), None)?;
     assert_eq!(
         selected.rows.len(),
         1,
         "the category declaration and its evidence still load"
     );
-    assert_eq!(
-        selected.source_inventory.source_count(),
-        1,
-        "only the DCB is in the dependency closure"
-    );
+    assert_marker_inventory(&selected.source_inventory);
     Ok(())
 }
