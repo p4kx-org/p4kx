@@ -138,9 +138,9 @@ pub(super) fn take_observed<'source>(
 impl<'source> Transaction<'source> {
     fn take(&mut self, piece: ContractPiece<'source>) -> Result<(), CatalogError> {
         self.sets.merge(piece.property_sets)?;
-        self.merge_pools(piece.pools);
-        self.pending.extend(piece.contracts);
-        self.grants.merge(piece.grants)
+        self.merge_pools(piece.projected.pools);
+        self.pending.extend(piece.projected.contracts);
+        self.grants.merge(piece.projected.grants)
     }
 
     fn merge_pools(&mut self, pools: SpawnPools<'source>) {

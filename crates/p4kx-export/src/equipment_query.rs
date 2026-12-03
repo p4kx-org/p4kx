@@ -125,7 +125,8 @@ pub use loadout_query::{
     visit_facility_interior_placements_from, visit_installed_configurations,
     visit_installed_configurations_from, visit_loadout_facility_placements,
     visit_loadout_facility_placements_from, visit_loadout_owners, visit_loadout_owners_from,
-    visit_loadouts, visit_loadouts_from,
+    visit_loadout_owners_parallel, visit_loadout_owners_parallel_from, visit_loadouts,
+    visit_loadouts_from,
 };
 
 #[path = "equipment_ammo_query.rs"]

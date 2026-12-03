@@ -15,6 +15,8 @@ mod cargo_storage;
 mod cargo_type;
 #[path = "loadout_ledger/cargo_xml_effect.rs"]
 mod cargo_xml_effect;
+#[path = "loadout_ledger/complete_inspections.rs"]
+mod complete_inspections;
 #[path = "loadout_ledger/docking.rs"]
 mod docking;
 #[path = "loadout_ledger/file_dependencies.rs"]
@@ -26,6 +28,8 @@ mod files;
 #[cfg(test)]
 #[path = "loadout_ledger/name_tests.rs"]
 mod name_tests;
+pub(crate) use complete_inspections::CompleteInspections;
+
 #[path = "loadout_ledger/observer.rs"]
 mod observer;
 #[path = "loadout_ledger/operation.rs"]
@@ -170,6 +174,7 @@ pub(crate) struct Capture<'f> {
     standalone_loadout: bool,
     vehicle_paint_ports: bool,
     state: Mutex<State>,
+    complete_inspections: Option<&'f CompleteInspections<'f>>,
     rejections: Option<&'f ResolverRejections>,
     cancel: Option<CancelToken>,
 }
@@ -285,6 +290,7 @@ impl<'f> Capture<'f> {
             standalone_loadout: false,
             vehicle_paint_ports: false,
             state: Mutex::new(State::new(source)),
+            complete_inspections: None,
             rejections: None,
             cancel: cancel.cloned(),
         }

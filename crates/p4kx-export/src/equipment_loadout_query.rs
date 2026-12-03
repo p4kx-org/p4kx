@@ -58,7 +58,8 @@ mod visit;
 pub use scope::LoadoutOwnerSelection;
 pub use visit::{
     LoadoutOwnerSnapshot, LoadoutVisitSummary, visit_loadout_owners, visit_loadout_owners_from,
-    visit_loadouts, visit_loadouts_from,
+    visit_loadout_owners_parallel, visit_loadout_owners_parallel_from, visit_loadouts,
+    visit_loadouts_from,
 };
 
 pub use crate::contract_loadout::{EntityKind as LoadoutOwnerKind, Loadout, LoadoutPort, PortType};

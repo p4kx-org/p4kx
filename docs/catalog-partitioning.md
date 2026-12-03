@@ -353,6 +353,13 @@ is `real_archive_consumer_refresh::installed_consumer_refresh_marker_workload`.
 For a separate fresh-process measurement on one input, use the same filter
 prefix and `installed_consumer_single_build_marker_workload`.
 
+To compare bounded parallel resolution, set `P4KX_CONSUMER_LOADOUT_WINDOW`
+to a positive owner count and record `RAYON_NUM_THREADS` separately. The
+default window is one. Compare the nine ordered route digests and terminal
+cache digest on the same Build, with a fresh process per measurement. Include
+both lifetime memory peaks. The cache digest covers the consumer selection,
+including visible Contract rows after release filtering.
+
 Each stage reports elapsed time, ordered row counts and SHA-256 digests. The
 test writes a 64-byte SHA-256 cache and checks that cancellation and an
 unreadable input preserve its bytes. The warm check reads the same cache and

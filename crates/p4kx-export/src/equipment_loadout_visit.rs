@@ -3,6 +3,8 @@
 
 //! Owner-scoped visits of canonical Loadout rows.
 
+use std::num::NonZeroUsize;
+
 use p4kx_extraction::{Archive, Build, CancelToken, DataForgeEntry, Guid, SourceInventory};
 
 use super::read::{LoadoutCoverage, Query, ResolverInputs};
@@ -19,6 +21,10 @@ use crate::loadout::alignment::direct::DirectAlignment;
 use crate::loadout::resolution;
 use crate::texts::{TextSources, Texts};
 use crate::{CatalogError, ExportAccountingError, Kind};
+
+#[path = "equipment_loadout_parallel.rs"]
+mod parallel;
+pub use parallel::{visit_loadout_owners_parallel, visit_loadout_owners_parallel_from};
 
 /// One selected owner, its canonical row when emitted, and original dependency evidence.
 #[derive(Debug)]
@@ -192,24 +198,14 @@ impl ParsedCatalogQueries<'_> {
         cancel: Option<&CancelToken>,
         visit: impl FnMut(&LoadoutOwnerSnapshot) -> Result<(), E>,
     ) -> Result<LoadoutVisitSummary, E> {
-        self.project_fallible(cancel, |archive, entry, forge| {
-            visit_owners(
-                &Query {
-                    archive,
-                    entry,
-                    forge,
-                    cancel,
-                },
-                selection,
-                visit,
-            )
-        })
+        self.visit_loadout_owners_parallel(selection, NonZeroUsize::MIN, cancel, visit)
     }
 }
 
 fn visit_owners<E: From<CatalogError>>(
     query: &Query<'_>,
     selection: LoadoutOwnerSelection<'_>,
+    window: NonZeroUsize,
     mut visit: impl FnMut(&LoadoutOwnerSnapshot) -> Result<(), E>,
 ) -> Result<LoadoutVisitSummary, E> {
     let mut records = ResolverInputs::visit_record_cache(query.forge);
@@ -245,17 +241,18 @@ fn visit_owners<E: From<CatalogError>>(
             }
             1 => ResolverInputs::new(query.archive, query.forge),
             _ => ResolverInputs::for_visit(query.archive, query.forge, records, query.cancel)?
-                .with_alignment_reuse(query.entry.provenance_mode(), selection),
+                .with_marker_reuse(query.entry.provenance_mode(), selection),
         };
-        for (_, want) in resolution::in_catalog_order(wanted.into_iter()) {
-            checkpoint(query.cancel)?;
-            let snapshot = read_owner(query, &inputs, &texts, want, &mut summary.coverage)?;
-            checkpoint(query.cancel)?;
-            visit(&snapshot)?;
-            summary.owner_count += 1;
-            summary.row_count += usize::from(snapshot.row.is_some());
-            summary.dependencies_complete &= snapshot.dependencies.is_complete();
-        }
+        let ordered = resolution::in_catalog_order(wanted.into_iter()).map(|(_, want)| want);
+        parallel::deliver(
+            query,
+            &inputs,
+            &texts,
+            ordered,
+            window,
+            &mut summary,
+            &mut visit,
+        )?;
         summary.availability = query.availability(summary.row_count);
     }
     scope::finish_coverage(&mut summary.coverage);

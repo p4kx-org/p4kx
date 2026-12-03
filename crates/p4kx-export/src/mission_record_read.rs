@@ -29,11 +29,15 @@ use crate::{CatalogError, CatalogReadFailure};
 type PieceError = Box<dyn std::error::Error + Send + Sync>;
 
 pub(crate) struct ContractPiece<'f> {
+    pub(crate) projected: ProjectedContracts<'f>,
+    pub(crate) property_sets: MissionPropertySets<'f>,
+}
+
+pub(crate) struct ProjectedContracts<'f> {
     pub(crate) contracts: Vec<PendingContract<'f>>,
     pub(crate) skipped: usize,
     pub(crate) grants: Grants,
     pub(crate) pools: SpawnPools<'f>,
-    pub(crate) property_sets: MissionPropertySets<'f>,
 }
 
 struct ContractSource<'t, 'f> {
@@ -164,7 +168,7 @@ fn piece<'f>(
 #[path = "mission_record_projection.rs"]
 mod projection;
 pub(crate) use projection::{
-    ContractAttempt, GeneratorFacets, project_tree, try_project_contracts_tree,
+    GeneratorFacets, GeneratorProjection, ProjectContracts, project_observed, project_tree,
 };
 
 fn failed<'f>(
@@ -190,16 +194,15 @@ fn project<'f>(
     context: &MissionEntryContext<'_, 'f>,
     fields: &OriginalFlowFields<'_, '_, 'f>,
     capture: &dyn FieldCapture<'f>,
-) -> Result<ContractPiece<'f>, PieceError> {
+    property_sets: &MissionPropertySetRegistry<'_, 'f>,
+) -> Result<ProjectedContracts<'f>, PieceError> {
     let mut contracts = Vec::new();
     let mut grants = Grants::new(context.projection.origins());
     let spawns = RecordSpawns::new(context.index.tags(), tree, capture)?;
-    let property_sets =
-        MissionPropertySetRegistry::new_observed(admission, tree, context.index.tags(), capture)?;
     let source = ContractSource {
         tree,
         spawns: &spawns,
-        property_sets: &property_sets,
+        property_sets,
     };
     let record = context
         .projection
@@ -212,14 +215,10 @@ fn project<'f>(
         &mut grants,
         |handler, grants| source.handler(handler, context, fields, &mut contracts, grants),
     )?;
-    let (property_sets, descriptions) = property_sets.finish();
-    let mut pools = spawns.into_pools();
-    pools.merge(descriptions);
-    Ok(ContractPiece {
+    Ok(ProjectedContracts {
         contracts,
         skipped,
         grants,
-        pools,
-        property_sets,
+        pools: spawns.into_pools(),
     })
 }

@@ -74,9 +74,7 @@ impl<'node> VehiclePortRead<'node> {
                 let site = selected
                     .selector(index)
                     .ok_or(ExportAccountingError::UnobservedFailure)?;
-                let mut proof = Contributions::default();
-                files.retain(site, SourceUseRole::Selector, &mut proof)?;
-                Ok(proof)
+                files.site_marker(site, SourceUseRole::Selector, sources)
             },
         )?;
         let name = proof.origin(sources);
@@ -127,7 +125,7 @@ impl MarkerPortPrefix {
         count: usize,
         sources: &SourceUses,
         choices: impl FnOnce() -> Result<Contributions, CatalogError>,
-        mut site: impl FnMut(usize) -> Result<Contributions, CatalogError>,
+        mut site: impl FnMut(usize) -> Result<FieldOrigin, CatalogError>,
     ) -> Result<&FieldOrigin, CatalogError> {
         if self.changes.is_empty() {
             self.record(0, choices()?.origin(sources))?;
@@ -137,7 +135,7 @@ impl MarkerPortPrefix {
                 .changes
                 .last()
                 .ok_or(ExportAccountingError::UnobservedFailure)?;
-            let local = site(self.observed)?.origin(sources);
+            let local = site(self.observed)?;
             let marker = sources.origin_with_origins([previous, &local], true)?;
             let next = self.observed + 1;
             if marker.source_set_complete() != previous.source_set_complete()

@@ -365,5 +365,8 @@ fn admitted_empty_item_has_no_row_and_absent_selection_has_no_owner() -> TestRes
 #[path = "catalog_loadout_owner_selection_sdk.rs"]
 mod owner_selection;
 
+#[path = "catalog_loadout_parallel_sdk.rs"]
+mod parallel;
+
 #[path = "catalog_loadout_port_reuse_sdk.rs"]
 mod port_reuse;

@@ -2,7 +2,8 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ContractSnapshot,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ContractQueryCoverage,
+    ContractSnapshot,
 };
 use p4kx_extraction::Language;
 use serde_json::Value;
@@ -18,36 +19,56 @@ mod fixture;
 #[test]
 fn contract_sdk_dependency_probes_publish_only_complete_owner_transactions() -> TestResult {
     let (_folder, archive) =
-        commodity_v3_fixture::open_bytes(fixture::database(), DcbOrigin::Plain)?;
+        commodity_v3_fixture::open_bytes(fixture::database(None), DcbOrigin::Plain)?;
     let catalog = full_catalog(&archive)?;
-    CatalogQuerySession::open(
+    let session = CatalogQuerySession::open(
         &archive,
         CatalogLanguageSelection::Selected(&[Language::English]),
         None,
-    )?
-    .with_contracts(CatalogRecordSelection::RecordIndex(0), None, |snapshot| {
-        assert_marker_inventory(&snapshot.source_inventory);
-        verify_text_origins(&snapshot, &catalog)?;
-        verify(&snapshot)
+    )?;
+    let parsed = session.parsed(None)?;
+    let selection = CatalogRecordSelection::RecordIndex(0);
+    let (identities, texts) =
+        parsed.with_contracts(selection, None, |snapshot| -> TestResult<(Value, Value)> {
+            assert_marker_inventory(&snapshot.source_inventory);
+            verify_text_origins(&snapshot, &catalog)?;
+            verify_property_sets(&snapshot, &catalog)?;
+            verify(&snapshot)?;
+            let identities = snapshot
+                .rows
+                .iter()
+                .map(|row| (&row.base.guid, &row.base.sub_contract_guid))
+                .collect::<Vec<_>>();
+            Ok((
+                serde_json::to_value(identities)?,
+                serde_json::to_value(&snapshot.game_texts)?,
+            ))
+        })??;
+    parsed.with_contract_summaries(selection, None, |summary| -> TestResult {
+        assert_marker_inventory(&summary.source_inventory);
+        verify_coverage(&summary.coverage);
+        let actual = summary
+            .rows
+            .iter()
+            .map(|row| (&row.guid, &row.sub_contract_guid))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            serde_json::to_value(actual)?,
+            identities,
+            "only committed identities and their markers appear, in the same order"
+        );
+        assert_eq!(
+            serde_json::to_value(&summary.game_texts)?,
+            texts,
+            "only the final text registrations and their markers survive retries"
+        );
+        Ok(())
     })??;
     Ok(())
 }
 
 fn verify(snapshot: &ContractSnapshot<'_>) -> TestResult {
-    assert_eq!(
-        snapshot.coverage.dependencies.forward_records,
-        [1, 2],
-        "only the two actual typed dependency bodies are read"
-    );
-    assert!(
-        snapshot.coverage.dependencies.forward_failures.is_empty()
-            && snapshot.coverage.projection_failures.is_empty(),
-        "a preparation demand never becomes a CIG source or projection error"
-    );
-    assert!(
-        snapshot.coverage.diagnostics.is_empty(),
-        "private demand probes do not publish diagnostics"
-    );
+    verify_coverage(&snapshot.coverage);
     assert_eq!(
         snapshot.rows.len(),
         3,
@@ -55,6 +76,53 @@ fn verify(snapshot: &ContractSnapshot<'_>) -> TestResult {
     );
     verify_intro(snapshot)?;
     verify_texts(snapshot)
+}
+
+fn verify_coverage(coverage: &ContractQueryCoverage<'_>) {
+    assert_eq!(
+        coverage.dependencies.forward_records,
+        [1, 2],
+        "only the two actual typed dependency bodies are read"
+    );
+    assert!(
+        coverage.dependencies.forward_failures.is_empty()
+            && coverage.projection_failures.is_empty(),
+        "a preparation demand never becomes a CIG source or projection error"
+    );
+    assert!(
+        coverage.diagnostics.is_empty(),
+        "private demand probes do not publish diagnostics"
+    );
+}
+
+fn verify_property_sets(snapshot: &ContractSnapshot<'_>, catalog: &Value) -> TestResult {
+    let expected = proof::rows(catalog, "/missionPropertySets")?
+        .iter()
+        .map(markers)
+        .collect::<TestResult<Vec<_>>>()?;
+    assert_eq!(
+        expected.len(),
+        3,
+        "the fixture authors one set for each contract"
+    );
+    assert_eq!(
+        serde_json::to_value(&snapshot.mission_property_sets)?,
+        Value::Array(expected),
+        "dependency retries publish the same ordered property declarations as the full catalog"
+    );
+    for row in &snapshot.rows {
+        let [guid] = row.base.property_set_guids.as_slice() else {
+            return Err("one property link per contract".into());
+        };
+        assert!(
+            snapshot
+                .mission_property_sets
+                .iter()
+                .any(|set| set.guid == *guid),
+            "each final contract links to its retained property set"
+        );
+    }
+    Ok(())
 }
 
 fn verify_intro(snapshot: &ContractSnapshot<'_>) -> TestResult {

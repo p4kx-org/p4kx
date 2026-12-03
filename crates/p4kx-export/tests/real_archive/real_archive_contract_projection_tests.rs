@@ -26,7 +26,7 @@ mod fixture;
 fn open(directory: &tempfile::TempDir) -> TestResult<Archive> {
     let path = directory.path().join("contracts.p4k");
     ArchiveBuilder::new()
-        .entry(TestEntry::stored("Data/Game2.dcb", fixture::database()))
+        .entry(TestEntry::stored("Data/Game2.dcb", fixture::database(None)))
         .entry(TestEntry::stored(
             Language::English.global_ini_path(),
             b"shared=Shared title\nlater_name=Other title\n",

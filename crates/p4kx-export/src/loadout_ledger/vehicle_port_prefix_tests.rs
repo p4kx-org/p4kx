@@ -4,8 +4,8 @@
 use std::cell::Cell;
 
 use p4kx_extraction::{
-    Archive, InputScope, ProvenanceMode, SourceInput, SourceLocation, SourceUse, SourceUseRole,
-    SourceUses,
+    Archive, FieldOrigin, InputScope, ProvenanceMode, SourceInput, SourceLocation, SourceUse,
+    SourceUseRole, SourceUses,
 };
 use p4kx_testkit::{ArchiveBuilder, TestEntry};
 
@@ -71,7 +71,7 @@ fn assert_prefix_states(sources: &SourceUses, uses: &[SourceUse]) -> TestResult 
                 choices.set(choices.get() + 1);
                 Ok(Contributions::default())
             },
-            |index| bind_site(index, uses, &consulted),
+            |index| bind_site(index, sources, uses, &consulted),
         )?;
         assert_eq!(
             actual.contains_encrypted_source(),
@@ -83,6 +83,7 @@ fn assert_prefix_states(sources: &SourceUses, uses: &[SourceUse]) -> TestResult 
             serde_json::to_value(flat)?,
             "prefix {count} matches the ordered flat proof"
         );
+        assert!(actual.source_uses_refs().is_empty(), "marker-only prefix");
         assert_eq!(
             actual.source_set_complete(),
             complete,
@@ -99,7 +100,7 @@ fn assert_prefix_states(sources: &SourceUses, uses: &[SourceUse]) -> TestResult 
         4,
         sources,
         || Err(ExportAccountingError::ConflictingSourceDatum.into()),
-        |index| bind_site(index, uses, &consulted),
+        |index| bind_site(index, sources, uses, &consulted),
     );
     assert!(
         matches!(
@@ -115,14 +116,15 @@ fn assert_prefix_states(sources: &SourceUses, uses: &[SourceUse]) -> TestResult 
 
 fn bind_site(
     index: usize,
+    sources: &SourceUses,
     uses: &[SourceUse],
     consulted: &Cell<usize>,
-) -> Result<Contributions, CatalogError> {
+) -> Result<FieldOrigin, CatalogError> {
     assert_eq!(index, consulted.get(), "original selector traversal order");
     let contribution = uses
         .get(index)
         .ok_or(ExportAccountingError::UnobservedFailure)?;
     consulted.set(consulted.get() + 1);
     let complete = contribution.role() != SourceUseRole::Attempted;
-    Ok(Contributions::new(vec![contribution.clone()], complete))
+    Ok(sources.origin(std::slice::from_ref(contribution), complete))
 }

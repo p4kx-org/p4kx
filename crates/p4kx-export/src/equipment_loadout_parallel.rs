@@ -1,0 +1,179 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-FileCopyrightText: 2026 the P4KX contributors
+
+//! Bounded parallel resolution with ordered delivery on the caller.
+
+use std::num::NonZeroUsize;
+
+use p4kx_extraction::{Archive, CancelToken, DataForgeEntry};
+use rayon::prelude::*;
+
+use super::{
+    CatalogError, CatalogLanguageSelection, CatalogQuerySession, CatalogRecordCoverage,
+    LoadoutOwnerSelection, LoadoutOwnerSnapshot, LoadoutVisitSummary, ParsedCatalogQueries, Query,
+    ResolverInputs, Texts, Wanted, checkpoint, read_owner, visit_owners,
+};
+
+/// Resolves up to `window` owners ahead using Rayon and visits them in canonical order.
+///
+/// The callback runs on the caller and may borrow local state. A failure stops delivery
+/// immediately. Other reads in the current window may already have completed. A window of
+/// one or a single Rayon worker reads one owner at a time. Larger windows retain
+/// more rows and worker caches. Each batch holds at most 32 owners.
+///
+/// # Errors
+/// Returns input, Archive-change, cancellation or visitor errors.
+pub fn visit_loadout_owners_parallel<E: From<CatalogError>>(
+    archive: &Archive,
+    selection: LoadoutOwnerSelection<'_>,
+    window: NonZeroUsize,
+    cancel: Option<&CancelToken>,
+    visit: impl FnMut(&LoadoutOwnerSnapshot) -> Result<(), E>,
+) -> Result<LoadoutVisitSummary, E> {
+    CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), cancel)?
+        .visit_loadout_owners_parallel(selection, window, cancel, visit)
+}
+
+/// Visits bounded parallel Loadout results using a decoded Entry.
+/// See [`visit_loadout_owners_parallel`] for ordering and read-ahead.
+///
+/// # Errors
+/// Returns the errors of [`visit_loadout_owners_parallel`] or an origin mismatch.
+pub fn visit_loadout_owners_parallel_from<E: From<CatalogError>>(
+    archive: &Archive,
+    entry: &DataForgeEntry,
+    selection: LoadoutOwnerSelection<'_>,
+    window: NonZeroUsize,
+    cancel: Option<&CancelToken>,
+    visit: impl FnMut(&LoadoutOwnerSnapshot) -> Result<(), E>,
+) -> Result<LoadoutVisitSummary, E> {
+    CatalogQuerySession::from_entry(
+        archive,
+        entry,
+        CatalogLanguageSelection::Selected(&[]),
+        cancel,
+    )?
+    .visit_loadout_owners_parallel(selection, window, cancel, visit)
+}
+
+impl CatalogQuerySession<'_> {
+    /// Visits bounded parallel Loadout results from this Archive session.
+    /// See [`visit_loadout_owners_parallel`] for ordering and read-ahead.
+    ///
+    /// # Errors
+    /// Returns the errors of [`visit_loadout_owners_parallel`].
+    pub fn visit_loadout_owners_parallel<E: From<CatalogError>>(
+        &self,
+        selection: LoadoutOwnerSelection<'_>,
+        window: NonZeroUsize,
+        cancel: Option<&CancelToken>,
+        visit: impl FnMut(&LoadoutOwnerSnapshot) -> Result<(), E>,
+    ) -> Result<LoadoutVisitSummary, E> {
+        self.parsed(cancel)?
+            .visit_loadout_owners_parallel(selection, window, cancel, visit)
+    }
+}
+
+impl ParsedCatalogQueries<'_> {
+    /// Visits bounded parallel Loadout results using this parsed DataForge.
+    /// See [`visit_loadout_owners_parallel`] for ordering and read-ahead.
+    ///
+    /// # Errors
+    /// Returns the errors of [`visit_loadout_owners_parallel`].
+    pub fn visit_loadout_owners_parallel<E: From<CatalogError>>(
+        &self,
+        selection: LoadoutOwnerSelection<'_>,
+        window: NonZeroUsize,
+        cancel: Option<&CancelToken>,
+        visit: impl FnMut(&LoadoutOwnerSnapshot) -> Result<(), E>,
+    ) -> Result<LoadoutVisitSummary, E> {
+        self.project_fallible(cancel, |archive, entry, forge| {
+            visit_owners(
+                &Query {
+                    archive,
+                    entry,
+                    forge,
+                    cancel,
+                },
+                selection,
+                window,
+                visit,
+            )
+        })
+    }
+}
+
+pub(super) fn deliver<E: From<CatalogError>>(
+    query: &Query<'_>,
+    inputs: &ResolverInputs<'_>,
+    texts: &Texts<'_>,
+    mut ordered: impl Iterator<Item = Wanted>,
+    window: NonZeroUsize,
+    summary: &mut LoadoutVisitSummary,
+    visit: &mut impl FnMut(&LoadoutOwnerSnapshot) -> Result<(), E>,
+) -> Result<(), E> {
+    if window == NonZeroUsize::MIN || rayon::current_num_threads() == 1 {
+        for want in ordered {
+            checkpoint(query.cancel)?;
+            let snapshot = read_owner(query, inputs, texts, want, &mut summary.coverage)?;
+            checkpoint(query.cancel)?;
+            summary.deliver(&snapshot, visit)?;
+        }
+        return Ok(());
+    }
+    let limit = window.get().min(super::resolution::OWNERS_PER_BATCH);
+    let mut batch = Vec::new();
+    let mut results = Vec::new();
+    loop {
+        batch.clear();
+        batch.extend(ordered.by_ref().take(limit));
+        if batch.is_empty() {
+            return Ok(());
+        }
+        batch
+            .par_iter()
+            .map(|&want| {
+                checkpoint(query.cancel)?;
+                let mut coverage = CatalogRecordCoverage::default();
+                let owner = read_owner(query, inputs, texts, want, &mut coverage)?;
+                Ok::<_, CatalogError>((owner, coverage))
+            })
+            .collect_into_vec(&mut results);
+        #[expect(
+            clippy::iter_with_drain,
+            reason = "Each window reuses the result allocation"
+        )]
+        for result in results.drain(..) {
+            let (owner, coverage) = result?;
+            checkpoint(query.cancel)?;
+            summary
+                .coverage
+                .unreadable_headers
+                .extend(coverage.unreadable_headers);
+            summary
+                .coverage
+                .unreadable_bodies
+                .extend(coverage.unreadable_bodies);
+            summary
+                .coverage
+                .incomplete_fields
+                .extend(coverage.incomplete_fields);
+            summary.coverage.skipped_leftovers += coverage.skipped_leftovers;
+            summary.deliver(&owner, visit)?;
+        }
+    }
+}
+
+impl LoadoutVisitSummary {
+    fn deliver<E>(
+        &mut self,
+        owner: &LoadoutOwnerSnapshot,
+        visit: &mut impl FnMut(&LoadoutOwnerSnapshot) -> Result<(), E>,
+    ) -> Result<(), E> {
+        visit(owner)?;
+        self.owner_count += 1;
+        self.row_count += usize::from(owner.row.is_some());
+        self.dependencies_complete &= owner.dependencies.is_complete();
+        Ok(())
+    }
+}

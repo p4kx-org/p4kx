@@ -214,7 +214,7 @@ and component digests matched. Maximum private commit was 1,163,726,848 B
 and maximum working set was 1,170,354,176 B across the comparison.
 
 Both count runs with reused admission were about 1.4% slower and memory
-peaks were close. The release retains per-attempt admission. The paired
+peaks were close. That admission-only trial was dropped. The paired
 measurement receipt SHA-256 is
 `97baadb338f7fee9db6a34be06e894726833ad160c30b3809c8343c15062e1cc`.
 
@@ -297,6 +297,13 @@ classification. It does not become a public diagnostic or a missing-value fallba
 requested group is prepared as proven, absent or failed, the same owner is retried. Every retry
 requires a previously unknown key; repeating an already prepared request is an accounting error.
 There is no fixed retry quota or truncated successful result.
+
+Both queries inspect the original fields, register authored property sets and
+capture their location descriptions once per generator. Detailed queries also
+build the generator definition and source arena once. When projection requests
+another dependency, the next attempt reuses this immutable input. Each attempt
+gets a fresh text registry and its own derived rows, grants and spawn pools.
+Only the completed attempt receives the retained property sets and descriptions.
 
 Probe texts, rows, pools and intro grants stay private. The completed attempt contributes its
 derived rows and grants directly. A successful selected owner commits its local text registrations

@@ -28,7 +28,7 @@ use crate::{CatalogError, CatalogReadFailure};
 
 #[path = "mission_record_read.rs"]
 pub(crate) mod record_read;
-use self::record_read::{ContractPiece, ObservedPiece, Piece};
+use self::record_read::{ObservedPiece, Piece};
 
 #[path = "mission_property_set_collision.rs"]
 mod property_set_collision;
@@ -201,18 +201,11 @@ impl<'f> Missions<'f> {
         }
         match observed.piece {
             Piece::Contracts(piece) => {
-                let ContractPiece {
-                    contracts,
-                    skipped,
-                    grants: granted,
-                    pools: found,
-                    property_sets,
-                } = *piece;
-                self.property_sets.merge(property_sets)?;
-                self.pools.merge(found);
-                pending.extend(contracts);
-                self.skipped = self.skipped.saturating_add(skipped);
-                grants.merge(granted)?;
+                self.property_sets.merge(piece.property_sets)?;
+                self.pools.merge(piece.projected.pools);
+                pending.extend(piece.projected.contracts);
+                self.skipped = self.skipped.saturating_add(piece.projected.skipped);
+                grants.merge(piece.projected.grants)?;
             }
             Piece::Failed(failure) => {
                 self.failures.push(failure);

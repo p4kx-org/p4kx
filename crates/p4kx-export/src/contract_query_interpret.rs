@@ -11,12 +11,14 @@ use crate::catalog_v3::tag_catalog::{self, CapturedTags, TagConsumers};
 use crate::export_diagnostic::ExportSourceRole;
 use crate::export_ledger::ExportLedger;
 use crate::mission_entry_source::MissionEntryContext;
+use crate::mission_index::demand::DependencyRequired;
 use crate::mission_index::{MissionIndex, read::CachedTree};
-use crate::mission_places::Places;
 use crate::missions::record_read::{
-    ContractAttempt, GeneratorFacets, ObservedPiece, Piece, try_project_contracts_tree,
+    GeneratorFacets, GeneratorProjection, ObservedPiece, Piece, ProjectContracts,
+    ProjectedContracts, project_observed,
 };
 use crate::record_observation::RecordObservation;
+use crate::record_read::ReadError;
 use crate::spawn_pools::SpawnPools;
 use crate::{CatalogError, CatalogReadFailure, ExportAccountingError, Kind};
 
@@ -82,73 +84,72 @@ impl<'context, 'source> Interpreter<'context, 'source> {
         } else {
             ExportSourceRole::Dependency
         };
-        loop {
-            crate::catalog_query_session::checkpoint(self.cancel)?;
-            self.dependencies.prepared.begin_attempt()?;
-            let registry = CatalogTextRegistry::default();
-            let projection = self
-                .projection
-                .with_text_registry(&registry)
-                .for_kind(Kind::Contracts);
-            let places = self.dependencies.places();
-            match self.attempt(tree, role, &projection, &places)? {
-                ContractAttempt::Dependency(key) => {
-                    let place_registry = CatalogTextRegistry::default();
-                    let place_projection = CatalogProjection::new(
-                        self.projection.legacy_texts(),
-                        self.projection.original(),
-                        &place_registry,
-                    );
-                    let inputs = Inputs {
-                        original: self.projection.original(),
-                        tags: &self.tags,
-                        places: &place_projection,
-                        cancel: self.cancel,
-                    };
-                    self.dependencies
-                        .prepare(key, &inputs, &mut self.index, coverage)?;
-                }
-                ContractAttempt::Complete(observed) => {
-                    return self.complete(
-                        *observed,
-                        &projection,
-                        selected,
-                        transaction,
-                        output,
-                        coverage,
-                    );
-                }
-            }
-        }
-    }
-
-    fn attempt(
-        &self,
-        tree: &RecordTree<'source>,
-        role: ExportSourceRole,
-        projection: &CatalogProjection<'_, 'source>,
-        places: &Places<'_, 'source>,
-    ) -> Result<ContractAttempt<'source>, CatalogError> {
+        crate::catalog_query_session::checkpoint(self.cancel)?;
+        let original = self.projection.original();
         let record = self
             .forge
             .record(tree.record_index())
             .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
-        let admission = RecordObservation::capture(self.projection.original(), &record)?;
-        let context = MissionEntryContext {
-            index: &self.index,
-            projection,
-            places,
-            cancel: self.cancel,
-        };
-        try_project_contracts_tree(
-            self.projection.original(),
+        let admission = RecordObservation::capture(original, &record)?;
+        let mut registry = CatalogTextRegistry::default();
+        let tags = self.tags.tree_owner();
+        let observed = project_observed(
+            original,
             &admission,
             tree,
-            &context,
-            role,
-            self.cancel,
-            self.facets,
-        )
+            GeneratorProjection {
+                role,
+                cancel: self.cancel,
+                facets: self.facets,
+                tags: tags.tree(),
+            },
+            |attempt| self.resolve(attempt, &mut registry, coverage),
+        )?;
+        let staged = self.projection.with_text_registry(&registry);
+        self.complete(observed, &staged, selected, transaction, output, coverage)
+    }
+
+    fn resolve(
+        &mut self,
+        attempt: &ProjectContracts<'_, 'source>,
+        registry: &mut CatalogTextRegistry<'source>,
+        coverage: &mut ContractQueryCoverage<'source>,
+    ) -> Result<ProjectedContracts<'source>, ReadError> {
+        loop {
+            crate::catalog_query_session::checkpoint(self.cancel)?;
+            self.dependencies.prepared.begin_attempt()?;
+            let projection = self
+                .projection
+                .with_text_registry(registry)
+                .for_kind(Kind::Contracts);
+            let places = self.dependencies.places();
+            let context = MissionEntryContext {
+                index: &self.index,
+                projection: &projection,
+                places: &places,
+                cancel: self.cancel,
+            };
+            let request = match attempt(&context) {
+                Ok(piece) => return Ok(piece),
+                Err(error) => error.downcast::<DependencyRequired>()?,
+            };
+            // Provisional text registrations belong only to the discarded attempt.
+            *registry = CatalogTextRegistry::default();
+            let place_registry = CatalogTextRegistry::default();
+            let place_projection = CatalogProjection::new(
+                self.projection.legacy_texts(),
+                self.projection.original(),
+                &place_registry,
+            );
+            let inputs = Inputs {
+                original: self.projection.original(),
+                tags: &self.tags,
+                places: &place_projection,
+                cancel: self.cancel,
+            };
+            self.dependencies
+                .prepare(request.key, &inputs, &mut self.index, coverage)?;
+        }
     }
 
     fn complete(
@@ -182,3 +183,7 @@ impl<'context, 'source> Interpreter<'context, 'source> {
         self.index.take_template_results()
     }
 }
+
+#[cfg(test)]
+#[path = "contract_query_transaction_tests.rs"]
+mod tests;

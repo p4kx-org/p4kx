@@ -45,7 +45,7 @@ pub(super) fn read() -> TestResult<[Route; 15]> {
     let directory = tempfile::tempdir()?;
     let path = directory.path().join("contracts.p4k");
     ArchiveBuilder::new()
-        .entry(TestEntry::stored("Data/Game2.dcb", fixture::database()))
+        .entry(TestEntry::stored("Data/Game2.dcb", fixture::database(None)))
         .write_to(&path)?;
     let archive = Archive::open(path)?;
     let options = CatalogOptions {

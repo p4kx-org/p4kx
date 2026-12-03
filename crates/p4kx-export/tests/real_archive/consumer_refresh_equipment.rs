@@ -2,10 +2,13 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use std::collections::BTreeSet;
+use std::num::NonZeroUsize;
 use std::time::Instant;
 
 use p4kx_export::catalog_queries::CatalogRecordSelection;
-use p4kx_export::catalog_queries::equipment::{ItemDefinitionSelection, LoadoutOwnerKind};
+use p4kx_export::catalog_queries::equipment::{
+    ItemDefinitionSelection, LoadoutOwnerKind, LoadoutOwnerSelection,
+};
 
 use crate::real_archive_catalog_table_parity::TestResult;
 
@@ -123,9 +126,16 @@ fn loadouts(
     let started = Instant::now();
     let mut digest = Digest::default();
     let mut counters = LoadoutCounts::default();
-    let summary = scope
-        .parsed
-        .visit_loadouts(ALL, scope.cancel, |owner| -> TestResult {
+    let window = match std::env::var("P4KX_CONSUMER_LOADOUT_WINDOW") {
+        Ok(value) => value.parse::<NonZeroUsize>()?,
+        Err(std::env::VarError::NotPresent) => NonZeroUsize::MIN,
+        Err(error) => return Err(error.into()),
+    };
+    let summary = scope.parsed.visit_loadout_owners_parallel(
+        LoadoutOwnerSelection::Records(ALL),
+        window,
+        scope.cancel,
+        |owner| -> TestResult {
             receipt::verify_markers(&owner.source_inventory)?;
             let joined = match owner.entity_kind {
                 LoadoutOwnerKind::Ship => ships.contains(&owner.record_index),
@@ -141,7 +151,8 @@ fn loadouts(
                 joined,
             ))?;
             Ok(())
-        })?;
+        },
+    )?;
     receipt::verify_coverage(summary.availability, &summary.coverage)?;
     if summary.build.as_ref() != Some(scope.build)
         || summary.owner_count != counters.owners

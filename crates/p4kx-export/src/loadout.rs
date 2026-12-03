@@ -80,6 +80,7 @@ pub(crate) fn loadouts<'f>(
         record_reader: None,
         issue_reporting: issue_reporting::LoadoutIssueReporting::Strict,
         retention: resolution::LoadoutRetention::Projection,
+        complete_inspections: None,
         rejections: None,
         seed: sources.ledger,
         alignment: &mut alignment,

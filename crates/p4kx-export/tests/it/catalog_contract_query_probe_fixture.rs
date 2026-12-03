@@ -10,8 +10,8 @@ const TEMPLATE: u128 = 0xa400_0000_0000_4000_8000_0000_0000_0001;
 const BROKER: u128 = 0xa500_0000_0000_4000_8000_0000_0000_0001;
 const TAG: u128 = 0xa600_0000_0000_4000_8000_0000_0000_0001;
 
-pub(super) fn database() -> Vec<u8> {
-    schema()
+pub(super) fn database(second_owner_title: Option<&str>) -> Vec<u8> {
+    let builder = schema()
         .into_iter()
         .fold(
             DataForgeBuilder::new().version(8),
@@ -35,7 +35,16 @@ pub(super) fn database() -> Vec<u8> {
             "Tag",
             "Tag.Intro",
             "libs/foundry/records/tags/intro.xml",
-        ))
+        ));
+    let Some(title) = second_owner_title else {
+        return builder.build();
+    };
+    let handler = TestInstance::new("Handler").value(
+        "contracts",
+        array(vec![structure(consumer(CONSUMER + 1, title))]),
+    );
+    builder
+        .record(owner(OWNER + 1, "Retained", handler))
         .build()
 }
 
@@ -161,9 +170,12 @@ fn grant() -> TestValue {
     ))
 }
 
+fn consumer(guid: u128, title: &str) -> TestInstance {
+    contract(guid, title).value("additionalPrerequisites", array(vec![prerequisite()]))
+}
+
 fn generator() -> TestRecord {
-    let consumer =
-        contract(CONSUMER, "@shared").value("additionalPrerequisites", array(vec![prerequisite()]));
+    let consumer = consumer(CONSUMER, "@shared");
     let intro = contract(INTRO, "@shared").value("contractResults", grant());
     let late = contract(INTRO + 1, "@later_name")
         .value("template", TestValue::Reference(TEMPLATE))
@@ -174,11 +186,18 @@ fn generator() -> TestRecord {
             "introContracts",
             array(vec![structure(intro), structure(late)]),
         );
+    owner(OWNER, "Transactions", handler)
+}
+
+fn owner(guid: u128, name: &str, handler: TestInstance) -> TestRecord {
     TestRecord::new(
-        OWNER,
+        guid,
         "ContractGenerator",
-        "ContractGenerator.Transactions",
-        "libs/foundry/records/contracts/contractgenerator/transactions.xml",
+        format!("ContractGenerator.{name}"),
+        format!(
+            "libs/foundry/records/contracts/contractgenerator/{}.xml",
+            name.to_ascii_lowercase()
+        ),
     )
     .value("generators", array(vec![structure(handler)]))
 }

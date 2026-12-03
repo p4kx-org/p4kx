@@ -8,7 +8,7 @@ use p4kx_extraction::{CancelToken, DataForge, SourceUses};
 
 use super::alignment::AlignmentLookup;
 use super::issue_reporting::LoadoutIssueReporting;
-use super::ledger::{Capture, ResolverRejections};
+use super::ledger::{Capture, CompleteInspections, ResolverRejections};
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_rows::spool::checkpoint;
 use crate::catalog_v3::catalog_item_alignment::ItemAlignmentRows;
@@ -46,12 +46,14 @@ pub(crate) fn read_rows<'source>(
         issue_reporting,
         retention,
         mount_flags,
+        complete_inspections,
         rejections,
     } = sources;
     let capture = Arc::new(
         Capture::for_input(input, seed, cancel, Kind::Loadouts)
             .with_catalog_docking(matches!(issue_reporting, LoadoutIssueReporting::Strict))
             .with_mount_flags(mount_flags)
+            .with_complete_inspections(complete_inspections)
             .with_rejections(rejections),
     );
     let mut resolver =
@@ -117,6 +119,7 @@ pub(crate) struct ResolverEvidence<'scope> {
     pub(crate) issue_reporting: LoadoutIssueReporting,
     pub(crate) retention: LoadoutRetention,
     pub(crate) mount_flags: super::ledger::MountFlagCapture,
+    pub(crate) complete_inspections: Option<&'scope CompleteInspections<'scope>>,
     pub(crate) rejections: Option<&'scope ResolverRejections>,
 }
 
@@ -133,11 +136,13 @@ impl LoadoutRetention {
     }
 }
 
+/// Bounds the number of owner results or retained resolution proofs in a batch.
+pub(crate) const OWNERS_PER_BATCH: usize = 32;
+
 pub(crate) fn with_owner_batches(
     wanted: impl Iterator<Item = Wanted>,
     mut resolve: impl FnMut(&mut dyn Iterator<Item = Wanted>) -> Result<(), CatalogError>,
 ) -> Result<(), CatalogError> {
-    const OWNERS_PER_BATCH: usize = 32;
     let mut ordered = in_catalog_order(wanted).map(|(_, owner)| owner);
     loop {
         let batch: Vec<_> = ordered.by_ref().take(OWNERS_PER_BATCH).collect();

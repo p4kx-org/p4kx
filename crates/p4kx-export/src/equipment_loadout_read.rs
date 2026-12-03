@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use std::cell::RefCell;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 
@@ -20,9 +19,9 @@ use crate::contract_loadout::Loadout;
 use crate::export_ledger::ExportLedger;
 use crate::loadout::Wanted;
 use crate::loadout::alignment::AlignmentLookup;
-use crate::loadout::alignment::direct::{AlignmentOwnerCache, CachedAlignment, DirectAlignment};
+use crate::loadout::alignment::direct::{AlignmentCaches, CachedAlignment, DirectAlignment};
 use crate::loadout::issue_reporting::LoadoutIssueReporting;
-use crate::loadout::ledger::ResolverRejections;
+use crate::loadout::ledger::{CompleteInspections, ResolverRejections};
 use crate::loadout::resolution::{self, LoadoutRetention, ResolverEvidence, UseCompaction};
 use crate::texts::{TextSources, Texts};
 use crate::{CatalogError, Kind};
@@ -44,7 +43,8 @@ pub(super) struct ResolverInputs<'source> {
     entities: Arc<Entities<'source>>,
     records: Option<LoadoutRecordCache<'source>>,
     alignment_options: Option<AlignmentOptions<'source>>,
-    alignment_cache: Option<RefCell<AlignmentOwnerCache>>,
+    complete_inspections: Option<CompleteInspections<'source>>,
+    alignment_cache: Option<AlignmentCaches>,
     retention: LoadoutRetention,
 }
 
@@ -55,6 +55,7 @@ impl<'source> ResolverInputs<'source> {
             entities: Arc::new(Entities::new(forge)),
             records: None,
             alignment_options: None,
+            complete_inspections: None,
             alignment_cache: None,
             retention: LoadoutRetention::Projection,
         }
@@ -95,20 +96,17 @@ impl<'source> ResolverInputs<'source> {
         }
     }
 
-    pub(super) fn with_alignment_reuse(
+    pub(super) fn with_marker_reuse(
         mut self,
         provenance: ProvenanceMode,
         selection: LoadoutOwnerSelection<'_>,
     ) -> Self {
         if provenance == ProvenanceMode::MarkersOnly {
-            let mut cache = AlignmentOwnerCache::new();
-            if matches!(
+            self.complete_inspections = Some(CompleteInspections::new(self.entities.forge()));
+            self.alignment_cache = Some(AlignmentCaches::new(matches!(
                 selection,
                 LoadoutOwnerSelection::Records(CatalogRecordSelection::All)
-            ) {
-                cache = cache.with_ports();
-            }
-            self.alignment_cache = Some(RefCell::new(cache));
+            )));
         }
         self
     }
@@ -239,7 +237,7 @@ impl<'query> Query<'query> {
         let mut inputs = match records {
             Some(records) if !wanted.is_empty() => {
                 ResolverInputs::for_visit(self.archive, self.forge, records, self.cancel)?
-                    .with_alignment_reuse(
+                    .with_marker_reuse(
                         self.entry.provenance_mode(),
                         LoadoutOwnerSelection::Records(CatalogRecordSelection::All),
                     )
@@ -311,16 +309,17 @@ impl<'query> Query<'query> {
         alignment: &mut DirectAlignment<'_>,
         accept: impl FnMut(Loadout) -> Result<(), CatalogError>,
     ) -> Result<LoadoutDependencyCoverage, CatalogError> {
-        let (resolver, alignment) = if let Some(cache) = &sources.alignment_cache {
-            let mut cache = cache.borrow_mut();
-            let mut cached = if sources.retention.retains_rows() {
-                CachedAlignment::for_fleet(alignment, &mut cache)
-            } else {
-                CachedAlignment::new(alignment, &mut cache)
-            };
-            let resolver =
-                self.resolve_prepared(input, sources, wanted, coverage, &mut cached, accept)?;
-            (resolver, cached.dependencies())
+        let (resolver, alignment) = if let Some(caches) = &sources.alignment_cache {
+            caches.with_cache(|cache| {
+                let mut cached = if sources.retention.retains_rows() {
+                    CachedAlignment::for_fleet(alignment, cache)
+                } else {
+                    CachedAlignment::new(alignment, cache)
+                };
+                let resolver =
+                    self.resolve_prepared(input, sources, wanted, coverage, &mut cached, accept)?;
+                Ok((resolver, cached.dependencies()))
+            })?
         } else {
             let resolver =
                 self.resolve_prepared(input, sources, wanted, coverage, alignment, accept)?;
@@ -361,6 +360,7 @@ impl<'query> Query<'query> {
                     use_compaction: UseCompaction::AtProjectionEnd,
                     issue_reporting,
                     retention: sources.retention,
+                    complete_inspections: sources.complete_inspections.as_ref(),
                     rejections: rejections.as_ref(),
                 },
                 input,

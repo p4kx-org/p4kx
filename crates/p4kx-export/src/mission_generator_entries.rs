@@ -12,7 +12,7 @@ use crate::record_fields::{identity, text};
 use crate::record_read::ReadError;
 use crate::selection::is_leftover;
 
-const CONTAINERS: [&str; 4] = [
+pub(crate) const CONTAINERS: [&str; 4] = [
     "contracts",
     INTRO_CONTRACTS,
     "legacyContracts",

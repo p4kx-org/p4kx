@@ -34,7 +34,7 @@ impl VehiclePortSources<'_> {
 }
 
 impl VehicleFiles<'_> {
-    fn site_marker(
+    pub(super) fn site_marker(
         &self,
         site: &VehicleXmlSite,
         role: SourceUseRole,

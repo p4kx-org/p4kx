@@ -3039,6 +3039,28 @@ spare capacity. Resolver reads can still evict trees and reread them. Dependency
 diagnostics include file dependencies and alignment coverage. The visit releases
 each resolved row before resolving the next owner.
 
+For bulk refreshes, `visit_loadout_owners_parallel(selection, window, cancel, visit)`
+resolves a bounded group of owners on the current Rayon pool. Both session views
+and the standalone `equipment` functions (including the `_from` variant) accept
+the same selections. `window` is a `NonZeroUsize` limiting owners in flight.
+It does not configure the thread pool. One worker or a window of one preserves
+single-owner reads. Larger windows retain at most 32 results plus reusable
+worker caches. The
+Archive directory, XML reads and Record tree cache stay shared within the visit.
+
+Within a marker query the SDK remembers physical Records that passed a
+complete field walk. A later owner can reuse that result after verifying the
+Record and tree identity. Failed reads and incomplete inspections remain
+owner-specific. Each owner still evaluates its own paths, selections and
+diagnostics. Full Catalog accounting keeps its individual inspections.
+
+Callbacks run sequentially on the calling thread in canonical order. A callback
+can borrow local state and return its own error. Resolution can already have
+read later owners of the current window when an earlier callback fails or
+cancels. No further callback runs after an error. Use the ordinary visitor
+when stopping before another owner is read matters. Publish staged rows only
+after terminal success and coverage checks.
+
 The original visitor accepts the same all-owner, GUID and physical Record selections as
 `read_loadouts`. Use `visit_loadout_owners(LoadoutOwnerSelection::Ships, ...)` for Ship roots,
 including their resolved default equipment and nested Item ports. This selection skips standalone

@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use std::collections::BTreeMap;
+use std::sync::Mutex;
 
 use p4kx_assembly::PortDefinitionPosition;
 
@@ -13,6 +14,39 @@ use crate::catalog_v3::catalog_item_alignment::{
 };
 use crate::loadout::alignment::AlignmentLookup;
 use crate::{CatalogError, ExportAccountingError};
+
+/// Lends one coordinate cache per active resolution without holding the lock during reads.
+pub(crate) struct AlignmentCaches {
+    ports: bool,
+    idle: Mutex<Vec<AlignmentOwnerCache>>,
+}
+
+impl AlignmentCaches {
+    pub(crate) const fn new(ports: bool) -> Self {
+        Self {
+            ports,
+            idle: Mutex::new(Vec::new()),
+        }
+    }
+
+    pub(crate) fn with_cache<T>(
+        &self,
+        read: impl FnOnce(&mut AlignmentOwnerCache) -> Result<T, CatalogError>,
+    ) -> Result<T, CatalogError> {
+        let idle = crate::export_evidence_lock::lock(&self.idle)?.pop();
+        let mut cache = idle.unwrap_or_else(|| {
+            let cache = AlignmentOwnerCache::new();
+            if self.ports {
+                cache.with_ports()
+            } else {
+                cache
+            }
+        });
+        let result = read(&mut cache)?;
+        crate::export_evidence_lock::lock(&self.idle)?.push(cache);
+        Ok(result)
+    }
+}
 
 /// Retains complete physical coordinates for one Marker Loadout visit.
 pub(crate) struct AlignmentOwnerCache {

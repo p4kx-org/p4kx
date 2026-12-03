@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{CancelToken, RecordTree};
+use p4kx_extraction::{CancelToken, RecordTree, TagTree};
 
-use super::{ContractPiece, ObservedPiece, Piece, PieceError, project};
+use super::{ContractPiece, ObservedPiece, Piece, PieceError, ProjectedContracts, project};
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_read::original::{OriginalFlowFields, OriginalRecordScope};
 use crate::catalog_v3::mission_sources::contract_generator_facets::{
@@ -14,7 +14,8 @@ use crate::export_diagnostic::ExportSourceRole;
 use crate::export_ledger::{ExportLedger, SourceDisposition};
 use crate::mission_entry_source::MissionEntryContext;
 use crate::mission_generator::GeneratorDefinition;
-use crate::mission_index::demand::{DependencyKey, DependencyRequired};
+use crate::mission_index::demand::DependencyRequired;
+use crate::mission_property_set_registry::MissionPropertySetRegistry;
 use crate::record_observation::RecordObservation;
 use crate::source_fields::{FieldCapture, FieldError};
 use crate::source_value_catalog::{self, SourceArenaOutput};
@@ -29,38 +30,30 @@ pub(crate) fn project_tree<'source>(
     role: ExportSourceRole,
     cancel: Option<&CancelToken>,
 ) -> Result<ObservedPiece<'source>, CatalogError> {
-    match project_observed(
+    project_observed(
         input,
         admission,
         tree,
-        context,
-        role,
-        cancel,
-        GeneratorFacets::All,
-    )? {
-        ContractAttempt::Complete(observed) => Ok(*observed),
-        ContractAttempt::Dependency(_) => {
-            Err(crate::ExportAccountingError::ConflictingSourceDatum.into())
-        }
-    }
+        GeneratorProjection {
+            role,
+            cancel,
+            facets: GeneratorFacets::All,
+            tags: context.index.tags(),
+        },
+        |attempt| attempt(context),
+    )
 }
 
-pub(crate) fn try_project_contracts_tree<'source>(
-    input: &OriginalCatalogInput<'_, 'source>,
-    admission: &RecordObservation<'_, 'source>,
-    tree: &RecordTree<'source>,
-    context: &MissionEntryContext<'_, 'source>,
-    role: ExportSourceRole,
-    cancel: Option<&CancelToken>,
-    facets: GeneratorFacets,
-) -> Result<ContractAttempt<'source>, CatalogError> {
-    project_observed(input, admission, tree, context, role, cancel, facets)
-}
+/// Projects one observed generator against the dependencies available for this attempt.
+pub(crate) type ProjectContracts<'read, 'source> = dyn Fn(&MissionEntryContext<'_, 'source>) -> Result<ProjectedContracts<'source>, PieceError>
+    + 'read;
 
-/// A whole source transaction or the precise next canonical input it requires.
-pub(crate) enum ContractAttempt<'source> {
-    Complete(Box<ObservedPiece<'source>>),
-    Dependency(DependencyKey),
+#[derive(Clone, Copy)]
+pub(crate) struct GeneratorProjection<'read> {
+    pub(crate) role: ExportSourceRole,
+    pub(crate) cancel: Option<&'read CancelToken>,
+    pub(crate) facets: GeneratorFacets,
+    pub(crate) tags: &'read TagTree,
 }
 
 #[derive(Clone, Copy)]
@@ -97,15 +90,21 @@ struct GeneratorSource<'scope, 'read, 'source> {
     arena: Option<SourceArenaOutput<'source>>,
 }
 
-fn project_observed<'source>(
+pub(crate) fn project_observed<'source>(
     input: &OriginalCatalogInput<'_, 'source>,
     admission: &RecordObservation<'_, 'source>,
     tree: &RecordTree<'source>,
-    context: &MissionEntryContext<'_, 'source>,
-    role: ExportSourceRole,
-    cancel: Option<&CancelToken>,
-    facets: GeneratorFacets,
-) -> Result<ContractAttempt<'source>, CatalogError> {
+    options: GeneratorProjection<'_>,
+    resolve: impl FnOnce(
+        &ProjectContracts<'_, 'source>,
+    ) -> Result<ProjectedContracts<'source>, PieceError>,
+) -> Result<ObservedPiece<'source>, CatalogError> {
+    let GeneratorProjection {
+        role,
+        cancel,
+        facets,
+        ..
+    } = options;
     let mut ledger = crate::export_field_walk::inspect_observed(
         Some(input),
         tree,
@@ -139,17 +138,42 @@ fn project_observed<'source>(
         std::mem::take(&mut authored.notes),
         &mut ledger,
     )?;
-    let projected =
-        item_error.map_or_else(|| project(admission, tree, context, &fields, &capture), Err);
-    let projected = match projected {
-        Err(error) => match error.downcast::<DependencyRequired>() {
-            Ok(request) => return Ok(ContractAttempt::Dependency(request.key)),
-            Err(error) => Err(error),
-        },
-        Ok(piece) => Ok(piece),
-    };
+    let projected = item_error.map_or_else(
+        || resolve_generator(admission, tree, &options, &fields, &capture, resolve),
+        Err,
+    );
+    if projected
+        .as_ref()
+        .is_err_and(|error| error.is::<DependencyRequired>())
+    {
+        return Err(crate::ExportAccountingError::ConflictingSourceDatum.into());
+    }
     finish_observed(projected, admission, role, definition, authored, ledger)
-        .map(|observed| ContractAttempt::Complete(Box::new(observed)))
+}
+
+fn resolve_generator<'source>(
+    admission: &RecordObservation<'_, 'source>,
+    tree: &RecordTree<'source>,
+    options: &GeneratorProjection<'_>,
+    fields: &OriginalFlowFields<'_, '_, 'source>,
+    capture: &dyn FieldCapture<'source>,
+    resolve: impl FnOnce(
+        &ProjectContracts<'_, 'source>,
+    ) -> Result<ProjectedContracts<'source>, PieceError>,
+) -> Result<ContractPiece<'source>, PieceError> {
+    if options.cancel.is_some_and(CancelToken::is_cancelled) {
+        return Err(CatalogError::Cancelled.into());
+    }
+    let registry =
+        MissionPropertySetRegistry::new_observed(admission, tree, options.tags, capture)?;
+    let mut projected =
+        resolve(&|context| project(admission, tree, context, fields, capture, &registry))?;
+    let (property_sets, descriptions) = registry.finish();
+    projected.pools.merge(descriptions);
+    Ok(ContractPiece {
+        projected,
+        property_sets,
+    })
 }
 
 fn finish_observed<'source>(

@@ -29,14 +29,7 @@ impl Capture<'_> {
             Err(error) => return self.fail(error),
         };
         let mut ledger = match outcome {
-            Ok(tree) => match crate::export_field_walk::inspect_observed(
-                self.input,
-                tree,
-                &admission,
-                Some(self.kind),
-                ExportSourceRole::Dependency,
-                self.cancel.as_ref(),
-            ) {
+            Ok(tree) => match self.inspect_dependency(tree, &admission) {
                 Ok(ledger) => ledger,
                 Err(error) => return self.fail(error),
             },

@@ -24,7 +24,9 @@ use read::DemandReader;
 
 #[path = "loadout_attachment_cache.rs"]
 mod attachments;
-pub(crate) use attachments::{AlignmentOwnerCache, CachedAlignment};
+#[cfg(test)]
+use attachments::AlignmentOwnerCache;
+pub(crate) use attachments::{AlignmentCaches, CachedAlignment};
 
 #[path = "loadout_owner_coordinates.rs"]
 mod coordinates;

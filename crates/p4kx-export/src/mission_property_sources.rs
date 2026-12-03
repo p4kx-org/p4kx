@@ -22,12 +22,7 @@ pub(crate) fn visit<'t, 'f>(
             MissionPropertyLevel::Handler,
             fields::parameter(handler, "contractParams", capture)?,
         )?;
-        for container in [
-            "contracts",
-            "introContracts",
-            "legacyContracts",
-            "PVPBountyContract",
-        ] {
+        for container in crate::mission_generator::entries::CONTAINERS {
             for value in array(handler, container, capture)? {
                 let Some(contract) = fields::structure(handler, value, "contracts[]", capture)?
                 else {
