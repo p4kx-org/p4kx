@@ -8,15 +8,15 @@ use p4kx_export::catalog_queries::equipment::resource_topology::{
 };
 use p4kx_export::catalog_queries::equipment::{AlignmentDependencyState, EquipmentSnapshot};
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordSelection, SourceWeakTarget,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, SourceWeakTarget,
 };
 use p4kx_export::{CatalogOptions, CatalogPublicationMode, build_catalog};
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
 use crate::health_origin_assertions as proof;
-use crate::sdk_full_proof as full_proof;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 #[path = "catalog_topology_declarations_fixture.rs"]
 mod fixture;
@@ -28,9 +28,18 @@ fn topology_sdk_declarations_match_canonical_rows_and_original_uses() -> TestRes
         publication_mode: CatalogPublicationMode::DiagnosticPartial,
         ..common::options()
     };
-    let catalog: Value =
+    let mut catalog: Value =
         serde_json::from_slice(build_catalog(&archive, options.with_full_provenance())?.json())?;
-    let session = full_proof::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    proof::project_marker_tables(
+        &mut catalog,
+        &[
+            "/declarations/resourceNetworkLinks/rows",
+            "/declarations/roomAssociations/rows",
+            "/declarations/itemRoomAssociations/rows",
+        ],
+    )?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
     let parsed = session.parsed(None)?;
     let selection = CatalogRecordSelection::All;
     parsed.with_resource_network_links(selection, None, |snapshot| {
@@ -56,6 +65,7 @@ fn topology_sdk_selects_only_the_requested_physical_owner() -> TestResult {
         CatalogRecordSelection::RecordIndex(1),
         None,
         |snapshot| {
+            assert_marker_inventory(snapshot.source_inventory());
             assert!(
                 snapshot.rows().is_empty(),
                 "item room owner contributes no link declaration"
@@ -74,6 +84,7 @@ fn topology_sdk_reports_unreadable_owned_room_extensions() -> TestResult {
         CatalogRecordSelection::RecordIndex(1),
         None,
         |snapshot| -> TestResult {
+            assert_marker_inventory(snapshot.source_inventory());
             check_item_rooms(&snapshot)?;
             assert_eq!(
                 snapshot.coverage().incomplete_fields,
@@ -92,6 +103,7 @@ fn topology_placement_sdk_distinguishes_unknown_declarations_from_empty_scope() 
         fixture::database_with_link_endpoint(fixture::bad_string(), fixture::bad_string());
     let (_directory, archive) = common::open(&database, DcbOrigin::Encrypted)?;
     let snapshot = read_resource_topology_placements(&archive, 0, None)?;
+    assert_marker_inventory(&snapshot.source_inventory);
     assert!(
         snapshot.declaration_dependencies.iter().any(|source| {
             source.record_index == 0
@@ -218,6 +230,7 @@ fn parity<Row: Serialize>(
     catalog: &Value,
     dataset: &str,
 ) -> TestResult {
+    assert_marker_inventory(snapshot.source_inventory());
     assert!(
         snapshot.requested_languages().is_empty()
             && snapshot.coverage().incomplete_fields.is_empty()
@@ -225,7 +238,6 @@ fn parity<Row: Serialize>(
         "only the selected declaration fields affect coverage"
     );
     let table = proof::at(catalog, dataset)?;
-    let source_inventory = json!({"provenance":snapshot.source_inventory()});
     assert_eq!(
         table.get("availability"),
         Some(&serde_json::to_value(snapshot.availability())?),
@@ -233,9 +245,9 @@ fn parity<Row: Serialize>(
     );
     let rows = table.get("rows").ok_or("original Catalog rows")?;
     assert_eq!(
-        proof::with_origins(serde_json::to_value(snapshot.rows())?, &source_inventory)?,
-        proof::with_origins(rows.clone(), catalog)?,
-        "complete declaration rows and original source uses"
+        &serde_json::to_value(snapshot.rows())?,
+        rows,
+        "complete declaration rows preserve the canonical values and markers"
     );
     Ok(())
 }

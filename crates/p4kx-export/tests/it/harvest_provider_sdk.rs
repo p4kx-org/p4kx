@@ -1,36 +1,44 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_export::CatalogError;
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
 };
-use p4kx_extraction::{Archive, CancelToken, DataForgeEntry};
+use p4kx_export::{CatalogError, CatalogPublicationMode};
+use p4kx_extraction::{
+    Archive, CancelToken, DataForgeEntry, DataForgeOrigin, InputScope, PhysicalSourceKind,
+    SourceLocation,
+};
 
 use serde_json::{Value, json};
 
-use crate::sdk_full_proof as full_proof;
-
 use super::{
-    COMPOSITION, ENTITY, HARVESTABLE, PARAMS, PRESET_PLACED, RESOURCE, TestResult, build,
-    build_archive, entry, guid, write_archive,
+    COMPOSITION, ENTITY, HARVESTABLE, PARAMS, PRESET_PLACED, RESOURCE, TestResult, build, entry,
+    guid, write_archive,
 };
+use crate::commodity_v3_fixture;
+use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
+
+const PROVIDERS: &str = "harvestableProviderPresets";
 
 #[test]
 fn provider_queries_match_the_canonical_source_link_and_skip_placements() -> TestResult {
     let dir = tempfile::tempdir()?;
     let archive =
         Archive::open_with_key(write_archive(dir.path())?, Some(p4kx_testkit::test_key()))?;
-    let (_, catalog) = build_archive(&archive, None)?;
     let decoded = DataForgeEntry::read(&archive)?;
-    let session = full_proof::from_entry(
+    let mut options = commodity_v3_fixture::options();
+    options.publication_mode = CatalogPublicationMode::DiagnosticPartial;
+    let catalog = FixtureCatalogs::build(&archive, &decoded, options)?;
+    let session = CatalogQuerySession::from_entry(
         &archive,
         &decoded,
         CatalogLanguageSelection::AllAvailable,
         None,
     )?;
     let all = session.read_harvestable_provider_presets(CatalogRecordSelection::All, None)?;
-    let expected = catalog["harvestableProviderPresets"]
+    assert_marker_inventory(&all.source_inventory);
+    let expected = catalog.markers[PROVIDERS]
         .as_array()
         .ok_or("provider rows in Catalog")?;
     let actual = all
@@ -43,14 +51,67 @@ fn provider_queries_match_the_canonical_source_link_and_skip_placements() -> Tes
         expected,
         "every provider has the same canonical fields"
     );
-    assert_eq!(
-        all.source_inventory.source_count(),
-        1,
-        "only the DCB supplied provider evidence"
-    );
+    verify_original_inputs(&catalog, &decoded, expected.len())?;
+    let selected = entry(&catalog.markers, PROVIDERS, PRESET_PLACED)?;
+    let position = expected
+        .iter()
+        .position(|row| row == selected)
+        .ok_or("selected provider row")?;
+    verify_original_group(&catalog, selected, position)?;
+    verify_selected_providers(&session, selected)
+}
 
-    let expected = entry(&catalog, "harvestableProviderPresets", PRESET_PLACED)?;
-    verify_selected_providers(&session, expected)
+fn verify_original_inputs(
+    catalog: &FixtureCatalogs,
+    decoded: &DataForgeEntry,
+    rows: usize,
+) -> TestResult {
+    let DataForgeOrigin::Archive(original) = decoded.origin() else {
+        return Err("the synthetic provider input must be an Archive Entry".into());
+    };
+    let expected = original.entry().index();
+    for position in 0..rows {
+        let sources = catalog.row_sources(&format!("/{PROVIDERS}/{position}"))?;
+        let [source] = sources.as_slice() else {
+            return Err("only DataForge supplies canonical provider evidence".into());
+        };
+        let entry = match source.kind() {
+            PhysicalSourceKind::ArchiveEntry(entry) => entry.entry_index(),
+            PhysicalSourceKind::ArchiveEntryProof(entry) => {
+                usize::try_from(entry.entry_index().get())?
+            }
+            _ => return Err("a non-Entry supplied canonical provider evidence".into()),
+        };
+        assert_eq!(
+            entry, expected,
+            "the provider cites the original DataForge Entry"
+        );
+    }
+    Ok(())
+}
+
+fn verify_original_group(
+    catalog: &FixtureCatalogs,
+    selected: &Value,
+    position: usize,
+) -> TestResult {
+    let owner = selected
+        .pointer("/recordIndex/value")
+        .and_then(Value::as_u64)
+        .ok_or("original provider owner")?;
+    assert!(
+        catalog
+            .contributors(&format!("/{PROVIDERS}/{position}/groups"))?
+            .iter()
+            .any(|used| {
+                used.scope() == InputScope::Payload
+                    && matches!(used.location(),
+            SourceLocation::Subresource { namespace, indices, .. }
+                if namespace == "dataforgeValue" && indices.first() == Some(&owner))
+            }),
+        "the authored groups cite their actual provider Record"
+    );
+    Ok(())
 }
 
 fn verify_selected_providers(session: &CatalogQuerySession<'_>, expected: &Value) -> TestResult {
@@ -64,23 +125,19 @@ fn verify_selected_providers(session: &CatalogQuerySession<'_>, expected: &Value
         CatalogRecordSelection::RecordIndex(u32::try_from(position)?),
     ] {
         let selected = session.read_harvestable_provider_presets(selection, None)?;
+        assert_marker_inventory(&selected.source_inventory);
         let [row] = selected.rows.as_slice() else {
             return Err("one selected provider".into());
         };
         assert_eq!(
             &serde_json::to_value(row)?,
             expected,
-            "selected value and origins agree"
+            "selected values and markers agree"
         );
-        for id in row.groups.origin().source_uses_refs() {
-            assert!(
-                selected
-                    .source_inventory
-                    .iter_uses()
-                    .any(|item| item.id() == id),
-                "each selected field use resolves in the selected inventory"
-            );
-        }
+        assert!(
+            row.groups.origin().source_uses_refs().is_empty(),
+            "the selected groups retain only their markers"
+        );
     }
 
     let cancel = CancelToken::default();

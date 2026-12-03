@@ -1,60 +1,95 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
-use p4kx_export::build_catalog_from;
-use p4kx_export::catalog_queries::CatalogRecordSelection;
-use p4kx_extraction::DataForgeEntry;
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
+};
+use p4kx_extraction::{DataForge, DataForgeEntry, InputScope, SourceLocation, SourceUseRole};
 use p4kx_testkit::{DataForgeBuilder, TestInstance, TestRecord, TestStruct, TestType, TestValue};
 use serde_json::{Value, json};
 
 use super::{TestResult, build, guid, proof};
 use crate::commodity_v3_fixture::{self as common, DcbOrigin};
 use crate::reputation_fixture::{FACTION, LEGACY_FACTION, MISSING, PLAIN_A, PLAIN_B, SCENARIO};
+use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
+
+const MULTIPLIER: &str =
+    "/factionRewardTiers/value/0/value/progressions/value/0/value/minMultiplierThreshold";
 
 #[test]
 fn equal_guid_and_path_scenarios_keep_distinct_physical_owners_and_numbers() -> TestResult {
     let (_folder, archive) = common::open(&scenario_aliases(), DcbOrigin::Encrypted)?;
     let entry = DataForgeEntry::read(&archive)?;
-    let built = build_catalog_from(&archive, &entry, common::options().with_full_provenance())?;
-    let catalog: Value = serde_json::from_slice(built.json())?;
-    let [first, second] = proof::rows(&catalog, "/contractScenarios")? else {
+    let catalog = FixtureCatalogs::build(&archive, &entry, common::options())?;
+    let forge = entry.open()?;
+    let [first, second] = proof::rows(&catalog.markers, "/contractScenarios")? else {
         return Err("exactly two physical owners share the same GUID and path".into());
     };
-
+    let session = CatalogQuerySession::from_entry(
+        &archive,
+        &entry,
+        CatalogLanguageSelection::Selected(&[]),
+        None,
+    )?;
     for (row, index, threshold_bits) in [(first, 0, "3f800000"), (second, 1, "40000000")] {
-        proof::present(row, "guid", &json!(guid(SCENARIO)), Some(true))?;
-        proof::present(row, "recordIndex", &json!(index), Some(true))?;
+        let full = format!("/contractScenarios/{index}");
+        let original = proof::at(&catalog.full, &full)?;
+        proof::present(original, "guid", &json!(guid(SCENARIO)), Some(true))?;
+        proof::present(original, "recordIndex", &json!(index), Some(true))?;
         assert_eq!(
-            proof::at(
-                row,
-                "/factionRewardTiers/value/0/value/progressions/value/0/value/minMultiplierThreshold/value/rawBits"
-            )?,
+            proof::at(original, &format!("{MULTIPLIER}/value/rawBits"))?,
             threshold_bits,
             "each physical owner keeps its own original multiplier"
         );
-        full_proof::from_entry(&archive, &entry, full_proof::NO_LANGUAGES, None)?
-            .with_contract_scenarios(
-                CatalogRecordSelection::RecordIndex(index),
-                None,
-                |snapshot| -> TestResult {
-                    let [selected] = snapshot.rows.as_slice() else {
-                        return Err("one physical scenario selected by index".into());
-                    };
-                    assert_eq!(
-                        &serde_json::to_value(selected)?,
-                        row,
-                        "the scoped SDK returns the same exact physical Catalog row"
-                    );
-                    assert!(
-                        snapshot.coverage.incomplete_fields.is_empty(),
-                        "all original multiplier and identity fields remain complete"
-                    );
-                    Ok(())
-                },
-            )??;
+        verify_original_multiplier(&forge, &catalog, index, &full)?;
+        session.with_contract_scenarios(
+            CatalogRecordSelection::RecordIndex(index),
+            None,
+            |snapshot| -> TestResult {
+                assert_marker_inventory(&snapshot.source_inventory);
+                let [selected] = snapshot.rows.as_slice() else {
+                    return Err("one physical scenario selected by index".into());
+                };
+                assert_eq!(
+                    &serde_json::to_value(selected)?,
+                    row,
+                    "the scoped SDK returns the same exact physical Catalog row"
+                );
+                assert!(
+                    snapshot.coverage.incomplete_fields.is_empty(),
+                    "all original multiplier and identity fields remain complete"
+                );
+                Ok(())
+            },
+        )??;
     }
-    proof::closure(&catalog)
+    Ok(())
+}
+
+fn verify_original_multiplier(
+    forge: &DataForge<'_>,
+    catalog: &FixtureCatalogs,
+    index: u32,
+    row: &str,
+) -> TestResult {
+    let tree = forge
+        .record(index)
+        .ok_or("original scenario owner")?
+        .tree()?;
+    let mut ordinal = None;
+    tree.root().visit_owned_values(|field| {
+        if field.field_name() == "minMultiplierThreshold" {
+            ordinal = Some(field.ordinal());
+        }
+    });
+    let ordinal = u64::try_from(ordinal.ok_or("original multiplier ordinal")?)?;
+    catalog.assert_row_sources(row)?;
+    assert!(catalog.contributors(&format!("{row}{MULTIPLIER}"))?.iter().any(|used| {
+        used.scope() == InputScope::Payload && used.role() == SourceUseRole::Payload
+            && matches!(used.location(), SourceLocation::Subresource { namespace, indices, field }
+                if namespace == "dataforgeValue" && indices.as_slice() == [u64::from(index), ordinal] && field == "$value")
+    }), "each aliased multiplier cites its own physical author and value ordinal");
+    Ok(())
 }
 
 fn scenario_aliases() -> DataForgeBuilder {

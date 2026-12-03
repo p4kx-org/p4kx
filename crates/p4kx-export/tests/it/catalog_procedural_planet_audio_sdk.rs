@@ -1,17 +1,19 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
-use p4kx_export::catalog_queries::CatalogRecordSelection;
+use p4kx_export::CatalogPublicationMode;
 use p4kx_export::catalog_queries::planet_audio::{
     ProceduralPlanetAudioSnapshot, with_procedural_planet_audio,
 };
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
+};
 use p4kx_extraction::SourceValueState;
-use serde_json::{Value, json};
 
 use super::fixture::{self, Layout};
 use crate::health_origin_assertions as origin;
-use crate::health_origin_fixture::{Fixture, Input, TestResult};
+use crate::health_origin_fixture::{Fixture, Input, TestResult, options};
+use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 
 const TABLE: &str = "/definitions/proceduralPlanetAudio";
 
@@ -22,11 +24,13 @@ fn planet_audio_sdk_matches_the_canonical_table_and_ignores_an_unrelated_record(
         Input::Encrypted,
         Vec::new(),
     )?;
-    let (_, catalog) = fixture.diagnostic()?;
-    full_proof::from_entry(
+    let mut options = options();
+    options.publication_mode = CatalogPublicationMode::DiagnosticPartial;
+    let catalog = FixtureCatalogs::build(&fixture.archive, &fixture.entry, options)?;
+    CatalogQuerySession::from_entry(
         &fixture.archive,
         &fixture.entry,
-        full_proof::NO_LANGUAGES,
+        CatalogLanguageSelection::Selected(&[]),
         None,
     )?
     .with_procedural_planet_audio(CatalogRecordSelection::All, None, |snapshot| {
@@ -37,6 +41,7 @@ fn planet_audio_sdk_matches_the_canonical_table_and_ignores_an_unrelated_record(
         CatalogRecordSelection::RecordIndex(1),
         None,
         |snapshot| {
+            assert_marker_inventory(snapshot.source_inventory());
             assert!(
                 snapshot.rows().is_empty() && snapshot.coverage().incomplete_fields.is_empty(),
                 "the adjacent Record uses a different original type"
@@ -46,7 +51,11 @@ fn planet_audio_sdk_matches_the_canonical_table_and_ignores_an_unrelated_record(
     Ok(())
 }
 
-fn check_parity(snapshot: &ProceduralPlanetAudioSnapshot<'_>, catalog: &Value) -> TestResult {
+fn check_parity(
+    snapshot: &ProceduralPlanetAudioSnapshot<'_>,
+    catalog: &FixtureCatalogs,
+) -> TestResult {
+    assert_marker_inventory(snapshot.source_inventory());
     let [row] = snapshot.rows() else {
         return Err("one original procedural planet audio definition".into());
     };
@@ -74,20 +83,21 @@ fn check_parity(snapshot: &ProceduralPlanetAudioSnapshot<'_>, catalog: &Value) -
             && snapshot.coverage().incomplete_fields.is_empty(),
         "the query is complete within its original audio definition scope",
     );
-    let table = origin::at(catalog, TABLE)?;
+    let table = origin::at(&catalog.markers, TABLE)?;
     assert_eq!(
         table.get("availability"),
         Some(&serde_json::to_value(snapshot.availability())?),
         "source declaration availability",
     );
-    let provenance = json!({"provenance": snapshot.source_inventory()});
     let rows = table.get("rows").ok_or("canonical definition rows")?;
     assert_eq!(
-        origin::with_origins(serde_json::to_value(snapshot.rows())?, &provenance)?,
-        origin::with_origins(rows.clone(), catalog)?,
-        "the query retains canonical rows and exact field source uses",
+        &serde_json::to_value(snapshot.rows())?,
+        rows,
+        "the query retains canonical row values and markers",
     );
-    Ok(())
+    let path = format!("{TABLE}/rows/0");
+    catalog.assert_row_sources(&path)?;
+    catalog.assert_payload(&format!("{path}/{}/value/rtpc", fixture::EXISTING))
 }
 
 #[test]
@@ -102,6 +112,7 @@ fn planet_audio_sdk_retains_partial_rows_for_unreadable_owned_controls() -> Test
         CatalogRecordSelection::RecordIndex(0),
         None,
         |snapshot| -> TestResult {
+            assert_marker_inventory(snapshot.source_inventory());
             assert_eq!(
                 snapshot.coverage().incomplete_fields,
                 [0],
