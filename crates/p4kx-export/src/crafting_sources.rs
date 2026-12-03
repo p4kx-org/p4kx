@@ -4,8 +4,10 @@
 use std::collections::HashSet;
 use std::slice::Iter;
 
-use p4kx_extraction::{Field, Guid, RecordTree, Reference, StructValue, Value};
+use p4kx_extraction::{CancelToken, Field, Guid, RecordTree, Reference, StructValue, Value};
 
+use crate::CatalogError;
+use crate::catalog_query_session::checkpoint;
 use crate::crafting_types::RewardSource;
 use crate::record_fields::{guid_value, number, text};
 
@@ -38,8 +40,16 @@ pub(crate) fn collect<'source>(
     tree: &RecordTree<'source>,
     pools: &HashSet<Guid>,
     out: &mut Vec<RewardSource<'source>>,
-) {
-    out.extend(walk(tree).filter_map(|step| step.reward(tree, pools)));
+    cancel: Option<&CancelToken>,
+) -> Result<(), CatalogError> {
+    checkpoint(cancel)?;
+    for step in walk(tree) {
+        checkpoint(cancel)?;
+        if let Some(reward) = step.reward(tree, pools) {
+            out.push(reward);
+        }
+    }
+    Ok(())
 }
 
 pub(crate) struct WalkStep<'tree, 'source> {

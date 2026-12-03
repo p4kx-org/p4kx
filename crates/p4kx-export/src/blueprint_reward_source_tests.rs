@@ -28,7 +28,7 @@ fn original_reward_declarations_preserve_deep_order_duplicates_and_identity_prec
             let admission = RecordObservation::capture(input, &record)?;
             let wanted = fixture::pools();
             let mut expected = Vec::new();
-            crate::crafting_sources::collect(&tree, &wanted, &mut expected);
+            crate::crafting_sources::collect(&tree, &wanted, &mut expected, None)?;
             let read = super::read(&tree, input, &admission, &wanted, None)?;
             assert_eq!(read.interpreted, expected, "shared actual source walk");
             assert_eq!(
@@ -152,7 +152,7 @@ fn root_weak_pool_links_preserve_the_original_storage_and_record_identity() -> T
         verify_root_weak_source(&tree, &fields)?;
         let wanted = std::collections::HashSet::from([record.guid(), target.guid()]);
         let mut expected = Vec::new();
-        crate::crafting_sources::collect(&tree, &wanted, &mut expected);
+        crate::crafting_sources::collect(&tree, &wanted, &mut expected, None)?;
         assert_eq!(
             expected.len(),
             2,

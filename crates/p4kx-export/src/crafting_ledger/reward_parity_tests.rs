@@ -12,7 +12,7 @@ use crate::export_dependency_read;
 use crate::export_ledger::SourceDisposition;
 use crate::record_observation::RecordObservation;
 
-use super::super::{ExportLedger, Kind, RewardSearch};
+use super::super::{ExportLedger, Kind, RewardRead, RewardSearch};
 use super::{CONTRACT, TestResult, reward, rewards_fixture};
 
 fn mixed_rewards() -> Vec<u8> {
@@ -83,8 +83,14 @@ fn ordered_chunks_match_sequential_placements_and_receipts() -> TestResult {
             "the fixture includes actual diagnostics and reference receipts",
         );
         for size in [1, 2, records.len()] {
-            let measured =
-                super::super::scan_chunks(&records, size, &wanted, Some(parallel), None, None)?;
+            let measured = super::super::scan_chunks(
+                &records,
+                size,
+                &wanted,
+                RewardRead::Catalog(parallel),
+                None,
+                None,
+            )?;
             check_receipts(&measured, &expected, parallel)?;
             assert_eq!(
                 parallel.origins().uses.freeze()?,
@@ -96,11 +102,48 @@ fn ordered_chunks_match_sequential_placements_and_receipts() -> TestResult {
     })
 }
 
-fn check_receipts(
-    measured: &RewardSearch<'_>,
-    expected: &RewardSearch<'_>,
-    input: &OriginalCatalogInput<'_, '_>,
-) -> TestResult {
+#[test]
+fn interpreted_chunks_retain_only_ordered_placements_and_warning_counts() -> TestResult {
+    test_support::with_input(&mixed_rewards(), |forge, input| {
+        let records: Vec<_> = forge.records().collect();
+        let pool = records.first().ok_or("pool fixture")?.guid();
+        for (wanted, count, failed) in [(HashSet::from([pool]), 3, 0), (HashSet::new(), 0, 1)] {
+            let expected = sequential_sources(&records, &wanted, input)?;
+            assert_eq!(
+                expected.sources.len(),
+                count,
+                "the selected pools determine the reward placements"
+            );
+            assert_eq!(
+                expected.unreadable, failed,
+                "without a match every failed Record counts"
+            );
+            for size in [1, 2, records.len()] {
+                let measured = super::super::scan_chunks(
+                    &records,
+                    size,
+                    &wanted,
+                    RewardRead::Placements,
+                    None,
+                    None,
+                )?;
+                check_placements(&measured, &expected);
+                assert!(
+                    measured.ledger.sources.is_empty()
+                        && measured.ledger.field_inspections.is_empty(),
+                    "a placement search retains no dependency inspections"
+                );
+                assert!(
+                    measured.declarations.is_empty() && measured.numbers.is_empty(),
+                    "catalog-only rows remain absent"
+                );
+            }
+        }
+        Ok(())
+    })
+}
+
+fn check_placements(measured: &RewardSearch<'_>, expected: &RewardSearch<'_>) {
     assert_eq!(measured.sources, expected.sources, "exact placement order");
     assert!(
         measured
@@ -112,6 +155,15 @@ fn check_receipts(
             }),
         "retained chance values preserve their exact float bits",
     );
+    assert_eq!(measured.unreadable, expected.unreadable, "warning count");
+}
+
+fn check_receipts(
+    measured: &RewardSearch<'_>,
+    expected: &RewardSearch<'_>,
+    input: &OriginalCatalogInput<'_, '_>,
+) -> TestResult {
+    check_placements(measured, expected);
     assert_eq!(
         serde_json::to_value(&measured.declarations)?,
         serde_json::to_value(&expected.declarations)?,
@@ -121,7 +173,6 @@ fn check_receipts(
         measured.numbers, expected.numbers,
         "original number receipts"
     );
-    assert_eq!(measured.unreadable, expected.unreadable, "warning count");
     assert_eq!(
         measured.ledger.sources, expected.ledger.sources,
         "physical source outcomes"

@@ -2884,7 +2884,11 @@ prefix, type, Filter, leftover tokens). A `Filter` keeps only the blueprints and
 the other lists are always read, and the catalog then keeps the properties, quality distributions
 and dismantle processes whose record path matches.
 
-The reward sources come from one scan of the Record tree of every Record for a Reference to a pool
+When the selection includes reward pools, the standalone reader searches every Record for
+placements. It keeps matches and counts unreadable Records by type for warnings. Only the
+Catalog path performs the additional field inspection for this scan and retains its ledger.
+
+Both paths search the Record trees for References to a selected pool
 (ADR-0154), so nothing is capped. A Record the scan cannot read is no `failures` entry, because it
 is not known to be selected; it could hide a source, so `declarations.blueprintRewardSources` may be incomplete exactly
 when `Crafting::warnings` holds `UnreadableRewardRecords` with the count. Only an unreadable Record

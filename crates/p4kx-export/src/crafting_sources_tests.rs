@@ -41,7 +41,7 @@ fn complete_tail(depth: u32) -> TestResult {
     let tree = record.tree()?;
     controls::complete(&forge, &record, &tree, depth)?;
     let mut sources = Vec::new();
-    collect(&tree, &fixture::pools(), &mut sources);
+    collect(&tree, &fixture::pools(), &mut sources, None)?;
     let actual = observations(&sources, &record)?;
     let expected = [
         (
@@ -111,7 +111,7 @@ fn self_record_and_local_weak_links_do_not_become_reward_sources() -> TestResult
     let tree = record.tree()?;
     controls::complete(&forge, &record, &tree, 3)?;
     let mut sources = Vec::new();
-    collect(&tree, &HashSet::from([record.guid()]), &mut sources);
+    collect(&tree, &HashSet::from([record.guid()]), &mut sources, None)?;
     assert!(
         sources.is_empty(),
         "the genuine self Reference, root Weak and local Weak remain excluded"
@@ -127,7 +127,7 @@ fn nearest_identity_scope_and_array_source_order_are_preserved() -> TestResult {
     let tree = record.tree()?;
     scope_controls::complete(&forge, &record, &tree)?;
     let mut sources = Vec::new();
-    collect(&tree, &fixture::pools(), &mut sources);
+    collect(&tree, &fixture::pools(), &mut sources, None)?;
     let actual = observations(&sources, &record)?;
     assert_eq!(
         actual,

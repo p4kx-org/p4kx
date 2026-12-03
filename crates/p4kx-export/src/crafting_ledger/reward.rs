@@ -9,6 +9,7 @@ use rayon::iter::ParallelIterator;
 use rayon::slice::ParallelSlice;
 
 use crate::build::original_input::OriginalCatalogInput;
+use crate::catalog_query_session::checkpoint;
 use crate::crafting_sources;
 use crate::crafting_types::{BlueprintPool, RewardSource};
 use crate::export_ledger::ExportLedger;
@@ -18,6 +19,12 @@ use crate::{CatalogError, CatalogPhase, CatalogProgress, Kind};
 const PROGRESS_STEP: usize = 1024;
 // Several contiguous ranges per worker allow stealing when Record sizes vary.
 const PARTITIONS_PER_THREAD: usize = 4;
+
+#[derive(Clone, Copy)]
+enum RewardRead<'context, 'source> {
+    Placements,
+    Catalog(&'context OriginalCatalogInput<'context, 'source>),
+}
 
 /// Actual reward-source search results and source-reading observations.
 pub(crate) struct RewardSearch<'f> {
@@ -49,67 +56,77 @@ impl<'f> RewardAccumulator<'f> {
         trees: &mut TreeBuilder<'f>,
         record: &Record<'f>,
         wanted: &HashSet<Guid>,
-        input: Option<&OriginalCatalogInput<'_, 'f>>,
+        read: RewardRead<'_, 'f>,
         cancel: Option<&CancelToken>,
     ) -> Result<(), CatalogError> {
-        if cancel.is_some_and(CancelToken::is_cancelled) {
-            return Err(CatalogError::Cancelled);
+        checkpoint(cancel)?;
+        match read {
+            RewardRead::Placements => {
+                match trees.build(record) {
+                    Ok(tree) => self.collect_placements(tree.type_name(), |sources| {
+                        crafting_sources::collect(&tree, wanted, sources, cancel)
+                    })?,
+                    Err(_) => self.fail(record.type_name().ok()),
+                }
+                checkpoint(cancel)
+            }
+            RewardRead::Catalog(input) => crate::crafting_scan::with_reward_record(
+                trees,
+                record,
+                Some(input),
+                cancel,
+                |admission, read| {
+                    self.ledger.merge(read.ledger);
+                    self.collect_read(record, wanted, input, cancel, admission, read.tree)
+                },
+            ),
         }
-        crate::crafting_scan::with_reward_record(trees, record, input, cancel, |admission, read| {
-            self.ledger.merge(read.ledger);
-            self.collect_read(record, wanted, input, cancel, admission, read.tree)
-        })
     }
 
     fn collect_read(
         &mut self,
         record: &Record<'f>,
         wanted: &HashSet<Guid>,
-        input: Option<&OriginalCatalogInput<'_, 'f>>,
+        input: &OriginalCatalogInput<'_, 'f>,
         cancel: Option<&CancelToken>,
         admission: &RecordObservation<'_, 'f>,
         tree: Result<p4kx_extraction::RecordTree<'f>, p4kx_extraction::DataForgeError>,
     ) -> Result<(), CatalogError> {
         match tree {
             Ok(tree) => {
-                if let Some(input) = input {
-                    let found = crate::catalog_v3::industry_modules::blueprint_reward_source::read(
-                        &tree, input, admission, wanted, cancel,
-                    )?;
-                    crate::source_projection_notes::record(
-                        Kind::BlueprintPools,
-                        crate::export_diagnostic::ExportSourceRole::Dependency,
-                        admission,
-                        &tree,
-                        found.notes,
-                        &mut self.ledger,
-                    )?;
-                    self.collect_placements(tree.type_name(), |sources| {
-                        sources.extend(found.interpreted);
-                    });
-                    self.declarations.extend(found.rows);
-                    self.numbers.extend(found.numbers);
-                } else {
-                    self.collect_placements(tree.type_name(), |sources| {
-                        crafting_sources::collect(&tree, wanted, sources);
-                    });
-                }
+                let found = crate::catalog_v3::industry_modules::blueprint_reward_source::read(
+                    &tree, input, admission, wanted, cancel,
+                )?;
+                crate::source_projection_notes::record(
+                    Kind::BlueprintPools,
+                    crate::export_diagnostic::ExportSourceRole::Dependency,
+                    admission,
+                    &tree,
+                    found.notes,
+                    &mut self.ledger,
+                )?;
+                self.collect_placements(tree.type_name(), |sources| {
+                    sources.extend(found.interpreted);
+                });
+                self.declarations.extend(found.rows);
+                self.numbers.extend(found.numbers);
             }
             Err(_) => self.fail(record.type_name().ok()),
         }
         Ok(())
     }
 
-    fn collect_placements(
+    fn collect_placements<T>(
         &mut self,
         type_name: &'f str,
-        collect: impl FnOnce(&mut Vec<RewardSource<'f>>),
-    ) {
+        collect: impl FnOnce(&mut Vec<RewardSource<'f>>) -> T,
+    ) -> T {
         let previous = self.sources.len();
-        collect(&mut self.sources);
+        let result = collect(&mut self.sources);
         if self.sources.len() > previous {
             self.holding.insert(type_name);
         }
+        result
     }
 
     fn fail(&mut self, type_name: Option<&'f str>) {
@@ -163,7 +180,7 @@ fn tick(done: &AtomicUsize, total: usize, progress: Option<&(dyn Fn(CatalogProgr
     }
 }
 
-/// Finds pool rewards while retaining every actual dependency-read outcome.
+/// Finds pool placements and counts unreadable candidates for the interpreted Crafting result.
 pub(crate) fn reward_sources<'f>(
     records: &[Record<'f>],
     pools: &[BlueprintPool<'f>],
@@ -171,9 +188,14 @@ pub(crate) fn reward_sources<'f>(
     progress: Option<&(dyn Fn(CatalogProgress) + Sync)>,
 ) -> Result<RewardSearch<'f>, CatalogError> {
     let wanted = pools.iter().map(|pool| pool.guid).collect();
-    let partitions = rayon::current_num_threads().saturating_mul(PARTITIONS_PER_THREAD);
-    let chunk_size = records.len().div_ceil(partitions).max(1);
-    scan_chunks(records, chunk_size, &wanted, None, cancel, progress)
+    scan_chunks(
+        records,
+        chunk_size(records.len()),
+        &wanted,
+        RewardRead::Placements,
+        cancel,
+        progress,
+    )
 }
 
 pub(crate) fn reward_sources_for<'f>(
@@ -183,16 +205,26 @@ pub(crate) fn reward_sources_for<'f>(
     cancel: Option<&CancelToken>,
     progress: Option<&(dyn Fn(CatalogProgress) + Sync)>,
 ) -> Result<RewardSearch<'f>, CatalogError> {
+    scan_chunks(
+        records,
+        chunk_size(records.len()),
+        wanted,
+        RewardRead::Catalog(input),
+        cancel,
+        progress,
+    )
+}
+
+fn chunk_size(records: usize) -> usize {
     let partitions = rayon::current_num_threads().saturating_mul(PARTITIONS_PER_THREAD);
-    let chunk_size = records.len().div_ceil(partitions).max(1);
-    scan_chunks(records, chunk_size, wanted, Some(input), cancel, progress)
+    records.div_ceil(partitions).max(1)
 }
 
 fn scan_chunks<'f>(
     records: &[Record<'f>],
     chunk_size: usize,
     wanted: &HashSet<Guid>,
-    input: Option<&OriginalCatalogInput<'_, 'f>>,
+    read: RewardRead<'_, 'f>,
     cancel: Option<&CancelToken>,
     progress: Option<&(dyn Fn(CatalogProgress) + Sync)>,
 ) -> Result<RewardSearch<'f>, CatalogError> {
@@ -203,7 +235,7 @@ fn scan_chunks<'f>(
             let mut trees = TreeBuilder::new();
             let mut found = RewardAccumulator::default();
             for record in chunk {
-                found.scan(&mut trees, record, wanted, input, cancel)?;
+                found.scan(&mut trees, record, wanted, read, cancel)?;
                 tick(&done, records.len(), progress);
             }
             Ok(found)

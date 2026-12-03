@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::DataForge;
+use std::collections::HashSet;
+
+use p4kx_extraction::CancelToken;
 use p4kx_testkit::{DataForgeBuilder, TestInstance, TestRecord, TestStruct, TestType, TestValue};
 
 use crate::HealthText;
+use crate::build::original_input::test_support;
 use crate::export_diagnostic::ExportSourceRole;
 use crate::export_ledger::SourceDisposition;
 
-use super::{BlueprintPool, Guid, Kind, RewardAccumulator, RewardSearch, RewardSource};
+use super::{Guid, Kind, RewardAccumulator, RewardSearch, RewardSource};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -161,53 +164,49 @@ fn rewards_fixture() -> DataForgeBuilder {
 #[test]
 fn two_reward_placements_are_one_actual_dependency_record() -> TestResult {
     let bytes = rewards();
-    let forge = DataForge::open(&bytes)?;
-    let records: Vec<_> = forge.records().collect();
-    let pool = records.first().ok_or("pool fixture missing")?;
-    let pools = [BlueprintPool {
-        guid: pool.guid(),
-        class_name: "Pool.Synthetic",
-        record_path: "synthetic/pool.xml",
-        entries: Vec::new(),
-    }];
-    let search = super::reward_sources(&records, &pools, None, None)?;
-    assert_eq!(
-        search.sources.len(),
-        2,
-        "both reward placements remain in the public result"
-    );
-    assert_eq!(
-        search.ledger.sources.len(),
-        2,
-        "each checked Record has one actual source outcome"
-    );
-    let contract = records.get(1).ok_or("contract fixture missing")?;
-    assert_eq!(
-        search
-            .ledger
-            .sources
-            .iter()
-            .filter(|source| source.guid == contract.guid())
-            .count(),
-        1,
-        "emitted reward rows do not multiply source-Record counters"
-    );
-    assert!(
-        search
-            .ledger
-            .sources
-            .iter()
-            .all(|source| source.kind == Some(Kind::BlueprintPools)
-                && source.role == ExportSourceRole::Dependency
-                && source.disposition == SourceDisposition::Projected),
-        "every successful canonical scan has a typed dependency outcome"
-    );
-    assert_eq!(
-        search.ledger.field_inspections.len(),
-        2,
-        "both canonical inputs were inspected"
-    );
-    Ok(())
+    test_support::with_input(&bytes, |forge, input| {
+        let records: Vec<_> = forge.records().collect();
+        let pool = records.first().ok_or("pool fixture missing")?;
+        let search =
+            super::reward_sources_for(&records, &HashSet::from([pool.guid()]), input, None, None)?;
+        assert_eq!(
+            search.sources.len(),
+            2,
+            "both reward placements remain in the public result"
+        );
+        assert_eq!(
+            search.ledger.sources.len(),
+            2,
+            "each checked Record has one actual source outcome"
+        );
+        let contract = records.get(1).ok_or("contract fixture missing")?;
+        assert_eq!(
+            search
+                .ledger
+                .sources
+                .iter()
+                .filter(|source| source.guid == contract.guid())
+                .count(),
+            1,
+            "emitted reward rows do not multiply source-Record counters"
+        );
+        assert!(
+            search
+                .ledger
+                .sources
+                .iter()
+                .all(|source| source.kind == Some(Kind::BlueprintPools)
+                    && source.role == ExportSourceRole::Dependency
+                    && source.disposition == SourceDisposition::Projected),
+            "every successful canonical scan has a typed dependency outcome"
+        );
+        assert_eq!(
+            search.ledger.field_inspections.len(),
+            2,
+            "both canonical inputs were inspected"
+        );
+        Ok(())
+    })
 }
 
 #[test]
@@ -217,74 +216,102 @@ fn an_actual_failed_reward_dependency_retains_its_guid_and_path() -> TestResult 
         "Contract.Synthetic",
         "synthetic/contract.xml",
     );
-    let forge = DataForge::open(&bytes)?;
-    let records: Vec<_> = forge.records().collect();
-    let search = super::reward_sources(&records, &[], None, None)?;
-    let source = search
-        .ledger
-        .sources
-        .first()
-        .ok_or("failed dependency missing")?;
-    assert_eq!(
-        source.guid,
-        records.first().ok_or("Record missing")?.guid(),
-        "the failed source GUID is retained"
-    );
-    assert_eq!(
-        source.record_path.as_ref().map(HealthText::as_str),
-        Some("synthetic/contract"),
-        "the failure path is retained"
-    );
-    assert_eq!(
-        source.disposition,
-        SourceDisposition::ReadFailed,
-        "the canonical read actually failed"
-    );
-    assert_eq!(
-        source.role,
-        ExportSourceRole::Dependency,
-        "the failure belongs to pool dependency discovery"
-    );
-    assert!(
-        search.ledger.field_inspections.is_empty(),
-        "a failed canonical read has no invented inspection"
-    );
-    assert_eq!(
-        search.unreadable, 1,
-        "the compatibility warning still counts the failed search"
-    );
-    Ok(())
+    test_support::with_input(&bytes, |forge, input| {
+        let records: Vec<_> = forge.records().collect();
+        let search = super::reward_sources_for(&records, &HashSet::new(), input, None, None)?;
+        let source = search
+            .ledger
+            .sources
+            .first()
+            .ok_or("failed dependency missing")?;
+        assert_eq!(
+            source.guid,
+            records.first().ok_or("Record missing")?.guid(),
+            "the failed source GUID is retained"
+        );
+        assert_eq!(
+            source.record_path.as_ref().map(HealthText::as_str),
+            Some("synthetic/contract"),
+            "the failure path is retained"
+        );
+        assert_eq!(
+            source.disposition,
+            SourceDisposition::ReadFailed,
+            "the canonical read actually failed"
+        );
+        assert_eq!(
+            source.role,
+            ExportSourceRole::Dependency,
+            "the failure belongs to pool dependency discovery"
+        );
+        assert!(
+            search.ledger.field_inspections.is_empty(),
+            "a failed canonical read has no invented inspection"
+        );
+        assert_eq!(
+            search.unreadable, 1,
+            "the compatibility warning still counts the failed search"
+        );
+        Ok(())
+    })
 }
 
 #[test]
 fn unreadable_field_leaves_are_retained_even_without_reward_rows() -> TestResult {
     let bytes = crate::crafting::ledger::fixtures::fields();
-    let forge = DataForge::open(&bytes)?;
+    test_support::with_input(&bytes, |forge, input| {
+        let records: Vec<_> = forge.records().collect();
+        let search = super::reward_sources_for(&records, &HashSet::new(), input, None, None)?;
+        assert!(
+            search.sources.is_empty(),
+            "a source-free canonical scan has no invented reward rows"
+        );
+        assert_eq!(
+            search
+                .ledger
+                .sources
+                .first()
+                .ok_or("source outcome missing")?
+                .disposition,
+            SourceDisposition::Projected,
+            "the actual successful zero-row scan is retained"
+        );
+        assert!(
+            search
+                .ledger
+                .field_inspections
+                .iter()
+                .flat_map(|inspection| inspection.findings.diagnostics())
+                .any(|diagnostic| diagnostic.code
+                    == crate::export_diagnostic::ExportDiagnosticCode::UnreadableSource),
+            "field decoding errors survive optional projection helpers"
+        );
+        Ok(())
+    })
+}
+
+#[test]
+fn cancelled_placement_scan_cannot_return_partial_rewards() -> TestResult {
+    let bytes = rewards();
+    let forge = p4kx_extraction::DataForge::open(&bytes)?;
     let records: Vec<_> = forge.records().collect();
-    let search = super::reward_sources(&records, &[], None, None)?;
+    let cancel = CancelToken::new();
+    cancel.cancel();
     assert!(
-        search.sources.is_empty(),
-        "a source-free canonical scan has no invented reward rows"
+        matches!(
+            super::reward_sources(&records, &[], Some(&cancel), None),
+            Err(crate::CatalogError::Cancelled)
+        ),
+        "the interpreted reward survey honors cancellation"
     );
-    assert_eq!(
-        search
-            .ledger
-            .sources
-            .first()
-            .ok_or("source outcome missing")?
-            .disposition,
-        SourceDisposition::Projected,
-        "the actual successful zero-row scan is retained"
-    );
+    let tree = records.get(1).ok_or("contract fixture")?.tree()?;
+    let mut sources = Vec::new();
     assert!(
-        search
-            .ledger
-            .field_inspections
-            .iter()
-            .flat_map(|inspection| inspection.findings.diagnostics())
-            .any(|diagnostic| diagnostic.code
-                == crate::export_diagnostic::ExportDiagnosticCode::UnreadableSource),
-        "field decoding errors survive optional projection helpers"
+        matches!(
+            crate::crafting_sources::collect(&tree, &HashSet::new(), &mut sources, Some(&cancel)),
+            Err(crate::CatalogError::Cancelled)
+        ),
+        "the owned-value walk also checks cancellation"
     );
     Ok(())
 }
