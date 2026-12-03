@@ -31,6 +31,7 @@ fn exact_array_allowance_is_complete_and_refusal_does_not_poison_the_builder() -
     );
     let exact = builder.build_with_budget(&record, 4)?;
     let ordinary = builder.build(&record)?;
+    assert_eq!(ordinary.materialized_value_count(), 4, "array and elements");
     assert_eq!(
         exact, ordinary,
         "the default builder has no inherited policy allowance"
@@ -111,6 +112,7 @@ fn an_invalid_source_range_is_one_original_error_instead_of_a_budget_prefix() ->
     let forge = DataForge::open(&bytes)?;
     let record = forge.record(0).ok_or("actual invalid-range owner")?;
     let tree = TreeBuilder::new().build_with_budget(&record, 1)?;
+    assert_eq!(tree.materialized_value_count(), 1, "one range error");
     assert_eq!(
         tree.error_count(),
         1,
@@ -164,6 +166,7 @@ fn original_bool_error_and_empty_record_remain_distinct_from_resource_refusal() 
         "actual root has no Value slots"
     );
     let tree = TreeBuilder::new().build_with_budget(&record, 0)?;
+    assert_eq!(tree.materialized_value_count(), 0, "implicit root");
     assert!(
         tree.root().fields().is_empty(),
         "the implicit Record root consumes no allowance"
@@ -289,6 +292,11 @@ fn all_wide_fields_are_complete_with_an_exact_allowance_and_without_a_default_qu
     );
     let exact = builder.build_with_budget(&record, required_values)?;
     assert_eq!(
+        exact.materialized_value_count(),
+        required_values,
+        "inherited fields"
+    );
+    assert_eq!(
         exact.root().fields().len(),
         2 * OWN_FIELDS,
         "no inherited field is truncated"
@@ -356,6 +364,7 @@ fn actual_original_weak_instance_receipts_keep_their_full_tuple_after_budgeted_d
     let record = forge.record(0).ok_or("actual weak-instance owner")?;
     let original = record.tree()?;
     let tree = TreeBuilder::new().build_with_budget(&record, 12)?;
+    assert_eq!(tree.materialized_value_count(), 12, "weak slot count");
     assert_eq!(
         tree, original,
         "all twelve actual original Value slots survive unchanged"

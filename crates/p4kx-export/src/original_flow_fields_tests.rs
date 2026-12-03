@@ -54,6 +54,11 @@ fn index_without_observer_retains_the_facts_and_paths_of_an_observed_read() -> T
         let tree = record.tree()?;
         let scope = input.record_scope(&record, &tree)?;
         let indexed = OriginalFlowFields::read(&scope, None)?;
+        assert_eq!(
+            tree.materialized_value_count(),
+            u64::try_from(indexed.facts().len())?,
+            "the count covers every occurrence including errors and nulls"
+        );
         let observed = OriginalFlowFields::read_observed(&scope, None, |event| {
             if let OriginalValueEvent::Value(site) = event {
                 let fact = indexed.fact(site.value())?;
@@ -81,6 +86,31 @@ fn index_without_observer_retains_the_facts_and_paths_of_an_observed_read() -> T
                 observed.span(original)?,
                 "both reads close the same container spans"
             );
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn index_reservation_is_optional_and_preserves_empty_state() -> TestResult {
+    test_support::with_input(&walk_fixture::database(), |forge, input| {
+        let record = forge.record(0).ok_or("actual original Record")?;
+        let tree = record.tree()?;
+        let scope = input.record_scope(&record, &tree)?;
+        let slots = usize::try_from(tree.materialized_value_count())?;
+        let ready = OriginalFlowFields::prepare(&scope, None, Some(slots))?;
+        assert!(ready.facts.capacity() >= slots, "all facts fit");
+        assert!(ready.ends.capacity() >= slots, "all spans fit");
+        assert!(
+            ready.values.capacity() >= slots,
+            "all occurrence addresses fit"
+        );
+        assert!(ready.facts.is_empty(), "reservation creates no facts");
+        for hint in [None, Some(usize::MAX)] {
+            let empty = OriginalFlowFields::prepare(&scope, None, hint)?;
+            assert_eq!(empty.facts.capacity(), 0, "no partial fact reservation");
+            assert_eq!(empty.ends.capacity(), 0, "no partial span reservation");
+            assert_eq!(empty.values.capacity(), 0, "no partial address reservation");
         }
         Ok(())
     })

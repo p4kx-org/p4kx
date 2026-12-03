@@ -15,6 +15,10 @@ impl MaterializationBudget {
         Self { limit, admitted: 0 }
     }
 
+    pub(super) const fn admitted(&self) -> u64 {
+        self.admitted
+    }
+
     fn admit(&mut self, values: u64) -> Result<(), DataForgeError> {
         let required = self
             .admitted

@@ -50,15 +50,13 @@ impl<'scope, 'read, 'source> OriginalFlowFields<'scope, 'read, 'source> {
             impl FnMut(&OriginalValueEvent<'_, 'scope, 'read, 'source>) -> Result<(), CatalogError>,
         >,
     ) -> Result<Self, CatalogError> {
-        let mut fields = Self {
-            scope,
-            cancel,
-            facts: Vec::new(),
-            ends: Vec::new(),
-            values: HashMap::new(),
-            structures: HashMap::new(),
-            first_fields: RefCell::new(HashMap::new()),
+        // An observer can stop at any prefix of the tree.
+        let slots = if observe.is_some() {
+            None
+        } else {
+            usize::try_from(scope.tree().materialized_value_count()).ok()
         };
+        let mut fields = Self::prepare(scope, cancel, slots)?;
         scope.visit_index(
             cancel,
             |event| match event {
@@ -75,6 +73,34 @@ impl<'scope, 'read, 'source> OriginalFlowFields<'scope, 'read, 'source> {
                         .map_err(|_| ExportAccountingError::CounterOverflow)?,
                 }
                 .into());
+            }
+        }
+        Ok(fields)
+    }
+
+    fn prepare(
+        scope: &'scope OriginalRecordScope<'read, 'source>,
+        cancel: Option<&'scope CancelToken>,
+        slots: Option<usize>,
+    ) -> Result<Self, CatalogError> {
+        let empty = || Self {
+            scope,
+            cancel,
+            facts: Vec::new(),
+            ends: Vec::new(),
+            values: HashMap::new(),
+            structures: HashMap::new(),
+            first_fields: RefCell::new(HashMap::new()),
+        };
+        let mut fields = empty();
+        if let Some(count) = slots {
+            fields.check_cancel()?;
+            // A refused hint leaves the walk free to grow incrementally.
+            if fields.facts.try_reserve_exact(count).is_err()
+                || fields.ends.try_reserve_exact(count).is_err()
+                || fields.values.try_reserve(count).is_err()
+            {
+                return Ok(empty());
             }
         }
         Ok(fields)

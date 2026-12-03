@@ -19,6 +19,7 @@ pub struct RecordTree<'f> {
     pub(crate) name: &'f str,
     pub(crate) tag: Option<&'f str>,
     pub(crate) root: StructValue<'f>,
+    pub(crate) materialized_values: u64,
     pub(crate) owner: TreeOwner<'f>,
 }
 
@@ -122,6 +123,13 @@ impl<'f> RecordTree<'f> {
                 }
             }
         })
+    }
+
+    /// Counts field and array element values, including containers, nulls and errors.
+    /// The implicit root has no value slot.
+    #[must_use]
+    pub const fn materialized_value_count(&self) -> u64 {
+        self.materialized_values
     }
 
     /// Counts every error occurrence without collecting locations.

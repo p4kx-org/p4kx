@@ -177,6 +177,7 @@ impl<'source> TreeBuilder<'source> {
                 struct_index: def.struct_index,
                 fields,
             },
+            materialized_values: self.materialization.admitted(),
             owner: TreeOwner::new(forge),
         };
         self.resolve_weak(forge, &mut tree)?;

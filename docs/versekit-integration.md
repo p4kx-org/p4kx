@@ -213,6 +213,28 @@ Rust 1.100.0, optimization level 2, 64 codegen units and no LTO on a Ryzen
 application indices, callbacks and file writes. Compare each schedule
 against its own control. Savings across these experiments overlap.
 
+### Reuse the Record value count
+
+`RecordTree::materialized_value_count()` counts field and array element
+occurrences while DataForge builds the tree. A complete field index can
+reserve space for those occurrences once. A visitor that may stop early
+still grows its index incrementally. Callers can keep the same selections,
+including every Item and every Loadout owner.
+
+A separate comparison used the same setup as above, with mining after
+reputation in both arms. It compared `af7ace0c1` with only the allocation
+change applied. Each of three alternating pairs per Build matched the
+independent row counts, ordered digests and combined cache digest.
+
+| Build | Nine queries, median | Item definitions, median | Peak private bytes |
+| --- | ---: | ---: | ---: |
+| LIVE 13220821 | 44.114 → 37.594 s | 22.431 → 13.769 s | 1,797,226,496 → 1,806,868,480 |
+| PTU 13340069 | 47.240 → 38.946 s | 19.849 → 14.133 s | 1,869,266,944 → 1,878,990,848 |
+
+All six pairs finished sooner. Maximum private memory rose by less than
+10 MB on each Build. These timings include overlapping queries. Measure
+the full application separately, including its own retained data.
+
 ## First additions
 
 ### Match inventory and scans more reliably
