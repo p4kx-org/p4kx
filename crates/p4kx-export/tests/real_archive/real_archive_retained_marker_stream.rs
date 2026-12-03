@@ -2,17 +2,69 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_export::catalog_queries::DatasetAvailability;
+use serde::Serialize;
 use serde_json::Value;
 
+use super::super::digest_parity::{PhysicalSlot, fingerprint};
 use super::super::retained_origins::{
     RetainedOriginClosure, RetainedOriginProjection, verify_members,
 };
-use super::wire::RowDigest;
+use super::super::wire_row;
+use super::wire::{OrderedRows, RowDigest};
 use super::{
     BoundMeasurement, Counts, Projection, ScopedTextProof, StreamedRowPaths, TestResult,
     measurement,
 };
 use crate::catalog_capture::CatalogCapture;
+
+pub(crate) struct StreamedMarkerComponents<const TABLES: usize> {
+    rows: [OrderedRows; TABLES],
+}
+
+impl<const TABLES: usize> StreamedMarkerComponents<TABLES> {
+    pub(crate) fn new() -> TestResult<Self> {
+        let mut rows = std::array::from_fn(|_| OrderedRows::default());
+        for table in &mut rows {
+            table.use_marker_projection()?;
+        }
+        Ok(Self { rows })
+    }
+
+    pub(crate) fn retain<Row: Serialize>(
+        &mut self,
+        table: usize,
+        rows: &[Row],
+        slot: impl Fn(&Row) -> TestResult<PhysicalSlot>,
+    ) -> TestResult {
+        let ordered = self
+            .rows
+            .get_mut(table)
+            .ok_or("unknown marker component table")?;
+        for row in rows {
+            ordered.append(slot(row)?, fingerprint(wire_row(row)?)?)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn compare(
+        self,
+        measurement: &BoundMeasurement,
+        paths: [&str; TABLES],
+        availability: [DatasetAvailability; TABLES],
+    ) -> TestResult<Counts<TABLES>> {
+        measurement.verify_retained_marker_scope(
+            StreamedRowPaths::Tables(paths),
+            availability,
+            RetainedMarkerEvidence {
+                rows: self.rows.map(OrderedRows::finish),
+                members: &[],
+                texts: None,
+            },
+            |_| {},
+            |_| Ok(()),
+        )
+    }
+}
 
 #[derive(Clone, Copy)]
 pub(super) struct RetainedMarkerEvidence<'scope, const TABLES: usize> {
@@ -21,12 +73,75 @@ pub(super) struct RetainedMarkerEvidence<'scope, const TABLES: usize> {
     pub(super) texts: Option<&'scope ScopedTextProof>,
 }
 
+#[test]
+fn streamed_marker_components_compare_full_rows_in_physical_slot_order() -> TestResult {
+    use serde::de::DeserializeSeed as _;
+    use serde_json::json;
+
+    let full = |ordinal, reference| {
+        json!({
+            "ownerRecordIndex": {"state":"present","value":7},
+            "componentOrdinal": {"state":"present","value":ordinal},
+            "enabled": {"state":"present","value":true,"containsEncryptedSource":true,
+                        "sourceSetComplete":true,"sourceUsesRefs":[reference]}
+        })
+    };
+    let first = full(0, "primary");
+    let second = full(2, "secondary");
+    let mut observation = StreamedMarkerComponents::<1>::new()?;
+    for (ordinal, row) in [(0, &first), (2, &second)] {
+        let mut marker = row.clone();
+        super::super::project_full_value(&mut marker)?;
+        observation.retain(0, &[marker], |_| {
+            Ok(PhysicalSlot {
+                record_index: 7,
+                component_ordinal: ordinal,
+            })
+        })?;
+    }
+    let [observed] = observation.rows;
+    let digest = observed.finish();
+    assert_eq!(digest.deserialize(json!([first, second]))?, json!(2));
+    assert!(
+        digest.deserialize(json!([second, first])).is_err(),
+        "marker parity preserves distinct physical component slots"
+    );
+    let mut changed = second;
+    *changed
+        .pointer_mut("/enabled/containsEncryptedSource")
+        .ok_or("fixture encryption marker")? = json!(false);
+    assert!(
+        digest.deserialize(json!([first, changed])).is_err(),
+        "a changed encryption marker fails with otherwise identical values"
+    );
+    Ok(())
+}
+
 impl BoundMeasurement {
     pub(super) fn verify_retained_marker_scope<const TABLES: usize>(
         &self,
         paths: StreamedRowPaths<'_, TABLES>,
         availability: [DatasetAvailability; TABLES],
         evidence: RetainedMarkerEvidence<'_, TABLES>,
+        extend_capture: impl for<'scope> FnOnce(&mut CatalogCapture<Projection<'scope>>),
+        verify_extra: impl FnOnce(&Value) -> TestResult,
+    ) -> TestResult<Counts<TABLES>> {
+        self.verify_retained_marker_scope_with_origins(
+            paths,
+            availability,
+            evidence,
+            &RetainedOriginClosure::default(),
+            extend_capture,
+            verify_extra,
+        )
+    }
+
+    pub(super) fn verify_retained_marker_scope_with_origins<const TABLES: usize>(
+        &self,
+        paths: StreamedRowPaths<'_, TABLES>,
+        availability: [DatasetAvailability; TABLES],
+        evidence: RetainedMarkerEvidence<'_, TABLES>,
+        origins: &RetainedOriginClosure,
         extend_capture: impl for<'scope> FnOnce(&mut CatalogCapture<Projection<'scope>>),
         verify_extra: impl FnOnce(&Value) -> TestResult,
     ) -> TestResult<Counts<TABLES>> {
@@ -39,16 +154,15 @@ impl BoundMeasurement {
         if rows.iter().any(RowDigest::has_full_rows) {
             return Err("retained marker verification requires SDK marker rows".into());
         }
-        let origins = RetainedOriginClosure::default();
         let mut capture = measurement::normal_capture();
         paths.project(&mut capture, &availability, &rows, |row| {
-            Projection::RetainedOrigins(RetainedOriginProjection::Rows(row, &origins))
+            Projection::RetainedOrigins(RetainedOriginProjection::Rows(row, origins))
         })?;
         for &(path, _) in members {
             origins.project_member(&mut capture, path);
         }
         if let Some(texts) = texts {
-            texts.project_retained_markers(&mut capture, &origins);
+            texts.project_retained_markers(&mut capture, origins);
         }
         origins.project(&mut capture);
         extend_capture(&mut capture);

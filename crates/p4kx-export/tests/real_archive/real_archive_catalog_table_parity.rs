@@ -44,8 +44,8 @@ pub(crate) use measurement::{with_bound_measurement, with_bound_measurement_from
 pub(crate) use retained_origins::RetainedOriginClosure;
 pub(crate) use stream_parity::{
     DefinitionOwner, LootDocumentDigests, LootHarvestDataset, LootHarvestDigests,
-    MissionDisposition, StreamedComponentDigests, StreamedDefinitionDigests, StreamedFlightDigests,
-    StreamedInteriorDigests, StreamedMissionDigests, StreamedPlacementDigests,
+    MissionDisposition, StreamedDefinitionDigests, StreamedFlightDigests, StreamedInteriorDigests,
+    StreamedMarkerComponents, StreamedMissionDigests, StreamedPlacementDigests,
 };
 
 #[path = "real_archive_catalog_selected_origins.rs"]

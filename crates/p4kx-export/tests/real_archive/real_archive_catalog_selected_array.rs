@@ -6,8 +6,8 @@ use p4kx_extraction::ProvenanceMode;
 use serde_json::Value;
 
 use super::{
-    BoundMeasurement, ComparedRows, Origins, Projection, RowSelection, SOURCES, SelectedOrigins,
-    Table, TestResult, USES, check_table, measurement,
+    BoundMeasurement, ComparedRows, Counts, Projection, RetainedOriginClosure, RowSelection, Table,
+    TestResult, check_table, measurement,
 };
 
 const PLACEMENTS: &str = "/placements/facilityInstances";
@@ -27,7 +27,7 @@ impl Table {
         )
     }
 
-    pub(crate) fn interior_placements(
+    pub(crate) fn interior_marker_placements(
         availability: DatasetAvailability,
         ship: u32,
         rows: Vec<Value>,
@@ -36,7 +36,7 @@ impl Table {
             availability,
             rows,
             RowSelection::InteriorPlacement(ship),
-            ProvenanceMode::Full,
+            ProvenanceMode::MarkersOnly,
         )
     }
 }
@@ -61,20 +61,22 @@ impl BoundMeasurement {
         ship: u32,
         expected: &[Value],
         placements: Option<&Table>,
-        origins: &Origins,
-    ) -> TestResult {
+    ) -> TestResult<Counts<2>> {
         self.watch.check()?;
+        let origins = RetainedOriginClosure::with_inputs();
         let mut capture = measurement::normal_capture();
         capture.project(
             path,
-            Projection::Rows(ComparedRows::bare_array(
-                path,
-                expected,
-                RowSelection::InteriorShip(ship),
-            )),
+            Projection::Rows(
+                ComparedRows::bare_array(path, expected, RowSelection::InteriorShip(ship))
+                    .with_provenance_mode(ProvenanceMode::MarkersOnly)
+                    .with_retained_origins(Some(&origins)),
+            ),
         );
         if let Some(table) = placements {
-            if !matches!(table.selection, RowSelection::InteriorPlacement(index) if index == ship) {
+            if table.provenance_mode != ProvenanceMode::MarkersOnly
+                || !matches!(table.selection, RowSelection::InteriorPlacement(index) if index == ship)
+            {
                 return Err(
                     "the placement and coverage selectors must name the same physical Ship".into(),
                 );
@@ -82,22 +84,29 @@ impl BoundMeasurement {
             capture.keep(PLACEMENTS_AVAILABILITY);
             capture.project(
                 PLACEMENTS_ROWS,
-                Projection::Rows(table.compared_rows(PLACEMENTS)),
+                Projection::Rows(
+                    table
+                        .compared_rows(PLACEMENTS)
+                        .with_retained_origins(Some(&origins)),
+                ),
             );
         }
-        capture.project(USES, Projection::Origins(SelectedOrigins(&origins.uses)));
-        capture.project(
-            SOURCES,
-            Projection::Origins(SelectedOrigins(&origins.sources)),
-        );
+        origins.project(&mut capture);
         let catalog = self.read_catalog(&capture)?;
         check_row_array_count(&catalog, path, expected.len())?;
         if let Some(table) = placements {
             check_table(&catalog, PLACEMENTS, table)?;
         }
-        origins.verify(&catalog)?;
+        let (source_uses, physical_sources) = origins.counts(&catalog)?;
         self.watch.check()?;
-        Ok(())
+        Ok(Counts {
+            rows: [
+                expected.len(),
+                placements.map_or(0, |table| table.rows.len()),
+            ],
+            source_uses,
+            physical_sources,
+        })
     }
 }
 

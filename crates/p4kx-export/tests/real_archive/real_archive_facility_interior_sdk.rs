@@ -14,12 +14,10 @@ use p4kx_extraction::{Archive, Build, DataForgeEntry, SourceValueState};
 use serde_json::Value;
 
 use crate::real_archive_catalog_table_parity::{
-    Origins, StreamedInteriorDigests, Table, TestResult, wire_row,
+    StreamedInteriorDigests, Table, TestResult, require_marker_inventory, wire_row,
     with_bound_measurement_from_producer,
 };
-use crate::real_archive_scoped_equipment_sdk::equipment_input::{
-    full_source_session, with_archive,
-};
+use crate::real_archive_scoped_equipment_sdk::equipment_input::with_archive;
 use crate::real_archive_verification::print_line;
 
 const DATASET: &str = "/placements/facilityInteriorCoverage";
@@ -31,9 +29,9 @@ const SHIP: &str = "P4KX_FACILITY_INTERIOR_SDK_RECORD";
 fn installed_all_facility_interior_placements_match_retained_complete_catalog() -> TestResult {
     let revision = env::var(PRODUCER)?;
     with_bound_measurement_from_producer(&revision, |archive, measurement| {
-        let scratch = tempfile::tempdir()?;
-        let mut evidence = StreamedInteriorDigests::new(scratch.path());
-        let session = full_source_session(archive, CatalogLanguageSelection::Selected(&[]))?;
+        let mut evidence = StreamedInteriorDigests::default();
+        let session =
+            CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
         let summary = visit_installed(&session, nominated_build(archive)?, |owner| {
             evidence.retain(owner)
         })?;
@@ -75,6 +73,7 @@ fn visit_installed(
             .parsed(None)?
             .visit_facility_interior_placements(None, |owner| -> TestResult {
                 let coverage = &owner.coverage;
+                require_marker_inventory(&coverage.source_inventory)?;
                 if coverage.build.as_ref() != Some(build)
                     || coverage.root_state != SourceValueState::Present
                     || !seen.insert(coverage.ship_record_index)
@@ -128,9 +127,13 @@ fn installed_facility_interior_matches_retained_complete_catalog() -> TestResult
     let revision = env::var(PRODUCER)?;
     let ship: u32 = env::var(SHIP)?.parse()?;
     with_bound_measurement_from_producer(&revision, |archive, measurement| {
-        let (rows, origins) = selected_rooms(archive, ship)?;
-        measurement.verify_interior_ship_rows(DATASET, ship, &rows, None, &origins)?;
-        report("retained-parity", &rows, &origins);
+        let rows = selected_rooms(archive, ship)?;
+        let counts = measurement.verify_interior_ship_rows(DATASET, ship, &rows, None)?;
+        report(
+            "retained-parity",
+            &rows,
+            (counts.source_uses, counts.physical_sources),
+        );
         Ok(())
     })
 }
@@ -142,14 +145,16 @@ fn installed_facility_interior_placements_match_retained_complete_catalog() -> T
     let ship: u32 = env::var(SHIP)?.parse()?;
     with_bound_measurement_from_producer(&revision, |archive, measurement| {
         let selected = selected_placements(archive, ship)?;
-        measurement.verify_interior_ship_rows(
+        let counts = measurement.verify_interior_ship_rows(
             DATASET,
             ship,
             &selected.coverage,
             Some(&selected.placements),
-            &selected.origins,
         )?;
-        selected.report("retained-placements");
+        selected.report(
+            "retained-placements",
+            (counts.source_uses, counts.physical_sources),
+        );
         Ok(())
     })
 }
@@ -159,7 +164,7 @@ fn installed_facility_interior_placements_match_retained_complete_catalog() -> T
 fn installed_facility_interior_placements_cold_query() -> TestResult {
     let ship: u32 = env::var(SHIP)?.parse()?;
     with_archive(|archive| {
-        selected_placements(archive, ship)?.report("cold-placements");
+        selected_placements(archive, ship)?.report("cold-placements", (0, 0));
         Ok(())
     })
 }
@@ -169,15 +174,16 @@ fn installed_facility_interior_placements_cold_query() -> TestResult {
 fn installed_facility_interior_cold_query() -> TestResult {
     let ship: u32 = env::var(SHIP)?.parse()?;
     with_archive(|archive| {
-        let (rows, origins) = selected_rooms(archive, ship)?;
-        report("cold-query", &rows, &origins);
+        let rows = selected_rooms(archive, ship)?;
+        report("cold-query", &rows, (0, 0));
         Ok(())
     })
 }
 
-fn selected_rooms(archive: &Archive, ship: u32) -> TestResult<(Vec<Value>, Origins)> {
+fn selected_rooms(archive: &Archive, ship: u32) -> TestResult<Vec<Value>> {
     let build = nominated_build(archive)?;
-    let session = full_source_session(archive, CatalogLanguageSelection::Selected(&[]))?;
+    let session =
+        CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
     let snapshot = session
         .parsed(None)?
         .read_facility_interior_coverage(ship, None)?;
@@ -187,12 +193,10 @@ fn selected_rooms(archive: &Archive, ship: u32) -> TestResult<(Vec<Value>, Origi
 struct SelectedInterior {
     coverage: Vec<Value>,
     placements: Table,
-    origins: Origins,
 }
 
 impl SelectedInterior {
-    fn report(&self, lane: &str) {
-        let (uses, sources) = self.origins.contributing_counts();
+    fn report(&self, lane: &str, (uses, sources): (usize, usize)) {
         print_line(&format!(
             "Facility Interior SDK {lane}: coverage={} placements={} sourceUses={uses} physicalSources={sources}",
             self.coverage.len(),
@@ -203,18 +207,17 @@ impl SelectedInterior {
 
 fn selected_placements(archive: &Archive, ship: u32) -> TestResult<SelectedInterior> {
     let build = nominated_build(archive)?;
-    let session = full_source_session(archive, CatalogLanguageSelection::Selected(&[]))?;
+    let session =
+        CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
     let snapshot = session
         .parsed(None)?
         .read_facility_interior_placements(ship, None)?;
-    let (coverage, mut origins) = checked_rooms(build, ship, &snapshot.coverage)?;
+    let coverage = checked_rooms(build, ship, &snapshot.coverage)?;
     let rows = physical_placements(ship, &snapshot.rows)?;
-    origins.extend(&snapshot.coverage.source_inventory, &rows)?;
-    let placements = Table::interior_placements(snapshot.availability, ship, rows)?;
+    let placements = Table::interior_marker_placements(snapshot.availability, ship, rows)?;
     Ok(SelectedInterior {
         coverage,
         placements,
-        origins,
     })
 }
 
@@ -232,7 +235,8 @@ fn checked_rooms(
     build: &Build,
     ship: u32,
     snapshot: &FacilityInteriorCoverageSnapshot,
-) -> TestResult<(Vec<Value>, Origins)> {
+) -> TestResult<Vec<Value>> {
+    require_marker_inventory(&snapshot.source_inventory)?;
     if snapshot.build.as_ref() != Some(build)
         || snapshot.ship_record_index != ship
         || snapshot.root_state != SourceValueState::Present
@@ -254,13 +258,7 @@ fn checked_rooms(
     }) {
         return Err("the selected Ship must open at least one original room".into());
     }
-    let mut origins = Origins::default();
-    origins.extend(&snapshot.source_inventory, &rows)?;
-    let (uses, sources) = origins.contributing_counts();
-    if uses == 0 || sources == 0 {
-        return Err("the selected rooms must retain contributing physical source evidence".into());
-    }
-    Ok((rows, origins))
+    Ok(rows)
 }
 
 fn physical_placements(ship: u32, rows: &[FacilityInstance]) -> TestResult<Vec<Value>> {
@@ -282,8 +280,7 @@ fn physical_placements(ship: u32, rows: &[FacilityInstance]) -> TestResult<Vec<V
     rows.iter().map(wire_row).collect()
 }
 
-fn report(lane: &str, rows: &[Value], origins: &Origins) {
-    let (uses, sources) = origins.contributing_counts();
+fn report(lane: &str, rows: &[Value], (uses, sources): (usize, usize)) {
     print_line(&format!(
         "Facility Interior SDK {lane}: rows={} sourceUses={uses} physicalSources={sources}",
         rows.len()

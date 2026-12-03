@@ -7,7 +7,6 @@ use std::path::Path;
 use p4kx_export::catalog_queries::DatasetAvailability;
 use p4kx_export::catalog_queries::starmap::ContainerPlacementEvent;
 use serde::Serialize;
-use serde_json::Value;
 
 use super::super::digest_parity::fingerprint;
 use super::super::{BoundMeasurement, Counts, TestResult, collect_references, wire_row};
@@ -59,30 +58,6 @@ fn retain_row(ordered: &mut OrderedRows, row: &impl Serialize) -> TestResult {
         return Err("a marker-only placement row retained source references".into());
     }
     ordered.append_encounter_row(key, fingerprint(wire)?)
-}
-
-pub(super) fn collect_input_refs(value: &Value, sources: &mut HashSet<String>) -> TestResult {
-    match value {
-        Value::Array(values) => {
-            for value in values {
-                collect_input_refs(value, sources)?;
-            }
-        }
-        Value::Object(fields) => {
-            for (name, field) in fields {
-                if name == "inputRef" {
-                    let reference = field.as_str().ok_or("a physical inputRef is not an ID")?;
-                    if !sources.contains(reference) {
-                        sources.insert(reference.to_owned());
-                    }
-                } else {
-                    collect_input_refs(field, sources)?;
-                }
-            }
-        }
-        _ => {}
-    }
-    Ok(())
 }
 
 impl BoundMeasurement {

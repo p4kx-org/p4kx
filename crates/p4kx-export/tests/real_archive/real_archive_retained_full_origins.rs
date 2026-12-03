@@ -18,6 +18,7 @@ use crate::catalog_capture::CatalogCapture;
 #[derive(Default)]
 pub(crate) struct RetainedOriginClosure {
     references: RefCell<HashSet<String>>,
+    inputs: Option<RefCell<HashSet<String>>>,
     sources: RefCell<HashMap<String, Vec<String>>>,
     expected: Origins,
 }
@@ -26,8 +27,15 @@ impl RetainedOriginClosure {
     pub(super) fn with_expected(expected: Origins) -> Self {
         Self {
             references: RefCell::new(expected.uses.keys().cloned().collect()),
-            sources: RefCell::default(),
             expected,
+            ..Self::default()
+        }
+    }
+
+    pub(super) fn with_inputs() -> Self {
+        Self {
+            inputs: Some(RefCell::default()),
+            ..Self::default()
         }
     }
 
@@ -36,6 +44,9 @@ impl RetainedOriginClosure {
         collect_references(row, &mut references);
         if references.is_empty() {
             return Err("a retained Full row lacks contributing source uses".into());
+        }
+        if let Some(inputs) = &self.inputs {
+            collect_input_refs(row, &mut inputs.borrow_mut())?;
         }
         let mut union = self.references.borrow_mut();
         for reference in references {
@@ -201,6 +212,11 @@ impl<'de> Visitor<'de> for UseRows<'_> {
         let mut includes = |id: &str| Ok(references.contains(id));
         let mut seen = HashSet::with_capacity(references.len());
         let mut physical = HashSet::new();
+        if let Some(inputs) = &self.0.inputs {
+            for id in inputs.borrow().iter() {
+                collect_lineage(&sources, &mut physical, id).map_err(A::Error::custom)?;
+            }
+        }
         while let Some(selected) = sequence.next_element_seed(SelectOrigin(&mut includes))? {
             let Some((id, row)) = selected else { continue };
             if self
@@ -230,6 +246,30 @@ impl<'de> Visitor<'de> for UseRows<'_> {
         }
         Ok(json!({"uses": seen.len(), "sources": physical.len()}))
     }
+}
+
+fn collect_input_refs(value: &Value, sources: &mut HashSet<String>) -> TestResult {
+    match value {
+        Value::Array(values) => {
+            for value in values {
+                collect_input_refs(value, sources)?;
+            }
+        }
+        Value::Object(fields) => {
+            for (name, field) in fields {
+                if name == "inputRef" {
+                    let reference = field.as_str().ok_or("a physical inputRef is not an ID")?;
+                    if !sources.contains(reference) {
+                        sources.insert(reference.to_owned());
+                    }
+                } else {
+                    collect_input_refs(field, sources)?;
+                }
+            }
+        }
+        _ => {}
+    }
+    Ok(())
 }
 
 fn collect_lineage<'sources>(
