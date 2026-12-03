@@ -3322,8 +3322,8 @@ run then stops and the exit code is 4. Otherwise the exit code is 1 when `mismat
 document for the Entries of the last container; its `archive` is the Archive path followed by the
 Entry paths of the containers.
 
-`fieldOrigins` maps JSON Pointers to the actual contributing Entries and their immediate
-encryption markers. The `provenance` inventory identifies the physical Entry independently of its
+`fieldOrigins` maps JSON Pointers to the encryption markers of the contributing Entries. The Full
+`provenance` inventory identifies the physical Entry independently of its
 path, including when several Entries share the same spelling. An expected checksum cites
 its directory declaration, and a computed checksum cites the half-open logical byte range in
 `entryDecodedBytes` for CRC or `entryStoredBytes` for SHA-256. A successful count cites the

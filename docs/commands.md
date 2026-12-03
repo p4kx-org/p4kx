@@ -27,6 +27,10 @@ alone do not prove that an existing target is a different host file.
 The first argument of nearly every command is the path of a `Data.p4k` Archive, written
 `<archive>` below.
 
+Read-only JSON reports use `--provenance markers-only` by default. Pass `--provenance full`
+for the detailed evidence, including source-use references, when the report supports it.
+[CLI JSON provenance](cli-json.md#provenance-on-queries)
+
 - `p4kx check-update` makes one anonymous request for the latest GitHub Release. It prints the
   compatible package link for the running application, or the Release page if the distribution
   identity or package is unavailable. `--json` writes `{ "update": { "version": "…", "url": "…" } }`

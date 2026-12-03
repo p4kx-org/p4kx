@@ -112,7 +112,7 @@ pub(crate) fn run(args: &SocpakArgs, as_json: bool, mode: ProvenanceMode) -> Res
         } => {
             let container = open(source, None)?;
             let entries = filter_pair::verification(&container, filter.as_deref(), exclude)?;
-            verify::execute(&container, &entries, as_json)
+            verify::execute(&container, &entries, as_json, mode)
         }
         SocpakAction::Extract {
             source,
