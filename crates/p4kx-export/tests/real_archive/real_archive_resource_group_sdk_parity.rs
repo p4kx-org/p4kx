@@ -4,14 +4,16 @@
 use std::env;
 
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordCoverage, CatalogRecordSelection, DatasetAvailability,
-    ParsedCatalogQueries, ResourceGroupParentSnapshot, ResourceGroupSnapshot,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordCoverage, CatalogRecordSelection,
+    DatasetAvailability, ParsedCatalogQueries, ResourceGroupParentSnapshot, ResourceGroupSnapshot,
 };
 use p4kx_extraction::{Archive, Build, SourceInventory};
 use serde_json::Value;
 
 use super::equipment_input;
-use crate::real_archive_catalog_table_parity::{self, Origins, TestResult};
+use crate::real_archive_catalog_table_parity::{
+    self, TestResult, capture_marker_rows, require_marker_inventory,
+};
 use crate::real_archive_verification;
 
 const TABLES: [&str; 3] = [
@@ -28,25 +30,20 @@ fn installed_resource_group_tables_match_one_complete_catalog() -> TestResult {
     real_archive_catalog_table_parity::with_bound_measurement_from_producer(
         &revision,
         |archive, measurement| {
-            let session = equipment_input::full_source_session(
-                archive,
-                CatalogLanguageSelection::Selected(&[]),
-            )?;
+            let session =
+                CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
             let parsed = session.parsed(None)?;
-            let mut origins = Origins::default();
             let (definitions, members) = with_direct(archive, &parsed, |sdk| {
-                let definitions = real_archive_catalog_table_parity::capture_rows(
+                let definitions = capture_marker_rows(
                     sdk.availability(),
                     sdk.definitions(),
                     sdk.source_inventory(),
-                    &mut origins,
                     physical_identity,
                 )?;
-                let members = real_archive_catalog_table_parity::capture_rows(
+                let members = capture_marker_rows(
                     sdk.availability(),
                     sdk.members(),
                     sdk.source_inventory(),
-                    &mut origins,
                     physical_identity,
                 )?;
                 Ok((definitions, members))
@@ -58,16 +55,17 @@ fn installed_resource_group_tables_match_one_complete_catalog() -> TestResult {
                         .iter()
                         .map(|row| row.record_index().value().copied()),
                 )?;
-                real_archive_catalog_table_parity::capture_rows(
+                capture_marker_rows(
                     sdk.availability(),
                     sdk.rows(),
                     sdk.source_inventory(),
-                    &mut origins,
                     physical_identity,
                 )
             })?;
-            let compared =
-                measurement.verify_tables(TABLES, &[definitions, members, parents], &origins)?;
+            let compared = measurement.verify_tables_with_retained_marker_origins(
+                TABLES,
+                &[definitions, members, parents],
+            )?;
             real_archive_verification::print_line(&format!(
                 "complete ResourceGroup SDK parity: rows={:?} sourceUses={} physicalSources={}",
                 compared.rows, compared.source_uses, compared.physical_sources,
@@ -94,7 +92,7 @@ fn installed_resource_group_cold_query() -> TestResult {
     };
     equipment_input::with_archive(|archive| {
         let session =
-            equipment_input::full_source_session(archive, CatalogLanguageSelection::Selected(&[]))?;
+            CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
         let parsed = session.parsed(None)?;
         match scope {
             ColdScope::Direct => with_direct(archive, &parsed, |sdk| {
@@ -257,13 +255,9 @@ fn cold_witness(
     rows: usize,
     inventory: &SourceInventory,
 ) -> TestResult {
-    let uses = inventory.use_count();
-    let sources = inventory.source_count();
-    if rows > 0 && (uses == 0 || sources == 0) {
-        return Err(format!("ResourceGroup {scope} rows have an empty source inventory").into());
-    }
+    require_marker_inventory(inventory)?;
     real_archive_verification::print_line(&format!(
-        "ResourceGroup SDK cold: scope={scope} availability={availability:?} rows={rows} inventoryUses={uses} inventorySources={sources}",
+        "ResourceGroup SDK cold: scope={scope} availability={availability:?} rows={rows} inventoryUses=0 inventorySources=0",
     ));
     Ok(())
 }

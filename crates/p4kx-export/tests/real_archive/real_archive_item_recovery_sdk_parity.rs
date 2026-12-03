@@ -5,14 +5,15 @@ use std::env;
 
 use p4kx_export::catalog_queries::item_recovery::ItemRecoverySnapshot;
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordSelection, DatasetAvailability,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
 };
 use p4kx_extraction::Archive;
 use serde::Serialize;
 use serde_json::Value;
 
 use crate::real_archive_catalog_table_parity::{
-    self, BoundMeasurement, Origins, ScopedTextProof, Table, TestResult,
+    self, BoundMeasurement, ScopedTextProof, Table, TestResult, capture_marker_rows,
+    require_marker_inventory,
 };
 use crate::real_archive_scoped_equipment_sdk::equipment_input;
 use crate::real_archive_verification;
@@ -41,8 +42,7 @@ fn installed_item_recovery_cold_query() -> TestResult {
 }
 
 fn read(archive: &Archive, measurement: Option<&BoundMeasurement>) -> TestResult {
-    let session =
-        equipment_input::full_source_session(archive, CatalogLanguageSelection::AllAvailable)?;
+    let session = CatalogQuerySession::open(archive, CatalogLanguageSelection::AllAvailable, None)?;
     session.with_item_recovery(
         CatalogRecordSelection::All,
         None,
@@ -89,14 +89,9 @@ fn validate(archive: &Archive, snapshot: &ItemRecoverySnapshot<'_>) -> TestResul
     ];
 
     let count = validate_owners(snapshot.availability, owners)?;
-    if count == 0 {
-        if !snapshot.game_texts.is_empty() {
-            return Err("an empty Item Recovery scope has unexpected notification text".into());
-        }
-    } else if snapshot.source_inventory.use_count() == 0
-        || snapshot.source_inventory.source_count() == 0
-    {
-        return Err("the Item Recovery owner lacks its original source closure".into());
+    require_marker_inventory(&snapshot.source_inventory)?;
+    if count == 0 && !snapshot.game_texts.is_empty() {
+        return Err("an empty Item Recovery scope has unexpected notification text".into());
     }
     Ok(count)
 }
@@ -129,36 +124,19 @@ fn validate_owners(
 }
 
 fn compare(snapshot: &ItemRecoverySnapshot<'_>, measurement: &BoundMeasurement) -> TestResult {
-    let mut origins = Origins::default();
     let tables = [
-        table(
-            snapshot,
-            snapshot.economy.as_slice(),
-            "/source/recordIndex",
-            &mut origins,
-        )?,
-        table(
-            snapshot,
-            snapshot.overrides.as_slice(),
-            "/ownerRecordIndex",
-            &mut origins,
-        )?,
-        table(
-            snapshot,
-            snapshot.policy.as_slice(),
-            "/ownerRecordIndex",
-            &mut origins,
-        )?,
+        table(snapshot, snapshot.economy.as_slice(), "/source/recordIndex")?,
+        table(snapshot, snapshot.overrides.as_slice(), "/ownerRecordIndex")?,
+        table(snapshot, snapshot.policy.as_slice(), "/ownerRecordIndex")?,
     ];
     let mut texts = ScopedTextProof::default();
-    texts.retain(
-        &[] as &[Value],
-        &snapshot.game_texts,
-        &snapshot.source_inventory,
-        &mut origins,
+    texts.retain_markers(&[] as &[Value], &snapshot.game_texts)?;
+    let compared = measurement.verify_table_scope_with_retained_marker_origins(
+        DATASETS,
+        &tables,
+        &[],
+        Some(&texts),
     )?;
-    let compared =
-        measurement.verify_table_scope(DATASETS, &tables, &[], &origins, Some(&texts))?;
     real_archive_verification::print_line(&format!(
         "complete Item Recovery SDK parity: rows={:?} sourceUses={} physicalSources={}",
         compared.rows, compared.source_uses, compared.physical_sources
@@ -170,13 +148,11 @@ fn table(
     snapshot: &ItemRecoverySnapshot<'_>,
     rows: &[impl Serialize],
     key: &str,
-    origins: &mut Origins,
 ) -> TestResult<Table> {
-    real_archive_catalog_table_parity::capture_rows(
+    capture_marker_rows(
         snapshot.availability,
         rows,
         &snapshot.source_inventory,
-        origins,
         |row| physical_owner(row, key),
     )
 }

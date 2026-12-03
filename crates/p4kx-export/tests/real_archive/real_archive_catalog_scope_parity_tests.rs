@@ -168,7 +168,7 @@ fn verify_mixed_markers(full: &Value) -> TestResult<(usize, usize)> {
     let mut bytes = Vec::new();
     let mut serializer = serde_json::Serializer::new(&mut bytes);
     let mut document = serializer.serialize_map(None)?;
-    for member in ["table", "array", "texts", "provenance"] {
+    for member in ["table", "provenance", "texts", "array"] {
         if let Some(value) = full.get(member) {
             document.serialize_entry(member, value)?;
         }
@@ -178,7 +178,11 @@ fn verify_mixed_markers(full: &Value) -> TestResult<(usize, usize)> {
     check_table(&selected, "/table", &tables[0])?;
     check_row_array_count(&selected, "/array", rows.len())?;
     scope.verify(&selected)?;
-    scope.counts(&selected, &origins)
+    originals.finish(&selected, || {
+        let mut inventory = CatalogCapture::default();
+        originals.project(&mut inventory);
+        Ok(inventory.read(bytes.as_slice())?)
+    })
 }
 
 struct CaptureFixture {

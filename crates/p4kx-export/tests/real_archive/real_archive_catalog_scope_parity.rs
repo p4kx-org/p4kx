@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{Archive, ProvenanceMode};
+use std::hash::Hash;
+
+use p4kx_export::catalog_queries::DatasetAvailability;
+use p4kx_extraction::{Archive, ProvenanceMode, SourceInventory};
+use serde::Serialize;
 use serde_json::Value;
 
 use super::compare_rows::{ComparedRows, Projection, RowSelection};
@@ -198,7 +202,12 @@ impl BoundMeasurement {
         for &(path, rows) in arrays {
             super::check_row_array_count(&catalog, path, rows.len())?;
         }
-        let (source_uses, physical_sources) = scope.counts(&catalog, origins)?;
+        let (source_uses, physical_sources) = if let Some(retained) = scope.retained_marker() {
+            self.verify_retained_origin_counts(retained, &catalog)?
+        } else {
+            origins.verify(&catalog)?;
+            origins.contributing_counts()
+        };
         scope.verify(&catalog)?;
         self.watch.check()?;
         Ok(Counts {
@@ -289,15 +298,6 @@ impl SupplementalScope<'_> {
         }
     }
 
-    fn counts(&self, catalog: &Value, origins: &Origins) -> TestResult<(usize, usize)> {
-        if let Some(retained) = self.retained_marker() {
-            retained.counts(catalog)
-        } else {
-            origins.verify(catalog)?;
-            Ok(origins.contributing_counts())
-        }
-    }
-
     fn verify(&self, catalog: &Value) -> TestResult {
         match self {
             Self::Texts(texts) | Self::RetainedMarker { texts, .. } => {
@@ -312,6 +312,22 @@ impl SupplementalScope<'_> {
             }
         }
     }
+}
+
+pub(crate) fn capture_marker_rows<Row: Serialize, Id: Eq + Hash>(
+    availability: DatasetAvailability,
+    rows: &[Row],
+    inventory: &SourceInventory,
+    identity: impl Fn(&Value) -> TestResult<Id>,
+) -> TestResult<Table> {
+    super::require_marker_inventory(inventory)?;
+    super::capture_rows(
+        availability,
+        rows,
+        inventory,
+        &mut Origins::default(),
+        identity,
+    )
 }
 
 #[cfg(test)]

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 
@@ -12,7 +12,10 @@ use serde_json::{Value, json};
 use super::compare_rows::Projection;
 use super::selected_origins::SelectOrigin;
 use super::stream_parity::RowDigest;
-use super::{Origins, SOURCES, TestResult, USES, collect_references, project_full_value};
+use super::{
+    BoundMeasurement, Origins, SOURCES, TestResult, USES, collect_references, measurement,
+    project_full_value,
+};
 use crate::catalog_capture::CatalogCapture;
 
 #[derive(Default)]
@@ -20,11 +23,18 @@ pub(crate) struct RetainedOriginClosure {
     references: RefCell<HashSet<String>>,
     inputs: Option<RefCell<HashSet<String>>>,
     sources: RefCell<HashMap<String, Vec<String>>>,
+    checked_scope: Cell<Option<ContributorCounts>>,
     expected: Origins,
     addressed: AddressedOrigins,
 }
 
 pub(super) type AddressedOrigins = HashMap<String, Vec<(String, String)>>;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct ContributorCounts {
+    uses: usize,
+    inputs: usize,
+}
 
 impl RetainedOriginClosure {
     pub(super) fn with_expected(expected: Origins) -> Self {
@@ -100,6 +110,33 @@ impl RetainedOriginClosure {
         );
     }
 
+    pub(super) fn finish(
+        &self,
+        catalog: &Value,
+        replay: impl FnOnce() -> TestResult<Value>,
+    ) -> TestResult<(usize, usize)> {
+        if self
+            .checked_scope
+            .get()
+            .is_none_or(|checked| checked == self.contributors())
+        {
+            return self.counts(catalog);
+        }
+        // The serialized Full inventory can precede selected text and legacy rows.
+        self.sources.borrow_mut().clear();
+        self.counts(&replay()?)
+    }
+
+    fn contributors(&self) -> ContributorCounts {
+        ContributorCounts {
+            uses: self.references.borrow().len(),
+            inputs: self
+                .inputs
+                .as_ref()
+                .map_or(0, |inputs| inputs.borrow().len()),
+        }
+    }
+
     pub(super) fn counts(&self, catalog: &Value) -> TestResult<(usize, usize)> {
         let evidence = catalog
             .pointer(USES)
@@ -114,8 +151,10 @@ impl RetainedOriginClosure {
         };
         let uses = read_count("uses")?;
         let sources = read_count("sources")?;
+        let contributors = self.contributors();
         if catalog.pointer(SOURCES).is_none()
-            || uses != self.references.borrow().len()
+            || self.checked_scope.get() != Some(contributors)
+            || uses != contributors.uses
             || (uses == 0) != (sources == 0)
             || self
                 .expected
@@ -128,6 +167,20 @@ impl RetainedOriginClosure {
             );
         }
         Ok((uses, sources))
+    }
+}
+
+impl BoundMeasurement {
+    pub(super) fn verify_retained_origin_counts(
+        &self,
+        scope: &RetainedOriginClosure,
+        catalog: &Value,
+    ) -> TestResult<(usize, usize)> {
+        scope.finish(catalog, || {
+            let mut capture = measurement::normal_capture();
+            scope.project(&mut capture);
+            self.read_catalog(&capture)
+        })
     }
 }
 
@@ -265,6 +318,7 @@ impl<'de> Visitor<'de> for UseRows<'_> {
                 "a retained Full source-use reference is unresolved",
             ));
         }
+        self.0.checked_scope.set(Some(self.0.contributors()));
         Ok(json!({"uses": seen.len(), "sources": physical.len()}))
     }
 }

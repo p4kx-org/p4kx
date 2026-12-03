@@ -143,14 +143,20 @@ fn retained_facility_rows_close_physical_input_refs_without_source_uses() -> Tes
     let read = |sources| {
         let origins = RetainedOriginClosure::with_inputs();
         let mut capture = CatalogCapture::default();
+        origins.project_member(&mut capture, "/early");
         origins.project_member(&mut capture, "/row");
         origins.project(&mut capture);
+        let early = full.get("room").ok_or("example early source value")?;
         let wire = format!(
-            r#"{{"row":{full},"provenance":{{"sources":{sources},"uses":[{{"id":"room-use","source":"forge"}}]}}}}"#
+            r#"{{"early":{early},"provenance":{{"sources":{sources},"uses":[{{"id":"room-use","source":"forge"}}]}},"row":{full}}}"#
         );
-        let replayed = capture.read(wire.as_bytes())?;
-        verify_members(&replayed, &[("/row", &markers)])?;
-        origins.counts(&replayed)
+        let selected = capture.read(wire.as_bytes())?;
+        verify_members(&selected, &[("/row", &markers)])?;
+        origins.finish(&selected, || {
+            let mut inventory = CatalogCapture::default();
+            origins.project(&mut inventory);
+            Ok(inventory.read(wire.as_bytes())?)
+        })
     };
     assert_eq!(read(json!([forge, ancestor, descriptor]))?, (1, 3));
     for sources in [json!([forge, ancestor]), json!([forge, descriptor])] {
@@ -197,5 +203,7 @@ fn compare(sources: &Value, uses: &Value, member_marker: bool) -> TestResult<(us
         "an absent required member fails even when all row evidence resolves"
     );
     verify_members(&observed, &[("/member", &member)])?;
-    origins.counts(&observed)
+    origins.finish(&observed, || {
+        Err("an already closed scope needs no replay".into())
+    })
 }

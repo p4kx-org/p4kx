@@ -5,13 +5,12 @@ use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordCoverage, CatalogRecordSelection,
     DatasetAvailability, MiningDefinitionSnapshot, ParsedCatalogQueries,
 };
-use p4kx_extraction::{Archive, Build, SourceInventory};
+use p4kx_extraction::{Archive, Build};
 use serde::Serialize;
 use serde_json::Value;
 
 use crate::real_archive_catalog_table_parity::{
-    Origins, Table, TestResult, capture_rows, require_marker_inventory,
-    with_bound_measurement_from_producer,
+    Table, TestResult, capture_marker_rows, with_bound_measurement_from_producer,
 };
 use crate::real_archive_verification::print_line;
 
@@ -148,6 +147,7 @@ pub(crate) fn capture_dataset(
                 providers.availability,
                 &providers.rows,
                 &providers.source_inventory,
+                record_index,
             )
         }
         MiningDataset::Globals => parsed.with_mining_global_params(all, None, |snapshot| {
@@ -187,20 +187,6 @@ fn capture_definition<Row: Serialize>(
         snapshot.availability(),
         snapshot.rows(),
         snapshot.source_inventory(),
-    )
-}
-
-fn capture_marker_rows(
-    availability: DatasetAvailability,
-    rows: &[impl Serialize],
-    inventory: &SourceInventory,
-) -> TestResult<Table> {
-    require_marker_inventory(inventory)?;
-    capture_rows(
-        availability,
-        rows,
-        inventory,
-        &mut Origins::default(),
         record_index,
     )
 }

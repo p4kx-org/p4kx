@@ -87,7 +87,7 @@ pub(crate) struct Counts<const TABLES: usize> {
 #[path = "real_archive_guid_headers.rs"]
 mod guid_headers;
 pub(crate) use guid_headers::GuidHeaders;
-pub(crate) use scope_parity::verify_tables;
+pub(crate) use scope_parity::{capture_marker_rows, verify_tables};
 
 pub(crate) struct BoundMeasurement {
     directory: PathBuf,
