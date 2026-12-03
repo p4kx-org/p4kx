@@ -77,7 +77,7 @@ fn verify_root(catalog: &Value) -> TestResult {
     verify_physical(catalog, proof::cell(root, "container", "present")?, ROOT)
 }
 
-fn verify_physical(catalog: &Value, carrier: &Value, path: &str) -> TestResult {
+pub(super) fn verify_physical(catalog: &Value, carrier: &Value, path: &str) -> TestResult {
     let reference = proof::at(carrier, "/value")?;
     let source = proof::rows(catalog, "/provenance/sources")?
         .iter()
@@ -135,7 +135,7 @@ pub(super) fn verify_original(catalog: &Value) -> TestResult {
     Ok(())
 }
 
-fn verify_link(catalog: &Value, link: &Value) -> TestResult {
+pub(super) fn verify_link(catalog: &Value, link: &Value) -> TestResult {
     let raw = proof::present(link, "declaredPath", &json!(TARGET), Some(true))?;
     let status = proof::present(link, "targetStatus", &json!("notFound"), Some(true))?;
     let candidates = proof::present(link, "targetCandidates", &json!([]), Some(true))?;

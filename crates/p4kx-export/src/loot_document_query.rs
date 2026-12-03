@@ -13,6 +13,10 @@ use crate::{CatalogError, Filter, StarmapTraversalBudget};
 #[path = "loot_document_query_read.rs"]
 mod read;
 
+#[cfg(test)]
+#[path = "loot_document_query_source_tests.rs"]
+mod source_tests;
+
 /// Selects reached documents by physical Archive and nested Entry indices.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]

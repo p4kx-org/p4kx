@@ -4,13 +4,15 @@
 use p4kx_export::build_catalog_from;
 use p4kx_export::catalog_queries::loot::{LootDefinitionKind, LootDefinitionSnapshot};
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordSelection, DatasetAvailability, ParsedCatalogQueries,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
+    ParsedCatalogQueries,
 };
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::health_origin_assertions as proof;
 use crate::health_origin_fixture::{Fixture, Input, TestResult, options};
-use crate::sdk_full_proof as full_proof;
+use crate::marker_projection::project_full_value;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 use crate::{loot_fixture, starmap_fixture};
 
 #[test]
@@ -23,7 +25,8 @@ fn loot_sdk_queries_physical_owners_and_their_same_catalog_views() -> TestResult
         options().with_full_provenance(),
     )?;
     let catalog = serde_json::from_slice(built.json())?;
-    let session = full_proof::from_entry(
+    proof::closure(&catalog)?;
+    let session = CatalogQuerySession::from_entry(
         &fixture.archive,
         &fixture.entry,
         CatalogLanguageSelection::AllAvailable,
@@ -90,6 +93,7 @@ fn assert_outside(fixture: &Fixture, parsed: &ParsedCatalogQueries<'_>) -> TestR
         CatalogRecordSelection::RecordIndex(outside.index()),
         None,
         |snapshot| {
+            assert_marker_inventory(&snapshot.source_inventory);
             assert!(
                 snapshot.rows.is_empty(),
                 "physical selection still applies path admission"
@@ -113,10 +117,10 @@ fn assert_archetype(fixture: &Fixture, catalog: &Value) -> TestResult {
         .records()
         .find(|record| record.type_name().ok() == Some("LootArchetypeV3Record"))
         .ok_or("physical archetype owner")?;
-    full_proof::from_entry(
+    CatalogQuerySession::from_entry(
         &fixture.archive,
         &fixture.entry,
-        full_proof::NO_LANGUAGES,
+        CatalogLanguageSelection::Selected(&[]),
         None,
     )?
     .with_loot_definitions(
@@ -146,7 +150,7 @@ fn compare(
     definition_path: &str,
     view_path: &str,
 ) -> TestResult<Vec<u32>> {
-    let provenance = json!({"provenance": snapshot.source_inventory});
+    assert_marker_inventory(&snapshot.source_inventory);
     let expected = proof::rows(catalog, definition_path)?;
     let views = proof::rows(catalog, view_path)?;
     let table = view_path == "/lootTables";
@@ -158,11 +162,12 @@ fn compare(
             .value()
             .ok_or("physical Record index")?;
         indices.push(index);
-        let matching = find(expected, "/recordIndex/value", index)?;
+        let mut matching = find(expected, "/recordIndex/value", index)?.clone();
+        project_full_value(&mut matching)?;
         assert_eq!(
-            proof::with_origins(serde_json::to_value(row)?, &provenance)?,
-            proof::with_origins(matching.clone(), catalog)?,
-            "the selective original values match the Catalog including physical provenance"
+            serde_json::to_value(row)?,
+            matching,
+            "the selective original values and markers match the physical catalog owner"
         );
         let view = if table {
             serde_json::to_value(snapshot.tables.get(position).ok_or("weighted table view")?)?
@@ -174,9 +179,10 @@ fn compare(
                     .ok_or("weighted archetype view")?,
             )?
         };
+        let mut original_view = find(views, "/recordIndex", index)?.clone();
+        project_full_value(&mut original_view)?;
         assert_eq!(
-            proof::with_origins(view, &provenance)?,
-            proof::with_origins(find(views, "/recordIndex", index)?.clone(), catalog)?,
+            view, original_view,
             "the selective weighted view matches the same Catalog physical owner"
         );
     }

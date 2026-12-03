@@ -3,21 +3,21 @@
 
 use std::cell::Cell;
 
+use p4kx_export::catalog_queries::CatalogRecordCoverage;
 use p4kx_export::catalog_queries::loot::{
     self, LootAncestorSelection, LootContainerQuery, LootContainerStatus,
 };
-use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession};
 use p4kx_export::{
     CatalogError, CatalogPublicationMode, Compression, ExportHealth, ExportHealthStatus,
     ExportStageStatus, Kind, build_catalog_from, write_catalog_from,
 };
-use p4kx_extraction::{ProvenanceMode, SourceUseRole};
 use p4kx_testkit::TestEntry;
 use serde_json::{Value, json};
 
 use crate::health_origin_assertions as proof;
 use crate::health_origin_entry_source as entries;
 use crate::health_origin_fixture::{self as fixture, Fixture, TestResult};
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 const SYSTEM: &str = "alpha";
 
@@ -77,47 +77,28 @@ fn loot_query_keeps_encrypted_root_failure_without_marker_proof_refs() -> TestRe
         LootAncestorSelection::WithoutResolvedObject,
     );
     let markers = loot::read_loot_container(&fixture.archive, query, None)?;
-    let full = CatalogQuerySession::from_entry(
-        &fixture.archive,
-        &fixture.entry,
-        CatalogLanguageSelection::Selected(&[]),
-        None,
-    )?
-    .with_provenance_mode(ProvenanceMode::Full)
-    .read_loot_container(query, None)?;
-
+    assert_marker_inventory(&markers.source_inventory);
     assert_eq!(markers.status, LootContainerStatus::Unavailable);
-    assert_eq!(markers.status, full.status);
-    assert_eq!(markers.records, full.records);
+    assert!(markers.row.is_none(), "the failed root supplies no row");
+    assert_eq!(
+        markers.records,
+        CatalogRecordCoverage::default(),
+        "the failed physical dependency does not manufacture a Record error"
+    );
     let marker_survey = markers.placement_survey.ok_or("marker placement survey")?;
-    let full_survey = full.placement_survey.ok_or("full placement survey")?;
     assert!(!marker_survey.source_set_complete());
     assert_eq!(
-        marker_survey.source_set_complete(),
-        full_survey.source_set_complete()
-    );
-    assert_eq!(
         marker_survey.contains_encrypted_source(),
-        full_survey.contains_encrypted_source()
+        None,
+        "the attempted root is outside the incomplete set of verified inputs"
     );
     assert!(
         markers.failed_source_uses.is_empty(),
         "marker result omits physical attempts"
     );
-    assert_eq!(markers.source_inventory.iter_uses().count(), 0);
-    assert!(
-        !full.failed_source_uses.is_empty(),
-        "fixture must report a real failed attempt"
-    );
-    for attempt in &full.failed_source_uses {
-        assert!(
-            full.source_inventory
-                .iter_uses()
-                .any(|used| { used.id() == attempt && used.role() == SourceUseRole::Attempted }),
-            "the full proof contains each original attempt"
-        );
-    }
-    Ok(())
+    let (_, catalog) = fixture.diagnostic()?;
+    verify_failures(&catalog, root.index())?;
+    proof::closure(&catalog)
 }
 
 fn source(unreadable: bool) -> TestResult<Fixture> {
