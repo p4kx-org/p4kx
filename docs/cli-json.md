@@ -1047,8 +1047,9 @@ DataForge, so `entities_skipped` is `null` and `unreadable_records` is 0 there.
 `/triggers/{row}/events/{event}/name`, and `/triggers/{row}/events/{event}/localised`.
 Names use their original ATL attributes. Localisation uses its attribute or the owning
 event element when the attribute is absent. The definition path uses the defining Entry's
-directory metadata. Equal paths retain distinct physical Entry identities. The source and use
-references resolve in `provenance`.
+directory metadata. Each field supplies `containsEncryptedSource`. With `--provenance full`,
+the source and use references resolve in `provenance` and distinguish physical Entries at
+the same path.
 
 ## `p4kx wwise extract <archive> <trigger> --out <folder> --json`
 
@@ -1277,8 +1278,9 @@ in the fallback language).
 New kinds may be added in later versions.
 
 `fieldOrigins` addresses the trigger, language choice, visited paths, resolved variants, breaks,
-counts and reported issues by JSON Pointer. `provenance` holds the bound original sources
-and the coordinates or roles referenced by those fields. ATL evidence addresses the original
+counts and reported issues by JSON Pointer. Each field carries `containsEncryptedSource`.
+With `--provenance full`, `provenance` holds the bound original sources and their referenced
+coordinates or roles. ATL evidence addresses the original
 XML attributes and owning elements. In decoded soundbanks, HIRC evidence addresses half-open
 byte spans for original object IDs, type or mode values and the inspected route selectors.
 Field origins for a synthetic Event step are unknown. A break can name a different bank from
@@ -2136,7 +2138,8 @@ A standalone WEM has unknown Archive encryption. Source and use identifiers reso
 Also `p4kx bnk list <file> --json` for a soundbank file on disk.
 
 The JSON response includes `fieldOrigins`, keyed by JSON Pointer from the report root.
-Each marker's `sourceUsesRefs` resolves in the shared `provenance` inventory. The soundbank
+Each field carries `containsEncryptedSource`. With `--provenance full`, each field's
+`sourceUsesRefs` resolves in the shared `provenance` inventory. The soundbank
 name uses the selected Archive directory Entry or observed
 standalone file metadata. The bank header and embedded media values refer to their original
 decoded positions. A standalone file can have complete source positions with unknown original
@@ -2166,7 +2169,8 @@ prints no JSON; it fails with exit code 1 and an error naming the section.
 Also `p4kx bnk objects <file> --json` for a soundbank file on disk. It has no JSON Schema file:
 the shape is documented here and fixed by a snapshot test.
 
-The JSON response includes `fieldOrigins` and the referenced `provenance` inventory.
+The JSON response includes `fieldOrigins` with `containsEncryptedSource`. With
+`--provenance full`, it also includes the referenced `provenance` inventory.
 `/soundbank` addresses the selected Archive directory or standalone file name. `/version`
 and `/bank_id` address the original decoded BKHD words. Each displayed object's
 `/objects/<page index>/id`, `/objects/<page index>/type` and, when emitted,

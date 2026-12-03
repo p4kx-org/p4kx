@@ -9,7 +9,7 @@ use anyhow::Result;
 use p4kx_assembly::audio::{
     ArchiveAudio, AudioIndex, EventMatch, SearchPage, TriggerHit, TriggerUsers, Unmatched,
 };
-use p4kx_extraction::{DataForge, DataForgeEntry, Record};
+use p4kx_extraction::{DataForge, DataForgeEntry, ProvenanceMode, Record};
 use serde::Serialize;
 
 use crate::cli::WwiseEventsArgs;
@@ -36,7 +36,7 @@ struct EventsJson<'a> {
     triggers: Vec<HitJson<'a>>,
     issues: Vec<IssueJson<'a>>,
     #[serde(flatten)]
-    origins: origins::DefinitionOrigins,
+    origins: json::QueryOrigins,
 }
 
 #[derive(Serialize)]
@@ -93,7 +93,7 @@ struct Finder<'f> {
 /// Prints the audio triggers whose names or whose events' names match a search, a page at a time.
 ///
 /// Exits with 1 when the Entities were asked for and could not be looked up.
-pub(crate) fn run(args: &WwiseEventsArgs, as_json: bool) -> Result<ExitCode> {
+pub(crate) fn run(args: &WwiseEventsArgs, as_json: bool, mode: ProvenanceMode) -> Result<ExitCode> {
     let archive = crate::key::open(&args.archive)?;
     let audio = ArchiveAudio::new(&archive);
     let index = audio.index();
@@ -140,7 +140,7 @@ pub(crate) fn run(args: &WwiseEventsArgs, as_json: bool) -> Result<ExitCode> {
                 .map(|hit| hit_json(hit, finder.as_ref()))
                 .collect(),
             issues: issues_json(index),
-            origins: origins::capture(&archive, index, page.hits())?,
+            origins: origins::capture(&archive, index, page.hits(), mode)?,
         })?;
         return Ok(code);
     }

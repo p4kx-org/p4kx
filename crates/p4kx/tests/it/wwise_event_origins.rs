@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use std::error::Error;
+use std::path::Path;
 
 use p4kx_testkit::{ArchiveBuilder, TestAtl, TestEntry};
 use serde_json::{Value, json};
@@ -33,13 +34,7 @@ fn json_retains_physical_atl_paths_and_original_xml_sites() -> TestResult {
         });
     builder.write_to(&archive)?;
 
-    let output = p4kx_testkit::p4kx()?
-        .args(["--json", "wwise", "events"])
-        .arg(&archive)
-        .args(["--search", EVENT, "--no-entities"])
-        .output()?;
-    assert_eq!(output.status.code(), Some(0), "{output:?}");
-    let document: Value = serde_json::from_slice(&output.stdout)?;
+    let document = events_json(&archive, &["--provenance", "full"])?;
     let rows = document
         .get("triggers")
         .and_then(Value::as_array)
@@ -56,7 +51,19 @@ fn json_retains_physical_atl_paths_and_original_xml_sites() -> TestResult {
             .ok_or("selected ATL definition")?;
         check_definition(&document, ordinal, physical, fixture)?;
     }
-    Ok(())
+    let markers = events_json(&archive, &[])?;
+    crate::audio_marker_projection::assert_default(&markers, &document)
+}
+
+fn events_json(archive: &Path, flags: &[&str]) -> Result<Value, Box<dyn Error>> {
+    let output = p4kx_testkit::p4kx()?
+        .args(["--json", "wwise", "events"])
+        .arg(archive)
+        .args(["--search", EVENT, "--no-entities"])
+        .args(flags)
+        .output()?;
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    Ok(serde_json::from_slice(&output.stdout)?)
 }
 
 struct Definition {

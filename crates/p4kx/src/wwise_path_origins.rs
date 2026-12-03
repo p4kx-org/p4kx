@@ -3,7 +3,9 @@
 
 use anyhow::Result;
 use p4kx_assembly::audio::{AudioIndex, BreakReason, BrokenLink, HircPathSource, TriggerSounds};
-use p4kx_extraction::{Archive, FieldOrigin, FieldOrigins, FieldPath, SourceInventory, SourceUses};
+use p4kx_extraction::{Archive, FieldOrigin, FieldOrigins, FieldPath, ProvenanceMode, SourceUses};
+
+use crate::json::QueryOrigins;
 
 #[path = "wwise_extract_report_origins.rs"]
 mod extract_report_origins;
@@ -15,6 +17,7 @@ mod totals;
 mod variant_origins;
 
 pub(crate) use extract_report_origins::{FileTrigger, capture_export, capture_extract};
+
 use source_fields::{Definition, LanguageOrigins};
 use totals::{SummaryFields, Totals};
 
@@ -22,8 +25,9 @@ pub(crate) fn capture(
     archive: &Archive,
     index: &AudioIndex,
     sounds: &TriggerSounds<'_>,
-) -> Result<(FieldOrigins, SourceInventory)> {
-    let uses = SourceUses::with_compact_use_refs();
+    mode: ProvenanceMode,
+) -> Result<QueryOrigins> {
+    let uses = SourceUses::with_compact_use_refs_for(mode);
     let mut capture = Capture::open(archive, index, &uses, sounds)?;
     let root = FieldPath::root();
     capture.header(sounds)?;
@@ -31,7 +35,10 @@ pub(crate) fn capture(
         .resolved(sounds, index, &root)?
         .write(&mut capture, &root, SummaryFields::Counts)?;
     capture.issues(index)?;
-    Ok((capture.fields, capture.uses.freeze()?))
+    Ok(QueryOrigins::from_inventory(
+        capture.fields,
+        capture.uses.freeze()?,
+    ))
 }
 
 pub(crate) fn capture_nested(

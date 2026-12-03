@@ -12,7 +12,7 @@ use crate::bank::Bank;
 use crate::bank_field_evidence::BankFieldEvidence;
 use crate::hirc_view::ObjectView;
 use crate::wem_payload_evidence::{EvidenceError, put};
-use crate::{FieldOrigins, SharedFieldOrigin, SourceInventory, SourceUseRole};
+use crate::{FieldOrigins, ProvenanceMode, SharedFieldOrigin, SourceInventory, SourceUseRole};
 
 /// How many objects of a whole bank the reader decodes, does not decode, does not support in the
 /// bank's version or finds malformed.
@@ -134,8 +134,24 @@ pub fn select_with_origins(
     offset: usize,
     limit: usize,
 ) -> Result<ObservedObjectPage<'_>, EvidenceError> {
+    select_with_provenance_mode(bank, kind, id, offset, limit, ProvenanceMode::Full)
+}
+
+/// Selects one page and binds its bank and object fields in the requested evidence profile.
+///
+/// # Errors
+///
+/// Returns an error if an original source range or output address cannot be bound.
+pub fn select_with_provenance_mode(
+    bank: &Bank,
+    kind: Option<HircKind>,
+    id: Option<u32>,
+    offset: usize,
+    limit: usize,
+    mode: ProvenanceMode,
+) -> Result<ObservedObjectPage<'_>, EvidenceError> {
     let page = select_with_sources(bank, kind, id, offset, limit);
-    let evidence = BankFieldEvidence::new(bank)?;
+    let evidence = BankFieldEvidence::new(bank, mode)?;
     let mut field_origins = FieldOrigins::new();
     evidence.header("", &mut field_origins)?;
     if !page.shown.is_empty() {
