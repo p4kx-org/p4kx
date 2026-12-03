@@ -424,6 +424,39 @@ took 67.0 s on the SDK revision. Opting into a window of
 reuses generator data across dependency reads. The new window applies only to Loadouts.
 Keep application-owned indices in the memory budget.
 
+#### Overlapping independent SDK queries
+
+The verifier at `0a74ba079` uses the same SDK, Archives, compiler settings
+and consumer selection as the bounded comparison above. Each row uses an
+owner window of 32. The overlap schedule uses up to two additional scoped
+threads. The worker column counts only the Rayon pool.
+
+| Build | Schedule | Workers | Total seconds | Private MB | Working set MB |
+| --- | --- | ---: | ---: | ---: | ---: |
+| LIVE | serial | 8 | 110.9 | 1217 | 1210 |
+| LIVE | overlap | 4 | 68.0 | 1431 | 1445 |
+| LIVE | overlap | 8 | 64.5 | 1475 | 1484 |
+| LIVE | overlap | 16 | 68.2 | 1451 | 1465 |
+| PTU | overlap | 8 | 66.4 | 1475 | 1488 |
+
+The eight-worker LIVE overlap row reports the median of three fresh processes
+(62.7–64.5 s) and maximum process peaks, rounded up to decimal MB.
+Other rows are single runs. One LIVE process also refreshed PTU in 72.1 s.
+Its memory peaks include that transition. The separate PTU row starts fresh.
+All nine ordered route digests, row counts and the final cache digest match
+the serial baseline on the same Build. Cancellation and failed input kept
+the last successful cache. The verifier retains small comparison indices.
+Allow additional memory for application data and check both peaks locally.
+
+With eight Rayon workers, overlapping the queries cut the LIVE median by
+41% relative to the 109.1 s refresh with sequential queries.
+The equipment branch still waits for both indices before reading Loadouts.
+A consumer that can stage rows by physical owner can also postpone that
+join. Keep the Build, owner kind and Record index together and check missing
+matches before publishing. Never carry a physical index across Builds.
+See [staging before the join](versekit-integration.md#stage-loadouts-before-matching-owners)
+for separate experiments and their digest comparison.
+
 #### Native refresh measurements
 
 The Windows AMD64 release verifier measured SDK revisions `ecd4a9922d51` and

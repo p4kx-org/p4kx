@@ -74,6 +74,66 @@ The Rayon pool controls worker count. Callbacks remain ordered on the caller.
 Choose `visit_loadouts` when the callback must stop the reader before it starts
 another owner. Both paths deliver the same row type, markers and diagnostics.
 
+### Run independent queries together
+
+The [overlapping refresh](catalog-partitioning.md#overlapping-independent-sdk-queries)
+took 64.5 s on LIVE with eight Rayon workers and a window of 32. This
+requires scheduling calls in the embedding application. The verifier's
+`P4KX_CONSUMER_SCHEDULE` variable controls only the test.
+
+1. Open one session and share its parsed view by reference in a thread scope.
+2. Read Contract summaries, mission locations, reputation, rewards and mining
+   locations in one branch. In another, read manufacturers and prepare the
+   Ship and Item indices concurrently. Give each branch its own staged output.
+3. Visit Loadouts when both indices are ready. Each callback runs on the thread
+   that invoked the visitor. Keep UI changes on the UI thread.
+4. Join every started branch, validate coverage and check the Archive stamp
+   before replacing the cache. Preserve the previous generation on failure.
+
+The [installed comparison](../crates/p4kx-export/tests/real_archive/consumer_refresh_routes.rs)
+shows the scoped calls. See the [equipment join](../crates/p4kx-export/tests/real_archive/consumer_refresh_equipment.rs)
+for the complete owner selection. If memory is tight, run the queries in sequence
+first and measure again before reducing the visitor window.
+
+### Stage Loadouts before matching owners
+
+If a consumer can index slot data without waiting for the Ship and Item
+tables, it can start the all-owner visit alongside both queries. Keep the
+small per-owner result and its physical identity. Release the borrowed
+snapshot after each callback. Match by Build, owner kind and Record index
+when all branches finish. Preserve unjoined rows and diagnostics. Discard
+the staged generation if a required read fails or the Archive changes.
+
+A separate development experiment on the same Builds used eight Rayon
+workers, a window of 32 and up to three additional scoped threads. It
+measured **43.4 s** on LIVE (median of three, 41.3–43.9 s)
+and **48.8 s** on PTU (one fresh process). Peak private memory across
+these compared parallel runs was at most 1593 MB and peak working set
+was at most 1603 MB. The test retained only identity and row-presence
+information for joining and hashed the selected data during each visit.
+Real indices cost additional memory.
+
+This experiment used a separate digest format because the join decisions
+arrive after the row data. On each Build the serial control reproduced
+the original Loadout digest and computed the split digest on the same rows.
+The concurrent run matched that split digest, the other eight routes and
+the control cache. The installed verifier's `overlap` setting keeps the
+original interleaved format and waits for both indices.
+
+In a second experiment the Item branch started mining locations as soon as
+it finished Item definitions. This freed the Contract branch from the mining
+query without adding a worker. With the same checks, the LIVE median was
+41.5 s (38.2–42.5 s, three runs) and the fresh PTU run took
+41.0 s. Peak private memory stayed below 1774 MB and working set below
+1790 MB in these runs. Both experiments used a separate, smaller test
+executable with the same SDK and compiler settings. Treat these times as
+scheduling guidance. The application must implement its own staging.
+
+Start with mining locations after reputation if memory is limited. The two
+LIVE timing ranges overlap. Moving mining earlier saved 1.9 s between medians
+and raised the largest measured working set by about 187 MB. Neither result
+includes the full application indices or their file writes.
+
 ## First additions
 
 ### Match inventory and scans more reliably
