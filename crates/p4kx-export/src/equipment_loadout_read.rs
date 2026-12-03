@@ -8,7 +8,7 @@ use std::sync::Arc;
 use p4kx_assembly::{ArchiveFiles, Entities, LoadoutRecordCache, LoadoutRecordReader};
 use p4kx_extraction::{Archive, CancelToken, DataForge, ProvenanceMode};
 
-use super::super::dependency_coverage::EquipmentDependencyCoverage;
+use super::super::dependency_coverage::{EquipmentCoverageFold, EquipmentDependencyCoverage};
 use super::{LoadoutDependencyCoverage, LoadoutOwnerSelection, LoadoutSnapshot, scope};
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_origins::CatalogOrigins;
@@ -22,6 +22,7 @@ use crate::loadout::Wanted;
 use crate::loadout::alignment::AlignmentLookup;
 use crate::loadout::alignment::direct::{AlignmentOwnerCache, CachedAlignment, DirectAlignment};
 use crate::loadout::issue_reporting::LoadoutIssueReporting;
+use crate::loadout::ledger::ResolverRejections;
 use crate::loadout::resolution::{self, LoadoutRetention, ResolverEvidence, UseCompaction};
 use crate::texts::{TextSources, Texts};
 use crate::{CatalogError, Kind};
@@ -152,8 +153,11 @@ impl<'query> Query<'query> {
         self,
         selection: CatalogRecordSelection,
     ) -> Result<LoadoutSnapshot, CatalogError> {
-        let retention = match selection {
-            CatalogRecordSelection::All => LoadoutRetention::OwnedFleet,
+        let retention = match (selection, self.entry.provenance_mode()) {
+            (CatalogRecordSelection::All, ProvenanceMode::MarkersOnly) => {
+                LoadoutRetention::MarkerFleet
+            }
+            (CatalogRecordSelection::All, _) => LoadoutRetention::OwnedFleet,
             _ => LoadoutRetention::Projection,
         };
         let (
@@ -162,9 +166,7 @@ impl<'query> Query<'query> {
                 mut coverage,
             },
             records,
-        ) = if matches!(retention, LoadoutRetention::OwnedFleet)
-            && self.entry.provenance_mode() == ProvenanceMode::MarkersOnly
-        {
+        ) = if matches!(retention, LoadoutRetention::MarkerFleet) {
             let mut records = ResolverInputs::visit_record_cache(self.forge);
             let scope = scope::read_visit(
                 self.forge,
@@ -311,7 +313,7 @@ impl<'query> Query<'query> {
     ) -> Result<LoadoutDependencyCoverage, CatalogError> {
         let (resolver, alignment) = if let Some(cache) = &sources.alignment_cache {
             let mut cache = cache.borrow_mut();
-            let mut cached = if matches!(sources.retention, LoadoutRetention::OwnedFleet) {
+            let mut cached = if sources.retention.retains_rows() {
                 CachedAlignment::for_fleet(alignment, &mut cache)
             } else {
                 CachedAlignment::new(alignment, &mut cache)
@@ -343,36 +345,49 @@ impl<'query> Query<'query> {
         let seed = ExportLedger::default();
         let issue_reporting = coverage.issue_reporting();
         let coverage = coverage.coverage();
-        let read = resolution::read_rows(
-            &sources.files,
-            &sources.entities,
-            wanted,
-            ResolverEvidence {
-                mount_flags: crate::loadout::ledger::MountFlagCapture::Normalized,
-                seed: &seed,
-                alignment,
-                record_reader: sources.record_reader(),
-                use_compaction: UseCompaction::AtProjectionEnd,
-                issue_reporting,
-                retention: sources.retention,
-            },
-            input,
-            self.cancel,
-            |row| {
-                if (!row.port_inventory_complete || !row.issues.is_empty())
-                    && row.reportable_issues.is_none()
-                {
-                    coverage.incomplete_fields.push(row.root_record_index);
-                }
-                accept(row)
-            },
-        )?;
-        for failure in read.failures {
-            let index = failure.record().index();
-            coverage.incomplete_fields.push(index);
-            resolver.record_failure(index);
+        let mut fold = EquipmentCoverageFold::default();
+        let rejections = matches!(sources.retention, LoadoutRetention::MarkerFleet)
+            .then(ResolverRejections::default);
+        let mut resolve = |wanted: &mut dyn Iterator<Item = Wanted>| {
+            let read = resolution::read_rows(
+                &sources.files,
+                &sources.entities,
+                wanted,
+                ResolverEvidence {
+                    mount_flags: crate::loadout::ledger::MountFlagCapture::Normalized,
+                    seed: &seed,
+                    alignment,
+                    record_reader: sources.record_reader(),
+                    use_compaction: UseCompaction::AtProjectionEnd,
+                    issue_reporting,
+                    retention: sources.retention,
+                    rejections: rejections.as_ref(),
+                },
+                input,
+                self.cancel,
+                |row| {
+                    if (!row.port_inventory_complete || !row.issues.is_empty())
+                        && row.reportable_issues.is_none()
+                    {
+                        coverage.incomplete_fields.push(row.root_record_index);
+                    }
+                    accept(row)
+                },
+            )?;
+            for failure in read.failures {
+                let index = failure.record().index();
+                coverage.incomplete_fields.push(index);
+                resolver.record_failure(index);
+            }
+            fold.observe(&read.ledger)
+        };
+        if rejections.is_some() {
+            resolution::with_owner_batches(wanted, resolve)?;
+        } else {
+            let mut wanted = wanted;
+            resolve(&mut wanted)?;
         }
-        resolver.finish(self.archive, &read.ledger)?;
+        fold.finish(self.archive, &mut resolver)?;
         Ok(resolver)
     }
 }

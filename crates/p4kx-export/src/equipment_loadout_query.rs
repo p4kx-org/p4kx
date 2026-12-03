@@ -193,3 +193,7 @@ impl ParsedCatalogQueries<'_> {
         })
     }
 }
+
+#[cfg(test)]
+#[path = "equipment_loadout_fleet_rejection_tests.rs"]
+mod fleet_rejection_tests;

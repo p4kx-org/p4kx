@@ -135,6 +135,18 @@ impl Capture<'_> {
             }
         };
         state.ledger.observe(source);
+        let first = self.rejections.map_or(Ok(true), |rejections| {
+            crate::export_evidence_lock::lock(&rejections.0)
+                .map(|mut seen| seen.insert((record.index(), code)))
+        });
+        match first {
+            Ok(true) => {}
+            Ok(false) => return ControlFlow::Continue(()),
+            Err(error) => {
+                state.error.get_or_insert_with(|| error.into());
+                return ControlFlow::Break(());
+            }
+        }
         let diagnostic = super::operation::diagnostic(
             self.input,
             &admission,

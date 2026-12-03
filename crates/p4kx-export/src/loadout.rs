@@ -80,6 +80,7 @@ pub(crate) fn loadouts<'f>(
         record_reader: None,
         issue_reporting: issue_reporting::LoadoutIssueReporting::Strict,
         retention: resolution::LoadoutRetention::Projection,
+        rejections: None,
         seed: sources.ledger,
         alignment: &mut alignment,
         use_compaction: if input.origins().uses.provenance_mode() == ProvenanceMode::Full {

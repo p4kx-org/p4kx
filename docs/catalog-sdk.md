@@ -2977,6 +2977,13 @@ total visitor time with a minimal callback. Measure private-commit and
 working-set peaks externally. Use the separate retained Catalog parity
 test to compare values, coverage and source references.
 
+The materialized `read_loadouts(All)` retains the returned rows. It resolves
+the same physical owners in canonical order and releases temporary resolver
+evidence between groups of at most 32 owners. The shared input caches keep
+their existing budgets. Resolver coverage keeps the first observation of each
+failed Entry operation and the distinct rejected physical Record roles, and
+counts blocking diagnostics tied to individual owners.
+
 For the materialized `read_loadouts(All)` route, run
 `real_archive_loadout_visitor_sdk::owned::installed_materialized_loadout_all_marker_timing`
 in a fresh release-profile process with the same Build and independent census.

@@ -156,6 +156,10 @@ impl State {
     }
 }
 
+/// The distinct rejected physical Record roles reached by a fleet resolver.
+#[derive(Default)]
+pub(crate) struct ResolverRejections(Mutex<HashSet<(u32, &'static str)>>);
+
 /// Retains resolver proofs for cache lifetime and drains each caller's ledger delta.
 pub(crate) struct Capture<'f> {
     input: Option<&'f OriginalCatalogInput<'f, 'f>>,
@@ -166,6 +170,7 @@ pub(crate) struct Capture<'f> {
     standalone_loadout: bool,
     vehicle_paint_ports: bool,
     state: Mutex<State>,
+    rejections: Option<&'f ResolverRejections>,
     cancel: Option<CancelToken>,
 }
 
@@ -176,6 +181,14 @@ pub(crate) enum MountFlagCapture {
 }
 
 impl<'f> Capture<'f> {
+    pub(crate) const fn with_rejections(
+        mut self,
+        rejections: Option<&'f ResolverRejections>,
+    ) -> Self {
+        self.rejections = rejections;
+        self
+    }
+
     pub(crate) const fn with_mount_flags(mut self, capture: MountFlagCapture) -> Self {
         self.raw_mount_flags = capture;
         self
@@ -261,6 +274,7 @@ impl<'f> Capture<'f> {
             standalone_loadout: false,
             vehicle_paint_ports: false,
             state: Mutex::new(State::new(source)),
+            rejections: None,
             cancel: cancel.cloned(),
         }
     }
