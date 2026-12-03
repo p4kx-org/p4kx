@@ -11,6 +11,7 @@ use crate::catalog_queries::equipment::LoadoutSnapshot;
 use crate::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ParsedCatalogQueries,
 };
+use crate::contract_loadout::Loadout;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
@@ -27,7 +28,7 @@ fn marker_loadout_batches_keep_one_rejection_per_physical_record_and_role() -> T
             snapshot
                 .rows
                 .iter()
-                .map(|row| row.record_index())
+                .map(Loadout::record_index)
                 .collect::<Vec<_>>()
         };
         assert_eq!(ordered(&marker), ordered(&full));

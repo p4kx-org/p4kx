@@ -33,7 +33,7 @@ pub(super) fn capture(
     observed: &ObservedEntityScreens,
     mode: ProvenanceMode,
 ) -> Result<QueryOrigins> {
-    let uses = crate::ui::query_sources(mode);
+    let uses = QueryOrigins::source_uses(mode);
     let input = match entry.origin() {
         DataForgeOrigin::Archive(entry) => SourceInput::Archive(entry),
         _ => SourceInput::Unknown,

@@ -6,7 +6,7 @@ use std::process::ExitCode;
 
 use anyhow::Result;
 use p4kx_extraction::{
-    FieldOrigins, FieldPath, InputScope, ProvenanceMode, SourceLocation, SourceUseRole, SourceUses,
+    FieldOrigins, FieldPath, InputScope, ProvenanceMode, SourceLocation, SourceUseRole,
 };
 use serde::Serialize;
 
@@ -70,7 +70,7 @@ fn json_summary<'summary>(
     summary: Summary<'summary>,
     mode: ProvenanceMode,
 ) -> Result<JsonSummary<'summary>> {
-    let uses = source_uses(mode);
+    let uses = json::QueryOrigins::source_uses(mode);
     let scope = uses.observe(input.source_input()?, InputScope::Payload)?;
     let mut fields = FieldOrigins::new();
     for (path, field) in [
@@ -106,14 +106,6 @@ fn json_summary<'summary>(
         summary,
         origins: json::QueryOrigins::from_inventory(fields, uses.freeze()?),
     })
-}
-
-pub(crate) fn source_uses(mode: ProvenanceMode) -> SourceUses {
-    if mode == ProvenanceMode::Full {
-        SourceUses::new()
-    } else {
-        SourceUses::with_provenance_mode(mode)
-    }
 }
 
 fn print_lines(summary: &Summary<'_>, from_archive: bool) -> io::Result<()> {

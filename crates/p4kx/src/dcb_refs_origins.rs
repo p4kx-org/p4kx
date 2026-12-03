@@ -55,7 +55,7 @@ pub(super) fn read(
     let targets = dcb_refs::select(&forge, target)?;
     let index = ObservedReferenceIndex::build(&forge)?;
     dcb_refs::warn(index.index());
-    let uses = crate::dcb::source_uses(provenance);
+    let uses = crate::json::QueryOrigins::source_uses(provenance);
     let scope = uses.observe(input.source_input()?, InputScope::Payload)?;
     write(
         &Origins {

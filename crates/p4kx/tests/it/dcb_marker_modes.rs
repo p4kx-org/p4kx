@@ -66,7 +66,11 @@ fn assert_modes(
     remove_source_evidence(&mut full);
     assert_eq!(markers, full, "{command} {args:?} preserves the result");
     default.extend_from_slice(&["--provenance", "markers-only"]);
-    assert_eq!(markers, run_json(command, input, &default)?);
+    assert_eq!(
+        markers,
+        run_json(command, input, &default)?,
+        "default query profile"
+    );
     Ok(())
 }
 

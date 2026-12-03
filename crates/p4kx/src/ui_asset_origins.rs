@@ -45,7 +45,7 @@ struct Projection {
 
 impl Projection {
     fn new(movie: &UiMovie<'_>, mode: ProvenanceMode) -> Result<Self> {
-        let uses = crate::ui::query_sources(mode);
+        let uses = json::QueryOrigins::source_uses(mode);
         let source = UiMovieEvidence::observe(movie, &uses)?;
         Ok(Self {
             uses,

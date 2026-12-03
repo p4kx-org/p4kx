@@ -56,10 +56,7 @@ pub(super) fn report<'sound>(
     summary: InfoJson<'sound>,
     mode: ProvenanceMode,
 ) -> Result<QueryReport<'sound>> {
-    let uses = match mode {
-        ProvenanceMode::Full => SourceUses::new(),
-        ProvenanceMode::MarkersOnly => SourceUses::with_provenance_mode(mode),
-    };
+    let uses = QueryOrigins::source_uses(mode);
     let fields = capture(sound, &uses, datum_fields(sound))?;
     Ok(QueryReport {
         summary,

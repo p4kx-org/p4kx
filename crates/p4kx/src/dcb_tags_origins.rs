@@ -87,7 +87,7 @@ impl TagOrigins {
     pub(crate) fn build(input: &ForgeInput, mode: ProvenanceMode) -> Result<Self> {
         let entry = input.entry();
         let forge = entry.open()?;
-        let uses = crate::dcb::source_uses(mode);
+        let uses = crate::json::QueryOrigins::source_uses(mode);
         let scope = uses.observe(input.source_input()?, InputScope::Payload)?;
         let mut capture = capture::Capture::default();
         let tree = TagTree::build_observed(&forge, &|| false, &mut |event| {

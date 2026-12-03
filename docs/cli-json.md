@@ -14,6 +14,25 @@ Paths of files on disk are strings as the operating system displays them. Entry 
 as stored in the Archive, with `\` as separator. Sizes are byte counts. Snapshots of every shape
 live in [`crates/p4kx/tests/it/snapshots`](../crates/p4kx/tests/it/snapshots).
 
+## Provenance on queries
+
+JSON queries default to `--provenance markers-only`. Where a query reports field origins, its
+field maps carry `containsEncryptedSource`. The marker is `true` when a contributing
+source is encrypted, `false` when all contributors are known to be unencrypted, and `null`
+when that cannot be established. Query values, typed states, and physical record identities use
+the same contract in both profiles.
+
+Pass `--provenance full` before or after the subcommand to include the detailed evidence for a
+query. For example, `p4kx info Data.p4k --json --provenance full` includes the shared
+`provenance` inventory. Resolve each `sourceUsesRefs` against its own inventory.
+Sections that show source references and inventories describe the Full representation.
+
+The raw `dcb query` formats preserve the selected columns and row format. Request a
+query origin sidecar or reference stream with the corresponding `--origin-*` option.
+File conversions and asset exports with bound receipts publish the receipts described
+in their own command contracts. Catalog file generation uses its versioned
+[marker or Full document schema](catalog-sdk.md#provenance-detail).
+
 ## `p4kx media export <archive> --out <directory> --json`
 
 The successful response is `{"status":"published","index":{...}}`; `status` is `published`,
@@ -109,7 +128,7 @@ itself (two when a scan limit cut the scan short), which every command prints on
 null for the absent layout. Nested ZIP/ZIP64/v2 declarations retain their original words and
 source-relative extents. This adds no body reads or lazy-row validation. MCP `archive_info`
 returns the same object. `fieldOrigins` addresses each layout field at `/metadata/…` in the CLI
-and `/structuredContent/metadata/…` in MCP. Resolve each field's `sourceUsesRefs` against
+and `/structuredContent/metadata/…` in MCP. In Full mode resolve each field's `sourceUsesRefs` against
 `provenance`. The companion also addresses the four admitted-directory totals and the original
 Build manifest fields. The launcher-derived `public_patch` has incomplete contributors.
 `issue_count` carries an explicit unknown marker because its full directory-validation receipt
@@ -2847,11 +2866,11 @@ these cases no JSON is printed.
 with the paths as they are stored. `entries` holds the Entries of the last container in directory
 order; folder Entries are left out.
 
-The top-level `fieldOrigins` and `provenance` identify each `containers` value's
+In Full mode the top-level `fieldOrigins` and `provenance` identify each `containers` value's
 actual Entry path in the owning directory. Earlier selected names contribute as
 selectors. An encrypted outer container can therefore give an inner name an
 encrypted origin while the outer name comes from its plain parent directory.
-Entry rows retain their own field origins and source inventories.
+Entry rows have their own field markers and, in Full mode, their own source inventories.
 
 ## `p4kx socpak extract <archive> <container…> --json`
 

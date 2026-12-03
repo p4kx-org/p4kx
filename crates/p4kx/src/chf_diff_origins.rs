@@ -10,6 +10,7 @@ use p4kx_extraction::{
 };
 
 use crate::chf_names::ObservedNames;
+use crate::json::QueryOrigins;
 
 pub(crate) struct DiffOrigins {
     uses: SourceUses,
@@ -46,10 +47,7 @@ impl DiffOrigins {
         after: &ObservedFileRead,
         mode: ProvenanceMode,
     ) -> Result<Self> {
-        let uses = match mode {
-            ProvenanceMode::Full => SourceUses::new(),
-            ProvenanceMode::MarkersOnly => SourceUses::with_provenance_mode(mode),
-        };
+        let uses = QueryOrigins::source_uses(mode);
         let before = Side::observe(before, &uses)?;
         let after = Side::observe(after, &uses)?;
         Ok(Self {

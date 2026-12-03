@@ -2,19 +2,12 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use anyhow::Result;
-use p4kx_extraction::{
-    ChunkSource, ChunkTableEvidence, FieldOrigins, FieldPath, ProvenanceMode, SourceUses,
-};
+use p4kx_extraction::{ChunkSource, ChunkTableEvidence, FieldOrigins, FieldPath, ProvenanceMode};
 
 use crate::json::QueryOrigins;
 
 pub(super) fn capture(source: &ChunkSource, mode: ProvenanceMode) -> Result<QueryOrigins> {
-    let evidence = match mode {
-        ProvenanceMode::Full => ChunkTableEvidence::new(source)?,
-        ProvenanceMode::MarkersOnly => {
-            ChunkTableEvidence::with_uses(source, SourceUses::with_provenance_mode(mode))?
-        }
-    };
+    let evidence = ChunkTableEvidence::with_uses(source, QueryOrigins::source_uses(mode))?;
     let rows = evidence.rows()?;
     let mut fields = FieldOrigins::new();
     fields.insert(FieldPath::parse("/file")?, evidence.path()?)?;

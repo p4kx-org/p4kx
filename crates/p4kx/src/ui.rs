@@ -5,7 +5,7 @@ use std::io::{self, BufWriter, Write};
 use std::process::ExitCode;
 
 use anyhow::Result;
-use p4kx_extraction::{Language, LocalizationEntry, ProvenanceMode, SourceUses, UiMovie};
+use p4kx_extraction::{Language, LocalizationEntry, ProvenanceMode, UiMovie};
 
 use crate::cli::{UiAction, UiArgs};
 use crate::cli_ui::UiSource;
@@ -83,14 +83,6 @@ fn with_movie(
         }
         None if observe_file => run(&UiMovie::from_file_observed(&source.path)?),
         None => run(&UiMovie::from_file(&source.path)?),
-    }
-}
-
-pub(crate) fn query_sources(mode: ProvenanceMode) -> SourceUses {
-    if mode == ProvenanceMode::Full {
-        SourceUses::new()
-    } else {
-        SourceUses::with_provenance_mode(mode)
     }
 }
 

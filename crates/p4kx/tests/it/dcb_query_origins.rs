@@ -93,9 +93,12 @@ fn assert_no_implicit_receipt(
 ) -> TestResult {
     let mut full = command.to_vec();
     full.extend_from_slice(&["--provenance", "full"]);
-    assert_eq!(query(archive, &full)?.stdout, summary);
-    assert_eq!(fs::read(out)?, bytes);
-    assert!(!out.with_file_name("result.json.p4kx-origin.jsonl").exists());
+    assert_eq!(query(archive, &full)?.stdout, summary, "raw query summary");
+    assert_eq!(fs::read(out)?, bytes, "raw query rows");
+    assert!(
+        !out.with_file_name("result.json.p4kx-origin.jsonl").exists(),
+        "the raw query writes a sidecar only on explicit request"
+    );
     Ok(())
 }
 
