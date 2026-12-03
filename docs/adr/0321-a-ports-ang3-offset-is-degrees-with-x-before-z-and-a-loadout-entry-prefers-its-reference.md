@@ -115,7 +115,15 @@ SHA-256 was
 
 ## Runtime interpretation
 
-The meaning of `no_rotation` during animation is unresolved. A discriminating
-reference must track an attached part while its helper rotates relative to the
-model. The Hammerhead door clips both translate only the leaves. XML Loadout
-entries have no Reference and use a separate identity rule.
+The accepted scope for #1006 in v0.5.0 exports the authored `noRotation`
+value and source state and uses the complete helper transform for static
+Assembly, GLB and Blender-package placement. The rotated relay regression
+pins fuse orientation against the composed source helper. The Blender
+verification independently compares the source and evaluated transforms.
+[Static relay placement in Blender](../static-relay-blender-verification.md)
+
+The entity loadout reports `"animation_semantics": "unresolved"` for this
+constraint. A discriminating reference must track the attached part while
+its helper rotates relative to the model. The Hammerhead door clips both
+translate only the leaves. XML Loadout entries have no Reference and use a
+separate identity rule.

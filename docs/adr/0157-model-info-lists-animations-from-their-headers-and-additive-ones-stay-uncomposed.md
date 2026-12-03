@@ -38,6 +38,16 @@ additive animations can be composed onto a base.
   authored plan. The sampled source keys distinguish two possible products. A runtime
   reference must determine which product the game applies to this plan.
 
+## v0.5.0 acceptance
+
+The accepted scope for #668 delivers CAF/DBA source data, including additive
+flags, timing, controller declarations and decoded channel samples with their
+original encoding intervals. A named additive clip still exports its stored
+keys with a diagnostic that playback requires a base. The MotionIdle evidence
+below binds two clips in an authored Preview context. Gameplay base and frame
+selection, effective layer weight and multiplication order remain unresolved.
+[Animation source export](../media-animation-source.md)
+
 ## Scoped installed source check
 
 LIVE `13220821` and PTU `13260598` each supplied the original controller and
@@ -51,7 +61,8 @@ the same fragment-definition selector and scope. The matching scope carried two
 alternative fragments, each with one direct animation layer, one named clip and one
 blend declaration. A direct base clip remains unidentified in the inspected
 declarations. Binding the scope to a physical rig and its owning DBA or CAF, and
-discriminating the composition order in an observed pose, remain open under #668.
+discriminating the composition order in an observed pose, still require
+independent runtime evidence.
 
 The retained original payloads also contain a separate fragment outside that
 single-layer scope. Re-decoding the byte-identical databases found 64 options
