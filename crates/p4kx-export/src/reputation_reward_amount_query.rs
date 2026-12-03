@@ -27,7 +27,7 @@ pub struct ReputationRewardAmountSnapshot<'source> {
     pub availability: DatasetAvailability,
     /// Canonical definitions in GUID and physical Record order.
     pub rows: Vec<ReputationRewardAmountDefinition<'source>>,
-    /// The original sources and uses for the selected values.
+    /// Empty source inventory for this marker-only result.
     pub source_inventory: SourceInventory,
     /// Unreadable and skipped original Records within the selection.
     pub coverage: CatalogRecordCoverage,

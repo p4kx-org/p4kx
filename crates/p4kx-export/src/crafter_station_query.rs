@@ -33,7 +33,7 @@ pub struct CrafterSnapshot<'source> {
     pub availability: DatasetAvailability,
     /// Selected stations ordered by GUID and physical Record index.
     pub rows: Vec<CrafterDefinition<'source>>,
-    /// Original sources and uses behind the selected values.
+    /// Empty source inventory for this marker-only result.
     pub source_inventory: SourceInventory,
     /// Unreadable, incomplete and skipped Records in this selection.
     pub coverage: CatalogRecordCoverage,

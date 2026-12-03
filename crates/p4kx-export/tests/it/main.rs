@@ -184,7 +184,7 @@ mod flow_wrapper_tests;
 mod gameplay_v3_conservation;
 #[path = "../real_archive/catalog_v3_consumer.rs"]
 mod gameplay_v3_consumer;
-mod sdk_full_proof;
+mod sdk_fixture_languages;
 use gameplay_v3_consumer as catalog_v3_consumer;
 mod broker_full_source_tests;
 mod gameplay_v3_contract;

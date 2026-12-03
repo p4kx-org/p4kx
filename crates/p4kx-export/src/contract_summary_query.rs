@@ -130,7 +130,7 @@ pub struct ContractSummaries<'source> {
     pub available_languages: Vec<Language>,
     /// Notes from the localization inputs actually consulted.
     pub localization_notes: Vec<LocalizationNote>,
-    /// Original physical input evidence under the session's provenance policy.
+    /// Empty source inventory for this marker-only result.
     pub source_inventory: SourceInventory,
     /// Explicit root, dependency, failure and duplicate-selection coverage.
     pub coverage: ContractQueryCoverage<'source>,

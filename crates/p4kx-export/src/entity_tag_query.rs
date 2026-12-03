@@ -38,7 +38,7 @@ pub struct EntityTagSnapshot<'source> {
     pub availability: DatasetAvailability,
     /// Declarations ordered by GUID then physical Record index.
     pub rows: Vec<EntityTags<'source>>,
-    /// Original sources and uses backing the returned values.
+    /// Empty source inventory for this marker-only result.
     pub source_inventory: SourceInventory,
     /// Unreadable and skipped Records within the requested scope.
     pub coverage: CatalogRecordCoverage,

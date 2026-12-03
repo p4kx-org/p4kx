@@ -42,7 +42,7 @@ impl<'source> ShipSnapshot<'source> {
         &self.sources
     }
 
-    /// Borrows the combined original and variant source inventory for this result.
+    /// Borrows the empty provenance inventory of this marker-only Ship result.
     #[must_use]
     pub const fn provenance(&self) -> CatalogProvenanceView<'_> {
         CatalogProvenanceView::new(self.sources.source_inventory(), &self.variant_sets)

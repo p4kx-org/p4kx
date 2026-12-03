@@ -80,9 +80,8 @@ input. The `_from` form reuses an already decoded `DataForgeEntry` from the same
 The query opens the complete DataForge and projects the selected category-list bodies.
 Category links retain their target header and resolution state. Their order, duplicates, null
 slots and dangling links match `declarations.blueprintCategoryLists` in the complete Catalog.
-The snapshot carries family availability and unreadable Record positions. Full provenance adds
-the source uses and source inventory for the returned cells. The query opens no localization or
-placement payloads.
+The snapshot carries family availability, unreadable Record positions and encryption markers.
+The query opens no localization or placement payloads.
 
 Use `read_blueprint_categories` or `read_blueprint_categories_from` to read the physical
 Blueprint Category definitions in `definitions.blueprintCategories`. The result has the same
@@ -91,8 +90,7 @@ Both Blueprint readers share the DataForge-only read path.
 
 Use `read_gameplay_properties` or `read_gameplay_properties_from` to query
 `definitions.gameplayProperties` with the same Record selection. The query reads the authored
-name, unit format, transformation and ordered name overrides with their source evidence. It
-neither evaluates transformations and conditions nor runs the crafting or full Catalog build.
+name, unit format, transformation and ordered name overrides with their field states and markers.
 
 Choose `CatalogLanguageSelection::Selected` for specific localization payloads, or
 `AllAvailable` for every supported language present in the Archive. An empty selection
@@ -100,24 +98,22 @@ returns public-name keys without translations. The snapshot returns referenced p
 definitions with decoded and display forms. The requested languages describe the session policy.
 The available languages list the localization payloads read successfully for this query. A query
 with no admitted gameplay-property Record opens no localization payloads and returns an empty
-available list. Compare physical Record indices only within the same DataForge input and resolve
-source uses through each full-provenance result's own inventory.
+available list. Compare physical Record indices only within the same DataForge input.
 
 ## Provenance detail
 
-Selective queries default to `ProvenanceMode::MarkersOnly`. The outputs retain the typed game
-values, canonical text and media references, selection coverage and each sourced value's
-`containsEncryptedSource` marker. In JSON, read each sourced value through `state`, `value` and
-`containsEncryptedSource`. A reader must accept the absence of `sourceUsesRefs` and
-`sourceSetComplete` in this mode. Read a payload when `state` is `present`, including `false`, zero
-and empty values. The encryption marker is true for a known encrypted contributor, false when all
-contributors are known and unencrypted, and null when the contributors are insufficient to reach
-either conclusion.
+All selective SDK queries use `ProvenanceMode::MarkersOnly`. This applies to standalone readers,
+decoded-Entry readers, sessions and visitor callbacks. Where the API returns a
+`SourceInventory`, it reports the profile and has zero physical source and use rows.
+Sourced values serialize with `state`, `value` and `containsEncryptedSource`. Read a payload
+when `state` is `present`, including `false`, zero and empty values. The encryption marker
+is true for a known encrypted contributor, false when all contributors are known and unencrypted,
+and null when the contributors are insufficient to reach either conclusion.
 
-Use `CatalogQuerySession::with_provenance_mode(ProvenanceMode::Full)` before calling
-`parsed` or a session method to retain contributor references and physical coordinates on
-session-backed queries. Standalone archive readers use the marker profile. For a Catalog file
-with contributor references and physical coordinates, use `CatalogOptions::with_full_provenance`.
+The SDK retains typed game text and media references, physical Record identities and selection
+coverage. The Catalog schema uses `x-gameText` and `x-gameMedia` to identify fields with those
+roles. Use `CatalogOptions::with_full_provenance` to write a separate Catalog file with
+`sourceUsesRefs`, `sourceSetComplete` and their contributing physical source inventory.
 
 ## Archive source metadata
 
@@ -217,8 +213,8 @@ RecordIndex selection, with an optional ordinary Catalog path Filter. The same e
 available on a query session or its parsed view. The query reads the selected physical definitions
 and requested localization payloads for delivery descriptions. An empty selection reads no locale.
 
-The snapshot retains duplicate physical owners, selection coverage, referenced protected texts and
-its own source inventory. `resolve` joins a compatible resolved Reference from the same DataForge
+The snapshot retains duplicate physical owners, selection coverage, protected texts and
+encryption markers. `resolve` joins a compatible resolved Reference from the same DataForge
 to a returned physical definition. Consumers distinguish a dangling source Reference from a
 resolved target excluded by the active selection using the Reference's source status. A link does
 not cause the target's payload to be read automatically.
@@ -597,8 +593,8 @@ remains open.
 
 ## Resolve field origins
 
-In Full mode, use each query's own `SourceInventory`. `SourcedValue::origin` supplies the encryption filter,
-completeness state and contributor IDs. Match those IDs to `iter_uses()`, then join each use's
+With a Full Catalog, read its accompanying `SourceInventory`. `SourcedValue::origin` supplies the
+encryption marker, completeness state and contributor IDs. Match those IDs to `iter_uses()`, then join each use's
 `source()` to `iter_sources()` by `PhysicalSource::id`. Follow `ancestors()` within the same
 inventory. `kind()` exposes the immutable original Entry, limited proof, directory, whole-Archive
 file, standalone file or unknown variant. `stored_encryption()` describes the stored source;
@@ -1255,10 +1251,8 @@ let summary = parsed.visit_mission_owner_definitions(selection, Some(&cancel), |
 })?;
 ```
 
-The callback borrows the canonical definition, including its source arena
-and flow and property links, together with that owner's source inventory.
-Resolve the row's source-use references in that inventory and retain the
-contributing uses and physical source ancestry when staging the row. Rows are
+The callback borrows the canonical definition, including its source arena,
+flow and property links, and game markers. Rows are
 visited in canonical GUID order, with physical Record order for equal GUIDs.
 The selection policies match the materialized query.
 
@@ -1391,9 +1385,9 @@ Use `with_mission_location_templates`, its `_from` variant or the parsed session
 to read `missionLocationTemplates` for the dataset, a GUID or a physical Record index.
 The canonical rows retain authored flags, tag terms and name variants. The query
 resolves each original operand against the captured DataForge Tag graph. Use
-`MissionLocationTag::path` to read the path and its occurrence-local source evidence.
-The snapshot reports Tag graph issues. Its source inventory resolves the operand and the
-actual ancestry of each path.
+`MissionLocationTag::path` to read the typed path and its encryption markers.
+The snapshot reports Tag graph issues. The Full Catalog provides the source uses
+for the operand and each resolved ancestor.
 It reads no ContractGenerator, Broker, world placement or mission-query payloads.
 The tags describe authored templates. Their use in a search belongs to the consumer.
 
@@ -1403,8 +1397,8 @@ The immutable views preserve every existing nested field, original slot order, n
 repeated occurrences, target header and lookup state. `MissionModuleInputPayload` distinguishes
 the existing input interpretations; additional source fields remain available through each
 owner's `SourceArenaOutput`. `dangling_guid_source()` exposes the complete optional GUID cell.
-Resolve every sourced cell through this snapshot's source inventory, including unknown encryption
-states. `source()` supplies the independently sourced physical Record header. `disabled()` and
+Check each cell's encryption marker, including unknown encryption. `source()` supplies the
+physical Record header. `disabled()` and
 `is_security_network_host()` retain original Bool states. `entity_cluster_member()` supplies the
 original sourced Record reference and its target-header state. `names()` preserves the sourced
 array and each original slot. Absent, null and failed interpretations remain distinct.
@@ -1470,11 +1464,11 @@ GUID. For a separate lookup on the same session, use the compatible link's
 retains its original numeric storage.
 
 Resolve `display_name()` through `snapshot.game_text()`. The text retains its original key,
-available translations and source evidence. An application can independently apply its rank
+available translations and encryption marker. An application can independently apply its rank
 display and key-conflict rules. Return consumer-owned results from the callback and publish
 them after the query succeeds. A selection that admits no Record opens no localization payloads.
 
-The reputation rows serialize with the original values and field-level source evidence. Use
+The reputation rows serialize with the original values and field-level markers. Use
 `FactionReputationDefinition::presentation`, `relations`, `properties_bb` and `authored_fields`
 to inspect the original presentation, typed references, dynamic Blackboard values and retained
 additional occurrences. `FactionText` preserves a protected locale reference separately from a
@@ -1506,8 +1500,7 @@ current DataForge. The snapshot reports source-family availability separately fr
 rows and selection coverage.
 
 Each `ReputationRewardAmountDefinition` exposes its original header, `editor_name()`, signed
-`reputation_amount()` and additional authored fields through `authored_fields()`. Resolve its
-per-value source-use references in the snapshot's `source_inventory`. This lookup supplies
+`reputation_amount()` and additional authored fields through `authored_fields()`. This lookup supplies
 the authored reward amount for a resolved reference. Contract reward computation has its own
 source operands.
 
@@ -1529,8 +1522,8 @@ consumer-owned results.
 
 Use `snapshot.public_name` and `snapshot.game_text` for the typed references of a selected
 manufacturer. The returned text entries preserve the original key, source and display forms
-in the requested languages, and per-value origin. Resolve source-use IDs in that snapshot's
-inventory. A lookup with no admitted manufacturer opens no localization payloads.
+in the requested languages, and per-value encryption markers. A lookup with no admitted
+manufacturer opens no localization payloads.
 
 ## Contract Generator sources
 
@@ -1555,8 +1548,8 @@ Read the arena's `roots()` and `values()`, then follow each field's `value()` th
 `SourceArenaOutput::value`. A `SourceNode` provides its original `SourcedValue` and any typed
 original error. Struct fields and array elements preserve order, repeated occurrences,
 null values and unresolved links. Declaration bindings can resolve their original field with
-`SourceFieldRef::resolve`. Each link is local to its originating arena. Resolve source-use
-references through the snapshot's own `source_inventory`.
+`SourceFieldRef::resolve`. Each link is local to its originating arena. The fields retain
+their immediate encryption markers.
 
 Raw text values preserve their original public or protected domain and localization key.
 The selected DataForge is the only payload input. `requested_languages` retains the session's language
@@ -1590,12 +1583,12 @@ global duplicate and intro semantics, complete original views and source-invento
 
 `CatalogQuerySession` and `ParsedCatalogQueries` expose `with_legacy_loot_tables` and
 `with_legacy_loot_archetypes`. A typed snapshot returns the same physical rows as
-`legacyLootTables` or `legacyLootArchetypes`, with source inventory and selection coverage.
+`legacyLootTables` or `legacyLootArchetypes`, with markers and selection coverage.
 Pass a physical Record index for one occurrence or a GUID for all admitted occurrences
 sharing that identity. The family-specific type and Record path selection stays in effect.
 Neither query opens linked target bodies, reads placement files, nor creates a Catalog.
-Use each datum's `containsEncryptedSource` and resolve its source-use references through the
-snapshot's inventory. The row's original arena is local to that physical owner.
+Read the encryption marker from each datum's `containsEncryptedSource`. The row's original
+arena is local to that physical owner.
 
 ## Original Loot definition queries
 
@@ -2294,10 +2287,9 @@ owner GUID or Record index.
 | `configurations.resourceConnections` | `with_resource_connections` |
 
 Both queries support the decoded-Entry `_from` form, a session and a parsed session view. They keep
-original component slots, per-value origin and source-use references. Resource components include
+original component slots, field states and encryption markers. Resource components include
 ordered states, deltas, control parameters and their physical null slots. Connections retain their
-electrical or thermal field types. Inspect `coverage()` and resolve source-use references through
-the snapshot's source inventory.
+electrical or thermal field types. Inspect `coverage()` before caching the rows.
 
 ## Direct fuel and container configurations
 
@@ -2313,8 +2305,8 @@ physical owner GUID or Record index.
 The decoded-Entry `_from` form, Archive session and parsed view are available for each query.
 Container capacity keeps its original unit and numeric representation. Default composition and
 restriction arrays preserve physical order, null slots, unresolved original links and field
-origins. Tank rows preserve their authored interaction and audio configuration. Inspect
-`coverage()` and resolve source-use references through the snapshot's source inventory.
+markers. Tank rows preserve their authored interaction and audio configuration. Inspect
+`coverage()` before caching the rows.
 
 ## Component definition Records
 
@@ -2352,17 +2344,25 @@ current consumer cache until the outer query succeeds and required coverage is c
 
 ## Verify selected queries against an installed Archive
 
-The ignored `installed_selective_sdk_has_original_owners_and_closed_sources` test opens one
-session and reuses its parsed DataForge. It selects one physical owner per available family and
+The ignored `installed_selective_sdk_has_original_owners_and_closed_sources` test decodes
+DataForge once for the public query and the independent source witness. It selects one physical owner per available family and
 checks mining globals, refining processes, quality distributions and quantizations, ResourceGroup
 definitions and membership, and the separate parent projection. The parent projection surveys the
-canonical group family. The test checks original Record identity, per-value source references,
-dependency coverage, and cancellation before and after a callback.
+canonical group family. The test checks original Record identity, dependency coverage, and
+cancellation before and after a callback. It verifies the SDK payloads and empty inventories
+alongside the original source references retained by the separate witness.
 
 Set `P4KX_DATA_P4K` to the installed Archive and configure the Archive key through the normal
 test configuration. Set `P4KX_SDK_WITNESS_FILE` to a new absolute JSON path inside the configured
 temporary directory. The test writes only aggregate counts and a Build fingerprint to that file
 after all checks pass.
+
+On LIVE `13220821`, all six paths returned the expected values and markers with empty SDK
+inventories in 8.64 s. Their independent witness registered 899 source uses in total.
+The test executable SHA-256 was
+`9b32408a98d9f0166f673d7ed76044bdba8083cdbaefcc956e15fcb640f66d55`.
+The private receipt SHA-256 was
+`64717a799bf35da99a24460e73a76ad6f87858cbc11b06dd43860f94030cc636`.
 
 ```powershell
 cargo test --locked -p p4kx-export --lib -- `
@@ -2620,8 +2620,7 @@ Capture. It uses the Entity header index to open the dependencies reached by the
 Ship, loadout and cargo resolvers. An all-owner query prepares the original Record bodies
 in groups of up to 32 and retains the selected result rows for the callback. An empty
 physical selection returns an empty source inventory before locale and Entity index setup.
-Use the result's text resolvers and source inventory to resolve original keys and text identities
-in the requested languages.
+Use the result's text resolvers to resolve original keys and text identities in the requested languages.
 
 Use the ignored `installed_ship_sources_marker_timing` test for a fresh-process
 measurement of the all-owner source query. Set the installed build, the
@@ -2689,7 +2688,7 @@ across its 1,028 canonical Ship rows.
 
 `ShipSource::base_facts()` returns the canonical typed row published in
 `projections.shipBaseFacts`. It carries the physical Ship Record index, GUID and cargo
-facts with their sources in the query snapshot's source inventory. The `cargo()` getter
+facts with their states and markers. The `cargo()` getter
 returns the same row's SCU total, issue count and mount evidence.
 Each reached mount keeps its resolved port path, selected physical grid Record, original
 storage reference, first physical inventory Record and capacity inputs. Separate mounts of
@@ -2752,6 +2751,13 @@ Set `P4KX_CATALOG_SHIP_SOURCE_RECORD` to a literal Record path or a unique
 `P4KX_SDK_WITNESS_FILE` for the private technical receipt. The receipt records distinct SDK
 and producer inventory counts and verifies the producer's metric states against the SDK result.
 
+On LIVE `13220821`, the installed `AEGS_Hammerhead_GS` witness verified 90 cells
+in 13.89 s. The SDK inventory contained zero sources and uses. The scoped Full proof
+contained 3 physical sources and 1,289 uses. The test executable SHA-256 was
+`9b32408a98d9f0166f673d7ed76044bdba8083cdbaefcc956e15fcb640f66d55`.
+The private receipt SHA-256 was
+`3635e6960d024133a172eb8e7d1cd50462e79823f972308b4b8de3bd1cc2d561`.
+
 ```powershell
 cargo test --locked -p p4kx-export --lib -- `
   catalog_query_session::installed_sdk_witness::ship_source::installed_ship_source_matches_scoped_catalog_projection `
@@ -2808,11 +2814,11 @@ Use `equipment::resource_topology::read_resource_topology_placements` or its
 `_from`, session and parsed variants. Give the physical Ship Record index in
 the queried DataForge. The result contains the resolved root `loadout`, the
 canonical `resourceNetworkNodes`, `resourceNetworkLinkBindings` and
-`roomAssociationBindings` tables, and their shared source inventory.
+`roomAssociationBindings` tables, with field states and encryption markers.
 
 Use `loadoutRecordIndex` to identify the root. Follow `portOrdinals` through
-that root's resolved ports. The source inventory resolves the immediate uses
-of endpoint selectors, candidates, resource components and vehicle boundaries.
+that root's resolved ports. The Full Catalog retains the contributing uses
+for endpoint selectors, candidates, resource components and vehicle boundaries.
 For full original declaration bodies, use the existing resource-link and room
 declaration queries by physical Record index.
 
@@ -3288,7 +3294,7 @@ tag definitions, scopes, branches and fragment selectors as typed values. They r
 the exact Player Record scope and follow its selected verified Mannequin documents.
 The query does not read Item bodies, localized strings or animation clips. Inspect
 the Player and graph coverage and the failed dependency operations before inferring
-absence. The source inventory belongs to this graph read.
+absence. Graph values carry their immediate encryption markers.
 
 The graph query can read Player sources when the selected Catalog would omit the
 graph because no personal-weapon attachment was admitted. Candidate playback and
@@ -3310,6 +3316,12 @@ cold SDK processes matched the same values and encryption markers and stayed bel
 
 These figures measure the standalone MarkersOnly query. The Full comparisons
 also read the retained catalog frames and have a separate resource budget.
+
+On PTU `13329268`, the isolated Marker SDK process at verifier `30d0e3399`
+matched the historical Full Catalog's Player, seven arrays, values and markers.
+It took 98.31 s and peaked at 1,849,450,496 private bytes. The SDK inventory
+was empty. The private cold receipt SHA-256 was
+`ff97c5a5da7b00ef2304f13ea2475ee0b9b8bcebc326f75c05b992155b8ac5028`.
 
 ## Weapon recoil definitions
 
@@ -3674,16 +3686,15 @@ Record index, or with a GUID when the original Paint owner is unique. The
 query reads the first authored attachment type and its Paint tags. It compares
 that owner with the eligible Ship Records and their effective Record and vehicle
 XML ports. The result keeps the canonical `paints` row,
-physical Ship positions in `ship_record_indices`, and the referenced source
-inventory. The `i`th index identifies the original Ship Record for
+physical Ship positions in `ship_record_indices` and the field markers. The `i`th index identifies the original Ship Record for
 `row.ship_guids[i]`, including when distinct Records share the same GUID.
 `row.item_guid_origin()` describes the Paint's physical Record header. The
 serialized row carries that origin at `fieldOrigins["/itemGuid"]`.
 `row.ship_guid_origins()` exposes the typed compatibility origins addressed by
 `/shipGuids/{i}` in Rust and under `fieldOrigins` in JSON. Each origin follows
 the selected Paint, Ship and effective port, including the
-Tag Records and Ship attachment tags consulted for that match. Markers mode
-carries the field markers. Full mode includes the source-use references.
+Tag Records and Ship attachment tags consulted for that match. The Full Catalog includes
+the corresponding source-use references.
 
 A `Found` row has complete observed inputs for this scope. A `Partial` row
 contains the matches supported by the inputs read so far. The snapshot reports
@@ -3795,13 +3806,12 @@ the Loadout-kind rows of `placements.facilityInstances` for that ship, including
 and Inventory storage owners. Use each position's physical root and ordered port ordinals.
 The same component can contribute an instance at several distinct positions.
 Check the selected Loadout state, its coverage, and the reached configuration dependencies
-before interpreting an empty result. Retain the snapshot's own source inventory.
+before interpreting an empty result. Retain its physical position and field markers.
 
 Use `equipment::visit_loadout_facility_placements` to read every admitted physical Ship
 in canonical Loadout order. Each callback carries the original Record index, placements,
 its Loadout state and dependency coverage, including for empty and unreadable Loadouts.
-The result's source inventory resolves its placement references in Full mode. Each Ship
-is resolved once and shared configuration dependencies are reused within that owner.
+Each Ship is resolved once and shared configuration dependencies are reused within that owner.
 Use the decoded-Entry form or the equivalent session and parsed-view methods to reuse
 inputs. Check terminal coverage before committing callback output.
 
@@ -3885,16 +3895,15 @@ opening room models when an application needs only the traversal results.
 `FacilityInstance::interior_placement()` exposes the room owner, attachment
 position, physical SOC coordinates, class and transforms. The instance's
 configuration links retain the original physical owner identities. Check
-`availability` and `coverage` before interpreting empty rows. Resolve the
-source references of both row sets through `coverage.source_inventory`.
+`availability` and `coverage` before interpreting empty rows. Both row sets carry their field markers.
 
 Use `equipment::visit_facility_interior_placements` for all admitted physical
 Ships. The free function, decoded-Entry form, session and parsed session share
 the same fallible callback. Each callback borrows one Ship snapshot, including
 Ships with no rooms and Ships with incomplete coverage. The final summary
 counts Ships, placements, room coverage rows and incomplete Ships alongside
-the original Ship admission coverage. The placement and room rows have
-owner-local source inventories when Full provenance is requested.
+the original Ship admission coverage. The placement and room rows retain their physical
+positions and encryption markers.
 
 Callbacks follow canonical Loadout owner order, with GUIDs compared by their
 text form. Each Ship's direct rooms precede rooms reached through its attached
@@ -3984,13 +3993,13 @@ and reports the unresolved original member in configuration dependency coverage.
 Read `loadout_state`, `loadout_coverage`, `loadout_dependencies` and the per-owner
 `configuration_dependencies` before interpreting omitted or empty rows. The
 `availability` field describes the declared flight component families. Preserve the
-same Build and source inventory when interpreting source references. Compare a selected
+same Build when interpreting physical identities. Compare a selected
 Ship with the rows for its physical Record in the complete producer or an equivalent
 scope whose Record selection includes all reached flight owners.
 
 Use `equipment::visit_installed_configurations` for all admitted Ships in canonical
 Loadout order. Each callback receives the same snapshot shape as the selected
-query, with its physical Ship Record index, rows and local source inventory.
+query, with its physical Ship Record index, rows and encryption markers.
 An empty resolved Loadout can return zero configuration rows with complete
 coverage. A failed Loadout retains its physical owner and unreadable state.
 Use the decoded-Entry form or the equivalent session and parsed-view methods
@@ -4288,10 +4297,10 @@ component order, including multiple components on the same Item.
 The SDK and Catalog use the same authored projection. Shield rows expose health,
 regeneration, reserve ratios, stun and ordered resistance and absorption slots. Drive
 rows expose fuel and range, standard and spline profiles, heat and boost. Each cell
-keeps its original storage and source evidence. Additional fields preserve original
+keeps its original storage and encryption marker. Additional fields preserve original
 members outside the typed projections. The queries use selected DataForge bodies
-without opening locales or resolving installed ship loadouts. Check coverage and
-resolve source references against the snapshot's own inventory.
+without opening locales or resolving installed ship loadouts. Check coverage
+before caching the configurations.
 
 For the consumer convention on quantum acceleration, see the
 [quantum drive contract](catalog-quantum-drives.md).

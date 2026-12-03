@@ -30,7 +30,7 @@ pub struct ReputationTriggerSnapshot<'source> {
     pub rows: Vec<ReputationTriggerConfiguration<'source>>,
     /// Unreadable and skipped original Records within the requested scope.
     pub coverage: CatalogRecordCoverage,
-    /// Original sources and their uses referenced by the configurations.
+    /// Empty source inventory for this marker-only result.
     pub source_inventory: SourceInventory,
 }
 

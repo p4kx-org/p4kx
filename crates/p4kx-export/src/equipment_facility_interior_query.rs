@@ -55,7 +55,7 @@ pub struct FacilityInteriorCoverageSnapshot {
     pub loadout_dependencies: LoadoutDependencyCoverage,
     /// Physical Record dependencies of declaration and class selection.
     pub dependencies: Vec<InteriorCoverageDependency>,
-    /// One source inventory for the selected scope.
+    /// Empty source inventory for this marker-only result.
     pub source_inventory: SourceInventory,
 }
 

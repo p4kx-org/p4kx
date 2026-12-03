@@ -16,7 +16,7 @@ use super::{fixture, record_index, shared_guid_fixture, verify_docking};
 use crate::commodity_v3_fixture::TestResult;
 use crate::loadouts_fixture::{ALPHA, BROKEN, EMPTY_LOADOUT};
 use crate::sdk_fixture_catalogs::assert_marker_inventory;
-use crate::sdk_full_proof::NO_LANGUAGES;
+use crate::sdk_fixture_languages::NO_LANGUAGES;
 
 #[test]
 fn loadout_batch_retains_physical_ties_and_reports_only_absent_indices() -> TestResult {

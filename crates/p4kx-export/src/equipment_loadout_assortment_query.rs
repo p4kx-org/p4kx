@@ -32,7 +32,7 @@ pub struct LoadoutAssortmentSnapshot<'source> {
     pub availability: DatasetAvailability,
     /// Original assortment rows ordered by GUID and physical Record index.
     pub rows: Vec<LoadoutAssortmentDefinition<'source>>,
-    /// Sources and uses backing this result.
+    /// Empty source inventory for this marker-only result.
     pub source_inventory: SourceInventory,
     /// Read and projection failures within the requested scope.
     pub coverage: CatalogRecordCoverage,

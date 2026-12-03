@@ -30,7 +30,7 @@ pub struct CommoditySnapshot<'source> {
     pub available_languages: Vec<Language>,
     /// Diagnostics from localization payloads consulted by the query.
     pub localization_notes: Vec<LocalizationNote>,
-    /// The original source uses and their physical source inventory.
+    /// Empty source inventory for this marker-only result.
     pub source_inventory: SourceInventory,
     /// Coverage of directly selected physical owners.
     pub coverage: CatalogRecordCoverage,

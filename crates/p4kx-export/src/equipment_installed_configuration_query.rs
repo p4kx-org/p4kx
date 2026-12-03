@@ -50,7 +50,7 @@ pub struct InstalledConfigurationSnapshot {
     pub loadout_state: SourceValueState,
     /// Installed rows in original Loadout order.
     pub rows: Vec<InstalledConfiguration>,
-    /// Original sources and uses for the selected query.
+    /// Empty source inventory for this marker-only result.
     pub source_inventory: SourceInventory,
     /// Physical Ship and Loadout read coverage.
     pub loadout_coverage: CatalogRecordCoverage,

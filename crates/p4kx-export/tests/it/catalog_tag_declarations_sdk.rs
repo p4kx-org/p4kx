@@ -17,7 +17,7 @@ use crate::commodity_v3_fixture::{self as archive_fixture, DcbOrigin, TestResult
 use crate::commodity_v3_source_inventory::{body, reference_closure, uses};
 use crate::marker_projection::project_full_value;
 use crate::sdk_fixture_catalogs::assert_marker_inventory;
-use crate::sdk_full_proof::NO_LANGUAGES;
+use crate::sdk_fixture_languages::NO_LANGUAGES;
 
 #[test]
 fn tag_declaration_sdk_matches_the_encrypted_catalog_graph() -> TestResult {

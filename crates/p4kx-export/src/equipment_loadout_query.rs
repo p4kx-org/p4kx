@@ -76,7 +76,7 @@ pub struct LoadoutSnapshot {
     pub availability: DatasetAvailability,
     /// Selected loadouts in Catalog order, retaining separate physical owners.
     pub rows: Vec<Loadout>,
-    /// Immediate source uses and their physical sources.
+    /// Empty source inventory for this marker-only result.
     pub source_inventory: SourceInventory,
     /// Physical output owner selection and read coverage.
     pub coverage: CatalogRecordCoverage,
@@ -180,14 +180,12 @@ impl ParsedCatalogQueries<'_> {
         &self,
         selection: CatalogRecordSelection,
     ) -> Result<LoadoutSnapshot, CatalogError> {
-        use p4kx_extraction::ProvenanceMode;
-
         use crate::catalog_query_session::CatalogQuerySource;
 
         self.project(None, |archive, source, forge| {
             read::Query {
                 archive,
-                entry: CatalogQuerySource::new(source.entry(), ProvenanceMode::Full),
+                entry: CatalogQuerySource::full_for_test(source.entry()),
                 forge,
                 cancel: None,
             }

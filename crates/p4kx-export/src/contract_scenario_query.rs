@@ -34,7 +34,7 @@ pub struct ContractScenarioSnapshot<'source> {
     pub rows: Vec<ContractScenario<'source>>,
     /// Selection and read coverage for the requested progression Records.
     pub coverage: CatalogRecordCoverage,
-    /// Original source and use inventory of the selected projection.
+    /// Empty source inventory for this marker-only result.
     pub source_inventory: SourceInventory,
 }
 

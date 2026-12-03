@@ -3,7 +3,7 @@
 
 use p4kx_extraction::{
     Archive, DataForgeEntry, EntryIssue, InputScope, OpenOptions, PhysicalSourceKind,
-    ProvenanceMode, SourceEncryptionState, SourceInventory, SourceLocation, SourceUseRole,
+    SourceEncryptionState, SourceInventory, SourceLocation, SourceUseRole,
 };
 use p4kx_testkit::{
     ArchiveBuilder, DataForgeBuilder, TestContainer, TestEntry, TestRecord, TestStruct,
@@ -68,7 +68,7 @@ fn fixture(recovered: bool) -> TestResult<(tempfile::TempDir, Archive)> {
 fn sources(archive: &Archive, selection: LootDocumentSelection) -> TestResult<SourceInventory> {
     let entry = DataForgeEntry::read(archive)?;
     let forge = entry.open()?;
-    let source = CatalogQuerySource::new(&entry, ProvenanceMode::Full);
+    let source = CatalogQuerySource::full_for_test(&entry);
     Ok(read::run(
         archive,
         source,

@@ -49,7 +49,7 @@ pub struct ItemRecoverySnapshot<'source> {
     pub available_languages: Vec<Language>,
     /// Notes from the localization inputs consulted by this query.
     pub localization_notes: Vec<LocalizationNote>,
-    /// The physical sources and uses for this result.
+    /// Empty source inventory for this marker-only result.
     pub source_inventory: SourceInventory,
     /// Read and projection coverage of the selected Record scope.
     pub coverage: CatalogRecordCoverage,

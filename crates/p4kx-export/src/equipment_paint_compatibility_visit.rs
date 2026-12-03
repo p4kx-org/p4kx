@@ -63,7 +63,7 @@ pub struct PaintCompatibilityVisitSummary {
     pub vehicle_dependencies: Option<EquipmentDependencyCoverage>,
     /// Original Tag taxonomy evidence, if compatibility was evaluated.
     pub tag_inputs: Option<FieldOrigin>,
-    /// Original sources referenced by this visit.
+    /// Empty source inventory for this marker-only result.
     pub source_inventory: SourceInventory,
     fleet_complete: bool,
 }

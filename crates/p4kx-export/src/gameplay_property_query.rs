@@ -60,7 +60,7 @@ pub struct GameplayPropertySnapshot {
     pub available_languages: Vec<Language>,
     /// Lossy decoding and skipped lines in localization payloads used by the query.
     pub localization_notes: Vec<LocalizationNote>,
-    /// Original sources and uses retained by this query.
+    /// Empty source inventory for this marker-only result.
     pub source_inventory: SourceInventory,
     /// Coverage of the headers and bodies considered by the selection.
     pub coverage: CatalogRecordCoverage,

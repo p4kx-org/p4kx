@@ -13,7 +13,7 @@ use super::{catalog_from, fixture, proof};
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
 use crate::marker_projection::project_full_value;
 use crate::sdk_fixture_catalogs::assert_marker_inventory;
-use crate::sdk_full_proof::NO_LANGUAGES;
+use crate::sdk_fixture_languages::NO_LANGUAGES;
 
 #[test]
 fn scoped_topology_matches_all_three_canonical_tables_and_markers() -> TestResult {

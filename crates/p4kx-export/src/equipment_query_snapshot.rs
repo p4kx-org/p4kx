@@ -51,7 +51,7 @@ impl<'source> EquipmentSnapshot<'source, Item<'source>> {
 }
 
 impl ItemSnapshot<'_> {
-    /// Borrows the complete canonical provenance for this Item query.
+    /// Borrows the empty provenance inventory of this marker-only Item result.
     #[must_use]
     pub const fn provenance(&self) -> CatalogProvenanceView<'_> {
         CatalogProvenanceView::new(self.source_inventory(), self.variant_source_use_sets())
@@ -123,7 +123,7 @@ impl<'source, Row, Dependencies> EquipmentSnapshot<'source, Row, Dependencies> {
         &self.localization_notes
     }
 
-    /// Borrows the source inventory for these returned cells.
+    /// Borrows the empty source inventory of this marker-only result.
     #[must_use]
     pub const fn source_inventory(&self) -> &SourceInventory {
         &self.source_inventory

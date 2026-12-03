@@ -8,7 +8,7 @@ use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
 use crate::loadouts_fixture::{ALPHA, BROKEN, EMPTY_LOADOUT, SNUB};
 use crate::loadouts_support;
 use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
-use crate::sdk_full_proof::NO_LANGUAGES;
+use crate::sdk_fixture_languages::NO_LANGUAGES;
 use p4kx_export::CatalogError;
 use p4kx_export::catalog_queries::equipment::{
     AlignmentDependencyState, AlignmentRole, Loadout, LoadoutOwnerSelection, visit_loadouts_from,

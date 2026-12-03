@@ -30,7 +30,7 @@ pub struct ShopRowVisitSummary {
     pub availability: DatasetAvailability,
     /// Number of canonical Shop rows emitted.
     pub row_count: usize,
-    /// Original references used by the visit.
+    /// Empty source inventory for this marker-only result.
     pub source_inventory: SourceInventory,
     /// Scope of the shared registry, declaration, inventory and placement reads.
     pub coverage: ShopRowCoverage,

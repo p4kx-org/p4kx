@@ -32,7 +32,7 @@ pub struct LoadoutOwnerSnapshot {
     pub entity_kind: LoadoutOwnerKind,
     /// The emitted Catalog row, including empty Ships when resolution succeeds.
     pub row: Option<Loadout>,
-    /// The original physical sources and contributing uses for this owner.
+    /// Empty source inventory for this marker-only result.
     pub source_inventory: SourceInventory,
     /// Actual resolver and alignment operations in this owner's dependency scope.
     pub dependencies: LoadoutDependencyCoverage,

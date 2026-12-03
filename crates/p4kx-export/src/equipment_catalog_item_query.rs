@@ -108,14 +108,12 @@ impl ParsedCatalogQueries<'_> {
         selection: CatalogRecordSelection,
         inspect: impl FnOnce(ItemSnapshot<'_>) -> T,
     ) -> Result<T, CatalogError> {
-        use p4kx_extraction::ProvenanceMode;
-
         use crate::catalog_query_session::CatalogQuerySource;
 
         self.project(None, |archive, source, forge| {
             read::with_parsed::<Items, _>(
                 archive,
-                CatalogQuerySource::new(source.entry(), ProvenanceMode::Full),
+                CatalogQuerySource::full_for_test(source.entry()),
                 forge,
                 selection,
                 &[],

@@ -41,7 +41,7 @@ pub struct ContractGeneratorSnapshot<'source> {
     pub rows: Vec<GeneratorDefinition<'source>>,
     /// Requested session language policy, independent of this unlocalized source query.
     pub requested_languages: Vec<Language>,
-    /// Sources and uses captured for these definitions.
+    /// Empty source inventory for this marker-only result.
     pub source_inventory: SourceInventory,
     /// Coverage of the selected source owners and their typed field interpretations.
     pub coverage: CatalogRecordCoverage,

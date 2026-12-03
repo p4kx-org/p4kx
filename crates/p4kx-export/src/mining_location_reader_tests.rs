@@ -35,7 +35,7 @@ pub(super) fn read_with_full_provenance(
     let session = CatalogQuerySession::open(archive, languages, options.cancel)?;
     let parsed = session.parsed(options.cancel)?;
     parsed.project(options.cancel, |archive, entry, forge| {
-        let source = CatalogQuerySource::new(entry.entry(), ProvenanceMode::Full);
+        let source = CatalogQuerySource::full_for_test(entry.entry());
         read_archive(archive, source, forge, options, parsed.languages())
     })
 }

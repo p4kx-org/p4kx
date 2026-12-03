@@ -26,7 +26,7 @@ pub(crate) fn with_pool_evidence<T>(
     inspect: impl FnOnce(BlueprintPoolSnapshot<'_>) -> T,
 ) -> Result<T, CatalogError> {
     parsed.project(None, |archive, entry, forge| {
-        let source = CatalogQuerySource::new(entry.entry(), ProvenanceMode::Full);
+        let source = CatalogQuerySource::full_for_test(entry.entry());
         pool_read::with_parsed(archive, source, forge, selection, None, None, inspect)
     })
 }
@@ -37,7 +37,7 @@ pub(crate) fn with_reward_evidence<T>(
     inspect: impl FnOnce(BlueprintRewardSnapshot<'_>) -> T,
 ) -> Result<T, CatalogError> {
     parsed.project(None, |archive, entry, forge| {
-        let source = CatalogQuerySource::new(entry.entry(), ProvenanceMode::Full);
+        let source = CatalogQuerySource::full_for_test(entry.entry());
         reward_read::with_parsed(archive, source, forge, selection, None, inspect)
     })
 }

@@ -34,7 +34,7 @@ fn one_decoded_input_supports_sdk_markers_and_exact_full_catalog_proof()
     assert_eq!(
         markers.provenance_mode(),
         ProvenanceMode::MarkersOnly,
-        "SDK default mode"
+        "SDK query profile"
     );
     assert_eq!(
         marker_row.build.as_ref(),

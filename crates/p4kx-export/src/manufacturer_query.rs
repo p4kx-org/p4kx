@@ -45,7 +45,7 @@ pub struct ManufacturerSnapshot<'source> {
     pub available_languages: Vec<Language>,
     /// Decoding and parsing notes from the localization inputs.
     pub localization_notes: Vec<LocalizationNote>,
-    /// Sources and uses referenced by this result.
+    /// Empty source inventory for this marker-only result.
     pub source_inventory: SourceInventory,
     /// Coverage of Record selection, reading and projection.
     pub coverage: CatalogRecordCoverage,

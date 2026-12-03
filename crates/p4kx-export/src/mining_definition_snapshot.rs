@@ -109,7 +109,7 @@ impl<'source, Row> MiningDefinitionSnapshot<'source, Row> {
         &self.localization_notes
     }
 
-    /// Borrows the exact source/use inventory of the returned cells.
+    /// Borrows the empty source inventory of this marker-only result.
     #[must_use]
     pub const fn source_inventory(&self) -> &SourceInventory {
         &self.source_inventory

@@ -39,7 +39,7 @@ pub struct WeaponAnimationSourcesSnapshot<'source> {
     pub availability: DatasetAvailability,
     /// Canonical authored graph within the Player scope.
     pub sources: WeaponAnimationSources<'source>,
-    /// Physical source and use records referenced by these graph values.
+    /// Empty source inventory for this marker-only result.
     pub source_inventory: SourceInventory,
     /// Observations about the Player Records and graph scopes.
     pub graph_coverage: WeaponAnimationGraphCoverage,

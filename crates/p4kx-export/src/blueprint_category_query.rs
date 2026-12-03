@@ -35,7 +35,7 @@ pub struct BlueprintCategorySnapshot {
     pub availability: DatasetAvailability,
     /// Selected rows in canonical GUID order, then by physical index for tied GUIDs.
     pub rows: Vec<BlueprintCategory>,
-    /// The original sources and uses retained by the category query.
+    /// Empty source inventory for this marker-only result.
     pub source_inventory: SourceInventory,
     /// Selected Record coverage and recoverable field diagnoses.
     pub coverage: CatalogRecordCoverage,

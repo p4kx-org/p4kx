@@ -65,7 +65,7 @@ pub struct LoadoutFacilityPlacementSnapshot {
     pub loadout_state: SourceValueState,
     /// Resolved instances in Loadout traversal order.
     pub rows: Vec<FacilityInstance>,
-    /// Original sources and uses of the result.
+    /// Empty source inventory for this marker-only result.
     pub source_inventory: SourceInventory,
     /// Read coverage of the selected Ship and its Loadout.
     pub loadout_coverage: CatalogRecordCoverage,

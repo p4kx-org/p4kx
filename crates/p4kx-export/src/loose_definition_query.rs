@@ -31,7 +31,7 @@ pub struct LooseDefinitionSnapshot<Row> {
     pub directory: FieldOrigin,
     /// Required reads, projections and undecidable owner selection candidates.
     pub entries: ExportEntryCounts,
-    /// Original sources and uses referenced by the returned values.
+    /// Empty source inventory for this marker-only result.
     pub source_inventory: SourceInventory,
 }
 

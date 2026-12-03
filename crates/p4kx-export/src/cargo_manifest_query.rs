@@ -32,7 +32,7 @@ pub struct CargoManifestSnapshot<'source> {
     pub availability: DatasetAvailability,
     /// Canonical rows ordered by GUID then physical Record index.
     pub rows: Vec<CargoManifestDefinition<'source>>,
-    /// Original sources and uses backing the returned values.
+    /// Empty source inventory for this marker-only result.
     pub source_inventory: SourceInventory,
     /// Unreadable, incomplete and skipped Records within the requested scope.
     pub coverage: CatalogRecordCoverage,

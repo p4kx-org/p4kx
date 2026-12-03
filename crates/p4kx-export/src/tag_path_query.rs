@@ -34,7 +34,7 @@ pub struct TagPathSnapshot<'source> {
     pub graph_issues: TagTreeIssues,
     /// Exact original Records whose unreadable metadata or body affected graph coverage.
     pub graph_read_failures: Vec<CatalogRecordFailure<'source>>,
-    /// Original source observations of the tag graph, including selected lineage uses.
+    /// Empty source inventory for this marker-only result.
     pub source_inventory: SourceInventory,
 }
 

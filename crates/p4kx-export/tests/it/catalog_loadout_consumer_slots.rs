@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 
 use super::{UNMOUNTED_PART, UNMOUNTED_PORT, shared_xml_fixture};
 use crate::commodity_v3_fixture::TestResult;
-use crate::sdk_full_proof::NO_LANGUAGES;
+use crate::sdk_fixture_languages::NO_LANGUAGES;
 
 #[path = "catalog_loadout_consumer_mining.rs"]
 mod mining;

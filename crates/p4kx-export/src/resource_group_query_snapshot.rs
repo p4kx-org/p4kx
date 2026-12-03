@@ -93,7 +93,7 @@ impl<'source> ResourceGroupSnapshot<'source> {
         &self.localization_notes
     }
 
-    /// Borrows physical sources and exact per-datum uses.
+    /// Borrows the empty source inventory of this marker-only result.
     #[must_use]
     pub const fn source_inventory(&self) -> &SourceInventory {
         &self.source_inventory
@@ -149,7 +149,7 @@ impl ResourceGroupParentSnapshot {
         &self.rows
     }
 
-    /// Borrows actual parent-selection sources and separate failed attempts.
+    /// Borrows the empty source inventory of this marker-only result.
     #[must_use]
     pub const fn source_inventory(&self) -> &SourceInventory {
         &self.source_inventory
