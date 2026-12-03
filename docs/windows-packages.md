@@ -2501,3 +2501,27 @@ probe records its last stage and has a 30 s child limit.
 On revision `96ede02774d4c01687e0f889b66104a88eb3934c`, both native jobs
 passed the offline fixtures and the complete isolated observation control.
 [Hosted x64 and ARM64 control](https://github.com/p4kx-org/p4kx/actions/runs/46998902271)
+
+### Regular lifecycle cancellation on revision 96ede0277
+
+[Run 46998920646](https://github.com/p4kx-org/p4kx/actions/runs/46998920646)
+tested the PR merge revision `211da3468143636d9234286bed0a91500c0abc9e`.
+The two native build jobs and isolated native observation controls completed.
+Both normal native verification jobs began at 00:35:18 UTC and GitHub
+recorded cancellation at 01:30:18 UTC. The last hosted step on each job was
+`Finish the original native MSI lifecycle`. The first Finish wait probe
+returned on both CPUs.
+
+| Native job | Runner image | Last retained lifecycle observation |
+| --- | --- | --- |
+| [x64](https://github.com/p4kx-org/p4kx/actions/runs/46998920646/job/143905794839) | win25-vs2026 20261129.326.1 | [Activity at 00:39:34.736 UTC](https://github.com/p4kx-org/p4kx/actions/runs/46998920646/artifacts/15672265434) records event 330, entering rollback probe database preparation. The repair client and service had exited successfully, and the repaired application checks had finished. |
+| [ARM64](https://github.com/p4kx-org/p4kx/actions/runs/46998920646/job/143905794888) | win11-vs2026-arm64 20261123.225.2 | [Activity at 00:38:52.949 UTC](https://github.com/p4kx-org/p4kx/actions/runs/46998920646/artifacts/15672145444) records event 215, waiting for the rollback MSI client. The latest retained MSI action was `InstallValidate`. |
+
+Both activity artifacts matched their published SHA-256 digests and run,
+revision, attempt and CPU bindings. Observation ended before the registered
+collection deadlines at 00:51:50.795 UTC and 00:51:25.420 UTC, respectively.
+The final observer receipts and native terminal results are unavailable.
+GitHub returned HTTP 404 for both individual job logs, and the run-wide log
+archive contained the off-runner summary and successful jobs. The retained
+events establish the last reported activity. The time spent inside either
+operation and the reason subsequent reporting ceased are unknown.
