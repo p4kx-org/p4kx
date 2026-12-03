@@ -90,6 +90,11 @@ impl OriginAccumulator {
         }
     }
 
+    pub(crate) fn matches_metadata(&self, origin: &FieldOrigin) -> bool {
+        self.complete == origin.source_set_complete()
+            && self.encryption_marker() == origin.contains_encrypted_source()
+    }
+
     pub(crate) const fn include_source(&mut self, encryption: SourceEncryptionState, opaque: bool) {
         self.include_completeness(!opaque);
         self.encryption = self.encryption.combine(encryption);
@@ -114,16 +119,19 @@ impl OriginAccumulator {
     fn into_facts(mut self) -> OriginFacts {
         self.references.sort();
         self.references.dedup();
-        let contains_encrypted_source = match self.encryption {
-            SourceEncryptionState::Encrypted => Some(true),
-            SourceEncryptionState::Unencrypted if self.complete => Some(false),
-            _ => None,
-        };
         OriginFacts {
-            contains_encrypted_source,
+            contains_encrypted_source: self.encryption_marker(),
             references: self.references,
             source_set_complete: self.complete,
             mode: self.mode,
+        }
+    }
+
+    const fn encryption_marker(&self) -> Option<bool> {
+        match self.encryption {
+            SourceEncryptionState::Encrypted => Some(true),
+            SourceEncryptionState::Unencrypted if self.complete => Some(false),
+            _ => None,
         }
     }
 }

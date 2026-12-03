@@ -99,8 +99,41 @@ impl SourceUses {
         value: SourceValue<T>,
         origins: &[&FieldOrigin],
     ) -> Result<SourcedValue<T>, SourceEvidenceError> {
+        if let [origin] = origins
+            && let Some(origin) = self.reuse_single_full_origin(origin)?
+        {
+            return Ok(SourcedValue::new(value, origin));
+        }
         let origin = self.origin_with_origins(origins.iter().copied(), true)?;
         Ok(SourcedValue::new(value, origin))
+    }
+
+    fn reuse_single_full_origin(
+        &self,
+        origin: &FieldOrigin,
+    ) -> Result<Option<FieldOrigin>, SourceEvidenceError> {
+        if self.mode != ProvenanceMode::Full || origin.provenance_mode() != ProvenanceMode::Full {
+            return Ok(None);
+        }
+        let registry = source_evidence_error::lock(&self.registry)?;
+        if !origin.belongs_to(&self.identity) {
+            return Err(SourceEvidenceError::ForeignEvidence);
+        }
+        // An authoritative origin already stores its contributor IDs in canonical order.
+        let mut metadata =
+            OriginAccumulator::new(origin.source_set_complete(), ProvenanceMode::MarkersOnly);
+        for reference in origin.iter_source_use_refs() {
+            let contribution = registry
+                .uses
+                .contribution(reference)
+                .ok_or(SourceEvidenceError::ForeignEvidence)?;
+            if !contribution.role.contributes() {
+                return Ok(None);
+            }
+            metadata.observe(contribution);
+        }
+        drop(registry);
+        Ok(metadata.matches_metadata(origin).then(|| origin.clone()))
     }
 
     /// Adds already captured contributions to a value while retaining its state and payload.
