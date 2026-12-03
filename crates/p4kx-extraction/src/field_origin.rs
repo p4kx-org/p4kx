@@ -91,6 +91,7 @@ impl OriginFields {
         contains_encrypted_source: Option<bool>,
         references: Vec<SourceUseRef>,
         source_set_complete: bool,
+        store_refs: impl FnOnce(Vec<SourceUseRef>) -> OriginRefs,
     ) -> Arc<Self> {
         if references.is_empty() {
             debug_assert_eq!(
@@ -102,7 +103,7 @@ impl OriginFields {
         }
         Arc::new(Self {
             contains_encrypted_source,
-            source_uses_refs: OriginRefs::flat(references),
+            source_uses_refs: store_refs(references),
             source_set_complete,
             mode: ProvenanceMode::Full,
         })
@@ -245,15 +246,21 @@ impl FieldOrigin {
         Self::from_facts(
             identity,
             OriginFacts::measure(uses.into_iter().map(SourceUse::description), complete, mode),
+            OriginRefs::flat,
         )
     }
 
-    fn from_facts(identity: Arc<()>, facts: OriginFacts) -> Self {
+    fn from_facts(
+        identity: Arc<()>,
+        facts: OriginFacts,
+        store_refs: impl FnOnce(Vec<SourceUseRef>) -> OriginRefs,
+    ) -> Self {
         let fields = match facts.mode {
             ProvenanceMode::Full => OriginFields::from_refs(
                 facts.contains_encrypted_source,
                 facts.references,
                 facts.source_set_complete,
+                store_refs,
             ),
             ProvenanceMode::MarkersOnly => {
                 OriginFields::markers(facts.contains_encrypted_source, facts.source_set_complete)
@@ -353,6 +360,7 @@ impl FieldOrigin {
                 contains_encrypted_source,
                 source_uses_refs,
                 source_set_complete,
+                OriginRefs::flat,
             ),
         })
     }

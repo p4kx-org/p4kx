@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use crate::ProvenanceMode;
@@ -12,6 +13,9 @@ use crate::{
 };
 
 use super::SourceUses;
+
+// Large unions can repeat a shared declaration basis for many physical mounts.
+const LARGE_ORIGIN_UNION: usize = 32;
 
 impl SourceUses {
     /// Verifies that references identify attempted observations in this capture.
@@ -127,6 +131,8 @@ impl SourceUses {
             drop(registry);
             return self.combine_markers(origins, complete);
         }
+        let origins = origins.into_iter();
+        let mut seen = (origins.size_hint().0 >= LARGE_ORIGIN_UNION).then(HashSet::new);
         let mut accumulator = OriginAccumulator::new(complete, self.mode);
         for origin in origins {
             if !origin.belongs_to(&self.identity) {
@@ -134,6 +140,11 @@ impl SourceUses {
             }
             accumulator.include_completeness(origin.source_set_complete());
             for reference in origin.iter_source_use_refs() {
+                if let Some(seen) = &mut seen
+                    && !seen.insert(reference)
+                {
+                    continue;
+                }
                 let contribution = registry
                     .uses
                     .contribution(reference)
@@ -142,7 +153,13 @@ impl SourceUses {
             }
         }
         drop(registry);
-        Ok(accumulator.finish(Arc::clone(&self.identity)))
+        let identity = Arc::clone(&self.identity);
+        if let Some(seen) = seen {
+            drop(seen);
+            Ok(accumulator.finish_compact(identity))
+        } else {
+            Ok(accumulator.finish(identity))
+        }
     }
 
     fn combine_markers<'a>(

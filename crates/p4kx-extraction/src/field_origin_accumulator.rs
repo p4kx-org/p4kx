@@ -7,6 +7,7 @@ use crate::ProvenanceMode;
 use crate::source_inventory::SourceEncryptionState;
 use crate::source_use::{OriginUseId, SourceUseDescription, SourceUseRef, SourceUseRole};
 
+use super::refs::OriginRefs;
 use super::{FieldOrigin, SharedFieldOrigin};
 
 pub(super) struct OriginFacts {
@@ -95,7 +96,11 @@ impl OriginAccumulator {
     }
 
     pub(crate) fn finish(self, identity: Arc<()>) -> FieldOrigin {
-        FieldOrigin::from_facts(identity, self.into_facts())
+        FieldOrigin::from_facts(identity, self.into_facts(), OriginRefs::flat)
+    }
+
+    pub(crate) fn finish_compact(self, identity: Arc<()>) -> FieldOrigin {
+        FieldOrigin::from_facts(identity, self.into_facts(), OriginRefs::compact)
     }
 
     pub(crate) fn finish_shared(self, identity: Arc<()>) -> SharedFieldOrigin {
