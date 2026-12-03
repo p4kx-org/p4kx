@@ -6,7 +6,7 @@ use std::time::UNIX_EPOCH;
 use p4kx_export::catalog_queries::loot::LegacyLootSnapshot;
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
-    ParsedCatalogQueries, ProvenanceMode,
+    ParsedCatalogQueries,
 };
 use p4kx_export::{CatalogOptions, CatalogPublicationMode, build_catalog_from};
 use p4kx_extraction::{Archive, ArchiveWatch, DataForgeEntry, Filter};
@@ -15,7 +15,9 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::real_archive_auto_spawns::provenance;
-use crate::real_archive_catalog_table_parity::{Origins, TestResult, wire_row};
+use crate::real_archive_catalog_table_parity::{
+    Origins, TestResult, first_difference, project_full_value, require_marker_inventory, wire_row,
+};
 use crate::real_archive_item_durability::rows;
 use crate::real_archive_shop_inventory_v3::verify_build;
 use crate::real_archive_verification::print_line;
@@ -50,8 +52,7 @@ fn installed_legacy_loot_sdk_matches_each_physical_producer_row() -> TestResult 
         &entry,
         CatalogLanguageSelection::Selected(&[]),
         None,
-    )?
-    .with_provenance_mode(ProvenanceMode::Full);
+    )?;
     let parsed = session.parsed(None)?;
     let results = [Family::Table, Family::Archetype].map(|family| {
         let sample = source::select(&forge, &watch, family)?;
@@ -95,17 +96,23 @@ fn verify(
     let producer = owners
         .next()
         .ok_or("the filtered producer lacks the selected Record")?;
-    if owners.next().is_some() || producer != &sdk.row {
-        return Err("the exact SDK and producer rows or cited source-use IDs differ".into());
+    if owners.next().is_some() {
+        return Err("the filtered producer repeats the selected physical Record".into());
     }
-    sdk.origins.verify_in_document(&catalog)?;
     let original_origins = provenance::Origins::read(&catalog, entry.origin())?;
     source::check(family, sample, producer, &original_origins)?;
+    original_origins.with_resolved_contributors(producer)?;
+    let mut marker = producer.clone();
+    project_full_value(&mut marker)?;
+    if let Some(path) = first_difference(&sdk.row, &marker) {
+        return Err(format!("the exact SDK and Full Legacy Loot row differ at {path}").into());
+    }
+    let mut origins = Origins::default();
+    origins.extend_export_document(&catalog, std::slice::from_ref(producer))?;
+    let (uses, sources) = origins.contributing_counts();
     print_line(&format!(
-        "Legacy Loot {} one physical row matched; source uses={} physical sources={} incomplete SDK fields={} dangling direct Reference checked={}",
+        "Legacy Loot {} one physical row matched; source uses={uses} physical sources={sources} incomplete SDK fields={} dangling direct Reference checked={}",
         family.label(),
-        sdk.uses,
-        sdk.sources,
         sdk.incomplete,
         sample.dangling.is_some(),
     ));
@@ -131,10 +138,7 @@ fn produce(archive: &Archive, entry: &DataForgeEntry, path: &str) -> TestResult<
 
 struct Captured {
     row: Value,
-    origins: Origins,
     incomplete: bool,
-    uses: usize,
-    sources: usize,
 }
 
 fn capture<Row: Serialize>(
@@ -142,6 +146,7 @@ fn capture<Row: Serialize>(
     index: u32,
     snapshot: &LegacyLootSnapshot<Row>,
 ) -> TestResult<Captured> {
+    require_marker_inventory(&snapshot.source_inventory)?;
     if snapshot.build.as_ref() != archive.build() {
         return Err("selective Legacy Loot Build differs from the installed Archive".into());
     }
@@ -163,13 +168,5 @@ fn capture<Row: Serialize>(
         _ => return Err("the exact SDK reported incomplete fields outside its owner".into()),
     };
     let row = wire_row(row)?;
-    let mut origins = Origins::default();
-    origins.extend(&snapshot.source_inventory, std::slice::from_ref(&row))?;
-    Ok(Captured {
-        row,
-        origins,
-        incomplete,
-        uses: snapshot.source_inventory.use_count(),
-        sources: snapshot.source_inventory.source_count(),
-    })
+    Ok(Captured { row, incomplete })
 }
