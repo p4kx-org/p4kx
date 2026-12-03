@@ -6,15 +6,20 @@ use std::env;
 use p4kx_export::catalog_queries::equipment::EquipmentSnapshot;
 use p4kx_export::catalog_queries::equipment::component_definitions::ComponentDefinitionSnapshot;
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordSelection, DatasetAvailability, ParsedCatalogQueries,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ParsedCatalogQueries,
 };
 use p4kx_extraction::Archive;
 use serde::Serialize;
 use serde_json::Value;
 
-use super::equipment_input;
-use crate::real_archive_catalog_table_parity::{self, Origins, Table, TestResult};
+use super::{component_family_parity, equipment_input};
+use crate::real_archive_catalog_table_parity::{
+    self, Origins, Table, TestResult, require_marker_inventory,
+};
 use crate::real_archive_verification;
+
+#[path = "real_archive_jump_marker_witness.rs"]
+mod marker_witness;
 
 #[derive(Clone, Copy)]
 enum Family {
@@ -47,18 +52,20 @@ impl Family {
     fn physical_row(self, row: &Value) -> TestResult<PhysicalRow> {
         let read = |path| {
             row.pointer(path)
+                .filter(|cell| cell.get("state").and_then(Value::as_str) == Some("present"))
+                .and_then(|cell| cell.get("value"))
                 .and_then(Value::as_u64)
                 .and_then(|value| u32::try_from(value).ok())
                 .ok_or_else(|| format!("{}: missing physical row identity {path}", self.path()))
         };
         Ok(match self {
             Self::PointConfigurations | Self::Drives => PhysicalRow::Component {
-                record: read("/ownerRecordIndex/value")?,
-                ordinal: read("/componentOrdinal/value")?,
+                record: read("/ownerRecordIndex")?,
+                ordinal: read("/componentOrdinal")?,
             },
-            Self::GlobalConfigurations => PhysicalRow::Record(read("/recordIndex/value")?),
+            Self::GlobalConfigurations => PhysicalRow::Record(read("/recordIndex")?),
             Self::FlightTuning | Self::TunnelForces => {
-                PhysicalRow::Record(read("/source/recordIndex/value")?)
+                PhysicalRow::Record(read("/source/recordIndex")?)
             }
         })
     }
@@ -70,9 +77,10 @@ enum PhysicalRow {
     Component { record: u32, ordinal: u32 },
 }
 
-enum Evidence<'a> {
+#[derive(Clone, Copy)]
+enum Evidence {
     Cold,
-    Compare(&'a mut Origins),
+    Compare,
 }
 
 #[test]
@@ -83,23 +91,10 @@ fn installed_jump_configurations_match_one_complete_catalog() -> TestResult {
     real_archive_catalog_table_parity::with_bound_measurement_from_producer(
         &revision,
         |archive, measurement| {
-            let session = equipment_input::full_source_session(
-                archive,
-                CatalogLanguageSelection::Selected(&[]),
-            )?;
-            let parsed = session.parsed(None)?;
-            let mut origins = Origins::default();
-            let mut tables = Vec::with_capacity(FAMILIES.len());
-            for family in FAMILIES {
-                let table = read_family(archive, &parsed, family, Evidence::Compare(&mut origins))?
-                    .ok_or("expected a retained Jump configuration table")?;
-                tables.push(table);
-            }
-            let tables: [Table; FAMILIES.len()] = tables
-                .try_into()
-                .map_err(|_| "expected all five Jump configuration tables")?;
-            let compared =
-                measurement.verify_tables(FAMILIES.map(Family::path), &tables, &origins)?;
+            let tables = jump_tables(archive)?;
+            let compared = measurement
+                .verify_tables_with_retained_marker_origins(FAMILIES.map(Family::path), &tables)?;
+
             real_archive_verification::print_line(&format!(
                 "complete Jump configuration SDK parity: rows={:?} sourceUses={} physicalSources={}",
                 compared.rows, compared.source_uses, compared.physical_sources,
@@ -120,18 +115,33 @@ fn installed_jump_configuration_cold_query() -> TestResult {
         .ok_or("expected one exact Jump configuration dataset path")?;
     equipment_input::with_archive(|archive| {
         let session =
-            equipment_input::full_source_session(archive, CatalogLanguageSelection::Selected(&[]))?;
+            CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
         let parsed = session.parsed(None)?;
         read_family(archive, &parsed, family, Evidence::Cold)?;
         Ok(())
     })
 }
 
+fn jump_tables(archive: &Archive) -> TestResult<[Table; FAMILIES.len()]> {
+    let session =
+        CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    let parsed = session.parsed(None)?;
+    let mut tables = Vec::with_capacity(FAMILIES.len());
+    for family in FAMILIES {
+        let table = read_family(archive, &parsed, family, Evidence::Compare)?
+            .ok_or("missing selected Jump configuration table")?;
+        tables.push(table);
+    }
+    tables
+        .try_into()
+        .map_err(|_| "expected five original Jump families".into())
+}
+
 fn read_family(
     archive: &Archive,
     parsed: &ParsedCatalogQueries<'_>,
     family: Family,
-    evidence: Evidence<'_>,
+    evidence: Evidence,
 ) -> TestResult<Option<Table>> {
     let all = CatalogRecordSelection::All;
     match family {
@@ -159,7 +169,7 @@ fn observe_definition<Row: Serialize>(
     archive: &Archive,
     family: Family,
     sdk: &ComponentDefinitionSnapshot<'_, Row>,
-    evidence: Evidence<'_>,
+    evidence: Evidence,
 ) -> TestResult<Option<Table>> {
     let discovery = sdk.definition_discovery();
     if !discovery.is_complete() {
@@ -180,29 +190,17 @@ fn observe<Row: Serialize, Dependencies>(
     archive: &Archive,
     family: Family,
     sdk: &EquipmentSnapshot<'_, Row, Dependencies>,
-    evidence: Evidence<'_>,
+    evidence: Evidence,
 ) -> TestResult<Option<Table>> {
     let path = family.path();
     let availability = sdk.availability();
     let rows = sdk.rows();
     let coverage = sdk.coverage();
-    let known_disposition = match availability {
-        DatasetAvailability::Available => true,
-        DatasetAvailability::Absent => rows.is_empty(),
-        _ => false,
-    };
-    if sdk.build().is_none()
-        || sdk.build() != archive.build()
-        || !known_disposition
-        || !coverage.unreadable_headers.is_empty()
-        || !coverage.unreadable_bodies.is_empty()
-        || !coverage.incomplete_fields.is_empty()
-    {
-        return Err(format!(
-            "{path}: expected complete Jump configuration coverage in the matching Build"
-        )
-        .into());
+    if sdk.build().is_none() || sdk.build() != archive.build() {
+        return Err(format!("{path}: Jump configuration Build differs from the Archive").into());
     }
+    component_family_parity::require_complete(path, availability, rows.len(), coverage)?;
+    require_marker_inventory(sdk.source_inventory())?;
 
     real_archive_verification::print_line(&format!(
         "Jump configuration SDK family: dataset={path} availability={availability:?} rows={} skippedLeftovers={}",
@@ -211,23 +209,18 @@ fn observe<Row: Serialize, Dependencies>(
     ));
     let inventory = sdk.source_inventory();
     match evidence {
-        Evidence::Compare(origins) => real_archive_catalog_table_parity::capture_rows(
+        Evidence::Compare => real_archive_catalog_table_parity::capture_rows(
             availability,
             rows,
             inventory,
-            origins,
+            &mut Origins::default(),
             |row| family.physical_row(row),
         )
         .map(Some),
         Evidence::Cold => {
             let uses = inventory.use_count();
             let sources = inventory.source_count();
-            if !rows.is_empty() && (uses == 0 || sources == 0) {
-                return Err(format!(
-                    "{path}: Jump configuration rows have an empty source inventory"
-                )
-                .into());
-            }
+
             real_archive_verification::print_line(&format!(
                 "Jump configuration SDK cold: dataset={path} rows={} inventoryUses={uses} inventorySources={sources}",
                 rows.len(),
@@ -242,11 +235,11 @@ fn jump_configuration_parity_requires_the_exact_physical_key() -> TestResult {
     use serde_json::json;
 
     let component = json!({
-        "ownerRecordIndex": {"value": 48},
-        "componentOrdinal": {"value": 2}
+        "ownerRecordIndex": {"state": "present", "value": 48},
+        "componentOrdinal": {"state": "present", "value": 2}
     });
-    let global = json!({"recordIndex": {"value": 48}});
-    let definition = json!({"source": {"recordIndex": {"value": 48}}});
+    let global = json!({"recordIndex": {"state": "present", "value": 48}});
+    let definition = json!({"source": {"recordIndex": {"state": "present", "value": 48}}});
     for family in [Family::PointConfigurations, Family::Drives] {
         assert_eq!(
             family.physical_row(&component)?,
@@ -267,6 +260,13 @@ fn jump_configuration_parity_requires_the_exact_physical_key() -> TestResult {
         Family::GlobalConfigurations.physical_row(&global)?,
         PhysicalRow::Record(48),
         "global configurations use their flattened Record identity",
+    );
+    let unavailable = json!({"recordIndex": {"state": "unreadable", "value": 48}});
+    assert!(
+        Family::GlobalConfigurations
+            .physical_row(&unavailable)
+            .is_err(),
+        "a value at an unreadable physical identity cannot identify a Jump Record"
     );
     for family in [Family::FlightTuning, Family::TunnelForces] {
         assert_eq!(
