@@ -6,9 +6,10 @@ use std::env;
 use p4kx_export::catalog_queries::commodities::CommoditySnapshot;
 use p4kx_export::catalog_queries::quality::QualityDefinitionSnapshot;
 use p4kx_export::catalog_queries::{
-    CanonicalRecordHeader, CatalogLanguageSelection, CatalogRecordSelection,
+    CanonicalRecordHeader, CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
     GameplayPropertySnapshot, ManufacturerSnapshot, ParsedCatalogQueries,
 };
+use p4kx_extraction::DataForgeEntry;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -18,6 +19,9 @@ use crate::real_archive_verification::print_line;
 
 #[path = "real_archive_economy_definition_evidence.rs"]
 mod evidence;
+
+#[path = "economy_commodity_marker_witness.rs"]
+mod marker_witness;
 
 use evidence::{Census, Evidence, RecordScope};
 
@@ -89,7 +93,7 @@ fn installed_economy_definitions_cold_query() -> TestResult {
         .ok_or("configure one exact economy dataset path")?;
     let expected = Census::parse(&env::var(EXPECTED)?)?;
     equipment_input::with_archive(|archive| {
-        let session = equipment_input::full_source_session(archive, family.languages())?;
+        let session = CatalogQuerySession::open(archive, family.languages(), None)?;
         let parsed = session.parsed(None)?;
         let mut evidence = Evidence::cold(archive, expected);
         observe(&parsed, family, &mut evidence)
@@ -103,18 +107,23 @@ fn installed_economy_definitions_match_one_complete_catalog() -> TestResult {
     let expected = Census::parse(&env::var(EXPECTED)?)?;
     with_bound_measurement_from_producer(&producer, |archive, measurement| {
         let directory = tempfile::tempdir()?;
-        let mut evidence = Evidence::retained(archive, expected, directory.path());
-        {
-            let session = equipment_input::full_source_session(
+        let tables = {
+            let entry = DataForgeEntry::read(archive)?;
+            let mut evidence = Evidence::retained(archive, expected, directory.path(), &entry)?;
+            let session = CatalogQuerySession::from_entry(
                 archive,
+                &entry,
                 CatalogLanguageSelection::AllAvailable,
+                None,
             )?;
             let parsed = session.parsed(None)?;
             for family in QUERIES {
                 observe(&parsed, family, &mut evidence)?;
             }
-        }
-        let counts = evidence.compare(measurement)?;
+            evidence.finish()?
+        };
+        let counts =
+            tables.compare_tables_with_retained_origins(measurement, FAMILIES.map(Family::path))?;
         print_line(&format!(
             "complete economy definition SDK parity: rows={:?} sourceUses={} physicalSources={}",
             counts.rows, counts.source_uses, counts.physical_sources,
@@ -126,7 +135,7 @@ fn installed_economy_definitions_match_one_complete_catalog() -> TestResult {
 fn observe(
     parsed: &ParsedCatalogQueries<'_>,
     family: Family,
-    evidence: &mut Evidence<'_>,
+    evidence: &mut Evidence<'_, '_>,
 ) -> TestResult {
     let all = CatalogRecordSelection::All;
     match family {
@@ -176,7 +185,7 @@ const fn record_index(header: &CanonicalRecordHeader<'_>) -> Option<u32> {
 fn observe_quality<Row: Serialize>(
     family: Family,
     snapshot: &QualityDefinitionSnapshot<Row>,
-    evidence: &mut Evidence<'_>,
+    evidence: &mut Evidence<'_, '_>,
     select: impl Fn(&Row) -> Option<u32>,
 ) -> TestResult {
     let scope = RecordScope {
@@ -190,7 +199,7 @@ fn observe_quality<Row: Serialize>(
 
 fn observe_manufacturers(
     snapshot: &ManufacturerSnapshot<'_>,
-    evidence: &mut Evidence<'_>,
+    evidence: &mut Evidence<'_, '_>,
 ) -> TestResult {
     let scope = RecordScope {
         build: snapshot.build.as_ref(),
@@ -212,7 +221,7 @@ fn observe_manufacturers(
 
 fn observe_properties(
     snapshot: &GameplayPropertySnapshot,
-    evidence: &mut Evidence<'_>,
+    evidence: &mut Evidence<'_, '_>,
 ) -> TestResult {
     let scope = RecordScope {
         build: snapshot.build.as_ref(),
@@ -234,7 +243,7 @@ fn observe_properties(
 
 fn observe_commodities(
     snapshot: &CommoditySnapshot<'_>,
-    evidence: &mut Evidence<'_>,
+    evidence: &mut Evidence<'_, '_>,
 ) -> TestResult {
     let scope = RecordScope {
         build: snapshot.build.as_ref(),

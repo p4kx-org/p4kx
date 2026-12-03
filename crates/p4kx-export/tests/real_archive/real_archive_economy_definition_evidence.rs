@@ -6,11 +6,12 @@ use std::path::Path;
 
 use p4kx_export::catalog_queries::commodities::CommoditySnapshot;
 use p4kx_export::catalog_queries::{CatalogRecordCoverage, DatasetAvailability};
-use p4kx_extraction::{Archive, Build, Language, SourceInventory};
+use p4kx_extraction::{Archive, Build, DataForgeEntry, Language, SourceInventory};
 use serde::Serialize;
 
 use crate::real_archive_catalog_table_parity::{
-    BoundMeasurement, Counts, DefinitionOwner, StreamedDefinitionDigests, TestResult,
+    DefinitionOwner, GuidHeaders, StreamedDefinitionDigests, TestResult, require_marker_inventory,
+    wire_row,
 };
 use crate::real_archive_verification::print_line;
 
@@ -56,13 +57,18 @@ pub(super) struct RecordScope<'read> {
     pub(super) coverage: &'read CatalogRecordCoverage,
 }
 
-pub(super) struct Evidence<'archive> {
+pub(super) struct Evidence<'archive, 'directory> {
     archive: &'archive Archive,
     expected: Census,
-    retained: Option<StreamedDefinitionDigests<'archive, COUNT>>,
+    retained: Option<RetainedEconomy<'archive, 'directory>>,
 }
 
-impl<'archive> Evidence<'archive> {
+struct RetainedEconomy<'source, 'directory> {
+    tables: StreamedDefinitionDigests<'directory, COUNT>,
+    headers: GuidHeaders<'source>,
+}
+
+impl<'archive, 'directory> Evidence<'archive, 'directory> {
     pub(super) const fn cold(archive: &'archive Archive, expected: Census) -> Self {
         Self {
             archive,
@@ -74,18 +80,22 @@ impl<'archive> Evidence<'archive> {
     pub(super) fn retained(
         archive: &'archive Archive,
         expected: Census,
-        directory: &'archive Path,
-    ) -> Self {
-        Self {
-            retained: Some(StreamedDefinitionDigests::new(
-                directory,
-                FAMILIES.map(|family| match family {
-                    Family::CommodityPresentation => DefinitionOwner::CommodityPresentation,
-                    _ => DefinitionOwner::Record,
-                }),
-            )),
+        directory: &'directory Path,
+        entry: &'archive DataForgeEntry,
+    ) -> TestResult<Self> {
+        Ok(Self {
+            retained: Some(RetainedEconomy {
+                tables: StreamedDefinitionDigests::new(
+                    directory,
+                    FAMILIES.map(|family| match family {
+                        Family::CommodityPresentation => DefinitionOwner::CommodityPresentation,
+                        _ => DefinitionOwner::Record,
+                    }),
+                ),
+                headers: GuidHeaders::new(entry)?,
+            }),
             ..Self::cold(archive, expected)
-        }
+        })
     }
 
     pub(super) fn records<Row: Serialize>(
@@ -102,7 +112,13 @@ impl<'archive> Evidence<'archive> {
                 return Err(format!("{} repeats a physical Record index", family.path()).into());
             }
         }
-        self.observe(family, scope, rows)
+        self.check_scope(family, scope, rows.len())?;
+        if let Some(retained) = &mut self.retained {
+            retained
+                .tables
+                .retain(family as usize, scope.availability, rows, scope.inventory)?;
+        }
+        Ok(())
     }
 
     pub(super) fn presentation(
@@ -110,52 +126,52 @@ impl<'archive> Evidence<'archive> {
         scope: &RecordScope<'_>,
         snapshot: &CommoditySnapshot<'_>,
     ) -> TestResult {
+        let family = Family::CommodityPresentation;
+        let slot = family as usize;
+        self.check_scope(family, scope, snapshot.presentations.len())?;
+        if snapshot.definitions.len() != snapshot.presentations.len() {
+            return Err("a Commodity definition or presentation lacks its paired row".into());
+        }
+        if let Some(retained) = &mut self.retained {
+            retained
+                .tables
+                .record_availability(slot, scope.availability)?;
+            retained.tables.prepare_marker_table(slot)?;
+        }
         let mut record_indices = HashSet::new();
-        let mut header_uses = HashSet::new();
         for (definition, presentation) in snapshot.definitions.iter().zip(&snapshot.presentations) {
             let header = definition.source();
             let original = header.guid();
             let projected = presentation.commodity_guid();
-            let record = header
+            let record = *header
                 .record_index()
                 .value()
                 .ok_or("the Commodity owner is not physical")?;
-            let [reference] = projected.origin().source_uses_refs() else {
-                return Err("the Commodity GUID lacks one original header use".into());
-            };
-            if original.value().is_none()
-                || original.value().copied() != projected.value().map(|guid| guid.get())
+            let guid = *original
+                .value()
+                .ok_or("the Commodity definition lacks its original GUID")?;
+            if projected.value().map(|value| value.get()) != Some(guid)
                 || original.origin() != projected.origin()
-                || !projected.origin().source_set_complete()
-                || !record_indices.insert(*record)
-                || !header_uses.insert(reference.as_str())
+                || !projected.origin().source_uses_refs().is_empty()
+                || !record_indices.insert(record)
             {
-                return Err(
-                    "the Commodity definition and presentation use different physical GUID headers"
-                        .into(),
-                );
+                return Err("the Commodity definition and presentation disagree on the physical owner or marker".into());
+            }
+            if let Some(retained) = &mut self.retained {
+                let reference = retained.headers.reference(record, guid)?;
+                retained.tables.retain_addressed_marker_row(
+                    slot,
+                    wire_row(presentation)?,
+                    reference.as_str(),
+                )?;
             }
         }
-        if record_indices.len() != snapshot.presentations.len()
-            || record_indices.len() != snapshot.definitions.len()
-        {
-            return Err("a Commodity definition or presentation lacks its paired row".into());
-        }
-        self.observe(
-            Family::CommodityPresentation,
-            scope,
-            &snapshot.presentations,
-        )
+        Ok(())
     }
 
-    fn observe<Row: Serialize>(
-        &mut self,
-        family: Family,
-        scope: &RecordScope<'_>,
-        rows: &[Row],
-    ) -> TestResult {
+    fn check_scope(&self, family: Family, scope: &RecordScope<'_>, count: usize) -> TestResult {
         let path = family.path();
-        let count = rows.len();
+        require_marker_inventory(scope.inventory)?;
         let expected = self.expected.get(family)?;
         let uses = scope.inventory.use_count();
         let sources = scope.inventory.source_count();
@@ -165,15 +181,11 @@ impl<'archive> Evidence<'archive> {
             || !known(scope.availability, count)
             || count != expected.rows
             || scope.coverage.skipped_leftovers != expected.skipped
-            || (count != 0 && (uses == 0 || sources == 0))
         {
             return Err(format!(
-                "{path}: expected matching Build, {} rows, {} skipped with original evidence, observed {count} {:?}, skipped={} uses={uses} sources={sources}",
+                "{path}: expected matching Build, {} rows, {} skipped, observed {count} {:?}, skipped={} uses={uses} sources={sources}",
                 expected.rows, expected.skipped, scope.availability, scope.coverage.skipped_leftovers,
             ).into());
-        }
-        if let Some(retained) = &mut self.retained {
-            retained.retain(family as usize, scope.availability, rows, scope.inventory)?;
         }
         print_line(&format!(
             "Economy definition SDK: dataset={path} availability={:?} rows={count} inventoryUses={uses} inventorySources={sources} skippedLeftovers={}",
@@ -197,16 +209,20 @@ impl<'archive> Evidence<'archive> {
         {
             return Err("the localized economy query has inconsistent language scope".into());
         }
+        require_marker_inventory(inventory)?;
         if let Some(retained) = &mut self.retained {
-            retained.retain_texts(public, protected, inventory)?;
+            retained.tables.retain_marker_texts(public, protected)?;
         }
         Ok(())
     }
 
-    pub(super) fn compare(self, measurement: &BoundMeasurement) -> TestResult<Counts<COUNT>> {
-        self.retained
-            .ok_or_else(|| "the retained economy proof was not captured".into())
-            .and_then(|retained| retained.compare(measurement, FAMILIES.map(Family::path)))
+    pub(super) fn finish(self) -> TestResult<StreamedDefinitionDigests<'directory, COUNT>> {
+        let retained = self
+            .retained
+            .ok_or("the retained economy proof was not captured")?;
+        let mut tables = retained.tables;
+        tables.retain_independent_header_inventory(&retained.headers.inventory()?)?;
+        Ok(tables)
     }
 }
 
