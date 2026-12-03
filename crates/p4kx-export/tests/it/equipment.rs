@@ -21,3 +21,5 @@ mod catalog_weapon_operating;
 mod catalog_weapon_operating_fixture;
 #[path = "catalog_weapon_recoil_sdk.rs"]
 mod catalog_weapon_recoil_sdk;
+#[path = "weapon_marker_assertions.rs"]
+pub(crate) mod marker;

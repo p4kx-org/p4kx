@@ -1,20 +1,20 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use p4kx_export::CatalogPublicationMode;
 use p4kx_export::catalog_queries::equipment::{
     AmmoSelection, CombatModel, DistanceUnit, WeaponCombatBase, WeaponCombatOwner,
 };
-use p4kx_export::{CatalogPublicationMode, build_catalog};
-use p4kx_extraction::{DataForge, SourceValueState};
-use serde_json::{Value, json};
+use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession};
+use p4kx_extraction::{DataForge, DataForgeEntry, SourceValueState};
 
 use super::{COMBAT_ROWS, fixture};
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
-use crate::health_origin_assertions as proof;
-use crate::sdk_full_proof as full_proof;
+use crate::equipment::marker;
+use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 
 #[test]
-fn combat_sdk_retains_nominal_values_and_the_original_ammo_roles() -> TestResult {
+fn combat_sdk_retains_marked_nominal_values_and_original_ammo_roles() -> TestResult {
     let database = fixture::cross_owner_ammo(false);
     for origin in [DcbOrigin::Plain, DcbOrigin::Encrypted] {
         let encrypted = matches!(origin, DcbOrigin::Encrypted);
@@ -233,28 +233,22 @@ fn compare(
     let (_folder, archive) = common::open_bytes(bytes, origin)?;
     let mut options = common::options();
     options.publication_mode = CatalogPublicationMode::DiagnosticPartial;
-    let catalog: Value =
-        serde_json::from_slice(build_catalog(&archive, options.with_full_provenance())?.json())?;
-    full_proof::open(&archive, full_proof::NO_LANGUAGES, None)?.with_weapon_combat_bases(
-        weapon,
+    let entry = DataForgeEntry::read(&archive)?;
+    let catalog = FixtureCatalogs::build(&archive, &entry, options)?;
+    CatalogQuerySession::from_entry(
+        &archive,
+        &entry,
+        CatalogLanguageSelection::Selected(&[]),
         None,
-        |snapshot| -> TestResult {
-            let [owner] = snapshot.rows() else {
-                return Err("one physical combat owner".into());
-            };
-            let scoped = json!({
-                "projections": {"weaponCombatBases": {"rows": owner.combat_bases}},
-                "provenance": snapshot.source_inventory(),
-            });
-            assert_eq!(
-                proof::rows(&scoped, COMBAT_ROWS)?,
-                proof::rows(&catalog, COMBAT_ROWS)?,
-                "all original mode rows, values, states and source references match the Catalog"
-            );
-            proof::closure(&scoped)?;
-            inspect(owner)
-        },
     )?
+    .with_weapon_combat_bases(weapon, None, |snapshot| -> TestResult {
+        let [owner] = snapshot.rows() else {
+            return Err("one physical combat owner".into());
+        };
+        assert_marker_inventory(snapshot.source_inventory());
+        marker::rows(&catalog, COMBAT_ROWS, &owner.combat_bases)?;
+        inspect(owner)
+    })?
 }
 
 fn physical(bytes: &[u8], guid: u128) -> TestResult<u32> {

@@ -1,24 +1,24 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use p4kx_export::CatalogPublicationMode;
 use p4kx_export::catalog_queries::equipment::{
     AmmoSelection, ProjectileAmmoChoice, ProjectileAmmoOwner, ProjectileAmmoRole,
     ProjectileAmmoSnapshot, with_projectile_ammo, with_projectile_ammo_from,
 };
-use p4kx_export::{CatalogPublicationMode, build_catalog};
+use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession};
 use p4kx_extraction::{DataForge, DataForgeEntry};
 use p4kx_testkit::TestRecord;
-use serde_json::{Value, json};
 
 use super::{ROWS, fixture};
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
-use crate::health_origin_assertions as proof;
-use crate::sdk_full_proof as full_proof;
+use crate::equipment::marker;
+use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 
 const AMMO: &str = "/definitions/ammoDefinitions/rows";
 
 #[test]
-fn queried_external_magazine_routes_and_reached_ammo_match_the_catalog() -> TestResult {
+fn projectile_ammo_sdk_matches_external_magazine_markers_and_reached_rows() -> TestResult {
     let unused = 0x819;
     let database =
         fixture::with_ammo_names(fixture::Case::Unique, "debug_primary", "debug_secondary").record(
@@ -48,21 +48,24 @@ fn queried_external_magazine_routes_and_reached_ammo_match_the_catalog() -> Test
         let (_folder, archive) = common::open(&database, origin)?;
         let mut options = common::options();
         options.publication_mode = CatalogPublicationMode::DiagnosticPartial;
-        let catalog = serde_json::from_slice(
-            build_catalog(&archive, options.with_full_provenance())?.json(),
-        )?;
-        full_proof::open(&archive, full_proof::NO_LANGUAGES, None)?.with_projectile_ammo(
-            weapon,
+        let entry = DataForgeEntry::read(&archive)?;
+        let catalog = FixtureCatalogs::build(&archive, &entry, options)?;
+        CatalogQuerySession::from_entry(
+            &archive,
+            &entry,
+            CatalogLanguageSelection::Selected(&[]),
             None,
-            |snapshot| assert_projection(&snapshot, &catalog, magazine, ammo, encrypted),
-        )??;
+        )?
+        .with_projectile_ammo(weapon, None, |snapshot| {
+            assert_projection(&snapshot, &catalog, magazine, ammo, encrypted)
+        })??;
     }
     Ok(())
 }
 
 fn assert_projection(
     snapshot: &ProjectileAmmoSnapshot<'_>,
-    catalog: &Value,
+    catalog: &FixtureCatalogs,
     magazine: u32,
     ammo: [u32; 2],
     encrypted: bool,
@@ -76,19 +79,9 @@ fn assert_projection(
             && owner.dependency_coverage.unreadable_bodies.is_empty(),
         "the unrelated unreadable Ammo body never enters either scope"
     );
-    let scoped = json!({
-        "projections": {"weaponProjectileAmmoSelections": {"rows": owner.selections}},
-        "definitions": {"ammoDefinitions": {"rows": owner.ammo_definitions}},
-        "provenance": snapshot.source_inventory(),
-    });
-    for path in [ROWS, AMMO] {
-        assert_eq!(
-            proof::rows(&scoped, path)?,
-            proof::rows(catalog, path)?,
-            "original values and source references agree at {path}"
-        );
-    }
-    proof::closure(&scoped)
+    assert_marker_inventory(snapshot.source_inventory());
+    marker::rows(catalog, ROWS, &owner.selections)?;
+    marker::rows(catalog, AMMO, &owner.ammo_definitions)
 }
 
 fn assert_selected(

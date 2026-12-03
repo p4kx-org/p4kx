@@ -5,27 +5,27 @@ use p4kx_export::catalog_queries::equipment::{
     WeaponMagazineDependencySnapshot, WeaponMagazineOutcome, WeaponMagazineSnapshot,
 };
 use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession};
-use p4kx_export::{CatalogOptions, CatalogPublicationMode, build_catalog, build_catalog_from};
-use p4kx_extraction::Filter;
+use p4kx_export::{CatalogOptions, CatalogPublicationMode};
+use p4kx_extraction::{DataForgeEntry, Filter};
 use p4kx_testkit::TestEntry;
-use serde_json::{Value, json};
 
-use super::{DcbOrigin, TestResult, fixture, proof, resolution, source};
+use super::{DcbOrigin, TestResult, fixture, resolution, source};
 use crate::commodity_v3_fixture as common;
+use crate::equipment::marker;
 use crate::health_origin_fixture::{self as archive_fixture, Fixture, Input};
-use crate::sdk_full_proof as full_proof;
+use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 
 const ROWS: &str = "/projections/weaponMagazineResolutions/rows";
 
 #[test]
-fn magazine_sdk_matches_canonical_own_and_linked_routes() -> TestResult {
+fn magazine_sdk_matches_own_and_linked_marker_routes() -> TestResult {
     let builder = fixture::magazine_database(fixture::MagazineCase::Resolved);
     for (origin, marker) in [(DcbOrigin::Plain, false), (DcbOrigin::Encrypted, true)] {
         let (_folder, archive) = common::open(&builder, origin)?;
-        let catalog: Value = serde_json::from_slice(
-            build_catalog(&archive, common::options().with_full_provenance())?.json(),
-        )?;
-        let session = full_proof::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+        let entry = DataForgeEntry::read(&archive)?;
+        let catalog = FixtureCatalogs::build(&archive, &entry, common::options())?;
+        let session =
+            CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
         let parsed = session.parsed(None)?;
         for (index, expected) in [
             (source::DIRECT_INDEX, Expected::Own),
@@ -92,7 +92,7 @@ fn magazine_sdk_keeps_an_unreadable_reached_target_scoped_to_its_caller() -> Tes
             b"<LayerBackups/>",
         )],
     )?;
-    let session = full_proof::from_entry(
+    let session = CatalogQuerySession::from_entry(
         &input.archive,
         &input.entry,
         CatalogLanguageSelection::Selected(&[]),
@@ -105,9 +105,7 @@ fn magazine_sdk_keeps_an_unreadable_reached_target_scoped_to_its_caller() -> Tes
         publication_mode: CatalogPublicationMode::DiagnosticPartial,
         ..common::options()
     };
-    let catalog: Value = serde_json::from_slice(
-        build_catalog_from(&input.archive, &input.entry, options.with_full_provenance())?.json(),
-    )?;
+    let catalog = FixtureCatalogs::build(&input.archive, &input.entry, options)?;
     parsed.with_weapon_magazine_dependencies(
         source::PERSONAL_INDEX,
         Some(&filter),
@@ -180,7 +178,7 @@ enum Expected {
 
 fn compare(
     snapshot: &WeaponMagazineSnapshot<'_>,
-    catalog: &Value,
+    catalog: &FixtureCatalogs,
     index: u32,
     expected: Expected,
     marker: bool,
@@ -219,22 +217,8 @@ fn compare(
         snapshot.coverage().unreadable_bodies.is_empty(),
         "the queried owner body was read"
     );
-    let scoped = json!({
-        "projections": { "weaponMagazineResolutions": { "rows": snapshot.rows() } },
-        "provenance": snapshot.source_inventory(),
-    });
-    let [observed] = proof::rows(&scoped, ROWS)? else {
-        return Err("one serialized SDK route".into());
-    };
-    let expected = proof::rows(catalog, ROWS)?
-        .iter()
-        .find(|row| row.pointer("/ownerRecordIndex/value") == Some(&json!(index)))
-        .ok_or("the same physical caller in the Catalog")?;
-    assert_eq!(
-        observed, expected,
-        "the exact canonical row, values and physical source uses"
-    );
-    proof::closure(&scoped)
+    assert_marker_inventory(snapshot.source_inventory());
+    marker::record(catalog, ROWS, "/ownerRecordIndex/value", index, row)
 }
 
 fn compare_outcome(expected: Expected, outcome: Option<&WeaponMagazineOutcome>) -> TestResult {
