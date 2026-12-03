@@ -276,8 +276,8 @@ On LIVE `13220821`, the two measured Corbel owners each selected a different
 named palette through their original worn-material selector. One DataForge
 decode verified the Archive directory checksum, the two owner selections and
 both target Records. The check measured 1,091,555,328 bytes of peak private
-commit. The rigged package still needs a draw-level comparison that binds
-each original geometry slot and UV sample to its emitted palette inputs.
+commit. This establishes palette selection at the owner level. The evidence leaves
+the per-draw binding of geometry slots and UV samples to uploaded palette inputs open.
 
 ## LayerBlend palette tint modes
 
@@ -298,8 +298,8 @@ colour for every palette-bound case. The dielectric input was
 `(0.63075721, 0.87136722, 0.52711523)`. Blender's linear EXR probe of Specular IOR Level
 returned `0.41352269` for both authored modes `1` and `2`, within one 8-bit step.
 The unselected control used the original material colours. These observations measure
-the P4KX projection. The engine's CPU flag packing and matched installed comparisons
-are separate acceptance evidence.
+the projection accepted for Corbel in v0.5.0. The authored mode alone cannot establish
+the uploaded flags. [Decision and limits](adr/0207-layer-blend-masks-take-channels-by-precedence-and-a-palette-entry-with-a-bright-specular-colour-is-a-metal.md#corbel-worn-geometry-reference)
 
 A second fixture gives two layers distinct child `Diffuse`, wrapper `TintColor` and palette
 slots, then blends them with a shared fractional mask. All four GLB texels measure linear

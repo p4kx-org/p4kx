@@ -112,11 +112,25 @@ both select `PaletteTint=1`. Layer 2 resolves to child submaterial 0 of
 `steel_worn_01.mtl` with `TintMode=2`. Layer 3 resolves to child submaterial 0 of
 `painted_metal_11.mtl` with `TintMode=1`.
 
-Release 0.5.0 requires a verified renderer witness for this pair. Record the matching
-Build, shader permutation and both complete uploaded `LayerDefinition.Padding_TintIdx`
-words from the same Draw. Bind each word to its original layer ordinal. The low two
-bits identify the palette slot. Bits `0x04` and `0x08` select diffuse and specular,
-respectively. The full words allow either flag, both flags, or neither to be evaluated
-without discarding higher bits. The older native trace ends before the upload.
+For #1163, release 0.5.0 accepts the existing Corbel rendering as an approximation.
+When `PaletteTint` resolves an entry, the GLB bake and Blender importer use its tint
+and specular colour for both child modes. Neither path uses the authored `TintMode`
+number to switch those contributions independently. The Blender package retains
+the original child parameter names, spelling and occurrence order, including
+repeated or unrecognized tokens. The [paired fixtures](../media-fixture-selection.md#layerblend-palette-tint-modes)
+check this projection and show where masked blends can differ. A matched renderer
+capture is unnecessary for this release.
+
+The shader decodes the low two bits of `LayerDefinition.Padding_TintIdx` as the
+palette slot. Bit `0x04` selects diffuse tint and bit `0x08` independently selects specular tint.
+How the engine maps the authored modes to these bits remains unknown. In particular,
+shifting `TintMode` into those positions would be speculative. The older native
+trace ends before the upload.
+
+A direct test of the mapping needs the matching Build and shader permutation,
+both complete uploaded words from one draw and their original layer ordinals.
+Keeping the full words distinguishes either flag, both or neither and preserves
+the higher bits.
+
 The captured successor fragments derive their local bits 4 and 8 from pointer checks.
 Their connection to the uploaded word remains unverified.
