@@ -12,7 +12,7 @@ use p4kx_assembly::audio::{
     ArchiveAudio, AudioIndex, EntityAudio, EntityTrigger, EventMatch, ExportReport,
     IndexedSoundbank, LanguageChoice, ResolveOptions, TriggerSounds, Unmatched, trigger_references,
 };
-use p4kx_extraction::{CancelToken, ConversionError, DataForgeEntry, Record};
+use p4kx_extraction::{CancelToken, ConversionError, DataForgeEntry, ProvenanceMode, Record};
 use serde::Serialize;
 
 use crate::cli::EntityAudioArgs;
@@ -103,7 +103,7 @@ impl Counts {
 }
 
 /// Prints the audio triggers of an Entity with their Wwise events and soundbanks.
-pub(crate) fn run(args: &EntityAudioArgs, as_json: bool) -> Result<ExitCode> {
+pub(crate) fn run(args: &EntityAudioArgs, as_json: bool, mode: ProvenanceMode) -> Result<ExitCode> {
     let resolve_variants = args.sounds || args.extract.is_some();
     let cancel = resolve_variants
         .then(cancel_on_interrupt)
@@ -149,7 +149,7 @@ pub(crate) fn run(args: &EntityAudioArgs, as_json: bool) -> Result<ExitCode> {
             sounds: &sounds,
             language: resolve_variants.then_some(&choice),
         };
-        presentation::print(&input, entry.path(), counts, args, exported.as_ref())?;
+        presentation::print(&input, entry.path(), counts, args, exported.as_ref(), mode)?;
         return Ok(code);
     }
     print_completion(

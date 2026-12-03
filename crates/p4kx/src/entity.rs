@@ -10,7 +10,7 @@ use p4kx_assembly::{
     ArchiveFiles, Attachment, Entities, EntityNode, LoadoutResolver, PortDefinition, PortNode,
     PortSource, PortVisibility,
 };
-use p4kx_extraction::DataForgeEntry;
+use p4kx_extraction::{DataForgeEntry, ProvenanceMode};
 
 use crate::cli::{EntityAction, EntityArgs, EntityLoadoutArgs};
 use crate::entity_json::{Counts, LoadoutJson, NodeJson};
@@ -23,18 +23,18 @@ use crate::{entity_audio, entity_glb, entity_package, json};
 mod loadout_origins;
 
 /// Runs a `p4kx entity` subcommand.
-pub(crate) fn run(args: &EntityArgs, as_json: bool) -> Result<ExitCode> {
+pub(crate) fn run(args: &EntityArgs, as_json: bool, mode: ProvenanceMode) -> Result<ExitCode> {
     let done = |result: Result<()>| result.map(|()| ExitCode::SUCCESS);
     match &args.action {
-        EntityAction::Loadout(args) => done(loadout(args, as_json)),
-        EntityAction::Audio(args) => entity_audio::run(args, as_json),
+        EntityAction::Loadout(args) => done(loadout(args, as_json, mode)),
+        EntityAction::Audio(args) => entity_audio::run(args, as_json, mode),
         EntityAction::Package(args) => done(entity_package::run(args, as_json)),
         EntityAction::Glb(args) => done(entity_glb::run(args, as_json)),
     }
 }
 
 /// Prints the Loadout tree of an Entity.
-fn loadout(args: &EntityLoadoutArgs, as_json: bool) -> Result<()> {
+fn loadout(args: &EntityLoadoutArgs, as_json: bool, mode: ProvenanceMode) -> Result<()> {
     let changes = args.changes.changes()?;
     let archive = crate::key::open(&args.archive)?;
     let entry = DataForgeEntry::read(&archive)?;
@@ -72,7 +72,7 @@ fn loadout(args: &EntityLoadoutArgs, as_json: bool) -> Result<()> {
             incompatible: crate::entity_ignored::incompatible(&applied),
             counts,
         };
-        return capture.print(payload, entry.origin_of(&forge), tree);
+        return capture.print(payload, entry.origin_of(&forge), tree, mode);
     }
     let printed = print_tree(tree, counts, outfits.as_ref());
     match printed {
