@@ -3,13 +3,13 @@
 
 use p4kx_assembly::{LoadoutDocumentKind, LoadoutFileObservation, VehicleXmlSite};
 use p4kx_extraction::{
-    FieldOrigin, InputScope, SourceCoordinateOmission, SourceInput, SourceLocation, SourceScope,
-    SourceUse, SourceUseRole, SourceUses, SourceValue,
+    EntryOrigin, FieldOrigin, InputScope, SourceCoordinateOmission, SourceInput, SourceLocation,
+    SourceScope, SourceUse, SourceUseRole, SourceUses, SourceValue,
 };
 
 use super::{AuthoredEntryPath, FileGraph};
 use crate::build::original_input::OriginalCatalogInput;
-use crate::catalog_read::original::{EntryCapture, OriginalDatum, RecordSubject};
+use crate::catalog_read::original::{EntryCapture, EntryFrame, OriginalDatum, RecordSubject};
 use crate::{CatalogError, ExportAccountingError};
 
 #[path = "health_loadout_vehicle_sites.rs"]
@@ -301,15 +301,7 @@ impl EntryCapture<'_> {
             .source()
             .entry_origin()
             .ok_or(ExportAccountingError::UnboundHealthSubject)?;
-        self.check_origin(origin)?;
-        let sources = self.source_uses();
-        Ok(VehicleXmlInputs {
-            directory: sources.observe(
-                SourceInput::Archive(origin),
-                InputScope::ArchiveDirectoryMetadata,
-            )?,
-            payload: sources.observe(SourceInput::Archive(origin), InputScope::Payload)?,
-        })
+        VehicleXmlInputs::observe(self.frame_handle(), origin)
     }
 }
 
@@ -320,6 +312,16 @@ struct VehicleXmlInputs {
 }
 
 impl VehicleXmlInputs {
+    fn observe(frame: &EntryFrame, origin: &EntryOrigin) -> Result<Self, CatalogError> {
+        frame.check_origin(origin)?;
+        let directory = frame.sources().observe(
+            SourceInput::Archive(origin),
+            InputScope::ArchiveDirectoryMetadata,
+        )?;
+        let payload = directory.for_scope(InputScope::Payload);
+        Ok(Self { directory, payload })
+    }
+
     fn recorded(
         &self,
         location: Option<&SourceLocation>,

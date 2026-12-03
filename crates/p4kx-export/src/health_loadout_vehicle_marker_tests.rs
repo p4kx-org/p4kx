@@ -32,7 +32,10 @@ fn vehicle_files(directory: &Path) -> TestResult<(Archive, [EntryOrigin; 2])> {
     Ok((archive, [clear, protected]))
 }
 
-fn xml_inputs(sources: &SourceUses, entry: &EntryOrigin) -> Result<VehicleXmlInputs, CatalogError> {
+fn separately_observed_inputs(
+    sources: &SourceUses,
+    entry: &EntryOrigin,
+) -> Result<VehicleXmlInputs, CatalogError> {
     let input = SourceInput::Archive(entry);
     Ok(VehicleXmlInputs {
         directory: sources.observe(input, InputScope::ArchiveDirectoryMetadata)?,
@@ -51,9 +54,15 @@ fn xml_coordinate() -> SourceLocation {
 #[test]
 fn direct_vehicle_markers_match_recorded_coordinates_and_opaque_inputs() -> TestResult {
     let directory = tempfile::tempdir()?;
-    let (_archive, [clear, protected]) = vehicle_files(directory.path())?;
-    let markers = SourceUses::with_provenance_mode(ProvenanceMode::MarkersOnly);
-    let full = SourceUses::with_provenance_mode(ProvenanceMode::Full);
+    let (archive, [clear, protected]) = vehicle_files(directory.path())?;
+    let markers = EntryFrame::new(
+        &archive,
+        &SourceUses::with_provenance_mode(ProvenanceMode::MarkersOnly),
+    );
+    let full = EntryFrame::new(
+        &archive,
+        &SourceUses::with_provenance_mode(ProvenanceMode::Full),
+    );
     let coordinate = xml_coordinate();
     for (index, files) in [[&clear, &clear], [&clear, &protected], [&protected, &clear]]
         .into_iter()
@@ -96,17 +105,17 @@ fn direct_vehicle_markers_match_recorded_coordinates_and_opaque_inputs() -> Test
 }
 
 fn attribute_origin(
-    sources: &SourceUses,
+    frame: &EntryFrame,
     [original, selector]: [&EntryOrigin; 2],
     location: Option<&SourceLocation>,
     selector_location: &SourceLocation,
 ) -> TestResult<FieldOrigin> {
+    let sources = frame.sources();
     let observe = |entry, coordinate, role| -> TestResult<FieldOrigin> {
-        let inputs = xml_inputs(sources, entry)?;
         if sources.provenance_mode() == ProvenanceMode::MarkersOnly {
-            return Ok(inputs.marker(sources, coordinate, role)?);
+            return Ok(VehicleXmlInputs::observe(frame, entry)?.marker(sources, coordinate, role)?);
         }
-        Ok(inputs
+        Ok(separately_observed_inputs(sources, entry)?
             .recorded(coordinate, role)?
             .into_cell(sources)
             .origin()
@@ -158,9 +167,10 @@ fn selected_sites_match_an_independent_inventory_and_respect_sealing() -> TestRe
         ] {
             let actual = sites.recorded(&frame, location, role, || {
                 reads += 1;
-                xml_inputs(&sources, &protected)
+                VehicleXmlInputs::observe(&frame, &protected)
             })?;
-            let expected = xml_inputs(&reference, &protected)?.recorded(location, role)?;
+            let expected =
+                separately_observed_inputs(&reference, &protected)?.recorded(location, role)?;
             assert_same_sites(&actual, &expected);
             assert_eq!(
                 actual.into_cell(&sources).origin(),
@@ -184,7 +194,7 @@ fn selected_sites_match_an_independent_inventory_and_respect_sealing() -> TestRe
             "complete inventory for {mode:?}"
         );
         let sealed = sites.recorded(&frame, Some(&coordinate), SourceUseRole::Conversion, || {
-            xml_inputs(&sources, &protected)
+            VehicleXmlInputs::observe(&frame, &protected)
         });
         assert!(
             matches!(
@@ -212,8 +222,10 @@ fn marker_sites_retry_failed_reads_and_reuse_only_the_original_frame() -> TestRe
     let sites = VehicleXmlSites::default();
     let coordinate = xml_coordinate();
     let role = SourceUseRole::Conversion;
+    let other = tempfile::tempdir()?;
+    let (_foreign_archive, [_, foreign]) = vehicle_files(other.path())?;
     let failed = sites.recorded(&first, Some(&coordinate), role, || {
-        Err(SourceEvidenceError::ForeignEvidence.into())
+        VehicleXmlInputs::observe(&first, &foreign)
     });
     assert!(
         matches!(
@@ -228,7 +240,7 @@ fn marker_sites_retry_failed_reads_and_reuse_only_the_original_frame() -> TestRe
     for (frame, expected_reads) in [(&first, 1), (&second, 2), (&first, 2)] {
         let datum = sites.recorded(frame, Some(&coordinate), role, || {
             reads += 1;
-            xml_inputs(frame.sources(), &protected)
+            VehicleXmlInputs::observe(frame, &protected)
         })?;
         assert_eq!(reads, expected_reads, "reuse only within the bound frame");
         let output = datum.into_cell(frame.sources());
@@ -264,10 +276,10 @@ fn full_sites_register_both_references_again_after_a_batch_drain() -> TestResult
     };
     for _ in 0..2 {
         let datum = sites.recorded(&frame, Some(&coordinate), SourceUseRole::Payload, || {
-            xml_inputs(&sources, &clear)
+            VehicleXmlInputs::observe(&frame, &clear)
         })?;
-        let expected =
-            xml_inputs(&reference, &clear)?.recorded(Some(&coordinate), SourceUseRole::Payload)?;
+        let expected = separately_observed_inputs(&reference, &clear)?
+            .recorded(Some(&coordinate), SourceUseRole::Payload)?;
         let (uses, complete) = datum.contributions();
         assert!(complete);
         assert_eq!(uses.len(), 2);
