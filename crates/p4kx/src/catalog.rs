@@ -30,8 +30,11 @@ mod refusal_progress;
 
 /// Writes a publishable catalog or an explicitly requested diagnostic catalog and prints its summary.
 /// Returns exit code 1 for incomplete diagnostic output; normal incomplete output is refused.
-pub(crate) fn run(args: &CatalogArgs, as_json: bool) -> Result<ExitCode> {
-    let provenance_mode = args.provenance.into();
+pub(crate) fn run(
+    args: &CatalogArgs,
+    as_json: bool,
+    provenance_mode: ProvenanceMode,
+) -> Result<ExitCode> {
     match &args.command {
         Some(CatalogCommand::Basetool(args)) => {
             crate::catalog_basetool::run(args, as_json, provenance_mode)

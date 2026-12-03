@@ -33,6 +33,7 @@ use crate::cli_loc::LocArgs;
 use crate::cli_media::MediaArgs;
 use crate::cli_model::ModelArgs;
 pub(crate) use crate::cli_output::{AudioOutput, TextureOutput};
+use crate::cli_provenance::ProvenanceArg;
 pub(crate) use crate::cli_ships::{ShipsArgs, ShipsFormat};
 pub(crate) use crate::cli_socpak::{SocpakAction, SocpakArgs, SocpakSource};
 pub(crate) use crate::cli_ui::{UiAction, UiArgs, UiScreensArgs};
@@ -55,6 +56,9 @@ pub(crate) struct Cli {
     /// Prints the result as one line of JSON instead of text.
     #[arg(long, global = true)]
     pub(crate) json: bool,
+    /// Selects game-data markers for queries or complete source evidence when requested.
+    #[arg(long, global = true, value_enum, value_name = "MODE", default_value_t = ProvenanceArg::MarkersOnly)]
+    pub(crate) provenance: ProvenanceArg,
     /// The Archive key as 32 hexadecimal digits, needed to read encrypted Entries. Without it the
     /// `P4KX_ARCHIVE_KEY` environment variable is used, then the key stored with `p4kx key set`.
     /// Prefer the variable or the stored key: an option shows up in process lists and shell
