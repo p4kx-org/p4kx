@@ -2493,3 +2493,11 @@ Its independent x64 control failed in two offline fixtures. The activity
 relay test observed no change receipt, and the fixture for sampling the
 native client process exceeded its 15 s child limit.
 [Offline control log](https://github.com/p4kx-org/p4kx/actions/runs/46988304052/job/143848198596)
+
+A controlled 600 ms polling delay reproduced the missing change receipt.
+A 16 s PowerShell startup delay reproduced the empty timeout report. The
+activity relay test uses a controlled clock, and the isolated PowerShell
+probe records its last stage and has a 30 s child limit.
+On revision `96ede02774d4c01687e0f889b66104a88eb3934c`, both native jobs
+passed the offline fixtures and the complete isolated observation control.
+[Hosted x64 and ARM64 control](https://github.com/p4kx-org/p4kx/actions/runs/46998902271)
