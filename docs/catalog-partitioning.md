@@ -1754,6 +1754,29 @@ Full provenance registers both the path and payload each time. This keeps
 each streamed batch self-contained when the previous batch has been drained.
 The public query signatures and returned fields are unchanged.
 
+On Windows AMD64 the installed single-Build marker workload compared
+`ceb9de4ca` with `e32cd3958`. Both used Rust 1.100.0, optimization level 2,
+64 codegen units, no LTO or debug information, eight Rayon workers and an
+owner window of 32. Each process started with an empty consumer cache.
+The OS file cache stayed active. LIVE times are medians of three processes
+per revision in alternating order. PTU is a single comparison. Memory shows
+the largest process peaks rounded up to decimal MB.
+
+| Build and schedule | Ship seconds | Nine-query seconds | Private MB | Working set MB |
+| --- | ---: | ---: | ---: | ---: |
+| LIVE 13220821 serial | 18.934 → 15.359 | 79.267 → 80.867 | 1,225 → 1,225 | 1,206 → 1,204 |
+| LIVE 13220821 overlap | 19.617 → 15.087 | 48.299 → 43.767 | 1,428 → 1,487 | 1,442 → 1,500 |
+| PTU 13340069 serial | 18.745 → 14.141 | 82.707 → 77.789 | 1,241 → 1,247 | 1,236 → 1,241 |
+
+All 14 processes matched the independent same-Build row counts, ordered
+digests for nine queries and final cache digest. Serial LIVE totals ranged
+from 79.245 to 80.624 s and from 75.307 to 81.205 s. They show no consistent
+total gain. Overlap totals ranged from 46.955 to 48.548 s and from 43.688
+to 44.464 s. The median fell by 9.4% with about 59 MB more private memory
+at peak. The [overlap schedule](#overlapping-independent-sdk-queries)
+starts Loadouts after index construction. Applications that join after
+visiting can have a different critical path.
+
 ### Port coordinates and Contract inspection
 
 Two experiments aimed to reduce the work per Record. The first borrowed port

@@ -74,6 +74,10 @@ The Rayon pool controls worker count. Callbacks remain ordered on the caller.
 Choose `visit_loadouts` when the callback must stop the reader before it starts
 another owner. Both paths deliver the same row type, markers and diagnostics.
 
+The marker reader also [reuses selected vehicle XML bindings](catalog-partitioning.md#reusing-a-selected-vehicle-xml-file).
+This applies automatically. The Ship query got faster on both installed Builds.
+The total saving depends on when the refresh needs the Ship index.
+
 ### Run independent queries together
 
 The [overlapping refresh](catalog-partitioning.md#overlapping-independent-sdk-queries)
