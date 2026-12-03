@@ -61,8 +61,28 @@ pub struct LoadoutVisitSummary {
     pub coverage: CatalogRecordCoverage,
     /// Explicit batch indices absent from this DataForge, in ascending order.
     pub missing_record_indices: Vec<u32>,
-    /// Whether all consulted resolver and alignment scopes completed.
+    /// Number of visited physical owners with incomplete resolver or alignment dependencies.
+    ///
+    /// Counts each owner once, including owners without a row. An incomplete Archive
+    /// with no visited owners yields zero.
+    pub owners_with_incomplete_dependencies: usize,
+    /// Whether the Archive inventory and all consulted resolver and alignment scopes are complete.
     pub dependencies_complete: bool,
+}
+
+impl LoadoutVisitSummary {
+    pub(super) fn record_owner(
+        &mut self,
+        emitted_row: bool,
+        dependencies: &LoadoutDependencyCoverage,
+    ) {
+        self.owner_count += 1;
+        self.row_count += usize::from(emitted_row);
+        if !dependencies.is_complete() {
+            self.owners_with_incomplete_dependencies += 1;
+            self.dependencies_complete = false;
+        }
+    }
 }
 
 /// Visits selected original Loadout owners in canonical GUID order with stable ties.
@@ -228,6 +248,7 @@ fn visit_owners<E: From<CatalogError>>(
         availability: query.availability(0),
         owner_count: 0,
         row_count: 0,
+        owners_with_incomplete_dependencies: 0,
         coverage,
         missing_record_indices,
         dependencies_complete: crate::export_archive_health::inventory(query.archive).is_none(),

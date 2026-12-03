@@ -7,7 +7,8 @@ use std::thread;
 
 use p4kx_export::CatalogError;
 use p4kx_export::catalog_queries::equipment::{
-    LoadoutOwnerSelection, LoadoutOwnerSnapshot, visit_loadout_owners_parallel_from,
+    LoadoutOwnerSelection, LoadoutOwnerSnapshot, LoadoutVisitSummary,
+    visit_loadout_owners_parallel_from,
 };
 use p4kx_export::catalog_queries::{CatalogQuerySession, CatalogRecordSelection};
 use p4kx_extraction::{CancelToken, DataForgeEntry};
@@ -35,12 +36,22 @@ fn compare_windows() -> TestResult {
     let parsed = session.parsed(None)?;
     let caller = thread::current().id();
     let mut ordered = Vec::new();
+    let mut incomplete_owners = 0;
     let expected = parsed.visit_loadout_owners(ALL, None, |owner| -> TestResult {
         assert_marker_inventory(&owner.source_inventory);
+        incomplete_owners += usize::from(!owner.dependencies.is_complete());
         ordered.push(snapshot(owner)?);
         Ok(())
     })?;
     assert!(ordered.len() > 2, "multiple windows exercise cache reuse");
+    assert!(
+        incomplete_owners > 0,
+        "the fixture includes an incomplete owner"
+    );
+    assert_eq!(
+        expected.owners_with_incomplete_dependencies, incomplete_owners,
+        "serial count matches individual dependency reports"
+    );
     for size in [1, 2, usize::MAX] {
         let mut rows = ordered.iter();
         let actual = visit_loadout_owners_parallel_from(
@@ -61,24 +72,33 @@ fn compare_windows() -> TestResult {
             },
         )?;
         assert!(rows.next().is_none(), "every admitted owner is delivered");
-        assert_eq!(actual.build, expected.build, "build");
-        assert_eq!(
-            serde_json::to_value(actual.availability)?,
-            serde_json::to_value(expected.availability)?,
-            "availability"
-        );
-        assert_eq!(actual.owner_count, expected.owner_count, "owner count");
-        assert_eq!(actual.row_count, expected.row_count, "row count");
-        assert_eq!(actual.coverage, expected.coverage, "coverage");
-        assert_eq!(
-            actual.missing_record_indices, expected.missing_record_indices,
-            "missing indices"
-        );
-        assert_eq!(
-            actual.dependencies_complete, expected.dependencies_complete,
-            "dependency completeness"
-        );
+        compare_summaries(&actual, &expected)?;
     }
+    Ok(())
+}
+
+fn compare_summaries(actual: &LoadoutVisitSummary, expected: &LoadoutVisitSummary) -> TestResult {
+    assert_eq!(actual.build, expected.build, "build");
+    assert_eq!(
+        serde_json::to_value(actual.availability)?,
+        serde_json::to_value(expected.availability)?,
+        "availability"
+    );
+    assert_eq!(actual.owner_count, expected.owner_count, "owner count");
+    assert_eq!(actual.row_count, expected.row_count, "row count");
+    assert_eq!(
+        actual.owners_with_incomplete_dependencies, expected.owners_with_incomplete_dependencies,
+        "incomplete owner count"
+    );
+    assert_eq!(actual.coverage, expected.coverage, "coverage");
+    assert_eq!(
+        actual.missing_record_indices, expected.missing_record_indices,
+        "missing indices"
+    );
+    assert_eq!(
+        actual.dependencies_complete, expected.dependencies_complete,
+        "dependency completeness"
+    );
     Ok(())
 }
 

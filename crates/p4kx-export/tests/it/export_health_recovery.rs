@@ -9,6 +9,9 @@ use std::time::UNIX_EPOCH;
 use p4kx_export::catalog_queries::starmap::{
     visit_container_placements, visit_location_placements,
 };
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
+};
 use p4kx_export::{
     CatalogError, CatalogFile, CatalogOptions, CatalogPublicationMode, Compression,
     ExportDiagnosticCode, ExportStageStatus, Kind, build_catalog, write_catalog_from,
@@ -141,6 +144,25 @@ fn verify_empty_placements(archive: &Archive, expected: &str, complete: bool) ->
             "SDK {path}"
         );
     }
+    Ok(())
+}
+
+#[test]
+fn recovered_directory_can_be_incomplete_without_any_loadout_owner_failures() -> TestResult {
+    let (_directory, archive) = archive(true)?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    let summary =
+        session.visit_loadouts::<CatalogError>(CatalogRecordSelection::All, None, |_| Ok(()))?;
+    assert_eq!(summary.owner_count, 0, "no admitted owners");
+    assert_eq!(
+        summary.owners_with_incomplete_dependencies, 0,
+        "no owner failed"
+    );
+    assert!(
+        !summary.dependencies_complete,
+        "the directory is incomplete"
+    );
     Ok(())
 }
 

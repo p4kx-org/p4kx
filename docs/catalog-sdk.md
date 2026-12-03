@@ -3102,6 +3102,13 @@ no ports carries its identity and succeeds without a row. An admitted owner
 with a failed resolution can supply diagnostics without a row. Docked vehicles
 retain their root occurrence and can be visited independently.
 
+The terminal `LoadoutVisitSummary.owners_with_incomplete_dependencies` counts
+physical owners for which `owner.dependencies.is_complete()` returned false.
+Each callback contributes at most one, even when several dependencies failed
+or the owner has no row. Serial and parallel visits count the same owners.
+The count can be zero while `dependencies_complete` is false when the Archive
+directory is incomplete.
+
 Check `coverage` and `dependencies_complete` on the terminal summary before
 committing a staged consumer result. Visitor errors and cancellation stop later
 callbacks. The session checks the bound Archive again before returning success.

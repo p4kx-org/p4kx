@@ -171,9 +171,7 @@ impl LoadoutVisitSummary {
         visit: &mut impl FnMut(&LoadoutOwnerSnapshot) -> Result<(), E>,
     ) -> Result<(), E> {
         visit(owner)?;
-        self.owner_count += 1;
-        self.row_count += usize::from(owner.row.is_some());
-        self.dependencies_complete &= owner.dependencies.is_complete();
+        self.record_owner(owner.row.is_some(), &owner.dependencies);
         Ok(())
     }
 }

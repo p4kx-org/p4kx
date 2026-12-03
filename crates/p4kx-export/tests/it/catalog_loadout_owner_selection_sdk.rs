@@ -52,6 +52,10 @@ fn loadout_batch_retains_physical_ties_and_reports_only_absent_indices() -> Test
         summary.owner_count, 3,
         "absent requests are not admitted owners"
     );
+    assert_eq!(
+        summary.owners_with_incomplete_dependencies, 0,
+        "all selected owners resolved their dependencies"
+    );
     assert!(
         summary.dependencies_complete,
         "missing indices are independent of resolved dependencies"

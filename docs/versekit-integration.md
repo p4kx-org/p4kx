@@ -33,6 +33,32 @@ cover specific Builds and a small digest cache. Measure application-owned
 indices separately when budgeting a refresh. An application benchmark is
 optional feedback.
 
+### Check coverage before replacing the slot cache
+
+Use `summary.owners_with_incomplete_dependencies` to count affected physical
+owners, including those that emitted no row. Check `summary.dependencies_complete`
+as well. Incomplete Archive coverage can make it false even when the count
+is zero. To flag individual entries, retain the physical Record index and
+`owner.dependencies.is_complete()` before testing `owner.row`. An unresolved
+owner can still emit a row. Show a partial result explicitly or keep the last
+complete generation when a page requires complete data.
+
+Two fresh processes on LIVE `13220821` at `af7ace0c1` counted all owners in
+the callback without requesting languages. Both reported an available dataset,
+10,955 owners and zero unreadable Record headers or bodies. Changing only how
+the Archive was opened yielded these results.
+
+| Opening mode | Rows | Owners with incomplete dependencies | Dependency scope complete |
+| --- | ---: | ---: | --- |
+| Default open without local key configuration | 10,810 | 2,913 | No |
+| Configured read on the same installation | 10,812 | 0 | Yes |
+
+Four of the 2,913 affected owners emitted no row. The other 2,909 emitted a
+row with incomplete dependencies. The configured run still reported 226
+incomplete field positions. Track field states separately from dependency
+coverage. These counts describe one installation. They cannot establish
+another application's configuration.
+
 ### Speed up a complete slot refresh
 
 For a background refresh, use the parsed session's
@@ -148,10 +174,44 @@ query without adding a worker. With the same checks, the LIVE median was
 executable with the same SDK and compiler settings. Treat these times as
 scheduling guidance. The application must implement its own staging.
 
-Start with mining locations after reputation if memory is limited. The two
+Between these two schedules, starting mining after reputation used less memory. The two
 LIVE timing ranges overlap. Moving mining earlier saved 1.9 s between medians
 and raised the largest measured working set by about 187 MB. Neither result
 includes the full application indices or their file writes.
+
+### Scheduling with a separate Loadout pool
+
+For one combined cache, start the Loadout visitor alongside three independent
+branches. One reads Contract summaries. One reads mission locations, reputation
+and rewards. One reads Ships, Manufacturers and all Item definitions. When
+memory allows, start mining locations on the reputation thread as soon as it
+finishes its other queries. Join all branches before checking coverage and
+publishing. If the slot index must appear early or the process is close to
+its memory limit, defer mining until after the join.
+
+A separate Windows AMD64 experiment at `af7ace0c1` compared those two orders.
+The global Rayon pool had 16 workers. Loadouts used a separate eight-worker
+pool with a window of 32. The same instrumented binary ran three alternating
+pairs per Build, each in a fresh process with a warm file cache. All twelve
+runs matched the independent per-Build counts, nine ordered query digests
+and combined cache digest.
+
+| Build | Mining after join, median | Mining after reputation, median | Peak private bytes, late → early |
+| --- | ---: | ---: | ---: |
+| LIVE 13220821 | 58.216 s | 47.093 s | 1,638,404,096 → 1,788,735,488 |
+| PTU 13340069 | 60.661 s | 50.797 s | 1,692,119,040 → 1,878,863,872 |
+
+All six pairs finished sooner with earlier mining. The LIVE equipment
+branch itself took longer (42.221 → 45.804 s). With mining after the join,
+the first Loadout callback arrived at 5.246 s. Batch resolution took
+32.344 s of the 39.534 s visit. Ordered delivery took 2.122 s including
+1.620 s in the callback. These are separate medians of elapsed intervals.
+
+The verifier used the configured Archive read, English, immediate markers,
+Rust 1.100.0, optimization level 2, 64 codegen units and no LTO on a Ryzen
+9 9950X3D. It hashed rows and retained join keys. Budget separately for
+application indices, callbacks and file writes. Compare each schedule
+against its own control. Savings across these experiments overlap.
 
 ## First additions
 
@@ -308,8 +368,10 @@ Ask the user to reconcile conflicting old balances before combining them.
 ## Identity, markers and publication
 
 1. Include the channel, Archive identity and Build, requested languages, query
-   scope and local format revision in the cache key. A delivery can change
-   while its display version stays the same. Invalidate dependent indices together.
+   scope, effective read configuration and local format revision in the cache
+   key. A delivery can change while its display version stays the same.
+   Use a local revision for configuration changes. Keep key material out
+   of caches and logs. Invalidate dependent indices together.
 2. Use original GUIDs as cross-Build candidates. Within a Build preserve physical
    Record indices, component and slot ordinals, duplicate matches and unresolved
    links. Keep shop registry coordinates separate from DataForge Record indices.

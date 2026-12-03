@@ -52,6 +52,7 @@ fn project<E: From<CatalogError>>(
         availability: DatasetAvailability::Absent,
         owner_count: 0,
         row_count: 0,
+        owners_with_incomplete_dependencies: 0,
         coverage: CatalogRecordCoverage::default(),
         missing_record_indices: Vec::new(),
         dependencies_complete: true,
@@ -83,9 +84,7 @@ fn project<E: From<CatalogError>>(
             row: owner.row.as_ref(),
             placements: &placements,
         })?;
-        summary.owner_count += 1;
-        summary.row_count += usize::from(owner.row.is_some());
-        summary.dependencies_complete &= owner.dependencies.is_complete();
+        summary.record_owner(owner.row.is_some(), &owner.dependencies);
         Ok::<_, E>(())
     })?;
     reads
@@ -114,3 +113,7 @@ fn class_headers_complete(
     }
     Ok(true)
 }
+
+#[cfg(test)]
+#[path = "equipment_loadout_cargo_visit_tests.rs"]
+mod tests;
