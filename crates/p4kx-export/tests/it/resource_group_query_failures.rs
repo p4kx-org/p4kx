@@ -1,14 +1,18 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use p4kx_export::CatalogPublicationMode;
-use p4kx_export::catalog_queries::{CatalogRecordSelection, ResourceGroupParentSnapshot};
-use p4kx_extraction::{SourceLocation, SourceUseDescription, SourceUseRole};
+use p4kx_export::catalog_queries::{
+    CatalogQuerySession, CatalogRecordSelection, ResourceGroupParentSnapshot,
+};
 use serde_json::Value;
 
 use super::{fixture, parity, walk};
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
+use crate::health_origin_assertions as proof;
+use crate::marker_projection::project_full_value;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
+use crate::sdk_full_proof::NO_LANGUAGES;
 
 #[test]
 fn parent_prefix_knowledge_distinguishes_earlier_and_later_field_failures() -> TestResult {
@@ -20,12 +24,16 @@ fn parent_prefix_knowledge_distinguishes_earlier_and_later_field_failures() -> T
         for before in [false, true] {
             let (_folder, archive) = common::open(&fixture::fault(before), origin)?;
             let catalog = parity::catalog(&archive, CatalogPublicationMode::DiagnosticPartial)?;
-            full_proof::open(&archive, full_proof::NO_LANGUAGES, None)?
-                .with_resource_group_parents(
-                    CatalogRecordSelection::Guid(common::guid(fixture::CHILD).parse()?),
-                    None,
-                    |snapshot| field_failure(&snapshot, &catalog, before, marker),
-                )??;
+            let original = fixture::row(&catalog, "projections/resourceGroupParents", 2)?;
+            let mut projected = original.clone();
+            project_full_value(&mut projected)?;
+            verify_failed_group(&catalog, original, before)?;
+            CatalogQuerySession::open(&archive, NO_LANGUAGES, None)?.with_resource_group_parents(
+                CatalogRecordSelection::Guid(common::guid(fixture::CHILD).parse()?),
+                None,
+                |snapshot| field_failure(&snapshot, &projected, before, marker),
+            )??;
+            proof::closure(&catalog)?;
         }
     }
     Ok(())
@@ -33,18 +41,15 @@ fn parent_prefix_knowledge_distinguishes_earlier_and_later_field_failures() -> T
 
 fn field_failure(
     snapshot: &ResourceGroupParentSnapshot,
-    catalog: &Value,
+    projected: &Value,
     before: bool,
     marker: Option<bool>,
 ) -> TestResult {
+    assert_marker_inventory(snapshot.source_inventory());
     let [row] = snapshot.rows() else {
         return Err("one selected physical child".into());
     };
-    walk::parent(
-        row,
-        snapshot.source_inventory(),
-        fixture::row(catalog, "projections/resourceGroupParents", 2)?,
-    )?;
+    walk::parent(row, snapshot.source_inventory(), projected)?;
     assert_eq!(
         row.parent().origin().source_set_complete(),
         !before,
@@ -70,15 +75,27 @@ fn field_failure(
         snapshot.coverage().unreadable_bodies.is_empty(),
         "the selected child body is readable"
     );
-    assert!(snapshot.source_inventory().iter_uses().any(|used| used.role() == SourceUseRole::Attempted && matches!(used.location(), SourceLocation::DataForge { record_index, field } if *record_index == broken && field == "groups")), "the failed original field read remains an actual observation");
+    Ok(())
+}
+
+fn verify_failed_group(catalog: &Value, row: &Value, before: bool) -> TestResult {
+    let broken = u32::from(!before);
+    assert!(
+        proof::rows(catalog, "/provenance/uses")?
+            .iter()
+            .any(|used| {
+                used["role"] == "attempted"
+                    && used.pointer("/location/type").and_then(Value::as_str) == Some("dataForge")
+                    && used.pointer("/location/field").and_then(Value::as_str) == Some("groups")
+                    && physical(used) == Some(broken)
+            }),
+        "the failed original field read remains an actual observation"
+    );
     if !before {
         assert!(
-            !snapshot.source_inventory().iter_uses().any(|used| row
-                .parent()
-                .origin()
-                .source_uses_refs()
-                .contains(used.id())
-                && physical(used) == Some(broken)),
+            !proof::uses(catalog, proof::at(row, "/parent")?)?
+                .into_iter()
+                .any(|used| physical(used) == Some(broken)),
             "a later failed group contributes nothing to the established first parent"
         );
     }
@@ -91,18 +108,18 @@ fn reachable_unreadable_early_path_keeps_parent_choice_and_exact_failed_metadata
     let (_folder, archive) =
         common::open_bytes(fixture::unreadable_first_path()?, DcbOrigin::Plain)?;
     let catalog = parity::catalog(&archive, CatalogPublicationMode::DiagnosticPartial)?;
-    full_proof::open(&archive, full_proof::NO_LANGUAGES, None)?.with_resource_group_parents(
+    let mut projected = fixture::row(&catalog, "projections/resourceGroupParents", 2)?.clone();
+    project_full_value(&mut projected)?;
+    verify_failed_path(&catalog)?;
+    CatalogQuerySession::open(&archive, NO_LANGUAGES, None)?.with_resource_group_parents(
         CatalogRecordSelection::Guid(common::guid(fixture::CHILD).parse()?),
         None,
         |snapshot| -> TestResult {
+            assert_marker_inventory(snapshot.source_inventory());
             let [row] = snapshot.rows() else {
                 return Err("one selected readable child".into());
             };
-            walk::parent(
-                row,
-                snapshot.source_inventory(),
-                fixture::row(&catalog, "projections/resourceGroupParents", 2)?,
-            )?;
+            walk::parent(row, snapshot.source_inventory(), &projected)?;
             assert_eq!(
                 row.parent()
                     .value()
@@ -127,22 +144,36 @@ fn reachable_unreadable_early_path_keeps_parent_choice_and_exact_failed_metadata
                 [0],
                 "the exact failed physical header is retained"
             );
-            assert!(snapshot.source_inventory().iter_uses().any(|used| used.role() == SourceUseRole::Attempted && matches!(used.location(), SourceLocation::Subresource { namespace, indices, field } if namespace == "dataforgeRecordHeader" && indices.as_slice() == [0] && field == "fileName")), "the actual failed lazy path getter is observed");
             Ok(())
         },
     )??;
+    proof::closure(&catalog)
+}
+
+fn verify_failed_path(catalog: &Value) -> TestResult {
+    assert!(
+        proof::rows(catalog, "/provenance/uses")?
+            .iter()
+            .any(|used| {
+                used["role"] == "attempted"
+                    && used.pointer("/location/namespace").and_then(Value::as_str)
+                        == Some("dataforgeRecordHeader")
+                    && used.pointer("/location/field").and_then(Value::as_str) == Some("fileName")
+                    && physical(used) == Some(0)
+            }),
+        "the actual failed lazy path getter is observed"
+    );
     Ok(())
 }
 
-fn physical(used: &SourceUseDescription) -> Option<u32> {
-    match used.location() {
-        SourceLocation::DataForge { record_index, .. } => Some(*record_index),
-        SourceLocation::Subresource {
-            namespace, indices, ..
-        } if namespace == "dataforgeRecordHeader" => indices
-            .first()
-            .copied()
-            .and_then(|index| u32::try_from(index).ok()),
-        _ => None,
+fn physical(used: &Value) -> Option<u32> {
+    if used.pointer("/location/type").and_then(Value::as_str) == Some("dataForge") {
+        u32::try_from(used.pointer("/location/recordIndex")?.as_u64()?).ok()
+    } else if used.pointer("/location/namespace").and_then(Value::as_str)
+        == Some("dataforgeRecordHeader")
+    {
+        used.pointer("/location/indices/0")?.as_str()?.parse().ok()
+    } else {
+        None
     }
 }

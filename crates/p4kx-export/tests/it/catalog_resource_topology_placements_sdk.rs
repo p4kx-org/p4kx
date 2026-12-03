@@ -1,27 +1,30 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_export::catalog_queries::CatalogLanguageSelection;
 use p4kx_export::catalog_queries::equipment::resource_topology::{
     ResourceTopologyDependencyRole, ResourceTopologyPlacementSnapshot, ResourceTopologyRootState,
     read_resource_topology_placements,
 };
+use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession};
 use p4kx_testkit::TestEntity;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use super::{catalog_from, fixture, proof};
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
-use crate::sdk_full_proof as full_proof;
+use crate::marker_projection::project_full_value;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
+use crate::sdk_full_proof::NO_LANGUAGES;
 
 #[test]
-fn scoped_topology_matches_all_three_canonical_tables_and_source_uses() -> TestResult {
+fn scoped_topology_matches_all_three_canonical_tables_and_markers() -> TestResult {
     for source in [
         fixture::GraphSource::Database,
         fixture::GraphSource::Vehicle,
     ] {
         let (_directory, archive) = fixture::graph_archive_for(source)?;
         let catalog = catalog_from(&archive)?;
-        let session = full_proof::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+        let session =
+            CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
         let parsed = session.parsed(None)?;
         for record in [0, 3] {
             let snapshot = parsed.read_resource_topology_placements(record, None)?;
@@ -43,6 +46,7 @@ fn scoped_topology_matches_all_three_canonical_tables_and_source_uses() -> TestR
                 check_host_dependencies(&snapshot)?;
             }
         }
+        proof::closure(&catalog)?;
     }
     Ok(())
 }
@@ -53,7 +57,7 @@ fn check_placement_parity(
     record: u32,
 ) -> TestResult {
     let placements = serde_json::to_value(&snapshot.placements)?;
-    let inventory = json!({"provenance": &snapshot.source_inventory});
+    assert_marker_inventory(&snapshot.source_inventory);
     for (table, root_path) in [
         ("resourceNetworkNodes", "/position/loadoutRecordIndex"),
         ("resourceNetworkLinkBindings", "/context/loadoutRecordIndex"),
@@ -70,10 +74,12 @@ fn check_placement_parity(
             .iter()
             .filter(|row| row.pointer(root_path).and_then(Value::as_u64) == Some(u64::from(record)))
             .collect();
+        let mut expected = serde_json::to_value(selected)?;
+        project_full_value(&mut expected)?;
         assert_eq!(
-            proof::with_origins(proof::at(scoped, "/rows")?.clone(), &inventory)?,
-            proof::with_origins(serde_json::to_value(selected)?, catalog)?,
-            "every {table} row retains its ordered physical identity and source uses"
+            proof::at(scoped, "/rows")?,
+            &expected,
+            "every {table} row retains its ordered physical identity and local markers"
         );
     }
     Ok(())
@@ -126,12 +132,13 @@ fn scoped_topology_distinguishes_unselected_roots_and_repeated_guids() -> TestRe
     let database = fixture::physical_identity_database();
     let (_directory, archive) = common::open(&database, DcbOrigin::Encrypted)?;
     let catalog = catalog_from(&archive)?;
+    let session = CatalogQuerySession::open(&archive, NO_LANGUAGES, None)?;
     for (index, expected) in [
         (0, ResourceTopologyRootState::NotAdmitted),
         (u32::MAX, ResourceTopologyRootState::MissingRecord),
     ] {
-        let snapshot = full_proof::open(&archive, full_proof::NO_LANGUAGES, None)?
-            .read_resource_topology_placements(index, None)?;
+        let snapshot = session.read_resource_topology_placements(index, None)?;
+        assert_marker_inventory(&snapshot.source_inventory);
         assert_eq!(
             snapshot.root_state, expected,
             "the physical root selection is explicit"
@@ -147,8 +154,7 @@ fn scoped_topology_distinguishes_unselected_roots_and_repeated_guids() -> TestRe
             "an unselected root requires no declaration reads"
         );
     }
-    let snapshot = full_proof::open(&archive, full_proof::NO_LANGUAGES, None)?
-        .read_resource_topology_placements(2, None)?;
+    let snapshot = session.read_resource_topology_placements(2, None)?;
     assert_eq!(
         snapshot.root_state,
         ResourceTopologyRootState::Resolved,
@@ -161,7 +167,8 @@ fn scoped_topology_distinguishes_unselected_roots_and_repeated_guids() -> TestRe
             .all(|source| source.record_index == 2),
         "the earlier Item and same-GUID twin are outside the projected source roles"
     );
-    check_placement_parity(&snapshot, &catalog, 2)
+    check_placement_parity(&snapshot, &catalog, 2)?;
+    proof::closure(&catalog)
 }
 
 #[test]

@@ -5,15 +5,21 @@ use p4kx_export::catalog_queries::equipment::resource_network::{
     ResourceComponentSnapshot, ResourceConnectionFields, ResourceConnectionSnapshot,
     ResourceControlParameter,
 };
-use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogRecordSelection};
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
+};
 use p4kx_export::{CatalogOptions, CatalogPublicationMode, build_catalog};
-use p4kx_extraction::DataForgeEntry;
-use serde_json::{Value, json};
+use p4kx_extraction::{DataForgeEntry, SourceInventory};
+use serde_json::Value;
 
 use super::fixture;
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
 use crate::health_origin_assertions as proof;
-use crate::sdk_full_proof as full_proof;
+use crate::marker_projection::project_full_value;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
+
+const COMPONENTS: &str = "/configurations/resourceComponents/rows";
+const CONNECTIONS: &str = "/configurations/resourceConnections/rows";
 
 #[test]
 fn resource_queries_keep_the_producer_values_and_exact_physical_origins() -> TestResult {
@@ -24,7 +30,7 @@ fn resource_queries_keep_the_producer_values_and_exact_physical_origins() -> Tes
             build_catalog(&archive, common::options().with_full_provenance())?.json(),
         )?;
         let entry = DataForgeEntry::read(&archive)?;
-        let session = full_proof::from_entry(
+        let session = CatalogQuerySession::from_entry(
             &archive,
             &entry,
             CatalogLanguageSelection::AllAvailable,
@@ -37,6 +43,7 @@ fn resource_queries_keep_the_producer_values_and_exact_physical_origins() -> Tes
         session.with_resource_connections(selection, None, |snapshot| {
             check_connections(&snapshot, &catalog)
         })??;
+        proof::closure(&catalog)?;
     }
     Ok(())
 }
@@ -71,9 +78,9 @@ fn check_components(snapshot: &ResourceComponentSnapshot<'_>, catalog: &Value) -
         "unknown control discriminants retain their authored shape"
     );
     compare_rows(
-        "/configurations/resourceComponents/rows",
+        COMPONENTS,
         snapshot.rows(),
-        &json!({"provenance": snapshot.source_inventory()}),
+        snapshot.source_inventory(),
         catalog,
     )
 }
@@ -95,9 +102,9 @@ fn check_connections(snapshot: &ResourceConnectionSnapshot<'_>, catalog: &Value)
         "heat retains its typed fields"
     );
     compare_rows(
-        "/configurations/resourceConnections/rows",
+        CONNECTIONS,
         snapshot.rows(),
-        &json!({"provenance": snapshot.source_inventory()}),
+        snapshot.source_inventory(),
         catalog,
     )
 }
@@ -112,8 +119,13 @@ fn invalid_resource_controls_preserve_their_diagnostic_and_scope() -> TestResult
     };
     let catalog: Value =
         serde_json::from_slice(build_catalog(&archive, options.with_full_provenance())?.json())?;
+    let [component] = proof::rows(&catalog, COMPONENTS)? else {
+        return Err("the original malformed resource row".into());
+    };
+    proof::cell(component, "controlParameters", "invalid")?;
     let selection = CatalogRecordSelection::RecordIndex(0);
-    let session = full_proof::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
     let parsed = session.parsed(None)?;
     parsed.with_resource_components(selection, None, |snapshot| -> TestResult {
         assert_eq!(
@@ -121,14 +133,10 @@ fn invalid_resource_controls_preserve_their_diagnostic_and_scope() -> TestResult
             [0],
             "the invalid control configuration is incomplete"
         );
-        let [row] = snapshot.rows() else {
-            return Err("the original malformed resource row".into());
-        };
-        proof::cell(&serde_json::to_value(row)?, "controlParameters", "invalid")?;
         compare_rows(
-            "/configurations/resourceComponents/rows",
+            COMPONENTS,
             snapshot.rows(),
-            &json!({"provenance": snapshot.source_inventory()}),
+            snapshot.source_inventory(),
             &catalog,
         )
     })??;
@@ -138,23 +146,28 @@ fn invalid_resource_controls_preserve_their_diagnostic_and_scope() -> TestResult
             "invalid controls are outside the connection scope"
         );
         compare_rows(
-            "/configurations/resourceConnections/rows",
+            CONNECTIONS,
             snapshot.rows(),
-            &json!({"provenance": snapshot.source_inventory()}),
+            snapshot.source_inventory(),
             &catalog,
         )
     })??;
-    Ok(())
+    proof::closure(&catalog)
 }
 
 fn compare_rows(
     path: &str,
     actual: &[impl serde::Serialize],
-    inventory: &Value,
+    inventory: &SourceInventory,
     catalog: &Value,
 ) -> TestResult {
-    let actual = proof::with_origins(serde_json::to_value(actual)?, inventory)?;
-    let expected = proof::with_origins(proof::at(catalog, path)?.clone(), catalog)?;
-    assert_eq!(actual, expected, "{path} original fields and locations");
+    assert_marker_inventory(inventory);
+    let mut expected = proof::at(catalog, path)?.clone();
+    project_full_value(&mut expected)?;
+    assert_eq!(
+        serde_json::to_value(actual)?,
+        expected,
+        "{path} original fields and local encryption markers"
+    );
     Ok(())
 }

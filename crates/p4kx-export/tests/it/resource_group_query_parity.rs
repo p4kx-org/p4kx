@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordSelection, DatasetAvailability,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
     ResourceGroupParentSnapshot, ResourceGroupSnapshot,
 };
 use p4kx_export::{CatalogPublicationMode, build_catalog};
@@ -13,6 +12,9 @@ use serde_json::Value;
 use super::{fixture, texts, walk};
 use crate::canonical_header::json::assert_canonical;
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
+use crate::health_origin_assertions as proof;
+use crate::marker_projection::project_full_value;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 #[test]
 fn group_queries_match_all_canonical_getters_and_origin_states() -> TestResult {
@@ -23,8 +25,9 @@ fn group_queries_match_all_canonical_getters_and_origin_states() -> TestResult {
     ] {
         let (_folder, archive) = common::open(&fixture::graph(), origin)?;
         let catalog = catalog(&archive, CatalogPublicationMode::DiagnosticPartial)?;
+        let projected = markers(&catalog)?;
         let entry = DataForgeEntry::read(&archive)?;
-        let session = full_proof::from_entry(
+        let session = CatalogQuerySession::from_entry(
             &archive,
             &entry,
             CatalogLanguageSelection::AllAvailable,
@@ -32,12 +35,13 @@ fn group_queries_match_all_canonical_getters_and_origin_states() -> TestResult {
         )?;
         let parsed = session.parsed(None)?;
         parsed.with_resource_groups(CatalogRecordSelection::All, None, |snapshot| {
-            direct(&snapshot, &catalog)?;
+            direct(&snapshot, &projected)?;
             texts::verify(&snapshot, &catalog, marker)
         })??;
         parsed.with_resource_group_parents(CatalogRecordSelection::All, None, |snapshot| {
-            parents(&snapshot, &catalog)
+            parents(&snapshot, &projected)
         })??;
+        proof::closure(&catalog)?;
     }
     Ok(())
 }
@@ -53,14 +57,16 @@ fn clean_normal_catalog_and_session_queries_share_canonical_group_tables() -> Te
         Some("complete"),
         "the positive counterpart uses normal complete publication"
     );
-    let session = full_proof::open(&archive, CatalogLanguageSelection::AllAvailable, None)?;
+    let projected = markers(&catalog)?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::AllAvailable, None)?;
     session.with_resource_groups(CatalogRecordSelection::All, None, |snapshot| {
-        direct(&snapshot, &catalog)
+        direct(&snapshot, &projected)
     })??;
     session.with_resource_group_parents(CatalogRecordSelection::All, None, |snapshot| {
-        parents(&snapshot, &catalog)
+        parents(&snapshot, &projected)
     })??;
-    Ok(())
+    proof::closure(&catalog)
 }
 
 pub(super) fn catalog(archive: &Archive, mode: CatalogPublicationMode) -> TestResult<Value> {
@@ -71,7 +77,24 @@ pub(super) fn catalog(archive: &Archive, mode: CatalogPublicationMode) -> TestRe
     )?)
 }
 
+pub(super) fn markers(full: &Value) -> TestResult<Value> {
+    let mut projected = full.clone();
+    for path in [
+        "/definitions/resourceGroups",
+        "/declarations/resourceGroupMembers",
+        "/projections/resourceGroupParents",
+    ] {
+        project_full_value(
+            projected
+                .pointer_mut(path)
+                .ok_or("a canonical resource group table")?,
+        )?;
+    }
+    Ok(projected)
+}
+
 fn direct(snapshot: &ResourceGroupSnapshot<'_>, catalog: &Value) -> TestResult {
+    assert_marker_inventory(snapshot.source_inventory());
     let definitions = fixture::rows(catalog, "definitions/resourceGroups")?;
     let declarations = fixture::rows(catalog, "declarations/resourceGroupMembers")?;
     assert_eq!(
@@ -120,6 +143,7 @@ fn direct(snapshot: &ResourceGroupSnapshot<'_>, catalog: &Value) -> TestResult {
 }
 
 fn parents(snapshot: &ResourceGroupParentSnapshot, catalog: &Value) -> TestResult {
+    assert_marker_inventory(snapshot.source_inventory());
     let expected = fixture::rows(catalog, "projections/resourceGroupParents")?;
     assert_eq!(
         snapshot.rows().len(),
