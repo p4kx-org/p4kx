@@ -283,6 +283,10 @@ function validNativeClient(value) {
     (client.exit_code === null || (status === 'end' && integer(client.exit_code, -0x80000000, 0x7fffffff)));
 }
 
+export function isJournalTransition(phase, status) {
+  return PHASES.has(phase) && ['begin', 'end', 'error'].includes(status);
+}
+
 function validEvent(value, events, last, earliest, now, target, arch) {
   if (!value) return false;
   const hasClient = Object.hasOwn(value, 'native_client');
@@ -291,7 +295,7 @@ function validEvent(value, events, last, earliest, now, target, arch) {
     EVENT_FIELDS.every((key) => Object.hasOwn(value, key)) &&
     value.schema === 1 && value.sequence === events + 1 &&
     integer(value.id, 1, MAX_EVENTS) && integer(value.parent, 0, MAX_EVENTS) &&
-    PHASES.has(value.phase) && ['begin', 'end', 'error'].includes(value.status) &&
+    isJournalTransition(value.phase, value.status) &&
     integer(value.utc_ms, Math.max(earliest, last?.utc_ms ?? 0), now) &&
     integer(value.elapsed_ms, last?.elapsed_ms ?? 0) &&
     value.target === target && value.process_arch === arch;

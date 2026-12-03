@@ -55,7 +55,10 @@ jobs:
         run: .github/scripts/test-windows-desktop-device-evidence.ps1
       - name: Native Windows MSI summary regression cases
         shell: pwsh
-        run: .github/scripts/test-windows-msi-summary.ps1
+        run: |
+          .github/scripts/test-windows-msi-summary.ps1
+          .github/scripts/test-windows-msi-comparison-activity.ps1 -Directory (Join-Path $env:RUNNER_TEMP 'comparison-activity')
+          node --test .github/actions/msi-sync-trace/publisher.test.mjs
       - name: Required release scan evidence regression cases
         shell: pwsh
         run: .github/scripts/test-release-scan.ps1 -Directory (Join-Path $env:RUNNER_TEMP 'release-scan-fixtures')

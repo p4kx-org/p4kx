@@ -157,6 +157,11 @@ foreach ($name in 'Stage manual synchronous checkpoint transport','Start the sou
     Assert-Comparison ($manualStep.Contains("if: inputs.comparison-leg == 'synchronous'") -and !$manualStep.Contains('continue-on-error')) 'Checkpoint transport requires the manual caller and successful setup.'
 }
 Assert-Comparison ($execute.Contains("steps.msi-release-record.outcome == 'success' && inputs.comparison-leg == ''") -and !$compare.Contains('contents: write')) 'Comparison must not publish package payloads.'
+$report = ($compare -split '(?m)^  compare-admissions:\r?$')[-1]
+Assert-Comparison ($report.Contains('actions: read') -and
+    $report.Contains('Write-P4kxWindowsMsiSummary -ComparisonSourceRun') -and
+    $report.Contains("steps.admissions.outcome == 'success' && steps.admissions.outputs.download-path") -and
+    $report -cmatch 'if: always\(\) && !cancelled\(\)\s+continue-on-error: true\s+timeout-minutes: 2\s') 'The bounded comparison report must survive failed callers and trust only digest-checked admissions.'
 Test-OrderDispatch $release
 Assert-Comparison ($compare.Contains('Assert-P4kxMsiOrderBaseline -Records $records') -and
     $compare.Contains('requires sealed baseline packages')) 'Reordering requires a sealed comparison and matching admissions.'

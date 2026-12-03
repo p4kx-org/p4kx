@@ -40,11 +40,12 @@ async function smallFile(path, maximum) {
   } finally { await file.close(); }
 }
 
-export async function readBinding(task, inputs, workspace, identity) {
+export async function readBinding(task, inputs, workspace, identity, producerRun) {
   const admissionBytes = await smallFile(join(task, 'comparison-inputs.json'), 8192);
   const admission = JSON.parse(admissionBytes);
   if (!TARGETS.includes(identity.target) || !/^[a-f0-9]{40}$/u.test(identity.revision) ||
     !DECIMAL.test(identity.run) || !DECIMAL.test(identity.attempt) || admission.leg !== 'synchronous' ||
+    (producerRun !== undefined && admission.producer_run !== producerRun) ||
     Object.entries(identity).some(([key, value]) => admission[key] !== value)) {
     throw new Error('Synchronous marker admission differs from the native job.');
   }
@@ -93,9 +94,13 @@ async function remoteAck(name, bytes, directory, upload, deadline) {
   return {request_sha256:digest, artifact_digest:remote.digest, artifact_id:String(remote.id)};
 }
 
-export async function publishRequest(path, directory, identity, binding, sequence, upload) {
-  const bytes = await smallFile(path, 4096);
-  const request = JSON.parse(bytes);
+export function matchesSource(request, identity, binding) {
+  return Object.keys(identity).every((key) => request[key] === identity[key]) &&
+    exactKeys(request.binding, Object.keys(binding)) &&
+    Object.keys(binding).every((key) => request.binding[key] === binding[key]);
+}
+
+export function markerName(request, identity, binding, sequence) {
   const expected = ORDER[sequence - 1];
   const identities = Object.keys(identity);
   const client = typeof request.phase === 'string' && request.phase.endsWith('-wait') ? ['client_pid'] : [];
@@ -104,15 +109,20 @@ export async function publishRequest(path, directory, identity, binding, sequenc
     request.sequence !== sequence || !Number.isSafeInteger(request.utc_ms) || request.utc_ms <= 0 ||
     (client.length && (!Number.isSafeInteger(request.client_pid) || request.client_pid <= 0)) ||
     request.native_completion_unproven !== true || request.mutation_authority !== false ||
-    identities.some((key) => request[key] !== identity[key]) || !exactKeys(request.binding, Object.keys(binding)) ||
-    Object.keys(binding).some((key) => request.binding[key] !== binding[key]) || !expected ||
+    !matchesSource(request, identity, binding) || !expected ||
     (request.status === 'error'
       ? !(expected[1] === 'end' && request.phase === expected[0] ||
           ['feature-noop','upgrade'].includes(request.phase) && [request.phase+'-client', request.phase+'-wait'].includes(expected[0]))
       : request.phase !== expected[0] || request.status !== expected[1])) {
     throw new Error('Invalid source, phase, sequence or authority in synchronous marker.');
   }
-  const name = ['msi-sync', identity.run, identity.attempt, identity.target, String(sequence).padStart(2, '0'), request.phase, request.status].join('-') + '.json';
+  return ['msi-sync', identity.run, identity.attempt, identity.target, String(sequence).padStart(2, '0'), request.phase, request.status].join('-') + '.json';
+}
+
+export async function publishRequest(path, directory, identity, binding, sequence, upload) {
+  const bytes = await smallFile(path, 4096);
+  const request = JSON.parse(bytes);
+  const name = markerName(request, identity, binding, sequence);
   const receipt = await remoteAck(name, bytes, directory, upload);
   return {terminal:request.status === 'error' || sequence === ORDER.length, ack:{role:'native-msi-sync-ack', sequence, ...receipt}};
 }

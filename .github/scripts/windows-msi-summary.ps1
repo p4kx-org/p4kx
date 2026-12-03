@@ -349,9 +349,10 @@ function Get-P4kxMsiSummaryActiveClient {
 function Get-P4kxMsiSummaryRow {
     param([string]$Cpu, [string]$Target, [string]$Revision, [string]$Run, [string]$Attempt,
           [string]$RunUrl, $Jobs, $Artifacts, [scriptblock]$ReadActivity, [scriptblock]$ReadPreFinishEvidence,
-          [scriptblock]$ReadFinishEvidence)
+          [scriptblock]$ReadFinishEvidence, [string]$ComparisonJob)
 
-    $job = Get-P4kxWindowsSummaryJob $Jobs "Native Windows packages / Execute Windows packages / Execute native Windows packages ($Target)" $Run $Attempt
+    $name = if ($ComparisonJob) { $ComparisonJob } else { "Native Windows packages / Execute Windows packages / Execute native Windows packages ($Target)" }
+    $job = Get-P4kxWindowsSummaryJob $Jobs $name $Run $Attempt
     $outcome = 'Unavailable for this attempt'
     $conclusion = $null
     $lastStep = '—'
@@ -455,6 +456,7 @@ function Get-P4kxMsiSummaryRow {
         if (!$activityTimestamp) { $verifiedTimeline = @($observation) + $verifiedTimeline }
         $observation = $verifiedTimeline -join '; '
     }
+    if ($ComparisonJob) { $observation += Format-P4kxComparisonTiming $job $latestObservation }
     if ($conclusion -cin @('cancelled', 'timed_out') -and !$finalEvidence) {
         $observation += '; No final evidence'
         $jobStart = ConvertFrom-P4kxMsiSummaryUtc $job.started_at
@@ -470,7 +472,7 @@ function Get-P4kxMsiSummaryRow {
                 [Globalization.CultureInfo]::InvariantCulture)
             $observation += "; Pre-Finish ZIP published; upload step has no recorded completion (published $published)"
         }
-        if ($jobStart -and $jobEnd -and $latestObservation -and $latestObservation -ge $jobStart -and $latestObservation -lt $jobEnd) {
+        if (!$ComparisonJob -and $jobStart -and $jobEnd -and $latestObservation -and $latestObservation -ge $jobStart -and $latestObservation -lt $jobEnd) {
             $gap = ($jobEnd - $latestObservation).TotalMinutes
             if ($gap -ge 1) {
                 $minutes = [int][Math]::Round($gap)
@@ -483,6 +485,8 @@ function Get-P4kxMsiSummaryRow {
 }
 
 function Write-P4kxWindowsMsiSummary {
+    param([string]$ComparisonSourceRun, [string]$AdmissionDirectory)
+
     $repository = $env:GITHUB_REPOSITORY
     $run = $env:GITHUB_RUN_ID
     $attempt = $env:GITHUB_RUN_ATTEMPT
@@ -491,9 +495,12 @@ function Write-P4kxWindowsMsiSummary {
         $run -cnotmatch '^[1-9][0-9]{0,17}\z' -or $attempt -cnotmatch '^[1-9][0-9]{0,8}\z' -or
         $revision -cnotmatch '^[0-9a-f]{40}\z') { throw 'Current GitHub Actions identity is invalid.' }
 
+    $scope = if ($ComparisonSourceRun) {
+        'Diagnostic only. Job conclusions and worker observations are separate. Gaps measure time from the latest verified sample to job end.'
+    } else { 'The native job conclusions govern package acceptance.' }
     $summary = @(
         '## Native Windows MSI diagnostics', '',
-        "Run $run, attempt $attempt. The native job conclusions govern package acceptance.", '',
+        "Run $run, attempt $attempt. $scope", '',
         '| CPU | Native job | Last reported lifecycle step | Verified observations (runner UTC) | Published evidence |',
         '| --- | --- | --- | --- | --- |'
     )
@@ -516,6 +523,24 @@ function Write-P4kxWindowsMsiSummary {
         Write-Warning 'Could not read published native artifact metadata.'
     }
     $runUrl = "https://github.com/$repository/actions/runs/$run"
+    if ($ComparisonSourceRun) {
+        . (Join-Path $PSScriptRoot 'windows-msi-comparison-activity.ps1')
+        $readBytes = { param($Artifact) Read-P4kxMsiSummaryArtifactBytes $repository $Artifact 16KB }
+        $prefix = 'Native Windows packages / Manual Windows MSI comparison / Compare original and synchronous callers'
+        $summary | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8NoBOM
+        foreach ($target in 'x86_64-pc-windows-msvc', 'aarch64-pc-windows-msvc') {
+            $cpu = if ($target -ceq 'x86_64-pc-windows-msvc') { 'AMD64' } else { 'ARM64' }
+            $observed = "$prefix (observed) / Execute native Windows packages ($target)"
+            $sync = "$prefix (synchronous) / Execute native Windows packages ($target)"
+            Get-P4kxMsiSummaryRow "$cpu observed" $target $revision $run $attempt $runUrl $jobs $artifacts $readActivity $readPreFinish $readFinish $observed |
+                Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8NoBOM
+            $job = Get-P4kxWindowsSummaryJob $jobs $sync $run $attempt
+            $identity = @{revision=$revision; run=$run; attempt=$attempt; target=$target}
+            Get-P4kxSyncSummaryRow $cpu $job $identity $runUrl $ComparisonSourceRun $AdmissionDirectory $artifacts $readBytes |
+                Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8NoBOM
+        }
+        return
+    }
     $summary += Get-P4kxMsiSummaryRow AMD64 x86_64-pc-windows-msvc $revision $run $attempt $runUrl $jobs $artifacts $readActivity $readPreFinish $readFinish
     $summary += Get-P4kxMsiSummaryRow ARM64 aarch64-pc-windows-msvc $revision $run $attempt $runUrl $jobs $artifacts $readActivity $readPreFinish $readFinish
     $summary += @('', '## Native Windows build diagnostics', '',

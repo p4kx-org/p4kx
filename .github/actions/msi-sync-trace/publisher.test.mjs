@@ -13,6 +13,7 @@ import test from 'node:test';
 import { boundedPublication, confirmedUpload, publishNoopAckDelivery, publishRequest, readBinding } from './publisher.mjs';
 import { relaySynchronousActivity } from '../msi-finish-relay/activity-relay.mjs';
 import { readSynchronousActivity } from '../msi-finish-relay/lifecycle-activity.mjs';
+import { observations } from './summary.mjs';
 
 const identity = {revision:'a'.repeat(40), run:'123', attempt:'1', target:'aarch64-pc-windows-msvc'};
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -39,6 +40,36 @@ async function setup(t) {
   await put(request, marker);
   return {root, binding, marker, request, admission, bundle};
 }
+
+test('the comparison reports only source-bound markers and permitted journal fields', async (t) => {
+  const {marker, binding} = await setup(t);
+  const encode = (id, name, value) => ({id, name, bytes:Buffer.from(JSON.stringify(value)).toString('base64')});
+  const suffix = '123-1-' + identity.target;
+  const name = 'msi-sync-' + suffix + '-01-initial-install-begin.json';
+  const sample = 'msi-sync-activity-' + suffix + '-001.json';
+  const activity = {
+    schema:1, role:'native-msi-sync-activity', ...identity, leg:'synchronous', binding, sequence:1,
+    observed_utc:new Date(marker.utc_ms + 1).toISOString(), diagnostic_only:true,
+    native_completion_unproven:true, mutation_authority:false,
+    activity:{inputs:'observed', worker:{status:'observed'}, result:{status:'observed',reported_success:true},
+      journal:{status:'observed',events:1,last_event:{sequence:1,phase:'private | detail',status:'begin'}}},
+  };
+  const invalid = [
+    encode('1', name, {...marker,sequence:'1'}), encode('2', name, {...marker,phase:'upgrade'}),
+    encode('3', name, {...marker,mutation_authority:true}), encode('4', name, {...marker,revision:'b'.repeat(40)}),
+    encode('5', sample, {...activity,binding:{...binding,admission_sha256:'a'.repeat(64)}}),
+    encode('6', sample, {...activity,observed_utc:'bad time'}), encode('7', sample, {...activity,diagnostic_only:false}),
+    encode('8', sample, {...activity,native_completion_unproven:false}), encode('9', sample, {...activity,sequence:2}),
+    encode('10', sample, {...activity,target:'x86_64-pc-windows-msvc'}), encode('11 | raw', sample, activity),
+    {id:'12', name, bytes:'//8='},
+  ];
+  assert.deepEqual(observations(invalid, identity, binding), {});
+  const valid = [encode('20', name, marker),encode('21', sample, activity)];
+  assert.deepEqual(observations([...invalid,...valid], identity, binding), {
+    marker:{id:'20',label:'Marker 1, initial-install/begin',at:new Date(marker.utc_ms).toISOString()},
+    activity:{id:'21',label:'Activity 1, journal boundary unavailable, worker reported success',at:activity.observed_utc},
+  });
+});
 
 test('the service acknowledges only the exact hash of the named raw file and returns its artifact ID', async (t) => {
   const {root, binding, marker, request} = await setup(t);

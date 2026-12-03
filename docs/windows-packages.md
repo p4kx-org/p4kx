@@ -338,6 +338,23 @@ process for up to 20 seconds within the original deadline. No worker phase
 waits for delivery. Samples cannot establish successful cleanup or authorize
 publication.
 
+In the manual comparison, open **Verify the native comparison inputs** on
+Ubuntu for one row per CPU and caller. The diagnostic step runs even when
+an input comparison fails. It reports the native job conclusion, the last
+reported workflow step, linked observations and elapsed seconds. The gap
+runs from the latest verified observation to the recorded job end. A gap
+can include lost reporting. Its duration cannot identify a stalled action.
+
+For the observed caller the report also considers pre-Finish checkpoints
+and Wait receipts. For the synchronous caller it checks up to three recent
+markers and three recent activity samples. It verifies artifact size and
+digest, then binds the records to the run, attempt, revision, CPU, downloaded
+admission, package inventory and worker. A missing or mismatched admission
+leaves those observations unavailable. A worker report describes that sample
+only. The native job conclusion and required release receipts remain separate.
+The optional report has a two-minute step limit and writes each row as it
+finishes.
+
 At feature-noop/end the publisher also reports when the local acknowledgement
 was written. The worker atomically renames that acknowledgement after validating
 it. A separate observer checks its exact bytes and reports consumption,
