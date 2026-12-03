@@ -138,24 +138,12 @@ fn compare_locale<T: Serialize>(
 fn compare_text_cell<T: Serialize>(exported: Option<&Value>, sdk: &SourcedValue<T>) -> TestResult {
     let exported = exported.ok_or("required Catalog text cell")?;
     let projected = serde_json::to_value(sdk)?;
-    for field in ["value", "state"] {
+    for field in ["value", "state", "containsEncryptedSource"] {
         require_equal(
             exported.get(field),
             projected.get(field),
             "localized text cell",
         )?;
-    }
-    let actual = exported
-        .get("sourceUsesRefs")
-        .and_then(Value::as_array)
-        .ok_or("required Catalog text source uses")?;
-    for expected in sdk.origin().source_uses_refs() {
-        if !actual
-            .iter()
-            .any(|value| value.as_str() == Some(expected.as_str()))
-        {
-            return Err("Catalog text lacks a scoped SDK source contribution".into());
-        }
     }
     Ok(())
 }

@@ -41,6 +41,7 @@ pub(crate) use digest_parity::{DigestedInventory, DigestedTable, PhysicalSlot, f
 pub(crate) use json_digest::update_json_digest;
 pub(crate) use loadout_census::ProducerSeal;
 pub(crate) use measurement::{with_bound_measurement, with_bound_measurement_from_producer};
+pub(crate) use retained_origins::RetainedOriginClosure;
 pub(crate) use stream_parity::{
     DefinitionOwner, LootDocumentDigests, LootHarvestDataset, LootHarvestDigests,
     MissionDisposition, StreamedComponentDigests, StreamedDefinitionDigests, StreamedFlightDigests,

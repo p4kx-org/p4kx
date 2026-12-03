@@ -104,21 +104,31 @@ impl BoundMeasurement {
         )
     }
 
-    pub(crate) fn verify_tables_arrays_and_mining<const TABLES: usize>(
+    pub(crate) fn verify_mining_marker_scope<const TABLES: usize>(
         &self,
         paths: [&str; TABLES],
         tables: &[Table; TABLES],
-        arrays: &[(&str, &[Value])],
-        origins: &Origins,
+        exact_arrays: &[(&str, &[Value])],
+        independently_exported: Origins,
         mining: &MiningProof<'_>,
     ) -> TestResult<Counts<TABLES>> {
+        if tables
+            .iter()
+            .any(|table| table.provenance_mode != ProvenanceMode::MarkersOnly)
+        {
+            return Err("a mining companion table must use SDK markers".into());
+        }
+        let retained = RetainedOriginClosure::with_expected(independently_exported);
         self.verify_scope(
             paths,
             tables,
-            arrays,
+            exact_arrays,
             ProvenanceMode::Full,
-            origins,
-            &SupplementalScope::Mining(mining),
+            &Origins::default(),
+            &SupplementalScope::Mining {
+                mining,
+                origins: &retained,
+            },
         )
     }
 
@@ -182,7 +192,9 @@ fn project_rows<'scope, const TABLES: usize>(
             Projection::Rows(
                 ComparedRows::bare_array(path, rows, RowSelection::All)
                     .with_provenance_mode(array_mode)
-                    .with_retained_origins(origins),
+                    .with_retained_origins(
+                        origins.filter(|_| array_mode == ProvenanceMode::MarkersOnly),
+                    ),
             ),
         );
     }
@@ -190,7 +202,10 @@ fn project_rows<'scope, const TABLES: usize>(
 
 enum SupplementalScope<'scope> {
     Texts(Option<&'scope ScopedTextProof>),
-    Mining(&'scope MiningProof<'scope>),
+    Mining {
+        mining: &'scope MiningProof<'scope>,
+        origins: &'scope RetainedOriginClosure,
+    },
     RetainedMarker {
         origins: &'scope RetainedOriginClosure,
         texts: Option<&'scope ScopedTextProof>,
@@ -218,7 +233,7 @@ impl SupplementalScope<'_> {
                     texts.project(capture);
                 }
             }
-            Self::Mining(mining) => mining.project(capture),
+            Self::Mining { mining, origins } => mining.project_retained(capture, origins),
             Self::RetainedMarker { origins, texts } => {
                 if let Some(texts) = texts {
                     texts.project_retained_markers(capture, origins);
@@ -229,8 +244,8 @@ impl SupplementalScope<'_> {
 
     const fn retained_marker(&self) -> Option<&RetainedOriginClosure> {
         match self {
-            Self::RetainedMarker { origins, .. } => Some(origins),
-            _ => None,
+            Self::RetainedMarker { origins, .. } | Self::Mining { origins, .. } => Some(origins),
+            Self::Texts(_) => None,
         }
     }
 
@@ -251,7 +266,7 @@ impl SupplementalScope<'_> {
                 }
                 Ok(())
             }
-            Self::Mining(mining) => {
+            Self::Mining { mining, .. } => {
                 mining.verify(catalog)?;
                 mining.report(catalog)
             }

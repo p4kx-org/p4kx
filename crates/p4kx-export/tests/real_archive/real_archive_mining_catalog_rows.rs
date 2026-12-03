@@ -8,11 +8,13 @@ use p4kx_export::mining_locations::{
     ContainerInstanceKey, GameTextRef, HarvestableOccurrenceRoute, MiningLocationSnapshot,
     PublicNameRef,
 };
-use serde::de::{DeserializeSeed, SeqAccess, Visitor};
+use serde::Deserialize;
+use serde::de::{DeserializeSeed, Error as _, SeqAccess, Visitor};
 use serde_json::Value;
 
 use super::TestResult;
 use crate::catalog_capture::CatalogCapture;
+use crate::real_archive_catalog_table_parity::{RetainedOriginClosure, project_full_value};
 
 pub(super) const CONTAINERS: &str = "/placements/containerInstances/rows";
 pub(super) const PUBLIC_NAMES: &str = "/texts/publicNames";
@@ -73,10 +75,15 @@ impl<'snapshot> SelectedKeys<'snapshot> {
     pub(super) fn project<'selection, P: From<Rows<'selection>>>(
         &'selection self,
         paths: &mut CatalogCapture<P>,
+        origins: &'selection RetainedOriginClosure,
     ) {
-        paths.project(CONTAINERS, P::from(Rows::Routes(&self.routes)));
-        paths.project(PUBLIC_NAMES, P::from(Rows::Texts(&self.public_names)));
-        paths.project(GAME_TEXTS, P::from(Rows::Texts(&self.game_texts)));
+        let origins = Some(origins);
+        paths.project(CONTAINERS, P::from(Rows::Routes(&self.routes, origins)));
+        paths.project(
+            PUBLIC_NAMES,
+            P::from(Rows::Texts(&self.public_names, origins)),
+        );
+        paths.project(GAME_TEXTS, P::from(Rows::Texts(&self.game_texts, origins)));
     }
 }
 
@@ -99,8 +106,15 @@ impl<'route> RouteKey<'route> {
 
 #[derive(Clone, Copy)]
 pub(crate) enum Rows<'keys> {
-    Routes(&'keys BTreeSet<RouteKey<'keys>>),
-    Texts(&'keys BTreeSet<&'keys str>),
+    Routes(
+        &'keys BTreeSet<RouteKey<'keys>>,
+        Option<&'keys RetainedOriginClosure>,
+    ),
+    Texts(
+        &'keys BTreeSet<&'keys str>,
+        Option<&'keys RetainedOriginClosure>,
+    ),
+    Section(&'keys RetainedOriginClosure),
 }
 
 impl Rows<'_> {
@@ -111,7 +125,7 @@ impl Rows<'_> {
         external_steps: &mut Vec<usize>,
     ) -> TestResult<bool> {
         match self {
-            Self::Routes(keys) => {
+            Self::Routes(keys, _) => {
                 let root = row
                     .pointer("/instanceId/value/rootEntryIndex")
                     .and_then(Value::as_u64)
@@ -147,13 +161,14 @@ impl Rows<'_> {
                     external_steps,
                 }))
             }
-            Self::Texts(keys) => {
+            Self::Texts(keys, _) => {
                 let id = row
                     .pointer("/id/value")
                     .and_then(Value::as_str)
                     .ok_or("catalog text has no ID")?;
                 Ok(keys.contains(id))
             }
+            Self::Section(_) => Err("unselected mining section must be read as a whole".into()),
         }
     }
 }
@@ -162,8 +177,19 @@ impl<'de> DeserializeSeed<'de> for Rows<'_> {
     type Value = Value;
 
     fn deserialize<D: serde::Deserializer<'de>>(self, deserializer: D) -> Result<Value, D::Error> {
+        if let Self::Section(origins) = self {
+            let mut section = Value::deserialize(deserializer)?;
+            observe_markers(&mut section, origins).map_err(D::Error::custom)?;
+            return Ok(section);
+        }
         deserializer.deserialize_seq(self)
     }
+}
+
+fn observe_markers(value: &mut Value, origins: &RetainedOriginClosure) -> TestResult {
+    origins.record_row(value)?;
+    project_full_value(value)?;
+    Ok(())
 }
 
 impl<'de> Visitor<'de> for Rows<'_> {
@@ -177,11 +203,20 @@ impl<'de> Visitor<'de> for Rows<'_> {
         let mut rows = Vec::new();
         let mut ordinals = Vec::new();
         let mut external_steps = Vec::new();
-        while let Some(row) = sequence.next_element::<Value>()? {
+        let origins = match self {
+            Self::Routes(_, origins) | Self::Texts(_, origins) => origins,
+            Self::Section(_) => {
+                return Err(A::Error::custom("a mining section is not a selected array"));
+            }
+        };
+        while let Some(mut row) = sequence.next_element::<Value>()? {
             if self
                 .admits(&row, &mut ordinals, &mut external_steps)
-                .map_err(serde::de::Error::custom)?
+                .map_err(A::Error::custom)?
             {
+                if let Some(origins) = origins {
+                    observe_markers(&mut row, origins).map_err(A::Error::custom)?;
+                }
                 rows.push(row);
             }
         }
@@ -207,7 +242,7 @@ mod tests {
             external_steps: &[1],
         }]);
         let mut projection = CatalogCapture::default();
-        projection.project("/selected", Rows::Routes(&expected));
+        projection.project("/selected", Rows::Routes(&expected, None));
         let catalog = br#"{
             "unrelated":[{"large":"skip"}],
             "selected":[

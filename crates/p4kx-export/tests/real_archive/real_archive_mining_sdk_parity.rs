@@ -13,7 +13,8 @@ use serde_json::{Value, json};
 use crate::catalog_capture::CatalogCapture;
 use crate::catalog_v3_consumer as consumer;
 use crate::real_archive_catalog_table_parity::{
-    BoundMeasurement, first_difference, with_bound_measurement,
+    BoundMeasurement, Origins, RetainedOriginClosure, first_difference, require_marker_inventory,
+    with_bound_measurement,
 };
 use crate::real_archive_verification::print_line;
 
@@ -50,27 +51,9 @@ pub(crate) fn verify_mining_and_row_arrays(
             .map_err(|_| "read the mining SDK snapshot")?;
     watch.check()?;
     let proof = MiningProof::new(archive, &snapshot)?;
-    let catalog = read_catalog(measurement, &proof, arrays)?;
-    proof.verify(&catalog)?;
-    for (path, expected) in arrays {
-        compare_ordered(&catalog, path, expected)?;
-    }
+    measurement.verify_mining_marker_scope([], &[], arrays, Origins::default(), &proof)?;
     watch.check()?;
-    proof.report(&catalog)?;
     Ok(())
-}
-
-fn read_catalog(
-    measurement: &BoundMeasurement,
-    proof: &MiningProof<'_>,
-    arrays: &[(&str, &[Value])],
-) -> TestResult<Value> {
-    let mut paths = CatalogCapture::<MiningRows<'_>>::default();
-    proof.project(&mut paths);
-    for (path, _) in arrays {
-        paths.keep(path);
-    }
-    measurement.read_catalog(&paths)
 }
 
 pub(crate) struct MiningProof<'snapshot> {
@@ -84,6 +67,7 @@ impl<'snapshot> MiningProof<'snapshot> {
         archive: &'snapshot Archive,
         snapshot: &'snapshot MiningLocationSnapshot,
     ) -> TestResult<Self> {
+        require_marker_inventory(&snapshot.source_inventory)?;
         Ok(Self {
             archive,
             snapshot,
@@ -91,9 +75,10 @@ impl<'snapshot> MiningProof<'snapshot> {
         })
     }
 
-    pub(crate) fn project<'scope, P: From<MiningRows<'scope>>>(
+    pub(crate) fn project_retained<'scope, P: From<MiningRows<'scope>>>(
         &'scope self,
         paths: &mut CatalogCapture<P>,
+        origins: &'scope RetainedOriginClosure,
     ) {
         for path in [
             "/schemaVersion",
@@ -104,18 +89,22 @@ impl<'snapshot> MiningProof<'snapshot> {
             "/exportHealth/projection",
             "/exportHealth/publicationMode",
             "/texts/languageSources/en",
-            "/mineableElements",
-            "/mineableCompositions",
-            "/harvestableProviderPresets",
             "/harvestableLocations",
-            STARMAP_DEFINITIONS,
-            STARMAP_PLACEMENTS,
-            RESOURCE_TYPES,
             "/placements/containerInstances/availability",
         ] {
             paths.keep(path);
         }
-        self.keys.project(paths);
+        for path in [
+            "/mineableElements",
+            "/mineableCompositions",
+            "/harvestableProviderPresets",
+            STARMAP_DEFINITIONS,
+            STARMAP_PLACEMENTS,
+            RESOURCE_TYPES,
+        ] {
+            paths.project(path, P::from(MiningRows::Section(origins)));
+        }
+        self.keys.project(paths, origins);
     }
 
     pub(crate) fn verify(&self, catalog: &Value) -> TestResult {

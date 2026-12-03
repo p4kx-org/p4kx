@@ -2,17 +2,17 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordCoverage, CatalogRecordSelection, DatasetAvailability,
-    MiningDefinitionSnapshot, ParsedCatalogQueries,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordCoverage, CatalogRecordSelection,
+    DatasetAvailability, MiningDefinitionSnapshot, ParsedCatalogQueries,
 };
-use p4kx_extraction::{Archive, Build};
+use p4kx_extraction::{Archive, Build, SourceInventory};
 use serde::Serialize;
 use serde_json::Value;
 
 use crate::real_archive_catalog_table_parity::{
-    Origins, Table, TestResult, capture_rows, with_bound_measurement_from_producer,
+    Origins, Table, TestResult, capture_rows, require_marker_inventory,
+    with_bound_measurement_from_producer,
 };
-use crate::real_archive_scoped_equipment_sdk::equipment_input::full_source_session;
 use crate::real_archive_verification::print_line;
 
 const ELEMENTS: &str = "/mineableElements";
@@ -29,19 +29,18 @@ fn installed_standalone_mining_sdk_matches_one_complete_catalog() -> TestResult 
     let revision = std::env::var("P4KX_MINING_CATALOG_PRODUCER_REVISION")
         .map_err(|_| "configure the exact Mining Catalog producer revision")?;
     with_bound_measurement_from_producer(&revision, |archive, measurement| {
-        let mut origins = Origins::default();
-        let sdk = read_sdk(archive, &mut origins)?;
+        let sdk = read_sdk(archive)?;
         let [elements, compositions, providers] = &sdk.arrays;
         let arrays = [
             (ELEMENTS, elements.rows()),
             (COMPOSITIONS, compositions.rows()),
             (PROVIDERS, providers.rows()),
         ];
-        let counts = measurement.verify_tables_and_arrays(
+        let counts = measurement.verify_table_scope_with_retained_marker_origins(
             [GLOBALS, REFINING, RESOURCES, ENTITIES],
             &sdk.tables,
             &arrays,
-            &origins,
+            None,
         )?;
         let [globals, refining, resources, entities] = counts.rows;
         print_line(&format!(
@@ -96,10 +95,10 @@ impl MiningDataset {
     }
 }
 
-fn read_sdk(archive: &Archive, origins: &mut Origins) -> TestResult<MiningRows> {
-    let session = full_source_session(archive, CatalogLanguageSelection::AllAvailable)?;
+fn read_sdk(archive: &Archive) -> TestResult<MiningRows> {
+    let session = CatalogQuerySession::open(archive, CatalogLanguageSelection::AllAvailable, None)?;
     let parsed = session.parsed(None)?;
-    let mut read = |dataset| capture_dataset(archive, &parsed, dataset, origins);
+    let read = |dataset| capture_dataset(archive, &parsed, dataset);
     Ok(MiningRows {
         arrays: [
             read(MiningDataset::Elements)?,
@@ -119,17 +118,16 @@ pub(crate) fn capture_dataset(
     archive: &Archive,
     parsed: &ParsedCatalogQueries<'_>,
     dataset: MiningDataset,
-    origins: &mut Origins,
 ) -> TestResult<Table> {
     let all = CatalogRecordSelection::All;
     let path = dataset.path();
     match dataset {
         MiningDataset::Elements => parsed.with_mineable_elements(all, None, |snapshot| {
-            capture_definition(path, archive, &snapshot, origins)
+            capture_definition(path, archive, &snapshot)
         })?,
         MiningDataset::Compositions => {
             parsed.with_mineable_compositions(all, None, |snapshot| {
-                capture_definition(path, archive, &snapshot, origins)
+                capture_definition(path, archive, &snapshot)
             })?
         }
         MiningDataset::Providers => {
@@ -146,25 +144,23 @@ pub(crate) fn capture_dataset(
                     format!("{path}: expected provider rows with complete dependencies").into(),
                 );
             }
-            capture_rows(
+            capture_marker_rows(
                 providers.availability,
                 &providers.rows,
                 &providers.source_inventory,
-                origins,
-                record_index,
             )
         }
         MiningDataset::Globals => parsed.with_mining_global_params(all, None, |snapshot| {
-            capture_definition(path, archive, &snapshot, origins)
+            capture_definition(path, archive, &snapshot)
         })?,
         MiningDataset::Refining => parsed.with_refining_processes(all, None, |snapshot| {
-            capture_definition(path, archive, &snapshot, origins)
+            capture_definition(path, archive, &snapshot)
         })?,
         MiningDataset::Resources => parsed.with_resource_types(all, None, |snapshot| {
-            capture_definition(path, archive, &snapshot, origins)
+            capture_definition(path, archive, &snapshot)
         })?,
         MiningDataset::Entities => parsed.with_mineable_entities(all, None, |snapshot| {
-            capture_definition(path, archive, &snapshot, origins)
+            capture_definition(path, archive, &snapshot)
         })?,
     }
 }
@@ -173,7 +169,6 @@ fn capture_definition<Row: Serialize>(
     path: &str,
     archive: &Archive,
     snapshot: &MiningDefinitionSnapshot<'_, Row>,
-    origins: &mut Origins,
 ) -> TestResult<Table> {
     check_owner_scope(
         path,
@@ -188,11 +183,24 @@ fn capture_definition<Row: Serialize>(
     if !complete(snapshot.dependency_coverage()) {
         return Err(format!("{path}: incomplete original dependency coverage").into());
     }
-    capture_rows(
+    capture_marker_rows(
         snapshot.availability(),
         snapshot.rows(),
         snapshot.source_inventory(),
-        origins,
+    )
+}
+
+fn capture_marker_rows(
+    availability: DatasetAvailability,
+    rows: &[impl Serialize],
+    inventory: &SourceInventory,
+) -> TestResult<Table> {
+    require_marker_inventory(inventory)?;
+    capture_rows(
+        availability,
+        rows,
+        inventory,
+        &mut Origins::default(),
         record_index,
     )
 }

@@ -10,7 +10,9 @@ use p4kx_export::catalog_queries::starmap::{
     StarmapDefinitionFamily, StarmapDefinitionRows, StarmapDefinitionSelection,
     StarmapDefinitionSnapshot,
 };
-use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogRecordSelection};
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
+};
 use p4kx_extraction::Archive;
 
 use crate::real_archive_catalog_table_parity::{TestResult, with_bound_measurement_from_producer};
@@ -110,12 +112,12 @@ fn read_cold(archive: &Archive, family: Family, proof: &mut Proof<'_>) -> TestRe
             |row| row.identity().entry_index(),
         ),
         Family::ProceduralPlanetAudio => {
-            equipment_input::full_source_session(archive, CatalogLanguageSelection::Selected(&[]))?
+            CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?
                 .with_procedural_planet_audio(CatalogRecordSelection::All, None, |snapshot| {
                     observe_audio(&snapshot, proof)
                 })?
         }
-        _ => equipment_input::full_source_session(archive, CatalogLanguageSelection::AllAvailable)?
+        _ => CatalogQuerySession::open(archive, CatalogLanguageSelection::AllAvailable, None)?
             .with_starmap_definitions(family.starmap_selection()?, None, |snapshot| {
                 observe_starmap(family, &snapshot, proof)
             })?,
@@ -143,8 +145,7 @@ fn installed_world_definitions_match_one_complete_catalog() -> TestResult {
 fn retain(archive: &Archive, proof: &mut Proof<'_>) -> TestResult {
     read_soil(archive, Family::Soils, proof)?;
     read_soil(archive, Family::SoilTextureSets, proof)?;
-    let session =
-        equipment_input::full_source_session(archive, CatalogLanguageSelection::AllAvailable)?;
+    let session = CatalogQuerySession::open(archive, CatalogLanguageSelection::AllAvailable, None)?;
     let parsed = session.parsed(None)?;
     let resources = parsed.read_planet_resources(PlanetResourceSelection::All, None)?;
     proof.loose(Family::PlanetResources, &resources, |row| {

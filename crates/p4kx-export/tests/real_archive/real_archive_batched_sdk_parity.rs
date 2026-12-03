@@ -3,7 +3,7 @@
 
 use std::env;
 
-use p4kx_export::catalog_queries::{CatalogLanguageSelection, ProvenanceMode};
+use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession, ProvenanceMode};
 use p4kx_export::mining_locations::{MiningLocationOptions, MiningLocationSnapshot};
 use p4kx_export::{
     ClientProfileWriteOutcome, ProfileDocument, ProfileKind, ProfileState,
@@ -12,7 +12,7 @@ use p4kx_export::{
 use p4kx_extraction::{Archive, ArchiveWatch, DataForgeEntry, Language};
 use serde_json::Value;
 
-use crate::real_archive_catalog_table_parity::{self, Counts, Origins, TestResult};
+use crate::real_archive_catalog_table_parity::{self, Origins, TestResult};
 use crate::real_archive_mining_sdk_parity::MiningProof;
 use crate::real_archive_scoped_equipment_sdk::equipment_input;
 use crate::real_archive_turret_health_sdk;
@@ -34,32 +34,24 @@ fn installed_mining_turret_and_profiles_match_one_complete_catalog() -> TestResu
             watch.check()?;
             let (turret, mining) = {
                 let entry = DataForgeEntry::read(archive)?;
-                let turret = real_archive_turret_health_sdk::prepare_turret_health(
-                    archive,
-                    &entry,
-                    &mut origins,
-                )?;
-                (turret, full_mining(archive, &entry)?)
+                let turret =
+                    real_archive_turret_health_sdk::prepare_turret_health(archive, &entry)?;
+                (turret, read_mining(archive, &entry)?)
             };
-            let (turret_uses, turret_sources) = origins.contributing_counts();
             let documents = exported_profile_documents(archive, &mut origins)?;
             let proof = MiningProof::new(archive, &mining)?;
             watch.check()?;
-            let counts = measurement.verify_tables_arrays_and_mining(
+            let counts = measurement.verify_mining_marker_scope(
                 [TURRET],
                 &turret.tables,
                 &[(PROFILES, &documents)],
-                &origins,
+                origins,
                 &proof,
             )?;
             watch.check()?;
-            turret.report(&Counts {
-                rows: counts.rows,
-                source_uses: turret_uses,
-                physical_sources: turret_sources,
-            });
+            turret.report_census(counts.rows[0]);
             real_archive_verification::print_line(&format!(
-                "complete batched SDK parity: logicalLocations={} turretRows={} profileDocuments={} turretProfileSourceUses={} turretProfilePhysicalSources={}",
+                "complete batched SDK parity: logicalLocations={} turretRows={} profileDocuments={} retainedSourceUses={} retainedPhysicalSources={}",
                 mining.harvestable_locations.len(),
                 counts.rows[0],
                 documents.len(),
@@ -82,22 +74,22 @@ fn installed_mining_and_profiles_match_one_complete_catalog() -> TestResult {
             watch.check()?;
             let mining = {
                 let entry = DataForgeEntry::read(archive)?;
-                full_mining(archive, &entry)?
+                read_mining(archive, &entry)?
             };
             let mut origins = Origins::default();
             let documents = exported_profile_documents(archive, &mut origins)?;
             let proof = MiningProof::new(archive, &mining)?;
             watch.check()?;
-            let counts = measurement.verify_tables_arrays_and_mining(
+            let counts = measurement.verify_mining_marker_scope(
                 [],
                 &[],
                 &[(PROFILES, &documents)],
-                &origins,
+                origins,
                 &proof,
             )?;
             watch.check()?;
             real_archive_verification::print_line(&format!(
-                "complete Mining and Client Profile SDK parity: logicalLocations={} profileDocuments={} profileSourceUses={} profilePhysicalSources={}",
+                "complete Mining and Client Profile SDK parity: logicalLocations={} profileDocuments={} retainedSourceUses={} retainedPhysicalSources={}",
                 mining.harvestable_locations.len(),
                 documents.len(),
                 counts.source_uses,
@@ -108,9 +100,9 @@ fn installed_mining_and_profiles_match_one_complete_catalog() -> TestResult {
     )
 }
 
-fn full_mining(archive: &Archive, entry: &DataForgeEntry) -> TestResult<MiningLocationSnapshot> {
+fn read_mining(archive: &Archive, entry: &DataForgeEntry) -> TestResult<MiningLocationSnapshot> {
     let languages = CatalogLanguageSelection::Selected(&[Language::English]);
-    let session = equipment_input::full_source_session_from(archive, entry, languages)?;
+    let session = CatalogQuerySession::from_entry(archive, entry, languages, None)?;
     Ok(session.read_mining_locations(MiningLocationOptions::new(Language::English, None))?)
 }
 
