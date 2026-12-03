@@ -8,16 +8,17 @@ use p4kx_export::catalog_queries::equipment::ordnance::{
     MissileConfigurationSnapshot,
 };
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordSelection, DatasetAvailability, DefinitionStatus,
-    ResourceFloat32,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
+    DefinitionStatus, ResourceFloat32,
 };
 use p4kx_extraction::{DataForgeEntry, SourceValueState};
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
 use crate::health_origin_assertions as proof;
-use crate::sdk_full_proof as full_proof;
+use crate::marker_projection::project_full_value;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 #[path = "../catalog_schema/sdk_ordnance_fixture.rs"]
 mod fixture;
@@ -29,7 +30,7 @@ fn ordnance_sdk_preserves_item_admission_optional_references_and_producer_parity
         build_catalog(&archive, common::options().with_full_provenance())?.json(),
     )?;
     let entry = DataForgeEntry::read(&archive)?;
-    let session = full_proof::from_entry(
+    let session = CatalogQuerySession::from_entry(
         &archive,
         &entry,
         CatalogLanguageSelection::AllAvailable,
@@ -50,6 +51,7 @@ fn ordnance_sdk_preserves_item_admission_optional_references_and_producer_parity
         check_definitions(&snapshot, &catalog)
     })??;
     parsed.with_emp(CatalogRecordSelection::RecordIndex(1), None, |snapshot| {
+        assert_marker_inventory(snapshot.source_inventory());
         assert!(
             snapshot.rows().is_empty(),
             "non-Item physical owner is outside the admitted domain"
@@ -202,6 +204,7 @@ fn parity<Row: Serialize>(
     snapshot: &EquipmentSnapshot<'_, Row>,
     catalog: &Value,
 ) -> TestResult {
+    assert_marker_inventory(snapshot.source_inventory());
     let coverage = snapshot.coverage();
     assert!(
         coverage.unreadable_headers.is_empty()
@@ -220,12 +223,13 @@ fn parity<Row: Serialize>(
         Some(&availability),
         "canonical availability for {dataset}"
     );
-    let expected = table.get("rows").ok_or("canonical rows")?;
-    let provenance = json!({"provenance": snapshot.source_inventory()});
+    let mut expected = table.get("rows").ok_or("canonical rows")?.clone();
+    drop(proof::with_origins(expected.clone(), catalog)?);
+    project_full_value(&mut expected)?;
     assert_eq!(
-        proof::with_origins(wire(&snapshot.rows())?, &provenance)?,
-        proof::with_origins(expected.clone(), catalog)?,
-        "{dataset} canonical rows and their original per-datum uses"
+        wire(&snapshot.rows())?,
+        expected,
+        "{dataset} canonical rows and their immediate markers"
     );
     Ok(())
 }

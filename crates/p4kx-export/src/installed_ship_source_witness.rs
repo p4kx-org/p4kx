@@ -31,6 +31,8 @@ struct Receipt {
     verified_cells: usize,
     sources: usize,
     uses: usize,
+    producer_sources: usize,
+    producer_uses: usize,
     producer_record_inspections: usize,
     producer_file_operations: usize,
     selected_coverage: [usize; 4],
@@ -55,8 +57,7 @@ fn installed_ship_source_matches_scoped_catalog_projection() -> TestResult {
         CatalogLanguageSelection::Selected(&[]),
         None,
     )
-    .map_err(|_| "bind installed Ship SDK session")?
-    .with_provenance_mode(ProvenanceMode::Full);
+    .map_err(|_| "bind installed Ship SDK session")?;
     let parsed = session.parsed(None).map_err(|_| "open parsed Ship view")?;
     binding(&archive, &session, &parsed)?;
     let record = select(&parsed.forge)?;
@@ -101,6 +102,12 @@ fn inspect(
         return Err("exactly one physical SDK Ship row is required".into());
     };
     let inventory = snapshot.source_inventory();
+    if inventory.provenance_mode() != ProvenanceMode::MarkersOnly
+        || inventory.source_count() != 0
+        || inventory.use_count() != 0
+    {
+        return Err("the Ship SDK must retain only source markers".into());
+    }
     if row.source().record_index().value() != Some(&record.index())
         || row.source().guid().value().copied() != Some(record.guid())
     {
@@ -111,9 +118,8 @@ fn inspect(
         wire(snapshot.public_names())?,
         wire(snapshot.game_texts())?,
     )?;
-    fields.compare(&expected.fields)?;
-    let cells = source_closure(archive, entry, inventory, &fields, record.index())?;
-    source_closure(
+    fields.compare_markers(&expected.fields)?;
+    let cells = source_closure(
         archive,
         entry,
         &expected.inventory,
@@ -121,18 +127,22 @@ fn inspect(
         record.index(),
     )?;
     Ok(Receipt {
-        schema_version: 1,
+        schema_version: 2,
         build_sha256: receipt::build_digest(archive)?,
         archive_bytes: archive.file_len(),
         selected_ship_records: snapshot.rows().len(),
         verified_cells: cells,
         sources: inventory.source_count(),
         uses: inventory.use_count(),
+        producer_sources: expected.inventory.source_count(),
+        producer_uses: expected.inventory.use_count(),
         producer_record_inspections: expected.record_inspections,
         producer_file_operations: expected.file_operations,
         selected_coverage: receipt::coverage(snapshot.coverage()),
         dependencies_complete: snapshot.dependency_coverage().is_complete(),
-        metrics: fields::metrics(row, inventory, record.index())?,
+        metrics: expected
+            .fields
+            .metrics(&expected.inventory, record.index())?,
         full_catalog: false,
         media: false,
         locale_payloads: 0,

@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{SourceInventory, SourceLocation, SourceValueState, SourcedValue};
-use serde::Serialize;
+use p4kx_extraction::{SourceInventory, SourceLocation, SourceValueState};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::contract::Ship;
 use crate::record_header_field::RecordHeaderField;
-use crate::ship::ShipSource;
 
 use super::super::verify::{ContributionSet, Graph};
 use super::{TestResult, wire};
@@ -47,12 +46,16 @@ impl Wire {
         })
     }
 
-    pub(super) fn compare(&self, producer: &Self) -> TestResult {
-        if self.header != producer.header {
+    pub(super) fn compare_markers(&self, producer: &Self) -> TestResult {
+        let mut header = producer.header.clone();
+        crate::marker_projection::project_full_value(&mut header)?;
+        if self.header != header {
             return Err("Ship SDK header differs from the scoped producer".into());
         }
         for ((name, actual), (_, expected)) in self.values.iter().zip(&producer.values) {
-            if actual != expected {
+            let mut projected = expected.clone();
+            crate::marker_projection::project_full_value(&mut projected)?;
+            if actual != &projected {
                 return Err(format!("Ship SDK {name} differs from the scoped producer").into());
             }
         }
@@ -80,6 +83,23 @@ impl Wire {
         }
         Ok(count)
     }
+
+    pub(super) fn metrics(
+        &self,
+        inventory: &SourceInventory,
+        index: u32,
+    ) -> TestResult<[Metric; 3]> {
+        let read = |name| -> TestResult<Metric> {
+            let value = self
+                .values
+                .iter()
+                .find(|(field, _)| *field == name)
+                .map(|(_, value)| value)
+                .ok_or("the retained Ship is missing its original metric")?;
+            metric(name, value, inventory, index)
+        };
+        Ok([read("mass")?, read("massBasis")?, read("hullHealth")?])
+    }
 }
 
 #[derive(Serialize)]
@@ -92,29 +112,27 @@ pub(super) struct Metric {
     immediate_uses: usize,
 }
 
-pub(super) fn metrics(
-    row: &ShipSource<'_>,
-    inventory: &SourceInventory,
-    index: u32,
-) -> TestResult<[Metric; 3]> {
-    Ok([
-        metric("mass", row.mass(), inventory, index)?,
-        metric("massBasis", row.mass_basis(), inventory, index)?,
-        metric("hullHealth", row.hull_health(), inventory, index)?,
-    ])
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MetricEvidence<'row> {
+    state: SourceValueState,
+    source_set_complete: bool,
+    contains_encrypted_source: Option<bool>,
+    #[serde(borrow)]
+    source_uses_refs: Vec<&'row str>,
 }
 
-fn metric<T>(
+fn metric(
     name: &'static str,
-    value: &SourcedValue<T>,
+    value: &Value,
     inventory: &SourceInventory,
     index: u32,
 ) -> TestResult<Metric> {
-    let origin = value.origin();
-    for id in origin.source_uses_refs() {
+    let origin = MetricEvidence::deserialize(value)?;
+    for &id in &origin.source_uses_refs {
         let usage = inventory
             .iter_uses()
-            .find(|usage| usage.id() == id)
+            .find(|usage| usage.id().as_str() == id)
             .ok_or("unresolved immediate Ship metric source")?;
         match usage.location() {
             SourceLocation::DataForge { record_index, .. } if *record_index != index => {
@@ -134,9 +152,9 @@ fn metric<T>(
     }
     Ok(Metric {
         name,
-        state: value.state(),
-        source_set_complete: origin.source_set_complete(),
-        contains_encrypted_source: origin.contains_encrypted_source(),
-        immediate_uses: origin.source_uses_refs().len(),
+        state: origin.state,
+        source_set_complete: origin.source_set_complete,
+        contains_encrypted_source: origin.contains_encrypted_source,
+        immediate_uses: origin.source_uses_refs.len(),
     })
 }
