@@ -15,11 +15,11 @@ use crate::real_archive_item_durability::{self as proof, Trace};
 
 #[path = "authored_component_catalog.rs"]
 mod catalog;
-pub(crate) use catalog::CatalogComponentEvidence;
+pub(crate) use catalog::{CatalogComponentEvidence, compare_marker_row, read_scoped_full_catalog};
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
-pub(super) struct ComponentEvidence<'source> {
+struct ComponentEvidence<'source> {
     forge: &'source DataForge<'source>,
     build: &'source Build,
     scope: SourceScope,
@@ -27,7 +27,7 @@ pub(super) struct ComponentEvidence<'source> {
 }
 
 impl<'source> ComponentEvidence<'source> {
-    pub(super) fn new(
+    fn new(
         forge: &'source DataForge<'source>,
         origin: &DataForgeOrigin,
         build: &'source Build,
@@ -51,37 +51,12 @@ impl<'source> ComponentEvidence<'source> {
         })
     }
 
-    pub(super) fn verify<Row>(
-        &self,
-        snapshot: &EquipmentSnapshot<'_, Row>,
-        index: u32,
-        kinds: &[&str],
-        owner: impl Fn(&Row) -> &ComponentOwner,
-        mut compare: impl FnMut(&Row, &StructValue<'source>, &Trace<'_, 'source>) -> TestResult,
-    ) -> TestResult {
-        let inventory = serde_json::to_value(snapshot.source_inventory())?;
-        self.verify_rows(
-            snapshot,
-            index,
-            kinds,
-            &inventory,
-            "/uses",
-            |row, slot, trace| {
-                let identity = owner(row);
-                let full = serde_json::to_value(identity)?;
-                slot.verify_owner(identity, &full, trace)?;
-                compare(row, slot.original, trace)
-            },
-        )
-    }
-
     fn verify_rows<Row>(
         &self,
         snapshot: &EquipmentSnapshot<'_, Row>,
         index: u32,
         kinds: &[&str],
-        inventory: &Value,
-        uses_path: &str,
+        catalog: &Value,
         mut compare: impl FnMut(&Row, PhysicalSlot<'_, 'source>, &Trace<'_, 'source>) -> TestResult,
     ) -> TestResult {
         let coverage = snapshot.coverage();
@@ -102,7 +77,7 @@ impl<'source> ComponentEvidence<'source> {
             .ok_or("one original physical Record")?
             .tree()
             .map_err(|_| "read the selected original DataForge Record")?;
-        let uses = proof::indexed(inventory, uses_path, "id")?;
+        let uses = proof::indexed(catalog, "/provenance/uses", "id")?;
         let trace = Trace::of(&tree, &uses, &self.scope, self.encrypted);
         let Some(Original::Array(components)) = tree.field("Components") else {
             return Err("the original owner needs a Components array".into());

@@ -7,11 +7,22 @@ use p4kx_export::catalog_queries::equipment::component_definitions::{
 };
 use p4kx_export::catalog_queries::{DefinitionStatus, ResourceFloat32, SourceRecordReference};
 use p4kx_extraction::{RecordTree, SourceValueState, SourcedValue, Value as Original, ValueError};
+use serde_json::Value;
 
 use super::{TestResult, Trace};
+use crate::real_archive_item_components::cell as field_value;
 
 pub(super) fn mining<'source>(
     row: &MiningLaserGlobalDefinition<'_>,
+    original: &RecordTree<'source>,
+    trace: &Trace<'_, 'source>,
+) -> TestResult {
+    mining_with_source(row, &serde_json::to_value(row)?, original, trace)
+}
+
+pub(super) fn mining_with_source<'source>(
+    row: &MiningLaserGlobalDefinition<'_>,
+    full: &Value,
     original: &RecordTree<'source>,
     trace: &Trace<'_, 'source>,
 ) -> TestResult {
@@ -22,7 +33,12 @@ pub(super) fn mining<'source>(
         ("throttleAccFactor", row.throttle_acc_factor()),
         ("throttleHoldAccFactor", row.throttle_hold_acc_factor()),
     ] {
-        positive |= single(cell, original.field(field), trace)?;
+        positive |= single_with_source(
+            cell,
+            field_value(full, field)?,
+            original.field(field),
+            trace,
+        )?;
     }
     for (field, cell) in [
         (
@@ -37,12 +53,12 @@ pub(super) fn mining<'source>(
                     cell.value() == Some(value),
                     "exact authored throttle toggle"
                 );
-                trace.check(&serde_json::to_value(cell)?, raw, "payload")?;
+                trace.check(field_value(full, field)?, raw, "payload")?;
             }
             raw => absent_or_null(cell, raw)?,
         }
     }
-    mining_audio(row, original, trace)?;
+    mining_audio(row, full, original, trace)?;
     assert!(
         positive,
         "MiningLaserGlobalParams must exercise authored throttle payload"
@@ -52,17 +68,20 @@ pub(super) fn mining<'source>(
 
 fn mining_audio<'source>(
     row: &MiningLaserGlobalDefinition<'_>,
+    full: &Value,
     original: &RecordTree<'source>,
     trace: &Trace<'_, 'source>,
 ) -> TestResult {
-    for (field, cell) in [
-        ("throttleRTPC", row.throttle_rtpc()),
+    for (field, wire, cell) in [
+        ("throttleRTPC", "throttleRtpc", row.throttle_rtpc()),
         (
             "mineableGlowStrengthRTPC",
+            "mineableGlowStrengthRtpc",
             row.mineable_glow_strength_rtpc(),
         ),
         (
             "mineableOptimalBreakZoneRTPC",
+            "mineableOptimalBreakZoneRtpc",
             row.mineable_optimal_break_zone_rtpc(),
         ),
     ] {
@@ -76,7 +95,8 @@ fn mining_audio<'source>(
                             name.value().map(String::as_str) == Some(*value),
                             "exact original RTPC string"
                         );
-                        trace.check(&serde_json::to_value(name)?, raw, "payload")?;
+                        let output = field_value(field_value(full, wire)?, "value")?;
+                        trace.check(field_value(output, "rtpc")?, raw, "payload")?;
                     }
                     raw => absent_or_null(control.rtpc(), raw)?,
                 }
@@ -306,13 +326,22 @@ fn single<'source>(
     raw: Option<&Original<'source>>,
     trace: &Trace<'_, 'source>,
 ) -> TestResult<bool> {
+    single_with_source(cell, &serde_json::to_value(cell)?, raw, trace)
+}
+
+fn single_with_source<'source>(
+    cell: &SourcedValue<ResourceFloat32>,
+    full: &Value,
+    raw: Option<&Original<'source>>,
+    trace: &Trace<'_, 'source>,
+) -> TestResult<bool> {
     match raw {
         Some(raw @ Original::Single(number)) => {
             assert!(
                 cell.value().map(ResourceFloat32::raw_bits) == Some(number.to_bits()),
                 "exact authored Single bits"
             );
-            trace.check(&serde_json::to_value(cell)?, raw, "payload")?;
+            trace.check(full, raw, "payload")?;
             Ok(true)
         }
         raw => {
@@ -327,10 +356,19 @@ pub(super) fn text<'source>(
     raw: Option<&Original<'source>>,
     trace: &Trace<'_, 'source>,
 ) -> TestResult {
+    text_with_source(cell, &serde_json::to_value(cell)?, raw, trace)
+}
+
+pub(super) fn text_with_source<'source>(
+    cell: &SourcedValue<&str>,
+    full: &Value,
+    raw: Option<&Original<'source>>,
+    trace: &Trace<'_, 'source>,
+) -> TestResult {
     match raw {
         Some(raw @ Original::String(label)) => {
             assert!(cell.value() == Some(label), "exact authored string");
-            trace.check(&serde_json::to_value(cell)?, raw, "payload")
+            trace.check(full, raw, "payload")
         }
         raw => absent_or_null(cell, raw),
     }
