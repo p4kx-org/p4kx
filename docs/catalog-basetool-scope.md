@@ -848,3 +848,23 @@ and 1,791,488,000 B working set. The meter used no process or job memory
 quota. Its minimum available system memory was 52,552,822,784 B.
 The measurement receipt SHA-256 is
 `2f2f0e85a9bd376e9996eba970e81d84e8ff536b4fd6fb100873b9091564e4a1`.
+
+#### Version 0.5.0 package measurement
+
+The native AMD64 package at PR merge
+`b485647384281cb9ccd7237f5a085741e07bf8b3` built the reduced catalog on
+LIVE `13220821` in 433.207 s. The measured Job contained `p4kx.exe` and
+the Windows console host. Its peak commit was 1,584,017,408 B. Summing
+the two lifetime working-set peaks bounds their simultaneous resident
+memory by 1,594,183,680 B. There was no imposed Job memory ceiling. The
+host retained at least 47,025,016,832 B of available physical memory.
+
+The repeated runs produced the same 5,903,871 compressed bytes and
+545,323,609 decoded bytes. The exact package schema passed independent
+Draft 2020-12 validation. The decoded output matches the `7188e6605`
+reference byte for byte after restoring the old `toolVersion` stamp.
+The exact repeat receipt SHA-256 is
+`0c0235bc5a9ddbde7a5893c5a4fca48946aea4ec642cdca74cb0ea21b15729f6`.
+The release gate also requires comparison with the complete current
+same-Build Normal Full producer.
+[Native package run](https://github.com/p4kx-org/p4kx/actions/runs/47052466579)
