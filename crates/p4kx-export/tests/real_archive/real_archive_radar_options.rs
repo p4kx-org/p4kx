@@ -85,7 +85,7 @@ fn verify_sdk(
         entry,
         CatalogRecordSelection::RecordIndex(owner),
         None,
-        |snapshot| comparison.compare_rows(DATASET, &[row], &snapshot),
+        |snapshot| comparison.compare_marker_rows(DATASET, &[row], &snapshot),
     )??;
     Ok(())
 }

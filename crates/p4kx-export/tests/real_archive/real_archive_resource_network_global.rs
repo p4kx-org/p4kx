@@ -108,7 +108,7 @@ fn verify_record(
         entry,
         CatalogRecordSelection::RecordIndex(tree.record_index()),
         None,
-        |snapshot| comparison.compare_rows(DATASET, &[row], &snapshot),
+        |snapshot| comparison.compare_marker_rows(DATASET, &[row], &snapshot),
     )??;
     let DataForgeOrigin::Archive(source) = entry.origin() else {
         return Err("expected an observed Archive DataForge".into());

@@ -7,7 +7,7 @@ use p4kx_export::catalog_queries::DatasetAvailability;
 use p4kx_export::catalog_queries::equipment::EquipmentSnapshot;
 use p4kx_extraction::{Archive, DataForgeEntry};
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::authored_component_witness::compare_marker_row;
 use crate::real_archive_auto_spawns::provenance::Origins;
@@ -18,7 +18,6 @@ type TestResult<T = ()> = Result<T, Box<dyn Error>>;
 
 pub(super) struct ComponentSdkParity<'source> {
     archive: &'source Archive,
-    entry: &'source DataForgeEntry,
     catalog: &'source Value,
     origins: Origins<'source>,
 }
@@ -26,24 +25,14 @@ pub(super) struct ComponentSdkParity<'source> {
 impl<'source> ComponentSdkParity<'source> {
     pub(super) fn new(
         archive: &'source Archive,
-        entry: &'source DataForgeEntry,
+        entry: &DataForgeEntry,
         catalog: &'source Value,
     ) -> TestResult<Self> {
         Ok(Self {
             archive,
-            entry,
             catalog,
             origins: Origins::read(catalog, entry.origin())?,
         })
-    }
-
-    pub(super) fn compare<Row: Serialize>(
-        &self,
-        dataset: &str,
-        owner: u32,
-        sdk: &EquipmentSnapshot<'_, Row>,
-    ) -> TestResult {
-        self.compare_rows(dataset, &self.selected(dataset, owner)?, sdk)
     }
 
     pub(super) fn compare_markers<Row: Serialize>(
@@ -96,29 +85,6 @@ impl<'source> ComponentSdkParity<'source> {
             || sdk.rows().len() != count
         {
             return Err(format!("SDK build or physical owner scope differs for {dataset}").into());
-        }
-        Ok(())
-    }
-
-    pub(super) fn compare_rows<Row: Serialize, Dependencies>(
-        &self,
-        dataset: &str,
-        expected: &[&Value],
-        sdk: &EquipmentSnapshot<'_, Row, Dependencies>,
-    ) -> TestResult {
-        self.check_scope(dataset, expected.len(), sdk)?;
-
-        let document = json!({"provenance": sdk.source_inventory()});
-        let sdk_origins = Origins::read(&document, self.entry.origin())?;
-        let actual: Vec<Value> = serde_json::from_slice(&serde_json::to_vec(sdk.rows())?)?;
-        for (selected, produced) in actual.iter().zip(expected) {
-            if sdk_origins.with_resolved_contributors(selected)?
-                != self.origins.with_resolved_contributors(produced)?
-            {
-                return Err(
-                    format!("SDK row or original contributors differ for {dataset}").into(),
-                );
-            }
         }
         Ok(())
     }

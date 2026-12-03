@@ -85,7 +85,7 @@ fn compare_sdk(
         entry,
         CatalogRecordSelection::RecordIndex(owner),
         None,
-        |snapshot| comparison.compare(COMPONENT_ROWS, owner, &snapshot),
+        |snapshot| comparison.compare_markers(COMPONENT_ROWS, owner, &snapshot),
     )
     .map_err(|_| "query turret health for the installed owner")??;
     Ok(())
