@@ -48,25 +48,7 @@ fn inspected_fields_match_separate_walks_and_ledger_receipts() -> TestResult {
                     role,
                     None,
                     |ledger, indexed| {
-                        assert_eq!(
-                            indexed.facts().len(),
-                            fields.facts().len(),
-                            "all occurrences survive"
-                        );
-                        for fact in fields.facts() {
-                            let found = indexed.fact(fact.value())?;
-                            assert_eq!(found.ordinal(), fact.ordinal(), "physical order is stable");
-                            assert_eq!(
-                                indexed.span(found)?,
-                                fields.span(fact)?,
-                                "nested spans agree"
-                            );
-                            assert_eq!(
-                                indexed.logical_path(found)?,
-                                fields.logical_path(fact)?,
-                                "original paths agree"
-                            );
-                        }
+                        compare_fields(&fields, &indexed)?;
                         Ok(ledger)
                     },
                 )?;
@@ -89,6 +71,32 @@ fn inspected_fields_match_separate_walks_and_ledger_receipts() -> TestResult {
             }
             Ok(())
         })?;
+    }
+    Ok(())
+}
+
+fn compare_fields(
+    fields: &OriginalFlowFields<'_, '_, '_>,
+    indexed: &OriginalFlowFields<'_, '_, '_>,
+) -> Result<(), CatalogError> {
+    assert_eq!(
+        indexed.facts().len(),
+        fields.facts().len(),
+        "all occurrences survive"
+    );
+    for fact in fields.facts() {
+        let found = indexed.fact(fact.value())?;
+        assert_eq!(found.ordinal(), fact.ordinal(), "physical order is stable");
+        assert_eq!(
+            indexed.span(found)?,
+            fields.span(fact)?,
+            "nested spans agree"
+        );
+        assert_eq!(
+            indexed.logical_path(found)?,
+            fields.logical_path(fact)?,
+            "original paths agree"
+        );
     }
     Ok(())
 }

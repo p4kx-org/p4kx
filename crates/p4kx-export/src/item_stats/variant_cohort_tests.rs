@@ -159,15 +159,7 @@ fn normal_variant_failure_retains_the_exact_attempt_and_diagnostic_row() -> Test
 
 #[test]
 fn selected_variant_keeps_the_full_group_identity_and_wire_evidence() -> TestResult {
-    let bytes = fixture_types(TestType::WeakPointer(ENTITY.to_owned()))
-        .record(candidate(1, "Z_First", FIRST_MAGAZINE, 1))
-        .record(candidate(2, "B_Selected", FIRST_MAGAZINE, 1))
-        .record(candidate(3, "A_Winner", FIRST_MAGAZINE, 1))
-        .record(candidate(4, "D_Singleton", FIRST_MAGAZINE, 2))
-        .record(magazine(FIRST_MAGAZINE, 21))
-        .record(ammo(21, "FixtureAmmoFirst", 100.0))
-        .build();
-    let (_folder, archive) = open_fixture(bytes)?;
+    let (_folder, archive) = open_fixture(selected_group_fixture())?;
     let session =
         CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
     let parsed = session.parsed(None)?;
@@ -220,6 +212,17 @@ fn selected_variant_keeps_the_full_group_identity_and_wire_evidence() -> TestRes
         );
         Ok(())
     })?
+}
+
+fn selected_group_fixture() -> Vec<u8> {
+    fixture_types(TestType::WeakPointer(ENTITY.to_owned()))
+        .record(candidate(1, "Z_First", FIRST_MAGAZINE, 1))
+        .record(candidate(2, "B_Selected", FIRST_MAGAZINE, 1))
+        .record(candidate(3, "A_Winner", FIRST_MAGAZINE, 1))
+        .record(candidate(4, "D_Singleton", FIRST_MAGAZINE, 2))
+        .record(magazine(FIRST_MAGAZINE, 21))
+        .record(ammo(21, "FixtureAmmoFirst", 100.0))
+        .build()
 }
 
 fn selected_group_wire(
