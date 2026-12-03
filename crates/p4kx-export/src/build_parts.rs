@@ -272,23 +272,25 @@ pub(super) fn variants<'source>(
     archive: &'source Archive,
     input: &'source super::original_input::OriginalCatalogInput<'source, 'source>,
     collected: &mut Collected<'source>,
-    cancel: Option<&CancelToken>,
+    run: CatalogRun<'_, '_>,
 ) -> Result<crate::VariantSummary, crate::CatalogError> {
-    Ok(crate::VariantSummary {
-        ships: crate::ship_variant_survey::project_for_catalog(
-            archive,
-            input,
-            &mut collected.ships,
-            &mut collected.ledger,
-            cancel,
-        )?,
-        items: crate::item_variant_survey::project_for_catalog(
-            input,
-            &mut collected.items,
-            &mut collected.ledger,
-            cancel,
-        )?,
-    })
+    let cancel = run.options.cancel;
+    run.begin(CatalogStage::ProjectShipVariants);
+    let ships = crate::ship_variant_survey::project_for_catalog(
+        archive,
+        input,
+        &mut collected.ships,
+        &mut collected.ledger,
+        cancel,
+    )?;
+    run.begin(CatalogStage::ProjectItemVariants);
+    let items = crate::item_variant_survey::project_for_catalog(
+        input,
+        &mut collected.items,
+        &mut collected.ledger,
+        cancel,
+    )?;
+    Ok(crate::VariantSummary { ships, items })
 }
 
 pub(super) fn freeze_provenance(

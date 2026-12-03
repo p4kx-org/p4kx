@@ -147,6 +147,16 @@ pub enum CatalogStage {
     WriteJson,
     /// Resolves default ship and item loadouts.
     ResolveLoadouts,
+    /// Joins resolved Loadouts to authored crafter definitions.
+    ProjectCrafterHosts,
+    /// Projects the observed vehicle default mount editability for Items.
+    ProjectDefaultMounts,
+    /// Resolves physical Ship variant relationships.
+    ProjectShipVariants,
+    /// Resolves physical Item variant relationships.
+    ProjectItemVariants,
+    /// Compacts provenance before projecting world locations.
+    CompactLocationEvidence,
     /// Projects starmap, harvestable and loot locations.
     ProjectLocations,
     /// Selects the source Records for contract and mission projections.
@@ -215,6 +225,11 @@ impl CatalogStage {
             Self::MeasureJson => "measure-json",
             Self::WriteJson => "write-json",
             Self::ResolveLoadouts => "resolve-loadouts",
+            Self::ProjectCrafterHosts => "project-crafter-hosts",
+            Self::ProjectDefaultMounts => "project-default-mounts",
+            Self::ProjectShipVariants => "project-ship-variants",
+            Self::ProjectItemVariants => "project-item-variants",
+            Self::CompactLocationEvidence => "compact-location-evidence",
             Self::ProjectLocations => "project-locations",
             Self::ProjectMissions => "project-missions",
             Self::ReadMissionDependencies => "read-mission-dependencies",

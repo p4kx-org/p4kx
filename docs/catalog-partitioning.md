@@ -1566,6 +1566,34 @@ commit and 8,662,687,744 B working set. Its input was the full retained Catalog.
 The replay receipt SHA-256 is
 `8439d450ea4a259ef8d7d1150a7cff89c1991b3f6f9c3579e7d1b386ca6572cd`.
 
+### Packaged Normal Full attempt on PTU 13340069
+
+The native Windows AMD64 v0.5.0 package at merge
+`b485647384281cb9ccd7237f5a085741e07bf8b3` opened installed PTU `13340069`
+in Normal Full mode with the default language set, one Rayon worker and
+Zstandard level 3. The measurement stopped the producer after 886.725 s
+when private commit exceeded the strict 40,000,000,000 B ceiling. The
+observed Windows lifetime peaks were 41,312,870,400 B private commit and
+36,837,289,984 B working set. At the final sample the host still had
+18,801,283,072 B physical memory available. The run did not publish a
+Catalog.
+
+The producer entered `resolve-loadouts` at 19,421,052,928 B of private
+commit. Its cumulative writes reached 618,862,865 B and stayed level for
+the last 164 seconds as private commit grew from approximately 23.41 GB to
+41.31 GB. The preceding PTU `13329268` producer entered the same phase at
+approximately 19.29 GB and reached 33.94 GB within that phase. The measurements
+used different producer revisions and installed Builds.
+
+This phase also covered crafter-host joins, vehicle default mount aggregation,
+Ship and Item variant surveys, and the next provenance compaction. Progress
+reports now give each operation its own boundary. The original observation
+does not identify the allocation among those operations.
+
+The stopped run's receipt SHA-256 is
+`85a3c669fa9fd7982fa59ade72116ea2c74fc49fa5a0771524a9f4304dd8874d`.
+[Native package](https://github.com/p4kx-org/p4kx/actions/runs/47052466579/artifacts/15696445647)
+
 ### Shared installed SDK parity replay
 
 `installed_mining_turret_and_profiles_match_one_complete_catalog` prepares the

@@ -19,7 +19,7 @@ use crate::contract_template_read::ContractTemplates;
 use crate::crafting_warning::CraftingWarning;
 use crate::loadout::{Wanted, loadouts};
 use crate::missions;
-use crate::options::CatalogRun;
+use crate::options::{CatalogRun, CatalogStage};
 use crate::paint::{is_paint, paints};
 use crate::{CatalogError, CatalogOptions, Kind, LoadoutSummary, PaintSummary};
 
@@ -158,8 +158,9 @@ pub(crate) fn add_loadouts<'f>(
     entities: &Arc<Entities<'f>>,
     collected: &mut Collected<'f>,
     input: &OriginalCatalogInput<'_, 'f>,
-    cancel: Option<&CancelToken>,
+    run: CatalogRun<'_, '_>,
 ) -> Result<(LoadoutSummary, CatalogTable<CrafterHost>), CatalogError> {
+    let cancel = run.options.cancel;
     let port_items = std::mem::take(&mut collected.port_items);
     let wanted = collected
         .ships
@@ -189,6 +190,7 @@ pub(crate) fn add_loadouts<'f>(
         input,
         cancel,
     )?;
+    run.begin(CatalogStage::ProjectCrafterHosts);
     let crafter_hosts = crafter_host_projection::table(
         input.forge(),
         &collected.crafters,
@@ -196,6 +198,7 @@ pub(crate) fn add_loadouts<'f>(
         input.origins(),
         cancel,
     )?;
+    run.begin(CatalogStage::ProjectDefaultMounts);
     if !collected.items.is_empty()
         && (built.mounts.coverage().vehicle_records > 0
             || crate::item::no_vehicle_sources(input.forge(), cancel)?)

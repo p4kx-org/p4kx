@@ -112,6 +112,7 @@ pub(super) fn project_locations(
     capture: &EntryCapture<'_>,
     run: CatalogRun<'_, '_>,
 ) -> Result<StarmapSummary, CatalogError> {
+    run.begin(CatalogStage::CompactLocationEvidence);
     run.begin_compacted(
         CatalogStage::ProjectLocations,
         capture.source_uses(),

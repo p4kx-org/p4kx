@@ -72,8 +72,8 @@ pub(super) fn assemble<R>(
     collected.vehicles = Vec::new();
     run.begin(CatalogStage::ResolveLoadouts);
     let (loadout_summary, crafter_hosts) =
-        add_loadouts(&files, &entities, &mut collected, &input, options.cancel)?;
-    let variants = parts::variants(archive, &input, &mut collected, options.cancel)?;
+        add_loadouts(&files, &entities, &mut collected, &input, run)?;
+    let variants = parts::variants(archive, &input, &mut collected, run)?;
     let starmap_summary = scanning::project_locations(
         archive,
         &mut placements,
