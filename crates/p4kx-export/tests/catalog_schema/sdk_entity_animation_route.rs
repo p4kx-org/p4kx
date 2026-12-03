@@ -1,19 +1,18 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
+use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 use std::time::UNIX_EPOCH;
 
+use p4kx_export::CatalogOptions;
 use p4kx_export::catalog_queries::equipment::entity_animation::EntityAnimationControllerSnapshot;
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
 };
-use p4kx_export::{CatalogOptions, build_catalog_from};
 use p4kx_extraction::{Archive, DataForgeEntry, Filter, InputScope, SourceLocation};
 use p4kx_testkit::{ArchiveBuilder, DataForgeBuilder, TestEntry, TestRecord};
-use serde_json::Value;
 
-use super::component_parity::parity;
+use super::component_parity::marker_parity;
 use super::{Route, TestResult};
 
 use super::weapon_operating_fixture as fixture;
@@ -33,18 +32,23 @@ pub(super) fn read() -> TestResult<Route> {
         filter: Some(&filter),
         ..CatalogOptions::new(UNIX_EPOCH)
     };
-    let catalog: Value = serde_json::from_slice(
-        build_catalog_from(&archive, &entry, options.with_full_provenance())?.json(),
-    )?;
-    full_proof::from_entry(&archive, &entry, full_proof::NO_LANGUAGES, None)?
-        .with_entity_animation_controllers(OWNER_SELECTION, None, |snapshot| {
-            verify_fields(&snapshot)?;
-            parity(DATASET, &snapshot, &catalog)?;
-            Route::queried_rows(DATASET, snapshot.rows(), None)
-        })?
+    let catalog = FixtureCatalogs::build(&archive, &entry, options)?;
+    CatalogQuerySession::from_entry(
+        &archive,
+        &entry,
+        CatalogLanguageSelection::Selected(&[]),
+        None,
+    )?
+    .with_entity_animation_controllers(OWNER_SELECTION, None, |snapshot| {
+        verify_fields(&snapshot)?;
+        marker_parity(DATASET, &snapshot, &catalog)?;
+        verify_original_locators(&catalog)?;
+        Route::queried_rows(DATASET, snapshot.rows(), None)
+    })?
 }
 
 fn verify_fields(snapshot: &EntityAnimationControllerSnapshot<'_>) -> TestResult<()> {
+    assert_marker_inventory(snapshot.source_inventory());
     let [row] = snapshot.rows() else {
         return Err("one physical animation controller".into());
     };
@@ -73,15 +77,25 @@ fn verify_fields(snapshot: &EntityAnimationControllerSnapshot<'_>) -> TestResult
             "the actual locator comes from the encrypted DataForge Entry"
         );
         assert!(
-            origin.source_set_complete() && snapshot.source_inventory().iter_uses().any(|used| {
+            origin.source_set_complete() && origin.source_uses_refs().is_empty(),
+            "each complete locator carries its marker"
+        );
+    }
+    Ok(())
+}
+
+fn verify_original_locators(catalog: &FixtureCatalogs) -> TestResult<()> {
+    for locator in ["animationController", "animationDatabase"] {
+        let path = format!("{DATASET}/rows/0/{locator}");
+        assert!(
+            catalog.contributors(&path)?.iter().any(|used| {
                 used.scope() == InputScope::Payload
-                    && origin.source_uses_refs().contains(used.id())
                     && matches!(used.location(), SourceLocation::Subresource { namespace, indices, field }
                         if namespace == "dataforgeValue"
                         && indices.first() == Some(&u64::from(OWNER))
                         && field == "$value")
             }),
-            "each locator retains its original physical owner field use"
+            "the Full Catalog retains the original physical owner of {locator}"
         );
     }
     Ok(())
@@ -114,8 +128,7 @@ fn selected_animation_controller_skips_an_unrelated_unreadable_body() -> TestRes
         &entry,
         CatalogLanguageSelection::Selected(&[]),
         None,
-    )?
-    .with_provenance_mode(full_proof::MODE);
+    )?;
     let parsed = session.parsed(None)?;
     parsed.with_entity_animation_controllers(OWNER_SELECTION, None, |snapshot| {
         assert!(
@@ -136,13 +149,7 @@ fn selected_animation_controller_skips_an_unrelated_unreadable_body() -> TestRes
                 matches!(snapshot.availability(), DatasetAvailability::Available),
                 "the controller type is still declared in DataForge"
             );
-            assert!(
-                snapshot.source_inventory().iter_uses().all(|used| {
-                    used.scope() == InputScope::ArchiveDirectoryMetadata
-                        && matches!(used.location(), SourceLocation::Metadata { .. })
-                }),
-                "the unrelated selection retains the DataForge Entry directory metadata"
-            );
+            assert_marker_inventory(snapshot.source_inventory());
         },
     )?;
     Ok(())

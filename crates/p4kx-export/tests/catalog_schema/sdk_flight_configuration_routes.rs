@@ -1,19 +1,18 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use std::time::UNIX_EPOCH;
 
 use p4kx_export::catalog_queries::equipment::flight::with_thrusters_from;
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ParsedCatalogQueries,
 };
-use p4kx_export::{CatalogOptions, CatalogPublicationMode, build_catalog_from};
+use p4kx_export::{CatalogOptions, CatalogPublicationMode};
 use p4kx_extraction::{DataForge, DataForgeEntry, TreeBuilder};
-use serde_json::Value;
 
-use super::component_parity::parity;
+use super::component_parity::marker_parity;
 use super::{Route, TestResult};
+use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 
 #[path = "sdk_flight_configuration_fixture.rs"]
 mod fixture;
@@ -29,17 +28,19 @@ const ALL: CatalogRecordSelection = CatalogRecordSelection::All;
 pub(super) fn read() -> TestResult<Vec<Route>> {
     let (_folder, archive) = fixture::archive(false)?;
     let session =
-        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?
-            .with_provenance_mode(full_proof::MODE);
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
     let parsed = session.parsed(None)?;
     Ok(vec![
         parsed.with_flight_controllers(ALL, None, |snapshot| {
+            assert_marker_inventory(snapshot.source_inventory());
             Route::queried_rows(CONTROLLERS, snapshot.rows(), None)
         })??,
         parsed.with_ifcs(ALL, None, |snapshot| {
+            assert_marker_inventory(snapshot.source_inventory());
             Route::queried_rows(IFCS, snapshot.rows(), None)
         })??,
         parsed.with_thrusters(ALL, None, |snapshot| {
+            assert_marker_inventory(snapshot.source_inventory());
             Route::queried_rows(THRUSTERS, snapshot.rows(), None)
         })??,
     ])
@@ -60,8 +61,7 @@ fn flight_configuration_queries_keep_physical_order_and_typed_values() -> TestRe
         &entry,
         CatalogLanguageSelection::AllAvailable,
         None,
-    )?
-    .with_provenance_mode(full_proof::MODE);
+    )?;
     let parsed = session.parsed(None)?;
     parsed.with_flight_controllers(guid_selection, None, |snapshot| {
         values::controllers(&snapshot)
@@ -76,6 +76,7 @@ fn flight_configuration_queries_keep_physical_order_and_typed_values() -> TestRe
         CatalogRecordSelection::RecordIndex(1),
         None,
         |snapshot| -> TestResult<()> {
+            assert_marker_inventory(snapshot.source_inventory());
             let [row] = snapshot.rows() else {
                 return Err("a physical index has only its own Components slots".into());
             };
@@ -110,8 +111,7 @@ fn flight_configuration_queries_bound_malformed_unrelated_owners() -> TestResult
         &entry,
         CatalogLanguageSelection::Selected(&[]),
         None,
-    )?
-    .with_provenance_mode(full_proof::MODE);
+    )?;
     let parsed = session.parsed(None)?;
     for (selection, expected_rows) in [
         (CatalogRecordSelection::RecordIndex(0), 1),
@@ -212,21 +212,32 @@ fn flight_configuration_queries_match_synthetic_producer_rows() -> TestResult<()
     let entry = DataForgeEntry::read(&archive)?;
     let mut options = CatalogOptions::new(UNIX_EPOCH);
     options.publication_mode = CatalogPublicationMode::DiagnosticPartial;
-    let catalog: Value = serde_json::from_slice(
-        build_catalog_from(&archive, &entry, options.with_full_provenance())?.json(),
-    )?;
+    let catalog = FixtureCatalogs::build(&archive, &entry, options)?;
     let session = CatalogQuerySession::from_entry(
         &archive,
         &entry,
         CatalogLanguageSelection::Selected(&[]),
         None,
-    )?
-    .with_provenance_mode(full_proof::MODE);
+    )?;
     let parsed = session.parsed(None)?;
     parsed.with_flight_controllers(ALL, None, |snapshot| {
-        parity(CONTROLLERS, &snapshot, &catalog)
+        marker_parity(CONTROLLERS, &snapshot, &catalog)
     })??;
-    parsed.with_ifcs(ALL, None, |snapshot| parity(IFCS, &snapshot, &catalog))??;
-    parsed.with_thrusters(ALL, None, |snapshot| parity(THRUSTERS, &snapshot, &catalog))??;
+    parsed.with_ifcs(ALL, None, |snapshot| {
+        marker_parity(IFCS, &snapshot, &catalog)
+    })??;
+    parsed.with_thrusters(ALL, None, |snapshot| {
+        marker_parity(THRUSTERS, &snapshot, &catalog)
+    })??;
+    catalog.assert_payload(&format!("{CONTROLLERS}/rows/0/fuelWarningDisplayTime"))?;
+    let maneuver = catalog.contributors(&format!("{THRUSTERS}/rows/1/componentOrdinal"))?;
+    let alias = catalog.contributors(&format!("{THRUSTERS}/rows/2/componentOrdinal"))?;
+    assert!(
+        maneuver
+            .iter()
+            .map(|used| used.id())
+            .ne(alias.iter().map(|used| used.id())),
+        "the independent Full producer distinguishes both original maneuvering owners"
+    );
     Ok(())
 }

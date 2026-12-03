@@ -7,6 +7,7 @@ use p4kx_export::catalog_queries::equipment::{ComponentOwner, EquipmentSnapshot}
 use p4kx_extraction::{Language, SourceValueState, SourcedValue};
 
 use super::{TestResult, fixture};
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 pub(super) fn controllers(
     snapshot: &EquipmentSnapshot<'_, FlightController<'_>>,
@@ -35,7 +36,8 @@ pub(super) fn controllers(
         "the typed row identifies the original controller declaration"
     );
     controller_values(first)?;
-    controller_origin(snapshot, &first.settings.fuel_warning_display_time)
+    controller_origin(snapshot, &first.settings.fuel_warning_display_time);
+    Ok(())
 }
 
 fn controller_values(controller: &FlightController<'_>) -> TestResult<()> {
@@ -85,7 +87,7 @@ fn controller_values(controller: &FlightController<'_>) -> TestResult<()> {
 fn controller_origin(
     snapshot: &EquipmentSnapshot<'_, FlightController<'_>>,
     warning: &SourcedValue<ResourceFloat32>,
-) -> TestResult<()> {
+) {
     assert_eq!(
         snapshot.requested_languages(),
         &[] as &[Language],
@@ -106,19 +108,11 @@ fn controller_origin(
         origin.source_set_complete(),
         "the warning duration has complete source evidence"
     );
-    let uses = origin.source_uses_refs();
-    uses.first()
-        .ok_or("the warning duration has a source contribution")?;
-    for reference in uses {
-        assert!(
-            snapshot
-                .source_inventory()
-                .iter_uses()
-                .any(|entry| entry.id() == reference),
-            "each origin reference resolves within the same snapshot"
-        );
-    }
-    Ok(())
+    assert_marker_inventory(snapshot.source_inventory());
+    assert!(
+        origin.source_uses_refs().is_empty(),
+        "the public controller row exposes the encrypted marker without detailed references"
+    );
 }
 
 pub(super) fn ifcs(snapshot: &EquipmentSnapshot<'_, Ifcs<'_>>) -> TestResult<()> {
@@ -224,19 +218,7 @@ pub(super) fn thrusters(snapshot: &EquipmentSnapshot<'_, Thruster<'_>>) -> TestR
         [Some((0, 3)), Some((0, 4)), Some((1, 0))],
         "both original primary thrusters and the alias remain in physical order"
     );
-    assert_ne!(
-        maneuver
-            .owner()
-            .component_ordinal()
-            .origin()
-            .source_uses_refs(),
-        alias
-            .owner()
-            .component_ordinal()
-            .origin()
-            .source_uses_refs(),
-        "equal maneuvering values from separate owners retain distinct origins"
-    );
+    assert_marker_inventory(snapshot.source_inventory());
     thruster_values(main, maneuver);
     Ok(())
 }
