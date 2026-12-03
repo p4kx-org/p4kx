@@ -2,8 +2,15 @@
 
 `p4kx-extraction` supplies the shared origin types used by catalog schema 3 and
 field-addressed output companions. Runtime observations and serialized descriptions
-have separate authority. This API does not itself migrate every tool output; the
-remaining carrier coverage belongs to #1125.
+have separate authority. The [carrier registry](https://github.com/p4kx-org/p4kx/issues/1125#complete-carrier-routing)
+links the owning writers and verification suites for the 45 output families.
+
+Selective SDK queries and structured CLI queries use field markers by default.
+The selective SDK emits markers, and supported CLI queries also accept
+`--provenance full`. Catalog producers can emit either profile. Full output
+includes the applicable source references and completeness state. File receipts,
+media generations and package manifests use their own documented contracts.
+[Catalog origin profiles](catalog.md)
 
 ## Gameplay-property occurrences
 

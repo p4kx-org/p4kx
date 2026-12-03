@@ -4644,6 +4644,25 @@ Reputation and factions used signed verifier source
 `6c917387ba663a8f06643d1de9fe64fcbe0d6877` and executable SHA-256
 `d8be9805427c93f78fd6090e5d45e03c0fbca9d86eb6abd43c4e135eb9e52b18`.
 
+#### Mission type and locality cold queries
+
+The signed Windows AMD64 debug verifier `4c559e76a634a1bc906212e8e5c4b5e7c309e246`
+used the public All selections, one Rayon worker, and a fresh process for
+each query. The installed Archive and Build stamps stayed stable. The
+operating system file cache was retained. Both result families used the
+marker profile and retained zero physical source and source-use records.
+
+| Build | Dataset | Rows | Elapsed s | Peak private bytes | Peak working set bytes |
+| --- | --- | ---: | ---: | ---: | ---: |
+| LIVE `13220821` | `missionLocalities` | 20 | 6.033 | 1,091,825,664 | 1,024,184,320 |
+| LIVE `13220821` | `missionTypes` | 42 | 9.490 | 1,091,850,240 | 1,024,131,072 |
+| PTU `13340069` | `missionLocalities` | 20 | 7.335 | 1,115,848,704 | 1,034,727,424 |
+| PTU `13340069` | `missionTypes` | 42 | 9.250 | 1,115,914,240 | 1,034,731,520 |
+
+The verifier SHA-256 was
+`2c53e14aad678dfb1d8cf5e601e180ec3daddb83382cfb802cb45f58378a1f08`.
+The matching current complete Normal Catalog comparisons are pending.
+
 ### World definitions
 
 The retained comparison uses one Windows AMD64 worker and the complete Normal
@@ -5125,7 +5144,19 @@ was `0db18dd7c697b0de053b172579bb30611f66810a3e718c18f8df2bd2e8e4acfb`.
 | Texts | 2 |
 | Standalone top-level datasets, including provenance | 12 |
 
+The marker-only audit at the `10ca53733` package candidate passed 132 ordinary
+schema tests. The strict check with the evidenced Harvestable Locations route
+reports 38 pending acceptance routes. Its log SHA-256 is
+`be0c8e75a93a59f14c08e085ff077c6ebea7818f154ca0a25f827c2c4bd5ec02`.
 Run the strict test for the outstanding evidence at the revision under test.
-For Harvestable Locations the integrated memory check remains open.
+
+The Harvestable Locations route has same-Build Normal Catalog parity on LIVE
+`13220821` and PTU `13248297`. The later marker-only refresh on LIVE `13220821`
+and PTU `13329268` also exercised `read_mining_locations`, including its
+logical rows and physical occurrences. The SDK and observer peaked together
+at 1,966,325,760 B.
+[Installed parity](#measure-a-local-mining-cache) and
+[marker-only refresh measurement](catalog-partitioning.md#system-memory-acceptance)
+record the builds, executable digests and limits.
 [Facility Interior verification](#interior-facility-placements) records
 all-owner comparison and cold evidence on both nominated Builds.

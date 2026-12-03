@@ -49,11 +49,7 @@ pub(super) fn read() -> TestResult<Route> {
         "the SDK uses the canonical logical row and order"
     );
     assert_occurrences(&snapshot)?;
-    Route::queried_rows(
-        DATASET,
-        &snapshot.harvestable_locations,
-        "installed LIVE and PTU logical parity witnessed; integrated application memory open",
-    )
+    Route::queried_rows(DATASET, &snapshot.harvestable_locations, None)
 }
 
 fn assert_occurrences(snapshot: &MiningLocationSnapshot) -> TestResult {
