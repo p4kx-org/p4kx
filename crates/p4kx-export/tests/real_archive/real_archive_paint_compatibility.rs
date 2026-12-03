@@ -2,20 +2,24 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use std::collections::BTreeMap;
+use std::time::UNIX_EPOCH;
 
 use p4kx_export::catalog_queries::equipment::paints::{
     PaintCompatibilitySnapshot, PaintCompatibilityStatus, PaintSelection,
 };
-use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession, ProvenanceMode};
+use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession};
+use p4kx_export::{CatalogOptions, CatalogPublicationMode, build_catalog_from};
 use p4kx_extraction::{
-    Archive, DataForge, DataForgeEntry, DataForgeOrigin, FieldOrigin, FieldPath, Guid, InputScope,
-    PhysicalSourceKind, SourceInventory, SourceInventorySelection,
+    Archive, DataForge, DataForgeEntry, DataForgeOrigin, Filter, Guid, InputScope,
+    PhysicalSourceKind, SourceInventorySelection,
 };
 use p4kx_extraction::{SourceLocation, SourceUseRole, Step};
 use serde_json::Value;
 
 use super::{equipment_input, report_scoped_rows};
-use crate::real_archive_catalog_table_parity::{TestResult, wire_row};
+use crate::real_archive_catalog_table_parity::{
+    TestResult, check_selected_marker_row, read_full_origin, require_marker_inventory, wire_row,
+};
 use crate::real_archive_paints::{CNOU_MUSTANG_OMEGA, PAINT_MUSTANG_OMEGA};
 use crate::real_archive_verification::print_line;
 
@@ -37,8 +41,7 @@ fn installed_paint_compatibility_keeps_original_record_evidence() -> TestResult 
             CatalogLanguageSelection::Selected(&[]),
             None,
         )
-        .map_err(|_| "open the original Paint query session")?
-        .with_provenance_mode(ProvenanceMode::Full);
+        .map_err(|_| "open the original Paint query session")?;
         let snapshot = session
             .read_paint_compatibility(PaintSelection::RecordIndex(original.paint_index), None)
             .map_err(|_| "read the selected original Paint compatibility")?;
@@ -50,7 +53,7 @@ fn installed_paint_compatibility_keeps_original_record_evidence() -> TestResult 
                 "the nominated physical Paint needs complete compatibility on its Build".into(),
             );
         }
-        check_inputs(&snapshot, &original)?;
+        check_inputs(&snapshot)?;
         let row = snapshot
             .row
             .as_ref()
@@ -62,7 +65,7 @@ fn installed_paint_compatibility_keeps_original_record_evidence() -> TestResult 
             return Err("the exact Paint must fit only the nominated original Ship".into());
         }
         let wire = wire_row(row)?;
-        check_omega_link(archive, &snapshot, &original, &wire)?;
+        check_omega_link(archive, &entry, &original, &wire)?;
         report_scoped_rows("Paint compatibility", "installed-source", &[wire])
     })
 }
@@ -136,10 +139,8 @@ fn unique_record_index(forge: &DataForge<'_>, guid: Guid) -> TestResult<u32> {
     Ok(record.index())
 }
 
-fn check_inputs(
-    snapshot: &PaintCompatibilitySnapshot,
-    original: &OriginalPaintWitness,
-) -> TestResult {
+fn check_inputs(snapshot: &PaintCompatibilitySnapshot) -> TestResult {
+    require_marker_inventory(&snapshot.source_inventory)?;
     let compatibility = snapshot
         .compatibility_inputs
         .as_ref()
@@ -147,31 +148,12 @@ fn check_inputs(
     if !snapshot.paint_inputs.source_set_complete() || !compatibility.source_set_complete() {
         return Err("the selected Paint has incomplete original input coverage".into());
     }
-    check_coordinate(
-        &snapshot.source_inventory,
-        &snapshot.paint_inputs,
-        original.archive_entry,
-        &original.paint_tags,
-        SourceUseRole::Payload,
-    )?;
-    check_coordinate(
-        &snapshot.source_inventory,
-        compatibility,
-        original.archive_entry,
-        &original.ship_vehicle,
-        SourceUseRole::Selector,
-    )
-}
-
-fn check_coordinate(
-    inventory: &SourceInventory,
-    origin: &FieldOrigin,
-    archive_entry: usize,
-    coordinate: &SourceLocation,
-    role: SourceUseRole,
-) -> TestResult {
-    let selected = inventory.select_uses(origin.source_uses_refs())?;
-    check_selected_coordinate(&selected, archive_entry, coordinate, role)
+    if !snapshot.paint_inputs.source_uses_refs().is_empty()
+        || !compatibility.source_uses_refs().is_empty()
+    {
+        return Err("the Paint SDK retained source-use IDs".into());
+    }
+    Ok(())
 }
 
 fn check_selected_coordinate(
@@ -202,38 +184,51 @@ fn check_selected_coordinate(
 
 fn check_omega_link(
     archive: &Archive,
-    snapshot: &PaintCompatibilitySnapshot,
+    entry: &DataForgeEntry,
     original: &OriginalPaintWitness,
     wire: &Value,
 ) -> TestResult {
-    let uses = &snapshot.source_inventory;
-    let origins = wire
+    let filter = Filter::parse("*mustang*omega*.xml")?;
+    let forge = entry.open()?;
+    for index in [original.paint_index, original.ship_index] {
+        let record = forge.record(index).ok_or("physical Omega Record")?;
+        if !filter.matches(record.record_path()?) {
+            return Err("the Omega producer Filter must admit both exact Records".into());
+        }
+    }
+    let options = CatalogOptions {
+        filter: Some(&filter),
+        publication_mode: CatalogPublicationMode::DiagnosticPartial,
+        ..CatalogOptions::new(UNIX_EPOCH)
+    };
+    let built = build_catalog_from(archive, entry, options.with_full_provenance())?;
+    let catalog: Value = serde_json::from_slice(built.json())?;
+    let is_selected = |row: &Value| row.get("itemGuid") == wire.get("itemGuid");
+    check_selected_marker_row(&catalog, "/paints", wire, is_selected)?;
+    let row = catalog
+        .get("paints")
+        .and_then(Value::as_array)
+        .and_then(|rows| rows.iter().find(|row| is_selected(row)))
+        .ok_or("the exact Omega Paint row is missing")?;
+    let origins = row
         .get("fieldOrigins")
         .and_then(Value::as_object)
         .ok_or("the exact Paint origin map is missing")?;
-    let row = snapshot
-        .row
-        .as_ref()
-        .ok_or("the exact Omega Paint row is missing")?;
-    if origins.len() != 2
-        || origins.get("/itemGuid") != Some(&serde_json::to_value(row.item_guid_origin())?)
-    {
+    if origins.len() != 2 || !origins.contains_key("/itemGuid") {
         return Err("the exact Omega Paint needs its item and one ordered link origin".into());
     }
-    let path = "/shipGuids/0";
-    let link = row
-        .ship_guid_origins()
-        .get(&FieldPath::parse(path)?)
-        .ok_or("the sole Omega Ship link has no addressed origin")?;
-    if origins.get(path) != Some(&serde_json::to_value(link)?) {
-        return Err("the serialized Omega link differs from its typed evidence".into());
-    }
+    let link = read_full_origin(
+        origins
+            .get("/shipGuids/0")
+            .ok_or("the sole Omega Ship link has no addressed origin")?,
+    )?;
     if !link.source_set_complete()
         || link.contains_encrypted_source().is_none()
         || link.source_uses_refs().is_empty()
     {
         return Err("the exact Omega Ship link needs complete physical evidence".into());
     }
+    let uses = built.summary().source_inventory();
     let selected = uses.select_uses(link.source_uses_refs())?;
     report_link_uses(&selected, original)?;
     for (coordinate, role) in [
@@ -243,7 +238,7 @@ fn check_omega_link(
         check_selected_coordinate(&selected, original.archive_entry, coordinate, role)?;
     }
     drop(selected);
-    link_xml::check_omega_xml(archive, uses, link)
+    link_xml::check_omega_xml(archive, uses, &link)
 }
 
 fn report_link_uses(

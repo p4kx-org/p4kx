@@ -37,7 +37,7 @@ mod scope_parity;
 #[path = "real_archive_catalog_stream_parity.rs"]
 mod stream_parity;
 
-pub(crate) use digest_parity::{DigestedInventory, DigestedTable, PhysicalSlot, fingerprint};
+pub(crate) use digest_parity::{DigestedTable, PhysicalSlot, fingerprint};
 pub(crate) use json_digest::update_json_digest;
 pub(crate) use loadout_census::ProducerSeal;
 pub(crate) use measurement::{with_bound_measurement, with_bound_measurement_from_producer};
@@ -70,7 +70,7 @@ pub(crate) use compare_rows::first_difference;
 use compare_rows::{ComparedRows, Projection, RowSelection};
 #[path = "../support/catalog_marker_projection.rs"]
 mod marker_projection;
-pub(crate) use marker_projection::project_full_value;
+pub(crate) use marker_projection::{project_full_value, read_full_origin};
 use selected_origins::SelectedOrigins;
 
 pub(crate) type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;

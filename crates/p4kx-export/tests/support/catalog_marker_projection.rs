@@ -8,7 +8,7 @@ use serde_json::{Error, Value};
 /// Validates immediate Full origins and retains their encryption markers for SDK comparison.
 pub(crate) fn project_full_value(value: &mut Value) -> serde_json::Result<()> {
     if value.get("containsEncryptedSource").is_some() {
-        validate_full_origin(value)?;
+        read_full_origin(value)?;
     }
     match value {
         Value::Object(object) => {
@@ -32,7 +32,7 @@ pub(crate) fn project_full_value(value: &mut Value) -> serde_json::Result<()> {
     Ok(())
 }
 
-fn validate_full_origin(value: &Value) -> serde_json::Result<()> {
+pub(crate) fn read_full_origin(value: &Value) -> serde_json::Result<FieldOrigin> {
     let uses = value["sourceUsesRefs"]
         .as_array()
         .ok_or_else(|| Error::custom("missing Full source-use array"))?;
@@ -52,6 +52,5 @@ fn validate_full_origin(value: &Value) -> serde_json::Result<()> {
         field_uses: uses.len(),
         reference_bytes: metadata_bytes,
     })
-    .deserialize(value)?;
-    Ok(())
+    .deserialize(value)
 }
