@@ -1,17 +1,18 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
-use p4kx_export::build_catalog;
+use crate::equipment::marker;
+use crate::sdk_fixture_catalogs::FixtureCatalogs;
 use p4kx_export::catalog_queries::equipment::weapon_procedural::{
     WeaponProceduralAnimationSnapshot, WeaponProceduralClipSnapshot,
 };
-use p4kx_export::catalog_queries::{CatalogRecordSelection, DatasetAvailability};
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
+};
 use p4kx_extraction::DataForgeEntry;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
-use crate::health_origin_assertions as proof;
 
 #[path = "catalog_weapon_procedural_sdk_fixture.rs"]
 mod fixture;
@@ -20,43 +21,33 @@ const ANIMATIONS: &str = "/definitions/weaponProceduralAnimations";
 const CLIPS: &str = "/definitions/weaponProceduralClips";
 
 #[test]
-fn weapon_procedural_sdk_matches_original_rows_and_origins() -> TestResult {
+fn weapon_procedural_sdk_matches_markers_and_physical_clip_sources() -> TestResult {
     let database = fixture::database();
     for (origin, encrypted) in [(DcbOrigin::Plain, false), (DcbOrigin::Encrypted, true)] {
         let (_folder, archive) = common::open(&database, origin)?;
         let entry = DataForgeEntry::read(&archive)?;
-        let catalog: Value = serde_json::from_slice(
-            build_catalog(&archive, common::options().with_full_provenance())?.json(),
-        )?;
+        let catalog = FixtureCatalogs::build(&archive, &entry, common::options())?;
         let guids = CatalogRecordSelection::Guid(common::guid(fixture::ANIMATION_GUID).parse()?);
-        let clip = full_proof::from_entry(&archive, &entry, full_proof::NO_LANGUAGES, None)?
-            .with_weapon_procedural_animations(guids, None, |snapshot| {
-                let clip = check_animations(&snapshot, encrypted)?;
-                let scoped = json!({
-                    "definitions": { "weaponProceduralAnimations": {
-                        "availability": snapshot.availability(),
-                        "rows": snapshot.rows()
-                    }},
-                    "provenance": snapshot.source_inventory()
-                });
-                compare(&catalog, &scoped, ANIMATIONS)?;
-                Ok::<_, Box<dyn std::error::Error>>(clip)
-            })??;
-        full_proof::open(&archive, full_proof::NO_LANGUAGES, None)?.with_weapon_procedural_clips(
-            CatalogRecordSelection::RecordIndex(clip),
+        let clip = CatalogQuerySession::from_entry(
+            &archive,
+            &entry,
+            CatalogLanguageSelection::Selected(&[]),
             None,
-            |snapshot| {
-                check_clip(&snapshot, encrypted)?;
-                let scoped = json!({
-                    "definitions": { "weaponProceduralClips": {
-                        "availability": snapshot.availability(),
-                        "rows": snapshot.rows()
-                    }},
-                    "provenance": snapshot.source_inventory()
-                });
-                compare(&catalog, &scoped, CLIPS)
-            },
-        )??;
+        )?
+        .with_weapon_procedural_animations(guids, None, |snapshot| {
+            let clip = check_animations(&snapshot, encrypted)?;
+            marker::table(&catalog, ANIMATIONS, &snapshot)?;
+            Ok::<_, Box<dyn std::error::Error>>(clip)
+        })??;
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?
+            .with_weapon_procedural_clips(
+                CatalogRecordSelection::RecordIndex(clip),
+                None,
+                |snapshot| {
+                    check_clip(&snapshot, encrypted)?;
+                    marker::table(&catalog, CLIPS, &snapshot)
+                },
+            )??;
     }
     Ok(())
 }
@@ -160,14 +151,4 @@ fn check_animation_scope(snapshot: &WeaponProceduralAnimationSnapshot<'_>) {
         snapshot.coverage().unreadable_bodies.is_empty(),
         "both selected physical animation bodies are readable"
     );
-}
-
-fn compare(catalog: &Value, scoped: &Value, path: &str) -> TestResult {
-    let actual = proof::with_origins(proof::at(scoped, path)?.clone(), scoped)?;
-    let expected = proof::with_origins(proof::at(catalog, path)?.clone(), catalog)?;
-    assert_eq!(
-        actual, expected,
-        "canonical source rows and origins at {path}"
-    );
-    proof::closure(scoped)
 }

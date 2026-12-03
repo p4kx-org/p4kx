@@ -5,18 +5,19 @@ use p4kx_export::catalog_queries::equipment::{
     AmmoBinding, WeaponMagazineDependencySnapshot, WeaponMagazineOutcome,
     with_weapon_magazine_dependencies_from,
 };
-use p4kx_export::{CatalogError, CatalogOptions, CatalogPublicationMode, build_catalog_from};
+use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession};
+use p4kx_export::{CatalogError, CatalogOptions, CatalogPublicationMode};
 use p4kx_extraction::{CancelToken, DataForgeEntry, Filter};
-use serde_json::{Value, json};
 
-use super::{Case, DcbOrigin, TestResult, common, fixture, proof};
-use crate::sdk_full_proof as full_proof;
+use super::{Case, DcbOrigin, TestResult, common, fixture};
+use crate::equipment::marker;
+use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 
 const CONTAINERS: &str = "/configurations/ammoContainers/rows";
 const BINDINGS: &str = "/declarations/ammoBindings/rows";
 
 #[test]
-fn scoped_magazine_dependency_matches_canonical_rows_and_original_alias_selection() -> TestResult {
+fn scoped_magazine_dependency_matches_markers_and_original_alias_selection() -> TestResult {
     for (case, origin, encrypted) in [
         (Case::Unique, DcbOrigin::Plain, false),
         (Case::Unique, DcbOrigin::Encrypted, true),
@@ -34,30 +35,31 @@ fn scoped_magazine_dependency_matches_canonical_rows_and_original_alias_selectio
             .ok_or("first physical magazine fixture")?
             .index();
         let filter = Filter::parse(fixture::FILTER)?;
-        let catalog: Value = serde_json::from_slice(
-            build_catalog_from(
-                &archive,
-                &entry,
-                CatalogOptions {
-                    filter: Some(&filter),
-                    publication_mode: CatalogPublicationMode::DiagnosticPartial,
-                    ..common::options()
-                }
-                .with_full_provenance(),
-            )?
-            .json(),
-        )?;
-        full_proof::from_entry(&archive, &entry, full_proof::NO_LANGUAGES, None)?
-            .with_weapon_magazine_dependencies(weapon, Some(&filter), None, |snapshot| {
-                compare(&snapshot, &catalog, magazine, encrypted)
-            })??;
+        let options = CatalogOptions {
+            filter: Some(&filter),
+            publication_mode: CatalogPublicationMode::DiagnosticPartial,
+            ..common::options()
+        };
+        let catalog = FixtureCatalogs::build(&archive, &entry, options)?;
+        CatalogQuerySession::from_entry(
+            &archive,
+            &entry,
+            CatalogLanguageSelection::Selected(&[]),
+            None,
+        )?
+        .with_weapon_magazine_dependencies(
+            weapon,
+            Some(&filter),
+            None,
+            |snapshot| compare(&snapshot, &catalog, magazine, encrypted),
+        )??;
     }
     Ok(())
 }
 
 fn compare(
     snapshot: &WeaponMagazineDependencySnapshot<'_>,
-    catalog: &Value,
+    catalog: &FixtureCatalogs,
     magazine: u32,
     encrypted: bool,
 ) -> TestResult {
@@ -102,35 +104,21 @@ fn compare(
         Some(encrypted),
         "the original linked container field carries its source encryption state"
     );
-    let scoped = json!({
-        "configurations": {"ammoContainers": {"rows": [&dependency.container]}},
-        "declarations": {"ammoBindings": {"rows": [&dependency.binding]}},
-        "provenance": snapshot.source_inventory(),
-    });
-    compare_wire(&scoped, catalog, magazine)
-}
-
-fn compare_wire(scoped: &Value, catalog: &Value, magazine: u32) -> TestResult {
-    for pointer in [CONTAINERS, BINDINGS] {
-        let [observed] = proof::rows(scoped, pointer)? else {
-            return Err("one scoped dependency row".into());
-        };
-        let expected = proof::rows(catalog, pointer)?
-            .iter()
-            .find(|row| {
-                row.pointer("/ownerRecordIndex/value")
-                    .or_else(|| row.pointer("/value/ownerRecordIndex/value"))
-                    .and_then(Value::as_u64)
-                    == Some(u64::from(magazine))
-            })
-            .ok_or("canonical dependency row")?;
-        assert_eq!(
-            proof::with_origins(observed.clone(), scoped)?,
-            proof::with_origins(expected.clone(), catalog)?,
-            "canonical value and original source uses at {pointer}"
-        );
-    }
-    proof::closure(scoped)
+    assert_marker_inventory(snapshot.source_inventory());
+    marker::record(
+        catalog,
+        CONTAINERS,
+        "/ownerRecordIndex/value",
+        magazine,
+        &dependency.container,
+    )?;
+    marker::record(
+        catalog,
+        BINDINGS,
+        "/value/ownerRecordIndex/value",
+        magazine,
+        &dependency.binding,
+    )
 }
 
 #[test]

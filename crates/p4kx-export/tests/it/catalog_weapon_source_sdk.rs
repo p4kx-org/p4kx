@@ -1,20 +1,20 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_export::build_catalog;
 use p4kx_export::catalog_queries::equipment::{
     AmmoBinding, WeaponActions, WeaponModeKind, WeaponSourceSnapshot, visit_weapon_sources_from,
     with_weapon_sources, with_weapon_sources_from,
 };
-use p4kx_export::catalog_queries::{CatalogRecordSelection, ResourceFloat32};
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ResourceFloat32,
+};
 use p4kx_extraction::DataForgeEntry;
 use p4kx_testkit::{DataForgeBuilder, TestRecord, TestStruct, TestType};
-use serde_json::{Value, json};
 
 use super::fixture::{self, Case};
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
-use crate::health_origin_assertions as proof;
-use crate::sdk_full_proof as full_proof;
+use crate::equipment::marker;
+use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 
 const WEAPON: u32 = 3;
 const UNREADABLE: u32 = 4;
@@ -24,18 +24,21 @@ const CONTAINERS: &str = "/configurations/ammoContainers/rows";
 const BINDINGS: &str = "/declarations/ammoBindings/rows";
 
 #[test]
-fn physical_weapon_rows_match_canonical_actions_containers_and_bindings() -> TestResult {
+fn physical_weapon_sources_match_actions_containers_and_binding_markers() -> TestResult {
     let database = fixture::build(Case::Unique);
     for (origin, encrypted) in [(DcbOrigin::Plain, false), (DcbOrigin::Encrypted, true)] {
         let (_folder, archive) = common::open(&database, origin)?;
-        let catalog = serde_json::from_slice(
-            build_catalog(&archive, common::options().with_full_provenance())?.json(),
-        )?;
-        full_proof::open(&archive, full_proof::NO_LANGUAGES, None)?.with_weapon_sources(
-            WEAPON,
+        let entry = DataForgeEntry::read(&archive)?;
+        let catalog = FixtureCatalogs::build(&archive, &entry, common::options())?;
+        CatalogQuerySession::from_entry(
+            &archive,
+            &entry,
+            CatalogLanguageSelection::Selected(&[]),
             None,
-            |snapshot| verify_rows(&snapshot, &catalog, encrypted),
-        )??;
+        )?
+        .with_weapon_sources(WEAPON, None, |snapshot| {
+            verify_rows(&snapshot, &catalog, encrypted)
+        })??;
     }
     Ok(())
 }
@@ -158,7 +161,7 @@ fn ambiguous_or_invalid_component_declarations_cannot_establish_absence() -> Tes
 
 fn verify_rows(
     snapshot: &WeaponSourceSnapshot<'_>,
-    catalog: &Value,
+    catalog: &FixtureCatalogs,
     encrypted: bool,
 ) -> TestResult {
     let [owner] = snapshot.rows() else {
@@ -179,22 +182,10 @@ fn verify_rows(
     );
     verify_typed_shot(weapon, encrypted)?;
     assert_ammo_slots(&owner.ammo_bindings)?;
-    let scoped = json!({
-        "configurations": {
-            "weaponActions": { "rows": owner.weapon_actions },
-            "ammoContainers": { "rows": owner.ammo_containers },
-        },
-        "declarations": { "ammoBindings": { "rows": owner.ammo_bindings } },
-        "provenance": snapshot.source_inventory(),
-    });
-    for path in [ACTIONS, CONTAINERS, BINDINGS] {
-        assert_eq!(
-            proof::rows(&scoped, path)?,
-            proof::rows(catalog, path)?,
-            "original values and evidence references agree at {path}"
-        );
-    }
-    proof::closure(&scoped)
+    assert_marker_inventory(snapshot.source_inventory());
+    marker::rows(catalog, ACTIONS, &owner.weapon_actions)?;
+    marker::rows(catalog, CONTAINERS, &owner.ammo_containers)?;
+    marker::rows(catalog, BINDINGS, &owner.ammo_bindings)
 }
 
 fn verify_typed_shot(weapon: &WeaponActions<'_>, encrypted: bool) -> TestResult {

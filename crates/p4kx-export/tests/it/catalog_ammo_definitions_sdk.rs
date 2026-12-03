@@ -4,15 +4,17 @@
 use p4kx_export::catalog_queries::equipment::{
     AmmoDefinitionSnapshot, AmmoSelection, with_ammo_definitions_from,
 };
-use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogRecordSelection};
-use p4kx_export::{CatalogOptions, CatalogPublicationMode, build_catalog};
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
+};
+use p4kx_export::{CatalogOptions, CatalogPublicationMode};
 use p4kx_extraction::{DataForgeEntry, Language};
 use p4kx_testkit::{DataForgeBuilder, TestRecord, TestStruct, TestType, TestValue};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
-use crate::health_origin_assertions as proof;
-use crate::sdk_full_proof as full_proof;
+use crate::equipment::marker;
+use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 
 const AMMO_GUID: u128 = 0x91a0;
 const ALIAS: u32 = 1;
@@ -21,7 +23,7 @@ const LANGUAGES: &[Language] = &[Language::English, Language::German];
 const AMMO_ROWS: &str = "/definitions/ammoDefinitions/rows";
 
 #[test]
-fn physical_ammo_definition_matches_the_canonical_row_and_localization() -> TestResult {
+fn physical_ammo_definition_matches_marker_rows_and_original_localization() -> TestResult {
     let database = database();
     for (origin, encrypted) in [(DcbOrigin::Plain, false), (DcbOrigin::Encrypted, true)] {
         let (_folder, archive) = common::open(&database, origin)?;
@@ -29,10 +31,9 @@ fn physical_ammo_definition_matches_the_canonical_row_and_localization() -> Test
             publication_mode: CatalogPublicationMode::DiagnosticPartial,
             ..common::options()
         };
-        let catalog = serde_json::from_slice(
-            build_catalog(&archive, options.with_full_provenance())?.json(),
-        )?;
-        full_proof::open(
+        let entry = DataForgeEntry::read(&archive)?;
+        let catalog = FixtureCatalogs::build(&archive, &entry, options)?;
+        CatalogQuerySession::open(
             &archive,
             CatalogLanguageSelection::Selected(LANGUAGES),
             None,
@@ -91,7 +92,7 @@ fn ammo_lookup_distinguishes_an_unrelated_unreadable_physical_record() -> TestRe
 
 fn verify_row(
     snapshot: &AmmoDefinitionSnapshot<'_>,
-    catalog: &Value,
+    catalog: &FixtureCatalogs,
     encrypted: bool,
 ) -> TestResult {
     let [row] = snapshot.rows() else {
@@ -119,19 +120,15 @@ fn verify_row(
         Some(encrypted),
         "the source marker belongs to this field's original Entry"
     );
-    let expected = proof::rows(catalog, AMMO_ROWS)?
-        .iter()
-        .find(|row| row.pointer("/recordIndex/value") == Some(&json!(ALIAS)))
-        .ok_or("the same physical Ammo Record in the full Catalog")?;
-    assert_eq!(
-        serde_json::to_value(row)?,
-        *expected,
-        "every canonical field and use reference"
-    );
+    assert_marker_inventory(snapshot.source_inventory());
+    marker::record(catalog, AMMO_ROWS, "/recordIndex/value", ALIAS, row)?;
     verify_localization(snapshot, catalog)
 }
 
-fn verify_localization(snapshot: &AmmoDefinitionSnapshot<'_>, catalog: &Value) -> TestResult {
+fn verify_localization(
+    snapshot: &AmmoDefinitionSnapshot<'_>,
+    catalog: &FixtureCatalogs,
+) -> TestResult {
     let [name] = snapshot.public_names() else {
         return Err("one public name for the selected Ammo Record".into());
     };
@@ -140,20 +137,17 @@ fn verify_localization(snapshot: &AmmoDefinitionSnapshot<'_>, catalog: &Value) -
         LANGUAGES,
         "only requested present locales are read"
     );
-    let actual = serde_json::to_value(name)?;
-    let expected = proof::rows(catalog, "/texts/publicNames")?
-        .iter()
-        .find(|row| row.pointer("/id/value") == actual.pointer("/id/value"))
-        .ok_or("the same Ammo public name in the full Catalog")?;
-    assert_eq!(
-        &actual, expected,
-        "the locale values and original uses match"
-    );
-    proof::closure(&json!({
-        "ammunition": snapshot.rows(),
-        "publicNames": snapshot.public_names(),
-        "provenance": snapshot.source_inventory(),
-    }))
+    let id = name
+        .id()
+        .value()
+        .ok_or("physical Ammo public-name ID")?
+        .as_str();
+    marker::selected(
+        catalog,
+        "/texts/publicNames",
+        |candidate| candidate.pointer("/id/value").and_then(Value::as_str) == Some(id),
+        name,
+    )
 }
 
 fn database() -> DataForgeBuilder {

@@ -1,16 +1,17 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
+use crate::equipment::marker;
+use crate::sdk_fixture_catalogs::FixtureCatalogs;
+use p4kx_export::CatalogError;
 use p4kx_export::catalog_queries::equipment::actor_procedural_recoil::{
     ActorProceduralRecoilConfigSnapshot, ActorProceduralRecoilModifierSnapshot,
 };
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
 };
-use p4kx_export::{CatalogError, build_catalog};
-use p4kx_extraction::CancelToken;
-use serde_json::{Value, json};
+use p4kx_extraction::{CancelToken, DataForgeEntry};
+use serde_json::json;
 
 use super::fixture::{
     self, ACTOR_MODIFIER_INDEX, ACTOR_RECOIL_ALIAS_INDEX, ACTOR_RECOIL_GUID, ACTOR_RECOIL_INDEX,
@@ -22,35 +23,29 @@ const CONFIGS: &str = "/definitions/actorProceduralRecoilConfigs";
 const MODIFIERS: &str = "/definitions/actorProceduralRecoilModifiers";
 
 #[test]
-fn actor_recoil_sdk_matches_unreachable_original_tables_and_their_sources() -> TestResult {
+fn actor_recoil_sdk_matches_unreachable_marker_rows_and_physical_sources() -> TestResult {
     let database = fixture::database_with_actor_recoil();
     for (origin, encrypted) in [(DcbOrigin::Plain, false), (DcbOrigin::Encrypted, true)] {
         let (_folder, archive) = common::open(&database, origin)?;
-        let catalog: Value = serde_json::from_slice(
-            build_catalog(&archive, common::options().with_full_provenance())?.json(),
-        )?;
+        let entry = DataForgeEntry::read(&archive)?;
+        let catalog = FixtureCatalogs::build(&archive, &entry, common::options())?;
         let operating = proof::at(
-            &catalog,
+            &catalog.markers,
             "/configurations/weaponActions/rows/0/operatingConfiguration/actorProceduralRecoilConfig/value",
         )?;
         assert_eq!(
             operating["status"], "dangling",
             "the weapon does not reach these definitions"
         );
-        let session = full_proof::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+        let session =
+            CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
         let parsed = session.parsed(None)?;
         let target = parsed.with_actor_procedural_recoil_configs(
             CatalogRecordSelection::All,
             None,
             |snapshot| -> TestResult<u32> {
                 let target = check_configs(&snapshot, encrypted)?;
-                let scoped = json!({
-                    "definitions": {"actorProceduralRecoilConfigs": {
-                        "availability": snapshot.availability(), "rows": snapshot.rows()
-                    }},
-                    "provenance": snapshot.source_inventory(),
-                });
-                compare_sources(&catalog, &scoped, CONFIGS)?;
+                marker::table(&catalog, CONFIGS, &snapshot)?;
                 Ok(target)
             },
         )??;
@@ -59,13 +54,7 @@ fn actor_recoil_sdk_matches_unreachable_original_tables_and_their_sources() -> T
             None,
             |snapshot| -> TestResult {
                 check_modifier(&snapshot, encrypted)?;
-                let scoped = json!({
-                    "definitions": {"actorProceduralRecoilModifiers": {
-                        "availability": snapshot.availability(), "rows": snapshot.rows()
-                    }},
-                    "provenance": snapshot.source_inventory(),
-                });
-                compare_sources(&catalog, &scoped, MODIFIERS)
+                marker::table(&catalog, MODIFIERS, &snapshot)
             },
         )??;
     }
@@ -174,16 +163,6 @@ fn check_modifier(
         "the raw modifier field retains its immediate encryption marker"
     );
     Ok(())
-}
-
-fn compare_sources(catalog: &Value, scoped: &Value, path: &str) -> TestResult {
-    let actual = proof::with_origins(proof::at(scoped, path)?.clone(), scoped)?;
-    let expected = proof::with_origins(proof::at(catalog, path)?.clone(), catalog)?;
-    assert_eq!(
-        actual, expected,
-        "ordered canonical data and exact origins at {path}"
-    );
-    proof::closure(scoped)
 }
 
 #[test]

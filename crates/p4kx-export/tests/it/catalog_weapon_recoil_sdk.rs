@@ -1,20 +1,19 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
+use crate::equipment::marker;
+use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
+use p4kx_export::CatalogOptions;
 use p4kx_export::catalog_queries::equipment::{
     WeaponAction, WeaponRecoilSnapshot, with_weapon_recoil_definitions_from,
 };
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
 };
-use p4kx_export::{CatalogOptions, build_catalog};
 use p4kx_extraction::{DataForgeEntry, Filter};
 use p4kx_testkit::TestRecord;
-use serde_json::{Value, json};
 
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
-use crate::health_origin_assertions as proof;
 
 use super::catalog_weapon_operating_fixture as fixture;
 
@@ -30,7 +29,7 @@ const RECOIL_TYPE: &str = "WeaponProceduralRecoilConfigDef";
 const DATASET: &str = "/definitions/weaponActionRecoilDefinitions/rows";
 
 #[test]
-fn weapon_recoil_sdk_joins_original_actions_and_matches_the_canonical_rows() -> TestResult {
+fn weapon_recoil_sdk_joins_original_actions_and_matches_marker_rows() -> TestResult {
     let database = fixture::database();
     for (origin, encrypted) in [(DcbOrigin::Plain, false), (DcbOrigin::Encrypted, true)] {
         let (_folder, archive) = common::open(&database, origin)?;
@@ -39,10 +38,10 @@ fn weapon_recoil_sdk_joins_original_actions_and_matches_the_canonical_rows() -> 
             filter: Some(&filter),
             ..common::options()
         };
-        let catalog: Value = serde_json::from_slice(
-            build_catalog(&archive, options.with_full_provenance())?.json(),
-        )?;
-        let session = full_proof::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+        let entry = DataForgeEntry::read(&archive)?;
+        let catalog = FixtureCatalogs::build(&archive, &entry, options)?;
+        let session =
+            CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
         let parsed = session.parsed(None)?;
         let target =
             parsed.with_weapon_sources(WEAPON, None, |snapshot| -> TestResult<u32> {
@@ -98,15 +97,8 @@ fn weapon_recoil_sdk_joins_original_actions_and_matches_the_canonical_rows() -> 
                 );
                 assert_eq!(snapshot.coverage().unreadable_bodies, [] as [u32; 0]);
                 assert_eq!(snapshot.coverage().incomplete_fields, [] as [u32; 0]);
-                let scoped = json!({
-                    "definitions": { "weaponActionRecoilDefinitions": { "rows": snapshot.rows() } },
-                    "provenance": snapshot.source_inventory(),
-                });
-                assert_eq!(
-                    proof::rows(&scoped, DATASET)?,
-                    proof::rows(&catalog, DATASET)?
-                );
-                proof::closure(&scoped)
+                assert_marker_inventory(snapshot.source_inventory());
+                marker::rows(&catalog, DATASET, snapshot.rows())
             },
         )??;
     }
