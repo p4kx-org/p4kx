@@ -31,9 +31,13 @@ the researched Starchitect containers retain the same directory
 metadata. The current `SC_ENVP_Traffic.xml` and `RadarAudioData.xml`
 Entries match `13329268` by size and CRC. The first delivery had changed
 both files. The added DataForge traffic slots still have empty trigger
-strings. The current Archive passed the installed Audio Control sample
-across all six tested ATL families, including original values and source
-addresses.
+strings. The installed Audio Control test inspected 2,240 original root
+XML documents and covered all six tested ATL families, including original
+values and source addresses. The Wwise index read the installed ATL and
+soundbank sources and returned 63,104 indexed triggers with zero reader
+issues. The complete Audio Control comparison finished its original
+source census and reached archive hashing. Its development verifier
+reached the 12-minute bound before serialized parity checks.
 
 The change number and display version alone do not identify a
 delivery. The existing Archive Build ID distinguishes these manifests.
