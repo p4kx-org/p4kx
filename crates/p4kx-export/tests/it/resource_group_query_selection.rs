@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use p4kx_export::CatalogPublicationMode;
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordReference, CatalogRecordSelection, DefinitionStatus,
+    CatalogQuerySession, CatalogRecordReference, CatalogRecordSelection, DefinitionStatus,
     ResourceGroupParentSnapshot, ResourceGroupSnapshot,
 };
 use p4kx_extraction::{DataForgeEntry, SourceValueState, SourcedValue};
@@ -12,52 +11,53 @@ use serde_json::Value;
 
 use super::{fixture, parity, walk};
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
+use crate::health_origin_assertions as proof;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
+use crate::sdk_full_proof::NO_LANGUAGES;
 
 #[test]
 fn direct_guid_aliases_and_physical_selection_match_their_canonical_rows() -> TestResult {
     let (_folder, archive) = common::open(&fixture::graph(), DcbOrigin::Plain)?;
     let catalog = parity::catalog(&archive, CatalogPublicationMode::DiagnosticPartial)?;
+    let markers = parity::markers(&catalog)?;
     let entry = DataForgeEntry::read(&archive)?;
-    full_proof::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?
-        .with_resource_groups(
-            CatalogRecordSelection::Guid(common::guid(fixture::CHILD).parse()?),
-            None,
-            |snapshot| selected_direct(&snapshot, &catalog, &[1, 5]),
-        )??;
-    full_proof::from_entry(
-        &archive,
-        &entry,
-        CatalogLanguageSelection::Selected(&[]),
+    CatalogQuerySession::open(&archive, NO_LANGUAGES, None)?.with_resource_groups(
+        CatalogRecordSelection::Guid(common::guid(fixture::CHILD).parse()?),
         None,
-    )?
-    .with_resource_groups(CatalogRecordSelection::RecordIndex(5), None, |snapshot| {
-        selected_direct(&snapshot, &catalog, &[5])
-    })??;
-    Ok(())
+        |snapshot| selected_direct(&snapshot, &markers, &[1, 5]),
+    )??;
+    CatalogQuerySession::from_entry(&archive, &entry, NO_LANGUAGES, None)?.with_resource_groups(
+        CatalogRecordSelection::RecordIndex(5),
+        None,
+        |snapshot| selected_direct(&snapshot, &markers, &[5]),
+    )??;
+    proof::closure(&catalog)
 }
 
 #[test]
 fn parent_owner_selection_retains_the_entire_required_family_and_first_parent() -> TestResult {
     let (_folder, archive) = common::open(&fixture::graph(), DcbOrigin::Plain)?;
     let catalog = parity::catalog(&archive, CatalogPublicationMode::DiagnosticPartial)?;
+    let markers = parity::markers(&catalog)?;
     let entry = DataForgeEntry::read(&archive)?;
-    full_proof::open(&archive, full_proof::NO_LANGUAGES, None)?.with_resource_group_parents(
+    let session = CatalogQuerySession::open(&archive, NO_LANGUAGES, None)?;
+    session.with_resource_group_parents(
         CatalogRecordSelection::Guid(common::guid(fixture::CHILD).parse()?),
         None,
-        |snapshot| selected_parents(&snapshot, &catalog, &[1, 5], 0),
+        |snapshot| selected_parents(&snapshot, &markers, &[1, 5], 0),
     )??;
-    full_proof::from_entry(&archive, &entry, full_proof::NO_LANGUAGES, None)?
+    CatalogQuerySession::from_entry(&archive, &entry, NO_LANGUAGES, None)?
         .with_resource_group_parents(
             CatalogRecordSelection::RecordIndex(1),
             None,
-            |snapshot| selected_parents(&snapshot, &catalog, &[1], 0),
+            |snapshot| selected_parents(&snapshot, &markers, &[1], 0),
         )??;
-    full_proof::open(&archive, full_proof::NO_LANGUAGES, None)?.with_resource_group_parents(
+    session.with_resource_group_parents(
         CatalogRecordSelection::RecordIndex(0),
         None,
-        |snapshot| selected_parents(&snapshot, &catalog, &[0], 1),
+        |snapshot| selected_parents(&snapshot, &markers, &[0], 1),
     )??;
-    Ok(())
+    proof::closure(&catalog)
 }
 
 fn selected_direct(
@@ -65,6 +65,7 @@ fn selected_direct(
     catalog: &Value,
     physical: &[u32],
 ) -> TestResult {
+    assert_marker_inventory(snapshot.source_inventory());
     let indices = snapshot
         .definitions()
         .iter()
@@ -115,6 +116,7 @@ fn selected_parents(
     physical: &[u32],
     expected_parent: u32,
 ) -> TestResult {
+    assert_marker_inventory(snapshot.source_inventory());
     assert_eq!(
         snapshot.rows().len(),
         physical.len(),
@@ -153,24 +155,40 @@ fn selected_parents(
 fn original_memberships_keep_nulls_repetitions_wrong_family_dangling_and_self_edges() -> TestResult
 {
     let (_folder, archive) = common::open(&fixture::graph(), DcbOrigin::Plain)?;
-    full_proof::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?
-        .with_resource_groups(
-            CatalogRecordSelection::RecordIndex(0),
-            None,
-            |snapshot| -> TestResult {
-                let [members] = snapshot.members() else {
-                    return Err("one selected membership owner".into());
-                };
-                groups(members.groups().value().ok_or("original groups array")?)?;
-                resources(
-                    members
-                        .resources()
-                        .value()
-                        .ok_or("original resource array")?,
-                )?;
-                Ok(())
-            },
-        )??;
+    let catalog = parity::catalog(&archive, CatalogPublicationMode::DiagnosticPartial)?;
+    let markers = parity::markers(&catalog)?;
+    distinct_occurrences(&catalog)?;
+    CatalogQuerySession::open(&archive, NO_LANGUAGES, None)?.with_resource_groups(
+        CatalogRecordSelection::RecordIndex(0),
+        None,
+        |snapshot| -> TestResult {
+            selected_direct(&snapshot, &markers, &[0])?;
+            let [members] = snapshot.members() else {
+                return Err("one selected membership owner".into());
+            };
+            groups(members.groups().value().ok_or("original groups array")?)?;
+            resources(
+                members
+                    .resources()
+                    .value()
+                    .ok_or("original resource array")?,
+            )?;
+            Ok(())
+        },
+    )??;
+    proof::closure(&catalog)
+}
+
+fn distinct_occurrences(catalog: &Value) -> TestResult {
+    let owner = fixture::row(catalog, "declarations/resourceGroupMembers", 0)?;
+    for (field, first, second) in [("groups", 3, 4), ("resources", 0, 2)] {
+        let first = proof::at(owner, &format!("/{field}/value/{first}/sourceUsesRefs"))?;
+        let second = proof::at(owner, &format!("/{field}/value/{second}/sourceUsesRefs"))?;
+        assert_ne!(
+            first, second,
+            "{field} retains distinct original occurrence uses"
+        );
+    }
     Ok(())
 }
 
@@ -184,11 +202,6 @@ fn groups(slots: &[SourcedValue<CatalogRecordReference>]) -> TestResult {
         "authored null slot stays null"
     );
     reference_states(foreign, missing)?;
-    assert_ne!(
-        first.origin().source_uses_refs(),
-        repeated.origin().source_uses_refs(),
-        "equal child GUIDs keep distinct physical source slots"
-    );
     assert_eq!(
         first.value().ok_or("first child")?.guid().value(),
         repeated.value().ok_or("repeated child")?.guid().value(),
@@ -247,11 +260,6 @@ fn resources(slots: &[SourcedValue<CatalogRecordReference>]) -> TestResult {
         first.value().ok_or("first resource")?.guid().value(),
         repeated.value().ok_or("repeated resource")?.guid().value(),
         "the original repeated resource values match"
-    );
-    assert_ne!(
-        first.origin().source_uses_refs(),
-        repeated.origin().source_uses_refs(),
-        "repeated resources keep separate original uses"
     );
     Ok(())
 }

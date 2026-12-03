@@ -2,14 +2,14 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_export::catalog_queries::{CanonicalText, ResourceGroupDefinition, ResourceGroupSnapshot};
-use p4kx_extraction::{
-    Language, SourceEncryptionState, SourceInventory, SourceLocation, SourceUseRole, SourcedValue,
-};
+use p4kx_extraction::{Language, SourceInventory};
 use serde::Serialize;
 use serde_json::Value;
 
 use crate::canonical_header::wire::Wire;
 use crate::commodity_v3_fixture::{self as common, TestResult};
+use crate::health_origin_assertions as proof;
+use crate::marker_projection::project_full_value;
 
 pub(super) fn verify(
     snapshot: &ResourceGroupSnapshot<'_>,
@@ -113,19 +113,10 @@ fn text<R: Serialize>(
 ) -> TestResult {
     let id = serde_json::to_value(row.id().value().ok_or("canonical text ID")?)?;
     let expected = common::text_row(catalog, domain, &id)?;
-    let wire = Wire::new(expected, inventory);
-    wire.field("id")?.leaf(row.id())?;
-    wire.field("key")?.leaf(row.key())?;
-    assert_eq!(
-        row.key().value().copied(),
-        Some("@shared"),
-        "the authored key token is retained"
-    );
-    assert_eq!(
-        row.key().origin().contains_encrypted_source(),
-        marker,
-        "the key derives from its original DCB source"
-    );
+    let mut markers = expected.clone();
+    project_full_value(&mut markers)?;
+    let wire = Wire::new(&markers, inventory);
+    assert_key(row, wire, marker)?;
     wire.field("translations")?
         .cell(row.translations(), |translations, wire| {
             assert_eq!(
@@ -153,45 +144,62 @@ fn text<R: Serialize>(
                     Some(text),
                     "the corresponding display form is retained"
                 );
-                for cell in [&forms.source_text, &forms.display_text] {
+                for (field, cell) in [
+                    ("sourceText", &forms.source_text),
+                    ("displayText", &forms.display_text),
+                ] {
                     assert_eq!(
                         cell.origin().contains_encrypted_source(),
                         if encrypted { Some(true) } else { marker },
                         "each form retains its authored key selector and locale contributions"
                     );
-                    contributors(inventory, cell, language, encrypted)?;
+                    let original = proof::at(
+                        expected,
+                        &format!("/translations/value/{}/{field}", language.code()),
+                    )?;
+                    contributors(catalog, original, language, encrypted)?;
                 }
             }
             Ok(())
         })
 }
 
-fn contributors<T>(
-    inventory: &SourceInventory,
-    cell: &SourcedValue<T>,
-    language: Language,
-    encrypted: bool,
+fn assert_key<R: Serialize>(
+    row: &CanonicalText<'_, R>,
+    wire: Wire<'_>,
+    marker: Option<bool>,
 ) -> TestResult {
+    wire.field("id")?.leaf(row.id())?;
+    wire.field("key")?.leaf(row.key())?;
+    assert_eq!(
+        row.key().value().copied(),
+        Some("@shared"),
+        "the authored key token is retained"
+    );
+    assert_eq!(
+        row.key().origin().contains_encrypted_source(),
+        marker,
+        "the key derives from its original DCB source"
+    );
+    Ok(())
+}
+
+fn contributors(catalog: &Value, cell: &Value, language: Language, encrypted: bool) -> TestResult {
     let mut key_selector = false;
     let mut locale_payload = false;
-    for reference in cell.origin().source_uses_refs() {
-        let description = inventory
-            .iter_uses()
-            .find(|description| description.id() == reference)
-            .ok_or("original text contribution in the query-local inventory")?;
-        key_selector |= matches!(description.location(), SourceLocation::DataForge { .. })
-            && description.role() == SourceUseRole::Selector;
-        if matches!(
-            description.location(),
-            SourceLocation::LocalizationLookup { language: actual, .. } if *actual == language
-        ) && description.role() == SourceUseRole::Payload
+    for used in proof::uses(catalog, cell)? {
+        key_selector |= used.pointer("/location/type").and_then(Value::as_str) == Some("dataForge")
+            && used["role"] == "selector";
+        if used.pointer("/location/type").and_then(Value::as_str) == Some("localizationLookup")
+            && used.pointer("/location/language").and_then(Value::as_str) == Some(language.code())
+            && used["role"] == "payload"
         {
             assert_eq!(
-                description.effective_encryption(),
+                used["effectiveEncryption"],
                 if encrypted {
-                    SourceEncryptionState::Encrypted
+                    "encrypted"
                 } else {
-                    SourceEncryptionState::Unencrypted
+                    "unencrypted"
                 },
                 "the actual locale payload keeps its independent encryption state"
             );
