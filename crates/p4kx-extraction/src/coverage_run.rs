@@ -4,11 +4,11 @@
 use p4kx_archive::Archive;
 use p4kx_dataforge::DataForge;
 
-use crate::DataForgeEntry;
 use crate::coverage::{CoverageReport, ReferenceList};
 use crate::coverage_entries;
 use crate::coverage_forge;
 use crate::coverage_origins::{CoverageOriginError, CoverageSites, ObservedCoverage};
+use crate::{DataForgeEntry, ProvenanceMode};
 
 impl CoverageReport {
     /// Checks what `forge` and `archive` hold of `list`: for every Record type whether it is
@@ -32,9 +32,23 @@ impl CoverageReport {
         input: &DataForgeEntry,
         list: &ReferenceList<'_>,
     ) -> Result<ObservedCoverage, CoverageOriginError> {
+        Self::observed_with_provenance_mode(archive, forge, input, list, ProvenanceMode::Full)
+    }
+
+    /// Checks coverage and captures sample and failure path evidence in the requested mode.
+    ///
+    /// # Errors
+    /// Returns an error if a field path or its original source cannot be registered.
+    pub fn observed_with_provenance_mode(
+        archive: &Archive,
+        forge: &DataForge<'_>,
+        input: &DataForgeEntry,
+        list: &ReferenceList<'_>,
+        mode: ProvenanceMode,
+    ) -> Result<ObservedCoverage, CoverageOriginError> {
         let mut sites = CoverageSites::default();
         let report = scan(archive, forge, list, Some(&mut sites));
-        ObservedCoverage::new(report, archive, forge, input, sites)
+        ObservedCoverage::new(report, archive, forge, input, sites, mode)
     }
 }
 

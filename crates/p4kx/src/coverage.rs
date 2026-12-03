@@ -5,7 +5,9 @@ use std::io::{self, BufWriter, Write};
 use std::process::ExitCode;
 
 use anyhow::Result;
-use p4kx_extraction::{CoverageReport, DataForgeEntry, ReferenceList, SampleExport};
+use p4kx_extraction::{
+    CoverageReport, DataForgeEntry, ProvenanceMode, ReferenceList, SampleExport,
+};
 
 use crate::cli::CoverageArgs;
 use crate::cli_coverage::CoverageFormat;
@@ -14,7 +16,7 @@ use crate::{coverage_json, exit};
 
 /// Checks the reference list against the Archive and writes the coverage to stdout; the exit code
 /// is 1 when a listed type, component or folder is missing, unreadable or does not convert.
-pub(crate) fn run(args: &CoverageArgs, as_json: bool) -> Result<ExitCode> {
+pub(crate) fn run(args: &CoverageArgs, as_json: bool, mode: ProvenanceMode) -> Result<ExitCode> {
     let json = match (as_json, args.format) {
         (true, Some(CoverageFormat::Table)) => return Err(JsonWithTable.into()),
         (as_json, format) => as_json || format == Some(CoverageFormat::Json),
@@ -24,7 +26,13 @@ pub(crate) fn run(args: &CoverageArgs, as_json: bool) -> Result<ExitCode> {
     let forge = entry.open()?;
     let references = ReferenceList::builtin()?;
     let (written, complete) = if json {
-        let observed = CoverageReport::observed(&archive, &forge, &entry, &references)?;
+        let observed = CoverageReport::observed_with_provenance_mode(
+            &archive,
+            &forge,
+            &entry,
+            &references,
+            mode,
+        )?;
         (
             coverage_json::print(&args.archive, &observed),
             observed.report().is_complete(),

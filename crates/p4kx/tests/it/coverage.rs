@@ -140,7 +140,11 @@ fn json_binds_duplicate_paths_to_their_physical_sources() -> TestResult {
     let duplicate = format!("{FOLDER}\\duplicate.xml");
     let later = format!("{FOLDER}\\z.xml");
     write_origin_fixture(&archive, &duplicate, &later)?;
-    let report: Value = serde_json::from_str(&coverage_at(&archive, &["--json"], 1)?)?;
+    let mut report: Value = serde_json::from_str(&coverage_at(
+        &archive,
+        &["--json", "--provenance", "full"],
+        1,
+    )?)?;
 
     for (section, name, record) in [("types", "Faction", 1), ("starmap_types", "SolarSystem", 3)] {
         assert_sample_origin(&report, section, name, record)?;
@@ -150,6 +154,14 @@ fn json_binds_duplicate_paths_to_their_physical_sources() -> TestResult {
         .enumerate()
     {
         assert_failure_origin(&report, row, expected, physical)?;
+    }
+    crate::query_profiles::retain_markers(&mut report)?;
+    for selection in [&["--json"][..], &["--format", "json"][..]] {
+        let marker: Value = serde_json::from_str(&coverage_at(&archive, selection, 1)?)?;
+        assert_eq!(
+            marker, report,
+            "both JSON entry points keep the exact sample values, failures and markers"
+        );
     }
     Ok(())
 }
