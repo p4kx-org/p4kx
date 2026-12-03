@@ -5,8 +5,8 @@ use std::error::Error;
 
 use p4kx_extraction::{
     Archive, ArchiveSummary, EntryIssue, FieldOrigin, FieldPath, InputScope, MetadataRange,
-    ObservedV2DataOutsideFile, OpenOptions, SourceEncryptionState, SourceInventory, SourceLocation,
-    SourceUseRole,
+    ObservedV2DataOutsideFile, OpenOptions, ProvenanceMode, SourceEncryptionState, SourceInventory,
+    SourceLocation, SourceUseRole,
 };
 use p4kx_testkit::{ArchiveBuilder, TestEntry};
 use serde_json::Value;
@@ -22,6 +22,36 @@ const V2_PAYLOAD_END: u64 = 64;
 mod recovered;
 
 const ENTRY: &str = "Data\\fixture.txt";
+
+#[test]
+fn summary_marker_capture_keeps_no_sources_or_uses() -> TestResult {
+    let (_directory, archive) = open(&v2_fixture(0, 5)?, true)?;
+    let (_, origins) =
+        ArchiveSummary::project_with_provenance(&archive, "", ProvenanceMode::MarkersOnly)?;
+    assert_eq!(
+        origins.provenance.provenance_mode(),
+        ProvenanceMode::MarkersOnly,
+        "marker capture"
+    );
+    assert_eq!(
+        origins.provenance.source_count(),
+        0,
+        "no physical inventory"
+    );
+    assert_eq!(origins.provenance.use_count(), 0, "no detailed uses");
+    let fields = serde_json::to_value(origins.field_origins)?;
+    assert_eq!(
+        fields["/issue_count"],
+        serde_json::json!({"containsEncryptedSource":null}),
+        "unknown scope is preserved"
+    );
+    assert_eq!(
+        fields["/size"],
+        serde_json::json!({"containsEncryptedSource":false}),
+        "plain directory remains a plain source"
+    );
+    Ok(())
+}
 
 #[test]
 fn v2_archive_issue_origins_bind_the_original_cached_words_and_ranges() -> TestResult {

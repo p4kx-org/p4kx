@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use anyhow::Result;
-use p4kx_extraction::{Archive, Entry, TextureGroup, TextureGroups};
+use p4kx_extraction::{Archive, Entry, ProvenanceMode, TextureGroup, TextureGroups};
 use serde::Serialize;
 use std::io::{self, BufWriter, Write};
 
@@ -23,18 +23,18 @@ struct EntriesJson<'a> {
 
 /// Prints every Entry of the Archive; the parts of a split texture are folded into the row of
 /// its `.dds` header unless `--parts` is given.
-pub(crate) fn run(args: &ListArgs, as_json: bool) -> Result<()> {
+pub(crate) fn run(args: &ListArgs, as_json: bool, mode: ProvenanceMode) -> Result<()> {
     let archive = crate::key::open(&args.archive)?;
     crate::issues::warn(&archive)?;
     if args.parts {
         let entries: Vec<&Entry> = archive.entries().iter().collect();
-        return print(&archive, None, &entries, as_json);
+        return print(&archive, None, &entries, as_json, mode);
     }
     let groups = TextureGroups::build(&archive);
     if as_json {
         json::print(&GroupedJson {
             archive: json::path(archive.path()),
-            entries: EntryRows::grouped(&archive, &groups),
+            entries: EntryRows::grouped(&archive, &groups, mode),
         })?;
         return Ok(());
     }
@@ -107,7 +107,7 @@ fn print_rows(rows: &[Row<'_>]) -> io::Result<()> {
 }
 
 /// Prints the Entries of the Archive that match the Filter and no exclusion Filter.
-pub(crate) fn search(args: &SearchArgs, as_json: bool) -> Result<()> {
+pub(crate) fn search(args: &SearchArgs, as_json: bool, mode: ProvenanceMode) -> Result<()> {
     let archive = crate::key::open(&args.archive)?;
     let selected = filter_pair::search(&archive, &args.filter, &args.exclude)?;
     print(
@@ -115,6 +115,7 @@ pub(crate) fn search(args: &SearchArgs, as_json: bool) -> Result<()> {
         Some((&args.filter, &args.exclude)),
         &selected.entries,
         as_json,
+        mode,
     )
 }
 
@@ -123,13 +124,14 @@ fn print(
     filters: Option<(&str, &[String])>,
     entries: &[&Entry],
     as_json: bool,
+    mode: ProvenanceMode,
 ) -> Result<()> {
     if as_json {
         json::print(&EntriesJson {
             archive: json::path(archive.path()),
             filter: filters.map(|(include, _)| include),
             exclude: filters.map_or(&[][..], |(_, exclude)| exclude),
-            entries: EntryRows::physical(archive, entries),
+            entries: EntryRows::physical(archive, entries, mode),
         })?;
     } else {
         print_table(entries)?;

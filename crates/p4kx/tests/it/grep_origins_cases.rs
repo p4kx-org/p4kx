@@ -75,7 +75,7 @@ fn json_binds_hits_to_their_source_payloads_and_metadata() -> TestResult {
     let dir = tempfile::tempdir()?;
     let archive = write(dir.path(), &archive())?;
     let output = p4kx_testkit::p4kx()?
-        .args(["--json", "grep"])
+        .args(["--json", "--provenance", "full", "grep"])
         .arg(&archive)
         .arg("gladius")
         .output()?;

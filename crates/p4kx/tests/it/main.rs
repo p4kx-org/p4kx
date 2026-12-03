@@ -6,6 +6,7 @@
 mod actionmap;
 mod animation_support;
 mod archive_key;
+mod archive_query_profiles;
 mod armour_glb;
 mod armour_loadout;
 mod armour_mount_origins;
@@ -148,6 +149,7 @@ mod model_submesh_origins;
 mod model_textures;
 mod portable_names;
 mod prefab;
+mod query_profiles;
 mod read_only;
 mod read_only_commands;
 mod recover;

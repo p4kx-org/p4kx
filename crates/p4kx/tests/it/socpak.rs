@@ -97,7 +97,7 @@ fn list_as_json_names_the_archive_and_the_containers() -> TestResult {
     let archive = write_archive(dir.path(), &ship())?;
 
     let output = p4kx()?
-        .args(["--json", "socpak", "list"])
+        .args(["--json", "--provenance", "full", "socpak", "list"])
         .arg(&archive)
         .args([SHIP, ROOM])
         .output()?;
