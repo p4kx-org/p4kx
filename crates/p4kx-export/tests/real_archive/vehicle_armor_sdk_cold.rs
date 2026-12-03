@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use p4kx_export::catalog_queries::equipment::vehicle_armor::{
     ArmorDamageInfo, ArmorDamageSource, HealthLink, VehicleArmor, VehicleArmorDamage,
@@ -9,23 +9,19 @@ use p4kx_export::catalog_queries::equipment::vehicle_armor::{
 };
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
-    ProvenanceMode, SourceArenaOutput, SourceField, SourcePayload, SourceRecordReference,
-    SourceWeakReference, SourceWeakTarget,
+    SourceArenaOutput, SourceField, SourcePayload, SourceRecordReference, SourceWeakReference,
+    SourceWeakTarget,
 };
-use p4kx_extraction::{
-    Build, DataForgeOrigin, InputScope, PhysicalSourceKind, PhysicalSourceRef, SourceInventory,
-    SourceLocation, SourceUseDescription, SourceUseRef, SourceUseRole, SourceValueState,
-    SourcedValue,
-};
+use p4kx_extraction::{Build, DataForgeOrigin, SourceEncryption, SourceValueState, SourcedValue};
 
 use super::equipment_input;
-use crate::real_archive_catalog_table_parity::TestResult;
+use crate::real_archive_catalog_table_parity::{TestResult, require_marker_inventory};
 use crate::real_archive_vehicle_armor::ARMOR;
 use crate::real_archive_verification::print_line;
 
 #[test]
 #[ignore = "real Archive: configure the installed Build and measure a fresh process"]
-fn installed_vehicle_armor_full_cold_query() -> TestResult {
+fn installed_vehicle_armor_marker_cold_query() -> TestResult {
     equipment_input::with_archive(|archive| {
         let input = equipment_input::dataforge(archive)?;
         let DataForgeOrigin::Archive(origin) = input.origin() else {
@@ -39,10 +35,14 @@ fn installed_vehicle_armor_full_cold_query() -> TestResult {
             &input,
             CatalogLanguageSelection::Selected(&[]),
             None,
-        )?
-        .with_provenance_mode(ProvenanceMode::Full);
+        )?;
+        let encrypted = match input.origin().encryption() {
+            SourceEncryption::Encrypted => Some(true),
+            SourceEncryption::Unencrypted => Some(false),
+            _ => None,
+        };
         session.with_vehicle_armor(CatalogRecordSelection::All, None, |snapshot| {
-            verify(&snapshot, archive.build(), origin.entry().index())
+            verify(&snapshot, archive.build(), encrypted)
         })?
     })
 }
@@ -50,7 +50,7 @@ fn installed_vehicle_armor_full_cold_query() -> TestResult {
 fn verify(
     snapshot: &VehicleArmorSnapshot<'_>,
     build: Option<&Build>,
-    dataforge_entry: usize,
+    encrypted: Option<bool>,
 ) -> TestResult {
     let coverage = snapshot.coverage();
     if snapshot.build() != build
@@ -68,8 +68,8 @@ fn verify(
             coverage.incomplete_fields.len(),
         ).into());
     }
-    let inventory = snapshot.source_inventory();
-    let evidence = Evidence::new(inventory, dataforge_entry)?;
+    require_marker_inventory(snapshot.source_inventory())?;
+    let evidence = Markers { encrypted };
     let mut owners = HashSet::with_capacity(snapshot.rows().len());
     for row in snapshot.rows() {
         if !owners.insert(evidence.row(row)?) {
@@ -77,114 +77,33 @@ fn verify(
         }
     }
     print_line(&format!(
-        "Vehicle Armor SDK cold: rows={} sourceUses={} physicalSources={}",
+        "Vehicle Armor SDK cold: {} physical owner/slot rows with markers",
         owners.len(),
-        inventory.use_count(),
-        inventory.source_count(),
     ));
     Ok(())
 }
 
-struct Evidence<'inventory> {
-    entry: &'inventory PhysicalSourceRef,
-    uses: HashMap<&'inventory SourceUseRef, &'inventory SourceUseDescription>,
+struct Markers {
+    encrypted: Option<bool>,
 }
 
-impl<'inventory> Evidence<'inventory> {
-    fn new(inventory: &'inventory SourceInventory, entry: usize) -> TestResult<Self> {
-        let mut matches = inventory.iter_sources().filter(|source| {
-            source.ancestors().is_empty()
-                && match source.kind() {
-                    PhysicalSourceKind::ArchiveEntry(details) => details.entry_index() == entry,
-                    PhysicalSourceKind::ArchiveEntryProof(proof) => {
-                        usize::try_from(proof.entry_index().get()) == Ok(entry)
-                    }
-                    _ => false,
-                }
-        });
-        let source = matches
-            .next()
-            .ok_or("Vehicle Armor lacks the original DataForge Entry")?;
-        let uses: HashMap<_, _> = inventory
-            .iter_uses()
-            .map(|usage| (usage.id(), usage))
-            .collect();
-        if matches.next().is_some() || uses.len() != inventory.use_count() {
-            return Err("Vehicle Armor has an ambiguous physical source inventory".into());
-        }
-        Ok(Self {
-            entry: source.id(),
-            uses,
-        })
-    }
-
+impl Markers {
     fn cell<'value, T>(&self, cell: &'value SourcedValue<T>) -> TestResult<Option<&'value T>> {
         let origin = cell.origin();
-        let ids = origin.source_uses_refs();
         if !origin.source_set_complete()
+            || !origin.source_uses_refs().is_empty()
             || !matches!(
                 cell.state(),
                 SourceValueState::Present | SourceValueState::Absent | SourceValueState::Null
             )
-            || (cell.state() != SourceValueState::Absent && ids.is_empty())
+            || (cell.state() != SourceValueState::Absent
+                && origin.contains_encrypted_source() != self.encrypted)
         {
-            return Err("Vehicle Armor has an incomplete typed field or source set".into());
-        }
-        for id in ids {
-            let usage = self
-                .uses
-                .get(id)
-                .ok_or("Vehicle Armor has an unbound source use")?;
-            if usage.source() != self.entry
-                || usage.scope() != InputScope::Payload
-                || !matches!(
-                    usage.role(),
-                    SourceUseRole::Payload | SourceUseRole::Selector | SourceUseRole::Conversion
-                )
-                || !matches!(
-                    usage.location(),
-                    SourceLocation::DataForge { .. } | SourceLocation::Subresource { .. }
-                )
-            {
-                return Err(
-                    "Vehicle Armor field evidence escaped the original DataForge payload".into(),
-                );
-            }
+            return Err(
+                "Vehicle Armor has an incomplete typed field or inconsistent marker".into(),
+            );
         }
         Ok(cell.value())
-    }
-
-    fn coordinate<T>(
-        &self,
-        cell: &SourcedValue<T>,
-        role: SourceUseRole,
-        namespace: &str,
-        field: &str,
-        verify: impl Fn(&[u64]) -> bool,
-    ) -> TestResult {
-        self.cell(cell)?
-            .ok_or("Vehicle Armor lacks a physical owner field")?;
-        let [id] = cell.origin().source_uses_refs() else {
-            return Err("Vehicle Armor needs exactly one physical owner coordinate".into());
-        };
-        let usage = self
-            .uses
-            .get(id)
-            .ok_or("Vehicle Armor has an unbound owner use")?;
-        match usage.location() {
-            SourceLocation::Subresource {
-                namespace: actual_namespace,
-                indices,
-                field: actual_field,
-            } if usage.role() == role
-                && actual_namespace == namespace
-                && actual_field == field
-                && verify(indices) =>
-            {
-                Ok(())
-            }
-            _ => Err("Vehicle Armor lacks the expected physical owner coordinate".into()),
-        }
     }
 
     fn row(&self, row: &VehicleArmor<'_>) -> TestResult<(u32, u32)> {
@@ -241,29 +160,10 @@ impl<'inventory> Evidence<'inventory> {
             .component_ordinal()
             .value()
             .ok_or("Vehicle Armor has no physical Components slot")?;
-        let index = u64::from(record);
-        let header = |indices: &[u64]| indices == [index];
-        self.coordinate(
-            owner.record_index(),
-            SourceUseRole::Selector,
-            "dataforgeRecordHeader",
-            "recordIndex",
-            header,
-        )?;
-        self.coordinate(
-            owner.guid(),
-            SourceUseRole::Payload,
-            "dataforgeRecordHeader",
-            "guid",
-            header,
-        )?;
-        self.coordinate(
-            owner.component_ordinal(),
-            SourceUseRole::Conversion,
-            "dataforgeValue",
-            "$value",
-            |indices| matches!(indices, [owner, _] if *owner == index),
-        )?;
+        self.cell(owner.record_index())?;
+        self.cell(owner.component_ordinal())?;
+        self.cell(owner.guid())?
+            .ok_or("Vehicle Armor lacks a physical owner GUID")?;
         Ok((record, component))
     }
 

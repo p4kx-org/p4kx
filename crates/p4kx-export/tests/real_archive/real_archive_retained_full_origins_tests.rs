@@ -4,7 +4,7 @@
 use p4kx_extraction::ProvenanceMode;
 use serde_json::{Value, json};
 
-use super::{RetainedOriginClosure, TestResult};
+use super::{RetainedOriginClosure, TestResult, verify_members};
 use crate::catalog_capture::CatalogCapture;
 use crate::real_archive_catalog_table_parity::{
     ComparedRows, Projection, RowSelection, ScopedTextProof,
@@ -116,7 +116,7 @@ fn compare(sources: &Value, uses: &Value, member_marker: bool) -> TestResult<(us
                 .with_retained_origins(Some(&origins)),
         ),
     );
-    origins.project_member(&mut capture, "/member", &member);
+    origins.project_member(&mut capture, "/member");
     origins.project(&mut capture);
     let bytes = format!(
         r#"{{"rows":[{}],"member":{},"provenance":{{"sources":{sources},"uses":{uses}}}}}"#,
@@ -124,5 +124,10 @@ fn compare(sources: &Value, uses: &Value, member_marker: bool) -> TestResult<(us
         original(8, "use-member"),
     );
     let observed = capture.read(bytes.as_bytes())?;
+    assert!(
+        verify_members(&observed, &[("/missing", &member)]).is_err(),
+        "an absent required member fails even when all row evidence resolves"
+    );
+    verify_members(&observed, &[("/member", &member)])?;
     origins.counts(&observed)
 }
