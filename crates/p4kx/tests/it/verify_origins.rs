@@ -22,7 +22,7 @@ fn verify_json_binds_duplicate_paths_to_each_physical_checksum() -> TestResult {
         .entry(TestEntry::zstd(PATH, DATA).with_crc32c(2))
         .write_to(&archive)?;
 
-    let report = output(&["verify"], &archive, &[])?;
+    let mut report = output(&["verify"], &archive, &[])?;
     assert_eq!(report["verified"], 1, "one physical entry passed");
     assert_eq!(
         report
@@ -53,7 +53,14 @@ fn verify_json_binds_duplicate_paths_to_each_physical_checksum() -> TestResult {
     }
     assert_marker(&report, "/verified", false, true)?;
     let success = hash_use(&report, "/verified", "entryDecodedBytes", 0)?;
-    assert_entry(&report, success, 0)
+    assert_entry(&report, success, 0)?;
+    crate::query_profiles::retain_markers(&mut report)?;
+    assert_eq!(
+        read_report(&["verify"], &archive, &[], &[])?,
+        report,
+        "the default keeps the same ordered mismatches, status and markers"
+    );
+    Ok(())
 }
 
 #[test]
@@ -159,13 +166,15 @@ fn verify_json_inherits_encryption_from_the_original_container() -> TestResult {
     const CONTAINER: &str = "Data\\room.socpak";
     let dir = tempfile::tempdir()?;
     let archive = dir.path().join("Data.p4k");
-    let room =
-        TestContainer::new().entry(TestEntry::deflated("room\\leaf.bin", DATA).with_crc32(1));
+    let room = TestContainer::new()
+        .entry(TestEntry::deflated("room\\leaf.bin", DATA).with_crc32(1))
+        .entry(TestEntry::deflated("room\\checked.bin", DATA));
     ArchiveBuilder::new()
         .entry(TestEntry::deflated(CONTAINER, room.build()).encrypted())
         .write_to(&archive)?;
 
-    let report = output(&["socpak", "verify"], &archive, &[CONTAINER])?;
+    let route = ["socpak", "verify"];
+    let mut report = output(&route, &archive, &[CONTAINER])?;
     assert_eq!(
         at(&report, "/mismatched/0/path")?,
         "room\\leaf.bin",
@@ -200,6 +209,13 @@ fn verify_json_inherits_encryption_from_the_original_container() -> TestResult {
         json!([outer["id"]]),
         "exact original parent identity"
     );
+    assert_marker(&report, "/verified", true, true)?;
+    crate::query_profiles::retain_markers(&mut report)?;
+    assert_eq!(
+        read_report(&route, &archive, &[CONTAINER], &[])?,
+        report,
+        "the default verifies the same encrypted container and reports the same checksum results"
+    );
     Ok(())
 }
 
@@ -227,11 +243,21 @@ fn assert_crc_origins(report: &Value, pointer: &str, entry: usize, count: usize)
 }
 
 fn output(command: &[&str], archive: &Path, extra: &[&str]) -> TestResult<Value> {
+    read_report(command, archive, extra, &["--provenance", "full"])
+}
+
+fn read_report(
+    command: &[&str],
+    archive: &Path,
+    extra: &[&str],
+    options: &[&str],
+) -> TestResult<Value> {
     let output = p4kx()?
         .args(["--json", "--key", &test_key().to_hex()])
         .args(command)
         .arg(archive)
         .args(extra)
+        .args(options)
         .output()?;
     assert_eq!(
         output.status.code(),

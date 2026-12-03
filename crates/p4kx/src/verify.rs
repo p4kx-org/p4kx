@@ -6,7 +6,8 @@ use std::process::ExitCode;
 
 use anyhow::Result;
 use p4kx_extraction::{
-    Archive, ArchiveWatch, Entry, VerificationReport, VerifyOptions, verify, verify_observed,
+    Archive, ArchiveWatch, Entry, ProvenanceMode, VerificationReport, VerifyOptions, verify,
+    verify_observed,
 };
 use serde::Serialize;
 
@@ -19,8 +20,6 @@ use crate::{exit, filter_pair, json};
 #[path = "verify_origins.rs"]
 mod origins;
 
-use origins::VerificationOrigins;
-
 #[derive(Serialize)]
 struct ReportJson<'a> {
     archive: String,
@@ -30,20 +29,25 @@ struct ReportJson<'a> {
     cancelled: &'a [String],
     archive_changed: bool,
     #[serde(flatten)]
-    origins: VerificationOrigins,
+    origins: json::QueryOrigins,
 }
 
 /// Checks the Entries of the Archive, or those the Filter matches, against their checksums and
 /// prints every mismatch; exits with 1 when an Entry mismatches or cannot be read.
-pub(crate) fn run(args: &VerifyArgs, as_json: bool) -> Result<ExitCode> {
+pub(crate) fn run(args: &VerifyArgs, as_json: bool, mode: ProvenanceMode) -> Result<ExitCode> {
     let archive = crate::key::open(&args.archive)?;
     crate::issues::warn(&archive)?;
     let entries = filter_pair::verification(&archive, args.filter.as_deref(), &args.exclude)?;
-    execute(&archive, &entries, as_json)
+    execute(&archive, &entries, as_json, mode)
 }
 
 /// Verifies `entries` of `archive`, which may be a container, and prints the report.
-pub(crate) fn execute(archive: &Archive, entries: &[&Entry], as_json: bool) -> Result<ExitCode> {
+pub(crate) fn execute(
+    archive: &Archive,
+    entries: &[&Entry],
+    as_json: bool,
+    mode: ProvenanceMode,
+) -> Result<ExitCode> {
     crate::key::require(archive, entries)?;
     let watch = ArchiveWatch::new(archive);
     let cancel = extract::cancel_on_interrupt()?;
@@ -58,7 +62,7 @@ pub(crate) fn execute(archive: &Archive, entries: &[&Entry], as_json: bool) -> R
         let observed = verify_observed(archive, entries, &options);
         line.finish();
         let report = observed.report();
-        let origins = VerificationOrigins::capture(archive, &observed)?;
+        let origins = origins::capture(archive, &observed, mode)?;
         (
             exit_code(report),
             json::print(&report_json(archive, report, origins)),
@@ -94,7 +98,7 @@ const fn exit_code(report: &VerificationReport) -> u8 {
 fn report_json<'a>(
     archive: &Archive,
     report: &'a VerificationReport,
-    origins: VerificationOrigins,
+    origins: json::QueryOrigins,
 ) -> ReportJson<'a> {
     ReportJson {
         archive: json::path(archive.location()),
