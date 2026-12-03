@@ -239,6 +239,13 @@ normal maps of their layer files, blended by the `_blend` map of the material (`
 the tiling of `UVTiling` and `TexMod` baked into the image; a material without layer maps keeps the
 flat colour of its layers (ADR-0097, ADR-0147). `KHR_texture_transform` is not written.
 
+For Corbel's `LayerBlend_V2` shell, v0.5.0 approximates both child `TintMode` values
+(`1` and `2`) with the tint and specular colour of the selected palette entry.
+The GLB bake uses the child's `Diffuse` factor. The Blender importer uses the wrapper's
+`TintColor` factor, so masked blends can differ. The mapping to the game's independent
+diffuse and specular flags remains unverified.
+[Corbel evidence](adr/0207-layer-blend-masks-take-channels-by-precedence-and-a-palette-entry-with-a-bright-specular-colour-is-a-metal.md#corbel-worn-geometry-reference)
+
 ### How the textures look
 
 Of 5,255 sampled files (every seventh), 192 are not in the Archive under the `.dds` name. The

@@ -581,6 +581,12 @@ refer to each other's descriptions. A layer whose file is missing, unreadable (a
 Layers are followed through 8 files; the layers of the eighth stay without a `material` and one
 issue says so.
 
+For Corbel's `LayerBlend_V2` shell, follow `material` to the child description.
+Its `parameters` retain the raw `TintMode` tokens in order, including repeats.
+The v0.5.0 importer uses the selected palette tint and specular colour for both
+observed child modes. This approximation leaves the mapping to the game's two
+independent flags unresolved. [Paired GLB and Blender measurements](media-fixture-selection.md#layerblend-palette-tint-modes)
+
 The reader retains every admitted texture slot and layer declaration in source order, including
 empty and repeated layers. Unknown raw fragments retain the independent 4096-element and
 depth-8 budgets; cuts are listed in `issues` (`origin` `material`, `kind` `material`). The package's
