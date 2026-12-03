@@ -5,8 +5,8 @@ use std::env;
 
 use p4kx_export::catalog_queries::equipment::EquipmentVisitSummary;
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordCoverage, CatalogRecordSelection, DatasetAvailability,
-    ParsedCatalogQueries,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordCoverage, CatalogRecordSelection,
+    DatasetAvailability, ParsedCatalogQueries,
 };
 use p4kx_extraction::{Archive, Build};
 use serde::Serialize;
@@ -16,7 +16,8 @@ use super::component_family_parity::{
 };
 use super::equipment_input;
 use crate::real_archive_catalog_table_parity::{
-    PhysicalSlot, StreamedComponentDigests, TestResult, with_bound_measurement_from_producer,
+    PhysicalSlot, StreamedMarkerComponents, TestResult, require_marker_inventory,
+    with_bound_measurement_from_producer,
 };
 use crate::real_archive_verification::print_line;
 
@@ -56,8 +57,7 @@ fn installed_inventory_component_tables_match_one_complete_catalog() -> TestResu
     let producer = env::var(PRODUCER)?;
     let expected_leftovers = expected_leftovers(LEFTOVERS)?;
     with_bound_measurement_from_producer(&producer, |archive, measurement| {
-        let scratch = tempfile::tempdir()?;
-        let mut evidence = StreamedComponentDigests::for_tables(scratch.path());
+        let mut evidence = StreamedMarkerComponents::new()?;
         let availability = with_parsed(archive, |parsed, build| {
             let mut availability = [DatasetAvailability::Unavailable; TABLES];
             for (table, (family, state)) in FAMILIES.into_iter().zip(&mut availability).enumerate()
@@ -72,11 +72,7 @@ fn installed_inventory_component_tables_match_one_complete_catalog() -> TestResu
             }
             Ok(availability)
         })?;
-        let counts = measurement.verify_streamed_component_tables(
-            FAMILIES.map(Family::path),
-            availability,
-            evidence,
-        )?;
+        let counts = evidence.compare(measurement, FAMILIES.map(Family::path), availability)?;
         print_line(&format!(
             "complete Inventory and attachment components SDK parity: rows={:?} sourceUses={} physicalSources={}",
             counts.rows, counts.source_uses, counts.physical_sources,
@@ -111,34 +107,32 @@ fn with_parsed<T>(
         .build()
         .ok_or("the installed Archive lacks a Build")?;
     let session =
-        equipment_input::full_source_session(archive, CatalogLanguageSelection::Selected(&[]))?;
+        CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
     inspect(&session.parsed(None)?, build)
 }
 
-struct Capture<'scope, 'directory> {
+struct Capture<'scope> {
     table: usize,
-    evidence: &'scope mut StreamedComponentDigests<'directory, TABLES>,
+    evidence: &'scope mut StreamedMarkerComponents<TABLES>,
 }
 
-struct InventoryWitness<'scope, 'directory> {
+struct InventoryWitness<'scope> {
     path: &'static str,
     build: &'scope Build,
     expected_leftovers: usize,
-    capture: Option<Capture<'scope, 'directory>>,
+    capture: Option<Capture<'scope>>,
     last_owner: Option<u32>,
     last_slot: Option<PhysicalSlot>,
     owners: usize,
     rows: usize,
-    uses: usize,
-    sources: usize,
 }
 
-impl<'scope, 'directory> InventoryWitness<'scope, 'directory> {
+impl<'scope> InventoryWitness<'scope> {
     const fn new(
         path: &'static str,
         build: &'scope Build,
         expected_leftovers: usize,
-        capture: Option<Capture<'scope, 'directory>>,
+        capture: Option<Capture<'scope>>,
     ) -> Self {
         Self {
             path,
@@ -149,8 +143,6 @@ impl<'scope, 'directory> InventoryWitness<'scope, 'directory> {
             last_slot: None,
             owners: 0,
             rows: 0,
-            uses: 0,
-            sources: 0,
         }
     }
 
@@ -226,23 +218,11 @@ impl<'scope, 'directory> InventoryWitness<'scope, 'directory> {
             increment(&mut self.owners, 1)?;
         }
         self.inspect_slots(index, rows, &slot)?;
-        let uses = inventory.use_count();
-        let sources = inventory.source_count();
-        if !rows.is_empty() && (uses == 0 || sources == 0) {
-            return Err(format!(
-                "{}: physical rows lack original source inventory",
-                self.path
-            )
-            .into());
-        }
+        require_marker_inventory(inventory)?;
         if let Some(capture) = &mut self.capture {
-            capture
-                .evidence
-                .retain_table_owner(capture.table, rows, slot, inventory)?;
+            capture.evidence.retain(capture.table, rows, slot)?;
         }
-        increment(&mut self.rows, rows.len())?;
-        increment(&mut self.uses, uses)?;
-        increment(&mut self.sources, sources)
+        increment(&mut self.rows, rows.len())
     }
 
     fn inspect_slots<Row>(
@@ -287,8 +267,8 @@ impl<'scope, 'directory> InventoryWitness<'scope, 'directory> {
         require_leftovers(self.path, coverage, self.expected_leftovers)?;
         let path = self.path;
         print_line(&format!(
-            "Inventory and attachment components SDK: dataset={path} availability={availability:?} rows={} inventoryUses={} inventorySources={} skippedLeftovers={}",
-            self.rows, self.uses, self.sources, coverage.skipped_leftovers,
+            "Inventory and attachment components SDK: dataset={path} availability={availability:?} rows={} inventoryUses=0 inventorySources=0 skippedLeftovers={}",
+            self.rows, coverage.skipped_leftovers,
         ));
         if path != Family::InventoryConfigurations.path() {
             print_line(&format!(

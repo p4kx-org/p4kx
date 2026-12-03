@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use std::collections::{BTreeMap, HashSet};
-use std::path::Path;
+use std::collections::BTreeMap;
 
 use p4kx_export::catalog_queries::DatasetAvailability;
 use p4kx_export::catalog_queries::equipment::FacilityInteriorPlacementSnapshot;
@@ -11,13 +10,12 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::super::compare_rows::Projection;
-use super::super::digest_parity::{capture_inventory, capture_physical_sources, fingerprint};
-use super::super::{BoundMeasurement, Counts, TestResult, collect_references, wire_row};
+use super::super::digest_parity::fingerprint;
+use super::super::{BoundMeasurement, Counts, RetainedOriginClosure, TestResult, wire_row};
 use super::digest_runs::Fingerprint;
 use super::interior_loadouts::{LOADOUTS, ShipLoadoutDigest};
-use super::placement::collect_input_refs;
 use super::wire::{EncounterRow, OrderedRows};
-use super::{StreamedComponentDigests, StreamedRowPaths, spill};
+use super::{RetainedMarkerEvidence, StreamedRowPaths};
 
 const AVAILABILITY: &str = "/placements/facilityInstances/availability";
 const PATHS: [&str; 2] = [
@@ -29,21 +27,13 @@ const SHAPES: [EncounterRow; 2] = [
     EncounterRow::InteriorPlacement,
 ];
 
-pub(crate) struct StreamedInteriorDigests<'directory> {
+#[derive(Default)]
+pub(crate) struct StreamedInteriorDigests {
     ordered: [InteriorOrder; 2],
-    comparison: StreamedComponentDigests<'directory, 2>,
     roots: ShipLoadoutDigest,
 }
 
-impl<'directory> StreamedInteriorDigests<'directory> {
-    pub(crate) fn new(directory: &'directory Path) -> Self {
-        Self {
-            ordered: std::array::from_fn(|_| InteriorOrder::default()),
-            comparison: StreamedComponentDigests::for_tables(directory),
-            roots: ShipLoadoutDigest::default(),
-        }
-    }
-
+impl StreamedInteriorDigests {
     pub(crate) fn retain(&mut self, snapshot: &FacilityInteriorPlacementSnapshot) -> TestResult {
         let coverage = &snapshot.coverage;
         let ship = coverage.ship_record_index;
@@ -51,9 +41,8 @@ impl<'directory> StreamedInteriorDigests<'directory> {
             self.roots.append(ship)?;
         }
         let [rooms, placements] = &mut self.ordered;
-        let mut origins = InteriorOrigins::default();
         for row in &coverage.rows {
-            let proof = origins.retain(EncounterRow::InteriorCoverage, row)?;
+            let proof = RowProof::read(EncounterRow::InteriorCoverage, row)?;
             rooms.append(ship, row.loadout_position().is_some(), proof);
         }
         for row in &snapshot.rows {
@@ -63,37 +52,28 @@ impl<'directory> StreamedInteriorDigests<'directory> {
             if row.ship_record_index().value() != Some(&ship) {
                 return Err("the SDK placement has a different Ship from its callback".into());
             }
-            let proof = origins.retain(EncounterRow::InteriorPlacement, row)?;
+            let proof = RowProof::read(EncounterRow::InteriorPlacement, row)?;
             placements.append(ship, interior.loadout_position().is_some(), proof);
         }
-        let inventory = &coverage.source_inventory;
-        if !origins.uses.is_empty() {
-            capture_inventory(
-                inventory,
-                origins.uses,
-                |id, row| spill(&mut self.comparison.uses, id, row),
-                |id, row| spill(&mut self.comparison.sources, id, row),
-            )?;
-        }
-        capture_physical_sources(
-            inventory,
-            origins.sources.iter().map(String::as_str).collect(),
-            |id, row| spill(&mut self.comparison.sources, id, row),
-        )
+        Ok(())
     }
 
-    pub(crate) fn compare(mut self, measurement: &BoundMeasurement) -> TestResult<Counts<2>> {
+    pub(crate) fn compare(self, measurement: &BoundMeasurement) -> TestResult<Counts<2>> {
         let [rooms, placements] = self.ordered;
-        self.comparison.rows = [
-            rooms.into_ordered(SHAPES[0])?,
-            placements.into_ordered(SHAPES[1])?,
+        let rows = [
+            rooms.into_ordered(SHAPES[0])?.finish(),
+            placements.into_ordered(SHAPES[1])?.finish(),
         ];
         let loadout_roots = self.roots.finish();
-        measurement.verify_streamed_scope(
+        measurement.verify_retained_marker_scope_with_origins(
             StreamedRowPaths::Arrays(PATHS),
             [DatasetAvailability::Available; 2],
-            self.comparison,
-            None,
+            RetainedMarkerEvidence {
+                rows,
+                members: &[],
+                texts: None,
+            },
+            &RetainedOriginClosure::with_inputs(),
             |capture| {
                 capture.keep(AVAILABILITY);
                 capture.project(LOADOUTS, Projection::ShipLoadoutRows(loadout_roots));
@@ -134,6 +114,7 @@ impl InteriorOrder {
 
     fn into_ordered(self, shape: EncounterRow) -> TestResult<OrderedRows> {
         let mut ordered = OrderedRows::with_encounter(shape);
+        ordered.use_marker_projection()?;
         for row in self.direct.into_values().flatten().chain(self.attached) {
             ordered.append_encounter_row(row.key, row.wire)?;
         }
@@ -141,24 +122,10 @@ impl InteriorOrder {
     }
 }
 
-#[derive(Default)]
-struct InteriorOrigins {
-    uses: HashSet<String>,
-    sources: HashSet<String>,
-}
-
-impl InteriorOrigins {
-    fn retain(&mut self, shape: EncounterRow, row: &impl Serialize) -> TestResult<RowProof> {
-        let row = wire_row(row)?;
-        let mut references = HashSet::new();
-        collect_references(&row, &mut references);
-        if references.is_empty() {
-            return Err("an Interior row lacks contributing source uses".into());
-        }
-        self.uses.extend(references.into_iter().map(str::to_owned));
-        collect_input_refs(&row, &mut self.sources)?;
-        let (key, row) = shape.project(row)?;
-        Ok(RowProof {
+impl RowProof {
+    fn read(shape: EncounterRow, row: &impl Serialize) -> TestResult<Self> {
+        let (key, row) = shape.project(wire_row(row)?)?;
+        Ok(Self {
             key,
             wire: fingerprint(row)?,
         })

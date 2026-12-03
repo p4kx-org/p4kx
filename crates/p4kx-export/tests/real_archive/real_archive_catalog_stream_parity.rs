@@ -1,16 +1,13 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use std::collections::HashSet;
-use std::path::Path;
-
 use p4kx_export::catalog_queries::DatasetAvailability;
-use p4kx_extraction::SourceInventory;
-use serde::Serialize;
 use serde_json::Value;
 
 use super::compare_rows::Projection;
-use super::digest_parity::{PhysicalSlot, capture_inventory, fingerprint, row_fingerprint};
+#[cfg(test)]
+use super::digest_parity::PhysicalSlot;
+use super::digest_parity::fingerprint;
 use super::{BoundMeasurement, Counts, SOURCES, ScopedTextProof, TestResult, USES, measurement};
 use crate::catalog_capture::CatalogCapture;
 
@@ -55,6 +52,7 @@ pub(crate) use mission::{MissionDisposition, StreamedMissionDigests};
 pub(super) use mission::{MissionDispositionRows, MissionRows, MissionUses};
 pub(crate) use placement::StreamedPlacementDigests;
 use retained_marker::RetainedMarkerEvidence;
+pub(crate) use retained_marker::StreamedMarkerComponents;
 pub(crate) use wire::DefinitionOwner;
 use wire::OrderedRows;
 pub(super) use wire::{RowDigest, StreamOrigins};
@@ -63,58 +61,6 @@ pub(crate) struct StreamedComponentDigests<'directory, const TABLES: usize = 1> 
     rows: [OrderedRows; TABLES],
     uses: DigestRuns<'directory>,
     sources: DigestRuns<'directory>,
-}
-
-impl<'directory> StreamedComponentDigests<'directory> {
-    pub(crate) fn new(directory: &'directory Path) -> Self {
-        Self::for_tables(directory)
-    }
-
-    pub(crate) fn retain_owner<Row: Serialize>(
-        &mut self,
-        rows: &[Row],
-        slot: impl Fn(&Row) -> TestResult<PhysicalSlot>,
-        inventory: &SourceInventory,
-    ) -> TestResult {
-        self.retain_table_owner(0, rows, slot, inventory)
-    }
-}
-
-impl<'directory, const TABLES: usize> StreamedComponentDigests<'directory, TABLES> {
-    pub(crate) fn for_tables(directory: &'directory Path) -> Self {
-        Self {
-            rows: std::array::from_fn(|_| OrderedRows::default()),
-            uses: DigestRuns::new(directory),
-            sources: DigestRuns::new(directory),
-        }
-    }
-
-    pub(crate) fn retain_table_owner<Row: Serialize>(
-        &mut self,
-        table: usize,
-        rows: &[Row],
-        slot: impl Fn(&Row) -> TestResult<PhysicalSlot>,
-        inventory: &SourceInventory,
-    ) -> TestResult {
-        let ordered = self
-            .rows
-            .get_mut(table)
-            .ok_or("unknown component comparison table")?;
-        if rows.is_empty() {
-            return Ok(());
-        }
-        let mut references = HashSet::new();
-        for row in rows {
-            let digest = row_fingerprint(row, &mut references)?;
-            ordered.append(slot(row)?, digest)?;
-        }
-        capture_inventory(
-            inventory,
-            references,
-            |id, row| spill(&mut self.uses, id, row),
-            |id, row| spill(&mut self.sources, id, row),
-        )
-    }
 }
 
 fn spill(runs: &mut DigestRuns<'_>, id: impl Into<Box<str>>, row: Value) -> TestResult {
@@ -126,15 +72,6 @@ fn spill(runs: &mut DigestRuns<'_>, id: impl Into<Box<str>>, row: Value) -> Test
 }
 
 impl BoundMeasurement {
-    pub(crate) fn verify_streamed_component_table(
-        &self,
-        path: &str,
-        availability: DatasetAvailability,
-        evidence: StreamedComponentDigests<'_>,
-    ) -> TestResult<Counts<1>> {
-        self.verify_streamed_component_tables([path], [availability], evidence)
-    }
-
     pub(crate) fn verify_streamed_component_tables<const TABLES: usize>(
         &self,
         paths: [&str; TABLES],

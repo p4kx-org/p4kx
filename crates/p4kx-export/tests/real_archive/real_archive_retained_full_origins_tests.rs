@@ -126,6 +126,42 @@ fn retained_marker_scope_preserves_independent_full_profile_inventory() -> TestR
     Ok(())
 }
 
+#[test]
+fn retained_facility_rows_close_physical_input_refs_without_source_uses() -> TestResult {
+    let full = json!({
+        "room": {"state":"present","value":7,"containsEncryptedSource":true,
+                 "sourceSetComplete":true,"sourceUsesRefs":["room-use"]},
+        "descriptor": {"inputRef":"room-descriptor","entryIndex":3}
+    });
+    let markers = json!({
+        "room": {"state":"present","value":7,"containsEncryptedSource":true},
+        "descriptor": {"inputRef":"room-descriptor","entryIndex":3}
+    });
+    let descriptor = json!({"id":"room-descriptor","ancestors":["ancestor"]});
+    let ancestor = json!({"id":"ancestor","ancestors":[]});
+    let forge = json!({"id":"forge","ancestors":[]});
+    let read = |sources| {
+        let origins = RetainedOriginClosure::with_inputs();
+        let mut capture = CatalogCapture::default();
+        origins.project_member(&mut capture, "/row");
+        origins.project(&mut capture);
+        let wire = format!(
+            r#"{{"row":{full},"provenance":{{"sources":{sources},"uses":[{{"id":"room-use","source":"forge"}}]}}}}"#
+        );
+        let replayed = capture.read(wire.as_bytes())?;
+        verify_members(&replayed, &[("/row", &markers)])?;
+        origins.counts(&replayed)
+    };
+    assert_eq!(read(json!([forge, ancestor, descriptor]))?, (1, 3));
+    for sources in [json!([forge, ancestor]), json!([forge, descriptor])] {
+        assert!(
+            read(sources).is_err(),
+            "a descriptor or archive ancestor unresolved by source uses must fail"
+        );
+    }
+    Ok(())
+}
+
 fn compare(sources: &Value, uses: &Value, member_marker: bool) -> TestResult<(usize, usize)> {
     let markers = [json!({"state":"present","value":7,"containsEncryptedSource":true})];
     let member = json!({"state":"present","value":8,"containsEncryptedSource":member_marker});

@@ -7,14 +7,16 @@ use p4kx_export::catalog_queries::equipment::interactions::{
     InteractionSnapshot, InteractionVisitSummary,
 };
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordCoverage, CatalogRecordSelection, DatasetAvailability,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordCoverage, CatalogRecordSelection,
+    DatasetAvailability,
 };
 use p4kx_extraction::Archive;
 
 use super::component_family_parity::{expected_leftovers, physical_slot};
 use super::equipment_input;
 use crate::real_archive_catalog_table_parity::{
-    PhysicalSlot, StreamedComponentDigests, TestResult, with_bound_measurement_from_producer,
+    PhysicalSlot, StreamedMarkerComponents, TestResult, require_marker_inventory,
+    with_bound_measurement_from_producer,
 };
 use crate::real_archive_verification::print_line;
 
@@ -28,23 +30,14 @@ fn installed_interaction_visitor_matches_one_complete_catalog() -> TestResult {
     let producer = env::var(PRODUCER)?;
     let expected_leftovers = expected_leftovers(LEFTOVERS)?;
     with_bound_measurement_from_producer(&producer, |archive, measurement| {
-        let scratch = tempfile::tempdir()?;
-        let mut evidence = StreamedComponentDigests::new(scratch.path());
+        let mut evidence = StreamedMarkerComponents::new()?;
         let summary = read_all(archive, expected_leftovers, |snapshot| {
-            evidence.retain_owner(
-                snapshot.rows(),
-                |row| {
-                    let owner = row.owner();
-                    physical_slot(owner.record_index(), owner.component_ordinal())
-                },
-                snapshot.source_inventory(),
-            )
+            evidence.retain(0, snapshot.rows(), |row| {
+                let owner = row.owner();
+                physical_slot(owner.record_index(), owner.component_ordinal())
+            })
         })?;
-        let counts = measurement.verify_streamed_component_table(
-            DATASET,
-            summary.availability(),
-            evidence,
-        )?;
+        let counts = evidence.compare(measurement, [DATASET], [summary.availability()])?;
         print_line(&format!(
             "complete interaction visitor SDK parity: rows={:?} sourceUses={} physicalSources={}",
             counts.rows, counts.source_uses, counts.physical_sources,
@@ -69,7 +62,7 @@ fn read_all(
 ) -> TestResult<InteractionVisitSummary> {
     let mut observed = VisitCensus::default();
     let session =
-        equipment_input::full_source_session(archive, CatalogLanguageSelection::Selected(&[]))?;
+        CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
     let summary = session.visit_interactions(
         CatalogRecordSelection::All,
         None,
@@ -80,12 +73,10 @@ fn read_all(
     )?;
     observed.finish(&summary, expected_leftovers)?;
     print_line(&format!(
-        "interaction visitor SDK: dataset={DATASET} availability={:?} owners={} rows={} sourceUseOccurrences={} physicalSourceOccurrences={} skippedLeftovers={}",
+        "interaction visitor SDK: dataset={DATASET} availability={:?} owners={} rows={} sourceUseOccurrences=0 physicalSourceOccurrences=0 skippedLeftovers={}",
         summary.availability(),
         observed.owners,
         observed.rows,
-        observed.uses,
-        observed.sources,
         summary.coverage().skipped_leftovers,
     ));
     Ok(summary)
@@ -97,8 +88,6 @@ struct VisitCensus {
     last_slot: Option<PhysicalSlot>,
     owners: usize,
     rows: usize,
-    uses: usize,
-    sources: usize,
 }
 
 impl VisitCensus {
@@ -128,17 +117,9 @@ impl VisitCensus {
             }
             self.last_slot = Some(slot);
         }
-        let uses = snapshot.source_inventory().use_count();
-        let sources = snapshot.source_inventory().source_count();
-        if !snapshot.rows().is_empty() && (uses == 0 || sources == 0) {
-            return Err(
-                "an interaction owner with component rows lacks original source evidence".into(),
-            );
-        }
+        require_marker_inventory(snapshot.source_inventory())?;
         increment(&mut self.owners, 1)?;
-        increment(&mut self.rows, snapshot.rows().len())?;
-        increment(&mut self.uses, uses)?;
-        increment(&mut self.sources, sources)
+        increment(&mut self.rows, snapshot.rows().len())
     }
 
     fn finish(&self, summary: &InteractionVisitSummary, expected_leftovers: usize) -> TestResult {
