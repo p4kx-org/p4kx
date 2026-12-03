@@ -151,6 +151,8 @@ fn assets_as_json() -> TestResult {
             "assets".as_ref(),
             archive.as_os_str(),
             MOVIE.as_ref(),
+            "--provenance".as_ref(),
+            "full".as_ref(),
         ],
     )?;
 

@@ -5,7 +5,7 @@ use std::io::{self, BufWriter, Write};
 use std::process::ExitCode;
 
 use anyhow::Result;
-use p4kx_extraction::{Language, LocalizationEntry, UiMovie};
+use p4kx_extraction::{Language, LocalizationEntry, ProvenanceMode, SourceUses, UiMovie};
 
 use crate::cli::{UiAction, UiArgs};
 use crate::cli_ui::UiSource;
@@ -18,12 +18,12 @@ use crate::{exit, ui_asset_origins, ui_screen_render, ui_screens};
 const NONE: &str = "-";
 
 /// Runs `p4kx ui assets`, `p4kx ui extract`, `p4kx ui render` or `p4kx ui screens`.
-pub(crate) fn run(args: &UiArgs, as_json: bool) -> Result<ExitCode> {
+pub(crate) fn run(args: &UiArgs, as_json: bool, mode: ProvenanceMode) -> Result<ExitCode> {
     match &args.action {
-        UiAction::Screens(screens) => ui_screens::run(screens, as_json),
+        UiAction::Screens(screens) => ui_screens::run(screens, as_json, mode),
         UiAction::Hologram(hologram) => ui_hologram::run(hologram, as_json),
         UiAction::Assets(source) => {
-            with_movie(source, None, as_json, |movie| assets(movie, as_json))
+            with_movie(source, None, as_json, |movie| assets(movie, as_json, mode))
         }
         UiAction::Extract { source, out } => {
             with_movie(source, None, true, |movie| extract(movie, out, as_json))
@@ -86,9 +86,17 @@ fn with_movie(
     }
 }
 
-fn assets(movie: &UiMovie<'_>, as_json: bool) -> Result<ExitCode> {
+pub(crate) fn query_sources(mode: ProvenanceMode) -> SourceUses {
+    if mode == ProvenanceMode::Full {
+        SourceUses::new()
+    } else {
+        SourceUses::with_provenance_mode(mode)
+    }
+}
+
+fn assets(movie: &UiMovie<'_>, as_json: bool, mode: ProvenanceMode) -> Result<ExitCode> {
     let complete = if as_json {
-        ui_asset_origins::print(movie)?
+        ui_asset_origins::print(movie, mode)?
     } else {
         let assets = movie.movie().assets();
         print_assets(&describe(movie, &assets))?;
