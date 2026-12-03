@@ -2,9 +2,9 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_extraction::{
-    DataForgeOrigin, FieldOrigins, InputScope, RecordJsonLocation, RecordJsonRecordField,
-    RecordJsonSource, SourceEvidenceError, SourceInput, SourceScope, SourceUse, SourceUseRole,
-    SourceUses,
+    DataForgeOrigin, FieldOrigins, InputScope, ProvenanceMode, RecordJsonLocation,
+    RecordJsonRecordField, RecordJsonSource, SourceEvidenceError, SourceInput, SourceScope,
+    SourceUse, SourceUseRole, SourceUses,
 };
 
 use crate::report_origins::{ReportOriginFields, ReportOriginsError, put};
@@ -19,8 +19,9 @@ mod decisions;
 pub(super) fn capture(
     comparison: &Comparison<'_>,
     reported: &[RecordChangeReport<'_>],
+    mode: ProvenanceMode,
 ) -> Result<ReportOriginFields, ReportOriginsError> {
-    let uses = SourceUses::with_compact_use_refs();
+    let uses = SourceUses::with_compact_use_refs_for(mode);
     let scopes = [
         scope(&uses, comparison.record_sources.old.as_ref())?,
         scope(&uses, comparison.record_sources.new.as_ref())?,

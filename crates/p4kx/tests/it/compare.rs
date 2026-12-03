@@ -13,6 +13,9 @@ use p4kx_testkit::{
 };
 use serde_json::{Value, json};
 
+#[path = "compare_marker_modes.rs"]
+mod marker_modes;
+
 type TestResult = Result<(), Box<dyn Error>>;
 
 const OLD: &str = "LIVE/Data.p4k";
@@ -151,6 +154,8 @@ fn the_report_holds_both_sides_the_levels_the_filter_and_the_entry_changes() -> 
             "data/*",
             "--report",
             "report.json",
+            "--provenance",
+            "full",
         ]),
         1,
     )?;
@@ -173,7 +178,16 @@ fn the_record_report_keeps_bound_input_proof_in_json_and_saved_report() -> TestR
     }
 
     let output = stdout(
-        p4kx(directory.path())?.args([OLD, NEW, "--records", "--report", "report.json", "--json"]),
+        p4kx(directory.path())?.args([
+            OLD,
+            NEW,
+            "--records",
+            "--report",
+            "report.json",
+            "--json",
+            "--provenance",
+            "full",
+        ]),
         1,
     )?;
     let printed: Value = serde_json::from_str(&output)?;

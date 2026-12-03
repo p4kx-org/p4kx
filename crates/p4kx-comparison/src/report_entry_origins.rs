@@ -3,8 +3,8 @@
 
 use p4kx_archive::{Archive, Entry};
 use p4kx_extraction::{
-    ArchiveLayoutOrigins, EntryDirectoryOrigins, FieldOrigin, FieldOrigins, SourceEvidenceError,
-    SourceUses,
+    ArchiveLayoutOrigins, EntryDirectoryOrigins, FieldOrigin, FieldOrigins, ProvenanceMode,
+    SourceDetails, SourceEvidenceError, SourceUses,
 };
 
 #[path = "report_entry_decision.rs"]
@@ -21,8 +21,9 @@ pub(super) fn capture(
     changes: &[EntryChangeReport<'_>],
     incomparable: &[IncomparableEntryReport<'_>],
     directories: &[DirectoryCounts<'_>],
+    mode: ProvenanceMode,
 ) -> Result<ReportOriginFields, ReportOriginsError> {
-    let mut capture = Capture::new(comparison);
+    let mut capture = Capture::new(comparison, mode);
     let mut fields = FieldOrigins::new();
     let mut aggregates = AggregateOrigins::new(directories, comparison.filter().is_some());
     for (index, (change, row)) in comparison.entry_changes().iter().zip(changes).enumerate() {
@@ -52,7 +53,7 @@ pub(crate) fn capture_summary(
     if cancel.is_cancelled() {
         return Ok(None);
     }
-    let mut capture = Capture::new(comparison);
+    let mut capture = Capture::new(comparison, ProvenanceMode::Full);
     let directories = comparison.directory_counts();
     let mut aggregates = AggregateOrigins::new(&directories, comparison.filter().is_some());
     for change in comparison.entry_changes() {
@@ -83,10 +84,10 @@ struct Capture<'comparison, 'archive> {
 }
 
 impl<'comparison, 'archive> Capture<'comparison, 'archive> {
-    fn new(comparison: &'comparison Comparison<'archive>) -> Self {
+    fn new(comparison: &'comparison Comparison<'archive>, mode: ProvenanceMode) -> Self {
         Self {
             comparison,
-            uses: SourceUses::with_compact_use_refs(),
+            uses: SourceUses::with_compact_use_refs_for(mode),
             collisions: decision::CollisionOrigins::default(),
         }
     }
@@ -220,8 +221,15 @@ fn observe_side(
     entry: Option<&Entry>,
     uses: &SourceUses,
 ) -> Result<Option<EntryDirectoryOrigins>, ReportOriginsError> {
+    let details = if uses.provenance_mode() == ProvenanceMode::Full {
+        SourceDetails::Full
+    } else {
+        SourceDetails::CaptureLimited
+    };
     Ok(entry
-        .map(|entry| EntryDirectoryOrigins::observe(owner, entry, uses.clone()))
+        .map(|entry| {
+            EntryDirectoryOrigins::observe_with_details(owner, entry, uses.clone(), details)
+        })
         .transpose()?)
 }
 
