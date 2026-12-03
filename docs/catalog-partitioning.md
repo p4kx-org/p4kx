@@ -1407,7 +1407,7 @@ for the OS and background workloads. Page counters cover the whole host.
 
 | Build | Compressed frame SHA-256 | Producer receipt SHA-256 |
 | --- | --- | --- |
-| LIVE 13220821 | `bd9ab8bbb65aaeb16c1f392026462af9954e58044fe32efdf500215be25b98c` | `723cd52fd058e75b02435238bf8b85bc614e71146ea80e8b92c321e5f9f6bb28` |
+| LIVE 13220821 | `bd9ab8bbb65aaeab16c1f392026462af9954e58044fe32efdf500215be25b98c` | `723cd52fd058e75b02435238bf8b85bc614e71146ea80e8b92c321e5f9f6bb28` |
 | PTU 13284307 | `f55caa12e7ca934cfe32ca305d6368c345850a1cf6f320c34ec5027c0e6bdaf9` | `ab389465dcd24663904a64df453d1a4f9077bf07d068ba203c8678cf1cdd18de` |
 
 The decoded byte counts come from the producer receipts.

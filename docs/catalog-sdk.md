@@ -3122,6 +3122,23 @@ cargo test --locked -p p4kx-export --test real_archive real_archive_weapon_comba
 
 ### Installed ammunition container scope
 
+The Windows x64 test executable for revision `73e6dc3b2` ran
+`installed_magazine_container_cold_query` in a fresh process for each Build. Each
+case includes opening the Archive, parsing DataForge and selecting the original
+records for one weapon-owned container and one linked magazine. Both returned
+two configuration rows and two container bindings. Each SDK callback reported
+zero detailed source uses and zero physical sources.
+
+| Build | Elapsed | Peak private bytes | Peak working-set bytes |
+| --- | ---: | ---: | ---: |
+| LIVE 13220821 | 7.34 s | 1,091,956,736 | 1,023,946,752 |
+| PTU 13329268 | 7.07 s | 1,115,119,616 | 1,033,461,760 |
+
+The two runs used one worker sequentially. The peaks cover the test process
+over its lifetime. The separate observer was outside the measured process.
+The 18-route consumer measurement covers a wider scope. The executable SHA-256
+is `d2b49ad33e1ca04b39d624a8c8795adbb272637f851d3f811d60088d3c26555a`.
+
 On the installed PTU `13260598`, an independent original-field check selected
 a weapon's own container and a linked magazine container. The typed SDK returned
 the two physical configuration rows and their two original binding rows with
