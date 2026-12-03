@@ -16,16 +16,14 @@ fn info_json_keeps_encrypted_alpha_receipts_separate_from_the_color_header() -> 
         .entry(TestEntry::stored(HEADER, dds.header_bytes()))
         .entry(TestEntry::stored(&tail_path, tail.header_bytes()).encrypted())
         .write_to(&archive)?;
-    let output = p4kx()?
-        .args(["texture", "info", "--json"])
-        .arg(&archive)
-        .arg(HEADER)
-        .assert()
-        .code(0)
-        .get_output()
-        .stdout
-        .clone();
-    let info: serde_json::Value = serde_json::from_slice(&output)?;
+    let info = crate::query_profiles::checked_full(
+        p4kx()?
+            .args(["texture", "info", "--json"])
+            .arg(&archive)
+            .arg(HEADER),
+        0,
+        |report| crate::query_profiles::retain_field_markers(report, "field_origins", "provenance"),
+    )?;
     let fields = info.get("field_origins").ok_or("per-field evidence")?;
     for (field, expected) in [
         ("/width", false),

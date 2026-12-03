@@ -4,36 +4,66 @@
 use anyhow::{Context as _, Result, bail};
 use p4kx_extraction::{
     Archive, Checksum, Entry, EntryFailure, FieldOrigin, FieldOrigins, FieldPath, InputScope,
-    ObservedVerification, SourceCoordinateOmission, SourceInput, SourceInventory, SourceLocation,
-    SourceScope, SourceUse, SourceUseRole, SourceUses, VerificationObservation,
+    ObservedVerification, ProvenanceMode, SourceCoordinateOmission, SourceDetails, SourceInput,
+    SourceLocation, SourceScope, SourceUse, SourceUseRole, SourceUses, VerificationObservation,
     VerificationOutcome, VerificationReport,
 };
-use serde::Serialize;
 
-#[derive(Serialize)]
-pub(super) struct VerificationOrigins {
-    #[serde(rename = "fieldOrigins")]
-    field_origins: FieldOrigins,
-    provenance: SourceInventory,
+use crate::json::QueryOrigins;
+
+pub(super) fn capture(
+    archive: &Archive,
+    observed: &ObservedVerification<'_>,
+    mode: ProvenanceMode,
+) -> Result<QueryOrigins> {
+    let stable = !observed.report().archive_changed();
+    let uses = SourceUses::with_compact_use_refs_for(mode);
+    let mut capture = Capture {
+        verified: VerifiedContributions::new(&uses),
+        uses,
+        fields: FieldOrigins::new(),
+        stable,
+        verified_complete: stable,
+        mismatches: Vec::new(),
+        failures: Vec::new(),
+        cancelled: Vec::new(),
+    };
+    for observation in observed.observations() {
+        capture.record(archive, observed.report(), observation)?;
+    }
+    capture.finish(archive)
 }
 
-impl VerificationOrigins {
-    pub(super) fn capture(archive: &Archive, observed: &ObservedVerification<'_>) -> Result<Self> {
-        let stable = !observed.report().archive_changed();
-        let mut capture = Capture {
-            uses: SourceUses::with_compact_use_refs(),
-            fields: FieldOrigins::new(),
-            stable,
-            verified_complete: stable,
-            verified: Vec::new(),
-            mismatches: Vec::new(),
-            failures: Vec::new(),
-            cancelled: Vec::new(),
-        };
-        for observation in observed.observations() {
-            capture.record(archive, observed.report(), observation)?;
+enum VerifiedContributions {
+    Full(Vec<SourceUse>),
+    Markers(FieldOrigin),
+}
+
+impl VerifiedContributions {
+    fn new(uses: &SourceUses) -> Self {
+        if uses.provenance_mode() == ProvenanceMode::MarkersOnly {
+            Self::Markers(uses.origin(&[], true))
+        } else {
+            Self::Full(Vec::new())
         }
-        capture.finish(archive)
+    }
+
+    fn extend(&mut self, uses: &SourceUses, inputs: [SourceUse; 2]) -> Result<()> {
+        match self {
+            Self::Full(retained) => retained.extend(inputs),
+            Self::Markers(retained) => {
+                let current = uses.origin(&inputs, true);
+                *retained = uses.origin_with_origins([&*retained, &current], true)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn origin(&self, uses: &SourceUses, complete: bool) -> Result<FieldOrigin> {
+        match self {
+            Self::Full(retained) => Ok(uses.origin(retained, complete)),
+            Self::Markers(retained) => Ok(uses.origin_with_origins([retained], complete)?),
+        }
     }
 }
 
@@ -42,7 +72,7 @@ struct Capture {
     fields: FieldOrigins,
     stable: bool,
     verified_complete: bool,
-    verified: Vec<SourceUse>,
+    verified: VerifiedContributions,
     mismatches: Vec<FieldOrigin>,
     failures: Vec<FieldOrigin>,
     cancelled: Vec<FieldOrigin>,
@@ -60,17 +90,25 @@ impl Capture {
             .observed_entry(entry)
             .context("verification Entry must belong to the checked Archive")?;
         let complete = original.ancestors().all(|step| step.is_some());
-        let directory = self.uses.observe(
+        let details = if self.uses.provenance_mode() == ProvenanceMode::MarkersOnly {
+            SourceDetails::CaptureLimited
+        } else {
+            SourceDetails::Full
+        };
+        let directory = self.uses.observe_with_details(
             SourceInput::ArchiveView(original),
             InputScope::ArchiveDirectoryMetadata,
+            details,
         )?;
         if observation.outcome() == VerificationOutcome::Verified {
             let domain = CheckDomain::of(entry.checksum())?;
             self.verified
-                .extend(domain.contributions(entry, &directory)?);
+                .extend(&self.uses, domain.contributions(entry, &directory)?)?;
             if entry.is_sha256_verified() {
-                self.verified
-                    .extend(CheckDomain::Stored.contributions(entry, &directory)?);
+                self.verified.extend(
+                    &self.uses,
+                    CheckDomain::Stored.contributions(entry, &directory)?,
+                )?;
             }
             self.verified_complete &= complete;
             return Ok(());
@@ -126,8 +164,8 @@ impl Capture {
         Ok(())
     }
 
-    fn finish(mut self, archive: &Archive) -> Result<VerificationOrigins> {
-        let verified = self.uses.origin(&self.verified, self.verified_complete);
+    fn finish(mut self, archive: &Archive) -> Result<QueryOrigins> {
+        let verified = self.verified.origin(&self.uses, self.verified_complete)?;
         self.put("/verified", verified)?;
         self.put("/archive", archive_location(archive, &self.uses)?)?;
         self.put("/archive_changed", self.uses.origin(&[], true))?;
@@ -141,10 +179,10 @@ impl Capture {
                 self.uses.origin_with_origins(origins, true)?,
             )?;
         }
-        Ok(VerificationOrigins {
-            field_origins: self.fields,
-            provenance: self.uses.freeze()?,
-        })
+        Ok(QueryOrigins::from_inventory(
+            self.fields,
+            self.uses.freeze()?,
+        ))
     }
 
     fn put(&mut self, path: &str, origin: FieldOrigin) -> Result<()> {

@@ -211,23 +211,13 @@ impl EntryRead {
             indices: vec![offset],
             field: "string".to_owned(),
         };
-        let origin = self.receipt.payload_entry()?.clone();
-        AuthoredEntryPath::captured(
-            capture,
-            value,
-            vec![
-                EntrySelectionUse {
-                    source: SelectionSource::Entry(origin.clone()),
-                    location: location.clone(),
-                    role: SourceUseRole::Payload,
-                },
-                EntrySelectionUse {
-                    source: SelectionSource::Entry(origin),
-                    location,
-                    role: SourceUseRole::Conversion,
-                },
-            ],
-        )
+        let payload = EntrySelectionUse::entry(
+            SelectionSource::Entry(self.receipt.payload_entry()?.clone()),
+            location,
+            SourceUseRole::Payload,
+        );
+        let conversion = payload.with_role(SourceUseRole::Conversion);
+        AuthoredEntryPath::captured(capture, value, vec![payload, conversion])
     }
 
     /// Returns the payload evidence of a complete read with no decoded bytes.

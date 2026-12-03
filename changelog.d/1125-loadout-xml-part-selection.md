@@ -1,4 +1,5 @@
 ### Fixed
 
-- Catalog and SDK cite the vehicle lookup, selected Part and original attributes for XML
-  port sizes, flags, tags and display-name keys, including the current Record on cache hits.
+- Catalog and SDK encryption markers account for the vehicle lookup, selected Part and XML
+  attributes for port sizes, flags, tags and display-name keys. Full Catalogs identify the
+  contributors, including the current Record on cache hits.

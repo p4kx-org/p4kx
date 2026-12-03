@@ -6,8 +6,8 @@ use std::slice;
 use anyhow::{Context as _, Result, ensure};
 use p4kx_extraction::{
     FieldOrigins, FieldPath, IndexedReference, IndexedReferenceOrigin, InputScope,
-    ObservedFileGraph, ObservedReferenceIndex, SourceInventory, SourceLocation, SourceScope,
-    SourceUse, SourceUseRole, SourceUses,
+    ObservedFileGraph, ObservedReferenceIndex, ProvenanceMode, SourceInventory, SourceLocation,
+    SourceScope, SourceUse, SourceUseRole, SourceUses,
 };
 
 use crate::dcb_refs::{self, Info, Link};
@@ -47,6 +47,7 @@ impl HeaderField {
 pub(super) fn read(
     input: &ForgeInput,
     target: Option<&str>,
+    provenance: ProvenanceMode,
     write: impl FnOnce(&Origins<'_, '_>, &[u32]) -> Result<()>,
 ) -> Result<()> {
     let entry = input.entry();
@@ -54,7 +55,7 @@ pub(super) fn read(
     let targets = dcb_refs::select(&forge, target)?;
     let index = ObservedReferenceIndex::build(&forge)?;
     dcb_refs::warn(index.index());
-    let uses = SourceUses::new();
+    let uses = crate::json::QueryOrigins::source_uses(provenance);
     let scope = uses.observe(input.source_input()?, InputScope::Payload)?;
     write(
         &Origins {
@@ -75,8 +76,12 @@ impl<'source> Origins<'_, 'source> {
         Ok(self.index.file_graph()?)
     }
 
-    pub(super) fn inventory(&self) -> Result<SourceInventory> {
-        Ok(self.uses.freeze()?)
+    pub(super) fn inventory(&self) -> Result<Option<SourceInventory>> {
+        if self.uses.provenance_mode() == ProvenanceMode::Full {
+            Ok(Some(self.uses.freeze()?))
+        } else {
+            Ok(None)
+        }
     }
 
     pub(super) fn record(

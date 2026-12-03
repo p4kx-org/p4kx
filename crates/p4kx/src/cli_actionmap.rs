@@ -24,7 +24,7 @@ pub(crate) enum ActionMapAction {
     /// bindings per device as JSON or CSV.
     #[command(after_help = EXIT_CODES_HELP)]
     Export(ActionMapExportArgs),
-    /// Reports authored general and VR client-profile settings and their source origins.
+    /// Reports authored general and VR client-profile settings with encryption markers.
     #[command(after_help = EXIT_CODES_HELP)]
     Settings(ActionMapSettingsArgs),
 }

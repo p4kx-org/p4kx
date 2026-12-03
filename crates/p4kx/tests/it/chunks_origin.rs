@@ -16,13 +16,14 @@ fn encrypted_ivo_fields_refer_to_their_table_words_and_size_inputs() -> TestResu
         .entry(TestEntry::zstd(MODEL_ENTRY, ivo_model()).encrypted())
         .write_to(&archive)?;
     let key = test_key().to_hex();
-    let output = p4kx()?
-        .args(["--key", &key, "--json", "chunks", "list"])
-        .arg(&archive)
-        .arg(MODEL_ENTRY)
-        .output()?;
-    assert_eq!(output.status.code(), Some(0), "success: {output:?}");
-    let report: Value = serde_json::from_slice(&output.stdout)?;
+    let report = crate::query_profiles::checked_full(
+        p4kx()?
+            .args(["--key", &key, "--json", "chunks", "list"])
+            .arg(&archive)
+            .arg(MODEL_ENTRY),
+        0,
+        crate::query_profiles::retain_markers,
+    )?;
     let fields = report
         .get("fieldOrigins")
         .and_then(Value::as_object)
@@ -52,7 +53,7 @@ fn standalone_crch_reports_declared_size_and_unknown_p4k_lineage() -> TestResult
     let file = dir.path().join("model.cgf");
     fs::write(&file, crch_model())?;
     let output = p4kx()?
-        .args(["--json", "chunks", "list"])
+        .args(["--provenance", "full", "--json", "chunks", "list"])
         .arg(&file)
         .output()?;
     assert_eq!(output.status.code(), Some(0), "success: {output:?}");

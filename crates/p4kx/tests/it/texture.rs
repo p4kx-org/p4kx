@@ -118,7 +118,7 @@ fn info_of_a_file_prints_json() -> TestResult {
         .write_files(dir.path(), "sky_cm.dds")?;
 
     let output = p4kx()?
-        .args(["--json", "texture", "info"])
+        .args(["--provenance", "full", "--json", "texture", "info"])
         .arg(&header)
         .output()?;
 
@@ -200,7 +200,7 @@ fn info_reports_a_broken_alpha_tail_instead_of_failing() -> TestResult {
             r"(?m)^Alpha tail: +broken: .*glass\.dds\.a.*not a DDS texture",
         )?);
     let output = p4kx()?
-        .args(["--json", "texture", "info"])
+        .args(["--provenance", "full", "--json", "texture", "info"])
         .arg(&header)
         .output()?;
     let json: serde_json::Value = serde_json::from_slice(&output.stdout)?;

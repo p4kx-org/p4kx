@@ -63,8 +63,8 @@ expression morphs (ADR-0091); a region without blends has the records of the bas
 The Euler angles `x, y, z` become the quaternion `qx * qy * qz`, the Hamilton product of the
 half-angle quaternions with `qx` leftmost, and the pose of the joint is its bind translation plus
 the translation, and its bind rotation times that quaternion on the right (`bind * delta`: the
-delta turns in the joint's own axes). Order, signs and side are those StarBreaker documents for the
-engine; they are tested for what the code does (two axes, a rotated bind pose).
+delta turns in the joint's own axes). The evaluation tests exercise two
+axes and a rotated bind pose.
 
 Amendment (#565). The rotations were checked on LIVE against motions whose direction is known (`real_head_rotation.rs`, clip
 `facerom_t0_face`, forward kinematics over the skeleton, the probe joint a descendant of the
@@ -76,11 +76,11 @@ the **sign of the angles** is settled. The **Euler order** (XYZ against ZYX woul
 up to 14 degrees on this clip, most at the eyeballs and the lower lip) and the **side** of the
 product (`delta * bind` against `bind * delta` by up to 44 degrees, most at the nostrils and the
 lip corners) are not: the motions with a known direction do not depend on them at all (eyes, jaw)
-or by under 1 mm (eyelids). They rest on StarBreaker's reading of the engine
-(`euler_xyz_to_quat` as `qx * qy * qz`, the sin/cos chain at `0x1466e4dbf`, and
-`bind.rotation * euler_xyz_to_quat(delta)`), and stay open (#627) until an in-game or engine
-reference of one expression with a rotated bind pose, such as a nostril or a lip corner, can be
-compared.
+or by under 1 mm (eyelids). The P4KX playback convention follows the earlier
+analysis of `euler_xyz_to_quat` as `qx * qy * qz`, the sin/cos chain at
+`0x1466e4dbf` and `bind.rotation * euler_xyz_to_quat(delta)`. Identifying
+the game convention requires an engine reference for an expression around
+a rotated bind joint, such as a nostril or lip corner.
 
 The Assembly verification feature evaluates all four combinations of XYZ or ZYX and bind-first or
 delta-first composition at explicit clip frames on one rig. The resulting GLB actions share the
@@ -197,6 +197,15 @@ rotation convention unresolved.
 The 495 activations are also the weights of the morph targets: the targets of the head are the
 blendshapes that move a vertex, in the order of their numbers, and the build keeps the number of
 each, so target `k` takes the activation of blendshape `numbers[k]`.
+
+## v0.5.0 acceptance
+
+The accepted scope for #627 retains the source facial animation and the measured
+rotation sign. The normal P4KX pose evaluation uses XYZ and `bind * delta`.
+The verification feature preserves the authored frame timing and mapped
+joint-angle samples and can export all four candidate poses for comparison.
+The Gilly and Walton observations above leave the game’s Euler order and
+multiplication side unresolved.
 
 ## Sampling
 

@@ -105,10 +105,13 @@ command reference describes standalone file inputs and operations such as schema
 | 3D and Blender | `entity loadout\|glb\|package`, `interior glb\|package`, `armour`, `character package`, `chf`, `ui hologram\|screens` |
 | Audio resolution | `wwise resolve\|events\|extract`, `entity audio` |
 
+CLI JSON queries report field markers by default. Use `--provenance full` to request
+source evidence where the query supplies it. [CLI JSON formats](docs/cli-json.md#provenance-on-queries)
+
 `p4kx catalog schema` prints the default marker document schema. Use
 `p4kx catalog schema --provenance full` for the standalone v3 schema.
 The [Rust Catalog SDK](docs/catalog-sdk.md) covers document creation and selective domain queries.
-Selective queries, including the client-profile readers, return encryption markers and an empty
+Selective SDK queries, including the client-profile readers, return encryption markers and an empty
 source inventory. For detailed per-field sources, write a Full Catalog with
 `p4kx catalog <archive> --provenance full --out <file>`.
 [Client-profile SDK](docs/catalog-sdk.md#client-profile-documents)

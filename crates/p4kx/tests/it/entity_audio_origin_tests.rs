@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use std::error::Error;
+use std::path::Path;
 
 use p4kx_testkit::{
     ArchiveBuilder, DataForgeBuilder, TestAtl, TestBank, TestEntity, TestEntry, TestHircObject,
@@ -48,20 +49,32 @@ fn json_links_entity_occurrences_and_resolved_variants_in_one_origin_inventory()
         .entry(TestEntry::stored(LOCATION, bank.clone()))
         .entry(TestEntry::zstd(LOCATION, bank).encrypted())
         .write_to(&path)?;
+    let mut full = read_report(&path, &["--provenance", "full"])?;
+    verify_sources(&full, &dataforge)?;
+    verify_resolution(&full)?;
+    verify_inventory(&full)?;
+    crate::query_profiles::retain_markers(&mut full)?;
+    assert_eq!(
+        read_report(&path, &[])?,
+        full,
+        "the default keeps the exact trigger, sound and encryption markers"
+    );
+    Ok(())
+}
+
+fn read_report(archive: &Path, options: &[&str]) -> Result<Value, Box<dyn Error>> {
     let result = p4kx_testkit::p4kx()?
         .env("P4KX_ARCHIVE_KEY", p4kx_testkit::test_key().to_hex())
         .args(["--json", "entity", "audio"])
-        .arg(path)
+        .arg(archive)
         .args(["TEST_Origin", "--sounds"])
+        .args(options)
         .output()?;
     assert!(
         result.status.success(),
         "synthetic Entity resolves: {result:?}"
     );
-    let value: Value = serde_json::from_slice(&result.stdout)?;
-    verify_sources(&value, &dataforge)?;
-    verify_resolution(&value)?;
-    verify_inventory(&value)
+    Ok(serde_json::from_slice(&result.stdout)?)
 }
 
 fn verify_sources(value: &Value, dataforge: &[u8]) -> TestResult {

@@ -9,8 +9,8 @@ use super::{
     ModelBoneOrigins, ModelNodeOrigins, ModelOverviewMeshOrigins, chunk_origins, submesh_origins,
 };
 use crate::{
-    AnimationListing, FieldOrigin, FieldOrigins, FieldPath, ModelSource, SourceInventory,
-    SourceUses,
+    AnimationListing, FieldOrigin, FieldOrigins, FieldPath, ModelSource, ProvenanceMode,
+    SourceInventory, SourceUses,
 };
 
 #[path = "model_animation_listing_origins.rs"]
@@ -20,7 +20,8 @@ mod animation_listing_origins;
 #[serde(rename_all = "camelCase")]
 pub(super) struct ModelFieldOrigins {
     field_origins: FieldOrigins,
-    provenance: SourceInventory,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    provenance: Option<SourceInventory>,
 }
 
 impl ModelFieldOrigins {
@@ -28,9 +29,10 @@ impl ModelFieldOrigins {
         source: &ModelSource,
         material_ids: &[u16],
         listing: &AnimationListing,
+        mode: ProvenanceMode,
     ) -> io::Result<Self> {
         let model = source.model();
-        let uses = SourceUses::with_compact_use_refs();
+        let uses = SourceUses::with_compact_use_refs_for(mode);
         let mut fields = FieldOrigins::new();
         for (level, lod) in model.lods.iter().enumerate() {
             let lod_path = FieldPath::parse(&format!("/lods/{level}")).map_err(io::Error::other)?;
@@ -81,7 +83,10 @@ impl ModelFieldOrigins {
         animation_listing_origins::write(listing, &bones, &uses, &mut fields)?;
         Ok(Self {
             field_origins: fields,
-            provenance: uses.freeze().map_err(io::Error::other)?,
+            provenance: (mode == ProvenanceMode::Full)
+                .then(|| uses.freeze())
+                .transpose()
+                .map_err(io::Error::other)?,
         })
     }
 }

@@ -5,14 +5,15 @@ use anyhow::Result;
 use p4kx_extraction::texture_preview::{self, PreviewHeaderEvidence};
 use p4kx_extraction::{
     ConversionError, DdsHeaderField, DdsSourceInfo, FieldOrigin, FieldOrigins, FieldPath,
-    SourceInventory, SourceUseRole, SourceUses, Texture,
+    ProvenanceMode, SourceInventory, SourceUseRole, SourceUses, Texture,
 };
 use serde::Serialize;
 
 #[derive(Serialize)]
 pub(crate) struct Origins {
     field_origins: FieldOrigins,
-    provenance: SourceInventory,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    provenance: Option<SourceInventory>,
 }
 
 pub(crate) fn capture(
@@ -20,8 +21,9 @@ pub(crate) fn capture(
     dds: &DdsSourceInfo,
     tail: Option<&Result<Texture<'_>, ConversionError>>,
     tail_metadata: Option<&DdsSourceInfo>,
+    mode: ProvenanceMode,
 ) -> Result<Origins> {
-    let uses = SourceUses::with_compact_use_refs();
+    let uses = SourceUses::with_compact_use_refs_for(mode);
     let mut fields = FieldOrigins::new();
     let header = texture.preview_header_evidence(&uses)?;
     texture_preview::dds_info_origins(
@@ -34,7 +36,9 @@ pub(crate) fn capture(
     insert(&mut fields, "/texture", header.path_origin(&uses)?)?;
     header_fields(&mut fields, &header, &uses)?;
     tail_fields(&mut fields, &header, tail, tail_metadata, &uses)?;
-    let provenance = uses.freeze()?;
+    let provenance = (mode == ProvenanceMode::Full)
+        .then(|| uses.freeze())
+        .transpose()?;
     Ok(Origins {
         field_origins: fields,
         provenance,

@@ -5,8 +5,8 @@ use std::io;
 use std::path::Path;
 
 use p4kx_extraction::{
-    ComponentCoverage, EntryCoverage, FieldOrigins, ObjectCoverage, ObservedCoverage, SampleExport,
-    SourceInventory, TypeCoverage,
+    ComponentCoverage, EntryCoverage, FieldOrigins, ObjectCoverage, ObservedCoverage,
+    ProvenanceMode, SampleExport, SourceInventory, TypeCoverage,
 };
 use serde::Serialize;
 
@@ -21,7 +21,8 @@ struct Document<'a> {
     entries: Vec<EntryJson<'a>>,
     #[serde(rename = "fieldOrigins")]
     field_origins: &'a FieldOrigins,
-    provenance: &'a SourceInventory,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    provenance: Option<&'a SourceInventory>,
 }
 
 #[derive(Serialize)]
@@ -159,6 +160,7 @@ pub(crate) fn print(archive: &Path, observed: &ObservedCoverage) -> io::Result<(
         starmap_types: report.objects.iter().map(ObjectJson::from).collect(),
         entries: report.entries.iter().map(EntryJson::from).collect(),
         field_origins: observed.fields(),
-        provenance: observed.inventory(),
+        provenance: (observed.inventory().provenance_mode() == ProvenanceMode::Full)
+            .then_some(observed.inventory()),
     })
 }

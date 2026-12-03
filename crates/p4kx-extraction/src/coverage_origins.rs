@@ -8,8 +8,8 @@ use thiserror::Error;
 use crate::{
     CoverageReport, DataForgeEntry, DataForgeOrigin, EntryDirectoryOrigins,
     EntryDirectoryOriginsError, FieldOrigin, FieldOrigins, FieldOriginsError, FieldPath,
-    FieldPathError, InputScope, RecordJsonLocation, SourceEvidenceError, SourceInput,
-    SourceInventory, SourceLocation, SourceScope, SourceUseRole, SourceUses,
+    FieldPathError, InputScope, ProvenanceMode, RecordJsonLocation, SourceEvidenceError,
+    SourceInput, SourceInventory, SourceLocation, SourceScope, SourceUseRole, SourceUses,
 };
 
 /// The Coverage report's original sources could not be registered.
@@ -45,8 +45,9 @@ impl ObservedCoverage {
         forge: &DataForge<'_>,
         input: &DataForgeEntry,
         sites: CoverageSites<'_, '_>,
+        mode: ProvenanceMode,
     ) -> Result<Self, CoverageOriginError> {
-        let uses = SourceUses::with_compact_use_refs();
+        let uses = SourceUses::with_compact_use_refs_for(mode);
         let mut fields = FieldOrigins::new();
         if !sites.samples.is_empty() {
             let input = match input.origin_of(forge) {

@@ -13,7 +13,7 @@ use super::{TestResult, database, stdout};
 
 #[test]
 fn json_binds_each_displayed_metric_to_encrypted_original_uses() -> TestResult {
-    let text = stdout(&["--json", "--path", "crew"])?;
+    let text = stdout(&["--json", "--path", "crew", "--provenance", "full"])?;
     let result: Value = serde_json::from_str(&text)?;
     assert_eq!(
         result.get("field_count"),
@@ -284,9 +284,10 @@ fn check_selection_refs(result: &Value) -> TestResult {
 
 #[test]
 fn contributor_refs_refuse_unknown_uses() -> TestResult {
-    let text = stdout(&["--json", "--path", "crew"])?;
+    let text = stdout(&["--json", "--path", "crew", "--provenance", "full"])?;
     let result: Value = serde_json::from_str(&text)?;
     let mut forged = origin(&result, "/fields/0/path")?.clone();
+    assert_uses_resolve(&result, &forged)?;
     forged["sourceUsesRefs"] = json!(["unknown-foreign-use"]);
     assert!(
         contributor_refs(&result, &forged).is_err(),
@@ -297,7 +298,7 @@ fn contributor_refs_refuse_unknown_uses() -> TestResult {
 
 fn run(input: &Path, args: &[&str], expected: i32) -> Result<(Value, String), Box<dyn Error>> {
     let output = p4kx_testkit::p4kx()?
-        .args(["dcb", "fields"])
+        .args(["dcb", "fields", "--provenance", "full"])
         .arg(input)
         .args(args)
         .output()?;

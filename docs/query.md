@@ -79,6 +79,8 @@ interrupted run can leave its staging file behind.
 For field origins, add `--origin-receipt` to a file export. With stdout, use
 `--origin-out <file>` or `--origin-stderr`. These flags publish the
 [DataForge Query companion](source-origin.md#dataforge-query-results) for the emitted rows.
+The global `--provenance` option leaves the raw Query result unchanged. Request the companion
+with one of the explicit origin flags.
 
 ### Table
 

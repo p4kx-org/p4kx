@@ -9,7 +9,7 @@ use p4kx_assembly::audio::{
     ArchiveAudio, AudioIndex, BrokenLink, IndexedSoundbank, LanguageChoice, PathStep, SoundVariant,
     SourceKind, TriggerSounds, WemLocation,
 };
-use p4kx_extraction::ConversionError;
+use p4kx_extraction::{ConversionError, ProvenanceMode};
 use thiserror::Error;
 
 use crate::cli::{AudioResolveArgs, WwiseAction, WwiseArgs, WwiseResolveArgs};
@@ -39,10 +39,10 @@ pub(crate) struct UnknownAudioLanguage {
 }
 
 /// Runs a `p4kx wwise` subcommand.
-pub(crate) fn run(args: &WwiseArgs, as_json: bool) -> Result<ExitCode> {
+pub(crate) fn run(args: &WwiseArgs, as_json: bool, mode: ProvenanceMode) -> Result<ExitCode> {
     match &args.action {
-        WwiseAction::Resolve(args) => resolve(args, as_json).map(|()| ExitCode::SUCCESS),
-        WwiseAction::Events(args) => crate::wwise_events::run(args, as_json),
+        WwiseAction::Resolve(args) => resolve(args, as_json, mode).map(|()| ExitCode::SUCCESS),
+        WwiseAction::Events(args) => crate::wwise_events::run(args, as_json, mode),
         WwiseAction::Extract(args) => crate::wwise_extract::run(args, as_json),
     }
 }
@@ -72,7 +72,7 @@ pub(crate) fn language_choice(
 }
 
 /// Prints every sound variant of an audio trigger and every broken link.
-fn resolve(args: &WwiseResolveArgs, as_json: bool) -> Result<()> {
+fn resolve(args: &WwiseResolveArgs, as_json: bool, mode: ProvenanceMode) -> Result<()> {
     let cancel = cancel_on_interrupt()?;
     let archive = crate::key::open(&args.archive)?;
     let audio = ArchiveAudio::new(&archive);
@@ -89,7 +89,7 @@ fn resolve(args: &WwiseResolveArgs, as_json: bool) -> Result<()> {
         .ok_or_else(|| UnknownTrigger::new(&args.trigger))?;
     let counts = Counts::of(&sounds);
     if as_json {
-        let (field_origins, provenance) = wwise_json::capture(&archive, index, &sounds)?;
+        let origins = wwise_json::capture(&archive, index, &sounds, mode)?;
         json::print(&ResolveJson {
             archive: json::path(archive.path()),
             language: LanguageJson::of(&choice),
@@ -103,8 +103,7 @@ fn resolve(args: &WwiseResolveArgs, as_json: bool) -> Result<()> {
                 .collect(),
             counts,
             issues: issues_json(index),
-            field_origins,
-            provenance,
+            origins,
         })?;
         return Ok(());
     }

@@ -6,7 +6,7 @@ use std::process::ExitCode;
 
 use anyhow::Result;
 use p4kx_assembly::{ArchiveFiles, LoadoutResolver};
-use p4kx_extraction::DataForgeEntry;
+use p4kx_extraction::{DataForgeEntry, ProvenanceMode};
 use p4kx_screens::{EntityScreens, Screen, ScreenComposer};
 use serde::Serialize;
 
@@ -16,8 +16,6 @@ use crate::{exit, json};
 #[path = "ui_screens_origins.rs"]
 mod origins;
 
-use self::origins::Evidence;
-
 #[derive(Serialize)]
 struct ScreensJson<'a> {
     archive: String,
@@ -25,11 +23,11 @@ struct ScreensJson<'a> {
     #[serde(flatten)]
     listing: &'a EntityScreens,
     #[serde(flatten)]
-    evidence: Evidence,
+    evidence: json::QueryOrigins,
 }
 
 /// Runs `p4kx ui screens`.
-pub(crate) fn run(args: &UiScreensArgs, as_json: bool) -> Result<ExitCode> {
+pub(crate) fn run(args: &UiScreensArgs, as_json: bool, mode: ProvenanceMode) -> Result<ExitCode> {
     let archive = crate::key::open(&args.archive)?;
     let entry = DataForgeEntry::read(&archive)?;
     let forge = entry.open()?;
@@ -44,7 +42,7 @@ pub(crate) fn run(args: &UiScreensArgs, as_json: bool) -> Result<ExitCode> {
             archive: json::path(archive.path()),
             entry: entry.path(),
             listing: observed.listing(),
-            evidence: Evidence::of(&entry, &observed)?,
+            evidence: origins::capture(&entry, &observed, mode)?,
         })?;
     } else {
         match print(&composer.screens_of(&tree)) {

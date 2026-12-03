@@ -19,7 +19,7 @@ The scoped SDK route is `catalog_queries::faction_identities::with_faction_ident
 Use `CatalogRecordSelection::All`, `Guid` or `RecordIndex` within the supplied Build.
 A GUID selection retains every physical match. An index selection selects that one original
 Record and still applies the family admission rule. The result provides the canonical rows,
-their protected text definitions for the requested languages, original provenance and coverage.
+their protected text definitions for the requested languages, encryption markers and coverage.
 Use `CatalogQuerySession` to share a parsed DataForge across scoped queries.
 
 ## Faction rules and references
@@ -34,5 +34,5 @@ dangling.
 The query resolves `name` through the public-name domain and `description` through the
 protected game-text domain. The original value can also be a literal. A caller chooses
 which locale payloads to read, or an empty list to retrieve keys without translations.
-The snapshot returns these text rows, original per-value provenance and physical read coverage.
+The snapshot returns these text rows, per-value encryption markers and physical read coverage.
 An unreadable owned field leaves the other fields of its Faction available.

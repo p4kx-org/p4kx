@@ -200,6 +200,8 @@ fn listing(path: &Path, entry: Option<&str>) -> Result<Value, Box<dyn Error>> {
     command
         .args([
             "--json",
+            "--provenance",
+            "full",
             "--key",
             &p4kx_testkit::test_key().to_hex(),
             "model",

@@ -7,8 +7,10 @@ use std::process::ExitCode;
 use anyhow::Result;
 use p4kx_comparison::{
     Archive, DataForges, EnumChange, KindCounts, OptionChangeKind, PropertyChange, SchemaDiff,
-    Side, StructChange, compare_schema, schema_report_with_dataforge_entries,
+    Side, StructChange, compare_schema, schema_report_with_provenance_mode,
 };
+
+use p4kx_extraction::ProvenanceMode;
 
 use crate::compare::{finish, write_line, write_side};
 use crate::model_text::printable;
@@ -16,12 +18,17 @@ use crate::{dataforges, json};
 
 /// Compares the schema of both DataForges and prints the summary and the changes, or the report
 /// as JSON; returns 0 without and 1 with differences.
-pub(crate) fn run(old: &Archive, new: &Archive, as_json: bool) -> Result<ExitCode> {
+pub(crate) fn run(
+    old: &Archive,
+    new: &Archive,
+    as_json: bool,
+    mode: ProvenanceMode,
+) -> Result<ExitCode> {
     let (old_entry, new_entry) = dataforges::read_both(old, new)?;
     let (old_forge, new_forge) = dataforges::open_both(&old_entry, &new_entry)?;
     if as_json {
         let patches = crate::launcher_discovery::patches()?;
-        let report = schema_report_with_dataforge_entries(
+        let report = schema_report_with_provenance_mode(
             old,
             new,
             DataForges {
@@ -30,6 +37,7 @@ pub(crate) fn run(old: &Archive, new: &Archive, as_json: bool) -> Result<ExitCod
             },
             [&old_entry, &new_entry],
             Some(&patches),
+            mode,
         );
         finish(json::print(&report), report.has_differences())
     } else {

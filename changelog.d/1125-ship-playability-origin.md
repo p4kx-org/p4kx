@@ -1,3 +1,3 @@
 ### Changed
 
-- Include the original source uses and encryption marker for ship playability in Catalog v3 and the selective SDK.
+- Include the ship playability encryption marker in Catalog v3 and the selective SDK. Full Catalogs include its original source uses.

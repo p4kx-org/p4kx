@@ -6,7 +6,7 @@ use p4kx_archive::{Archive, ArchiveMetadataStatus, BuildManifestOutcome};
 use crate::source_provenance::{archive_layout_origins, entry_issue_origins};
 use crate::{
     ArchiveLayoutOriginError, ArchiveLayoutOrigins, ArchiveSummary, FieldOrigin, FieldOrigins,
-    FieldPath, InputScope, SourceInput, SourceLocation, SourceUseRole, SourceUses,
+    FieldPath, InputScope, ProvenanceMode, SourceInput, SourceLocation, SourceUseRole, SourceUses,
 };
 
 const BUILD_FIELDS: [(&str, &str); 4] = [
@@ -21,8 +21,9 @@ pub(super) fn capture(
     summary: &ArchiveSummary,
     address: &str,
     issue_limit: usize,
+    mode: ProvenanceMode,
 ) -> Result<ArchiveLayoutOrigins, ArchiveLayoutOriginError> {
-    let uses = SourceUses::with_compact_use_refs();
+    let uses = SourceUses::with_compact_use_refs_for(mode);
     let mut fields = FieldOrigins::new();
     let mut path = FieldPath::parse(address)?;
     path.push_field("metadata")?;

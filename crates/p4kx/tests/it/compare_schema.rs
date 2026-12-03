@@ -211,7 +211,10 @@ fn schema_json_distinguishes_old_and_new_declarations_and_nested_mappings() -> T
         NEW,
         &ArchiveBuilder::v2().entry(TestEntry::stored(path, new)),
     )?;
-    let text = stdout(&mut schema(dir.path(), &["--json"])?, 1)?;
+    let text = stdout(
+        &mut schema(dir.path(), &["--json", "--provenance", "full"])?,
+        1,
+    )?;
     let report: Value = serde_json::from_str(&text)?;
     check_schema_origins(&report)
 }

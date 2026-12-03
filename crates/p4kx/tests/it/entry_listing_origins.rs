@@ -97,7 +97,13 @@ fn entry_rows_retain_original_encrypted_container_ancestry() -> TestResult {
 
 fn output(command: &[&str], archive: &std::path::Path, extra: &[&str]) -> TestResult<Value> {
     let output = p4kx_testkit::p4kx()?
-        .args(["--json", "--key", &test_key().to_hex()])
+        .args([
+            "--json",
+            "--provenance",
+            "full",
+            "--key",
+            &test_key().to_hex(),
+        ])
         .args(command)
         .arg(archive)
         .args(extra)

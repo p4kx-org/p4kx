@@ -135,6 +135,14 @@ impl Capture<'_> {
             }
         };
         state.ledger.observe(source);
+        match self.first_rejection(record.index(), code) {
+            Ok(true) => {}
+            Ok(false) => return ControlFlow::Continue(()),
+            Err(error) => {
+                state.error.get_or_insert_with(|| error.into());
+                return ControlFlow::Break(());
+            }
+        }
         let diagnostic = super::operation::diagnostic(
             self.input,
             &admission,

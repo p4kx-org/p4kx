@@ -8,8 +8,9 @@ physical candidates, elements, declarations and text are accessible as typed val
 The SDK report provides the checked Archive's Build when available. Sourced values
 carry encryption markers and the report has an empty source inventory.
 Catalog schema v3 exposes the same documents under `configurations.clientProfileSettings`.
-The CLI uses `write_client_profile_settings_with_origins` for its standalone JSON export.
-That export wraps the documents in `settings` and includes their full `provenance` inventory.
+The CLI wraps the documents in `settings`. The default report retains encryption markers
+and physical positions. Pass `--provenance full` to add per-value source references and the
+report's `provenance` inventory. This form uses `write_client_profile_settings_with_origins`.
 Full Catalog references use the Catalog's shared inventory.
 
 The `documents` array places the general client profile first and the VR client profile second.

@@ -30,7 +30,8 @@ struct FilesJson<'source> {
     edges: Vec<EdgeJson<'source>>,
     #[serde(rename = "fieldOrigins")]
     field_origins: FieldOrigins,
-    provenance: SourceInventory,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    provenance: Option<SourceInventory>,
 }
 
 pub(super) fn write(

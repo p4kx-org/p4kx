@@ -323,7 +323,7 @@ match gives the two zero-based token indices and the original declaration.
 The `weaponPlayerAnimationCandidates` projection links the weapon
 attachment, Player component, branch and option. The tool emits the
 literal control value `playback` as `unverified`. It describes verification status
-and carries no source origin. The complete sourced candidate proof is in
+and carries no source origin. In a Full Catalog, the complete sourced candidate proof is in
 `tagEvidence` and in the individual original fields and token matches.
 Runtime fragment or animation selection, and elapsed reload time, require
 separate evidence.
@@ -332,9 +332,8 @@ The typed Player graph SDK follows these same physical source relationships dire
 It reads the reached graph even when a filtered Catalog admits no personal-weapon
 attachments. [Player animation SDK](catalog-sdk.md#player-weapon-animation-candidates)
 
-Each source field and candidate state carries per-value provenance. A
-candidate state's provenance includes the weapon attachment and the scoped
-option selection.
+Each source field and candidate state carries an encryption marker. The Full Catalog
+identifies the attachment and scoped option selection that contributed to the candidate state.
 
 A projectile launcher's `projectileType` is the stored label of the
 declared `EProjectileType` Enum. A readable different declaration is

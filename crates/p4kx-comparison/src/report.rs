@@ -4,6 +4,7 @@
 use std::borrow::Cow;
 
 use p4kx_archive::Checksum;
+use p4kx_extraction::ProvenanceMode;
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -235,21 +236,24 @@ impl<'a> From<&EntryChange<'a>> for EntryChangeReport<'a> {
     }
 }
 
-pub(crate) fn to_report<'a>(comparison: &'a Comparison<'_>) -> Report<'a> {
+pub(crate) fn to_report<'a>(comparison: &'a Comparison<'_>, mode: ProvenanceMode) -> Report<'a> {
     Report {
         format_version: REPORT_FORMAT_VERSION,
         source: sources(comparison.old_side(), comparison.new_side()),
         levels: comparison.levels().selected().collect(),
         filter: comparison.filter(),
-        entries: comparison.levels().entries.then(|| entry_level(comparison)),
+        entries: comparison
+            .levels()
+            .entries
+            .then(|| entry_level(comparison, mode)),
         records: comparison
             .levels()
             .records
-            .then(|| record_level(comparison)),
+            .then(|| record_level(comparison, mode)),
     }
 }
 
-fn entry_level<'a>(comparison: &'a Comparison<'_>) -> EntryLevel<'a> {
+fn entry_level<'a>(comparison: &'a Comparison<'_>, mode: ProvenanceMode) -> EntryLevel<'a> {
     let changes: Vec<_> = comparison
         .entry_changes()
         .iter()
@@ -266,6 +270,7 @@ fn entry_level<'a>(comparison: &'a Comparison<'_>) -> EntryLevel<'a> {
         &changes,
         &incomparable,
         &directories,
+        mode,
     ));
     EntryLevel {
         counts: comparison.entry_counts(),

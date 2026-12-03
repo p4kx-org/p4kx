@@ -9,8 +9,8 @@ use anyhow::Result;
 use p4kx_extraction::bank::RawBankExtraction;
 use p4kx_extraction::bank_wem_evidence::{BankWemRead, BankWemReadMode};
 use p4kx_extraction::{
-    Archive, Bank, BankExtraction, ConversionError, FieldOrigins, MediaClass, OriginArtifactDigest,
-    SourceInventory, WemFormat,
+    Archive, Bank, BankExtraction, ConversionError, MediaClass, OriginArtifactDigest,
+    ProvenanceMode, WemFormat,
 };
 use serde::Serialize;
 
@@ -28,9 +28,8 @@ struct ListJson<'a> {
     version: u32,
     bank_id: u32,
     wems: Vec<WemJson>,
-    #[serde(rename = "fieldOrigins")]
-    field_origins: FieldOrigins,
-    provenance: SourceInventory,
+    #[serde(flatten)]
+    origins: json::QueryOrigins,
 }
 
 #[derive(Serialize)]
@@ -80,18 +79,18 @@ struct FailedJson {
     error: String,
 }
 
-/// Runs `p4kx bnk list` or `p4kx bnk extract`.
-pub(crate) fn run(args: &BnkArgs, as_json: bool) -> Result<ExitCode> {
+/// Runs a `p4kx bnk` subcommand.
+pub(crate) fn run(args: &BnkArgs, as_json: bool, mode: ProvenanceMode) -> Result<ExitCode> {
     match &args.action {
         BnkAction::List(source) => {
             if as_json {
-                list_json(&open_observed(source)?)?;
+                list_json(&open_observed(source)?, mode)?;
             } else {
                 list(&open(source)?)?;
             }
             Ok(ExitCode::from(exit::SUCCESS))
         }
-        BnkAction::Objects(objects) => bnk_objects::run(objects, as_json),
+        BnkAction::Objects(objects) => bnk_objects::run(objects, as_json, mode),
         BnkAction::Extract {
             source,
             out,
@@ -153,16 +152,15 @@ fn describe(read: &BankWemRead<'_>) -> WemJson {
     json
 }
 
-fn list_json(bank: &Bank) -> Result<()> {
+fn list_json(bank: &Bank, mode: ProvenanceMode) -> Result<()> {
     let soundbank = bank.soundbank();
-    let listing = list_evidence::list(bank)?;
+    let listing = list_evidence::list(bank, mode)?;
     json::print(&ListJson {
         soundbank: bank.name(),
         version: soundbank.header().version,
         bank_id: soundbank.header().id,
         wems: listing.wems,
-        field_origins: listing.field_origins,
-        provenance: listing.provenance,
+        origins: json::QueryOrigins::from_inventory(listing.field_origins, listing.provenance),
     })?;
     Ok(())
 }

@@ -5,7 +5,9 @@ use std::io::{self, BufWriter, Write};
 use std::process::ExitCode;
 
 use anyhow::Result;
-use p4kx_extraction::{DataForge, DataForgeError, IndexedReference, ReferenceIndex, SourceUseRole};
+use p4kx_extraction::{
+    DataForge, DataForgeError, IndexedReference, ProvenanceMode, ReferenceIndex, SourceUseRole,
+};
 use thiserror::Error;
 
 use crate::cli::{DcbRefsArgs, RefsFormat};
@@ -104,7 +106,11 @@ impl DcbRefsArgs {
 
 /// Lists the References of the Archive's DataForge as the arguments ask and writes the listing
 /// to stdout.
-pub(crate) fn run(args: &DcbRefsArgs, as_json: bool) -> Result<ExitCode> {
+pub(crate) fn run(
+    args: &DcbRefsArgs,
+    as_json: bool,
+    provenance: ProvenanceMode,
+) -> Result<ExitCode> {
     let json = match (as_json, args.format) {
         (true, Some(RefsFormat::Table)) => return Err(JsonWithTable.into()),
         (as_json, format) => as_json || format == Some(RefsFormat::Json),
@@ -113,7 +119,7 @@ pub(crate) fn run(args: &DcbRefsArgs, as_json: bool) -> Result<ExitCode> {
     let mut out = BufWriter::new(io::stdout().lock());
     let target = args.target.as_deref();
     let written = if json {
-        dcb_refs_json::write(&mut out, &input, target, args.mode())
+        dcb_refs_json::write(&mut out, &input, target, args.mode(), provenance)
     } else {
         let forge = input.entry().open()?;
         let targets = select(&forge, target)?;

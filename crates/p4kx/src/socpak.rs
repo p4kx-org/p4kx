@@ -5,15 +5,15 @@ use std::process::ExitCode;
 
 use anyhow::{Context as _, Result};
 use p4kx_extraction::{
-    Archive, AudioConversion, Entry, FieldOrigins, FieldPath, InputScope, SourceInput,
-    SourceInventory, SourceLocation, SourceUse, SourceUseRole, SourceUses, TextureConversion,
+    Archive, AudioConversion, Entry, FieldOrigins, FieldPath, InputScope, ProvenanceMode,
+    SourceInput, SourceLocation, SourceUse, SourceUseRole, SourceUses, TextureConversion,
 };
 use serde::Serialize;
 
 use crate::cli::{SocpakAction, SocpakArgs, SocpakSource};
 use crate::entry_listing_json::EntryRows;
 use crate::extract::{self, Settings};
-use crate::json;
+use crate::json::{self, QueryOrigins};
 use crate::{container_selection, exit, filter_pair, list, verify};
 
 #[derive(Serialize)]
@@ -21,9 +21,8 @@ struct ListJson<'a> {
     archive: String,
     containers: Vec<String>,
     entries: EntryRows<'a>,
-    #[serde(rename = "fieldOrigins")]
-    field_origins: FieldOrigins,
-    provenance: SourceInventory,
+    #[serde(flatten)]
+    origins: QueryOrigins,
 }
 
 struct ListOrigins {
@@ -34,11 +33,11 @@ struct ListOrigins {
 }
 
 impl ListOrigins {
-    fn new() -> Self {
+    fn new(mode: ProvenanceMode) -> Self {
         Self {
             names: Vec::new(),
             fields: FieldOrigins::new(),
-            uses: SourceUses::with_compact_use_refs(),
+            uses: SourceUses::with_compact_use_refs_for(mode),
             route: Vec::new(),
         }
     }
@@ -86,18 +85,17 @@ impl ListOrigins {
         Ok(ListJson {
             archive: json::path(archive.path()),
             containers: self.names,
-            entries: EntryRows::physical(archive, entries),
-            field_origins: self.fields,
-            provenance: self.uses.freeze()?,
+            entries: EntryRows::physical(archive, entries, self.uses.provenance_mode()),
+            origins: QueryOrigins::from_inventory(self.fields, self.uses.freeze()?),
         })
     }
 }
 
 /// Runs the selected `p4kx socpak` action.
-pub(crate) fn run(args: &SocpakArgs, as_json: bool) -> Result<ExitCode> {
+pub(crate) fn run(args: &SocpakArgs, as_json: bool, mode: ProvenanceMode) -> Result<ExitCode> {
     match &args.action {
         SocpakAction::List(source) => {
-            let mut listing = as_json.then(ListOrigins::new);
+            let mut listing = as_json.then(|| ListOrigins::new(mode));
             let container = open(source, listing.as_mut())?;
             let entries: Vec<&Entry> = container.entries().iter().collect();
             if let Some(listing) = listing {
@@ -114,7 +112,7 @@ pub(crate) fn run(args: &SocpakArgs, as_json: bool) -> Result<ExitCode> {
         } => {
             let container = open(source, None)?;
             let entries = filter_pair::verification(&container, filter.as_deref(), exclude)?;
-            verify::execute(&container, &entries, as_json)
+            verify::execute(&container, &entries, as_json, mode)
         }
         SocpakAction::Extract {
             source,

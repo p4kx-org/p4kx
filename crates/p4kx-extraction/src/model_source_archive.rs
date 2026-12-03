@@ -19,8 +19,13 @@ use crate::path_index::PathIndex;
 use crate::source_provenance::ModelArchiveSource;
 use crate::source_provenance::model_material_origins::MaterialObservation;
 use crate::texture_grey::TextureVerdicts;
-use crate::{ArchiveMaterialReads, ConversionError, FieldPath, MaterialArchiveOrigins, SourceUses};
+use crate::{
+    ArchiveMaterialReads, ConversionError, FieldPath, MaterialArchiveOrigins, ProvenanceMode,
+    SourceUses,
+};
 
+#[path = "model_archive_listing_provenance.rs"]
+mod listing_provenance;
 #[path = "model_source_material_summary.rs"]
 mod material_summary;
 
@@ -29,7 +34,7 @@ enum Coordinates {
     Skip,
     Nodes,
     NodesAndBones,
-    Listing,
+    Listing(ProvenanceMode),
     MaterialListing,
     MaterialPage,
     MaterialSummary,
@@ -47,7 +52,7 @@ impl Coordinates {
         match self {
             Self::Skip | Self::MaterialListing | Self::MaterialPage => Capture::Skip,
             Self::Nodes => Capture::Nodes(&mut observed.nodes),
-            Self::NodesAndBones | Self::Listing | Self::MaterialSummary => {
+            Self::NodesAndBones | Self::Listing(_) | Self::MaterialSummary => {
                 Capture::NodesAndBones(observed)
             }
         }
@@ -56,7 +61,7 @@ impl Coordinates {
     const fn keeps_materials(self) -> bool {
         matches!(
             self,
-            Self::MaterialListing | Self::Listing | Self::MaterialPage | Self::MaterialSummary
+            Self::MaterialListing | Self::Listing(_) | Self::MaterialPage | Self::MaterialSummary
         )
     }
 
@@ -68,8 +73,16 @@ impl Coordinates {
         fields: Observations,
     ) -> Result<Option<MaterialEvidence>, ConversionError> {
         Ok(match self {
-            Self::MaterialListing | Self::Listing => fields
-                .project(model, source.archive_origin(), origins.library())?
+            Self::MaterialListing => fields
+                .project(
+                    model,
+                    source.archive_origin(),
+                    origins.library(),
+                    ProvenanceMode::Full,
+                )?
+                .map(MaterialEvidence::Listing),
+            Self::Listing(mode) => fields
+                .project(model, source.archive_origin(), origins.library(), mode)?
                 .map(MaterialEvidence::Listing),
             Self::MaterialPage | Self::MaterialSummary => {
                 let read = Box::new(MaterialReadInput {
@@ -175,26 +188,6 @@ impl ModelSource {
             MaterialReading::Plain,
             verdicts,
             Coordinates::MaterialListing,
-        )
-    }
-
-    /// Reads an Archive model listing with original node, bone and material field evidence.
-    ///
-    /// # Errors
-    /// Returns the original model-read or receipt-recording error.
-    pub fn from_index_with_listing_origins(
-        index: &PathIndex<'_>,
-        path: &str,
-        verdicts: &TextureVerdicts,
-    ) -> Result<Self, ConversionError> {
-        Self::read_archive(
-            index,
-            path,
-            LodSelection::All,
-            PositionBox::default(),
-            MaterialReading::Plain,
-            verdicts,
-            Coordinates::Listing,
         )
     }
 
@@ -378,7 +371,7 @@ fn bind_sources(
         coordinates,
         Coordinates::Nodes
             | Coordinates::NodesAndBones
-            | Coordinates::Listing
+            | Coordinates::Listing(_)
             | Coordinates::MaterialSummary
     ) {
         if let Some(primary) = archive_sources.first_mut() {

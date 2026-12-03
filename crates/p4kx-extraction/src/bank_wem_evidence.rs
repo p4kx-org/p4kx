@@ -10,8 +10,8 @@ use crate::wem_payload_evidence::{
     DidxWord, EvidenceError, PayloadField, embedded_extent, put, range_use,
 };
 use crate::{
-    Bank, EmbeddedWem, FieldOrigin, FieldOrigins, SectionId, SourceInventory, SourceLocation,
-    SourceScope, SourceUse, SourceUseRole,
+    Bank, EmbeddedWem, FieldOrigin, FieldOrigins, ProvenanceMode, SectionId, SourceInventory,
+    SourceLocation, SourceScope, SourceUse, SourceUseRole,
 };
 
 #[path = "bank_wem_read.rs"]
@@ -32,8 +32,19 @@ impl<'bank> BankWemEvidence<'bank> {
     /// # Errors
     /// Returns an error when the original source cannot be recorded.
     pub fn new(bank: &'bank Bank) -> Result<Self, EvidenceError> {
+        Self::with_provenance_mode(bank, ProvenanceMode::Full)
+    }
+
+    /// Binds an observed soundbank using the requested source evidence profile.
+    ///
+    /// # Errors
+    /// Returns an error when the original source cannot be recorded.
+    pub fn with_provenance_mode(
+        bank: &'bank Bank,
+        mode: ProvenanceMode,
+    ) -> Result<Self, EvidenceError> {
         Ok(Self {
-            evidence: BankFieldEvidence::new(bank)?,
+            evidence: BankFieldEvidence::new(bank, mode)?,
         })
     }
 

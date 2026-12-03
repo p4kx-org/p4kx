@@ -209,7 +209,7 @@ fn table_summary_and_file_receipt_publish_with_exact_source_independence() -> Te
     let input = fixture(directory.path())?;
     let output = directory.path().join("table.json");
     let receipt = directory.path().join("table.json.p4kx-origin.jsonl");
-    let run = |archive: &Path| -> Result<Output, Box<dyn Error>> {
+    let run = |archive: &Path, profile: &[&str]| -> Result<Output, Box<dyn Error>> {
         Ok(p4kx()?
             .args([
                 "--json",
@@ -220,11 +220,16 @@ fn table_summary_and_file_receipt_publish_with_exact_source_independence() -> Te
             ])
             .arg(archive)
             .args(["--out", output.to_str().ok_or("output")?])
+            .args(profile)
             .output()?)
     };
-    let summary = run(&input)?;
+    let summary = run(&input, &[])?;
     assert!(summary.status.success(), "{summary:?}");
     let summary: Value = serde_json::from_slice(&summary.stdout)?;
+    assert!(
+        summary.get("provenance").is_none(),
+        "default summary omits detailed evidence"
+    );
     assert_eq!(summary["originReceipt"], "table.json.p4kx-origin.jsonl");
     assert_eq!(summary["languages"], json!(["en", "de"]));
     assert_eq!(
@@ -236,10 +241,20 @@ fn table_summary_and_file_receipt_publish_with_exact_source_independence() -> Te
         false
     );
     let original = (fs::read(&output)?, fs::read(&receipt)?);
+    let full = run(&input, &["--provenance", "full"])?;
+    assert!(full.status.success(), "detailed export succeeded: {full:?}");
+    let mut report = serde_json::from_slice(&full.stdout)?;
+    crate::query_profiles::retain_markers(&mut report)?;
+    assert_eq!(report, summary, "both summaries describe the same table");
+    assert_eq!(
+        (fs::read(&output)?, fs::read(&receipt)?),
+        original,
+        "the table and its bound receipt are identical"
+    );
     let invalid = directory.path().join("invalid");
     fs::create_dir(&invalid)?;
     let invalid = archive(&invalid, vec![TestEntry::stored("Data/no-locale", vec![0])])?;
-    assert!(!run(&invalid)?.status.success());
+    assert!(!run(&invalid, &[])?.status.success());
     assert_eq!((fs::read(output)?, fs::read(receipt)?), original);
     Ok(())
 }

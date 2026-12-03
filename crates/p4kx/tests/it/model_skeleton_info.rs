@@ -129,7 +129,7 @@ fn bad_texture_coordinates_are_counted_per_mesh() -> TestResult {
 
 #[test]
 fn model_json_preserves_primary_bone_origins_with_an_encrypted_lod() -> TestResult {
-    let json: Value = serde_json::from_slice(&info(&["--json"])?)?;
+    let json: Value = serde_json::from_slice(&info(&["--json", "--provenance", "full"])?)?;
     assert_eq!(
         json.pointer("/bones/1/name"),
         Some(&json!("tip")),
@@ -213,8 +213,11 @@ fn model_json_binds_the_compact_bone_words_to_decoded_primary_offsets() -> TestR
     ArchiveBuilder::new()
         .entry(TestEntry::zstd(SKELETON_ENTRY, bytes).encrypted())
         .write_to(&archive)?;
-    let json: Value =
-        serde_json::from_slice(&read_info(&archive, Some(SKELETON_ENTRY), &["--json"])?)?;
+    let json: Value = serde_json::from_slice(&read_info(
+        &archive,
+        Some(SKELETON_ENTRY),
+        &["--json", "--provenance", "full"],
+    )?)?;
     assert_eq!(
         json.pointer("/bones/1/name"),
         Some(&json!("tip")),
@@ -283,7 +286,11 @@ fn model_json_marks_loose_bones_and_their_collection_unknown() -> TestResult {
         TestSkeleton::two_bones().compiled_bones(),
     );
     fs::write(&path, file.bytes())?;
-    let json: Value = serde_json::from_slice(&read_info(&path, None, &["--json"])?)?;
+    let json: Value = serde_json::from_slice(&read_info(
+        &path,
+        None,
+        &["--json", "--provenance", "full"],
+    )?)?;
     let unknown = json!({
         "containsEncryptedSource": null,
         "sourceSetComplete": false,

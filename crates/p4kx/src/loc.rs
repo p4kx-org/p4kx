@@ -9,15 +9,16 @@ use std::process::ExitCode;
 use anyhow::{Context, Result};
 use p4kx_export::{Language, TableFormat, write_localization_table};
 use p4kx_extraction::{
-    ArchiveWriteProtection, CancelToken, FieldOrigins, FileReceipt, LocalizationEntry,
-    LocalizationNote, LocalizationSet, Lookup, OriginArtifactBinding, OriginDigestWriter,
-    SourceInventory, StdoutReceipt, TextSet, decode_line_breaks,
+    ArchiveWriteProtection, CancelToken, FileReceipt, LocalizationEntry, LocalizationNote,
+    LocalizationSet, Lookup, OriginArtifactBinding, OriginDigestWriter, ProvenanceMode,
+    StdoutReceipt, TextSet, decode_line_breaks,
 };
 use serde::Serialize;
 use thiserror::Error;
 
 use crate::cli_loc::{LocAction, LocArgs, LocExportArgs, LocGetArgs, TableOutput};
 use crate::dcb_export::FlatConflict;
+use crate::json::QueryOrigins;
 use crate::{exit, json};
 
 #[path = "loc_locale_scope.rs"]
@@ -43,11 +44,13 @@ pub(crate) struct LanguageNotInArchive {
 pub(crate) struct NoLanguages;
 
 /// Runs `p4kx loc`.
-pub(crate) fn run(args: &LocArgs, as_json: bool) -> Result<ExitCode> {
+pub(crate) fn run(args: &LocArgs, as_json: bool, mode: ProvenanceMode) -> Result<ExitCode> {
     match &args.action {
-        LocAction::Languages { archive } => languages(archive, as_json).map(|()| exit_success()),
-        LocAction::Get(args) => get(args, as_json),
-        LocAction::Export(args) => export(args, as_json).map(|()| exit_success()),
+        LocAction::Languages { archive } => {
+            languages(archive, as_json, mode).map(|()| exit_success())
+        }
+        LocAction::Get(args) => get(args, as_json, mode),
+        LocAction::Export(args) => export(args, as_json, mode).map(|()| exit_success()),
     }
 }
 
@@ -77,7 +80,7 @@ struct LanguagesJson<'a> {
     languages: Vec<LanguageJson<'a>>,
 }
 
-fn languages(path: &Path, as_json: bool) -> Result<()> {
+fn languages(path: &Path, as_json: bool, mode: ProvenanceMode) -> Result<()> {
     let archive = crate::key::open(path)?;
     let present = LocalizationEntry::languages(&archive);
     let listed: Vec<_> = present
@@ -97,7 +100,10 @@ fn languages(path: &Path, as_json: bool) -> Result<()> {
                 })
                 .collect(),
         };
-        serde_json::to_writer(&mut out, &origin::languages(&archive, &listed, report)?)?;
+        serde_json::to_writer(
+            &mut out,
+            &origin::languages(&archive, &listed, report, mode)?,
+        )?;
         writeln!(out)?;
     } else {
         for (language, entry) in listed {
@@ -124,7 +130,7 @@ struct GetJson<'a> {
     text: Option<&'a str>,
 }
 
-fn get(args: &LocGetArgs, as_json: bool) -> Result<ExitCode> {
+fn get(args: &LocGetArgs, as_json: bool, mode: ProvenanceMode) -> Result<ExitCode> {
     let archive = crate::key::open(&args.archive)?;
     let wanted: Vec<Language> = std::iter::once(args.lang).chain(args.fallback).collect();
     let set = LocalizationSet::read(&archive, &wanted)?;
@@ -153,7 +159,7 @@ fn get(args: &LocGetArgs, as_json: bool) -> Result<ExitCode> {
             text_language: lookup.language().map(Language::code),
             text: decoded.as_deref(),
         };
-        let report = origin::get(&set, &texts, args.lang, args.fallback, lookup, report)?;
+        let report = origin::get(&set, &texts, args.lang, args.fallback, lookup, report, mode)?;
         serde_json::to_writer(&mut out, &report)?;
         writeln!(out)?;
     } else if let Some(text) = &decoded {
@@ -202,9 +208,8 @@ struct ExportJson<'a> {
     keys: usize,
     #[serde(rename = "originReceipt")]
     origin_receipt: String,
-    #[serde(rename = "fieldOrigins")]
-    field_origins: FieldOrigins,
-    provenance: SourceInventory,
+    #[serde(flatten)]
+    origins: QueryOrigins,
 }
 
 fn table_format(args: &LocExportArgs) -> Result<TableFormat, FlatConflict> {
@@ -217,7 +222,7 @@ fn table_format(args: &LocExportArgs) -> Result<TableFormat, FlatConflict> {
     }
 }
 
-fn export(args: &LocExportArgs, as_json: bool) -> Result<()> {
+fn export(args: &LocExportArgs, as_json: bool, mode: ProvenanceMode) -> Result<()> {
     let format = table_format(args)?;
     let archive = crate::key::open(&args.archive)?;
     crate::guard::ensure_writable_if(args.out.as_deref())?;
@@ -259,7 +264,7 @@ fn export(args: &LocExportArgs, as_json: bool) -> Result<()> {
             args,
             as_json,
             &archive,
-            &columns,
+            mode,
             &origins,
             &output,
             published.keys,
@@ -306,18 +311,18 @@ fn export_summary(
     args: &LocExportArgs,
     as_json: bool,
     archive: &p4kx_extraction::Archive,
-    columns: &[Language],
+    mode: ProvenanceMode,
     origins: &TableOrigins<'_>,
     output: &FileReceipt<'_>,
     keys: usize,
 ) -> Result<()> {
+    let columns = origins.columns();
     let path = args.out.as_ref().context("localization table output")?;
     if as_json {
         let receipt_name = output
             .path()
             .file_name()
             .context("origin companion basename")?;
-        let (field_origins, provenance) = origins.summary_origins()?;
         json::print(&ExportJson {
             archive: json::path(archive.path()),
             out: json::path(path),
@@ -329,8 +334,7 @@ fn export_summary(
             languages: columns.iter().map(|language| language.code()).collect(),
             keys,
             origin_receipt: json::path(Path::new(receipt_name)),
-            field_origins,
-            provenance,
+            origins: origins.summary_origins(mode)?,
         })?;
     } else {
         writeln!(

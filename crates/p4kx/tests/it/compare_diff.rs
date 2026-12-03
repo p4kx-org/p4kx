@@ -98,7 +98,7 @@ fn diff(dir: &Path, entry: &str, json: bool, code: i32) -> Result<String, Box<dy
     let mut command = p4kx_testkit::p4kx()?;
     command.current_dir(dir);
     if json {
-        command.arg("--json");
+        command.args(["--json", "--provenance", "full"]);
     }
     let output = command
         .args(["compare", OLD, NEW, "--diff", entry])

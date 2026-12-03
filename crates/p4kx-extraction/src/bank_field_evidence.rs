@@ -5,8 +5,8 @@ use std::ops::Range;
 
 use crate::wem_payload_evidence::{EvidenceError, put, range_use};
 use crate::{
-    Bank, FieldOrigins, InputScope, SourceInput, SourceInventory, SourceLocation, SourceScope,
-    SourceUse, SourceUseRole, SourceUses,
+    Bank, FieldOrigins, InputScope, ProvenanceMode, SourceInput, SourceInventory, SourceLocation,
+    SourceScope, SourceUse, SourceUseRole, SourceUses,
 };
 
 pub(crate) struct BankFieldEvidence<'bank> {
@@ -17,9 +17,9 @@ pub(crate) struct BankFieldEvidence<'bank> {
 }
 
 impl<'bank> BankFieldEvidence<'bank> {
-    pub(crate) fn new(bank: &'bank Bank) -> Result<Self, EvidenceError> {
+    pub(crate) fn new(bank: &'bank Bank, mode: ProvenanceMode) -> Result<Self, EvidenceError> {
         let source = bank.observed_input();
-        let uses = SourceUses::with_compact_use_refs();
+        let uses = SourceUses::with_compact_use_refs_for(mode);
         let scope = uses.observe(source, InputScope::Payload)?;
         let complete = match source {
             SourceInput::Archive(origin) => origin.ancestors().all(|step| step.is_some()),

@@ -373,6 +373,7 @@ fn read_word(bytes: &[u8]) -> TestResult<u32> {
 fn listing(path: &Path, entry: Option<&str>) -> TestResult<Value> {
     let mut command = p4kx()?;
     command
+        .args(["--provenance", "full"])
         .args(["--json", "--key", &test_key().to_hex(), "model", "info"])
         .arg(path);
     if let Some(entry) = entry {

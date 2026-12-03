@@ -5,23 +5,18 @@ use anyhow::{Context, Result, ensure};
 use p4kx_assembly::{PrefabFile, PrefabSet};
 use p4kx_extraction::model::{PrefabLibraryNameSource, PrefabSource};
 use p4kx_extraction::{
-    Archive, Entry, FieldOrigin, FieldOrigins, FieldPath, InputScope, SourceCoordinateOmission,
-    SourceInput, SourceInventory, SourceLocation, SourceScope, SourceUseRole, SourceUses,
+    Archive, Entry, FieldOrigin, FieldOrigins, FieldPath, InputScope, ProvenanceMode,
+    SourceCoordinateOmission, SourceInput, SourceLocation, SourceScope, SourceUseRole, SourceUses,
 };
-use serde::Serialize;
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct Origins {
-    pub(super) field_origins: FieldOrigins,
-    pub(super) provenance: SourceInventory,
-}
+use crate::json::QueryOrigins;
 
 pub(super) fn index<'set>(
     archive: &Archive,
     set: &'set PrefabSet<'_>,
-) -> Result<(Vec<&'set str>, Origins)> {
-    let uses = SourceUses::with_compact_use_refs();
+    mode: ProvenanceMode,
+) -> Result<(Vec<&'set str>, QueryOrigins)> {
+    let uses = SourceUses::with_compact_use_refs_for(mode);
     let mut field_origins = FieldOrigins::new();
     field_origins.insert(FieldPath::parse("/archive")?, uses.origin(&[], true))?;
     let surveyed = uses.observe_root_directory_paths(archive)?;
@@ -38,18 +33,20 @@ pub(super) fn index<'set>(
     }
     Ok((
         names,
-        Origins {
-            field_origins,
-            provenance: uses.freeze()?,
-        },
+        QueryOrigins::from_inventory(field_origins, uses.freeze()?),
     ))
 }
 
-pub(super) fn detail(archive: &Archive, set: &PrefabSet<'_>, file: &PrefabFile) -> Result<Origins> {
+pub(super) fn detail(
+    archive: &Archive,
+    set: &PrefabSet<'_>,
+    file: &PrefabFile,
+    mode: ProvenanceMode,
+) -> Result<QueryOrigins> {
     let entry = set
         .source_entry(file)
         .context("original prefab library read")?;
-    let uses = SourceUses::with_compact_use_refs();
+    let uses = SourceUses::with_compact_use_refs_for(mode);
     let (scope, complete) = input(archive, entry, &uses)?;
     let mut projection = Detail {
         scope,
@@ -62,10 +59,10 @@ pub(super) fn detail(archive: &Archive, set: &PrefabSet<'_>, file: &PrefabFile) 
         let row = file.source().and_then(|source| source.prefabs.get(index));
         projection.row(index, row)?;
     }
-    Ok(Origins {
-        field_origins: projection.fields,
-        provenance: projection.uses.freeze()?,
-    })
+    Ok(QueryOrigins::from_inventory(
+        projection.fields,
+        projection.uses.freeze()?,
+    ))
 }
 
 struct Detail {

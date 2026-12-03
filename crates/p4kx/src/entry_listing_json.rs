@@ -3,17 +3,18 @@
 
 use anyhow::{Result, anyhow};
 use p4kx_extraction::{
-    Archive, Entry, EntryDirectoryOrigins, FieldOrigins, SourceInventory, SourceUses, TextureGroup,
+    Archive, Entry, EntryDirectoryOrigins, FieldOrigins, ProvenanceMode, SourceUses, TextureGroup,
     TextureGroups,
 };
 use serde::ser::{Error as _, SerializeSeq};
 use serde::{Serialize, Serializer};
 
-use crate::json::EntryJson;
+use crate::json::{EntryJson, QueryOrigins};
 
 pub(crate) struct EntryRows<'archive> {
     archive: &'archive Archive,
     selection: Selection<'archive>,
+    mode: ProvenanceMode,
 }
 
 enum Selection<'archive> {
@@ -25,9 +26,11 @@ impl<'archive> EntryRows<'archive> {
     pub(crate) const fn physical(
         archive: &'archive Archive,
         entries: &'archive [&'archive Entry],
+        mode: ProvenanceMode,
     ) -> Self {
         Self {
             archive,
+            mode,
             selection: Selection::Physical(entries),
         }
     }
@@ -35,9 +38,11 @@ impl<'archive> EntryRows<'archive> {
     pub(crate) const fn grouped(
         archive: &'archive Archive,
         groups: &'archive TextureGroups,
+        mode: ProvenanceMode,
     ) -> Self {
         Self {
             archive,
+            mode,
             selection: Selection::Grouped(groups),
         }
     }
@@ -49,16 +54,17 @@ impl Serialize for EntryRows<'_> {
         match self.selection {
             Selection::Physical(entries) => {
                 for entry in entries {
-                    let row =
-                        EntryRow::read(self.archive, entry, None).map_err(S::Error::custom)?;
+                    let row = EntryRow::read(self.archive, entry, None, self.mode)
+                        .map_err(S::Error::custom)?;
                     sequence.serialize_element(&row)?;
                 }
             }
             Selection::Grouped(groups) => {
                 for (index, entry) in self.archive.entries().iter().enumerate() {
                     if !groups.is_part(index) {
-                        let row = EntryRow::read(self.archive, entry, groups.group_of(index))
-                            .map_err(S::Error::custom)?;
+                        let row =
+                            EntryRow::read(self.archive, entry, groups.group_of(index), self.mode)
+                                .map_err(S::Error::custom)?;
                         sequence.serialize_element(&row)?;
                     }
                 }
@@ -72,9 +78,8 @@ impl Serialize for EntryRows<'_> {
 struct EntryRow<'archive> {
     #[serde(flatten)]
     entry: EntryJson<'archive>,
-    #[serde(rename = "fieldOrigins")]
-    field_origins: FieldOrigins,
-    provenance: SourceInventory,
+    #[serde(flatten)]
+    origins: QueryOrigins,
 }
 
 impl<'archive> EntryRow<'archive> {
@@ -82,8 +87,9 @@ impl<'archive> EntryRow<'archive> {
         archive: &'archive Archive,
         entry: &'archive Entry,
         group: Option<&TextureGroup>,
+        mode: ProvenanceMode,
     ) -> Result<Self> {
-        let uses = SourceUses::with_compact_use_refs();
+        let uses = SourceUses::with_compact_use_refs_for(mode);
         let header = EntryDirectoryOrigins::observe(archive, entry, uses.clone())?;
         let mut fields = FieldOrigins::new();
         let mut entry = EntryJson::from(entry);
@@ -105,8 +111,7 @@ impl<'archive> EntryRow<'archive> {
         }
         Ok(Self {
             entry,
-            field_origins: fields,
-            provenance: uses.freeze()?,
+            origins: QueryOrigins::from_inventory(fields, uses.freeze()?),
         })
     }
 }

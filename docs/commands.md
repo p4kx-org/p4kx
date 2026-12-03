@@ -27,6 +27,10 @@ alone do not prove that an existing target is a different host file.
 The first argument of nearly every command is the path of a `Data.p4k` Archive, written
 `<archive>` below.
 
+Read-only JSON reports use `--provenance markers-only` by default. Pass `--provenance full`
+for the detailed evidence, including source-use references, when the report supports it.
+[CLI JSON provenance](cli-json.md#provenance-on-queries)
+
 - `p4kx check-update` makes one anonymous request for the latest GitHub Release. It prints the
   compatible package link for the running application, or the Release page if the distribution
   identity or package is unavailable. `--json` writes `{ "update": { "version": "…", "url": "…" } }`
@@ -455,7 +459,8 @@ The first argument of nearly every command is the path of a `Data.p4k` Archive, 
   through `--origin-stderr` or `--origin-out <file>`. See [localisation origins](source-origin.md#localisation-tables).
   `--fallback en` is the usual choice; there is no default. `--json` gives the shapes in [docs/cli-json.md](cli-json.md).
 - `p4kx actionmap settings <archive>` reports the authored general and VR client profile
-  attribute files with ordered XML and exact source origins. See
+  attribute files with ordered XML and encryption markers. Add `--provenance full` for exact
+  source references. See
   [client profile settings](client-profile-settings.md).
 - `p4kx actionmap export <archive> [--format json|csv|csv-strict] [--csv-raw] [--language <language>]
   [--out <file>]` writes the action maps of `Data\Libs\Config\defaultProfile.xml`: every action with the

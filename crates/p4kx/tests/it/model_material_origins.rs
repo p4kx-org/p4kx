@@ -38,9 +38,14 @@ fn listing(path: &Path, entry: Option<&str>) -> Result<Value, Box<dyn Error>> {
     if let Some(entry) = entry {
         command.arg(entry);
     }
-    let output = command.output()?;
-    assert_eq!(output.status.code(), Some(0), "{output:?}");
-    Ok(serde_json::from_slice(&output.stdout)?)
+    crate::query_profiles::checked_full(&mut command, 0, |report| {
+        crate::query_profiles::retain_markers(report)?;
+        crate::query_profiles::retain_field_markers(
+            report,
+            "materialFieldOrigins",
+            "materialProvenance",
+        )
+    })
 }
 
 fn archive(path: &Path, encrypted_model: bool, encrypted_material: bool) -> TestResult {

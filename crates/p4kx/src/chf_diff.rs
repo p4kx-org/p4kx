@@ -8,6 +8,7 @@ use anyhow::Result;
 use p4kx_assembly::character::{
     CHF_SIZE, ChfObservedChange, NameTable, diff_chf, diff_chf_observed,
 };
+use p4kx_extraction::ProvenanceMode;
 use serde::Serialize;
 use thiserror::Error;
 
@@ -16,7 +17,7 @@ use crate::chf_diff_origins::{DiffFieldOrigins, DiffOrigins, Projection};
 use crate::chf_names;
 use crate::cli::{ChfDiffArgs, ChfDiffFormat};
 use crate::compare::finish;
-use crate::json;
+use crate::json::{self, QueryOrigins};
 use crate::{chf_diff_text, chf_diff_text_output};
 
 #[derive(Serialize)]
@@ -26,7 +27,7 @@ struct Report<'a> {
     identical: bool,
     changes: Vec<ChangeJson<'a>>,
     #[serde(flatten)]
-    origins: DiffFieldOrigins,
+    origins: QueryOrigins,
 }
 
 #[derive(Serialize)]
@@ -42,16 +43,16 @@ struct ChangeJson<'a> {
 pub(crate) struct TextOriginsNeedText;
 
 /// Runs `p4kx chf diff`.
-pub(crate) fn run(args: &ChfDiffArgs, as_json: bool) -> Result<ExitCode> {
+pub(crate) fn run(args: &ChfDiffArgs, as_json: bool, mode: ProvenanceMode) -> Result<ExitCode> {
     let with_origin = args.origin_stderr || args.origin_out.is_some();
     if as_json || args.format == ChfDiffFormat::Json {
         if with_origin {
             return Err(TextOriginsNeedText.into());
         }
-        return report(args, observed_comparison(args, Projection::Json)?);
+        return report(args, observed_comparison(args, Projection::Json, mode)?);
     }
     if with_origin {
-        let comparison = observed_comparison(args, Projection::Text)?;
+        let comparison = observed_comparison(args, Projection::Text, ProvenanceMode::Full)?;
         chf_diff_text_output::write(args, &comparison.changes, &comparison.origins)?;
         return finish(Ok(()), !comparison.changes.is_empty());
     }
@@ -71,12 +72,16 @@ struct ObservedComparison {
     origins: DiffFieldOrigins,
 }
 
-fn observed_comparison(args: &ChfDiffArgs, projection: Projection) -> Result<ObservedComparison> {
+fn observed_comparison(
+    args: &ChfDiffArgs,
+    projection: Projection,
+    mode: ProvenanceMode,
+) -> Result<ObservedComparison> {
     let before = read_capped_observed(&args.a, CHF_SIZE as u64)?;
     let old = read_chf(&args.a, before.bytes())?;
     let after = read_capped_observed(&args.b, CHF_SIZE as u64)?;
     let new = read_chf(&args.b, after.bytes())?;
-    let origins = DiffOrigins::new(&before, &after)?;
+    let origins = DiffOrigins::new(&before, &after, mode)?;
     let names = args
         .archive
         .as_deref()
@@ -109,7 +114,7 @@ fn report(args: &ChfDiffArgs, comparison: ObservedComparison) -> Result<ExitCode
                 }
             })
             .collect(),
-        origins,
+        origins: QueryOrigins::from_inventory(origins.field_origins, origins.provenance),
     };
     finish(json::print(&report), !report.identical)
 }

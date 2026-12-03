@@ -42,6 +42,8 @@ fn query_file_receipt_is_optional_and_binds_exact_json_cells() -> TestResult {
     );
     assert!(!companion.exists(), "a plain write leaves only the result");
 
+    assert_no_implicit_receipt(&archive, &command, &out, &raw.stdout, &original)?;
+
     let mut flags = command.to_vec();
     flags.push("--origin-receipt");
     let measured = query(&archive, &flags)?;
@@ -78,6 +80,24 @@ fn query_file_receipt_is_optional_and_binds_exact_json_cells() -> TestResult {
     assert!(
         !companion.exists(),
         "a plain replacement retires the prior binding"
+    );
+    Ok(())
+}
+
+fn assert_no_implicit_receipt(
+    archive: &Path,
+    command: &[&str],
+    out: &Path,
+    summary: &[u8],
+    bytes: &[u8],
+) -> TestResult {
+    let mut full = command.to_vec();
+    full.extend_from_slice(&["--provenance", "full"]);
+    assert_eq!(query(archive, &full)?.stdout, summary, "raw query summary");
+    assert_eq!(fs::read(out)?, bytes, "raw query rows");
+    assert!(
+        !out.with_file_name("result.json.p4kx-origin.jsonl").exists(),
+        "the raw query writes a sidecar only on explicit request"
     );
     Ok(())
 }

@@ -79,7 +79,7 @@ fn an_added_material_records_the_absence_query_against_the_original_list() -> Te
     fs::write(&before, old.to_bytes())?;
     fs::write(&after, TestChf::v7().to_bytes())?;
     let command = p4kx()?
-        .args(["--json", "chf", "diff"])
+        .args(["--provenance", "full", "--json", "chf", "diff"])
         .arg(&before)
         .arg(&after)
         .output()?;
@@ -112,15 +112,16 @@ fn encrypted_comparison() -> Result<Value, Box<dyn Error>> {
         .ok_or("fixture float")?;
     value.value = 1.25;
     fs::write(&after, modified.write()?)?;
-    let command = p4kx()?
-        .args(["chf", "diff", "--format", "json"])
-        .arg(&before)
-        .arg(&after)
-        .arg("--archive")
-        .arg(&archive)
-        .output()?;
-    assert_eq!(command.status.code(), Some(1), "{command:?}");
-    Ok(serde_json::from_slice(&command.stdout)?)
+    crate::query_profiles::checked_full(
+        p4kx()?
+            .args(["chf", "diff", "--format", "json"])
+            .arg(&before)
+            .arg(&after)
+            .arg("--archive")
+            .arg(&archive),
+        1,
+        crate::query_profiles::retain_markers,
+    )
 }
 
 fn field_uses<'report>(

@@ -42,7 +42,7 @@ struct Run {
 fn loadout(archive: &Path, entity: &str, json: bool, code: i32) -> Result<Run, Box<dyn Error>> {
     let mut command = p4kx_testkit::p4kx()?;
     if json {
-        command.arg("--json");
+        command.args(["--json", "--provenance", "full"]);
     }
     let output = command
         .args(["entity", "loadout"])
@@ -84,7 +84,7 @@ fn the_loadout_tree_is_printed_as_json_with_a_stable_shape() -> TestResult {
     )?;
     assert_eq!(run.stdout.lines().count(), 1, "one line of JSON");
     let mut value: serde_json::Value = serde_json::from_str(&run.stdout)?;
-    super::wwise_resolve::remove_origins_for_payload_snapshot(&mut value)?;
+    super::wwise_resolve::remove_origins_for_payload_snapshot(&mut value, true)?;
     insta::assert_snapshot!(serde_json::to_string_pretty(&value)?);
     Ok(())
 }

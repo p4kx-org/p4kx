@@ -92,12 +92,16 @@ struct JsonSummary {
 }
 
 /// Runs `p4kx chf to-json` or `p4kx chf from-json`.
-pub(crate) fn run(args: &ChfArgs, as_json: bool) -> Result<ExitCode> {
+pub(crate) fn run(
+    args: &ChfArgs,
+    as_json: bool,
+    mode: p4kx_extraction::ProvenanceMode,
+) -> Result<ExitCode> {
     let success = |()| ExitCode::from(exit::SUCCESS);
     match &args.action {
         ChfAction::ToJson(args) => to_json(args, as_json).map(success),
         ChfAction::FromJson { file, out } => from_json(file, out, as_json).map(success),
-        ChfAction::Diff(args) => crate::chf_diff::run(args, as_json),
+        ChfAction::Diff(args) => crate::chf_diff::run(args, as_json, mode),
         ChfAction::Glb(args) => crate::chf_glb::run(args, as_json).map(success),
     }
 }

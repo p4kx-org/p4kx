@@ -8,7 +8,7 @@ use p4kx_extraction::{SourceCoordinateOmission, SourceLocation};
 use p4kx_testkit::{ArchiveBuilder, CryXmlByteOrder, CryXmlSignature, TestElement, TestEntry};
 use serde_json::{Value, json};
 
-use super::{TestResult, entry_path, field, original_uses, run};
+use super::{TestResult, checked_json, entry_path, field, original_uses};
 
 const ENTRY: &str = "Data/Prefabs/test/links.xml";
 const GROUPS: &str = "/objects/0/entity_links";
@@ -58,9 +58,7 @@ fn dump(bytes: &[u8]) -> Result<Value, Box<dyn Error>> {
     ArchiveBuilder::new()
         .entry(TestEntry::stored(ENTRY, bytes))
         .write_to(&archive)?;
-    let output = run(&["dump", "test/links", "room"], &archive, true)?;
-    assert_eq!(output.code, Some(0), "{}", output.stderr);
-    Ok(serde_json::from_str(&output.stdout)?)
+    checked_json("dump", &archive, &["test/links", "room"])
 }
 
 fn group_source<'document>(

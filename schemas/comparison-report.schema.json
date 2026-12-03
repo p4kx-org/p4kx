@@ -110,6 +110,21 @@
         }
       ]
     },
+    "ComparisonEncryptionMarker": {
+      "additionalProperties": false,
+      "properties": {
+        "containsEncryptedSource": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "containsEncryptedSource"
+      ],
+      "type": "object"
+    },
     "DecimalU64": {
       "description": "Canonical unsigned 64-bit decimal text, from 0 through 18446744073709551615.",
       "maxLength": 20,
@@ -248,7 +263,20 @@
           "type": "array"
         },
         "fieldOrigins": {
-          "$ref": "#/$defs/FieldOrigins"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FieldOrigins"
+            },
+            {
+              "additionalProperties": false,
+              "patternProperties": {
+                "^(?:/(?:[^~]|~[01])*)?$": {
+                  "$ref": "#/$defs/ComparisonEncryptionMarker"
+                }
+              },
+              "type": "object"
+            }
+          ]
         },
         "incomparable": {
           "description": "Matched pairs that the declared checksum algorithms cannot compare.",
@@ -859,7 +887,20 @@
           "description": "The number of Records per change kind."
         },
         "fieldOrigins": {
-          "$ref": "#/$defs/FieldOrigins"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FieldOrigins"
+            },
+            {
+              "additionalProperties": false,
+              "patternProperties": {
+                "^(?:/(?:[^~]|~[01])*)?$": {
+                  "$ref": "#/$defs/ComparisonEncryptionMarker"
+                }
+              },
+              "type": "object"
+            }
+          ]
         },
         "provenance": {
           "$ref": "#/$defs/SourceInventory"
@@ -909,7 +950,6 @@
       "required": [
         "record_path",
         "name",
-        "tag",
         "type"
       ],
       "type": "object"

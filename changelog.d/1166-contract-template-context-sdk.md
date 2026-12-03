@@ -1,3 +1,3 @@
 ### Added
 
-- Query canonical Contract Template context and its original value sources by physical Record, with reached Tag ancestry, protected text links, and read coverage.
+- Query canonical Contract Template context and its encryption markers by physical Record, with reached Tag ancestry, protected text links, and read coverage.

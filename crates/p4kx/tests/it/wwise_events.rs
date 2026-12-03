@@ -245,9 +245,14 @@ fn json_has_a_stable_shape() -> TestResult {
     assert_eq!(run.stdout.lines().count(), 1, "one line of JSON");
     let mut value: serde_json::Value = serde_json::from_str(&run.stdout)?;
     let fields = value.as_object_mut().ok_or("Wwise Events JSON object")?;
-    for key in ["fieldOrigins", "provenance"] {
-        assert!(fields.remove(key).is_some(), "Wwise Events includes {key}");
-    }
+    assert!(
+        fields.remove("fieldOrigins").is_some(),
+        "Wwise Events retains markers"
+    );
+    assert!(
+        !fields.contains_key("provenance"),
+        "Wwise Events defaults to markers"
+    );
     insta::assert_snapshot!(serde_json::to_string_pretty(&value)?);
     Ok(())
 }
@@ -315,8 +320,16 @@ fn an_empty_page_does_not_read_the_dataforge() -> TestResult {
     let value: serde_json::Value = serde_json::from_str(&run.stdout)?;
     assert!(value["entities_skipped"].is_null(), "{value}");
     assert_eq!(value["fieldOrigins"], serde_json::json!({}));
-    assert_eq!(value["provenance"]["sources"], serde_json::json!([]));
-    assert_eq!(value["provenance"]["uses"], serde_json::json!([]));
+    assert!(value.get("provenance").is_none());
+    let full = events(
+        &["--search", "nothing_like_this", "--provenance", "full"],
+        true,
+        false,
+        0,
+    )?;
+    let full: serde_json::Value = serde_json::from_str(&full.stdout)?;
+    assert_eq!(full["provenance"]["sources"], serde_json::json!([]));
+    assert_eq!(full["provenance"]["uses"], serde_json::json!([]));
     Ok(())
 }
 

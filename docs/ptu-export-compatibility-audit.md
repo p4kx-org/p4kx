@@ -8,6 +8,39 @@ of the current checkout. This report contains technical structures and implement
 only. Game values, text dumps, concrete test-build Record identities, build payloads and
 extracted assets are not included. Public technical issue updates were explicitly authorized.
 
+## PTU 13340069 comparison
+
+The installed PTU manifest identifies change `13340069` and internal version
+`5.0.203.36261`. The retained `13329268` Archive matches the prior
+manifest-bound size and modification time. Its `Data/Game2.dcb` Entry index
+and exact central-directory extent match the previous observation of the
+then-installed PTU. Both Archive stamps stayed stable during the reads.
+
+| Compared layer | Added | Removed | Changed |
+| --- | ---: | ---: | ---: |
+| Archive directory Entries | 321 | 0 | 1,055 |
+| DataForge Records | 9 | 0 | 128 |
+| DataForge Structs | 0 | 0 | 1 |
+| DataForge Properties | 3 | 0 | 0 |
+| DataForge Enums and options | 0 | 0 | 0 |
+| English localization keys | 0 | 0 | 3 |
+
+The Record comparison found no moved or unreadable Records. Eight added
+Records are Tags and one is an existing density-class override type. The
+localization changes update existing item descriptions.
+
+| Area | Source evidence and reader coverage |
+| --- | --- |
+| Ship traffic | `VehicleSound`, `VehicleSound2` and `VehicleSound3` are new inline `Class GlobalResourceAudio` fields of `ShipTrafficComponentParams`. The sole mapped instance is in the first component of `libs/foundry/records/entities/shiptraffic/shiptraffic`. A scoped DataForge query reads each original `audioTrigger` as a present empty string. The updated traffic ATL asset has no established binding to these slots. [DataForge query](query.md) |
+| Contract rewards and crews | Four `ContractGenerator` Records add five `BlueprintRewards` result slots in the existing contract result lists. Each applies on success and references one of four existing pools. `with_contract_summaries` and the Catalog already read that result type. Two bounty generators change existing location filters and ship-spawn choices, including `crewInheritsLocationFaction`. The full Contract reader covers these choices. [Contract sources](catalog-contract-generators.md) |
+| Starlifter hardpoints | `Data/Scripts/Entities/Vehicles/Implementations/Xml/CRUS_Starlifter.xml` sets `skipPart="1"` on both shared bomb-rack parts. The A2 Modification restores the two parts with `skipPart="0"`. Six resolved `entity loadout` reads confirm that C2 and M2 each lose the two empty racks and that A2 retains both. All six report zero unresolved ports. [Vehicle Modification rule](adr/0050-the-vehicle-implementation-is-patched-by-the-modification-before-it-is-read.md) |
+| Starchitect | The logistics interior and 100 m storage container both change `metadata/subsumptionmissionlinkcomponent.xml` and `metadata/entitycomponentslotspawnpoint.xml`. CRC-verified XML reads show one adjusted transform among 29 existing logistics slots. Storage adds two distinct slots with the existing `LootGeneration.LootContents.Commodity` tag and the same preview class. The two existing storage slots remain. The number of distinct mission-link IDs falls from 21 to 9 in logistics and from 9 to 5 in storage. These documents can be read through the generic SOC and XML paths. A dedicated projection would need physical slot identities, tag and preview-class links, transforms and the separate mission-link counts. The documents establish authored slots and counts. Player inventory and access are separate declarations. [Authored SOC scene](soc-scene.md) · [Inventory storage](catalog-inventory-storage.md) |
+| Loot effects and hazard zones | Eighty-seven existing loot-entity Records change effect data. Two hazard Records change an existing particle-effect tag or property-link list. Existing members are decodable through DataForge. Live loot distribution and gameplay effects require runtime evidence. |
+
+The changed projectable values use existing selectors and state handling. The
+three new traffic members are readable in the generic DataForge readers.
+A complete Catalog publication and independent replay remain pending for this Build.
+
 ## PTU 13329268 comparison
 
 The installed Archive identifies change `13329268` and internal version

@@ -8,7 +8,7 @@ use p4kx_extraction::{CancelToken, DataForge, SourceUses};
 
 use super::alignment::AlignmentLookup;
 use super::issue_reporting::LoadoutIssueReporting;
-use super::ledger::Capture;
+use super::ledger::{Capture, ResolverRejections};
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_rows::spool::checkpoint;
 use crate::catalog_v3::catalog_item_alignment::ItemAlignmentRows;
@@ -46,11 +46,13 @@ pub(crate) fn read_rows<'source>(
         issue_reporting,
         retention,
         mount_flags,
+        rejections,
     } = sources;
     let capture = Arc::new(
         Capture::for_input(input, seed, cancel, Kind::Loadouts)
             .with_catalog_docking(matches!(issue_reporting, LoadoutIssueReporting::Strict))
-            .with_mount_flags(mount_flags),
+            .with_mount_flags(mount_flags)
+            .with_rejections(rejections),
     );
     let mut resolver =
         LoadoutResolver::with_observed_entities(Arc::clone(entities), capture.clone())
@@ -59,8 +61,8 @@ pub(crate) fn read_rows<'source>(
     if let Some(reader) = record_reader {
         resolver = resolver.with_record_cache(reader);
     }
-    let owned_fleet = matches!(retention, LoadoutRetention::OwnedFleet);
-    if owned_fleet {
+    let retains_rows = retention.retains_rows();
+    if matches!(retention, LoadoutRetention::OwnedFleet) {
         resolver = resolver.retiring_single_use_fleet_vehicles();
     }
     let mut reader =
@@ -70,13 +72,13 @@ pub(crate) fn read_rows<'source>(
         cancel,
         |want| {
             let result = read_with(&mut resolver, &mut reader, entities.forge(), want, &capture);
-            if owned_fleet {
+            if retains_rows {
                 reader.finish_owner()?;
             }
             Ok(result)
         },
         |mut row| {
-            if owned_fleet {
+            if retains_rows {
                 release_projection_proofs(&mut row.ports);
             }
             accept(row)
@@ -115,12 +117,35 @@ pub(crate) struct ResolverEvidence<'scope> {
     pub(crate) issue_reporting: LoadoutIssueReporting,
     pub(crate) retention: LoadoutRetention,
     pub(crate) mount_flags: super::ledger::MountFlagCapture,
+    pub(crate) rejections: Option<&'scope ResolverRejections>,
 }
 
 #[derive(Clone, Copy)]
 pub(crate) enum LoadoutRetention {
     Projection,
     OwnedFleet,
+    MarkerFleet,
+}
+
+impl LoadoutRetention {
+    pub(crate) const fn retains_rows(self) -> bool {
+        !matches!(self, Self::Projection)
+    }
+}
+
+pub(crate) fn with_owner_batches(
+    wanted: impl Iterator<Item = Wanted>,
+    mut resolve: impl FnMut(&mut dyn Iterator<Item = Wanted>) -> Result<(), CatalogError>,
+) -> Result<(), CatalogError> {
+    const OWNERS_PER_BATCH: usize = 32;
+    let mut ordered = in_catalog_order(wanted).map(|(_, owner)| owner);
+    loop {
+        let batch: Vec<_> = ordered.by_ref().take(OWNERS_PER_BATCH).collect();
+        if batch.is_empty() {
+            return Ok(());
+        }
+        resolve(&mut batch.into_iter())?;
+    }
 }
 
 fn release_projection_proofs(ports: &mut [LoadoutPort]) {

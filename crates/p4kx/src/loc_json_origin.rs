@@ -5,27 +5,29 @@ use anyhow::{Context, Result};
 use p4kx_export::Language;
 use p4kx_extraction::{
     Archive, Entry, EntryDirectoryOrigins, FieldOrigin, FieldOrigins, FieldPath, LocalizationSet,
-    Lookup, SourceInventory, SourceUseRole, SourceUses, TextSet,
+    Lookup, ProvenanceMode, SourceUseRole, SourceUses, TextSet,
 };
 use serde::Serialize;
 
 use super::{GetJson, LanguagesJson, LocaleScope};
+use crate::json::QueryOrigins;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Report<T> {
     #[serde(flatten)]
     data: T,
-    field_origins: FieldOrigins,
-    provenance: SourceInventory,
+    #[serde(flatten)]
+    origins: QueryOrigins,
 }
 
 pub(super) fn languages<'entry>(
     archive: &Archive,
     listed: &[(Language, &'entry Entry)],
     data: LanguagesJson<'entry>,
+    mode: ProvenanceMode,
 ) -> Result<Report<LanguagesJson<'entry>>> {
-    let uses = SourceUses::with_compact_use_refs();
+    let uses = SourceUses::with_compact_use_refs_for(mode);
     let mut fields = FieldOrigins::new();
     put(&mut fields, "/archive", uses.origin(&[], true))?;
     for (index, (_, entry)) in listed.iter().enumerate() {
@@ -52,8 +54,9 @@ pub(super) fn get<'output>(
     fallback: Option<Language>,
     lookup: Lookup<'_>,
     data: GetJson<'output>,
+    mode: ProvenanceMode,
 ) -> Result<Report<GetJson<'output>>> {
-    let uses = SourceUses::with_compact_use_refs();
+    let uses = SourceUses::with_compact_use_refs_for(mode);
     let mut fields = FieldOrigins::new();
     for path in ["/key", "/language", "/fallback"] {
         put(&mut fields, path, uses.origin(&[], true))?;
@@ -94,7 +97,6 @@ fn put(fields: &mut FieldOrigins, path: &str, origin: FieldOrigin) -> Result<()>
 fn finish<T>(data: T, field_origins: FieldOrigins, uses: &SourceUses) -> Result<Report<T>> {
     Ok(Report {
         data,
-        field_origins,
-        provenance: uses.freeze()?,
+        origins: QueryOrigins::from_inventory(field_origins, uses.freeze()?),
     })
 }

@@ -14,6 +14,25 @@ Paths of files on disk are strings as the operating system displays them. Entry 
 as stored in the Archive, with `\` as separator. Sizes are byte counts. Snapshots of every shape
 live in [`crates/p4kx/tests/it/snapshots`](../crates/p4kx/tests/it/snapshots).
 
+## Provenance on queries
+
+JSON queries default to `--provenance markers-only`. Where a query reports field origins, its
+field maps carry `containsEncryptedSource`. The marker is `true` when a contributing
+source is encrypted, `false` when all contributors are known to be unencrypted, and `null`
+when that cannot be established. Query values, typed states, and physical record identities use
+the same contract in both profiles.
+
+Pass `--provenance full` before or after the subcommand to include the detailed evidence for a
+query. For example, `p4kx info Data.p4k --json --provenance full` includes the shared
+`provenance` inventory. Resolve each `sourceUsesRefs` against its own inventory.
+Sections that show source references and inventories describe the Full representation.
+
+The raw `dcb query` formats preserve the selected columns and row format. Request a
+query origin sidecar or reference stream with the corresponding `--origin-*` option.
+File conversions and asset exports with bound receipts publish the receipts described
+in their own command contracts. Catalog file generation uses its versioned
+[marker or Full document schema](catalog-sdk.md#provenance-detail).
+
 ## `p4kx media export <archive> --out <directory> --json`
 
 The successful response is `{"status":"published","index":{...}}`; `status` is `published`,
@@ -109,7 +128,7 @@ itself (two when a scan limit cut the scan short), which every command prints on
 null for the absent layout. Nested ZIP/ZIP64/v2 declarations retain their original words and
 source-relative extents. This adds no body reads or lazy-row validation. MCP `archive_info`
 returns the same object. `fieldOrigins` addresses each layout field at `/metadata/…` in the CLI
-and `/structuredContent/metadata/…` in MCP. Resolve each field's `sourceUsesRefs` against
+and `/structuredContent/metadata/…` in MCP. In Full mode resolve each field's `sourceUsesRefs` against
 `provenance`. The companion also addresses the four admitted-directory totals and the original
 Build manifest fields. The launcher-derived `public_patch` has incomplete contributors.
 `issue_count` carries an explicit unknown marker because its full directory-validation receipt
@@ -128,9 +147,9 @@ additionally addresses its listed Issue paths and cached descriptor evidence.
 The `fieldOrigins` map addresses `/version`, `/record_count`, `/struct_count` and
 `/enum_count` with their distinct original DataForge header fields. `/entry` uses the Archive
 directory or standalone file metadata. Its Archive marker follows the directory scope.
-`/archive` records the caller's input path with an empty, complete contributor set. Source
-references resolve in `provenance`, which preserves unknown original Archive lineage for
-standalone files.
+`/archive` records the caller's input path with an empty, complete contributor set.
+The default `fieldOrigins` entries carry `containsEncryptedSource`. With `--provenance full`,
+source references resolve in `provenance`. Standalone files have unknown original Archive lineage.
 
 ## `p4kx dcb export <archive> --json`
 
@@ -1047,8 +1066,9 @@ DataForge, so `entities_skipped` is `null` and `unreadable_records` is 0 there.
 `/triggers/{row}/events/{event}/name`, and `/triggers/{row}/events/{event}/localised`.
 Names use their original ATL attributes. Localisation uses its attribute or the owning
 event element when the attribute is absent. The definition path uses the defining Entry's
-directory metadata. Equal paths retain distinct physical Entry identities. The source and use
-references resolve in `provenance`.
+directory metadata. Each field supplies `containsEncryptedSource`. With `--provenance full`,
+the source and use references resolve in `provenance` and distinguish physical Entries at
+the same path.
 
 ## `p4kx wwise extract <archive> <trigger> --out <folder> --json`
 
@@ -1277,8 +1297,9 @@ in the fallback language).
 New kinds may be added in later versions.
 
 `fieldOrigins` addresses the trigger, language choice, visited paths, resolved variants, breaks,
-counts and reported issues by JSON Pointer. `provenance` holds the bound original sources
-and the coordinates or roles referenced by those fields. ATL evidence addresses the original
+counts and reported issues by JSON Pointer. Each field carries `containsEncryptedSource`.
+With `--provenance full`, `provenance` holds the bound original sources and their referenced
+coordinates or roles. ATL evidence addresses the original
 XML attributes and owning elements. In decoded soundbanks, HIRC evidence addresses half-open
 byte spans for original object IDs, type or mode values and the inspected route selectors.
 Field origins for a synthetic Event step are unknown. A break can name a different bank from
@@ -1359,10 +1380,10 @@ The index attempts every Record without a fixed reference quota. Unreadable Reco
 reported on stderr. An allocation refusal reported by the canonical read or origin preparation
 fails the JSON command.
 
-All four JSON modes include the shared `provenance.sources` and `provenance.uses` inventory.
 A `fieldOrigins` map addresses values relative to its immediate listing, link, edge or
-count envelope. Each origin contains `sourceUsesRefs`, `sourceSetComplete` and
-`containsEncryptedSource`. A known encrypted contribution makes the last value true.
+count envelope. Each origin contains the `containsEncryptedSource` marker. With
+`--provenance full`, each origin also holds `sourceUsesRefs` and `sourceSetComplete`.
+References resolve in the shared inventory. A known encrypted contribution sets the marker to true.
 False requires a complete set of known unencrypted contributors. Null preserves unknown
 origin, including the original Archive lineage of a standalone DCB.
 
@@ -1424,9 +1445,9 @@ have no `parent` and `depth`, and `children` is no list of GUIDs:
  "children": []}]}]}
 ```
 
-Both JSON forms carry `provenance.sources` and `provenance.uses`, plus immediate
-`fieldOrigins` maps. Each origin entry contains `containsEncryptedSource`,
-`sourceUsesRefs` and `sourceSetComplete`. Its references resolve in the document's shared
+Both JSON forms carry immediate `fieldOrigins` maps with `containsEncryptedSource`. With
+`--provenance full`, each origin also carries `sourceUsesRefs` and `sourceSetComplete`.
+Its references resolve in the document's shared
 inventory. `true` proves an encrypted contributor or ancestor, `false` requires a complete
 set of unencrypted contributors, and null preserves unknown origin. A standalone DCB has
 unknown original Archive lineage.
@@ -1482,13 +1503,14 @@ infinite float). Integers are JSON integers, floats JSON numbers; `-0.0` is `0`.
 `fieldOrigins` addresses individual values with JSON Pointers. A filtered report addresses the
 first displayed row at `/fields/0`, regardless of its original sort position. Examples include
 `/fields/0/min`, `/fields/0/empty`, `/fields/0/kinds/0/count`, and the summary
-`/unreadable_values`. Each carries its immediate `containsEncryptedSource` and
-`sourceSetComplete`. Its `sourceUsesRefs` list holds the complete set of actual contributor references.
+`/unreadable_values`. Each carries its immediate `containsEncryptedSource` marker. With
+`--provenance full`, each also carries `sourceSetComplete` and `sourceUsesRefs` for the actual contributors.
 The sorted, unique references resolve in `provenance.uses`. A raw standalone DataForge file
 has unknown original Archive lineage. `archive` and `max_distinct` describe the invocation
 and the statistic algorithm.
 
-`sourceProof.selection` uses the same origin shape. The counters and field metrics that use the Record selection retain its original contributor references.
+With `--provenance full`, `sourceProof.selection` uses the same origin shape. The counters and
+field metrics that use the Record selection retain its original contributor references.
 `selectionMode` distinguishes `allRecords`, `incompleteHeaders`, and
 `observedQuery`. `referenceCoverage` concerns the Query's Reference lookup and is null without
 a Query. Query evidence includes actual type and path declarations and predicate reads.
@@ -1900,7 +1922,9 @@ file. For stdout use `--origin-stderr` or `--origin-out <file>`. See
 ## `p4kx actionmap settings <archive>`
 
 The command writes the structured JSON [client profile report](client-profile-settings.md)
-to stdout, including the profile documents and their per-value provenance.
+to stdout. Both profiles preserve `settings.documents`, original XML positions and encryption
+markers, including on partial failure (exit 1). Pass `--provenance full` to add source references
+and their `provenance` inventory.
 
 ## `p4kx actionmap export <archive> [--format json|csv] [--csv-raw] [--language <language>] [--out <file>]`
 
@@ -2136,7 +2160,8 @@ A standalone WEM has unknown Archive encryption. Source and use identifiers reso
 Also `p4kx bnk list <file> --json` for a soundbank file on disk.
 
 The JSON response includes `fieldOrigins`, keyed by JSON Pointer from the report root.
-Each marker's `sourceUsesRefs` resolves in the shared `provenance` inventory. The soundbank
+Each field carries `containsEncryptedSource`. With `--provenance full`, each field's
+`sourceUsesRefs` resolves in the shared `provenance` inventory. The soundbank
 name uses the selected Archive directory Entry or observed
 standalone file metadata. The bank header and embedded media values refer to their original
 decoded positions. A standalone file can have complete source positions with unknown original
@@ -2166,7 +2191,8 @@ prints no JSON; it fails with exit code 1 and an error naming the section.
 Also `p4kx bnk objects <file> --json` for a soundbank file on disk. It has no JSON Schema file:
 the shape is documented here and fixed by a snapshot test.
 
-The JSON response includes `fieldOrigins` and the referenced `provenance` inventory.
+The JSON response includes `fieldOrigins` with `containsEncryptedSource`. With
+`--provenance full`, it also includes the referenced `provenance` inventory.
 `/soundbank` addresses the selected Archive directory or standalone file name. `/version`
 and `/bank_id` address the original decoded BKHD words. Each displayed object's
 `/objects/<page index>/id`, `/objects/<page index>/type` and, when emitted,
@@ -2842,11 +2868,11 @@ these cases no JSON is printed.
 with the paths as they are stored. `entries` holds the Entries of the last container in directory
 order; folder Entries are left out.
 
-The top-level `fieldOrigins` and `provenance` identify each `containers` value's
+In Full mode the top-level `fieldOrigins` and `provenance` identify each `containers` value's
 actual Entry path in the owning directory. Earlier selected names contribute as
 selectors. An encrypted outer container can therefore give an inner name an
 encrypted origin while the outer name comes from its plain parent directory.
-Entry rows retain their own field origins and source inventories.
+Entry rows have their own field markers and, in Full mode, their own source inventories.
 
 ## `p4kx socpak extract <archive> <container…> --json`
 
@@ -3298,8 +3324,8 @@ run then stops and the exit code is 4. Otherwise the exit code is 1 when `mismat
 document for the Entries of the last container; its `archive` is the Archive path followed by the
 Entry paths of the containers.
 
-`fieldOrigins` maps JSON Pointers to the actual contributing Entries and their immediate
-encryption markers. The `provenance` inventory identifies the physical Entry independently of its
+`fieldOrigins` maps JSON Pointers to the encryption markers of the contributing Entries. The Full
+`provenance` inventory identifies the physical Entry independently of its
 path, including when several Entries share the same spelling. An expected checksum cites
 its directory declaration, and a computed checksum cites the half-open logical byte range in
 `entryDecodedBytes` for CRC or `entryStoredBytes` for SHA-256. A successful count cites the
@@ -3309,8 +3335,10 @@ stored paths. An observed Archive change leaves the completed byte proof incompl
 
 ## `p4kx compare <old> <new> --json`
 
-The Comparison report, the same document `--report <file>` writes (there pretty-printed). Its
-JSON Schema (draft 2020-12) is generated from the report types and checked in as
+The Comparison report uses the same source profile on stdout and in `--report <file>`.
+The file is pretty-printed. The default `fieldOrigins` entries carry `containsEncryptedSource`.
+Use `--provenance full` to include detailed contributors and their inventories.
+Its JSON Schema (draft 2020-12) is generated from the report types and checked in as
 [`schemas/comparison-report.schema.json`](../schemas/comparison-report.schema.json); a test fails
 when the two drift apart, and `P4KX_BLESS=1 cargo test -p p4kx-comparison --test report_schema`
 regenerates it. The output is deterministic: Entries are ordered by path and Records by record
@@ -3325,10 +3353,10 @@ code is 1 for differences or incomparable Entry pairs and 0 when neither occurs.
 | `filter` | string or `null` | The Filter that selected the Entries by path and the Records by the record path of either side |
 | `entries.counts` | object | `added`, `removed` and `changed` Entry counts |
 | `entries.directories` | array | The same counts per top-level directory (`directory`, empty for the root), ordered ignoring case |
-| `entries.fieldOrigins`, `entries.provenance` | objects | Immediate origins for the emitted Entry path, change decision, pairing ambiguity and each physical old or new side's size and checksum, with a shared source and use inventory. Paths are JSON Pointers from the report root. Historical v1 reports may omit these members. |
+| `entries.fieldOrigins`, `entries.provenance` | objects | Immediate origins for the emitted Entry path, change decision, pairing ambiguity and each physical old or new side's size and checksum, with a shared source and use inventory. Paths are JSON Pointers from the report root. `provenance` is present in Full mode. Historical v1 reports may omit both members. |
 | `entries.changes` | array | One object per Entry: `path` (as the new side stores it, the old side for a removed Entry), `change` (`added`, `removed` or `changed`), and `old` and `new` with `size` and the checksum for the sides that have it: `crc32c` for an Archive Entry, `crc32` for an Entry of a plain ZIP archive (a SHA-256 would be `sha256` as 64 hex digits; no Entry states one) |
 | `entries.incomparable` | array | Optional matched equal-size pairs whose declared checksum algorithms differ. Each row has `path`, required `old` and `new` directory operands, `reason: checksum_algorithms_differ` and, when applicable, `pairing_ambiguous: true`. |
-| `records.fieldOrigins`, `records.provenance` | objects | Immediate origins for Record GUIDs, present old/new fields, change decisions, read diagnostics and counts. Paths are JSON Pointers from the report root. Historical v1 reports may omit these members. |
+| `records.fieldOrigins`, `records.provenance` | objects | Immediate origins for Record GUIDs, present old/new fields, change decisions, read diagnostics and counts. Paths are JSON Pointers from the report root. `provenance` is present in Full mode. Historical v1 reports may omit both members. |
 | `records.counts` | object | `added`, `removed`, `moved`, `changed` and `unreadable` Record counts |
 | `records.changes` | array | One object per Record: `guid`, `change` (`added`, `removed`, `moved`, `changed` or `unreadable`), `old` and `new` with `record_path`, `name`, `tag` (version 8 only, absent without one) and `type` for the sides that have it and can be read, `fields`, and `errors` for an unreadable Record |
 | `records.changes[].fields` | array | One object per changed field or array element, nested ones included: `path` (its location, e.g. `hull.plates[1].armor`), and `old` and `new` values for the sides that have it; empty for an added, removed or unreadable Record |
@@ -3463,7 +3491,8 @@ A property is joined by name within its struct. Its data type, conversion type a
 determine whether it differs. A struct also differs with a different parent. Records are counted
 by their declared struct and rolled up its parent chain until the first repeated struct.
 
-Archive-backed reports include `fieldOrigins` and `provenance` in version 1. The field map uses
+Archive-backed reports include `fieldOrigins` with `containsEncryptedSource` in version 1.
+Use `--provenance full` for `provenance` and detailed field references. The field map uses
 JSON Pointers. Declaration values, such as `/structs/0/properties/0/new/target`, resolve to the
 corresponding physical DataForge definitions on their own side. A change decision uses both
 sides. An absent definition uses the inspected name range on that side. Mapping counts resolve
@@ -3503,7 +3532,8 @@ whole. An Entry whose bytes changed but whose lines (for CryXml: the converted X
 is 0 when `differs` is false, 1 when it is true, 2 when neither Archive has the Entry and 3 when an Entry cannot be read, does not
 hold the size its central directory states, or holds corrupt CryXml.
 
-The JSON adds `fieldOrigins` and `provenance`. Each line's `kind` uses the two-sided alignment.
+The JSON includes `fieldOrigins` with `containsEncryptedSource`. Use `--provenance full` for
+`provenance` and exact contributor references. Each line's `kind` uses the two-sided alignment.
 Its `text` points to the displayed input, with exact original byte ranges for raw text and
 UTF-16. UTF-16 also records the byte order mark. Converted CryXml lines cite half-open ranges
 in the original decoded CryXml bytes, with named selectors for offset words and string

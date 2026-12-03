@@ -6,7 +6,7 @@ use std::process::ExitCode;
 
 use anyhow::Result;
 use p4kx_extraction::{
-    FieldOrigins, FieldPath, InputScope, SourceInventory, SourceLocation, SourceUseRole, SourceUses,
+    FieldOrigins, FieldPath, InputScope, ProvenanceMode, SourceLocation, SourceUseRole,
 };
 use serde::Serialize;
 
@@ -29,24 +29,24 @@ struct Summary<'a> {
 struct JsonSummary<'a> {
     #[serde(flatten)]
     summary: Summary<'a>,
-    field_origins: FieldOrigins,
-    provenance: SourceInventory,
+    #[serde(flatten)]
+    origins: json::QueryOrigins,
 }
 
 /// Runs a `p4kx dcb` subcommand.
-pub(crate) fn run(args: &DcbArgs, as_json: bool) -> Result<ExitCode> {
+pub(crate) fn run(args: &DcbArgs, as_json: bool, mode: ProvenanceMode) -> Result<ExitCode> {
     match &args.command {
-        DcbCommand::Info(args) => info(args, as_json).map(|()| ExitCode::from(exit::SUCCESS)),
+        DcbCommand::Info(args) => info(args, as_json, mode).map(|()| ExitCode::from(exit::SUCCESS)),
         DcbCommand::Export(args) => dcb_export::run(args, as_json),
         DcbCommand::Query(args) => dcb_query::run(args, as_json),
-        DcbCommand::Refs(args) => dcb_refs::run(args, as_json),
-        DcbCommand::Tags(args) => dcb_tags::run(args, as_json),
-        DcbCommand::Fields(args) => dcb_fields::run(args, as_json),
+        DcbCommand::Refs(args) => dcb_refs::run(args, as_json, mode),
+        DcbCommand::Tags(args) => dcb_tags::run(args, as_json, mode),
+        DcbCommand::Fields(args) => dcb_fields::run(args, as_json, mode),
     }
 }
 
 /// Prints the DataForge version and its number of Records, structs and enums.
-fn info(args: &DcbInfoArgs, as_json: bool) -> Result<()> {
+fn info(args: &DcbInfoArgs, as_json: bool, mode: ProvenanceMode) -> Result<()> {
     let input = ForgeInput::open(&args.archive)?;
     let forge = input.entry().open()?;
     let summary = Summary {
@@ -58,7 +58,7 @@ fn info(args: &DcbInfoArgs, as_json: bool) -> Result<()> {
         enum_count: forge.enum_count(),
     };
     if as_json {
-        json::print(&json_summary(&input, summary)?)?;
+        json::print(&json_summary(&input, summary, mode)?)?;
     } else {
         print_lines(&summary, input.archive().is_some())?;
     }
@@ -68,8 +68,9 @@ fn info(args: &DcbInfoArgs, as_json: bool) -> Result<()> {
 fn json_summary<'summary>(
     input: &ForgeInput,
     summary: Summary<'summary>,
+    mode: ProvenanceMode,
 ) -> Result<JsonSummary<'summary>> {
-    let uses = SourceUses::new();
+    let uses = json::QueryOrigins::source_uses(mode);
     let scope = uses.observe(input.source_input()?, InputScope::Payload)?;
     let mut fields = FieldOrigins::new();
     for (path, field) in [
@@ -103,8 +104,7 @@ fn json_summary<'summary>(
     fields.insert(FieldPath::parse("/archive")?, uses.origin(&[], true))?;
     Ok(JsonSummary {
         summary,
-        field_origins: fields,
-        provenance: uses.freeze()?,
+        origins: json::QueryOrigins::from_inventory(fields, uses.freeze()?),
     })
 }
 

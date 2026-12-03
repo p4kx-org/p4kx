@@ -7,6 +7,10 @@ use std::path::Path;
 use p4kx_extraction::{Build, Entry, EntryMetadataInfo};
 use serde::Serialize;
 
+#[path = "query_origins.rs"]
+mod query_origins;
+pub(crate) use query_origins::QueryOrigins;
+
 /// Writes `value` as one line of compact JSON to stdout.
 pub(crate) fn print(value: &impl Serialize) -> io::Result<()> {
     let mut out = BufWriter::new(io::stdout().lock());

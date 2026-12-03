@@ -102,29 +102,22 @@ impl EntryCapture<'_> {
             XmlEntrySite::Path(site)
                 if site.operation() == LoadoutPathOperation::VehicleModificationName =>
             {
-                vec![EntrySelectionUse {
+                vec![EntrySelectionUse::entry(
                     source,
                     location,
-                    role: SourceUseRole::Selector,
-                }]
+                    SourceUseRole::Selector,
+                )]
             }
-            XmlEntrySite::Path(_) => vec![
-                EntrySelectionUse {
-                    source: source.clone(),
-                    location: location.clone(),
-                    role: SourceUseRole::Payload,
-                },
-                EntrySelectionUse {
-                    source,
-                    location,
-                    role: SourceUseRole::Conversion,
-                },
-            ],
-            XmlEntrySite::Class(_) => vec![EntrySelectionUse {
+            XmlEntrySite::Path(_) => {
+                let payload = EntrySelectionUse::entry(source, location, SourceUseRole::Payload);
+                let conversion = payload.with_role(SourceUseRole::Conversion);
+                vec![payload, conversion]
+            }
+            XmlEntrySite::Class(_) => vec![EntrySelectionUse::entry(
                 source,
                 location,
-                role: SourceUseRole::Selector,
-            }],
+                SourceUseRole::Selector,
+            )],
         };
         AuthoredEntryText::captured(self, datum.value, inputs)
     }

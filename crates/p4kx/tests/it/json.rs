@@ -81,6 +81,12 @@ impl Fixture {
         Ok(command)
     }
 
+    fn full(&self) -> Result<Command, Box<dyn Error>> {
+        let mut command = self.p4kx()?;
+        command.args(["--provenance", "full"]);
+        Ok(command)
+    }
+
     fn json(&self, command: &mut Command, code: i32) -> Result<String, Box<dyn Error>> {
         let output = command.output()?;
         assert_eq!(output.status.code(), Some(code), "exit code: {output:?}");
@@ -103,7 +109,7 @@ fn list() -> TestResult {
     let fixture = Fixture::new()?;
     let archive = fixture.channel("LIVE", false)?;
 
-    let json = fixture.json(fixture.p4kx()?.arg("list").arg(&archive), 0)?;
+    let json = fixture.json(fixture.full()?.arg("list").arg(&archive), 0)?;
     let json = checked_entry_snapshot(&json)?;
 
     insta::assert_snapshot!(json);
@@ -117,7 +123,7 @@ fn search() -> TestResult {
 
     let json = fixture.json(
         fixture
-            .p4kx()?
+            .full()?
             .arg("search")
             .arg(&archive)
             .arg("*libs/*.XML"),
@@ -164,7 +170,7 @@ fn info_with_a_build() -> TestResult {
     let fixture = Fixture::new()?;
     let archive = fixture.channel("PTU", true)?;
 
-    let json = fixture.json(fixture.p4kx()?.arg("info").arg(&archive), 0)?;
+    let json = fixture.json(fixture.full()?.arg("info").arg(&archive), 0)?;
     let json = super::info_layout::without_origin_companion(&json)?;
     insta::assert_snapshot!(json);
     Ok(())
@@ -175,7 +181,7 @@ fn info_without_a_build() -> TestResult {
     let fixture = Fixture::new()?;
     let archive = fixture.channel("LIVE", false)?;
 
-    let json = fixture.json(fixture.p4kx()?.arg("info").arg(&archive), 0)?;
+    let json = fixture.json(fixture.full()?.arg("info").arg(&archive), 0)?;
     let json = super::info_layout::without_origin_companion(&json)?;
     insta::assert_snapshot!(json);
     Ok(())
@@ -318,7 +324,7 @@ fn texture_info() -> TestResult {
 
     let json = fixture.json(
         fixture
-            .p4kx()?
+            .full()?
             .args(["texture", "info"])
             .arg(&archive)
             .arg(TEXTURE),

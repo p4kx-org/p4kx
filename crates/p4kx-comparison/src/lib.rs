@@ -72,7 +72,7 @@ pub use report::{REPORT_FORMAT_VERSION, Report, report_schema};
 pub use schema_diff::compare_schema;
 pub use schema_report::{
     SCHEMA_REPORT_FORMAT_VERSION, SchemaReport, schema_report, schema_report_schema,
-    schema_report_with_dataforge_entries,
+    schema_report_with_dataforge_entries, schema_report_with_provenance_mode,
 };
 pub use schema_types::{
     EnumChange, KindCounts, OptionChange, OptionChangeKind, ParentChange, PropertyAspect,

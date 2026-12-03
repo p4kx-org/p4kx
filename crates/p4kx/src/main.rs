@@ -62,6 +62,7 @@ mod cli_model;
 mod cli_output;
 mod cli_package_mesh;
 mod cli_prefab;
+mod cli_provenance;
 mod cli_ships;
 mod cli_socpak;
 mod cli_ui;
@@ -173,6 +174,7 @@ use std::io::{self, Write};
 use std::process::ExitCode;
 
 use clap::Parser;
+use p4kx_extraction::ProvenanceMode;
 
 use crate::cli::{CatalogArgs, CatalogCommand, Cli, Command};
 use crate::cli_media::{MediaAction, MediaArgs};
@@ -187,7 +189,7 @@ fn main() -> ExitCode {
         key: cli.archive_key.clone(),
         file: cli.key_file.clone(),
     };
-    let result = dispatch(cli.command, json, &given);
+    let result = dispatch(cli.command, json, cli.provenance.into(), &given);
     let code = match result {
         Ok(code) => code,
         Err(error) if is_broken_pipe(&error) => ExitCode::from(exit::SUCCESS),
@@ -251,44 +253,49 @@ fn is_broken_pipe(error: &anyhow::Error) -> bool {
 }
 
 /// Runs `command` and returns how it ended.
-fn dispatch(command: Command, json: bool, given: &key::Given) -> anyhow::Result<ExitCode> {
+fn dispatch(
+    command: Command,
+    json: bool,
+    mode: ProvenanceMode,
+    given: &key::Given,
+) -> anyhow::Result<ExitCode> {
     let success = |()| ExitCode::from(exit::SUCCESS);
     match command {
         Command::CheckUpdate => update_status::write(json).map(success),
-        Command::List(args) => list::run(&args, json).map(success),
-        Command::Search(args) => list::search(&args, json).map(success),
+        Command::List(args) => list::run(&args, json, mode).map(success),
+        Command::Search(args) => list::search(&args, json, mode).map(success),
         Command::Extract(args) => extract::run(&args, json),
         Command::Convert(args) => convert::run(&args, json),
-        Command::Verify(args) => verify::run(&args, json),
+        Command::Verify(args) => verify::run(&args, json, mode),
         Command::Channels(args) => channels::run(&args, json).map(success),
-        Command::Info(args) => info::run(&args, json).map(success),
-        Command::Dcb(args) => dcb::run(&args, json),
-        Command::Grep(args) => grep::run(&args, json),
-        Command::Catalog(args) => catalog::run(&args, json),
+        Command::Info(args) => info::run(&args, json, mode).map(success),
+        Command::Dcb(args) => dcb::run(&args, json, mode),
+        Command::Grep(args) => grep::run(&args, json, mode),
+        Command::Catalog(args) => catalog::run(&args, json, mode),
         Command::Media(args) => media::run(&args, json),
-        Command::Coverage(args) => coverage::run(&args, json),
+        Command::Coverage(args) => coverage::run(&args, json, mode),
         Command::Ships(args) => ships::run(&args, json),
-        Command::Entity(args) => entity::run(&args, json),
+        Command::Entity(args) => entity::run(&args, json, mode),
         Command::Interior(args) => cli_interior::dispatch(args.action, json).map(success),
-        Command::Prefab(args) => prefab::run(&args, json).map(success),
+        Command::Prefab(args) => prefab::run(&args, json, mode).map(success),
         Command::Armour(args) => armour::run(&args, json).map(success),
         Command::Character(args) => character_package::run(&args, json).map(success),
-        Command::Loc(args) => loc::run(&args, json),
-        Command::ActionMap(args) => actionmap::run(&args, json),
-        Command::Compare(args) => Ok(compare::run(&args, json).unwrap_or_else(|error| {
+        Command::Loc(args) => loc::run(&args, json, mode),
+        Command::ActionMap(args) => actionmap::run(&args, json, mode),
+        Command::Compare(args) => Ok(compare::run(&args, json, mode).unwrap_or_else(|error| {
             report(&error);
             exit::for_compare_error(&error)
         })),
         Command::CryXml(args) => cryxml::run(&args, json).map(success),
-        Command::Texture(args) => texture::run(&args, json).map(success),
-        Command::Audio(args) => audio::run(&args, json).map(success),
-        Command::Bnk(args) => bnk::run(&args, json),
-        Command::Ui(args) => ui::run(&args, json),
-        Command::Socpak(args) => socpak::run(&args, json),
-        Command::Chf(args) => chf::run(&args, json),
-        Command::Chunks(args) => chunks::run(&args, json).map(success),
-        Command::Wwise(args) => wwise::run(&args, json),
-        Command::Model(args) => model::run(&args, json).map(success),
+        Command::Texture(args) => texture::run(&args, json, mode).map(success),
+        Command::Audio(args) => audio::run(&args, json, mode).map(success),
+        Command::Bnk(args) => bnk::run(&args, json, mode),
+        Command::Ui(args) => ui::run(&args, json, mode),
+        Command::Socpak(args) => socpak::run(&args, json, mode),
+        Command::Chf(args) => chf::run(&args, json, mode),
+        Command::Chunks(args) => chunks::run(&args, json, mode).map(success),
+        Command::Wwise(args) => wwise::run(&args, json, mode),
+        Command::Model(args) => model::run(&args, json, mode).map(success),
         Command::Key(args) => key::run(&args, given, json).map(success),
     }
 }

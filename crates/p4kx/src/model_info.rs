@@ -6,7 +6,7 @@ use std::io::{self, BufWriter, Write};
 use anyhow::Result;
 use p4kx_extraction::model::{ChunkUsage, MaterialStatus, Mesh, Model, Node};
 use p4kx_extraction::model_info::{file_name, node_name, usage_name};
-use p4kx_extraction::{AnimationInfo, AnimationListing, ModelInfo, ModelSource};
+use p4kx_extraction::{AnimationInfo, AnimationListing, ModelInfo, ModelSource, ProvenanceMode};
 
 use crate::json;
 use crate::model_animations::{count_line, write_table, write_unread};
@@ -19,10 +19,11 @@ const NONE: &str = "-";
 pub(crate) fn info(
     (source, listing): &(ModelSource, AnimationListing),
     as_json: bool,
+    mode: ProvenanceMode,
 ) -> Result<()> {
     if as_json {
-        json::print(&ModelInfo::of_listing_with_submesh_origins(
-            source, listing,
+        json::print(&ModelInfo::of_listing_with_provenance(
+            source, listing, mode,
         )?)?;
         return Ok(());
     }

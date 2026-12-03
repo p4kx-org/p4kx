@@ -9,7 +9,7 @@ use std::sync::atomic::AtomicBool;
 
 use p4kx_channels::PublicPatches;
 use p4kx_extraction::{
-    ArchiveWriteProtection, CancelToken, ConversionError, DataForgeOrigin,
+    ArchiveWriteProtection, CancelToken, ConversionError, DataForgeOrigin, ProvenanceMode,
     write_replacing_protected,
 };
 use serde::{Serialize, Serializer};
@@ -224,7 +224,13 @@ impl<'a> Comparison<'a> {
     /// Returns the JSON report of the Comparison.
     #[must_use]
     pub fn report(&self) -> Report<'_> {
-        to_report(self)
+        self.report_with_provenance_mode(ProvenanceMode::Full)
+    }
+
+    /// Returns the JSON report using the requested source evidence profile.
+    #[must_use]
+    pub fn report_with_provenance_mode(&self, mode: ProvenanceMode) -> Report<'_> {
+        to_report(self, mode)
     }
 
     /// Atomically writes the JSON report as pretty JSON with a final newline.
@@ -244,6 +250,19 @@ impl<'a> Comparison<'a> {
         path: &Path,
         cancel: Option<&CancelToken>,
     ) -> io::Result<()> {
+        self.save_report_with_provenance_mode(path, cancel, ProvenanceMode::Full)
+    }
+
+    /// Atomically writes the JSON report with the requested source evidence profile.
+    ///
+    /// # Errors
+    /// Returns an I/O or protection error, or `Interrupted` when cancelled.
+    pub fn save_report_with_provenance_mode(
+        &self,
+        path: &Path,
+        cancel: Option<&CancelToken>,
+        mode: ProvenanceMode,
+    ) -> io::Result<()> {
         static NEVER_CANCELLED: AtomicBool = AtomicBool::new(false);
         if cancel.is_some_and(CancelToken::is_cancelled) {
             return Err(io::Error::from(io::ErrorKind::Interrupted));
@@ -255,7 +274,7 @@ impl<'a> Comparison<'a> {
         )
         .map_err(|error| io::Error::new(io::ErrorKind::PermissionDenied, error))?;
         write_replacing_protected(path, Some(&protection), cancel, |writer| {
-            serde_json::to_writer_pretty(&mut *writer, self)
+            serde_json::to_writer_pretty(&mut *writer, &self.report_with_provenance_mode(mode))
                 .map_err(io::Error::other)
                 .and_then(|()| writeln!(writer))
                 .map_err(|source| ConversionError::Write {
