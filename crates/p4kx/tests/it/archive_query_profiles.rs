@@ -27,6 +27,7 @@ fn archive_queries_keep_values_and_encryption_markers_by_default() -> TestResult
             .encrypted(),
         )
         .write_to(&path)?;
+    let key = test_key().to_hex();
     for (command, args) in [
         (["info"].as_slice(), [].as_slice()),
         (&["list"], &[]),
@@ -38,33 +39,56 @@ fn archive_queries_keep_values_and_encryption_markers_by_default() -> TestResult
         (&["loc", "languages"], &[]),
         (&["loc", "get"], &["key", "--lang", "en"]),
     ] {
-        let mut expected = query(&path, command, args, &["--provenance", "full"])?;
-        if matches!(command, ["list" | "search"] | ["socpak", "list"]) {
-            for row in expected
-                .get_mut("entries")
-                .and_then(Value::as_array_mut)
-                .ok_or("entry rows")?
-            {
-                retain_markers(row)?;
+        check_profiles(&path, &["--key", &key], command, args, |expected| {
+            if matches!(command, ["list" | "search"] | ["socpak", "list"]) {
+                for row in expected
+                    .get_mut("entries")
+                    .and_then(Value::as_array_mut)
+                    .ok_or("entry rows")?
+                {
+                    retain_markers(row)?;
+                }
             }
-        }
-        if !matches!(command, ["list" | "search"]) {
-            retain_markers(&mut expected)?;
-        }
-        let defaults = query(&path, command, args, &[])?;
-        assert_eq!(defaults, expected, "default {command:?} {args:?}");
-        let explicit = query(&path, command, args, &["--provenance", "markers-only"])?;
-        assert_eq!(
-            explicit, defaults,
-            "explicit markers for {command:?} {args:?}"
-        );
+            if !matches!(command, ["list" | "search"]) {
+                retain_markers(expected)?;
+            }
+            Ok(())
+        })?;
     }
     Ok(())
 }
 
-fn query(path: &Path, command: &[&str], args: &[&str], profile: &[&str]) -> TestResult<Value> {
+/// Compares default and explicit marker output with a projection of the same full query.
+pub(crate) fn check_profiles(
+    path: &Path,
+    global_args: &[&str],
+    command: &[&str],
+    args: &[&str],
+    project: impl FnOnce(&mut Value) -> TestResult,
+) -> TestResult {
+    let read = |profile: &[&str]| query(path, global_args, command, args, profile);
+    let mut expected = read(&["--provenance", "full"])?;
+    project(&mut expected)?;
+    let defaults = read(&[])?;
+    assert_eq!(defaults, expected, "default {command:?} {args:?}");
+    let explicit = read(&["--provenance", "markers-only"])?;
+    assert_eq!(
+        explicit, expected,
+        "explicit markers for {command:?} {args:?}"
+    );
+    Ok(())
+}
+
+fn query(
+    path: &Path,
+    global_args: &[&str],
+    command: &[&str],
+    args: &[&str],
+    profile: &[&str],
+) -> TestResult<Value> {
     let output = p4kx_testkit::p4kx()?
-        .args(["--json", "--key", &test_key().to_hex()])
+        .arg("--json")
+        .args(global_args)
         .args(command)
         .arg(path)
         .args(args)

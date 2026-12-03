@@ -74,17 +74,18 @@ fn archive() -> ArchiveBuilder {
 fn json_binds_hits_to_their_source_payloads_and_metadata() -> TestResult {
     let dir = tempfile::tempdir()?;
     let archive = write(dir.path(), &archive())?;
-    let output = p4kx_testkit::p4kx()?
-        .args(["--json", "--provenance", "full", "grep"])
-        .arg(&archive)
-        .arg("gladius")
-        .output()?;
-    assert_eq!(output.status.code(), Some(0), "grep output: {output:?}");
-    let report: Value = serde_json::from_slice(&output.stdout)?;
-
-    verify_records(&report)?;
-    verify_localization(&report)?;
-    verify_entries(&report)
+    crate::archive_query_profiles::check_profiles(
+        &archive,
+        &[],
+        &["grep"],
+        &["gladius"],
+        |report| {
+            verify_records(report)?;
+            verify_localization(report)?;
+            verify_entries(report)?;
+            crate::query_profiles::retain_markers(report)
+        },
+    )
 }
 
 fn verify_records(report: &Value) -> TestResult {
