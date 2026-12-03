@@ -76,10 +76,13 @@ function Get-P4kxMsiDiagnosticFailure {
 function Assert-P4kxMsiPhaseEvent {
     param([hashtable]$phaseEvent)
     $fields = @('schema','sequence','id','parent','phase','status','utc_ms','elapsed_ms','target','process_arch')
+    $convertWait = $phaseEvent.phase -cmatch '\Aruntime/(historical-upgrade|installed|repaired|rollback-restored|upgraded|native-replacement)/cli/convert/process-wait\z'
+    if ($convertWait -and -not $phaseEvent.ContainsKey('native_client')) { throw 'Missing CLI convert process identity.' }
     if ($phaseEvent.ContainsKey('native_client')) {
         $fields += 'native_client'
         $client = $phaseEvent.native_client
-        if ($phaseEvent.phase -cne 'msiexec/wait' -or $client -isnot [System.Collections.IDictionary] -or
+        if ((-not $convertWait -and $phaseEvent.phase -cne 'msiexec/wait') -or $client -isnot [System.Collections.IDictionary] -or
+            ($convertWait -and ($null -eq $client.started_utc_ms -or ($phaseEvent.status -ceq 'end' -and $null -eq $client.exit_code))) -or
             $client.Count -ne 3 -or @($client.Keys | Where-Object { $_ -cnotin @('pid','started_utc_ms','exit_code') }).Count -ne 0 -or
             ($client.pid -isnot [int] -and $client.pid -isnot [long]) -or $client.pid -le 0 -or $client.pid -gt [int]::MaxValue -or
             ($null -ne $client.started_utc_ms -and ($client.started_utc_ms -isnot [long] -or
@@ -87,7 +90,7 @@ function Assert-P4kxMsiPhaseEvent {
             ($null -ne $client.exit_code -and ($phaseEvent.status -cne 'end' -or
                 ($client.exit_code -isnot [int] -and $client.exit_code -isnot [long]) -or
                 $client.exit_code -lt [int]::MinValue -or $client.exit_code -gt [int]::MaxValue))) {
-            throw 'Invalid bounded MSI client observation.'
+            throw 'Invalid bounded native client observation.'
         }
     }
     if ($phaseEvent.Count -ne $fields.Count -or @($phaseEvent.Keys | Where-Object { $_ -cnotin $fields }).Count -ne 0 -or
@@ -116,9 +119,16 @@ function Read-P4kxMsiPhaseJournal {
         if ($null -ne $ObservedEvents) { $ObservedEvents.Add($phaseEvent) }
         if ($phaseEvent.status -ceq 'begin') {
             if ($active.ContainsKey([string]$phaseEvent.id) -or ($phaseEvent.parent -ne 0 -and -not $active.ContainsKey([string]$phaseEvent.parent))) { throw 'MSI phase parent or identity differs.' }
-            $active[[string]$phaseEvent.id] = $phaseEvent.phase
+            $active[[string]$phaseEvent.id] = $phaseEvent
         } else {
-            if (-not $active.ContainsKey([string]$phaseEvent.id) -or $active[[string]$phaseEvent.id] -cne $phaseEvent.phase) { throw 'MSI phase completion has no matching begin.' }
+            $begin = $active[[string]$phaseEvent.id]
+            if ($null -eq $begin -or $begin.phase -cne $phaseEvent.phase -or $begin.parent -ne $phaseEvent.parent) {
+                throw 'MSI phase completion has no matching begin.'
+            }
+            if ($begin.native_client.pid -ne $phaseEvent.native_client.pid -or
+                $begin.native_client.started_utc_ms -ne $phaseEvent.native_client.started_utc_ms) {
+                throw 'Native process identity changed during its wait.'
+            }
             $active.Remove([string]$phaseEvent.id)
             if ($phaseEvent.phase -ceq 'worker') { $terminal=$phaseEvent.status }
         }
@@ -130,7 +140,7 @@ function Read-P4kxMsiPhaseJournal {
             phase=$last.phase; status=$last.status; utc_ms=$last.utc_ms; elapsed_ms=$last.elapsed_ms
         }
     }
-    return @{present=$true; complete=$complete; events=$count; active=@($active.Values); terminal=$terminal; last_event=$lastEvent}
+    return @{present=$true; complete=$complete; events=$count; active=@($active.Values | ForEach-Object phase); terminal=$terminal; last_event=$lastEvent}
 }
 
 function New-P4kxMsiPhaseForwarder {

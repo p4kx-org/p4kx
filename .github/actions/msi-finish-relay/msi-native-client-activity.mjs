@@ -9,6 +9,7 @@ import { isMainThread, Worker, parentPort, workerData } from 'node:worker_thread
 const ROLE = 'msi-native-client-sample';
 const SAMPLE_MILLISECONDS = 2_000;
 const REFRESH_MILLISECONDS = 30_000;
+const CLIENT_IMAGES = new Set(['msiexec.exe', 'p4kx.exe']);
 const PROBE = fileURLToPath(new URL('./msi-native-client-probe.ps1', import.meta.url));
 
 function validClient({ pid, started_utc_ms }) {
@@ -31,11 +32,11 @@ function sanitize(result) {
     ? { state, cpu_ms } : status('unavailable');
 }
 
-function queryWindowsClient({ pid, started_utc_ms }) {
+function queryWindowsClient({ pid, started_utc_ms }, image) {
   return new Promise((resolve) => {
     execFile('pwsh.exe', [
       '-NoLogo', '-NoProfile', '-NonInteractive', '-File', PROBE,
-      '-ClientPid', String(pid), '-StartedUtcMs', String(started_utc_ms),
+      '-ClientPid', String(pid), '-StartedUtcMs', String(started_utc_ms), '-ImageName', image,
     ], {
       windowsHide: true, maxBuffer: 1024, timeout: SAMPLE_MILLISECONDS, killSignal: 'SIGKILL',
     }, (error, stdout) => {
@@ -49,9 +50,9 @@ function queryWindowsClient({ pid, started_utc_ms }) {
   });
 }
 
-function probeWindowsClient(client) {
+function probeWindowsClient(client, image) {
   return new Promise((resolve) => {
-    const worker = new Worker(new URL(import.meta.url), { workerData: { role: ROLE, client } });
+    const worker = new Worker(new URL(import.meta.url), { workerData: { role: ROLE, client, image } });
     worker.once('message', resolve);
     worker.once('error', () => resolve(status('unavailable')));
     worker.once('exit', () => resolve(status('unavailable')));
@@ -65,12 +66,12 @@ export function createNativeClientSampler(
 ) {
   let current = null;
   let inFlight = null;
-  return (client) => {
-    if (!client || !validClient(client)) return null;
+  return (client, image = 'msiexec.exe') => {
+    if (!client || !validClient(client) || !CLIENT_IMAGES.has(image)) return null;
     const time = now();
     const { pid, started_utc_ms } = client;
-    if (pid !== current?.pid || started_utc_ms !== current?.started_utc_ms) {
-      current = { pid, started_utc_ms, next: time, result: null };
+    if (pid !== current?.pid || started_utc_ms !== current?.started_utc_ms || image !== current?.image) {
+      current = { pid, started_utc_ms, image, next: time, result: null };
     }
 
     if (!inFlight && time >= current.next) {
@@ -81,7 +82,7 @@ export function createNativeClientSampler(
         observed.result = sanitize(result);
         inFlight = null;
       };
-      void Promise.resolve().then(() => probe({ pid, started_utc_ms })).then(save, () => save(status('unavailable')));
+      void Promise.resolve().then(() => probe({ pid, started_utc_ms }, image)).then(save, () => save(status('unavailable')));
     }
 
     const result = inFlight?.observed === current && time >= inFlight.until
@@ -90,6 +91,6 @@ export function createNativeClientSampler(
   };
 }
 
-if (!isMainThread && workerData?.role === ROLE && validClient(workerData.client)) {
-  parentPort.postMessage(await queryWindowsClient(workerData.client));
+if (!isMainThread && workerData?.role === ROLE && validClient(workerData.client) && CLIENT_IMAGES.has(workerData.image)) {
+  parentPort.postMessage(await queryWindowsClient(workerData.client, workerData.image));
 }

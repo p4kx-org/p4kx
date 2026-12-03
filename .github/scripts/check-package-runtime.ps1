@@ -14,6 +14,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'package-convert-observation.ps1')
 
 if (($null -ne $MsiPhaseContext) -ne [bool]$MsiPhaseScope) {
     throw 'MSI runtime phase scope requires its matching diagnostic context.'
@@ -103,9 +104,9 @@ try {
         (Get-FileHash (Join-Path $FixtureDirectory 'hello.txt')).Hash) { throw 'CLI extracted different bytes.' }
     Move-P4kxPackageRuntimePhase 'cli/convert' $detailPhase
     $convert = Join-Path $directory 'convert'
-    $null = Invoke-P4kxPackageProcess $cli.executable (Get-P4kxPackageArguments $cli @('extract', $archive, '--filter', '*', '--out', $convert, '--convert')) $directory (Join-Path $directory 'cli-convert.log') -OnLaunched $recordProcessLaunch
-    $xml = [xml](Get-Content (Join-Path $convert 'Data/smoke.xml') -Raw)
-    if ($xml.NativeSmoke.value -cne 'synthetic') { throw 'CLI CryXml conversion differs.' }
+    $convertObserver = if ($null -ne $MsiPhaseContext) { ${function:Move-P4kxPackageConvertPhase} }
+    $null = Invoke-P4kxPackageProcess $cli.executable (Get-P4kxPackageArguments $cli @('extract', $archive, '--filter', '*', '--out', $convert, '--convert')) $directory (Join-Path $directory 'cli-convert.log') -OnLaunched $recordProcessLaunch -OnWaitPhase $convertObserver
+    Assert-P4kxPackageConvertedXml (Join-Path $convert 'Data/smoke.xml')
     Move-P4kxPackageRuntimePhase -State $detailPhase
     Move-P4kxPackageRuntimePhase 'mcp'
     Move-P4kxPackageRuntimePhase 'mcp/help' $detailPhase

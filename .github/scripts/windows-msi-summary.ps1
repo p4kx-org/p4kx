@@ -177,7 +177,7 @@ function Format-P4kxMsiSummaryJournalEvent {
     param($Event)
 
     $runtimeScope = '(historical-upgrade|installed|repaired|rollback-restored|upgraded|native-replacement)'
-    $cli = 'cli(/(version|help|list|extract|convert)(/launched)?)?'
+    $cli = 'cli(/((version|help|list|extract)(/launched)?|convert(/(launched|process-wait|output-eof|xml-validate))?))?'
     $mcp = 'mcp(/((help|start)(/launched)?|initialize|initialized|list-tools|read-entry|write-receipt|close-input|shutdown))?'
     $runtimeCheck = '(inventory(/(setup|runtime-dlls|distribution|binaries))?|' + $cli + '|' + $mcp + '|gui(/launched)?|receipt|profile)'
     $runtime = '^runtime/' + $runtimeScope + '(/' + $runtimeCheck + ')?\z'
@@ -201,6 +201,15 @@ function Format-P4kxMsiSummaryJournalEvent {
         $Event.status -is [string] -and $Event.status -cin @('begin', 'end', 'error')) {
         return $Event.phase + '/' + $Event.status
     }
+}
+
+function Get-P4kxMsiSummaryWaitLabel {
+    param($Phase)
+
+    if ($Phase -isnot [string]) { return }
+    if ($Phase -ceq 'msiexec/wait') { return 'client' }
+    if ($Phase.EndsWith('/cli/convert/process-wait', [StringComparison]::Ordinal) -and
+        (Format-P4kxMsiSummaryJournalEvent @{phase=$Phase; status='begin'})) { return 'CLI convert' }
 }
 
 function ConvertTo-P4kxMsiSummaryActivity {
@@ -242,8 +251,8 @@ function ConvertTo-P4kxMsiSummaryActivity {
         $values += @(Format-P4kxMsiSummaryClient $journal.recent)
         $sample = Get-P4kxMsiSummaryActiveClient $Record.activity
         if ($sample) {
-            $values += "client probe $($sample.state)"
-            if ($null -ne $sample.cpu_ms) { $values += "client CPU $($sample.cpu_ms) ms" }
+            $values += "$($sample.label) probe $($sample.state)"
+            if ($null -ne $sample.cpu_ms) { $values += "$($sample.label) CPU $($sample.cpu_ms) ms" }
         }
         $values += @(Format-P4kxMsiSummaryEngine $Record.activity.engine)
     } elseif ($Record.activity_status -ceq 'observed' -and $journal.status -is [string] -and
@@ -261,26 +270,29 @@ function Format-P4kxMsiSummaryClient {
 
     if ($Events -isnot [array] -or $Events.Length -gt 32) { return }
     $wait = $null
+    $waitLabel = $null
     $termination = $null
     foreach ($event in $Events) {
         if ($event -isnot [Collections.IDictionary] -or $event.phase -isnot [string] -or
             $event.status -isnot [string] -or $event.status -cnotin @('begin', 'end', 'error')) { continue }
-        if ($event.phase -ceq 'msiexec/wait' -and (Test-P4kxMsiSummaryClient $event)) {
-            if ($event.id -ne $wait.id) { $termination = $null }
+        $label = Get-P4kxMsiSummaryWaitLabel $event.phase
+        if ($label -and (Test-P4kxMsiSummaryClient $event)) {
+            if ($event.id -ne $wait.id -or $event.phase -cne $wait.phase) { $termination = $null }
             $wait = $event
-        } elseif ($event.phase -ceq 'msiexec/terminate' -and $wait -and
+            $waitLabel = $label
+        } elseif ($event.phase -ceq 'msiexec/terminate' -and $wait.phase -ceq 'msiexec/wait' -and
             (Test-P4kxMsiSummaryNumber $event.parent 2048 1) -and $event.parent -eq $wait.id) {
             $termination = $event.status
         }
     }
     if (!$wait) { return }
     $client = $wait.native_client
-    "client PID $($client.pid) wait $($wait.status)"
+    "$waitLabel PID $($client.pid) wait $($wait.status)"
     if ($null -ne $client.started_utc_ms) {
         $started = [DateTimeOffset]::FromUnixTimeMilliseconds($client.started_utc_ms)
-        'client started ' + $started.ToString("yyyy-MM-dd HH:mm:ss.fff 'UTC'", [Globalization.CultureInfo]::InvariantCulture)
+        "$waitLabel started " + $started.ToString("yyyy-MM-dd HH:mm:ss.fff 'UTC'", [Globalization.CultureInfo]::InvariantCulture)
     }
-    if ($null -ne $client.exit_code) { "client exit $($client.exit_code)" }
+    if ($null -ne $client.exit_code) { "$waitLabel exit $($client.exit_code)" }
     if ($termination) { "client termination $termination" }
 }
 
@@ -288,17 +300,20 @@ function Test-P4kxMsiSummaryClient {
     param($Event)
 
     $client = $Event.native_client
-    if ($client -isnot [Collections.IDictionary] -or $client.Count -ne 3 -or
+    $label = Get-P4kxMsiSummaryWaitLabel $Event.phase
+    if (!$label -or $Event.status -isnot [string] -or $Event.status -cnotin @('begin', 'end', 'error') -or
+        $client -isnot [Collections.IDictionary] -or $client.Count -ne 3 -or
         @($client.Keys | Where-Object { $_ -cnotin @('pid', 'started_utc_ms', 'exit_code') }).Count -gt 0 -or
         !(Test-P4kxMsiSummaryNumber $Event.id 2048 1) -or
         !(Test-P4kxMsiSummaryNumber $client.pid ([int]::MaxValue) 1)) { return $false }
 
-    if ($null -ne $client.started_utc_ms -and
+    if (($label -ceq 'CLI convert' -or $null -ne $client.started_utc_ms) -and
         (!(Test-P4kxMsiSummaryNumber $Event.utc_ms ([DateTimeOffset]::MaxValue.ToUnixTimeMilliseconds()) 1) -or
         !(Test-P4kxMsiSummaryNumber $client.started_utc_ms $Event.utc_ms 1))) { return $false }
 
-    return $null -eq $client.exit_code -or ($Event.status -ceq 'end' -and
-        (Test-P4kxMsiSummaryNumber $client.exit_code ([int]::MaxValue) ([int]::MinValue)))
+    if ($Event.status -cne 'end') { return $null -eq $client.exit_code }
+    if ($label -ceq 'client' -and $null -eq $client.exit_code) { return $true }
+    return Test-P4kxMsiSummaryNumber $client.exit_code ([int]::MaxValue) ([int]::MinValue)
 }
 
 function Get-P4kxMsiSummaryActiveClient {
@@ -318,10 +333,15 @@ function Get-P4kxMsiSummaryActiveClient {
 
     for ($index = $events.Length - 1; $index -ge 0; $index--) {
         $event = $events[$index]
-        if ($event -isnot [Collections.IDictionary] -or $event.phase -cne 'msiexec/wait') { continue }
+        if ($event -isnot [Collections.IDictionary]) { continue }
+        $label = Get-P4kxMsiSummaryWaitLabel $event.phase
+        if (!$label) { continue }
         if ($event.status -ceq 'begin' -and (Test-P4kxMsiSummaryClient $event) -and
             $event.native_client.pid -eq $sample.pid -and
-            $event.native_client.started_utc_ms -eq $sample.started_utc_ms) { return $sample }
+            $event.native_client.started_utc_ms -eq $sample.started_utc_ms) {
+            return @{phase=$event.phase; label=$label; pid=$sample.pid; started_utc_ms=$sample.started_utc_ms;
+                state=$sample.state; cpu_ms=$sample.cpu_ms}
+        }
         return
     }
 }
@@ -381,10 +401,11 @@ function Get-P4kxMsiSummaryRow {
             $activeClient = $sample
             if ($null -eq $activeClient.cpu_ms) { break }
         } elseif ($observedAt -lt $activityTimestamp -and
+            $sample.phase -ceq $activeClient.phase -and
             $sample.pid -eq $activeClient.pid -and $sample.started_utc_ms -eq $activeClient.started_utc_ms -and
             $null -ne $sample.cpu_ms -and $sample.cpu_ms -lt $activeClient.cpu_ms) {
-            $observation += ", client CPU advanced by $($activeClient.cpu_ms - $sample.cpu_ms) ms"
-            $links += "[Previous client sample]($RunUrl/artifacts/$($activity.id))"
+            $observation += ", $($activeClient.label) CPU advanced by $($activeClient.cpu_ms - $sample.cpu_ms) ms"
+            $links += "[Previous $($activeClient.label) sample]($RunUrl/artifacts/$($activity.id))"
             break
         }
     }
