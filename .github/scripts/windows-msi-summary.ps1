@@ -1,4 +1,5 @@
 . (Join-Path $PSScriptRoot 'windows-job-summary.ps1')
+. (Join-Path $PSScriptRoot 'windows-msi-summary-download.ps1')
 . (Join-Path $PSScriptRoot 'windows-msi-summary-activity.ps1')
 . (Join-Path $PSScriptRoot 'windows-msi-summary-relay.ps1')
 . (Join-Path $PSScriptRoot 'windows-msi-summary-installed-runtime.ps1')
@@ -9,62 +10,6 @@ function Get-P4kxMsiSummaryApiPages {
     $response = gh api --method GET --paginate --slurp $Path 2>$null
     if ($LASTEXITCODE -ne 0) { throw 'GitHub Actions metadata is unavailable.' }
     return ($response | ConvertFrom-Json -AsHashtable -DateKind String)
-}
-
-function Read-P4kxMsiSummaryArtifactBytes {
-    param([string]$Repository, $Artifact, [int]$MaximumBytes)
-
-    if (!(Test-P4kxMsiSummaryNumber $Artifact.size_in_bytes $MaximumBytes 1) -or
-        $Artifact.digest -isnot [string] -or $Artifact.digest -cnotmatch '^sha256:[0-9a-f]{64}\z') {
-        return
-    }
-
-    $deadline = [Threading.CancellationTokenSource]::new([TimeSpan]::FromSeconds(8))
-    $client = [Net.Http.HttpClient]::new()
-    $response = $null
-    $stream = $null
-    $sha256 = [Security.Cryptography.SHA256]::Create()
-    try {
-        $client.DefaultRequestHeaders.Authorization = [Net.Http.Headers.AuthenticationHeaderValue]::new('Bearer', $env:GH_TOKEN)
-        $client.DefaultRequestHeaders.UserAgent.ParseAdd('p4kx-msi-summary')
-        $uri = "https://api.github.com/repos/$Repository/actions/artifacts/$($Artifact.id)/zip"
-        $response = $client.GetAsync($uri, [Net.Http.HttpCompletionOption]::ResponseHeadersRead, $deadline.Token).GetAwaiter().GetResult()
-        if (!$response.IsSuccessStatusCode) { return }
-        $stream = $response.Content.ReadAsStreamAsync($deadline.Token).GetAwaiter().GetResult()
-        $bytes = [byte[]]::new([int]$Artifact.size_in_bytes)
-        $length = 0
-        while ($length -lt $bytes.Length) {
-            $read = $stream.ReadAsync($bytes, $length, $bytes.Length - $length, $deadline.Token).GetAwaiter().GetResult()
-            if ($read -eq 0) { break }
-            $length += $read
-        }
-        $extra = [byte[]]::new(1)
-        if ($length -ne $Artifact.size_in_bytes -or
-            $stream.ReadAsync($extra, 0, 1, $deadline.Token).GetAwaiter().GetResult() -ne 0 -or
-            [Convert]::ToHexString($sha256.ComputeHash($bytes, 0, $length)) -ine $Artifact.digest.Substring(7)) { return }
-        return ,$bytes
-    } catch {
-        return
-    } finally {
-        if ($stream) { $stream.Dispose() }
-        if ($response) { $response.Dispose() }
-        $sha256.Dispose()
-        $client.Dispose()
-        $deadline.Dispose()
-    }
-}
-
-function Read-P4kxMsiSummaryRecord {
-    param([string]$Repository, $Artifact, [int]$MaximumBytes)
-
-    $bytes = Read-P4kxMsiSummaryArtifactBytes $Repository $Artifact $MaximumBytes
-    if ($null -eq $bytes) { return }
-    try {
-        $utf8 = [Text.UTF8Encoding]::new($false, $true)
-        return ($utf8.GetString($bytes) | ConvertFrom-Json -AsHashtable -DateKind String -ErrorAction Stop)
-    } catch {
-        return
-    }
 }
 
 function Test-P4kxMsiSummaryNumber {

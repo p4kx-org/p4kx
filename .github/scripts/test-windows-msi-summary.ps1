@@ -482,6 +482,7 @@ if ($null -ne (Format-P4kxMsiSummaryJournalEvent @{phase='rollback-prepare/priva
     throw 'The summary accepted an unapproved rollback preparation name.'
 }
 
+& (Join-Path $PSScriptRoot 'test-windows-msi-summary-download.ps1')
 & (Join-Path $PSScriptRoot 'test-windows-msi-summary-activity.ps1')
 & (Join-Path $PSScriptRoot 'test-windows-msi-summary-wait.ps1')
 & (Join-Path $PSScriptRoot 'test-windows-msi-summary-terminal-control.ps1')

@@ -53,7 +53,10 @@ function Read-P4kxMsiSummaryPreFinishEvidence {
     param([string]$Repository, $Artifact)
 
     $bytes = Read-P4kxMsiSummaryArtifactBytes $Repository $Artifact 64KB
-    if ($null -ne $bytes) { ConvertFrom-P4kxMsiSummaryPreFinishArchive $bytes }
+    if ($null -eq $bytes) { return }
+    $evidence = ConvertFrom-P4kxMsiSummaryPreFinishArchive $bytes
+    if (!$evidence) { Write-Warning "MSI artifact $($Artifact.id) has no readable pre-Finish evidence." }
+    return $evidence
 }
 
 function ConvertTo-P4kxMsiSummaryCheckpoint {

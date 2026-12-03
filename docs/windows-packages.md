@@ -1486,6 +1486,12 @@ require the same bound request digest. Synchronous comparisons require
 the same verified admission and package inputs. An older event supplies
 only the journal boundary. Job status and release checks remain independent.
 
+Each artifact download has one eight-second deadline. On HTTP 500, 502,
+503 or 504 the reader can retry once within that deadline. It checks the
+exact byte count and SHA-256 before parsing. Failed downloads and rejected
+bytes produce a warning with a numeric artifact ID when available. The
+summary can still use other verified evidence within its sample limits.
+
 The summary validates the original Wait entry and up to three candidate
 worker phase receipts per CPU. It orders the verified relay snapshot, pre-Finish
 observations and Wait worker phase by their recorded runner UTC. It lists
