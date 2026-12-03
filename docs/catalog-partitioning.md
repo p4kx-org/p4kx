@@ -1594,6 +1594,18 @@ The stopped run's receipt SHA-256 is
 `85a3c669fa9fd7982fa59ade72116ea2c74fc49fa5a0771524a9f4304dd8874d`.
 [Native package](https://github.com/p4kx-org/p4kx/actions/runs/47052466579/artifacts/15696445647)
 
+### Packaged Normal Full attempt on LIVE 13220821
+
+The same native AMD64 v0.5.0 package used the same producer settings in an
+independent LIVE run. After 831.629 s the monitor stopped it at the private
+memory ceiling during `resolve-loadouts`. The Windows lifetime peaks
+were 40,175,079,424 B private commit and 36,217,925,632 B working set.
+Process writes plateaued at 588,803,525 B before the sustained rise in
+private memory. The stop left no complete Catalog.
+
+The stopped run's receipt SHA-256 is
+`3a411cdd8ffb86f05362f3a17b7e5beecc182f8bc89a5920607d5148097245cc`.
+
 ### Shared installed SDK parity replay
 
 `installed_mining_turret_and_profiles_match_one_complete_catalog` prepares the
