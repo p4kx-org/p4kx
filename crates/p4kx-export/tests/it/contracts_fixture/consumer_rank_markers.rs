@@ -60,7 +60,7 @@ fn default_marker_consumer_resolves_contract_reward_and_localized_rank() -> Test
     Ok(())
 }
 
-fn database() -> DataForgeBuilder {
+pub(super) fn database() -> DataForgeBuilder {
     let builder = reputation_fixture::structures::rank_structs()
         .into_iter()
         .fold(DataForgeBuilder::new(), DataForgeBuilder::structure);

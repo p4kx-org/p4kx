@@ -1489,6 +1489,31 @@ and `definitions.reputationTriggerRecords`. Each requested family supports `All`
 coverage. The faction reputation Records carry a separate identity from the game's Faction
 definitions.
 
+For contract prerequisites, read `ReputationSelection::contract_requirements()`
+once on the same parsed Archive. It requests all faction reputations, scopes and
+standings. Save the compact `StandingRequirement` values from Contract summaries.
+Inside the reputation callback, build `let ranks = snapshot.rank_index();` once.
+For each saved prerequisite, `ranks.requirement(&requirement)` keeps the original
+layer and exclusion flag and looks up `faction`, `scope`, `minimum` and `maximum`
+independently. Use `ranks.standing(parent_min_standing_guid)` and the corresponding
+maximum for the parent Contract's separate bounds.
+
+A named reference to a missing Record retains its original GUID in contract bounds
+and prerequisites. An unset bound carries no GUID.
+
+Each `ReputationMatch` distinguishes `Unspecified`, `NotRequested`, `NoMatch`,
+`Single(row)` and `Multiple(rows)`. These describe the selected snapshot. Check
+family availability and coverage before treating a missing match as absence.
+Follow the scope's own standing links with `snapshot.standing(link)` when exact
+physical membership matters. Resolve protected labels with `snapshot.game_text`.
+A GUID match alone establishes neither membership nor player eligibility.
+The index borrows the snapshot, preserves physical aliases and performs no
+additional Archive reads.
+
+For a reputation gain, reuse `ranks.faction(gain.faction_reputation_guid.value().copied())`
+and `ranks.scope(gain.scope_guid.value().copied())`. Keep the original gain cells
+alongside the lookup results to distinguish missing values from unreadable fields.
+
 For a rank index, `ReputationSelection::ranks()` supplies scopes and the complete standing
 inventory. A scope's `standings()` retains authored slot order and source states. Use
 `snapshot.standing(link)` to join a compatible in-scope link by its original Record index and
@@ -2931,6 +2956,12 @@ and Modification, consulted Part and ItemPort candidates, and the actual attribu
 Cached XML uses still bind the current physical DataForge Record. Unproved sources or
 selection stages keep the field origin incomplete.
 
+During a Loadout visit, `port.mount_flags()` interprets the effective words
+at this occurrence using the same rules as the catalog's default mount counts.
+Check the returned cell state first. A present cell distinguishes editable,
+uneditable, conflicting and unmarked flags. The swap-only condition is independent.
+These declarations describe this placement. Runtime permissions can differ.
+
 `source_flags()`, `source_port_tags()` and `source_required_tags()` borrow the separate
 sourced list cells. Words within one list share the original field or attribute. The value-only
 list getters return an empty slice for non-present cells.
@@ -3536,6 +3567,14 @@ no Catalog.
 ```powershell
 cargo test --locked -p p4kx-export --test real_archive real_archive_weapon_combat::sdk::weapon_combat_sdk_matches_original_sources -- --ignored --exact --nocapture --test-threads=1
 ```
+
+## Location inventories
+
+Use [`with_location_inventories`](catalog-location-inventories.md) to read
+registered Starmap locations, their flags and explicit storage redirects.
+`owner.location_index().resolve(guid)` follows the declared links within one
+owner. Reuse the index for multiple locations. Actual freight elevator access
+and additional shared inventories require gameplay evidence.
 
 ## Authored Starmap definitions
 

@@ -101,6 +101,7 @@ pub mod worn_gear;
 pub use crate::catalog_v3::catalog_item_alignment::{
     AttachmentDefinitionLink, ComponentOwner, PortDefinitionLink,
 };
+pub use crate::default_mount_editability::{MountEditability, MountFlags};
 pub use crate::loadout::alignment::{AttachmentIdentity, LoadoutAlignment};
 pub use dependency_coverage::{
     EquipmentDependencyCoverage, EquipmentEntryFailure, EquipmentFailureStage,

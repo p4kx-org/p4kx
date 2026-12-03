@@ -288,7 +288,8 @@ in [the roster extension](https://github.com/p4kx-org/p4kx/commit/6a7db311544a4d
 | Full contract projections by owner or logical identity | `with_contracts` or `with_contract(ContractKey)` |
 | Contract blueprint reward pool contents | `with_blueprint_pools` for the pool GUIDs in `blueprint_rewards` |
 | Authored mission location templates | `with_mission_location_templates` |
-| Faction reputation, scopes, standing thresholds and rank names | `with_reputation` with the faction selection and `ReputationSelection::ranks()` |
+| Faction reputation, scopes, standing thresholds and rank names | `with_reputation(ReputationSelection::contract_requirements(), …)` and one `snapshot.rank_index()` for prerequisites and gains |
+| Registered storage locations and explicit redirects | [`with_location_inventories`](catalog-location-inventories.md) and one `location_index()` per owner |
 | Authored reputation reward amounts | `with_reputation_reward_amounts`, with per-contract gains from `reputation_gains` |
 | Ship values used in the VerseKit slot files and related manufacturer labels | `equipment::with_ship_sources` and `with_manufacturers` |
 | Declared port rules and candidate attachment constraints | `equipment::visit_declared_equipment` for both families with the physical Ship or Item owner |

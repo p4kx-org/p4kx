@@ -5,6 +5,7 @@
 //! organisation with tagged string variants and reputation rewards.
 
 mod consumer_rank_markers;
+mod contract_rank_index;
 mod fixed_reward_origins;
 mod gaps;
 mod lookups;

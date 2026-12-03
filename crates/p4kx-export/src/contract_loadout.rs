@@ -6,6 +6,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::contract::every_field_required;
+use crate::default_mount_editability::MountFlags;
 use crate::guid_text::CatalogGuid;
 use crate::loadout::alignment::LoadoutAlignment;
 use crate::loadout_owner_value::LoadoutOwnerValue;
@@ -270,6 +271,15 @@ impl LoadoutPort {
     #[must_use]
     pub const fn source_flags(&self) -> &SourcedValue<Vec<String>> {
         &self.flags
+    }
+
+    /// Interprets editability and swap-only words while retaining the effective flag state and origin.
+    ///
+    /// The result describes the declared slot, independent of player access and ownership.
+    #[must_use]
+    pub fn mount_flags(&self) -> SourcedValue<MountFlags> {
+        self.source_flags()
+            .map_ref(|words| MountFlags::from_words(words))
     }
 
     /// Borrows the offered tags and their original attribute or field evidence.

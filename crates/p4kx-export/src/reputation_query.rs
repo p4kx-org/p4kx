@@ -32,6 +32,10 @@ pub use crate::catalog_v3::reputation_perk_list::{ReputationPerkEntry, Reputatio
 pub use crate::catalog_v3::sandbox_trigger::SandboxTrigger;
 pub use crate::catalog_v3::sandbox_trigger_record_definition::SandboxTriggerRecordDefinition;
 
+#[path = "reputation_rank_index.rs"]
+mod rank_index;
+pub use rank_index::{ReputationMatch, ReputationRankIndex, StandingRequirementMatch};
+
 #[path = "reputation_query_source.rs"]
 mod source;
 use source::SelectedReputation;
@@ -65,6 +69,15 @@ impl ReputationSelection {
             contexts: Some(CatalogRecordSelection::All),
             perks: Some(CatalogRecordSelection::All),
             trigger_records: Some(CatalogRecordSelection::All),
+        }
+    }
+
+    /// Selects all faction reputations, scopes and standings for contract prerequisite lookups.
+    #[must_use]
+    pub const fn contract_requirements() -> Self {
+        Self {
+            faction_reputations: Some(CatalogRecordSelection::All),
+            ..Self::ranks()
         }
     }
 

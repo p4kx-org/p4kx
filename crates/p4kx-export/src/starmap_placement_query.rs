@@ -25,6 +25,14 @@ mod definitions;
 #[path = "starmap_placement_coverage.rs"]
 mod coverage;
 
+#[path = "location_inventory_index.rs"]
+mod inventory_index;
+
+pub use inventory_index::{InventoryRoute, LocationInventoryIndex};
+
+#[path = "location_inventory_query.rs"]
+mod location_inventories;
+
 #[path = "starmap_location_query.rs"]
 mod locations;
 
@@ -67,8 +75,14 @@ pub use definitions::{
     with_starmap_definitions_from,
 };
 
+pub use crate::catalog_v3::location_inventory_definition::{
+    InventoryLocation, InventoryLocationRedirect, LocationInventory,
+};
 pub use jump_inventory::{
     JumpConnectionInventory, JumpInventoryCoverage, JumpInventorySnapshot, read_jump_inventory,
+};
+pub use location_inventories::{
+    LocationInventorySnapshot, with_location_inventories, with_location_inventories_from,
 };
 pub use locations::{
     AreaEntity, ChildLocation, EntXmlCandidate, EntXmlDocument, EntXmlLink, HarvestableComponent,

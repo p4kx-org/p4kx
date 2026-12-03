@@ -79,12 +79,14 @@ an established source survey has incomplete origin and unknown encryption.
 ## Player storage at starmap locations
 
 The DataForge Records of type `LandingZoneInventory` identify locations with a declared
-player inventory. To inspect them, run `p4kx dcb fields Data.p4k LandingZoneInventory`.
+player inventory. Use the [location inventory SDK query](catalog-location-inventories.md)
+to read registrations and follow explicit redirects. To inspect the type in the CLI,
+run `p4kx dcb fields Data.p4k LandingZoneInventory`.
 Each `locations` slot links to a `StarMapObject` and carries `visibleToPlayer`, `lawful`
 and `impoundLocation`. The starmap object's `hideInStarmap` controls map visibility
 independently. Compare original location GUIDs when joining the two sources.
 
-LIVE 13220821 and PTU 13329268 each have 782 slots for 776 distinct location GUIDs.
+LIVE 13220821 and PTU 13329268 and 13340069 each have 782 slots for 776 distinct location GUIDs.
 The Pyro Record contains eight explicit `locationRedirects`. Follow each slot's
 `location` to `inventoryLocation` to identify the destination inventory. Six connect
 Lazarus complexes to their corresponding transport hubs. Two connect Contested Zone

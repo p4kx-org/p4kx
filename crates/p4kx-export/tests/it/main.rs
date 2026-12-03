@@ -245,6 +245,8 @@ mod item_stats_fixture;
 mod loadouts_fixture;
 mod loadouts_support;
 mod localization_table;
+mod location_inventories;
+mod location_inventory_redirects;
 mod location_observed_factory_tests;
 mod loot_context_definition_tests;
 mod loot_depth_v3_fixture;

@@ -12,9 +12,10 @@ use p4kx_testkit::{
 use serde_json::json;
 
 use super::DefaultMountIndex;
-use super::counts::{Classification, MountCounts};
+use super::counts::MountCounts;
 use super::values::ItemMounts;
 use crate::CatalogError;
+use crate::catalog_queries::equipment::{LoadoutPort, MountEditability, MountFlags};
 use crate::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
 };
@@ -26,22 +27,45 @@ type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 fn classification_partitions_states_and_counts_swap_independently() {
     let source = SourceUses::default();
     let mut counts = MountCounts::default();
-    for state in [
-        SourceValue::Present(vec!["Editable", "swapONLY"]),
-        SourceValue::Present(vec!["UNEDITABLE"]),
-        SourceValue::Present(vec!["editable", "UNeditable", "swaponly"]),
-        SourceValue::Present(vec!["invisible"]),
-        SourceValue::Present(vec![]),
-        SourceValue::Absent,
-        SourceValue::Null,
-        SourceValue::Unreadable,
-        SourceValue::Invalid,
-        SourceValue::Unsupported,
+    let mut port = LoadoutPort::named(source.value(SourceValue::Absent, &[], false));
+    let present = |editability, swap_only| {
+        Some(MountFlags {
+            editability,
+            swap_only,
+        })
+    };
+    for (state, expected) in [
+        (
+            SourceValue::Present(vec!["Editable", "swapONLY"]),
+            present(MountEditability::Editable, true),
+        ),
+        (
+            SourceValue::Present(vec!["UNEDITABLE"]),
+            present(MountEditability::Uneditable, false),
+        ),
+        (
+            SourceValue::Present(vec!["editable", "UNeditable", "swaponly"]),
+            present(MountEditability::Conflicting, true),
+        ),
+        (
+            SourceValue::Present(vec!["invisible"]),
+            present(MountEditability::PresentUnmarked, false),
+        ),
+        (
+            SourceValue::Present(vec![]),
+            present(MountEditability::PresentUnmarked, false),
+        ),
+        (SourceValue::Absent, None),
+        (SourceValue::Null, None),
+        (SourceValue::Unreadable, None),
+        (SourceValue::Invalid, None),
+        (SourceValue::Unsupported, None),
     ] {
-        let flags = source
+        port.flags = source
             .value(state, &[], true)
             .map(|words| words.into_iter().map(str::to_owned).collect());
-        counts.observe(Classification::from_flags(&flags));
+        check_flags(&port, expected);
+        MountCounts::observe(port.source_flags(), [&mut counts]);
     }
     assert_eq!(
         counts,
@@ -56,6 +80,25 @@ fn classification_partitions_states_and_counts_swap_independently() {
             swap_only: 2,
         },
         "each occurrence contributes one primary state and an independent swap condition"
+    );
+}
+
+fn check_flags(port: &LoadoutPort, expected: Option<MountFlags>) {
+    let mount = port.mount_flags();
+    assert_eq!(
+        mount.state(),
+        port.source_flags().state(),
+        "the projection preserves each source state"
+    );
+    assert_eq!(
+        mount.origin(),
+        port.source_flags().origin(),
+        "the declaration supplies the same marker"
+    );
+    assert_eq!(
+        mount.value(),
+        expected.as_ref(),
+        "the typed flags match the effective words"
     );
 }
 
@@ -132,8 +175,12 @@ fn nested_and_direct_physical_mounts_group_counts_without_including_item_roots()
     let session =
         CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
     let mut reduced = DefaultMountIndex::reduced();
+    let mut nested = None;
     let summary = session.visit_loadouts(CatalogRecordSelection::All, None, |owner| {
         if let Some(row) = &owner.row {
+            if let Some(port) = row.port(&[0, 0]) {
+                nested = Some(port.mount_flags());
+            }
             reduced.observe(row)?;
         }
         Ok::<(), CatalogError>(())
@@ -142,6 +189,8 @@ fn nested_and_direct_physical_mounts_group_counts_without_including_item_roots()
         summary.row_count >= 2,
         "both physical Ships emitted Loadouts"
     );
+    let nested = nested.ok_or("the nested default mount must be visible to the visitor")?;
+    check_nested(&nested);
     let coverage = reduced.coverage();
     assert_eq!(
         (
@@ -171,6 +220,22 @@ fn nested_and_direct_physical_mounts_group_counts_without_including_item_roots()
         "an empty set adds no encrypted contributor"
     );
     Ok(())
+}
+
+fn check_nested(nested: &p4kx_extraction::SourcedValue<MountFlags>) {
+    assert_eq!(
+        nested.origin().contains_encrypted_source(),
+        Some(true),
+        "the nested slot retains the encrypted archive marker"
+    );
+    assert_eq!(
+        nested.value(),
+        Some(&MountFlags {
+            editability: MountEditability::Editable,
+            swap_only: true,
+        }),
+        "the visitor uses the same normalized words as the aggregate"
+    );
 }
 
 fn check_reduced_mounts(aggregated: &super::DefaultMountEditability, encrypted: Option<bool>) {

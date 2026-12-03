@@ -9,7 +9,7 @@ use crate::guid_text::CatalogGuid;
 use crate::mission_giver::FactionLink;
 use crate::mission_layers::{items, one};
 use crate::mission_results::link;
-use crate::record_fields::{boolean, reference};
+use crate::record_fields::{self, boolean};
 
 const REPUTATION: &str = "ContractPrerequisite_Reputation";
 
@@ -27,8 +27,8 @@ impl Standing {
     pub(crate) fn read(handler: &StructValue<'_>, contract: &StructValue<'_>) -> Self {
         let availability = one(Some(handler), "defaultAvailability");
         Self {
-            min: reference(Some(contract), "minStanding"),
-            max: reference(Some(contract), "maxStanding"),
+            min: record_fields::linked(Some(contract), "minStanding"),
+            max: record_fields::linked(Some(contract), "maxStanding"),
             inherited: requirements(StandingLevel::Handler, availability, "prerequisites")
                 .into_iter()
                 .chain(requirements(
@@ -95,10 +95,10 @@ fn requirements(
             StandingRequirement {
                 level,
                 exclude: boolean(prerequisite, "exclude"),
-                faction_reputation_guid: reference(prerequisite, "factionReputation"),
-                scope_guid: reference(prerequisite, "scope"),
-                min_standing_guid: reference(prerequisite, "minStanding"),
-                max_standing_guid: reference(prerequisite, "maxStanding"),
+                faction_reputation_guid: record_fields::linked(prerequisite, "factionReputation"),
+                scope_guid: record_fields::linked(prerequisite, "scope"),
+                min_standing_guid: record_fields::linked(prerequisite, "minStanding"),
+                max_standing_guid: record_fields::linked(prerequisite, "maxStanding"),
             }
         })
         .collect()

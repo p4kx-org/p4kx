@@ -10,8 +10,6 @@ use p4kx_extraction::{
 use super::owner_groups::OwnerGroups;
 use super::rows::{Family, Projector, ReadOptions};
 use super::snapshot::EquipmentSnapshot;
-use crate::CatalogError;
-use crate::Kind;
 use crate::build::catalog_queries::unlocalized_record_query::plan::{Owner, Plan};
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_projection::{CatalogProjection, CatalogTextRegistry};
@@ -24,6 +22,7 @@ use crate::entity_selection::{self, Selected};
 use crate::guid_text::CatalogGuid;
 use crate::record_observation::RecordObservation;
 use crate::texts::{TextSources, Texts};
+use crate::{CatalogError, Kind};
 
 pub(super) fn with_archive<P: Projector, T>(
     archive: &Archive,

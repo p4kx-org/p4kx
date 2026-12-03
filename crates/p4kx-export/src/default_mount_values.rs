@@ -8,7 +8,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use super::Detail;
-use super::counts::{Classification, MountCounts};
+use super::counts::MountCounts;
 use crate::catalog_v3::resource_network_placements::LoadoutPosition;
 use crate::guid_text::CatalogGuid;
 use crate::{CatalogError, ExportAccountingError};
@@ -117,9 +117,7 @@ impl ItemMounts {
         if vehicle.vehicle_guid != owner_guid {
             return Err(ExportAccountingError::ConflictingSourceDatum.into());
         }
-        let mount = Classification::from_flags(flags);
-        self.counts.observe(mount);
-        vehicle.counts.observe(mount);
+        MountCounts::observe(flags, [&mut self.counts, &mut vehicle.counts]);
         if let Some(occurrences) = &mut self.occurrences {
             occurrences.push(MountOccurrence {
                 position: LoadoutPosition::from_port_ordinals(owner, path)?,

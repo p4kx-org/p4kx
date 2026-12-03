@@ -84,6 +84,8 @@ mod loadout_position;
 pub(crate) mod location_classification;
 #[path = "location_entity_declaration.rs"]
 pub(crate) mod location_entity_declaration;
+#[path = "location_inventory_definition.rs"]
+pub(crate) mod location_inventory_definition;
 #[path = "location_vocabulary.rs"]
 pub(crate) mod location_vocabulary;
 #[path = "location_vocabulary_definition.rs"]

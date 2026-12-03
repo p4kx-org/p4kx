@@ -92,6 +92,7 @@ mod real_archive_inventory_interactions;
 
 #[path = "../it/hackable_device_fixture.rs"]
 mod hackable_device_fixture;
+mod real_archive_contract_rank_index;
 mod real_archive_inventory_storage;
 mod real_archive_item_alignment;
 mod real_archive_item_components;
@@ -111,6 +112,7 @@ mod real_archive_loadout_visitor_sdk;
 mod real_archive_loadouts;
 mod real_archive_location_configuration;
 mod real_archive_location_entities;
+mod real_archive_location_inventories;
 mod real_archive_location_vocabulary;
 mod real_archive_loot;
 mod real_archive_loot_document_sdk;

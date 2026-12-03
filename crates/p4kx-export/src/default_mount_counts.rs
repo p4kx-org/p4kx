@@ -28,62 +28,71 @@ pub struct MountCounts {
     pub swap_only: usize,
 }
 
-#[derive(Clone, Copy)]
-pub(super) enum Editability {
+/// Editability words found together on one effective port.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub enum MountEditability {
+    /// Only the editable word is set.
     Editable,
+    /// Only the uneditable word is set.
     Uneditable,
+    /// Neither editability word is set in the present list.
     PresentUnmarked,
-    AbsentFlags,
-    NullFlags,
+    /// Both editability words are set.
     Conflicting,
-    UnreadableFlags,
 }
 
-#[derive(Clone, Copy)]
-pub(super) struct Classification {
-    state: Editability,
-    swap_only: bool,
+/// Editability and the independent swap condition of a present port flag list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct MountFlags {
+    /// Interpretation of the two editability words.
+    pub editability: MountEditability,
+    /// Whether the list also contains the swap-only word.
+    pub swap_only: bool,
 }
 
-impl Classification {
-    pub(super) fn from_flags(flags: &SourcedValue<Vec<String>>) -> Self {
-        let Some(words) = flags.value() else {
-            let state = match flags.state() {
-                SourceValueState::Absent => Editability::AbsentFlags,
-                SourceValueState::Null => Editability::NullFlags,
-                _ => Editability::UnreadableFlags,
-            };
-            return Self {
-                state,
-                swap_only: false,
-            };
-        };
+impl MountFlags {
+    pub(crate) fn from_words(words: &[String]) -> Self {
         let has = |flag: &str| words.iter().any(|word| word.eq_ignore_ascii_case(flag));
-        let state = match (has("editable"), has("uneditable")) {
-            (true, false) => Editability::Editable,
-            (false, true) => Editability::Uneditable,
-            (true, true) => Editability::Conflicting,
-            (false, false) => Editability::PresentUnmarked,
+        let editability = match (has("editable"), has("uneditable")) {
+            (true, false) => MountEditability::Editable,
+            (false, true) => MountEditability::Uneditable,
+            (true, true) => MountEditability::Conflicting,
+            (false, false) => MountEditability::PresentUnmarked,
         };
         Self {
-            state,
+            editability,
             swap_only: has("swaponly"),
         }
     }
 }
 
 impl MountCounts {
-    pub(super) fn observe(&mut self, mount: Classification) {
-        let count = match mount.state {
-            Editability::Editable => &mut self.editable,
-            Editability::Uneditable => &mut self.uneditable,
-            Editability::PresentUnmarked => &mut self.present_unmarked,
-            Editability::AbsentFlags => &mut self.absent_flags,
-            Editability::NullFlags => &mut self.null_flags,
-            Editability::Conflicting => &mut self.conflicting,
-            Editability::UnreadableFlags => &mut self.unreadable_flags,
-        };
-        *count += 1;
-        self.swap_only += usize::from(mount.swap_only);
+    pub(super) fn observe<'a>(
+        flags: &SourcedValue<Vec<String>>,
+        totals: impl IntoIterator<Item = &'a mut Self>,
+    ) {
+        let mount = flags.value().map(|words| MountFlags::from_words(words));
+        for counts in totals {
+            if let Some(mount) = mount {
+                let count = match mount.editability {
+                    MountEditability::Editable => &mut counts.editable,
+                    MountEditability::Uneditable => &mut counts.uneditable,
+                    MountEditability::PresentUnmarked => &mut counts.present_unmarked,
+                    MountEditability::Conflicting => &mut counts.conflicting,
+                };
+                *count += 1;
+                counts.swap_only += usize::from(mount.swap_only);
+            } else {
+                match flags.state() {
+                    SourceValueState::Absent => counts.absent_flags += 1,
+                    SourceValueState::Null => counts.null_flags += 1,
+                    _ => counts.unreadable_flags += 1,
+                }
+            }
+        }
     }
 }

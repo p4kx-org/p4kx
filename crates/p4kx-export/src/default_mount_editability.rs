@@ -14,7 +14,7 @@ mod counts;
 #[path = "default_mount_values.rs"]
 mod values;
 
-pub use counts::MountCounts;
+pub use counts::{MountCounts, MountEditability, MountFlags};
 use values::ItemMounts;
 pub use values::{
     DefaultMountCoverage, DefaultMountEditability, MountOccurrence, VehicleMountCounts,
