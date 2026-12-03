@@ -90,7 +90,7 @@ fn installed_medical_and_flare_sdk_match_one_complete_catalog() -> TestResult {
                 medical::read_complete_table(archive, &mut origins)?,
                 flare::read_complete_table(archive, &mut origins)?,
             ];
-            measurement.verify_tables(paths, &tables, &origins)
+            measurement.verify_tables_with_retained_marker_origins(paths, &tables)
         },
     )?;
     print_line(&format!(

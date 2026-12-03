@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::ProvenanceMode;
+use p4kx_extraction::{Archive, ProvenanceMode};
 use serde_json::Value;
 
 use super::compare_rows::{ComparedRows, Projection, RowSelection};
@@ -13,6 +13,24 @@ use super::{SOURCES, USES};
 use crate::catalog_capture::CatalogCapture;
 use crate::real_archive_catalog_size::artifact;
 use crate::real_archive_mining_sdk_parity::MiningProof;
+
+pub(crate) fn verify_tables<const TABLES: usize>(
+    paths: [&str; TABLES],
+    read_sdk: impl FnOnce(&Archive, &mut Origins) -> TestResult<[Table; TABLES]>,
+) -> TestResult<Counts<TABLES>> {
+    super::with_bound_measurement(|archive, measurement| {
+        let mut origins = Origins::default();
+        let tables = read_sdk(archive, &mut origins)?;
+        if tables
+            .iter()
+            .any(|table| table.provenance_mode == ProvenanceMode::MarkersOnly)
+        {
+            measurement.verify_tables_with_retained_origins(paths, &tables, origins)
+        } else {
+            measurement.verify_tables(paths, &tables, &origins)
+        }
+    })
+}
 
 impl BoundMeasurement {
     pub(crate) fn verify_tables_with_retained_marker_origins<const TABLES: usize>(
@@ -56,6 +74,26 @@ impl BoundMeasurement {
         origins: &Origins,
     ) -> TestResult<Counts<TABLES>> {
         self.verify_tables_and_arrays(paths, tables, &[], origins)
+    }
+
+    pub(crate) fn verify_tables_with_retained_origins<const TABLES: usize>(
+        &self,
+        paths: [&str; TABLES],
+        tables: &[Table; TABLES],
+        independent_origins: Origins,
+    ) -> TestResult<Counts<TABLES>> {
+        let retained = RetainedOriginClosure::with_expected(independent_origins);
+        self.verify_scope(
+            paths,
+            tables,
+            &[],
+            ProvenanceMode::MarkersOnly,
+            &Origins::default(),
+            &SupplementalScope::RetainedMarker {
+                origins: &retained,
+                texts: None,
+            },
+        )
     }
 
     pub(crate) fn verify_tables_and_arrays<const TABLES: usize>(
@@ -183,7 +221,9 @@ fn project_rows<'scope, const TABLES: usize>(
         capture.keep(&format!("{path}/availability"));
         capture.project(
             &format!("{path}/rows"),
-            Projection::Rows(table.compared_rows(path).with_retained_origins(origins)),
+            Projection::Rows(table.compared_rows(path).with_retained_origins(
+                origins.filter(|_| table.provenance_mode == ProvenanceMode::MarkersOnly),
+            )),
         );
     }
     for &(path, rows) in arrays {
