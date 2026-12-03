@@ -2,8 +2,8 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_export::catalog_queries::equipment::{
-    AmmoBinding, WeaponMagazineDependencySnapshot, WeaponMagazineOutcome,
-    with_weapon_magazine_dependencies_from,
+    AmmoBinding, WeaponMagazineDependencyOwner, WeaponMagazineDependencySnapshot,
+    WeaponMagazineOutcome, with_weapon_magazine_dependencies_from,
 };
 use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession};
 use p4kx_export::{CatalogError, CatalogOptions, CatalogPublicationMode};
@@ -66,6 +66,7 @@ fn compare(
     let [owner] = snapshot.rows() else {
         return Err("one primary route for the selected weapon".into());
     };
+    compare_primary(catalog, owner)?;
     let [dependency] = owner.dependencies.as_slice() else {
         return Err("exactly one original off-owner container and binding".into());
     };
@@ -121,6 +122,28 @@ fn compare(
     )
 }
 
+fn compare_primary(
+    catalog: &FixtureCatalogs,
+    owner: &WeaponMagazineDependencyOwner<'_>,
+) -> TestResult {
+    let definition = owner
+        .primary_ammo_definition
+        .as_ref()
+        .ok_or("the primary definition")?;
+    let index = definition
+        .source()
+        .record_index()
+        .value()
+        .ok_or("the primary Record index")?;
+    marker::record(
+        catalog,
+        "/definitions/ammoDefinitions/rows",
+        "/recordIndex/value",
+        *index,
+        definition,
+    )
+}
+
 #[test]
 fn scoped_magazine_dependency_reports_absence_and_honors_cancellation() -> TestResult {
     let (_folder, archive) =
@@ -142,7 +165,7 @@ fn scoped_magazine_dependency_reports_absence_and_honors_cancellation() -> TestR
                 return Err("the exact primary attempt remains visible".into());
             };
             assert!(
-                owner.dependencies.is_empty(),
+                owner.dependencies.is_empty() && owner.primary_ammo_definition.is_none(),
                 "a proved absence yields no fabricated rows"
             );
             assert!(

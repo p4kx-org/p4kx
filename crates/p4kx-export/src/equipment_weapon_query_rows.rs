@@ -37,7 +37,7 @@ impl Projector for MagazineResolutions {
         let read = catalog_item_components::read_magazine_resolution(
             forge, tree, projection, admission, cancel, None,
         )?;
-        Ok(read.map(|row| row.into_iter().collect()))
+        Ok(read.map(|row| row.into_iter().map(|primary| primary.row).collect()))
     }
 }
 

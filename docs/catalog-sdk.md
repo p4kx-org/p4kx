@@ -3096,8 +3096,9 @@ original source bits and per-value markers. The name accessor resolves through t
 snapshot's public names.
 
 This query supplies `selected` Ammo definitions. A Catalog scoped to another owner can
-instead retain Ammo as a `dependency`. Weapon-mode bindings, countermeasure bindings and
-their dependency selection are separate datasets.
+instead retain Ammo as a `dependency`. For complete coverage, also collect definitions
+reached through `visit_projectile_ammo` and `with_weapon_magazine_dependencies`. Join by
+physical Record index. Several routes can reach the same definition.
 
 ## Authored weapon actions and ammunition bindings
 
@@ -3186,11 +3187,12 @@ contributes the container slot and its binding to this dependency query. Those t
 the magazine's physical Record index and component ordinal, and carry each original field's
 encryption marker. The Full Catalog supplies the contributor references.
 
-This query follows the Catalog's legacy first primary route. Read the typed resolution and
-dependency coverage to distinguish a proved absence from unreadable or incomplete source
-data. For a GUID alias, the physical target is the one the original primary Reference
-resolves through DataForge. Action-specific admission remains in the projectile ammunition
-query.
+The dependency query also returns `primary_ammo_definition` when the primary reference
+resolves to a readable definition, even if the owner has no projectile action. Its
+`selection` reflects independent admission under the requested filter. If the target
+body cannot be read, the route remains available and `dependency_coverage.unreadable_bodies`
+identifies the failed physical Record. The resolution-only query skips the definition
+read. For a GUID alias, DataForge determines the physical target of the original reference.
 
 Verify the primary magazine SDK against one original own container and one
 original linked magazine without generating a Catalog. Set `P4KX_DATA_P4K_B`

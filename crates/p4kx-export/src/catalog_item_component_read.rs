@@ -111,6 +111,11 @@ pub(crate) fn read_weapon_source<'source>(
     )
 }
 
+pub(crate) struct PrimaryResolution {
+    pub(crate) row: resolution::WeaponMagazineResolution,
+    pub(crate) ammo_index: Option<u32>,
+}
+
 pub(crate) fn read_magazine_resolution<'source>(
     forge: &'source DataForge<'source>,
     tree: &RecordTree<'source>,
@@ -118,7 +123,7 @@ pub(crate) fn read_magazine_resolution<'source>(
     admission: &RecordObservation<'_, 'source>,
     cancel: Option<&CancelToken>,
     dependencies: Option<&resolution::MagazineDependencies<'_, 'source>>,
-) -> Result<ScopedSourceRead<Option<resolution::WeaponMagazineResolution>>, CatalogError> {
+) -> Result<ScopedSourceRead<Option<PrimaryResolution>>, CatalogError> {
     crate::catalog_query_session::checkpoint(cancel)?;
     let input = projection.original();
     input.check_forge(forge)?;
@@ -152,6 +157,12 @@ pub(crate) fn read_magazine_resolution<'source>(
             let complete = row
                 .as_ref()
                 .is_some_and(|row| row.outcome().origin().source_set_complete());
+            let row = row.map(|row| PrimaryResolution {
+                row,
+                ammo_index: dependencies
+                    .and_then(|_| observed.ammunition_target(forge))
+                    .map(|target| target.record.index()),
+            });
             Ok(ScopedSourceRead::new(row, Vec::new(), complete))
         },
     )?;
