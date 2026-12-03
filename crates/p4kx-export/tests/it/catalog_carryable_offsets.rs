@@ -4,11 +4,13 @@
 use std::ptr;
 
 use p4kx_export::build_catalog_from;
-use p4kx_export::catalog_queries::{CatalogQuerySession, CatalogRecordSelection, ProvenanceMode};
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ProvenanceMode,
+};
 use p4kx_extraction::{Archive, DataForgeEntry, Field, RecordTree, StructValue, Value as Original};
 use serde_json::{Value, json};
 
-use super::{DcbOrigin, Grips, TestResult, common, database, full_proof, proof};
+use super::{DcbOrigin, Grips, TestResult, common, database, proof};
 
 #[test]
 fn hand_offsets_match_exact_original_axes_in_both_profiles() -> TestResult {
@@ -120,7 +122,12 @@ fn check_hand(
 }
 
 fn check_marker_sdk(archive: &Archive, entry: &DataForgeEntry, marker_row: &Value) -> TestResult {
-    let session = CatalogQuerySession::from_entry(archive, entry, full_proof::NO_LANGUAGES, None)?;
+    let session = CatalogQuerySession::from_entry(
+        archive,
+        entry,
+        CatalogLanguageSelection::Selected(&[]),
+        None,
+    )?;
     session.with_interactions(
         CatalogRecordSelection::RecordIndex(0),
         None,

@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ProvenanceMode,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
 };
 use p4kx_export::{CatalogOptions, CatalogPublicationMode, build_catalog};
 use p4kx_extraction::SourceValueState;
@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use super::{BASE, COMPONENT_ROWS, MODIFIER, OWNER, OWNER_PATH, TURRET, export};
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
 use crate::health_origin_assertions as proof;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 const PILOT: &str = "allowVehiclePilot";
 const REMOTE: &str = "SCItemTurretRemoteParams";
@@ -118,55 +119,50 @@ fn turret_pilot_access_normal_keeps_legacy_and_readable_variants() -> TestResult
 }
 
 #[test]
-fn turret_pilot_access_sdk_keeps_full_and_marker_profiles_consistent() -> TestResult {
+fn turret_pilot_access_sdk_keeps_original_values_and_markers() -> TestResult {
     let fixture = database(REMOTE, true, &[Some(true), Some(false)]);
     let (_directory, archive) = common::open(&fixture, DcbOrigin::Encrypted)?;
     let options = CatalogOptions {
         publication_mode: CatalogPublicationMode::DiagnosticPartial,
         ..common::options()
     };
-    let catalog: Value =
+    let mut catalog =
         serde_json::from_slice(build_catalog(&archive, options.with_full_provenance())?.json())?;
-    for mode in [ProvenanceMode::MarkersOnly, ProvenanceMode::Full] {
-        let session =
-            CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?
-                .with_provenance_mode(mode);
-        session.with_turret_health(
-            CatalogRecordSelection::RecordIndex(0),
-            None,
-            |snapshot| -> TestResult {
-                let [enabled, disabled] = snapshot.rows() else {
-                    return Err("both physical turret rows".into());
-                };
-                for (row, expected) in [(enabled, true), (disabled, false)] {
-                    let flag = row.allow_vehicle_pilot();
-                    assert_eq!(flag.state(), SourceValueState::Present, "present Bool");
-                    assert_eq!(flag.value(), Some(&expected), "preserve explicit false");
-                    assert_eq!(
-                        flag.origin().contains_encrypted_source(),
-                        Some(true),
-                        "immediate origin"
-                    );
-                    assert_eq!(
-                        flag.origin().source_uses_refs().is_empty(),
-                        mode == ProvenanceMode::MarkersOnly,
-                        "only Full publishes the original pointer and leaf uses",
-                    );
-                }
-                if mode == ProvenanceMode::Full {
-                    let inventory = json!({"provenance": snapshot.source_inventory()});
-                    let written = Value::Array(proof::rows(&catalog, COMPONENT_ROWS)?.to_vec());
-                    assert_eq!(
-                        proof::with_origins(serde_json::to_value(snapshot.rows())?, &inventory)?,
-                        proof::with_origins(written, &catalog)?,
-                        "the same physical turret rows and original uses reach both outputs",
-                    );
-                }
-                Ok(())
-            },
-        )??;
-    }
-    Ok(())
+    let [enabled, disabled] = proof::rows(&catalog, COMPONENT_ROWS)? else {
+        return Err("both original producer turret rows".into());
+    };
+    check_flag(enabled, true, true)?;
+    check_flag(disabled, false, true)?;
+    proof::project_marker_tables(&mut catalog, &[COMPONENT_ROWS])?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    session.with_turret_health(
+        CatalogRecordSelection::RecordIndex(0),
+        None,
+        |snapshot| -> TestResult {
+            assert_marker_inventory(snapshot.source_inventory());
+            let [enabled, disabled] = snapshot.rows() else {
+                return Err("both physical turret rows".into());
+            };
+            for (row, expected) in [(enabled, true), (disabled, false)] {
+                let flag = row.allow_vehicle_pilot();
+                assert_eq!(flag.state(), SourceValueState::Present, "present Bool");
+                assert_eq!(flag.value(), Some(&expected), "preserve explicit false");
+                assert_eq!(
+                    flag.origin().contains_encrypted_source(),
+                    Some(true),
+                    "the immediate encryption marker"
+                );
+                assert_eq!(flag.origin().source_uses_refs(), []);
+            }
+            assert_eq!(
+                &serde_json::to_value(snapshot.rows())?,
+                proof::at(&catalog, COMPONENT_ROWS)?,
+                "the same physical turret rows and markers reach both outputs"
+            );
+            Ok(())
+        },
+    )?
 }
 
 fn check_flag(row: &Value, value: bool, encrypted: bool) -> TestResult {

@@ -1,13 +1,17 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
+use std::time::UNIX_EPOCH;
+
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 use p4kx_export::catalog_queries::equipment::paints::{
     PaintCompatibilitySnapshot, PaintCompatibilityStatus, PaintSelection,
 };
+use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession};
+use p4kx_export::{CatalogOptions, CatalogPublicationMode, CatalogSummary, build_catalog};
 use p4kx_extraction::{
     Archive, DataForgeEntry, DataForgeOrigin, InputScope, OpenOptions, PhysicalSourceKind,
-    SourceInventorySelection, SourceLocation, SourceUseRole, Step,
+    SourceInventory, SourceLocation, SourceUseRole, Step,
 };
 
 use super::{TestResult, guid};
@@ -52,8 +56,7 @@ fn scoped_paint_distinguishes_verified_missing_unreadable_and_recovered_vehicle_
             write_vehicle_lookup_archive(directory.path(), input)?,
             OpenOptions::new().recover(true),
         )?;
-        let snapshot = full_proof::open(&archive, full_proof::NO_LANGUAGES, None)?
-            .read_paint_compatibility(PaintSelection::RecordIndex(0), None)?;
+        let snapshot = read_paint(&archive)?;
         assert_eq!(snapshot.status, expected, "{input:?}");
         assert_eq!(snapshot.paint_record_indices, [0], "{input:?}");
         assert_eq!(snapshot.ship_record_indices, [1], "{input:?}");
@@ -73,7 +76,8 @@ fn scoped_paint_distinguishes_verified_missing_unreadable_and_recovered_vehicle_
         );
         check_alpha_red_fit(&snapshot, "an independent Record port supplies the fit")?;
         if input == VehicleLookupInput::Missing {
-            check_missing_origin(&archive, &snapshot)?;
+            let producer = capture_originals(&archive)?;
+            check_missing_origin(&archive, &snapshot, producer.source_inventory())?;
         }
     }
     Ok(())
@@ -85,8 +89,7 @@ fn scoped_paint_retains_each_authored_empty_vehicle_modification() -> TestResult
         let directory = tempfile::tempdir()?;
         let input = VehicleLookupInput::Present { modification };
         let archive = Archive::open(write_vehicle_lookup_archive(directory.path(), input)?)?;
-        let snapshot = full_proof::open(&archive, full_proof::NO_LANGUAGES, None)?
-            .read_paint_compatibility(PaintSelection::RecordIndex(0), None)?;
+        let snapshot = read_paint(&archive)?;
         assert_eq!(
             snapshot.status,
             PaintCompatibilityStatus::Found,
@@ -108,12 +111,28 @@ fn scoped_paint_retains_each_authored_empty_vehicle_modification() -> TestResult
             .as_ref()
             .ok_or("compatibility inputs")?;
         assert!(origin.source_set_complete(), "{input:?}");
-        let selected = snapshot
-            .source_inventory
-            .select_uses(origin.source_uses_refs())?;
-        check_vehicle_selector(&archive, &selected, "modification")?;
+        let producer = capture_originals(&archive)?;
+        check_vehicle_selector(&archive, producer.source_inventory(), "modification")?;
     }
     Ok(())
+}
+
+fn read_paint(archive: &Archive) -> TestResult<PaintCompatibilitySnapshot> {
+    let session =
+        CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    let snapshot = session.read_paint_compatibility(PaintSelection::RecordIndex(0), None)?;
+    assert_marker_inventory(&snapshot.source_inventory);
+    Ok(snapshot)
+}
+
+fn capture_originals(archive: &Archive) -> TestResult<CatalogSummary> {
+    let options = CatalogOptions {
+        publication_mode: CatalogPublicationMode::DiagnosticPartial,
+        ..CatalogOptions::new(UNIX_EPOCH)
+    };
+    Ok(build_catalog(archive, options.with_full_provenance())?
+        .into_parts()
+        .1)
 }
 
 fn check_alpha_red_fit(snapshot: &PaintCompatibilitySnapshot, context: &str) -> TestResult {
@@ -131,7 +150,11 @@ fn check_alpha_red_fit(snapshot: &PaintCompatibilitySnapshot, context: &str) -> 
     Ok(())
 }
 
-fn check_missing_origin(archive: &Archive, snapshot: &PaintCompatibilitySnapshot) -> TestResult {
+fn check_missing_origin(
+    archive: &Archive,
+    snapshot: &PaintCompatibilitySnapshot,
+    inventory: &SourceInventory,
+) -> TestResult {
     let origin = snapshot
         .compatibility_inputs
         .as_ref()
@@ -140,22 +163,19 @@ fn check_missing_origin(archive: &Archive, snapshot: &PaintCompatibilitySnapshot
         origin.source_set_complete(),
         "a trusted directory establishes that the selected XML is absent"
     );
-    let selected = snapshot
-        .source_inventory
-        .select_uses(origin.source_uses_refs())?;
     assert!(
-        selected.iter_uses().any(|used| matches!(
+        inventory.iter_uses().any(|used| matches!(
             used.location(),
             SourceLocation::ArchiveDirectoryPaths { .. }
-        )),
+        ) && used.scope() == InputScope::ArchiveDirectoryMetadata),
         "missing XML cites the original root directory paths"
     );
-    check_vehicle_selector(archive, &selected, "vehicleDefinition")
+    check_vehicle_selector(archive, inventory, "vehicleDefinition")
 }
 
 fn check_vehicle_selector(
     archive: &Archive,
-    selected: &SourceInventorySelection<'_>,
+    inventory: &SourceInventory,
     field: &str,
 ) -> TestResult {
     let source = DataForgeEntry::read(archive)?;
@@ -173,7 +193,7 @@ fn check_vehicle_selector(
             ] if *name == field
         )
     })?;
-    let mut matching_sites = selected.iter_uses().filter(|used| {
+    let mut matching_sites = inventory.iter_uses().filter(|used| {
         used.location() == &caller
             && used.scope() == InputScope::Payload
             && used.role() == SourceUseRole::Selector
@@ -186,7 +206,7 @@ fn check_vehicle_selector(
         "the vehicle selector is unique"
     );
     assert!(
-        selected.iter_sources().any(|source| {
+        inventory.iter_sources().any(|source| {
             source.id() == selector.source()
                 && matches!(source.kind(), PhysicalSourceKind::ArchiveEntry(entry) if entry.entry_index() == entry_index)
         }),
@@ -208,8 +228,7 @@ fn scoped_paint_accepts_only_proved_explicit_patch_absence() -> TestResult {
             write_explicit_patch_archive(directory.path(), input)?,
             OpenOptions::new().recover(true),
         )?;
-        let snapshot = full_proof::open(&archive, full_proof::NO_LANGUAGES, None)?
-            .read_paint_compatibility(PaintSelection::RecordIndex(0), None)?;
+        let snapshot = read_paint(&archive)?;
         assert_eq!(snapshot.paint_record_indices, [0], "{input:?}");
         assert_eq!(snapshot.ship_record_indices, [1], "{input:?}");
         check_alpha_red_fit(&snapshot, "the base XML Paint port supplies the fit")?;
@@ -234,25 +253,24 @@ fn scoped_paint_accepts_only_proved_explicit_patch_absence() -> TestResult {
             .as_ref()
             .ok_or("vehicle compatibility inputs")?;
         assert_eq!(origin.source_set_complete(), complete, "{input:?}");
-        let selected = snapshot
-            .source_inventory
-            .select_uses(origin.source_uses_refs())?;
-        check_base_paint_port(&selected)?;
+        let producer = capture_originals(&archive)?;
+        let inventory = producer.source_inventory();
+        check_base_paint_port(inventory)?;
         if complete {
-            check_missing_origin(&archive, &snapshot)?;
-            check_vehicle_selector(&archive, &selected, "modification")?;
+            check_missing_origin(&archive, &snapshot, inventory)?;
+            check_vehicle_selector(&archive, inventory, "modification")?;
         }
         if matches!(
             input,
             ExplicitPatchInput::Malformed | ExplicitPatchInput::Encrypted
         ) {
-            check_failed_explicit_patch(&archive, &snapshot)?;
+            check_failed_explicit_patch(&archive, &snapshot, inventory)?;
         }
     }
     Ok(())
 }
 
-fn check_base_paint_port(selected: &SourceInventorySelection<'_>) -> TestResult {
+fn check_base_paint_port(inventory: &SourceInventory) -> TestResult {
     let document = roxmltree::Document::parse(EXPLICIT_PATCH_VEHICLE_XML)?;
     let required = document
         .descendants()
@@ -265,7 +283,7 @@ fn check_base_paint_port(selected: &SourceInventorySelection<'_>) -> TestResult 
         field: "requiredTags".to_owned(),
     };
     assert!(
-        selected.iter_uses().any(|used| {
+        inventory.iter_uses().any(|used| {
             used.location() == &coordinate
                 && used.scope() == InputScope::Payload
                 && used.role() == SourceUseRole::Conversion
@@ -278,6 +296,7 @@ fn check_base_paint_port(selected: &SourceInventorySelection<'_>) -> TestResult 
 fn check_failed_explicit_patch(
     archive: &Archive,
     snapshot: &PaintCompatibilitySnapshot,
+    inventory: &SourceInventory,
 ) -> TestResult {
     let patch = archive
         .entries()
@@ -299,7 +318,6 @@ fn check_failed_explicit_patch(
             .any(|entry| entry.entry_index() == Some(patch.index())),
         "the selected explicit patch retains its failed original Entry"
     );
-    let inventory = &snapshot.source_inventory;
     let origin = inventory.iter_sources().find(|source| {
         matches!(source.kind(), PhysicalSourceKind::ArchiveEntry(entry) if entry.entry_index() == patch.index())
     }).ok_or("the original explicit patch source")?;

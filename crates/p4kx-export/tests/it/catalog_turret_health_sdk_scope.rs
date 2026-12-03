@@ -7,10 +7,14 @@ use p4kx_export::catalog_queries::{
 };
 use p4kx_extraction::{DataForge, Guid};
 use p4kx_testkit::DataForgeBuilder;
+use serde_json::Value;
 
-use super::{DEFINITION, DERIVED, DERIVED_OWNER, DERIVED_TARGET, MISSING, MODIFIER, OWNER};
+use super::{
+    DEFINITION, DEFINITION_ROWS, DERIVED, DERIVED_OWNER, DERIVED_TARGET, MISSING, MODIFIER, OWNER,
+};
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
-use crate::sdk_full_proof as full_proof;
+use crate::health_origin_assertions as proof;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 const ENTITY_TYPE: &str = "EntityClassDefinition";
 
@@ -194,7 +198,10 @@ fn guid(value: u128) -> TestResult<Guid> {
 
 pub(super) fn check_derived(fixture: &DataForgeBuilder, index: u32) -> TestResult {
     let (_folder, archive) = common::open(fixture, DcbOrigin::Encrypted)?;
-    full_proof::open(&archive, full_proof::NO_LANGUAGES, None)?.with_turret_health_modifiers(
+    let expected = marker_definition(fixture, index)?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    session.with_turret_health_modifiers(
         CatalogRecordSelection::RecordIndex(index),
         None,
         |snapshot| -> TestResult {
@@ -222,9 +229,34 @@ pub(super) fn check_derived(fixture: &DataForgeBuilder, index: u32) -> TestResul
                 "the fixture proves the compatible type"
             );
             assert_curve(row)?;
-            super::check_definition(&serde_json::to_value(row)?, true)
+            assert_marker_inventory(snapshot.source_inventory());
+            assert_eq!(
+                serde_json::to_value(row)?,
+                expected,
+                "the admitted marker definition"
+            );
+            Ok(())
         },
     )?
+}
+
+fn marker_definition(fixture: &DataForgeBuilder, index: u32) -> TestResult<Value> {
+    let mut catalog = super::export(fixture, DcbOrigin::Encrypted, None)?;
+    let (ordinal, row) = proof::rows(&catalog, DEFINITION_ROWS)?
+        .iter()
+        .enumerate()
+        .find(|(_, row)| {
+            row.pointer("/source/recordIndex/value")
+                .and_then(Value::as_u64)
+                == Some(u64::from(index))
+        })
+        .ok_or("the exact original derived definition")?;
+    super::check_definition(row, true)?;
+    proof::project_marker_tables(&mut catalog, &[DEFINITION_ROWS])?;
+    proof::rows(&catalog, DEFINITION_ROWS)?
+        .get(ordinal)
+        .cloned()
+        .ok_or_else(|| "the marker projection keeps the selected derived definition".into())
 }
 
 fn assert_curve(row: &TurretHealthModifier<'_>) -> TestResult {

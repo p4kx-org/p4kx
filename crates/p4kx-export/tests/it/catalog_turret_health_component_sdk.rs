@@ -3,16 +3,16 @@
 
 use p4kx_export::catalog_queries::equipment::durability::TurretHealthSnapshot;
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordSelection, DefinitionStatus,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DefinitionStatus,
 };
 use p4kx_export::{CatalogOptions, CatalogPublicationMode, build_catalog};
 use p4kx_extraction::{DataForgeEntry, SourceValueState};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use super::{COMPONENT_ROWS, database};
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
 use crate::health_origin_assertions as proof;
-use crate::sdk_full_proof as full_proof;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 #[test]
 fn turret_component_sdk_preserves_physical_rows_references_and_provenance() -> TestResult {
@@ -21,10 +21,11 @@ fn turret_component_sdk_preserves_physical_rows_references_and_provenance() -> T
         publication_mode: CatalogPublicationMode::DiagnosticPartial,
         ..common::options()
     };
-    let catalog: Value =
+    let mut catalog =
         serde_json::from_slice(build_catalog(&archive, options.with_full_provenance())?.json())?;
+    proof::project_marker_tables(&mut catalog, &[COMPONENT_ROWS])?;
     let entry = DataForgeEntry::read(&archive)?;
-    let session = full_proof::from_entry(
+    let session = CatalogQuerySession::from_entry(
         &archive,
         &entry,
         CatalogLanguageSelection::AllAvailable,
@@ -98,12 +99,11 @@ fn check_parity(snapshot: &TurretHealthSnapshot<'_>, catalog: &Value) -> TestRes
         Some(&serde_json::to_value(snapshot.availability())?),
         "the declared availability matches the producer"
     );
-    let rows = Value::Array(proof::rows(catalog, COMPONENT_ROWS)?.to_vec());
-    let origin_inventory = json!({"provenance": snapshot.source_inventory()});
+    assert_marker_inventory(snapshot.source_inventory());
     assert_eq!(
-        proof::with_origins(serde_json::to_value(snapshot.rows())?, &origin_inventory)?,
-        proof::with_origins(rows, catalog)?,
-        "the exact component rows and original per-datum uses match the producer"
+        &serde_json::to_value(snapshot.rows())?,
+        proof::at(catalog, COMPONENT_ROWS)?,
+        "the exact component rows and markers match the producer"
     );
     Ok(())
 }
