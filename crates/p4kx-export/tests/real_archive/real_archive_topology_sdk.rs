@@ -1,21 +1,26 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_assembly::ArchiveFiles;
+use std::collections::{BTreeMap, BTreeSet};
+
+use p4kx_assembly::{ArchiveFiles, ENTITY_TYPE};
+use p4kx_export::catalog_marker_schema;
 use p4kx_export::catalog_queries::equipment::AlignmentDependencyState;
 use p4kx_export::catalog_queries::equipment::resource_topology::{
     ResourceTopologyPlacementSnapshot, ResourceTopologyRootState,
 };
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogQuerySession, ParsedCatalogQueries, ProvenanceMode,
+    CatalogLanguageSelection, CatalogQuerySession, ParsedCatalogQueries,
 };
-use p4kx_export::catalog_schema;
-use p4kx_extraction::{Archive, ArchiveWatch, DataForge, DataForgeEntry};
+use p4kx_extraction::{Archive, ArchiveWatch, DataForge, DataForgeEntry, SourceInventory};
 use p4kx_testkit::{real_archive_key, real_archive_path};
 use serde_json::{Value, json};
 
-use super::{Origins, Ship, TestResult, bindings, build, proof, select};
-use crate::real_archive_catalog_table_parity;
+use super::{Origins, Ship, TestResult, bindings, proof, relay_evidence, select};
+use crate::authored_component_witness::{compare_marker_row, read_scoped_full_catalog};
+use crate::real_archive_catalog_table_parity::{
+    Origins as CatalogOrigins, require_marker_inventory,
+};
 use crate::real_archive_verification::print_line;
 
 #[path = "real_archive_topology_sdk_memory.rs"]
@@ -49,15 +54,19 @@ fn installed_topology_sdk_matches_source_selected_roots() -> TestResult {
         CatalogLanguageSelection::Selected(&[]),
         None,
     )
-    .map_err(|_| "bind the topology query to the original Entry")?
-    .with_provenance_mode(ProvenanceMode::Full);
+    .map_err(|_| "bind the topology query to the original Entry")?;
     let parsed = session
         .parsed(None)
         .map_err(|_| "parse the SDK DataForge view")?;
     let validator = placement_validator()?;
+    let relays = read_relays(&archive, &entry, &original, [&fixed, &multi])?;
     let samples = [
-        verify_root(&archive, &entry, &original, &parsed, &fixed, &validator)?,
-        verify_root(&archive, &entry, &original, &parsed, &multi, &validator)?,
+        verify_root(
+            &archive, &entry, &original, &parsed, &fixed, &validator, &relays,
+        )?,
+        verify_root(
+            &archive, &entry, &original, &parsed, &multi, &validator, &relays,
+        )?,
     ];
     watch
         .check()
@@ -75,6 +84,22 @@ fn open_archive() -> TestResult<Archive> {
     Archive::open_with_key(path, Some(key)).map_err(|_| "open the installed Archive".into())
 }
 
+fn read_relays(
+    archive: &Archive,
+    entry: &DataForgeEntry,
+    original: &DataForge<'_>,
+    ships: [&Ship<'_>; 2],
+) -> TestResult<routes::RelayProof> {
+    let targets: BTreeSet<_> = ships
+        .into_iter()
+        .flat_map(|ship| ship.relays.values().copied())
+        .collect();
+    targets
+        .into_iter()
+        .map(|index| Ok((index, relay_evidence(archive, entry, original, index)?)))
+        .collect::<TestResult<BTreeMap<_, _>>>()
+}
+
 fn verify_root(
     archive: &Archive,
     entry: &DataForgeEntry,
@@ -82,28 +107,29 @@ fn verify_root(
     parsed: &ParsedCatalogQueries<'_>,
     ship: &Ship<'_>,
     validator: &jsonschema::Validator,
+    relays: &routes::RelayProof,
 ) -> TestResult<receipt::Sample> {
     let root = ship.tree.record_index();
     let snapshot = parsed
         .read_resource_topology_placements(root, None)
         .map_err(|_| "read the selected physical topology root")?;
     check_selection(archive, root, &snapshot)?;
-    routes::check(ship, &snapshot, original, entry.origin())?;
+    routes::check(ship, &snapshot, relays)?;
     let scoped = serde_json::to_value(&snapshot.placements)?;
     if !validator.is_valid(&scoped) {
         return Err("scoped topology tables fail the canonical wire schema".into());
     }
-    let catalog = build(archive, entry, ship.tree.record_path())?;
+    let (catalog, summary) = read_scoped_full_catalog(archive, entry, original, root, ENTITY_TYPE)?;
     let origins = Origins::read(&catalog, entry.origin())?;
     let direct = bindings::compare(&catalog, &origins, &ship.tree, &ship.assembly, &ship.relays)?;
-    direct_parity(&snapshot, &scoped, &catalog, root)?;
-    check_scope_closure(&snapshot, &scoped)?;
-    Ok(receipt::Sample::new(
-        root,
+    direct_parity(
         &snapshot,
-        &direct,
-        ship.relays.len(),
-    ))
+        &scoped,
+        &catalog,
+        summary.source_inventory(),
+        root,
+    )?;
+    receipt::Sample::new(root, &snapshot, &direct, ship.relays.len())
 }
 
 fn check_selection(
@@ -111,6 +137,7 @@ fn check_selection(
     root: u32,
     snapshot: &ResourceTopologyPlacementSnapshot,
 ) -> TestResult {
+    require_marker_inventory(&snapshot.source_inventory)?;
     if snapshot.build.as_ref() != archive.build() {
         return Err("topology result Build differs from the installed Archive".into());
     }
@@ -134,11 +161,19 @@ fn check_selection(
     if loadout.record_index() != root || loadout.source_record_index().value() != Some(&root) {
         return Err("the returned Loadout differs from the requested physical Record".into());
     }
-    let expected_incomplete: &[u32] = if loadout.issues().is_empty() {
+    let expected_incomplete = if loadout.issues().is_empty() {
         &[]
     } else {
         std::slice::from_ref(&root)
     };
+    check_coverage(snapshot, expected_incomplete)?;
+    routes::check_declaration_reads(snapshot, root)
+}
+
+fn check_coverage(
+    snapshot: &ResourceTopologyPlacementSnapshot,
+    expected_incomplete: &[u32],
+) -> TestResult {
     if !snapshot.coverage.unreadable_headers.is_empty()
         || !snapshot.coverage.unreadable_bodies.is_empty()
         || snapshot.coverage.incomplete_fields != expected_incomplete
@@ -170,7 +205,7 @@ fn check_selection(
         )
         .into());
     }
-    routes::check_declaration_reads(snapshot, root)
+    Ok(())
 }
 
 const TABLES: [(&str, &str); 3] = [
@@ -186,7 +221,7 @@ const TABLES: [(&str, &str); 3] = [
 ];
 
 fn placement_validator() -> TestResult<jsonschema::Validator> {
-    let mut schema = serde_json::to_value(catalog_schema())?;
+    let mut schema = catalog_marker_schema();
     let definitions = schema
         .as_object_mut()
         .and_then(|schema| schema.remove("$defs"))
@@ -210,9 +245,10 @@ fn direct_parity(
     snapshot: &ResourceTopologyPlacementSnapshot,
     scoped: &Value,
     catalog: &Value,
+    inventory: &SourceInventory,
     root: u32,
 ) -> TestResult {
-    let mut origins = real_archive_catalog_table_parity::Origins::default();
+    let mut origins = CatalogOrigins::default();
     let sdk = snapshot
         .loadout
         .as_ref()
@@ -225,11 +261,9 @@ fn direct_parity(
                 == Some(u64::from(root))
         })
         .ok_or("physical Loadout in the direct producer scope")?;
-    let root_cell = real_archive_catalog_table_parity::wire_row(sdk.source_record_index())?;
-    if &root_cell != at(indexed, "/sourceRecordIndex")? {
-        return Err("SDK physical root header or its immediate source differs".into());
-    }
-    origins.extend(&snapshot.source_inventory, &[root_cell])?;
+    let root_cell = at(indexed, "/sourceRecordIndex")?;
+    compare_marker_row(root_cell, sdk.source_record_index())?;
+    origins.extend(inventory, std::slice::from_ref(root_cell))?;
     for (table, _) in TABLES {
         let actual = at(scoped, &format!("/{table}"))?;
         let expected = at(catalog, &format!("/placements/{table}"))?;
@@ -237,7 +271,7 @@ fn direct_parity(
             return Err(format!("declaration availability differs for {table}").into());
         }
         if table != "resourceNetworkNodes" {
-            check_direct_bindings(actual, expected, root, table, snapshot, &mut origins)?;
+            check_direct_bindings(actual, expected, root, table, inventory, &mut origins)?;
         }
     }
     origins.verify_in_document(catalog)
@@ -248,21 +282,19 @@ fn check_direct_bindings(
     expected: &Value,
     root: u32,
     table: &str,
-    snapshot: &ResourceTopologyPlacementSnapshot,
-    origins: &mut real_archive_catalog_table_parity::Origins,
+    inventory: &SourceInventory,
+    origins: &mut CatalogOrigins,
 ) -> TestResult {
     let actual = direct_bindings(actual, root)?;
-    let expected = direct_bindings(expected, root)?;
-    if actual != expected {
-        return Err(
-            format!("direct canonical bindings or contributor IDs differ for {table}").into(),
-        );
+    let full = direct_bindings(expected, root)?;
+    if actual.len() != full.len() {
+        return Err(format!("direct canonical binding counts differ for {table}").into());
     }
-    if !actual.is_empty() {
-        origins.extend(
-            &snapshot.source_inventory,
-            &actual.into_iter().cloned().collect::<Vec<_>>(),
-        )?;
+    for (actual, full) in actual.into_iter().zip(&full) {
+        compare_marker_row(full, actual)?;
+    }
+    if !full.is_empty() {
+        origins.extend(inventory, &full.into_iter().cloned().collect::<Vec<_>>())?;
     }
     Ok(())
 }
@@ -280,17 +312,6 @@ fn direct_bindings(value: &Value, root: u32) -> TestResult<Vec<&Value>> {
                     .is_some_and(Vec::is_empty)
         })
         .collect())
-}
-
-fn check_scope_closure(snapshot: &ResourceTopologyPlacementSnapshot, scoped: &Value) -> TestResult {
-    let mut origins = real_archive_catalog_table_parity::Origins::default();
-    for (table, _) in TABLES {
-        let rows = proof::rows(scoped, &format!("/{table}/rows"))?;
-        if !rows.is_empty() {
-            origins.extend(&snapshot.source_inventory, rows)?;
-        }
-    }
-    Ok(())
 }
 
 fn at<'value>(value: &'value Value, path: &str) -> TestResult<&'value Value> {

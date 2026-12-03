@@ -10,6 +10,7 @@ use serde_json::Value;
 
 use super::digest_parity::{DigestedOrigins, DigestedRows};
 use super::loadout_census::{LoadoutRows, OwnerRows};
+use super::retained_origins::RetainedOriginClosure;
 use super::selected_origins::SelectedOrigins;
 use super::selected_ships::SelectedShipIdentities;
 use super::selected_texts::SelectedTexts;
@@ -42,6 +43,7 @@ pub(super) enum Projection<'scope> {
     MissionRows(MissionRows<'scope>),
     MissionUses(MissionUses<'scope>),
     LootDocuments(LootDocumentProjection<'scope>),
+    RetainedOrigins(super::retained_origins::RetainedOriginProjection<'scope>),
 }
 
 impl<'de> DeserializeSeed<'de> for Projection<'_> {
@@ -70,6 +72,7 @@ impl<'de> DeserializeSeed<'de> for Projection<'_> {
             Self::MissionRows(rows) => rows.deserialize(deserializer),
             Self::MissionUses(uses) => uses.deserialize(deserializer),
             Self::LootDocuments(loot) => loot.deserialize(deserializer),
+            Self::RetainedOrigins(proof) => proof.deserialize(deserializer),
         }
     }
 }
@@ -122,6 +125,7 @@ pub(super) struct ComparedRows<'scope> {
     expected: &'scope [Value],
     selection: RowSelection,
     provenance_mode: ProvenanceMode,
+    retained_origins: Option<&'scope RetainedOriginClosure>,
 }
 
 impl<'scope> ComparedRows<'scope> {
@@ -135,6 +139,7 @@ impl<'scope> ComparedRows<'scope> {
             expected,
             selection,
             provenance_mode: ProvenanceMode::Full,
+            retained_origins: None,
         }
     }
 
@@ -148,11 +153,20 @@ impl<'scope> ComparedRows<'scope> {
             expected,
             selection,
             provenance_mode: ProvenanceMode::Full,
+            retained_origins: None,
         }
     }
 
     pub(super) const fn with_provenance_mode(mut self, mode: ProvenanceMode) -> Self {
         self.provenance_mode = mode;
+        self
+    }
+
+    pub(super) const fn with_retained_origins(
+        mut self,
+        origins: Option<&'scope RetainedOriginClosure>,
+    ) -> Self {
+        self.retained_origins = origins;
         self
     }
 
@@ -189,6 +203,9 @@ impl<'de> Visitor<'de> for ComparedRows<'_> {
             let mut row = self.next_matching_row(&mut sequence)?.ok_or_else(|| {
                 A::Error::custom(format!("missing compared row at {}/{index}", self.address))
             })?;
+            if let Some(origins) = self.retained_origins {
+                origins.record_row(&row).map_err(A::Error::custom)?;
+            }
             if self.provenance_mode == ProvenanceMode::MarkersOnly {
                 super::project_full_value(&mut row).map_err(|error| {
                     A::Error::custom(format!(

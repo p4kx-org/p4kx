@@ -8,17 +8,18 @@ use p4kx_export::catalog_queries::equipment::{
     AlignmentDependencyState, InstalledConfigurationSnapshot,
 };
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogQuerySession, DatasetAvailability, ProvenanceMode,
+    CatalogLanguageSelection, CatalogQuerySession, DatasetAvailability,
 };
-use p4kx_extraction::{Archive, SourceValueState};
+use p4kx_extraction::{Archive, SourceInventory, SourceValueState};
 use serde_json::Value;
 
-use super::equipment_input::full_source_session;
 use super::{
     complete, dataforge, document, physical_filter, produce, record_index, report_scoped_rows,
     ship_row, with_archive,
 };
-use crate::real_archive_catalog_table_parity::{Origins, TestResult, wire_row};
+use crate::real_archive_catalog_table_parity::{
+    Origins, TestResult, project_full_value, require_marker_inventory, wire_row,
+};
 
 #[path = "installed_flight_retained_parity.rs"]
 pub(super) mod retained_parity;
@@ -41,7 +42,6 @@ fn installed_flight_matches_exact_scoped_normal_producer() -> TestResult {
             CatalogLanguageSelection::Selected(&[]),
             None,
         )?
-        .with_provenance_mode(ProvenanceMode::Full)
         .read_installed_configurations(index, None)
         .map_err(|_| "read the nominated SDK installed flight scope")?;
         let rows = selected_rows(archive, index, &snapshot)?;
@@ -54,27 +54,13 @@ fn installed_flight_matches_exact_scoped_normal_producer() -> TestResult {
         let output = produce(archive, &input, &filter)?;
         let catalog = document(archive, &output)?;
         ship_row(&catalog, index)?;
-        let table = catalog
-            .pointer(TABLE)
-            .ok_or("the normal installed flight table is absent")?;
-        let actual = table
-            .get("rows")
-            .and_then(Value::as_array)
-            .ok_or("the normal installed flight rows are absent")?
-            .iter()
-            .filter(|row| {
-                row.pointer("/shipRecordIndex/value")
-                    .and_then(Value::as_u64)
-                    == Some(u64::from(index))
-            });
-        if table.get("availability") != Some(&serde_json::to_value(snapshot.availability)?)
-            || !rows.iter().eq(actual)
-        {
-            return Err("the SDK and normal installed flight rows or availability differ".into());
-        }
-        let mut origins = Origins::default();
-        origins.extend(&snapshot.source_inventory, &rows)?;
-        origins.verify_in_document(&catalog)?;
+        compare_scoped_rows(
+            index,
+            snapshot.availability,
+            &rows,
+            &catalog,
+            output.summary().source_inventory(),
+        )?;
         report_scoped_rows("Installed flight", "parity", &rows)
     })
 }
@@ -84,21 +70,51 @@ fn installed_flight_matches_exact_scoped_normal_producer() -> TestResult {
 fn installed_flight_cold_query() -> TestResult {
     with_archive(|archive| {
         let index = record_index(SHIP_RECORD)?;
-        let snapshot = full_source_session(archive, CatalogLanguageSelection::Selected(&[]))?
-            .read_installed_configurations(index, None)
-            .map_err(|_| "read the cold SDK installed flight scope")?;
+        let snapshot =
+            CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?
+                .read_installed_configurations(index, None)
+                .map_err(|_| "read the cold SDK installed flight scope")?;
         let rows = selected_rows(archive, index, &snapshot)?;
-        let mut origins = Origins::default();
-        origins.extend(&snapshot.source_inventory, &rows)?;
         report_scoped_rows("Installed flight", "cold", &rows)
     })
 }
 
-fn selected_rows(
-    archive: &Archive,
+fn compare_scoped_rows(
     index: u32,
-    snapshot: &InstalledConfigurationSnapshot,
-) -> TestResult<Vec<Value>> {
+    availability: DatasetAvailability,
+    markers: &[Value],
+    catalog: &Value,
+    inventory: &SourceInventory,
+) -> TestResult {
+    let table = catalog
+        .pointer(TABLE)
+        .ok_or("the normal installed flight table is absent")?;
+    let mut full: Vec<Value> = table
+        .get("rows")
+        .and_then(Value::as_array)
+        .ok_or("the normal installed flight rows are absent")?
+        .iter()
+        .filter(|row| {
+            row.pointer("/shipRecordIndex/value")
+                .and_then(Value::as_u64)
+                == Some(u64::from(index))
+        })
+        .cloned()
+        .collect();
+    let mut origins = Origins::default();
+    origins.extend(inventory, &full)?;
+    origins.verify_in_document(catalog)?;
+    for row in &mut full {
+        project_full_value(row)?;
+    }
+    if table.get("availability") != Some(&serde_json::to_value(availability)?) || markers != full {
+        return Err("the SDK and normal installed flight rows or availability differ".into());
+    }
+    Ok(())
+}
+
+fn check_coverage(archive: &Archive, snapshot: &InstalledConfigurationSnapshot) -> TestResult {
+    require_marker_inventory(&snapshot.source_inventory)?;
     if snapshot.build.as_ref() != archive.build()
         || !matches!(snapshot.availability, DatasetAvailability::Available)
         || snapshot.loadout_state != SourceValueState::Present
@@ -112,6 +128,15 @@ fn selected_rows(
     {
         return Err("the installed flight witness needs complete same-Build coverage".into());
     }
+    Ok(())
+}
+
+fn selected_rows(
+    archive: &Archive,
+    index: u32,
+    snapshot: &InstalledConfigurationSnapshot,
+) -> TestResult<Vec<Value>> {
+    check_coverage(archive, snapshot)?;
     let covered: BTreeSet<_> = snapshot
         .configuration_dependencies
         .iter()

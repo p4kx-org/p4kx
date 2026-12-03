@@ -10,7 +10,8 @@ use serde::de::{DeserializeSeed, Deserializer, Error as _, SeqAccess, Visitor};
 use serde_json::Value;
 
 use super::compare_rows::Projection;
-use super::{Origins, TestResult};
+use super::retained_origins::RetainedOriginClosure;
+use super::{Origins, TestResult, project_full_value};
 use crate::catalog_capture::CatalogCapture;
 
 const PUBLIC: &str = "/texts/publicNames";
@@ -35,6 +36,14 @@ impl ScopedTextProof {
         self.retain_with(public, protected, |wires| origins.extend(inventory, wires))
     }
 
+    pub(crate) fn retain_markers(
+        &mut self,
+        public: &[impl Serialize],
+        protected: &[impl Serialize],
+    ) -> TestResult {
+        self.retain_with(public, protected, |_| Ok(()))
+    }
+
     pub(super) fn retain_with(
         &mut self,
         public: &[impl Serialize],
@@ -48,7 +57,23 @@ impl ScopedTextProof {
     pub(super) fn project<'scope>(&'scope self, capture: &mut CatalogCapture<Projection<'scope>>) {
         for (path, texts) in self.domains() {
             if !texts.is_empty() {
-                capture.project(path, Projection::ScopedTexts(SelectedTexts(texts)));
+                capture.project(path, Projection::ScopedTexts(SelectedTexts::new(texts)));
+            }
+        }
+    }
+
+    pub(super) fn project_retained_markers<'scope>(
+        &'scope self,
+        capture: &mut CatalogCapture<Projection<'scope>>,
+        origins: &'scope RetainedOriginClosure,
+    ) {
+        for (path, texts) in self.domains() {
+            if !texts.is_empty() {
+                let proof = SelectedTexts {
+                    texts,
+                    retained_origins: Some(origins),
+                };
+                capture.project(path, Projection::ScopedTexts(proof));
             }
         }
     }
@@ -102,7 +127,19 @@ fn text_identity(row: &Value) -> Option<&str> {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct SelectedTexts<'scope>(&'scope Texts);
+pub(super) struct SelectedTexts<'scope> {
+    texts: &'scope Texts,
+    retained_origins: Option<&'scope RetainedOriginClosure>,
+}
+
+impl<'scope> SelectedTexts<'scope> {
+    const fn new(texts: &'scope Texts) -> Self {
+        Self {
+            texts,
+            retained_origins: None,
+        }
+    }
+}
 
 impl<'de> DeserializeSeed<'de> for SelectedTexts<'_> {
     type Value = Value;
@@ -121,14 +158,18 @@ impl<'de> Visitor<'de> for SelectedTexts<'_> {
 
     fn visit_seq<A: SeqAccess<'de>>(self, mut sequence: A) -> Result<Value, A::Error> {
         let mut seen = HashSet::new();
-        while let Some(row) = sequence.next_element::<Value>()? {
+        while let Some(mut row) = sequence.next_element::<Value>()? {
             let id =
                 text_identity(&row).ok_or_else(|| A::Error::custom("missing retained text ID"))?;
-            let Some((id, expected)) = self.0.get_key_value(id) else {
+            let Some((id, expected)) = self.texts.get_key_value(id) else {
                 continue;
             };
             if !seen.insert(id) {
                 return Err(A::Error::custom("the retained text repeats a selected ID"));
+            }
+            if let Some(origins) = self.retained_origins {
+                origins.record_row(&row).map_err(A::Error::custom)?;
+                project_full_value(&mut row).map_err(A::Error::custom)?;
             }
             if expected.iter().any(|value| !matches_scope(value, &row)) {
                 return Err(A::Error::custom(
@@ -136,7 +177,7 @@ impl<'de> Visitor<'de> for SelectedTexts<'_> {
                 ));
             }
         }
-        if seen.len() != self.0.len() {
+        if seen.len() != self.texts.len() {
             return Err(A::Error::custom(
                 "missing retained text for a selected SDK reference",
             ));
@@ -193,7 +234,10 @@ fn selected_text_comparison_preserves_payload_and_local_contributors() -> TestRe
     let expected = text("selected", "same translation", vec!["owner", "locale"]);
     let rows = Texts::from_iter([("selected".to_owned(), vec![expected])]);
     let mut capture = CatalogCapture::default();
-    capture.project(PROTECTED, Projection::ScopedTexts(SelectedTexts(&rows)));
+    capture.project(
+        PROTECTED,
+        Projection::ScopedTexts(SelectedTexts::new(&rows)),
+    );
     let read = |texts| {
         let wire = serde_json::to_vec(&json!({"texts": {"gameTexts": texts}}))?;
         capture.read(wire.as_slice())

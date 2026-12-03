@@ -30,6 +30,8 @@ mod json_digest;
 mod loadout_census;
 #[path = "real_archive_catalog_measurement.rs"]
 mod measurement;
+#[path = "real_archive_retained_full_origins.rs"]
+mod retained_origins;
 #[path = "real_archive_catalog_scope_parity.rs"]
 mod scope_parity;
 #[path = "real_archive_catalog_stream_parity.rs"]
@@ -134,7 +136,7 @@ pub(crate) struct Table {
 }
 
 impl Table {
-    pub(crate) fn physical_ship(
+    pub(crate) fn physical_ship_markers(
         availability: DatasetAvailability,
         ship: u32,
         rows: Vec<Value>,
@@ -143,7 +145,7 @@ impl Table {
             availability,
             rows,
             RowSelection::PhysicalShip(ship),
-            ProvenanceMode::Full,
+            ProvenanceMode::MarkersOnly,
         )
     }
 

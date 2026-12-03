@@ -158,7 +158,7 @@ impl RowDigest {
         self.count != 0 && !self.project_markers
     }
 
-    pub(super) fn read_with_witness<'de, D: Deserializer<'de>>(
+    pub(in super::super) fn read_with_witness<'de, D: Deserializer<'de>>(
         self,
         deserializer: D,
         inspect: impl FnMut(&Value) -> TestResult,

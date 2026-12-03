@@ -15,7 +15,7 @@ use super::super::{
 };
 use super::digest_runs::{DigestRuns, Fingerprint};
 use super::wire::{DefinitionOwner, OrderedRows};
-use super::{StreamedComponentDigests, StreamedRowPaths, spill};
+use super::{RetainedMarkerEvidence, StreamedComponentDigests, StreamedRowPaths, spill};
 
 pub(crate) struct StreamedDefinitionDigests<'directory, const TABLES: usize> {
     owners: [DefinitionOwner; TABLES],
@@ -23,6 +23,30 @@ pub(crate) struct StreamedDefinitionDigests<'directory, const TABLES: usize> {
     rows: StreamedComponentDigests<'directory, TABLES>,
     texts: ScopedTextProof,
     pending_references: HashSet<String>,
+}
+
+impl StreamedDefinitionDigests<'_, 1> {
+    pub(crate) fn compare_with_retained_origins(
+        self,
+        measurement: &BoundMeasurement,
+        path: &str,
+    ) -> TestResult<Counts<1>> {
+        let [Some(availability)] = self.available else {
+            return Err("missing definition availability observation".into());
+        };
+        let [rows] = self.rows.rows;
+        measurement.verify_retained_marker_scope(
+            StreamedRowPaths::Tables([path]),
+            [availability],
+            RetainedMarkerEvidence {
+                rows: [rows.finish()],
+                members: &[],
+                texts: Some(&self.texts),
+            },
+            |_| {},
+            |_| Ok(()),
+        )
+    }
 }
 
 impl<'directory, const TABLES: usize> StreamedDefinitionDigests<'directory, TABLES> {
