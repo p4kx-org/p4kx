@@ -3,7 +3,7 @@
 
 //! Model report shapes and their original field positions.
 
-use std::{borrow::Cow, io};
+use std::borrow::Cow;
 
 use p4kx_chunks::Chunk;
 use p4kx_model::{Bone, BoneTransform, ChunkUsage, Model, ModelChunk, ModelFile, Node};
@@ -26,6 +26,8 @@ mod chunk_origins;
 mod field_origins;
 #[path = "glb_animation_origins.rs"]
 mod glb_animation_origins;
+#[path = "model_listing_provenance.rs"]
+mod listing_provenance;
 #[path = "model_mesh_info.rs"]
 mod mesh_info;
 #[path = "model_node_origins.rs"]
@@ -107,20 +109,6 @@ impl<'a> ModelInfo<'a> {
             AnimationInfo::of_listing(source.model(), listing),
             listing.unread.iter().map(UnreadInfo::of).collect(),
         )
-    }
-
-    /// Describes the model with original node, bone, mesh, chunk and animation evidence.
-    ///
-    /// # Errors
-    /// Returns invalid evidence positions or an invalid source inventory.
-    pub fn of_listing_with_submesh_origins(
-        source: &'a ModelSource,
-        listing: &AnimationListing,
-    ) -> io::Result<Self> {
-        let mut info = Self::of_listing(source, listing);
-        let origins = ModelFieldOrigins::capture(source, &info.material_ids, listing)?;
-        info.field_origins = Some(origins);
-        Ok(info)
     }
 
     fn with_animations(

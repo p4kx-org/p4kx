@@ -6,8 +6,8 @@ use std::path::Path;
 
 use anyhow::Result;
 use p4kx_extraction::{
-    ConversionError, CubemapLayout, DdsSourceInfo, FieldOrigins, SourceInventory, Texture,
-    TextureError,
+    ConversionError, CubemapLayout, DdsSourceInfo, FieldOrigins, ProvenanceMode, SourceInventory,
+    Texture, TextureError,
 };
 use serde::Serialize;
 
@@ -96,9 +96,9 @@ struct MergeJson<'a> {
 }
 
 /// Runs `p4kx texture info`, `merge` or `png`.
-pub(crate) fn run(args: &TextureArgs, as_json: bool) -> Result<()> {
+pub(crate) fn run(args: &TextureArgs, as_json: bool, mode: ProvenanceMode) -> Result<()> {
     match &args.action {
-        TextureAction::Info(source) => with_texture(source, |texture| info(texture, as_json)),
+        TextureAction::Info(source) => with_texture(source, |texture| info(texture, as_json, mode)),
         TextureAction::Merge { source, out } => {
             with_texture(source, |texture| merge(texture, out, as_json))
         }
@@ -138,7 +138,7 @@ fn with_texture(
     }
 }
 
-fn info(texture: &Texture<'_>, as_json: bool) -> Result<()> {
+fn info(texture: &Texture<'_>, as_json: bool, mode: ProvenanceMode) -> Result<()> {
     let header = texture.header();
     let source_metadata = texture.source_metadata();
     let tail = texture.alpha_tail();
@@ -151,6 +151,7 @@ fn info(texture: &Texture<'_>, as_json: bool) -> Result<()> {
             alpha_tail
                 .as_ref()
                 .and_then(|tail| tail.source_metadata.as_ref()),
+            mode,
         )?)
     } else {
         None

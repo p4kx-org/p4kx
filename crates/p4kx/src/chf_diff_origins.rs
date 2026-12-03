@@ -3,11 +3,11 @@
 
 use anyhow::Result;
 use p4kx_assembly::character::{ChfDiffLookup, ChfDiffMissing, ChfDiffSite, ChfObservedChange};
+use p4kx_extraction::ProvenanceMode;
 use p4kx_extraction::{
     FieldOrigin, FieldOrigins, FieldPath, InputScope, ObservedFileRead, SourceInput,
     SourceInventory, SourceLocation, SourceScope, SourceUse, SourceUseRole, SourceUses,
 };
-use serde::Serialize;
 
 use crate::chf_names::ObservedNames;
 
@@ -28,12 +28,9 @@ pub(crate) enum Projection {
     Text,
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 pub(crate) struct DiffFieldOrigins {
     pub(crate) field_origins: FieldOrigins,
     pub(crate) provenance: SourceInventory,
-    #[serde(skip)]
     dispositions: Vec<Option<FieldOrigin>>,
 }
 
@@ -44,8 +41,15 @@ impl DiffFieldOrigins {
 }
 
 impl DiffOrigins {
-    pub(crate) fn new(before: &ObservedFileRead, after: &ObservedFileRead) -> Result<Self> {
-        let uses = SourceUses::new();
+    pub(crate) fn new(
+        before: &ObservedFileRead,
+        after: &ObservedFileRead,
+        mode: ProvenanceMode,
+    ) -> Result<Self> {
+        let uses = match mode {
+            ProvenanceMode::Full => SourceUses::new(),
+            ProvenanceMode::MarkersOnly => SourceUses::with_provenance_mode(mode),
+        };
         let before = Side::observe(before, &uses)?;
         let after = Side::observe(after, &uses)?;
         Ok(Self {

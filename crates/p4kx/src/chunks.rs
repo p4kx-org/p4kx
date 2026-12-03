@@ -4,19 +4,17 @@
 use std::io::{self, BufWriter, Write};
 
 use anyhow::Result;
-use p4kx_extraction::{ChunkDumpMode, ChunkJson, ChunkSource};
+use p4kx_extraction::{ChunkDumpMode, ChunkJson, ChunkSource, ProvenanceMode};
 use serde::Serialize;
 
 use crate::cli_chunks::{ChunkFileSource, ChunksAction, ChunksArgs};
-use crate::json;
+use crate::json::{self, QueryOrigins};
 
 #[path = "chunk_dump.rs"]
 mod dump;
 
 #[path = "chunk_list_origins.rs"]
 mod origin;
-
-use origin::ChunkListOrigins;
 
 const UNKNOWN: &str = "unknown";
 const NONE: &str = "-";
@@ -28,13 +26,13 @@ struct ListJson<'a> {
     version: u32,
     chunks: Vec<ChunkJson>,
     #[serde(flatten)]
-    origins: ChunkListOrigins,
+    origins: QueryOrigins,
 }
 
 /// Runs `p4kx chunks list` or `p4kx chunks dump`.
-pub(crate) fn run(args: &ChunksArgs, as_json: bool) -> Result<()> {
+pub(crate) fn run(args: &ChunksArgs, as_json: bool, mode: ProvenanceMode) -> Result<()> {
     match &args.action {
-        ChunksAction::List(source) => list(&open(source, as_json)?, as_json),
+        ChunksAction::List(source) => list(&open(source, as_json)?, as_json, mode),
         ChunksAction::Dump {
             source,
             chunk,
@@ -59,7 +57,7 @@ fn open(source: &ChunkFileSource, observe: bool) -> Result<ChunkSource> {
     })
 }
 
-fn list(source: &ChunkSource, as_json: bool) -> Result<()> {
+fn list(source: &ChunkSource, as_json: bool, mode: ProvenanceMode) -> Result<()> {
     let file = source.file();
     let container = file.container();
     if as_json {
@@ -73,7 +71,7 @@ fn list(source: &ChunkSource, as_json: bool) -> Result<()> {
                 .enumerate()
                 .map(|(index, chunk)| ChunkJson::of(index, chunk))
                 .collect(),
-            origins: ChunkListOrigins::capture(source)?,
+            origins: origin::capture(source, mode)?,
         })?;
         return Ok(());
     }

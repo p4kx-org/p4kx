@@ -10,8 +10,9 @@ use p4kx_assembly::{
 use p4kx_extraction::cryxml::{SourceAttributePosition, SourceElementPosition};
 use p4kx_extraction::model::PrefabDiagnostic;
 use p4kx_extraction::{
-    Archive, Entry, FieldOrigin, FieldOrigins, FieldPath, InputScope, SharedFieldOrigin,
-    SourceCoordinateOmission, SourceLocation, SourceScope, SourceUse, SourceUseRole, SourceUses,
+    Archive, Entry, FieldOrigin, FieldOrigins, FieldPath, InputScope, ProvenanceMode,
+    SharedFieldOrigin, SourceCoordinateOmission, SourceLocation, SourceScope, SourceUse,
+    SourceUseRole, SourceUses,
 };
 
 use super::origins;
@@ -75,12 +76,16 @@ pub(super) struct Sites<'set, 'archive> {
 }
 
 impl<'set, 'archive> Sites<'set, 'archive> {
-    pub(super) fn new(archive: &'archive Archive, set: &'set PrefabSet<'archive>) -> Self {
+    pub(super) fn new(
+        archive: &'archive Archive,
+        set: &'set PrefabSet<'archive>,
+        mode: ProvenanceMode,
+    ) -> Self {
         Self {
             archive,
             set,
             scopes: HashMap::new(),
-            uses: SourceUses::with_compact_use_refs(),
+            uses: SourceUses::with_compact_use_refs_for(mode),
         }
     }
 

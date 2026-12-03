@@ -52,8 +52,18 @@ impl<'source> ChunkTableEvidence<'source> {
     /// # Errors
     /// Returns a source observation error.
     pub fn new(source: &'source ChunkSource) -> Result<Self, ChunkEvidenceError> {
+        Self::with_uses(source, SourceUses::new())
+    }
+
+    /// Binds the admitted chunk file to a caller's source evidence inventory.
+    ///
+    /// # Errors
+    /// Returns a source observation error.
+    pub fn with_uses(
+        source: &'source ChunkSource,
+        sources: SourceUses,
+    ) -> Result<Self, ChunkEvidenceError> {
         let input = source.original_input();
-        let sources = SourceUses::new();
         let scope = sources.observe(input, InputScope::Payload)?;
         let path_scope = if matches!(input, SourceInput::Archive(_)) {
             InputScope::ArchiveDirectoryMetadata

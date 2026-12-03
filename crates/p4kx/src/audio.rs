@@ -71,9 +71,13 @@ struct OggJson<'a> {
 }
 
 /// Runs `p4kx audio info`, `p4kx audio wav` or `p4kx audio ogg`.
-pub(crate) fn run(args: &AudioArgs, as_json: bool) -> Result<()> {
+pub(crate) fn run(
+    args: &AudioArgs,
+    as_json: bool,
+    mode: p4kx_extraction::ProvenanceMode,
+) -> Result<()> {
     match &args.action {
-        AudioAction::Info(source) => info(&open(source, as_json)?, as_json),
+        AudioAction::Info(source) => info(&open(source, as_json)?, as_json, mode),
         AudioAction::Wav { source, out } => {
             let sound = if as_json || source.entry.is_some() {
                 open(source, true)?
@@ -97,7 +101,7 @@ fn open(source: &AudioSource, observe: bool) -> Result<Sound> {
     })
 }
 
-fn info(sound: &Sound, as_json: bool) -> Result<()> {
+fn info(sound: &Sound, as_json: bool, mode: p4kx_extraction::ProvenanceMode) -> Result<()> {
     let wem = sound.wem();
     let duration = wem.duration();
     let info = InfoJson {
@@ -114,7 +118,7 @@ fn info(sound: &Sound, as_json: bool) -> Result<()> {
             .map(|points| loop_json(points.start, points.end)),
     };
     if as_json {
-        json::print(&info_origins::report(sound, info)?)?;
+        json::print(&info_origins::report(sound, info, mode)?)?;
         return Ok(());
     }
     let lines = [

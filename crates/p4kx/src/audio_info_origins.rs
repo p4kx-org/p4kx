@@ -4,12 +4,13 @@
 use anyhow::{Result, bail};
 use p4kx_extraction::sound::{WemOriginField, WemOriginPlan};
 use p4kx_extraction::{
-    FieldOrigins, FieldPath, InputScope, Sound, SourceInput, SourceInventory,
+    FieldOrigins, FieldPath, InputScope, ProvenanceMode, Sound, SourceInput, SourceInventory,
     SourceInventorySelection, SourceLocation, SourceUseRole, SourceUses,
 };
 use serde::Serialize;
 
 use super::InfoJson;
+use crate::json::QueryOrigins;
 
 const SUMMARY_FIELDS: [(&str, WemOriginField); 8] = [
     ("/format_tag", WemOriginField::FormatTag),
@@ -42,15 +43,37 @@ pub(super) struct Report<T, F = FieldOrigins, P = SourceInventory> {
     provenance: P,
 }
 
+#[derive(Serialize)]
+pub(super) struct QueryReport<'sound> {
+    #[serde(flatten)]
+    summary: InfoJson<'sound>,
+    #[serde(flatten)]
+    origins: QueryOrigins,
+}
+
 pub(super) fn report<'sound>(
     sound: &Sound,
-    info: InfoJson<'sound>,
-) -> Result<Report<InfoJson<'sound>>> {
-    capture(sound, info, datum_fields(sound))
+    summary: InfoJson<'sound>,
+    mode: ProvenanceMode,
+) -> Result<QueryReport<'sound>> {
+    let uses = match mode {
+        ProvenanceMode::Full => SourceUses::new(),
+        ProvenanceMode::MarkersOnly => SourceUses::with_provenance_mode(mode),
+    };
+    let fields = capture(sound, &uses, datum_fields(sound))?;
+    Ok(QueryReport {
+        summary,
+        origins: QueryOrigins::from_inventory(fields, uses.freeze()?),
+    })
 }
 
 pub(super) fn conversion_report<T>(sound: &Sound, summary: T) -> Result<Report<T>> {
-    capture(sound, summary, CONVERSION_FORMAT_FIELDS)
+    let uses = SourceUses::new();
+    Ok(Report {
+        summary,
+        field_origins: capture(sound, &uses, CONVERSION_FORMAT_FIELDS)?,
+        provenance: uses.freeze()?,
+    })
 }
 
 pub(super) const fn converted_report<'evidence, T>(
@@ -65,21 +88,15 @@ pub(super) const fn converted_report<'evidence, T>(
     }
 }
 
-fn capture<T>(
+fn capture(
     sound: &Sound,
-    summary: T,
+    uses: &SourceUses,
     fields: impl IntoIterator<Item = (&'static str, WemOriginField)>,
-) -> Result<Report<T>> {
-    let uses = SourceUses::new();
-    let field_origins = match sound.source_input() {
-        Some(input) => read(sound, &uses, input, fields)?,
-        None => unknown(&uses, fields)?,
-    };
-    Ok(Report {
-        summary,
-        field_origins,
-        provenance: uses.freeze()?,
-    })
+) -> Result<FieldOrigins> {
+    match sound.source_input() {
+        Some(input) => read(sound, uses, input, fields),
+        None => unknown(uses, fields),
+    }
 }
 
 fn datum_fields(sound: &Sound) -> impl Iterator<Item = (&'static str, WemOriginField)> {

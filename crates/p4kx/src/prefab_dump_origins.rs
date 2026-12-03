@@ -19,17 +19,20 @@ use std::collections::BTreeMap;
 use anyhow::{Context, Result, ensure};
 use p4kx_assembly::{PrefabResolutionSource, PrefabSet, ResolvedPrefab};
 use p4kx_extraction::{
-    Archive, FieldOrigin, FieldOrigins, SourceUse, SourceUseRef, SourceUseRole, SourceUses,
+    Archive, FieldOrigin, FieldOrigins, ProvenanceMode, SourceUse, SourceUseRef, SourceUseRole,
+    SourceUses,
 };
 
 use self::sites::{PrefabAttribute, Proof, Sites};
-use super::origins::{self, Origins};
+use super::origins;
+use crate::json::QueryOrigins;
 
 pub(super) fn collect<'archive>(
     archive: &'archive Archive,
     set: &PrefabSet<'archive>,
     resolved: &ResolvedPrefab,
-) -> Result<Origins> {
+    mode: ProvenanceMode,
+) -> Result<QueryOrigins> {
     let source = resolved
         .source()
         .context("prefab dump requires recorded resolution sources")?;
@@ -37,7 +40,7 @@ pub(super) fn collect<'archive>(
         source.issues().len() == resolved.issues.len(),
         "prefab issue sources do not match rows"
     );
-    let mut sites = Sites::new(archive, set);
+    let mut sites = Sites::new(archive, set, mode);
     let mut fields = FieldOrigins::new();
     let root = source.root();
     let directory = sites.scope_for_file(root.file)?.clone();
@@ -68,10 +71,7 @@ pub(super) fn collect<'archive>(
         diagnostics.add(issue::collect(&mut sites, &mut fields, index, row, source)?);
     }
     sites.put(&mut fields, "/issues", &diagnostics.into_proof())?;
-    Ok(Origins {
-        field_origins: fields,
-        provenance: sites.uses.freeze()?,
-    })
+    Ok(QueryOrigins::from_inventory(fields, sites.uses.freeze()?))
 }
 
 fn collections(

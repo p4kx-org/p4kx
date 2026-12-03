@@ -17,8 +17,8 @@ use crate::material_source_info::{
 };
 use crate::{
     ConversionError, FieldOrigin, FieldOrigins, FieldOriginsError, FieldPath, FieldPathError,
-    InputScope, SourceEvidenceError, SourceInput, SourceInventory, SourceLocation, SourceScope,
-    SourceUse, SourceUseRole, SourceUses,
+    InputScope, ProvenanceMode, SourceEvidenceError, SourceInput, SourceInventory, SourceLocation,
+    SourceScope, SourceUse, SourceUseRole, SourceUses,
 };
 
 #[path = "model_material_summary_receipt.rs"]
@@ -28,7 +28,8 @@ mod summary;
 #[serde(rename_all = "camelCase")]
 pub(crate) struct MaterialFieldReceipt {
     material_field_origins: FieldOrigins,
-    material_provenance: SourceInventory,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    material_provenance: Option<SourceInventory>,
 }
 
 /// Original material-count and material-field evidence for an emitted page.
@@ -88,6 +89,7 @@ impl Observations {
         model: &Model,
         model_entry: Option<&EntryOrigin>,
         library_entry: Option<&EntryOrigin>,
+        mode: ProvenanceMode,
     ) -> Result<Option<MaterialFieldReceipt>, ConversionError> {
         model
             .materials
@@ -97,6 +99,7 @@ impl Observations {
                     library,
                     library_entry,
                     model_entry.zip(model_material_selector(model)),
+                    mode,
                 )
             })
             .transpose()
@@ -108,10 +111,11 @@ impl Observations {
         library: &MaterialLibrary,
         library_entry: Option<&EntryOrigin>,
         locator: Option<(&EntryOrigin, SourceLocation)>,
+        mode: ProvenanceMode,
     ) -> Result<MaterialFieldReceipt, ReceiptError> {
         use MaterialReadField::{LibraryDefaultPalette, LibrarySingle, LibraryTotal};
 
-        let uses = SourceUses::with_compact_use_refs();
+        let uses = SourceUses::with_compact_use_refs_for(mode);
         let mut writer = self.writer(&uses, library_entry, locator)?;
         writer.put("/library/single", 0, &[LibrarySingle])?;
         writer.put("/materials", 0, &[LibraryTotal])?;
@@ -127,7 +131,9 @@ impl Observations {
         )?;
         Ok(MaterialFieldReceipt {
             material_field_origins: writer.fields,
-            material_provenance: uses.freeze()?,
+            material_provenance: (mode == ProvenanceMode::Full)
+                .then(|| uses.freeze())
+                .transpose()?,
         })
     }
 
