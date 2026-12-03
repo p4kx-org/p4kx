@@ -131,15 +131,9 @@ struct VariantRead {
     failed_source_uses: Vec<SourceUseRef>,
 }
 
-struct Owner<'source> {
-    key: Option<ItemKey<'source>>,
-    guid: CatalogGuid,
-    evidence: VariantEvidence,
-}
-
 struct Cohort<'source> {
     selection: Selection<'source>,
-    owners: HashMap<u32, Owner<'source>>,
+    local_owners: Vec<(u32, VariantEvidence)>,
     bases: VariantBases<'source, ItemKey<'source>>,
     group_origins: HashMap<ItemKey<'source>, GroupComparison>,
     failed_stats: HashMap<ItemComponentKey<'source>, Vec<VariantEvidence>>,
@@ -165,7 +159,7 @@ fn read<'source>(
         .collect();
     let mut state = Cohort {
         selection,
-        owners: HashMap::new(),
+        local_owners: Vec::new(),
         bases: VariantBases::new(),
         group_origins: HashMap::new(),
         failed_stats: HashMap::new(),
@@ -215,7 +209,7 @@ impl<'source> Cohort<'source> {
             Err(_) => {
                 let failed = observe_header(input, record, header.uses, false)?;
                 self.census_evidence.push(failed.clone());
-                self.retain_owner(record, selected, None, failed);
+                self.retain_local(record, selected, failed);
                 return Ok(());
             }
             Ok(None)
@@ -243,7 +237,7 @@ impl<'source> Cohort<'source> {
                 let body = VariantEvidence::from_uses(uses, &[body], false);
                 let failed = VariantEvidence::join(uses, [&incomplete, &body], false)?;
                 self.census_evidence.push(failed.clone());
-                self.retain_owner(record, selected, None, failed);
+                self.retain_local(record, selected, failed);
                 return Ok(());
             }
         };
@@ -292,7 +286,7 @@ impl<'source> Cohort<'source> {
             });
             affected.push(known.clone());
         }
-        self.retain_owner(record, selected, None, known);
+        self.retain_local(record, selected, known);
         Ok(())
     }
 
@@ -330,7 +324,7 @@ impl<'source> Cohort<'source> {
                 .entry(component_key)
                 .or_default()
                 .push(stats_origin.clone());
-            self.retain_owner(record, selected, None, stats_origin);
+            self.retain_local(record, selected, stats_origin);
             return Ok(());
         }
         let rank = read_item_purchase_rank(input, tree, &originals)?;
@@ -340,16 +334,17 @@ impl<'source> Cohort<'source> {
             [&stats_origin, &rank_evidence],
             rank.value().is_some(),
         )?;
+        let member = VariantMember {
+            guid: CatalogGuid(record.guid()),
+            record_index: record.index(),
+        };
         if comparison.origin.source_set_complete()
             && let Some(purchase) = rank.value()
         {
             self.bases.observe(
                 key,
                 VariantRank {
-                    member: VariantMember {
-                        guid: CatalogGuid(record.guid()),
-                        record_index: record.index(),
-                    },
+                    member,
                     class_name: record_fields::class_name(tree),
                     playability: (*purchase == PurchaseRank::Player).then_some(Playability::Player),
                 },
@@ -358,27 +353,18 @@ impl<'source> Cohort<'source> {
         self.group_origins
             .entry(key)
             .or_insert_with(|| GroupComparison::new(record.index()))
-            .observe(record.index(), comparison.clone());
-        self.retain_owner(record, selected, Some(key), comparison);
+            .observe(member, selected, comparison);
         Ok(())
     }
 
-    fn retain_owner(
+    fn retain_local(
         &mut self,
         record: &Record<'source>,
         selected: bool,
-        key: Option<ItemKey<'source>>,
         evidence: VariantEvidence,
     ) {
         if selected {
-            self.owners.insert(
-                record.index(),
-                Owner {
-                    key,
-                    guid: CatalogGuid(record.guid()),
-                    evidence,
-                },
-            );
+            self.local_owners.push((record.index(), evidence));
         }
     }
 }

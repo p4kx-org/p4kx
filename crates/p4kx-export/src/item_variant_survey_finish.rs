@@ -2,15 +2,13 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use std::collections::HashMap;
-use std::collections::hash_map::Entry;
 use std::sync::Arc;
 
-use p4kx_extraction::{SourceUseRef, SourceUses};
+use p4kx_extraction::SourceUseRef;
 
 use super::inputs::component_census;
 use super::{Cohort, VariantRead};
 use crate::build::original_input::OriginalCatalogInput;
-use crate::item_variant::ItemKey;
 use crate::variant_decision::VariantDecision;
 use crate::variant_evidence::VariantEvidence;
 use crate::variant_target;
@@ -21,6 +19,7 @@ use crate::{CatalogError, ExportAccountingError};
 pub(super) struct GroupComparison {
     first: u32,
     evidence: Vec<VariantEvidence>,
+    selected: Vec<VariantMember>,
 }
 
 impl GroupComparison {
@@ -28,12 +27,21 @@ impl GroupComparison {
         Self {
             first: index,
             evidence: Vec::new(),
+            selected: Vec::new(),
         }
     }
 
-    pub(super) fn observe(&mut self, index: u32, evidence: VariantEvidence) {
-        self.first = self.first.min(index);
+    pub(super) fn observe(
+        &mut self,
+        member: VariantMember,
+        selected: bool,
+        evidence: VariantEvidence,
+    ) {
+        self.first = self.first.min(member.record_index);
         self.evidence.push(evidence);
+        if selected {
+            self.selected.push(member);
+        }
     }
 }
 
@@ -83,7 +91,7 @@ impl SharedDecision {
 
 impl<'source> Cohort<'source> {
     pub(super) fn finish(
-        mut self,
+        self,
         input: &OriginalCatalogInput<'source, 'source>,
         inspected_headers: Option<usize>,
     ) -> Result<HashMap<u32, VariantRead>, CatalogError> {
@@ -96,64 +104,52 @@ impl<'source> Cohort<'source> {
             self.census_evidence.iter().chain(header_scope.iter()),
             true,
         )?;
-        let mut group_proofs: HashMap<_, SharedDecision> = HashMap::new();
-        std::mem::take(&mut self.owners)
-            .into_iter()
-            .map(|(index, owner)| {
-                let variant = if let Some(key) = owner.key {
-                    let proof = match group_proofs.entry(key) {
-                        Entry::Occupied(entry) => entry.into_mut(),
-                        Entry::Vacant(entry) => {
-                            let (comparison, evidence) = self.group_evidence(key, uses, &census)?;
-                            if comparison.evidence.len() == 1 {
-                                return Ok((index, local_variant(input, evidence)?));
-                            }
-                            entry.insert(SharedDecision::new(input, comparison.first, evidence)?)
-                        }
-                    };
-                    VariantRead {
-                        decision: proof.bind(input, self.bases.base_for(&key, owner.guid))?,
-                        failed_source_uses: proof.failed_source_uses.clone(),
-                    }
-                } else {
-                    local_variant(input, owner.evidence)?
+        let mut variants = HashMap::with_capacity(self.selection.owners.len());
+        for (index, evidence) in self.local_owners {
+            variants.insert(index, local_variant(input, evidence)?);
+        }
+        for (key, comparison) in self.group_origins {
+            let Some(owner) = comparison.selected.first() else {
+                continue;
+            };
+            let failed = self
+                .failed_stats
+                .get(&key.components())
+                .into_iter()
+                .flatten();
+            let uncertain = self
+                .uncertain_types
+                .get(key.components().kind())
+                .into_iter()
+                .flatten();
+            let evidence = VariantEvidence::join(
+                uses,
+                comparison
+                    .evidence
+                    .iter()
+                    .chain(failed)
+                    .chain(uncertain)
+                    .chain([&census]),
+                true,
+            )?;
+            // Unselected peers still determine the shared set ID and its scope.
+            let singleton = comparison.evidence.len() == 1;
+            drop(comparison.evidence);
+            if singleton {
+                variants.insert(owner.record_index, local_variant(input, evidence)?);
+                continue;
+            }
+            let mut proof = SharedDecision::new(input, comparison.first, evidence)?;
+            for member in comparison.selected {
+                let choice = self.bases.base_for(&key, member.guid);
+                let variant = VariantRead {
+                    decision: proof.bind(input, choice)?,
+                    failed_source_uses: proof.failed_source_uses.clone(),
                 };
-                Ok((index, variant))
-            })
-            .collect()
-    }
-
-    fn group_evidence(
-        &self,
-        key: ItemKey<'source>,
-        uses: &SourceUses,
-        census: &VariantEvidence,
-    ) -> Result<(&GroupComparison, VariantEvidence), CatalogError> {
-        let comparison = self
-            .group_origins
-            .get(&key)
-            .ok_or(ExportAccountingError::MissingFieldInspection)?;
-        let failed = self
-            .failed_stats
-            .get(&key.components())
-            .into_iter()
-            .flatten();
-        let uncertain = self
-            .uncertain_types
-            .get(key.components().kind())
-            .into_iter()
-            .flatten();
-        let evidence = VariantEvidence::join(
-            uses,
-            comparison
-                .evidence
-                .iter()
-                .chain(failed)
-                .chain(uncertain)
-                .chain([census]),
-            true,
-        )?;
-        Ok((comparison, evidence))
+                variants.insert(member.record_index, variant);
+            }
+        }
+        Ok(variants)
     }
 }
 

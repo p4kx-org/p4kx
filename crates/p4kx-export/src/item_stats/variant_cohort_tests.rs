@@ -18,6 +18,7 @@ use crate::catalog_queries::equipment::ItemSnapshot;
 use crate::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
 };
+use crate::item::Item;
 use crate::item_variant::{self, ItemComponentKey};
 use crate::item_variant_survey::Selection;
 use crate::record_fields::component;
@@ -157,6 +158,87 @@ fn normal_variant_failure_retains_the_exact_attempt_and_diagnostic_row() -> Test
 }
 
 #[test]
+fn selected_variant_keeps_the_full_group_identity_and_wire_evidence() -> TestResult {
+    let bytes = fixture_types(TestType::WeakPointer(ENTITY.to_owned()))
+        .record(candidate(1, "Z_First", FIRST_MAGAZINE, 1))
+        .record(candidate(2, "B_Selected", FIRST_MAGAZINE, 1))
+        .record(candidate(3, "A_Winner", FIRST_MAGAZINE, 1))
+        .record(candidate(4, "D_Singleton", FIRST_MAGAZINE, 2))
+        .record(magazine(FIRST_MAGAZINE, 21))
+        .record(ammo(21, "FixtureAmmoFirst", 100.0))
+        .build();
+    let (_folder, archive) = open_fixture(bytes)?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    let parsed = session.parsed(None)?;
+    let all = parsed.with_item_variant_witness(
+        CatalogRecordSelection::All,
+        |snapshot| -> Result<_, Box<dyn Error>> {
+            let find = |index| {
+                snapshot.rows().iter().find(|row| {
+                    row.source().source().record_index().value().copied() == Some(index)
+                })
+            };
+            let first = find(0).ok_or("first physical peer")?;
+            let selected = find(1).ok_or("selected peer")?;
+            let winner = find(2).ok_or("winning peer")?;
+            let singleton = find(3).ok_or("singleton")?;
+            assert!(
+                std::ptr::eq(first.variant_of(), selected.variant_of()),
+                "peers with the same target share one expanded decision allocation"
+            );
+            assert_eq!(
+                selected
+                    .variant_of()
+                    .value()
+                    .and_then(|target| target.target_record_index().value().copied()),
+                Some(2),
+                "the winning peer differs from the first and selected Records"
+            );
+            assert_eq!(
+                winner.variant_source_use_set_ref(),
+                Some(0),
+                "the winner shares the first physical peer's proof"
+            );
+            assert_eq!(
+                singleton.variant_source_use_set_ref(),
+                None,
+                "a single physical member keeps local evidence"
+            );
+            selected_group_wire(&snapshot, selected)
+        },
+    )??;
+    let selection = CatalogRecordSelection::RecordIndex(1);
+    parsed.with_item_variant_witness(selection, |snapshot| -> TestResult {
+        let [selected] = snapshot.rows() else {
+            return Err("one selected peer".into());
+        };
+        assert_eq!(
+            selected_group_wire(&snapshot, selected)?,
+            all,
+            "the decision and sorted shared references are byte-identical"
+        );
+        Ok(())
+    })?
+}
+
+fn selected_group_wire(
+    snapshot: &ItemSnapshot<'_>,
+    selected: &Item<'_>,
+) -> Result<Vec<u8>, Box<dyn Error>> {
+    assert_eq!(
+        selected.variant_source_use_set_ref(),
+        Some(0),
+        "unselected peers still determine the group identity"
+    );
+    let set = snapshot
+        .variant_source_use_sets()
+        .get(0)
+        .ok_or("group set")?;
+    Ok(serde_json::to_vec(&(&selected.variant_of, set))?)
+}
+
+#[test]
 fn variant_batch_packing_preserves_registered_occurrences_and_wire_inventory() -> TestResult {
     let mut builder = cohort_builder(ComponentCohort::Matching);
     for ordinal in 0_u128..64 {
@@ -276,6 +358,10 @@ fn verify_attempted_operand(snapshot: &ItemSnapshot<'_>, cohort: ComponentCohort
 fn open_cohort(cohort: ComponentCohort) -> Result<(tempfile::TempDir, Archive), Box<dyn Error>> {
     let bytes = cohort_builder(cohort).build();
     check_original_operands(&bytes, cohort)?;
+    open_fixture(bytes)
+}
+
+fn open_fixture(bytes: Vec<u8>) -> Result<(tempfile::TempDir, Archive), Box<dyn Error>> {
     let folder = tempfile::tempdir()?;
     let path = folder.path().join("Data.p4k");
     ArchiveBuilder::v2()
