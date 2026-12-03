@@ -8,20 +8,19 @@ use p4kx_export::catalog_queries::DatasetAvailability;
 use p4kx_export::catalog_queries::loot::{
     LootDocumentQuery, LootDocumentReachability, LootDocumentSelection, read_loot_documents,
 };
-use p4kx_extraction::{
-    Archive, EntryIssue, InputScope, OpenOptions, PhysicalSourceKind, SourceEncryptionState,
-    SourceLocation, SourceUseRole,
-};
+use p4kx_extraction::{Archive, EntryIssue, OpenOptions};
 use p4kx_testkit::{TestContainer, TestEntry};
 use serde_json::{Value, json};
 
 use super::{
-    ENTITY_DOCUMENT, ROOT, TARGET, source, source_documents, source_documents_and_targets,
+    ENTITY_DOCUMENT, ROOT, TARGET, assertions, source, source_documents,
+    source_documents_and_targets,
 };
 use crate::health_origin_assertions as proof;
 use crate::health_origin_entry_source as entries;
 use crate::health_origin_fixture::{self as fixture, Fixture, TestResult};
-use crate::sdk_full_proof as full_proof;
+use crate::marker_projection::project_full_value;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 #[test]
 fn sdk_selects_physical_loot_document_aliases_from_the_same_catalog_scope() -> TestResult {
@@ -42,12 +41,20 @@ fn sdk_selects_physical_loot_document_aliases_from_the_same_catalog_scope() -> T
     )?;
     let catalog: Value = serde_json::from_slice(published.json())?;
     let expected = proof::rows(&catalog, "/declarations/lootEntityContainerDocuments/rows")?;
-    let all = full_proof::open(&source.archive, full_proof::NO_LANGUAGES, None)?
-        .read_loot_documents(LootDocumentQuery::new(LootDocumentSelection::All), None)?;
+    proof::closure(&catalog)?;
+    verify_original_aliases(&catalog, expected)?;
+    let mut marker_rows = Value::Array(expected.to_vec());
+    project_full_value(&mut marker_rows)?;
+    let all = read_loot_documents(
+        &source.archive,
+        LootDocumentQuery::new(LootDocumentSelection::All),
+        None,
+    )?;
+    assert_marker_inventory(&all.source_inventory);
     assert!(matches!(all.availability, DatasetAvailability::Available));
     assert_eq!(
         serde_json::to_value(&all.rows)?,
-        Value::Array(expected.to_vec()),
+        marker_rows,
         "whole selected document table matches the Catalog"
     );
     let [first, alias] = all.rows.as_slice() else {
@@ -71,13 +78,34 @@ fn sdk_selects_physical_loot_document_aliases_from_the_same_catalog_scope() -> T
     verify_exact_alias(&source.archive, outer, inner, &expected[1])
 }
 
+fn verify_original_aliases(catalog: &Value, aliases: &[Value]) -> TestResult {
+    for alias in aliases {
+        assertions::verify_physical(
+            catalog,
+            proof::cell(alias, "document", "present")?,
+            ENTITY_DOCUMENT,
+        )?;
+        let link = proof::at(alias, "/links/value/0")?;
+        assertions::verify_link(catalog, link)?;
+        let attribute = proof::at(link, "/declaredPath")?;
+        let document = proof::at(alias, "/document/value/inputRef")?;
+        assert!(
+            proof::uses(catalog, attribute)?.iter().any(|used| {
+                used.get("source") == Some(document) && used.get("role") == Some(&json!("payload"))
+            }),
+            "the original payload use belongs to this physical alias"
+        );
+    }
+    Ok(())
+}
+
 fn verify_exact_alias(archive: &Archive, outer: u32, inner: u32, expected: &Value) -> TestResult {
     let selection = LootDocumentSelection::Document {
         container_entry_index: outer,
         document_entry_index: inner,
     };
-    let selected = full_proof::open(archive, full_proof::NO_LANGUAGES, None)?
-        .read_loot_documents(LootDocumentQuery::new(selection), None)?;
+    let selected = read_loot_documents(archive, LootDocumentQuery::new(selection), None)?;
+    assert_marker_inventory(&selected.source_inventory);
     assert_eq!(
         selected.coverage.reachability,
         LootDocumentReachability::Reached,
@@ -91,10 +119,12 @@ fn verify_exact_alias(archive: &Archive, outer: u32, inner: u32, expected: &Valu
         selected.coverage.visited_loot_containers, 1,
         "an admitted seed needs no other Loot bodies"
     );
+    let mut marker_row = expected.clone();
+    project_full_value(&mut marker_row)?;
     assert_eq!(
         serde_json::to_value(&selected.rows)?,
-        json!([expected]),
-        "the physical owner and its original source uses survive exact selection"
+        json!([marker_row]),
+        "the physical owner and its markers survive exact selection"
     );
     let selected = selected.rows.first().ok_or("one exact document")?;
     let link = selected
@@ -129,6 +159,7 @@ fn sdk_keeps_unreachable_physical_owners_distinct_from_unknown_reachability() ->
         };
         let queried =
             read_loot_documents(&source.archive, LootDocumentQuery::new(selection), None)?;
+        assert_marker_inventory(&queried.source_inventory);
         assert!(
             queried.rows.is_empty(),
             "mere physical presence cannot admit a document"
@@ -160,20 +191,20 @@ fn sdk_missing_outer_entry_needs_an_intact_directory() -> TestResult {
         TestContainer::new().build(),
     )])?;
     let count = u32::try_from(source.archive.entries().len())?;
-    let intact = full_proof::open(&source.archive, full_proof::NO_LANGUAGES, None)?
-        .read_loot_documents(
-            LootDocumentQuery::new(LootDocumentSelection::Container {
-                container_entry_index: count,
-            }),
-            None,
-        )?;
+    let intact = read_loot_documents(
+        &source.archive,
+        LootDocumentQuery::new(LootDocumentSelection::Container {
+            container_entry_index: count,
+        }),
+        None,
+    )?;
+    assert_marker_inventory(&intact.source_inventory);
     assert!(matches!(intact.availability, DatasetAvailability::Absent));
     assert!(intact.coverage.directory_complete && intact.coverage.documents_complete);
     assert_eq!(
         intact.coverage.reachability,
         LootDocumentReachability::NotReached
     );
-    assert_ordinal_evidence(&intact.source_inventory);
     verify_recovered_missing_outer(source, count)
 }
 
@@ -202,13 +233,14 @@ fn verify_recovered_missing_outer(source: Fixture, count: u32) -> TestResult {
             .any(|(_, issue)| matches!(issue, EntryIssue::Recovered)),
         "the source actually lost an original directory Entry"
     );
-    let recovered = full_proof::open(&archive, full_proof::NO_LANGUAGES, None)?
-        .read_loot_documents(
-            LootDocumentQuery::new(LootDocumentSelection::Container {
-                container_entry_index: missing,
-            }),
-            None,
-        )?;
+    let recovered = read_loot_documents(
+        &archive,
+        LootDocumentQuery::new(LootDocumentSelection::Container {
+            container_entry_index: missing,
+        }),
+        None,
+    )?;
+    assert_marker_inventory(&recovered.source_inventory);
     assert!(recovered.rows.is_empty(), "the lost entry supplies no row");
     assert!(
         matches!(recovered.availability, DatasetAvailability::Unavailable),
@@ -223,25 +255,7 @@ fn verify_recovered_missing_outer(source: Fixture, count: u32) -> TestResult {
         LootDocumentReachability::Unavailable,
         "the reader cannot exclude the original ordinal"
     );
-    assert_ordinal_evidence(&recovered.source_inventory);
     Ok(())
-}
-
-fn assert_ordinal_evidence(inventory: &p4kx_extraction::SourceInventory) {
-    assert!(
-        inventory.iter_uses().any(|used| matches!(
-            used.location(),
-            SourceLocation::Metadata { field } if field == "entryCount"
-        )),
-        "the admitted directory count is the observed ordinal evidence"
-    );
-    assert!(
-        !inventory.iter_uses().any(|used| matches!(
-            used.location(),
-            SourceLocation::ArchiveDirectoryPaths { .. }
-        )),
-        "no path survey is attributed to an ordinal-only lookup"
-    );
 }
 
 #[test]
@@ -255,39 +269,21 @@ fn sdk_nested_ordinal_absence_keeps_the_actual_outer_payload_count() -> TestResu
         .ok_or("prepared outer container")?;
     let container = source.archive.open_container(outer)?;
     let count = u32::try_from(container.entries().len())?;
-    let selected = full_proof::open(&source.archive, full_proof::NO_LANGUAGES, None)?
-        .read_loot_documents(
-            LootDocumentQuery::new(LootDocumentSelection::Document {
-                container_entry_index: u32::try_from(outer.index())?,
-                document_entry_index: count,
-            }),
-            None,
-        )?;
+    let selected = read_loot_documents(
+        &source.archive,
+        LootDocumentQuery::new(LootDocumentSelection::Document {
+            container_entry_index: u32::try_from(outer.index())?,
+            document_entry_index: count,
+        }),
+        None,
+    )?;
+    assert_marker_inventory(&selected.source_inventory);
     assert_eq!(
         selected.coverage.reachability,
         LootDocumentReachability::Reached
     );
     assert!(selected.coverage.documents_complete);
     assert!(matches!(selected.availability, DatasetAvailability::Absent));
-    let sources = &selected.source_inventory;
-    let outer_source = sources
-        .iter_sources()
-        .find(|source| {
-            matches!(
-                source.kind(), PhysicalSourceKind::ArchiveEntry(entry)
-                    if source.ancestors().is_empty() && entry.entry_index() == outer.index()
-            )
-        })
-        .ok_or("actual outer directory owner")?;
-    assert!(sources.iter_uses().any(|used| {
-        used.source() == outer_source.id()
-            && used.scope() == InputScope::Payload
-            && used.role() == SourceUseRole::Selector
-            && used.effective_encryption() == SourceEncryptionState::Encrypted
-            && matches!(used.location(), SourceLocation::Subresource { namespace, indices, field }
-                if namespace == "socArchiveDirectory" && indices.as_slice() == [0, u64::from(count)]
-                    && field == "entryCount")
-    }), "the admitted count belongs to the selected encrypted container payload");
     Ok(())
 }
 
@@ -307,33 +303,20 @@ fn sdk_ineligible_nested_entry_keeps_its_original_path_selector() -> TestResult 
         .iter()
         .find(|entry| entry.path() == UNRELATED)
         .ok_or("exact member that does not qualify as EntXML")?;
-    let selected = full_proof::open(&source.archive, full_proof::NO_LANGUAGES, None)?
-        .read_loot_documents(
-            LootDocumentQuery::new(LootDocumentSelection::Document {
-                container_entry_index: u32::try_from(outer.index())?,
-                document_entry_index: u32::try_from(inner.index())?,
-            }),
-            None,
-        )?;
+    let selected = read_loot_documents(
+        &source.archive,
+        LootDocumentQuery::new(LootDocumentSelection::Document {
+            container_entry_index: u32::try_from(outer.index())?,
+            document_entry_index: u32::try_from(inner.index())?,
+        }),
+        None,
+    )?;
+    assert_marker_inventory(&selected.source_inventory);
     assert!(matches!(selected.availability, DatasetAvailability::Absent));
     assert!(selected.coverage.documents_complete);
     assert_eq!(
         selected.coverage.reachability,
         LootDocumentReachability::Reached
-    );
-    let sources = &selected.source_inventory;
-    let inner_source = sources.iter_sources().find(|source| matches!(
-        source.kind(), PhysicalSourceKind::ArchiveEntry(entry)
-            if entry.entry_index() == inner.index() && entry.path().value().is_some_and(|path| path == UNRELATED)
-    )).ok_or("selected inner source")?;
-    assert!(
-        sources.iter_uses().any(|used| {
-            used.source() == inner_source.id()
-                && used.scope() == InputScope::ArchiveDirectoryMetadata
-                && used.role() == SourceUseRole::Selector
-                && matches!(used.location(), SourceLocation::Metadata { field } if field == "path")
-        }),
-        "the ineligible exact member uses its own original path as selector"
     );
     Ok(())
 }

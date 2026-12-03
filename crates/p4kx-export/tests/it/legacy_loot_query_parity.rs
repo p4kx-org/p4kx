@@ -3,14 +3,16 @@
 
 use p4kx_export::catalog_queries::loot::LegacyLootSnapshot;
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordSelection, DatasetAvailability, ParsedCatalogQueries,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
+    ParsedCatalogQueries,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::health_origin_assertions as proof;
 use crate::health_origin_fixture::{Fixture, Input, TestResult};
-use crate::sdk_full_proof as full_proof;
+use crate::marker_projection::project_full_value;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 use crate::{loot_fixture, starmap_fixture};
 
 #[test]
@@ -19,7 +21,8 @@ fn legacy_loot_queries_keep_both_physical_owners_and_their_actual_datum_origins(
     for input in [Input::Plain, Input::Encrypted] {
         let fixture = loot_fixture::source_fixture(&bytes, input)?;
         let (_, catalog) = fixture.diagnostic()?;
-        let session = full_proof::from_entry(
+        proof::closure(&catalog)?;
+        let session = CatalogQuerySession::from_entry(
             &fixture.archive,
             &fixture.entry,
             CatalogLanguageSelection::Selected(&[]),
@@ -74,6 +77,7 @@ fn compare_tables(
         CatalogRecordSelection::RecordIndex(outside.index()),
         None,
         |snapshot| {
+            assert_marker_inventory(&snapshot.source_inventory);
             assert!(
                 snapshot.rows.is_empty(),
                 "a legacy type outside the source path family stays excluded"
@@ -89,6 +93,7 @@ fn compare<Row: Serialize>(
     path: &str,
     expected: usize,
 ) -> TestResult<Vec<u32>> {
+    assert_marker_inventory(&snapshot.source_inventory);
     assert!(
         matches!(snapshot.availability, DatasetAvailability::Available),
         "original family is available"
@@ -99,22 +104,22 @@ fn compare<Row: Serialize>(
         "both SDK selection and cardinality are observed"
     );
     let original = proof::rows(catalog, path)?;
-    let provenance = json!({"provenance": snapshot.source_inventory});
     let mut indices = Vec::new();
     for row in &snapshot.rows {
         let selected = serde_json::to_value(row)?;
         let index = proof::at(&selected, "/recordIndex/value")?;
-        let expected_row = original
+        let mut expected_row = original
             .iter()
             .find(|row| row.pointer("/recordIndex/value") == Some(index))
-            .ok_or("the same physical owner in normal Catalog production")?;
+            .ok_or("the same physical owner in normal Catalog production")?
+            .clone();
         indices.push(u32::try_from(
             index.as_u64().ok_or("physical index integer")?,
         )?);
+        project_full_value(&mut expected_row)?;
         assert_eq!(
-            proof::with_origins(selected, &provenance)?,
-            proof::with_origins(expected_row.clone(), catalog)?,
-            "the same-product rows match after resolving all source uses"
+            selected, expected_row,
+            "canonical Legacy Loot values and markers agree"
         );
     }
     Ok(indices)

@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 use p4kx_export::catalog_queries::loot::{
     LootAncestorSelection, LootContainerQuery, LootContainerStatus,
 };
+use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession};
 use p4kx_extraction::find_entry;
 
 use p4kx_testkit::{
@@ -17,7 +18,8 @@ use super::field_origin::{CONFIG, LITERAL, main_system, normal_catalog, source, 
 use super::{ALIAS_TARGET, ROOT};
 use crate::health_origin_assertions as proof;
 use crate::health_origin_fixture::{self as fixture, Fixture, Input, TestResult};
-use crate::sdk_full_proof as full_proof;
+use crate::marker_projection::project_full_value;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 const PLANET: u128 = 0x4101;
 const MARKER: u128 = 0x4102;
@@ -42,8 +44,13 @@ fn physical_loot_query_matches_the_published_row_and_its_author() -> TestResult 
         ALIAS_TARGET,
         LootAncestorSelection::RecordIndex(0),
     );
-    let selected = full_proof::open(&fixture.archive, full_proof::NO_LANGUAGES, None)?
-        .read_loot_container(requested, None)?;
+    let selected = CatalogQuerySession::open(
+        &fixture.archive,
+        CatalogLanguageSelection::Selected(&[]),
+        None,
+    )?
+    .read_loot_container(requested, None)?;
+    assert_marker_inventory(&selected.source_inventory);
     assert_eq!(
         selected.status,
         LootContainerStatus::Found,
@@ -65,11 +72,13 @@ fn physical_loot_query_matches_the_published_row_and_its_author() -> TestResult 
         "the linked container owns the document"
     );
     let row = selected.row.ok_or("one exact canonical row")?;
-    let inventory = json!({"provenance": selected.source_inventory});
+    proof::closure(&catalog)?;
+    let mut expected = only_row(&catalog)?.clone();
+    project_full_value(&mut expected)?;
     assert_eq!(
-        proof::with_origins(serde_json::to_value(row)?, &inventory)?,
-        proof::with_origins(only_row(&catalog)?.clone(), &catalog)?,
-        "the scoped row keeps the same original contributing inputs"
+        serde_json::to_value(row)?,
+        expected,
+        "the scoped row keeps the published physical owner's values and markers"
     );
     Ok(())
 }
