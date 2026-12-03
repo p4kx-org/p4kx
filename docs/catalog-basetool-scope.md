@@ -833,3 +833,18 @@ in the projected language tables. The separate comparison of all 23,685
 Item projection rows found `defaultMountEditability` on every row and
 the same values in all previous cells.
 [Item field contract and installed comparison](catalog-item-definitions.md#default-mount-editability)
+
+The Windows AMD64 package from [release rehearsal 47030832766](https://github.com/p4kx-org/p4kx/actions/runs/47030832766)
+repeated the export on installed LIVE `13220821`. Its source was PR merge
+`f85e76603440df27b51c8ad4b3176df775fae625`, with the same tree as
+`216baa1449db01a96c802a9ae9560c0dd77c4492`. Both files were read in full.
+Their 5,903,873 compressed bytes and 545,323,609 decoded bytes matched
+the earlier `7188e6605` output exactly. The readback verified all 65 reported
+table counts, 135,000 data rows, 9,711 public names and 10,327 protected texts.
+All value states, encryption markers and diagnostics matched.
+
+The package took 419.320 s and peaked at 1,791,614,976 B private commit
+and 1,791,488,000 B working set. The meter used no process or job memory
+quota. Its minimum available system memory was 52,552,822,784 B.
+The measurement receipt SHA-256 is
+`2f2f0e85a9bd376e9996eba970e81d84e8ff536b4fd6fb100873b9091564e4a1`.
