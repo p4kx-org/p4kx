@@ -41,6 +41,11 @@ on:
         type: boolean
         default: false
         required: false
+      windows-msi-prelude-last:
+        description: Replay a comparison run with portable and synthetic checks after the synchronous MSI lifecycle
+        type: boolean
+        default: false
+        required: false
       windows-msi-source-run:
         description: Optional same-revision Windows Release dispatch supplying the comparison packages
         type: string
@@ -69,7 +74,7 @@ jobs:
     uses: ./.github/workflows/windows-msi-detached-control.yml
 
   prepare:
-    if: github.event_name != 'workflow_dispatch' || !inputs.windows-observation-control-only || inputs.windows-msi-deferred-finish || inputs.windows-msi-comparison || inputs.windows-msi-source-run != ''
+    if: github.event_name != 'workflow_dispatch' || !inputs.windows-observation-control-only || inputs.windows-msi-deferred-finish || inputs.windows-msi-comparison || inputs.windows-msi-source-run != '' || inputs.windows-msi-prelude-last
     name: Release identity and package plan
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -94,9 +99,13 @@ jobs:
           WINDOWS_ONLY: ${{ inputs.windows-only }}
           MSI_COMPARISON: ${{ inputs.windows-msi-comparison }}
           MSI_SOURCE_RUN: ${{ inputs.windows-msi-source-run }}
+          PRELUDE_LAST: ${{ inputs.windows-msi-prelude-last }}
           DEFER_MSI_FINISH: ${{ inputs.windows-msi-deferred-finish }}
           OBSERVATION_ONLY: ${{ inputs.windows-observation-control-only }}
         run: |
+          if ($env:PRELUDE_LAST -eq 'true' -and !$env:MSI_SOURCE_RUN) {
+            throw 'Reordering requires the run ID of a baseline MSI comparison.'
+          }
           if ($env:MSI_COMPARISON -eq 'true' -or $env:MSI_SOURCE_RUN) {
             if ($env:GITHUB_EVENT_NAME -cne 'workflow_dispatch' -or $env:GITHUB_REF_TYPE -cne 'branch' -or
                 $env:MSI_COMPARISON -ne 'true' -or $env:WINDOWS_ONLY -ne 'true' -or $env:OBSERVATION_ONLY -eq 'true' -or

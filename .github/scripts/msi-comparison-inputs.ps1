@@ -95,3 +95,39 @@ function Confirm-P4kxMsiComparisonInventory {
     }
     return (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
 }
+
+<#
+.SYNOPSIS
+Requires both baseline callers to have admitted this exact sealed CPU inventory before reordering.
+#>
+function Assert-P4kxMsiOrderBaseline {
+    param([array]$Records, [string]$Run, [string]$Attempt, [string]$ProducerRun, [string]$Target, [string]$Digest)
+    $targets = @((Get-P4kxPlatformContract).targets | Where-Object os -CEQ 'windows' | Select-Object -ExpandProperty target)
+    if ($Records.Count -ne $targets.Count -or $Target -cnotin $targets -or $Digest -cnotmatch '^[0-9a-f]{64}\z') {
+        throw 'The order comparison requires a complete synchronous baseline.'
+    }
+    $expected = @{
+        run=$Run; attempt=$Attempt; producer_run=$ProducerRun; revision=$env:GITHUB_SHA
+        leg='synchronous'; prelude_last=$false
+    }
+    foreach ($cpu in $targets) {
+        $matchesForCpu = @($Records | Where-Object { [object]::Equals($_.target, $cpu) })
+        if ($matchesForCpu.Count -ne 1) { throw "Expected one synchronous baseline admission for $cpu." }
+        $record = $matchesForCpu[0]
+        foreach ($field in $expected.Keys) {
+            if (![object]::Equals($record[$field], $expected[$field])) {
+                throw "The synchronous baseline for $cpu has a missing or mismatched $field."
+            }
+        }
+        if ($record.manifests -isnot [Collections.IDictionary] -or $record.manifests.psbase.Count -ne $targets.Count -or
+            ![object]::Equals($record.manifests[$Target], $Digest)) {
+            throw "The synchronous baseline for $cpu does not admit this $Target inventory in the original order."
+        }
+        foreach ($name in $targets) {
+            $hash = $record.manifests[$name]
+            if ($hash -isnot [string] -or $hash -cnotmatch '^[0-9a-f]{64}\z') {
+                throw "The synchronous baseline for $cpu lacks the $name inventory digest."
+            }
+        }
+    }
+}

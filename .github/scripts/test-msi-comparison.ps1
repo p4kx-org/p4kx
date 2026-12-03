@@ -11,6 +11,79 @@ function Assert-ComparisonRefused([scriptblock]$Operation, [string]$Message) {
     throw $Message
 }
 
+function Test-OrderDispatch([string]$Workflow) {
+    $inputBlock = [regex]::Match($Workflow, '(?ms)^      windows-msi-prelude-last:\r?\n(?<body>.*?)(?=^      [a-z])').Groups['body'].Value
+    Assert-Comparison ($inputBlock.Contains('type: boolean') -and $inputBlock.Contains('default: false') -and
+        $inputBlock.Contains('required: false')) 'Reordering must default off for manual dispatches.'
+    $script = [regex]::Match($Workflow, '(?ms)^      - name: Validate manual package scope\r?\n.*?^        run: \|\r?\n(?<body>.*?)(?=^      - )').Groups['body'].Value
+    Assert-Comparison ($script.Contains('$env:PRELUDE_LAST')) 'The manual package guard must validate reordering.'
+    $guard = [scriptblock]::Create($script)
+    $valid = @{
+        GITHUB_EVENT_NAME='workflow_dispatch'; GITHUB_REF_TYPE='branch'; WINDOWS_ONLY='true'
+        MSI_COMPARISON='true'; MSI_SOURCE_RUN='456'; PRELUDE_LAST='true'
+        LINUX_ONLY='false'; DEFER_MSI_FINISH='false'; OBSERVATION_ONLY='false'
+    }
+    $invalid = @{
+        GITHUB_EVENT_NAME='pull_request'; GITHUB_REF_TYPE='tag'; WINDOWS_ONLY='false'
+        MSI_COMPARISON='false'; MSI_SOURCE_RUN=''; LINUX_ONLY='true'; DEFER_MSI_FINISH='true'; OBSERVATION_ONLY='true'
+    }
+    $saved = @{}
+    try {
+        foreach ($name in $valid.Keys) {
+            $saved[$name] = [Environment]::GetEnvironmentVariable($name)
+            [Environment]::SetEnvironmentVariable($name, $valid[$name])
+        }
+        & $guard
+        foreach ($name in $invalid.Keys) {
+            [Environment]::SetEnvironmentVariable($name, $invalid[$name])
+            Assert-ComparisonRefused $guard "Reordering with invalid $name was accepted."
+            [Environment]::SetEnvironmentVariable($name, $valid[$name])
+        }
+        $env:MSI_SOURCE_RUN = 'invalid'
+        Assert-ComparisonRefused $guard 'A non-numeric baseline was accepted.'
+        $env:PRELUDE_LAST = 'false'
+        $env:MSI_SOURCE_RUN = ''
+        & $guard
+        $env:MSI_COMPARISON = 'false'
+        & $guard
+    } finally {
+        foreach ($name in $saved.Keys) { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }
+    }
+}
+
+function Test-OrderBaseline([string]$Target, [string]$Digest, [string]$ProducerRun) {
+    $other = 'aarch64-pc-windows-msvc'
+    $manifests = @{$Target=$Digest; $other=('b'*64)}
+    $admissions = foreach ($cpu in $Target,$other) {
+        @{target=$cpu; run='456'; attempt='1'; producer_run=$ProducerRun; revision=$env:GITHUB_SHA
+          leg='synchronous'; prelude_last=$false; manifests=$manifests}
+    }
+    $records = $admissions | ConvertTo-Json -Depth 4 | ConvertFrom-Json -AsHashtable
+    $identity = @{Run='456'; Attempt='1'; ProducerRun=$ProducerRun}
+    foreach ($cpu in $Target,$other) {
+        Assert-P4kxMsiOrderBaseline @identity -Records $records -Target $cpu -Digest $manifests[$cpu]
+    }
+    $identity.Target = $Target
+    $identity.Digest = $Digest
+    Assert-ComparisonRefused { Assert-P4kxMsiOrderBaseline @identity -Records @($records[0]) } 'Missing admission was accepted.'
+    $invalid = @(
+        @{run='123'; attempt='2'; producer_run='789'; revision=('c'*40); leg='observed'; target=$Target; prelude_last=$true}
+        @{run=$true; attempt=1; revision=@($env:GITHUB_SHA); leg=$true; prelude_last='false'}
+        @{manifests=@{$Target=('f'*64); $other=$manifests[$other]}}
+        @{manifests=@{$Target=$true; $other=$manifests[$other]}}
+        @{manifests=@{$Target=$Digest; unknown=$manifests[$other]}}
+    )
+    foreach ($case in $invalid) {
+        foreach ($key in $case.Keys) {
+            $bad = @{} + $records[1]
+            $bad[$key] = $case[$key]
+            Assert-ComparisonRefused { Assert-P4kxMsiOrderBaseline @identity -Records @($records[0],$bad) } "Invalid baseline $key was accepted."
+        }
+    }
+    $records[1].Remove('prelude_last')
+    Assert-ComparisonRefused { Assert-P4kxMsiOrderBaseline @identity -Records $records } 'Unknown baseline order was accepted.'
+}
+
 $sourceRun = '123'
 $repo = 'p4kx-org/p4kx'
 $branch = 'comparison'
@@ -42,6 +115,7 @@ try {
     Write-P4kxMsiComparisonInventory $bundle $target $sourceRun $version
     $digest = Confirm-P4kxMsiComparisonInventory $bundle $target $sourceRun $version
     Assert-Comparison ($digest -cmatch '^[0-9a-f]{64}\z') 'Identical complete inputs require a SHA-256 manifest.'
+    Test-OrderBaseline $target $digest $sourceRun
     foreach ($value in $values) {
         $path = Join-Path $bundle $value
         [IO.File]::WriteAllText($path, 'different')
@@ -83,3 +157,21 @@ foreach ($name in 'Stage manual synchronous checkpoint transport','Start the sou
     Assert-Comparison ($manualStep.Contains("if: inputs.comparison-leg == 'synchronous'") -and !$manualStep.Contains('continue-on-error')) 'Checkpoint transport requires the manual caller and successful setup.'
 }
 Assert-Comparison ($execute.Contains("steps.msi-release-record.outcome == 'success' && inputs.comparison-leg == ''") -and !$compare.Contains('contents: write')) 'Comparison must not publish package payloads.'
+Test-OrderDispatch $release
+Assert-Comparison ($compare.Contains('Assert-P4kxMsiOrderBaseline -Records $records') -and
+    $compare.Contains('requires sealed baseline packages')) 'Reordering requires a sealed comparison and matching admissions.'
+Assert-Comparison ($execute.Contains("MSI_PRELUDE_LAST: `${{ inputs.comparison-leg == 'synchronous' && github.event.inputs.windows-msi-prelude-last == 'true' }}") -and
+    $execute.Contains('prelude_last=($env:MSI_PRELUDE_LAST -eq ''true'')')) 'Only an explicit synchronous replay may report reordered checks.'
+$steps = [regex]::Split($execute, '(?m)(?=^      - )')
+$worker = $execute.IndexOf($sync, [StringComparison]::Ordinal)
+foreach ($anchor in 'portable','process','mocks') {
+    $early = @($steps | Where-Object { $_.Contains("run: &$anchor |") })
+    $late = @($steps | Where-Object { $_.Contains("run: *$anchor") })
+    Assert-Comparison ($early.Count -eq 1 -and $late.Count -eq 1 -and
+        $early[0].Contains("if: env.MSI_PRELUDE_LAST != 'true'") -and
+        $late[0].Contains("if: env.MSI_PRELUDE_LAST == 'true' && steps.msi-synchronous.outcome == 'success'") -and
+        $execute.IndexOf($early[0], [StringComparison]::Ordinal) -lt $worker -and
+        $execute.IndexOf($late[0], [StringComparison]::Ordinal) -gt $worker -and
+        [regex]::Match($early[0], 'timeout-minutes: \d+').Value -ceq [regex]::Match($late[0], 'timeout-minutes: \d+').Value -and
+        !$late[0].Contains('continue-on-error')) "The bounded $anchor check must run once in the selected order."
+}

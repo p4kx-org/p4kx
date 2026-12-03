@@ -269,7 +269,8 @@ comparison summary lists both inventory hashes per CPU and flags any missing
 admission, differing hash or changed runner image.
 
 ```powershell
-gh workflow run release.yml --ref <branch> -f windows-only=true -f windows-msi-comparison=true
+$branch = git branch --show-current
+gh workflow run release.yml --ref $branch -f windows-only=true -f windows-msi-comparison=true
 ```
 
 With a compatible existing producer, append `-f windows-msi-source-run=<run-id>`.
@@ -281,6 +282,32 @@ all input hashes, including the current and next MSI, opposite-architecture MSI
 and portable ZIP. Results are diagnostic and carry the caller name. A missing
 terminal receipt leaves that caller's outcome unresolved. Release publication
 continues to require the regular native job and its execution evidence.
+
+To isolate the order of the checks, first run the comparison above. Replay its
+run ID on the same branch and revision with the following command.
+
+```powershell
+$baselineRun = Read-Host 'Run ID of the baseline comparison'
+gh workflow run release.yml --ref $branch -f windows-only=true -f windows-msi-comparison=true `
+    -f "windows-msi-source-run=$baselineRun" -f windows-msi-prelude-last=true
+```
+
+The replay requires both `msi-comparison-admission-<attempt>-synchronous-<target>`
+artifacts from the latest baseline attempt. Each `comparison-inputs.json` must
+record `prelude_last=false`. A missing field or a missing CPU requires a fresh
+baseline. Each CPU checks its sealed package inventory against both admissions,
+including the original producer run. Both checks must pass before either caller
+executes the packages. Resealing changes the manifest hash because it records
+the new run. The observed caller keeps its order. Only
+the synchronous caller moves the portable smoke checks, process tests and
+observer and PATH fixtures after a successful MSI lifecycle. They still have
+to pass. All deadlines and publication rules stay unchanged.
+
+Compare synchronous runs per CPU using the admission image versions, available
+MSI budget, last acknowledged phase and final evidence. Moving earlier checks
+can change the time left before the same deadline. Repeat on matching runner images before
+attributing a difference to the order. A stopped lifecycle leaves the later
+checks unverified. A successful replay alone cannot identify which check mattered.
 
 The synchronous comparison publishes an `armed` artifact before starting its
 worker. It binds the admission and input-inventory digests, the worker source

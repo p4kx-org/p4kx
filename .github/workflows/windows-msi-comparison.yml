@@ -59,6 +59,15 @@ jobs:
           name: ${{ inputs.source-run && format('windows-build-{0}', matrix.target) || format('msi-comparison-source-{0}', matrix.target) }}
           path: ${{ runner.temp }}/msi-pair
           digest-mismatch: error
+      - name: Download the original synchronous admissions for the order comparison
+        if: github.event.inputs.windows-msi-prelude-last == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ env.SOURCE_RUN }}
+          pattern: msi-comparison-admission-${{ env.P4KX_MSI_SOURCE_ATTEMPT }}-synchronous-*
+          path: ${{ runner.temp }}/baseline-admissions
+          digest-mismatch: error
       - uses: ./.github/actions/install-rust
         with:
           target: ${{ matrix.target }}
@@ -67,6 +76,7 @@ jobs:
         id: shared
         env:
           P4KX_FIXTURE_SOURCE_REVISION: ${{ github.sha }}
+          PRELUDE_LAST: ${{ github.event.inputs.windows-msi-prelude-last }}
         run: |
           . .github/scripts/msi-comparison-inputs.ps1
           $bundle = Join-Path $env:RUNNER_TEMP 'msi-pair'
@@ -76,10 +86,18 @@ jobs:
           if (Test-Path -LiteralPath $oldInventory -PathType Leaf) {
             $old = Get-Content -LiteralPath $oldInventory -Raw | ConvertFrom-Json -AsHashtable
             if ($old.attempt -cnotmatch '^[1-9][0-9]{0,8}\z' -or $old.producer_run -cnotmatch '^[1-9][0-9]{0,17}\z') { throw 'Invalid earlier comparison identity.' }
-            [void](Confirm-P4kxMsiComparisonInventory $bundle $env:P4KX_TARGET $old.producer_run $env:VERSION -Run $env:SOURCE_RUN -LatestAttempt $env:P4KX_MSI_SOURCE_ATTEMPT)
+            $digest = Confirm-P4kxMsiComparisonInventory $bundle $env:P4KX_TARGET $old.producer_run $env:VERSION -Run $env:SOURCE_RUN -LatestAttempt $env:P4KX_MSI_SOURCE_ATTEMPT
+            if ($env:PRELUDE_LAST -eq 'true') {
+              $records = @(Get-ChildItem -LiteralPath "$env:RUNNER_TEMP/baseline-admissions" -File -Recurse -Filter comparison-inputs.json |
+                ForEach-Object { Get-Content -LiteralPath $_.FullName -Raw | ConvertFrom-Json -AsHashtable })
+              Assert-P4kxMsiOrderBaseline -Records $records -Run $env:SOURCE_RUN -Attempt $env:P4KX_MSI_SOURCE_ATTEMPT `
+                -ProducerRun $old.producer_run -Target $env:P4KX_TARGET -Digest $digest
+              "Baseline $env:SOURCE_RUN attempt $env:P4KX_MSI_SOURCE_ATTEMPT matched $env:P4KX_TARGET inventory $digest in both synchronous admissions." >> $env:GITHUB_STEP_SUMMARY
+            }
             'retained=true' >> $env:GITHUB_OUTPUT
             return
           }
+          if ($env:PRELUDE_LAST -eq 'true') { throw 'The order comparison requires sealed baseline packages.' }
           cargo build --release --locked --target $env:P4KX_TARGET -p p4kx-msi-path --example p4kx-msi-registry-fixture --features native-fixtures
           if ($LASTEXITCODE -ne 0) { throw 'Shared registry fixture build failed.' }
           $extra = New-Item -ItemType Directory -Path "$bundle/comparison"
