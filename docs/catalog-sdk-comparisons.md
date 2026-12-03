@@ -54,3 +54,19 @@ scratch bytes and the exact selection. Apply the 2,000,000,000-byte SDK
 limit to the standalone reads. Report verifier and producer costs separately.
 A passing synthetic fixture, a matching row count or a successful comparison
 alone cannot establish the installed memory result.
+
+## Two individual Starmap objects
+
+Choose two physical Records placed in different systems. Set
+`P4KX_STARMAP_PLACEMENT_MANIFEST_SHA256` to the SHA-256 of the installed
+`build_manifest.id` for all three processes. For the comparison, set
+`P4KX_STARMAP_PLACEMENT_CATALOG_PRODUCER_REVISION` and put the two decimal
+indices, separated by a comma, in `P4KX_STARMAP_PLACEMENT_RECORDS`. Run
+`installed_starmap_placements_match_retained_complete_catalog`.
+
+Match each `starmapPlacementExpected` line by its Record index. The comparison
+orders the samples by GUID, which can differ from the supplied order. For
+each index run `installed_starmap_placement_cold_query` in a fresh process.
+Set `P4KX_STARMAP_PLACEMENT_RECORD` to that index and
+`P4KX_STARMAP_PLACEMENT_EXPECTED` to the full `index,sha256` pair.
+Both values must match the retained comparison.

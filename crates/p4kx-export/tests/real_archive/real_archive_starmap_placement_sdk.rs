@@ -23,14 +23,16 @@ use crate::real_archive_verification::print_line;
 const TABLE: &str = "/placements/starmapPlacements";
 const RECORD: &str = "P4KX_STARMAP_PLACEMENT_RECORD";
 const RECORDS: &str = "P4KX_STARMAP_PLACEMENT_RECORDS";
+const EXPECTED: &str = "P4KX_STARMAP_PLACEMENT_EXPECTED";
 const MANIFEST: &str = "P4KX_STARMAP_PLACEMENT_MANIFEST_SHA256";
 const PRODUCER: &str = "P4KX_STARMAP_PLACEMENT_CATALOG_PRODUCER_REVISION";
 const SHA256_TEXT_BYTES: usize = 64;
 
 #[test]
-#[ignore = "installed Archive: configure the exact Build, manifest and one selected Starmap Record"]
+#[ignore = "installed Archive: configure the Build, manifest, Record and retained placement claim"]
 fn installed_starmap_placement_cold_query() -> TestResult {
     let index = env::var(RECORD)?.parse()?;
+    let expected = env::var(EXPECTED)?;
     let manifest = expected_manifest()?;
     with_archive(|archive| {
         let watch = ArchiveWatch::new(archive);
@@ -38,11 +40,13 @@ fn installed_starmap_placement_cold_query() -> TestResult {
         let sample = read_placement(archive, index)?;
         verify_manifest(archive, &manifest)?;
         watch.check()?;
+        let digest = marker_digest(&sample.row)?;
+        let observed = verified_claim(index, &digest, &expected)?;
         print_line(&format!(
-            "Starmap placement cold: rows=1 systems={} sourceUses=0 physicalSources=0 markerSha256={}",
+            "Starmap placement cold: rows=1 systems={} sourceUses=0 physicalSources=0 markerSha256={digest}",
             sample.systems,
-            marker_digest(&sample.row)?,
         ));
+        print_line(&format!("starmapPlacementObserved={observed}"));
         Ok(())
     })
 }
@@ -69,17 +73,32 @@ fn installed_starmap_placements_match_retained_complete_catalog() -> TestResult 
             return Err("the retained witness lacks both rows or their original sources".into());
         }
         let [first, second] = samples;
+        let first_digest = marker_digest(&first.row)?;
+        let second_digest = marker_digest(&second.row)?;
         print_line(&format!(
-            "Starmap placement retained parity: rows={} systems={} sourceUses={} physicalSources={} markerSha256={},{}",
-            report.rows[0],
-            first.systems,
-            report.source_uses,
-            report.physical_sources,
-            marker_digest(&first.row)?,
-            marker_digest(&second.row)?,
+            "Starmap placement retained parity: rows={} systems={} sourceUses={} physicalSources={} markerSha256={first_digest},{second_digest}",
+            report.rows[0], first.systems, report.source_uses, report.physical_sources,
         ));
+        for (index, digest) in indices.into_iter().zip([first_digest, second_digest]) {
+            print_line(&format!(
+                "starmapPlacementExpected={}",
+                claim(index, &digest)
+            ));
+        }
         Ok(())
     })
+}
+
+fn claim(index: u32, digest: &str) -> String {
+    format!("{index},{digest}")
+}
+
+fn verified_claim(index: u32, digest: &str, expected: &str) -> TestResult<String> {
+    let observed = claim(index, digest);
+    if observed != expected {
+        return Err("the Starmap Record or its marker digest differs from retained parity".into());
+    }
+    Ok(observed)
 }
 
 fn selected_records(selection: &str) -> TestResult<[u32; 2]> {
@@ -243,4 +262,25 @@ fn hex_digest(digest: [u8; 32]) -> Result<String, std::fmt::Error> {
         write!(text, "{byte:02x}")?;
     }
     Ok(text)
+}
+
+#[test]
+fn cold_starmap_claim_binds_the_record_and_marker_digest() -> TestResult {
+    let digest = "a".repeat(SHA256_TEXT_BYTES);
+    let expected = format!("7,{digest}");
+    assert_eq!(
+        verified_claim(7, &digest, &expected)?,
+        expected,
+        "the matching pair is retained"
+    );
+    assert!(
+        verified_claim(9, &digest, &expected).is_err(),
+        "another physical Record cannot reuse the digest"
+    );
+    let other = "b".repeat(SHA256_TEXT_BYTES);
+    assert!(
+        verified_claim(7, &other, &expected).is_err(),
+        "a changed marker digest invalidates the selected Record"
+    );
+    Ok(())
 }
