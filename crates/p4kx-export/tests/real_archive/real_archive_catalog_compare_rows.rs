@@ -8,6 +8,7 @@ use serde::Deserialize;
 use serde::de::{DeserializeSeed, Deserializer, Error, IgnoredAny, SeqAccess, Visitor};
 use serde_json::Value;
 
+use super::Table;
 use super::loadout_census::{LoadoutRows, OwnerRows};
 use super::retained_origins::RetainedOriginClosure;
 use super::selected_origins::SelectedOrigins;
@@ -121,6 +122,15 @@ pub(super) struct ComparedRows<'scope> {
     selection: RowSelection,
     provenance_mode: ProvenanceMode,
     retained_origins: Option<&'scope RetainedOriginClosure>,
+    nonlocalized_origins: bool,
+}
+
+impl Table {
+    /// Requires independently retained Full uses to resolve outside localization.
+    pub(crate) const fn require_nonlocalized_origins(mut self) -> Self {
+        self.nonlocalized_origins = true;
+        self
+    }
 }
 
 impl<'scope> ComparedRows<'scope> {
@@ -135,6 +145,7 @@ impl<'scope> ComparedRows<'scope> {
             selection,
             provenance_mode: ProvenanceMode::Full,
             retained_origins: None,
+            nonlocalized_origins: false,
         }
     }
 
@@ -149,6 +160,7 @@ impl<'scope> ComparedRows<'scope> {
             selection,
             provenance_mode: ProvenanceMode::Full,
             retained_origins: None,
+            nonlocalized_origins: false,
         }
     }
 
@@ -162,6 +174,11 @@ impl<'scope> ComparedRows<'scope> {
         origins: Option<&'scope RetainedOriginClosure>,
     ) -> Self {
         self.retained_origins = origins;
+        self
+    }
+
+    pub(super) const fn with_nonlocalized_origins(mut self, nonlocalized: bool) -> Self {
+        self.nonlocalized_origins = nonlocalized;
         self
     }
 
@@ -199,7 +216,9 @@ impl<'de> Visitor<'de> for ComparedRows<'_> {
                 A::Error::custom(format!("missing compared row at {}/{index}", self.address))
             })?;
             if let Some(origins) = self.retained_origins {
-                origins.record_row(&row).map_err(A::Error::custom)?;
+                origins
+                    .record_scoped_row(&row, self.nonlocalized_origins)
+                    .map_err(A::Error::custom)?;
             }
             if self.provenance_mode == ProvenanceMode::MarkersOnly {
                 super::project_full_value(&mut row).map_err(|error| {

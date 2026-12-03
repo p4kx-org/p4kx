@@ -4,14 +4,13 @@
 use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 
-use p4kx_extraction::SourceInventory;
 use serde::Serialize;
 use serde::de::{DeserializeSeed, Deserializer, Error as _, SeqAccess, Visitor};
 use serde_json::Value;
 
 use super::compare_rows::Projection;
 use super::retained_origins::RetainedOriginClosure;
-use super::{Origins, TestResult, project_full_value};
+use super::{TestResult, project_full_value};
 use crate::catalog_capture::CatalogCapture;
 
 const PUBLIC: &str = "/texts/publicNames";
@@ -26,16 +25,6 @@ pub(crate) struct ScopedTextProof {
 type Texts = BTreeMap<String, Vec<Value>>;
 
 impl ScopedTextProof {
-    pub(crate) fn retain(
-        &mut self,
-        public: &[impl Serialize],
-        protected: &[impl Serialize],
-        inventory: &SourceInventory,
-        origins: &mut Origins,
-    ) -> TestResult {
-        self.retain_with(public, protected, |wires| origins.extend(inventory, wires))
-    }
-
     pub(crate) fn retain_markers(
         &mut self,
         public: &[impl Serialize],

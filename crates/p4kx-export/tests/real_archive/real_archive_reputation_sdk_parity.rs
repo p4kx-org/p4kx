@@ -4,10 +4,9 @@
 use std::env;
 
 use p4kx_export::catalog_queries::{
-    CatalogGuid, CatalogLanguageSelection, CatalogRecordSelection, ParsedCatalogQueries,
-    ReputationSelection, ReputationSnapshot,
+    CatalogGuid, CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
+    ParsedCatalogQueries, ReputationSelection, ReputationSnapshot,
 };
-use p4kx_extraction::{SourceInventory, SourceLocation};
 
 use crate::real_archive_catalog_table_parity::{TestResult, with_bound_measurement_from_producer};
 use crate::real_archive_scoped_equipment_sdk::equipment_input;
@@ -107,7 +106,7 @@ fn installed_reputation_and_factions_cold_query() -> TestResult {
         .ok_or("configure one exact Reputation or Faction dataset path")?;
     let expected = parse_counts(&env::var(EXPECTED_ROWS)?)?;
     equipment_input::with_archive(|archive| {
-        let session = equipment_input::full_source_session(archive, family.languages())?;
+        let session = CatalogQuerySession::open(archive, family.languages(), None)?;
         let parsed = session.parsed(None)?;
         let mut proof = Proof::cold(archive, expected);
         if let Some(selection) = family.reputation_selection() {
@@ -127,10 +126,8 @@ fn installed_reputation_and_factions_match_one_complete_catalog() -> TestResult 
     with_bound_measurement_from_producer(&producer, |archive, measurement| {
         let mut proof = Proof::retained(archive, expected);
         {
-            let session = equipment_input::full_source_session(
-                archive,
-                CatalogLanguageSelection::AllAvailable,
-            )?;
+            let session =
+                CatalogQuerySession::open(archive, CatalogLanguageSelection::AllAvailable, None)?;
             let parsed = session.parsed(None)?;
             reputation(&parsed, ReputationSelection::all(), &mut proof)?;
             for family in SUPPLEMENTARY {
@@ -196,7 +193,6 @@ fn supplementary(
     match family {
         Family::Triggers => parsed.with_reputation_triggers(selection, None, |sdk| {
             proof.require_build(sdk.build.as_ref())?;
-            require_no_locale(&sdk.source_inventory)?;
             proof.observe(
                 family,
                 &Snapshot {
@@ -219,7 +215,6 @@ fn supplementary(
         })?,
         Family::Rewards => parsed.with_reputation_reward_amounts(selection, None, |sdk| {
             proof.require_build(sdk.build.as_ref())?;
-            require_no_locale(&sdk.source_inventory)?;
             proof.observe(
                 family,
                 &Snapshot {
@@ -290,16 +285,6 @@ fn observe_identities(parsed: &ParsedCatalogQueries<'_>, proof: &mut Proof<'_>) 
             &sdk.source_inventory,
         )
     })?
-}
-
-fn require_no_locale(inventory: &SourceInventory) -> TestResult {
-    if inventory
-        .iter_uses()
-        .any(|used| matches!(used.location(), SourceLocation::LocalizationLookup { .. }))
-    {
-        return Err("an authored reward or trigger query unexpectedly used localization".into());
-    }
-    Ok(())
 }
 
 fn parse_counts(value: &str) -> TestResult<[usize; COUNT]> {
