@@ -1,19 +1,19 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use std::collections::HashSet;
 use std::env;
 
 use p4kx_export::catalog_queries::equipment::{ComponentOwner, EquipmentSnapshot};
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordCoverage, DatasetAvailability, ParsedCatalogQueries,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordCoverage, DatasetAvailability,
+    ParsedCatalogQueries,
 };
 use p4kx_extraction::{Archive, Build, SourceInventory, SourcedValue};
 use serde::Serialize;
 
 use super::equipment_input;
 use crate::real_archive_catalog_table_parity::{
-    DigestedInventory, DigestedTable, PhysicalSlot, TestResult,
+    DigestedTable, PhysicalSlot, TestResult, require_marker_inventory,
     with_bound_measurement_from_producer,
 };
 use crate::real_archive_verification::print_line;
@@ -37,11 +37,10 @@ pub(super) fn verify_retained<F: PhysicalComponentFamily, const N: usize>(
     let producer = env::var(producer_variable)?;
     with_bound_measurement_from_producer(&producer, |archive, measurement| {
         let retained = retained_inputs(archive, families)?;
-        let counts = measurement.verify_digested_tables_with_availability(
+        let counts = measurement.verify_physical_marker_tables(
             families.map(F::path),
             &retained.tables,
             retained.availability,
-            &retained.inventory,
         )?;
         print_line(&format!(
             "complete {} SDK parity: rows={:?} sourceUses={} physicalSources={}",
@@ -65,7 +64,7 @@ pub(super) fn verify_cold<F: PhysicalComponentFamily, const N: usize>(
         .ok_or_else(|| format!("expected one exact {} dataset path", F::DOMAIN))?;
     equipment_input::with_archive(|archive| {
         let session =
-            equipment_input::full_source_session(archive, CatalogLanguageSelection::Selected(&[]))?;
+            CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
         let parsed = session.parsed(None)?;
         let witness = QueryWitness {
             archive,
@@ -78,15 +77,9 @@ pub(super) fn verify_cold<F: PhysicalComponentFamily, const N: usize>(
     })
 }
 
-struct DigestCapture<'scope> {
-    table: &'scope mut DigestedTable,
-    inventory: &'scope mut DigestedInventory,
-}
-
 struct RetainedInputs<const N: usize> {
     tables: [DigestedTable; N],
     availability: [DatasetAvailability; N],
-    inventory: DigestedInventory,
 }
 
 fn retained_inputs<F: PhysicalComponentFamily, const N: usize>(
@@ -94,28 +87,23 @@ fn retained_inputs<F: PhysicalComponentFamily, const N: usize>(
     families: [F; N],
 ) -> TestResult<RetainedInputs<N>> {
     let session =
-        equipment_input::full_source_session(archive, CatalogLanguageSelection::Selected(&[]))?;
+        CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
     let parsed = session.parsed(None)?;
     let mut tables = families.map(|_| DigestedTable::default());
     let mut availability = [DatasetAvailability::Unavailable; N];
-    let mut inventory = DigestedInventory::default();
     for ((family, table), expected) in families.into_iter().zip(&mut tables).zip(&mut availability)
     {
         let witness = QueryWitness {
             archive,
             domain: F::DOMAIN,
             path: family.path(),
-            capture: Some(DigestCapture {
-                table,
-                inventory: &mut inventory,
-            }),
+            capture: Some(table),
         };
         *expected = family.query(&parsed, witness)?;
     }
     Ok(RetainedInputs {
         tables,
         availability,
-        inventory,
     })
 }
 
@@ -123,7 +111,7 @@ pub(super) struct QueryWitness<'scope> {
     archive: &'scope Archive,
     domain: &'static str,
     path: &'static str,
-    capture: Option<DigestCapture<'scope>>,
+    capture: Option<&'scope mut DigestedTable>,
 }
 
 pub(super) struct ComponentRows<'scope, Row> {
@@ -175,17 +163,14 @@ impl QueryWitness<'_> {
             return Err(format!("{path}: component query Build does not match").into());
         }
         require_complete(path, availability, rows.len(), coverage)?;
+        require_marker_inventory(inventory)?;
         let uses = inventory.use_count();
         let sources = inventory.source_count();
-        if !rows.is_empty() && (uses == 0 || sources == 0) {
-            return Err(
-                format!("{path}: physical rows lack their original source inventory").into(),
-            );
-        }
-
-        match self.capture {
-            Some(capture) => capture.retain(rows, slot, inventory)?,
-            None => check_cold_physical_slots(rows, slot)?,
+        check_cold_physical_slots(rows, &slot)?;
+        if let Some(table) = self.capture {
+            for row in rows {
+                table.retain_direct_marker(slot(row)?, row)?;
+            }
         }
         print_line(&format!(
             "{} SDK: dataset={path} availability={availability:?} rows={} inventoryUses={uses} inventorySources={sources} skippedLeftovers={}",
@@ -194,24 +179,6 @@ impl QueryWitness<'_> {
             coverage.skipped_leftovers,
         ));
         Ok(availability)
-    }
-}
-
-impl DigestCapture<'_> {
-    fn retain<Row: Serialize>(
-        self,
-        rows: &[Row],
-        slot: impl Fn(&Row) -> TestResult<PhysicalSlot>,
-        inventory: &SourceInventory,
-    ) -> TestResult {
-        if rows.is_empty() {
-            return Ok(());
-        }
-        let mut references = HashSet::new();
-        for row in rows {
-            self.table.retain_direct(slot(row)?, row, &mut references)?;
-        }
-        self.inventory.retain(inventory, references)
     }
 }
 

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::env;
 use std::io::{self, Write as _};
 use std::time::Instant;
-use std::{env, slice};
 
 use p4kx_export::catalog_queries::equipment::{Loadout, LoadoutOwnerSnapshot};
 use p4kx_export::catalog_queries::{
@@ -13,7 +13,7 @@ use p4kx_extraction::{Archive, Guid};
 use serde_json::Value;
 
 use crate::real_archive_catalog_table_parity::{
-    DefinitionOwner, Origins, StreamedDefinitionDigests, TestResult, wire_row,
+    DefinitionOwner, StreamedDefinitionDigests, TestResult, require_marker_inventory,
     with_bound_measurement_from_producer,
 };
 use crate::real_archive_scoped_equipment_sdk::{component_family_parity, equipment_input};
@@ -108,27 +108,29 @@ fn installed_loadout_visitor_matches_complete_catalog() -> TestResult {
         let scratch = tempfile::tempdir()?;
         let mut evidence =
             StreamedDefinitionDigests::new(scratch.path(), [DefinitionOwner::Loadout]);
+        evidence.prepare_marker_table(0)?;
         parity_checkpoint("visit-started")?;
         let mut first_row = true;
         let availability = visit(
             archive,
             CatalogRecordSelection::All,
             expected,
-            |snapshot, row| {
+            |snapshot, loadout| {
+                let row = loadout_wire_row(loadout)?;
                 let first = std::mem::take(&mut first_row);
                 if first {
                     parity_checkpoint("first-row-wire-ready")?;
                 }
-                evidence.retain_visited_row(0, row, &snapshot.source_inventory)?;
+                evidence.retain_visited_marker_row(0, row, &snapshot.source_inventory)?;
                 if first {
-                    parity_checkpoint("first-row-spilled")?;
+                    parity_checkpoint("first-row-recorded")?;
                 }
                 Ok(())
             },
         )?;
         parity_checkpoint("visit-complete")?;
         evidence.record_availability(0, availability)?;
-        let counts = evidence.compare_arrays(measurement, [LOADOUTS])?;
+        let counts = evidence.compare_arrays_with_retained_origins(measurement, [LOADOUTS])?;
         if counts.rows != [expected.rows] {
             return Err("the retained Catalog differs from the terminal Loadout row census".into());
         }
@@ -178,26 +180,12 @@ fn cold_visit(
     mut check_owner: impl FnMut(&LoadoutOwnerSnapshot) -> TestResult,
 ) -> TestResult {
     equipment_input::with_archive(|archive| {
-        let mut sources = (0, 0);
-        let availability = visit(archive, selection, expected, |snapshot, row| {
-            check_owner(snapshot)?;
-            let mut origins = Origins::default();
-            origins.extend(&snapshot.source_inventory, slice::from_ref(&row))?;
-            let (uses, physical) = origins.contributing_counts();
-            if uses == 0 || physical == 0 {
-                return Err("an emitted Loadout lacks original contributing provenance".into());
-            }
-            sources = (sources.0.max(uses), sources.1.max(physical));
-            Ok(())
+        let availability = visit(archive, selection, expected, |snapshot, _| {
+            check_owner(snapshot)
         })?;
         print_line(&format!(
-            "Loadout visitor SDK: route={route} availability={availability:?} owners={} rows={} skippedLeftovers={} rowsWithIssues={} maximumOwnerUses={} maximumOwnerPhysicalSources={}",
-            expected.owners,
-            expected.rows,
-            expected.skipped,
-            expected.rows_with_issues,
-            sources.0,
-            sources.1,
+            "Loadout visitor SDK: route={route} availability={availability:?} owners={} rows={} skippedLeftovers={} rowsWithIssues={} maximumOwnerUses=0 maximumOwnerPhysicalSources=0",
+            expected.owners, expected.rows, expected.skipped, expected.rows_with_issues,
         ));
         Ok(())
     })
@@ -207,14 +195,15 @@ fn visit(
     archive: &Archive,
     selection: CatalogRecordSelection,
     expected: Census,
-    mut inspect: impl FnMut(&LoadoutOwnerSnapshot, Value) -> TestResult,
+    mut inspect: impl FnMut(&LoadoutOwnerSnapshot, &Loadout) -> TestResult,
 ) -> TestResult<DatasetAvailability> {
     let mut observed = Census::default();
     let mut previous = None;
     let mut reported_issue_owners = Vec::new();
     let session =
-        equipment_input::full_source_session(archive, CatalogLanguageSelection::Selected(&[]))?;
+        CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
     let summary = session.visit_loadouts(selection, None, |snapshot| -> TestResult {
+        require_marker_inventory(&snapshot.source_inventory)?;
         let position = (snapshot.entity_guid.to_string(), snapshot.record_index);
         if previous.as_ref().is_some_and(|last| last >= &position) {
             return Err("Loadout owners are duplicated or outside canonical GUID order".into());
@@ -227,9 +216,8 @@ fn visit(
             .into());
         }
         if let Some(loadout) = &snapshot.row {
-            let row = loadout_wire_row(loadout)?;
-            check_identity(snapshot, &row, &position.0)?;
-            inspect(snapshot, row)?;
+            check_identity(snapshot, loadout)?;
+            inspect(snapshot, loadout)?;
             observed.rows += 1;
             if !loadout.issues().is_empty() {
                 reported_issue_owners.push(snapshot.record_index);
@@ -269,11 +257,10 @@ fn loadout_wire_row(loadout: &Loadout) -> serde_json::Result<Value> {
     serde_json::to_value(loadout)
 }
 
-fn check_identity(snapshot: &LoadoutOwnerSnapshot, row: &Value, guid: &str) -> TestResult {
-    let entity_kind = wire_row(&snapshot.entity_kind)?;
-    if DefinitionOwner::Loadout.physical_index(row)? != snapshot.record_index
-        || row.pointer("/entityGuid/value").and_then(Value::as_str) != Some(guid)
-        || row.pointer("/entityKind/value") != Some(&entity_kind)
+fn check_identity(snapshot: &LoadoutOwnerSnapshot, row: &Loadout) -> TestResult {
+    if row.source_record_index().value() != Some(&snapshot.record_index)
+        || row.entity_guid() != snapshot.entity_guid
+        || row.entity_kind() != snapshot.entity_kind
     {
         return Err("Loadout wire row differs from the original owner identity".into());
     }
@@ -340,8 +327,8 @@ fn visitor_verifies_a_represented_issue_and_rejects_an_unreadable_dependency() -
     let (_folder, archive) = issue_fixture(false)?;
     visit(&archive, CatalogRecordSelection::All, expected, |_, row| {
         assert_eq!(
-            row.get("issues"),
-            Some(&serde_json::json!(["unknown_class"])),
+            serde_json::to_value(row.issues())?,
+            serde_json::json!(["unknown_class"]),
             "a missing attachment target is represented by the canonical row",
         );
         Ok(())

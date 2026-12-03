@@ -1,29 +1,30 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use std::collections::BTreeSet;
 use std::time::UNIX_EPOCH;
 
 use p4kx_export::catalog_queries::equipment::{
-    AlignmentDependencyState, LoadoutFacilityPlacementSnapshot, ShipStoreSlugSnapshot,
-    with_ship_store_slugs, with_ship_store_slugs_from,
+    ShipStoreSlugSnapshot, with_ship_store_slugs, with_ship_store_slugs_from,
 };
-use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogRecordCoverage};
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordCoverage,
+};
 use p4kx_export::{BuiltCatalog, CatalogOptions, SCHEMA_VERSION, build_catalog_from};
-use p4kx_extraction::{Archive, Checksum, DataForgeEntry, Filter, SourceValueState};
+use p4kx_extraction::{Archive, Checksum, DataForgeEntry, Filter};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use crate::real_archive_catalog_table_parity::{Origins, TestResult, wire_row};
+use crate::real_archive_catalog_table_parity::{Origins, TestResult, project_full_value, wire_row};
 use crate::real_archive_shop_inventory_v3::verify_build;
 use crate::real_archive_verification::print_line;
 
 #[path = "real_archive_equipment_input.rs"]
 pub(crate) mod equipment_input;
-use equipment_input::{
-    dataforge, full_source_session, full_source_session_from, literal_filter, physical_filter,
-    record_index, with_archive,
-};
+use equipment_input::{dataforge, literal_filter, physical_filter, record_index, with_archive};
+
+#[path = "real_archive_scoped_facility_inputs.rs"]
+mod facility_inputs;
+use facility_inputs::{facility_filter, facility_rows};
 
 #[path = "real_archive_standalone_mining_sdk_cold.rs"]
 mod mining_cold;
@@ -182,8 +183,12 @@ fn installed_loadout_facilities_match_exact_scoped_normal_producer() -> TestResu
     with_archive(|archive| {
         let index = record_index(FACILITY_RECORD)?;
         let input = dataforge(archive)?;
-        let session =
-            full_source_session_from(archive, &input, CatalogLanguageSelection::Selected(&[]))?;
+        let session = CatalogQuerySession::from_entry(
+            archive,
+            &input,
+            CatalogLanguageSelection::Selected(&[]),
+            None,
+        )?;
         let snapshot = session
             .read_loadout_facility_placements(index, None)
             .map_err(|_| "read the nominated SDK Loadout Facility scope")?;
@@ -192,7 +197,7 @@ fn installed_loadout_facilities_match_exact_scoped_normal_producer() -> TestResu
         let output = produce(archive, &input, &filter)?;
         let document = document(archive, &output)?;
         ship_row(&document, index)?;
-        let actual = document
+        let originals = document
             .pointer(FACILITY)
             .and_then(Value::as_array)
             .ok_or("the normal Facility Placement table is absent")?
@@ -203,13 +208,17 @@ fn installed_loadout_facilities_match_exact_scoped_normal_producer() -> TestResu
                         .pointer("/shipRecordIndex/value")
                         .and_then(Value::as_u64)
                         == Some(u64::from(index))
-            });
-        if !rows.iter().eq(actual) {
+            })
+            .cloned()
+            .collect::<Vec<_>>();
+        let mut origins = Origins::default();
+        origins.extend(output.summary().source_inventory(), &originals)?;
+        origins.verify_in_document(&document)?;
+        let mut canonical = originals;
+        canonical.iter_mut().try_for_each(project_full_value)?;
+        if rows != canonical {
             return Err("the exact SDK and normal producer Facility rows differ".into());
         }
-        let mut origins = Origins::default();
-        origins.extend(&snapshot.source_inventory, &rows)?;
-        origins.verify_in_document(&document)?;
         report_scoped_rows("Facility", "parity", &rows)
     })
 }
@@ -219,13 +228,12 @@ fn installed_loadout_facilities_match_exact_scoped_normal_producer() -> TestResu
 fn installed_loadout_facility_cold_query() -> TestResult {
     with_archive(|archive| {
         let index = record_index(FACILITY_RECORD)?;
-        let session = full_source_session(archive, CatalogLanguageSelection::Selected(&[]))?;
+        let session =
+            CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
         let snapshot = session
             .read_loadout_facility_placements(index, None)
             .map_err(|_| "read the cold SDK Loadout Facility scope")?;
         let rows = facility_rows(archive, index, &snapshot)?;
-        let mut origins = Origins::default();
-        origins.extend(&snapshot.source_inventory, &rows)?;
         report_scoped_rows("Facility", "cold", &rows)
     })
 }
@@ -241,46 +249,6 @@ fn report_scoped_rows(kind: &str, phase: &str, rows: &[Value]) -> TestResult {
 
 fn scoped_rows_digest(rows: &[Value]) -> TestResult<String> {
     Ok(Checksum::Sha256(Sha256::digest(serde_json::to_vec(rows)?).into()).hex())
-}
-
-fn facility_rows(
-    archive: &Archive,
-    index: u32,
-    snapshot: &LoadoutFacilityPlacementSnapshot,
-) -> TestResult<Vec<Value>> {
-    if snapshot.build.as_ref() != archive.build()
-        || snapshot.loadout_state != SourceValueState::Present
-        || snapshot.rows.is_empty()
-        || !complete(&snapshot.loadout_coverage)
-        || !snapshot.loadout_dependencies.is_complete()
-        || snapshot
-            .configuration_dependencies
-            .iter()
-            .any(|dependency| {
-                !matches!(
-                    dependency.state,
-                    AlignmentDependencyState::Complete | AlignmentDependencyState::NotAdmitted
-                )
-            })
-    {
-        return Err("the installed Facility SDK witness needs a non-empty complete same-Build Loadout scope".into());
-    }
-    let mut paths = BTreeSet::new();
-    let mut rows = Vec::new();
-    for row in &snapshot.rows {
-        let position = row
-            .loadout_position()
-            .and_then(|position| position.value())
-            .ok_or("the original Loadout position is missing")?;
-        if row.ship_record_index().value() != Some(&index)
-            || position.loadout_record_index() != index
-            || !paths.insert(position.port_ordinals())
-        {
-            return Err("the SDK row lacks a unique path on the physical Ship".into());
-        }
-        rows.push(wire_row(row)?);
-    }
-    Ok(rows)
 }
 
 fn store_selection(
@@ -299,59 +267,6 @@ fn store_selection(
         );
     }
     Ok(())
-}
-
-fn facility_filter(
-    input: &DataForgeEntry,
-    index: u32,
-    snapshot: &LoadoutFacilityPlacementSnapshot,
-) -> TestResult<Filter> {
-    physical_filter(
-        input,
-        "P4KX_FACILITY_SDK_FILTER",
-        "P4KX_FACILITY_SDK_SELECTED_RECORDS",
-        &facility_dependencies(index, snapshot)?,
-    )
-}
-
-fn facility_dependencies(
-    index: u32,
-    snapshot: &LoadoutFacilityPlacementSnapshot,
-) -> TestResult<BTreeSet<u32>> {
-    let mut required = BTreeSet::from([index]);
-    required.extend(
-        snapshot
-            .configuration_dependencies
-            .iter()
-            .filter_map(|dependency| {
-                matches!(dependency.state, AlignmentDependencyState::Complete)
-                    .then_some(dependency.record_index)
-            }),
-    );
-    required.extend(
-        snapshot
-            .loadout_dependencies
-            .alignment
-            .iter()
-            .filter_map(|dependency| {
-                matches!(dependency.state, AlignmentDependencyState::Complete)
-                    .then_some(dependency.record_index)
-            }),
-    );
-    for row in &snapshot.rows {
-        for (_, owner) in row.configurations() {
-            required.insert(
-                *owner
-                    .record_index()
-                    .value()
-                    .ok_or("the physical configuration owner is absent")?,
-            );
-        }
-        if let Some(port) = row.original_port() {
-            required.insert(port.owner_record_index());
-        }
-    }
-    Ok(required)
 }
 
 fn produce(archive: &Archive, input: &DataForgeEntry, filter: &Filter) -> TestResult<BuiltCatalog> {

@@ -14,7 +14,7 @@ use sha2::{Digest, Sha256};
 
 use super::TestResult;
 
-const RECEIPT_VERSION: u8 = 1;
+const RECEIPT_VERSION: u8 = 2;
 
 #[derive(Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

@@ -7,15 +7,16 @@ use std::time::UNIX_EPOCH;
 use p4kx_assembly::{ArchiveFiles, ENTITY_TYPE, EntityNode, LoadoutResolver};
 use p4kx_export::catalog_queries::equipment::{ShipBaseFacts, ShipCargoSource, ShipSourceSnapshot};
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordSelection, DatasetAvailability,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
 };
-use p4kx_export::{CatalogOptions, SCHEMA_VERSION, build_catalog_from};
+use p4kx_export::{CatalogOptions, CatalogSummary, SCHEMA_VERSION, build_catalog_from};
 use p4kx_extraction::{Archive, ArchiveWatch, DataForge, DataForgeEntry, Filter, Record};
 use serde_json::Value;
 
 use super::{TestResult, legacy_grid, legacy_total, same_scu};
-use crate::real_archive_catalog_table_parity::{Origins, wire_row};
-use crate::real_archive_scoped_equipment_sdk::equipment_input::full_source_session_from;
+use crate::real_archive_catalog_table_parity::{
+    Origins, project_full_value, require_marker_inventory, wire_row,
+};
 use crate::real_archive_shop_inventory_v3::verify_build;
 use crate::real_archive_verification::print_line;
 
@@ -40,16 +41,12 @@ fn installed_ship_cargo_matches_scoped_producer_and_original_loadout() -> TestRe
         .map_err(|_| "parse the original DataForge Entry")?;
     let index = selected_record_index(&forge)?;
     let (filter, admitted, record) = select(&forge, index)?;
-    let catalog = produce(&archive, &entry, &filter)?;
-    let mut origins = Origins::default();
-    let row = query(&archive, &entry, index, |snapshot, facts| {
+    let (catalog, summary) = produce(&archive, &entry, &filter)?;
+    let row = query(&archive, &entry, index, |_, facts| {
         compare_original(&archive, &forge, &record, facts)?;
-        let row = wire_row(facts)?;
-        origins.extend(snapshot.source_inventory(), std::slice::from_ref(&row))?;
-        Ok(row)
+        wire_row(facts)
     })?;
-    compare_catalog(&catalog, &admitted, index, &row)?;
-    origins.verify_in_document(&catalog)?;
+    compare_catalog(&catalog, &summary, &admitted, index, &row)?;
     watch
         .check()
         .map_err(|_| "Archive changed during cargo SDK verification")?;
@@ -149,19 +146,24 @@ fn select<'source>(
     Ok((filter, selected, record))
 }
 
-fn produce(archive: &Archive, entry: &DataForgeEntry, filter: &Filter) -> TestResult<Value> {
+fn produce(
+    archive: &Archive,
+    entry: &DataForgeEntry,
+    filter: &Filter,
+) -> TestResult<(Value, CatalogSummary)> {
     let options = CatalogOptions {
         filter: Some(filter),
         ..CatalogOptions::new(UNIX_EPOCH)
     };
     let built = build_catalog_from(archive, entry, options.with_full_provenance())
         .map_err(|_| "generate the scoped normal cargo producer")?;
-    let catalog = serde_json::from_slice(built.json()).map_err(|_| "read scoped producer JSON")?;
+    let (encoded, summary) = built.into_parts();
+    let catalog = serde_json::from_slice(&encoded).map_err(|_| "read scoped producer JSON")?;
     verify_build(archive, &catalog)?;
     if catalog.get("schemaVersion").and_then(Value::as_u64) != Some(u64::from(SCHEMA_VERSION)) {
         return Err("the scoped producer did not publish the current Schema".into());
     }
-    Ok(catalog)
+    Ok((catalog, summary))
 }
 
 fn query<T>(
@@ -170,13 +172,18 @@ fn query<T>(
     index: u32,
     inspect: impl FnOnce(&ShipSourceSnapshot<'_>, &ShipBaseFacts) -> TestResult<T>,
 ) -> TestResult<T> {
-    let session =
-        full_source_session_from(archive, entry, CatalogLanguageSelection::Selected(&[]))?;
+    let session = CatalogQuerySession::from_entry(
+        archive,
+        entry,
+        CatalogLanguageSelection::Selected(&[]),
+        None,
+    )?;
     session
         .with_ship_sources(
             CatalogRecordSelection::RecordIndex(index),
             None,
             |snapshot| {
+                require_marker_inventory(snapshot.source_inventory())?;
                 let [ship] = snapshot.rows() else {
                     return Err("the scoped query must return one Ship".into());
                 };
@@ -271,6 +278,7 @@ fn compare_original_mounts(ship: &EntityNode, root: u32, cargo: &ShipCargoSource
 
 fn compare_catalog(
     catalog: &Value,
+    summary: &CatalogSummary,
     admitted: &BTreeSet<u32>,
     index: u32,
     row: &Value,
@@ -298,8 +306,8 @@ fn compare_catalog(
                 "the normal producer escaped its physical path scope or duplicated a row".into(),
             );
         }
-        if record == index && observed != row {
-            return Err("the scoped SDK and the normal producer differ on the selected row".into());
+        if record == index {
+            compare_full_row(catalog, summary, observed, row)?;
         }
     }
     if !checked.contains(&index) {
@@ -327,6 +335,23 @@ fn compare_catalog(
         .ok_or("canonical cargo mounts")?;
     for mount in mounts {
         compare_port(loadout, mount)?;
+    }
+    Ok(())
+}
+
+fn compare_full_row(
+    catalog: &Value,
+    summary: &CatalogSummary,
+    original: &Value,
+    markers: &Value,
+) -> TestResult {
+    let mut origins = Origins::default();
+    origins.extend(summary.source_inventory(), std::slice::from_ref(original))?;
+    origins.verify_in_document(catalog)?;
+    let mut projected = original.clone();
+    project_full_value(&mut projected)?;
+    if &projected != markers {
+        return Err("the scoped SDK and the normal producer differ on the selected row".into());
     }
     Ok(())
 }

@@ -8,7 +8,6 @@ use serde::Deserialize;
 use serde::de::{DeserializeSeed, Deserializer, Error, IgnoredAny, SeqAccess, Visitor};
 use serde_json::Value;
 
-use super::digest_parity::{DigestedOrigins, DigestedRows};
 use super::loadout_census::{LoadoutRows, OwnerRows};
 use super::retained_origins::RetainedOriginClosure;
 use super::selected_origins::SelectedOrigins;
@@ -32,8 +31,6 @@ pub(super) enum Projection<'scope> {
     Rows(ComparedRows<'scope>),
     Origins(SelectedOrigins<'scope>),
     ScopedTexts(SelectedTexts<'scope>),
-    DigestedRows(DigestedRows<'scope>),
-    DigestedOrigins(DigestedOrigins<'scope>),
     StreamRows(RowDigest),
     ShipLoadoutRows(ShipLoadoutRows),
     LoadoutOwners(OwnerRows<'scope>),
@@ -61,8 +58,6 @@ impl<'de> DeserializeSeed<'de> for Projection<'_> {
             Self::Rows(rows) => rows.deserialize(deserializer),
             Self::Origins(origins) => origins.deserialize(deserializer),
             Self::ScopedTexts(texts) => texts.deserialize(deserializer),
-            Self::DigestedRows(rows) => rows.deserialize(deserializer),
-            Self::DigestedOrigins(origins) => origins.deserialize(deserializer),
             Self::StreamRows(rows) => rows.deserialize(deserializer),
             Self::ShipLoadoutRows(roots) => roots.deserialize(deserializer),
             Self::LoadoutOwners(rows) => rows.deserialize(deserializer),

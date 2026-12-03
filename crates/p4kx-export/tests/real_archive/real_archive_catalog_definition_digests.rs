@@ -85,20 +85,6 @@ impl<'directory, const TABLES: usize> StreamedDefinitionDigests<'directory, TABL
         spill_inventory(&mut self.rows, inventory, references)
     }
 
-    pub(crate) fn retain_visited_row(
-        &mut self,
-        table: usize,
-        row: Value,
-        inventory: &SourceInventory,
-    ) -> TestResult {
-        let mut references = HashSet::new();
-        self.append_row(table, row, &mut references)?;
-        if references.is_empty() {
-            return Err("the visited definition lacks contributing source uses".into());
-        }
-        spill_inventory(&mut self.rows, inventory, references)
-    }
-
     pub(crate) fn prepare_marker_table(&mut self, table: usize) -> TestResult {
         self.rows
             .rows
@@ -233,14 +219,6 @@ impl<'directory, const TABLES: usize> StreamedDefinitionDigests<'directory, TABL
         paths: [&str; TABLES],
     ) -> TestResult<Counts<TABLES>> {
         self.compare_paths(measurement, StreamedRowPaths::Tables(paths))
-    }
-
-    pub(crate) fn compare_arrays(
-        self,
-        measurement: &BoundMeasurement,
-        paths: [&str; TABLES],
-    ) -> TestResult<Counts<TABLES>> {
-        self.compare_paths(measurement, StreamedRowPaths::Arrays(paths))
     }
 
     fn compare_paths(
