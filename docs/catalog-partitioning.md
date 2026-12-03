@@ -368,6 +368,49 @@ emits the source states and encryption markers consumed by the test. The
 digest cache models publication and recovery. The test covers the P4KX-side SDK workflow. Measurements of VerseKit's own
 file formats and whole-application refresh are optional external feedback.
 
+#### Bounded Loadout refresh measurements
+
+Windows AMD64 compared `c7121f0ed` (Base) with `43dae5efc` (SDK) on LIVE
+13220821 and PTU 13340069. Both executables used Rust 1.100.0, the locked
+release profile with optimization level 2, 64 codegen units, LTO off and
+debug information off. These are matched development measurements. The
+distributed release uses different compiler settings.
+
+Each cold refresh opened a new process with the ordinary OS file cache.
+The table reports seconds for the consumer routes, including their digest
+callbacks. The total includes opening and parsing and excludes the separate
+on-demand check. Memory columns are lifetime peaks rounded up to decimal MB.
+
+| Build | Code | Rayon workers | Owner window | Contracts | Loadouts | Total | Private MB | Working set MB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| LIVE | Base | 1 | 1 | 32.8 | 119.5 | 219.9 | 1196 | 1190 |
+| LIVE | SDK | 1 | 1 | 19.4 | 85.8 | 172.1 | 1196 | 1190 |
+| LIVE | Base | 8 | 1 | 33.0 | 91.4 | 183.5 | 1216 | 1210 |
+| LIVE | SDK | 8 | 1 | 18.9 | 67.0 | 142.8 | 1209 | 1203 |
+| LIVE | SDK | 8 | 32 | 18.9 | 31.7 | 109.1 | 1273 | 1250 |
+| PTU | Base | 8 | 1 | 32.6 | 95.5 | 188.3 | 1246 | 1240 |
+| PTU | SDK | 8 | 32 | 18.7 | 36.0 | 116.0 | 1248 | 1241 |
+
+For eight-worker LIVE, the Base and window-32 rows use three runs per
+revision in Base/SDK, SDK/Base, Base/SDK order. Times are per-column medians
+and memory uses maxima. Total ranges were 179.3–185.0 s and
+106.2–109.3 s respectively. Other rows are individual runs.
+The first parallel LIVE process also refreshed PTU in 115.2 s.
+Its peaks cover both Builds. Cancellation and failed input preserved the last
+published cache. The PTU table rows use separate fresh processes.
+
+All nine route counts and ordered digests matched the corresponding baseline
+on every run. This includes 10,812 LIVE and 10,363 PTU Loadouts and 4,773 LIVE
+and 5,182 PTU visible Contracts. The fixture filters development Contracts
+and hashes selected consumer fields. It cannot establish whole-application
+timings or equivalence for fields outside that selection.
+
+With the same eight-worker pool on LIVE, the standard single-owner visit
+took 67.0 s on the SDK revision. Opting into a window of
+32 brought the median to 31.7 s. The compact Contract query automatically
+reuses generator data across dependency reads. The new window applies only to Loadouts.
+Keep application-owned indices in the memory budget.
+
 #### Native refresh measurements
 
 The Windows AMD64 release verifier measured SDK revisions `ecd4a9922d51` and

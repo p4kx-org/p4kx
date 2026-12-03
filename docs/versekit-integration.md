@@ -28,10 +28,51 @@ and [the consumer workload](catalog-partitioning.md#local-consumer-refresh).
 The maintainer reported matching slot files and 5,188 matching Contract summaries
 on LIVE, including the release filters after their addition. In that trial the
 empty all-owner Loadout visit took 82 s and writing slot files took 0.06 s.
-Avoid repeating the traversal for each page. The [SDK measurements](catalog-partitioning.md#native-refresh-measurements)
+Avoid repeating the traversal for each page. The [SDK measurements](catalog-partitioning.md#bounded-loadout-refresh-measurements)
 cover specific Builds and a small digest cache. Measure application-owned
 indices separately when budgeting a refresh. An application benchmark is
 optional feedback.
+
+### Speed up a complete slot refresh
+
+For a background refresh, use the parsed session's
+`visit_loadout_owners_parallel(selection, window, cancel, visit)`. Pass
+`LoadoutOwnerSelection::Records(CatalogRecordSelection::All)` to keep every
+Ship and standalone Item. The callback can keep filling the same local indices.
+Use `visit_item_definitions` for the complete part list alongside this pass.
+
+```rust
+use std::num::NonZeroUsize;
+
+use p4kx_export::CatalogError;
+use p4kx_export::catalog_queries::{CatalogRecordSelection, ParsedCatalogQueries};
+use p4kx_export::catalog_queries::equipment::{
+    LoadoutOwnerSelection, LoadoutOwnerSnapshot, LoadoutVisitSummary,
+};
+use p4kx_extraction::CancelToken;
+
+fn refresh_slots<E: From<CatalogError>>(
+    parsed: &ParsedCatalogQueries<'_>,
+    window: NonZeroUsize,
+    cancel: Option<&CancelToken>,
+    stage: impl FnMut(&LoadoutOwnerSnapshot) -> Result<(), E>,
+) -> Result<LoadoutVisitSummary, E> {
+    let selection = LoadoutOwnerSelection::Records(CatalogRecordSelection::All);
+    parsed.visit_loadout_owners_parallel(selection, window, cancel, stage)
+}
+```
+
+Check the returned coverage and dependency diagnostics before publishing the
+staged indices. Discard the staged results on cancellation or error.
+
+On LIVE 13220821 the [matched SDK comparison](catalog-partitioning.md#bounded-loadout-refresh-measurements)
+used a window of 32 and eight Rayon workers. Median Loadout time fell from
+91.4 to 31.7 s and the nine-route refresh fell from 183.5 to 109.1 s.
+The compact Contract query benefits automatically. Check both process peaks
+with the application indices present. The window bounds the number of prepared owners.
+The Rayon pool controls worker count. Callbacks remain ordered on the caller.
+Choose `visit_loadouts` when the callback must stop the reader before it starts
+another owner. Both paths deliver the same row type, markers and diagnostics.
 
 ## First additions
 
