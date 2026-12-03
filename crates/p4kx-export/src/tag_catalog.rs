@@ -26,6 +26,7 @@ pub use capture::OriginalTagPath;
 pub(crate) use capture::{
     CapturedTagTree, CapturedTags, ContextualTagPath, TagConsumers, TagContextRead, TagDatum,
     TagDependencies, TagNameSelector, TagPathLookup, TagPathMeaning, read, read_context,
+    read_contract_context,
 };
 pub(crate) use contract::TagRows;
 pub use contract::{EntityTags, TagDefinition, TagRoots};

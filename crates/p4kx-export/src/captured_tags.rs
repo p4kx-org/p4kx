@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use p4kx_extraction::{
-    CancelToken, SourceLocation, SourceUse, SourceUseRole, SourceValue, TagTree,
+    CancelToken, Guid, SourceLocation, SourceUse, SourceUseRole, SourceValue, TagTree,
 };
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -124,11 +124,19 @@ impl<'context, 'source> CapturedTags<'context, 'source> {
         self.tree.clone()
     }
 
-    pub(super) fn path_rows(
+    pub(crate) fn path_rows(
         &self,
         cancel: Option<&CancelToken>,
     ) -> Result<Vec<TagPath>, CatalogError> {
-        TagPath::rows(&self.paths, cancel)
+        TagPath::rows(&self.paths, cancel, None)
+    }
+
+    pub(crate) fn matching_paths(
+        &self,
+        cancel: Option<&CancelToken>,
+        include: impl Fn(Guid, u32) -> bool,
+    ) -> Result<Vec<TagPath>, CatalogError> {
+        TagPath::rows(&self.paths, cancel, Some(&include))
     }
 
     pub(crate) fn paint_scope(&self) -> Result<p4kx_extraction::FieldOrigin, CatalogError> {

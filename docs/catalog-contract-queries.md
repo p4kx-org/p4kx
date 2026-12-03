@@ -122,6 +122,11 @@ admitted logical contract does not open localization or world/media payloads. Co
 joins use only starmap name/type facets; container placement, SOC scenes and world coordinates
 are separate domain queries.
 
+Detailed Contract queries and summaries read the Tag graph for path resolution. They
+retain dependency diagnostics, including skipped duplicates and dangling edges, and
+skip building the separate Tag declaration and path tables. Request `with_tag_paths`
+or `with_tag_declarations` when you also need those rows.
+
 ## Contract summaries
 
 `with_contract_summaries(selection, cancel, callback)` and

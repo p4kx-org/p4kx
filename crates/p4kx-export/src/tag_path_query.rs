@@ -15,7 +15,7 @@ use crate::catalog_query_session::{
     CatalogQuerySession, CatalogQuerySource, ParsedCatalogQueries, checkpoint,
 };
 use crate::catalog_table::{CatalogTable, DatasetAvailability};
-use crate::catalog_v3::tag_catalog::{self, TagConsumers};
+use crate::catalog_v3::tag_catalog;
 
 pub use crate::catalog_v3::tag_catalog::{TagPath, TagPathParentHeader, TagPathRow};
 
@@ -128,14 +128,19 @@ fn project<T>(
     let origins = entry.records(archive)?;
     let input = OriginalCatalogInput::new(forge, &origins);
     let (paths, issues, failures) = {
-        let captured = tag_catalog::read(forge, &input, cancel, TagConsumers::default())?;
-        (
-            captured.rows.paths,
-            captured.context.tree().issues(),
-            captured.failures,
-        )
+        let captured = tag_catalog::read_context(forge, &input, cancel)?;
+        let paths = match selection {
+            CatalogRecordSelection::All => captured.context.path_rows(cancel)?,
+            CatalogRecordSelection::Guid(guid) => captured
+                .context
+                .matching_paths(cancel, |candidate, _| candidate == guid)?,
+            CatalogRecordSelection::RecordIndex(index) => captured
+                .context
+                .matching_paths(cancel, |_, candidate| candidate == index)?,
+        };
+        (paths, captured.context.tree().issues(), captured.failures)
     };
-    let rows = CatalogTable::new(forge, &[TAG_TYPE], select(paths, selection, cancel)?);
+    let rows = CatalogTable::new(forge, &[TAG_TYPE], paths);
     let source_inventory = origins.uses.finish_with(|| checkpoint(cancel))?;
     checkpoint(cancel)?;
     Ok(inspect(TagPathSnapshot {
@@ -146,25 +151,4 @@ fn project<T>(
         graph_read_failures: failures,
         source_inventory,
     }))
-}
-
-fn select(
-    paths: Vec<TagPath>,
-    selection: CatalogRecordSelection,
-    cancel: Option<&CancelToken>,
-) -> Result<Vec<TagPath>, CatalogError> {
-    if matches!(selection, CatalogRecordSelection::All) {
-        return Ok(paths);
-    }
-    let mut selected = Vec::new();
-    for path in paths {
-        checkpoint(cancel)?;
-        let (guid, index) = path.record_identity()?;
-        if matches!(selection, CatalogRecordSelection::Guid(value) if value == guid)
-            || matches!(selection, CatalogRecordSelection::RecordIndex(value) if value == index)
-        {
-            selected.push(path);
-        }
-    }
-    Ok(selected)
 }

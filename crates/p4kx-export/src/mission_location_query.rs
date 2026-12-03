@@ -14,7 +14,7 @@ use crate::catalog_query_session::{
 };
 use crate::catalog_table::CatalogTable;
 use crate::catalog_text_contract::{CanonicalText, GameTextRef};
-use crate::catalog_v3::tag_catalog::{self, CapturedTags, TagConsumers};
+use crate::catalog_v3::tag_catalog::{self, CapturedTags};
 use crate::guid_text::sort_by_guid;
 use crate::location_template::{self, MissionLocationTemplate};
 use crate::record_observation::RecordObservation;
@@ -171,7 +171,7 @@ fn with_parsed<T>(
     let registry = CatalogTextRegistry::default();
     let projection = CatalogProjection::new(&texts, &input, &registry).for_kind(KIND);
     let tags = (!records.is_empty())
-        .then(|| tag_catalog::read(forge, &input, cancel, TagConsumers::default()))
+        .then(|| tag_catalog::read_context(forge, &input, cancel))
         .transpose()?
         .map(|captured| captured.context);
     let rows = tags.as_ref().map_or_else(

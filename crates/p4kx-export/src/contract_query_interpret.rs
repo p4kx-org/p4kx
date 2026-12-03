@@ -7,7 +7,7 @@ use super::ContractQueryCoverage;
 use super::dependencies::{Dependencies, Inputs};
 use super::read::{Projected, Transaction, take_observed};
 use crate::catalog_projection::{CatalogProjection, CatalogTextRegistry};
-use crate::catalog_v3::tag_catalog::{self, CapturedTags, TagConsumers};
+use crate::catalog_v3::tag_catalog::{self, CapturedTags};
 use crate::export_diagnostic::ExportSourceRole;
 use crate::export_ledger::ExportLedger;
 use crate::mission_entry_source::MissionEntryContext;
@@ -39,21 +39,11 @@ impl<'context, 'source> Interpreter<'context, 'source> {
         cancel: Option<&'context CancelToken>,
         facets: GeneratorFacets,
     ) -> Result<Self, CatalogError> {
-        let captured = tag_catalog::read(
-            forge,
-            projection.original(),
-            cancel,
-            TagConsumers {
-                contracts: true,
-                paints: false,
-            },
-        )?;
-        let dependencies_tags = captured
-            .dependencies
-            .ok_or(ExportAccountingError::ConflictingTagTrace)?;
+        let (tags, dependencies_tags) =
+            tag_catalog::read_contract_context(forge, projection.original(), cancel)?;
         let mut index = MissionIndex::read_cached_records(
             projection.original(),
-            &captured.context,
+            &tags,
             dependencies_tags,
             std::iter::empty::<(Record<'source>, CachedTree<'_, 'source>)>(),
             cancel,
@@ -63,7 +53,7 @@ impl<'context, 'source> Interpreter<'context, 'source> {
         Ok(Self {
             forge,
             projection,
-            tags: captured.context,
+            tags,
             index,
             dependencies,
             facets,

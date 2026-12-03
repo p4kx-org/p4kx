@@ -1050,7 +1050,8 @@ parsed session method for `/projections/tagPaths`. The query reads the original
 Tag and TagDatabase graph and shares the Catalog's first-readable GUID and depth-first
 path selection. It reads no localization and invokes no other Catalog domain.
 The full Tag graph supplies ordered roots, ancestors, aliases and competing
-edges even when a caller selects a single Record or GUID.
+edges even when a caller selects a single Record or GUID. The SDK builds path rows
+only for the selection and skips the separate declaration tables.
 
 Paths appear in canonical traversal order. A GUID or selected physical Record
 returns the winner path. A later physical alias can still be queried through
@@ -1422,7 +1423,8 @@ to read `missionLocationTemplates` for the dataset, a GUID or a physical Record 
 The canonical rows retain authored flags, tag terms and name variants. The query
 resolves each original operand against the captured DataForge Tag graph. Use
 `MissionLocationTag::path` to read the typed path and its encryption markers.
-The snapshot reports Tag graph issues. The Full Catalog provides the source uses
+The query builds the path context without materializing the Tag declaration or path
+tables. The snapshot reports Tag graph issues. The Full Catalog provides the source uses
 for the operand and each resolved ancestor.
 It reads no ContractGenerator, Broker, world placement or mission-query payloads.
 The tags describe authored templates. Their use in a search belongs to the consumer.

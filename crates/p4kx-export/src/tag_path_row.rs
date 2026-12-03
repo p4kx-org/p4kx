@@ -25,18 +25,28 @@ impl TagPath {
     pub(super) fn rows(
         receipts: &Arc<PathReceipts>,
         cancel: Option<&CancelToken>,
+        include: Option<&dyn Fn(Guid, u32) -> bool>,
     ) -> Result<Vec<Self>, CatalogError> {
-        (0..receipts.len())
-            .map(|position| {
-                if cancel.is_some_and(CancelToken::is_cancelled) {
-                    return Err(CatalogError::Cancelled);
+        let capacity = if include.is_none() { receipts.len() } else { 0 };
+        let mut rows = Vec::with_capacity(capacity);
+        for position in 0..receipts.len() {
+            if cancel.is_some_and(CancelToken::is_cancelled) {
+                return Err(CatalogError::Cancelled);
+            }
+            if let Some(include) = include {
+                let node = receipts
+                    .get(position)
+                    .ok_or(ExportAccountingError::ConflictingTagTrace)?;
+                if !include(node.guid, node.record_index) {
+                    continue;
                 }
-                Ok(Self {
-                    receipts: Arc::clone(receipts),
-                    position,
-                })
-            })
-            .collect()
+            }
+            rows.push(Self {
+                receipts: Arc::clone(receipts),
+                position,
+            });
+        }
+        Ok(rows)
     }
 
     /// Resolves the selected path and the original uses of its fields.
@@ -52,11 +62,6 @@ impl TagPath {
             .ok_or(ExportAccountingError::ConflictingTagTrace)?;
         self.row(node, tag.path_view().to_string())
             .map_err(Into::into)
-    }
-
-    pub(crate) fn record_identity(&self) -> Result<(Guid, u32), ExportAccountingError> {
-        let node = self.node()?;
-        Ok((node.guid, node.record_index))
     }
 
     fn node(&self) -> Result<&NodeInputs, ExportAccountingError> {

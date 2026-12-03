@@ -87,7 +87,7 @@ pub(crate) fn read<'context, 'source>(
         input,
         cancel,
         Some(TagRows::default()),
-        &mut dependencies,
+        &mut dependencies.each_mut().map(Option::as_mut),
     )?;
     let mut rows = capture
         .rows
@@ -95,16 +95,8 @@ pub(crate) fn read<'context, 'source>(
         .ok_or(crate::ExportAccountingError::ConflictingTagTrace)?;
     finish_rows(&mut rows, &context, cancel)?;
     capture.ledger.inventory(Kind::Tags);
-    let [dependencies, paint_dependencies] = dependencies.map(|dependency| {
-        dependency.map(|capture| {
-            let (failures, ledger) = capture.finish();
-            TagDependencies {
-                tree: context.tree_owner(),
-                failures,
-                ledger,
-            }
-        })
-    });
+    let [dependencies, paint_dependencies] = dependencies
+        .map(|dependency| dependency.map(|capture| TagDependencies::finish(&context, capture)));
     Ok(TagRead {
         dependencies,
         paint_dependencies,
@@ -113,6 +105,31 @@ pub(crate) fn read<'context, 'source>(
         ledger: capture.ledger,
         failures: capture.failures,
     })
+}
+
+impl<'source> TagDependencies<'source> {
+    fn finish(
+        context: &CapturedTags<'_, 'source>,
+        capture: DependencyCapture<'_, 'source>,
+    ) -> Self {
+        let (failures, ledger) = capture.finish();
+        Self {
+            tree: context.tree_owner(),
+            failures,
+            ledger,
+        }
+    }
+}
+
+pub(crate) fn read_contract_context<'context, 'source>(
+    forge: &'source DataForge<'source>,
+    input: &'context OriginalCatalogInput<'context, 'source>,
+    cancel: Option<&CancelToken>,
+) -> Result<(CapturedTags<'context, 'source>, TagDependencies<'source>), CatalogError> {
+    let mut dependency = DependencyCapture::new(Kind::Contracts, Some(input));
+    let (_, context) = capture(forge, input, cancel, None, &mut [Some(&mut dependency)])?;
+    let tags = TagDependencies::finish(&context, dependency);
+    Ok((context, tags))
 }
 
 pub(crate) fn read_context<'context, 'source>(
@@ -132,7 +149,7 @@ fn capture<'context, 'source, 'cancel>(
     input: &'context OriginalCatalogInput<'context, 'source>,
     cancel: Option<&'cancel CancelToken>,
     rows: Option<TagRows<'source>>,
-    dependencies: &mut [Option<DependencyCapture<'_, 'source>>],
+    dependencies: &mut [Option<&mut DependencyCapture<'_, 'source>>],
 ) -> Result<
     (
         Capture<'context, 'source, 'cancel>,
@@ -179,7 +196,7 @@ impl<'source> Capture<'_, 'source, '_> {
     fn event(
         &mut self,
         event: &TagBuildEvent<'_, 'source>,
-        dependencies: &mut [Option<DependencyCapture<'_, 'source>>],
+        dependencies: &mut [Option<&mut DependencyCapture<'_, 'source>>],
     ) -> Result<(), CatalogError> {
         if self.cancel.is_some_and(CancelToken::is_cancelled) {
             return Err(CatalogError::Cancelled);
@@ -242,13 +259,13 @@ impl<'source> Capture<'_, 'source, '_> {
         incoming: TagPathIncoming<'_, 'source>,
         target: Option<Guid>,
         reason: TagRelationIssue,
-        dependencies: &mut [Option<DependencyCapture<'_, 'source>>],
+        dependencies: &mut [Option<&mut DependencyCapture<'_, 'source>>],
     ) -> Result<(), CatalogError> {
         let admission = RecordObservation::capture(self.input, incoming.record())?;
         let body = self
             .relations
             .take(self.input, admission.subject(), incoming, target)?;
-        if self.rows.is_none() {
+        if self.rows.is_none() && dependencies.iter().all(Option::is_none) {
             return Ok(());
         }
         let (field, source_type, target_guid) = body.description()?;
@@ -262,7 +279,9 @@ impl<'source> Capture<'_, 'source, '_> {
         for dependency in dependencies.iter_mut().flatten() {
             dependency.relation(reason, example.clone());
         }
-        diagnostics::relation(&mut self.ledger, &admission, reason, example);
+        if self.rows.is_some() {
+            diagnostics::relation(&mut self.ledger, &admission, reason, example);
+        }
         Ok(())
     }
 

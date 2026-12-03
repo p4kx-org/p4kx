@@ -87,6 +87,30 @@ fn canonical_tag_inspection_serves_independent_consumers() -> TestResult {
     })
 }
 
+#[test]
+fn query_contexts_keep_catalog_paths_and_contract_relation_diagnostics() -> TestResult {
+    test_support::with_input(&bytes(), |forge, input| {
+        let catalog = read(forge, input, None, TagConsumers::default())?;
+        let expected = serde_json::to_value(&catalog.rows.paths)?;
+        let locations = super::read_context(forge, input, None)?;
+        let (contracts, dependencies) = super::read_contract_context(forge, input, None)?;
+        for context in [&locations.context, &contracts] {
+            assert_eq!(
+                serde_json::to_value(context.path_rows(None)?)?,
+                expected,
+                "selected paths and their field evidence match the catalog"
+            );
+        }
+        compare_consumer(
+            forge,
+            input,
+            Kind::Contracts,
+            contracts.tree(),
+            &dependencies,
+        )
+    })
+}
+
 fn compare_consumer<'source>(
     forge: &'source DataForge<'source>,
     input: &OriginalCatalogInput<'_, 'source>,
