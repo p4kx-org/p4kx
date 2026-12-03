@@ -5,14 +5,14 @@ use std::env;
 
 use p4kx_export::catalog_queries::tags::{TagDeclarationFamily, TagDeclarationRows};
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordCoverage, CatalogRecordSelection, DatasetAvailability,
-    ParsedCatalogQueries,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordCoverage, CatalogRecordSelection,
+    DatasetAvailability, ParsedCatalogQueries,
 };
 use p4kx_extraction::{Archive, Build, SourceInventory};
 use serde::Serialize;
 
 use crate::real_archive_catalog_table_parity::{
-    self, DefinitionOwner, StreamedDefinitionDigests, TestResult,
+    self, DefinitionOwner, StreamedDefinitionDigests, TestResult, require_marker_inventory,
 };
 use crate::real_archive_scoped_equipment_sdk::{component_family_parity, equipment_input};
 use crate::real_archive_verification;
@@ -38,7 +38,7 @@ fn installed_tag_cold_query() -> TestResult {
         .ok_or("expected one canonical tag dataset path")?;
     equipment_input::with_archive(|archive| {
         let session =
-            equipment_input::full_source_session(archive, CatalogLanguageSelection::Selected(&[]))?;
+            CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
         scope.read(archive, &session.parsed(None)?, None)
     })
 }
@@ -56,16 +56,18 @@ fn installed_tags_match_one_complete_catalog() -> TestResult {
                 [DefinitionOwner::Record; SCOPES.len()],
             );
             {
-                let session = equipment_input::full_source_session(
+                let session = CatalogQuerySession::open(
                     archive,
                     CatalogLanguageSelection::Selected(&[]),
+                    None,
                 )?;
                 let parsed = session.parsed(None)?;
                 for scope in SCOPES {
                     scope.read(archive, &parsed, Some(&mut evidence))?;
                 }
             }
-            let counts = evidence.compare(measurement, SCOPES.map(Scope::path))?;
+            let counts = evidence
+                .compare_tables_with_retained_origins(measurement, SCOPES.map(Scope::path))?;
             real_archive_verification::print_line(&format!(
                 "complete Tag SDK parity: rows={:?} sourceUses={} physicalSources={}",
                 counts.rows, counts.source_uses, counts.physical_sources,
@@ -159,16 +161,15 @@ impl Scope {
         inventory: &SourceInventory,
         evidence: Option<&mut StreamedDefinitionDigests<'_, { SCOPES.len() }>>,
     ) -> TestResult {
+        require_marker_inventory(inventory)?;
         let uses = inventory.use_count();
         let sources = inventory.source_count();
         let row_evidence = match (availability, rows.is_empty()) {
-            (DatasetAvailability::Available, false) if uses != 0 && sources != 0 => "present",
+            (DatasetAvailability::Available, false) => "present",
             (DatasetAvailability::Available, true) => "complete-empty",
             (DatasetAvailability::Absent, true) => "absent-type",
             _ => {
-                return Err(
-                    "tag row availability or original source inventory is incomplete".into(),
-                );
+                return Err("tag row availability differs from its physical scope".into());
             }
         };
         if let Some(evidence) = evidence {
@@ -181,6 +182,67 @@ impl Scope {
         ));
         Ok(())
     }
+}
+
+#[test]
+fn tag_marker_scopes_keep_distinct_records_and_reject_detailed_inventories() -> TestResult {
+    use p4kx_extraction::{ProvenanceMode, SourceUses};
+    use serde_json::json;
+
+    let markers = SourceUses::with_provenance_mode(ProvenanceMode::MarkersOnly).freeze()?;
+    let detailed = SourceUses::with_compact_coordinates().freeze()?;
+    let directory = tempfile::tempdir()?;
+    let rows = [3_u32, 7].map(|index| {
+        json!({
+            "recordIndex": {"state":"present","value":index, "containsEncryptedSource":true},
+            "tagName": {"state":"present","value":"same","containsEncryptedSource":true}
+        })
+    });
+    let mut retained =
+        StreamedDefinitionDigests::new(directory.path(), [DefinitionOwner::Record; SCOPES.len()]);
+    for scope in SCOPES {
+        scope.observe(
+            DatasetAvailability::Available,
+            &rows,
+            &markers,
+            Some(&mut retained),
+        )?;
+        scope.observe(
+            DatasetAvailability::Absent,
+            &[] as &[serde_json::Value],
+            &markers,
+            None,
+        )?;
+        assert!(
+            scope
+                .observe(DatasetAvailability::Available, &rows, &detailed, None)
+                .is_err(),
+            "{} requires the public marker inventory even when the detailed inventory is empty",
+            scope.path()
+        );
+        assert!(
+            scope
+                .observe(DatasetAvailability::Absent, &rows, &markers, None)
+                .is_err(),
+            "{} cannot have physical rows and absent availability",
+            scope.path()
+        );
+    }
+    let [first, _] = &rows;
+    let mut duplicate =
+        StreamedDefinitionDigests::new(directory.path(), [DefinitionOwner::Record; SCOPES.len()]);
+    assert!(
+        Scope::Definitions
+            .observe(
+                DatasetAvailability::Available,
+                &[first, first],
+                &markers,
+                Some(&mut duplicate)
+            )
+            .is_err(),
+        "the same physical tag Record cannot count as two declarations"
+    );
+    Ok(())
 }
 
 fn require_build(archive: &Archive, build: Option<&Build>) -> TestResult {
