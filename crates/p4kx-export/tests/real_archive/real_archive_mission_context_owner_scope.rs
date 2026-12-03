@@ -40,7 +40,7 @@ pub(in super::super) struct OwnerScope {
 }
 
 impl OwnerScope {
-    fn read(forge: &DataForge<'_>, kind: Kind) -> TestResult<Self> {
+    pub(super) fn read(forge: &DataForge<'_>, kind: Kind) -> TestResult<Self> {
         let rule = kind.rule().ok_or("missing original mission owner rule")?;
         if !forge
             .structs()

@@ -21,6 +21,8 @@ use serde_json::{Value, json};
 use super::{Route, RowProof, TestResult};
 use crate::real_archive_marker_sdk_ab::{ProbeMode, Rows, Workload};
 
+#[path = "real_archive_contract_projection_parity.rs"]
+mod contract_projections;
 #[path = "real_archive_mission_context_owner_scope.rs"]
 mod owner_scope;
 
