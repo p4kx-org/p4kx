@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-FileCopyrightText: 2026 the P4KX contributors
+
+use std::time::UNIX_EPOCH;
+
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
+};
+use p4kx_export::{CatalogOptions, CatalogPublicationMode, build_catalog};
+use p4kx_extraction::{Archive, DataForgeEntry, Language};
+use p4kx_testkit::{ArchiveBuilder, TestEntry};
+use serde_json::Value;
+
+use super::{
+    Kind, OwnerScope, PATHS, Proof, RetainedOriginClosure, StreamedRowPaths, TestResult, query,
+    retain,
+};
+use crate::catalog_capture::CatalogCapture;
+use crate::real_archive_catalog_table_parity::{
+    Projection, retained_origins::RetainedOriginProjection,
+};
+
+#[path = "../it/catalog_contract_query_probe_fixture.rs"]
+mod fixture;
+
+fn open(directory: &tempfile::TempDir) -> TestResult<Archive> {
+    let path = directory.path().join("contracts.p4k");
+    ArchiveBuilder::new()
+        .entry(TestEntry::stored("Data/Game2.dcb", fixture::database()))
+        .entry(TestEntry::stored(
+            Language::English.global_ini_path(),
+            b"shared=Shared title\nlater_name=Other title\n",
+        ))
+        .write_to(&path)?;
+    Ok(Archive::open(path)?)
+}
+
+fn replay(proof: &Proof, catalog: &Value) -> TestResult {
+    let paths = StreamedRowPaths::Tables(PATHS);
+    let states = [proof.availability; 2];
+    let origins = RetainedOriginClosure::with_inputs();
+    let mut capture = CatalogCapture::default();
+    paths.project(&mut capture, &states, &proof.rows, |rows| {
+        Projection::RetainedOrigins(RetainedOriginProjection::Rows(rows, &origins))
+    })?;
+    proof.texts.project_retained_markers(&mut capture, &origins);
+    origins.project(&mut capture);
+    let bytes = serde_json::to_vec(catalog)?;
+    let observed = capture.read(bytes.as_slice())?;
+    paths.verify(&observed, &states, &proof.rows)?;
+    proof.texts.verify(&observed)?;
+    let (uses, sources) = origins.finish(&observed, || {
+        let mut inventory = CatalogCapture::default();
+        origins.project(&mut inventory);
+        Ok(inventory.read(bytes.as_slice())?)
+    })?;
+    assert!(
+        uses > 0 && sources > 0,
+        "both tables retain contributing original uses and sources"
+    );
+    Ok(())
+}
+
+#[test]
+fn contract_projections_check_both_ordered_tables_and_text_joins() -> TestResult {
+    let directory = tempfile::tempdir()?;
+    let archive = open(&directory)?;
+    let proof = query(&archive)?;
+    assert_eq!(proof.owners, 1, "one original Generator");
+    assert_eq!(
+        proof.rows.map(|row| row.count),
+        [3, 3],
+        "one title per physical occurrence"
+    );
+    assert_eq!(proof.text_count, 2, "shared text is joined once");
+    let options = CatalogOptions {
+        publication_mode: CatalogPublicationMode::DiagnosticPartial,
+        ..CatalogOptions::new(UNIX_EPOCH)
+    };
+    let document: Value =
+        serde_json::from_slice(build_catalog(&archive, options.with_full_provenance())?.json())?;
+    let full = document.get("catalog").unwrap_or(&document);
+    replay(&proof, full)?;
+    for path in PATHS {
+        let mut changed = full.clone();
+        changed
+            .pointer_mut(&format!("{path}/rows"))
+            .and_then(Value::as_array_mut)
+            .ok_or("fixture rows")?
+            .reverse();
+        assert!(
+            replay(&proof, &changed).is_err(),
+            "reordering {path} must fail"
+        );
+    }
+    let mut changed = full.clone();
+    *changed
+        .pointer_mut("/projections/missionTitles/rows/0/title/key/containsEncryptedSource")
+        .ok_or("fixture title marker")? = Value::Bool(true);
+    assert!(
+        replay(&proof, &changed).is_err(),
+        "title encryption markers must agree"
+    );
+    let mut changed = full.clone();
+    *changed
+        .pointer_mut("/provenance/uses")
+        .ok_or("fixture source uses")? = Value::Array(Vec::new());
+    assert!(
+        replay(&proof, &changed).is_err(),
+        "matching marker rows still need a closed Full inventory"
+    );
+    let mut changed = full.clone();
+    *changed
+        .pointer_mut("/texts/gameTexts")
+        .ok_or("fixture text registry")? = Value::Array(Vec::new());
+    assert!(
+        replay(&proof, &changed).is_err(),
+        "the Full registry must contain every joined text"
+    );
+    Ok(())
+}
+
+#[test]
+fn contract_projections_reject_mispaired_sdk_occurrences_and_missing_joins() -> TestResult {
+    let directory = tempfile::tempdir()?;
+    let archive = open(&directory)?;
+    let entry = DataForgeEntry::read(&archive)?;
+    let original = OwnerScope::read(&entry.open()?, Kind::Contracts)?;
+    let session = CatalogQuerySession::from_entry(
+        &archive,
+        &entry,
+        CatalogLanguageSelection::AllAvailable,
+        None,
+    )?;
+    session.with_contracts(
+        CatalogRecordSelection::All,
+        None,
+        |mut snapshot| -> TestResult {
+            let [first, second, ..] = snapshot.mission_titles.as_slice() else {
+                return Err("missing fixture title pair".into());
+            };
+            assert_eq!(
+                first.title.key.value(),
+                second.title.key.value(),
+                "fixture titles share one key"
+            );
+            assert!(
+                !first.title.translations.is_empty(),
+                "the shared title has a translation"
+            );
+            snapshot.mission_titles.swap(0, 1);
+            assert!(
+                super::check_occurrences(&snapshot).is_err(),
+                "equal titles do not make physical occurrences interchangeable"
+            );
+            snapshot.mission_titles.swap(0, 1);
+            let owner = snapshot.generators.pop().ok_or("fixture Generator")?;
+            assert!(
+                super::check_coverage(&original, &snapshot).is_err(),
+                "a row count cannot substitute for complete physical owner coverage"
+            );
+            snapshot.generators.push(owner);
+            snapshot.game_texts.clear();
+            assert!(
+                retain(&original, snapshot).is_err(),
+                "every selected SDK text must resolve"
+            );
+            Ok(())
+        },
+    )??;
+    Ok(())
+}
