@@ -131,12 +131,7 @@ impl Capture<'_> {
         let Ok(mut state) = self.lock() else {
             return;
         };
-        let read_failed = state.ledger.sources.iter().any(|source| {
-            source.record_index == record.index()
-                && source.kind == Some(Kind::Loadouts)
-                && source.role == ExportSourceRole::Dependency
-                && source.disposition == SourceDisposition::ReadFailed
-        });
+        let read_failed = state.failed_loadout_reads.contains(&record.index());
         if !read_failed && !state.proofs.contains(&record.index()) {
             state
                 .error

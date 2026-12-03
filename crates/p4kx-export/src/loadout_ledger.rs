@@ -105,6 +105,7 @@ struct State {
     port_vehicles: port_vehicle_calls::PortVehicles,
     seen: HashSet<u32>,
     proofs: HashSet<u32>,
+    failed_loadout_reads: HashSet<u32>,
     error: Option<CatalogError>,
 }
 
@@ -127,6 +128,7 @@ impl State {
             port_vehicles: port_vehicle_calls::PortVehicles::default(),
             seen: HashSet::new(),
             proofs: HashSet::new(),
+            failed_loadout_reads: HashSet::new(),
             error: None,
         };
         state.seed(source);
@@ -312,6 +314,7 @@ impl<'f> Capture<'f> {
         }
         let mut ledger = std::mem::take(&mut state.ledger);
         let inspections = std::mem::take(&mut state.inspections);
+        state.failed_loadout_reads.clear();
         drop(state);
         ledger.field_inspections.extend(inspections.into_values());
         Ok(ledger)

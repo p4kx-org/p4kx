@@ -66,6 +66,9 @@ impl Capture<'_> {
             state.error.get_or_insert_with(|| error.into());
             return ControlFlow::Break(());
         }
+        if self.kind == crate::Kind::Loadouts && outcome.is_err() {
+            state.failed_loadout_reads.insert(record.index());
+        }
         state.seen.insert(record.index());
         match outcome {
             Ok(_) => {
