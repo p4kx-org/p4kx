@@ -128,9 +128,9 @@ additionally addresses its listed Issue paths and cached descriptor evidence.
 The `fieldOrigins` map addresses `/version`, `/record_count`, `/struct_count` and
 `/enum_count` with their distinct original DataForge header fields. `/entry` uses the Archive
 directory or standalone file metadata. Its Archive marker follows the directory scope.
-`/archive` records the caller's input path with an empty, complete contributor set. Source
-references resolve in `provenance`, which preserves unknown original Archive lineage for
-standalone files.
+`/archive` records the caller's input path with an empty, complete contributor set.
+The default `fieldOrigins` entries carry `containsEncryptedSource`. With `--provenance full`,
+source references resolve in `provenance`. Standalone files have unknown original Archive lineage.
 
 ## `p4kx dcb export <archive> --json`
 
@@ -1359,10 +1359,10 @@ The index attempts every Record without a fixed reference quota. Unreadable Reco
 reported on stderr. An allocation refusal reported by the canonical read or origin preparation
 fails the JSON command.
 
-All four JSON modes include the shared `provenance.sources` and `provenance.uses` inventory.
 A `fieldOrigins` map addresses values relative to its immediate listing, link, edge or
-count envelope. Each origin contains `sourceUsesRefs`, `sourceSetComplete` and
-`containsEncryptedSource`. A known encrypted contribution makes the last value true.
+count envelope. Each origin contains the `containsEncryptedSource` marker. With
+`--provenance full`, each origin also holds `sourceUsesRefs` and `sourceSetComplete`.
+References resolve in the shared inventory. A known encrypted contribution sets the marker to true.
 False requires a complete set of known unencrypted contributors. Null preserves unknown
 origin, including the original Archive lineage of a standalone DCB.
 
@@ -1424,9 +1424,9 @@ have no `parent` and `depth`, and `children` is no list of GUIDs:
  "children": []}]}]}
 ```
 
-Both JSON forms carry `provenance.sources` and `provenance.uses`, plus immediate
-`fieldOrigins` maps. Each origin entry contains `containsEncryptedSource`,
-`sourceUsesRefs` and `sourceSetComplete`. Its references resolve in the document's shared
+Both JSON forms carry immediate `fieldOrigins` maps with `containsEncryptedSource`. With
+`--provenance full`, each origin also carries `sourceUsesRefs` and `sourceSetComplete`.
+Its references resolve in the document's shared
 inventory. `true` proves an encrypted contributor or ancestor, `false` requires a complete
 set of unencrypted contributors, and null preserves unknown origin. A standalone DCB has
 unknown original Archive lineage.
@@ -1482,13 +1482,14 @@ infinite float). Integers are JSON integers, floats JSON numbers; `-0.0` is `0`.
 `fieldOrigins` addresses individual values with JSON Pointers. A filtered report addresses the
 first displayed row at `/fields/0`, regardless of its original sort position. Examples include
 `/fields/0/min`, `/fields/0/empty`, `/fields/0/kinds/0/count`, and the summary
-`/unreadable_values`. Each carries its immediate `containsEncryptedSource` and
-`sourceSetComplete`. Its `sourceUsesRefs` list holds the complete set of actual contributor references.
+`/unreadable_values`. Each carries its immediate `containsEncryptedSource` marker. With
+`--provenance full`, each also carries `sourceSetComplete` and `sourceUsesRefs` for the actual contributors.
 The sorted, unique references resolve in `provenance.uses`. A raw standalone DataForge file
 has unknown original Archive lineage. `archive` and `max_distinct` describe the invocation
 and the statistic algorithm.
 
-`sourceProof.selection` uses the same origin shape. The counters and field metrics that use the Record selection retain its original contributor references.
+With `--provenance full`, `sourceProof.selection` uses the same origin shape. The counters and
+field metrics that use the Record selection retain its original contributor references.
 `selectionMode` distinguishes `allRecords`, `incompleteHeaders`, and
 `observedQuery`. `referenceCoverage` concerns the Query's Reference lookup and is null without
 a Query. Query evidence includes actual type and path declarations and predicate reads.

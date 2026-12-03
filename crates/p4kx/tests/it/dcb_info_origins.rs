@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use p4kx_testkit::TestEntry;
 use serde_json::{Value, json};
 
-use super::{TestResult, database, run, write_archive};
+use super::{TestResult, database, run_info, write_archive};
 
 const ENTRY: &str = r"Data\Game2.dcb";
 const FILE: &str = "standalone.dcb";
@@ -66,7 +66,7 @@ fn dcb_info_distinguishes_original_header_and_entry_name_sources() -> TestResult
         let directory = tempfile::tempdir()?;
         let bytes = database().version(version).build();
         let path = input.write(directory.path(), &bytes)?;
-        let (output, _) = run(&path, true, 0)?;
+        let (output, _) = run_info(&path, true, &["--provenance", "full"], 0)?;
         let document: Value = serde_json::from_str(&output)?;
         for (field, name, offset) in HEADER_FIELDS {
             let word = bytes

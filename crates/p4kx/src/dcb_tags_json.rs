@@ -52,7 +52,9 @@ pub(crate) fn write(
     field(out, "issues", &Issues(listing.issues))?;
     field(out, "tree", &tree)?;
     field(out, "fieldOrigins", &summary)?;
-    field(out, "provenance", origins.inventory())?;
+    if let Some(inventory) = origins.inventory() {
+        field(out, "provenance", inventory)?;
+    }
     out.write_all(b",\"tags\":[")?;
     if tree {
         for (index, top) in listing.tops.iter().enumerate() {

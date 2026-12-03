@@ -85,8 +85,16 @@ impl SourceUses {
         self.mode
     }
 
-    pub(crate) fn with_field_statistics_coordinates() -> Self {
-        Self::with_registry(SourceRegistry::with_field_statistics_coordinates)
+    pub(crate) fn with_field_statistics_coordinates(mode: ProvenanceMode) -> Self {
+        let identity = Arc::new(());
+        let registry = Arc::new(Mutex::new(
+            SourceRegistry::with_field_statistics_coordinates(Arc::clone(&identity), mode),
+        ));
+        Self {
+            registry,
+            identity,
+            mode,
+        }
     }
 
     fn with_registry(make: impl FnOnce(Arc<()>) -> SourceRegistry) -> Self {

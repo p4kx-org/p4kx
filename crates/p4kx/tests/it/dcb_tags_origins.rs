@@ -2,11 +2,22 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use std::fs;
+use std::path::Path;
 
 use p4kx_testkit::{ArchiveBuilder, DataForgeBuilder, TestEntry};
 use serde_json::{Value, json};
 
-use super::{GUN, MISSILE, TestResult, WEAPON, archive, database, json as run_json, text};
+use super::{GUN, MISSILE, TestResult, WEAPON, archive, database, json as read_json, text};
+
+fn run_json(
+    command: &str,
+    archive: &Path,
+    args: &[&str],
+) -> Result<Value, Box<dyn std::error::Error>> {
+    let mut full = vec!["--provenance", "full"];
+    full.extend_from_slice(args);
+    read_json(command, archive, &full)
+}
 
 #[test]
 fn selected_tag_fields_retain_distinct_original_uses() -> TestResult {

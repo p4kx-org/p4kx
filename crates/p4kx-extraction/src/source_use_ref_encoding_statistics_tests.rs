@@ -33,9 +33,12 @@ fn statistics_coordinate_references_preserve_distinct_locations() -> Result<(), 
         site("dataforgeInstance", "selection", &[0, 64]),
     ];
     let standard = capture(&SourceUses::with_compact_coordinates(), &locations)?;
-    let statistics = capture(&SourceUses::with_field_statistics_coordinates(), &locations)?;
+    let statistics = capture(
+        &SourceUses::with_field_statistics_coordinates(crate::ProvenanceMode::Full),
+        &locations,
+    )?;
     let reversed = capture(
-        &SourceUses::with_field_statistics_coordinates(),
+        &SourceUses::with_field_statistics_coordinates(crate::ProvenanceMode::Full),
         locations.iter().rev(),
     )?;
     assert_eq!(statistics.use_count(), locations.len(), "no sites collide");
@@ -63,7 +66,10 @@ fn statistics_uses_the_original_encoding_for_unrecognized_sites() -> Result<(), 
         site("other", "selection", &[0, 64]),
     ];
     let standard = capture(&SourceUses::with_compact_coordinates(), &locations)?;
-    let statistics = capture(&SourceUses::with_field_statistics_coordinates(), &locations)?;
+    let statistics = capture(
+        &SourceUses::with_field_statistics_coordinates(crate::ProvenanceMode::Full),
+        &locations,
+    )?;
     assert_eq!(
         serde_json::to_vec(&statistics)?,
         serde_json::to_vec(&standard)?,
