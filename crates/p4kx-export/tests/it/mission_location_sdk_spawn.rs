@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 use super::{TestResult, proof::View};
 
-impl View<'_> {
+impl View {
     pub(super) fn spawn(&mut self, value: &LocationAutoSpawnSettings<'_>) -> TestResult<Value> {
         let mut row = json!({
             "name": self.scalar(value.name())?,

@@ -5,17 +5,24 @@ use p4kx_export::catalog_queries::{
     DefinitionStatus, LocationName, MissionLocationTemplate, MissionLocationTemplateSnapshot,
     SourceRecordReference,
 };
-use p4kx_extraction::{SourceLocation, SourceUseRole, SourceValueState, SourcedValue};
+use p4kx_extraction::{
+    SourceInventory, SourceLocation, SourceUseRole, SourceValueState, SourcedValue,
+};
 use serde_json::Value;
 
 use super::fixture::{self, Case};
 use crate::commodity_v3_fixture::{self as common, TestResult};
+use crate::health_origin_assertions::at;
+use crate::marker_projection::project_full_value;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 #[path = "mission_location_source_marker.rs"]
 mod marker_policy;
 
 pub(super) fn verify(
     snapshot: &MissionLocationTemplateSnapshot<'_>,
+    full: &Value,
+    inventory: &SourceInventory,
     case: Case,
     marker: Option<bool>,
 ) -> TestResult {
@@ -23,9 +30,13 @@ pub(super) fn verify(
         return Err("one selected original location".into());
     };
     let wire = serde_json::to_value(row)?;
-    cells(&wire, marker, snapshot, case, "")?;
-    header_source(row, snapshot);
-    cluster_source(row, snapshot);
+    cells(full, marker, inventory, case, "")?;
+    header_source(row, full, inventory)?;
+    cluster_source(row, full, inventory)?;
+    let mut expected = full.clone();
+    project_full_value(&mut expected)?;
+    assert_eq!(wire, expected, "marker row keeps all authored fields");
+    assert_marker_inventory(&snapshot.source_inventory);
     assert_eq!(
         row.source().guid().value().copied(),
         Some(row.guid()),
@@ -51,7 +62,7 @@ pub(super) fn verify(
         assert_eq!(row.disabled().value(), Some(&false), "false is present");
     }
     reference(row.entity_cluster_member(), case);
-    names(row.names(), case)
+    names(row.names(), full, case)
 }
 
 fn reference(cell: &SourcedValue<Box<SourceRecordReference<'_>>>, case: Case) {
@@ -98,7 +109,11 @@ fn reference(cell: &SourcedValue<Box<SourceRecordReference<'_>>>, case: Case) {
     }
 }
 
-fn names(cell: &SourcedValue<Vec<SourcedValue<LocationName>>>, case: Case) -> TestResult {
+fn names(
+    cell: &SourcedValue<Vec<SourcedValue<LocationName>>>,
+    full: &Value,
+    case: Case,
+) -> TestResult {
     let Some(rows) = cell.value() else {
         assert!(
             matches!(case, Case::Sparse | Case::NullNames | Case::NullData),
@@ -125,20 +140,21 @@ fn names(cell: &SourcedValue<Vec<SourcedValue<LocationName>>>, case: Case) -> Te
     } else {
         assert_eq!(rows.len(), 2, "both repeated original names survive");
     }
-    repeated_names(rows, case)
+    repeated_names(rows, full, case)
 }
 
-fn repeated_names(rows: &[SourcedValue<LocationName>], case: Case) -> TestResult {
+fn repeated_names(rows: &[SourcedValue<LocationName>], full: &Value, case: Case) -> TestResult {
     let first = rows
         .first()
         .and_then(SourcedValue::value)
         .ok_or("first original name")?;
+    let duplicate_index = if matches!(case, Case::NameSlots) {
+        2
+    } else {
+        1
+    };
     let repeated = rows
-        .get(if matches!(case, Case::NameSlots) {
-            2
-        } else {
-            1
-        })
+        .get(duplicate_index)
         .and_then(SourcedValue::value)
         .ok_or("repeated original name")?;
     assert_eq!(
@@ -147,8 +163,11 @@ fn repeated_names(rows: &[SourcedValue<LocationName>], case: Case) -> TestResult
         "same key uses one protected text identity"
     );
     assert_ne!(
-        first.display_name.origin().source_uses_refs(),
-        repeated.display_name.origin().source_uses_refs(),
+        at(full, "/names/value/0/value/displayName/sourceUsesRefs")?,
+        at(
+            full,
+            &format!("/names/value/{duplicate_index}/value/displayName/sourceUsesRefs")
+        )?,
         "repeated physical text operands retain distinct observations"
     );
     Ok(())
@@ -157,14 +176,14 @@ fn repeated_names(rows: &[SourcedValue<LocationName>], case: Case) -> TestResult
 fn cells(
     value: &Value,
     marker: Option<bool>,
-    snapshot: &MissionLocationTemplateSnapshot<'_>,
+    inventory: &SourceInventory,
     case: Case,
     path: &str,
 ) -> TestResult {
     match value {
         Value::Array(values) => {
             for (index, value) in values.iter().enumerate() {
-                cells(value, marker, snapshot, case, &format!("{path}/{index}"))?;
+                cells(value, marker, inventory, case, &format!("{path}/{index}"))?;
             }
         }
         Value::Object(object) => {
@@ -176,8 +195,7 @@ fn cells(
                     .ok_or("immediate source references")?
                 {
                     assert!(
-                        snapshot
-                            .source_inventory
+                        inventory
                             .iter_uses()
                             .any(|candidate| Some(candidate.id().as_str()) == used.as_str()),
                         "case={case:?} pointer={path}: datum references the same original source inventory"
@@ -186,7 +204,7 @@ fn cells(
             }
             for (name, value) in object {
                 let name = name.replace('~', "~0").replace('/', "~1");
-                cells(value, marker, snapshot, case, &format!("{path}/{name}"))?;
+                cells(value, marker, inventory, case, &format!("{path}/{name}"))?;
             }
         }
         _ => {}
@@ -195,31 +213,39 @@ fn cells(
 }
 fn header_source(
     row: &MissionLocationTemplate<'_>,
-    snapshot: &MissionLocationTemplateSnapshot<'_>,
-) {
-    let guid = row.source().guid();
-    assert!(snapshot.source_inventory.iter_uses().any(|used| {
-        guid.origin().source_uses_refs().contains(used.id())
+    full: &Value,
+    inventory: &SourceInventory,
+) -> TestResult {
+    let uses = at(full, "/guid/sourceUsesRefs")?
+        .as_array()
+        .ok_or("physical GUID uses")?;
+    assert!(inventory.iter_uses().any(|used| {
+        uses.iter().any(|id| id.as_str() == Some(used.id().as_str()))
             && used.role() == SourceUseRole::Payload
             && matches!(used.location(), SourceLocation::Subresource { namespace, field, indices }
                 if namespace == "dataforgeRecordHeader" && field == "guid"
                     && indices.as_slice() == [u64::from(row.record_index())])
     }), "the GUID comes from this physical original header, independently of the body");
+    Ok(())
 }
 
 fn cluster_source(
     row: &MissionLocationTemplate<'_>,
-    snapshot: &MissionLocationTemplateSnapshot<'_>,
-) {
-    let Some(link) = row.entity_cluster_member().value() else {
-        return;
-    };
-    let guid = link.guid();
-    assert!(snapshot.source_inventory.iter_uses().any(|used| {
-        guid.origin().source_uses_refs().contains(used.id())
+    full: &Value,
+    inventory: &SourceInventory,
+) -> TestResult {
+    if row.entity_cluster_member().value().is_none() {
+        return Ok(());
+    }
+    let uses = at(full, "/entityClusterMember/value/guid/sourceUsesRefs")?
+        .as_array()
+        .ok_or("physical cluster GUID uses")?;
+    assert!(inventory.iter_uses().any(|used| {
+        uses.iter().any(|id| id.as_str() == Some(used.id().as_str()))
             && used.role() == SourceUseRole::Payload
             && matches!(used.location(), SourceLocation::Subresource { namespace, field, indices }
                 if namespace == "dataforgeValue" && matches!(field.as_str(), "$value" | "$error.guid")
                     && indices.first() == Some(&u64::from(row.record_index())))
     }), "the stored cluster GUID retains its original body/error operand, not a copied target GUID");
+    Ok(())
 }

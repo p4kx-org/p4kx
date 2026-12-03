@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordSelection, MissionLocationTemplateSnapshot,
+    CatalogLanguageSelection, CatalogRecordSelection, with_mission_location_templates,
 };
-use p4kx_extraction::{SourceLocation, SourceUseRole};
+use p4kx_export::{CatalogPublicationMode, build_catalog};
+use p4kx_extraction::{SourceInventory, SourceLocation, SourceUseRole};
 use serde_json::Value;
 
 #[path = "mission_location_tag_owner_fixture.rs"]
@@ -13,6 +13,9 @@ mod fixture;
 
 use super::super::TestResult;
 use crate::commodity_v3_fixture::{self, DcbOrigin, guid};
+use crate::health_origin_assertions as proof;
+use crate::marker_projection::project_full_value;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 use crate::spawns_fixture::LOCATION_A;
 use fixture::Ancestor;
 
@@ -26,27 +29,43 @@ fn mission_location_tag_descendants_retain_failed_ancestor_selection() -> TestRe
     for ancestor in Ancestor::ALL {
         let (_folder, archive) =
             commodity_v3_fixture::open(&fixture::database(ancestor), DcbOrigin::Plain)?;
-        full_proof::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?
-            .with_mission_location_templates(
-                CatalogRecordSelection::Guid(guid(LOCATION_A).parse()?),
-                None,
-                |snapshot| verify_snapshot(&snapshot, ancestor),
-            )??;
+        let mut options = commodity_v3_fixture::options();
+        options.publication_mode = CatalogPublicationMode::DiagnosticPartial;
+        let full = build_catalog(&archive, options.with_full_provenance())?;
+        let catalog: Value = serde_json::from_slice(full.json())?;
+        let [row] = proof::rows(&catalog, "/missionLocationTemplates")? else {
+            return Err("the first readable legacy ancestor yields one template".into());
+        };
+        verify_row(row, full.summary().source_inventory(), ancestor)?;
+        proof::closure(&catalog)?;
+        let mut expected = row.clone();
+        project_full_value(&mut expected)?;
+        with_mission_location_templates(
+            &archive,
+            CatalogRecordSelection::Guid(guid(LOCATION_A).parse()?),
+            CatalogLanguageSelection::Selected(&[]),
+            None,
+            |snapshot| {
+                let [row] = snapshot.rows.as_slice() else {
+                    return Err("one selected legacy template".into());
+                };
+                assert_eq!(
+                    serde_json::to_value(row)?,
+                    expected,
+                    "canonical marker row after selection failure"
+                );
+                assert_marker_inventory(&snapshot.source_inventory);
+                Ok::<_, Box<dyn std::error::Error>>(())
+            },
+        )??;
     }
     Ok(())
 }
 
-fn verify_snapshot(
-    snapshot: &MissionLocationTemplateSnapshot<'_>,
-    ancestor: Ancestor,
-) -> TestResult {
-    let [row] = snapshot.rows.as_slice() else {
-        return Err("the first readable legacy ancestor yields one template".into());
-    };
-    let row = serde_json::to_value(row)?;
-    let selected = failed_selection(snapshot)?;
+fn verify_row(row: &Value, inventory: &SourceInventory, ancestor: Ancestor) -> TestResult {
+    let selected = failed_selection(inventory)?;
     if matches!(ancestor, Ancestor::LocationData) {
-        verify_location_cells(&row, &selected)?;
+        verify_location_cells(row, &selected)?;
     }
     for path in affected_lists(ancestor) {
         verify_list(row.pointer(path).ok_or("selected tag list")?, &selected)?;
@@ -66,7 +85,7 @@ fn verify_snapshot(
         }
     }
     if matches!(ancestor, Ancestor::LocationData | Ancestor::StringVariants) {
-        verify_names(&row, &selected)?;
+        verify_names(row, &selected)?;
     } else {
         assert_eq!(
             row.pointer("/names/value/0/value/tag/path/sourceSetComplete"),
@@ -78,10 +97,9 @@ fn verify_snapshot(
 }
 
 fn failed_selection(
-    snapshot: &MissionLocationTemplateSnapshot<'_>,
+    inventory: &SourceInventory,
 ) -> Result<FailedSelectionProof, Box<dyn std::error::Error>> {
-    let attempts: Vec<_> = snapshot
-        .source_inventory
+    let attempts: Vec<_> = inventory
         .iter_uses()
         .filter(|used| used.role() == SourceUseRole::Attempted)
         .filter(|used| {
@@ -93,8 +111,7 @@ fn failed_selection(
     let [attempt] = attempts.as_slice() else {
         return Err("exactly one failed ancestor value selection".into());
     };
-    let selectors: Vec<_> = snapshot
-        .source_inventory
+    let selectors: Vec<_> = inventory
         .iter_uses()
         .filter(|used| used.role() == SourceUseRole::Selector)
         .filter(|used| {

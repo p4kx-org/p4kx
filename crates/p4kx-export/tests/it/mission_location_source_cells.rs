@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogRecordSelection, MissionLocationTemplateSnapshot,
     with_mission_location_templates,
@@ -19,6 +18,9 @@ use p4kx_extraction::{Archive, DataForgeEntry, SourceValueState};
 use serde_json::Value;
 
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
+use crate::health_origin_assertions as original;
+use crate::marker_projection::project_full_value;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 #[path = "mission_location_source_fixture.rs"]
 mod fixture;
@@ -34,12 +36,27 @@ fn location_identity_flags_names_and_cluster_links_have_direct_original_cells() 
     ] {
         for case in fixture::ALL {
             let (_folder, archive) = common::open(&fixture::database(case), origin)?;
-            full_proof::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?
-                .with_mission_location_templates(
-                    CatalogRecordSelection::Guid(common::guid(fixture::OWNER).parse()?),
-                    None,
-                    |snapshot| proof::verify(&snapshot, case, marker),
-                )??;
+            let mut options = common::options();
+            options.publication_mode = CatalogPublicationMode::DiagnosticPartial;
+            let full = build_catalog(&archive, options.with_full_provenance())?;
+            let catalog: Value = serde_json::from_slice(full.json())?;
+            let row = original::at(&catalog, "/missionLocationTemplates/0")?;
+            with_mission_location_templates(
+                &archive,
+                CatalogRecordSelection::Guid(common::guid(fixture::OWNER).parse()?),
+                CatalogLanguageSelection::Selected(&[]),
+                None,
+                |snapshot| {
+                    proof::verify(
+                        &snapshot,
+                        row,
+                        full.summary().source_inventory(),
+                        case,
+                        marker,
+                    )
+                },
+            )??;
+            original::closure(&catalog)?;
         }
     }
     Ok(())
@@ -48,16 +65,32 @@ fn location_identity_flags_names_and_cluster_links_have_direct_original_cells() 
 #[test]
 fn equal_location_guids_preserve_physical_ties_and_original_header_locations() -> TestResult {
     let (_folder, archive) = common::open(&fixture::duplicated(), DcbOrigin::Plain)?;
-    full_proof::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?
-        .with_mission_location_templates(
-            CatalogRecordSelection::Guid(common::guid(fixture::OWNER).parse()?),
-            None,
-            |snapshot| duplicate_rows(&snapshot),
-        )??;
+    let mut options = common::options();
+    options.publication_mode = CatalogPublicationMode::DiagnosticPartial;
+    let full = build_catalog(&archive, options.with_full_provenance())?;
+    let catalog: Value = serde_json::from_slice(full.json())?;
+    let [first, second] = original::rows(&catalog, "/missionLocationTemplates")? else {
+        return Err("both physical Full Catalog rows".into());
+    };
+    assert_ne!(
+        original::uses(&catalog, original::at(first, "/guid")?)?,
+        original::uses(&catalog, original::at(second, "/guid")?)?,
+        "header observations retain distinct physical locations with an equal GUID",
+    );
+    original::closure(&catalog)?;
+    let mut expected = original::at(&catalog, "/missionLocationTemplates")?.clone();
+    project_full_value(&mut expected)?;
+    with_mission_location_templates(
+        &archive,
+        CatalogRecordSelection::Guid(common::guid(fixture::OWNER).parse()?),
+        CatalogLanguageSelection::Selected(&[]),
+        None,
+        |snapshot| duplicate_rows(&snapshot, &expected),
+    )??;
     Ok(())
 }
 
-fn duplicate_rows(snapshot: &MissionLocationTemplateSnapshot<'_>) -> TestResult {
+fn duplicate_rows(snapshot: &MissionLocationTemplateSnapshot<'_>, expected: &Value) -> TestResult {
     let [first, second] = snapshot.rows.as_slice() else {
         return Err("both physically distinct equal-GUID locations".into());
     };
@@ -80,11 +113,12 @@ fn duplicate_rows(snapshot: &MissionLocationTemplateSnapshot<'_>) -> TestResult 
         first.record_index() < second.record_index(),
         "stable original tie order"
     );
-    assert_ne!(
-        first.source().guid().origin().source_uses_refs(),
-        second.source().guid().origin().source_uses_refs(),
-        "header observations are not collapsed by nominal GUID",
+    assert_eq!(
+        &serde_json::to_value(&snapshot.rows)?,
+        expected,
+        "canonical marker rows"
     );
+    assert_marker_inventory(&snapshot.source_inventory);
     Ok(())
 }
 
