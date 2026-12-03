@@ -3,21 +3,18 @@
 
 use std::path::{Path, PathBuf};
 
-use p4kx_export::catalog_queries::CatalogLanguageSelection;
+use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession};
 use p4kx_export::mining_locations::{
     CompositionPart, DefinitionStatus, HarvestableElement, HarvestableOccurrenceRoute,
     MineableComposition, MineableElement, MiningLocationOptions, MiningLocationSnapshot,
     ResourceNumber,
 };
-use p4kx_export::{CatalogPublicationMode, build_catalog};
 use p4kx_extraction::{Archive, Guid, Language, SourceInventory, SourcedValue};
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::origins;
-use crate::commodity_v3_fixture::{self as common, TestResult, guid};
+use crate::commodity_v3_fixture::{TestResult, guid};
 use crate::harvest_fixture as fixture;
-use crate::health_origin_assertions as proof;
-use crate::sdk_full_proof as full_proof;
 
 #[test]
 fn consumer_mining_joins_original_rows_and_refuses_unresolved_membership() -> TestResult {
@@ -34,7 +31,7 @@ fn check_mining_refresh(
         write_archive(folder.path())?,
         Some(p4kx_testkit::test_key()),
     )?;
-    let session = full_proof::open(
+    let session = CatalogQuerySession::open(
         &archive,
         CatalogLanguageSelection::Selected(&[Language::English]),
         None,
@@ -44,7 +41,7 @@ fn check_mining_refresh(
         .read_mining_locations(MiningLocationOptions::new(Language::English, None))?;
     let composition = check_join(&snapshot)?;
     let material = check_members(&snapshot, composition, expected_encryption)?;
-    check_composition_parity(&archive, &snapshot, composition)?;
+    origins::verify_mining(&archive, composition)?;
     check_locations_and_name(&snapshot, composition)?;
     assert!(
         snapshot.coverage.language_available,
@@ -67,36 +64,6 @@ fn check_mining_refresh(
     assert_eq!(
         published, previous,
         "a refused refresh retains the owned cache"
-    );
-    Ok(())
-}
-
-fn check_composition_parity(
-    archive: &Archive,
-    snapshot: &MiningLocationSnapshot,
-    composition: &MineableComposition,
-) -> TestResult {
-    let mut options = common::options();
-    options.publication_mode = CatalogPublicationMode::DiagnosticPartial;
-    let catalog: Value =
-        serde_json::from_slice(build_catalog(archive, options.with_full_provenance())?.json())?;
-    let actual: Value = serde_json::from_slice(&serde_json::to_vec(composition)?)?;
-    let index = composition
-        .source
-        .record_index
-        .value()
-        .ok_or("physical index")?;
-    let expected = proof::rows(&catalog, "/mineableCompositions")?
-        .iter()
-        .find(|row| {
-            row.pointer("/recordIndex/value").and_then(Value::as_u64) == Some(u64::from(*index))
-        })
-        .ok_or("canonical physical composition")?;
-    let scoped = json!({"provenance": snapshot.source_inventory});
-    assert_eq!(
-        proof::with_origins(actual, &scoped)?,
-        proof::with_origins(expected.clone(), &catalog)?,
-        "the selected composition retains the producer's ordered values and original use facts"
     );
     Ok(())
 }
@@ -151,7 +118,7 @@ fn check_join(snapshot: &MiningLocationSnapshot) -> TestResult<&MineableComposit
             .is_none(),
         "the direct alternative has no fabricated preset"
     );
-    closed(&provider.groups, &snapshot.source_inventory)?;
+    origins::check(&provider.groups, &snapshot.source_inventory);
     Ok(composition)
 }
 
@@ -185,7 +152,7 @@ fn check_spawn(
         Some(target),
         "the actual selected composition joins by physical Record index"
     );
-    closed(&params.composition, &snapshot.source_inventory)?;
+    origins::check(&params.composition, &snapshot.source_inventory);
     Ok(())
 }
 
@@ -227,7 +194,7 @@ fn check_members(
         &snapshot.source_inventory,
         expected_encryption,
     )?;
-    closed(&first.mineable_element, &snapshot.source_inventory)?;
+    origins::check(&first.mineable_element, &snapshot.source_inventory);
     check_dangling(snapshot, second)?;
     valid
         .guid()
@@ -245,14 +212,11 @@ fn check_share(
         matches!(share.value(), Some(ResourceNumber::Single(value)) if value.raw_bits() == 30.0_f32.to_bits()),
         "the authored share keeps its original binary32 value"
     );
+    origins::check(share, inventory);
     assert_eq!(
-        origins::check(share, inventory)?,
+        share.origin().contains_encrypted_source(),
         expected_encryption,
         "the share marker describes the actual archived declaration"
-    );
-    assert!(
-        share.origin().source_set_complete(),
-        "known input identity stays complete when its encryption is unknown"
     );
     assert_eq!(
         serde_json::to_value(share)?.get("containsEncryptedSource"),
@@ -276,8 +240,9 @@ fn check_resource(snapshot: &MiningLocationSnapshot, element: &MineableElement) 
         .iter()
         .find(|row| row.source.record_index.value() == Some(resource_index))
         .ok_or("the returned physical resource")?;
-    closed(&element.resource_type, &snapshot.source_inventory)?;
-    closed(&target.source.guid, &snapshot.source_inventory)
+    origins::check(&element.resource_type, &snapshot.source_inventory);
+    origins::check(&target.source.guid, &snapshot.source_inventory);
+    Ok(())
 }
 
 fn check_dangling(
@@ -298,7 +263,8 @@ fn check_dangling(
         dangling.target_record_index().value().is_none(),
         "no invented physical target"
     );
-    closed(&dangling.guid(), &snapshot.source_inventory)
+    origins::check(&dangling.guid(), &snapshot.source_inventory);
+    Ok(())
 }
 
 fn check_locations_and_name(
@@ -319,7 +285,7 @@ fn check_locations_and_name(
         .iter()
         .find(|row| row.source.guid.value().copied() == Some(parent))
         .ok_or("resolved non-claim Starmap parent")?;
-    closed(&object.position, &snapshot.source_inventory)?;
+    origins::check(&object.position, &snapshot.source_inventory);
     let occurrence = snapshot
         .harvestable_occurrences
         .iter()
@@ -338,8 +304,8 @@ fn check_locations_and_name(
     let HarvestableOccurrenceRoute::Reached(route) = &occurrence.route else {
         return Err("the placed provider must have a reached physical route".into());
     };
-    closed(&route.id, &snapshot.source_inventory)?;
-    closed(&occurrence.preset_guid, &snapshot.source_inventory)?;
+    origins::check(&route.id, &snapshot.source_inventory);
+    origins::check(&occurrence.preset_guid, &snapshot.source_inventory);
     let id = composition
         .deposit_name
         .value()
@@ -359,7 +325,8 @@ fn check_locations_and_name(
         Some("Iron Deposit"),
         "the consumed deposit label resolves through the selected locale"
     );
-    closed(&english.display_text, &snapshot.source_inventory)
+    origins::check(&english.display_text, &snapshot.source_inventory);
+    Ok(())
 }
 
 fn publish_resolved_members(
@@ -393,8 +360,4 @@ fn publish_resolved_members(
     }
     *published = pending;
     Ok(())
-}
-
-fn closed<T>(cell: &SourcedValue<T>, inventory: &SourceInventory) -> TestResult {
-    origins::check(cell, inventory).map(|_| ())
 }

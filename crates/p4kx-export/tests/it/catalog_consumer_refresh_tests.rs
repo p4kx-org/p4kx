@@ -13,6 +13,7 @@ use crate::crafting_detail_fixture::TWO_TIERS;
 
 use super::cache::{Published, refresh};
 use super::fixture;
+use super::origins::verify_dashboard;
 use super::queries::{by_guid, collect, require_complete};
 
 #[test]
@@ -30,6 +31,7 @@ fn consumer_refresh_commits_changed_build_and_reuses_warm_cache() -> TestResult 
     )?;
     let first = cache.clone().ok_or("cold cache should publish")?;
     check_cold(&first)?;
+    verify_dashboard(&cold, &first.dashboard)?;
 
     refresh(
         &mut cache,
@@ -39,6 +41,7 @@ fn consumer_refresh_commits_changed_build_and_reuses_warm_cache() -> TestResult 
         |_| Ok(()),
     )?;
     let second = cache.clone().ok_or("changed Build should publish")?;
+    verify_dashboard(&changed, &second.dashboard)?;
     assert_eq!(
         second.identity.build.change_number(),
         "11650002",
