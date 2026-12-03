@@ -14,7 +14,8 @@ use serde_json::Value;
 use crate::canonical_header::{originals, wire::Wire};
 use crate::catalog_resources::resource_consumer_walk;
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
-use crate::sdk_full_proof as full_proof;
+use crate::health_origin_assertions as proof;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 #[path = "../../src/blueprint_reward_query_fixture.rs"]
 mod fixture;
@@ -37,7 +38,8 @@ fn reward_source_getters_match_canonical_physical_occurrences_for_all_origins() 
         let aliases = BlueprintRewardSelection::TargetPools(CatalogRecordSelection::Guid(
             common::guid(fixture::POOL).parse()?,
         ));
-        let session = full_proof::open(&archive, full_proof::NO_LANGUAGES, None)?;
+        let session =
+            CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
         let parsed = session.parsed(None)?;
         for selection in [source, inverse, aliases] {
             parsed.with_blueprint_reward_sources(selection, None, |snapshot| {
@@ -51,9 +53,10 @@ fn reward_source_getters_match_canonical_physical_occurrences_for_all_origins() 
 fn canonical(archive: &Archive) -> TestResult<Value> {
     let mut options = common::options();
     options.publication_mode = CatalogPublicationMode::DiagnosticPartial;
-    Ok(serde_json::from_slice(
-        build_catalog(archive, options.with_full_provenance())?.json(),
-    )?)
+    let mut catalog =
+        serde_json::from_slice(build_catalog(archive, options.with_full_provenance())?.json())?;
+    proof::project_marker_tables(&mut catalog, &["/declarations/blueprintRewardSources/rows"])?;
+    Ok(catalog)
 }
 
 fn verify(
@@ -61,6 +64,7 @@ fn verify(
     catalog: &Value,
     marker: Option<bool>,
 ) -> TestResult {
+    assert_marker_inventory(snapshot.source_inventory());
     let rows = common::at(catalog, "/declarations/blueprintRewardSources/rows")?
         .as_array()
         .ok_or("canonical reward table")?;

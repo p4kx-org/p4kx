@@ -10,8 +10,7 @@ use p4kx_export::catalog_queries::{
 };
 use p4kx_export::{CatalogError, CatalogOptions, CatalogPublicationMode, build_catalog};
 use p4kx_extraction::{
-    Archive, CancelToken, DataForgeEntry, Language, PhysicalSourceKind, SourceValueState,
-    SourcedValue,
+    Archive, CancelToken, DataForgeEntry, Language, SourceValueState, SourcedValue,
 };
 use p4kx_testkit::{
     ArchiveBuilder, DataForgeBuilder, TestEntry, TestInstance, TestRecord, TestValue,
@@ -22,7 +21,8 @@ use crate::canonical_header::{originals, wire::Wire};
 use crate::catalog_resources::resource_consumer_walk;
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
 use crate::crafting_detail_fixture as detail;
-use crate::sdk_full_proof as full_proof;
+use crate::health_origin_assertions as proof;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 const DANGLING: u128 = 0x6800_0000_0000_4000_8000_0000_0000_0001;
 const NAN_BITS: u32 = 0x7fc0_0042;
@@ -37,12 +37,17 @@ fn physical_pool_aliases_match_the_canonical_producer_and_keep_weight_bits() -> 
         let (_folder, archive) = common::open(&database(), origin)?;
         let entry = DataForgeEntry::read(&archive)?;
         let catalog = canonical(&archive)?;
-        full_proof::from_entry(&archive, &entry, full_proof::NO_LANGUAGES, None)?
-            .with_blueprint_pools(
-                CatalogRecordSelection::Guid(common::guid(detail::POOL).parse()?),
-                None,
-                |snapshot| verify_selection(&snapshot, &catalog, marker),
-            )??;
+        CatalogQuerySession::from_entry(
+            &archive,
+            &entry,
+            CatalogLanguageSelection::Selected(&[]),
+            None,
+        )?
+        .with_blueprint_pools(
+            CatalogRecordSelection::Guid(common::guid(detail::POOL).parse()?),
+            None,
+            |snapshot| verify_selection(&snapshot, &catalog, marker),
+        )??;
     }
     Ok(())
 }
@@ -58,7 +63,8 @@ fn pool_sessions_do_not_open_requested_unreadable_english() -> TestResult {
         )
         .write_to(&path)?;
     let archive = Archive::open(path)?;
-    let session = full_proof::open(
+    let unread = archive.key_demand().snapshot().unread();
+    let session = CatalogQuerySession::open(
         &archive,
         CatalogLanguageSelection::Selected(&[Language::English]),
         None,
@@ -66,26 +72,11 @@ fn pool_sessions_do_not_open_requested_unreadable_english() -> TestResult {
     let verify = |snapshot: BlueprintPoolSnapshot<'_>| {
         assert_eq!(snapshot.rows().len(), 1, "one selected physical pool");
         assert_eq!(snapshot.weights().len(), 1, "one weight projection");
-        assert!(snapshot.source_inventory().iter_sources().next().is_some());
+        assert_marker_inventory(snapshot.source_inventory());
         assert_eq!(
             snapshot.rows()[0].source().record_index().value(),
             snapshot.weights()[0].pool().record_index().value(),
             "the projection keeps its physical owner"
-        );
-        assert!(
-            snapshot
-                .source_inventory()
-                .iter_sources()
-                .all(|source| match source.kind() {
-                    PhysicalSourceKind::ArchiveEntry(entry) =>
-                        entry.path().value().is_some_and(|path| {
-                            path.replace('\\', "/")
-                                .eq_ignore_ascii_case("Data/Game2.dcb")
-                        }),
-                    PhysicalSourceKind::ArchiveDirectory(_) => true,
-                    _ => false,
-                }),
-            "only original DCB sources enter the query inventory"
         );
     };
     let index = crafting::with_pools(&archive, CatalogRecordSelection::All, None, |snapshot| {
@@ -100,6 +91,11 @@ fn pool_sessions_do_not_open_requested_unreadable_english() -> TestResult {
     session
         .parsed(None)?
         .with_blueprint_pools(selection, None, verify)?;
+    assert_eq!(
+        archive.key_demand().snapshot().unread(),
+        unread,
+        "the targeted query never opens the locked English payload"
+    );
     Ok(())
 }
 
@@ -204,6 +200,7 @@ fn verify_selection(
 }
 
 fn verify_scope(snapshot: &BlueprintPoolSnapshot<'_>) {
+    assert_marker_inventory(snapshot.source_inventory());
     assert!(
         matches!(snapshot.availability(), DatasetAvailability::Available),
         "the pool declaration is available"
@@ -314,9 +311,16 @@ fn canonical(archive: &Archive) -> TestResult<Value> {
         publication_mode: CatalogPublicationMode::DiagnosticPartial,
         ..CatalogOptions::new(std::time::UNIX_EPOCH)
     };
-    Ok(serde_json::from_slice(
-        build_catalog(archive, options.with_full_provenance())?.json(),
-    )?)
+    let mut catalog =
+        serde_json::from_slice(build_catalog(archive, options.with_full_provenance())?.json())?;
+    proof::project_marker_tables(
+        &mut catalog,
+        &[
+            "/definitions/blueprintPools/rows",
+            "/projections/blueprintPoolWeights/rows",
+        ],
+    )?;
+    Ok(catalog)
 }
 
 fn database() -> DataForgeBuilder {

@@ -1,20 +1,20 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use p4kx_export::catalog_queries::quality::QuantizationResourceSnapshot;
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordSelection, DatasetAvailability, ParsedCatalogQueries,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
+    ParsedCatalogQueries,
 };
-use p4kx_extraction::{InputScope, SourceLocation};
 use p4kx_testkit::DataForgeBuilder;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::health_origin_assertions as proof;
 use crate::health_origin_fixture::{Fixture, Input, TestResult};
 use crate::quality_v3_fixture_schema as schema;
 use crate::quality_v3_fixture_values as values;
 use crate::quality_v3_support as support;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 #[test]
 fn inverse_sdk_matches_same_guid_aliases_and_original_member_evidence() -> TestResult {
@@ -89,8 +89,9 @@ fn with_catalog(
     inspect: impl FnOnce(&ParsedCatalogQueries<'_>, &Value) -> TestResult,
 ) -> TestResult {
     let fixture = Fixture::open(&database.build(), input, Vec::new())?;
-    let (_, catalog) = fixture.diagnostic()?;
-    let session = full_proof::from_entry(
+    let (_, mut catalog) = fixture.diagnostic()?;
+    proof::project_marker_tables(&mut catalog, &[&format!("/{}/rows", support::INVERSE)])?;
+    let session = CatalogQuerySession::from_entry(
         &fixture.archive,
         &fixture.entry,
         CatalogLanguageSelection::AllAvailable,
@@ -114,15 +115,15 @@ fn compare_rows(
     snapshot: &QuantizationResourceSnapshot,
 ) -> TestResult<Vec<(u32, usize)>> {
     let projection = &snapshot.projection;
-    let audit = json!({"provenance": projection.source_inventory()});
+    assert_marker_inventory(projection.source_inventory());
     let mut membership = Vec::new();
     for row in projection.rows() {
         let index = *row.record_index().value().ok_or("sourced physical index")?;
         let expected = support::row(catalog, support::INVERSE, u64::from(index))?;
         assert_eq!(
-            proof::with_origins(serde_json::to_value(row)?, &audit)?,
-            proof::with_origins(expected.clone(), catalog)?,
-            "the scoped SDK row has the same original evidence and member sequence"
+            &serde_json::to_value(row)?,
+            expected,
+            "the scoped SDK row has the same markers and original member sequence"
         );
         let members = row.resource_type_guids().value().ok_or("sourced members")?;
         membership.push((index, members.len()));
@@ -152,13 +153,7 @@ fn assert_empty(parsed: &ParsedCatalogQueries<'_>) -> TestResult {
                 projection.rows().is_empty(),
                 "the unallocated index has no row"
             );
-            assert!(
-                projection.source_inventory().uses().iter().all(|source| {
-                    matches!(source.scope(), InputScope::ArchiveDirectoryMetadata)
-                        && matches!(source.location(), SourceLocation::Metadata { .. })
-                }),
-                "only the already opened input's metadata is needed"
-            );
+            assert_marker_inventory(projection.source_inventory());
             let dependencies = &snapshot.dependency_coverage;
             assert!(
                 dependencies.unreadable_headers.is_empty()

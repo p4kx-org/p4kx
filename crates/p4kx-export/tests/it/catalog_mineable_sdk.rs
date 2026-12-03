@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
 use crate::health_origin_assertions as proof;
-use crate::sdk_full_proof as full_proof;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 #[path = "catalog_mineable_sdk_fixture.rs"]
 mod fixture;
@@ -27,43 +27,46 @@ fn mineable_sdk_replays_catalog_rows_and_their_original_contributors() -> TestRe
             publication_mode: CatalogPublicationMode::DiagnosticPartial,
             ..common::options()
         };
-        let catalog: Value = serde_json::from_slice(
+        let mut catalog: Value = serde_json::from_slice(
             build_catalog(&archive, options.with_full_provenance())?.json(),
         )?;
         assert!(
             catalog.get("mineableEntities").is_none(),
             "mineable entities exist only in the canonical definitions table"
         );
-        full_proof::open(&archive, full_proof::NO_LANGUAGES, None)?.with_mineable_entities(
-            CatalogRecordSelection::All,
-            None,
-            |snapshot| -> TestResult {
-                assert!(
-                    snapshot.coverage().incomplete_fields.contains(&1),
-                    "malformed source fields affect the owning physical record"
-                );
-                assert_eq!(
-                    snapshot.requested_languages(),
-                    [],
-                    "the original selector needs no INI"
-                );
-                let inventory = json!({"provenance": snapshot.source_inventory()});
-                let actual = serde_json::to_value(snapshot.rows())?;
-                assert_eq!(
-                    proof::with_origins(actual.clone(), &inventory)?,
-                    proof::with_origins(proof::at(&catalog, TABLE)?.clone(), &catalog)?,
-                    "the two readers expose the same rows and source coordinates"
-                );
-                assert_eq!(
-                    owner_indices(&actual)?,
-                    [1, 0, 2],
-                    "class and record index order preserve all admitted owners"
-                );
-                check_mixed_signatures(proof::at(&actual, "/1")?, &inventory, encrypted)?;
-                check_states(proof::at(&actual, "/0")?)?;
-                Ok(())
-            },
-        )??;
+        let rows = proof::at(&catalog, TABLE)?;
+        check_mixed_signatures(proof::at(rows, "/1")?, &catalog, encrypted)?;
+        check_states(proof::at(rows, "/0")?)?;
+        proof::project_marker_tables(&mut catalog, &[TABLE])?;
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?
+            .with_mineable_entities(
+                CatalogRecordSelection::All,
+                None,
+                |snapshot| -> TestResult {
+                    assert!(
+                        snapshot.coverage().incomplete_fields.contains(&1),
+                        "malformed source fields affect the owning physical record"
+                    );
+                    assert_eq!(
+                        snapshot.requested_languages(),
+                        [],
+                        "the original selector needs no INI"
+                    );
+                    assert_marker_inventory(snapshot.source_inventory());
+                    let actual = serde_json::to_value(snapshot.rows())?;
+                    assert_eq!(
+                        &actual,
+                        proof::at(&catalog, TABLE)?,
+                        "the SDK retains the canonical values and markers"
+                    );
+                    assert_eq!(
+                        owner_indices(&actual)?,
+                        [1, 0, 2],
+                        "class and record index order preserve all admitted owners"
+                    );
+                    Ok(())
+                },
+            )??;
     }
     Ok(())
 }

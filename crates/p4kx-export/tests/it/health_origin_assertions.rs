@@ -254,6 +254,19 @@ pub(crate) fn closure(catalog: &Value) -> TestResult {
     crate::commodity_v3_source_inventory::reference_closure(catalog)
 }
 
+pub(crate) fn project_marker_tables(catalog: &mut Value, paths: &[&str]) -> TestResult {
+    closure(catalog)?;
+    for path in paths {
+        for row in rows(catalog, path)? {
+            with_origins(row.clone(), catalog)?;
+        }
+        crate::marker_projection::project_full_value(
+            catalog.pointer_mut(path).ok_or("canonical marker table")?,
+        )?;
+    }
+    Ok(())
+}
+
 #[path = "catalog_declaration_fixture.rs"]
 pub(crate) mod declaration_fixture;
 

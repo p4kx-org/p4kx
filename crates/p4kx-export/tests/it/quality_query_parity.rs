@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use p4kx_export::catalog_queries::quality::{
     DistributionSnapshot, QualityDefinitionSnapshot, QuantizationSnapshot,
 };
-use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogRecordSelection};
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
+};
 use p4kx_export::{CatalogPublicationMode, build_catalog};
 use p4kx_extraction::DataForgeEntry;
 use serde::Serialize;
@@ -17,7 +18,9 @@ use crate::catalog_resources::resource_consumer_walk::{
     visit_curve, visit_header, visit_overrides, visit_quality, visit_quantization,
 };
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
+use crate::health_origin_assertions as proof;
 use crate::quality_v3_support as support;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 #[test]
 fn selected_quality_definitions_match_canonical_wire_through_all_typed_getters() -> TestResult {
@@ -30,9 +33,16 @@ fn selected_quality_definitions_match_canonical_wire_through_all_typed_getters()
         let mut options = common::options();
         options.publication_mode = CatalogPublicationMode::DiagnosticPartial;
         let built = build_catalog(&archive, options.with_full_provenance())?;
-        let catalog: Value = serde_json::from_slice(built.json())?;
+        let mut catalog: Value = serde_json::from_slice(built.json())?;
+        proof::project_marker_tables(
+            &mut catalog,
+            &[
+                &format!("/{}/rows", support::DISTRIBUTIONS),
+                &format!("/{}/rows", support::QUANTIZATIONS),
+            ],
+        )?;
         let entry = DataForgeEntry::read(&archive)?;
-        let session = full_proof::from_entry(
+        let session = CatalogQuerySession::from_entry(
             &archive,
             &entry,
             CatalogLanguageSelection::AllAvailable,
@@ -122,6 +132,7 @@ fn verify_snapshot<Row>(
     catalog: &Value,
     dataset: &str,
 ) -> TestResult {
+    assert_marker_inventory(snapshot.source_inventory());
     assert!(
         snapshot.build().is_none(),
         "the synthetic Archive declares no installed Build"

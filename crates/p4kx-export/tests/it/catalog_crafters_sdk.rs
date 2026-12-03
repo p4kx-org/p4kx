@@ -1,15 +1,19 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use p4kx_export::build_catalog;
 use p4kx_export::catalog_queries::crafting::CrafterComponent;
-use p4kx_export::catalog_queries::{CatalogRecordSelection, ResourceNumber};
-use p4kx_extraction::{Archive, SourceInventory};
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ResourceNumber,
+};
+use p4kx_extraction::Archive;
 use serde_json::Value;
 
 use crate::commodity_v3_fixture::guid;
 use crate::crafters_fixture::{BENCH, write_archive};
+use crate::health_origin_assertions as proof;
+use crate::marker_projection::project_full_value;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 use super::{TestResult, crafter, options};
 
@@ -23,25 +27,31 @@ fn crafting_station_source_fields_and_sdk_rows_match() -> TestResult {
     let built = build_catalog(&archive, options(None).with_full_provenance())?;
     let catalog: Value = serde_json::from_slice(built.json())?;
     let bench = crafter(&catalog, BENCH)?;
-    full_proof::open(&archive, full_proof::NO_LANGUAGES, None)?.with_crafters(
-        CatalogRecordSelection::Guid(guid(BENCH).parse()?),
-        None,
-        |snapshot| {
-            let [station] = snapshot.rows.as_slice() else {
-                return Err("one selected original crafter".into());
-            };
-            assert_eq!(
-                &serde_json::to_value(station)?,
-                bench,
-                "the SDK and Catalog emit the same sourced row"
-            );
-            let component = station.component().value().ok_or("original component")?;
-            verify_component(component, &snapshot.source_inventory)
-        },
-    )?
+    proof::with_origins(bench.clone(), &catalog)?;
+    proof::closure(&catalog)?;
+    let mut expected = bench.clone();
+    project_full_value(&mut expected)?;
+    CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?
+        .with_crafters(
+            CatalogRecordSelection::Guid(guid(BENCH).parse()?),
+            None,
+            |snapshot| {
+                let [station] = snapshot.rows.as_slice() else {
+                    return Err("one selected original crafter".into());
+                };
+                assert_eq!(
+                    serde_json::to_value(station)?,
+                    expected,
+                    "the SDK and Catalog agree on values, slots and markers"
+                );
+                assert_marker_inventory(&snapshot.source_inventory);
+                let component = station.component().value().ok_or("original component")?;
+                verify_component(component)
+            },
+        )?
 }
 
-fn verify_component(component: &CrafterComponent<'_>, inventory: &SourceInventory) -> TestResult {
+fn verify_component(component: &CrafterComponent<'_>) -> TestResult {
     assert_eq!(
         component.component_ordinal().value(),
         Some(&1),
@@ -68,14 +78,6 @@ fn verify_component(component: &CrafterComponent<'_>, inventory: &SourceInventor
         ),
         (Some(&"Fabricator"), Some(&"Workbench")),
         "original queue positions"
-    );
-    assert!(
-        limit
-            .origin()
-            .source_uses_refs()
-            .iter()
-            .all(|id| { inventory.iter_uses().any(|source| source.id() == id) }),
-        "all source uses resolve in the SDK inventory"
     );
     Ok(())
 }

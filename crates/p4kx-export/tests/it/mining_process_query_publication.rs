@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
+};
 use p4kx_export::{CatalogError, CatalogPublicationMode, build_catalog};
 use serde_json::Value;
 
 use super::fixture;
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
+use crate::health_origin_assertions as proof;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 #[test]
 fn exact_raw_numbers_satisfy_normal_publication_without_hiding_projection_failures() -> TestResult {
@@ -59,42 +63,40 @@ fn additional_refining_original_nan_values_have_independent_coverage_without_typ
         built.summary().export_health().is_complete(),
         "all original nonfinite occurrences have genuine emitted raw coverage"
     );
-    let catalog: Value = serde_json::from_slice(built.json())?;
+    let mut catalog: Value = serde_json::from_slice(built.json())?;
+    proof::project_marker_tables(&mut catalog, &["/definitions/refiningProcesses/rows"])?;
     let expected = common::at(&catalog, "/definitions/refiningProcesses/rows/0")?;
-    full_proof::open(
-        &archive,
-        p4kx_export::catalog_queries::CatalogLanguageSelection::Selected(&[]),
-        None,
-    )?
-    .with_refining_processes(
-        p4kx_export::catalog_queries::CatalogRecordSelection::RecordIndex(0),
-        None,
-        |snapshot| -> TestResult {
-            let [row] = snapshot.rows() else {
-                return Err("one physical original refining owner".into());
-            };
-            super::walk::visit_refining(row, snapshot.source_inventory(), expected)?;
-            let mut found = 0;
-            for node in row.fields().values() {
-                if let Some(p4kx_export::catalog_queries::SourcePayload::Number {
-                    value: p4kx_export::catalog_queries::ResourceNumber::Double(value),
-                }) = node.value().value()
-                {
-                    assert_eq!(
-                        value.raw_bits(),
-                        0xfff8_0000_0000_1166,
-                        "exact Double NaN sign/payload is retained"
-                    );
-                    found += 1;
+    CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?
+        .with_refining_processes(
+            CatalogRecordSelection::RecordIndex(0),
+            None,
+            |snapshot| -> TestResult {
+                let [row] = snapshot.rows() else {
+                    return Err("one physical original refining owner".into());
+                };
+                assert_marker_inventory(snapshot.source_inventory());
+                super::walk::visit_refining(row, snapshot.source_inventory(), expected)?;
+                let mut found = 0;
+                for node in row.fields().values() {
+                    if let Some(p4kx_export::catalog_queries::SourcePayload::Number {
+                        value: p4kx_export::catalog_queries::ResourceNumber::Double(value),
+                    }) = node.value().value()
+                    {
+                        assert_eq!(
+                            value.raw_bits(),
+                            0xfff8_0000_0000_1166,
+                            "exact Double NaN sign/payload is retained"
+                        );
+                        found += 1;
+                    }
                 }
-            }
-            assert_eq!(
-                found, 3,
-                "one scalar and two equal array slots remain three original occurrences"
-            );
-            Ok(())
-        },
-    )??;
+                assert_eq!(
+                    found, 3,
+                    "one scalar and two equal array slots remain three original occurrences"
+                );
+                Ok(())
+            },
+        )??;
     Ok(())
 }
 

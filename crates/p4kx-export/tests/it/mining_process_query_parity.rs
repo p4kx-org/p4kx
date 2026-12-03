@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use p4kx_export::catalog_queries::mining::{MiningGlobalSnapshot, RefiningProcessSnapshot};
-use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogRecordSelection};
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
+};
 use p4kx_export::{CatalogPublicationMode, build_catalog};
 use serde_json::Value;
 
 use super::{fixture, walk};
 use crate::canonical_header::json::canonical_value;
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
+use crate::health_origin_assertions as proof;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 #[test]
 fn complete_mining_and_refining_getters_match_canonical_wire_for_all_source_states() -> TestResult {
@@ -22,7 +25,7 @@ fn complete_mining_and_refining_getters_match_canonical_wire_for_all_source_stat
         let mut options = common::options();
         options.publication_mode = CatalogPublicationMode::DiagnosticPartial;
         let built = build_catalog(&archive, options.with_full_provenance())?;
-        let catalog: Value = serde_json::from_slice(built.json())?;
+        let mut catalog: Value = serde_json::from_slice(built.json())?;
         assert!(
             catalog.get("refiningProcesses").is_none(),
             "no duplicate legacy refining wire"
@@ -31,7 +34,16 @@ fn complete_mining_and_refining_getters_match_canonical_wire_for_all_source_stat
             catalog.get("miningGlobalParams").is_none(),
             "no duplicate legacy global wire"
         );
-        let session = full_proof::open(&archive, CatalogLanguageSelection::AllAvailable, None)?;
+        proof::project_marker_tables(
+            &mut catalog,
+            &[
+                "/configurations/miningGlobal/rows",
+                "/definitions/refiningProcesses/rows",
+                "/texts/gameTexts",
+            ],
+        )?;
+        let session =
+            CatalogQuerySession::open(&archive, CatalogLanguageSelection::AllAvailable, None)?;
         let parsed = session.parsed(None)?;
         parsed.with_mining_global_params(CatalogRecordSelection::All, None, |snapshot| {
             globals(&snapshot, &catalog, marker)
@@ -48,6 +60,7 @@ fn globals(
     catalog: &Value,
     marker: Option<bool>,
 ) -> TestResult {
+    assert_marker_inventory(snapshot.source_inventory());
     let expected = common::at(catalog, "/configurations/miningGlobal/rows")?
         .as_array()
         .ok_or("canonical globals")?;
@@ -82,6 +95,7 @@ fn refining(
     catalog: &Value,
     marker: Option<bool>,
 ) -> TestResult {
+    assert_marker_inventory(snapshot.source_inventory());
     let expected = common::at(catalog, "/definitions/refiningProcesses/rows")?
         .as_array()
         .ok_or("canonical refining rows")?;
@@ -109,6 +123,12 @@ fn refining(
         let text = snapshot
             .game_text(reference)
             .ok_or("query-local protected text row")?;
+        let expected = common::text_row(catalog, "gameTexts", &serde_json::to_value(reference)?)?;
+        assert_eq!(
+            &canonical_value(text)?,
+            expected,
+            "canonical protected text row"
+        );
         let key = text
             .key()
             .value()

@@ -14,7 +14,6 @@ use serde_json::Value;
 use super::{fixture, values, walk};
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
 use crate::health_origin_assertions as proof;
-use crate::marker_projection::project_full_value;
 use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 #[path = "equipment_item_query_owner_groups.rs"]
@@ -353,17 +352,10 @@ fn canonical(archive: &Archive) -> TestResult<Value> {
     options.publication_mode = CatalogPublicationMode::DiagnosticPartial;
     let built = p4kx_export::build_catalog(archive, options.with_full_provenance())?;
     let mut catalog: Value = serde_json::from_slice(built.json())?;
-    proof::closure(&catalog)?;
-    for path in [fixture::ROWS, "/texts/publicNames", "/texts/gameTexts"] {
-        for row in proof::rows(&catalog, path)? {
-            proof::with_origins(row.clone(), &catalog)?;
-        }
-        project_full_value(
-            catalog
-                .pointer_mut(path)
-                .ok_or("selected canonical table")?,
-        )?;
-    }
+    proof::project_marker_tables(
+        &mut catalog,
+        &[fixture::ROWS, "/texts/publicNames", "/texts/gameTexts"],
+    )?;
     Ok(catalog)
 }
 
