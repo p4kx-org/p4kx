@@ -71,22 +71,50 @@ occurrences, including explicit null and unreadable states, against the original
 present count. Null and populated counts must also reconcile. Source read errors
 still fail independently.
 
+## Source coverage by family
+
+For the [Catalog expansion](https://github.com/p4kx-org/p4kx/issues/1048),
+start with the [family map](catalog-v3-data-map.md). Its issue numbers connect
+each family to the work that defines the source selection. The schema check
+accounts for every root dataset and every immediate member of the six named
+sections. Checking a particular field also requires its original owner,
+the selected Build and the evidence below.
+
+| Evidence | What it establishes |
+| --- | --- |
+| [Reviewed declarations](#reviewed-inventory-and-accounting) | The built-in survey starts at shield and quantum-drive owners. Its report separates populated but unhandled fields, unreviewed declarations, projection failures and source errors. An unexamined owner has no result. |
+| [Domain checks](#independent-checks-against-installed-data) | Each comparison applies to its own owners, fields and Build. Keep full inventories, sampled slots and synthetic cases separate. |
+| [Export health](catalog-export-health.md) | `fieldInventoryComplete` covers the materialized values inspected for the selection. A Reference can retain its original identity while its target remains unresolved. The target needs its own coverage check. |
+| [Offline references](#offline-published-reference) | Only matching Builds and comparable original fields support numerical comparisons. Keep unknown generator identity and uncomparable outcomes visible. |
+
+For example, a populated [ecosystem audio array](catalog-terrain-definitions.md)
+retains its count and reports `unsupportedValue` for the unsupported payload.
+Count affected Records only when the input contains that shape. The historical
+[Blueprint research](catalog-blueprints.md#research) survey found empty
+pointers in all 926 envelopes. Concrete payloads
+still need their own evidence. There is no Catalog-wide count of unhandled
+populated fields across these different selections.
+
 ## Independent checks against installed data
 
-The [family map](catalog-v3-data-map.md) identifies output locations. A schema
-check can detect a renamed table even when no installed Archive is available.
-Detecting omitted populated input fields also requires inspection of original
-declarations and values. The generic inventory and the domain checks below
-cover different selections. Keep their Build identities and sampling limits
-when combining evidence.
+The following examples retain the scope of each installed comparison.
 
 | Source comparison | LIVE 13220821 | PTU | Scope |
 | --- | --- | --- | --- |
 | [Storage](catalog-inventory-storage.md#installed-source-checks) | 4 owners | 4 on 13320575 | Selected bounds, storage components and linked container |
 | [Interactions](catalog-inventory-interactions.md#installed-interaction-source-check) | 2 owners | 2 on 13329268 | Selected conditions, ordered action, modifiers and weak targets |
-| [Tags](catalog-tags.md#verification-scope) | 18,961 paths | 19,690 on 13320575 | All definitions, roots and paths, with 32 sampled Entity arrays per Build |
-| [Factions](coverage.md#counts-on-live) | 60 Records | 92 on 13320575 | Physical inventory, reaction and legal fields, two resolved Scenario slots per Build |
+| [Tags](coverage.md#installed-faction-and-tag-source-checks) | 18,961 paths | 19,698 on 13340069 | All definitions, roots and paths, with 32 sampled Entity arrays per Build |
+| [Factions](coverage.md#installed-faction-and-tag-source-checks) | 60 Records | 92 on 13340069 | Inventory, reactions, legal fields, ordered relationships, overrides, reputation links and two resolved Scenario slots per Build |
+| [Loadout assortments](catalog-loadout-assortments.md#installed-declaration-evidence) | 321 Records | 600 on 13329268 | All original groups, ordered alternatives and nested arenas compared with the SDK |
 | [Starmap](catalog-starmap-definitions.md#original-source-verification) | 2,094 objects | 2,094 on 13320575 | Membership, selected authored fields and amenity order. Only the PTU sample declares presets. |
+
+The [Ship manufacturer check](https://github.com/p4kx-org/p4kx/issues/1167)
+matched eight original GUID and component-position pairs across four LIVE
+and PTU cases. Its diagnostic partial exports establish those selected values.
+The [ATLS comparison](https://github.com/p4kx-org/p4kx/issues/1116#issuecomment-7133039802)
+matched all nine selected physical owners between the Normal Catalog and SDK
+on LIVE 13220821 and PTU 13260598. The distinction between a missing owner
+and an unreadable owner is tested with a synthetic fixture.
 
 For an offline comparison, require the same Build on both sides. Comparing
 SDK rows with the Catalog checks consistency between those consumers. Both

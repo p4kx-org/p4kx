@@ -164,7 +164,8 @@ Synthetic mutations exercise reordered slots, omitted enemies, changed override 
 substituted targets. Set `P4KX_DATA_P4K` and `P4KX_NEW_SDK_BUILD` to the installed Archive path
 and expected change number.
 
-The following receipts cover the physical inventory, reaction and legal fields and incoming
+The [expanded installed checks](#installed-faction-and-tag-source-checks) include outgoing links.
+The following earlier receipts cover the physical inventory, reaction and legal fields and incoming
 scenario references. They provide no installed measurements for the outgoing relationships,
 overrides or reputation references.
 
@@ -208,3 +209,35 @@ is unreadable (`unreadable_entities` is 0).
 
 **Entries**: 177 under `Data/Scripts/Entities/Vehicles/Implementations/Xml/` (the issue counted 172
 at the time of writing); all 177 convert from CryXml.
+
+### Installed Faction and Tag source checks
+
+Four independent Windows AMD64 debug processes used the marker SDK. The verifier
+was built from `ceb9de4ca` with the selected vehicle XML binding changes in the
+working tree. The Faction and Tag readers and their verification code matched
+that revision. The executable SHA-256 was
+`109f0dffe11920ce2048944ae2894b87e0ad7935bd390fb2400e266713cbd4bb`.
+
+| Build | Physical Factions | Ally slots | Enemy slots | Friendly-fire slots | Reputation links resolved / dangling |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| LIVE 13220821 | 60 | 22 | 36 | 27 | 24 / 1 |
+| PTU 13340069 | 92 | 163 | 32 | 44 | 41 / 5 |
+
+Both Builds had two admitted ScenarioProgress Records and two resolved authored
+tier slots. Each dangling reputation link matched the unresolved GUID in its
+original Record. No target was inferred.
+
+| Build | Tag definitions | Databases | Paths | Nonempty sampled Entity arrays | Unresolved source slots |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| LIVE 13220821 | 18,961 | 1 | 18,961 | 18 of 32 | 0 |
+| PTU 13340069 | 19,698 | 1 | 19,698 | 19 of 32 | 0 |
+
+The Tag comparison covers all definitions, databases and paths. Its Entity
+array checks are sampled. Times include verification and use a debug build.
+
+| Build and check | Seconds | Peak private bytes | Peak working set bytes | Receipt SHA-256 |
+| --- | ---: | ---: | ---: | --- |
+| LIVE Factions | 7.382 | 1,091,575,808 | 1,021,964,288 | `c28391b60ea157106f5cdb437b23d6331fe6e5df7dd9c028f7e28d85aef28b14` |
+| PTU Factions | 7.565 | 1,115,590,656 | 1,032,392,704 | `689d1e4dcdc86414fdad57dad7920f254ab776d33c5b9ade28025400a40eb99a` |
+| LIVE Tags | 81.036 | 1,091,047,424 | 1,021,198,336 | `5e6206c63805537420e253f228c5db12c87343b8f60e89c3208b166bc294a295` |
+| PTU Tags | 82.152 | 1,115,435,008 | 1,032,105,984 | `c1d49c774f829d0d0486e632530b923e4edca42169eb2d162d97bec588d5120d` |

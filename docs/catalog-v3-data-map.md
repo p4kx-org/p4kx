@@ -16,9 +16,9 @@ legacy names, consult the linked contracts and the [v2 migration](catalog-v2-mig
 [ADR-0356](adr/0356-catalog-v3-uses-canonical-source-typed-tables.md) records
 the design. Many Record families share an [eight-field header](catalog-record-headers.md).
 [ADR-0357](adr/0357-source-encryption-provenance-is-explicit-per-data-value.md)
-covers encryption markers. See [field verification](catalog-field-verification.md)
-for the separate source coverage checks in #1050. A schema match alone cannot
-establish that a populated source field survives projection.
+covers encryption markers. See [source coverage by family](catalog-field-verification.md#source-coverage-by-family)
+for the declaration survey in #1050 and the domain checks in #1048. A schema
+match alone cannot establish that a populated source field survives projection.
 
 ## Catalog work by issue
 
@@ -102,7 +102,7 @@ the scope of the work and does not indicate whether the issue is open.
 | Subsumption events | `/definitions/subsumptionEvents` | [Event documents](catalog-subsumption-events.md) and their original identifiers. |
 | manufacturers | `/definitions/manufacturers` | Sourced raw header/code and owned Localization states; canonical public Name/protected Description; physical target-row joins |
 | items | `/items`, `/definitions/items`, `/configurations/itemAttachmentConstraints` | Shared original header and physical component positions; source grade, manufacturer, mass and texts. Join authored classification and tags by owner and slot. [Item definitions](catalog-item-definitions.md) |
-| ships | `/ships`, `/projections/shipBaseFacts` | Entity identity, playability, role, career, mass, hull, size and crew remain on the Ship row. Sourced cargo totals and physical mounts use the [base facts projection](catalog.md#projected-cargo). The earlier vehicle `manufacturerGuid` comes from `vehicleManufacturer.manufacturer.value.guid.value`. `attachmentManufacturer` carries the separate AttachDef declaration. |
+| ships | `/ships`, `/projections/shipBaseFacts` | Entity identity, playability, role, career, mass, hull, size and crew remain on the Ship row. Sourced cargo totals and physical mounts use the [base facts projection](catalog.md#projected-cargo). For the [two manufacturer references](catalog-manufacturer-types.md#inbound-links-and-verification) (#1167), read the earlier `manufacturerGuid` from `vehicleManufacturer.manufacturer.value.guid.value`. `attachmentManufacturer` carries the separate AttachDef declaration. The [ATLS admission rule](catalog.md#ship-base-data) (#1182) preserves each qualifying physical owner. |
 | commodities | `/definitions/commodities`, `/projections/commodityPresentation` | Entity vs resource fallback, GUID identity, existing first Resource/group/name/density meaning |
 | resourceTypes | `/definitions/resourceTypes` | complete resource source fact owner |
 | resourceGroups | `/definitions/resourceGroups`, `/declarations/resourceGroupMembers`, `/projections/resourceGroupParents` | all direct ordered memberships, repeats/nulls/cycles; first-selected parent retains actual physical/slot provenance ([contract](catalog-resource-groups.md)) |

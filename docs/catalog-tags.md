@@ -133,7 +133,8 @@ physical Tag and TagDatabase Records, sampled original Entity root arrays, and t
 TagTree traversal with the corresponding SDK rows. It requires a sampled nonempty Entity root
 array and reads only the installed Archive. Set `P4KX_DATA_P4K` and `P4KX_NEW_SDK_BUILD` to the
 Archive path and expected change number. The Archive watch checks for source changes, and the test
-reports aggregate counts only. Installed execution and retained Catalog parity are separate
+reports aggregate counts only. The
+[installed checks](coverage.md#installed-faction-and-tag-source-checks) and retained Catalog parity are separate
 verification steps.
 
 The Windows AMD64 debug verifier from `a81ae9674` matched the following
