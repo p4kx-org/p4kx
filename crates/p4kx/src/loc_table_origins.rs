@@ -11,11 +11,12 @@ use p4kx_export::{
 };
 use p4kx_extraction::{
     Archive, DecimalU64, FieldOrigins, FieldPath, LocalizationSet, OriginArtifactBinding,
-    OriginCompanionSpool, OriginOutputAddress, SourceInventory, SourceLocation, SourceUse,
+    OriginCompanionSpool, OriginOutputAddress, ProvenanceMode, SourceLocation, SourceUse,
     SourceUseRole, SourceUses, StagedOriginCompanion, TextSet,
 };
 
 use super::LocaleScope;
+use crate::json::QueryOrigins;
 
 pub(super) struct TableOrigins<'entry> {
     archive: &'entry Archive,
@@ -67,8 +68,12 @@ impl<'entry> TableOrigins<'entry> {
         })
     }
 
-    pub(super) fn summary_origins(&self) -> Result<(FieldOrigins, SourceInventory)> {
-        let uses = SourceUses::with_compact_use_refs();
+    pub(super) const fn columns(&self) -> &[Language] {
+        self.columns
+    }
+
+    pub(super) fn summary_origins(&self, mode: ProvenanceMode) -> Result<QueryOrigins> {
+        let uses = SourceUses::with_compact_use_refs_for(mode);
         let mut fields = FieldOrigins::new();
         for field in ["/archive", "/out", "/format", "/originReceipt"] {
             fields.insert(FieldPath::parse(field)?, uses.origin(&[], true))?;
@@ -101,7 +106,7 @@ impl<'entry> TableOrigins<'entry> {
             path.push_index(index)?;
             fields.insert(path, uses.origin(&selection.inputs, selection.complete))?;
         }
-        Ok((fields, uses.freeze()?))
+        Ok(QueryOrigins::from_inventory(fields, uses.freeze()?))
     }
 
     fn locales(&self, uses: &SourceUses) -> Result<Vec<LocaleScope<'entry>>> {

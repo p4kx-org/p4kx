@@ -46,6 +46,8 @@ fn get_json_marks_the_winning_translation_and_the_consulted_entries_separately()
             p4kx()?
                 .args([
                     "--json",
+                    "--provenance",
+                    "full",
                     "--key",
                     &p4kx_testkit::test_key().to_hex(),
                     "loc",

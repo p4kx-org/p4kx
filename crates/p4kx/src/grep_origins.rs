@@ -5,7 +5,7 @@ use std::slice;
 
 use anyhow::{Context as _, Result};
 use p4kx_extraction::{
-    DataForgeOrigin, FieldOrigins, FieldPath, InputScope, RecordJsonLocation,
+    DataForgeOrigin, FieldOrigins, FieldPath, InputScope, ProvenanceMode, RecordJsonLocation,
     RecordJsonRecordField, RecordJsonSource, SourceCoordinateOmission, SourceInput,
     SourceInventory, SourceLocation, SourceScope, SourceUse, SourceUseRole, SourceUses,
     TextEncoding,
@@ -17,9 +17,12 @@ struct Origins {
     fields: FieldOrigins,
 }
 
-pub(super) fn capture(search: &ObservedSearch<'_>) -> Result<(FieldOrigins, SourceInventory)> {
+pub(super) fn capture(
+    search: &ObservedSearch<'_>,
+    mode: ProvenanceMode,
+) -> Result<(FieldOrigins, SourceInventory)> {
     let mut result = Origins {
-        uses: SourceUses::with_compact_use_refs(),
+        uses: SourceUses::with_compact_use_refs_for(mode),
         fields: FieldOrigins::new(),
     };
     let report = search.report();
@@ -266,7 +269,7 @@ mod tests {
             &|| false,
         )?
         .ok_or("search cancelled")?;
-        let (fields, inventory) = capture(&results)?;
+        let (fields, inventory) = capture(&results, p4kx_extraction::ProvenanceMode::Full)?;
         let fields = serde_json::to_value(fields)?;
         let origin = &fields["/records/0/text"];
         assert_eq!(

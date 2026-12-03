@@ -187,7 +187,7 @@ fn info_json_saturates_the_sum_of_declared_sizes_without_reading_the_payload() -
 
 fn read_info(path: &Path) -> Result<Value, Box<dyn std::error::Error>> {
     let output = p4kx_testkit::p4kx()?
-        .args(["--json", "info"])
+        .args(["--json", "--provenance", "full", "info"])
         .arg(path)
         .output()?;
     assert!(

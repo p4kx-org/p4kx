@@ -133,7 +133,7 @@ fn list_json_snapshot() -> TestResult {
     let dir = tempfile::tempdir()?;
     let archive = archive(dir.path())?;
 
-    let stdout = list(&archive, &["--json"])?;
+    let stdout = list(&archive, &["--json", "--provenance", "full"])?;
 
     let mut value: serde_json::Value = serde_json::from_str(&stdout)?;
     value["archive"] = "[DIR]/Data.p4k".into();

@@ -14,7 +14,15 @@ fn list_names_retain_the_actual_encrypted_parent_directory() -> TestResult {
         .entry(TestEntry::deflated(SHIP, ship().build()).encrypted())
         .write_to(&archive)?;
     let output = p4kx()?
-        .args(["--json", "--key", &test_key().to_hex(), "socpak", "list"])
+        .args([
+            "--json",
+            "--provenance",
+            "full",
+            "--key",
+            &test_key().to_hex(),
+            "socpak",
+            "list",
+        ])
         .arg(&archive)
         .args([
             "data/objectcontainers/ships/aegs/SHIP_INTERIOR.socpak",

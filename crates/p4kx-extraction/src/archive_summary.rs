@@ -5,7 +5,7 @@ use p4kx_archive::Archive;
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use crate::{ArchiveLayoutInfo, ArchiveLayoutOriginError, ArchiveLayoutOrigins};
+use crate::{ArchiveLayoutInfo, ArchiveLayoutOriginError, ArchiveLayoutOrigins, ProvenanceMode};
 
 #[path = "archive_summary_origins.rs"]
 mod origins;
@@ -59,7 +59,19 @@ impl ArchiveSummary {
         archive: &Archive,
         address: &str,
     ) -> Result<(Self, ArchiveLayoutOrigins), ArchiveLayoutOriginError> {
-        Self::project(archive, address, 0)
+        Self::project_with_provenance(archive, address, ProvenanceMode::Full)
+    }
+
+    /// Projects summary fields using only the requested level of source detail.
+    ///
+    /// # Errors
+    /// Returns an error if source evidence or a field address cannot be represented.
+    pub fn project_with_provenance(
+        archive: &Archive,
+        address: &str,
+        mode: ProvenanceMode,
+    ) -> Result<(Self, ArchiveLayoutOrigins), ArchiveLayoutOriginError> {
+        Self::project(archive, address, 0, mode)
     }
 
     /// Projects the root summary and origins for up to `issue_limit` listed issue rows.
@@ -71,16 +83,17 @@ impl ArchiveSummary {
         address: &str,
         issue_limit: usize,
     ) -> Result<(Self, ArchiveLayoutOrigins), ArchiveLayoutOriginError> {
-        Self::project(archive, address, issue_limit)
+        Self::project(archive, address, issue_limit, ProvenanceMode::Full)
     }
 
     fn project(
         archive: &Archive,
         address: &str,
         issue_limit: usize,
+        mode: ProvenanceMode,
     ) -> Result<(Self, ArchiveLayoutOrigins), ArchiveLayoutOriginError> {
         let summary = Self::of(archive);
-        let origins = origins::capture(archive, &summary, address, issue_limit)?;
+        let origins = origins::capture(archive, &summary, address, issue_limit, mode)?;
         Ok((summary, origins))
     }
 }
