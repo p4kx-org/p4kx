@@ -1357,7 +1357,7 @@ the entries under `## [Unreleased]`.
   existing normalized `displayText`, each with direct source states and encryption origins.
   Public format templates stay inert; text domains, IDs and display-based summary counts stay intact.
 - Wwise Events JSON exposes original ATL trigger names, definition paths, event names and localisation origins.
-- Require Rust 1.100.0 and use that exact version for development, CI and release builds.
+- Require Rust 1.100.1 and use that exact version for development, CI and release builds.
 - Name the game-data export P4KX catalog in the desktop interface, command help and Schema v3. The desktop proposes `p4kx-catalog.json.zst` and `p4kx-catalog.diagnostic.json.zst`.
 - Shorten opaque Catalog provenance references for common XML fields in text XML and CryXml.
   Every reference still resolves to the exact source location and contributor role.
