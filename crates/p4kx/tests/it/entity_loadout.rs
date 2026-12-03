@@ -42,7 +42,7 @@ struct Run {
 fn loadout(archive: &Path, entity: &str, json: bool, code: i32) -> Result<Run, Box<dyn Error>> {
     let mut command = p4kx_testkit::p4kx()?;
     if json {
-        command.arg("--json");
+        command.args(["--json", "--provenance", "full"]);
     }
     let output = command
         .args(["entity", "loadout"])

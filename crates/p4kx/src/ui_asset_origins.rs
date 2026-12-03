@@ -6,34 +6,33 @@ mod timelines;
 
 use anyhow::{Result, ensure};
 use p4kx_extraction::{
-    FieldOrigins, FieldPath, SourceInventory, SourceUse, SourceUseRole, SourceUses, UiMovie,
+    FieldOrigins, FieldPath, ProvenanceMode, SourceUse, SourceUseRole, SourceUses, UiMovie,
     UiMovieEvidence, UiSourceSite as Site,
 };
 use serde::Serialize;
 
+use crate::json;
 use crate::ui_json::{AssetsJson, describe};
 
 use SourceUseRole::{Conversion, Payload, Selector};
 
 #[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 struct Report<'a> {
     #[serde(flatten)]
     assets: AssetsJson<'a>,
-    field_origins: FieldOrigins,
-    provenance: SourceInventory,
+    #[serde(flatten)]
+    origins: json::QueryOrigins,
 }
 
-pub(super) fn print(movie: &UiMovie<'_>) -> Result<bool> {
+pub(super) fn print(movie: &UiMovie<'_>, mode: ProvenanceMode) -> Result<bool> {
     let observed = movie.movie().assets_observed();
-    let mut projection = Projection::new(movie)?;
+    let mut projection = Projection::new(movie, mode)?;
     projection.header(movie)?;
     projection.timelines(&observed)?;
     projection.definitions(&observed)?;
-    crate::json::print(&Report {
+    json::print(&Report {
         assets: describe(movie, &observed.assets),
-        field_origins: projection.fields,
-        provenance: projection.uses.freeze()?,
+        origins: json::QueryOrigins::from_inventory(projection.fields, projection.uses.freeze()?),
     })?;
     Ok(observed.assets.failures.is_empty())
 }
@@ -45,8 +44,8 @@ struct Projection {
 }
 
 impl Projection {
-    fn new(movie: &UiMovie<'_>) -> Result<Self> {
-        let uses = SourceUses::new();
+    fn new(movie: &UiMovie<'_>, mode: ProvenanceMode) -> Result<Self> {
+        let uses = crate::ui::query_sources(mode);
         let source = UiMovieEvidence::observe(movie, &uses)?;
         Ok(Self {
             uses,

@@ -19,7 +19,7 @@ fn json_rotation_constraint_keeps_authored_value_state_and_origin() -> TestResul
         .entry(TestEntry::zstd("Data\\Game2.dcb", database.clone()).encrypted())
         .write_to(&archive)?;
     let result = p4kx_testkit::p4kx()?
-        .args(["--json", "entity", "loadout"])
+        .args(["--json", "--provenance", "full", "entity", "loadout"])
         .arg(&archive)
         .arg("RotationFixture")
         .output()?;

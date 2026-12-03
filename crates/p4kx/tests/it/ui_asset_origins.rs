@@ -19,12 +19,21 @@ const MOVIE: &str = "Data/UI/probe.gfx";
 const FONT: u16 = 8;
 
 fn run(input: &Path, entry: Option<&str>, expected: i32) -> TestResult<Value> {
+    read_report(input, entry, expected, &["--provenance", "full"])
+}
+
+fn read_report(
+    input: &Path,
+    entry: Option<&str>,
+    expected: i32,
+    options: &[&str],
+) -> TestResult<Value> {
     let mut command = p4kx_testkit::p4kx()?;
     command.args(["--json", "ui", "assets"]).arg(input);
     if let Some(entry) = entry {
         command.arg(entry);
     }
-    let output = command.output()?;
+    let output = command.args(options).output()?;
     assert_eq!(output.status.code(), Some(expected), "{output:?}");
     Ok(serde_json::from_slice(&output.stdout)?)
 }
@@ -42,7 +51,8 @@ fn archive_assets_bind_the_selected_movie_and_winning_physical_occurrences() -> 
         ))
         .entry(TestEntry::stored("Data/UI/never-read.dds", b"external").encrypted())
         .write_to(&archive)?;
-    let report = run(&archive, Some("data\\ui\\PROBE.gfx"), 1)?;
+    let entry = Some("data\\ui\\PROBE.gfx");
+    let mut report = run(&archive, entry, 1)?;
     assert_eq!(report["movie"], MOVIE, "the actual selected path");
     assert_eq!(
         origin(&report, "/movie")?["containsEncryptedSource"],
@@ -68,7 +78,14 @@ fn archive_assets_bind_the_selected_movie_and_winning_physical_occurrences() -> 
     );
 
     assert_winning_font_records(&report, &fixture)?;
-    assert_authored_links(&report, &fixture)
+    assert_authored_links(&report, &fixture)?;
+    crate::query_profiles::retain_markers(&mut report)?;
+    assert_eq!(
+        read_report(&archive, entry, 1, &[])?,
+        report,
+        "default asset queries keep the exact values, partial exit and markers"
+    );
+    Ok(())
 }
 
 fn assert_winning_font_records(report: &Value, fixture: &Fixture) -> TestResult {

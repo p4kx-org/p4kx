@@ -5,15 +5,16 @@ use std::slice;
 
 use anyhow::{Result, ensure};
 use p4kx_extraction::{
-    DataForgeEntry, DataForgeOrigin, FieldOrigins, FieldPath, InputScope, SourceInput,
-    SourceInventory, SourceLocation, SourceScope, SourceUse, SourceUseRole, SourceUses,
+    DataForgeEntry, DataForgeOrigin, FieldOrigins, FieldPath, InputScope, ProvenanceMode,
+    SourceInput, SourceLocation, SourceScope, SourceUse, SourceUseRole, SourceUses,
 };
 use p4kx_screens::{
     CanvasInput, MovieInput, ObservedEntityScreens, Screen, ScreenInput, ValueInput,
 };
-use serde::Serialize;
 
 use SourceUseRole::{Conversion, Payload, Selector};
+
+use crate::json::QueryOrigins;
 
 #[path = "ui_screens_attachment_origins.rs"]
 mod attachments;
@@ -27,57 +28,52 @@ mod widgets;
 use self::attachments::AttachmentEvidence;
 use self::widgets::Route;
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct Evidence {
-    field_origins: FieldOrigins,
-    provenance: SourceInventory,
-}
-
-impl Evidence {
-    pub(super) fn of(entry: &DataForgeEntry, observed: &ObservedEntityScreens) -> Result<Self> {
-        let uses = SourceUses::new();
-        let input = match entry.origin() {
-            DataForgeOrigin::Archive(entry) => SourceInput::Archive(entry),
-            _ => SourceInput::Unknown,
-        };
-        let scope = uses.observe(input, InputScope::Payload)?;
-        let mut projection = Projection {
-            scope,
-            uses,
-            fields: FieldOrigins::new(),
-        };
-        let inputs = observed.inputs();
-        ensure!(
-            observed.listing().screens.len() == inputs.screens().len()
-                && observed.listing().movies.len() == inputs.movies().len(),
-            "screen listing origin row counts",
-        );
-        let attachments = inputs
-            .attachment_routes()
-            .iter()
-            .map(|route| projection.attachment(route))
-            .collect::<Result<Vec<_>>>()?;
-        projection.base(inputs.entity_record(), inputs.brand_style_record())?;
-        for (index, (row, input)) in observed
-            .listing()
-            .screens
-            .iter()
-            .zip(inputs.screens())
-            .enumerate()
-        {
-            let attachment = AttachmentEvidence::at(&attachments, input.attachment_route)?;
-            projection.screen(index, row, input, attachment)?;
-        }
-        for (index, input) in inputs.movies().iter().enumerate() {
-            let attachment = AttachmentEvidence::at(&attachments, input.attachment_route)?;
-            projection.movie(index, input, attachment)?;
-        }
-        Ok(Self {
-            field_origins: projection.fields,
-            provenance: projection.uses.freeze()?,
-        })
+pub(super) fn capture(
+    entry: &DataForgeEntry,
+    observed: &ObservedEntityScreens,
+    mode: ProvenanceMode,
+) -> Result<QueryOrigins> {
+    let uses = crate::ui::query_sources(mode);
+    let input = match entry.origin() {
+        DataForgeOrigin::Archive(entry) => SourceInput::Archive(entry),
+        _ => SourceInput::Unknown,
+    };
+    let scope = uses.observe(input, InputScope::Payload)?;
+    let mut projection = Projection {
+        scope,
+        uses,
+        fields: FieldOrigins::new(),
+    };
+    let inputs = observed.inputs();
+    ensure!(
+        observed.listing().screens.len() == inputs.screens().len()
+            && observed.listing().movies.len() == inputs.movies().len(),
+        "screen listing origin row counts",
+    );
+    let attachments = inputs
+        .attachment_routes()
+        .iter()
+        .map(|route| projection.attachment(route))
+        .collect::<Result<Vec<_>>>()?;
+    projection.base(inputs.entity_record(), inputs.brand_style_record())?;
+    for (index, (row, input)) in observed
+        .listing()
+        .screens
+        .iter()
+        .zip(inputs.screens())
+        .enumerate()
+    {
+        let attachment = AttachmentEvidence::at(&attachments, input.attachment_route)?;
+        projection.screen(index, row, input, attachment)?;
     }
+    for (index, input) in inputs.movies().iter().enumerate() {
+        let attachment = AttachmentEvidence::at(&attachments, input.attachment_route)?;
+        projection.movie(index, input, attachment)?;
+    }
+    Ok(QueryOrigins::from_inventory(
+        projection.fields,
+        projection.uses.freeze()?,
+    ))
 }
 
 struct Projection {

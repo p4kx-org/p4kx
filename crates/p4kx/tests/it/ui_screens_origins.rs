@@ -34,11 +34,20 @@ fn report(
             .encrypted(),
         )
         .write_to(path)?;
+    read_report(path, entity, &["--provenance", "full"])
+}
+
+fn read_report(
+    path: &Path,
+    entity: &str,
+    options: &[&str],
+) -> Result<Value, Box<dyn std::error::Error>> {
     let key = test_key().to_hex();
     let output = p4kx()?
         .args(["--key", &key, "--json", "ui", "screens"])
         .arg(path)
         .arg(entity)
+        .args(options)
         .output()?;
     assert_eq!(output.status.code(), Some(0), "success: {output:?}");
     Ok(serde_json::from_slice(&output.stdout)?)
@@ -78,11 +87,8 @@ fn an_encrypted_dcb_marks_the_actual_listing_values_and_not_its_entry_name() -> 
         .ok_or("source Record")?
         .index()
         .to_string();
-    let result = report(
-        &dir.path().join("Data.p4k"),
-        TestEntry::zstd(DCB, bytes).encrypted(),
-        SHIP,
-    )?;
+    let path = dir.path().join("Data.p4k");
+    let mut result = report(&path, TestEntry::zstd(DCB, bytes).encrypted(), SHIP)?;
     let fields = &result["fieldOrigins"];
     assert_eq!(fields["/archive"]["containsEncryptedSource"], false);
     assert_eq!(fields["/entry"]["containsEncryptedSource"], false);
@@ -111,6 +117,12 @@ fn an_encrypted_dcb_marks_the_actual_listing_values_and_not_its_entry_name() -> 
         height["location"]["recordIndex"]
     );
     assert_ne!(width["location"], height["location"]);
+    crate::query_profiles::retain_markers(&mut result)?;
+    assert_eq!(
+        read_report(&path, SHIP, &[])?,
+        result,
+        "default screen queries keep the exact layout and encryption markers"
+    );
     Ok(())
 }
 

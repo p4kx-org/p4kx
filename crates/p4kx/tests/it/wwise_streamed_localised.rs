@@ -249,6 +249,8 @@ fn entity_audio_lists_the_sounds_as_json_with_a_stable_shape() -> TestResult {
             "--sounds",
             "--lang",
             "German",
+            "--provenance",
+            "full",
         ],
         true,
         0,

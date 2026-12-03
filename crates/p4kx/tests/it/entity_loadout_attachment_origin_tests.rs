@@ -31,7 +31,7 @@ fn json_keeps_stored_reference_and_actual_operator_match() -> TestResult {
         .write_to(&archive)?;
     let result = p4kx_testkit::p4kx()?
         .env("P4KX_ARCHIVE_KEY", p4kx_testkit::test_key().to_hex())
-        .args(["--json", "entity", "loadout"])
+        .args(["--json", "--provenance", "full", "entity", "loadout"])
         .arg(&archive)
         .args([
             "Root",

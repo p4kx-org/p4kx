@@ -8,13 +8,12 @@ use p4kx_assembly::audio::{
     Unmatched, positioned_trigger_references_in, trigger_references,
 };
 use p4kx_extraction::{
-    Archive, DataForgeOrigin, FieldOrigin, FieldOrigins, FieldPath, InputScope, Record,
-    RecordJsonLocation, SourceInput, SourceInventory, SourceScope, SourceUseRole, SourceUses,
-    TreeBuilder,
+    Archive, DataForgeOrigin, FieldOrigin, FieldOrigins, FieldPath, InputScope, ProvenanceMode,
+    Record, RecordJsonLocation, SourceInput, SourceScope, SourceUseRole, SourceUses, TreeBuilder,
 };
-use serde::Serialize;
 
 use crate::cli_wwise::SoundExportArgs;
+use crate::json::QueryOrigins;
 use crate::wwise_extract::SoundExport;
 use crate::wwise_json::{self, FileTrigger};
 
@@ -64,18 +63,17 @@ pub(super) struct Input<'a, 'index> {
     pub(super) language: Option<&'a LanguageChoice>,
 }
 
-#[derive(Serialize)]
-pub(super) struct Evidence {
-    #[serde(rename = "fieldOrigins")]
-    fields: FieldOrigins,
-    provenance: SourceInventory,
-}
-
 pub(super) fn capture(
     input: &Input<'_, '_>,
     export: Option<(&SoundExport, &SoundExportArgs)>,
-) -> Result<Evidence> {
-    let mut output = Output::new(input.original)?;
+    mode: ProvenanceMode,
+) -> Result<QueryOrigins> {
+    let mode = if export.is_some() {
+        ProvenanceMode::Full
+    } else {
+        mode
+    };
+    let mut output = Output::new(input.original, mode)?;
     let record = header_origins::write(&mut output, input)?;
     let surveys = Surveys::capture(input, &output)?;
     let triggers = input.resolved.triggers();
@@ -105,10 +103,10 @@ pub(super) fn capture(
     if let Some((exported, args)) = export {
         output.export_report(input, exported, args)?;
     }
-    Ok(Evidence {
-        fields: output.fields,
-        provenance: output.uses.freeze()?,
-    })
+    Ok(QueryOrigins::from_inventory(
+        output.fields,
+        output.uses.freeze()?,
+    ))
 }
 
 struct Output {
@@ -125,8 +123,8 @@ struct TriggerEvidence {
 }
 
 impl Output {
-    fn new(original: &DataForgeOrigin) -> Result<Self> {
-        let uses = SourceUses::with_compact_use_refs();
+    fn new(original: &DataForgeOrigin, mode: ProvenanceMode) -> Result<Self> {
+        let uses = SourceUses::with_compact_use_refs_for(mode);
         let (source, dataforge_complete) = match original {
             DataForgeOrigin::Archive(entry) => (
                 SourceInput::Archive(entry),

@@ -11,8 +11,8 @@ use p4kx_assembly::{
     VehicleImplementation, XmlLoadoutClassSite, XmlLoadoutPathSite,
 };
 use p4kx_extraction::{
-    DataForge, DataForgeOrigin, FieldOrigin, FieldOrigins, FieldPath, InputScope, Record,
-    RecordJsonLocation, RecordTree, SourceInput, SourceInventory, SourceLocation, SourceScope,
+    DataForge, DataForgeOrigin, FieldOrigin, FieldOrigins, FieldPath, InputScope, ProvenanceMode,
+    Record, RecordJsonLocation, RecordTree, SourceInput, SourceLocation, SourceScope,
     SourceUseRole, SourceUses,
 };
 use serde::Serialize;
@@ -55,12 +55,13 @@ impl<'forge> Capture<'forge> {
         payload: LoadoutJson<'_>,
         original: Option<&DataForgeOrigin>,
         tree: &EntityNode,
+        mode: ProvenanceMode,
     ) -> Result<()> {
         let facts = self
             .facts
             .lock()
             .map_err(|_| anyhow!("loadout source evidence was interrupted"))?;
-        let uses = SourceUses::with_compact_use_refs();
+        let uses = SourceUses::with_compact_use_refs_for(mode);
         let (input, complete) = match original {
             Some(DataForgeOrigin::Archive(entry)) => (
                 SourceInput::Archive(entry),
@@ -84,8 +85,7 @@ impl<'forge> Capture<'forge> {
         drop(facts);
         json::print(&Report {
             payload,
-            fields,
-            provenance: uses.freeze()?,
+            origins: json::QueryOrigins::from_inventory(fields, uses.freeze()?),
         })?;
         Ok(())
     }
@@ -262,9 +262,8 @@ impl LoadoutReadObserver for Capture<'_> {
 struct Report<'a> {
     #[serde(flatten)]
     payload: LoadoutJson<'a>,
-    #[serde(rename = "fieldOrigins")]
-    fields: FieldOrigins,
-    provenance: SourceInventory,
+    #[serde(flatten)]
+    origins: json::QueryOrigins,
 }
 
 struct Output<'input, 'forge> {

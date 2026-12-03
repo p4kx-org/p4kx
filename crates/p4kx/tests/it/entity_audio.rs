@@ -90,7 +90,7 @@ fn write_archive(dir: &Path, broken: bool) -> Result<std::path::PathBuf, Box<dyn
 fn audio(archive: &Path, entity: &str, json: bool, code: i32) -> Result<Run, Box<dyn Error>> {
     let mut command = p4kx_testkit::p4kx()?;
     if json {
-        command.arg("--json");
+        command.args(["--json", "--provenance", "full"]);
     }
     let output = command
         .args(["entity", "audio"])
