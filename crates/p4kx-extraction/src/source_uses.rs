@@ -48,6 +48,15 @@ impl SourceUses {
         Self::with_registry(SourceRegistry::with_compact_use_refs)
     }
 
+    /// Uses document-local ordinals for full proofs and retains only markers otherwise.
+    #[must_use]
+    pub fn with_compact_use_refs_for(mode: ProvenanceMode) -> Self {
+        match mode {
+            ProvenanceMode::Full => Self::with_compact_use_refs(),
+            ProvenanceMode::MarkersOnly => Self::with_provenance_mode(mode),
+        }
+    }
+
     /// Starts an inventory with compact source-use references independent of use observation order.
     /// Register physical inputs in deterministic order for repeatable serialized references.
     #[must_use]
