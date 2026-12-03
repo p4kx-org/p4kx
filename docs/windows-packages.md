@@ -2582,3 +2582,24 @@ another. The diagnostic upload can also retain the last validated relay
 status when Finish fails and the runner still schedules the upload. These
 checks give additional observations on a subsequent run. The two retained
 snapshots leave the common cause of the ended reporting unresolved.
+
+### v0.5.0 package run 47052466579
+
+Both native builders passed for merge
+`b485647384281cb9ccd7237f5a085741e07bf8b3`, from PR #1117 head `10ca53733`.
+Both Windows consumers passed portable execution and entered Finish.
+GitHub cancelled both jobs 55 minutes after job start and recorded a
+45-minute execution-limit annotation for each. The provider left the
+Finish step in progress and did not retain either individual job log.
+
+| CPU | Final job state | Last retained original activity |
+| --- | --- | --- |
+| [AMD64](https://github.com/p4kx-org/p4kx/actions/runs/47052466579/job/144087129884) | Cancelled at 08:24:12 UTC | [Activity 005](https://github.com/p4kx-org/p4kx/actions/runs/47052466579/artifacts/15696430791) recorded the wait for MSI client PID 7248 during legacy calibration uninstall. |
+| [ARM64](https://github.com/p4kx-org/p4kx/actions/runs/47052466579/job/144087129902) | Cancelled at 08:24:14 UTC | [Activity 006](https://github.com/p4kx-org/p4kx/actions/runs/47052466579/artifacts/15695856726) followed successful repair and installed CLI conversion. The last open phase was the repaired MCP help check. |
+
+Both initial Finish probes returned. Neither final relay status nor the
+terminal native receipt arrived. The reported phases identify the last
+retained observations and leave their final outcomes and the cause of the
+reporting gap unresolved. The workflow collects a validated late relay
+status before taking the final artifact snapshot whenever the runner
+continues to schedule steps after a Finish failure.

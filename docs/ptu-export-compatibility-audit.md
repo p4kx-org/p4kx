@@ -8,9 +8,41 @@ of the current checkout. This report contains technical structures and implement
 only. Game values, text dumps, concrete test-build Record identities, build payloads and
 extracted assets are not included. Public technical issue updates were explicitly authorized.
 
-## PTU 13340069 comparison
+## PTU 13340069 redownload
 
-The installed PTU manifest identifies change `13340069` and internal version
+The two deliveries share change `13340069` and internal version
+`5.0.203.36261`. The current manifest has a different Build ID. The
+current Archive is 169,380,937,728 bytes and the first was
+169,376,153,600 bytes. Each installed comparison verified the manifest
+and Archive stamps against the same retained `13329268` input.
+
+The current delta from `13329268` contains 321 added and 1,010 changed
+Archive Entries and no removals. Comparing both delta reports by path,
+size and CRC identifies 699 changed Entries between the two deliveries,
+with no added or removed paths. They comprise 668 Audio XMLs, 12
+character mesh files, nine VFX texture files or parts, five localization
+configuration files and five engine shader or cache files.
+
+The `Data/Game2.dcb` size and CRC, all 137 DataForge change rows, the
+schema delta and the three English `global.ini` changes agree across
+both deliveries. The three ship-traffic properties are the only new
+DataForge fields against `13329268`. The Starlifter implementation and
+the researched Starchitect containers retain the same directory
+metadata. The current `SC_ENVP_Traffic.xml` and `RadarAudioData.xml`
+Entries match `13329268` by size and CRC. The first delivery had changed
+both files. The added DataForge traffic slots still have empty trigger
+strings. The current Archive passed the installed Audio Control sample
+across all six tested ATL families, including original values and source
+addresses.
+
+The change number and display version alone do not identify a
+delivery. The existing Archive Build ID distinguishes these manifests.
+The complete Catalog and the remaining install-dependent measurements
+require separate receipts bound to the current delivery.
+
+## PTU 13340069 initial delivery
+
+The first PTU manifest identifies change `13340069` and internal version
 `5.0.203.36261`. The retained `13329268` Archive matches the prior
 manifest-bound size and modification time. Its `Data/Game2.dcb` Entry index
 and exact central-directory extent match the previous observation of the

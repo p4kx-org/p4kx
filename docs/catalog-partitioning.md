@@ -1569,8 +1569,8 @@ The replay receipt SHA-256 is
 ### Packaged Normal Full attempt on PTU 13340069
 
 The native Windows AMD64 v0.5.0 package at merge
-`b485647384281cb9ccd7237f5a085741e07bf8b3` opened installed PTU `13340069`
-in Normal Full mode with the default language set, one Rayon worker and
+`b485647384281cb9ccd7237f5a085741e07bf8b3` opened the initial PTU `13340069`
+delivery in Normal Full mode with the default language set, one Rayon worker and
 Zstandard level 3. The measurement stopped the producer after 886.725 s
 when private commit exceeded the strict 40,000,000,000 B ceiling. The
 observed Windows lifetime peaks were 41,312,870,400 B private commit and
