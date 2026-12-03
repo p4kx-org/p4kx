@@ -682,6 +682,16 @@ GUI frame checks and Flatpak Documents portal grants.
 | AMD64 | [Job](https://github.com/p4kx-org/p4kx/actions/runs/47030832766/job/144008958466) | [Logs](https://github.com/p4kx-org/p4kx/actions/runs/47030832766/artifacts/15685359650) | [Packages](https://github.com/p4kx-org/p4kx/actions/runs/47030832766/artifacts/15685742277) |
 | ARM64 | [Job](https://github.com/p4kx-org/p4kx/actions/runs/47030832766/job/144008958397) | [Logs](https://github.com/p4kx-org/p4kx/actions/runs/47030832766/artifacts/15685958510) | [Packages](https://github.com/p4kx-org/p4kx/actions/runs/47030832766/artifacts/15685614417) |
 
+The v0.5.0 pull-request package run `47052466579` built source
+`b485647384281cb9ccd7237f5a085741e07bf8b3` from PR #1117 head `10ca53733`.
+Both native consumers passed the real package launchers, GUI frames and
+Documents portal grants and uploaded the executed package sets.
+
+| CPU | Package execution | Executed packages |
+| --- | --- | --- |
+| AMD64 | [Job](https://github.com/p4kx-org/p4kx/actions/runs/47052466579/job/144084043270) | [Packages](https://github.com/p4kx-org/p4kx/actions/runs/47052466579/artifacts/15695129183) |
+| ARM64 | [Job](https://github.com/p4kx-org/p4kx/actions/runs/47052466579/job/144084043366) | [Packages](https://github.com/p4kx-org/p4kx/actions/runs/47052466579/artifacts/15696056455) |
+
 The tagged v0.5.0 candidate requires its own hosted Linux package evidence on both CPUs.
 
 For a branch-only native Linux validation, dispatch the existing `release.yml` workflow with
