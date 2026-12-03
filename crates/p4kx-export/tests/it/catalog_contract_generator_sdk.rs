@@ -2,8 +2,8 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordSelection, ContractGeneratorSnapshot,
-    with_contract_generators,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
+    ContractGeneratorSnapshot, with_contract_generators,
 };
 use p4kx_export::{CatalogPublicationMode, build_catalog};
 use p4kx_extraction::{Archive, DataForgeEntry};
@@ -20,7 +20,8 @@ use super::TestResult;
 use crate::commodity_v3_fixture::{self, DcbOrigin, guid};
 use crate::contracts_fixture;
 use crate::health_origin_assertions as proof;
-use crate::sdk_full_proof as full_proof;
+use crate::marker_projection::project_full_value;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 #[test]
 fn selected_generator_definitions_match_canonical_catalog() -> TestResult {
@@ -33,9 +34,11 @@ fn selected_generator_definitions_match_canonical_catalog() -> TestResult {
     options.publication_mode = CatalogPublicationMode::DiagnosticPartial;
     let built = build_catalog(&archive, options.with_full_provenance())?;
     let catalog: Value = serde_json::from_slice(built.json())?;
-    let expected = proof::rows(&catalog, "/definitions/contractGenerators/rows")?;
+    let mut markers = proof::at(&catalog, "/definitions/contractGenerators/rows")?.clone();
+    project_full_value(&mut markers)?;
+    let expected = markers.as_array().ok_or("canonical Generator rows")?;
     let entry = DataForgeEntry::read(&archive)?;
-    let session = full_proof::from_entry(
+    let session = CatalogQuerySession::from_entry(
         &archive,
         &entry,
         CatalogLanguageSelection::AllAvailable,
@@ -43,6 +46,7 @@ fn selected_generator_definitions_match_canonical_catalog() -> TestResult {
     )?;
     let parsed = session.parsed(None)?;
     parsed.with_contract_generators(CatalogRecordSelection::All, None, |snapshot| {
+        assert_marker_inventory(&snapshot.source_inventory);
         assert_eq!(
             serde_json::to_value(&snapshot.rows)?,
             serde_json::to_value(expected)?,
@@ -58,7 +62,7 @@ fn selected_generator_definitions_match_canonical_catalog() -> TestResult {
             verify_selected(&snapshot, expected)
         })??;
     }
-    Ok(())
+    proof::closure(&catalog)
 }
 
 fn expected_index(expected: &[Value]) -> TestResult<u32> {
@@ -77,6 +81,7 @@ fn expected_index(expected: &[Value]) -> TestResult<u32> {
 }
 
 fn verify_selected(snapshot: &ContractGeneratorSnapshot<'_>, expected: &[Value]) -> TestResult {
+    assert_marker_inventory(&snapshot.source_inventory);
     let [row] = snapshot.rows.as_slice() else {
         return Err("one selected physical Generator".into());
     };

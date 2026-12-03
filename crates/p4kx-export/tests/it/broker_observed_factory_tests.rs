@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogRecordSelection};
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
+};
 use p4kx_export::{CatalogError, ExportDiagnosticStage, ExportHealthStatus, HealthText, Kind};
 
 use crate::health_origin_fixture::{self, Fixture, Input, TestResult};
+use crate::marker_projection::project_full_value;
 use crate::mission_property_remaining_fixture::{self as fixture, Case};
 use crate::mission_property_remaining_origins;
 use crate::mission_property_remaining_source::{self as source, Original};
-use crate::sdk_full_proof as full_proof;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 struct Checked {
     input: Fixture,
@@ -78,7 +81,12 @@ fn run(checked: &Checked) -> TestResult {
 }
 
 fn check_query_refusal(checked: &Checked, document: &serde_json::Value) -> TestResult {
-    full_proof::from_entry(
+    let mut expected = document
+        .pointer("/definitions/missionBrokerEntries/rows")
+        .ok_or("canonical Broker owners")?
+        .clone();
+    project_full_value(&mut expected)?;
+    CatalogQuerySession::from_entry(
         &checked.input.archive,
         &checked.input.entry,
         CatalogLanguageSelection::AllAvailable,
@@ -88,14 +96,15 @@ fn check_query_refusal(checked: &Checked, document: &serde_json::Value) -> TestR
         CatalogRecordSelection::All,
         None,
         |snapshot| -> TestResult {
+            assert_marker_inventory(&snapshot.source_inventory);
             assert!(
                 snapshot.rows.is_empty(),
                 "required guard failure produces no contextual Broker row"
             );
             assert_eq!(
-                Some(&serde_json::to_value(&snapshot.owners)?),
-                document.pointer("/definitions/missionBrokerEntries/rows"),
-                "the independently readable Broker owner and its source evidence survive"
+                serde_json::to_value(&snapshot.owners)?,
+                expected,
+                "the independently readable Broker owner and its markers survive"
             );
             let [failure] = snapshot.contextual_failures.as_slice() else {
                 return Err("one actual contextual failure".into());
