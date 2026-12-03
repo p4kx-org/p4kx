@@ -1,19 +1,20 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_export::build_catalog;
 use p4kx_export::catalog_queries::equipment::{
     CapacityStatus, CargoGridOwner, CargoGridSnapshot, with_cargo_grids, with_cargo_grids_from,
 };
+use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession};
 use p4kx_extraction::{DataForgeEntry, SourceValueState};
 use p4kx_testkit::{
     TestCargoGridLayout, TestRecord, cargo_grid_facility_database, cargo_grid_facility_database_for,
 };
-use serde_json::{Value, json};
+use serde_json::json;
 
+use super::{FACILITIES, INVENTORY_CONFIGURATIONS, INVENTORY_CONTAINERS, check_available_capacity};
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
 use crate::health_origin_assertions as proof;
-use crate::sdk_full_proof as full_proof;
+use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 
 const GRID: u32 = 1;
 const CONTAINER: u32 = 2;
@@ -24,14 +25,19 @@ fn one_cargo_grid_owner_matches_its_canonical_configuration_and_inventory_rows()
     let database = cargo_grid_facility_database();
     for (origin, encrypted) in [(DcbOrigin::Plain, false), (DcbOrigin::Encrypted, true)] {
         let (_directory, archive) = common::open(&database, origin)?;
-        let catalog: Value = serde_json::from_slice(
-            build_catalog(&archive, common::options().with_full_provenance())?.json(),
-        )?;
         let decoded = DataForgeEntry::read(&archive)?;
-        full_proof::from_entry(&archive, &decoded, full_proof::NO_LANGUAGES, None)?
-            .with_cargo_grids(GRID, None, |snapshot| {
-                verify_owner(&snapshot, &catalog, encrypted)
-            })??;
+        let catalog = FixtureCatalogs::build(&archive, &decoded, common::options())?;
+        let full_grid = proof::at(&catalog.full, &format!("{FACILITIES}/0"))?;
+        check_available_capacity(&catalog.full, full_grid, encrypted)?;
+        let session = CatalogQuerySession::from_entry(
+            &archive,
+            &decoded,
+            CatalogLanguageSelection::Selected(&[]),
+            None,
+        )?;
+        session.with_cargo_grids(GRID, None, |snapshot| {
+            verify_owner(&snapshot, &catalog, encrypted)
+        })??;
     }
     Ok(())
 }
@@ -61,6 +67,7 @@ fn a_reached_inventory_failure_does_not_open_an_unrelated_unreadable_owner() -> 
         );
     }
     with_cargo_grids_from(&archive, &decoded, GRID, None, |snapshot| -> TestResult {
+        assert_marker_inventory(snapshot.source_inventory());
         assert!(
             snapshot.coverage().unreadable_bodies.is_empty(),
             "the selected owner remains readable"
@@ -94,6 +101,7 @@ fn competing_original_storage_slots_never_select_an_inventory_definition() -> Te
     let database = cargo_grid_facility_database_for(TestCargoGridLayout::DuplicateStorage);
     let (_directory, archive) = common::open(&database, DcbOrigin::Plain)?;
     with_cargo_grids(&archive, GRID, None, |snapshot| -> TestResult {
+        assert_marker_inventory(snapshot.source_inventory());
         let owner = only_owner(&snapshot)?;
         assert_eq!(
             owner.inventory_configurations.len(),
@@ -122,7 +130,12 @@ fn competing_original_storage_slots_never_select_an_inventory_definition() -> Te
     })?
 }
 
-fn verify_owner(snapshot: &CargoGridSnapshot<'_>, catalog: &Value, encrypted: bool) -> TestResult {
+fn verify_owner(
+    snapshot: &CargoGridSnapshot<'_>,
+    catalog: &FixtureCatalogs,
+    encrypted: bool,
+) -> TestResult {
+    assert_marker_inventory(snapshot.source_inventory());
     let owner = only_owner(snapshot)?;
     let capacity = only_grid(owner)?;
     assert!(
@@ -147,20 +160,16 @@ fn verify_owner(snapshot: &CargoGridSnapshot<'_>, catalog: &Value, encrypted: bo
         "definitions": {
             "inventoryContainers": { "rows": owner.inventory_container.as_slice() },
         },
-        "provenance": snapshot.source_inventory(),
     });
-    for path in [
-        "/configurations/facilities/rows",
-        "/configurations/inventoryConfigurations/rows",
-        "/definitions/inventoryContainers/rows",
-    ] {
+    for path in [FACILITIES, INVENTORY_CONFIGURATIONS, INVENTORY_CONTAINERS] {
         assert_eq!(
             proof::at(&document, path)?,
-            proof::at(catalog, path)?,
-            "SDK and Catalog preserve the same original values and contributor references at {path}"
+            proof::at(&catalog.markers, path)?,
+            "SDK and Catalog preserve the same original values, identities and markers at {path}"
         );
+        catalog.assert_row_sources(&format!("{path}/0"))?;
     }
-    proof::closure(&document)
+    Ok(())
 }
 
 fn only_owner<'rows, 'source>(
