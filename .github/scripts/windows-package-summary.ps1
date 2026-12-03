@@ -1,0 +1,145 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# SPDX-FileCopyrightText: 2026 the P4KX contributors
+
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'platform-contract.ps1')
+. (Join-Path $PSScriptRoot 'windows-msi-summary.ps1')
+
+<#
+.SYNOPSIS
+Links only unexpired artifacts reported for this run, preserving ambiguity.
+#>
+function Format-P4kxWindowsEvidence {
+    param($Artifacts, [long]$Run, [string]$Url, $Names)
+    $links = @(foreach ($label in $Names.Keys) {
+        $pattern = '^' + [regex]::Escape($Names[$label]) + '\z'
+        $found = @(Find-P4kxWindowsSummaryArtifacts $Artifacts $Run $pattern)
+        if ($found.Count -gt 1) { "$label (ambiguous)" }
+        elseif ($found.Count -eq 1) { "[$label]($Url/artifacts/$($found[0].id))" }
+    })
+    if (!$links.Count) { return '—' }
+    return ($links -join ', ')
+}
+
+<#
+.SYNOPSIS
+Reports the last started task and any failed or interrupted task before cleanup.
+#>
+function Format-P4kxWindowsPackageSteps {
+    param($Steps, [string]$Url)
+    $active = @($Steps | Where-Object {
+        $_.number -is [long] -and $_.number -gt 0 -and $_.status -cin @('completed','in_progress') -and
+        $_.conclusion -cne 'skipped' -and $_.name -cnotmatch '^(?:Post |Complete job$)'
+    } | Sort-Object number)
+    if (!$active.Count) { return 'No started step reported' }
+    $firstFailure = $active | Where-Object { $_.conclusion -cin @('failure','timed_out','cancelled') } | Select-Object -First 1
+    $checkpoints = 'Run the native MSI lifecycle in the foreground', 'Verify both receipts and record the native release'
+    $details = foreach ($step in $active) {
+        if ($step.number -ne $active[-1].number -and $step.number -ne $firstFailure.number -and
+            $step.name -cnotin $checkpoints) { continue }
+        $name = if ($step.name -is [string] -and $step.name -cmatch '^[a-zA-Z0-9 _./@()#,+:-]{1,160}\z') {
+            $step.name
+        } else { "Step $($step.number)" }
+        $status = Get-P4kxWindowsSummaryConclusion $step
+        if ($step.status -ceq 'in_progress') { $status = 'reported running' }
+        $start = ConvertFrom-P4kxMsiSummaryUtc $step.started_at
+        $end = ConvertFrom-P4kxMsiSummaryUtc $step.completed_at
+        if ($start -and $end -and $end -ge $start) { $status += ", $([math]::Floor(($end - $start).TotalSeconds))s" }
+        "[$name]($Url#step:$($step.number):1) ($status)"
+    }
+    return ($details -join ' · ')
+}
+
+<#
+.SYNOPSIS
+Keeps attempt-specific jobs and evidence separate from run-wide package links.
+#>
+function Get-P4kxWindowsPackageRows {
+    param([string]$Target, [long]$Run, [int]$Attempt, [string]$Url, $Jobs, $Artifacts)
+    $prefix = 'Native Windows packages'
+    $verify = "$prefix / Verify Windows ($Target)"
+    $names = [ordered]@{
+        Build="$prefix / Build native Windows ($Target)"
+        Portable="$verify / Portable ($Target)"
+        MSI="$verify / MSI ($Target)"
+        Controls="$verify / Controls ($Target)"
+    }
+    "### $Target"
+    ''
+    $runLinks = Format-P4kxWindowsEvidence $Artifacts $Run $Url ([ordered]@{
+        Inputs="windows-build-$Target"; Package="release-$Target"
+    })
+    "Run-wide files (attempt unspecified) — $runLinks"
+    ''
+    '| Stage | Attempt | GitHub job | Reported steps | Attempt files |'
+    '| --- | --- | --- | --- | --- |'
+    foreach ($stage in $names.Keys) {
+        $name = $names[$stage]
+        $matching = @($Jobs | Where-Object {
+            $_.name -ceq $name -and $_.run_id -eq $Run -and $_.run_attempt -is [long] -and
+            $_.run_attempt -gt 0 -and $_.run_attempt -le $Attempt
+        })
+        $prior = $matching | Where-Object run_attempt -LT $Attempt | Sort-Object run_attempt -Descending | Select-Object -First 1
+        $attempts = @($Attempt)
+        if ($prior) { $attempts += $prior.run_attempt }
+        foreach ($number in $attempts) {
+            $when = if ($number -eq $Attempt) { "$number (current)" } else { "$number (previous)" }
+            $evidence = switch ($stage) {
+                Build { [ordered]@{Admission="windows-build-diagnostics-$Run-$number-$Target-admission"; Progress="windows-build-diagnostics-$Run-$number-$Target-progress"} }
+                Portable { [ordered]@{Logs="windows-portable-logs-$number-$Target"; Receipt="windows-portable-$number-$Target"} }
+                MSI { [ordered]@{Ready="windows-msi-ready-$number-$Target"; MSI="windows-msi-foreground-$number-$Target"} }
+                Controls { @{Logs="windows-controls-$number-$Target"} }
+            }
+            $links = Format-P4kxWindowsEvidence $Artifacts $Run $Url $evidence
+            $job = Get-P4kxWindowsSummaryJob $matching $name $Run $number
+            $result = 'No unique job reported'
+            $steps = '—'
+            if ($job) {
+                $jobUrl = "$Url/job/$($job.id)"
+                $status = Get-P4kxWindowsSummaryConclusion $job
+                if ($job.status -cin @('queued','in_progress','waiting','pending')) { $status = $job.status }
+                $result = "[$status]($jobUrl)"
+                $steps = Format-P4kxWindowsPackageSteps $job.steps $jobUrl
+            }
+            "| $stage | $when | $result | $steps | $links |"
+        }
+    }
+    ''
+}
+
+<#
+.SYNOPSIS
+Reports GitHub job and artifact metadata independently of the Windows hosts.
+#>
+function Write-P4kxWindowsPackageSummary {
+    $repository = $env:GITHUB_REPOSITORY
+    $run = $env:GITHUB_RUN_ID
+    $attempt = $env:GITHUB_RUN_ATTEMPT
+    if ($repository -cnotmatch '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\z' -or
+        $run -cnotmatch '^[1-9][0-9]{0,17}\z' -or $attempt -cnotmatch '^[1-9][0-9]{0,8}\z') {
+        throw 'Invalid Windows package summary identity.'
+    }
+    $base = "repos/$repository/actions/runs/$run"
+    $url = "https://github.com/$repository/actions/runs/$run"
+    $summary = @(
+        '## Native Windows packages', '',
+        "Run $run, attempt $attempt. Each stage shows the current attempt and its latest earlier job when available.",
+        'Only GitHub reports job outcomes. An uploaded file or a last running step cannot establish completion or explain a lost host.', ''
+    )
+    $jobs = @()
+    $artifacts = @()
+    try {
+        $jobs = @(Get-P4kxMsiSummaryApiPages "$base/jobs?filter=all&per_page=100" | ForEach-Object { $_.jobs })
+    } catch {
+        $summary += @('Job metadata unavailable. See the run log.', '')
+    }
+    try {
+        $artifacts = @(Get-P4kxMsiSummaryApiPages "$base/artifacts?per_page=100" | ForEach-Object { $_.artifacts })
+    } catch {
+        $summary += @('Artifact metadata unavailable. See the run artifacts.', '')
+    }
+    foreach ($platform in (Get-P4kxPlatformContract).targets | Where-Object os -CEQ 'windows') {
+        $summary += Get-P4kxWindowsPackageRows $platform.target $run $attempt $url $jobs $artifacts
+    }
+    $summary | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8NoBOM
+}

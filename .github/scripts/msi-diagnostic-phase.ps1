@@ -144,6 +144,7 @@ function Read-P4kxMsiPhaseJournal {
 }
 
 function New-P4kxMsiPhaseForwarder {
+    param([scriptblock]$OnEvent)
     $validate = (Get-Item 'Function:Assert-P4kxMsiPhaseEvent').ScriptBlock
     $state = @{pending=''; sequence=0; discard=$false}
     return {
@@ -160,6 +161,7 @@ function New-P4kxMsiPhaseForwarder {
             & $validate $phaseEvent
             if ($phaseEvent.sequence -ne $state.sequence+1) { throw 'Streamed MSI phase sequence differs.' }
             $state.sequence++
+            if ($null -ne $OnEvent) { & $OnEvent $phaseEvent; continue }
             [Console]::Out.WriteLine($line)
             [Console]::Out.Flush()
         }

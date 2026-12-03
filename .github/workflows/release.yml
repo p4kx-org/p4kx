@@ -68,7 +68,7 @@ env:
 
 jobs:
   windows-observation-control:
-    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.windows-observation-control-only)
+    if: github.event_name == 'workflow_dispatch' && inputs.windows-observation-control-only
     permissions:
       contents: read
     uses: ./.github/workflows/windows-msi-detached-control.yml
@@ -187,10 +187,35 @@ jobs:
       matrix: ${{ needs.prepare.outputs.windows-matrix }}
       windows-msi-deferred-finish: ${{ github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && inputs.windows-only && inputs.windows-msi-deferred-finish }}
 
+  windows-package-summary:
+    name: Summarize native Windows package jobs
+    needs: windows
+    if: ${{ always() && !cancelled() && needs.windows.result != 'skipped' && !inputs.windows-msi-comparison && !inputs.windows-msi-deferred-finish }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    continue-on-error: true
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Report Windows jobs and surviving evidence across attempts
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          . .github/scripts/windows-package-summary.ps1
+          Write-P4kxWindowsPackageSummary
+      - name: Verify summaries against synthetic lost hosts and retries
+        shell: pwsh
+        run: .github/scripts/test-windows-package-summary.ps1 -Directory (Join-Path $env:RUNNER_TEMP 'windows-package-summary-test')
+
   windows-msi-summary:
     name: Summarize native Windows MSI diagnostics
     needs: windows
-    if: ${{ always() && !cancelled() && needs.windows.result != 'skipped' && !inputs.windows-msi-comparison }}
+    if: ${{ always() && !cancelled() && needs.windows.result != 'skipped' && !inputs.windows-msi-comparison && inputs.windows-msi-deferred-finish }}
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     continue-on-error: true

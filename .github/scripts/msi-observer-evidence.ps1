@@ -264,21 +264,6 @@ function Write-P4kxMsiInstallCheckpointFrame($Checkpoint, $Observed) {
     Write-Host ('[P4KX-MSI-INSTALL-CHECKPOINT]'+($frame | ConvertTo-Json -Compress))
 }
 
-function Assert-P4kxMsiObserverClosedJournal {
-    param($Request, $Result, [string]$Snapshot)
-    $events = [Collections.Generic.List[hashtable]]::new()
-    $journal = Read-P4kxMsiPhaseJournal (Join-Path $Snapshot 'phase-journal.jsonl') -ObservedEvents $events
-    if (-not $journal.present -or -not $journal.complete -or $journal.active.Count -ne 0 -or $journal.terminal -cne 'end') { throw 'Original worker journal is not closed and successful.' }
-    if ($Result.journal.present -ne $true -or $Result.journal.complete -ne $true -or $Result.journal.events -ne $journal.events -or
-        $Result.journal.active.Count -ne 0 -or $Result.journal.terminal -cne $journal.terminal) { throw 'Original worker result and original journal disagree.' }
-    $row = Get-P4kxPlatform -Target $Request.target
-    if (@($events | Where-Object { $_.target -cne $Request.target -or $_.process_arch -ine $row.runner_arch }).Count -ne 0) { throw 'Original worker phase CPU or target differs.' }
-    if ($Request.mode -ceq 'Lifecycle') {
-        $cleanup = @($events | Where-Object { $_.phase -ceq 'final-cleanup' -and $_.status -ceq 'end' })
-        if ($cleanup.Count -ne 1) { throw 'Original installer cleanup completion is unproven.' }
-    }
-}
-
 function Assert-P4kxMsiObserverOriginalResult {
     param($Request, $Handle, [string]$Snapshot)
     $checkpoint = Read-P4kxDetachedReceipt (Join-Path $Snapshot 'checkpoint.json')
@@ -301,18 +286,7 @@ function Assert-P4kxMsiObserverOriginalResult {
         $returnedAt -lt (ConvertFrom-P4kxMsiBudgetTimestamp $Request.prepared_at_utc)) { throw 'Original parent returned outside its unchanged observer allowance.' }
     $diagnosticStart = Read-P4kxDetachedReceipt (Join-Path $Snapshot 'original-diagnostic-start.json')
     $result = Read-P4kxDetachedReceipt (Join-Path $Snapshot 'original-diagnostic-result.json')
-    foreach ($proof in @($diagnosticStart,$result)) {
-        if ($proof.revision -cne $Request.revision -or $proof.run -cne $Request.run -or $proof.attempt -cne $Request.attempt -or
-            $proof.target -cne $Request.target -or $proof.deadline_utc -cne $Request.deadline_utc -or $proof.mutation_authority -ne $false) { throw 'Original diagnostic source, run, CPU or deadline differs.' }
-    }
-    if ($diagnosticStart.schema -ne 1 -or $result.schema -ne 1 -or $diagnosticStart.completed_success -ne $false -or $diagnosticStart.native_completion_unproven -ne $true -or
-        $diagnosticStart.role -cne 'native-msi-diagnostic-start' -or $diagnosticStart.parent_pid -ne $Handle.pid -or
-        $diagnosticStart.worker_script -cne $Request.script -or $diagnosticStart.worker_sha256 -cne $Request.script_sha256 -or
-        $result.role -cne 'native-msi-diagnostic-result' -or $result.completed_success -ne $true -or $result.native_completion_unproven -ne $false -or
-        $result.journal_invalid -ne $false -or $result.worker_result_returned -ne $true -or $result.worker.started -ne $true -or
-        $result.worker.pid -le 0 -or $result.worker.pid -eq $Handle.pid -or $result.worker.exited -ne $true -or $result.worker.exit_code -ne 0 -or $result.worker.signal_contract -cne 'direct-process-only' -or
-        $diagnosticStart.budget_ms -ne $result.budget_ms -or $result.budget_ms -le 0 -or $result.budget_ms -gt 600000) { throw 'Original worker result is incomplete, failed or outside its existing allowance.' }
-    Assert-P4kxMsiObserverClosedJournal $Request $result $Snapshot
+    Assert-P4kxMsiWorkerResult $Request $Handle.pid $Snapshot $diagnosticStart $result
     if ($Request.mode -ceq 'Lifecycle') {
         $row = Get-P4kxPlatform -Target $Request.target
         foreach ($name in @('original-diagnostic-inputs.json','original-diagnostic-sources.json')) {

@@ -72,10 +72,8 @@ jobs:
         with:
           target: ${{ matrix.target }}
           nextest: 'true'
-      - name: Bind native packages and stage the shared registry fixture
-        id: shared
+      - name: Verify the sealed native inputs before comparison
         env:
-          P4KX_FIXTURE_SOURCE_REVISION: ${{ github.sha }}
           PRELUDE_LAST: ${{ github.event.inputs.windows-msi-prelude-last }}
         run: |
           . .github/scripts/msi-comparison-inputs.ps1
@@ -94,21 +92,10 @@ jobs:
                 -ProducerRun $old.producer_run -Target $env:P4KX_TARGET -Digest $digest
               "Baseline $env:SOURCE_RUN attempt $env:P4KX_MSI_SOURCE_ATTEMPT matched $env:P4KX_TARGET inventory $digest in both synchronous admissions." >> $env:GITHUB_STEP_SUMMARY
             }
-            'retained=true' >> $env:GITHUB_OUTPUT
             return
           }
           if ($env:PRELUDE_LAST -eq 'true') { throw 'The order comparison requires sealed baseline packages.' }
-          cargo build --release --locked --target $env:P4KX_TARGET -p p4kx-msi-path --example p4kx-msi-registry-fixture --features native-fixtures
-          if ($LASTEXITCODE -ne 0) { throw 'Shared registry fixture build failed.' }
-          $extra = New-Item -ItemType Directory -Path "$bundle/comparison"
-          Copy-Item -LiteralPath "target/$env:P4KX_TARGET/release/examples/p4kx-msi-registry-fixture.exe" -Destination $extra.FullName
-      - name: Stage the exact historical predecessor once
-        if: matrix.arch == 'amd64' && steps.shared.outputs.retained != 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release download v0.2.0 --repo $env:GITHUB_REPOSITORY --pattern P4K-Extractor-0.2.0-x86_64.msi --dir "$env:RUNNER_TEMP/msi-pair/comparison"
-          if ($LASTEXITCODE -ne 0) { throw 'Exact historical AMD64 MSI download failed.' }
+          Confirm-P4kxWindowsInputInventory -Directory $bundle -Target $env:P4KX_TARGET -Version $env:VERSION -Run $env:SOURCE_RUN -LatestAttempt $env:P4KX_MSI_SOURCE_ATTEMPT
       - name: Seal all role inputs for both callers
         run: |
           . .github/scripts/msi-comparison-inputs.ps1

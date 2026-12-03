@@ -13,9 +13,9 @@ function Get-FeedbackWorkflowStep([string]$Text,[string]$Name) {
 
 $release=Get-Content -Raw -LiteralPath (Join-Path $Repository '.github/workflows/release.yml')
 $control=[regex]::Match($release,'(?ms)^  windows-observation-control:\r?\n.*?(?=^  \w)').Value
-Assert-FeedbackWorkflow ($control.Contains("github.event_name == 'pull_request'") -and
+Assert-FeedbackWorkflow (!$control.Contains("github.event_name == 'pull_request'") -and
     $control.Contains("github.event_name == 'workflow_dispatch' && inputs.windows-observation-control-only") -and
-    $control.Contains('uses: ./.github/workflows/windows-msi-detached-control.yml')) 'Native observation control must exercise release pull requests and remain selectable on its own.'
+    $control.Contains('uses: ./.github/workflows/windows-msi-detached-control.yml')) 'The hosted detached observation control requires an explicit manual dispatch.'
 
 $workflow=Get-Content -Raw -LiteralPath (Join-Path $Repository '.github/workflows/release-windows-execute.yml')
 $verify=[regex]::Match($workflow,'(?ms)^  verify:\r?\n.*\z').Value
@@ -28,7 +28,7 @@ $select = Get-FeedbackWorkflowStep $verify 'Select the successful native Windows
 $validate = Get-FeedbackWorkflowStep $verify 'Validate release build source, native CPU and toolchain before execution'
 $pinnedDownload = 'uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333'
 foreach ($step in $download,$retry) {
-    Assert-FeedbackWorkflow ($step.Contains($pinnedDownload) -and $step.Contains('pattern: windows-build-*') -and
+    Assert-FeedbackWorkflow ($step.Contains($pinnedDownload) -and $step.Contains('pattern: windows-build-*-pc-windows-msvc') -and
         $step.Contains('digest-mismatch: error') -and -not ($step -match '(?m)^          (run-id|repository|github-token):')) 'Both attempts must require the pinned current-run native artifacts and their digests.'
 }
 Assert-FeedbackWorkflow ([regex]::Matches($verify,[regex]::Escape($pinnedDownload)).Count -eq 2 -and
@@ -296,19 +296,7 @@ foreach($required in @('Assert-P4kxNativeHost $row','Get-P4kxMsiMetadata $Msi','
 foreach($excluded in @('New-P4kxRawMsiFixture $row','Get-P4kxRawMsiImage $fixture','New-Item -ItemType Directory -Path $profileFolder','Invoke-P4kxMsiexec $Arguments')){
     Assert-FeedbackWorkflow ($check.IndexOf($excluded,[StringComparison]::Ordinal) -gt ($gate.Index+$gate.Length)) 'Read-only admission reached the raw Registry fixture, profile or installer path.'
 }
-$evidence=Get-FeedbackWorkflowStep $verify 'Record executed release payload evidence'
-Assert-FeedbackWorkflow ($evidence.Contains('id: msi-release-record') -and
-    $evidence.Contains("steps.msi-finish.outcome == 'success' && steps.msi-finish-evidence.outcome == 'success'") -and
-    -not ($evidence -match '(?m)^        continue-on-error:') -and
-    $verify.IndexOf($finalUpload,[StringComparison]::Ordinal) -lt $verify.IndexOf($evidence,[StringComparison]::Ordinal)) 'Release runtime evidence requires the validated lifecycle and its successful terminal proof upload.'
-$releaseUploads=@([regex]::Matches($verify,'(?ms)^      - uses: actions/upload-artifact@[^\r\n]+\r?\n.*?(?=^      - |\z)') |
-    Where-Object {$_.Value.Contains('name: release-${{ matrix.target }}')})
-Assert-FeedbackWorkflow ($releaseUploads.Count -eq 1) 'Expected one native release payload transfer.'
-$releaseUpload=$releaseUploads[0].Value
-Assert-FeedbackWorkflow ($releaseUpload.Contains("steps.msi-release-record.outcome == 'success'") -and
-    -not ($releaseUpload -match '(?m)^        continue-on-error:') -and
-    $verify.IndexOf($evidence,[StringComparison]::Ordinal) -lt $verify.IndexOf($releaseUpload,[StringComparison]::Ordinal) -and
-    $verify.IndexOf($releaseUpload,[StringComparison]::Ordinal) -lt $verify.IndexOf($upload,[StringComparison]::Ordinal)) 'Transfer the admitted payload before the aggregate diagnostic upload.'
+Assert-FeedbackWorkflow (!$verify.Contains('name: release-') -and !$verify.Contains('record-windows-release-runtime.ps1')) 'Manual diagnostics cannot produce release evidence.'
 $diagnosticPaths=@(
     '/installer-check/**/*.log','/installer-check/**/*.json','/installer-check/**/*.jsonl',
     '/msi-admission/diagnostics/*.log','/msi-admission/diagnostics/*.json','/msi-admission/diagnostics/*.jsonl',

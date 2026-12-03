@@ -3,6 +3,7 @@ param(
     [Parameter(Mandatory)][string]$Version,
     [Parameter(Mandatory)][string]$AssetDirectory,
     [Parameter(Mandatory)][string]$PortableResult,
+    [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{64}$')][string]$InstallerProofSha256,
     [Parameter(Mandatory)][string]$InstalledResult,
     [Parameter(Mandatory)][string]$InstallerResult,
     [Parameter(Mandatory)][string]$BuildMetadata,
@@ -25,6 +26,12 @@ foreach ($package in $packages) {
     $name = Get-P4kxAssetName -Target $Target -Version $Version -Package $package.package
     $package | Add-Member -NotePropertyName archive_sha256 -NotePropertyValue (Get-FileHash -LiteralPath (Join-Path $AssetDirectory $name) -Algorithm SHA256).Hash.ToLowerInvariant()
 }
+$portableProof = Join-Path (Split-Path -Parent $PortableResult) 'portable-proof.json'
+$metadata | Add-Member -NotePropertyName windows_verification -NotePropertyValue ([ordered]@{
+    portable = Get-Content -LiteralPath $portableProof -Raw | ConvertFrom-Json -DateKind String
+    portable_proof_sha256 = (Get-FileHash -LiteralPath $portableProof -Algorithm SHA256).Hash.ToLowerInvariant()
+    installer_proof_sha256 = $InstallerProofSha256
+})
 $metadata | Add-Member -NotePropertyName package_smokes -NotePropertyValue $packages
 $metadata | Add-Member -NotePropertyName installer -NotePropertyValue $installer
 $metadata | Add-Member -NotePropertyName os_version -NotePropertyValue ([Environment]::OSVersion.VersionString)

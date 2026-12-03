@@ -97,9 +97,100 @@ The private [raw Registry fixture](msi-native-fixture.md) is an opt-in verificat
 separate from all application and installer payloads. Its raw observations and fixture resets
 cannot satisfy installer-preservation evidence by themselves.
 
-Contract fixtures, packaging stages, tools and runtime logs use a fresh `RUNNER_TEMP` task keyed
-by run, attempt, target and producer/consumer role, outside the cached Cargo build directory.
-Consumers require the complete producer matrix to succeed; missing artifacts still fail verification.
+### Normal Windows verification
+
+Use the [Release workflow](../.github/workflows/release.yml) with `windows-only=true`
+on a branch to rehearse both CPUs without publishing. Leave the comparison, control-only
+and deferred Finish inputs off. Pull requests and release tags use this same package path.
+Set `$releaseCandidateRef` to the candidate branch.
+
+```powershell
+gh workflow run release.yml --ref $releaseCandidateRef -f windows-only=true
+```
+
+Each native producer seals `windows-build-<target>` with `windows-package-inputs.json`.
+The inventory binds the run, attempt, revision, target, version and SHA-256 of every
+other file. It covers the current and next MSI, portable ZIP, smoke inputs, application
+and helper evidence, the private Registry fixture and, on AMD64, the historical MSI.
+Both producer bundles must be available because each installer tests the other CPU's
+package. The consumers check the file sets and digests before executing package code.
+
+The [native verification workflow](../.github/workflows/release-windows-native.yml)
+uses three disposable Windows hosts per target. Controls can run alongside Portable.
+MSI depends on the successful Portable job for that target.
+
+| Job | Work and required evidence |
+| --- | --- |
+| Controls | Runs the synthetic process, PATH and observer checks on an isolated host. These checks can deliberately stall or fail child processes. |
+| Portable | Runs the packaged CLI, MCP and GUI from the ZIP. Uploads `windows-portable-<attempt>-<target>` and passes its artifact ID to MSI. |
+| MSI | Checks both inventories and the portable receipt on a fresh host. Runs the real installer lifecycle in the foreground, checks the resulting evidence and prepares `release-<target>`. |
+
+The [portable receipt](../.github/scripts/windows-portable-proof.ps1) records its own
+Windows version and runner image. It binds the unchanged smoke result to both inventory
+digests. The release runtime record's top-level OS version describes the MSI host.
+The MSI host can run a different image of the same native architecture.
+The runtime record retains the portable receipt and both receipt hashes under
+`windows_verification`. The invocation contains host-local paths and stays on the
+installer host. The final verification replays it there before the package upload.
+A per-target package can finish while Controls runs. Release assembly still requires
+successful checks on both architectures.
+It checks the producer's recorded compiler and nextest versions against the repository
+pins and consumes the compiled fixture. It does not install Rust or rebuild the fixture.
+
+The [MSI step](../.github/scripts/msi-foreground.ps1) runs the bounded
+`check-msi.ps1` worker directly and waits for its return. It samples progress locally.
+Installation, repair, rollback, upgrade, downgrade rejection and removal stay on one
+host so each check sees the Registry and files left by the preceding operation.
+The historical calibration and migration also share one baseline. Splitting these checks
+across machines would require independent setup and cleanup proofs for each chain.
+
+The split costs additional runner starts and artifact transfers. It isolates synthetic
+failures and lets an MSI retry reuse a successful portable result. Publication requires
+all three jobs to pass on **both** targets, even if one has already uploaded its package.
+
+### Reading failures and retrying
+
+Open **Summarize native Windows package jobs** in the Release run. This Ubuntu summary
+uses the job records and artifact list even when Windows stops reporting. Compare the
+attempt and CPU before opening a receipt. Run-wide build and package names omit the
+attempt. The summary is diagnostic and can itself be incomplete.
+
+| Last available evidence | What to check |
+| --- | --- |
+| Build admission or progress | Inspect the producer step, Cargo exit and sealed bundle upload. An installer may never have started. |
+| Portable receipt | Check the downstream artifact ID, both sealed inventories and MSI admission. |
+| `windows-msi-ready-<attempt>-<target>` | The host reached the pre-install checkpoint. Check the actual lifecycle step. Installation and cleanup are still unproven. |
+| `windows-msi-foreground-<attempt>-<target>` | Inspect the worker result and journal. Require a successful return, closed phases and successful final cleanup. This upload also runs on failure. |
+| Release record | Check verification of both receipts, the package upload, Controls and the other CPU before considering publication. |
+
+The ready and final uploads are required. On the MSI host the release step reads the
+portable proof again and verifies `foreground-proof.json` against the digest from the
+lifecycle step. It reconstructs the proof from local inputs, worker records, journal and
+installed runtime result before recording the payload. The worker writes `installer.json`
+**before** final cleanup. A missing terminal result leaves the installer outcome unknown.
+
+In [a cancelled rehearsal](#regular-lifecycle-cancellation-on-revision-96ede0277),
+the last uploads showed different operations on the two CPUs. Both jobs later received
+the same timeout annotation. That annotation identifies the outer limit. It says
+nothing about time spent in either operation. A missing final upload leaves a gap
+between the last observation and cancellation, even with a shorter worker deadline.
+
+For a transient runner loss, choose **Re-run failed jobs** on the same run or use
+`gh run rerun $runId --failed` with the affected Release run ID. Keep the
+original revision and inputs. A matching successful producer or portable receipt may
+come from an earlier attempt of that run. The MSI retry starts from a clean VM and
+executes the whole lifecycle. Never combine fragments of incomplete installer attempts.
+Investigate a reproducible assertion failure before retrying. If inputs expired, changed
+or cannot be matched, start a fresh run and verify both targets together.
+
+If fresh hosted runners repeatedly stop reporting, retain the run, job IDs, UTC interval
+and last uploaded evidence for the runner provider. An alternative would be single-use
+native Windows VMs with host-side lifecycle records. That would require provisioning,
+image maintenance, isolation for pull requests, destruction after every job and an
+explicit replacement for the GitHub-hosted guard. Persistent desktops and shared
+Registry profiles are unsuitable for these destructive fixture cases.
+
+### Native installer checks
 
 MSI inputs resolve to native absolute paths before metadata and lifecycle checks. Related products
 are enumerated without a synthetic empty product, and a cleanup failure preserves any original
@@ -153,9 +244,8 @@ to the portable ZIP and no .NET runtime dependency. Native hosted execution rema
 
 `release-windows.yml` consumes the Windows rows of `.config/platforms.json`. Each native producer
 builds three release applications and a next-version MSI, generates target-filtered CycloneDX
-SBOMs including any Microsoft runtime files, and uploads `windows-build-<target>`. A separate
-native consumer validates source/CPU/tool/digest metadata before executing portable/installed
-payloads and emits `release-<target>` only after successful lifecycle verification.
+SBOMs including any Microsoft runtime files, and uploads the sealed inputs for
+[normal verification](#normal-windows-verification).
 
 Each release artifact contains two packages, three `P4KX-<version>-<target>-<binary>.cdx.json`
 SBOMs, `P4KX-<version>-<target>-runtime.json` and a host-tool-role inventory. Host CycloneDX is
@@ -179,15 +269,11 @@ consumer validates those paths as part of the existing per-CPU lifecycle, not th
 
 ## Native lifecycle diagnostics
 
-`check-msi.ps1` runs its existing lifecycle in one hidden native PowerShell worker, preserving
-both the original PowerShell location and the separate native process directory. The first
-owned workflow step establishes a 35-minute deadline inside the 45-minute job. The worker's
-allowance is the smaller of ten minutes and the remaining deadline. Its parent drains the worker
-output under the direct-process watchdog and five-second termination wait. The owned child
-terminates and its captured logs are written before optional replay. The package verifier uses
-the persisted journal without a console replay. Native process startup, termination and
-filesystem availability can still affect when evidence reaches the runner. Existing inner
-installer and fixture limits, source/CPU guards and uncertainty fences remain required.
+`check-msi.ps1` runs one native PowerShell worker, preserving both the original PowerShell
+location and the separate native process directory. The worker has at most ten minutes
+within the enclosing deadline. Its parent drains the worker output and bounds the wait
+for termination. Native process startup, termination and filesystem availability can
+still affect when evidence reaches the runner.
 
 The MSI client gets at most five minutes of the original worker allowance.
 Admission after the pre-capture reserves time for client cleanup and for
@@ -195,21 +281,20 @@ the post-capture Registry proof. The wait and termination calls debit
 elapsed time from that allowance. Insufficient time before launch produces
 a start error before any client invocation.
 
-An independent runner limit also surrounds the installer step. Its allowance is the smaller of
-12 minutes and the remaining whole minutes of the original deadline. Preparation and admission
-reject expired, inflated or stale allowances before platform or installer work. The original
-worker deadline remains in effect. `installer-check/feedback/step-feedback.json` records the
-prepared allowance and source/run/CPU binding separately from the worker's diagnostic directory.
-The cancellation-aware diagnostic upload has its own five-minute step limit. Runner or service
-failure can still prevent delivery; retained partial evidence leaves native completion unproven.
+The native release jobs allow 15 minutes for Controls, 20 for Portable and 30 for MSI.
+The MSI host sets its internal deadline 22 minutes after the first step starts to leave
+time for evidence and packaging. The lifecycle step gets at most 12 whole minutes
+within that deadline. The console samples phase events while the worker runs. Use the
+persisted journal for the complete sequence. Runner or service failure can prevent
+delivery of local logs. Use the [normal package summary](#reading-failures-and-retrying)
+for a release run. The separate manual observer has its own step and collection limits.
 
 `installer-check/diagnostics` retains source/input identities, bounded UTC-millisecond phase
 rows in `phase-journal.jsonl`, captured worker output and `diagnostic-result.json`. Phase rows
 identify actual preamble, lifecycle, runtime, restore and cleanup boundaries. Every MSI runtime
 inventory records four nested phases for setup, runtime DLL validation, distribution identity and
-executable validation. The relay preserves the last observed child and its status for each runtime
-scope. The ARM64 installed-runtime checkpoint observes the first installation separately. A completed operation and a failed
-cleanup have distinct terminal statuses. Diagnostic persistence failures preserve the original
+executable validation. The journal distinguishes a completed operation from a later
+cleanup failure. Diagnostic persistence failures preserve the original
 operation failure and retain required profile cleanup.
 
 A timeout or incomplete journal leaves native completion unproven. The parent does not uninstall,
@@ -218,13 +303,18 @@ finished. Diagnostics cannot replace the source-bound native runtime and exact-P
 proofs. The infrastructure tests execute synthetic PowerShell children and mocked native
 adapters; they are not a reproduction of an installer timeout.
 
-The package consumer records the original Finish supervisor launch and its
+### Observer diagnostics
+
+Use the following controls to investigate the detached observer. Their timing and
+artifact names apply to that diagnostic path. For a release rehearsal use
+[normal Windows verification](#normal-windows-verification).
+
+The [observed caller](../.github/workflows/release-windows-execute.yml)
+records the original Finish supervisor launch and its
 exact digest. The hosted Wait shell observes the original supervisor receipt
-under the existing collection cutoff and writes the request-bound
-`wait-result.json` with the exact launch digest. CollectFinish verifies that
-digest, the original receipt chain and the closed journal. The original terminal evidence must upload successfully
-before package evidence and payload publication. The detached observer
-controls exercise startup and timeout paths with harmless native workers.
+under the collection cutoff and writes the request-bound `wait-result.json`.
+CollectFinish verifies that digest, the original receipt chain and the closed journal.
+The detached observer controls exercise startup and timeout paths with harmless workers.
 
 The `windows-observation-control-only` dispatch exercises the bound hosted Finish
 wait and the production relay together on both Windows CPUs. The fixture has a
@@ -258,9 +348,11 @@ cutoffs, respectively. Both results retain `native_completion_unproven` and
 ### Manual native Finish timing diagnostic
 
 A manual Windows-only comparison runs the full native MSI lifecycle twice on
-each CPU. One fresh runner executes the existing observed workflow. The other
+each CPU. One fresh runner executes the detached observer. The other
 calls `check-msi.ps1` synchronously from its workflow step. Both retain the
-worker deadline, cleanup and native checks. A successful direct call requires a
+worker deadline, cleanup and native checks. The synchronous comparison adds a
+separate publisher and waits for selected checkpoint acknowledgements. Normal
+release verification omits both. A successful direct call requires a
 closed lifecycle journal and a successful worker result. Each leg publishes its
 input manifest before executing the packages. The two manifests for one CPU
 must have identical digests for both targets. Compare the host image versions
@@ -380,16 +472,15 @@ Compare the receipt timestamps with independent relay heartbeats and MSI
 phase events. An interruption before the outer wait begins establishes that
 the outer wait is unnecessary for that interruption. If the relay stops
 while the diagnostic finishes and publishes its receipts, the upload
-provides a later observation of the original runner. The same terminal
-native evidence and runtime checks govern package acceptance.
+provides a later observation of the original runner. This dispatch tests the
+observer and cannot substitute for normal release verification.
 
 The installer launch step starts the Finish supervisor after writing the original
 request and process handle. The launcher records the exact supervisor receipt
 digest. On both native Windows targets, a best-effort upload preserves the original
 phase checkpoints, their caller results, the early launch stamps and the supervisor
 launch receipt before the Finish shell. The upload has a one-minute limit inside
-the existing job budget. Release acceptance requires the original terminal result
-and native runtime checks.
+the diagnostic job budget.
 
 The hosted Finish step binds the original supervisor launch before waiting for
 its receipt. The independent relay preserves bound phase transitions as they
@@ -424,6 +515,12 @@ scripts; the released Rust applications do not require PowerShell. Their contrac
 exact-limit inputs, incomplete journal rows and original writer output while rejecting invalid
 UTF-8 and UTF-16 byte order marks.
 
+
+## Recorded runs and observer details
+
+The examples below refer to the workflows at their recorded revisions. Earlier
+release runs used detached Finish and its activity relay. See the
+[current runbook](#reading-failures-and-retrying) for ordinary release jobs.
 
 ### MSI package evidence
 
@@ -1437,6 +1534,10 @@ before the Wait caller starts.
 
 ### Installer activity artifacts
 
+The producer diagnostics below cover Cargo. The Finish and relay instructions
+apply to deferred Finish diagnostics and historical observed jobs. Ordinary MSI
+jobs publish [ready and foreground artifacts](#reading-failures-and-retrying).
+
 The native detached control publishes `test-results.tap` with its control artifacts.
 The report preserves failing synthetic test names and results independently of the
 console. The original process exit still governs the control job result.
@@ -1452,7 +1553,7 @@ runner interruption may leave only the admission artifact. The watchdog uses
 elapsed time from the original deadline, with two minutes reserved for
 diagnostics and cleanup.
 
-Native MSI execution is a separate 45-minute job. The original phase journal records
+The observed MSI diagnostic uses a separate 45-minute job. The original phase journal records
 the individual CLI version, help, list, extraction and conversion calls.
 MCP records help, server launch, initialization, tool listing, the fixture
 read, receipt write, input close and shutdown. A CLI `launched` event means
@@ -1472,7 +1573,7 @@ phase starts when the worker invokes the prepared MSI.
 In the Release run's **Artifacts** list, select the last
 `windows-msi-activity-{run}-{attempt}-{target}-{sequence}.json` for the
 affected target. Sequence numbers order the available observations.
-The **Summarize native Windows MSI diagnostics** job runs on Ubuntu after
+For deferred Finish, **Summarize native Windows MSI diagnostics** runs on Ubuntu after
 both Windows consumers finish. Its job summary links the exact attempt's
 native jobs and preserved artifacts. It checks up to three activity snapshots
 per CPU, newest sequence first. The latest verified relay time measures
@@ -1481,7 +1582,7 @@ runner UTC and age at that relay sample separately. A heartbeat can
 therefore show the same event with a greater age.
 
 If the newest sample lacks a usable journal, the summary can link an
-earlier event from those same three snapshots. Regular and observed runs
+earlier event from those same three snapshots. Historical and manual observed runs
 require the same bound request digest. Synchronous comparisons require
 the same verified admission and package inputs. An older event supplies
 only the journal boundary. Job status and release checks remain independent.

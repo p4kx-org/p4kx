@@ -322,7 +322,7 @@ try {
         $journal=Read-P4kxMsiPhaseJournal (Join-Path $observer 'checkpoints/09/phase-journal.jsonl')
         Assert-Observer ($journal.events -eq 4 -and $journal.active.Count -eq 0 -and $journal.terminal -ceq 'end' -and $receipt.parent.lifetime_ended) 'Completed control lost its inverse closed original journal.'
         $bad=$request.Clone();$bad.mode='Lifecycle';$bad.script='check-msi.ps1';$bad.script_sha256=Get-P4kxDetachedDigest (Join-Path $PSScriptRoot 'check-msi.ps1')
-        Assert-ObserverRefused {Assert-P4kxMsiObserverClosedJournal $bad $original $receipt.original_snapshot} 'A harmless worker without installer cleanup became lifecycle evidence.'
+        Assert-ObserverRefused {Assert-P4kxMsiClosedJournal $bad $original $receipt.original_snapshot} 'A harmless worker without installer cleanup became lifecycle evidence.'
         Assert-ObserverRefused {Save-P4kxMsiObserverCheckpoint $request $handle 1 $receipt.parent} 'A duplicate checkpoint sequence overwrote prior evidence.'
         $bad=$handle.Clone();$bad.request_sha256='foreign-after-exit'
         Assert-ObserverRefused {Get-P4kxMsiObserverParentState $request $bad} 'An absent original parent bypassed handle binding.'

@@ -3,7 +3,8 @@ param(
     [Parameter(Mandatory)][string]$ArchivePath,
     [Parameter(Mandatory)][string]$MetadataPath,
     [string]$BinaryDirectory,
-    [switch]$ValidateArchive
+    [switch]$ValidateArchive,
+    [switch]$PackagedRuntime
 )
 
 $ErrorActionPreference = 'Stop'
@@ -13,7 +14,11 @@ $row = Get-P4kxPlatform -Target $Target
 Assert-P4kxNativeHost -Platform $row
 
 $toolCheck = Join-Path $PSScriptRoot 'check-build-tools.ps1'
-$pins = @(& $toolCheck -Target $Target -Verify -Nextest)
+if ($PackagedRuntime -and (!$ValidateArchive -or $row.os -cne 'windows')) {
+    throw 'A packaged runtime can only verify an existing Windows archive.'
+}
+# A clean installer host checks the sealed producer metadata against the repository pins.
+$pins = @(& $toolCheck -Target $Target -Verify:(!$PackagedRuntime) -Nextest:(!$PackagedRuntime))
 $compilerVersion = ($pins | Where-Object { $_.StartsWith('rust-version=') }).Substring('rust-version='.Length)
 $runnerVersion = ($pins | Where-Object { $_.StartsWith('nextest-version=') }).Substring('nextest-version='.Length)
 $archiveHash = (Get-FileHash -LiteralPath $ArchivePath -Algorithm SHA256).Hash.ToLowerInvariant()

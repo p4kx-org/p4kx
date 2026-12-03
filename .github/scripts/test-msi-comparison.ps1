@@ -100,15 +100,8 @@ foreach ($field in @('id','repository','head_repository','head_sha','head_branch
 $bundle = (New-Item -ItemType Directory -Path $Directory).FullName
 $target = 'x86_64-pc-windows-msvc'
 $version = '0.4.2'
-$values = @('validation/build.json', 'validation/next.msi', 'fixture/hello.txt', 'fixture/native-smoke.p4k',
-    'msi-helper/payload/p4kx-msi-path.exe', 'comparison/p4kx-msi-registry-fixture.exe',
-    'comparison/P4K-Extractor-0.2.0-x86_64.msi')
-foreach ($kind in 'msi','portable-zip') { $values += 'package/' + (Get-P4kxAssetName -Target $target -Version $version -Package $kind) }
-foreach ($value in $values) {
-    $path = Join-Path $bundle $value
-    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
-    [IO.File]::WriteAllText($path,$value)
-}
+. (Join-Path $PSScriptRoot 'windows-package-input-fixtures.ps1')
+$values = New-P4kxSyntheticWindowsInputs $bundle $target $version
 $saved = @($env:GITHUB_SHA,$env:GITHUB_RUN_ID,$env:GITHUB_RUN_ATTEMPT)
 try {
     $env:GITHUB_SHA=$revision; $env:GITHUB_RUN_ID='456'; $env:GITHUB_RUN_ATTEMPT='1'
@@ -146,6 +139,9 @@ $compare = Get-Content -Raw -LiteralPath (Join-Path $workflows 'windows-msi-comp
 $execute = Get-Content -Raw -LiteralPath (Join-Path $workflows 'release-windows-execute.yml')
 Assert-Comparison ($release.Contains("github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && inputs.windows-only && inputs.windows-msi-comparison")) 'Comparison must explicitly select a Windows-only branch dispatch.'
 Assert-Comparison ($windows.Contains("if: inputs.windows-msi-source-run == ''") -and $windows.Contains("needs.build.result == 'success' && !inputs.windows-msi-comparison")) 'Reused inputs must skip production and comparison must use its own consumers.'
+Assert-Comparison ($windows.Contains('New-P4kxWindowsPackageBundle') -and $windows.Contains('P4KX_FIXTURE_SOURCE_REVISION: ${{ github.sha }}') -and
+    $windows.Contains('path: ${{ env.P4KX_PACKAGE_TASK }}/native-inputs/') -and $compare.Contains('Confirm-P4kxWindowsInputInventory -Directory $bundle') -and
+    !$compare.Contains('cargo build') -and !$compare.Contains('gh release download')) 'Comparisons require the exact native producer bytes.'
 Assert-Comparison ($compare.Contains('leg: [observed, synchronous]') -and $compare.Contains('fail-fast: false') -and $compare.Contains('needs: inputs')) 'Both independent callers must follow a single immutable input stage.'
 Assert-Comparison ($compare.IndexOf('Assert-P4kxMsiComparisonOrigin', [StringComparison]::Ordinal) -lt $compare.IndexOf('uses: actions/download-artifact@', [StringComparison]::Ordinal) -and $compare.Contains('digest-mismatch: error')) 'External input is admitted before digest-checked download.'
 Assert-Comparison ($execute.IndexOf('Confirm-P4kxMsiComparisonInventory', [StringComparison]::Ordinal) -lt $execute.IndexOf('Execute portable CLI', [StringComparison]::Ordinal)) 'Both callers must validate inputs before executing packaged code.'
@@ -156,7 +152,8 @@ foreach ($name in 'Stage manual synchronous checkpoint transport','Start the sou
     $manualStep = [regex]::Match($execute, '(?ms)^      - name: '+[regex]::Escape($name)+'\r?\n.*?(?=^      - )').Value
     Assert-Comparison ($manualStep.Contains("if: inputs.comparison-leg == 'synchronous'") -and !$manualStep.Contains('continue-on-error')) 'Checkpoint transport requires the manual caller and successful setup.'
 }
-Assert-Comparison ($execute.Contains("steps.msi-release-record.outcome == 'success' && inputs.comparison-leg == ''") -and !$compare.Contains('contents: write')) 'Comparison must not publish package payloads.'
+Assert-Comparison (($execute + $compare) -cnotmatch '(?m)^\s*name:\s*release-' -and
+    !$execute.Contains('contents: write') -and !$compare.Contains('contents: write')) 'Comparison must not publish package payloads.'
 $report = ($compare -split '(?m)^  compare-admissions:\r?$')[-1]
 Assert-Comparison ($report.Contains('actions: read') -and
     $report.Contains('Write-P4kxWindowsMsiSummary -ComparisonSourceRun') -and

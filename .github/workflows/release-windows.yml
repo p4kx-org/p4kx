@@ -114,7 +114,8 @@ jobs:
           retention-days: 30
       - name: Write unencrypted synthetic runtime fixture
         run: |
-          $fixture = Join-Path $env:P4KX_PACKAGE_TASK 'fixture'
+          $inputs = New-Item -ItemType Directory -Path (Join-Path $env:P4KX_PACKAGE_TASK 'native-inputs')
+          $fixture = Join-Path $inputs.FullName 'fixture'
           cargo run --release --locked --target $env:P4KX_TARGET -p p4kx-testkit --example native_fixture -- $fixture
           if ($LASTEXITCODE -ne 0) { throw 'Synthetic fixture generation failed.' }
       - name: Verify native software render execution
@@ -134,8 +135,8 @@ jobs:
       - name: Architecture-specific portable ZIP and MSI payloads
         run: |
           . .github/scripts/platform-contract.ps1
-          $packages = Join-Path $env:P4KX_PACKAGE_TASK 'package'
-          $validation = Join-Path $env:P4KX_PACKAGE_TASK 'validation'
+          $packages = Join-Path $env:P4KX_PACKAGE_TASK 'native-inputs/package'
+          $validation = Join-Path $env:P4KX_PACKAGE_TASK 'native-inputs/validation'
           New-Item -ItemType Directory -Force $packages, $validation | Out-Null
           $binary = "target/$env:P4KX_TARGET/release"
           $zipName = Get-P4kxAssetName -Target $env:P4KX_TARGET -Version $env:VERSION -Package portable-zip
@@ -152,30 +153,63 @@ jobs:
 
           .github/scripts/check-native-platform.ps1 -Target $env:P4KX_TARGET -ArchivePath (Join-Path $packages $zipName) -BinaryDirectory $binary -MetadataPath (Join-Path $validation 'build.json')
       - name: Per-target and per-binary SBOM including app-local runtime files
-        run: .github/scripts/build-target-sbom.ps1 -Target $env:P4KX_TARGET -Version $env:VERSION -OutputDirectory (Join-Path $env:P4KX_PACKAGE_TASK 'package') -RuntimeInventory (Join-Path $env:P4KX_PACKAGE_TASK 'msi-payload/windows-runtime.json')
+        run: .github/scripts/build-target-sbom.ps1 -Target $env:P4KX_TARGET -Version $env:VERSION -OutputDirectory (Join-Path $env:P4KX_PACKAGE_TASK 'native-inputs/package') -RuntimeInventory (Join-Path $env:P4KX_PACKAGE_TASK 'msi-payload/windows-runtime.json')
       - name: Record actual adapter outcome and host-tool roles
         env:
           ADAPTER_OUTCOME: ${{ steps.adapter.outcome }}
         run: |
           if ($env:ADAPTER_OUTCOME -cne 'success') { throw 'Native software adapter did not execute successfully.' }
-          @{target=$env:P4KX_TARGET; revision=$env:GITHUB_SHA; outcome=$env:ADAPTER_OUTCOME} | ConvertTo-Json | Set-Content (Join-Path $env:P4KX_PACKAGE_TASK 'validation/adapter.json') -Encoding utf8NoBOM
-          Copy-Item (Join-Path $env:P4KX_PACKAGE_TASK 'tools/package-tools.json') (Join-Path $env:P4KX_PACKAGE_TASK 'validation/package-tools.json')
+          @{target=$env:P4KX_TARGET; revision=$env:GITHUB_SHA; outcome=$env:ADAPTER_OUTCOME} | ConvertTo-Json | Set-Content (Join-Path $env:P4KX_PACKAGE_TASK 'native-inputs/validation/adapter.json') -Encoding utf8NoBOM
+          Copy-Item (Join-Path $env:P4KX_PACKAGE_TASK 'tools/package-tools.json') (Join-Path $env:P4KX_PACKAGE_TASK 'native-inputs/validation/package-tools.json')
+      - name: Check native input staging and retry admission
+        run: .github/scripts/test-windows-package-inputs.ps1 -Directory (Join-Path $env:P4KX_PACKAGE_TASK 'contracts/package-inputs')
+      - name: Build source-bound Registry fixture once per native bundle
+        env:
+          P4KX_FIXTURE_SOURCE_REVISION: ${{ github.sha }}
+        run: |
+          cargo build --release --locked --target $env:P4KX_TARGET -p p4kx-msi-path --example p4kx-msi-registry-fixture --features native-fixtures
+          if ($LASTEXITCODE -ne 0) { throw 'Registry fixture compilation failed.' }
+          $extra = New-Item -ItemType Directory -Path (Join-Path $env:P4KX_PACKAGE_TASK 'native-inputs/comparison')
+          Copy-Item -LiteralPath "target/$env:P4KX_TARGET/release/examples/p4kx-msi-registry-fixture.exe" -Destination $extra.FullName
+      - name: Stage the exact historical AMD64 predecessor
+        if: matrix.arch == 'amd64'
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.2.0 --repo p4kx-org/p4kx --pattern P4K-Extractor-0.2.0-x86_64.msi --dir "$env:P4KX_PACKAGE_TASK/native-inputs/comparison"
+          if ($LASTEXITCODE -ne 0) { throw 'Exact historical AMD64 MSI download failed.' }
+      - name: Seal all native package inputs for reuse across runner attempts
+        run: |
+          . .github/scripts/windows-package-inputs.ps1
+          New-P4kxWindowsPackageBundle -Task $env:P4KX_PACKAGE_TASK -Target $env:P4KX_TARGET -Version $env:VERSION
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ inputs.windows-msi-comparison && format('msi-comparison-source-{0}', matrix.target) || format('windows-build-{0}', matrix.target) }}
-          path: |
-            ${{ env.P4KX_PACKAGE_TASK }}/package/*
-            ${{ env.P4KX_PACKAGE_TASK }}/fixture/*
-            ${{ env.P4KX_PACKAGE_TASK }}/validation/*.json
-            ${{ env.P4KX_PACKAGE_TASK }}/validation/next.msi
-            ${{ env.P4KX_PACKAGE_TASK }}/msi-helper/payload/*
+          path: ${{ env.P4KX_PACKAGE_TASK }}/native-inputs/
           if-no-files-found: error
 
 
   verify:
+    name: Verify Windows (${{ matrix.target }})
+    needs: build
+    if: ${{ needs.build.result == 'success' && !inputs.windows-msi-comparison && !inputs.windows-msi-deferred-finish }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(inputs.matrix) }}
+    uses: ./.github/workflows/release-windows-native.yml
+    with:
+      version: ${{ inputs.version }}
+      next-msi-version: ${{ inputs.next-msi-version }}
+      target: ${{ matrix.target }}
+      runner: ${{ matrix.runner }}
+
+  deferred:
     name: Execute Windows packages
     needs: build
-    if: ${{ needs.build.result == 'success' && !inputs.windows-msi-comparison }}
+    if: ${{ needs.build.result == 'success' && inputs.windows-msi-deferred-finish && !inputs.windows-msi-comparison }}
     permissions:
       contents: read
     uses: ./.github/workflows/release-windows-execute.yml

@@ -26,6 +26,8 @@ Assert-ChainWorkflow ($diagnostics -cmatch '(?m)^        if: always\(\)\r?$' -an
     $diagnostics.Contains('contracts/msi-feedback-parent/**/*.json') -and
     $diagnostics.Contains('contracts/msi-feedback-parent/**/*.jsonl') -and
     $diagnostics.Contains('contracts/msi-feedback-parent/**/*.log')) 'The bounded aggregate upload must retain prepared allowance and parent-control evidence.'
+Assert-ChainWorkflow ($prepare.Contains('.github/scripts/prepare-windows-installer.ps1')) 'The manual path must use the common input preparation.'
+$prepare=Get-Content -Raw -LiteralPath (Join-Path $Repository '.github/scripts/prepare-windows-installer.ps1')
 Assert-ChainWorkflow ($prepare.Contains('Write-P4kxMsiDiagnosticSources $parameters .github/scripts $feedback') -and
     $prepare.Contains('Write-P4kxMsiDiagnosticInputs $parameters $feedback') -and
     $prepare.Contains('$output = Join-Path $env:P4KX_PACKAGE_TASK ''installer-check''') -and

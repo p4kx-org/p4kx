@@ -15,8 +15,8 @@ function Get-P4kxMsiWorkerArguments {
     return ,$arguments.ToArray()
 }
 
-function Write-P4kxMsiDiagnosticInputs {
-    param([System.Collections.IDictionary]$Parameters, [string]$Directory)
+function Get-P4kxMsiDiagnosticInputs {
+    param([System.Collections.IDictionary]$Parameters)
     $inputs = @()
     foreach ($name in @('Msi','NextMsi','OtherArchitectureMsi','PreviousMsi','RegistryFixture','HelperExecutable')) {
         if ($Parameters.Keys -notcontains $name -or -not $Parameters[$name]) { continue }
@@ -25,6 +25,12 @@ function Write-P4kxMsiDiagnosticInputs {
     $fixtures = @(Get-ChildItem -LiteralPath $Parameters['FixtureDirectory'] -File)
     if ($fixtures.Count -gt 32) { throw 'MSI synthetic fixture inventory exceeds its bound.' }
     foreach ($file in $fixtures) { $inputs += @{role='synthetic-fixture'; name=$file.Name; sha256=(Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()} }
+    return $inputs
+}
+
+function Write-P4kxMsiDiagnosticInputs {
+    param([System.Collections.IDictionary]$Parameters, [string]$Directory)
+    $inputs = @(Get-P4kxMsiDiagnosticInputs $Parameters)
     @{schema=1; role='native-msi-diagnostic-inputs'; revision=$env:GITHUB_SHA; run=$env:GITHUB_RUN_ID; attempt=$env:GITHUB_RUN_ATTEMPT; target=$Parameters['Target']; inputs=$inputs} |
         ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $Directory 'diagnostic-inputs.json') -Encoding utf8NoBOM
 }
@@ -46,7 +52,7 @@ function Write-P4kxMsiDiagnosticSources {
 }
 
 function Invoke-P4kxMsiDiagnosticWorker {
-    param([string]$Script, [System.Collections.IDictionary]$Parameters)
+    param([string]$Script, [System.Collections.IDictionary]$Parameters, [scriptblock]$OnProgress)
     if (-not $IsWindows -or $env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted') { throw 'MSI verification requires a disposable native Windows runner.' }
     if ((Get-Location).Provider.Name -cne 'FileSystem') { throw 'MSI worker requires a filesystem PowerShell location.' }
     $admissionOnly = $Parameters.Keys -contains 'AdmissionOnly' -and [bool]$Parameters['AdmissionOnly']
@@ -68,7 +74,9 @@ function Invoke-P4kxMsiDiagnosticWorker {
         ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $directory 'diagnostic-start.json') -Encoding utf8NoBOM
     try {
         $milliseconds = Get-P4kxMsiRemainingBudget $window.deadline_utc
-        $result = Invoke-P4kxPortalProcess (Get-Process -Id $PID).Path $arguments $directory 'lifecycle-worker' -Milliseconds $milliseconds -MaximumBytes 4MB -Environment $workerEnvironment -Observation $observation
+        $deadline = ConvertFrom-P4kxMsiBudgetTimestamp $window.deadline_utc
+        $result = Invoke-P4kxPortalProcess (Get-Process -Id $PID).Path $arguments $directory 'lifecycle-worker' -Milliseconds $milliseconds -MaximumBytes 4MB -Environment $workerEnvironment -Observation $observation -OnProgress $OnProgress -DeadlineUtc $deadline
+        if ([DateTimeOffset]::UtcNow -gt $deadline) { throw 'Native MSI worker returned after its original deadline.' }
         if ($result.exit_code -ne 0) { throw "Native MSI worker exited $($result.exit_code); see captured diagnostics." }
     } catch { $failure=$_.Exception }
     try { $journal=Read-P4kxMsiPhaseJournal (Join-Path $directory 'phase-journal.jsonl') } catch { $inspectionFailure=$_.Exception }
@@ -91,4 +99,39 @@ function Invoke-P4kxMsiDiagnosticWorker {
     if($diagnosticFailures.Count -gt 1){throw [AggregateException]::new('MSI worker, journal or result persistence failed.',$diagnosticFailures)}
     if($diagnosticFailures.Count -eq 1){throw $diagnosticFailures[0]}
     if (-not $proven) { throw 'MSI worker completion lacks a complete successful diagnostic journal.' }
+}
+
+function Assert-P4kxMsiClosedJournal {
+    param($Request, $Result, [string]$Snapshot)
+    $events = [Collections.Generic.List[hashtable]]::new()
+    $journal = Read-P4kxMsiPhaseJournal (Join-Path $Snapshot 'phase-journal.jsonl') -ObservedEvents $events
+    if (-not $journal.present -or -not $journal.complete -or $journal.active.Count -ne 0 -or $journal.terminal -cne 'end') { throw 'Original worker journal is not closed and successful.' }
+    if ($Result.journal.present -ne $true -or $Result.journal.complete -ne $true -or $Result.journal.events -ne $journal.events -or
+        $Result.journal.active.Count -ne 0 -or $Result.journal.terminal -cne $journal.terminal) { throw 'Original worker result and original journal disagree.' }
+    $row = Get-P4kxPlatform -Target $Request.target
+    if (@($events | Where-Object { $_.target -cne $Request.target -or $_.process_arch -ine $row.runner_arch }).Count -ne 0) { throw 'Original worker phase CPU or target differs.' }
+    if ($Request.mode -ceq 'Lifecycle') {
+        $workers = @($events | Where-Object phase -CEQ 'worker')
+        $cleanup = @($events | Where-Object phase -CEQ 'final-cleanup')
+        if ($workers.Count -ne 2 -or $events[0].phase -cne 'worker' -or $events[0].parent -ne 0 -or
+            $events[-1].phase -cne 'worker' -or $cleanup.Count -ne 2 -or $cleanup[0].parent -ne $events[0].id -or
+            $events[-2].phase -cne 'final-cleanup' -or $events[-2].status -cne 'end' -or
+            @($events | Where-Object status -CEQ 'error').Count) { throw 'Original installer cleanup completion is unproven.' }
+    }
+}
+
+function Assert-P4kxMsiWorkerResult {
+    param($Request, [int]$ParentPid, [string]$Snapshot, $diagnosticStart, $result)
+    foreach ($proof in @($diagnosticStart,$result)) {
+        if ($proof.revision -cne $Request.revision -or $proof.run -cne $Request.run -or $proof.attempt -cne $Request.attempt -or
+            $proof.target -cne $Request.target -or $proof.deadline_utc -cne $Request.deadline_utc -or $proof.mutation_authority -ne $false) { throw 'Original diagnostic source, run, CPU or deadline differs.' }
+    }
+    if ($diagnosticStart.schema -ne 1 -or $result.schema -ne 1 -or $diagnosticStart.completed_success -ne $false -or $diagnosticStart.native_completion_unproven -ne $true -or
+        $diagnosticStart.role -cne 'native-msi-diagnostic-start' -or $diagnosticStart.parent_pid -ne $ParentPid -or
+        $diagnosticStart.worker_script -cne $Request.script -or $diagnosticStart.worker_sha256 -cne $Request.script_sha256 -or
+        $result.role -cne 'native-msi-diagnostic-result' -or $result.completed_success -ne $true -or $result.native_completion_unproven -ne $false -or
+        $result.journal_invalid -ne $false -or $result.worker_result_returned -ne $true -or $result.worker.started -ne $true -or
+        $result.worker.pid -le 0 -or $result.worker.pid -eq $ParentPid -or $result.worker.exited -ne $true -or $result.worker.exit_code -ne 0 -or $result.worker.signal_contract -cne 'direct-process-only' -or
+        $diagnosticStart.budget_ms -ne $result.budget_ms -or $result.budget_ms -le 0 -or $result.budget_ms -gt 600000) { throw 'Original worker result is incomplete, failed or outside its existing allowance.' }
+    Assert-P4kxMsiClosedJournal $Request $result $Snapshot
 }

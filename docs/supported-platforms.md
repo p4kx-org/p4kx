@@ -167,7 +167,14 @@ CPUs and package formats for that OS without external scans or publication. The 
 mutually exclusive. These scoped checks do not replace the final full release matrix from one
 source commit.
 
-Release validation on a pull request includes the native Windows observation control.
+[Windows package verification](windows-packages.md#normal-windows-verification) requires
+both native builds. For each CPU, isolated controls test synthetic failures, a portable job
+executes the ZIP and a fresh MSI job runs the installer in the foreground. The portable
+receipt identifies its own host and both package inventories. The installer must return
+successfully with a closed journal and verified cleanup. Both targets and all three jobs
+per target must pass. For failed runs, see [evidence and retries](windows-packages.md#reading-failures-and-retrying).
+
+Pull requests run synthetic Windows process controls on an isolated host for each CPU.
 The manual Release option `windows-observation-control-only` runs a small process-lifetime
 control on both native Windows CPUs. Set `$releaseCandidateRef` to the candidate branch:
 
@@ -182,36 +189,10 @@ unchanged runner tracking fingerprint. Their scope is process observation and ow
 MSI package acceptance still requires the original installation and runtime proofs.
 The control's checkpoint and completion artifacts retain `native_completion_unproven: true`.
 
-The Windows MSI lifecycle launches its original diagnostic parent in a tracked hidden console.
-The consumer records the bound request, launch handle and script inventory locally. An immediate
-checkpoint copies the original journal and source metadata. On ARM64 a second checkpoint
-observes the Registry capture boundary. A third checkpoint observes the first install
-outcome on both architectures. A checkpoint records the phase observed in the original
-journal and carries an unproven lifecycle verdict. The original files remain in the local
-checkpoint and snapshot directories for diagnostic upload.
-
-Before Finish, the Windows job uploads the runner identity, available checkpoints and the
-recorded relay status. These artifacts identify the exact run attempt and preserve progress
-with native completion unproven. A separate relay publishes bounded activity and phase
-observations as they become available.
-
-The installer launch step starts the Finish supervisor after writing the original request and
-process handle. It records the supervisor launch digest before the pre-Finish upload. The
-separate Finish step binds that launch, waits for the original supervisor result and collects
-the terminal evidence. The wait binds the observed result digest to the original request,
-launch digest and supervisor process identity in `wait-result.json` before the recorded
-collection cutoff.
-
-CollectFinish requires the bound receipts, the original successful result, the closed journal
-and final cleanup. The terminal evidence upload must succeed before the executed release payload
-can be recorded. The Ubuntu summary reports the available evidence for each target after the
-native jobs end. [Windows diagnostic artifacts](windows-packages.md#installer-activity-artifacts)
-
-The ten-minute worker cap, thirty-five-minute diagnostic deadline and forty-five-minute
-job limit also apply to the native release consumer. The observer step reserves one minute
-for owned-process cleanup and its receipt. Deadline cleanup can stop the bound parent.
-A stopped parent leaves the installer and descendant cleanup unproven. The separate
-harmless native controls measure the observer and runner boundaries.
+The manual comparison and deferred Finish dispatches exercise extra observation
+processes. Their checkpoint and relay artifacts describe those runs. A detached
+observer's terminal receipt cannot replace the ordinary package jobs.
+[Manual MSI diagnostics](windows-packages.md#manual-native-finish-timing-diagnostic)
 
 Before checksums and release notes are assembled, `check-release-matrix.ps1` requires:
 
@@ -283,7 +264,7 @@ Use the original tag-triggered Release run to obtain the candidate before public
 that run's Actions artifacts. The first run can stop at release assembly for missing desktop evidence
 and still retain both artifacts. Use the MSI or extract the portable ZIP from the package artifact.
 In the runtime receipt, select the matching entry in `package_smokes` and verify the SHA-256 of the package and
-the `p4kx-gui.exe` you will launch. [Native package workflow](../.github/workflows/release-windows-execute.yml)
+the `p4kx-gui.exe` you will launch. [Native package workflow](../.github/workflows/release-windows-native.yml)
 [Signed runtime artifact](../.github/workflows/release-attest.yml)
 
 Generate the fixtures from the candidate's source revision. Use two new absolute directories.

@@ -1,0 +1,82 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# SPDX-FileCopyrightText: 2026 the P4KX contributors
+
+param([Parameter(Mandatory)][string]$Directory)
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'windows-package-summary.ps1')
+
+function Assert-Summary([bool]$Condition, [string]$Message) {
+    if (!$Condition) { throw $Message }
+}
+
+$target = 'x86_64-pc-windows-msvc'
+$prefix = "Native Windows packages / Verify Windows ($target)"
+$foreground = 'Run the native MSI lifecycle in the foreground'
+$record = 'Verify both receipts and record the native release'
+$jobs = @(
+    @{name="Native Windows packages / Build native Windows ($target)"; id=10; run_id=42; run_attempt=1; status='completed'; conclusion='success'}
+    @{name="$prefix / MSI ($target)"; id=11; run_id=42; run_attempt=1; status='completed'; conclusion='failure'}
+    @{name="$prefix / MSI ($target)"; id=12; run_id=42; run_attempt=2; status='completed'; conclusion='timed_out'; steps=@(
+        @{number=3; name=$foreground; status='in_progress'}
+        @{number=4; name=$record; status='completed'; conclusion='skipped'}
+        @{number=5; name='Post Checkout'; status='completed'; conclusion='success'}
+    )}
+    @{name="$prefix / Controls ($target)"; id=13; run_id=42; run_attempt=2; status='completed'; conclusion='failure'; steps=@(
+        @{number=1; name='Controls'; status='completed'; conclusion='failure'; started_at='2026-01-01T12:00:00Z'; completed_at='2026-01-01T12:00:04Z'}
+        @{number=2; name='Upload diagnostics'; status='completed'; conclusion='success'}
+    )}
+    @{name="$prefix / Portable ($target)"; id=14; run_id=43; run_attempt=2; status='completed'; conclusion='success'}
+    @{name="$prefix / Portable ($target)"; id=15; run_id=42; run_attempt=3; status='completed'; conclusion='success'}
+)
+$files = @(
+    @{name="windows-msi-ready-2-$target"; id=21; workflow_run=@{id=42}; expired=$false}
+    @{name="windows-msi-foreground-1-$target"; id=22; workflow_run=@{id=42}; expired=$false}
+    @{name="windows-msi-foreground-2-$target"; id=23; workflow_run=@{id=42}; expired=$true}
+    @{name="release-$target"; id=24; workflow_run=@{id=42}; expired=$false}
+    @{name="windows-portable-2-$target"; id=25; workflow_run=@{id=43}; expired=$false}
+)
+$jobPage = @{jobs=$jobs} | ConvertTo-Json -Depth 6 | ConvertFrom-Json -AsHashtable -DateKind String
+$filePage = @{artifacts=$files} | ConvertTo-Json -Depth 6 | ConvertFrom-Json -AsHashtable
+function Get-P4kxMsiSummaryApiPages([string]$Path) {
+    if ($Path -ceq 'repos/p4kx-org/p4kx/actions/runs/42/jobs?filter=all&per_page=100' -and !$script:noJobs) { return $script:jobPage }
+    if ($Path -ceq 'repos/p4kx-org/p4kx/actions/runs/42/artifacts?per_page=100' -and !$script:noFiles) { return $script:filePage }
+    throw 'Metadata unavailable'
+}
+
+$root = (New-Item -ItemType Directory -Path $Directory).FullName
+$saved = @($env:GITHUB_REPOSITORY, $env:GITHUB_RUN_ID, $env:GITHUB_RUN_ATTEMPT, $env:GITHUB_STEP_SUMMARY)
+try {
+    $env:GITHUB_REPOSITORY = 'p4kx-org/p4kx'
+    $env:GITHUB_RUN_ID = '42'
+    $env:GITHUB_RUN_ATTEMPT = '2'
+    $env:GITHUB_STEP_SUMMARY = Join-Path $root 'report.md'
+    Write-P4kxWindowsPackageSummary
+    $report = Get-Content -Raw -LiteralPath $env:GITHUB_STEP_SUMMARY
+    foreach ($text in '| Build | 2 (current) | No unique job reported', '| Build | 1 (previous) | [success]',
+        '| MSI | 2 (current) | [timed_out]', '| MSI | 1 (previous) | [failure]', "[$foreground]",
+        '/job/12#step:3:1) (reported running)', '/job/13#step:1:1) (failure, 4s)', 'Upload diagnostics',
+        '/artifacts/21)', '/artifacts/22)', '/artifacts/24)', '### aarch64-pc-windows-msvc') {
+        Assert-Summary ($report.Contains($text)) "Missing Windows summary detail $text."
+    }
+    foreach ($text in $record, 'Post Checkout', '/job/14)', '/job/15)', '/artifacts/23)', '/artifacts/25)') {
+        Assert-Summary (!$report.Contains($text)) "Unrelated or skipped evidence appeared in the summary $text."
+    }
+    $script:noJobs = $true
+    $env:GITHUB_STEP_SUMMARY = Join-Path $root 'no-jobs.md'
+    Write-P4kxWindowsPackageSummary
+    $report = Get-Content -Raw -LiteralPath $env:GITHUB_STEP_SUMMARY
+    Assert-Summary ($report.Contains('Job metadata unavailable') -and $report.Contains('/artifacts/21)') -and
+        !$report.Contains('[success]')) 'Surviving files cannot establish job completion.'
+    $script:noJobs = $false
+    $script:noFiles = $true
+    $env:GITHUB_STEP_SUMMARY = Join-Path $root 'no-files.md'
+    Write-P4kxWindowsPackageSummary
+    $report = Get-Content -Raw -LiteralPath $env:GITHUB_STEP_SUMMARY
+    Assert-Summary ($report.Contains('Artifact metadata unavailable') -and $report.Contains('[timed_out]')) 'Missing artifacts must retain job status.'
+    Write-Output 'PASS Windows summaries preserve attempt scope, interrupted steps and partial evidence.'
+} finally {
+    $env:GITHUB_REPOSITORY = $saved[0]
+    $env:GITHUB_RUN_ID = $saved[1]
+    $env:GITHUB_RUN_ATTEMPT = $saved[2]
+    $env:GITHUB_STEP_SUMMARY = $saved[3]
+}
