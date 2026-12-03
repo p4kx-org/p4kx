@@ -7,18 +7,21 @@ use p4kx_extraction::{
     Archive, DataForge, Filter, SourceLocation, SourceUseDescription, SourceUseRole,
     SourceValueState, Value,
 };
-use p4kx_testkit::{ArchiveBuilder, TestEntry, TestRecord, TestType, TestValue};
+use p4kx_testkit::{ArchiveBuilder, DataForgeBuilder, TestEntry, TestRecord, TestType, TestValue};
 
 use super::{
     AMMO, AMMO_CONTAINER, ENTITY, FIRST_MAGAZINE, PRIMARY_MAGAZINE_FIELD, SECOND_MAGAZINE,
     TestResult, WEAPON_COMPONENT, ammo, fixture_types, magazine, weapon_at,
 };
+use crate::build::original_input::ship_pool_test_input;
 use crate::catalog_queries::equipment::ItemSnapshot;
 use crate::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
 };
 use crate::item_variant::{self, ItemComponentKey};
+use crate::item_variant_survey::Selection;
 use crate::record_fields::component;
+use crate::record_header_field::RecordHeaderField;
 use crate::{
     CatalogError, CatalogOptions, CatalogPublicationMode, ExportDiagnosticCode,
     ExportDiagnosticStage, Kind, build_catalog,
@@ -153,6 +156,53 @@ fn normal_variant_failure_retains_the_exact_attempt_and_diagnostic_row() -> Test
     check_partial_publication(&archive, &options)
 }
 
+#[test]
+fn variant_batch_packing_preserves_registered_occurrences_and_wire_inventory() -> TestResult {
+    let mut builder = cohort_builder(ComponentCohort::Matching);
+    for ordinal in 0_u128..64 {
+        builder = builder.record(candidate(
+            100 + ordinal,
+            &format!("Z_Extra_{ordinal}"),
+            FIRST_MAGAZINE,
+            2,
+        ));
+    }
+    ship_pool_test_input::with_input(&builder.build(), Vec::new(), |_, _, forge, input| {
+        let origins = input.origins();
+        let owner = forge.record(SELECTED).ok_or("the selected Item Record")?;
+        let context = input.record_context(&owner)?;
+        let source = context.observe_header(RecordHeaderField::Guid, SourceUseRole::Selector)?;
+        let original_id = source.reference().clone();
+        drop(source);
+
+        let mut selection = Selection::default();
+        selection.include(SELECTED, Some(item_key(forge, SELECTED)?));
+        let variants = selection.prepare(input, None)?;
+        assert!(
+            !variants.sets()?.is_empty(),
+            "the selected Item has cohort evidence"
+        );
+        assert!(
+            origins.uses.packed_use_count()? > 0,
+            "the physical Item survey crosses a completed batch"
+        );
+
+        let before = serde_json::to_vec(&origins.uses.freeze()?)?;
+        let reopened = context.observe_header(RecordHeaderField::Guid, SourceUseRole::Selector)?;
+        assert!(
+            std::ptr::eq(original_id.as_str(), reopened.reference().as_str()),
+            "reopening the registered occurrence preserves its exact identity"
+        );
+        drop(reopened);
+        assert_eq!(
+            serde_json::to_vec(&origins.uses.finish_with(|| Ok::<(), CatalogError>(()))?)?,
+            before,
+            "packing and reopening preserve the exact Full inventory"
+        );
+        Ok(())
+    })
+}
+
 fn check_partial_publication(archive: &Archive, options: &CatalogOptions<'_>) -> TestResult {
     let partial = build_catalog(archive, options.with_full_provenance())?;
     let catalog: serde_json::Value = serde_json::from_slice(partial.json())?;
@@ -224,7 +274,7 @@ fn verify_attempted_operand(snapshot: &ItemSnapshot<'_>, cohort: ComponentCohort
 }
 
 fn open_cohort(cohort: ComponentCohort) -> Result<(tempfile::TempDir, Archive), Box<dyn Error>> {
-    let bytes = fixture(cohort);
+    let bytes = cohort_builder(cohort).build();
     check_original_operands(&bytes, cohort)?;
     let folder = tempfile::tempdir()?;
     let path = folder.path().join("Data.p4k");
@@ -235,7 +285,7 @@ fn open_cohort(cohort: ComponentCohort) -> Result<(tempfile::TempDir, Archive), 
     Ok((folder, archive))
 }
 
-fn fixture(cohort: ComponentCohort) -> Vec<u8> {
+fn cohort_builder(cohort: ComponentCohort) -> DataForgeBuilder {
     let grade = match cohort {
         ComponentCohort::Different => 2,
         ComponentCohort::Matching => 1,
@@ -248,7 +298,6 @@ fn fixture(cohort: ComponentCohort) -> Vec<u8> {
         .record(magazine(SECOND_MAGAZINE, 22))
         .record(ammo(21, "FixtureAmmoFirst", 100.0))
         .record(ammo(22, "FixtureAmmoSecond", 100.0).with_instance_index(u16::MAX))
-        .build()
 }
 
 fn candidate(guid: u128, name: &str, magazine: &str, grade: i32) -> TestRecord {

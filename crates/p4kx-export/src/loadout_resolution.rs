@@ -169,10 +169,8 @@ impl UseCompaction {
         uses: &SourceUses,
         cancel: Option<&CancelToken>,
     ) -> Result<(), CatalogError> {
-        const OWNERS_PER_BATCH: usize = 64;
-        if matches!(self, Self::BetweenCatalogBatches) && completed.is_multiple_of(OWNERS_PER_BATCH)
-        {
-            uses.compact_record_use_batch(|| crate::catalog_query_session::checkpoint(cancel))?;
+        if matches!(self, Self::BetweenCatalogBatches) {
+            crate::catalog_origins::compact_record_use_batch(uses, completed, cancel)?;
         }
         Ok(())
     }
