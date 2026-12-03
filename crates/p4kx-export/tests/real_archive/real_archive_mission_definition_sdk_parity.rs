@@ -6,14 +6,14 @@ use std::env;
 
 use p4kx_export::catalog_queries::mission_definitions::{
     MissionDefinitionFamily, MissionDefinitionRows, MissionDefinitionSelection,
-    MissionDefinitionSnapshot, MissionItemDefinition, MissionModuleDeclaration,
-    MissionScenarioDefinition,
+    MissionItemDefinition, MissionModuleDeclaration, MissionScenarioDefinition,
 };
 use p4kx_export::catalog_queries::{
-    CanonicalRecordHeader, CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
-    DatasetAvailability, ParsedCatalogQueries,
+    CanonicalRecordHeader, CanonicalText, CatalogLanguageSelection, CatalogQuerySession,
+    CatalogRecordCoverage, CatalogRecordSelection, DatasetAvailability, GameTextRef,
+    MissionLocalityDefinition, MissionType, ParsedCatalogQueries,
 };
-use p4kx_extraction::Archive;
+use p4kx_extraction::{Archive, Build, SourceInventory};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -26,15 +26,36 @@ use crate::real_archive_verification::print_line;
 
 #[path = "real_archive_mission_owner_definition_sdk.rs"]
 mod owner_definitions;
+#[path = "real_archive_mission_definition_texts.rs"]
+mod texts;
+
+use texts::{require_item_text_closure, require_no_locales, require_protected_text_closure};
 
 #[derive(Clone, Copy)]
 enum Family {
     Scenarios,
     Modules,
     Items,
+    Localities,
+    Types,
 }
 
-const FAMILIES: [Family; 3] = [Family::Scenarios, Family::Modules, Family::Items];
+const FAMILIES: [Family; 5] = [
+    Family::Scenarios,
+    Family::Modules,
+    Family::Items,
+    Family::Localities,
+    Family::Types,
+];
+
+#[derive(Clone, Copy)]
+struct DefinitionEvidence<'rows, 'source> {
+    build: Option<&'rows Build>,
+    availability: DatasetAvailability,
+    coverage: &'rows CatalogRecordCoverage,
+    inventory: &'rows SourceInventory,
+    protected: &'rows [CanonicalText<'source, GameTextRef>],
+}
 
 struct Retention<'proof, 'scratch> {
     table: usize,
@@ -47,14 +68,8 @@ impl Family {
             Self::Scenarios => "/definitions/missionScenarios",
             Self::Modules => "/definitions/missionModuleDeclarations",
             Self::Items => "/definitions/missionItems",
-        }
-    }
-
-    const fn selected_family(self) -> MissionDefinitionFamily {
-        match self {
-            Self::Scenarios => MissionDefinitionFamily::Scenarios,
-            Self::Modules => MissionDefinitionFamily::Modules,
-            Self::Items => MissionDefinitionFamily::Items,
+            Self::Localities => "/definitions/missionLocalities",
+            Self::Types => "/definitions/missionTypes",
         }
     }
 
@@ -64,17 +79,38 @@ impl Family {
         parsed: &ParsedCatalogQueries<'_>,
         retention: Option<Retention<'_, '_>>,
     ) -> TestResult {
-        let all =
-            MissionDefinitionSelection::new(self.selected_family(), CatalogRecordSelection::All);
-        parsed.with_mission_definitions(all, None, |snapshot| {
-            if snapshot.build.is_none() || snapshot.build.as_ref() != archive.build() {
-                return Err("mission definition query has a different Build".into());
-            }
+        let family = match self {
+            Self::Scenarios => MissionDefinitionFamily::Scenarios,
+            Self::Modules => MissionDefinitionFamily::Modules,
+            Self::Items => MissionDefinitionFamily::Items,
+            Self::Localities => return self.query_localities(archive, parsed, retention),
+            Self::Types => return self.query_types(archive, parsed, retention),
+        };
+        self.query_standard(archive, parsed, family, retention)
+    }
+
+    fn query_standard(
+        self,
+        archive: &Archive,
+        parsed: &ParsedCatalogQueries<'_>,
+        family: MissionDefinitionFamily,
+        retention: Option<Retention<'_, '_>>,
+    ) -> TestResult {
+        let selection = MissionDefinitionSelection::new(family, CatalogRecordSelection::All);
+        parsed.with_mission_definitions(selection, None, |snapshot| {
+            let evidence = DefinitionEvidence {
+                build: snapshot.build.as_ref(),
+                availability: snapshot.availability,
+                coverage: &snapshot.coverage,
+                inventory: &snapshot.source_inventory,
+                protected: &snapshot.game_texts,
+            };
             match (self, &snapshot.rows) {
                 (Self::Scenarios, MissionDefinitionRows::Scenarios(rows)) => {
                     require_no_locales(&snapshot)?;
                     self.observe(
-                        &snapshot,
+                        archive,
+                        evidence,
                         rows,
                         MissionScenarioDefinition::header,
                         retention,
@@ -82,34 +118,114 @@ impl Family {
                 }
                 (Self::Modules, MissionDefinitionRows::Modules(rows)) => {
                     require_no_locales(&snapshot)?;
-                    self.observe(&snapshot, rows, MissionModuleDeclaration::header, retention)
+                    self.observe(
+                        archive,
+                        evidence,
+                        rows,
+                        MissionModuleDeclaration::header,
+                        retention,
+                    )
                 }
                 (Self::Items, MissionDefinitionRows::Items(rows)) => {
                     require_item_text_closure(&snapshot, rows)?;
-                    self.observe(&snapshot, rows, MissionItemDefinition::header, retention)
+                    self.observe(
+                        archive,
+                        evidence,
+                        rows,
+                        MissionItemDefinition::header,
+                        retention,
+                    )
                 }
                 _ => Err("mission definition query returned a different selected family".into()),
             }
         })?
     }
 
+    fn query_localities(
+        self,
+        archive: &Archive,
+        parsed: &ParsedCatalogQueries<'_>,
+        retention: Option<Retention<'_, '_>>,
+    ) -> TestResult {
+        parsed.with_mission_localities(CatalogRecordSelection::All, None, |snapshot| {
+            let evidence = DefinitionEvidence {
+                build: snapshot.build.as_ref(),
+                availability: snapshot.availability,
+                coverage: &snapshot.coverage,
+                inventory: &snapshot.source_inventory,
+                protected: &[],
+            };
+            self.observe(
+                archive,
+                evidence,
+                &snapshot.rows,
+                MissionLocalityDefinition::header,
+                retention,
+            )
+        })?
+    }
+
+    fn query_types(
+        self,
+        archive: &Archive,
+        parsed: &ParsedCatalogQueries<'_>,
+        retention: Option<Retention<'_, '_>>,
+    ) -> TestResult {
+        parsed.with_mission_types(CatalogRecordSelection::All, None, |snapshot| {
+            let references = snapshot
+                .rows
+                .iter()
+                .filter_map(|row| row.type_name().value())
+                .map(GameTextRef::as_str);
+            require_protected_text_closure(
+                self.path(),
+                &snapshot.requested_languages,
+                &snapshot.available_languages,
+                references,
+                &snapshot.game_texts,
+            )?;
+            let evidence = DefinitionEvidence {
+                build: snapshot.build.as_ref(),
+                availability: snapshot.availability,
+                coverage: &snapshot.coverage,
+                inventory: &snapshot.source_inventory,
+                protected: &snapshot.game_texts,
+            };
+            self.observe(
+                archive,
+                evidence,
+                &snapshot.rows,
+                MissionType::header,
+                retention,
+            )
+        })?
+    }
+
     fn observe<'source, Row: Serialize>(
         self,
-        snapshot: &MissionDefinitionSnapshot<'source>,
+        archive: &Archive,
+        evidence: DefinitionEvidence<'_, 'source>,
         rows: &[Row],
         header: impl for<'row> Fn(&'row Row) -> &'row CanonicalRecordHeader<'source>,
         retention: Option<Retention<'_, '_>>,
     ) -> TestResult {
         let path = self.path();
-        let availability = snapshot.availability;
-        let coverage = &snapshot.coverage;
+        let DefinitionEvidence {
+            build,
+            availability,
+            coverage,
+            inventory,
+            protected,
+        } = evidence;
+        if build.is_none() || build != archive.build() {
+            return Err(format!("{path}: mission definition query has a different Build").into());
+        }
         component_family_parity::require_complete(path, availability, rows.len(), coverage)?;
         if coverage.skipped_leftovers != 0 {
             return Err(format!("{path}: unexpected mission definition policy exclusions").into());
         }
         require_record_order(rows, header)?;
 
-        let inventory = &snapshot.source_inventory;
         let uses = inventory.use_count();
         let sources = inventory.source_count();
         require_marker_inventory(inventory)?;
@@ -119,7 +235,7 @@ impl Family {
                 .retain(retention.table, availability, rows, inventory)?;
             retention
                 .proof
-                .retain_marker_texts(&[] as &[Value], &snapshot.game_texts)?;
+                .retain_marker_texts(&[] as &[Value], protected)?;
         }
         let state = match (availability, rows.is_empty()) {
             (DatasetAvailability::Available, false) => "present",
@@ -181,62 +297,6 @@ fn require_record_order<'source, Row>(
     let mut order = DefinitionOrder::default();
     for row in rows {
         order.observe(header(row))?;
-    }
-    Ok(())
-}
-
-fn require_no_locales(snapshot: &MissionDefinitionSnapshot<'_>) -> TestResult {
-    if !snapshot.available_languages.is_empty() || !snapshot.game_texts.is_empty() {
-        return Err("nonlocalized mission definitions retained localized output".into());
-    }
-    Ok(())
-}
-
-fn require_item_text_closure(
-    snapshot: &MissionDefinitionSnapshot<'_>,
-    rows: &[MissionItemDefinition<'_>],
-) -> TestResult {
-    if snapshot.requested_languages.is_empty()
-        || snapshot
-            .available_languages
-            .iter()
-            .any(|language| !snapshot.requested_languages.contains(language))
-    {
-        return Err("mission items were not read with the Normal locale policy".into());
-    }
-    let mut selected = HashSet::new();
-    for row in rows {
-        let Some(variants) = row
-            .string_variants()
-            .value()
-            .and_then(|value| value.variants().value())
-        else {
-            continue;
-        };
-        for variant in variants.iter().filter_map(|variant| variant.value()) {
-            if let Some(reference) = variant.string().value() {
-                selected.insert(reference.as_str());
-            }
-        }
-    }
-
-    let mut returned = HashSet::new();
-    for text in &snapshot.game_texts {
-        let id = text
-            .id()
-            .value()
-            .ok_or("missing protected mission text identity")?;
-        if text.key().value().is_none() || !returned.insert(id.as_str()) {
-            return Err(
-                "the protected mission text inventory has a missing or duplicate declaration"
-                    .into(),
-            );
-        }
-    }
-    if selected != returned {
-        return Err(
-            "the selected mission item references and local protected texts do not close".into(),
-        );
     }
     Ok(())
 }
