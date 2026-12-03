@@ -20,6 +20,9 @@ type TestResult<T = ()> = Result<T, Box<dyn Error>>;
 #[path = "field_origin_large_union_tests.rs"]
 mod large_union;
 
+#[path = "field_origin_single_union_tests.rs"]
+mod single_union;
+
 #[test]
 fn empty_origin_fields_reuse_payloads_with_distinct_source_authority() -> TestResult {
     let sources = SourceUses::new();
