@@ -2428,6 +2428,22 @@ cargo test --locked -p p4kx-export --test real_archive -- `
     --ignored --exact --test-threads=1
 ```
 
+On PTU `13329268`, the native Windows AMD64 verifier built from
+`e66f88d4fe7e6217b65458c6e1d6c8c9b965776a` confirmed three sampled Worn Gear component
+families, their linked damage-resistance macro and five physical component definitions.
+In a separate process it confirmed one crafting station. All three checks matched the
+marker-only SDK rows and verified the physical contributors in independent scoped Full exports.
+The installed Archive stamp and Build stayed stable.
+
+| Verification scope | Process time including Full export (s) |
+| --- | ---: |
+| Worn Gear and linked macro | 324.50 |
+| Component definitions | 289.06 |
+| Crafting station | 95.84 |
+
+The test executable SHA-256 is
+`b9cd4b851295627961e2522558294f6a0a072803891ef2886e2d73daec487968`.
+
 The installed equipment test compares selected mining laser, attachable modifier and consumable
 components with their original fields and source coordinates. It checks linked mining-global and
 consumable-subtype definitions separately when the original references resolve. It uses one decoded
