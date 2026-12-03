@@ -8,11 +8,12 @@ use p4kx_export::catalog_queries::starmap::StarmapDefinitionSnapshot;
 use p4kx_export::catalog_queries::{
     CatalogRecordCoverage, DatasetAvailability, LooseDefinitionSnapshot,
 };
-use p4kx_extraction::{Archive, Build, ProvenanceMode, SourceInventory};
+use p4kx_extraction::{Archive, Build, SourceInventory};
 use serde::Serialize;
 
 use crate::real_archive_catalog_table_parity::{
     BoundMeasurement, Counts, DefinitionOwner, StreamedDefinitionDigests, TestResult,
+    require_marker_inventory,
 };
 use crate::real_archive_verification::print_line;
 
@@ -94,9 +95,6 @@ impl<'archive> Proof<'archive> {
         identity: impl Fn(&Row) -> Option<u32>,
     ) -> TestResult {
         self.check_build(scope.build)?;
-        if scope.inventory.provenance_mode() != ProvenanceMode::Full {
-            return Err(format!("{}: expected Full Record evidence", family.path()).into());
-        }
         let path = family.path();
         let coverage = scope.coverage;
         if !coverage.unreadable_headers.is_empty()
@@ -131,12 +129,6 @@ impl<'archive> Proof<'archive> {
     ) -> TestResult {
         self.check_build(snapshot.build.as_ref())?;
         let inventory = &snapshot.source_inventory;
-        if inventory.provenance_mode() != ProvenanceMode::MarkersOnly
-            || inventory.use_count() != 0
-            || inventory.source_count() != 0
-        {
-            return Err(format!("{}: expected marker-only Entry results", family.path()).into());
-        }
         if !snapshot.is_selection_complete() || snapshot.entries.failed_dependencies != 0 {
             return Err(format!(
                 "{}: incomplete Archive Entry selection or dependency evidence: {:?}",
@@ -168,11 +160,7 @@ impl<'archive> Proof<'archive> {
             return Err("the Starmap query has inconsistent localization coverage".into());
         }
         if let Some(retained) = &mut self.retained {
-            retained.retain_texts(
-                &snapshot.public_names,
-                &snapshot.game_texts,
-                &snapshot.source_inventory,
-            )?;
+            retained.retain_marker_texts(&snapshot.public_names, &snapshot.game_texts)?;
         }
         Ok(())
     }
@@ -198,21 +186,13 @@ impl<'archive> Proof<'archive> {
             .get(family as usize)
             .ok_or("missing route count")?;
         let expected_skipped = self.expected.leftovers(family);
-        let uses = observed.inventory.use_count();
-        let sources = observed.inventory.source_count();
-        let invalid_inventory =
-            if observed.inventory.provenance_mode() == ProvenanceMode::MarkersOnly {
-                uses != 0 || sources != 0
-            } else {
-                count != 0 && (uses == 0 || sources == 0)
-            };
+        require_marker_inventory(observed.inventory)?;
         if !known_disposition(observed.availability, count)
             || count != expected
             || observed.skipped != expected_skipped
-            || invalid_inventory
         {
             return Err(format!(
-                "{path}: expected {expected} rows and {expected_skipped} leftovers, observed {count} {:?}, leftovers={}, inventoryUses={uses} inventorySources={sources}",
+                "{path}: expected {expected} rows and {expected_skipped} leftovers, observed {count} {:?}, leftovers={}",
                 observed.availability, observed.skipped,
             )
             .into());
@@ -227,7 +207,7 @@ impl<'archive> Proof<'archive> {
             )?;
         }
         print_line(&format!(
-            "World definition SDK: dataset={path} availability={:?} rows={count} inventoryUses={uses} inventorySources={sources} skippedLeftovers={}",
+            "World definition SDK: dataset={path} availability={:?} rows={count} inventoryUses=0 inventorySources=0 skippedLeftovers={}",
             observed.availability, observed.skipped,
         ));
         Ok(())
@@ -236,7 +216,10 @@ impl<'archive> Proof<'archive> {
     pub(super) fn compare(self, measurement: &BoundMeasurement) -> TestResult<Counts<COUNT>> {
         self.retained
             .ok_or_else(|| "the retained World definition proof was not captured".into())
-            .and_then(|retained| retained.compare(measurement, FAMILIES.map(Family::path)))
+            .and_then(|retained| {
+                retained
+                    .compare_tables_with_retained_origins(measurement, FAMILIES.map(Family::path))
+            })
     }
 }
 

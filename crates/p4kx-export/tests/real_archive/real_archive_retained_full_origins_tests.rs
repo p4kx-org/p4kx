@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use super::{RetainedOriginClosure, TestResult, verify_members};
 use crate::catalog_capture::CatalogCapture;
 use crate::real_archive_catalog_table_parity::{
-    ComparedRows, Projection, RowSelection, ScopedTextProof,
+    ComparedRows, Origins, Projection, RowSelection, ScopedTextProof,
 };
 
 #[test]
@@ -90,6 +90,38 @@ fn retained_marker_text_proof_collects_only_selected_full_text_sources() -> Test
         origins.counts(&observed)?,
         (1, 1),
         "only the selected text requires physical evidence"
+    );
+    Ok(())
+}
+
+#[test]
+fn retained_marker_scope_preserves_independent_full_profile_inventory() -> TestResult {
+    let source = json!({"id":"profile","ancestors":[],"path":"original-profile"});
+    let payload_evidence = json!({"id":"profile-use","source":"profile","role":"payload"});
+    let read = |physical, references| {
+        let independent = Origins {
+            uses: std::iter::once(("profile-use".to_owned(), payload_evidence.clone())).collect(),
+            sources: std::iter::once(("profile".to_owned(), source.clone())).collect(),
+        };
+        let origins = RetainedOriginClosure::with_expected(independent);
+        let mut capture = CatalogCapture::default();
+        origins.project(&mut capture);
+        let bytes = format!(r#"{{"provenance":{{"sources":{physical},"uses":{references}}}}}"#);
+        origins.counts(&capture.read(bytes.as_bytes())?)
+    };
+    let sources = json!([&source]);
+    let uses = json!([&payload_evidence]);
+    assert_eq!(read(&sources, &uses)?, (1, 1));
+    let wrong_source = json!([{"id":"profile","ancestors":[],"path":"changed"}]);
+    assert!(
+        read(&wrong_source, &uses)
+            .is_err_and(|error| error.to_string().contains("physical source differs")),
+        "physical Profile evidence remains exact"
+    );
+    let wrong_use = json!([{"id":"profile-use","source":"profile","role":"selector"}]);
+    assert!(
+        read(&sources, &wrong_use).is_err_and(|error| error.to_string().contains("use differs")),
+        "Profile source roles remain exact"
     );
     Ok(())
 }

@@ -162,7 +162,7 @@ impl CaptureFixture {
         let mut capture = CatalogCapture::default();
         capture.project(
             "/texts/publicNames",
-            Projection::MiningRows(MiningRows::Texts(&self.names)),
+            Projection::MiningRows(MiningRows::Texts(&self.names, None)),
         );
         capture.project(
             &format!("{TURRET}/rows"),

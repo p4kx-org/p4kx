@@ -12,17 +12,26 @@ use serde_json::{Value, json};
 use super::compare_rows::Projection;
 use super::selected_origins::SelectOrigin;
 use super::stream_parity::RowDigest;
-use super::{SOURCES, TestResult, USES, collect_references, project_full_value};
+use super::{Origins, SOURCES, TestResult, USES, collect_references, project_full_value};
 use crate::catalog_capture::CatalogCapture;
 
 #[derive(Default)]
-pub(super) struct RetainedOriginClosure {
+pub(crate) struct RetainedOriginClosure {
     references: RefCell<HashSet<String>>,
     sources: RefCell<HashMap<String, Vec<String>>>,
+    expected: Origins,
 }
 
 impl RetainedOriginClosure {
-    pub(super) fn record_row(&self, row: &Value) -> TestResult {
+    pub(super) fn with_expected(expected: Origins) -> Self {
+        Self {
+            references: RefCell::new(expected.uses.keys().cloned().collect()),
+            sources: RefCell::default(),
+            expected,
+        }
+    }
+
+    pub(crate) fn record_row(&self, row: &Value) -> TestResult {
         let mut references = HashSet::new();
         collect_references(row, &mut references);
         if references.is_empty() {
@@ -76,6 +85,11 @@ impl RetainedOriginClosure {
         if catalog.pointer(SOURCES).is_none()
             || uses != self.references.borrow().len()
             || (uses == 0) != (sources == 0)
+            || self
+                .expected
+                .sources
+                .keys()
+                .any(|id| !self.sources.borrow().contains_key(id))
         {
             return Err(
                 "the retained Full use and physical source inventories do not close".into(),
@@ -119,6 +133,37 @@ struct PhysicalSource {
     ancestors: Vec<String>,
 }
 
+struct SourceRow<'scope>(&'scope Origins);
+
+impl<'de> DeserializeSeed<'de> for SourceRow<'_> {
+    type Value = PhysicalSource;
+
+    fn deserialize<D: Deserializer<'de>>(
+        self,
+        deserializer: D,
+    ) -> Result<PhysicalSource, D::Error> {
+        if self.0.sources.is_empty() {
+            return PhysicalSource::deserialize(deserializer);
+        }
+        let row = Value::deserialize(deserializer)?;
+        let id = row
+            .get("id")
+            .and_then(Value::as_str)
+            .ok_or_else(|| D::Error::custom("a retained physical source has no ID"))?;
+        if self
+            .0
+            .sources
+            .get(id)
+            .is_some_and(|expected| expected != &row)
+        {
+            return Err(D::Error::custom(
+                "an independent physical source differs in the retained Full Catalog",
+            ));
+        }
+        PhysicalSource::deserialize(row).map_err(D::Error::custom)
+    }
+}
+
 struct SourceRows<'scope>(&'scope RetainedOriginClosure);
 
 impl<'de> Visitor<'de> for SourceRows<'_> {
@@ -130,7 +175,7 @@ impl<'de> Visitor<'de> for SourceRows<'_> {
 
     fn visit_seq<A: SeqAccess<'de>>(self, mut sequence: A) -> Result<Value, A::Error> {
         let mut sources = self.0.sources.borrow_mut();
-        while let Some(source) = sequence.next_element::<PhysicalSource>()? {
+        while let Some(source) = sequence.next_element_seed(SourceRow(&self.0.expected))? {
             if sources.insert(source.id, source.ancestors).is_some() {
                 return Err(A::Error::custom(
                     "duplicate retained Full physical source ID",
@@ -158,6 +203,17 @@ impl<'de> Visitor<'de> for UseRows<'_> {
         let mut physical = HashSet::new();
         while let Some(selected) = sequence.next_element_seed(SelectOrigin(&mut includes))? {
             let Some((id, row)) = selected else { continue };
+            if self
+                .0
+                .expected
+                .uses
+                .get(&id)
+                .is_some_and(|expected| expected != &row)
+            {
+                return Err(A::Error::custom(
+                    "an independent use differs in the retained Full Catalog",
+                ));
+            }
             if !seen.insert(id) {
                 return Err(A::Error::custom("duplicate retained Full source-use ID"));
             }

@@ -4,10 +4,10 @@
 use std::env::{self, VarError};
 use std::time::Instant;
 
-use p4kx_export::catalog_queries::CatalogLanguageSelection;
+use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession};
 
 use super::equipment_input;
-use crate::real_archive_catalog_table_parity::{Origins, TestResult};
+use crate::real_archive_catalog_table_parity::TestResult;
 use crate::real_archive_standalone_mining_sdk_parity::{MiningDataset, capture_dataset};
 use crate::real_archive_verification::print_line;
 
@@ -35,7 +35,7 @@ fn installed_standalone_mining_sdk_cold_query() -> TestResult {
 
         let stage = Instant::now();
         let session =
-            equipment_input::full_source_session(archive, CatalogLanguageSelection::AllAvailable)?;
+            CatalogQuerySession::open(archive, CatalogLanguageSelection::AllAvailable, None)?;
         print_line(&format!(
             "Mining SDK cold phase=entry-ready elapsedMs={}",
             stage.elapsed().as_millis(),
@@ -50,8 +50,7 @@ fn installed_standalone_mining_sdk_cold_query() -> TestResult {
 
         for &dataset in datasets {
             let stage = Instant::now();
-            let mut origins = Origins::default();
-            let table = capture_dataset(archive, &parsed, dataset, &mut origins)?;
+            let table = capture_dataset(archive, &parsed, dataset)?;
             let rows = table.rows().len();
             let path = dataset.path();
             if build == PTU_BUILD && rows != ptu_rows(dataset) {
@@ -59,9 +58,8 @@ fn installed_standalone_mining_sdk_cold_query() -> TestResult {
                     format!("{path}: expected {} rows, got {rows}", ptu_rows(dataset)).into(),
                 );
             }
-            let (uses, sources) = origins.contributing_counts();
             print_line(&format!(
-                "Mining SDK cold dataset={path} rows={rows} sourceUses={uses} physicalSources={sources} elapsedMs={}",
+                "Mining SDK cold dataset={path} rows={rows} sourceUses=0 physicalSources=0 elapsedMs={}",
                 stage.elapsed().as_millis(),
             ));
         }

@@ -6,7 +6,8 @@ use std::env;
 
 use p4kx_export::catalog_queries::equipment::durability::TurretHealth;
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordSelection, DatasetAvailability, ProvenanceMode,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
+    ProvenanceMode,
 };
 use p4kx_extraction::{
     Archive, DataForge, DataForgeEntry, DataType, SourceValueState, StructValue, TreeBuilder,
@@ -14,12 +15,11 @@ use p4kx_extraction::{
 };
 
 use crate::real_archive_catalog_table_parity::{
-    Counts, Origins, Table, TestResult, capture_table, with_bound_measurement_from_producer,
+    Origins, Table, TestResult, capture_table, require_marker_inventory,
+    with_bound_measurement_from_producer,
 };
 use crate::real_archive_resource_configurations_sdk::component_identity;
-use crate::real_archive_scoped_equipment_sdk::equipment_input::{
-    full_source_session, full_source_session_from, with_archive,
-};
+use crate::real_archive_scoped_equipment_sdk::equipment_input::with_archive;
 use crate::real_archive_verification::print_line;
 
 const TABLE_PATH: &str = "/configurations/turretHealth";
@@ -30,10 +30,11 @@ const REMOTE_POINTER: &str = "remoteTurret";
 const PILOT: &str = "allowVehiclePilot";
 
 #[test]
-#[ignore = "cold Full SDK query: configure the installed Archive, key and Build"]
+#[ignore = "cold marker SDK query: configure the installed Archive, key and Build"]
 fn installed_turret_health_sdk_cold_all() -> TestResult {
     with_archive(|archive| {
-        let session = full_source_session(archive, CatalogLanguageSelection::Selected(&[]))?;
+        let session =
+            CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
         let parsed = session.parsed(None)?;
         let build = archive.build().ok_or("the bound Archive lacks a Build")?;
         parsed.with_turret_health(CatalogRecordSelection::All, None, |snapshot| {
@@ -46,17 +47,16 @@ fn installed_turret_health_sdk_cold_all() -> TestResult {
             {
                 return Err("the SDK must read the exact available and complete turret table".into());
             }
-            let uses = snapshot.source_inventory().use_count();
-            let sources = snapshot.source_inventory().iter_sources().len();
-            if snapshot.rows().is_empty() || uses == 0 || sources == 0 {
-                return Err("the Full turret table must contain rows and original source evidence".into());
+            require_marker_inventory(snapshot.source_inventory())?;
+            if snapshot.rows().is_empty() {
+                return Err("the marker turret table must contain rows".into());
             }
             let mut census = PilotCensus::default();
             for row in snapshot.rows() {
                 census.observe(sdk_pilot(row)?);
             }
             print_line(&format!(
-                "Turret Health SDK cold: build={} rows={} true={} false={} null={} absent={} unsupported={} sourceUses={uses} physicalSources={sources}",
+                "Turret Health SDK cold: build={} rows={} true={} false={} null={} absent={} unsupported={} sourceUses=0 physicalSources=0",
                 build.change_number(), snapshot.rows().len(), census.allowed, census.denied,
                 census.null, census.absent, census.unsupported,
             ));
@@ -71,10 +71,14 @@ fn installed_turret_health_sdk_matches_complete_catalog() -> TestResult {
     let revision = env::var(PRODUCER)?;
     with_bound_measurement_from_producer(&revision, |archive, measurement| {
         let entry = DataForgeEntry::read(archive)?;
-        let mut origins = Origins::default();
-        let proof = prepare_turret_health(archive, &entry, &mut origins)?;
-        let counts = measurement.verify_tables([TABLE_PATH], &proof.tables, &origins)?;
-        proof.report(&counts);
+        let proof = prepare_turret_health(archive, &entry)?;
+        let counts =
+            measurement.verify_tables_with_retained_marker_origins([TABLE_PATH], &proof.tables)?;
+        proof.report_census(counts.rows[0]);
+        print_line(&format!(
+            "retained Turret Health source closure: sourceUses={} physicalSources={}",
+            counts.source_uses, counts.physical_sources,
+        ));
         Ok(())
     })
 }
@@ -85,17 +89,14 @@ pub(crate) struct TurretParity {
 }
 
 impl TurretParity {
-    pub(crate) fn report(&self, counts: &Counts<1>) {
-        let [rows] = counts.rows;
+    pub(crate) fn report_census(&self, rows: usize) {
         print_line(&format!(
-            "complete Turret Health SDK parity: rows={rows} true={} false={} null={} absent={} unsupported={} sourceUses={} physicalSources={}",
+            "complete Turret Health SDK parity: rows={rows} true={} false={} null={} absent={} unsupported={}",
             self.census.allowed,
             self.census.denied,
             self.census.null,
             self.census.absent,
             self.census.unsupported,
-            counts.source_uses,
-            counts.physical_sources,
         ));
     }
 }
@@ -103,15 +104,24 @@ impl TurretParity {
 pub(crate) fn prepare_turret_health(
     archive: &Archive,
     entry: &DataForgeEntry,
-    origins: &mut Origins,
 ) -> TestResult<TurretParity> {
     let expected = original_pilot_states(entry)?;
-    let session =
-        full_source_session_from(archive, entry, CatalogLanguageSelection::Selected(&[]))?;
+    let session = CatalogQuerySession::from_entry(
+        archive,
+        entry,
+        CatalogLanguageSelection::Selected(&[]),
+        None,
+    )?;
     let parsed = session.parsed(None)?;
     parsed.with_turret_health(CatalogRecordSelection::All, None, |snapshot| {
         let census = check_original_rows(snapshot.rows(), expected)?;
-        let table = capture_table(&snapshot, archive, origins, component_identity)?;
+        require_marker_inventory(snapshot.source_inventory())?;
+        let table = capture_table(
+            &snapshot,
+            archive,
+            &mut Origins::default(),
+            component_identity,
+        )?;
         Ok::<_, Box<dyn std::error::Error>>(TurretParity {
             tables: [table],
             census,
@@ -152,11 +162,11 @@ impl PilotCensus {
 fn sdk_pilot(row: &TurretHealth<'_>) -> TestResult<PilotState> {
     let cell = row.allow_vehicle_pilot();
     let origin = cell.origin();
-    if origin.provenance_mode() != ProvenanceMode::Full
+    if origin.provenance_mode() != ProvenanceMode::MarkersOnly
         || !origin.source_set_complete()
-        || origin.source_uses_refs().is_empty()
+        || !origin.source_uses_refs().is_empty()
     {
-        return Err("the pilot flag must have complete Full source evidence".into());
+        return Err("the SDK pilot flag must carry only marker metadata".into());
     }
     match (cell.state(), cell.value().copied()) {
         (SourceValueState::Present, Some(true)) => Ok(PilotState::Allowed),
