@@ -457,6 +457,39 @@ matches before publishing. Never carry a physical index across Builds.
 See [staging before the join](versekit-integration.md#stage-loadouts-before-matching-owners)
 for separate experiments and their digest comparison.
 
+#### Selective Tag queries
+
+Contract and mission location queries use resolved paths without constructing
+unused declaration tables. `with_tag_paths` checks the complete graph and
+allocates output rows only for the selection. Callers keep the same API.
+
+The comparison uses LIVE `13220821`, MarkersOnly, Windows AMD64 and Rust
+1.100.0 with optimization level 2, 64 codegen units and LTO off. Each cell
+gives the median and range in seconds for three fresh processes per revision.
+The operating system retained its file cache. The path timer includes result
+verification and excludes Archive opening. The refresh runs nine queries in
+sequence with eight Rayon workers and a Loadout window of 32.
+
+| Workload | `4da76c4ee` | `7824ee919` |
+| --- | ---: | ---: |
+| All Tag paths | 1.593 (1.575–1.597) | 1.248 (1.237–1.266) |
+| Contract summaries within refresh | 18.662 (13.725–19.307) | 16.705 (13.601–20.071) |
+| Mission locations within refresh | 3.355 (2.322–3.384) | 3.279 (2.958–3.310) |
+| Nine-query refresh | 102.374 (82.781–115.411) | 103.127 (95.984–119.563) |
+
+The direct path median fell by about 22%. All six processes agreed on 18,961
+ordered paths, 151,556 immediate markers, values, completeness and graph
+coverage. Both revisions stayed below 1,038 MB private and 1,092 MB working
+set in this test. The nine-query refresh uses paths internally for Contracts
+and mission locations. It never calls the public path query. Its ranges
+overlap, so these measurements establish no overall speedup.
+
+All nine ordered route digests, counts and the cache digest matched their
+same-Build controls. A separate candidate process refreshed LIVE and then
+PTU `13340069`. Its peaks across both Builds were 1,253,208,064 private bytes
+and 1,246,142,464 working-set bytes. Cancellation and failed input preserved
+the last successful cache. The measurements cover the SDK verifier only.
+
 #### Native refresh measurements
 
 The Windows AMD64 release verifier measured SDK revisions `ecd4a9922d51` and
