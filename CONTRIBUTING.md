@@ -341,6 +341,9 @@ Archive are modules of `tests/real_archive/`. See "Test layout" in [`CLAUDE.md`]
 
 ## Releasing
 
+For 0.5.0, use the [verification map](docs/release-0.5.0-verification.md) to match
+the planned changes to their tests and record evidence for the release candidate.
+
 Maintainers only. The [Release workflow](.github/workflows/release.yml) builds and publishes
 everything; nobody uploads assets by hand.
 
