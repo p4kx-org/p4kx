@@ -84,6 +84,9 @@ pub(crate) struct Counts<const TABLES: usize> {
     pub(crate) physical_sources: usize,
 }
 
+#[path = "real_archive_guid_headers.rs"]
+mod guid_headers;
+pub(crate) use guid_headers::GuidHeaders;
 pub(crate) use scope_parity::verify_tables;
 
 pub(crate) struct BoundMeasurement {
@@ -274,6 +277,10 @@ impl Origins {
         for row in rows {
             collect_references(row, &mut needed);
         }
+        self.extend_uses(inventory, needed)
+    }
+
+    fn extend_uses(&mut self, inventory: &SourceInventory, needed: HashSet<&str>) -> TestResult {
         digest_parity::capture_inventory(
             inventory,
             needed,

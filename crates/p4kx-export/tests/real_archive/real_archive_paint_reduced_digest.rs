@@ -33,8 +33,7 @@ fn installed_paint_visitor_records_reduced_digest() -> TestResult {
             &entry,
             CatalogLanguageSelection::Selected(&[]),
             None,
-        )?
-        .with_provenance_mode(mode);
+        )?;
         let headers = entry.open()?;
         let mut census = PaintCensus::default();
         let mut digest = PaintDigest::new();
@@ -42,7 +41,7 @@ fn installed_paint_visitor_records_reduced_digest() -> TestResult {
             CatalogRecordSelection::All,
             None,
             |row| {
-                census.observe(&row, mode)?;
+                census.observe(&row)?;
                 digest.add_row(&PaintRow::read(&row, &headers)?)
             },
         )?;

@@ -330,28 +330,38 @@ fn paint_stream_retains_physical_aliases_and_addressed_link_evidence() -> TestRe
 }
 
 #[test]
-fn deferred_paint_rows_require_registered_terminal_uses() -> TestResult {
-    use p4kx_extraction::SourceUses;
+fn marker_paint_rows_require_their_original_item_and_ship_headers() -> TestResult {
+    use super::{Origins, RetainedOriginClosure};
     use serde_json::json;
 
     let directory = tempfile::tempdir()?;
     let mut proof = StreamedDefinitionDigests::new(directory.path(), [DefinitionOwner::Paint]);
-    let inventory = SourceUses::new().freeze()?;
-    assert!(
-        proof.retain_terminal_inventory(&inventory).is_err(),
-        "a terminal inventory requires an observed row scope",
-    );
-    proof.retain_pending_row(
-        0,
-        json!({"fieldOrigins":{"/itemGuid":{"sourceUsesRefs":["missing"]}}}),
-    )?;
-    let Err(error) = proof.retain_terminal_inventory(&inventory) else {
-        return Err("a Paint row accepted an unregistered header use".into());
+    proof.prepare_marker_table(0)?;
+    let full = |item, ship| {
+        json!({"itemGuid":"same-item","shipGuids":["same-ship"],"fieldOrigins":{
+            "/itemGuid":{"containsEncryptedSource":true,"sourceSetComplete":true,"sourceUsesRefs":[item]},
+            "/shipGuids/0":{"containsEncryptedSource":true,"sourceSetComplete":true,"sourceUsesRefs":[ship]},
+        }})
     };
-    assert_eq!(
-        error.to_string(),
-        "a value lacks its referenced SDK source use",
-        "the absent terminal registration must fail closed",
+    let expected = full("item-guid-header", "ship-guid-header");
+    let mut markers = expected.clone();
+    super::super::super::project_full_value(&mut markers)?;
+    proof.retain_addressed_marker_row(0, markers, "item-guid-header")?;
+    let ship_path = "/fieldOrigins/~1shipGuids~10/sourceUsesRefs";
+    proof.require_addressed_origin(
+        "item-guid-header",
+        ship_path.to_owned(),
+        "ship-guid-header".to_owned(),
+    );
+    let [digest] = proof.rows.rows.map(OrderedRows::finish);
+    let originals = RetainedOriginClosure::with_expected(Origins::default())
+        .with_addressed_origins(proof.addressed_origins);
+    let verify = |row| digest.read_with_witness(json!([row]), |full| originals.record_row(full));
+    assert_eq!(verify(expected)?, json!(1));
+    assert!(verify(full("different-item-header", "ship-guid-header")).is_err());
+    assert!(
+        verify(full("item-guid-header", "different-ship-header"))
+            .is_err_and(|error| error.to_string().contains(ship_path))
     );
     Ok(())
 }

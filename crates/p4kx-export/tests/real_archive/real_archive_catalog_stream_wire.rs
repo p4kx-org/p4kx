@@ -133,6 +133,31 @@ impl OrderedRows {
         Ok(())
     }
 
+    fn append_wire(&mut self, row: Value) -> TestResult {
+        let project_markers = self.project_markers;
+        let project = |mut row| -> TestResult<Value> {
+            if project_markers {
+                project_full_value(&mut row)?;
+            }
+            Ok(row)
+        };
+        match self.order {
+            RowOrder::PhysicalSlot => {
+                let row = project(row)?;
+                self.append(wire_slot(&row)?, fingerprint(row)?)
+            }
+            RowOrder::WireSequence => self.append_row(fingerprint(project(row)?)?),
+            RowOrder::Definition(owner) => {
+                let key = owner.key(&row)?;
+                self.append_encounter_row(key, fingerprint(project(row)?)?)
+            }
+            RowOrder::Encounter(shape) => {
+                let (key, row) = shape.project(project(row)?)?;
+                self.append_encounter_row(key, fingerprint(row)?)
+            }
+        }
+    }
+
     pub(super) fn finish(self) -> RowDigest {
         RowDigest {
             order: self.order,
@@ -197,7 +222,7 @@ impl<'de, Inspect: FnMut(&Value) -> TestResult> Visitor<'de> for RowReader<Inspe
             project_markers: expected.project_markers,
             ..OrderedRows::default()
         };
-        while let Some(mut row) = sequence.next_element::<Value>()? {
+        while let Some(row) = sequence.next_element::<Value>()? {
             if expected.order == RowOrder::Encounter(EncounterRow::InteriorPlacement)
                 && ship_row::interior_placement_root::<A::Error>(&row)?.is_none()
             {
@@ -210,27 +235,7 @@ impl<'de, Inspect: FnMut(&Value) -> TestResult> Visitor<'de> for RowReader<Inspe
                 )));
             }
             (self.inspect)(&row).map_err(A::Error::custom)?;
-            if expected.project_markers {
-                project_full_value(&mut row).map_err(A::Error::custom)?;
-            }
-            match expected.order {
-                RowOrder::PhysicalSlot => {
-                    let slot = wire_slot(&row).map_err(A::Error::custom)?;
-                    ordered.append(slot, fingerprint(row).map_err(A::Error::custom)?)
-                }
-                RowOrder::WireSequence => {
-                    ordered.append_row(fingerprint(row).map_err(A::Error::custom)?)
-                }
-                RowOrder::Definition(owner) => {
-                    let key = owner.key(&row).map_err(A::Error::custom)?;
-                    ordered.append_encounter_row(key, fingerprint(row).map_err(A::Error::custom)?)
-                }
-                RowOrder::Encounter(shape) => {
-                    let (key, row) = shape.project(row).map_err(A::Error::custom)?;
-                    ordered.append_encounter_row(key, fingerprint(row).map_err(A::Error::custom)?)
-                }
-            }
-            .map_err(A::Error::custom)?;
+            ordered.append_wire(row).map_err(A::Error::custom)?;
         }
         let observed = ordered.finish();
         if observed.count != expected.count {

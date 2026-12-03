@@ -2,7 +2,6 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use std::collections::HashSet;
-use std::env;
 use std::time::Instant;
 
 use p4kx_export::catalog_queries::equipment::EquipmentDependencyCoverage;
@@ -11,28 +10,19 @@ use p4kx_export::catalog_queries::equipment::paints::{
 };
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
-    ProvenanceMode,
 };
 use p4kx_extraction::{Build, FieldOrigin, FieldPath};
 
-use crate::real_archive_catalog_table_parity::TestResult;
+use crate::real_archive_catalog_table_parity::{TestResult, require_marker_inventory};
 use crate::real_archive_scoped_equipment_sdk::{component_family_parity, equipment_input};
 use crate::real_archive_verification::print_line;
 
 #[path = "real_archive_paint_reduced_digest.rs"]
 mod reduced_digest;
 
-const MODE: &str = "P4KX_PAINT_VISITOR_MODE";
-
 #[test]
-#[ignore = "installed Archive: configure the exact Build and Paint provenance mode"]
+#[ignore = "installed Archive: configure the exact Build"]
 fn installed_paint_visitor_cold_all() -> TestResult {
-    let mode_name = env::var(MODE)?;
-    let mode = match mode_name.as_str() {
-        "full" => ProvenanceMode::Full,
-        "markers-only" => ProvenanceMode::MarkersOnly,
-        _ => return Err("configure P4KX_PAINT_VISITOR_MODE as full or markers-only".into()),
-    };
     equipment_input::with_archive(|archive| {
         let build = archive
             .build()
@@ -40,28 +30,20 @@ fn installed_paint_visitor_cold_all() -> TestResult {
         let clock = Instant::now();
         let mut census = PaintCensus::default();
         let session =
-            CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?
-                .with_provenance_mode(mode);
+            CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
         let summary = session.parsed(None)?.visit_paint_compatibility(
             CatalogRecordSelection::All,
             None,
-            |row| census.observe(&row, mode),
+            |row| census.observe(&row),
         )?;
         let elapsed = clock.elapsed().as_millis();
         census.check_complete(&summary, build)?;
         let inventory = &summary.source_inventory;
         let uses = inventory.use_count();
         let sources = inventory.source_count();
-        if inventory.provenance_mode() != mode
-            || (mode == ProvenanceMode::Full && (uses == 0 || sources == 0))
-            || (mode == ProvenanceMode::MarkersOnly && (uses != 0 || sources != 0))
-        {
-            return Err(
-                "the installed Paint inventory differs from the requested provenance mode".into(),
-            );
-        }
+        require_marker_inventory(inventory)?;
         print_line(&format!(
-            "Paint visitor SDK cold: build={} mode={mode_name} rows={} matchedRows={} links={} skippedPaintLeftovers={} sourceUses={uses} physicalSources={sources} elapsedMillis={elapsed}",
+            "Paint visitor SDK cold: build={} mode=markers-only rows={} matchedRows={} links={} skippedPaintLeftovers={} sourceUses={uses} physicalSources={sources} elapsedMillis={elapsed}",
             build.change_number(),
             summary.row_count,
             census.matched,
@@ -109,11 +91,7 @@ impl PaintCensus {
         Ok(())
     }
 
-    pub(super) fn observe(
-        &mut self,
-        row: &PaintCompatibilityRow<'_>,
-        mode: ProvenanceMode,
-    ) -> TestResult {
+    pub(super) fn observe(&mut self, row: &PaintCompatibilityRow<'_>) -> TestResult {
         let paint = row.paint();
         let owner = (paint.item_guid().to_string(), row.record_index());
         if self.previous.as_ref().is_some_and(|prior| prior >= &owner)
@@ -122,7 +100,7 @@ impl PaintCensus {
             return Err("Paint owners are duplicated or outside canonical order".into());
         }
         self.previous = Some(owner);
-        check_origin(paint.item_guid_origin(), mode)?;
+        check_origin(paint.item_guid_origin())?;
 
         let guids = paint.ship_guids();
         let indices = row.ship_record_indices();
@@ -147,7 +125,7 @@ impl PaintCensus {
             let origin = origins
                 .get(&path)
                 .ok_or("a Paint link lacks its addressed origin")?;
-            check_origin(origin, mode)?;
+            check_origin(origin)?;
         }
         self.matched += usize::from(links > 0);
         self.links += links;
@@ -155,13 +133,14 @@ impl PaintCensus {
     }
 }
 
-fn check_origin(origin: &FieldOrigin, mode: ProvenanceMode) -> TestResult {
-    let has_references = !origin.source_uses_refs().is_empty();
+fn check_origin(origin: &FieldOrigin) -> TestResult {
     if !origin.source_set_complete()
         || origin.contains_encrypted_source().is_none()
-        || has_references != (mode == ProvenanceMode::Full)
+        || !origin.source_uses_refs().is_empty()
     {
-        return Err("a Paint field lacks the complete origin required by its profile".into());
+        return Err(
+            "the Paint field must retain the known encryption marker without source-use IDs".into(),
+        );
     }
     Ok(())
 }

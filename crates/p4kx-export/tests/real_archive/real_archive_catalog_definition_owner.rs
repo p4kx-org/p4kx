@@ -31,7 +31,7 @@ impl DefinitionOwner {
                 } else {
                     "/commodityGuid/sourceUsesRefs"
                 };
-                Sha256::digest(header_reference(row, path)?.as_bytes())
+                return self.header_key(header_reference(row, path)?);
             }
             Self::BlueprintTier | Self::BlueprintReward => {
                 let ordinal = self.crafting_ordinal(row)?;
@@ -43,6 +43,13 @@ impl DefinitionOwner {
             _ => Sha256::digest(self.physical_index(row)?.to_be_bytes()),
         };
         Ok(digest.into())
+    }
+
+    pub(in super::super) fn header_key(self, reference: &str) -> TestResult<Fingerprint> {
+        if !matches!(self, Self::CommodityPresentation | Self::Paint) || reference.is_empty() {
+            return Err("this definition requires an original GUID-header source use".into());
+        }
+        Ok(Sha256::digest(reference.as_bytes()).into())
     }
 
     pub(crate) fn physical_index(self, row: &Value) -> TestResult<u32> {
