@@ -1,20 +1,20 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use std::time::UNIX_EPOCH;
 
+use p4kx_export::CatalogOptions;
 use p4kx_export::catalog_queries::law::{LawFamily, LawRows, LawSnapshot};
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
 };
-use p4kx_export::{CatalogOptions, build_catalog_from};
-use p4kx_extraction::{Archive, DataForgeEntry, Language, SourceUseRole};
+use p4kx_extraction::{Archive, DataForgeEntry, Language, SourceEncryptionState, SourceUseRole};
 use schemars::JsonSchema;
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::{Route, TestResult};
+use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 
 #[path = "sdk_law_fixture.rs"]
 mod fixture;
@@ -33,15 +33,8 @@ const TEXTS_REMAINING: &str =
 pub(super) fn read() -> TestResult<[Route; 6]> {
     let (_dir, archive) = archive(FixtureMode::Canonical)?;
     let entry = DataForgeEntry::read(&archive)?;
-    let catalog = serde_json::from_slice(
-        build_catalog_from(
-            &archive,
-            &entry,
-            CatalogOptions::new(UNIX_EPOCH).with_full_provenance(),
-        )?
-        .json(),
-    )?;
-    full_proof::from_entry(
+    let catalogs = FixtureCatalogs::build(&archive, &entry, CatalogOptions::new(UNIX_EPOCH))?;
+    CatalogQuerySession::from_entry(
         &archive,
         &entry,
         CatalogLanguageSelection::AllAvailable,
@@ -52,12 +45,13 @@ pub(super) fn read() -> TestResult<[Route; 6]> {
         CatalogRecordSelection::All,
         None,
         |snapshot| {
-            check_text_and_payload(&snapshot, &catalog)?;
+            assert_marker_inventory(&snapshot.source_inventory);
+            check_text_and_payload(&snapshot, &catalogs)?;
             Ok([
-                witness(INFRACTIONS, snapshot.infractions, &catalog)?,
-                witness(INFRACTION_SETS, snapshot.infraction_sets, &catalog)?,
-                witness(JURISDICTIONS, snapshot.jurisdictions, &catalog)?,
-                witness(SECURITY, snapshot.security_network_manifests, &catalog)?,
+                witness(INFRACTIONS, snapshot.infractions, &catalogs)?,
+                witness(INFRACTION_SETS, snapshot.infraction_sets, &catalogs)?,
+                witness(JURISDICTIONS, snapshot.jurisdictions, &catalogs)?,
+                witness(SECURITY, snapshot.security_network_manifests, &catalogs)?,
                 Route::queried_rows(PUBLIC_NAMES, &snapshot.public_names, TEXTS_REMAINING)?,
                 Route::queried_rows(GAME_TEXTS, &snapshot.game_texts, TEXTS_REMAINING)?,
             ])
@@ -68,19 +62,21 @@ pub(super) fn read() -> TestResult<[Route; 6]> {
 fn witness<Row: Serialize + JsonSchema>(
     path: &'static str,
     table: Option<LawRows<Row>>,
-    catalog: &Value,
+    catalogs: &FixtureCatalogs,
 ) -> TestResult<Route> {
     let table = table.ok_or("requested definition family")?;
     let projected = json!({"availability": table.availability, "rows": &table.rows});
     assert_eq!(
         Some(&projected),
-        catalog.pointer(path),
-        "SDK preserves canonical rows and origins for {path}"
+        catalogs.markers.pointer(path),
+        "SDK preserves canonical rows and encryption markers for {path}"
     );
+    catalogs.assert_row_sources(&format!("{path}/rows"))?;
     Route::queried_rows(path, &table.rows, None)
 }
 
-fn check_text_and_payload(snapshot: &LawSnapshot<'_>, catalog: &Value) -> TestResult {
+fn check_text_and_payload(snapshot: &LawSnapshot<'_>, catalogs: &FixtureCatalogs) -> TestResult {
+    let catalog = &catalogs.markers;
     assert!(
         snapshot.coverage.unreadable_headers.is_empty()
             && snapshot.coverage.unreadable_bodies.is_empty()
@@ -110,6 +106,12 @@ fn check_text_and_payload(snapshot: &LawSnapshot<'_>, catalog: &Value) -> TestRe
         Some(&serde_json::to_value(&snapshot.game_texts)?),
         "canonical protected text and translations"
     );
+    catalogs.assert_row_sources(PUBLIC_NAMES)?;
+    catalogs.assert_row_sources(GAME_TEXTS)?;
+    check_description_source(snapshot, catalogs)
+}
+
+fn check_description_source(snapshot: &LawSnapshot<'_>, catalogs: &FixtureCatalogs) -> TestResult {
     let [row] = snapshot
         .infractions
         .as_ref()
@@ -130,10 +132,14 @@ fn check_text_and_payload(snapshot: &LawSnapshot<'_>, catalog: &Value) -> TestRe
         "all description contributors are known"
     );
     assert!(
-        snapshot.source_inventory.iter_uses().any(|used| {
-            origin.source_uses_refs().contains(used.id()) && used.role() == SourceUseRole::Selector
-        }),
-        "the description reference cites the authored locale selector"
+        catalogs
+            .contributors("/definitions/infractions/rows/0/description")?
+            .iter()
+            .any(|used| {
+                used.role() == SourceUseRole::Selector
+                    && used.effective_encryption() == SourceEncryptionState::Encrypted
+            }),
+        "the Full description reference cites the encrypted authored locale selector"
     );
     Ok(())
 }
@@ -209,7 +215,7 @@ fn check_physical_alias(session: &CatalogQuerySession<'_>, other: u32) -> TestRe
 }
 
 fn check_security_scope(archive: &Archive) -> TestResult {
-    full_proof::open(
+    CatalogQuerySession::open(
         archive,
         CatalogLanguageSelection::Selected(&[Language::English]),
         None,
@@ -219,6 +225,7 @@ fn check_security_scope(archive: &Archive) -> TestResult {
         CatalogRecordSelection::All,
         None,
         |snapshot| -> TestResult {
+            assert_marker_inventory(&snapshot.source_inventory);
             assert!(
                 snapshot.available_languages.is_empty(),
                 "security manifests have no locale inputs"
