@@ -1700,6 +1700,40 @@ commit and 8,662,687,744 B working set. Its input was the full retained Catalog.
 The replay receipt SHA-256 is
 `8439d450ea4a259ef8d7d1150a7cff89c1991b3f6f9c3579e7d1b386ca6572cd`.
 
+### Completed packaged Normal Full producer on PTU 13340069
+
+The Windows AMD64 package from run `47158125878`, artifact `15756538643`,
+completed the unfiltered default-language export on PTU `13340069`. The
+package used merge `e78d7e64e9884cbd37ed6fdc1ca4c3bbbeb1dd47` of integration
+head `f52047773`. Normal mode with full provenance, one Rayon worker and
+Zstandard level 3 took 1,825.368 s and exited with code zero.
+
+| Measurement | Bytes |
+| --- | ---: |
+| Windows lifetime peak private commit | 37,123,436,544 |
+| Windows lifetime peak working set | 35,941,163,008 |
+| Margin below the 40,000,000,000 B private ceiling | 2,876,563,456 |
+| Minimum available host memory across 1,754 samples | 23,860,588,544 |
+| Minimum host commit headroom | 51,305,418,752 |
+| Sealed row spools | 850,966,124 |
+| Published Zstandard frame | 1,677,077,291 |
+| Combined temporary storage reported by the producer | 2,528,043,415 |
+| Decoded JSON | 104,598,269,098 |
+
+The host had 100,573,523,968 B of physical memory. Subtracting peak private
+commit from 64 GiB leaves 31,596,040,192 B before other uses. That is an
+estimate for a smaller host.
+
+The retained frame matches SHA-256
+`33676b3f3e671ae1c520c4bc448ea91b539d08932c5904ad3ba340de6aff055d`.
+The producer receipt SHA-256 is
+`b878c6a982a3c73c1fad5246d49bf33f6d00b7746d7d07a83726ba2f4ebfea70`.
+The batch summary SHA-256 is
+`f99aaef16cb9015190ee9f97efde4330e02edbe566773270e8f0ccbff4e9f07c`.
+
+This run establishes producer completion and memory usage for this package.
+Independent replay and release acceptance require matching inputs and revision.
+
 ### Packaged Normal Full attempt on PTU 13340069
 
 The native Windows AMD64 v0.5.0 package at merge
