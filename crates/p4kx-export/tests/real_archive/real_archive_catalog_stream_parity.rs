@@ -36,6 +36,8 @@ mod mission_routes;
 mod placement;
 #[path = "real_archive_retained_marker_stream.rs"]
 mod retained_marker;
+#[path = "real_archive_retained_slot_tables.rs"]
+mod retained_slots;
 #[path = "real_archive_weapon_animation_graph_sdk.rs"]
 mod weapon_animation;
 #[path = "real_archive_catalog_stream_wire.rs"]

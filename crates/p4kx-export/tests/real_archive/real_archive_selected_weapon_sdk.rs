@@ -8,17 +8,20 @@ use p4kx_export::catalog_queries::equipment::{
     AmmoBinding, AmmoContainer, WeaponActions, WeaponSourceSnapshot, WeaponSourceVisitSummary,
 };
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordCoverage, CatalogRecordSelection, DatasetAvailability,
-    ParsedCatalogQueries,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordCoverage, CatalogRecordSelection,
+    DatasetAvailability, ParsedCatalogQueries,
 };
 use p4kx_extraction::{Archive, SourcedValue};
 
 use super::equipment_input;
 use crate::real_archive_catalog_table_parity::{
-    DigestedInventory, DigestedTable, PhysicalSlot, TestResult,
+    DigestedTable, PhysicalSlot, TestResult, require_marker_inventory,
     with_bound_measurement_from_producer,
 };
 use crate::real_archive_verification::print_line;
+
+#[path = "real_archive_selected_weapon_marker_tests.rs"]
+mod marker_tests;
 
 const TABLES: [&str; 3] = [
     "/configurations/weaponActions",
@@ -33,7 +36,11 @@ fn installed_selected_weapon_sources_match_retained_complete_catalog() -> TestRe
         .map_err(|_| "configure the exact Weapon Source Catalog producer revision")?;
     with_bound_measurement_from_producer(&revision, |archive, measurement| {
         let sdk = expected_tables(archive)?;
-        let compared = measurement.verify_digested_tables(TABLES, &sdk.tables, &sdk.inventory)?;
+        let compared = measurement.verify_physical_marker_tables(
+            TABLES,
+            &sdk.tables,
+            [DatasetAvailability::Available; 3],
+        )?;
         let [actions, containers, bindings] = compared.rows;
         let [direct_actions, direct_containers, direct_bindings] = sdk.direct;
         let [_, linked_containers, linked_bindings] =
@@ -49,7 +56,6 @@ fn installed_selected_weapon_sources_match_retained_complete_catalog() -> TestRe
 #[derive(Default)]
 struct ExpectedTables {
     tables: [DigestedTable; 3],
-    inventory: DigestedInventory,
     direct: [usize; 3],
 }
 
@@ -83,6 +89,7 @@ impl DirectScan {
         {
             return Err("a physical owner has incomplete or foreign weapon observations".into());
         }
+        require_marker_inventory(snapshot.source_inventory())?;
         count_bindings(snapshot, &mut self.counts, &mut self.last_slot)
     }
 }
@@ -92,27 +99,15 @@ impl DirectScan {
 fn installed_weapon_source_visit_cold() -> TestResult {
     equipment_input::with_archive(|archive| {
         let mut scan = DirectScan::default();
-        let mut source_use_occurrences = 0;
-        let mut physical_source_occurrences = 0;
         let session =
-            equipment_input::full_source_session(archive, CatalogLanguageSelection::Selected(&[]))?;
-        let summary = session.visit_weapon_sources(
-            CatalogRecordSelection::All,
-            None,
-            |_, snapshot| -> TestResult {
-                scan.inspect(archive, &snapshot)?;
-                let inventory = snapshot.source_inventory();
-                source_use_occurrences += inventory.use_count();
-                physical_source_occurrences += inventory.source_count();
-                Ok(())
-            },
-        )?;
+            CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
+        let summary =
+            session.visit_weapon_sources(CatalogRecordSelection::All, None, |_, snapshot| {
+                scan.inspect(archive, &snapshot)
+            })?;
         let [actions, containers, bindings] = scan.finish(&summary)?;
-        if source_use_occurrences == 0 || physical_source_occurrences == 0 {
-            return Err("the incremental weapon SDK has no original source inventory".into());
-        }
         print_line(&format!(
-            "Weapon source visitor cold: owners={} weaponActions={actions} ammoContainers={containers} ammoBindings={bindings} sourceUseOccurrences={source_use_occurrences} physicalSourceOccurrences={physical_source_occurrences}",
+            "Weapon source visitor cold: owners={} weaponActions={actions} ammoContainers={containers} ammoBindings={bindings} sourceUseOccurrences=0 physicalSourceOccurrences=0",
             summary.owner_count(),
         ));
         Ok(())
@@ -121,7 +116,7 @@ fn installed_weapon_source_visit_cold() -> TestResult {
 
 fn expected_tables(archive: &Archive) -> TestResult<ExpectedTables> {
     let session =
-        equipment_input::full_source_session(archive, CatalogLanguageSelection::Selected(&[]))?;
+        CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
     let parsed = session.parsed(None)?;
     let mut expected = ExpectedTables::default();
     let mut scan = DirectScan::default();
@@ -151,23 +146,22 @@ fn retain_direct(
     candidate_links: &mut Vec<(u32, u32)>,
 ) -> TestResult {
     let [actions, containers, bindings] = &mut expected.tables;
-    let mut references = HashSet::new();
     for row in snapshot.rows() {
         for action in &row.weapon_actions {
             let owner = action.owner();
             let slot = physical_slot(owner.record_index(), owner.component_ordinal())?;
-            actions.retain_direct(slot, action, &mut references)?;
+            actions.retain_direct_marker(slot, action)?;
         }
         for container in &row.ammo_containers {
             let owner = container.owner();
             let slot = physical_slot(owner.record_index(), owner.component_ordinal())?;
             container_owners.insert(slot.record_index);
-            containers.retain_direct(slot, container, &mut references)?;
+            containers.retain_direct_marker(slot, container)?;
         }
         for binding in &row.ammo_bindings {
             let owner = binding.owner();
             let slot = physical_slot(owner.record_index(), owner.component_ordinal())?;
-            bindings.retain_direct(slot, binding, &mut references)?;
+            bindings.retain_direct_marker(slot, binding)?;
         }
         if row.ammo_containers.is_empty()
             && let Some(AmmoBinding::WeaponMagazineSlots { value }) = row.ammo_bindings.first()
@@ -185,11 +179,6 @@ fn retain_direct(
             candidate_links.push((weapon, target));
         }
     }
-    if !references.is_empty() {
-        expected
-            .inventory
-            .retain(snapshot.source_inventory(), references)?;
-    }
     Ok(())
 }
 
@@ -205,7 +194,7 @@ fn retain_linked(
         if snapshot.build() != archive.build() || !complete(snapshot.coverage()) {
             return Err(format!("the primary magazine route has incomplete coverage for physical weapon Record {weapon}").into());
         }
-        let mut references = HashSet::new();
+        require_marker_inventory(snapshot.source_inventory())?;
         for route in snapshot.rows() {
             if !complete(&route.dependency_coverage) {
                 return Err(format!("the linked magazine has incomplete coverage at physical Record {target}").into());
@@ -218,12 +207,9 @@ fn retain_linked(
                 if slot.record_index != target || slot != binding_slot || !matches!(&dependency.binding, AmmoBinding::ContainerSlots { .. }) {
                     return Err("the producer-only magazine rows lack their original physical slot pairing".into());
                 }
-                containers.retain_dependency(slot, &dependency.container, &mut references)?;
-                bindings.retain_dependency(slot, &dependency.binding, &mut references)?;
+                containers.retain_linked_marker(slot, &dependency.container)?;
+                bindings.retain_linked_marker(slot, &dependency.binding)?;
             }
-        }
-        if !references.is_empty() {
-            expected.inventory.retain(snapshot.source_inventory(), references)?;
         }
         Ok(())
     })?
