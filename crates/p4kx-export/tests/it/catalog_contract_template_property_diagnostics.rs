@@ -5,7 +5,9 @@
 
 use std::time::{Duration, UNIX_EPOCH};
 
-use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogRecordSelection};
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
+};
 use p4kx_export::{
     BuiltCatalog, CatalogError, CatalogOptions, CatalogPublicationMode, CraftingWarning,
     build_catalog,
@@ -13,7 +15,8 @@ use p4kx_export::{
 use p4kx_extraction::Archive;
 use serde_json::Value;
 
-use crate::sdk_full_proof as full_proof;
+use crate::marker_projection::project_full_value;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 use crate::spawns_fixture;
 
 use super::TestResult;
@@ -84,20 +87,23 @@ fn check_partial_context(archive: &Archive, catalog: &Value) -> TestResult {
         .pointer("/configurations/contractTemplates/rows")
         .and_then(Value::as_array)
         .ok_or("diagnostic contextual rows")?;
-    let expected = contexts
+    let mut expected = contexts
         .iter()
         .find(|row| row.pointer("/template/recordIndex").and_then(Value::as_u64) == Some(index))
-        .ok_or("retained contextual row")?;
-    full_proof::open(archive, CatalogLanguageSelection::AllAvailable, None)?
+        .ok_or("retained contextual row")?
+        .clone();
+    project_full_value(&mut expected)?;
+    CatalogQuerySession::open(archive, CatalogLanguageSelection::AllAvailable, None)?
         .with_contract_template_context(
             CatalogRecordSelection::RecordIndex(u32::try_from(index)?),
             None,
             |snapshot| -> TestResult {
+                assert_marker_inventory(&snapshot.source_inventory);
                 let [row] = snapshot.rows.as_slice() else {
                     return Err("one retained contextual row".into());
                 };
                 assert_eq!(
-                    &serde_json::to_value(row)?,
+                    serde_json::to_value(row)?,
                     expected,
                     "partial SDK context matches its diagnostic producer row"
                 );

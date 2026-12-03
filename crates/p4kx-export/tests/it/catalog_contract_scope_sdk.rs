@@ -5,13 +5,16 @@ use p4kx_export::build_catalog;
 use p4kx_export::catalog_queries::location_vocabulary::{
     ContractScopeSnapshot, with_contract_scopes,
 };
-use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogRecordSelection};
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
+};
 use p4kx_extraction::{DataForgeEntry, SourceValueState};
 use serde_json::{Value, json};
 
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
 use crate::health_origin_assertions as origin;
-use crate::sdk_full_proof as full_proof;
+use crate::marker_projection::project_full_value;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 #[path = "catalog_contract_scope_sdk_fixture.rs"]
 mod fixture;
@@ -28,7 +31,7 @@ fn contract_scope_sdk_matches_all_canonical_slots_and_public_text() -> TestResul
         build_catalog(&archive, common::options().with_full_provenance())?.json(),
     )?;
     let entry = DataForgeEntry::read(&archive)?;
-    full_proof::from_entry(
+    CatalogQuerySession::from_entry(
         &archive,
         &entry,
         CatalogLanguageSelection::AllAvailable,
@@ -37,10 +40,11 @@ fn contract_scope_sdk_matches_all_canonical_slots_and_public_text() -> TestResul
     .with_contract_scopes(CatalogRecordSelection::All, None, |snapshot| {
         check_parity(&snapshot, &catalog)
     })??;
-    Ok(())
+    origin::closure(&catalog)
 }
 
 fn check_parity(snapshot: &ContractScopeSnapshot<'_>, catalog: &Value) -> TestResult {
+    assert_marker_inventory(snapshot.source_inventory());
     let [row] = snapshot.rows() else {
         return Err("one physical contract scope definition".into());
     };
@@ -73,12 +77,15 @@ fn check_parity(snapshot: &ContractScopeSnapshot<'_>, catalog: &Value) -> TestRe
         Some(&serde_json::to_value(snapshot.availability())?),
         "source declaration availability"
     );
-    let provenance = json!({"provenance": snapshot.source_inventory()});
-    let rows = table.get("rows").ok_or("canonical scope definitions")?;
+    let mut rows = table
+        .get("rows")
+        .ok_or("canonical scope definitions")?
+        .clone();
+    project_full_value(&mut rows)?;
     assert_eq!(
-        origin::with_origins(serde_json::to_value(snapshot.rows())?, &provenance)?,
-        origin::with_origins(rows.clone(), catalog)?,
-        "all seven canonical slots and their precise source uses",
+        serde_json::to_value(snapshot.rows())?,
+        rows,
+        "all seven canonical slots and their local markers",
     );
     check_label(
         choice
@@ -87,7 +94,6 @@ fn check_parity(snapshot: &ContractScopeSnapshot<'_>, catalog: &Value) -> TestRe
             .ok_or("public label reference")?,
         snapshot,
         catalog,
-        &provenance,
     )
 }
 
@@ -95,7 +101,6 @@ fn check_label(
     reference: &p4kx_export::catalog_queries::PublicNameRef,
     snapshot: &ContractScopeSnapshot<'_>,
     catalog: &Value,
-    provenance: &Value,
 ) -> TestResult {
     let text = snapshot
         .public_name(reference)
@@ -115,11 +120,11 @@ fn check_label(
         "Gemeinsamer Text",
         "available localization of the original label",
     );
-    let expected = common::text_row(catalog, "publicNames", &json!(reference))?;
+    let mut expected = common::text_row(catalog, "publicNames", &json!(reference))?.clone();
+    project_full_value(&mut expected)?;
     assert_eq!(
-        origin::with_origins(row, provenance)?,
-        origin::with_origins(expected.clone(), catalog)?,
-        "public label and translations retain original source evidence",
+        row, expected,
+        "public label and translations retain original values and markers",
     );
     Ok(())
 }
