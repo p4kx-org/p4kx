@@ -7,13 +7,13 @@ use std::process::ExitCode;
 
 use anyhow::{Context, Result};
 use p4kx_export::{
-    ActionMapCounts, ActionMapFormat, ActionMapLabels, ActionMapProfile, ClientProfileWriteOutcome,
-    action_map_summary_origins, write_action_maps, write_action_maps_with_origins,
-    write_client_profile_settings_with_origins,
+    ActionMapCounts, ActionMapFormat, ActionMapLabels, ActionMapProfile, ClientProfileSettings,
+    ClientProfileWriteOutcome, action_map_summary_origins, read_client_profile_settings,
+    write_action_maps, write_action_maps_with_origins, write_client_profile_settings_with_origins,
 };
 use p4kx_extraction::{
     Archive, ArchiveWriteProtection, CancelToken, FieldOrigins, LocalizationSet,
-    OriginArtifactBinding, OriginDigestWriter, SourceInventory,
+    OriginArtifactBinding, OriginDigestWriter, ProvenanceMode, SourceInventory,
 };
 use serde::Serialize;
 
@@ -44,18 +44,33 @@ struct JsonReport<'a> {
 }
 
 /// Runs `p4kx actionmap`.
-pub(crate) fn run(args: &ActionMapArgs, as_json: bool) -> Result<ExitCode> {
+pub(crate) fn run(args: &ActionMapArgs, as_json: bool, mode: ProvenanceMode) -> Result<ExitCode> {
     match &args.action {
         ActionMapAction::Export(args) => {
             export(args, as_json)?;
             Ok(ExitCode::from(crate::exit::SUCCESS))
         }
-        ActionMapAction::Settings(args) => settings(&args.archive),
+        ActionMapAction::Settings(args) => settings(&args.archive, mode),
     }
 }
 
-fn settings(path: &Path) -> Result<ExitCode> {
+#[derive(Serialize)]
+struct SettingsJson<'a> {
+    settings: &'a ClientProfileSettings,
+}
+
+fn settings(path: &Path, mode: ProvenanceMode) -> Result<ExitCode> {
     let archive = crate::key::open(path)?;
+    if mode == ProvenanceMode::MarkersOnly {
+        let report = read_client_profile_settings(&archive, None)?;
+        let settings = report.settings();
+        json::print(&SettingsJson { settings })?;
+        return Ok(ExitCode::from(if settings.has_failed_inputs() {
+            crate::exit::PARTIAL_FAILURE
+        } else {
+            crate::exit::SUCCESS
+        }));
+    }
     let mut output = BufWriter::new(io::stdout().lock());
     let code = match write_client_profile_settings_with_origins(&archive, None, &mut output)? {
         ClientProfileWriteOutcome::Complete => crate::exit::SUCCESS,
