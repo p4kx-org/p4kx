@@ -108,6 +108,15 @@ function Get-P4kxMsiSummaryPreFinishObservations {
 function ConvertTo-P4kxMsiSummaryRelayStatus {
     param($Record, [string]$Revision, [string]$Run, [string]$Attempt, [string]$Target)
 
+    $observed = Get-P4kxMsiRelayStatusTime $Record $Revision $Run $Attempt $Target
+    if ($null -eq $observed) { return }
+    $time = $observed.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss 'UTC'", [Globalization.CultureInfo]::InvariantCulture)
+    return "Pre-Finish relay $time, $($Record.phase), request $($Record.request_status), last upload $($Record.last_result), $($Record.failed_uploads)/$($Record.publish_attempt) failed"
+}
+
+function Get-P4kxMsiRelayStatusTime {
+    param($Record, [string]$Revision, [string]$Run, [string]$Attempt, [string]$Target)
+
     $keys = @('schema', 'role', 'revision', 'run', 'attempt', 'target', 'phase', 'publish_attempt',
         'last_result', 'failed_uploads', 'request_status', 'observed_utc', 'diagnostic_only',
         'native_completion_unproven', 'mutation_authority')
@@ -127,11 +136,37 @@ function ConvertTo-P4kxMsiSummaryRelayStatus {
         $Record.diagnostic_only -isnot [bool] -or !$Record.diagnostic_only -or
         $Record.native_completion_unproven -isnot [bool] -or !$Record.native_completion_unproven -or
         $Record.mutation_authority -isnot [bool] -or $Record.mutation_authority) { return }
+    return ConvertFrom-P4kxMsiSummaryUtc $Record.observed_utc
+}
 
-    $observed = ConvertFrom-P4kxMsiSummaryUtc $Record.observed_utc
-    if ($null -eq $observed) { return }
-    $time = $observed.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss 'UTC'", [Globalization.CultureInfo]::InvariantCulture)
-    return "Pre-Finish relay $time, $($Record.phase), request $($Record.request_status), last upload $($Record.last_result), $($Record.failed_uploads)/$($Record.publish_attempt) failed"
+function Read-P4kxMsiRelayStatus {
+    param([string]$Path, [Collections.IDictionary]$Identity)
+
+    if (![IO.File]::Exists($Path)) { return }
+    $stream = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::Read -bor [IO.FileShare]::Delete))
+    try {
+        $length = $stream.Length
+        if ($length -lt 1 -or $length -gt 2048) { throw 'Relay status is empty or oversized.' }
+        $bytes = [byte[]]::new([int]$length)
+        $stream.ReadExactly($bytes, 0, $bytes.Length)
+        if ($stream.ReadByte() -ne -1) { throw 'Relay status exceeded its checked size.' }
+    } finally { $stream.Dispose() }
+    $utf8 = [Text.UTF8Encoding]::new($false, $true)
+    $record = $utf8.GetString($bytes) | ConvertFrom-Json -AsHashtable -DateKind String -ErrorAction Stop
+    if (Get-P4kxMsiRelayStatusTime $record $Identity.revision $Identity.run $Identity.attempt $Identity.target) {
+        return $record
+    }
+    throw 'Relay status identity or fields did not validate.'
+}
+
+function Copy-P4kxMsiRelayStatus {
+    param([string]$Destination)
+
+    $identity = @{revision=$env:GITHUB_SHA; run=$env:GITHUB_RUN_ID; attempt=$env:GITHUB_RUN_ATTEMPT; target=$env:P4KX_TARGET}
+    try {
+        $record = Read-P4kxMsiRelayStatus (Join-Path $env:P4KX_PACKAGE_TASK 'finish-relay/relay-status.json') $identity
+        if ($record) { [IO.File]::WriteAllText($Destination, ($record | ConvertTo-Json -Compress)) }
+    } catch { Write-Warning "Native relay status unavailable ($($_.Exception.GetType().Name))." }
 }
 
 function Test-P4kxMsiSummaryIdentity {

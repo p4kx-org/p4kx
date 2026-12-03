@@ -305,35 +305,8 @@ jobs:
           try { .github/scripts/write-msi-runner-host.ps1 -Directory $observer }
           catch { Write-Warning "Native runner identity unavailable ($($_.Exception.GetType().Name))." }
           .github/scripts/invoke-msi-observer.ps1 -Stage Snapshot -Directory $observer -Sequence 3 -WaitMilliseconds 0 -OriginalInstallBoundary
-          try {
-            $relayStatus = Join-Path $env:P4KX_PACKAGE_TASK 'finish-relay/relay-status.json'
-            if ([IO.File]::Exists($relayStatus)) {
-              $stream = [IO.File]::Open($relayStatus,[IO.FileMode]::Open,[IO.FileAccess]::Read,([IO.FileShare]::Read -bor [IO.FileShare]::Delete))
-              try {
-                if ($stream.Length -lt 1 -or $stream.Length -gt 2048) { throw 'Relay status is empty or oversized.' }
-                $buffer = [byte[]]::new([int]$stream.Length)
-                $stream.ReadExactly($buffer,0,$buffer.Length)
-                if ($stream.ReadByte() -ne -1) { throw 'Relay status exceeded its checked size.' }
-              } finally { $stream.Dispose() }
-              $wire = [Text.UTF8Encoding]::new($false,$true).GetString($buffer)
-              $status = $wire | ConvertFrom-Json -AsHashtable -DateKind String -ErrorAction Stop
-              if ($status.Count -ne 15 -or $status.schema -ne 1 -or $status.role -cne 'native-msi-relay-status' -or
-                  $status.revision -cne $env:GITHUB_SHA -or $status.run -cne $env:GITHUB_RUN_ID -or
-                  $status.attempt -cne $env:GITHUB_RUN_ATTEMPT -or $status.target -cne $env:P4KX_TARGET -or
-                  $status.phase -cnotin @('launcher-entered','launcher-failed','relay-entered','relay-failed','publish-entered','publish-returned') -or
-                  $status.last_result -cnotin @('not-attempted','uploaded','failed','timed-out','oversized') -or
-                  $status.request_status -cnotin @('pending','bound','unreadable') -or
-                  $status.publish_attempt -isnot [long] -or $status.publish_attempt -notin (0..224) -or
-                  $status.failed_uploads -isnot [long] -or $status.failed_uploads -notin (0..$status.publish_attempt) -or
-                  $status.observed_utc -cnotmatch '^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$' -or
-                  $status.diagnostic_only -isnot [bool] -or $status.diagnostic_only -ne $true -or
-                  $status.native_completion_unproven -isnot [bool] -or $status.native_completion_unproven -ne $true -or
-                  $status.mutation_authority -isnot [bool] -or $status.mutation_authority -ne $false) {
-                throw 'Relay status identity or fields did not validate.'
-              }
-              [IO.File]::WriteAllText((Join-Path $observer 'relay-status.json'),$wire)
-            }
-          } catch { Write-Warning "Native relay status unavailable ($($_.Exception.GetType().Name))." }
+          . .github/scripts/windows-msi-summary.ps1
+          Copy-P4kxMsiRelayStatus (Join-Path $observer 'relay-status.json')
       - name: Defer the outer MSI Finish wait for manual diagnosis
         id: msi-deferred-finish
         if: ${{ always() && !cancelled() && github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && inputs.windows-msi-deferred-finish && github.event.inputs.windows-only == 'true' && github.event.inputs.windows-msi-deferred-finish == 'true' && steps.msi-launch.outcome == 'success' && env.P4KX_MSI_OBSERVER_FINISHED != 'true' }}
@@ -427,6 +400,14 @@ jobs:
             ${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/finish-supervision/*
             ${{ env.P4KX_PACKAGE_TASK }}/installer-check/observer/observer-result.json
           if-no-files-found: error
+      - name: Retain relay status after MSI Finish failure
+        if: ${{ always() && !cancelled() && steps.msi-finish.outcome != 'success' && steps.msi-finish.outputs.launch_digest != '' }}
+        timeout-minutes: 1
+        continue-on-error: true
+        run: |
+          . .github/scripts/windows-msi-summary.ps1
+          $observer = Join-Path $env:P4KX_PACKAGE_TASK 'installer-check/observer'
+          Copy-P4kxMsiRelayStatus (Join-Path $observer 'finish-supervision/relay-status.json')
       - name: Record executed release payload evidence
         id: msi-release-record
         if: ${{ steps.msi-finish.outcome == 'success' && steps.msi-finish-evidence.outcome == 'success' }}

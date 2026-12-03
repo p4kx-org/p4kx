@@ -15,20 +15,25 @@ const first = { pid: 111, started_utc_ms: 1000 };
 const replacement = { pid: first.pid, started_utc_ms: 2000 };
 const probePhases = ['started', 'live-identity-verified', 'fixture-created', 'fixture-stopped', 'exited-identity-verified'];
 
-test('sample refreshes only the original process identity and discards a replaced process result', async () => {
+test('an expired probe is cancelled before sampling a replacement process', async () => {
   const calls = [];
+  const signals = [];
   let time = 0;
   let finish;
-  const sample = createNativeClientSampler((client) => {
+  const sample = createNativeClientSampler((client, _image, signal) => {
     calls.push(client);
+    signals.push(signal);
     return new Promise((resolve) => { finish = resolve; });
   }, () => time);
   assert.equal(sample(first), null);
-  time = 2_001;
+  await setImmediate();
+
+  time = 2_501;
   assert.deepEqual(sample(first), { ...first, state: 'timed-out', cpu_ms: null });
+  assert.equal(signals[0]?.aborted, true);
   assert.equal(sample(replacement), null);
   await setImmediate();
-  assert.deepEqual(calls, [first], 'one unresponsive probe precludes overlapping attempts');
+  assert.deepEqual(calls, [first], 'a cancellation request alone does not permit another probe');
   finish({ state: 'running', cpu_ms: 10 });
   await setImmediate();
 

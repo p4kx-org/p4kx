@@ -185,6 +185,11 @@ Assert-FeedbackWorkflow ($preFinishUpload.Contains("always() && !cancelled() && 
     $preFinishUpload -cmatch '(?m)^        timeout-minutes: 1\r?$' -and
     $preFinishUpload -cmatch '(?m)^        continue-on-error: true\r?$' -and
     [string]::Join([char]10,$preFinishPaths) -ceq [string]::Join([char]10,$expectedPreFinishPaths)) 'Early diagnostics must cover both Windows targets and remain optional, immutable and limited to original phase metadata.'
+$failedFinishRelay=Get-FeedbackWorkflowStep $verify 'Retain relay status after MSI Finish failure'
+Assert-FeedbackWorkflow ($failedFinishRelay.Contains("always() && !cancelled() && steps.msi-finish.outcome != 'success' && steps.msi-finish.outputs.launch_digest != ''") -and
+    $failedFinishRelay -cmatch '(?m)^        timeout-minutes: 1\r?$' -and
+    $failedFinishRelay -cmatch '(?m)^        continue-on-error: true\r?$' -and
+    $failedFinishRelay.Contains('Copy-P4kxMsiRelayStatus (Join-Path $observer ''finish-supervision/relay-status.json'')')) 'Capture the last bound relay status in the bounded Finish failure path.'
 $finalUpload=Get-FeedbackWorkflowStep $verify 'Upload final original MSI lifecycle evidence'
 Assert-FeedbackWorkflow ($passive.Contains('id: msi-passive-checkpoint') -and
     $passive.Contains("matrix.arch == 'arm64' && steps.msi-launch.outcome == 'success'") -and
@@ -231,7 +236,7 @@ foreach ($receipt in 'finish-supervision/launch.json','checkpoints/09/checkpoint
     $included=@($finalPaths | Where-Object { ($observerPrefix + $receipt) -clike $_ })
     Assert-FeedbackWorkflow ($included.Count -eq 1) "Final evidence must retain the original $receipt exactly once."
 }
-$localStages=@($installer,$firstCheckpoint,$passive,$install,$deferredFinish,$preFinishUpload,$observerFinish,$finalUpload)
+$localStages=@($installer,$firstCheckpoint,$passive,$install,$deferredFinish,$preFinishUpload,$observerFinish,$finalUpload,$failedFinishRelay)
 $positions=@($localStages | ForEach-Object { $verify.IndexOf($_,[StringComparison]::Ordinal) })
 for ($index=1; $index -lt $positions.Count; $index++) {
     Assert-FeedbackWorkflow ($positions[$index-1] -lt $positions[$index]) 'Upload phase diagnostics before strict Finish collection and validate the lifecycle before the final evidence transfer.'
@@ -277,6 +282,7 @@ Assert-FeedbackWorkflow ($uploads.Count -eq 1) 'Expected the existing diagnostic
 $upload=$uploads[0].Value
 Assert-FeedbackWorkflow ($upload -cmatch '(?m)^        if: always\(\)\r?$') 'Diagnostic upload lost cancellation-aware always gating.'
 Assert-FeedbackWorkflow ($upload -cmatch '(?m)^        timeout-minutes: 5\r?$') 'Diagnostic upload lacks its finite five-minute runner bound.'
+Assert-FeedbackWorkflow ($upload.Contains('${{ env.P4KX_PACKAGE_TASK }}/installer-check/**/*.json') -and $verify.IndexOf($failedFinishRelay,[StringComparison]::Ordinal) -lt $verify.IndexOf($upload,[StringComparison]::Ordinal)) 'Failure relay status must be included in the existing diagnostic upload.'
 $check=Get-Content -Raw -LiteralPath (Join-Path $Repository '.github/scripts/check-msi.ps1')
 $gate=[regex]::Match($check,'(?m)^if \(\$AdmissionOnly\) \{\r?\n    Stop-P4kxMsiPhase \$diagnostics \$workerPhase\r?\n    return\r?\n\}')
 Assert-FeedbackWorkflow ($gate.Success) 'Admission must close the actual worker and return at its read-only boundary.'

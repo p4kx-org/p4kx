@@ -7,7 +7,8 @@ import { fileURLToPath } from 'node:url';
 import { isMainThread, Worker, parentPort, workerData } from 'node:worker_threads';
 
 const ROLE = 'msi-native-client-sample';
-const SAMPLE_MILLISECONDS = 2_000;
+const PROBE_COMMAND_MILLISECONDS = 2_000;
+const SAMPLE_MILLISECONDS = 2_500;
 const REFRESH_MILLISECONDS = 30_000;
 const CLIENT_IMAGES = new Set(['msiexec.exe', 'p4kx.exe']);
 const PROBE = fileURLToPath(new URL('./msi-native-client-probe.ps1', import.meta.url));
@@ -38,7 +39,7 @@ function queryWindowsClient({ pid, started_utc_ms }, image) {
       '-NoLogo', '-NoProfile', '-NonInteractive', '-File', PROBE,
       '-ClientPid', String(pid), '-StartedUtcMs', String(started_utc_ms), '-ImageName', image,
     ], {
-      windowsHide: true, maxBuffer: 1024, timeout: SAMPLE_MILLISECONDS, killSignal: 'SIGKILL',
+      windowsHide: true, maxBuffer: 1024, timeout: PROBE_COMMAND_MILLISECONDS, killSignal: 'SIGKILL',
     }, (error, stdout) => {
       if (error) {
         resolve(status(error.killed && error.code === null ? 'timed-out' : 'unavailable'));
@@ -50,12 +51,24 @@ function queryWindowsClient({ pid, started_utc_ms }, image) {
   });
 }
 
-function probeWindowsClient(client, image) {
+function probeWindowsClient(client, image, signal) {
+  const termination = AbortSignal.any([signal, AbortSignal.timeout(SAMPLE_MILLISECONDS)]);
+  if (termination.aborted) return status('timed-out');
   return new Promise((resolve) => {
     const worker = new Worker(new URL(import.meta.url), { workerData: { role: ROLE, client, image } });
-    worker.once('message', resolve);
-    worker.once('error', () => resolve(status('unavailable')));
-    worker.once('exit', () => resolve(status('unavailable')));
+    let result = status('unavailable');
+    const stop = () => {
+      void worker.terminate().catch(() => {
+        console.warn('Native MSI client probe could not be terminated.');
+      });
+    };
+    worker.once('message', (message) => { result = message; });
+    worker.once('error', () => { result = status('unavailable'); });
+    worker.once('exit', () => {
+      termination.removeEventListener('abort', stop);
+      resolve(termination.aborted ? status('timed-out') : result);
+    });
+    termination.addEventListener('abort', stop, { once: true });
     worker.unref();
   });
 }
@@ -74,19 +87,25 @@ export function createNativeClientSampler(
       current = { pid, started_utc_ms, image, next: time, result: null };
     }
 
+    if (inFlight && time >= inFlight.until && !inFlight.controller.signal.aborted) {
+      inFlight.observed.result = status('timed-out');
+      inFlight.controller.abort();
+    }
+
     if (!inFlight && time >= current.next) {
       const observed = current;
       observed.next = time + REFRESH_MILLISECONDS;
-      inFlight = { observed, until: time + SAMPLE_MILLISECONDS };
+      const controller = new AbortController();
+      inFlight = { observed, controller, until: time + SAMPLE_MILLISECONDS };
       const save = (result) => {
-        observed.result = sanitize(result);
+        if (!controller.signal.aborted) observed.result = sanitize(result);
         inFlight = null;
       };
-      void Promise.resolve().then(() => probe({ pid, started_utc_ms }, image)).then(save, () => save(status('unavailable')));
+      void Promise.resolve().then(() => probe({ pid, started_utc_ms }, image, controller.signal))
+        .then(save, () => save(status('unavailable')));
     }
 
-    const result = inFlight?.observed === current && time >= inFlight.until
-      ? status('timed-out') : current.result;
+    const result = current.result;
     return result ? { pid, started_utc_ms, ...result } : null;
   };
 }
