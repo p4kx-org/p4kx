@@ -1740,6 +1740,61 @@ private memory. The stop left no complete Catalog.
 The stopped run's receipt SHA-256 is
 `3a411cdd8ffb86f05362f3a17b7e5beecc182f8bc89a5920607d5148097245cc`.
 
+### Packaged Normal Full completion on LIVE 13220821
+
+The native AMD64 package from Actions run `47099511976`, artifact `15721342002`,
+completed the unfiltered LIVE export in 3,012.822 s. The producer used all
+default languages, Full provenance, one Rayon worker at below-normal process priority, Zstandard
+level 3 and the Unix epoch as export time. The package came from merge
+`f050ea67770c69099abd5ed7bc11101703e44aa6`, with the same tree as
+`4da76c4ee5d32903de953fb144f2e32da7e3a58f`. These results apply to that tree.
+
+| Measurement | Bytes |
+| --- | ---: |
+| Windows lifetime peak private commit | 37,768,134,656 |
+| Windows lifetime peak working set | 35,481,341,952 |
+| Estimated space left on 64 GiB using the larger peak | 30,951,342,080 |
+| Process writes | 2,383,413,362 |
+| Staged rows | 792,836,727 |
+| Peak temporary storage including publication | 2,383,403,338 |
+| Published frame | 1,590,566,611 |
+| Declared JSON length | 101,656,554,697 |
+
+The final Windows process counters include peaks between the one-second
+samples. The cumulative private peak rose from 22,799,052,800 B after Ship
+variants to 29,904,871,424 B during Item variants. It reached the overall
+peak while writing JSON. The intermediate phases each include data retained
+from earlier phases. The Loadout phase covered 997 samples, Item variants 156,
+facility interiors 279, JSON measurement 85 and JSON writing 560.
+
+The interactive Windows 26H2 host (26300.10075, Ryzen 9 9950X3D, 32 logical
+processors) reported 100,573,523,968 B physical RAM. Available RAM started at
+52,490,280,960 B and reached a minimum of 19,090,681,856 B. System commit
+started at 71,839,174,656 B against a limit of 153,186,873,344 B. Minimum
+commit headroom was 43,649,040,384 B. System page input rose by 9,192,661
+pages and output by 12,278 pages. Combined page file use rose from 285 to
+300 MiB. These host counters include other processes and mapped file reads.
+Desktop responsiveness was unobserved.
+
+| Identity | SHA-256 |
+| --- | --- |
+| LIVE manifest | `8892a1fdce254ca29c5127c90e071f3a4193dd0e4ad5ba8f63bdaacab5e69846` |
+| CLI executable | `6143924a0caf68188d1d85e42ac55eda39fef8b7d3319ba201c218c8bcf1e889` |
+| Producer receipt | `2d5e34de4ddaae40d33ae95ee3d27ad4decdf3bdf179e1e89215b5e8e363e1fb` |
+| Published frame | `09deedd3cb696ef65eccda34ad18301405920659081b2135706afac1812575ee` |
+| Decoded JSON | `294e563a1896d7124df5a2d9827d162e9a6d0c34feabeb370e146ccf573311ab` |
+| Replay executable | `0fb9ba8ad062dcdd7dd6f9f97a2a8a284742232fbf867b3ebad4aa06cc601fa3` |
+| Replay receipt | `fb01d63290a5ef0ffef86b58107c31a2766f70bdbdc5f1c048703b723e90d44b` |
+
+The independent verifier streamed the published frame twice without opening
+the Archive. Both passes agreed on the declared length and decoded digest.
+The replay reconciled 255 sections, 95,261 physical sources, 129,434,631 source
+uses, 989 variant source sets and 95,637,503 sourced cells. It checked 23,685
+Items against their definitions, 1,634 Blueprint definitions and 196,706
+container instances. The verifier exited 0 after 2,446.700 s. This separate
+offline verification peaked at 8,640,086,016 B private commit and
+8,562,712,576 B working set.
+
 ### Shared installed SDK parity replay
 
 `installed_mining_turret_and_profiles_match_one_complete_catalog` prepares the
