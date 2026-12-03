@@ -12,7 +12,7 @@ use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
 use crate::loadouts_support;
 use crate::marker_projection::project_full_value;
 use crate::sdk_fixture_catalogs::assert_marker_inventory;
-use crate::sdk_full_proof::NO_LANGUAGES;
+use crate::sdk_fixture_languages::NO_LANGUAGES;
 
 #[test]
 fn direct_loadout_aligns_exact_reached_roles_to_the_unfiltered_producer() -> TestResult {

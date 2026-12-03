@@ -33,7 +33,7 @@ pub struct MissionPropertyOwnerSnapshot<'source> {
     pub flows: Vec<MissionFlowConfiguration>,
     /// The physical owner and the original arena referenced by both tables.
     pub source: MissionPropertySource<'source>,
-    /// The original inputs and uses captured for this owner.
+    /// Empty source inventory for this marker-only result.
     pub source_inventory: SourceInventory,
     /// Whether the original fields and required flow interpretation meet Normal projection rules.
     pub fields_complete: bool,

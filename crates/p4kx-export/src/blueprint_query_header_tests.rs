@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use p4kx_extraction::{Archive, DataForgeEntry, ProvenanceMode};
+use p4kx_extraction::{Archive, DataForgeEntry};
 use p4kx_testkit::{ArchiveBuilder, TestEntry, TestRecord, TestStruct};
 
 use super::super::read::Query;
@@ -64,7 +64,7 @@ fn observe_header(
     let capture = Arc::new(Capture::default());
     let query = Query {
         archive: &archive,
-        entry: CatalogQuerySource::new(&entry, ProvenanceMode::Full),
+        entry: CatalogQuerySource::full_for_test(&entry),
         forge: &forge,
         selection: CatalogRecordSelection::RecordIndex(0),
         languages: &[],

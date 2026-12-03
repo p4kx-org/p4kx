@@ -29,7 +29,7 @@ pub struct LegacyLootSnapshot<Row> {
     pub availability: DatasetAvailability,
     /// Selected rows in Catalog order.
     pub rows: Vec<Row>,
-    /// Original physical sources and exact field contributions.
+    /// Empty source inventory for this marker-only result.
     pub source_inventory: SourceInventory,
     /// Outcomes of the selected original Records.
     pub coverage: CatalogRecordCoverage,

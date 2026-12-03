@@ -213,30 +213,6 @@ impl<'directory, const TABLES: usize> StreamedDefinitionDigests<'directory, TABL
         })
     }
 
-    pub(crate) fn compare(
-        self,
-        measurement: &BoundMeasurement,
-        paths: [&str; TABLES],
-    ) -> TestResult<Counts<TABLES>> {
-        self.compare_paths(measurement, StreamedRowPaths::Tables(paths))
-    }
-
-    fn compare_paths(
-        self,
-        measurement: &BoundMeasurement,
-        paths: StreamedRowPaths<'_, TABLES>,
-    ) -> TestResult<Counts<TABLES>> {
-        let availability = self.observed_availability()?;
-        measurement.verify_streamed_scope(
-            paths,
-            availability,
-            self.rows,
-            Some(&self.texts),
-            |_| {},
-            |_| Ok(()),
-        )
-    }
-
     pub(crate) fn compare_tables_with_retained_origins(
         self,
         measurement: &BoundMeasurement,

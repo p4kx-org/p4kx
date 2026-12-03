@@ -124,7 +124,7 @@ pub struct ReputationSnapshot<'source> {
     pub available_languages: Vec<Language>,
     /// Decoding and parsing notes from the localization payloads read by the query.
     pub localization_notes: Vec<LocalizationNote>,
-    /// Original sources and uses retained by the selected projections.
+    /// Empty source inventory for this marker-only result.
     pub source_inventory: SourceInventory,
 }
 

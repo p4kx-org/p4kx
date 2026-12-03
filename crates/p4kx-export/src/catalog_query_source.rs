@@ -14,13 +14,18 @@ pub(crate) struct CatalogQuerySource<'query> {
 }
 
 impl<'query> CatalogQuerySource<'query> {
-    pub(crate) const fn new(
-        entry: &'query DataForgeEntry,
-        provenance_mode: ProvenanceMode,
-    ) -> Self {
+    pub(crate) const fn markers(entry: &'query DataForgeEntry) -> Self {
         Self {
             entry,
-            provenance_mode,
+            provenance_mode: ProvenanceMode::MarkersOnly,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) const fn full_for_test(entry: &'query DataForgeEntry) -> Self {
+        Self {
+            entry,
+            provenance_mode: ProvenanceMode::Full,
         }
     }
 

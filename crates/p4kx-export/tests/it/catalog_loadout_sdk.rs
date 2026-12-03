@@ -14,7 +14,7 @@ use crate::health_origin_assertions as origin;
 use crate::loadouts_fixture::{self, ALPHA, EMPTY_LOADOUT};
 use crate::loadouts_support;
 use crate::sdk_fixture_catalogs::assert_marker_inventory;
-use crate::sdk_full_proof::NO_LANGUAGES;
+use crate::sdk_fixture_languages::NO_LANGUAGES;
 
 #[test]
 fn port_fields_keep_the_same_values_and_immediate_markers_in_both_profiles() -> TestResult {

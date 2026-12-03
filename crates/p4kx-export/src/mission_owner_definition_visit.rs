@@ -53,7 +53,7 @@ pub enum MissionOwnerDefinitionRow<'source> {
 pub struct MissionOwnerDefinitionSnapshot<'source> {
     /// The canonical definition and its original source arena and declaration links.
     pub row: MissionOwnerDefinitionRow<'source>,
-    /// Original physical sources and uses captured for the definition.
+    /// Empty source inventory for this marker-only result.
     pub source_inventory: SourceInventory,
     /// Whether the observed fields meet Normal projection rules.
     pub fields_complete: bool,

@@ -132,7 +132,7 @@ pub struct StarmapDefinitionSnapshot<'source> {
     pub available_languages: Vec<Language>,
     /// Decoding and parsing notes from the consulted localization entries.
     pub localization_notes: Vec<LocalizationNote>,
-    /// Original sources and uses referenced by this query result.
+    /// Empty source inventory for this marker-only result.
     pub source_inventory: SourceInventory,
     /// Coverage of selected Records and their typed fields.
     pub coverage: CatalogRecordCoverage,

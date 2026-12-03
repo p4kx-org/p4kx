@@ -47,7 +47,7 @@ pub struct FactionIdentitySnapshot<'source> {
     pub available_languages: Vec<Language>,
     /// Decoding and parsing notes from the read locale entries.
     pub localization_notes: Vec<LocalizationNote>,
-    /// Original sources and uses referenced by this query result.
+    /// Empty source inventory for this marker-only result.
     pub source_inventory: SourceInventory,
     /// Measured coverage of selected Records and their typed fields.
     pub coverage: CatalogRecordCoverage,

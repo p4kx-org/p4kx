@@ -46,7 +46,7 @@ pub struct LocationEntityDeclarationSnapshot<'source> {
     pub available_languages: Vec<Language>,
     /// Notes from the selected localization inputs.
     pub localization_notes: Vec<LocalizationNote>,
-    /// The original sources and uses retained by the query.
+    /// Empty source inventory for this marker-only result.
     pub source_inventory: SourceInventory,
     /// Coverage of Record selection, reading and projection.
     pub coverage: CatalogRecordCoverage,

@@ -60,7 +60,7 @@ pub struct MissionBrokerContextSnapshot<'source> {
     pub available_languages: Vec<Language>,
     /// Decoding and parsing notes for the locale inputs.
     pub localization_notes: Vec<LocalizationNote>,
-    /// Original inputs and exact uses backing the rows.
+    /// Empty source inventory for this marker-only result.
     pub source_inventory: SourceInventory,
     /// Physical selection, omissions, and incomplete fields.
     pub coverage: CatalogRecordCoverage,

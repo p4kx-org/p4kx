@@ -166,7 +166,7 @@ impl<'source> BlueprintSnapshot<'source> {
         &self.localization_notes
     }
 
-    /// Borrows the original physical sources and per-datum uses of this result.
+    /// Borrows the empty source inventory of this marker-only result.
     #[must_use]
     pub const fn source_inventory(&self) -> &SourceInventory {
         &self.source_inventory

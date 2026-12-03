@@ -45,7 +45,7 @@ pub struct MissionLocationTemplateSnapshot<'source> {
     pub localization_notes: Vec<LocalizationNote>,
     /// Tag graph observations when the query resolved a selected template.
     pub tag_issues: Option<TagTreeIssues>,
-    /// The original sources and uses retained by this query.
+    /// Empty source inventory for this marker-only result.
     pub source_inventory: SourceInventory,
     /// Coverage of Record selection, reading and projection.
     pub coverage: CatalogRecordCoverage,

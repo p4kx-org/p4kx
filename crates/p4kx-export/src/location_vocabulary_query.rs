@@ -125,7 +125,7 @@ pub struct LocationVocabularySnapshot<'source> {
     pub availability: DatasetAvailability,
     /// Selected rows in canonical order.
     pub rows: LocationVocabularyRows<'source>,
-    /// Original sources and uses backing the returned values.
+    /// Empty source inventory for this marker-only result.
     pub source_inventory: SourceInventory,
     /// Unreadable, incomplete and skipped Records within the requested scope.
     pub coverage: CatalogRecordCoverage,

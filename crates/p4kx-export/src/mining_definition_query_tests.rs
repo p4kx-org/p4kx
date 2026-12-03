@@ -5,8 +5,7 @@ use std::ops::ControlFlow;
 use std::sync::{Arc, Mutex};
 
 use p4kx_extraction::{
-    Archive, CanonicalReadObserver, DataForgeEntry, DataForgeError, ProvenanceMode, Record,
-    RecordTree,
+    Archive, CanonicalReadObserver, DataForgeEntry, DataForgeError, Record, RecordTree,
 };
 use p4kx_testkit::{ArchiveBuilder, DataForgeBuilder, TestEntry};
 
@@ -65,7 +64,7 @@ fn observe<P: Projector>(
     };
     let query = Query {
         archive: &archive,
-        entry: CatalogQuerySource::new(&entry, ProvenanceMode::Full),
+        entry: CatalogQuerySource::full_for_test(&entry),
         forge: &forge,
         selection,
         requested_languages: &[],

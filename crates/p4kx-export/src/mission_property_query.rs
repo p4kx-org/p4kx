@@ -106,7 +106,7 @@ pub struct MissionPropertySnapshot<'source> {
     pub flows: Vec<MissionFlowConfiguration>,
     /// The selected owners' canonical source arenas in matching order.
     pub sources: Vec<MissionPropertySource<'source>>,
-    /// Original DataForge inputs and the uses backing the returned values.
+    /// Empty source inventory for this marker-only result.
     pub source_inventory: SourceInventory,
     /// Selected Record and field coverage.
     pub coverage: CatalogRecordCoverage,

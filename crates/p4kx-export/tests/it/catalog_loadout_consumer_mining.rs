@@ -11,7 +11,7 @@ use serde_json::Value;
 
 use super::marker;
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
-use crate::sdk_full_proof::NO_LANGUAGES;
+use crate::sdk_fixture_languages::NO_LANGUAGES;
 
 const LASER_INDEX: u32 = 1;
 const MODULE_GUID: u128 = 3;

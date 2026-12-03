@@ -71,7 +71,7 @@ pub struct ResourceTopologyPlacementSnapshot {
     pub loadout_dependencies: LoadoutDependencyCoverage,
     /// Typed original declaration dependencies in physical Record order.
     pub declaration_dependencies: Vec<ResourceTopologyDependency>,
-    /// Original source uses shared by the loadout and all three tables.
+    /// Empty source inventory for this marker-only result.
     pub source_inventory: SourceInventory,
 }
 

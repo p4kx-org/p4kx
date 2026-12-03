@@ -110,7 +110,7 @@ pub struct LawSnapshot<'source> {
     pub available_languages: Vec<Language>,
     /// Notes from the localization payloads consulted by this query.
     pub localization_notes: Vec<LocalizationNote>,
-    /// Physical sources and uses referenced by this result.
+    /// Empty source inventory for this marker-only result.
     pub source_inventory: SourceInventory,
     /// Unreadable or incomplete original Records and excluded leftovers.
     pub coverage: CatalogRecordCoverage,

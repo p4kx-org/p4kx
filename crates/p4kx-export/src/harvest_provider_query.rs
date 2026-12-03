@@ -26,7 +26,7 @@ pub struct HarvestableProviderPresetSnapshot {
     pub availability: DatasetAvailability,
     /// The selected rows in canonical GUID order, with physical order for ties.
     pub rows: Vec<HarvestableProviderPreset>,
-    /// The sources and uses for the returned values.
+    /// Empty source inventory for this marker-only result.
     pub source_inventory: SourceInventory,
     /// Coverage of the admitted provider Records.
     pub coverage: CatalogRecordCoverage,

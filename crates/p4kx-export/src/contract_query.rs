@@ -114,7 +114,7 @@ pub struct ContractSnapshot<'source> {
     pub available_languages: Vec<Language>,
     /// Notes from the localization inputs actually consulted.
     pub localization_notes: Vec<LocalizationNote>,
-    /// Original physical inputs and uses retained by this query.
+    /// Empty source inventory for this marker-only result.
     pub source_inventory: SourceInventory,
     /// Explicit root, dependency, failure and duplicate-selection coverage.
     pub coverage: ContractQueryCoverage<'source>,

@@ -38,7 +38,7 @@ pub struct CrafterHostSnapshot {
     pub host_state: SourceValueState,
     /// The mounted crafters ordered by physical Record index.
     pub rows: Vec<CrafterHost>,
-    /// Original sources and uses of the returned rows.
+    /// Empty source inventory for this marker-only result.
     pub source_inventory: SourceInventory,
     /// Coverage of the selected ship and resolved Loadout.
     pub loadout_coverage: CatalogRecordCoverage,

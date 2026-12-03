@@ -45,7 +45,7 @@ pub struct ItemPortSnapshot<'source> {
     pub available_languages: Vec<Language>,
     /// Lossy decoding and skipped lines from the requested locale inputs.
     pub localization_notes: Vec<LocalizationNote>,
-    /// Sources and uses referenced by the selected rows.
+    /// Empty source inventory for this marker-only result.
     pub source_inventory: SourceInventory,
     /// Coverage of Record selection, reads and projections.
     pub coverage: CatalogRecordCoverage,

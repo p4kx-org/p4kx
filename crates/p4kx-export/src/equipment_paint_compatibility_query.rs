@@ -88,7 +88,7 @@ pub struct PaintCompatibilitySnapshot {
     pub ship_records: Option<CatalogRecordCoverage>,
     /// Actual vehicle dependency coverage when a fleet was read.
     pub vehicle_dependencies: Option<EquipmentDependencyCoverage>,
-    /// Original source evidence used by this snapshot.
+    /// Empty source inventory for this marker-only result.
     pub source_inventory: SourceInventory,
 }
 
@@ -142,13 +142,10 @@ impl ParsedCatalogQueries<'_> {
         &self,
         selection: PaintSelection,
     ) -> Result<PaintCompatibilitySnapshot, CatalogError> {
-        use p4kx_extraction::ProvenanceMode;
-
         use crate::catalog_query_session::CatalogQuerySource;
 
         self.project(None, |archive, source, forge| {
-            let origins =
-                CatalogQuerySource::new(source.entry(), ProvenanceMode::Full).records(archive)?;
+            let origins = CatalogQuerySource::full_for_test(source.entry()).records(archive)?;
             let input = OriginalCatalogInput::new(forge, &origins);
             snapshot(archive, &input, selection, None)
         })

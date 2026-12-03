@@ -80,7 +80,7 @@ pub struct TagDeclarationSnapshot<'source> {
     pub definitions: Option<TagDeclarationRows<TagDefinition<'source>>>,
     /// `TagDatabase` root arrays when requested, ordered by physical Record index.
     pub roots: Option<TagDeclarationRows<TagRoots<'source>>>,
-    /// Original source evidence for the returned fields and resolved target headers.
+    /// Empty source inventory for this marker-only result.
     pub source_inventory: SourceInventory,
     /// Unreadable and incomplete original Records within the requested scope.
     pub coverage: CatalogRecordCoverage,

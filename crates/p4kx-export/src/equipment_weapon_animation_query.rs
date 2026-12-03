@@ -35,7 +35,7 @@ pub struct WeaponAnimationSnapshot<'archive> {
     pub availability: DatasetAvailability,
     /// The canonical candidates for this Item in original order.
     pub rows: Vec<WeaponPlayerAnimationCandidate>,
-    /// The physical sources and uses for the result.
+    /// Empty source inventory for this marker-only result.
     pub source_inventory: SourceInventory,
     /// Coverage of the selected Item Record and its authored fields.
     pub coverage: CatalogRecordCoverage,
@@ -56,7 +56,7 @@ pub struct WeaponAnimationVisitSummary {
     pub availability: DatasetAvailability,
     /// Number of emitted rows.
     pub row_count: usize,
-    /// Physical sources and uses for the visited rows.
+    /// Empty source inventory for this marker-only result.
     pub source_inventory: SourceInventory,
     /// Source Record coverage of the selected physical Items.
     pub coverage: CatalogRecordCoverage,

@@ -13,7 +13,7 @@ use super::{fixture, parity, walk};
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
 use crate::health_origin_assertions as proof;
 use crate::sdk_fixture_catalogs::assert_marker_inventory;
-use crate::sdk_full_proof::NO_LANGUAGES;
+use crate::sdk_fixture_languages::NO_LANGUAGES;
 
 #[test]
 fn direct_guid_aliases_and_physical_selection_match_their_canonical_rows() -> TestResult {

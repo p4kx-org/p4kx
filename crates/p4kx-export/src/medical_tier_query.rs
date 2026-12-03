@@ -32,7 +32,7 @@ pub struct MedicalItemTierSnapshot<'source> {
     pub availability: DatasetAvailability,
     /// Canonical rows ordered by GUID then physical Record index.
     pub rows: Vec<MedicalItemTierConfig<'source>>,
-    /// Original sources and uses backing the returned values.
+    /// Empty source inventory for this marker-only result.
     pub source_inventory: SourceInventory,
     /// Unreadable and skipped Records within the requested scope.
     pub coverage: CatalogRecordCoverage,

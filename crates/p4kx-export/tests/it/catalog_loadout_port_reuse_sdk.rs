@@ -9,7 +9,7 @@ use p4kx_export::catalog_queries::{CatalogQuerySession, CatalogRecordSelection};
 use super::shared_xml_fixture;
 use crate::commodity_v3_fixture::TestResult;
 use crate::sdk_fixture_catalogs::assert_marker_inventory;
-use crate::sdk_full_proof::NO_LANGUAGES;
+use crate::sdk_fixture_languages::NO_LANGUAGES;
 
 #[test]
 fn all_owner_port_reuse_matches_independent_cold_owner_results() -> TestResult {

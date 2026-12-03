@@ -125,7 +125,7 @@ pub struct LootDocumentSnapshot {
     pub rows: Vec<LootEntityContainerDocument>,
     /// Scope, actual source operations and incomplete reachability.
     pub coverage: LootDocumentCoverage,
-    /// Actual original traversal uses and immediate contributors to selected rows.
+    /// Empty source inventory for this marker-only result.
     pub source_inventory: SourceInventory,
 }
 

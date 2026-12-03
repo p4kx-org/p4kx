@@ -70,7 +70,7 @@ pub struct LootDefinitionSnapshot<'source> {
     pub sub_harvestable_multi_configs: Vec<SubHarvestableMultiConfig<'source>>,
     /// Unavailable harvestable dependencies reached by the multi-config projection.
     pub harvest_dependency_warning: Option<CraftingWarning>,
-    /// The physical sources and uses backing the returned values.
+    /// Empty source inventory for this marker-only result.
     pub source_inventory: SourceInventory,
     /// Coverage of the selected physical owners.
     pub coverage: CatalogRecordCoverage,

@@ -118,7 +118,7 @@ pub struct LootContainerSnapshot {
     pub records: CatalogRecordCoverage,
     /// All observed admitted aliases of the explicitly requested Starmap GUID.
     pub requested_aliases: Vec<u32>,
-    /// Original inputs and uses backing the selected result.
+    /// Empty source inventory for this marker-only result.
     pub source_inventory: SourceInventory,
 }
 

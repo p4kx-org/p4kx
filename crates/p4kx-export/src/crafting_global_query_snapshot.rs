@@ -36,7 +36,7 @@ impl<'source> CraftingGlobalSnapshot<'source> {
         &self.rows
     }
 
-    /// Borrows the original source/use inventory of these returned cells.
+    /// Borrows the empty source inventory of this marker-only result.
     #[must_use]
     pub const fn source_inventory(&self) -> &SourceInventory {
         &self.source_inventory

@@ -41,7 +41,7 @@ pub struct ContractGeneratorFacetSnapshot<'source> {
     pub scenario_requirements: Vec<ContractScenarioRequirements<'source>>,
     /// Header, body and field coverage of the selected Generator Records.
     pub coverage: CatalogRecordCoverage,
-    /// Sources and uses retained by the selected authored values.
+    /// Empty source inventory for this marker-only result.
     pub source_inventory: SourceInventory,
 }
 

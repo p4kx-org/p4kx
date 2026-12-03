@@ -46,7 +46,7 @@ impl<Row> QualityDefinitionSnapshot<Row> {
         &self.rows
     }
 
-    /// Borrows the physical sources and actual contributing uses of these rows.
+    /// Borrows the empty source inventory of this marker-only result.
     #[must_use]
     pub const fn source_inventory(&self) -> &SourceInventory {
         &self.source_inventory

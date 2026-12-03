@@ -4,7 +4,7 @@
 use std::cell::Cell;
 use std::error::Error;
 
-use p4kx_extraction::{Archive, ArchiveWatch, CancelToken, ProvenanceMode};
+use p4kx_extraction::{Archive, ArchiveWatch, CancelToken};
 use p4kx_testkit::{self, watchdog};
 use serde::Serialize;
 use serde_json::Value;
@@ -78,7 +78,7 @@ fn installed_selective_sdk_has_original_owners_and_closed_sources() -> TestResul
         CatalogLanguageSelection::Selected(&[]),
         None,
     )?
-    .with_provenance_mode(ProvenanceMode::Full);
+    .with_original_evidence_for_test();
     let original_parsed = original.parsed(None)?;
     binding(&archive, &original, &original_parsed)?;
     let proof = Proof::read(session.dataforge_origin())?;

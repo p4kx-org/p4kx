@@ -5,8 +5,7 @@ use std::ops::ControlFlow;
 use std::sync::{Arc, Mutex};
 
 use p4kx_extraction::{
-    Archive, CancelToken, CanonicalReadObserver, DataForgeEntry, DataForgeError, ProvenanceMode,
-    Record, RecordTree,
+    Archive, CancelToken, CanonicalReadObserver, DataForgeEntry, DataForgeError, Record, RecordTree,
 };
 use p4kx_testkit::{ArchiveBuilder, TestEntry, TestRecord, TestStruct, TestType, TestValue};
 
@@ -93,7 +92,7 @@ fn query(
     let capture = Arc::new(Capture::default());
     let result = Query {
         archive: &archive,
-        entry: CatalogQuerySource::new(&entry, ProvenanceMode::Full),
+        entry: CatalogQuerySource::full_for_test(&entry),
         forge: &forge,
         selection,
         cancel: None,
@@ -265,7 +264,7 @@ fn cancellation_during_actual_source_read_prevents_consumer_invocation() -> Test
     });
     let result = Query {
         archive: &archive,
-        entry: CatalogQuerySource::new(&entry, ProvenanceMode::Full),
+        entry: CatalogQuerySource::full_for_test(&entry),
         forge: &forge,
         selection: BlueprintRewardSelection::SourceOwners(CatalogRecordSelection::RecordIndex(
             fixture::SOURCE,

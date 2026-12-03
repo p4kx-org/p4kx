@@ -56,7 +56,7 @@ impl<'source> BlueprintRewardSnapshot<'source> {
         &self.rows
     }
 
-    /// Borrows original sources and uses, including actual admission and dependency evidence.
+    /// Borrows the empty source inventory of this marker-only result.
     #[must_use]
     pub const fn source_inventory(&self) -> &SourceInventory {
         &self.source_inventory

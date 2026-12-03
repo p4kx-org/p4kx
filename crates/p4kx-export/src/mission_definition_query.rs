@@ -155,7 +155,7 @@ pub struct MissionDefinitionSnapshot<'source> {
     pub available_languages: Vec<Language>,
     /// Decoding and parsing notes from the localization inputs.
     pub localization_notes: Vec<LocalizationNote>,
-    /// Original sources and uses backing the returned values.
+    /// Empty source inventory for this marker-only result.
     pub source_inventory: SourceInventory,
     /// Coverage of physical Record selection, reads and fields.
     pub coverage: CatalogRecordCoverage,

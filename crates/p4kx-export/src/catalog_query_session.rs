@@ -3,7 +3,7 @@
 
 use p4kx_extraction::{
     Archive, ArchiveWatch, Build, CancelToken, DataForge, DataForgeEntry, DataForgeLoadError,
-    DataForgeOrigin, Language, ProvenanceMode,
+    Language, ProvenanceMode,
 };
 
 use crate::CatalogError;
@@ -37,6 +37,7 @@ impl CatalogLanguageSelection<'_> {
 
 /// A selective Catalog reader bound to one opened Archive and its decoded DataForge Entry.
 ///
+/// Selective results retain game markers and an empty source inventory.
 /// Queries can return owned data or borrow it through a callback. Publish staged callback
 /// results after success and coverage checks.
 #[must_use]
@@ -45,7 +46,8 @@ pub struct CatalogQuerySession<'archive> {
     watch: ArchiveWatch,
     entry: QueryEntry<'archive>,
     languages: Vec<Language>,
-    provenance_mode: ProvenanceMode,
+    #[cfg(test)]
+    capture_test_origins: bool,
 }
 
 /// An opened DataForge view for several selective queries on the same session.
@@ -124,21 +126,29 @@ impl<'archive> CatalogQuerySession<'archive> {
             watch,
             entry,
             languages: languages.canonical_languages(),
-            provenance_mode: ProvenanceMode::MarkersOnly,
+            #[cfg(test)]
+            capture_test_origins: false,
         })
     }
 
-    /// Selects the source detail retained by this session's queries.
-    /// Sessions retain only markers by default.
-    pub const fn with_provenance_mode(mut self, provenance_mode: ProvenanceMode) -> Self {
-        self.provenance_mode = provenance_mode;
+    #[cfg(test)]
+    const fn with_original_evidence_for_test(mut self) -> Self {
+        self.capture_test_origins = true;
         self
     }
 
-    /// Returns the source detail retained by this session's queries.
+    /// Returns the marker profile retained by this session's queries.
     #[must_use]
     pub const fn provenance_mode(&self) -> ProvenanceMode {
-        self.provenance_mode
+        self.query_source().provenance_mode()
+    }
+
+    const fn query_source(&self) -> CatalogQuerySource<'_> {
+        #[cfg(test)]
+        if self.capture_test_origins {
+            return CatalogQuerySource::full_for_test(self.entry.get());
+        }
+        CatalogQuerySource::markers(self.entry.get())
     }
 
     /// Returns the Build identified when the Archive was opened, when available.
@@ -147,9 +157,8 @@ impl<'archive> CatalogQuerySession<'archive> {
         self.archive.build()
     }
 
-    /// Returns the exact physical evidence of the reusable decoded DataForge Entry.
-    #[must_use]
-    pub const fn dataforge_origin(&self) -> &DataForgeOrigin {
+    #[cfg(test)]
+    const fn dataforge_origin(&self) -> &p4kx_extraction::DataForgeOrigin {
         self.entry.get().origin()
     }
 
@@ -194,8 +203,7 @@ impl<'archive> CatalogQuerySession<'archive> {
     ) -> Result<T, E> {
         checkpoint(cancel)?;
         self.watch.check().map_err(CatalogError::from)?;
-        let source = CatalogQuerySource::new(self.entry.get(), self.provenance_mode);
-        let result = project(self.archive, source);
+        let result = project(self.archive, self.query_source());
         self.watch.check().map_err(CatalogError::from)?;
         checkpoint(cancel)?;
         result

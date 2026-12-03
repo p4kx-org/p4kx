@@ -84,7 +84,7 @@ pub struct ShopRowSnapshot {
     pub availability: DatasetAvailability,
     /// Canonical row, when the selected node is the first admitted occurrence of its key.
     pub row: Option<Shop>,
-    /// Original references used by this lookup.
+    /// Empty source inventory for this marker-only result.
     pub source_inventory: SourceInventory,
     /// Coverage of the selected row and the required surveys.
     pub coverage: ShopRowCoverage,
@@ -113,7 +113,7 @@ pub struct ShopRowsSnapshot {
     pub build: Option<Build>,
     /// One result for every requested position, including repeats and missing nodes.
     pub rows: Vec<ShopRowResult>,
-    /// Original references used by any result in the batch.
+    /// Empty source inventory for this marker-only result.
     pub source_inventory: SourceInventory,
     /// Name and placement surveys performed for the batch.
     pub name_surveys: usize,
