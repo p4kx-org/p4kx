@@ -4,15 +4,17 @@
 use p4kx_export::catalog_queries::equipment::EquipmentSnapshot;
 
 use p4kx_export::catalog_queries::{
-    CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
 };
 use p4kx_export::{CatalogOptions, CatalogPublicationMode, build_catalog};
 use p4kx_extraction::{Archive, DataForgeEntry, SourceValueState, SourcedValue};
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use super::{DcbOrigin, LOADING_ROWS, SHOP_ROWS, TestResult, common, fixture, proof};
-use crate::sdk_full_proof as full_proof;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
+
+const LANGUAGES: CatalogLanguageSelection<'static> = CatalogLanguageSelection::Selected(&[]);
 
 #[test]
 fn typed_cargo_global_queries_match_canonical_rows_and_physical_evidence() -> TestResult {
@@ -24,7 +26,7 @@ fn typed_cargo_global_queries_match_canonical_rows_and_physical_evidence() -> Te
         let (_folder, archive) =
             common::open(&fixture::database(fixture::Layout::Authored), origin)?;
         let catalog = canonical(&archive)?;
-        let session = full_proof::open(&archive, full_proof::NO_LANGUAGES, None)?;
+        let session = CatalogQuerySession::open(&archive, LANGUAGES, None)?;
         verify_loading(&session, &catalog, marker)?;
         verify_shop(&session, &catalog, marker)?;
     }
@@ -143,7 +145,7 @@ fn cargo_global_selection_keeps_physical_aliases() -> TestResult {
     let catalog = canonical(&archive)?;
     let entry = DataForgeEntry::read(&archive)?;
     let guid = CatalogRecordSelection::Guid(common::guid(fixture::SHARED_LOADING_GUID).parse()?);
-    let session = full_proof::from_entry(&archive, &entry, full_proof::NO_LANGUAGES, None)?;
+    let session = CatalogQuerySession::from_entry(&archive, &entry, LANGUAGES, None)?;
     session.with_cargo_loading_globals(guid, None, |snapshot| {
         let [first, second] = snapshot.rows() else {
             return Err("both physical aliases within the selected GUID".into());
@@ -187,7 +189,7 @@ fn cargo_global_selection_keeps_partial_cells() -> TestResult {
         DcbOrigin::Encrypted,
     )?;
     let catalog = canonical(&archive)?;
-    let session = full_proof::open(&archive, full_proof::NO_LANGUAGES, None)?;
+    let session = CatalogQuerySession::open(&archive, LANGUAGES, None)?;
     session.with_cargo_loading_globals(
         CatalogRecordSelection::RecordIndex(1),
         None,
@@ -215,9 +217,10 @@ fn canonical(archive: &Archive) -> TestResult<Value> {
         publication_mode: CatalogPublicationMode::DiagnosticPartial,
         ..common::options()
     };
-    Ok(serde_json::from_slice(
-        build_catalog(archive, options.with_full_provenance())?.json(),
-    )?)
+    let mut catalog =
+        serde_json::from_slice(build_catalog(archive, options.with_full_provenance())?.json())?;
+    proof::project_marker_tables(&mut catalog, &[LOADING_ROWS, SHOP_ROWS])?;
+    Ok(catalog)
 }
 
 fn parity<Row: Serialize>(
@@ -230,7 +233,7 @@ fn parity<Row: Serialize>(
         [],
         "cargo globals use no localization"
     );
-    let sdk = json!({"provenance": snapshot.source_inventory()});
+    assert_marker_inventory(snapshot.source_inventory());
     let canonical = proof::rows(catalog, pointer)?;
     for row in snapshot.rows() {
         let row = serde_json::to_value(row)?;
@@ -240,9 +243,8 @@ fn parity<Row: Serialize>(
             .find(|candidate| candidate.pointer("/recordIndex/value") == Some(index))
             .ok_or("matching canonical physical row")?;
         assert_eq!(
-            proof::with_origins(row, &sdk)?,
-            proof::with_origins(expected.clone(), catalog)?,
-            "the complete original row and physical sources match",
+            &row, expected,
+            "the SDK retains the canonical original values and marker state",
         );
     }
     Ok(())

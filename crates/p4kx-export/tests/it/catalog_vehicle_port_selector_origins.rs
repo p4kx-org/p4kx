@@ -4,13 +4,15 @@
 use std::collections::BTreeSet;
 use std::ops::Range;
 
-use p4kx_export::catalog_queries::CatalogRecordSelection;
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
+};
 use roxmltree::{Document, Node};
 use serde_json::{Value, json};
 
 use super::{catalog_from, fixture, loadout, proof};
 use crate::commodity_v3_fixture::TestResult;
-use crate::sdk_full_proof as full_proof;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 const VEHICLE: &str = r#"<Vehicle name="FixtureTopology">
     <Parts>
@@ -51,13 +53,18 @@ fn vehicle_port_fields_retain_the_original_first_match_prefix_in_catalog_and_sdk
     for encrypted in [false, true] {
         let (_directory, archive) =
             fixture::graph_archive_with_vehicle(VEHICLE.as_bytes(), encrypted)?;
-        check_cached_port_callers(&catalog_from(&archive)?, encrypted)?;
-        let selected = full_proof::open(&archive, full_proof::NO_LANGUAGES, None)?
-            .read_loadouts(CatalogRecordSelection::All, None)?;
-        check_cached_port_callers(
-            &json!({"loadouts": selected.rows, "provenance": selected.source_inventory}),
-            encrypted,
-        )?;
+        let mut catalog = catalog_from(&archive)?;
+        check_cached_port_callers(&catalog, encrypted)?;
+        proof::project_marker_tables(&mut catalog, &["/loadouts"])?;
+        let selected =
+            CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?
+                .read_loadouts(CatalogRecordSelection::All, None)?;
+        assert_marker_inventory(&selected.source_inventory);
+        assert_eq!(
+            &serde_json::to_value(&selected.rows)?,
+            proof::at(&catalog, "/loadouts")?,
+            "the public loadouts retain the physical caller and matching port markers"
+        );
     }
     Ok(())
 }

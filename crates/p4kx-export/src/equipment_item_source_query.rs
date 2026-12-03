@@ -117,3 +117,26 @@ pub(crate) fn observe_item_source_query<T>(
         .run::<rows::ItemSources, T>(Some(observer), inspect)
     })
 }
+
+#[cfg(test)]
+pub(crate) fn with_item_source_evidence<T>(
+    parsed: &ParsedCatalogQueries<'_>,
+    selection: CatalogRecordSelection,
+    inspect: impl FnOnce(ItemSourceSnapshot<'_>) -> T,
+) -> Result<T, CatalogError> {
+    use p4kx_extraction::ProvenanceMode;
+
+    use crate::catalog_query_session::CatalogQuerySource;
+
+    parsed.project(None, |archive, source, forge| {
+        read::with_parsed::<rows::ItemSources, T>(
+            archive,
+            CatalogQuerySource::new(source.entry(), ProvenanceMode::Full),
+            forge,
+            selection,
+            &[],
+            None,
+            inspect,
+        )
+    })
+}
