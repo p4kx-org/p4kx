@@ -67,6 +67,22 @@ AMD64 desktop is the only required physical-device verification. The other four 
 required hosted native checks for acceptance. Record their unobserved device capabilities in
 the release audit.
 
+### Five-target verification for v0.5.0
+
+[CI on PR head `4da76c4ee`](https://github.com/p4kx-org/p4kx/actions/runs/47099511941)
+passed 36 jobs on tested merge `f050ea677`, including every native Blender exchange.
+The [Apple Silicon build](https://github.com/p4kx-org/p4kx/actions/runs/47099511941/job/144229679664)
+ran its full suite, so CI skipped the separate Apple test archive consumer.
+The [five runtime receipts](https://github.com/p4kx-org/p4kx/issues/1113#issuecomment-7379196480)
+confirm native CLI, GUI and MCP execution. Their physical device fields remain unchecked.
+
+The [Linux package checks](https://github.com/p4kx-org/p4kx/issues/1022#issuecomment-7379199119)
+passed for all four formats on each CPU. Both Apple Silicon guests mounted and
+ran the same DMG on macOS 26.7.2 and 27.0.1. Windows installer verification
+and the tagged candidate's desktop receipt have separate acceptance checks.
+
+### Earlier verification runs
+
 On PR head `8a58c8d2f`, all five native test suites, lint jobs and doctest jobs
 passed. The Linux AMD64 focused job stopped in setup when an unrelated APT
 source returned HTTP 403. The focused jobs for the other four targets passed.
