@@ -23,6 +23,8 @@ use super::{OwnerScope, TextRows};
 use crate::real_archive_catalog_table_parity::{RetainedOriginClosure, require_marker_inventory};
 use crate::real_archive_verification::print_line;
 
+#[path = "real_archive_contract_projection_pools.rs"]
+mod pools;
 #[path = "real_archive_contract_projection_tests.rs"]
 mod tests;
 
@@ -34,9 +36,11 @@ struct Proof {
     availability: DatasetAvailability,
     texts: ScopedTextProof,
     owners: usize,
+    context_owners: [usize; 2],
     shadowed: usize,
     incomplete: usize,
     text_count: usize,
+    pools: pools::Pools,
 }
 
 #[test]
@@ -45,6 +49,7 @@ fn installed_contract_projections_match_one_complete_catalog() -> TestResult {
     let producer = env::var(PRODUCER)?;
     let report = with_bound_measurement_from_producer(&producer, |archive, measurement| {
         let proof = query(archive)?;
+        let pools = proof.pools.finish()?;
         let counts = measurement.verify_retained_marker_scope_with_origins(
             StreamedRowPaths::Tables(PATHS),
             [proof.availability; 2],
@@ -54,17 +59,19 @@ fn installed_contract_projections_match_one_complete_catalog() -> TestResult {
                 texts: Some(&proof.texts),
             },
             &RetainedOriginClosure::with_inputs(),
-            |_, _| {},
-            |_| Ok(()),
+            |capture, origins| pools.project(capture, origins),
+            |catalog| pools.verify(catalog),
         )?;
         Ok(format!(
-            "Contract projections match: owners={} contracts={} titles={} shadowed={} incompleteOwners={} gameTexts={} sourceUses={} physicalSources={}",
+            "Contract projections match: generators={} [templates,brokers]={:?} contracts={} titles={} shadowed={} incompleteOwners={} projectionGameTexts={} [entities,npcs,ships,locations]={:?} sourceUses={} physicalSources={}",
             proof.owners,
+            proof.context_owners,
             counts.rows[0],
             counts.rows[1],
             proof.shadowed,
             proof.incomplete,
             proof.text_count,
+            pools.counts(),
             counts.source_uses,
             counts.physical_sources,
         ))
@@ -73,21 +80,75 @@ fn installed_contract_projections_match_one_complete_catalog() -> TestResult {
     Ok(())
 }
 
+fn original_scopes(entry: &DataForgeEntry) -> TestResult<[OwnerScope; 3]> {
+    let forge = entry.open()?;
+    Ok([
+        OwnerScope::read(&forge, Kind::Contracts)?,
+        OwnerScope::read(&forge, Kind::ContractTemplates)?,
+        OwnerScope::read(&forge, Kind::MissionBrokerEntries)?,
+    ])
+}
+
 fn query(archive: &Archive) -> TestResult<Proof> {
     let entry = DataForgeEntry::read(archive)?;
-    let original = OwnerScope::read(&entry.open()?, Kind::Contracts)?;
+    let [original, templates, brokers] = original_scopes(&entry)?;
     let session = CatalogQuerySession::from_entry(
         archive,
         &entry,
         CatalogLanguageSelection::AllAvailable,
         None,
     )?;
-    session.with_contracts(CatalogRecordSelection::All, None, |snapshot| {
+    let parsed = session.parsed(None)?;
+    let all = CatalogRecordSelection::All;
+    let mut proof = parsed.with_contracts(all, None, |snapshot| {
         if snapshot.build.as_ref() != archive.build() {
             return Err("the contract query identifies a different Archive Build".into());
         }
         retain(&original, snapshot)
-    })?
+    })??;
+    // Contract queries include reached dependencies. Unlinked Templates and Brokers
+    // can contribute additional content to the global arrays.
+    parsed.with_contract_template_context(all, None, |snapshot| {
+        super::Probe::check_templates(Some(&templates), &snapshot)?;
+        proof.context_owners[0] = snapshot.owners.len();
+        pools::check_context(
+            archive,
+            &templates,
+            snapshot.build.as_ref(),
+            snapshot.availability,
+            &snapshot.coverage,
+            &snapshot.source_inventory,
+        )?;
+        proof.pools.merge(
+            &snapshot.entity_spawns,
+            &snapshot.npc_spawns,
+            &snapshot.ship_spawns,
+            &snapshot.location_queries,
+            &snapshot.game_texts,
+            &mut proof.texts,
+        )
+    })??;
+    parsed.with_mission_broker_context(all, None, |snapshot| {
+        super::Probe::check_brokers(Some(&brokers), &snapshot)?;
+        proof.context_owners[1] = snapshot.owners.len();
+        pools::check_context(
+            archive,
+            &brokers,
+            snapshot.build.as_ref(),
+            snapshot.availability,
+            &snapshot.coverage,
+            &snapshot.source_inventory,
+        )?;
+        proof.pools.merge(
+            &snapshot.entity_spawns,
+            &snapshot.npc_spawns,
+            &snapshot.ship_spawns,
+            &snapshot.location_queries,
+            &snapshot.game_texts,
+            &mut proof.texts,
+        )
+    })??;
+    Ok(proof)
 }
 
 fn retain(scope: &OwnerScope, snapshot: ContractSnapshot<'_>) -> TestResult<Proof> {
@@ -103,7 +164,18 @@ fn retain(scope: &OwnerScope, snapshot: ContractSnapshot<'_>) -> TestResult<Proo
     drop((snapshot.rows, snapshot.mission_titles));
     let mut texts = ScopedTextProof::default();
     texts.retain_markers(&[] as &[Value], &selected.protected)?;
+    let mut pools = pools::Pools::default();
+    pools.merge(
+        &snapshot.entity_spawns,
+        &snapshot.npc_spawns,
+        &snapshot.ship_spawns,
+        &snapshot.location_queries,
+        &snapshot.game_texts,
+        &mut texts,
+    )?;
     Ok(Proof {
+        pools,
+        context_owners: [0; 2],
         rows,
         availability: snapshot.availability,
         texts,

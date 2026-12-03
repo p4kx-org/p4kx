@@ -43,11 +43,14 @@ fn replay(proof: &Proof, catalog: &Value) -> TestResult {
     paths.project(&mut capture, &states, &proof.rows, |rows| {
         Projection::RetainedOrigins(RetainedOriginProjection::Rows(rows, &origins))
     })?;
+    let pools = proof.pools.finish()?;
+    pools.project(&mut capture, &origins);
     proof.texts.project_retained_markers(&mut capture, &origins);
     origins.project(&mut capture);
     let bytes = serde_json::to_vec(catalog)?;
     let observed = capture.read(bytes.as_slice())?;
     paths.verify(&observed, &states, &proof.rows)?;
+    pools.verify(&observed)?;
     proof.texts.verify(&observed)?;
     let (uses, sources) = origins.finish(&observed, || {
         let mut inventory = CatalogCapture::default();

@@ -33,6 +33,7 @@ pub(super) enum Projection<'scope> {
     Origins(SelectedOrigins<'scope>),
     ScopedTexts(SelectedTexts<'scope>),
     StreamRows(RowDigest),
+    NpcSpawnRows(RowDigest, &'scope RetainedOriginClosure),
     ShipLoadoutRows(ShipLoadoutRows),
     LoadoutOwners(OwnerRows<'scope>),
     LoadoutCensus(LoadoutRows<'scope>),
@@ -60,6 +61,21 @@ impl<'de> DeserializeSeed<'de> for Projection<'_> {
             Self::Origins(origins) => origins.deserialize(deserializer),
             Self::ScopedTexts(texts) => texts.deserialize(deserializer),
             Self::StreamRows(rows) => rows.deserialize(deserializer),
+            Self::NpcSpawnRows(rows, origins) => rows.read_with_witness(deserializer, |row| {
+                // Only embedded names carry source uses in a canonical NPC pool.
+                let mut names = row
+                    .get("groups")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|group| group.get("options").and_then(Value::as_array))
+                    .flatten()
+                    .filter_map(|option| option.get("embeddedName"));
+                if names.any(|name| !name.is_null()) {
+                    origins.record_row(row)?;
+                }
+                Ok(())
+            }),
             Self::ShipLoadoutRows(roots) => roots.deserialize(deserializer),
             Self::LoadoutOwners(rows) => rows.deserialize(deserializer),
             Self::LoadoutCensus(rows) => rows.deserialize(deserializer),
