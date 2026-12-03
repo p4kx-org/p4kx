@@ -29,6 +29,14 @@ impl OriginRefs {
         }
     }
 
+    pub(super) fn compact(references: Vec<SourceUseRef>) -> Self {
+        if references.len() <= 1 {
+            Self::flat(references)
+        } else {
+            Self::Basis(references.into())
+        }
+    }
+
     pub(super) fn shared(basis: &Arc<[SourceUseRef]>, additions: Vec<SourceUseRef>) -> Self {
         if basis.is_empty() {
             Self::flat(additions)
