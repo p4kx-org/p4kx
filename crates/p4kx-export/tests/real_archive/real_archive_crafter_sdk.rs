@@ -2,12 +2,13 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use std::collections::BTreeSet;
+use std::marker::PhantomData;
 use std::time::UNIX_EPOCH;
 
 use p4kx_export::catalog_queries::crafting::{CrafterHostSnapshot, CrafterSnapshot};
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordCoverage, CatalogRecordSelection,
-    DatasetAvailability, ParsedCatalogQueries, ProvenanceMode,
+    DatasetAvailability, ParsedCatalogQueries,
 };
 use p4kx_export::{CatalogOptions, CatalogPublicationMode, build_catalog_from};
 use p4kx_extraction::{
@@ -16,7 +17,10 @@ use p4kx_extraction::{
 use p4kx_testkit::{real_archive_key, real_archive_path};
 use serde_json::Value as Json;
 
-use crate::real_archive_catalog_table_parity::{Origins, TestResult, wire_row};
+use crate::catalog_capture::CatalogCapture;
+use crate::real_archive_catalog_table_parity::{
+    Origins, TestResult, project_full_value, require_marker_inventory, wire_row,
+};
 use crate::real_archive_shop_inventory_v3::verify_build;
 use crate::real_archive_verification::print_line;
 
@@ -52,19 +56,16 @@ fn installed_crafter_station_matches_original_sdk_and_literal_producer() -> Test
         &filter,
         &BTreeSet::from([station.record_index()]),
     )?;
-    let catalog = produce(&archive, &entry, &filter)?;
+    let catalog = produce(&archive, &entry, &filter, &[STATIONS])?;
     let session = CatalogQuerySession::from_entry(
         &archive,
         &entry,
         CatalogLanguageSelection::Selected(&[]),
         None,
-    )?
-    .with_provenance_mode(ProvenanceMode::Full);
+    )?;
     let parsed = session.parsed(None)?;
-    let mut origins = Origins::default();
-    let row = compare_station(&archive, &parsed, &station, &mut origins)?;
+    let row = read_station(&archive, &parsed, &station)?;
     compare_table(&catalog, STATIONS, &[row])?;
-    origins.verify_in_document(&catalog)?;
     watch
         .check()
         .map_err(|_| "Archive changed during witness")?;
@@ -89,21 +90,18 @@ fn installed_crafter_hosts_match_original_sdk_and_exact_filtered_producer() -> T
     let filter = Filter::new(&filter_text);
     let expected = mounts.keys().copied().chain([ship]).collect();
     original::exact_filter(&forge, &watch, &filter, &expected)?;
-    let catalog = produce(&archive, &entry, &filter)?;
+    let catalog = produce(&archive, &entry, &filter, &[STATIONS, HOSTS])?;
     let session = CatalogQuerySession::from_entry(
         &archive,
         &entry,
         CatalogLanguageSelection::Selected(&[]),
         None,
-    )?
-    .with_provenance_mode(ProvenanceMode::Full);
+    )?;
     let parsed = session.parsed(None)?;
     let snapshot = parsed.read_crafter_hosts(ship, None)?;
-    let mut origins = Origins::default();
-    let host_rows = verified_host_rows(&archive, ship, &snapshot, &mounts, &mut origins)?;
+    let host_rows = verified_host_rows(&archive, ship, &snapshot, &mounts)?;
     compare_table(&catalog, HOSTS, &host_rows)?;
-    verify_host_stations(&archive, &forge, &parsed, &catalog, &expected, &mut origins)?;
-    origins.verify_in_document(&catalog)?;
+    verify_host_stations(&archive, &forge, &parsed, &catalog, &expected)?;
     watch
         .check()
         .map_err(|_| "Archive changed during witness")?;
@@ -121,7 +119,6 @@ fn verify_host_stations(
     parsed: &ParsedCatalogQueries<'_>,
     catalog: &Json,
     selection: &BTreeSet<u32>,
-    origins: &mut Origins,
 ) -> TestResult {
     let mut scoped = Vec::new();
     let watch = ArchiveWatch::new(archive);
@@ -131,10 +128,11 @@ fn verify_host_stations(
             None,
             |snapshot| {
                 if snapshot.rows.is_empty() && complete(&snapshot.coverage) {
+                    require_marker_inventory(&snapshot.source_inventory)?;
                     return Ok(None);
                 }
                 let station = original::station(forge, &watch, Some(index))?;
-                capture_station(archive, &station, &snapshot, origins).map(Some)
+                capture_station(archive, &station, &snapshot).map(Some)
             },
         )??;
         scoped.extend(result);
@@ -150,16 +148,15 @@ fn verify_host_stations(
     compare_table(catalog, STATIONS, &scoped)
 }
 
-fn compare_station(
+fn read_station(
     archive: &Archive,
     parsed: &ParsedCatalogQueries<'_>,
     station: &RecordTree<'_>,
-    origins: &mut Origins,
 ) -> TestResult<Json> {
     parsed.with_crafters(
         CatalogRecordSelection::RecordIndex(station.record_index()),
         None,
-        |snapshot| capture_station(archive, station, &snapshot, origins),
+        |snapshot| capture_station(archive, station, &snapshot),
     )?
 }
 
@@ -167,8 +164,8 @@ fn capture_station(
     archive: &Archive,
     station: &RecordTree<'_>,
     snapshot: &CrafterSnapshot<'_>,
-    origins: &mut Origins,
 ) -> TestResult<Json> {
+    require_marker_inventory(&snapshot.source_inventory)?;
     if snapshot.build.as_ref() != archive.build()
         || !matches!(snapshot.availability, DatasetAvailability::Available)
         || !complete(&snapshot.coverage)
@@ -199,9 +196,7 @@ fn capture_station(
     {
         return Err("original queue slots differ from the independent source".into());
     }
-    let wire = wire_row(row)?;
-    origins.extend(&snapshot.source_inventory, std::slice::from_ref(&wire))?;
-    Ok(wire)
+    wire_row(row)
 }
 
 fn verified_host_rows(
@@ -209,16 +204,10 @@ fn verified_host_rows(
     index: u32,
     snapshot: &CrafterHostSnapshot,
     expected: &original::Mounts,
-    origins: &mut Origins,
 ) -> TestResult<Vec<Json>> {
     verify_mounts(archive, index, snapshot, expected)?;
-    let rows = snapshot
-        .rows
-        .iter()
-        .map(wire_row)
-        .collect::<TestResult<Vec<_>>>()?;
-    origins.extend(&snapshot.source_inventory, &rows)?;
-    Ok(rows)
+    require_marker_inventory(&snapshot.source_inventory)?;
+    snapshot.rows.iter().map(wire_row).collect()
 }
 
 fn verify_mounts(
@@ -268,7 +257,12 @@ const fn complete(coverage: &CatalogRecordCoverage) -> bool {
         && coverage.incomplete_fields.is_empty()
 }
 
-fn produce(archive: &Archive, entry: &DataForgeEntry, filter: &Filter) -> TestResult<Json> {
+fn produce(
+    archive: &Archive,
+    entry: &DataForgeEntry,
+    filter: &Filter,
+    datasets: &[&str],
+) -> TestResult<Json> {
     let options = CatalogOptions {
         filter: Some(filter),
         publication_mode: CatalogPublicationMode::DiagnosticPartial,
@@ -276,13 +270,31 @@ fn produce(archive: &Archive, entry: &DataForgeEntry, filter: &Filter) -> TestRe
     };
     let built = build_catalog_from(archive, entry, options.with_full_provenance())
         .map_err(|_| "build the exact filtered witness Catalog")?;
-    let catalog: Json = serde_json::from_slice(built.json())
-        .map_err(|_| "parse the exact filtered witness Catalog")?;
+    let mut capture = CatalogCapture::<PhantomData<Json>>::default();
+    capture.keep("/source/build");
+    for dataset in datasets {
+        capture.keep(dataset);
+    }
+    let mut catalog = capture.read(built.json())?;
     verify_build(archive, &catalog)?;
+    let mut origins = Origins::default();
+    for dataset in datasets {
+        let path = format!("{dataset}/rows");
+        let rows = catalog
+            .pointer_mut(&path)
+            .and_then(Json::as_array_mut)
+            .ok_or("the filtered canonical rows are missing")?;
+        origins.extend(built.summary().source_inventory(), rows)?;
+        for row in rows {
+            project_full_value(row)?;
+        }
+    }
+    let provenance = origins.read_scope(built.json(), &[])?;
+    origins.verify(&provenance)?;
     Ok(catalog)
 }
 
-fn compare_table(catalog: &Json, dataset: &str, expected: &[Json]) -> TestResult {
+fn compare_table(catalog: &Json, dataset: &str, markers: &[Json]) -> TestResult {
     let table = catalog
         .pointer(dataset)
         .ok_or("the filtered canonical table is missing")?;
@@ -290,7 +302,7 @@ fn compare_table(catalog: &Json, dataset: &str, expected: &[Json]) -> TestResult
         || table
             .get("rows")
             .and_then(Json::as_array)
-            .is_none_or(|rows| rows.as_slice() != expected)
+            .is_none_or(|rows| rows.as_slice() != markers)
     {
         return Err(format!("the exact SDK and filtered producer differ at {dataset}").into());
     }

@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
 use super::{SHIP_INDEX, open_archive, optional_index, original, verified_host_rows};
-use crate::real_archive_catalog_table_parity::{Origins, TestResult};
+use crate::real_archive_catalog_table_parity::TestResult;
 use crate::real_archive_verification::print_line;
 
 const NOMINATION_PATH: &str = "P4KX_CRAFTER_WITNESS_NOMINATION";
@@ -147,13 +147,12 @@ fn installed_crafter_host_cold_query() -> TestResult {
         receipt.ship_record_index,
         &snapshot,
         &receipt.mounts,
-        &mut Origins::default(),
     )?;
     watch
         .check()
         .map_err(|_| "Archive changed during the cold Crafter query")?;
     print_line(&format!(
-        "Cold Crafter host query matched {} original mount groups and closed their source references",
+        "Cold Crafter host query matched {} original mount groups in marker mode",
         rows.len(),
     ));
     Ok(())

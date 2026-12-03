@@ -14,7 +14,6 @@ use serde_json::{Value, json};
 use crate::real_archive_catalog_table_parity::{
     DefinitionOwner, StreamedDefinitionDigests, TestResult, with_bound_measurement_from_producer,
 };
-use crate::real_archive_marker_sdk_ab::ProbeMode;
 use crate::real_archive_scoped_equipment_sdk::equipment_input;
 use crate::real_archive_verification::print_line;
 
@@ -218,10 +217,11 @@ fn installed_crafting_group_matches_one_complete_catalog() -> TestResult {
             let expected = {
                 let entry = DataForgeEntry::read(archive)?;
                 let crafter_exclusions = crafter_policy_exclusions(&entry)?;
-                let session = equipment_input::full_source_session_from(
+                let session = CatalogQuerySession::from_entry(
                     archive,
                     &entry,
                     CatalogLanguageSelection::Selected(&[]),
+                    None,
                 )?;
                 let parsed = session.parsed(None)?;
                 let mut expected = Vec::with_capacity(FAMILIES.len());
@@ -231,7 +231,6 @@ fn installed_crafting_group_matches_one_complete_catalog() -> TestResult {
                         Observation::new(
                             family.name(),
                             archive,
-                            ProbeMode::Full,
                             Some(&mut retained),
                             family.proved_policy_exclusions(crafter_exclusions),
                         ),
@@ -239,7 +238,8 @@ fn installed_crafting_group_matches_one_complete_catalog() -> TestResult {
                 }
                 expected
             };
-            let counts = retained.compare(measurement, TABLES.map(Table::path))?;
+            let counts = retained
+                .compare_tables_with_retained_origins(measurement, TABLES.map(Table::path))?;
             Ok((counts, expected))
         })?;
     print_line(&format!(
@@ -277,13 +277,7 @@ fn installed_crafting_group_marker_cold_query() -> TestResult {
             CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
         let actual = family.read(
             &session.parsed(None)?,
-            Observation::new(
-                family.name(),
-                archive,
-                ProbeMode::MarkersOnly,
-                None,
-                exclusions,
-            ),
+            Observation::new(family.name(), archive, None, exclusions),
         )?;
         if actual != expected {
             return Err(format!(
