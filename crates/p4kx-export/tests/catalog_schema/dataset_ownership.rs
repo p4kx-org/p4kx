@@ -11,6 +11,8 @@ type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 #[path = "dataset_owners.rs"]
 mod dataset_owners;
+#[path = "family_map.rs"]
+mod family_map;
 #[path = "sdk_dataset_coverage.rs"]
 mod sdk_dataset_coverage;
 
@@ -77,6 +79,26 @@ fn adding_or_removing_a_table_requires_an_ownership_decision() -> TestResult {
     Ok(())
 }
 
+#[test]
+fn nested_datasets_share_a_family_but_have_independent_owners() -> TestResult {
+    let schema = serde_json::json!({
+        "properties": {
+            "definitions": {"properties": {
+                "group": {"properties": {"child": {"type": "array"}}}
+            }}
+        }
+    });
+    let mut families = Vec::new();
+    visit_catalog_members(&schema, |path, _| {
+        families.push(path);
+        Ok(())
+    })?;
+    assert_eq!(families, ["/definitions/group"]);
+    let drift = compare(&schema, &BTreeMap::new())?;
+    assert_eq!(drift.missing, ["/definitions/group/child"]);
+    Ok(())
+}
+
 #[derive(Debug, Default)]
 struct Drift {
     missing: Vec<String>,
@@ -90,19 +112,29 @@ impl Drift {
     }
 }
 
-fn compare(schema: &Value, registered: &BTreeMap<String, Entry>) -> TestResult<Drift> {
-    let mut observed = BTreeMap::new();
+fn visit_catalog_members(
+    schema: &Value,
+    mut visit: impl FnMut(String, &Value) -> TestResult,
+) -> TestResult {
     let root = schema["properties"]
         .as_object()
         .ok_or("generated catalog properties")?;
     for (name, node) in root {
         let path = format!("/{}", escape(name));
         if SECTIONS.contains(&name.as_str()) {
-            namespace(schema, node, &path, registered, &mut observed)?;
+            namespace(schema, node, &path, &mut visit)?;
         } else {
-            observe(schema, node, path, registered, &mut observed)?;
+            visit(path, node)?;
         }
     }
+    Ok(())
+}
+
+fn compare(schema: &Value, registered: &BTreeMap<String, Entry>) -> TestResult<Drift> {
+    let mut observed = BTreeMap::new();
+    visit_catalog_members(schema, |path, node| {
+        observe(schema, node, path, registered, &mut observed)
+    })?;
     let mut drift = Drift::default();
     for (path, &shape) in &observed {
         match registered.get(path) {
@@ -126,8 +158,7 @@ fn namespace(
     schema: &Value,
     node: &Value,
     path: &str,
-    registered: &BTreeMap<String, Entry>,
-    observed: &mut BTreeMap<String, Shape>,
+    mut visit: impl FnMut(String, &Value) -> TestResult,
 ) -> TestResult {
     let node = resolve(schema, node)?;
     let fields = node["properties"]
@@ -138,7 +169,7 @@ fn namespace(
     }
     for (name, child) in fields {
         let child_path = format!("{path}/{}", escape(name));
-        observe(schema, child, child_path, registered, observed)?;
+        visit(child_path, child)?;
     }
     Ok(())
 }
@@ -166,7 +197,9 @@ fn observe(
         && !fields.is_empty()
         && !registered.contains_key(&path)
     {
-        return namespace(schema, node, &path, registered, observed);
+        return namespace(schema, node, &path, |child_path, child| {
+            observe(schema, child, child_path, registered, observed)
+        });
     } else if fields.is_some() || node["type"] == "object" {
         Shape::Object
     } else {

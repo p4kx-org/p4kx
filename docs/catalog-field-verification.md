@@ -71,6 +71,27 @@ occurrences, including explicit null and unreadable states, against the original
 present count. Null and populated counts must also reconcile. Source read errors
 still fail independently.
 
+## Independent checks against installed data
+
+The [family map](catalog-v3-data-map.md) identifies output locations. A schema
+check can detect a renamed table even when no installed Archive is available.
+Detecting omitted populated input fields also requires inspection of original
+declarations and values. The generic inventory and the domain checks below
+cover different selections. Keep their Build identities and sampling limits
+when combining evidence.
+
+| Source comparison | LIVE 13220821 | PTU | Scope |
+| --- | --- | --- | --- |
+| [Storage](catalog-inventory-storage.md#installed-source-checks) | 4 owners | 4 on 13320575 | Selected bounds, storage components and linked container |
+| [Interactions](catalog-inventory-interactions.md#installed-interaction-source-check) | 2 owners | 2 on 13329268 | Selected conditions, ordered action, modifiers and weak targets |
+| [Tags](catalog-tags.md#verification-scope) | 18,961 paths | 19,690 on 13320575 | All definitions, roots and paths, with 32 sampled Entity arrays per Build |
+| [Factions](coverage.md#counts-on-live) | 60 Records | 92 on 13320575 | Physical inventory, reaction and legal fields, two resolved Scenario slots per Build |
+| [Starmap](catalog-starmap-definitions.md#original-source-verification) | 2,094 objects | 2,094 on 13320575 | Membership, selected authored fields and amenity order. Only the PTU sample declares presets. |
+
+For an offline comparison, require the same Build on both sides. Comparing
+SDK rows with the Catalog checks consistency between those consumers. Both
+can share a mapping omission, so retain the independent source comparisons.
+
 ## Real source survey
 
 Use existing private Archive/key configuration and task-local `TMP`/`TEMP`:

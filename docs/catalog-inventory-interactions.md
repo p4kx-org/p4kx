@@ -57,10 +57,14 @@ describe authoring data and carry the per-value encryption marker.
 
 ## Installed interaction source check
 
-On LIVE 13220821, the [scoped source check](../crates/p4kx-export/tests/real_archive/real_archive_inventory_interactions.rs)
+On LIVE 13220821 and PTU 13329268, the [scoped source check](../crates/p4kx-export/tests/real_archive/real_archive_inventory_interactions.rs)
 matched three original components across two physical owners. It checked one authored
 condition member, one ordered action slot, two modifier payloads and 35 WeakPointer
 instance targets. The selected original action has no extra parameter members. The synthetic
 mutation check exercises stored additional action parameters and rejects omitted or reordered
 source slots. The LIVE check ran in 6.87 s at 1,091,928,064 bytes of peak private commit.
-The receipt SHA-256 is `3697af3aae65c31d6c6a7ea5f40b7752ba2e0f7b98ed445a277b9fb62b25c54d`.
+The LIVE receipt SHA-256 is `3697af3aae65c31d6c6a7ea5f40b7752ba2e0f7b98ed445a277b9fb62b25c54d`.
+
+The PTU check ran in 1.215 s. Private commit peaked at 1,114,877,952 bytes and
+the working set at 1,047,748,608 bytes. The PTU receipt SHA-256 is
+`ee9163e10cbfd018bfe120e712b92e6a8232e4b8e9e99dd89da6360477f6cee4`.
