@@ -39,6 +39,17 @@ issues. The complete Audio Control comparison finished its original
 source census and reached archive hashing. Its development verifier
 reached the 12-minute bound before serialized parity checks.
 
+Four independent SDK cold queries ran with the current manifest pinned
+and one worker. The development verifier checked each result against
+the installed Archive identity and its route-specific coverage contract.
+
+| MarkersOnly SDK query | Rows | Time (s) | Peak private commit (B) | Peak working set (B) |
+| --- | ---: | ---: | ---: | ---: |
+| Loadout assortments | 600 | 12.420 | 1,032,269,824 | 1,115,475,968 |
+| Turret health | 478 | 10.606 | 1,032,212,480 | 1,115,471,872 |
+| Shops | 1,184 | 73.363 | 1,067,761,664 | 1,142,927,360 |
+| Shop inventory definitions | 119 | 4.732 | 975,704,064 | 973,725,696 |
+
 The change number and display version alone do not identify a
 delivery. The existing Archive Build ID distinguishes these manifests.
 The complete Catalog and the remaining install-dependent measurements
