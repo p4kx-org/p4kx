@@ -8,11 +8,11 @@ use p4kx_export::mining_locations::{
 };
 use p4kx_extraction::{Guid, Language};
 
-use crate::real_archive_catalog_table_parity::TestResult;
+use super::super::TestResult;
 
-use super::super::receipt::{self, Digest, ReadScope};
+use super::super::receipt::{self, Digest, ReadScope, Routes};
 
-pub(super) fn collect(scope: &ReadScope<'_, '_>, output: &mut Digest) -> TestResult {
+pub(super) fn collect(scope: &ReadScope<'_, '_>, output: &mut Routes) -> TestResult {
     let started = Instant::now();
     let snapshot = scope
         .parsed

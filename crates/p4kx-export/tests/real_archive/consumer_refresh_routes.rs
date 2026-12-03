@@ -9,13 +9,16 @@ use p4kx_export::catalog_queries::{
 use p4kx_extraction::Language;
 use serde::Serialize;
 
-use crate::real_archive_catalog_table_parity::TestResult;
+use super::TestResult;
 
 #[path = "consumer_refresh_equipment.rs"]
 mod equipment;
 #[path = "consumer_refresh_mining.rs"]
 mod mining;
-use super::receipt::{self, Digest, ReadScope};
+#[path = "consumer_refresh_schedule.rs"]
+mod schedule;
+use super::receipt::{self, Digest, ReadScope, Routes};
+use schedule::Schedule;
 
 const ALL: CatalogRecordSelection = CatalogRecordSelection::All;
 
@@ -28,15 +31,53 @@ pub(super) fn collect(
     scope: &ReadScope<'_, '_>,
     output: &mut Digest,
 ) -> TestResult<ContractAnchor> {
-    let contract = contracts(scope, output)?;
-    mission_locations(scope, output)?;
-    reputation(scope, output)?;
-    equipment::collect(scope, output)?;
-    mining::collect(scope, output)?;
+    let schedule = Schedule::configured()?;
+    let window = match std::env::var("P4KX_CONSUMER_LOADOUT_WINDOW") {
+        Ok(value) => value.parse::<std::num::NonZeroUsize>()?,
+        Err(std::env::VarError::NotPresent) => std::num::NonZeroUsize::MIN,
+        Err(error) => return Err(error.into()),
+    };
+    crate::real_archive_verification::print_line(&format!(
+        "consumer schedule={schedule:?} requestedWindow={window} rayonWorkers={}",
+        rayon::current_num_threads()
+    ));
+    let mut missions = Routes::default();
+    let mut equipment = Routes::default();
+    let mut mining = Routes::default();
+    let mut read_missions = || -> TestResult<ContractAnchor> {
+        let contract = contracts(scope, &mut missions)?;
+        mission_locations(scope, &mut missions)?;
+        reputation(scope, &mut missions)?;
+        Ok(contract)
+    };
+    let mut read_equipment = || equipment::collect(scope, &mut equipment, schedule, window);
+    let mut read_mining = || mining::collect(scope, &mut mining);
+    let contract = match schedule {
+        Schedule::Serial => {
+            let anchor = read_missions()?;
+            read_equipment()?;
+            read_mining()?;
+            anchor
+        }
+        Schedule::Overlap => {
+            let (anchor, ()) = schedule.pair(
+                || {
+                    let anchor = read_missions()?;
+                    read_mining()?;
+                    Ok(anchor)
+                },
+                read_equipment,
+            )?;
+            anchor
+        }
+    };
+    missions.publish(output)?;
+    equipment.publish(output)?;
+    mining.publish(output)?;
     Ok(contract)
 }
 
-fn contracts(scope: &ReadScope<'_, '_>, output: &mut Digest) -> TestResult<ContractAnchor> {
+fn contracts(scope: &ReadScope<'_, '_>, output: &mut Routes) -> TestResult<ContractAnchor> {
     let started = Instant::now();
     scope.parsed.with_contract_summaries(
         ALL,
@@ -113,7 +154,7 @@ pub(super) fn verify_on_demand(scope: &ReadScope<'_, '_>, anchor: &ContractAncho
         })?
 }
 
-fn mission_locations(scope: &ReadScope<'_, '_>, output: &mut Digest) -> TestResult {
+fn mission_locations(scope: &ReadScope<'_, '_>, output: &mut Routes) -> TestResult {
     let started = Instant::now();
     scope
         .parsed
@@ -133,7 +174,7 @@ fn mission_locations(scope: &ReadScope<'_, '_>, output: &mut Digest) -> TestResu
         })?
 }
 
-fn reputation(scope: &ReadScope<'_, '_>, output: &mut Digest) -> TestResult {
+fn reputation(scope: &ReadScope<'_, '_>, output: &mut Routes) -> TestResult {
     let started = Instant::now();
     let mut selection = ReputationSelection::ranks();
     selection.faction_reputations = Some(ALL);
@@ -171,7 +212,7 @@ fn ranks<T: Serialize>(
     Ok(rows.rows.len())
 }
 
-fn reputation_rewards(scope: &ReadScope<'_, '_>, output: &mut Digest) -> TestResult {
+fn reputation_rewards(scope: &ReadScope<'_, '_>, output: &mut Routes) -> TestResult {
     let started = Instant::now();
     scope
         .parsed

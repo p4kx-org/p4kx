@@ -360,6 +360,19 @@ cache digest on the same Build, with a fresh process per measurement. Include
 both lifetime memory peaks. The cache digest covers the consumer selection,
 including visible Contract rows after release filtering.
 
+The verifier also accepts `P4KX_CONSUMER_SCHEDULE=overlap`. Its default
+is `serial`. This setting belongs to the installed test. An embedding
+application chooses how to schedule its own SDK calls. The
+[refresh code](../crates/p4kx-export/tests/real_archive/consumer_refresh_routes.rs)
+shares one parsed session across up to two extra scoped threads alongside
+the Rayon pool. One branch reads Contracts, mission locations, reputation,
+rewards and mining locations. The [equipment branch](../crates/p4kx-export/tests/real_archive/consumer_refresh_equipment.rs)
+reads manufacturers, prepares Ship and Item indices concurrently and then
+visits Loadouts using both indices. Each branch owns its output. The verifier
+joins both before publishing the digest in canonical order. Match route logs
+by name because completion order can vary. Use total elapsed time for the
+refresh. Individual route times overlap.
+
 Each stage reports elapsed time, ordered row counts and SHA-256 digests. The
 test writes a 64-byte SHA-256 cache and checks that cancellation and an
 unreadable input preserve its bytes. The warm check reads the same cache and

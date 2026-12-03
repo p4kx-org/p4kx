@@ -9,7 +9,6 @@ use p4kx_export::CatalogError;
 use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession};
 use p4kx_extraction::{Archive, ArchiveKey, ArchiveWatch, Build, CancelToken, Language};
 
-use crate::real_archive_catalog_table_parity::TestResult;
 use crate::real_archive_verification::print_line;
 
 #[path = "consumer_refresh_receipt.rs"]
@@ -18,6 +17,8 @@ mod receipt;
 mod routes;
 
 use receipt::{Digest, ReadScope};
+
+type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 const CACHE_FORMAT_VERSION: u8 = 1;
 

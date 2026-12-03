@@ -10,20 +10,29 @@ use p4kx_export::catalog_queries::equipment::{
     ItemDefinitionSelection, LoadoutOwnerKind, LoadoutOwnerSelection,
 };
 
-use crate::real_archive_catalog_table_parity::TestResult;
+use super::super::TestResult;
 
-use super::super::receipt::{self, Digest, ReadScope};
+use super::super::receipt::{self, Digest, ReadScope, Routes};
 
 const ALL: CatalogRecordSelection = CatalogRecordSelection::All;
 
-pub(super) fn collect(scope: &ReadScope<'_, '_>, output: &mut Digest) -> TestResult {
+pub(super) fn collect(
+    scope: &ReadScope<'_, '_>,
+    output: &mut Routes,
+    schedule: super::Schedule,
+    window: NonZeroUsize,
+) -> TestResult {
     manufacturers(scope, output)?;
-    let ships = ship_sources(scope, output)?;
-    let items = item_definitions(scope, output)?;
-    loadouts(scope, output, &ships, &items)
+    let mut definitions = Routes::default();
+    let (ships, items) = schedule.pair(
+        || ship_sources(scope, output),
+        || item_definitions(scope, &mut definitions),
+    )?;
+    output.append(definitions);
+    loadouts(scope, output, &ships, &items, window)
 }
 
-fn manufacturers(scope: &ReadScope<'_, '_>, output: &mut Digest) -> TestResult {
+fn manufacturers(scope: &ReadScope<'_, '_>, output: &mut Routes) -> TestResult {
     let started = Instant::now();
     scope
         .parsed
@@ -42,7 +51,7 @@ fn manufacturers(scope: &ReadScope<'_, '_>, output: &mut Digest) -> TestResult {
         })?
 }
 
-fn ship_sources(scope: &ReadScope<'_, '_>, output: &mut Digest) -> TestResult<BTreeSet<u32>> {
+fn ship_sources(scope: &ReadScope<'_, '_>, output: &mut Routes) -> TestResult<BTreeSet<u32>> {
     let started = Instant::now();
     scope
         .parsed
@@ -86,7 +95,7 @@ fn ship_sources(scope: &ReadScope<'_, '_>, output: &mut Digest) -> TestResult<BT
         })?
 }
 
-fn item_definitions(scope: &ReadScope<'_, '_>, output: &mut Digest) -> TestResult<BTreeSet<u32>> {
+fn item_definitions(scope: &ReadScope<'_, '_>, output: &mut Routes) -> TestResult<BTreeSet<u32>> {
     let started = Instant::now();
     let mut digest = Digest::default();
     let mut owners = BTreeSet::new();
@@ -119,18 +128,14 @@ fn item_definitions(scope: &ReadScope<'_, '_>, output: &mut Digest) -> TestResul
 
 fn loadouts(
     scope: &ReadScope<'_, '_>,
-    output: &mut Digest,
+    output: &mut Routes,
     ships: &BTreeSet<u32>,
     items: &BTreeSet<u32>,
+    window: NonZeroUsize,
 ) -> TestResult {
     let started = Instant::now();
     let mut digest = Digest::default();
     let mut counters = LoadoutCounts::default();
-    let window = match std::env::var("P4KX_CONSUMER_LOADOUT_WINDOW") {
-        Ok(value) => value.parse::<NonZeroUsize>()?,
-        Err(std::env::VarError::NotPresent) => NonZeroUsize::MIN,
-        Err(error) => return Err(error.into()),
-    };
     let summary = scope.parsed.visit_loadout_owners_parallel(
         LoadoutOwnerSelection::Records(ALL),
         window,

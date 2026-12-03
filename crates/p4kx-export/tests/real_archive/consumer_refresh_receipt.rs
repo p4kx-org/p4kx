@@ -13,7 +13,8 @@ use p4kx_extraction::{Build, CancelToken, SourceInventory};
 use serde::Serialize;
 use sha2::{Digest as _, Sha256};
 
-use crate::real_archive_catalog_table_parity::{TestResult, update_json_digest};
+use super::TestResult;
+use crate::real_archive_catalog_table_parity::update_json_digest;
 use crate::real_archive_marker_sdk_ab::finish_lower;
 use crate::real_archive_verification::print_line;
 
@@ -40,12 +41,28 @@ impl Digest {
     pub(super) fn finish(self) -> TestResult<String> {
         Ok(finish_lower(self.0)?)
     }
+}
+
+#[derive(Default)]
+pub(super) struct Routes(Vec<(&'static str, usize, String)>);
+
+impl Routes {
+    pub(super) fn append(&mut self, mut other: Self) {
+        self.0.append(&mut other.0);
+    }
+
+    pub(super) fn publish(self, output: &mut Digest) -> TestResult {
+        for row in self.0 {
+            output.frame(&row)?;
+        }
+        Ok(())
+    }
 
     pub(super) fn record(
         &mut self,
-        name: &str,
+        name: &'static str,
         rows: usize,
-        digest: Self,
+        digest: Digest,
         start: Instant,
     ) -> TestResult {
         let sha256 = digest.finish()?;
@@ -53,7 +70,8 @@ impl Digest {
             "consumer route={name} rows={rows} elapsedMillis={} sha256={sha256}",
             start.elapsed().as_millis()
         ));
-        self.frame(&(name, rows, sha256))
+        self.0.push((name, rows, sha256));
+        Ok(())
     }
 }
 
@@ -122,5 +140,31 @@ pub(super) fn verify_cache(path: &Path, digest: &str) -> TestResult {
     if current.as_slice() != digest.as_bytes() || file.read(&mut [0])? != 0 {
         return Err("the last successful consumer cache changed".into());
     }
+    Ok(())
+}
+
+#[test]
+fn grouped_receipts_keep_the_sequential_cache_digest() -> TestResult {
+    let mut expected = Digest::default();
+    let mut actual = Digest::default();
+    expected.frame(&"prefix")?;
+    actual.frame(&"prefix")?;
+    let mut groups = Routes::default();
+    for name in ["first", "second"] {
+        let mut next = Routes::default();
+        let mut digest = Digest::default();
+        digest.frame(&name)?;
+        let mut reference = Digest::default();
+        reference.frame(&name)?;
+        expected.frame(&(name, 1_usize, reference.finish()?))?;
+        next.record(name, 1, digest, Instant::now())?;
+        groups.append(next);
+    }
+    groups.publish(&mut actual)?;
+    assert_eq!(
+        actual.finish()?,
+        expected.finish()?,
+        "the cache includes the prefix and ordered route frames"
+    );
     Ok(())
 }
