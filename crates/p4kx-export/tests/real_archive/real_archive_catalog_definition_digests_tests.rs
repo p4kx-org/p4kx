@@ -10,6 +10,59 @@ use super::super::wire::RowDigest;
 use super::{DefinitionOwner, OrderedRows, StreamedDefinitionDigests, TestResult, fingerprint};
 
 #[test]
+fn visited_mission_marker_tables_keep_owner_order_and_reject_source_ids() -> TestResult {
+    use p4kx_export::catalog_queries::DatasetAvailability;
+    use p4kx_extraction::{ProvenanceMode, SourceUses};
+    use serde::de::DeserializeSeed as _;
+    use serde_json::json;
+
+    let directory = tempfile::tempdir()?;
+    let markers = SourceUses::with_provenance_mode(ProvenanceMode::MarkersOnly).freeze()?;
+    let mut proof = StreamedDefinitionDigests::new(directory.path(), [DefinitionOwner::Record; 2]);
+    for (table, record) in [(0, 7), (1, 13)] {
+        proof.prepare_marker_table(table)?;
+        let row = json!({"recordIndex":{"state":"present","value":record},"cell":{"state":"present","value":20,"containsEncryptedSource":true}});
+        proof.retain_visited_marker_row(table, row, &markers)?;
+        proof.record_availability(table, DatasetAvailability::Available)?;
+    }
+    let leaked =
+        json!({"recordIndex":{"state":"present","value":30},"cell":{"sourceUsesRefs":["leaked"]}});
+    assert!(
+        proof
+            .retain_visited_marker_row(1, leaked, &markers)
+            .is_err(),
+        "an SDK visitor cannot retain a provenance reference"
+    );
+    assert!(
+        matches!(
+            proof.observed_availability()?,
+            [
+                DatasetAvailability::Available,
+                DatasetAvailability::Available
+            ]
+        ),
+        "both terminal owner censuses participate"
+    );
+    let [templates, brokers] = proof.rows.rows.map(OrderedRows::finish);
+    let original = |record| json!([{"recordIndex":{"state":"present","value":record},"cell":{"state":"present","value":20,"containsEncryptedSource":true,"sourceSetComplete":true,"sourceUsesRefs":["definition-operand"]}}]);
+    assert_eq!(
+        templates.deserialize(&original(7))?,
+        json!(1),
+        "Template marker identity and values"
+    );
+    assert_eq!(
+        brokers.deserialize(&original(13))?,
+        json!(1),
+        "Broker marker identity and values"
+    );
+    assert!(
+        templates.deserialize(&original(13)).is_err(),
+        "a Broker owner cannot satisfy the Template proof"
+    );
+    Ok(())
+}
+
+#[test]
 fn world_definition_stream_compares_marker_and_full_tables_independently() -> TestResult {
     use p4kx_export::catalog_queries::DatasetAvailability;
     use p4kx_extraction::{ProvenanceMode, SourceUses};

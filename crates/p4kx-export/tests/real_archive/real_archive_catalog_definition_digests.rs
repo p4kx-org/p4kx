@@ -11,7 +11,8 @@ use serde_json::Value;
 
 use super::super::digest_parity::{capture_inventory, fingerprint};
 use super::super::{
-    BoundMeasurement, Counts, ScopedTextProof, TestResult, collect_references, wire_row,
+    BoundMeasurement, Counts, ScopedTextProof, TestResult, collect_references,
+    require_marker_inventory, wire_row,
 };
 use super::digest_runs::{DigestRuns, Fingerprint};
 use super::wire::{DefinitionOwner, OrderedRows};
@@ -31,21 +32,7 @@ impl StreamedDefinitionDigests<'_, 1> {
         measurement: &BoundMeasurement,
         path: &str,
     ) -> TestResult<Counts<1>> {
-        let [Some(availability)] = self.available else {
-            return Err("missing definition availability observation".into());
-        };
-        let [rows] = self.rows.rows;
-        measurement.verify_retained_marker_scope(
-            StreamedRowPaths::Tables([path]),
-            [availability],
-            RetainedMarkerEvidence {
-                rows: [rows.finish()],
-                members: &[],
-                texts: Some(&self.texts),
-            },
-            |_| {},
-            |_| Ok(()),
-        )
+        self.compare_tables_with_retained_origins(measurement, [path])
     }
 }
 
@@ -74,11 +61,7 @@ impl<'directory, const TABLES: usize> StreamedDefinitionDigests<'directory, TABL
         self.record_availability(table, availability)?;
         let markers_only = inventory.provenance_mode() == ProvenanceMode::MarkersOnly;
         if markers_only {
-            self.rows
-                .rows
-                .get_mut(table)
-                .ok_or("missing definition rows")?
-                .use_marker_projection()?;
+            self.prepare_marker_table(table)?;
         }
         let mut identities = HashSet::new();
         let mut references = HashSet::new();
@@ -111,6 +94,38 @@ impl<'directory, const TABLES: usize> StreamedDefinitionDigests<'directory, TABL
             return Err("the visited definition lacks contributing source uses".into());
         }
         spill_inventory(&mut self.rows, inventory, references)
+    }
+
+    pub(crate) fn prepare_marker_table(&mut self, table: usize) -> TestResult {
+        self.rows
+            .rows
+            .get_mut(table)
+            .ok_or("missing definition rows")?
+            .use_marker_projection()
+    }
+
+    pub(crate) fn retain_visited_marker_row(
+        &mut self,
+        table: usize,
+        row: Value,
+        inventory: &SourceInventory,
+    ) -> TestResult {
+        require_marker_inventory(inventory)?;
+        let mut references = HashSet::new();
+        collect_references(&row, &mut references);
+        if !references.is_empty() {
+            return Err("a visited marker definition carries original source-use IDs".into());
+        }
+        self.append_wire(table, row)?;
+        Ok(())
+    }
+
+    pub(crate) fn retain_marker_texts(
+        &mut self,
+        public: &[impl Serialize],
+        protected: &[impl Serialize],
+    ) -> TestResult {
+        self.texts.retain_markers(public, protected)
     }
 
     pub(crate) fn retain_pending_row(&mut self, table: usize, row: Value) -> TestResult {
@@ -211,16 +226,7 @@ impl<'directory, const TABLES: usize> StreamedDefinitionDigests<'directory, TABL
         measurement: &BoundMeasurement,
         paths: StreamedRowPaths<'_, TABLES>,
     ) -> TestResult<Counts<TABLES>> {
-        if !self.pending_references.is_empty() {
-            return Err("the visited definitions lack their terminal source inventory".into());
-        }
-        let availability = self
-            .available
-            .into_iter()
-            .collect::<Option<Vec<_>>>()
-            .ok_or("a definition availability observation is missing")?
-            .try_into()
-            .map_err(|_| "the definition observation count differs")?;
+        let availability = self.observed_availability()?;
         measurement.verify_streamed_scope(
             paths,
             availability,
@@ -229,6 +235,37 @@ impl<'directory, const TABLES: usize> StreamedDefinitionDigests<'directory, TABL
             |_| {},
             |_| Ok(()),
         )
+    }
+
+    pub(crate) fn compare_tables_with_retained_origins(
+        self,
+        measurement: &BoundMeasurement,
+        paths: [&str; TABLES],
+    ) -> TestResult<Counts<TABLES>> {
+        let availability = self.observed_availability()?;
+        measurement.verify_retained_marker_scope(
+            StreamedRowPaths::Tables(paths),
+            availability,
+            RetainedMarkerEvidence {
+                rows: self.rows.rows.map(OrderedRows::finish),
+                members: &[],
+                texts: Some(&self.texts),
+            },
+            |_| {},
+            |_| Ok(()),
+        )
+    }
+
+    fn observed_availability(&self) -> TestResult<[DatasetAvailability; TABLES]> {
+        if !self.pending_references.is_empty() {
+            return Err("the visited definitions lack their terminal source inventory".into());
+        }
+        self.available
+            .into_iter()
+            .collect::<Option<Vec<_>>>()
+            .ok_or("a definition availability observation is missing")?
+            .try_into()
+            .map_err(|_| "the definition observation count differs".into())
     }
 }
 
