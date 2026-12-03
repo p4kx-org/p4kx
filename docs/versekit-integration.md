@@ -78,6 +78,13 @@ The marker reader also [reuses selected vehicle XML bindings](catalog-partitioni
 This applies automatically. The Ship query got faster on both installed Builds.
 The total saving depends on when the refresh needs the Ship index.
 
+With the [all-owner visit starting immediately](catalog-partitioning.md#starting-loadouts-before-the-indices-are-ready),
+the nine-query PTU median fell from 47.862 to 43.295 s. LIVE ranged from
+43.812 to 46.137 s before and 40.892 to 44.669 s after the changes.
+Allow about 48 MB more private memory at peak in this comparison. Keep
+the complete Item scan when the index includes parts absent from stock
+Loadouts. No SDK call changes are required for the XML savings.
+
 ### Run independent queries together
 
 The [overlapping refresh](catalog-partitioning.md#overlapping-independent-sdk-queries)

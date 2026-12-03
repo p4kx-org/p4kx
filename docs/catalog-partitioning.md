@@ -1777,6 +1777,43 @@ at peak. The [overlap schedule](#overlapping-independent-sdk-queries)
 starts Loadouts after index construction. Applications that join after
 visiting can have a different critical path.
 
+### Starting Loadouts before the indices are ready
+
+A separate timing harness used the same compiler, worker count, owner window
+and Builds as the XML comparison. Open and parse one session. Start the
+ordered all-owner visitor immediately alongside two branches. One reads Ships,
+Manufacturers and all Item definitions in order. The other reads Contract
+summaries, mission locations, reputation and rewards. Hash each borrowed row
+in the callback. Retain its physical owner key and row presence for the join.
+Wait for all three branches, match owners, then read mining locations. Check
+coverage and the Archive stamp before publishing the cache digest.
+
+Each Build had one serial control excluded from the medians and three fresh timed processes
+per revision, rotating the starting revision. The control recomputed the
+original interleaved Loadout digest and a split digest for deferred joins.
+All 20 processes matched their Build's independent counts, ordered digests
+for nine queries and split cache digest. Times are medians in seconds for each
+phase. Join and total times start at opening and end at the join or cache
+publication. The latter excludes a separate
+on-demand check. Peak private memory and working set are maxima in decimal MB,
+rounded up. Application indices and file writes are outside this comparison.
+
+| Build | Revision | Ships | Join | Nine queries (range) | Private MB | Working set MB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| LIVE | `ceb9de4ca` | 22.673 | 34.517 | 45.170 (43.812–46.137) | 1,542 | 1,555 |
+| LIVE | `e32cd3958` | 17.279 | 33.205 | 43.911 (41.620–44.324) | 1,598 | 1,597 |
+| LIVE | `0f6ccb9b3` | 17.298 | 34.046 | 44.641 (40.892–44.669) | 1,590 | 1,595 |
+| PTU | `ceb9de4ca` | 23.012 | 36.657 | 47.862 (47.056–48.679) | 1,579 | 1,594 |
+| PTU | `e32cd3958` | 16.907 | 31.265 | 42.500 (41.976–42.856) | 1,635 | 1,649 |
+| PTU | `0f6ccb9b3` | 17.135 | 32.122 | 43.295 (42.427–45.443) | 1,627 | 1,641 |
+
+Reusing the selection speeds up Ships on both Builds. Other work overlaps
+that gain. From first to last revision the PTU median fell by 4.567 s (9.5%).
+The LIVE ranges overlap and the median fell by only 0.529 s (1.2%).
+Both final private peaks rose by about 48 MB. The last revision derives
+the payload scope from the checked file binding, avoiding a second directory
+observation. These runs show no additional elapsed-time gain for that step.
+
 ### Port coordinates and Contract inspection
 
 Two experiments aimed to reduce the work per Record. The first borrowed port
