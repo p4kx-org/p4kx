@@ -3,24 +3,31 @@
 
 use std::collections::BTreeMap;
 
-use p4kx_export::catalog_queries::{ContractOccurrence, ContractSnapshot, SourceValueRef};
+use p4kx_export::catalog_queries::{ContractOccurrence, SourceValueRef};
 use p4kx_extraction::{
-    DataForgeEntry, DataForgeOrigin, FieldOrigin, InputScope, PhysicalSourceRef, RecordTree,
-    SourceEncryption, SourceInput, SourceLocation, SourceUseDescription, SourceUseRef,
-    SourceUseRole, SourceUses, Value,
+    DataForgeEntry, DataForgeOrigin, InputScope, PhysicalSourceRef, RecordTree, SourceEncryption,
+    SourceInput, SourceLocation, SourceUseDescription, SourceUseRole, SourceUses, SourcedValue,
+    Value,
 };
+use serde::Serialize;
+use serde_json::Value as Json;
 
 use super::TestResult;
+use super::full_catalog::Catalog;
 use super::source::Rows;
 
 #[path = "contract_sdk_physical_sources.rs"]
 mod physical;
 use crate::real_archive_auto_spawns::original::Locations;
+use crate::real_archive_catalog_table_parity::{first_difference, project_full_value};
 
 pub(super) struct Evidence<'read, 'source> {
-    source: PhysicalSourceRef,
+    marker_source: PhysicalSourceRef,
+    full_source: PhysicalSourceRef,
+    catalog: &'read Catalog,
+    generator: &'read Json,
     pub(super) locations: Locations<'source>,
-    uses: BTreeMap<SourceUseRef, &'read SourceUseDescription>,
+    uses: BTreeMap<&'read str, &'read SourceUseDescription>,
     owner: u32,
     encrypted: Option<bool>,
     sites: BTreeMap<Slots, usize>,
@@ -30,7 +37,7 @@ impl<'read, 'source> Evidence<'read, 'source> {
     pub(super) fn read(
         entry: &DataForgeEntry,
         tree: &RecordTree<'source>,
-        snapshot: &'read ContractSnapshot<'_>,
+        catalog: &'read Catalog,
         sources: &Rows<'_, 'source>,
     ) -> TestResult<Self> {
         let DataForgeOrigin::Archive(original) = entry.origin() else {
@@ -39,19 +46,26 @@ impl<'read, 'source> Evidence<'read, 'source> {
         let inventory = SourceUses::new();
         let scope = inventory.observe(SourceInput::Archive(original), InputScope::Payload)?;
         let observed = inventory.freeze()?;
-        let source =
-            physical::original_source(&observed, &snapshot.source_inventory, scope.source_ref())?;
+        let full_source =
+            physical::original_source(&observed, catalog.inventory(), scope.source_ref())?;
+        let generator = catalog.generator(tree.record_index())?;
+        if generator.get("inputRef").and_then(Json::as_str) != Some(full_source.as_str()) {
+            return Err("the Full definition belongs to a different original Entry".into());
+        }
         let locations = Locations::read(tree.root());
         let sites = original_sites(sources, &locations)?;
         Ok(Self {
-            source,
+            marker_source: scope.source_ref().clone(),
+            full_source,
+            catalog,
+            generator,
             locations,
             sites,
             owner: tree.record_index(),
-            uses: snapshot
-                .source_inventory
+            uses: catalog
+                .inventory()
                 .iter_uses()
-                .map(|used| (used.id().clone(), used))
+                .map(|used| (used.id().as_str(), used))
                 .collect(),
             encrypted: match entry.origin().encryption() {
                 SourceEncryption::Encrypted => Some(true),
@@ -62,7 +76,23 @@ impl<'read, 'source> Evidence<'read, 'source> {
     }
 
     pub(super) const fn source_ref(&self) -> &PhysicalSourceRef {
-        &self.source
+        &self.marker_source
+    }
+
+    pub(super) fn contract(&self, occurrence: &ContractOccurrence) -> TestResult<&Json> {
+        let original = self.catalog.contract(occurrence)?;
+        if original.pointer("/source/inputRef").and_then(Json::as_str)
+            != Some(self.full_source.as_str())
+        {
+            return Err("the Full contract occurrence cites a foreign original Entry".into());
+        }
+        Ok(original)
+    }
+
+    pub(super) fn arena_value(&self, reference: SourceValueRef) -> TestResult<&Json> {
+        self.generator
+            .pointer(&format!("/source/values/{}/value", reference.value_index()))
+            .ok_or_else(|| "the Full arena omitted the original value occurrence".into())
     }
 
     pub(super) fn site(&self, occurrence: &ContractOccurrence) -> TestResult<usize> {
@@ -74,20 +104,37 @@ impl<'read, 'source> Evidence<'read, 'source> {
         self.sites.get(&slots).copied().ok_or_else(|| "SDK occurrence does not identify any original handler, contract and sub-contract slots".into())
     }
 
-    pub(super) fn operand(&self, original: &Value<'source>, origin: &FieldOrigin) -> TestResult {
-        if !origin.source_set_complete() || origin.contains_encrypted_source() != self.encrypted {
+    pub(super) fn operand(
+        &self,
+        original: &Value<'source>,
+        marker: &SourcedValue<impl Serialize>,
+        full: &Json,
+    ) -> TestResult {
+        let origin = marker.origin();
+        if !origin.source_set_complete()
+            || !origin.source_uses_refs().is_empty()
+            || origin.contains_encrypted_source() != self.encrypted
+            || full.get("sourceSetComplete") != Some(&Json::Bool(true))
+        {
             return Err(
                 "identity source completeness or encryption differs from the original Entry".into(),
             );
         }
         let ordinal = u64::try_from(self.locations.ordinal(original)?)?;
         let mut actual = false;
-        for reference in origin.source_uses_refs() {
+        let references = full
+            .get("sourceUsesRefs")
+            .and_then(Json::as_array)
+            .ok_or("the Full operand omitted its original source-use list")?;
+        for reference in references {
+            let id = reference
+                .as_str()
+                .ok_or("an original source-use ID must be text")?;
             let used = self
                 .uses
-                .get(reference)
+                .get(id)
                 .ok_or("identity has a dangling source-use reference")?;
-            if used.source() != &self.source
+            if used.source() != &self.full_source
                 || used.scope() != InputScope::Payload
                 || !matches!(
                     used.role(),
@@ -101,6 +148,14 @@ impl<'read, 'source> Evidence<'read, 'source> {
         }
         if !actual {
             return Err("identity lost its exact original physical value occurrence".into());
+        }
+        let mut expected = full.clone();
+        project_full_value(&mut expected)?;
+        if let Some(location) = first_difference(&expected, &serde_json::to_value(marker)?) {
+            return Err(format!(
+                "the marker operand differs from the original Full value at {location}"
+            )
+            .into());
         }
         Ok(())
     }

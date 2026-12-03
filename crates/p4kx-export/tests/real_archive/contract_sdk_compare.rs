@@ -8,16 +8,18 @@ use p4kx_export::catalog_queries::{
     SourcePayload, SourceValueRef,
 };
 use p4kx_extraction::{
-    Archive, Build, DataForge, DataForgeEntry, RecordTree, SourceValueState, StructValue, Value,
+    Archive, Build, DataForge, RecordTree, SourceValueState, StructValue, Value,
 };
 
 use super::evidence::Evidence;
+use super::full_catalog::Owners;
 use super::source::{self, Key, Rows};
 use super::{Counts, TestResult, original, sets};
+use crate::real_archive_catalog_table_parity::require_marker_inventory;
 
 pub(super) fn owner(
     archive: &Archive,
-    entry: &DataForgeEntry,
+    full: &mut Owners<'_>,
     tree: &RecordTree<'_>,
     sources: &Rows<'_, '_>,
     snapshot: &ContractSnapshot<'_>,
@@ -26,7 +28,8 @@ pub(super) fn owner(
     shared(archive, snapshot)?;
     let expected = sources.keys();
     let mut covered = BTreeSet::new();
-    let evidence = Evidence::read(entry, tree, snapshot, sources)?;
+    let input = full.input();
+    let evidence = Evidence::read(input, tree, full.for_tree(tree)?, sources)?;
     for row in &snapshot.rows {
         if row.base.source.record_index() != tree.record_index() {
             return Err("owner selection returned a foreign physical owner".into());
@@ -55,7 +58,7 @@ pub(super) fn owner(
 
 pub(super) fn logical(
     archive: &Archive,
-    entry: &DataForgeEntry,
+    full: &mut Owners<'_>,
     forge: &DataForge<'_>,
     expected: Key,
     snapshot: &ContractSnapshot<'_>,
@@ -70,13 +73,15 @@ pub(super) fn logical(
     }
     let tree = original(forge, row.base.source.record_index())?;
     let sources = Rows::read(&tree)?;
-    let evidence = Evidence::read(entry, &tree, snapshot, &sources)?;
+    let input = full.input();
+    let evidence = Evidence::read(input, &tree, full.for_tree(&tree)?, &sources)?;
     verify(&tree, &sources, snapshot, row, &evidence, counts)?;
     counts.logical_rows += 1;
     Ok(())
 }
 
 fn shared(archive: &Archive, snapshot: &ContractSnapshot<'_>) -> TestResult {
+    require_marker_inventory(&snapshot.source_inventory)?;
     let expected = archive.build().ok_or("installed Build identity")?;
     let actual = snapshot.build.as_ref().ok_or("SDK Build identity")?;
     if build_identity(expected) != build_identity(actual)
@@ -125,22 +130,25 @@ fn verify<'source>(
     }
     let contract = source::structure(Some(site.contract))?.ok_or("original contract Struct")?;
     let handler = source::structure(Some(site.handler))?.ok_or("original handler Struct")?;
+    let full = evidence.contract(&row.base.source)?;
     evidence.operand(
         contract.field("id").ok_or("original parent id")?,
-        row.base.guid.origin(),
+        &row.base.guid,
+        full.get("guid").ok_or("the Full parent id")?,
     )?;
-    let sub = source::structure(site.sub)?;
-    if let Some(sub) = sub {
-        evidence.operand(
-            sub.field("id").ok_or("original sub id")?,
-            row.base.sub_contract_guid.origin(),
-        )?;
+    let sub_operand = if let Some(sub) = source::structure(site.sub)? {
+        sub.field("id").ok_or("original sub id")?
     } else {
         if row.base.sub_contract_guid.state() != SourceValueState::Absent {
             return Err("the original parent row has no sub identifier".into());
         }
-        evidence.operand(site.contract, row.base.sub_contract_guid.origin())?;
-    }
+        site.contract
+    };
+    evidence.operand(
+        sub_operand,
+        &row.base.sub_contract_guid,
+        full.get("subContractGuid").ok_or("the Full sub-id slot")?,
+    )?;
     counts.identity_cells += 2;
     direct_values(contract, handler, row)?;
     let definition = definition(snapshot, tree)?;
@@ -249,7 +257,7 @@ fn reference<'source>(
         .source()
         .value(field.value())
         .ok_or("source field value")?;
-    proof.operand(original, node.value().origin())?;
+    proof.operand(original, node.value(), proof.arena_value(field.value())?)?;
     if let Value::Reference(original) = original {
         let Some(SourcePayload::RecordReference { value }) = node.value().value() else {
             return Err("readable original reference was not retained as a typed reference".into());

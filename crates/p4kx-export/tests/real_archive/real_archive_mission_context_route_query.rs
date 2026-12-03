@@ -71,15 +71,14 @@ struct Snapshot<'data, 'source, Row> {
     inventory: &'data SourceInventory,
 }
 
-struct Probe<'archive, 'proof, 'scratch> {
+struct Probe<'archive, 'proof> {
     archive: &'archive Archive,
     route: Route,
-    mode: ProbeMode,
     scope: Option<&'proof OwnerScope>,
-    retained: Option<&'proof mut RowProof<'scratch>>,
+    retained: Option<&'proof mut RowProof>,
 }
 
-impl Probe<'_, '_, '_> {
+impl Probe<'_, '_> {
     fn finish(&mut self, snapshot: Snapshot<'_, '_, impl Serialize>) -> TestResult<Value> {
         let Snapshot {
             build,
@@ -108,7 +107,7 @@ impl Probe<'_, '_, '_> {
             )
             .into());
         }
-        let mut markers = Rows::new(self.mode, Workload::Verification)?;
+        let mut markers = Rows::new(ProbeMode::MarkersOnly, Workload::Verification)?;
         markers.observe_inventory(inventory)?;
         for row in rows {
             markers.observe_row(row)?;
@@ -117,7 +116,7 @@ impl Probe<'_, '_, '_> {
             markers.observe_row(row)?;
         }
         if let Some(retained) = &mut self.retained {
-            retained.retain(self.route, availability, rows, &texts.protected, inventory)?;
+            retained.retain(self.route, availability, rows, &texts.protected)?;
         }
         let build = build.ok_or("the bound mission query has no Build")?;
         let scope = json!({
@@ -277,14 +276,12 @@ pub(super) fn observe<'proof>(
     archive: &Archive,
     parsed: &ParsedCatalogQueries<'_>,
     route: Route,
-    mode: ProbeMode,
     scope: Option<&'proof OwnerScope>,
-    retained: Option<&'proof mut RowProof<'_>>,
+    retained: Option<&'proof mut RowProof>,
 ) -> TestResult<Value> {
     let mut probe = Probe {
         archive,
         route,
-        mode,
         scope,
         retained,
     };
