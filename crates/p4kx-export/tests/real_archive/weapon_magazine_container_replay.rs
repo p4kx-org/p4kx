@@ -3,13 +3,19 @@
 
 use p4kx_export::catalog_queries::equipment::{AmmoBinding, AmmoContainer, EquipmentSnapshot};
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogQuerySession, ParsedCatalogQueries, ProvenanceMode,
+    CatalogLanguageSelection, CatalogQuerySession, ParsedCatalogQueries,
 };
-use p4kx_extraction::{Archive, DataForgeEntry, RecordTree, SourceInventory, Value as Raw};
+use p4kx_extraction::{Archive, DataForge, DataForgeEntry, Filter, RecordTree, Value as Raw};
 use serde_json::Value;
 
 use super::{CONTAINER, Witness, check_outcome, find, original};
-use crate::real_archive_catalog_table_parity::{Origins, TestResult, check_selected_row, wire_row};
+use crate::real_archive_catalog_table_parity::{
+    Origins, TestResult, check_selected_row, require_marker_inventory, wire_row,
+};
+use crate::real_archive_weapon_combat::producer::WeaponSourceCatalog;
+
+#[path = "weapon_magazine_replay_test.rs"]
+mod tests;
 
 pub(crate) const PATHS: [&str; 2] = [
     "/configurations/ammoContainers/rows",
@@ -24,7 +30,50 @@ pub(crate) struct Rows {
 pub(crate) fn read(archive: &Archive, origins: &mut Origins) -> TestResult<[Rows; 2]> {
     let entry = DataForgeEntry::read(archive)?;
     let forge = entry.open()?;
-    let [own, linked] = find(&forge)?;
+    let [own, linked] = query(archive, &entry, &forge, &Filter::new("/weapons/"))?;
+    let mut retain = |rows: &Rows| retain_original(archive, &entry, &forge, rows, origins);
+    Ok([retain(&own)?, retain(&linked)?])
+}
+
+fn retain_original(
+    archive: &Archive,
+    entry: &DataForgeEntry,
+    forge: &DataForge<'_>,
+    rows: &Rows,
+    origins: &mut Origins,
+) -> TestResult<Rows> {
+    let owner = rows
+        .container
+        .pointer("/ownerRecordIndex/value")
+        .and_then(Value::as_u64)
+        .ok_or("missing original container owner index")?;
+    let producer = WeaponSourceCatalog::read(archive, entry, forge, u32::try_from(owner)?)?;
+    let [containers, bindings] = PATHS;
+    let container = producer.selected_row(containers, &rows.container, |row| {
+        same_slot(row, &rows.container)
+    })?;
+    let binding = producer.selected_row(bindings, &rows.binding, |row| {
+        same_binding(row, &rows.binding)
+    })?;
+    for row in [container, binding] {
+        origins.extend(
+            producer.summary.source_inventory(),
+            std::slice::from_ref(row),
+        )?;
+    }
+    Ok(Rows {
+        container: container.clone(),
+        binding: binding.clone(),
+    })
+}
+
+fn query(
+    archive: &Archive,
+    entry: &DataForgeEntry,
+    forge: &DataForge<'_>,
+    paths: &Filter,
+) -> TestResult<[Rows; 2]> {
+    let [own, linked] = find(forge, paths)?;
     let target = linked
         .magazine
         .as_ref()
@@ -34,16 +83,15 @@ pub(crate) fn read(archive: &Archive, origins: &mut Origins) -> TestResult<[Rows
     }
     let session = CatalogQuerySession::from_entry(
         archive,
-        &entry,
+        entry,
         CatalogLanguageSelection::Selected(&[]),
         None,
-    )?
-    .with_provenance_mode(ProvenanceMode::Full);
+    )?;
     let parsed = session.parsed(None)?;
-    let own = selected_rows(&parsed, archive, &own.owner, own.slot, origins)?;
-    let linked = match dependency_rows(&parsed, archive, &linked, target, origins)? {
+    let own = selected_rows(&parsed, archive, &own.owner, own.slot)?;
+    let linked = match dependency_rows(&parsed, archive, &linked, target)? {
         Some(dependency) => dependency,
-        None => selected_rows(&parsed, archive, target, linked.slot, origins)?,
+        None => selected_rows(&parsed, archive, target, linked.slot)?,
     };
     Ok([own, linked])
 }
@@ -53,7 +101,6 @@ fn selected_rows(
     archive: &Archive,
     owner: &RecordTree<'_>,
     ordinal: usize,
-    origins: &mut Origins,
 ) -> TestResult<Rows> {
     parsed.with_weapon_sources(owner.record_index(), None, |snapshot| {
         check_scope(archive, &snapshot)?;
@@ -70,14 +117,7 @@ fn selected_rows(
         let (Some(binding), None) = (bindings.next(), bindings.next()) else {
             return Err("one original container binding on the nominated Item".into());
         };
-        compare_and_capture(
-            owner,
-            ordinal,
-            container,
-            binding,
-            origins,
-            snapshot.source_inventory(),
-        )
+        compare_and_capture(owner, ordinal, container, binding)
     })?
 }
 
@@ -86,7 +126,6 @@ fn dependency_rows(
     archive: &Archive,
     linked: &Witness<'_>,
     target: &RecordTree<'_>,
-    origins: &mut Origins,
 ) -> TestResult<Option<Rows>> {
     parsed.with_weapon_magazine_dependencies(
         linked.owner.record_index(),
@@ -120,8 +159,6 @@ fn dependency_rows(
                 linked.slot,
                 &dependency.container,
                 &dependency.binding,
-                origins,
-                snapshot.source_inventory(),
             )
             .map(Some)
         },
@@ -132,6 +169,7 @@ fn check_scope<Row, Dependencies>(
     archive: &Archive,
     snapshot: &EquipmentSnapshot<'_, Row, Dependencies>,
 ) -> TestResult {
+    require_marker_inventory(snapshot.source_inventory())?;
     let coverage = snapshot.coverage();
     if snapshot.build() != archive.build()
         || !coverage.unreadable_headers.is_empty()
@@ -149,8 +187,6 @@ fn compare_and_capture(
     ordinal: usize,
     container: &AmmoContainer<'_>,
     binding: &AmmoBinding<'_>,
-    origins: &mut Origins,
-    inventory: &SourceInventory,
 ) -> TestResult<Rows> {
     let (slot, raw) =
         original::unique(owner, CONTAINER).ok_or("one original container component")?;
@@ -175,13 +211,10 @@ fn compare_and_capture(
             );
         }
     }
-    let rows = Rows {
+    Ok(Rows {
         container: wire_row(container)?,
         binding: wire_row(binding)?,
-    };
-    origins.extend(inventory, std::slice::from_ref(&rows.container))?;
-    origins.extend(inventory, std::slice::from_ref(&rows.binding))?;
-    Ok(rows)
+    })
 }
 
 pub(crate) fn verify(catalog: &Value, rows: &[Rows; 2]) -> TestResult {
@@ -191,12 +224,16 @@ pub(crate) fn verify(catalog: &Value, rows: &[Rows; 2]) -> TestResult {
             same_slot(candidate, &row.container)
         })?;
         check_selected_row(catalog, bindings, &row.binding, |candidate| {
-            candidate.get("type") == row.binding.get("type")
-                && matches!((candidate.get("value"), row.binding.get("value")),
-                    (Some(actual), Some(expected)) if same_slot(actual, expected))
+            same_binding(candidate, &row.binding)
         })?;
     }
     Ok(())
+}
+
+fn same_binding(actual: &Value, expected: &Value) -> bool {
+    actual.get("type") == expected.get("type")
+        && matches!((actual.get("value"), expected.get("value")),
+        (Some(actual),Some(expected)) if same_slot(actual,expected))
 }
 
 fn same_slot(actual: &Value, expected: &Value) -> bool {
@@ -211,8 +248,9 @@ fn installed_magazine_container_cold_query() -> TestResult {
     let path = p4kx_testkit::real_archive_path()?;
     let key = p4kx_testkit::real_archive_key()?;
     let archive = Archive::open_with_key(path, Some(key))?;
-    let mut origins = Origins::default();
-    let rows = read(&archive, &mut origins)?;
+    let entry = DataForgeEntry::read(&archive)?;
+    let forge = entry.open()?;
+    let rows = query(&archive, &entry, &forge, &Filter::new("/weapons/"))?;
     crate::real_archive_verification::print_line(&format!(
         "Scoped Ammo container query: {} configurations and {} original bindings",
         rows.len(),

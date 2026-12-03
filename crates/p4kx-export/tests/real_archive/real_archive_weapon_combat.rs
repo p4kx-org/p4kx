@@ -22,6 +22,8 @@ use crate::real_archive_verification;
 mod dependencies;
 #[path = "weapon_magazine_sdk_proof.rs"]
 mod magazine;
+#[path = "weapon_source_catalog.rs"]
+pub(crate) mod producer;
 pub(crate) use magazine::ammo_container_replay;
 #[path = "weapon_combat_original.rs"]
 pub(super) mod original;
