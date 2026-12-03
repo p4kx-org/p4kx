@@ -85,7 +85,7 @@ fn a_guid_tie_preserves_wire_order_and_ship_ordinals() -> Result<(), Box<dyn std
     let failures = resolve_ordered(
         wanted.into_iter(),
         None,
-        |want| Ok((want.record_index != 4).then(|| resolved(want))),
+        |want| Ok(Ok((want.record_index != 4).then(|| resolved(want)))),
         |entry| {
             summary.add_entry(&entry, &known, &mut outside);
             staged.append(entry)?;
@@ -129,7 +129,7 @@ fn catalog_batches_count_empty_resolutions_and_stop_after_a_checkpoint_error()
         None,
         |_| {
             visited.set(visited.get() + 1);
-            Ok(None)
+            Ok(Ok(None))
         },
         |_| panic!("empty resolutions have no staged rows"),
         |completed| {

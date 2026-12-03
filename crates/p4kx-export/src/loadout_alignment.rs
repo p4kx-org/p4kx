@@ -30,6 +30,10 @@ pub(crate) trait AlignmentLookup {
         record: u32,
         component: Option<usize>,
     ) -> Result<AttachmentDefinitionLink, CatalogError>;
+
+    fn finish_owner(&mut self) -> Result<(), CatalogError> {
+        Ok(())
+    }
 }
 
 impl AlignmentLookup for AlignmentIndex<'_> {
