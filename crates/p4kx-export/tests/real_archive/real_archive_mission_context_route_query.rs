@@ -39,11 +39,10 @@ struct TextRows<'snapshot, 'source> {
 }
 
 impl<'snapshot, 'source> TextRows<'snapshot, 'source> {
-    fn localized(
+    fn select(
         registry: &'snapshot [CanonicalText<'source, GameTextRef>],
-        languages: &'snapshot [Language],
         mut wanted: HashSet<&str>,
-    ) -> TestResult<Self> {
+    ) -> TestResult<Vec<&'snapshot CanonicalText<'source, GameTextRef>>> {
         let mut protected = Vec::new();
         for row in registry {
             if row
@@ -57,6 +56,15 @@ impl<'snapshot, 'source> TextRows<'snapshot, 'source> {
         if !wanted.is_empty() {
             return Err("a selected mission row lacks its protected text definition".into());
         }
+        Ok(protected)
+    }
+
+    fn localized(
+        registry: &'snapshot [CanonicalText<'source, GameTextRef>],
+        languages: &'snapshot [Language],
+        wanted: HashSet<&str>,
+    ) -> TestResult<Self> {
+        let protected = Self::select(registry, wanted)?;
         Ok(Self {
             protected,
             languages,
@@ -139,14 +147,17 @@ impl Probe<'_, '_> {
         }))
     }
 
-    fn templates(&mut self, snapshot: &ContractTemplateContextSnapshot<'_>) -> TestResult<Value> {
+    fn check_templates(
+        scope: Option<&OwnerScope>,
+        snapshot: &ContractTemplateContextSnapshot<'_>,
+    ) -> TestResult {
         if !snapshot.contextual_failures.is_empty() || !snapshot.tag_failures.is_empty() {
             return Err("the Template context has original projection or Tag failures".into());
         }
         if snapshot.rows.len() != snapshot.owners.len() {
             return Err("the Template context does not cover its complete owner scope".into());
         }
-        if let Some(scope) = self.scope {
+        if let Some(scope) = scope {
             scope.check_headers(snapshot.owners.iter().map(TemplateDefinition::header))?;
             scope.check_positions(
                 snapshot
@@ -162,6 +173,11 @@ impl Probe<'_, '_> {
                 return Err("the Template context names a foreign original arena".into());
             }
         }
+        Ok(())
+    }
+
+    fn templates(&mut self, snapshot: &ContractTemplateContextSnapshot<'_>) -> TestResult<Value> {
+        Self::check_templates(self.scope, snapshot)?;
         self.finish(Snapshot {
             build: snapshot.build.as_ref(),
             availability: snapshot.availability,
@@ -181,7 +197,10 @@ impl Probe<'_, '_> {
         })
     }
 
-    fn brokers(&mut self, snapshot: &MissionBrokerContextSnapshot<'_>) -> TestResult<Value> {
+    fn check_brokers(
+        scope: Option<&OwnerScope>,
+        snapshot: &MissionBrokerContextSnapshot<'_>,
+    ) -> TestResult {
         if !snapshot.contextual_failures.is_empty()
             || !snapshot.tag_failures.is_empty()
             || !snapshot.reward_failures.is_empty()
@@ -195,7 +214,7 @@ impl Probe<'_, '_> {
         if snapshot.rows.len() != snapshot.owners.len() {
             return Err("the Broker context does not cover its complete owner scope".into());
         }
-        if let Some(scope) = self.scope {
+        if let Some(scope) = scope {
             scope.check_headers(snapshot.owners.iter().map(BrokerDefinition::header))?;
             scope.check_positions(
                 snapshot
@@ -211,6 +230,11 @@ impl Probe<'_, '_> {
                 return Err("the Broker context names a foreign original arena".into());
             }
         }
+        Ok(())
+    }
+
+    fn brokers(&mut self, snapshot: &MissionBrokerContextSnapshot<'_>) -> TestResult<Value> {
+        Self::check_brokers(self.scope, snapshot)?;
         self.finish(Snapshot {
             build: snapshot.build.as_ref(),
             availability: snapshot.availability,
