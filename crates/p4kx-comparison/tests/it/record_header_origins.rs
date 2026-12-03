@@ -9,6 +9,7 @@ use p4kx_comparison::{
     Archive, CompareOptions, DataForgeEntry, DataForges, Levels, OwnedComparison, OwnedDataForges,
     compare, compare_with_dataforge_entries,
 };
+use p4kx_extraction::ProvenanceMode;
 use p4kx_testkit::{ArchiveBuilder, DataForgeBuilder, TestEntry, TestRecord, TestStruct, TestType};
 use serde_json::{Value, json};
 
@@ -69,6 +70,63 @@ fn options() -> CompareOptions<'static> {
         levels: Levels::RECORDS,
         ..CompareOptions::default()
     }
+}
+
+#[test]
+fn record_reports_allow_omitted_tags_in_both_profiles() -> TestResult {
+    let directory = tempfile::tempdir()?;
+    let old = write(&directory.path().join("old.p4k"), true)?;
+    let new = write(&directory.path().join("new.p4k"), false)?;
+    let before = DataForgeEntry::read(&old)?;
+    let after = DataForgeEntry::read(&new)?;
+    let old_forge = before.open()?;
+    let new_forge = after.open()?;
+    let comparison = compare_with_dataforge_entries(
+        &old,
+        &new,
+        DataForges {
+            old: &old_forge,
+            new: &new_forge,
+        },
+        [&before, &after],
+        &options(),
+    )?;
+    let schema = p4kx_comparison::report_schema();
+    let side_schema = json!({
+        "$schema": schema["$schema"],
+        "$defs": schema["$defs"],
+        "$ref": "#/$defs/RecordStateReport"
+    });
+    let side_validator = jsonschema::validator_for(&side_schema)?;
+    let report_validator = jsonschema::validator_for(&schema)?;
+    let mut invalid = Vec::new();
+    for mode in [ProvenanceMode::MarkersOnly, ProvenanceMode::Full] {
+        let report = serde_json::to_value(comparison.report_with_provenance_mode(mode))?;
+        let moved = change(&report, "moved")?;
+        let path = format!("/records/changes/{moved}/old");
+        let side = report.pointer(&path).ok_or("version 6 side")?;
+        assert!(
+            side.get("tag").is_none(),
+            "{mode:?} omits the version 6 tag"
+        );
+        if let Err(error) = side_validator.validate(side) {
+            invalid.push(format!("{mode:?} {path}: {error}"));
+        } else if let Err(error) = report_validator.validate(&report) {
+            invalid.push(format!("{mode:?}: {error}"));
+        }
+    }
+    assert!(invalid.is_empty(), "{}", invalid.join("\n"));
+    let mut side = json!({"record_path": "ship", "name": "Ship", "type": "Ship", "tag": "TestTag"});
+    assert!(
+        side_validator.is_valid(&side),
+        "an authored tag is a string"
+    );
+    side["tag"] = Value::Null;
+    assert!(
+        !side_validator.is_valid(&side),
+        "an emitted tag cannot be null"
+    );
+    Ok(())
 }
 
 #[test]
