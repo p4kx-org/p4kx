@@ -292,7 +292,7 @@ impl<'directory, const TABLES: usize> StreamedDefinitionDigests<'directory, TABL
                 texts: Some(&self.texts),
             },
             &origins,
-            |_| {},
+            |_, _| {},
             |_| Ok(()),
         )
     }
