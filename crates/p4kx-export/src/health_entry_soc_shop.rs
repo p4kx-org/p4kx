@@ -139,10 +139,12 @@ impl Sites<'_, '_, '_, '_> {
         payload: SourceLocation,
         selectors: &[SourceLocation],
     ) -> Result<AuthoredEntryPath, CatalogError> {
-        let input = |location, role| EntrySelectionUse {
-            source: SelectionSource::Entry(self.owner.origin.clone()),
-            location,
-            role,
+        let input = |location, role| {
+            EntrySelectionUse::entry(
+                SelectionSource::Entry(self.owner.origin.clone()),
+                location,
+                role,
+            )
         };
         let mut uses = Vec::with_capacity(1 + selectors.len());
         uses.push(input(payload, SourceUseRole::Payload));

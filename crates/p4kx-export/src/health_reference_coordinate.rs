@@ -3,11 +3,11 @@
 
 use p4kx_extraction::SourceLocation;
 
-use crate::catalog_read::original::OriginalValuePart;
+use crate::catalog_read::original::{OriginalValueFact, OriginalValuePart};
 use crate::record_header_field::RecordHeaderField;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum ReferenceSite {
+pub(in super::super) enum ReferenceSite {
     Value {
         record_index: u32,
         ordinal: u64,
@@ -20,7 +20,18 @@ pub(super) enum ReferenceSite {
 }
 
 impl ReferenceSite {
-    fn location(self) -> SourceLocation {
+    pub(in super::super) const fn for_fact(
+        fact: &OriginalValueFact<'_, '_, '_>,
+        part: OriginalValuePart,
+    ) -> Self {
+        Self::Value {
+            record_index: fact.scope().record().index(),
+            ordinal: fact.location_ordinal(part),
+            part,
+        }
+    }
+
+    pub(in super::super) fn location(self) -> SourceLocation {
         match self {
             Self::Value {
                 record_index,

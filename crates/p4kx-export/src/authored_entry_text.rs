@@ -4,10 +4,12 @@
 use std::sync::Arc;
 
 use p4kx_assembly::LoadoutFileObservation;
-use p4kx_extraction::{InputScope, SourceInput, SourceUse, SourceUseRole, SourceValue};
+use p4kx_extraction::{
+    InputScope, SourceInput, SourceLocation, SourceUse, SourceUseRole, SourceValue,
+};
 
 use super::OriginalDatum;
-use super::entry_selection_input::{EntrySelectionUse, SelectionSource};
+use super::entry_selection_input::{EntrySelectionUse, SelectionInput, SelectionSource};
 use super::health_entry_frame::{EntryCapture, EntryFrame};
 use crate::build::original_input::OriginalCatalogInput;
 use crate::{CatalogError, ExportAccountingError, HealthText};
@@ -36,10 +38,12 @@ impl AuthoredEntryText {
         let frame = capture.frame();
         for input in &inputs {
             match &input.source {
-                SelectionSource::Archive(origin) => frame.check_origin(origin)?,
-                SelectionSource::Entry(entry) => entry.check_frame(&frame)?,
-                SelectionSource::Record(frame) => capture.check_record_frame(frame)?,
-                SelectionSource::UnboundLoadout(_) => {}
+                SelectionInput::Record { frame, .. } => capture.check_record_frame(frame)?,
+                SelectionInput::Entry(entry) => match &entry.source {
+                    SelectionSource::Archive(origin) => frame.check_origin(origin)?,
+                    SelectionSource::Entry(entry) => entry.check_frame(&frame)?,
+                    SelectionSource::UnboundLoadout(_) => {}
+                },
             }
         }
         Ok(Self {
@@ -96,11 +100,7 @@ impl AuthoredEntryText {
                     .inputs
                     .iter()
                     .filter(|input| input.role == SourceUseRole::Payload)
-                    .map(|input| EntrySelectionUse {
-                        source: input.source.clone(),
-                        location: input.location.clone(),
-                        role: SourceUseRole::Conversion,
-                    }),
+                    .map(|input| input.with_role(SourceUseRole::Conversion)),
             );
         }
         Self::captured(capture, value, contributions)
@@ -116,10 +116,12 @@ impl AuthoredEntryText {
     }
 
     fn complete(&self) -> bool {
-        !self
-            .inputs
-            .iter()
-            .any(|input| matches!(&input.source, SelectionSource::UnboundLoadout(_)))
+        !self.inputs.iter().any(|input| {
+            matches!(
+                &input.source,
+                SelectionInput::Entry(entry) if matches!(&entry.source, SelectionSource::UnboundLoadout(_))
+            )
+        })
     }
 
     fn materialize(
@@ -132,19 +134,32 @@ impl AuthoredEntryText {
             TextContribution::Original => input.role,
         };
         match &input.source {
+            SelectionInput::Record { frame, site } => Ok(frame.at(site.location(), role)?),
+            SelectionInput::Entry(entry) => {
+                self.materialize_entry(&entry.source, &entry.location, role)
+            }
+        }
+    }
+
+    fn materialize_entry(
+        &self,
+        source: &SelectionSource,
+        location: &SourceLocation,
+        role: SourceUseRole,
+    ) -> Result<SourceUse, CatalogError> {
+        match source {
             SelectionSource::Archive(origin) => {
                 self.frame.check_origin(origin)?;
                 Ok(self
                     .frame
                     .sources()
                     .observe(SourceInput::Archive(origin), InputScope::Payload)?
-                    .at(input.location.clone(), role)?)
+                    .at(location.clone(), role)?)
             }
             SelectionSource::Entry(entry) => {
                 entry.check_frame(&self.frame)?;
-                entry.payload_at(input.location.clone(), role)
+                entry.payload_at(location.clone(), role)
             }
-            SelectionSource::Record(frame) => Ok(frame.at(input.location.clone(), role)?),
             SelectionSource::UnboundLoadout(operation) => {
                 if operation.source().archive_input_origin().is_some()
                     || operation.read_outcome().is_err()
@@ -155,7 +170,7 @@ impl AuthoredEntryText {
                     .frame
                     .sources()
                     .observe(SourceInput::Unknown, InputScope::Payload)?
-                    .at(input.location.clone(), role)?)
+                    .at(location.clone(), role)?)
             }
         }
     }
@@ -173,11 +188,7 @@ impl AuthoredEntryText {
             .inputs
             .iter()
             .filter(|input| input.role == SourceUseRole::Payload)
-            .map(|input| EntrySelectionUse {
-                source: input.source.clone(),
-                location: input.location.clone(),
-                role: SourceUseRole::Conversion,
-            })
+            .map(|input| input.with_role(SourceUseRole::Conversion))
             .collect();
         let mut inputs: Vec<_> = self.inputs.iter().cloned().collect();
         inputs.extend(conversions);
@@ -189,14 +200,13 @@ impl AuthoredEntryText {
     pub(super) fn selected_by(mut self, selector: &Self) -> Result<Self, ExportAccountingError> {
         self.frame.check_frame(&selector.frame)?;
         let mut inputs: Vec<_> = self.inputs.iter().cloned().collect();
-        inputs.extend(selector.inputs.iter().map(|input| EntrySelectionUse {
-            source: input.source.clone(),
-            location: input.location.clone(),
-            role: if input.role == SourceUseRole::Payload {
+        inputs.extend(selector.inputs.iter().map(|input| {
+            let role = if input.role == SourceUseRole::Payload {
                 SourceUseRole::Selector
             } else {
                 input.role
-            },
+            };
+            input.with_role(role)
         }));
         self.inputs = Arc::from(inputs);
         Ok(self)
@@ -209,9 +219,12 @@ impl AuthoredEntryText {
         self.frame.check_input(input)?;
         for contribution in self.inputs.iter() {
             match &contribution.source {
-                SelectionSource::Record(frame) => frame.check_input(input)?,
-                SelectionSource::Entry(entry) => entry.check_frame(&self.frame)?,
-                SelectionSource::Archive(_) | SelectionSource::UnboundLoadout(_) => {}
+                SelectionInput::Record { frame, .. } => frame.check_input(input)?,
+                SelectionInput::Entry(entry) => {
+                    if let SelectionSource::Entry(entry) = &entry.source {
+                        entry.check_frame(&self.frame)?;
+                    }
+                }
             }
         }
         Ok(())
@@ -220,7 +233,7 @@ impl AuthoredEntryText {
     pub(super) fn record_owner(&self) -> Result<u32, ExportAccountingError> {
         let mut owner = None;
         for input in self.inputs.iter() {
-            let SelectionSource::Record(frame) = &input.source else {
+            let SelectionInput::Record { frame, .. } = &input.source else {
                 return Err(ExportAccountingError::ConflictingSourceDatum);
             };
             let index = frame
