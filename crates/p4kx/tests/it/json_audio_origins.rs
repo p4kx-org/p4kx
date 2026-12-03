@@ -147,13 +147,14 @@ fn check_original_format(bytes: &[u8]) -> TestResult {
 }
 
 fn audio_info(path: &Path, entry: Option<&str>) -> Result<Value, Box<dyn Error>> {
-    let output = p4kx_testkit::p4kx()?
-        .args(["--json", "audio", "info"])
-        .arg(path)
-        .args(entry)
-        .output()?;
-    assert_eq!(output.status.code(), Some(0), "{output:?}");
-    Ok(serde_json::from_slice(&output.stdout)?)
+    crate::query_profiles::checked_full(
+        p4kx_testkit::p4kx()?
+            .args(["--json", "audio", "info"])
+            .arg(path)
+            .args(entry),
+        0,
+        crate::query_profiles::retain_markers,
+    )
 }
 
 #[derive(Debug, Clone, Copy)]

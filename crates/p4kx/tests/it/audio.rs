@@ -82,7 +82,7 @@ fn info_of_a_file_prints_json() -> TestResult {
     fs::write(&file, pcm_wem().bytes())?;
 
     let output = p4kx()?
-        .args(["--json", "audio", "info"])
+        .args(["--provenance", "full", "--json", "audio", "info"])
         .arg(&file)
         .output()?;
 

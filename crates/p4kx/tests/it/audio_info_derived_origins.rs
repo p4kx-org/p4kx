@@ -351,7 +351,7 @@ fn audio_info(bytes: &[u8]) -> TestResult<Value> {
     let file = directory.path().join("derived-info.wem");
     fs::write(&file, bytes)?;
     let output = p4kx_testkit::p4kx()?
-        .args(["--json", "audio", "info"])
+        .args(["--json", "--provenance", "full", "audio", "info"])
         .arg(file)
         .output()?;
     assert_eq!(output.status.code(), Some(0), "{output:?}");

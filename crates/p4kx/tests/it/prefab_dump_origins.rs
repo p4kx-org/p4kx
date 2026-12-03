@@ -8,7 +8,7 @@ use std::error::Error;
 use p4kx_testkit::{ArchiveBuilder, TestEntry};
 use serde_json::Value;
 
-use super::{TestResult, original_bytes, run};
+use super::{TestResult, checked_json, original_bytes};
 
 #[path = "prefab_dump_diagnostics.rs"]
 mod diagnostics;
@@ -54,9 +54,7 @@ fn dump() -> Result<Value, Box<dyn Error>> {
         .entry(TestEntry::stored(BROKEN, b"<NotALibrary/>").encrypted())
         .entry(TestEntry::stored(UNUSED, b"unused model payload").encrypted())
         .write_to(&path)?;
-    let output = run(&["dump", "test/root", "Start"], &path, true)?;
-    assert_eq!(output.code, Some(0), "{}", output.stderr);
-    Ok(serde_json::from_str(&output.stdout)?)
+    checked_json("dump", &path, &["test/root", "Start"])
 }
 
 #[test]

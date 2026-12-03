@@ -60,6 +60,17 @@ fn write_archive(dir: &Path) -> Result<PathBuf, Box<dyn Error>> {
     Ok(path)
 }
 
+fn checked_json(action: &str, archive: &Path, args: &[&str]) -> Result<Value, Box<dyn Error>> {
+    crate::query_profiles::checked_full(
+        p4kx_testkit::p4kx()?
+            .args(["--json", "prefab", action])
+            .arg(archive)
+            .args(args),
+        0,
+        crate::query_profiles::retain_markers,
+    )
+}
+
 fn run(args: &[&str], archive: &Path, json: bool) -> Result<Run, Box<dyn Error>> {
     let (action, rest) = args.split_first().ok_or("no action")?;
     let mut command = p4kx_testkit::p4kx()?;
@@ -113,9 +124,7 @@ fn duplicate_library_names_keep_their_physical_directory_sources() -> TestResult
         .entry(TestEntry::stored(NAME, b"another unread payload"))
         .write_to(&archive)?;
 
-    let result = run(&["list"], &archive, true)?;
-    assert_eq!(result.code, Some(0), "{}", result.stderr);
-    let json: Value = serde_json::from_str(&result.stdout)?;
+    let json = checked_json("list", &archive, &[])?;
     assert_eq!(
         json["libraries"],
         serde_json::json!(["test/shared", "test/shared"]),
@@ -195,9 +204,7 @@ fn library_details_keep_directory_and_payload_origins_separate() -> TestResult {
     ArchiveBuilder::new()
         .entry(TestEntry::stored("Data/Prefabs/test/room.xml", xml.as_bytes()).encrypted())
         .write_to(&archive)?;
-    let result = run(&["list", "test/room"], &archive, true)?;
-    assert_eq!(result.code, Some(0), "{}", result.stderr);
-    let json: Value = serde_json::from_str(&result.stdout)?;
+    let json = checked_json("list", &archive, &["test/room"])?;
     assert_eq!(json["library"], "Room");
     assert_eq!(json["prefabs"][0]["name"], "Hall");
     let origins = json["fieldOrigins"].as_object().ok_or("field origins")?;

@@ -90,7 +90,7 @@ fn list_json_gives_every_chunk_as_an_object() -> TestResult {
     let archive = write_archive(dir.path())?;
 
     let output = p4kx()?
-        .args(["--json", "chunks", "list"])
+        .args(["--provenance", "full", "--json", "chunks", "list"])
         .arg(&archive)
         .arg(MODEL_ENTRY)
         .output()?;

@@ -206,6 +206,7 @@ fn assert_triangle_words(
 fn listing(path: &Path, entry: Option<&str>) -> Result<Value, Box<dyn Error>> {
     let mut command = p4kx()?;
     command
+        .args(["--provenance", "full"])
         .args(["--json", "--key", &test_key().to_hex(), "model", "info"])
         .arg(path);
     if let Some(entry) = entry {
