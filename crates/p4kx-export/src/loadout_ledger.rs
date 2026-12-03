@@ -189,6 +189,12 @@ impl<'f> Capture<'f> {
         self
     }
 
+    fn first_rejection(&self, index: u32, code: &'static str) -> Result<bool, ExportAccountingError> {
+        self.rejections.map_or(Ok(true), |rejections| {
+            crate::export_evidence_lock::lock(&rejections.0).map(|mut seen| seen.insert((index, code)))
+        })
+    }
+
     pub(crate) const fn with_mount_flags(mut self, capture: MountFlagCapture) -> Self {
         self.raw_mount_flags = capture;
         self

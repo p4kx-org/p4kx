@@ -2990,6 +2990,20 @@ in a fresh release-profile process with the same Build and independent census.
 It checks the returned rows and marker inventory. Measure its private-commit and
 working-set peaks separately from the visitor.
 
+A Windows AMD64 release-profile run at `62421732e` used one Rayon worker.
+Both Builds returned the same ordered rows and dependency coverage digests as
+the earlier unbatched reader and an empty source-use inventory.
+
+| Build | Rows | Private commit (B) | Working set (B) | Seconds |
+| --- | ---: | ---: | ---: | ---: |
+| LIVE `13220821` | 10,812 | 1,675,984,896 | 1,665,314,816 | 104.634 |
+| PTU `13329268` | 10,363 | 1,712,627,712 | 1,698,267,136 | 113.194 |
+
+The meter used native lifetime peaks. Another build ran on the same host
+during these checks, so the elapsed times describe these runs. The receipt
+SHA-256 values are `ace3f67d35340406c5b30b87bd1777a6fb3f40233fdfd3112e02aa148b418e8e`
+for LIVE and `fa81f194139e14afe0c91350b76b9318f18a113e10615f33479cfef318a6bde8` for PTU.
+
 The Ship-scope verifier on installed LIVE `13220821` compared resolver input
 reuse on and off at signed revision `0ff026d07`. It ran fresh Windows AMD64
 processes with Rust 1.100.0, one Rayon worker and Marker provenance. It used

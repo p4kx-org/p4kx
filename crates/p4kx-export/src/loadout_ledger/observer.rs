@@ -135,11 +135,7 @@ impl Capture<'_> {
             }
         };
         state.ledger.observe(source);
-        let first = self.rejections.map_or(Ok(true), |rejections| {
-            crate::export_evidence_lock::lock(&rejections.0)
-                .map(|mut seen| seen.insert((record.index(), code)))
-        });
-        match first {
+        match self.first_rejection(record.index(), code) {
             Ok(true) => {}
             Ok(false) => return ControlFlow::Continue(()),
             Err(error) => {
