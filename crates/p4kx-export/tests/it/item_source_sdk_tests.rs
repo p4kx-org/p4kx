@@ -9,8 +9,8 @@ use p4kx_export::catalog_queries::{
 };
 use p4kx_export::{CatalogError, CatalogPublicationMode, ItemClass};
 use p4kx_extraction::{
-    Archive, CancelToken, DataForgeEntry, Language, PhysicalSourceKind, SourceLocation,
-    SourceValueState,
+    Archive, CancelToken, DataForgeEntry, Language, PhysicalSourceKind, SourceInventory,
+    SourceLocation, SourceValueState,
 };
 use serde_json::Value;
 
@@ -18,16 +18,17 @@ use crate::canonical_header::wire::Wire;
 use crate::catalog_resources::resource_consumer_walk;
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
 use crate::health_origin_assertions as proof;
+use crate::marker_projection::project_full_value;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 use super::fixture::{self, Layout};
-use crate::sdk_full_proof as full_proof;
 
 #[test]
 fn item_source_sdk_matches_physical_aliases_and_preserves_original_english_scope() -> TestResult {
     let (_folder, archive) = fixture::open(Layout::Aliases, DcbOrigin::Plain, true, false)?;
     let catalog = canonical(&archive)?;
     let entry = DataForgeEntry::read(&archive)?;
-    let session = full_proof::from_entry(
+    let session = CatalogQuerySession::from_entry(
         &archive,
         &entry,
         CatalogLanguageSelection::Selected(&[Language::German]),
@@ -42,20 +43,39 @@ fn item_source_sdk_matches_physical_aliases_and_preserves_original_english_scope
     parsed.with_item_sources(CatalogRecordSelection::RecordIndex(1), None, |snapshot| {
         verify_snapshot(&snapshot, &catalog, &[1])
     })??;
-    full_proof::from_entry(&archive, &entry, full_proof::NO_LANGUAGES, None)?.with_item_sources(
-        CatalogRecordSelection::RecordIndex(0),
+    CatalogQuerySession::from_entry(
+        &archive,
+        &entry,
+        CatalogLanguageSelection::Selected(&[]),
         None,
-        |snapshot| verify_snapshot(&snapshot, &catalog, &[0]),
-    )??;
+    )?
+    .with_item_sources(CatalogRecordSelection::RecordIndex(0), None, |snapshot| {
+        verify_snapshot(&snapshot, &catalog, &[0])
+    })??;
     Ok(())
 }
 
 fn canonical(archive: &Archive) -> TestResult<Value> {
     let mut options = common::options();
     options.publication_mode = CatalogPublicationMode::DiagnosticPartial;
-    Ok(serde_json::from_slice(
-        p4kx_export::build_catalog(archive, options.with_full_provenance())?.json(),
-    )?)
+    let built = p4kx_export::build_catalog(archive, options.with_full_provenance())?;
+    let mut catalog: Value = serde_json::from_slice(built.json())?;
+    for row in proof::rows(&catalog, "/items")? {
+        verify_english_lookup_proof(row, built.summary().source_inventory())?;
+        proof::with_origins(row.clone(), &catalog)?;
+    }
+    proof::closure(&catalog)?;
+    let rows = catalog
+        .pointer_mut("/items")
+        .and_then(Value::as_array_mut)
+        .ok_or("canonical Item rows")?;
+    for row in rows {
+        row.as_object_mut()
+            .ok_or("canonical Item row")?
+            .remove("variantOf");
+        project_full_value(row)?;
+    }
+    Ok(catalog)
 }
 
 fn verify_snapshot(
@@ -93,7 +113,7 @@ fn verify_snapshot(
             })
             .ok_or("actual canonical Item source row")?;
         verify_cells(row, Wire::new(canonical, snapshot.source_inventory()))?;
-        verify_english_lookup(row, snapshot)?;
+        verify_english_lookup(row);
     }
     Ok(())
 }
@@ -106,13 +126,7 @@ fn check_language_scope(snapshot: &ItemSourceSnapshot<'_>) {
             && snapshot.game_texts().is_empty(),
         "the projection publishes no presentation locale or translation rows"
     );
-    assert!(
-        snapshot.source_inventory().iter_sources().all(|source| {
-            !matches!(source.kind(), PhysicalSourceKind::ArchiveEntry(entry)
-                if entry.path().value().is_some_and(|path| path.eq_ignore_ascii_case(Language::German.global_ini_path())))
-        }),
-        "the session's unrelated locale is outside the projection's observed sources"
-    );
+    assert_marker_inventory(snapshot.source_inventory());
 }
 
 fn verify_cells(row: &ItemSource<'_>, wire: Wire<'_>) -> TestResult {
@@ -137,7 +151,7 @@ fn verify_cells(row: &ItemSource<'_>, wire: Wire<'_>) -> TestResult {
     Ok(())
 }
 
-fn verify_english_lookup(row: &ItemSource<'_>, snapshot: &ItemSourceSnapshot<'_>) -> TestResult {
+fn verify_english_lookup(row: &ItemSource<'_>) {
     let expected = if row.source().record_index().value() == Some(&0) {
         ItemClass::Military
     } else {
@@ -158,18 +172,20 @@ fn verify_english_lookup(row: &ItemSource<'_>, snapshot: &ItemSourceSnapshot<'_>
         Some(false),
         "playability uses the original plain keys"
     );
-    let inventory = snapshot.source_inventory();
-    let uses = row.item_class().origin().source_uses_refs();
-    let index = u64::from(
-        *row.source()
-            .record_index()
-            .value()
-            .ok_or("physical owner index")?,
-    );
+}
+
+fn verify_english_lookup_proof(row: &Value, inventory: &SourceInventory) -> TestResult {
+    let uses = proof::at(row, "/itemClass/sourceUsesRefs")?
+        .as_array()
+        .ok_or("original item class contributors")?;
+    let index = proof::at(row, "/recordIndex/value")?
+        .as_u64()
+        .ok_or("physical owner index")?;
     let lookup = inventory
         .iter_uses()
         .find(|usage| {
-            uses.contains(usage.id())
+            uses.iter()
+                .any(|id| id.as_str() == Some(usage.id().as_str()))
                 && matches!(
                     usage.location(),
                     SourceLocation::LocalizationLookup {
@@ -191,6 +207,26 @@ fn verify_english_lookup(row: &ItemSource<'_>, snapshot: &ItemSourceSnapshot<'_>
             if namespace == "dataforgeValue" && indices.first() == Some(&index)),
         "the lookup selector resolves to the same original Record's authored field"
     );
+    for cell in ["/itemClass/sourceUsesRefs", "/playability/sourceUsesRefs"] {
+        let references = proof::at(row, cell)?
+            .as_array()
+            .ok_or("original item contributor list")?;
+        for id in references {
+            let usage = inventory
+                .iter_uses()
+                .find(|usage| id.as_str() == Some(usage.id().as_str()))
+                .ok_or("source use")?;
+            let physical = inventory
+                .iter_sources()
+                .find(|source| source.id() == usage.source())
+                .ok_or("physical source")?;
+            assert!(
+                !matches!(physical.kind(), PhysicalSourceKind::ArchiveEntry(entry)
+                    if entry.path().value().is_some_and(|path| path.eq_ignore_ascii_case(Language::German.global_ini_path()))),
+                "the unrelated locale is outside the Item source field contributors"
+            );
+        }
+    }
     Ok(())
 }
 

@@ -2,7 +2,9 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_export::catalog_queries::equipment;
-use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogRecordSelection};
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
+};
 use p4kx_export::{CatalogPublicationMode, ItemClass, Playability};
 use p4kx_extraction::{
     Archive, DataForgeEntry, Field, SourceValueState, StructValue, Value as Raw,
@@ -12,7 +14,8 @@ use serde_json::Value;
 use super::fixture::{self, Layout};
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
 use crate::health_origin_assertions as proof;
-use crate::sdk_full_proof as full_proof;
+use crate::marker_projection::project_full_value;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 #[test]
 fn later_unreadable_component_does_not_taint_selected_item_source_coverage() -> TestResult {
@@ -108,32 +111,28 @@ fn required_playability_input_failures_retain_their_states_in_producer_and_sdk()
         let [producer] = proof::rows(&catalog, "/items")? else {
             return Err("one actual producer Item".into());
         };
-        let producer = proof::cell(producer, "playability", wire_state)?;
-        full_proof::open(&archive, full_proof::NO_LANGUAGES, None)?.with_item_sources(
-            CatalogRecordSelection::RecordIndex(0),
-            None,
-            |snapshot| -> TestResult {
-                let [row] = snapshot.rows() else {
-                    return Err("one actual selected Item source".into());
-                };
-                assert_eq!(row.playability().state(), state, "required input state");
-                assert_eq!(
-                    snapshot.coverage().incomplete_fields,
-                    [0],
-                    "incomplete owner"
-                );
-                let sdk = serde_json::to_value(row.playability())?;
-                for field in [
-                    "state",
-                    "value",
-                    "sourceSetComplete",
-                    "containsEncryptedSource",
-                ] {
-                    assert_eq!(sdk.get(field), producer.get(field), "shared {field}");
-                }
-                Ok(())
-            },
-        )??;
+        let mut producer = proof::cell(producer, "playability", wire_state)?.clone();
+        project_full_value(&mut producer)?;
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?
+            .with_item_sources(
+                CatalogRecordSelection::RecordIndex(0),
+                None,
+                |snapshot| -> TestResult {
+                    let [row] = snapshot.rows() else {
+                        return Err("one actual selected Item source".into());
+                    };
+                    assert_eq!(row.playability().state(), state, "required input state");
+                    assert_eq!(
+                        snapshot.coverage().incomplete_fields,
+                        [0],
+                        "incomplete owner"
+                    );
+                    let sdk = serde_json::to_value(row.playability())?;
+                    assert_eq!(sdk, producer, "identical projected value, state and marker");
+                    assert_marker_inventory(snapshot.source_inventory());
+                    Ok(())
+                },
+            )??;
         incomplete_definition(&archive)?;
         proof::closure(&catalog)?;
     }

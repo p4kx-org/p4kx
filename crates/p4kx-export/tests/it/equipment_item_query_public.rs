@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use p4kx_export::catalog_queries::equipment::{self, ItemDefinitionSnapshot};
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordSelection, DatasetAvailability,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
 };
 use p4kx_export::{CatalogError, CatalogPublicationMode};
 use p4kx_extraction::{Archive, CancelToken, DataForgeEntry, Language};
@@ -14,7 +14,8 @@ use serde_json::Value;
 use super::{fixture, values, walk};
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
 use crate::health_origin_assertions as proof;
-use crate::sdk_full_proof as full_proof;
+use crate::marker_projection::project_full_value;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 #[path = "equipment_item_query_owner_groups.rs"]
 mod owner_groups;
@@ -27,7 +28,7 @@ fn item_definition_query_getters_match_complete_canonical_cells_for_all_origin_s
             let (_folder, archive) = common::open(&fixture::database(layout), origin)?;
             let entry = DataForgeEntry::read(&archive)?;
             let catalog = canonical(&archive)?;
-            full_proof::from_entry(
+            CatalogQuerySession::from_entry(
                 &archive,
                 &entry,
                 CatalogLanguageSelection::Selected(&[Language::English, Language::German]),
@@ -38,7 +39,6 @@ fn item_definition_query_getters_match_complete_canonical_cells_for_all_origin_s
                 None,
                 |snapshot| verify(&snapshot, &catalog, &[0, 1], layout, marker),
             )??;
-            proof::closure(&catalog)?;
         }
     }
     Ok(())
@@ -51,7 +51,7 @@ fn item_definition_query_keeps_physical_alias_selection_in_a_reused_parsed_view(
             common::open(&fixture::database(fixture::Layout::Complete), origin)?;
         let entry = DataForgeEntry::read(&archive)?;
         let catalog = canonical(&archive)?;
-        let session = full_proof::from_entry(
+        let session = CatalogQuerySession::from_entry(
             &archive,
             &entry,
             CatalogLanguageSelection::Selected(&[Language::English, Language::German]),
@@ -74,7 +74,7 @@ fn item_definition_query_can_return_original_keys_without_loading_locales() -> T
         DcbOrigin::Plain,
     )?;
     let catalog = canonical(&archive)?;
-    full_proof::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?
+    CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?
         .with_item_definitions(CatalogRecordSelection::All, None, |snapshot| {
             assert!(
                 snapshot.requested_languages().is_empty(),
@@ -84,6 +84,7 @@ fn item_definition_query_can_return_original_keys_without_loading_locales() -> T
                 snapshot.available_languages().is_empty(),
                 "no locale was read for the query"
             );
+            assert_marker_inventory(snapshot.source_inventory());
             for row in snapshot.rows() {
                 let index = *row
                     .source()
@@ -136,7 +137,7 @@ fn item_definition_visit_preserves_selected_physical_aliases_and_locales() -> Te
         DcbOrigin::Encrypted,
     )?;
     let catalog = canonical(&archive)?;
-    let session = full_proof::open(
+    let session = CatalogQuerySession::open(
         &archive,
         CatalogLanguageSelection::Selected(&[Language::English, Language::German]),
         None,
@@ -307,10 +308,7 @@ fn verify_metadata(snapshot: &ItemDefinitionSnapshot<'_>) {
         snapshot.localization_notes().is_empty(),
         "the locale sources decode without loss"
     );
-    assert!(
-        snapshot.source_inventory().iter_sources().next().is_some(),
-        "actual source metadata is retained"
-    );
+    assert_marker_inventory(snapshot.source_inventory());
     assert!(
         snapshot.build().is_none(),
         "the fixture supplies no Build manifest"
@@ -354,7 +352,19 @@ fn canonical(archive: &Archive) -> TestResult<Value> {
     let mut options = common::options();
     options.publication_mode = CatalogPublicationMode::DiagnosticPartial;
     let built = p4kx_export::build_catalog(archive, options.with_full_provenance())?;
-    Ok(serde_json::from_slice(built.json())?)
+    let mut catalog: Value = serde_json::from_slice(built.json())?;
+    proof::closure(&catalog)?;
+    for path in [fixture::ROWS, "/texts/publicNames", "/texts/gameTexts"] {
+        for row in proof::rows(&catalog, path)? {
+            proof::with_origins(row.clone(), &catalog)?;
+        }
+        project_full_value(
+            catalog
+                .pointer_mut(path)
+                .ok_or("selected canonical table")?,
+        )?;
+    }
+    Ok(catalog)
 }
 
 fn canonical_row(catalog: &Value, index: u32) -> TestResult<&Value> {
