@@ -22,7 +22,7 @@ references. Other original Record fields are under `additionalFields`. An unsupp
 control also retains its readable original storage there.
 
 An empty identifier is a present String. Older declarations can produce an absent control.
-The shared five-field [source carrier](catalog.md#per-value-source-origin-for-canonical-definitions) reports each observation's
+In a Full Catalog, the shared five-field [source carrier](catalog.md#per-value-source-origin-for-canonical-definitions) reports each observation's
 state, encrypted origin and source-use references. These values are the authored DataForge
 identifiers. Audio bank objects and loose ecosystem sound declarations have their own source
 families. The catalog makes no inference about runtime ranges or binding targets from RTPC names.
@@ -30,5 +30,5 @@ families. The catalog makes no inference about runtime ranges or binding targets
 Use `catalog_queries::planet_audio::with_procedural_planet_audio`, its decoded-Entry
 variant or a parsed session to read those rows by GUID, physical Record index or all declared
 owners. The query reports per-source coverage, returns partial rows with their unreadable fields
-and uses the selected DataForge definitions. Referenced records keep their original identity and
-source evidence.
+and uses the selected DataForge definitions. Referenced records keep their physical identity and
+encryption markers.

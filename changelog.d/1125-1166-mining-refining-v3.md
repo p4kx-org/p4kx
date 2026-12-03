@@ -6,4 +6,4 @@
   provenance. Missing, null and unsupported values keep distinct states.
 - Add direct typed SDK queries for selected mining globals and refining processes, including GUID
   aliases and physical Record selection, without building a Catalog or reading Resource/world
-  bodies. Refining retains requested protected text translations and result-local source evidence.
+  bodies. Refining retains requested protected text translations and per-value encryption markers.

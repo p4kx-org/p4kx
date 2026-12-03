@@ -1,3 +1,3 @@
 ### Added
 
-- Query one physical Starmap Record for its canonical placement and original source evidence.
+- Query one physical Starmap Record for its canonical placement and encryption markers.

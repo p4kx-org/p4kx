@@ -1,3 +1,3 @@
 ### Added
 
-- Read offline shop inventory definitions and their original data origins through the Catalog SDK.
+- Read offline shop inventory definitions and their encryption markers through the Catalog SDK.

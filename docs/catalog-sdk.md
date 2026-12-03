@@ -114,6 +114,12 @@ The SDK retains typed game text and media references, physical Record identities
 coverage. The Catalog schema uses `x-gameText` and `x-gameMedia` to identify fields with those
 roles. Use `CatalogOptions::with_full_provenance` to write a separate Catalog file with
 `sourceUsesRefs`, `sourceSetComplete` and their contributing physical source inventory.
+Resolve those IDs inside the same Full document. Join SDK results to that document by
+physical identity within the same Build.
+
+Measurements below describe the tested revisions. Full SDK timings and inventory counts
+document historical builds. Current parity tests can also report source counts from a
+separate Full producer or private verification reader.
 
 ## Archive source metadata
 
@@ -156,7 +162,7 @@ expose the same operation.
 Choose one `LocationVocabularyFamily`, then select all admitted Records in that family,
 every physical occurrence of a GUID, or a single `CatalogRecordSelection::RecordIndex`.
 The snapshot carries the matching typed row variant, Build, family availability,
-selection coverage and source inventory. The rows follow the Catalog's GUID and physical
+selection coverage and encryption markers. The rows follow the Catalog's GUID and physical
 Record order. Scope labels, resource slot tags and registry members keep the authored
 values and original positions. Resolved registry members retain target header evidence.
 Use the target family's query to inspect the reached definition.
@@ -228,7 +234,7 @@ authored levels, including contract and sub-contract overrides.
 
 Use `catalog_queries::flares::read_flare_libraries` to read the physical rows from
 `definitions.flareLibraries` without decoding DataForge. Select all, an Archive Entry index,
-or an exact Archive-relative path. The query reports original parameter origins, directory-only
+or an exact Archive-relative path. The query reports parameter encryption markers, directory-only
 texture links, and any required library reads or projections that failed. [Lens flare contract](catalog-flare-libraries.md)
 
 ## Original ecosystems and terrain shading classes
@@ -242,7 +248,7 @@ GUID selection reports unreadable possible aliases separately.
 
 The queries preserve original protected labels, sound declarations,
 texture and mask selectors, numeric tokens and additional raw fields with
-their own origins. Texture paths consult directory Entries and never open
+their encryption markers. Texture paths consult directory Entries and never open
 texture payloads. These queries require no DataForge or localization. The
 returned data describes the selected original definitions.
 
@@ -251,7 +257,7 @@ returned data describes the selected original definitions.
 `catalog_queries::terrain::read_geology_sets` and
 `read_geology_texture_sets` expose the canonical `/definitions/geologySets` and
 `/definitions/geologyTextureSets` rows. Both accept all, GUID, Archive path or
-physical Entry index selection and return field origins and scoped diagnostics.
+physical Entry index selection and return encryption markers and scoped diagnostics.
 
 Geology sets retain the original asset order, numeric tokens and candidate evidence.
 Nonzero linked GUIDs use the canonical four terrain families. Texture sets retain
@@ -662,7 +668,7 @@ The mining-location query includes the `resource_types` reached from its mineabl
 Join by the physical `targetRecordIndex` in the element's `resourceType` reference and
 the ResourceType row's source `recordIndex`. The same snapshot includes the physical target
 of each admitted ore's `refinedVersion` reference. Resolve the short-name IDs in `public_names`
-and use the snapshot's own `source_inventory` for the selected language and field evidence.
+for the selected language. Read the encryption marker on each field.
 
 A missing name can retain its original localization key. Consult `coverage` for unresolved
 resource references and unreadable ResourceType Records when converting the snapshot to a cache.
@@ -839,7 +845,7 @@ cycle detection, original source evidence, coordinate validation or cancellation
 Use `MiningStarmapObject::parent` to follow the original DataForge parent declaration.
 Its reference preserves the original target GUID and resolution state. Use
 `placed_under_guid` to follow the nearest enclosing Starmap object in the selected
-physical container route. Both relationships carry their own source evidence. They can
+physical container route. Both relationships carry separate encryption markers. They can
 refer to different objects within the same Build.
 
 The mining reader supplies mining-specific placements and coverage. Use
@@ -856,7 +862,7 @@ both distribution Records and location-override Records. All, GUID and RecordInd
 retain the canonical source policy, every eligible physical alias, original nested positions and
 GUID-text/physical-index row order.
 
-Inspect `rows()`, `coverage()` and `source_inventory()` inside the callback. References retain
+Inspect `rows()`, their encryption markers and `coverage()` inside the callback. References retain
 their original GUID, physical target header and resolution state without opening target bodies.
 Numeric getters preserve integer widths, canonical Int64 digits, exact IEEE bits, nulls and
 unsupported/unreadable states. Use `raw_bits()` to recover an exact authored Single before
@@ -879,9 +885,9 @@ members, including when that candidate is outside the output selection or is a s
 development leftover. Later same-GUID definitions keep their own eligibility and empty
 membership. Distinct matching resource GUIDs are in canonical GUID order.
 
-The snapshot's `projection` supplies rows, schema availability, source inventory and
+The snapshot's `projection` supplies rows, schema availability, encryption markers and
 selected owner coverage. Each row retains its physical index, eligibility evidence,
-member-specific origins and the complete membership survey when it won the first match.
+member-specific markers and the complete membership survey when it won the first match.
 Read `dependency_coverage` separately to detect unsuccessful dependency lookups. Publish
 consumer state only after outer success and the necessary coverage checks.
 
@@ -895,7 +901,7 @@ rules and opens no unrelated crafting, locale, world or media bodies.
 `catalog_queries::mining` exposes `with_mining_global_params` and `with_refining_processes`,
 with `_from` functions and the corresponding session/parsed methods. They return the canonical
 `configurations.miningGlobal` and `definitions.refiningProcesses` rows with complete immutable
-original arenas, exact numeric storage, text and physical source inventories. All/GUID/RecordIndex
+original arenas, exact numeric storage, text and encryption markers. All/GUID/RecordIndex
 preserve physical aliases. Only selected owner bodies and demanded requested refining locales are
 read; ResourceType/group/world discovery and a complete Catalog are unnecessary. Examine sourced
 states and owner/dependency coverage and publish caches only after outer success. See the
@@ -930,8 +936,8 @@ parsed session method to build a declared equipment index in one traversal.
 Select all Ship and Item Records, every physical occurrence of a GUID, or one
 physical Record index. Each callback carries the original Record identity and
 canonical kind, the ordered port containers and the attachment declarations.
-It also carries coverage, requested port labels and an owner-local source
-inventory. Readable owners without declarations still have an identity row.
+It also carries coverage, requested port labels and encryption markers.
+Readable owners without declarations still have an identity row.
 
 The port rows include authored type and subtype restrictions, sizes, tags and
 rules. The attachment rows carry the original type, subtype, size and tags.
@@ -950,7 +956,7 @@ The callback borrows the canonical rows and original value arenas. Return
 consumer-owned values from the callback and publish them after the query succeeds.
 
 The snapshot carries Record, component and port positions, original value states,
-scope coverage, public labels in the selected languages, and the field origin inventory.
+scope coverage, public labels in the selected languages, and field encryption markers.
 `with_item_ports` loads requested locale payloads when it reaches the first readable selected
 owner. A selection without a readable owner reports the requested languages and an empty
 available-language list. An unreadable requested locale fails a query with a readable owner.
@@ -959,7 +965,7 @@ The archive-backed loadout resolver supplies equipped-item and XML-override data
 Use `visit_item_ports` or `visit_item_ports_from` to process one readable physical Record
 at a time. Requested locale payloads load when traversal reaches the first readable owner.
 In a traversal with no readable owners, the visitor reads no locale payloads.
-The visitor borrows its port rows, public labels and source inventory for the current owner.
+The visitor borrows its port rows, public labels and encryption markers for the current owner.
 Empty snapshots count toward the terminal owner count. An unreadable component selection
 is included in the terminal
 coverage. Commit consumer-owned output only after a successful traversal whose coverage
@@ -1019,10 +1025,9 @@ edges even when a caller selects a single Record or GUID.
 Paths appear in canonical traversal order. A GUID or selected physical Record
 returns the winner path. A later physical alias can still be queried through
 `with_tag_declarations`. Use the path row's `fields()` method for its typed
-path, depth, listed flag and selected parent header. Field origins retain only
-the selected original contributors. The snapshot's inventory also records
-the original graph observations, and the graph outcome counts explain
-dangling or cut edges independently of the returned rows. Check
+path, depth, listed flag and selected parent header. Field markers reflect the selected
+contributors. The Full Catalog records the underlying source uses. Graph outcome counts
+explain dangling or cut edges independently of the returned rows. Check
 `graph_inventory_complete()` before treating a missing row as an absence.
 
 ### Installed Tag cold queries
@@ -1181,12 +1186,12 @@ Read the field's immediate encryption marker. The Full Catalog traces the origin
 Use `with_mission_localities`, its decoded-Entry variant or the parsed session
 method to read `definitions.missionLocalities` by physical Record index, GUID or
 for the dataset. The query reads selected locality Records and resolves original
-reference targets from their headers. The snapshot includes the Build, source
-inventory and Record coverage.
+reference targets from their headers. The snapshot includes the Build, encryption
+markers and Record coverage.
 
 Each row's `available_locations()` preserves its authored order, repeated
 occurrences, nulls and unresolved GUIDs. A resolved reference carries separate
-source evidence for the array slot and its target header. The query reads no
+encryption markers for the array slot and its target header. The query reads no
 localization or contract pickup projections.
 
 ## Authored mission definitions
@@ -1213,7 +1218,7 @@ The Archive, decoded-Entry, session and parsed forms visit Contract Templates be
 Mission Broker Entries in canonical GUID order, with physical Record order for equal
 GUIDs. `CatalogRecordSelection::All` uses the Normal producer's path, type and
 development-leftover policies. GUID and physical-index selections apply the same
-admission rules. Each callback sees that owner's rows, arena and source inventory.
+admission rules. Each callback sees that owner's rows, arena and encryption markers.
 Stage consumer changes until the visit returns successfully and its terminal coverage
 meets the caller's requirements. The query retains the selected Record headers and
 reads one body and its original source closure at a time. Coverage follows Normal
@@ -1246,7 +1251,7 @@ use p4kx_export::catalog_queries::mission_definitions::owner_visit::{
 let selection = MissionOwnerDefinitionSelection::MissionBrokerEntries(CatalogRecordSelection::All);
 let summary = parsed.visit_mission_owner_definitions(selection, Some(&cancel), |snapshot| {
     if let MissionOwnerDefinitionRow::MissionBrokerEntry(broker) = &snapshot.row {
-        stage_broker(broker, &snapshot.source_inventory)?;
+        stage_broker(broker)?;
     }
     Ok::<(), ConsumerError>(())
 })?;
@@ -1273,8 +1278,8 @@ table gives the separately interpreted Broker context. Use
 `mission_broker_context::with_mission_broker_context` or its decoded-Entry and
 session forms to read those rows. The query retains each original Broker owner
 and returns its contextual row only when required context interpretation succeeds.
-A reached unreadable Reward body remains an unreadable amount with its original
-source evidence. The query binds the authored target's exact physical Record and
+A reached unreadable Reward body keeps its unreadable amount state and encryption
+marker. The query binds the authored target's exact physical Record and
 reports Reward read failures separately. Use `snapshot.owner()` to resolve
 contextual links into the original source arena.
 
@@ -1283,8 +1288,8 @@ contain the distinct content rows from successfully projected Brokers in this se
 They retain canonical content-ID order. A contextual read failure that prevents a Broker
 row also excludes its pools. An unreadable reached Reward still permits the Broker row
 and its pools, with the unreadable amount and Reward failure reported separately.
-Pool NPC name references resolve through the same snapshot's protected text rows and
-source inventory. Each list's length counts the rows after content deduplication.
+Pool NPC name references resolve through the same snapshot's protected text rows.
+Each list's length counts the rows after content deduplication.
 The family availability describes declaration of the Broker source family, including
 when no owner matches the selection.
 
@@ -1302,8 +1307,8 @@ from several selected owners appears once. Each list's length counts only the co
 emitted for this selection. Family `availability` describes the presence of the Template
 source declaration and can be available for an empty selection. The scope excludes
 independent Generator and Broker declarations, including their distinct pool IDs.
-NPC name references resolve in the same snapshot's protected `game_texts`, with its
-own `source_inventory` and requested locale policy.
+NPC name references resolve in the same snapshot's protected `game_texts` under the
+requested locale policy.
 
 This query interprets the selected Templates and their reached Record dependencies.
 It reads the requested available locales for admitted owners and returns the protected
@@ -1325,7 +1330,7 @@ read the selected DataForge Records and leave unrelated Archive payloads unopene
 
 To verify a physical mission-item query on an installed Archive, set `P4KX_DATA_P4K`
 and use the configured Archive key. The test compares one selected original Record with
-the filtered Catalog producer and the SDK, including the row's resolved source contributors.
+the filtered Catalog producer and the SDK. The Full producer supplies the source contributors.
 It keeps the filtered output in memory.
 
 ```powershell
@@ -1349,10 +1354,10 @@ physical Record index or all admitted Records in that family.
 | `Encounters` | `definitions.encounterIndices` |
 
 The snapshot returns canonical typed rows, Build when available, physical
-Record coverage and the source inventory. Rows sort by GUID then physical
+Record coverage and encryption markers. Rows sort by GUID then physical
 index. Authored arrays preserve duplicate occurrences, order and null slots.
-Use each sourced value's origin and the returned inventory to trace the original
-body, linked Record header and encryption independently.
+Read encryption markers on individual values. To trace the original body or linked Record
+header, use the corresponding cell and inventory in a Full Catalog.
 
 The query reads selected bodies and the headers needed to describe their
 references. Query a referenced family separately to read its authored body.
@@ -1405,8 +1410,8 @@ original sourced Record reference and its target-header state. `names()` preserv
 array and each original slot. Absent, null and failed interpretations remain distinct.
 
 A selection without an admitted template opens no locale payloads and builds no Tag graph.
-The snapshot carries protected name rows for the requested locales and the source
-inventory for the returned sourced cells. Read the callback's data into consumer-owned
+The snapshot carries protected name rows for the requested locales and encryption
+markers for the returned sourced cells. Read the callback's data into consumer-owned
 values and publish them after the query succeeds.
 
 The Full query completed in a separate native AMD64 Windows process for each
@@ -1434,7 +1439,7 @@ Use `catalog_queries::law::with_law` or `with_law_from` to read the canonical
 select all matching Records, one GUID with its aliases, or a physical Record index.
 
 The result contains the requested tables in canonical GUID and physical Record order,
-plus original coverage and a source inventory. A requested family with no matching
+plus original coverage and encryption markers. A requested family with no matching
 rows still has an availability state. Unrequested tables are absent from the result.
 Infraction sets retain repeated uses, overrides and unresolved links. Jurisdictions
 retain their original parent and possession rules. Security manifests keep protocol,
@@ -1480,7 +1485,7 @@ complete original fields in the body's arena.
 ordered standing links and retained extras. `StandingDefinition::presentation`, `progression`
 and `additional_fields` expose the complete original standing. `drift_time_hours` remains the
 original Single in hours; no conversion to days or ordinary floating-point normalization is
-performed. Exact integer widths, IEEE bits, source states and result-local origin references
+performed. Exact integer widths, IEEE bits, source states and encryption markers
 remain available through the borrowed values.
 
 Use `ReputationSelection::default()` and set `contexts`, `perks` or `trigger_records`
@@ -1578,7 +1583,7 @@ state. Blocking decoder or projection errors are reported in the selected
 Record coverage.
 
 See [Contract queries](catalog-contract-queries.md) for callback lifetimes, parsed-session reuse,
-global duplicate and intro semantics, complete original views and source-inventory ownership.
+global duplicate and intro semantics, complete original views and field markers.
 
 ## Older loot Record queries
 
@@ -1594,7 +1599,7 @@ arena is local to that physical owner.
 ## Original Loot definition queries
 
 `with_loot_definitions` reads the selected definition kind by physical Record index,
-GUID or family. Read `rows`, `availability`, `coverage` and the source inventory in the
+GUID or family. Read `rows`, `availability`, `coverage` and encryption markers in the
 same callback. A declared family with zero selected rows has availability `available`.
 An undeclared family has availability `absent`.
 
@@ -1635,7 +1640,7 @@ can return its original definition with no projected row.
 The convenience rows follow the selected harvestable presets and Entities.
 `harvest_dependency_warning` carries failed dependency reads from that
 projection. Use the original definitions for authored values, reference
-dispositions and field-level provenance.
+dispositions and field encryption markers.
 
 ### Installed query memory
 
@@ -1738,8 +1743,8 @@ signature without building a Catalog.
 
 Use `with_mineable_elements`, `with_mineable_compositions` and `with_resource_types` for
 All/GUID/physical Record queries without world placements or complete Catalog construction.
-These return the complete canonical source rows and immutable nested views, with text and origin
-resolution. ResourceType group membership demands a separate complete group-family survey.
+These return the complete canonical source rows and immutable nested views, with text
+resolution and encryption markers. ResourceType group membership demands a separate complete group-family survey.
 Check owner and dependency coverage before publishing a consumer cache. See
 [selective mining and resource queries](catalog-mining-resource-queries.md).
 
@@ -1776,7 +1781,7 @@ replaced by the typed link; no legacy wire mirror is emitted.
 all original group/resource membership slots. `with_resource_group_parents` queries the existing
 first-parent projection separately through the complete canonical group-family survey, without
 Resource/World bodies or locale payloads. Both retain physical GUID aliases, direct source cells,
-result-scoped provenance and explicit coverage. See [Resource group queries](catalog-resource-group-queries.md).
+encryption markers and explicit coverage. See [Resource group queries](catalog-resource-group-queries.md).
 
 Four Windows AMD64 cold checks ran the joint definition and membership query and
 the separate parent query in fresh processes on LIVE 13220821 and PTU 13260598.
@@ -1796,13 +1801,13 @@ form and the same-named session/parsed-view method. Select the dataset, all phys
 with a GUID, or a physical Record index. Physical indices are local to the supplied DataForge.
 
 For `with_item_definitions(All)`, the reader decodes at most 32 original Record trees per group.
-It retains the projected rows and one source inventory for the result. The visitor is available
-when a consumer can process its rows incrementally.
+It retains the projected rows with their encryption markers. Use the visitor to process
+rows incrementally.
 
 Use `catalog_queries::equipment::visit_item_definitions`, `visit_item_bounds` or
 `visit_attachment_constraints` to process one readable physical Record at a time. Each has
-a decoded-Entry `_from` form and a session or parsed-view method. Rows and their original
-source inventory are scoped to the current owner. The terminal summary reports availability,
+a decoded-Entry `_from` form and a session or parsed-view method. Rows and their encryption
+markers are scoped to the current owner. The terminal summary reports availability,
 owner and row counts, and selection-wide coverage. Commit consumer-owned output only after
 a successful traversal whose coverage meets the consumer's requirements.
 
@@ -1832,11 +1837,11 @@ values and retained unknown-unit original fields. The configuration queries acce
 argument; their requested/available locale lists and text registries are empty even when the
 session's unused language policy contains languages.
 
-The borrowed `EquipmentSnapshot` supplies rows, family availability, source inventory, coverage,
+The borrowed `EquipmentSnapshot` supplies rows, family availability, encryption markers, coverage,
 Build and the request's text/language metadata. Definitions use GUID/physical order;
-configurations use physical Record/component order. Join typed field contributions only through
-that result's own inventory and follow its physical-source ancestors. Raw numbers and authored
-value arenas keep their own typed states and origins; they are not row-level proof substitutes.
+configurations use physical Record/component order. Raw numbers and authored value arenas
+keep their typed states and encryption markers. To trace contributors and their physical
+ancestors, resolve the corresponding Full Catalog references in that document's inventory.
 
 These readers invoke the same original family converters as the producer. They do not build a
 Catalog, resolve loadouts, read vehicle XML, discover world placements or project other equipment
@@ -1907,8 +1912,8 @@ The result retains the Catalog's GUID order and physical tie order, including du
 The query supplies original interior dimensions, ordered item-type restrictions, concrete open
 or closed storage policies and additional authored fields. Check family availability and the
 selected header, body and field coverage independently. An empty result may follow a valid
-selection even when the source family is available. Use the snapshot's own inventory to decode
-field origins. This query opens the original DataForge with no locale, loadout or placement reads.
+selection even when the source family is available. Read field encryption markers directly.
+This query opens the original DataForge with no locale, loadout or placement reads.
 For resolved Cargo Grid capacity and its associated storage component, use `with_cargo_grids`.
 
 A native Windows AMD64 Release verifier compared this entire dataset with a
@@ -1943,7 +1948,7 @@ Use `catalog_queries::medical::with_medical_item_tier_configs` for
 `ParsedCatalogQueries` expose the same query and can reuse the decoded DataForge.
 Select every original definition, all physical Records with a GUID, or one
 `CatalogRecordSelection::RecordIndex`. The snapshot supplies Build identity,
-availability, physical coverage and the source inventory for its values.
+availability, physical coverage and per-value encryption markers.
 
 The rows use the same projector and order as the Catalog. They retain the
 ordered bed tiers and drug declarations, original resource references and
@@ -2018,8 +2023,8 @@ The query selects original Entity owners by physical Record index, GUID or the c
 family. For each owner it keeps every admitted component at its original array position.
 Follow the Record index and component ordinal in the same DataForge to link related rows.
 Row getters expose original flight limits, IFCS sections and thruster configuration, including
-source-backed numeric bits, authored fields and typed references. The result owns the source
-inventory for those borrowed fields.
+source-backed numeric bits, authored fields and typed references. The borrowed fields carry
+their encryption markers.
 
 Use `coverage()` to check the selected owner scope before accepting a result. A missing
 component slot, a malformed authored pointer, and an unreadable owner have distinct outcomes.
@@ -2081,7 +2086,7 @@ decoded Entry through their `_from` forms. The session and parsed view provide t
 
 The rows keep each original Entity owner and its Components slot, including repeated components
 and physical aliases of a GUID. Inline clothing and radar sections keep authored values,
-presence and provenance. A suit's `damage_resistance()` gives the authored macro reference.
+presence and encryption markers. A suit's `damage_resistance()` gives the authored macro reference.
 Pass its resolved physical Record index to `equipment::component_definitions::with_damage_resistance_macros`
 to read that definition in the same session. The suit query resolves the reference identity without
 reading the macro's body.
@@ -2144,9 +2149,9 @@ Record index. Compare the original component ordinal within each owner to identi
 occurrence. Owners outside the item and ship families are eligible.
 
 The snapshot supplies the same ordered authored-field arena as the Catalog, along with
-source inventory and coverage. Resolve arena-local links within their own row and
-provenance references through this snapshot. Authored theme and secondary references keep
-their physical selectors for a separate definition query. The query projects the selected
+encryption markers and coverage. Resolve arena-local links within their own row.
+Authored theme and secondary references keep their physical selectors for a
+separate definition query. The query projects the selected
 owner's configuration without reading world containers or computing runtime loot outcomes.
 See [Loot source definitions](catalog-loot-source.md).
 
@@ -2161,7 +2166,7 @@ supplies all three projections. Use an exact Record index to inspect that
 policy independently of other candidates.
 
 A snapshot includes the selected original fields, ordered condition and
-override slots, protected notification text and a common source inventory.
+override slots, protected notification text and encryption markers.
 Record links retain header evidence. The query reads the admitted policy
 bodies and requested locales and reports unreadable candidates through
 `coverage`. Copy any values needed beyond the callback, and publish changes
@@ -2199,7 +2204,7 @@ Use `equipment::hacking::with_hackable_devices` for hackable components on
 physical Entity Records. A device row retains its timing and error-check
 settings, audio triggers and parameters, and additional authored members.
 Both queries accept a physical Record index or GUID and preserve the original
-Components ordinal and per-value provenance. Use an existing decoded Entry
+Components ordinal and per-value encryption markers. Use an existing decoded Entry
 or parsed query session to avoid reopening the DataForge Entry. These routes
 require no locale inputs.
 
@@ -2236,7 +2241,7 @@ components. The Health query supplies the same rows as the staged Catalog table.
 
 These queries project the selected component family on eligible Items.
 They require no localization or other Asset reads. The snapshot includes
-source-family availability, read coverage and per-value origin evidence. Use
+source-family availability, read coverage and per-value encryption markers. Use
 an exact physical index when the caller already knows which Item to inspect.
 
 ### Installed Item condition cold reads
@@ -2327,7 +2332,7 @@ form and a same-named method on both the query session and its parsed view.
 Select `All`, `Guid` or `RecordIndex`. Results follow physical DataForge Record order. A GUID
 selection keeps every admitted physical alias. Use the original Record index in the same
 DataForge to follow a resolved Reference. A physical read returns its own borrowed,
-typed values, original field states and source inventory. A Reference retains its authored
+typed values, original field states and encryption markers. A Reference retains its authored
 target and resolution state. The caller queries the target's definition separately.
 
 Check `coverage()` for selected-owner reads and field inspection. `definition_discovery()`
@@ -2409,7 +2414,7 @@ cargo test --locked -p p4kx-export --test real_archive -- `
 
 To verify flight controllers, IFCS and thrusters, use the installed Flight test. It discovers
 one physical owner for each family and compares the original component slots, representative
-raw numeric values and exact source coordinates with the SDK. It checks the Archive Build
+raw numeric values and markers with the SDK. It verifies source coordinates separately, checks the Archive Build
 and uses one decoded DataForge Entry. The test prints Build metadata and the aggregate count.
 
 ```powershell
@@ -2524,8 +2529,8 @@ Use `crafting::with_dismantle_processes`, its decoded-Entry variant or a parsed
 session to read `definitions.dismantleProcesses` by GUID, physical Record index,
 or for the dataset. The query checks the process subtype inside each admitted
 Blueprint Record and retains its original owned fields and remaining authored
-members. Each duration component retains its numeric representation and source
-origin. The derived seconds cite the components used by the shared conversion.
+members. Each duration component retains its numeric representation and encryption
+marker. The Full Catalog identifies the components used to derive seconds.
 
 This query uses the selected process Records, with original referenced target
 headers where applicable. The snapshot's Record coverage distinguishes unreadable
@@ -2542,7 +2547,7 @@ payload is prepared. A session's unrelated language policy is ignored.
 `All`, `Guid` and `RecordIndex` select original physical owners. GUID selection retains every
 physical alias. Rows keep canonical textual-GUID/physical-index ordering and expose their complete
 typed header, original default-selection concrete type, default Blueprint slots, resource and item
-exclusion slots, additional fields, source inventory, Build, availability and coverage. Arrays keep
+exclusion slots, additional fields, encryption markers, Build, availability and coverage. Arrays keep
 nulls, repeats and unresolved/foreign target states; they are not deduplicated sets. Consumers can
 union applicable readable GUIDs across owners when implementing the existing interpreted rules.
 
@@ -2557,8 +2562,8 @@ See [ADR-0411](adr/0411-crafting-globals-retain-physical-original-configuration-
 
 Use `catalog_queries::crafting::with_pools` or `with_pools_from` with an Archive or a decoded Entry.
 The session and parsed-view methods are `with_blueprint_pools`. The borrowed snapshot returns
-the original pool rows, weight projections in the same order, the Build, availability, source
-inventory and coverage. The query reads the selected pool family; it needs neither Blueprint
+the original pool rows, weight projections in the same order, the Build, availability, encryption
+markers and coverage. The query reads the selected pool family; it needs neither Blueprint
 bodies nor localization.
 
 `All`, `Guid` and `RecordIndex` select physical pool owners. A GUID can select multiple original
@@ -2594,8 +2599,8 @@ target can still have an observed link if a readable alias establishes nominal m
 pool coverage remains incomplete.
 
 Rows expose every serialized field through typed getters and stay ordered by original source
-Record index and occurrence ordinal. Filtering does not renumber `sourceOrdinal`. Resolve every
-cell's contributors in the snapshot's own `source_inventory`. The query reads no localization,
+Record index and occurrence ordinal. Filtering does not renumber `sourceOrdinal`. Read each
+cell's encryption marker directly. The query reads no localization,
 Blueprint, global-configuration, resource or scene dependencies merely to provide these rows;
 the inverse mode can read such a Record as a potential source because its survey is global.
 
@@ -2606,7 +2611,7 @@ error remains incomplete on a readable zero-match body. The legacy crafting warn
 is not the query's completeness policy. Availability describes the original pool family,
 independently of selected row count. No complete Catalog or reverse Reference index is built.
 Only the current source tree and the current demanded pool tree are materialized together.
-The inventory retains the original uses for returned rows and inspected pool admissions.
+The SDK keeps encryption markers on the returned rows. The Full Catalog retains detailed source uses.
 Coverage retains failed physical indices. Publish consumer changes only after the outer
 query succeeds.
 
@@ -2715,7 +2720,7 @@ reported sum is a lower bound. If no reached mount has readable capacity, the su
 unreadable. A Loadout without reached cargo grids retains the canonical zero. Check
 `has_unresolved_loadout()` for unresolved or undecided branches that can leave other grids
 unaccounted for. A physical mount's `position()` keeps the original Loadout Record index
-and nested port ordinals. The aggregate origin lists observed contributors and has incomplete
+and nested port ordinals. The Full Catalog lists observed contributors to the aggregate and has incomplete
 coverage of exclusion decisions. This state is independent of the result's owner and
 dependency coverage and the marker can still be true when a known contributor is encrypted.
 
@@ -2856,10 +2861,10 @@ to select the original Ship and Item Records. An admitted Ship can have an empty
 Items produce a row when resolution returns at least one port.
 
 A row's `record_index()` identifies its physical Record in the queried DataForge.
-Its `source_record_index()` gives the same position with its immediate header origin, matching
+Its `source_record_index()` gives the same position with its header encryption marker, matching
 `sourceRecordIndex` on the Catalog wire. `entity_guid()` and `entity_kind()` return the original
 owner identity used for joins. `source_entity_guid()` and `source_entity_kind()` give those values with
-their immediate origins, matching the `entityGuid` and `entityKind` cells on the wire. Use
+their encryption markers, matching the `entityGuid` and `entityKind` cells on the wire. Use
 `port(&[0, 1])` for the second nested port of the first root port. The zero-based occurrence
 path preserves repeated names and repeated instances of an attached item. It follows resolver
 order for that Build.
@@ -2869,13 +2874,14 @@ It resolves original port and attachment definitions for the physical Records re
 ports, including dependencies outside the root selection. Stop-at-docked-vehicle rules apply
 to the nested results.
 
-`name()` borrows the canonical `SourcedValue<String>` name cell. Read its present value and immediate origin independently; repeated equal spellings can have different physical source uses. The unresolved membership/source-choice boundaries do not acquire a false complete row-wide origin.
+`name()` borrows the canonical `SourcedValue<String>` name cell. Read its value, state and
+encryption marker independently. Equal spellings can have different contributors in the Full Catalog.
 
 `source_min_size()` and `source_max_size()` borrow the canonical size cells that match
 `minSize` and `maxSize` in the Catalog. The value-only getters `min_size()` and `max_size()`
 continue to return `Option<u32>`. Check the sourced state to distinguish absence, null,
-unreadability and invalidity. XML-backed fields cite the selected vehicle and Modification,
-the consulted Part and ItemPort candidates, and the actual attribute or checked absence.
+unreadability and invalidity. For XML-backed fields, the Full Catalog cites the selected vehicle
+and Modification, consulted Part and ItemPort candidates, and the actual attribute or checked absence.
 Cached XML uses still bind the current physical DataForge Record. Unproved sources or
 selection stages keep the field origin incomplete.
 
@@ -2887,22 +2893,22 @@ list getters return an empty slice for non-present cells.
 `itemGuid` and `itemClassName` cells. A resolved class name comes from the
 selected Record header. A dangling Reference can still supply its GUID, and an
 unresolved class lookup can supply its original name. An unreadable target
-keeps the unreadable state. Empty slots keep the absent state. Their origin
+keeps the unreadable state. Empty slots keep the absent state. Their Full Catalog origin
 remains incomplete when resolution has no observation for the empty selector.
 
 `docked_vehicle()` returns the canonical flag. `docked_vehicle_origin()` borrows its
-immediate evidence, serialized at `fieldOrigins["/dockedVehicle"]`. A resolved attachment
+encryption marker, serialized at `fieldOrigins["/dockedVehicle"]`. A resolved attachment
 uses its original `AttachDef.Type` and physical selection. Empty and unresolved ports keep
-`false`, with incomplete source evidence.
+`false`, with incomplete source evidence in the Full Catalog.
 
 `source_visibility()` borrows the resolved `visibility` cell. The selected
 vehicle flags take precedence over the DataForge flags. When the resolver has
-no vehicle winner, it retains the available fallback flag evidence and keeps
-the selection incomplete.
+no vehicle winner, the marker accounts for available fallback flags. The Full Catalog
+records the incomplete selection.
 
 `source_types()` borrows the ordered `types` cell. Each accepted item type
 has separate `type` and `subTypes` cells for the original DataForge
-fields or effective vehicle XML attributes. Each DataForge subtype cites
+fields or effective vehicle XML attributes. In the Full Catalog each DataForge subtype cites
 its original array slot. Subtypes split from one XML attribute share that
 attribute's conversion evidence. The XML collection remains
 incomplete when the capture cannot prove the entire membership survey.
@@ -2910,11 +2916,11 @@ The value getters `item_guid()`, `item_class_name()`, `visibility()`,
 `types()`, `item_type()` and `sub_types()` keep their existing signatures.
 
 `source_display_name_key()` borrows `displayNameKey`, including the original empty or placeholder
-key and its origin. `display_name_key()` returns a key only when it is present, nonempty and not a
-placeholder. Use the original port-definition link for the canonical text lookup.
+key and its encryption marker. `display_name_key()` returns a key only when it is present,
+nonempty and not a placeholder. Use the original port-definition link for the canonical text lookup.
 
-`source_constraints()` exposes typed physical port and attachment links. Resolve their immediate
-origin references against this result's `source_inventory`. `coverage` describes the requested
+`source_constraints()` exposes typed physical port and attachment links. Read each link's
+encryption marker directly. `coverage` describes the requested
 owner selection. `dependencies` records the reached resolver operations and each demanded
 alignment role, including failed reads and known exclusions. Check both before replacing a
 consumer cache. [ADR-0410](adr/0410-equipment-sdk-shares-original-family-readers-and-canonical-variant-choices.md)
@@ -3077,9 +3083,9 @@ and origin equality requires a terminal retained Catalog comparison.
 `catalog_queries::equipment::with_ammo_definitions` reads independently admitted physical
 `definitions.ammoDefinitions` rows using the canonical Ammo reader. Select one original
 Record index, all physical aliases of one GUID, or the whole admitted definition family.
-The callback supplies the same serializable rows, source inventory, requested localization
+The callback supplies the same serializable rows, encryption markers, requested localization
 and header, body and field coverage. The typed speed and lifetime accessors retain the
-original source bits and per-value origins. The name accessor resolves through the
+original source bits and per-value markers. The name accessor resolves through the
 snapshot's public names.
 
 This query supplies `selected` Ammo definitions. A Catalog scoped to another owner can
@@ -3129,7 +3135,7 @@ physical source.
 The weapon component exposes its fire and aim slots, local action nodes and their original
 ordinals. `mode_kind()` classifies each action. For single and rapid projectile actions,
 `combat_inputs()` borrows the original rate, projectile count and damage multiplier cells.
-Inspect their states and origins independently. An incomplete component selection remains
+Inspect their states and encryption markers independently. An incomplete component selection remains
 visible in the snapshot coverage even when the readable components produce rows.
 
 The authored query reads components owned by the selected Item. An admitted magazine Item
@@ -3143,13 +3149,13 @@ ammunition query for a resolved action route and its reached Ammo.
 
 Use `equipment::with_weapon_magazine_resolutions` with the physical Item index.
 The decoded-Entry, session and parsed forms return the same
-`projections.weaponMagazineResolutions` rows and source evidence.
+`projections.weaponMagazineResolutions` rows and encryption markers.
 
 Use `equipment::visit_weapon_magazine_resolutions` and its decoded-Entry,
 session or parsed-view forms to scan admitted physical Items incrementally.
 `All`, `Guid` and `RecordIndex` keep canonical Item admission and physical Record
 order, including every admitted same-GUID alias. Each callback supplies one
-owner index and its canonical primary routes, source inventory and coverage.
+owner index and its canonical primary routes, encryption markers and coverage.
 Readable Items without a primary route produce an empty callback. The terminal
 summary counts those owners separately from projected rows and retains unreadable
 owner coverage. Keep output staged until traversal succeeds and its coverage
@@ -3322,8 +3328,8 @@ Use `equipment::with_weapon_animation_candidates` to read the canonical
 The decoded-Entry, session and parsed forms share the Catalog's AttachDef,
 Player database, scoped tag and option projection. Rows retain both Entry
 identities, original branch and option coordinates, ordered tag matches,
-the tool-owned `playback` status, and their own source inventory. `tagEvidence`
-carries the complete per-candidate source proof and immediate encryption marker.
+the tool-owned `playback` status and encryption markers. `tagEvidence` carries a
+per-candidate marker. Full Catalogs also retain its source references.
 `playback` is the literal `unverified` status and has no input origin.
 The SDK accessor `playback()` returns the typed status by value.
 
@@ -3380,7 +3386,7 @@ decoded-Entry form, or the same query on an existing session or parsed view.
 
 The snapshot holds the canonical `definitions.weaponActionRecoilDefinitions`
 rows with exact authored hands, aim, body and head values, remaining original
-fields and the source inventory. `CatalogRecordSelection::Guid` retains all
+fields and encryption markers. `CatalogRecordSelection::Guid` retains all
 matching physical Records, and `All` selects the definition family in original
 Record order. Inspect scope coverage before treating a missing row as absent.
 The query reads no unrelated Record bodies or localization payloads.
@@ -3403,8 +3409,8 @@ a GUID or one physical Record index. The animation row exposes ordered
 setup slots, actor-state filters, and original clip References. Pass a resolved
 clip's physical Record index to the clip query for its original field arena.
 
-Both queries use the canonical producer row types and preserve the original
-source evidence. An animation query reads original definition bodies only for
+Both queries use the canonical producer row types with encryption markers.
+An animation query reads original definition bodies only for
 its selected type. Clip References retain their header evidence and state.
 Join through the separate clip query to read a clip Record body. Neither
 query reads animation media or localized texts.
@@ -3419,7 +3425,7 @@ order. Recoil configurations expose ordered setups, source-backed filters and
 original modifier links. Join a resolved modifier's physical target index with
 the modifier table. The modifier exposes its original field arena.
 
-Both queries share the producer's projection and retain the original evidence
+Both queries share the producer's projection and retain the encryption marker
 for each value. Weapon references are unnecessary for admission to these source
 families. The queries read neither Item bodies nor localization and leave modifier
 bodies unopened when reading a configuration. Check header, body and field
@@ -3459,7 +3465,7 @@ forms for the same incremental Item, GUID and Record-index selections as
 `visit_projectile_ammo`. The callback borrows one owner's combat rows and their
 projectile dependencies, including beam-only owners without a projectile route.
 The final summary counts projected owner rows. Count individual fire modes in the
-callback. The same staging, scoped coverage and provenance rules apply.
+callback. The same staging, scoped coverage and marker rules apply.
 
 Beam, burst, charge and conditional modes retain their classifications even if the weapon
 has no projectile route. Missing or unreadable action slots also retain their own outcomes.
@@ -3491,7 +3497,7 @@ Presets include their owned display, visibility, travel, location, and radar set
 
 The query returns only the referenced public names and protected texts under the
 session's language policy. It reports family availability, selected Record coverage
-and a separate source inventory. References can consult the original target headers.
+and encryption markers. References can consult the original target headers.
 The only payloads read are the selected Record bodies and the requested localization. A parsed session reuses the opened DataForge across repeated selections.
 
 ## Starmap object placement
@@ -3631,7 +3637,7 @@ component in its original order. It resolves the same authored Cargo Grid capaci
 Catalog. When a Grid is present, the owner supplies the co-owned storage rows and any inventory
 definition admitted to the capacity calculation. Check owner and dependency coverage before
 caching the result. Use the typed kind to distinguish facility families. A serialized Facility
-row includes all authored fields and provenance for that family. The Cargo Grid accessor also
+row includes all authored fields and encryption markers for that family. The Cargo Grid accessor also
 provides typed capacity and its operands.
 
 ## Authored inventory configurations
@@ -3639,7 +3645,7 @@ provides typed capacity and its operands.
 Use `equipment::with_inventory_configurations`, its decoded-Entry form or the equivalent
 session methods to read canonical Item and Vehicle storage configurations. Choose all matching
 owners, one GUID with its physical occurrences, or a physical Record index. The rows preserve
-component order, authored container References and their provenance. The Vehicle row uses its
+component order, authored container References and their encryption markers. The Vehicle row uses its
 declared `inventoryContainerParams`; the item row retains the original item storage component.
 
 Use `item_container_params` or `vehicle_container_params` for the typed original Reference
@@ -3735,8 +3741,8 @@ that owner with the eligible Ship Records and their effective Record and vehicle
 XML ports. The result keeps the canonical `paints` row,
 physical Ship positions in `ship_record_indices` and the field markers. The `i`th index identifies the original Ship Record for
 `row.ship_guids[i]`, including when distinct Records share the same GUID.
-`row.item_guid_origin()` describes the Paint's physical Record header. The
-serialized row carries that origin at `fieldOrigins["/itemGuid"]`.
+`row.item_guid_origin()` carries the encryption marker for the Paint's physical Record header.
+The serialized row carries that marker at `fieldOrigins["/itemGuid"]`.
 `row.ship_guid_origins()` exposes the typed compatibility origins addressed by
 `/shipGuids/{i}` in Rust and under `fieldOrigins` in JSON. Each origin follows
 the selected Paint, Ship and effective port, including the
@@ -3839,8 +3845,8 @@ Records, the original Record index, or all physical owners of one GUID. The quer
 normal Catalog projection and does not need a complete Catalog or localized strings.
 
 The rows borrow the original DataForge and include the selected Faction's physical reputation
-Reference when available. Resolve their original-use references against the snapshot's own
-inventory. A scoped query opens only the selected scenario bodies and their reached compatible
+Reference when available. Read the encryption markers on their fields.
+A scoped query opens only the selected scenario bodies and their reached compatible
 Faction bodies. Completion pointers, BlueprintPool targets and periodic scenario References
 retain their authored structure or target headers without opening target Records for those links.
 Check selection and field coverage before interpreting an empty response.
@@ -4201,7 +4207,7 @@ each physical Record index. The canonical table orders rows by GUID and Record i
 Typed getters expose original fill settings, ordered resource slots and allocation
 bounds, ordered spawn rules, quantity algorithms and remaining authored fields.
 The snapshot includes Build identity, family availability, selected Record coverage
-and the source inventory for its values. Resource and entity references retain original
+and per-value encryption markers. Resource and entity references retain original
 target identities. Query the target's own dataset to read its body. This route reads
 only admitted manifest bodies and the metadata needed to resolve reached references.
 Publish consumer-owned results after query success and after checking the required coverage.
@@ -4250,7 +4256,7 @@ an unused absolute receipt path in a private output directory. The first
 test identifies an original complete Loadout with at least one Crafter
 mount. `P4KX_CRAFTER_WITNESS_SHIP_INDEX` can pin a particular original host.
 The second test requires that same receipt and Build and checks the
-public SDK's physical mounts and contributing source closures.
+public SDK's physical mounts and empty source inventory.
 
 ```powershell
 cargo test --locked -p p4kx-export --test real_archive real_archive_crafter_sdk::nomination::nominate_original_crafter_host -- --ignored --exact --nocapture --test-threads=1
@@ -4327,7 +4333,7 @@ The rows use canonical GUID order with physical Record index as the tie-breaker.
 
 Both queries share the Catalog's authored projection. Typed getters return sourced exact Float32
 times, signed Int32 fees, SCU-keyed box cells and the retained original fields outside the typed
-projection. Resolve each cell's source references within the snapshot's own inventory. The queries
+projection. Read each cell's encryption marker directly. The queries
 read selected DataForge bodies without localizing values or opening Loadouts. Check availability
 and coverage separately. Publish consumer-owned changes after outer query success and after
 checking the required coverage. [Cargo loading contract](catalog-cargo-loading.md).
@@ -4371,7 +4377,7 @@ Rust callers can inspect the canonical payloads directly. Match
 `ExplosiveConfiguration` for the authored component variant, and read
 `ExplosionDefinition::explosion_params` for an independent explosion Record.
 EMP settings and missile guidance, targeting and shake expose the original
-`SourcedValue` fields, including absence, null and per-datum provenance.
+`SourcedValue` fields, including absence, null and per-value encryption markers.
 
 To compare selected Missile and Explosive rows with the same installed
 producer and original field contributors, set `P4KX_DATA_P4K` to the installed
@@ -4426,8 +4432,8 @@ Use `equipment::component_definitions::with_jump_drive_flight_tuning` for
 Record. A device's `flightTuning` reference provides the target Record index, which can
 be passed as `CatalogRecordSelection::RecordIndex`. The definition returns its original
 ordered field arena. All three queries accept the original decoded Entry through `_from`
-and are also available on the query session and parsed view. Each result has its own
-source inventory and coverage. [Jump-drive definitions](catalog-jump-drives.md).
+and are also available on the query session and parsed view. Each result reports
+encryption markers and coverage. [Jump-drive definitions](catalog-jump-drives.md).
 [Quantum interdiction](catalog-quantum-interdiction.md).
 
 ## Authored jump-travel configurations
@@ -4443,7 +4449,7 @@ for the union of global point and global tunnel-host Records, and
 These two queries return the selected definition's original field arena.
 Choose an exact physical Record index from a reference when it is available.
 The Archive, decoded-Entry and parsed-session forms use the original DataForge
-and report availability, selection coverage and per-value source evidence.
+and report availability, selection coverage and per-value encryption markers.
 
 Ten standalone Windows AMD64 checks ran each exact family selector in a fresh
 process on LIVE 13220821 and PTU 13260598. Both Builds returned the same
@@ -4756,6 +4762,8 @@ replay work.
 
 #### Full provenance cold queries
 
+This historical comparison used an SDK build that supported Full provenance.
+
 Each fresh native process opened the Archive, decoded DataForge and visited
 one family with Full provenance and no localized text. The verifier checked
 the actual callback census and each owner's physical source inventory. The
@@ -4893,6 +4901,8 @@ its measurement receipt.
 | PTU `13260598` | 4,063.266 | 1,250,463,744 | 1,149,874,176 |
 
 ## Paired SDK cold reads on LIVE and a retained PTU
+
+The paired profiles below belong to the measured revision. Current public SDK queries use markers.
 
 Ten Windows AMD64 release-profile test processes read the installed LIVE
 Archive and a retained, physically bound copy of PTU 13284307. The signed SDK

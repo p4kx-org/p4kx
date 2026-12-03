@@ -105,7 +105,7 @@ Use `equipment::resource_topology::{with_resource_network_links, with_room_assoc
 with_item_room_associations}` or their decoded-Entry and parsed-session forms to read the three
 `declarations` tables. Select all physical owners, a GUID including all its physical occurrences,
 or a Record index. Rows keep physical Record and component order. Array slots retain original
-positions and the source evidence for each field, named endpoint, weak port target and room
+positions and encryption markers for each field, named endpoint, weak port target and room
 locator. Additional authored fields are accessible through their original typed arenas.
 
 The link scope reads the original hardpoint links, weak resource links, link-all flag and
@@ -139,8 +139,8 @@ scope.
 
 Use `catalog_queries::game_modes::with_resource_network_parameters` and its decoded-Entry,
 session or parsed-session variants to read the same rows by original GUID, physical Record index
-or all game modes. The snapshot includes availability, scoped coverage and original source
-inventory. The query inspects the shared mode identifier and parameter pointer, plus the selected
+or all game modes. The snapshot includes availability, scoped coverage and per-value encryption
+markers. The query inspects the shared mode identifier and parameter pointer, plus the selected
 `resourceNetworkParams` branch. Unreadable members in that branch mark the owner incomplete
 while readable fields remain available. Other concrete GameMode parameter fields have their own
 coverage.
@@ -172,7 +172,7 @@ origins. The authored words do not determine runtime power allocation.
 Use `equipment::resource_network::with_resource_network_globals` for the
 original global definitions by physical Record index or GUID. The query
 uses the producer's projection and retains the authored modifier order,
-distribution values, additional fields and per-datum provenance. Use the
+distribution values, additional fields and encryption markers. Use the
 `_from` form or a parsed session to reuse an already decoded DataForge Entry.
 No GameMode or localization data is needed.
 
@@ -211,5 +211,5 @@ Use `catalog_queries::game_modes::with_radar_options` for these rows by
 physical Record index or GUID. The `_from` form accepts an already decoded
 DataForge Entry, and a parsed query session can retain the input across
 calls. The query reads the original GameMode selectors and radar branch with
-per-field provenance. Its coverage tracks the radar branch independently of
+per-field encryption markers. Its coverage tracks the radar branch independently of
 the sibling resource-network projection. No localization inputs are required.

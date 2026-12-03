@@ -51,7 +51,7 @@ include the compatible target selected by each included radar device.
 
 Use `ItemRadar::shared_params` for the resolved original link. Use
 `equipment::component_definitions::with_radar_system_shared_params` with its
-physical Record index to read that definition and its provenance. Query by
+physical Record index to read that definition and its encryption markers. Query by
 GUID to retrieve all physical definitions with that GUID. The original
 unresolved and unsupported fields, including experimental parameters, stay
 available in `additionalFields`.
