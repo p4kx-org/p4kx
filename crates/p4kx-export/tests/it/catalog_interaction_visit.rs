@@ -7,12 +7,14 @@ use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordCoverage, CatalogRecordSelection,
     DatasetAvailability,
 };
-use p4kx_extraction::{Archive, CancelToken, DataForgeEntry, Language, SourceValueState};
+use p4kx_extraction::{
+    Archive, CancelToken, DataForgeEntry, Language, SourceLocation, SourceUseRole, SourceValueState,
+};
 use p4kx_testkit::{DataForgeBuilder, TestEntry, TestRecord, TestType, TestValue};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use super::{DcbOrigin, TestResult, common, fixture, kiosk, proof};
-use crate::sdk_full_proof as full_proof;
+use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 
 const ROWS: &str = "/configurations/interactions/rows";
 const ORIGINAL: u32 = 0;
@@ -48,23 +50,18 @@ fn localized_archive() -> TestResult<(tempfile::TempDir, Archive)> {
 fn interaction_visits_match_normal_rows_and_their_physical_origins() -> TestResult {
     let (_directory, archive) = localized_archive()?;
     let entry = DataForgeEntry::read(&archive)?;
-    let catalog: Value = serde_json::from_slice(
-        p4kx_export::build_catalog_from(
-            &archive,
-            &entry,
-            common::options().with_full_provenance(),
-        )?
-        .json(),
-    )?;
+    let catalog = FixtureCatalogs::build(&archive, &entry, common::options())?;
     assert_eq!(
         catalog
+            .full
             .pointer("/exportHealth/publicationMode")
             .and_then(Value::as_str),
         Some("normal"),
         "compare the completed Normal v3 output"
     );
+    let session = CatalogQuerySession::from_entry(&archive, &entry, LOCALES, None)?;
     let mut all = Vec::new();
-    let summary = full_proof::open(&archive, LOCALES, None)?.visit_interactions(
+    let summary = session.visit_interactions(
         CatalogRecordSelection::All,
         None,
         |index, snapshot| -> TestResult {
@@ -96,21 +93,32 @@ fn interaction_visits_match_normal_rows_and_their_physical_origins() -> TestResu
     );
     assert_eq!(
         serde_json::to_value(summary.availability())?,
-        *proof::at(&catalog, "/configurations/interactions/availability")?,
+        *proof::at(
+            &catalog.markers,
+            "/configurations/interactions/availability"
+        )?,
         "declared family availability agrees with Normal"
     );
-    check_selected(&archive, &entry, &catalog)
+    check_selected(&session, &catalog)
 }
 
-fn check_owner(index: u32, snapshot: &InteractionSnapshot<'_>, catalog: &Value) -> TestResult {
-    let expected: Vec<_> = proof::rows(catalog, ROWS)?
-        .iter()
-        .filter(|row| {
-            row.pointer("/ownerRecordIndex/value")
-                .and_then(Value::as_u64)
-                == Some(u64::from(index))
-        })
-        .collect();
+fn check_owner(
+    index: u32,
+    snapshot: &InteractionSnapshot<'_>,
+    catalog: &FixtureCatalogs,
+) -> TestResult {
+    assert_marker_inventory(snapshot.source_inventory());
+    let mut expected = Vec::new();
+    for (ordinal, row) in proof::rows(&catalog.markers, ROWS)?.iter().enumerate() {
+        if row
+            .pointer("/ownerRecordIndex/value")
+            .and_then(Value::as_u64)
+            == Some(u64::from(index))
+        {
+            check_original_owner(catalog, ordinal, index)?;
+            expected.push(row);
+        }
+    }
     let rows = serde_json::to_value(snapshot.rows())?;
     let expected = serde_json::to_value(expected)?;
     assert_eq!(
@@ -118,13 +126,23 @@ fn check_owner(index: u32, snapshot: &InteractionSnapshot<'_>, catalog: &Value) 
         serde_json::to_vec(&expected)?,
         "the original component order and all wire cells agree with Normal at Record {index}"
     );
-    let owner_inventory = json!({"provenance": snapshot.source_inventory()});
-    assert_eq!(
-        proof::with_origins(rows, &owner_inventory)?,
-        proof::with_origins(expected, catalog)?,
-        "each reachable source use and physical source agrees with Normal"
-    );
+    check_owner_text(snapshot, catalog)
+}
 
+fn check_original_owner(catalog: &FixtureCatalogs, ordinal: usize, index: u32) -> TestResult {
+    let path = format!("{ROWS}/{ordinal}");
+    catalog.assert_row_sources(&path)?;
+    let owner = catalog.contributors(&format!("{path}/ownerRecordIndex"))?;
+    assert!(owner.iter().any(|source| source.role() == SourceUseRole::Selector
+        && matches!(source.location(), SourceLocation::Subresource { namespace, indices, field }
+            if namespace == "dataforgeRecordHeader" && indices.as_slice() == [u64::from(index)]
+                && field == "recordIndex")),
+        "the Full owner selector comes from physical Record {index}"
+    );
+    Ok(())
+}
+
+fn check_owner_text(snapshot: &InteractionSnapshot<'_>, catalog: &FixtureCatalogs) -> TestResult {
     assert_eq!(
         snapshot.available_languages(),
         [Language::French],
@@ -134,20 +152,57 @@ fn check_owner(index: u32, snapshot: &InteractionSnapshot<'_>, catalog: &Value) 
         .game_texts()
         .first()
         .ok_or("owner-local protected text")?;
+    let id = serde_json::to_value(text.id().value().ok_or("protected text ID")?)?;
+    let (index, expected) = proof::rows(&catalog.markers, "/texts/gameTexts")?
+        .iter()
+        .enumerate()
+        .find(|(_, row)| row.pointer("/id/value") == Some(&id))
+        .ok_or("owner-local text in the independent protected domain")?;
+    let original = format!("/texts/gameTexts/{index}");
+    catalog.assert_row_sources(&original)?;
+    let inputs = catalog.contributors(&format!("{original}/translations/value/fr/sourceText"))?;
+    assert!(
+        inputs
+            .iter()
+            .any(|source| source.role() == SourceUseRole::Payload
+                && matches!(
+                    source.location(),
+                    SourceLocation::LocalizationLookup {
+                        language: Language::French,
+                        ..
+                    }
+                )),
+        "the protected translation comes from the original French Entry"
+    );
+    let forms = text
+        .translations()
+        .value()
+        .and_then(|languages| languages.get("fr"))
+        .ok_or("selected French forms")?;
     assert_eq!(
-        text.translations()
-            .value()
-            .and_then(|languages| languages.get("fr"))
-            .and_then(|forms| forms.source_text.value())
-            .map(std::borrow::Cow::as_ref),
+        serde_json::to_value(text.id())?,
+        expected["id"],
+        "the owner-local protected text retains its identity marker"
+    );
+    assert_eq!(
+        serde_json::to_value(text.key())?,
+        expected["key"],
+        "the owner-local protected text retains its key marker"
+    );
+    assert_eq!(
+        serde_json::to_value(forms)?,
+        *proof::at(expected, "/translations/value/fr")?,
+        "the selected French source and display text retain their field markers"
+    );
+    assert_eq!(
+        forms.source_text.value().map(std::borrow::Cow::as_ref),
         Some(DISPLAY),
         "the owner-local registry retains its selected protected translation"
     );
     Ok(())
 }
 
-fn check_selected(archive: &Archive, entry: &DataForgeEntry, catalog: &Value) -> TestResult {
-    let session = full_proof::from_entry(archive, entry, LOCALES, None)?;
+fn check_selected(session: &CatalogQuerySession<'_>, catalog: &FixtureCatalogs) -> TestResult {
     let mut selected = Vec::new();
     let by_guid = session.visit_interactions(
         CatalogRecordSelection::Guid(common::guid(fixture::OWNER).parse()?),
@@ -165,24 +220,23 @@ fn check_selected(archive: &Archive, entry: &DataForgeEntry, catalog: &Value) ->
     );
     assert_eq!(by_guid.row_count(), 4, "all same-GUID rows");
     let point = CatalogRecordSelection::RecordIndex(ALIAS);
-    let expected = full_proof::from_entry(archive, entry, LOCALES, None)?.with_interactions(
-        point,
-        None,
-        |snapshot| serde_json::to_value(snapshot.source_inventory()),
-    )??;
-    let by_index = full_proof::from_entry(archive, entry, LOCALES, None)?.visit_interactions(
-        point,
-        None,
-        |index, snapshot| -> TestResult {
-            assert_eq!(index, ALIAS, "the requested physical owner");
-            assert_eq!(
-                serde_json::to_value(snapshot.source_inventory())?,
-                expected,
-                "the same owner-local inventory as the existing point SDK"
-            );
-            Ok(())
-        },
-    )?;
+    let expected = session.with_interactions(point, None, |snapshot| -> TestResult<Value> {
+        check_owner(ALIAS, &snapshot, catalog)?;
+        Ok(serde_json::to_value((
+            snapshot.rows(),
+            snapshot.game_texts(),
+        ))?)
+    })??;
+    let by_index = session.visit_interactions(point, None, |index, snapshot| -> TestResult {
+        assert_eq!(index, ALIAS, "the requested physical owner");
+        check_owner(index, snapshot, catalog)?;
+        assert_eq!(
+            serde_json::to_value((snapshot.rows(), snapshot.game_texts()))?,
+            expected,
+            "the visitor and point query agree on owner-local rows and text markers"
+        );
+        Ok(())
+    })?;
     assert_eq!(
         (by_index.owner_count(), by_index.row_count()),
         (1, 2),
@@ -252,6 +306,7 @@ fn interaction_visits_report_partial_and_empty_coverage_separately() -> TestResu
         CatalogRecordSelection::All,
         None,
         |index, snapshot| -> TestResult {
+            assert_marker_inventory(snapshot.source_inventory());
             let [row] = snapshot.rows() else {
                 return Err("expected one physical kiosk occurrence".into());
             };

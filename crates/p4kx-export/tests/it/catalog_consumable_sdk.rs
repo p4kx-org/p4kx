@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_export::build_catalog;
 use p4kx_export::catalog_queries::equipment::component_definitions::ConsumableEffectParameters::{
     AddBuffEffect, Authored, Gas, Health, ModifyActorStatus, Resource,
 };
@@ -9,41 +8,50 @@ use p4kx_export::catalog_queries::equipment::component_definitions::{
     ConsumableEffect, ConsumableSubtype, ConsumableSubtypeSnapshot, ConsumableTypeSnapshot,
 };
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordSelection, DefinitionStatus, ResourceFloat32,
+    CanonicalText, CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
+    DefinitionStatus, ResourceFloat32,
 };
-use p4kx_extraction::{Language, SourceInventory, SourceValueState, SourcedValue};
-use serde_json::Value;
+use p4kx_extraction::{
+    DataForgeEntry, Language, SourceInventory, SourceLocation, SourceUseRole, SourceValueState,
+    SourcedValue,
+};
+use serde::Serialize;
 
 use super::{SUBTYPES, TYPES, fixture};
 use crate::canonical_header::wire::{Wire, visit_leaf};
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
 use crate::health_origin_assertions as proof;
-use crate::sdk_full_proof as full_proof;
+use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 
 #[test]
 fn selected_consumable_definitions_keep_typed_slots_and_text_domains() -> TestResult {
     let (_folder, archive) = common::open(&fixture::database(), DcbOrigin::Encrypted)?;
-    let catalog = build_catalog(&archive, common::options().with_full_provenance())?;
-    let expected: Value = serde_json::from_slice(catalog.json())?;
-    let session = full_proof::open(
+    let entry = DataForgeEntry::read(&archive)?;
+    let catalog = FixtureCatalogs::build(&archive, &entry, common::options())?;
+    let session = CatalogQuerySession::from_entry(
         &archive,
+        &entry,
         CatalogLanguageSelection::Selected(&[Language::English]),
         None,
     )?;
     let parsed = session.parsed(None)?;
     parsed.with_consumable_types(CatalogRecordSelection::RecordIndex(3), None, |rows| {
-        type_definition(&rows, &expected)
+        type_definition(&rows, &catalog)
     })??;
     parsed.with_consumable_subtypes(CatalogRecordSelection::RecordIndex(0), None, |rows| {
-        subtype_definition(&rows, &expected)
+        subtype_definition(&rows, &catalog)
     })??;
     parsed.with_consumable_subtypes(
         CatalogRecordSelection::RecordIndex(1),
         None,
         |rows| -> TestResult {
+            assert_marker_inventory(rows.source_inventory());
             let [row] = rows.rows() else {
                 return Err("the second physical subtype".into());
             };
+            let path = format!("{SUBTYPES}/1");
+            catalog.assert_row_sources(&path)?;
+            Wire::new(proof::at(&catalog.markers, &path)?, rows.source_inventory()).raw(row)?;
             assert_eq!(row.tint_override().state(), SourceValueState::Null);
             visit_leaf(row.tint_override(), rows.source_inventory())
         },
@@ -51,13 +59,15 @@ fn selected_consumable_definitions_keep_typed_slots_and_text_domains() -> TestRe
     Ok(())
 }
 
-fn type_definition(snapshot: &ConsumableTypeSnapshot<'_>, expected: &Value) -> TestResult {
+fn type_definition(snapshot: &ConsumableTypeSnapshot<'_>, catalog: &FixtureCatalogs) -> TestResult {
+    assert_marker_inventory(snapshot.source_inventory());
     let [row] = snapshot.rows() else {
         return Err("one physical type definition".into());
     };
-    let [original] = proof::rows(expected, TYPES)? else {
+    let [original] = proof::rows(&catalog.markers, TYPES)? else {
         return Err("one canonical type definition".into());
     };
+    catalog.assert_row_sources(&format!("{TYPES}/0"))?;
     let wire = Wire::new(original, snapshot.source_inventory());
     wire.raw(row)?;
     assert_eq!(
@@ -90,13 +100,17 @@ fn type_definition(snapshot: &ConsumableTypeSnapshot<'_>, expected: &Value) -> T
     Ok(())
 }
 
-fn subtype_definition(snapshot: &ConsumableSubtypeSnapshot<'_>, expected: &Value) -> TestResult {
+fn subtype_definition(
+    snapshot: &ConsumableSubtypeSnapshot<'_>,
+    catalog: &FixtureCatalogs,
+) -> TestResult {
+    assert_marker_inventory(snapshot.source_inventory());
     let [row] = snapshot.rows() else {
         return Err("one physical subtype definition".into());
     };
-    let original = proof::rows(expected, SUBTYPES)?
-        .first()
-        .ok_or("canonical subtype")?;
+    let path = format!("{SUBTYPES}/0");
+    let original = proof::at(&catalog.markers, &path)?;
+    catalog.assert_row_sources(&path)?;
     let wire = Wire::new(original, snapshot.source_inventory());
     wire.raw(row)?;
     assert_eq!(
@@ -114,6 +128,7 @@ fn subtype_definition(snapshot: &ConsumableSubtypeSnapshot<'_>, expected: &Value
         Some("@resource_name"),
         "the short name retains its key"
     );
+    check_english_text(catalog, "publicNames", name)?;
     assert_tint(row)?;
     let slots = row.effects().value().ok_or("authored effect slots")?;
     let health = assert_effects(slots, snapshot.source_inventory())?;
@@ -129,6 +144,7 @@ fn subtype_definition(snapshot: &ConsumableSubtypeSnapshot<'_>, expected: &Value
         Some("@own_description"),
         "the protected text retains its key"
     );
+    check_english_text(catalog, "gameTexts", text)?;
     let translation = text
         .translations()
         .value()
@@ -140,6 +156,57 @@ fn subtype_definition(snapshot: &ConsumableSubtypeSnapshot<'_>, expected: &Value
         "the selected source text is available"
     );
     visit_leaf(&translation.source_text, snapshot.source_inventory())
+}
+
+fn check_english_text<R: Serialize>(
+    catalog: &FixtureCatalogs,
+    domain: &str,
+    text: &CanonicalText<'_, R>,
+) -> TestResult {
+    let id = serde_json::to_value(text.id().value().ok_or("selected canonical text ID")?)?;
+    let path = format!("/texts/{domain}");
+    let (index, expected) = proof::rows(&catalog.markers, &path)?
+        .iter()
+        .enumerate()
+        .find(|(_, row)| row.pointer("/id/value") == Some(&id))
+        .ok_or("selected canonical text is registered in the same domain")?;
+    let forms = text
+        .translations()
+        .value()
+        .and_then(|languages| languages.get("en"))
+        .ok_or("selected English forms")?;
+    assert_eq!(
+        serde_json::to_value(text.id())?,
+        expected["id"],
+        "the {domain} identity retains its marker"
+    );
+    assert_eq!(
+        serde_json::to_value(text.key())?,
+        expected["key"],
+        "the {domain} key retains its marker"
+    );
+    assert_eq!(
+        serde_json::to_value(forms)?,
+        *proof::at(expected, "/translations/value/en")?,
+        "the selected source and display text retain their field markers"
+    );
+    let original = format!("{path}/{index}");
+    catalog.assert_row_sources(&original)?;
+    let inputs = catalog.contributors(&format!("{original}/translations/value/en/sourceText"))?;
+    assert!(
+        inputs
+            .iter()
+            .any(|source| source.role() == SourceUseRole::Payload
+                && matches!(
+                    source.location(),
+                    SourceLocation::LocalizationLookup {
+                        language: Language::English,
+                        ..
+                    }
+                )),
+        "the {domain} translation comes from the original English Entry"
+    );
+    Ok(())
 }
 
 fn assert_tint(row: &ConsumableSubtype<'_>) -> TestResult {
