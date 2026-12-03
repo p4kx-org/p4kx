@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_assembly::Entities;
-use p4kx_extraction::{Archive, CancelToken, DataForge, DataForgeEntry, SourceUses};
+use p4kx_extraction::{Archive, DataForge, DataForgeEntry, SourceUses};
 
 use crate::blueprint_catalog_rows::{self, BlueprintTables};
 use crate::build_derived::particle_library;
