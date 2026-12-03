@@ -84,16 +84,7 @@ pub(crate) struct Counts<const TABLES: usize> {
     pub(crate) physical_sources: usize,
 }
 
-pub(crate) fn verify_tables<const TABLES: usize>(
-    paths: [&str; TABLES],
-    read_sdk: impl FnOnce(&Archive, &mut Origins) -> TestResult<[Table; TABLES]>,
-) -> TestResult<Counts<TABLES>> {
-    with_bound_measurement(|archive, measurement| {
-        let mut origins = Origins::default();
-        let tables = read_sdk(archive, &mut origins)?;
-        measurement.verify_tables(paths, &tables, &origins)
-    })
-}
+pub(crate) use scope_parity::verify_tables;
 
 pub(crate) struct BoundMeasurement {
     directory: PathBuf,
@@ -180,6 +171,7 @@ pub(crate) fn capture_table<Row: Serialize, Id: Eq + Hash, Dependencies>(
     origins: &mut Origins,
     identity: impl Fn(&Value) -> TestResult<Id>,
 ) -> TestResult<Table> {
+    require_marker_inventory(sdk.source_inventory())?;
     let coverage = sdk.coverage();
     if sdk.build() != archive.build()
         || !coverage.unreadable_headers.is_empty()

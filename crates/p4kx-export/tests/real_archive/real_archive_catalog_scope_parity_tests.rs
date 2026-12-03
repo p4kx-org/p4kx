@@ -22,6 +22,65 @@ const TURRET: &str = "/configurations/turretHealth";
 const PROFILES: &str = "/configurations/clientProfileSettings/documents";
 
 #[test]
+fn marker_table_and_independent_full_table_verify_both_origin_inventories() -> TestResult {
+    let mut full = mixed_full_catalog();
+    full["independent"] = json!({"availability":"available","rows":[full["array"][0]]});
+    let independent_use = full["provenance"]["uses"][1].clone();
+    let independent_source = full["provenance"]["sources"][1].clone();
+    let tables = [
+        Table::from_wire(
+            DatasetAvailability::Available,
+            vec![json!({"state":"present","value":7,"containsEncryptedSource":true})],
+            RowSelection::All,
+            ProvenanceMode::MarkersOnly,
+        )?,
+        Table::from_wire(
+            DatasetAvailability::Available,
+            vec![full["independent"]["rows"][0].clone()],
+            RowSelection::All,
+            ProvenanceMode::Full,
+        )?,
+    ];
+    let paths = ["/table", "/independent"];
+    let compare = |catalog: &Value| -> TestResult<(usize, usize)> {
+        let independent = Origins {
+            uses: std::iter::once(("array-use".to_owned(), independent_use.clone())).collect(),
+            sources: std::iter::once(("array-entry".to_owned(), independent_source.clone()))
+                .collect(),
+        };
+        let retained = RetainedOriginClosure::with_expected(independent);
+        let mut capture = CatalogCapture::default();
+        retained.project(&mut capture);
+        project_rows(
+            &mut capture,
+            paths,
+            &tables,
+            &[],
+            ProvenanceMode::MarkersOnly,
+            Some(&retained),
+        );
+        let bytes = format!(
+            r#"{{"table":{},"independent":{},"provenance":{}}}"#,
+            catalog["table"], catalog["independent"], catalog["provenance"],
+        );
+        let observed = capture.read(bytes.as_bytes())?;
+        for (path, table) in paths.into_iter().zip(&tables) {
+            check_table(&observed, path, table)?;
+        }
+        retained.counts(&observed)
+    };
+    assert_eq!(compare(&full)?, (2, 2));
+    let mut changed = full.clone();
+    changed["provenance"]["uses"][1]["role"] = json!("changed");
+    assert!(compare(&changed).is_err_and(|error| error.to_string().contains("use differs")));
+    full["provenance"]["uses"][0]["id"] = json!("unrelated");
+    assert!(
+        compare(&full).is_err_and(|error| error.to_string().contains("reference is unresolved"))
+    );
+    Ok(())
+}
+
+#[test]
 fn mixed_marker_scope_checks_rows_texts_and_selected_source_uses() -> TestResult {
     let mut input = mixed_full_catalog();
     assert_eq!(

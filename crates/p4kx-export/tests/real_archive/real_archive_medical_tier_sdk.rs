@@ -1,20 +1,21 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::time::UNIX_EPOCH;
+
 use p4kx_export::catalog_queries::medical::MedicalItemTierSnapshot;
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
-    ParsedCatalogQueries, ProvenanceMode,
+    ParsedCatalogQueries,
 };
-use p4kx_extraction::{
-    Archive, ArchiveWatch, DataForge, DataForgeEntry, InputScope, Record, SourceLocation,
-    TreeBuilder,
-};
-use serde_json::{Value, json};
+use p4kx_export::{CatalogOptions, CatalogPublicationMode, Kind, build_catalog_from};
+use p4kx_extraction::{Archive, ArchiveWatch, DataForge, DataForgeEntry, Record, TreeBuilder};
+use serde_json::Value;
 
 use crate::real_archive_auto_spawns::provenance::Origins;
 use crate::real_archive_catalog_table_parity::{
-    self, Origins as CatalogOrigins, Table, TestResult, first_difference, wire_row,
+    self, Origins as CatalogOrigins, Table, TestResult, first_difference, project_full_value,
+    require_marker_inventory, wire_row,
 };
 use crate::real_archive_scoped_equipment_sdk::equipment_input;
 use crate::real_archive_verification::print_line;
@@ -66,8 +67,7 @@ fn with_complete<T>(
     inspect: impl FnOnce(&MedicalItemTierSnapshot<'_>) -> TestResult<T>,
 ) -> TestResult<T> {
     let session =
-        CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?
-            .with_provenance_mode(ProvenanceMode::Full);
+        CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
     session.with_medical_item_tier_configs(CatalogRecordSelection::All, None, |sdk| {
         verify_coverage(archive, &sdk)?;
         if sdk.rows.is_empty() {
@@ -103,8 +103,7 @@ fn installed_medical_tier_sdk_matches_original_physical_definitions() -> TestRes
         &entry,
         CatalogLanguageSelection::Selected(&[]),
         None,
-    )?
-    .with_provenance_mode(ProvenanceMode::Full);
+    )?;
     let parsed = session.parsed(None)?;
     if forge.record(u32::MAX).is_some() {
         return Err("expected a physical index outside the original Record table".into());
@@ -115,9 +114,7 @@ fn installed_medical_tier_sdk_matches_original_physical_definitions() -> TestRes
         None,
         |snapshot| {
             verify_coverage(&archive, &snapshot)?;
-            let document = json!({"provenance": snapshot.source_inventory});
-            let origins = Origins::read(&document, entry.origin())?;
-            let counts = verify_original(&forge, &watch, &original, &snapshot, &origins)?;
+            let counts = verify_original(&archive, &entry, &forge, &watch, &original, &snapshot)?;
             if let Some(row) = snapshot.rows.first() {
                 let index = *row
                     .source()
@@ -167,11 +164,12 @@ struct Counts {
 }
 
 fn verify_original<'source>(
+    archive: &Archive,
+    entry: &DataForgeEntry,
     forge: &'source DataForge<'source>,
     watch: &ArchiveWatch,
     original: &[Record<'source>],
     sdk: &MedicalItemTierSnapshot<'_>,
-    origins: &Origins<'_>,
 ) -> TestResult<Counts> {
     if original.len() != sdk.rows.len() {
         return Err("SDK and original medical tier family cardinality differ".into());
@@ -196,9 +194,31 @@ fn verify_original<'source>(
         let record = trees
             .build(owner)
             .map_err(|_| "read the original medical tier Record")?;
-        let wire = wire_row(projected)?;
-        let _contributors = origins.with_resolved_contributors(&wire)?;
-        let result = fields::verify(forge, &record, &wire, origins)?;
+        let filter = equipment_input::exact_record_path_filter(forge, owner.index(), FAMILY)?;
+        let options = CatalogOptions {
+            filter: Some(&filter),
+            publication_mode: CatalogPublicationMode::DiagnosticPartial,
+            ..CatalogOptions::new(UNIX_EPOCH)
+        };
+        let built = build_catalog_from(archive, entry, options.with_full_provenance())?;
+        let catalog: Value = serde_json::from_slice(built.json())?;
+        let origins = Origins::read(&catalog, entry.origin())?;
+        let mut full = crate::catalog_v3_consumer::rows(&catalog, Kind::MedicalItemTierConfigs)?
+            .iter()
+            .find(|row| {
+                row.pointer("/recordIndex/value").and_then(Value::as_u64)
+                    == Some(u64::from(owner.index()))
+            })
+            .ok_or("the retained Catalog lacks the selected physical medical tier Record")?
+            .clone();
+        let _contributors = origins.with_resolved_contributors(&full)?;
+        let result = fields::verify(forge, &record, &full, &origins)?;
+        project_full_value(&mut full)?;
+        if let Some(path) = first_difference(&full, &wire_row(projected)?) {
+            return Err(
+                format!("medical tier marker and retained Full payloads differ at {path}").into(),
+            );
+        }
         counts.rows += 1;
         counts.checked_cells += result.checked_cells;
         counts.tier_slots += result.tier_slots;
@@ -241,17 +261,8 @@ fn verify_missing(archive: &Archive, parsed: &ParsedCatalogQueries<'_>) -> TestR
         None,
         |missing| {
             verify_coverage(archive, &missing)?;
-            let mut uses = missing.source_inventory.iter_uses().peekable();
-            if !missing.rows.is_empty()
-                || uses.peek().is_none()
-                || !uses.all(|usage| {
-                    usage.scope() == InputScope::ArchiveDirectoryMetadata
-                        && matches!(usage.location(), SourceLocation::Metadata { .. })
-                })
-            {
-                return Err(
-                    "the missing index should retain only Archive directory metadata".into(),
-                );
+            if !missing.rows.is_empty() {
+                return Err("the missing index should return no medical tier rows".into());
             }
             Ok(())
         },
@@ -259,6 +270,7 @@ fn verify_missing(archive: &Archive, parsed: &ParsedCatalogQueries<'_>) -> TestR
 }
 
 fn verify_coverage(archive: &Archive, sdk: &MedicalItemTierSnapshot<'_>) -> TestResult {
+    require_marker_inventory(&sdk.source_inventory)?;
     let coverage = &sdk.coverage;
     if sdk.build.as_ref() != archive.build()
         || !matches!(sdk.availability, DatasetAvailability::Available)
