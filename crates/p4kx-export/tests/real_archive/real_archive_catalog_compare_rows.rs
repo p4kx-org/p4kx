@@ -14,7 +14,8 @@ use super::selected_origins::SelectedOrigins;
 use super::selected_ships::SelectedShipIdentities;
 use super::selected_texts::SelectedTexts;
 use super::stream_parity::{
-    MissionDispositionRows, MissionRows, MissionUses, RowDigest, ShipLoadoutRows, StreamOrigins,
+    LootDocumentProjection, MissionDispositionRows, MissionRows, MissionUses, RowDigest,
+    ShipLoadoutRows, StreamOrigins,
 };
 use crate::real_archive_catalog_size::replay::bindings::check_catalog_selection;
 use crate::real_archive_mining_sdk_parity::MiningRows;
@@ -40,6 +41,7 @@ pub(super) enum Projection<'scope> {
     MissionDispositions(MissionDispositionRows),
     MissionRows(MissionRows<'scope>),
     MissionUses(MissionUses<'scope>),
+    LootDocuments(LootDocumentProjection<'scope>),
 }
 
 impl<'de> DeserializeSeed<'de> for Projection<'_> {
@@ -67,6 +69,7 @@ impl<'de> DeserializeSeed<'de> for Projection<'_> {
             Self::MissionDispositions(kinds) => kinds.deserialize(deserializer),
             Self::MissionRows(rows) => rows.deserialize(deserializer),
             Self::MissionUses(uses) => uses.deserialize(deserializer),
+            Self::LootDocuments(loot) => loot.deserialize(deserializer),
         }
     }
 }

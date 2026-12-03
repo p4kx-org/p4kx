@@ -3,20 +3,19 @@
 
 use p4kx_export::catalog_queries::loot::{
     LootDocumentAdmission, LootDocumentQuery, LootDocumentReachability, LootDocumentSelection,
-    LootDocumentSnapshot, LootEntityContainerDocument,
+    LootDocumentSnapshot,
 };
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogQuerySession, DatasetAvailability, ProvenanceMode,
+    CatalogLanguageSelection, CatalogQuerySession, DatasetAvailability,
 };
-use p4kx_extraction::{Archive, SourceInventory};
+use p4kx_extraction::Archive;
 use serde_json::Value;
 
 use crate::real_archive_catalog_table_parity::{
-    BoundMeasurement, Origins, TestResult, capture_rows, wire_row, with_bound_measurement,
+    BoundMeasurement, LootDocumentDigests, TestResult, require_marker_inventory, wire_row,
+    with_bound_measurement,
 };
 use crate::real_archive_verification::print_line;
-
-const TABLE: &str = "/declarations/lootEntityContainerDocuments";
 
 #[test]
 #[ignore = "same Build: set P4KX_DATA_P4K and P4KX_CATALOG_MEASUREMENT_DIR"]
@@ -26,8 +25,7 @@ fn installed_loot_documents_match_the_same_complete_catalog_and_exact_member() -
 
 fn verify(archive: &Archive, measurement: &BoundMeasurement) -> TestResult {
     let session = CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)
-        .map_err(|_| "open the same-Build Loot document SDK session")?
-        .with_provenance_mode(ProvenanceMode::Full);
+        .map_err(|_| "open the same-Build Loot document SDK session")?;
     let queries = session
         .parsed(None)
         .map_err(|_| "parse the original DataForge for Loot documents")?;
@@ -40,17 +38,10 @@ fn verify(archive: &Archive, measurement: &BoundMeasurement) -> TestResult {
     }
     let all_visited = all.coverage.visited_loot_containers;
     let sample = Sample::capture(&all)?;
-    let mut sources = Origins::default();
-    let table = capture_rows(
-        all.availability,
-        &all.rows,
-        &all.source_inventory,
-        &mut sources,
-        physical_pair,
-    )?;
+    let rows = LootDocumentDigests::retain(&all)?;
     drop(all);
 
-    let compared = measurement.verify_tables([TABLE], &[table], &sources)?;
+    let compared = measurement.verify_loot_document_table(&rows)?;
     let [documents] = compared.rows;
     let exact = queries
         .read_loot_documents(LootDocumentQuery::new(sample.selection), None)
@@ -73,6 +64,7 @@ fn observe(
     snapshot: &LootDocumentSnapshot,
     expected_reach: LootDocumentReachability,
 ) -> TestResult {
+    require_marker_inventory(&snapshot.source_inventory)?;
     let coverage = &snapshot.coverage;
     if archive.build().is_none()
         || snapshot.build.as_ref() != archive.build()
@@ -92,7 +84,6 @@ fn observe(
 struct Sample {
     selection: LootDocumentSelection,
     row: Value,
-    origins: Origins,
 }
 
 impl Sample {
@@ -110,11 +101,9 @@ impl Sample {
                 .ok_or("sample lacks a physical nested Entry")?
                 .entry_index(),
         };
-        let (row, origins) = row_and_origins(row, &all.source_inventory)?;
         Ok(Self {
             selection,
-            row,
-            origins,
+            row: wire_row(row)?,
         })
     }
 
@@ -124,34 +113,9 @@ impl Sample {
                 "the exact SDK request must return one original physical Loot document".into(),
             );
         };
-        let (value, origins) = row_and_origins(row, &exact.source_inventory)?;
-        if exact.selection != self.selection || value != self.row || origins != self.origins {
-            return Err(
-                "the exact SDK row or source closure differs from the proven All row".into(),
-            );
+        if exact.selection != self.selection || wire_row(row)? != self.row {
+            return Err("the exact SDK row or markers differ from the proven All row".into());
         }
         Ok(())
     }
-}
-
-fn row_and_origins(
-    row: &LootEntityContainerDocument,
-    inventory: &SourceInventory,
-) -> TestResult<(Value, Origins)> {
-    let serialized = wire_row(row)?;
-    let mut origins = Origins::default();
-    origins.extend(inventory, std::slice::from_ref(&serialized))?;
-    Ok((serialized, origins))
-}
-
-fn physical_pair(row: &Value) -> TestResult<(u64, u64)> {
-    let outer = row
-        .pointer("/containingContainer/value/entryIndex")
-        .and_then(Value::as_u64)
-        .ok_or("required physical Loot owner index")?;
-    let inner = row
-        .pointer("/document/value/entryIndex")
-        .and_then(Value::as_u64)
-        .ok_or("required physical nested document index")?;
-    Ok((outer, inner))
 }

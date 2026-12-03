@@ -24,6 +24,8 @@ mod flight;
 mod interior;
 #[path = "real_archive_catalog_ship_loadout_rows.rs"]
 mod interior_loadouts;
+#[path = "real_archive_loot_document_digests.rs"]
+mod loot_documents;
 #[path = "real_archive_loot_harvest_digests.rs"]
 mod loot_harvest;
 #[path = "real_archive_mission_configuration_digests.rs"]
@@ -37,16 +39,17 @@ mod weapon_animation;
 #[path = "real_archive_catalog_stream_wire.rs"]
 mod wire;
 
+pub(crate) use definitions::StreamedDefinitionDigests;
+use digest_runs::{DigestRuns, OriginDigest};
 pub(crate) use flight::StreamedFlightDigests;
 pub(crate) use interior::StreamedInteriorDigests;
 pub(super) use interior_loadouts::ShipLoadoutRows;
+pub(crate) use loot_documents::LootDocumentDigests;
+pub(super) use loot_documents::LootDocumentProjection;
 pub(crate) use loot_harvest::{LootHarvestDataset, LootHarvestDigests};
 pub(crate) use mission::{MissionDisposition, StreamedMissionDigests};
 pub(super) use mission::{MissionDispositionRows, MissionRows, MissionUses};
 pub(crate) use placement::StreamedPlacementDigests;
-
-pub(crate) use definitions::StreamedDefinitionDigests;
-use digest_runs::{DigestRuns, OriginDigest};
 pub(crate) use wire::DefinitionOwner;
 use wire::OrderedRows;
 pub(super) use wire::{RowDigest, StreamOrigins};

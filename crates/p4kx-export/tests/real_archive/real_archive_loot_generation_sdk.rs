@@ -4,12 +4,14 @@
 use p4kx_export::catalog_queries::equipment::loot_generation::LootGenerationSnapshot;
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
-    ProvenanceMode,
 };
 use p4kx_extraction::{Archive, DataForgeEntry};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use super::{Origins, TestResult};
+use crate::real_archive_catalog_table_parity::{
+    first_difference, project_full_value, require_marker_inventory, wire_row,
+};
 
 const OWNER: &str = "/ownerRecordIndex/value";
 
@@ -25,8 +27,7 @@ pub(super) fn compare(
         CatalogLanguageSelection::Selected(&[]),
         None,
     )
-    .map_err(|_| "admit filtered Loot component SDK input")?
-    .with_provenance_mode(ProvenanceMode::Full);
+    .map_err(|_| "admit filtered Loot component SDK input")?;
     let parsed = session
         .parsed(None)
         .map_err(|_| "parse matching SDK DataForge")?;
@@ -41,7 +42,7 @@ pub(super) fn compare(
             .with_loot_generation_components(
                 CatalogRecordSelection::RecordIndex(index),
                 None,
-                |snapshot| compare_owner(archive, entry, owner_rows, catalog_origins, &snapshot),
+                |snapshot| compare_owner(archive, owner_rows, catalog_origins, &snapshot),
             )
             .map_err(|_| "read original owner with the Loot component SDK")??;
     }
@@ -50,11 +51,11 @@ pub(super) fn compare(
 
 fn compare_owner(
     archive: &Archive,
-    entry: &DataForgeEntry,
     expected: &[Value],
     catalog_origins: &Origins<'_>,
     sdk: &LootGenerationSnapshot<'_>,
 ) -> TestResult {
+    require_marker_inventory(sdk.source_inventory())?;
     let coverage = sdk.coverage();
     if sdk.build() != archive.build()
         || !matches!(sdk.availability(), DatasetAvailability::Available)
@@ -64,21 +65,12 @@ fn compare_owner(
     {
         return Err("SDK does not cover the same original Loot component owner".into());
     }
-    let provenance = serde_json::to_value(sdk.source_inventory())
-        .map_err(|_| "serialize the selective Loot source inventory")?;
-    let document = json!({"provenance": provenance});
-    let origins = Origins::read(&document, entry.origin())?;
-    let bytes = serde_json::to_vec(sdk.rows())
-        .map_err(|_| "write the complete selective Loot component rows")?;
-    let actual: Vec<Value> = serde_json::from_slice(&bytes)
-        .map_err(|_| "read the complete selective Loot component rows")?;
-    for (catalog, sdk) in expected.iter().zip(&actual) {
-        if catalog_origins.with_resolved_contributors(catalog)?
-            != origins.with_resolved_contributors(sdk)?
-        {
-            return Err(
-                "Loot component row or original contributor differs between SDK and Catalog".into(),
-            );
+    for (catalog, sdk) in expected.iter().zip(sdk.rows()) {
+        catalog_origins.with_resolved_contributors(catalog)?;
+        let mut marker = catalog.clone();
+        project_full_value(&mut marker)?;
+        if let Some(path) = first_difference(&wire_row(sdk)?, &marker) {
+            return Err(format!("Loot component row or marker differs at {path}").into());
         }
     }
     Ok(())
