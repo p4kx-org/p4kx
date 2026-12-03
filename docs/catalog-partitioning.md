@@ -444,6 +444,24 @@ held up to 64 B of logical file content. The SDK process reported 3,459 B
 of writes, including its activity log. The second receipt SHA-256 is
 `57d78c44f72b83ed886ba5c375a216e4c20f7f5b74f4ae451707425d137d39e7`.
 
+The native Windows AMD64 release verifier from
+`216baa1449db01a96c802a9ae9560c0dd77c4492` repeated the marker-only refresh on LIVE
+`13220821` and PTU `13329268` with one worker. All 18 ordered route counts and
+result digests matched the second `6f0958625` run. The warm cache read rounded to
+0 ms. Cancellation and an unreadable input preserved the last published cache.
+
+The whole process took 381.201 s. Windows reported lifetime peaks of
+1,842,065,408 B private commit and 1,842,204,672 B working set. Across 1,363
+samples, the SDK and observer peaked together at 1,966,325,760 B private
+commit. That leaves an estimated 15,213,543,424 B for the system and other
+workloads on a 16 GiB host. Minimum available physical memory was 48,716,480,512 B.
+The host also ran a compiler check during part of the measurement. Scratch
+held up to 64 B of logical file content and the process reported 3,459 B of
+writes. The executable SHA-256 is
+`4974ceb923e32a249d3ba40b0334dbb5c866c68ae045e76f977e4a7632098862`.
+The measurement receipt SHA-256 is
+`b71e95d34a18acc7e440b75ddc8b1aeadce65ab65c80238b6c9cf1d851865d23`.
+
 ## Proposed domains
 
 | Domain | Canonical data | Example cross-domain links |
