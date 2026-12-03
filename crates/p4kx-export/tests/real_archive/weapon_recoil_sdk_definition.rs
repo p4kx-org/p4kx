@@ -8,8 +8,10 @@ use p4kx_extraction::{DataForgeEntry, RecordTree, Value as Raw};
 use serde_json::Value;
 
 use crate::original_item_arena;
+use crate::real_archive_catalog_table_parity::require_marker_inventory;
 use crate::real_archive_item_components::{cell, require_state};
 use crate::real_archive_item_durability::{self as proof, Trace};
+use crate::real_archive_weapon_combat::producer::WeaponSourceCatalog;
 
 use super::{TestResult, UNITS, check_coverage, source_scope};
 
@@ -23,6 +25,7 @@ pub(super) fn verify(
     entry: &DataForgeEntry,
     target: &RecordTree<'_>,
     snapshot: &WeaponRecoilSnapshot<'_>,
+    producer: &WeaponSourceCatalog,
 ) -> TestResult<Counts> {
     check_coverage(
         snapshot.coverage(),
@@ -39,16 +42,20 @@ pub(super) fn verify(
             "the SDK must preserve the independently selected original definition header".into(),
         );
     }
-    // Compare wire decimal projections because the in-memory JSON serializer widens f32.
-    let rendered = serde_json::from_slice(&serde_json::to_vec(row)?)?;
-    let inventory = serde_json::to_value(snapshot.source_inventory())?;
-    let uses = proof::indexed(&inventory, "/uses", "id")?;
+    require_marker_inventory(snapshot.source_inventory())?;
+    let rendered = producer.row(
+        "/definitions/weaponActionRecoilDefinitions/rows",
+        "/source/recordIndex/value",
+        target.record_index(),
+        row,
+    )?;
+    let uses = proof::indexed(&producer.document, "/provenance/uses", "id")?;
     let (scope, encrypted) = source_scope(entry)?;
     let trace = Trace::of(target, &uses, &scope, encrypted);
-    let header = cell(&rendered, "source")?;
+    let header = cell(rendered, "source")?;
     trace.header(cell(header, "recordIndex")?, "recordIndex", "selector")?;
     trace.header(cell(header, "guid")?, "guid", "payload")?;
-    compare_units(&trace, target, &rendered)
+    compare_units(&trace, target, rendered)
 }
 
 fn compare_units<'source>(

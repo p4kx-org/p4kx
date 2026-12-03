@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
-use p4kx_export::catalog_queries::CatalogRecordSelection;
+use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 use p4kx_export::catalog_queries::equipment::WeaponSourceSnapshot;
-use p4kx_extraction::{Archive, DataForgeEntry, InputScope, SourceInventory, SourceLocation};
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
+};
+use p4kx_extraction::{Archive, DataForgeEntry, InputScope, SourceLocation};
 use p4kx_testkit::{ArchiveBuilder, TestEntry};
 use serde_json::{Value, json};
 
@@ -33,19 +35,24 @@ pub(super) fn read() -> TestResult<Route> {
     let entry = DataForgeEntry::read(&archive)?;
     let catalog = ammo_binding_witness::normal(&archive, &entry)?;
     let mut route = None;
-    let summary = full_proof::from_entry(&archive, &entry, full_proof::NO_LANGUAGES, None)?
-        .visit_weapon_sources(
-            CatalogRecordSelection::All,
-            None,
-            |index, snapshot| -> TestResult<()> {
-                assert_eq!(
-                    index, OWNER,
-                    "the visitor keeps the physical container owner"
-                );
-                route = Some(verify(&snapshot, &catalog)?);
-                Ok(())
-            },
-        )?;
+    let summary = CatalogQuerySession::from_entry(
+        &archive,
+        &entry,
+        CatalogLanguageSelection::Selected(&[]),
+        None,
+    )?
+    .visit_weapon_sources(
+        CatalogRecordSelection::All,
+        None,
+        |index, snapshot| -> TestResult<()> {
+            assert_eq!(
+                index, OWNER,
+                "the visitor keeps the physical container owner"
+            );
+            route = Some(verify(&snapshot, &catalog)?);
+            Ok(())
+        },
+    )?;
     assert_eq!(
         summary.owner_count(),
         1,
@@ -54,7 +61,7 @@ pub(super) fn read() -> TestResult<Route> {
     route.ok_or_else(|| "expected the canonical ammo container owner".into())
 }
 
-fn verify(snapshot: &WeaponSourceSnapshot<'_>, catalog: &Value) -> TestResult<Route> {
+fn verify(snapshot: &WeaponSourceSnapshot<'_>, catalog: &FixtureCatalogs) -> TestResult<Route> {
     let [owner] = snapshot.rows() else {
         return Err("the exact container-only fixture Item".into());
     };
@@ -90,21 +97,24 @@ fn verify(snapshot: &WeaponSourceSnapshot<'_>, catalog: &Value) -> TestResult<Ro
     let rows = serde_json::to_value(&owner.ammo_containers)?;
     assert_eq!(
         Some(&rows),
-        catalog.pointer(CONTAINERS),
-        "the scoped query preserves the Normal Catalog's ordered rows and their field origins"
+        catalog.markers.pointer(CONTAINERS),
+        "the scoped query preserves the Normal Catalog's ordered rows and their markers"
     );
     let [first, second] = rows.as_array().ok_or("the SDK row array")?.as_slice() else {
         return Err("the two serialized SDK rows".into());
     };
-    verify_attachment_sources(first, second, snapshot.source_inventory(), catalog)?;
+    assert_marker_inventory(snapshot.source_inventory());
+    for ordinal in 0..2 {
+        catalog.assert_row_sources(&format!("{CONTAINERS}/{ordinal}"))?;
+    }
+    verify_attachment_sources(first, second, catalog)?;
     Route::queried_rows(AMMO_CONTAINERS, &owner.ammo_containers, None)
 }
 
 fn verify_attachment_sources(
     first: &Value,
     second: &Value,
-    inventory: &SourceInventory,
-    catalog: &Value,
+    catalog: &FixtureCatalogs,
 ) -> TestResult<()> {
     assert_eq!(
         first.pointer("/attachableEntities/value"),
@@ -116,21 +126,21 @@ fn verify_attachment_sources(
         Some(&json!([])),
         "the second slot retains its authored empty hide array"
     );
-    let uses = catalog
-        .pointer("/provenance/uses")
-        .and_then(Value::as_array)
-        .ok_or("the Normal Catalog's original contributor inventory")?;
     let [before, after] = array(first, "/hideAttachments/value")? else {
         return Err("the two ordered hide-attachment entries".into());
     };
-    let threshold = |row: &Value, expected| {
-        let cell = row
-            .pointer("/value/ammoThreshold")
-            .ok_or("the authored hide threshold")?;
-        check_source(cell, &json!(expected), inventory, uses)
+    let threshold = |slot: usize, row: &Value, expected| {
+        let path = "/value/ammoThreshold";
+        let cell = row.pointer(path).ok_or("the authored hide threshold")?;
+        check_source(
+            catalog,
+            &format!("{CONTAINERS}/0/hideAttachments/value/{slot}{path}"),
+            cell,
+            &json!(expected),
+        )
     };
     assert!(
-        threshold(before, 7)? < threshold(after, 0)?,
+        threshold(0, before, 7)? < threshold(1, after, 0)?,
         "the two hide thresholds retain distinct original value occurrences in source order"
     );
     let [attachment] = array(second, "/attachableEntities/value")? else {
@@ -140,10 +150,10 @@ fn verify_attachment_sources(
         .pointer("/value/targetPort")
         .ok_or("the original attachable target port")?;
     check_source(
+        catalog,
+        &format!("{CONTAINERS}/1/attachableEntities/value/0/value/targetPort"),
         port,
         &json!({"type":"gameText","sourceText":"fixture-target"}),
-        inventory,
-        uses,
     )?;
     Ok(())
 }
@@ -156,33 +166,23 @@ fn array<'row>(row: &'row Value, pointer: &str) -> TestResult<&'row [Value]> {
 }
 
 fn check_source(
+    catalog: &FixtureCatalogs,
+    path: &str,
     cell: &Value,
     value: &Value,
-    inventory: &SourceInventory,
-    catalog_uses: &[Value],
 ) -> TestResult<u64> {
+    assert_eq!(cell["value"], *value, "the original field value at {path}");
     assert_eq!(
-        cell.get("state"),
-        Some(&json!("present")),
-        "authored field state"
-    );
-    assert_eq!(cell.get("value"), Some(value), "authored field value");
-    assert_eq!(
-        cell.get("containsEncryptedSource"),
-        Some(&json!(true)),
-        "the original field is encrypted"
+        cell["state"], "present",
+        "the authored field is present at {path}"
     );
     assert_eq!(
-        cell.get("sourceSetComplete"),
-        Some(&json!(true)),
-        "the original field source set is complete"
+        cell["containsEncryptedSource"], true,
+        "the field retains the original encryption at {path}"
     );
-    let references = cell
-        .get("sourceUsesRefs")
-        .and_then(Value::as_array)
-        .ok_or("the original field contributor set")?;
-    let (used, ordinal) = inventory
-        .iter_uses()
+    catalog
+        .contributors(path)?
+        .iter()
         .find_map(|used| {
             let SourceLocation::Subresource {
                 namespace,
@@ -198,27 +198,14 @@ fn check_source(
             (namespace == "dataforgeValue"
                 && *record == u64::from(OWNER)
                 && field == "$value"
-                && used.scope() == InputScope::Payload
-                && references
-                    .iter()
-                    .any(|id| id.as_str() == Some(used.id().as_str())))
-            .then_some((used, *ordinal))
+                && used.scope() == InputScope::Payload)
+                .then_some(*ordinal)
         })
-        .ok_or("the SDK resolves an original value occurrence on the physical Item")?;
-    let canonical = catalog_uses
-        .iter()
-        .find(|row| row.get("id").and_then(Value::as_str) == Some(used.id().as_str()))
-        .ok_or("the Normal Catalog resolves the same original value occurrence")?;
-    assert_eq!(
-        &serde_json::to_value(used)?,
-        canonical,
-        "the physical original location, source and role agree after resolving the reference"
-    );
-    Ok(ordinal)
+        .ok_or_else(|| format!("no original physical Item value at {path}").into())
 }
 
 #[test]
-fn ammo_container_slots_keep_ordered_fields_and_original_sources() -> TestResult<()> {
+fn marked_ammo_container_slots_keep_ordered_original_occurrences() -> TestResult<()> {
     read()?;
     Ok(())
 }

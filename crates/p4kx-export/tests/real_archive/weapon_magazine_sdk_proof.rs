@@ -3,15 +3,17 @@
 
 use p4kx_export::Kind;
 use p4kx_export::catalog_queries::equipment::{WeaponMagazineOutcome, WeaponMagazineSnapshot};
-use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession, ProvenanceMode};
+use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession};
 use p4kx_extraction::{
     Archive, ArchiveByteRange, ArchiveWatch, DataForge, DataForgeEntry, DataForgeOrigin, DataType,
-    Filter, InputScope, PhysicalSourceKind, RecordTree, SourceEncryption, SourceInput, SourceUses,
-    StructValue, TreeBuilder, Value as Raw,
+    Filter, InputScope, PhysicalSourceKind, RecordTree, SourceEncryption, SourceInput,
+    SourceInventory, SourceUses, StructValue, TreeBuilder, Value as Raw,
 };
 use serde_json::Value;
 
+use crate::real_archive_catalog_table_parity::require_marker_inventory;
 use crate::real_archive_item_components::selected_item;
+use crate::real_archive_weapon_combat::producer::WeaponSourceCatalog;
 
 use super::original::{self, WEAPON};
 use super::{TestResult, Trace, cell, proof, with_sdk_archive_samples};
@@ -36,15 +38,15 @@ fn weapon_magazine_sdk_matches_original_primary_routes() -> TestResult {
     with_sdk_archive_samples(
         "primary magazine",
         "one own container and one linked physical magazine, both exact original slots and origins",
-        verify,
+        |archive| verify(archive, &Filter::new("/weapons/")),
     )
 }
 
-fn verify(archive: &Archive) -> TestResult {
+fn verify(archive: &Archive, paths: &Filter) -> TestResult {
     let watch = ArchiveWatch::new(archive);
     let entry = DataForgeEntry::read(archive).map_err(|_| "read actual DataForge")?;
     let forge = entry.open().map_err(|_| "open actual DataForge")?;
-    let witnesses = find(&forge)?;
+    let witnesses = find(&forge, paths)?;
     watch
         .check()
         .map_err(|_| "Archive changed during primary route selection")?;
@@ -53,19 +55,19 @@ fn verify(archive: &Archive) -> TestResult {
         &entry,
         CatalogLanguageSelection::Selected(&[]),
         None,
-    )
-    .map_err(|_| "bind the decoded DataForge to the magazine SDK")?
-    .with_provenance_mode(ProvenanceMode::Full);
+    )?;
     let parsed = session
         .parsed(None)
         .map_err(|_| "open parsed magazine SDK session")?;
     for witness in witnesses {
+        let producer =
+            WeaponSourceCatalog::read(archive, &entry, &forge, witness.owner.record_index())?;
         parsed
             .with_weapon_magazine_resolutions(witness.owner.record_index(), None, |snapshot| {
                 if snapshot.build() != archive.build() {
                     return Err("the magazine SDK must preserve the exact input Build".into());
                 }
-                inspect(&snapshot, &entry, &witness)
+                inspect(&snapshot, &entry, &witness, &producer)
             })
             .map_err(|_| "finish Archive-bound magazine SDK read")??;
     }
@@ -74,9 +76,11 @@ fn verify(archive: &Archive) -> TestResult {
         .map_err(|_| "Archive changed during magazine verification".into())
 }
 
-fn find<'source>(forge: &'source DataForge<'source>) -> TestResult<[Witness<'source>; 2]> {
+fn find<'source>(
+    forge: &'source DataForge<'source>,
+    paths: &Filter,
+) -> TestResult<[Witness<'source>; 2]> {
     let rule = Kind::Items.rule().ok_or("original Item admission rule")?;
-    let paths = Filter::new("/weapons/");
     let probe = forge
         .pointer_probe("Components", WEAPON)
         .ok_or("original weapon component declaration")?;
@@ -84,7 +88,7 @@ fn find<'source>(forge: &'source DataForge<'source>) -> TestResult<[Witness<'sou
     let mut own = None;
     let mut linked = None;
     for record in forge.records() {
-        if !matches!(selected_item(&record, &rule, &paths), Ok(true))
+        if !matches!(selected_item(&record, &rule, paths), Ok(true))
             || !matches!(trees.holds(&probe, &record), Ok(true))
         {
             continue;
@@ -167,6 +171,7 @@ fn inspect(
     snapshot: &WeaponMagazineSnapshot<'_>,
     entry: &DataForgeEntry,
     witness: &Witness<'_>,
+    producer: &WeaponSourceCatalog,
 ) -> TestResult {
     let [row] = snapshot.rows() else {
         return Err("one canonical primary resolution for the original physical Item".into());
@@ -188,7 +193,14 @@ fn inspect(
         );
     }
     check_outcome(row.outcome().value(), witness)?;
-    check_provenance(snapshot, entry, witness, &serde_json::to_value(row)?)
+    require_marker_inventory(snapshot.source_inventory())?;
+    let full = producer.row(
+        "/projections/weaponMagazineResolutions/rows",
+        "/ownerRecordIndex/value",
+        witness.owner.record_index(),
+        row,
+    )?;
+    check_provenance(producer, entry, witness, full)
 }
 
 fn check_outcome(actual: Option<&WeaponMagazineOutcome>, witness: &Witness<'_>) -> TestResult {
@@ -216,7 +228,7 @@ fn check_outcome(actual: Option<&WeaponMagazineOutcome>, witness: &Witness<'_>) 
 }
 
 fn check_provenance(
-    snapshot: &WeaponMagazineSnapshot<'_>,
+    producer: &WeaponSourceCatalog,
     entry: &DataForgeEntry,
     witness: &Witness<'_>,
     row: &Value,
@@ -224,16 +236,19 @@ fn check_provenance(
     let DataForgeOrigin::Archive(origin) = entry.origin() else {
         return Err("the verified DataForge must have an Archive origin".into());
     };
-    let sources = SourceUses::new();
+    let sources = SourceUses::with_compact_coordinates();
     let scope = sources.observe(SourceInput::Archive(origin), InputScope::Payload)?;
-    check_directory_entry(snapshot, scope.source_ref(), origin)?;
+    check_directory_entry(
+        producer.summary.source_inventory(),
+        scope.source_ref(),
+        origin,
+    )?;
     let encrypted = match entry.origin().encryption() {
         SourceEncryption::Encrypted => Some(true),
         SourceEncryption::Unencrypted => Some(false),
         _ => None,
     };
-    let inventory = serde_json::to_value(snapshot.source_inventory())?;
-    let uses = proof::indexed(&inventory, "/uses", "id")?;
+    let uses = proof::indexed(&producer.document, "/provenance/uses", "id")?;
     let owner = Trace::of(&witness.owner, &uses, &scope, encrypted);
     let (component, weapon) =
         original::unique(&witness.owner, WEAPON).ok_or("the original weapon component")?;
@@ -270,15 +285,14 @@ fn check_provenance(
 }
 
 fn check_directory_entry(
-    snapshot: &WeaponMagazineSnapshot<'_>,
+    inventory: &SourceInventory,
     source_id: &p4kx_extraction::PhysicalSourceRef,
     origin: &p4kx_extraction::EntryOrigin,
 ) -> TestResult {
-    let physical = snapshot
-        .source_inventory()
+    let physical = inventory
         .iter_sources()
         .find(|source| source.id() == source_id)
-        .ok_or("the original DataForge Entry is present in the scoped source inventory")?;
+        .ok_or("the original DataForge Entry is present in the independent Full inventory")?;
     let original = origin.entry();
     let exact = match physical.kind() {
         PhysicalSourceKind::ArchiveEntry(entry) => {

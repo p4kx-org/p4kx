@@ -7,7 +7,6 @@ use p4kx_export::Kind;
 use p4kx_export::catalog_queries::equipment::{WeaponAction, WeaponSourceSnapshot};
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordCoverage, CatalogRecordSelection,
-    ProvenanceMode,
 };
 use p4kx_export::mining_locations::ResourceFloat32;
 use p4kx_extraction::{
@@ -17,13 +16,19 @@ use p4kx_extraction::{
 };
 use p4kx_testkit::{real_archive_b_path, real_archive_key, real_archive_path};
 
+use crate::real_archive_catalog_table_parity::require_marker_inventory;
 use crate::real_archive_item_components::{cell, selected_item};
 use crate::real_archive_item_durability::{self as proof, Trace};
 use crate::real_archive_verification;
 use crate::real_archive_weapon_combat::original::{self, WEAPON};
+use crate::real_archive_weapon_combat::producer::WeaponSourceCatalog;
+use serde_json::Value;
 
 #[path = "weapon_recoil_sdk_definition.rs"]
 mod definition;
+
+#[path = "weapon_recoil_source_test.rs"]
+mod tests;
 
 use definition::Counts;
 
@@ -96,7 +101,7 @@ fn weapon_recoil_sdk_matches_original_action_and_definition() -> TestResult {
         {
             return Err("the installed recoil proof requires a complete Build identity".into());
         }
-        let counts = verify(&archive)?;
+        let counts = verify(&archive, &Filter::new("/weapons/"))?;
         real_archive_verification::print_line(&format!(
             "recoil SDK source witness {}: one action and one physical definition, {} present units, {} original arena nodes",
             index + 1,
@@ -107,22 +112,23 @@ fn weapon_recoil_sdk_matches_original_action_and_definition() -> TestResult {
     Ok(())
 }
 
-fn verify(archive: &Archive) -> TestResult<Counts> {
+fn verify(archive: &Archive, paths: &Filter) -> TestResult<Counts> {
     let watch = ArchiveWatch::new(archive);
     let entry = DataForgeEntry::read(archive).map_err(|_| "read actual DataForge")?;
     let forge = entry.open().map_err(|_| "open actual DataForge")?;
-    let witness = find(&forge).ok_or("readable authored weapon recoil action and definition")?;
+    let witness =
+        find(&forge, paths).ok_or("readable authored weapon recoil action and definition")?;
     watch
         .check()
         .map_err(|_| "Archive changed during recoil source selection")?;
+    let producer =
+        WeaponSourceCatalog::read(archive, &entry, &forge, witness.owner.record_index())?;
     let session = CatalogQuerySession::from_entry(
         archive,
         &entry,
         CatalogLanguageSelection::Selected(&[]),
         None,
-    )
-    .map_err(|_| "bind the decoded DataForge to the recoil SDK")?
-    .with_provenance_mode(ProvenanceMode::Full);
+    )?;
     let parsed = session
         .parsed(None)
         .map_err(|_| "open parsed recoil SDK session")?;
@@ -131,7 +137,7 @@ fn verify(archive: &Archive) -> TestResult<Counts> {
             if snapshot.build() != archive.build() {
                 return Err("the action SDK must preserve the exact input Build".into());
             }
-            action(&entry, &witness, &snapshot)
+            action(&entry, &witness, &snapshot, &producer)
         })
         .map_err(|_| "finish Archive-bound action SDK read")??;
     let target = CatalogRecordSelection::RecordIndex(witness.target.record_index());
@@ -140,7 +146,7 @@ fn verify(archive: &Archive) -> TestResult<Counts> {
             if snapshot.build() != archive.build() {
                 return Err("the recoil SDK must preserve the exact input Build".into());
             }
-            definition::verify(&entry, &witness.target, &snapshot)
+            definition::verify(&entry, &witness.target, &snapshot, &producer)
         })
         .map_err(|_| "finish Archive-bound recoil SDK read")??;
     watch
@@ -149,13 +155,12 @@ fn verify(archive: &Archive) -> TestResult<Counts> {
     Ok(counts)
 }
 
-fn find<'source>(forge: &'source DataForge<'source>) -> Option<Witness<'source>> {
+fn find<'source>(forge: &'source DataForge<'source>, paths: &Filter) -> Option<Witness<'source>> {
     let rule = Kind::Items.rule()?;
-    let paths = Filter::new("/weapons/");
     let probe = forge.pointer_probe("Components", WEAPON)?;
     let mut trees = TreeBuilder::new();
     for record in forge.records() {
-        if !matches!(selected_item(&record, &rule, &paths), Ok(true))
+        if !matches!(selected_item(&record, &rule, paths), Ok(true))
             || !matches!(trees.holds(&probe, &record), Ok(true))
         {
             continue;
@@ -245,6 +250,7 @@ fn action(
     entry: &DataForgeEntry,
     witness: &Witness<'_>,
     snapshot: &WeaponSourceSnapshot<'_>,
+    producer: &WeaponSourceCatalog,
 ) -> TestResult {
     check_coverage(
         snapshot.coverage(),
@@ -279,8 +285,19 @@ fn action(
         .action_nodes()
         .get(usize::try_from(*node)?)
         .ok_or("SDK original action node")?;
-    let inventory = serde_json::to_value(snapshot.source_inventory())?;
-    let uses = proof::indexed(&inventory, "/uses", "id")?;
+    require_marker_inventory(snapshot.source_inventory())?;
+    let full = producer.row(
+        "/configurations/weaponActions/rows",
+        "/ownerRecordIndex/value",
+        witness.owner.record_index(),
+        weapon,
+    )?;
+    let observed = full
+        .get("actionNodes")
+        .and_then(Value::as_array)
+        .and_then(|nodes| nodes.get(usize::try_from(*node).ok()?))
+        .ok_or("physical action node from the Full Catalog")?;
+    let uses = proof::indexed(&producer.document, "/provenance/uses", "id")?;
     let (scope, encrypted) = source_scope(entry)?;
     let trace = Trace::of(&witness.owner, &uses, &scope, encrypted);
     if action.source_ordinal().value().map(|value| value.get())
@@ -288,7 +305,7 @@ fn action(
     {
         return Err("SDK recoil link must come from the exact original action occurrence".into());
     }
-    check_action_values(&trace, raw_action, action, witness)
+    check_action_values(&trace, raw_action, action, witness, observed)
 }
 
 fn check_action_values<'source>(
@@ -296,6 +313,7 @@ fn check_action_values<'source>(
     raw: &Raw<'source>,
     actual: &WeaponAction<'_>,
     witness: &Witness<'_>,
+    observed: &Value,
 ) -> TestResult {
     let raw = original::structure(raw).ok_or("readable original action")?;
     let link = witness.link;
@@ -329,9 +347,8 @@ fn check_action_values<'source>(
     {
         return Err("the SDK interval must preserve the original Single bits".into());
     }
-    let serialized = serde_json::to_value(actual)?;
-    trace.check(cell(&serialized, link.name())?, raw_link, "selector")?;
-    trace.check(cell(&serialized, "recoilInterval")?, interval, "payload")
+    trace.check(cell(observed, link.name())?, raw_link, "selector")?;
+    trace.check(cell(observed, "recoilInterval")?, interval, "payload")
 }
 
 fn check_coverage(coverage: &CatalogRecordCoverage, no_requested_languages: bool) -> TestResult {
@@ -356,7 +373,7 @@ fn source_scope(
         SourceEncryption::Unencrypted => Some(false),
         _ => None,
     };
-    let uses = SourceUses::new();
+    let uses = SourceUses::with_compact_coordinates();
     let scope = uses.observe(SourceInput::Archive(origin), InputScope::Payload)?;
     Ok((scope, encrypted))
 }

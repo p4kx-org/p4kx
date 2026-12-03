@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
-use p4kx_export::catalog_queries::CatalogRecordSelection;
+use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 use p4kx_export::catalog_queries::equipment::WeaponSourceSnapshot;
-use p4kx_extraction::{Archive, DataForgeEntry, InputScope};
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
+};
+use p4kx_extraction::{Archive, DataForgeEntry};
 use p4kx_testkit::{ArchiveBuilder, TestEntry, test_key};
 
 use super::super::{AMMO_BINDINGS, Route, TestResult, WEAPON_ACTIONS, WEAPON_RECOIL};
@@ -17,7 +19,8 @@ mod ammo_binding_witness;
 mod ammo_container_witness;
 
 pub(super) fn read_recoil(archive: &Archive) -> TestResult<Route> {
-    full_proof::open(archive, full_proof::NO_LANGUAGES, None)?.with_weapon_recoil_definitions(CatalogRecordSelection::All, None, |snapshot| {
+    CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?.with_weapon_recoil_definitions(CatalogRecordSelection::All, None, |snapshot| {
+        assert_marker_inventory(snapshot.source_inventory());
         Route::queried_rows(
             WEAPON_RECOIL,
             snapshot.rows(),
@@ -46,21 +49,26 @@ pub(super) fn read() -> TestResult<[Route; 3]> {
     };
     let catalog = ammo_binding_witness::normal(&archive, &entry)?;
     let mut routes = None;
-    let summary = full_proof::from_entry(&archive, &entry, full_proof::NO_LANGUAGES, None)?
-        .visit_weapon_sources(
-            CatalogRecordSelection::All,
-            None,
-            |index, snapshot| -> TestResult<()> {
-                assert_eq!(
-                    index,
-                    owner.index(),
-                    "the visitor retains the original weapon owner"
-                );
-                ammo_binding_witness::verify(&archive, &entry, &snapshot, &catalog)?;
-                routes = Some(verify(&snapshot, index)?);
-                Ok(())
-            },
-        )?;
+    let summary = CatalogQuerySession::from_entry(
+        &archive,
+        &entry,
+        CatalogLanguageSelection::Selected(&[]),
+        None,
+    )?
+    .visit_weapon_sources(
+        CatalogRecordSelection::All,
+        None,
+        |index, snapshot| -> TestResult<()> {
+            assert_eq!(
+                index,
+                owner.index(),
+                "the visitor retains the original weapon owner"
+            );
+            ammo_binding_witness::verify(&archive, &entry, &snapshot, &catalog)?;
+            routes = Some(verify(&snapshot, index, &catalog)?);
+            Ok(())
+        },
+    )?;
     assert_eq!(
         summary.owner_count(),
         1,
@@ -70,7 +78,11 @@ pub(super) fn read() -> TestResult<[Route; 3]> {
     Ok([actions, ammo_container_witness::read()?, bindings])
 }
 
-fn verify(snapshot: &WeaponSourceSnapshot<'_>, record_index: u32) -> TestResult<[Route; 2]> {
+fn verify(
+    snapshot: &WeaponSourceSnapshot<'_>,
+    record_index: u32,
+    catalog: &FixtureCatalogs,
+) -> TestResult<[Route; 2]> {
     let [owner] = snapshot.rows() else {
         return Err("the scoped query must return one physical Item".into());
     };
@@ -92,18 +104,24 @@ fn verify(snapshot: &WeaponSourceSnapshot<'_>, record_index: u32) -> TestResult<
     {
         return Err("the original weapon, container and binding occurrences must agree".into());
     }
+    assert_marker_inventory(snapshot.source_inventory());
     let capacity = container.max_ammo_count();
-    let origin = capacity.origin();
-    if capacity.value() != Some(&3)
-        || origin.contains_encrypted_source() != Some(true)
-        || !origin.source_set_complete()
-        || !snapshot.source_inventory().iter_uses().any(|used| {
-            used.scope() == InputScope::Payload && origin.source_uses_refs().contains(used.id())
-        })
-    {
-        return Err("the exact container capacity needs its encrypted source evidence".into());
+    if capacity.value() != Some(&3) || capacity.origin().contains_encrypted_source() != Some(true) {
+        return Err(
+            "the original container capacity retains its value and encryption marker".into(),
+        );
     }
-
+    catalog.assert_payload("/configurations/ammoContainers/rows/0/maxAmmoCount")?;
+    let actions = catalog
+        .markers
+        .pointer(&format!("{WEAPON_ACTIONS}/rows"))
+        .ok_or("canonical physical weapon actions")?;
+    assert_eq!(
+        &serde_json::to_value(&owner.weapon_actions)?,
+        actions,
+        "all weapon action values and markers"
+    );
+    catalog.assert_row_sources(&format!("{WEAPON_ACTIONS}/rows/0"))?;
     Ok([
         Route::queried_rows(WEAPON_ACTIONS, &owner.weapon_actions, None)?,
         Route::queried_rows(AMMO_BINDINGS, &owner.ammo_bindings, None)?,
