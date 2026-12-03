@@ -6,20 +6,19 @@ use std::cmp::Ordering;
 
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
-    ProvenanceMode, ReputationRewardAmountDefinition, ReputationRewardAmountSnapshot,
+    ReputationRewardAmountDefinition, ReputationRewardAmountSnapshot,
 };
-use p4kx_extraction::{
-    Archive, ArchiveWatch, DataForge, DataForgeEntry, DataForgeOrigin, FieldOrigin, InputScope,
-    PhysicalSourceKind, SourceEncryption, SourceInventory, SourceLocation, SourceUseRole,
-    TreeBuilder,
-};
+use p4kx_extraction::{Archive, ArchiveWatch, DataForge, DataForgeEntry, TreeBuilder};
 
 use crate::real_archive_catalog_table_parity::{
-    Origins, Table, TestResult, capture_rows, first_difference, verify_tables,
+    Origins, Table, TestResult, capture_rows, first_difference, require_marker_inventory,
+    with_bound_measurement,
 };
 use crate::real_archive_reputation_sandbox;
-use crate::real_archive_scoped_equipment_sdk::equipment_input;
 use crate::real_archive_verification::print_line;
+
+#[path = "real_archive_reputation_reward_sources.rs"]
+mod sources;
 
 const TABLE: &str = "/definitions/reputationRewardAmounts";
 const FAMILY: &str = "SReputationRewardAmount";
@@ -44,13 +43,13 @@ fn installed_reputation_reward_sdk_matches_original_signed_records() -> TestResu
         &entry,
         CatalogLanguageSelection::Selected(&[]),
         None,
-    )?
-    .with_provenance_mode(ProvenanceMode::Full);
+    )?;
+    let original = sources::Rewards::read(&archive, &entry)?;
     let parsed = queries.parsed(None)?;
     let counts =
         parsed.with_reputation_reward_amounts(CatalogRecordSelection::All, None, |sdk| {
             verify_snapshot(&archive, &sdk)?;
-            let observed = verify_original(&source, &entry, &sdk, &watch)?;
+            let observed = verify_original(&source, &original, &sdk, &watch)?;
             if observed != expected {
                 return Err("signed SDK census differs from the selected Build receipt".into());
             }
@@ -82,7 +81,9 @@ fn installed_reputation_reward_sdk_matches_original_signed_records() -> TestResu
 #[test]
 #[ignore = "complete same-Build Catalog: configure the Archive, census and measurement directory"]
 fn installed_reputation_reward_sdk_matches_the_same_complete_catalog() -> TestResult {
-    let parity = verify_tables([TABLE], capture_sdk)?;
+    let parity = with_bound_measurement(|archive, measurement| {
+        measurement.verify_tables_with_retained_marker_origins([TABLE], &capture_sdk(archive)?)
+    })?;
     let [rows] = parity.rows;
     print_line(&format!(
         "complete reputation reward SDK parity: rows={rows} sourceUses={} physicalSources={}",
@@ -91,11 +92,11 @@ fn installed_reputation_reward_sdk_matches_the_same_complete_catalog() -> TestRe
     Ok(())
 }
 
-fn capture_sdk(archive: &Archive, origins: &mut Origins) -> TestResult<[Table; 1]> {
+fn capture_sdk(archive: &Archive) -> TestResult<[Table; 1]> {
     verify_build(archive)?;
     let expected = expected_counts()?;
     let session =
-        equipment_input::full_source_session(archive, CatalogLanguageSelection::Selected(&[]))?;
+        CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
     session.with_reputation_reward_amounts(CatalogRecordSelection::All, None, |sdk| {
         verify_snapshot(archive, &sdk)?;
         let mut counts = Signed::default();
@@ -111,7 +112,7 @@ fn capture_sdk(archive: &Archive, origins: &mut Origins) -> TestResult<[Table; 1
             sdk.availability,
             &sdk.rows,
             &sdk.source_inventory,
-            origins,
+            &mut Origins::default(),
             |row| {
                 row.pointer("/recordIndex/value")
                     .and_then(Value::as_u64)
@@ -124,24 +125,16 @@ fn capture_sdk(archive: &Archive, origins: &mut Origins) -> TestResult<[Table; 1
 
 fn verify_original(
     forge: &DataForge<'_>,
-    entry: &DataForgeEntry,
+    original: &sources::Rewards,
     sdk: &ReputationRewardAmountSnapshot<'_>,
     watch: &ArchiveWatch,
 ) -> TestResult<Signed> {
-    let DataForgeOrigin::Archive(input) = entry.origin() else {
-        return Err("the reward census requires the original physical DataForge Entry".into());
-    };
     let mut owners = original_owners(forge, watch)?;
     owners.sort_by_cached_key(|record| (record.guid().to_string(), record.index()));
-    if owners.is_empty() || owners.len() != sdk.rows.len() {
+    if owners.is_empty() || owners.len() != sdk.rows.len() || owners.len() != original.owner_count()
+    {
         return Err("the SDK must return every original physical reward Record".into());
     }
-    let dataforge_entry = input.entry().index();
-    let marker = match entry.origin().encryption() {
-        SourceEncryption::Encrypted => Some(true),
-        SourceEncryption::Unencrypted => Some(false),
-        _ => None,
-    };
     let mut trees = TreeBuilder::new();
     let mut signed = Signed::default();
     for (owner, row) in owners.into_iter().zip(&sdk.rows) {
@@ -158,8 +151,9 @@ fn verify_original(
         {
             return Err("SDK reward owner identity or canonical Record order differs".into());
         }
+        let wire = serde_json::to_value(row)?;
         real_archive_reputation_sandbox::check_reward(
-            &serde_json::to_value(row)?,
+            &wire,
             tree.field("reputationAmount"),
             tree.field("editorName"),
         )?;
@@ -168,9 +162,7 @@ fn verify_original(
             .value()
             .ok_or("original signed SDK amount")?;
         signed.record(amount);
-        for field in [row.reputation_amount().origin(), row.editor_name().origin()] {
-            verify_original_payload(field, index, dataforge_entry, marker, &sdk.source_inventory)?;
-        }
+        original.verify(index, row, &wire)?;
     }
     Ok(signed)
 }
@@ -193,48 +185,6 @@ fn original_owners<'forge>(
     Ok(owners)
 }
 
-fn verify_original_payload(
-    field: &FieldOrigin,
-    owner: u32,
-    dataforge_entry: usize,
-    marker: Option<bool>,
-    inventory: &SourceInventory,
-) -> TestResult {
-    let observed = inventory.iter_uses().any(|used| {
-        if used.role() != SourceUseRole::Payload
-            || used.scope() != InputScope::Payload
-            || !field.source_uses_refs().contains(used.id())
-        {
-            return false;
-        }
-        let record = match used.location() {
-            SourceLocation::DataForge { record_index, .. } => *record_index == owner,
-            SourceLocation::Subresource {
-                namespace, indices, ..
-            } => namespace == "dataforgeValue" && indices.first() == Some(&u64::from(owner)),
-            _ => false,
-        };
-        record
-            && inventory.iter_sources().any(|source| {
-                source.id() == used.source()
-                    && source.ancestors().is_empty()
-                    && match source.kind() {
-                        PhysicalSourceKind::ArchiveEntry(entry) => {
-                            entry.entry_index() == dataforge_entry
-                        }
-                        PhysicalSourceKind::ArchiveEntryProof(entry) => {
-                            usize::try_from(entry.entry_index().get()) == Ok(dataforge_entry)
-                        }
-                        _ => false,
-                    }
-            })
-    });
-    if !observed || !field.source_set_complete() || field.contains_encrypted_source() != marker {
-        return Err("a reward datum does not cite its actual selected DataForge owner".into());
-    }
-    Ok(())
-}
-
 fn verify_point(
     archive: &Archive,
     expected: &ReputationRewardAmountDefinition<'_>,
@@ -249,11 +199,11 @@ fn verify_point(
     if let Some(location) = first_difference(&expected, &actual) {
         return Err(format!("reward All and RecordIndex selections differ at {location}").into());
     }
-    let mut origins = Origins::default();
-    origins.extend(&point.source_inventory, std::slice::from_ref(&actual))
+    Ok(())
 }
 
 fn verify_snapshot(archive: &Archive, sdk: &ReputationRewardAmountSnapshot<'_>) -> TestResult {
+    require_marker_inventory(&sdk.source_inventory)?;
     if sdk.build.as_ref() != archive.build()
         || !matches!(sdk.availability, DatasetAvailability::Available)
         || !sdk.coverage.unreadable_headers.is_empty()

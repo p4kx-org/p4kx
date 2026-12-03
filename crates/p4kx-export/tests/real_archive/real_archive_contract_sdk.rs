@@ -6,7 +6,7 @@ use std::io::Write as _;
 
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ContractKey,
-    ParsedCatalogQueries, ProvenanceMode,
+    ParsedCatalogQueries,
 };
 use p4kx_extraction::{Archive, ArchiveWatch, DataForge, DataForgeEntry, RecordTree};
 use p4kx_testkit::{real_archive_key, real_archive_path};
@@ -17,6 +17,10 @@ mod compare;
 mod discovery;
 #[path = "contract_sdk_evidence.rs"]
 mod evidence;
+#[path = "contract_sdk_full_catalog.rs"]
+mod full_catalog;
+#[path = "contract_sdk_marker_tests.rs"]
+mod marker_tests;
 #[path = "contract_sdk_selector.rs"]
 mod selector;
 #[path = "contract_sdk_sets.rs"]
@@ -52,8 +56,7 @@ fn selected_contract_sdk_matches_original_owner_and_logical_slots() -> TestResul
         CatalogLanguageSelection::Selected(&[]),
         None,
     )
-    .map_err(|_| "open SDK session")?
-    .with_provenance_mode(ProvenanceMode::Full);
+    .map_err(|_| "open SDK session")?;
     let parsed = session.parsed(None).map_err(|_| "parse SDK view")?;
     let forge = entry
         .open()
@@ -76,11 +79,12 @@ fn exercise<'source>(
     let sources = source::Rows::read(tree)?;
     let keys = sources.probe_keys()?;
     let mut counts = Counts::default();
+    let mut full = full_catalog::Owners::new(archive, entry);
     parsed
         .with_contracts(
             CatalogRecordSelection::RecordIndex(index),
             None,
-            |snapshot| compare::owner(archive, entry, tree, &sources, &snapshot, &mut counts),
+            |snapshot| compare::owner(archive, &mut full, tree, &sources, &snapshot, &mut counts),
         )
         .map_err(|_| "project selected physical owner")??;
     for (contract, sub) in keys {
@@ -89,7 +93,7 @@ fn exercise<'source>(
             .with_contract(ContractKey::new(contract, sub), None, |snapshot| {
                 compare::logical(
                     archive,
-                    entry,
+                    &mut full,
                     forge,
                     (contract, sub),
                     &snapshot,
