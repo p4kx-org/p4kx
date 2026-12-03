@@ -4,7 +4,9 @@
 use p4kx_export::catalog_queries::DatasetAvailability;
 use serde_json::Value;
 
-use super::super::retained_origins::{RetainedOriginClosure, RetainedOriginProjection};
+use super::super::retained_origins::{
+    RetainedOriginClosure, RetainedOriginProjection, verify_members,
+};
 use super::wire::RowDigest;
 use super::{
     BoundMeasurement, Counts, Projection, ScopedTextProof, StreamedRowPaths, TestResult,
@@ -42,8 +44,8 @@ impl BoundMeasurement {
         paths.project(&mut capture, &availability, &rows, |row| {
             Projection::RetainedOrigins(RetainedOriginProjection::Rows(row, &origins))
         })?;
-        for &(path, markers) in members {
-            origins.project_member(&mut capture, path, markers);
+        for &(path, _) in members {
+            origins.project_member(&mut capture, path);
         }
         if let Some(texts) = texts {
             texts.project_retained_markers(&mut capture, &origins);
@@ -53,6 +55,7 @@ impl BoundMeasurement {
         let catalog = self.read_catalog(&capture)?;
         verify_extra(&catalog)?;
         paths.verify(&catalog, &availability, &rows)?;
+        verify_members(&catalog, members)?;
         if let Some(texts) = texts {
             texts.verify(&catalog)?;
         }

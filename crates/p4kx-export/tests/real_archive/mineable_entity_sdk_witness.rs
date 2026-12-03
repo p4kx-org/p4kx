@@ -1,26 +1,33 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use p4kx_assembly::ENTITY_TYPE;
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordCoverage, CatalogRecordReference,
-    CatalogRecordSelection, DatasetAvailability, MineableBaseSignature, MineableEntity,
-    MineableSignature, ProvenanceMode,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordCoverage, CatalogRecordSelection,
+    DatasetAvailability, MineableBaseSignature, MineableEntity,
 };
 use p4kx_extraction::{
-    Archive, ArchiveWatch, DataForgeEntry, DataForgeOrigin, InputScope, RecordTree,
-    SourceEncryption, SourceInput, SourceScope, SourceUses, SourcedValue, StructValue,
-    Value as Original,
+    Archive, ArchiveWatch, DataForge, DataForgeEntry, DataForgeOrigin, InputScope, RecordTree,
+    SourceEncryption, SourceInput, SourceScope, SourceUses, Value as Original,
 };
 use p4kx_testkit::{real_archive_key, real_archive_path};
+use serde_json::Value;
 
 use super::TestResult;
+use crate::authored_component_witness::{compare_marker_row, read_scoped_full_catalog};
+use crate::real_archive_catalog_table_parity::{Origins, require_marker_inventory};
 use crate::real_archive_item_durability::{self as proof, Trace};
 use crate::real_archive_verification::print_line;
 
+#[path = "mineable_entity_sdk_original.rs"]
+mod original;
 #[path = "mineable_entity_sdk_sample.rs"]
 mod sample;
 
+use self::original::field;
 use self::sample::{MINING, RADAR, SignatureLayout};
+
+const MINEABLE_ROWS: &str = "/definitions/mineableEntities/rows";
 
 #[test]
 #[ignore = "real Archive: set P4KX_DATA_P4K and run this test with --ignored"]
@@ -64,7 +71,7 @@ fn installed_mineable_entity_sdk_preserves_original_links_and_both_scan_sources(
         scope,
         encrypted,
     };
-    let (links, slots, scans) = source.check_sdk(&archive, &entry)?;
+    let (links, slots, scans) = source.check_sdk(&archive, &entry, &forge)?;
     watch
         .check()
         .map_err(|_| "validate Archive after the SDK witness")?;
@@ -93,15 +100,16 @@ impl<'source> WitnessInput<'source> {
         &self,
         archive: &Archive,
         entry: &DataForgeEntry,
+        forge: &DataForge<'_>,
     ) -> TestResult<(usize, usize, usize)> {
+        let full = self.full_row(archive, entry, forge)?;
         let session = CatalogQuerySession::from_entry(
             archive,
             entry,
             CatalogLanguageSelection::Selected(&[]),
             None,
         )
-        .map_err(|_| "prepare the mineable entity SDK session")?
-        .with_provenance_mode(ProvenanceMode::Full);
+        .map_err(|_| "prepare the mineable entity SDK session")?;
         let sdk = session
             .parsed(None)
             .map_err(|_| "open the parsed Mineable Entity SDK session")?;
@@ -121,21 +129,58 @@ impl<'source> WitnessInput<'source> {
                 let [row] = snapshot.rows() else {
                     return Err("the physical RecordIndex yields one Mineable Entity".into());
                 };
-                let inventory = serde_json::to_value(snapshot.source_inventory())?;
-                self.check(row, &inventory)
+                require_marker_inventory(snapshot.source_inventory())?;
+                compare_marker_row(&full.row, row)?;
+                self.check(row, &full.row, &full.provenance)
             },
         ).map_err(|_| "read the targeted Mineable Entity")?
+    }
+
+    fn full_row(
+        &self,
+        archive: &Archive,
+        entry: &DataForgeEntry,
+        forge: &DataForge<'_>,
+    ) -> TestResult<FullMineable> {
+        let index = self.owner.record_index();
+        let (mut catalog, summary) =
+            read_scoped_full_catalog(archive, entry, forge, index, ENTITY_TYPE)?;
+        let rows = proof::rows(&catalog, MINEABLE_ROWS)?;
+        let mut selected = rows.iter().enumerate().filter(|(_, row)| {
+            row.pointer("/recordIndex/value").and_then(Value::as_u64) == Some(u64::from(index))
+        });
+        let (position, row) = selected
+            .next()
+            .ok_or("the Full scope omitted the physical Mineable")?;
+        if selected.next().is_some() {
+            return Err("the Full scope duplicated the physical Mineable".into());
+        }
+        let mut origins = Origins::default();
+        origins.extend(summary.source_inventory(), std::slice::from_ref(row))?;
+        origins.verify_in_document(&catalog)?;
+        let row = catalog
+            .pointer_mut(MINEABLE_ROWS)
+            .and_then(Value::as_array_mut)
+            .and_then(|rows| rows.get_mut(position))
+            .ok_or("the verified physical Mineable row")?
+            .take();
+        let provenance = catalog
+            .pointer_mut("/provenance")
+            .ok_or("the Full Mineable source inventory")?
+            .take();
+        Ok(FullMineable { row, provenance })
     }
 
     fn check(
         &self,
         row: &MineableEntity<'_>,
-        inventory: &serde_json::Value,
+        full: &Value,
+        inventory: &Value,
     ) -> TestResult<(usize, usize, usize)> {
         let uses = proof::indexed(inventory, "/uses", "id")?;
         let trace = Trace::of(&self.owner, &uses, &self.scope, self.encrypted);
         let selector = Trace::of(&self.global.tree, &uses, &self.scope, self.encrypted);
-        self.check_header(row, &trace)?;
+        self.check_header(row, full, &trace)?;
         let Some(raw @ Original::Array(components)) = self.owner.field("Components") else {
             return Err("the original Components array".into());
         };
@@ -143,11 +188,7 @@ impl<'source> WitnessInput<'source> {
             row.component_slots.value() == Some(&u32::try_from(components.len())?),
             "the SDK retains the original Components slot count"
         );
-        trace.check(
-            &serde_json::to_value(&row.component_slots)?,
-            raw,
-            "selector",
-        )?;
+        trace.check(field(full, "/componentSlots")?, raw, "selector")?;
 
         let mining = sample::components(components, MINING);
         let radar = sample::components(components, RADAR);
@@ -158,60 +199,56 @@ impl<'source> WitnessInput<'source> {
                 && !row.radar.is_empty(),
             "all original occurrences of both component families are present"
         );
-        let mut links = 0;
-        for ((ordinal, raw, original), output) in
-            sample::components(components, MINING).zip(&row.mining)
-        {
-            check_component(
-                ordinal,
-                raw,
-                &output.source_position,
-                &output.source_type,
-                &trace,
-            )?;
-            check_link(original, "composition", &output.composition, &trace)?;
-            check_link(original, "globalParams", &output.global_params, &trace)?;
-            links += 2;
-        }
+        let mut links = original::check_mining(
+            components,
+            &row.mining,
+            proof::rows(full, "/mining")?,
+            &trace,
+        )?;
+        let full_radar = proof::rows(full, "/radar")?;
         let mut slots = 0;
-        for ((ordinal, raw, original), output) in
-            sample::components(components, RADAR).zip(&row.radar)
+        for (index, ((ordinal, raw, original), output)) in sample::components(components, RADAR)
+            .zip(&row.radar)
+            .enumerate()
         {
-            check_component(
+            let full = full_radar.get(index).ok_or("the Full radar component")?;
+            original::check_component(
                 ordinal,
                 raw,
                 &output.source_position,
                 &output.source_type,
+                full,
                 &trace,
             )?;
-            let (base, signatures) = radar_base(original, output, &trace)?;
-            slots += self.check_scan(base, signatures, &trace, &selector)?;
+            let (base, signatures) = original::radar_base(original, output, full, &trace)?;
+            let full_base = field(full, "/properties/value/baseSignatureParams/value")?;
+            slots += self.check_scan(base, signatures, full_base, &trace, &selector)?;
             links += 1;
         }
         Ok((links, slots, row.radar.len()))
     }
 
-    fn check_header(&self, row: &MineableEntity<'_>, trace: &Trace<'_, 'source>) -> TestResult {
+    fn check_header(
+        &self,
+        row: &MineableEntity<'_>,
+        full: &Value,
+        trace: &Trace<'_, 'source>,
+    ) -> TestResult {
         assert!(
             row.source.record_index().value() == Some(&self.owner.record_index())
                 && row.source.guid().value() == Some(&self.owner.guid())
                 && row.source.record_path().value() == Some(&self.owner.record_path()),
             "the selected physical owner retains the original header"
         );
-        trace.header(
-            &serde_json::to_value(row.source.record_index())?,
-            "recordIndex",
-            "selector",
-        )?;
-        let serialized = serde_json::to_value(&row.source)?;
-        let guid_cell = serialized.get("guid").ok_or("serialized owner GUID")?;
-        trace.header(guid_cell, "guid", "payload")
+        trace.header(field(full, "/recordIndex")?, "recordIndex", "selector")?;
+        trace.header(field(full, "/guid")?, "guid", "payload")
     }
 
     fn check_scan(
         &self,
         output: &MineableBaseSignature<'_>,
         raw: &Original<'source>,
+        full: &Value,
         trace: &Trace<'_, 'source>,
         selector: &Trace<'_, 'source>,
     ) -> TestResult<usize> {
@@ -226,8 +263,10 @@ impl<'source> WitnessInput<'source> {
             projected.len() == signatures.len() && signatures.len() == self.global.width,
             "signature slots remain aligned with the original declared types"
         );
-        trace.check(&serde_json::to_value(&output.signatures)?, raw, "selector")?;
-        for (raw, projected) in signatures.iter().zip(projected) {
+        let full_signatures = field(full, "/signatures")?;
+        let full_slots = proof::rows(full_signatures, "/value")?;
+        trace.check(full_signatures, raw, "selector")?;
+        for (index, (raw, projected)) in signatures.iter().zip(projected).enumerate() {
             let Original::Single(bits) = raw else {
                 return Err("the selected signature positions hold Singles".into());
             };
@@ -239,7 +278,8 @@ impl<'source> WitnessInput<'source> {
                 }),
                 "each original IEEE Single and its finite view match the same physical signature slot"
             );
-            trace.check(&serde_json::to_value(projected)?, raw, "payload")?;
+            let full = full_slots.get(index).ok_or("the Full signature slot")?;
+            trace.check(full, raw, "payload")?;
         }
         let selected = signatures
             .get(self.global.slot)
@@ -251,92 +291,14 @@ impl<'source> WitnessInput<'source> {
             output.scan_signature.value().copied().map(f32::to_bits) == Some(scan.to_bits()),
             "the scan chooses the exact signed bits at the original global Locale position"
         );
-        let derived = serde_json::to_value(&output.scan_signature)?;
-        trace.check(&derived, selected, "payload")?;
-        selector.check(&derived, self.global.selector()?, "selector")?;
+        let derived = field(full, "/scanSignature")?;
+        trace.check(derived, selected, "payload")?;
+        selector.check(derived, self.global.selector()?, "selector")?;
         Ok(signatures.len())
     }
 }
 
-fn check_component<'source>(
-    ordinal: usize,
-    raw: &Original<'source>,
-    position: &SourcedValue<u32>,
-    declaration: &SourcedValue<&str>,
-    trace: &Trace<'_, 'source>,
-) -> TestResult {
-    let Original::Struct(original) = raw else {
-        return Err("a retained original component struct".into());
-    };
-    assert!(
-        position.value() == Some(&u32::try_from(ordinal)?)
-            && declaration.value() == Some(&original.type_name()),
-        "the component retains its exact physical position and declaration"
-    );
-    trace.check(&serde_json::to_value(position)?, raw, "conversion")?;
-    trace.part(
-        &serde_json::to_value(declaration)?,
-        raw,
-        "$type",
-        "selector",
-    )
-}
-
-fn check_link<'source>(
-    original: &StructValue<'source>,
-    field: &str,
-    cell: &SourcedValue<CatalogRecordReference>,
-    trace: &Trace<'_, 'source>,
-) -> TestResult {
-    let Some(raw @ Original::Reference(original)) = original.field(field) else {
-        return Err("the selected original field is a resolved Reference".into());
-    };
-    let reference = cell.value().ok_or("the selected SDK link")?;
-    assert!(
-        reference.guid().value() == Some(&original.guid())
-            && reference.target_record_index().value() == Some(&original.record_index())
-            && reference
-                .target_type()
-                .value()
-                .is_some_and(|name| name == original.type_name()),
-        "the SDK link retains the original GUID and physical target index and type"
-    );
-    let exported = serde_json::to_value(cell)?;
-    trace.check(&exported, raw, "selector")?;
-    let serialized = serde_json::to_value(reference)?;
-    let guid_cell = serialized.get("guid").ok_or("serialized reference GUID")?;
-    trace.check(guid_cell, raw, "payload")?;
-    trace.header_for(
-        &serde_json::to_value(reference.target_record_index())?,
-        original.record_index(),
-        "recordIndex",
-        "selector",
-    )
-}
-
-fn radar_base<'output, 'sdk, 'original, 'source>(
-    original: &'original StructValue<'source>,
-    output: &'output MineableSignature<'sdk>,
-    trace: &Trace<'_, 'source>,
-) -> TestResult<(
-    &'output MineableBaseSignature<'sdk>,
-    &'original Original<'source>,
-)> {
-    let Some(Original::Struct(properties)) = original.field("radarProperties") else {
-        return Err("original radar properties".into());
-    };
-    let Some(Original::Struct(base)) = properties.field("baseSignatureParams") else {
-        return Err("original radar base signature".into());
-    };
-    let projected = output
-        .properties
-        .value()
-        .ok_or("the SDK radar properties")?;
-    check_link(properties, "contactType", &projected.contact_type, trace)?;
-    let signatures = base.field("signatures").ok_or("original signature array")?;
-    let output = projected
-        .base_signature_params
-        .value()
-        .ok_or("the SDK base signature")?;
-    Ok((output, signatures))
+struct FullMineable {
+    row: Value,
+    provenance: Value,
 }

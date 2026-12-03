@@ -52,11 +52,10 @@ impl RetainedOriginClosure {
         &'scope self,
         capture: &mut CatalogCapture<Projection<'scope>>,
         path: &str,
-        markers: &'scope Value,
     ) {
         capture.project(
             path,
-            Projection::RetainedOrigins(RetainedOriginProjection::Member(markers, self)),
+            Projection::RetainedOrigins(RetainedOriginProjection::Member(self)),
         );
     }
 
@@ -89,7 +88,7 @@ impl RetainedOriginClosure {
 #[derive(Clone, Copy)]
 pub(super) enum RetainedOriginProjection<'scope> {
     Rows(RowDigest, &'scope RetainedOriginClosure),
-    Member(&'scope Value, &'scope RetainedOriginClosure),
+    Member(&'scope RetainedOriginClosure),
     Sources(&'scope RetainedOriginClosure),
     Uses(&'scope RetainedOriginClosure),
 }
@@ -102,15 +101,10 @@ impl<'de> DeserializeSeed<'de> for RetainedOriginProjection<'_> {
             Self::Rows(rows, origins) => {
                 rows.read_with_witness(deserializer, |row| origins.record_row(row))
             }
-            Self::Member(markers, origins) => {
+            Self::Member(origins) => {
                 let mut row = Value::deserialize(deserializer)?;
                 origins.record_row(&row).map_err(D::Error::custom)?;
                 project_full_value(&mut row).map_err(D::Error::custom)?;
-                if &row != markers {
-                    return Err(D::Error::custom(
-                        "the retained Full member or its marker differs",
-                    ));
-                }
                 Ok(row)
             }
             Self::Sources(origins) => deserializer.deserialize_seq(SourceRows(origins)),
@@ -200,6 +194,15 @@ fn collect_lineage<'sources>(
                 .get(id)
                 .ok_or("a retained Full physical ancestor is absent")?;
             pending.extend(parents.iter().map(String::as_str));
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn verify_members(catalog: &Value, members: &[(&str, &Value)]) -> TestResult {
+    for &(path, expected) in members {
+        if catalog.pointer(path) != Some(expected) {
+            return Err(format!("the retained Full member or its marker differs at {path}").into());
         }
     }
     Ok(())
