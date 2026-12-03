@@ -146,23 +146,14 @@ impl ComponentOwnerCoordinate {
             return Err(ExportAccountingError::ConflictingSourceDatum.into());
         }
         ComponentOwner::with_ordinal(context, guid, self.record_index, || {
-            self.bind_ordinal(context, self.event_ordinal, self.ordinal)
+            Ok(context.sources().value_at(
+                context.dataforge(),
+                OriginalValuePart::Value.location(self.record_index, self.event_ordinal),
+                SourceUseRole::Conversion,
+                SourceValue::Present(self.ordinal),
+                true,
+            )?)
         })
-    }
-
-    pub(super) fn bind_ordinal(
-        &self,
-        context: &CatalogRecordContext<'_>,
-        event_ordinal: u64,
-        ordinal: u32,
-    ) -> Result<SourcedValue<u32>, CatalogError> {
-        Ok(context.sources().value_at_subresource(
-            context.dataforge(),
-            OriginalValuePart::Value.site(&[u64::from(self.record_index), event_ordinal]),
-            SourceUseRole::Conversion,
-            SourceValue::Present(ordinal),
-            true,
-        )?)
     }
 }
 

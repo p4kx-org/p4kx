@@ -7,7 +7,7 @@ use serde_json::json;
 use super::SourceUses;
 use crate::{
     Archive, InputScope, ProvenanceMode, SourceCoordinateOmission, SourceEvidenceError,
-    SourceInput, SourceLocation, SourceScope, SourceSubresource, SourceUseRole, SourceValue,
+    SourceInput, SourceLocation, SourceScope, SourceUseRole, SourceValue,
 };
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -159,36 +159,18 @@ fn compare_direct_cells(capture: &SourceUses, scope: &SourceScope) -> TestResult
     ] {
         for site in [
             location("value"),
-            SourceLocation::Subresource {
-                namespace: "dataforgeValue".into(),
-                indices: vec![3, 12],
-                field: "$value".into(),
-            },
             SourceLocation::Opaque {
                 reason: SourceCoordinateOmission::Unavailable,
             },
         ] {
             for complete in [true, false] {
-                let direct = match &site {
-                    SourceLocation::Subresource {
-                        namespace,
-                        indices,
-                        field,
-                    } => capture.value_at_subresource(
-                        scope,
-                        SourceSubresource::new(namespace, indices, field),
-                        role,
-                        SourceValue::Null::<u8>,
-                        complete,
-                    )?,
-                    _ => capture.value_at(
-                        scope,
-                        site.clone(),
-                        role,
-                        SourceValue::Null::<u8>,
-                        complete,
-                    )?,
-                };
+                let direct = capture.value_at(
+                    scope,
+                    site.clone(),
+                    role,
+                    SourceValue::Null::<u8>,
+                    complete,
+                )?;
                 let registered = capture.registered_use_count()?;
                 let used = scope.at(site.clone(), role)?;
                 assert_eq!(
@@ -213,7 +195,7 @@ fn compare_direct_cells(capture: &SourceUses, scope: &SourceScope) -> TestResult
 }
 
 #[test]
-fn direct_cell_keeps_foreign_contributions_incomplete() -> TestResult {
+fn direct_cell_rejects_sealed_scope_and_keeps_foreign_contributions_incomplete() -> TestResult {
     for mode in [ProvenanceMode::Full, ProvenanceMode::MarkersOnly] {
         let owner = SourceUses::with_provenance_mode(mode);
         let foreign = SourceUses::with_provenance_mode(mode);
@@ -225,18 +207,6 @@ fn direct_cell_keeps_foreign_contributions_incomplete() -> TestResult {
             SourceValue::Present(0),
             true,
         )?;
-        let borrowed = foreign.value_at_subresource(
-            &scope,
-            SourceSubresource::new("record", &[0], "foreign"),
-            SourceUseRole::Payload,
-            SourceValue::Present(0),
-            true,
-        )?;
-        assert_eq!(
-            borrowed.origin(),
-            direct.origin(),
-            "a borrowed location cannot give a foreign scope authority"
-        );
         assert!(
             !direct.origin().source_set_complete(),
             "a foreign payload is incomplete"
@@ -250,16 +220,6 @@ fn direct_cell_keeps_foreign_contributions_incomplete() -> TestResult {
             None,
             "foreign encryption stays unknown"
         );
-    }
-    Ok(())
-}
-
-#[test]
-fn direct_cell_rejects_sealed_scopes_in_both_inventories() -> TestResult {
-    for mode in [ProvenanceMode::Full, ProvenanceMode::MarkersOnly] {
-        let owner = SourceUses::with_provenance_mode(mode);
-        let foreign = SourceUses::with_provenance_mode(mode);
-        let scope = owner.observe(SourceInput::Unknown, InputScope::Payload)?;
         let _inventory = owner.finish_with(|| Ok::<(), SourceEvidenceError>(()))?;
         for destination in [&owner, &foreign] {
             let binding = destination.value_at(
@@ -272,17 +232,6 @@ fn direct_cell_rejects_sealed_scopes_in_both_inventories() -> TestResult {
             assert!(
                 matches!(binding, Err(SourceEvidenceError::SealedInventory)),
                 "capture state is validated first"
-            );
-            let borrowed = destination.value_at_subresource(
-                &scope,
-                SourceSubresource::new("record", &[0], "sealed"),
-                SourceUseRole::Payload,
-                SourceValue::Present(0),
-                true,
-            );
-            assert!(
-                matches!(borrowed, Err(SourceEvidenceError::SealedInventory)),
-                "borrowed coordinates also require a live scope"
             );
         }
     }

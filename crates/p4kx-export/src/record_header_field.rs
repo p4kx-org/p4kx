@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{SourceLocation, SourceSubresource};
+use p4kx_extraction::SourceLocation;
 
 /// An actual original Record-header input, separate from literal body property names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,11 +18,11 @@ impl RecordHeaderField {
     pub(crate) const NAMESPACE: &str = "dataforgeRecordHeader";
 
     pub(crate) fn location(self, record_index: u32) -> SourceLocation {
-        self.site(&[u64::from(record_index)]).to_owned_location()
-    }
-
-    pub(crate) const fn site(self, indices: &[u64; 1]) -> SourceSubresource<'_> {
-        SourceSubresource::new(Self::NAMESPACE, indices, self.name())
+        SourceLocation::Subresource {
+            namespace: Self::NAMESPACE.to_owned(),
+            indices: vec![u64::from(record_index)],
+            field: self.name().to_owned(),
+        }
     }
 
     pub(crate) const fn name(self) -> &'static str {

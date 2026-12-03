@@ -8,7 +8,6 @@ use p4kx_extraction::{
 
 use crate::CatalogError;
 use crate::catalog_number_capture::NumberCapture;
-use crate::catalog_query_session;
 use crate::record_header_field::{RecordHeaderField, RecordHeaderInput};
 use crate::resource_raw_policy::ResourceNumberContract;
 use crate::source_fields::FieldError;
@@ -136,7 +135,7 @@ impl<'a> CatalogRecordContext<'a> {
         value: SourceValue<T>,
     ) -> Result<SourcedValue<T>, CatalogError> {
         let (role, complete) = value_policy(&value);
-        self.bind_header(field, value, role, complete)
+        self.bind_at(field.location(self.record_index), value, role, complete)
     }
 
     pub(crate) fn header_selector<T>(
@@ -144,7 +143,12 @@ impl<'a> CatalogRecordContext<'a> {
         field: RecordHeaderField,
         value: SourceValue<T>,
     ) -> Result<SourcedValue<T>, CatalogError> {
-        self.bind_header(field, value, SourceUseRole::Selector, true)
+        self.bind_at(
+            field.location(self.record_index),
+            value,
+            SourceUseRole::Selector,
+            true,
+        )
     }
 
     pub(crate) fn header_conversion<T>(
@@ -158,7 +162,7 @@ impl<'a> CatalogRecordContext<'a> {
         } else {
             SourceUseRole::Attempted
         };
-        self.bind_header(field, value, role, complete)
+        self.bind_at(field.location(self.record_index), value, role, complete)
     }
 
     pub(crate) fn observe_header(
@@ -209,27 +213,22 @@ impl<'a> CatalogRecordContext<'a> {
         role: SourceUseRole,
         complete: bool,
     ) -> Result<SourcedValue<T>, CatalogError> {
-        catalog_query_session::checkpoint(self.cancel)?;
-        Ok(self
-            .sources
-            .value_at(self.dataforge, self.location(path), role, value, complete)?)
+        self.bind_at(self.location(path), value, role, complete)
     }
 
-    fn bind_header<T>(
+    fn bind_at<T>(
         &self,
-        field: RecordHeaderField,
+        location: SourceLocation,
         value: SourceValue<T>,
         role: SourceUseRole,
         complete: bool,
     ) -> Result<SourcedValue<T>, CatalogError> {
-        catalog_query_session::checkpoint(self.cancel)?;
-        Ok(self.sources.value_at_subresource(
-            self.dataforge,
-            field.site(&[u64::from(self.record_index)]),
-            role,
-            value,
-            complete,
-        )?)
+        if self.cancel.is_some_and(CancelToken::is_cancelled) {
+            return Err(CatalogError::Cancelled);
+        }
+        Ok(self
+            .sources
+            .value_at(self.dataforge, location, role, value, complete)?)
     }
 
     fn location(&self, path: &str) -> SourceLocation {

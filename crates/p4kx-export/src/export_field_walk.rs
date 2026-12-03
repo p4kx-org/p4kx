@@ -9,9 +9,8 @@ use crate::CatalogError;
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_number_capture::FloatToken;
 use crate::catalog_read::original::{
-    ExampleBodyReceipt, OriginalFlowFields, OriginalRecordScope, OriginalValueEdge,
-    OriginalValueEvent, OriginalValueSite, OwnedValueEvent, OwnedValueVisit, OwnedValueWalk,
-    ReferenceCapture,
+    ExampleBodyReceipt, OriginalRecordScope, OriginalValueEdge, OriginalValueEvent,
+    OriginalValueSite, OwnedValueEvent, OwnedValueVisit, OwnedValueWalk, ReferenceCapture,
 };
 use crate::catalog_reference;
 use crate::export_diagnostic::{ExportDiagnosticCode, ExportDiagnosticSeverity, ExportSourceRole};
@@ -107,7 +106,14 @@ fn inspect_values<'source>(
     cancel: Option<&CancelToken>,
     selection: &mut FieldSelection<'_, 'source>,
 ) -> Result<ExportLedger, CatalogError> {
-    let mut inspector = Inspector::new(tree, admission, kind, role, cancel)?;
+    admission.check_tree(tree)?;
+    if cancel.is_some_and(CancelToken::is_cancelled) {
+        return Err(CatalogError::Cancelled);
+    }
+    let mut inspector = Inspector {
+        collector: FieldCollector::new(tree, admission, kind, role)?,
+        positions: NumberPositions::default(),
+    };
     if let Some(input) = input {
         let scope = input.record_scope(admission.record(), tree)?;
         let mut capture = ReferenceCapture::new(input, admission, &scope)?;
@@ -115,60 +121,17 @@ fn inspect_values<'source>(
     } else {
         inspector.accounting(tree, admission.record(), cancel)?;
     }
-    Ok(inspector.finish(selection))
-}
-
-/// Projects the original field index and complete inspection from one ordered walk.
-pub(crate) fn with_inspected_fields<'source, T>(
-    input: &OriginalCatalogInput<'_, '_>,
-    tree: &RecordTree<'source>,
-    admission: &RecordObservation<'_, 'source>,
-    kind: Kind,
-    role: ExportSourceRole,
-    cancel: Option<&CancelToken>,
-    project: impl FnOnce(ExportLedger, OriginalFlowFields<'_, '_, 'source>) -> Result<T, CatalogError>,
-) -> Result<T, CatalogError> {
-    let mut inspector = Inspector::new(tree, admission, Some(kind), role, cancel)?;
-    let scope = input.record_scope(admission.record(), tree)?;
-    let mut capture = ReferenceCapture::new(input, admission, &scope)?;
-    let mut selection = FieldSelection::All;
-    let fields = OriginalFlowFields::read_inspected(&scope, cancel, |event| {
-        inspector.event(event, &mut capture, &mut selection)
-    })?;
-    project(inspector.finish(&selection), fields)
+    let mut ledger = ExportLedger::default();
+    let mut inspection = inspector.collector.finish();
+    inspection.root_field = selection.root_field();
+    inspection.configuration = selection.configuration();
+    ledger.field_inspections.push(inspection);
+    Ok(ledger)
 }
 
 struct Inspector<'tree, 'source> {
     collector: FieldCollector<'tree, 'source>,
     positions: NumberPositions,
-}
-
-impl<'tree, 'source> Inspector<'tree, 'source> {
-    fn new(
-        tree: &'tree RecordTree<'source>,
-        admission: &RecordObservation<'_, 'source>,
-        kind: Option<Kind>,
-        role: ExportSourceRole,
-        cancel: Option<&CancelToken>,
-    ) -> Result<Self, CatalogError> {
-        admission.check_tree(tree)?;
-        if cancel.is_some_and(CancelToken::is_cancelled) {
-            return Err(CatalogError::Cancelled);
-        }
-        Ok(Self {
-            collector: FieldCollector::new(tree, admission, kind, role)?,
-            positions: NumberPositions::default(),
-        })
-    }
-
-    fn finish(self, selection: &FieldSelection<'_, '_>) -> ExportLedger {
-        let mut ledger = ExportLedger::default();
-        let mut inspection = self.collector.finish();
-        inspection.root_field = selection.root_field();
-        inspection.configuration = selection.configuration();
-        ledger.field_inspections.push(inspection);
-        ledger
-    }
 }
 
 impl Inspector<'_, '_> {
@@ -184,31 +147,21 @@ impl Inspector<'_, '_> {
         }
         let mut walk = scope.walk(cancel);
         while let Some(event) = walk.next_event()? {
-            self.event(&event, capture, selection)?;
-        }
-        Ok(())
-    }
-
-    fn event<'source>(
-        &mut self,
-        event: &OriginalValueEvent<'_, '_, '_, 'source>,
-        capture: &mut ReferenceCapture<'_, '_, '_>,
-        selection: &mut FieldSelection<'_, 'source>,
-    ) -> Result<(), CatalogError> {
-        match event {
-            OriginalValueEvent::Value(site) => {
-                self.visit(
-                    site.neutral(),
-                    Some((capture, site)),
-                    selection.select(site)?,
-                )?;
-                if matches!(site.value(), Value::Struct(_) | Value::Array(_)) {
-                    capture.enter(site)?;
+            match event {
+                OriginalValueEvent::Value(site) => {
+                    self.visit(
+                        site.neutral(),
+                        Some((capture, &site)),
+                        selection.select(&site)?,
+                    )?;
+                    if matches!(site.value(), Value::Struct(_) | Value::Array(_)) {
+                        capture.enter(&site)?;
+                    }
                 }
-            }
-            OriginalValueEvent::EndContainer { ordinal, .. } => {
-                self.positions.leave(*ordinal)?;
-                capture.leave(*ordinal)?;
+                OriginalValueEvent::EndContainer { ordinal, .. } => {
+                    self.positions.leave(ordinal)?;
+                    capture.leave(ordinal)?;
+                }
             }
         }
         Ok(())

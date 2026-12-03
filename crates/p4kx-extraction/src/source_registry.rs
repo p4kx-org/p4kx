@@ -21,7 +21,7 @@ use crate::source_scope::SourceInput;
 use crate::source_use::storage::RetainedLocation;
 use crate::source_use::{
     InputScope, LocationView, SourceLocation, SourceUse, SourceUseDescription, SourceUseRef,
-    SourceUseRole, ValueLocation,
+    SourceUseRole,
 };
 use crate::source_use_ref_encoding::{CoordinateEncoding, UseReferences};
 use crate::source_value::{SourceValue, SourcedValue};
@@ -333,7 +333,7 @@ impl SourceRegistry {
         &mut self,
         source: &PhysicalSourceRef,
         scope: InputScope,
-        location: impl ValueLocation,
+        location: SourceLocation,
         role: SourceUseRole,
         encryption: SourceEncryptionState,
         complete: bool,
@@ -341,11 +341,14 @@ impl SourceRegistry {
         if self.mode == ProvenanceMode::MarkersOnly && role != SourceUseRole::Attempted {
             let mut origin = OriginAccumulator::new(complete, self.mode);
             if role.contributes() {
-                origin.include_source(encryption, location.is_opaque());
+                origin.include_source(
+                    encryption,
+                    matches!(location, SourceLocation::Opaque { .. }),
+                );
             }
             return origin.finish(Arc::clone(&self.identity));
         }
-        let used = self.register_use(source, scope, location.into_location(), role, encryption);
+        let used = self.register_use(source, scope, location, role, encryption);
         FieldOrigin::new(Arc::clone(&self.identity), [&used], complete, self.mode)
     }
 

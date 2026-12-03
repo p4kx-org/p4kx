@@ -9,8 +9,8 @@ mod location;
 #[path = "source_location_storage.rs"]
 pub(crate) mod storage;
 
-pub(crate) use location::{LocationView, ValueLocation};
-pub use location::{SourceLocation, Subresource};
+pub use location::SourceLocation;
+pub(crate) use location::{LocationView, Subresource};
 use storage::RetainedLocation;
 
 use std::cmp::Ordering;

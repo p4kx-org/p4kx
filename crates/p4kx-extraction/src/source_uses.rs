@@ -18,13 +18,12 @@ mod freeze;
 pub use self::freeze::SourceInventoryFreezeError;
 
 use crate::ProvenanceMode;
-use crate::SourceSubresource;
 use crate::field_origin::{FieldOrigin, SharedFieldOrigin};
 use crate::source_details::{SourceCoordinateOmission, SourceDetails};
 use crate::source_evidence_error::{self, SourceEvidenceError};
 use crate::source_registry::SourceRegistry;
 use crate::source_scope::{SourceInput, SourceScope};
-use crate::source_use::{InputScope, SourceLocation, SourceUse, SourceUseRole, ValueLocation};
+use crate::source_use::{InputScope, SourceLocation, SourceUse, SourceUseRole};
 use crate::source_value::{SourceValue, SourcedValue};
 
 /// Per-preparation physical source and use inventory shared by parallel field projections.
@@ -198,35 +197,8 @@ impl SourceUses {
         value: SourceValue<T>,
         source_set_complete: bool,
     ) -> Result<SourcedValue<T>, SourceEvidenceError> {
-        self.bind_location(scope, location, role, value, source_set_complete)
-    }
-
-    /// Binds a borrowed subresource with the same evidence as [`Self::value_at`].
-    /// Marker-only observations copy coordinates only when the capture needs a detailed use.
-    ///
-    /// # Errors
-    /// Returns an error if the observed scope's inventory is sealed or interrupted.
-    pub fn value_at_subresource<T>(
-        &self,
-        scope: &SourceScope,
-        location: SourceSubresource<'_>,
-        role: SourceUseRole,
-        value: SourceValue<T>,
-        source_set_complete: bool,
-    ) -> Result<SourcedValue<T>, SourceEvidenceError> {
-        self.bind_location(scope, location, role, value, source_set_complete)
-    }
-
-    fn bind_location<T>(
-        &self,
-        scope: &SourceScope,
-        location: impl ValueLocation,
-        role: SourceUseRole,
-        value: SourceValue<T>,
-        source_set_complete: bool,
-    ) -> Result<SourcedValue<T>, SourceEvidenceError> {
         if self.mode == ProvenanceMode::Full || !Arc::ptr_eq(&self.registry, &scope.registry) {
-            let used = scope.at(location.into_location(), role)?;
+            let used = scope.at(location, role)?;
             return Ok(self.value(value, &[used], source_set_complete));
         }
         let origin = source_evidence_error::lock(&scope.registry)?.origin_at(

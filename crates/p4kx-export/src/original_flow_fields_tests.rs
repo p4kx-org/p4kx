@@ -16,8 +16,6 @@ use crate::{CatalogError, ExportAccountingError};
 
 #[path = "original_flow_fields_fixture.rs"]
 mod fixture;
-#[path = "original_inspected_fields_tests.rs"]
-mod inspected_fields_tests;
 #[path = "original_flow_reference_tests.rs"]
 mod reference_tests;
 

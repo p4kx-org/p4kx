@@ -136,11 +136,6 @@ of the same names and their suffix forms with `_from` are exported from
 `p4kx_export::catalog_queries`. The suffix forms verify that the decoded Entry belongs
 to the Archive. Reuse a parsed view for a refresh that makes several queries.
 
-Selection first surveys candidate Generators. For each Generator it projects, the summary
-reader checks original fields and builds its lookup index in one traversal. It publishes
-a result only after inspection and indexing succeed. Retries for additional dependencies
-reuse that index. The detailed query also builds the original value arena.
-
 Each summary contains
 its original logical IDs, physical Generator record index, debug name, blueprint and successful
 fixed rewards, giver faction, offered locations, sharing, cooldowns and their source layers,
