@@ -281,8 +281,8 @@ fn dispatch(
         Command::Armour(args) => armour::run(&args, json).map(success),
         Command::Character(args) => character_package::run(&args, json).map(success),
         Command::Loc(args) => loc::run(&args, json, mode),
-        Command::ActionMap(args) => actionmap::run(&args, json),
-        Command::Compare(args) => Ok(compare::run(&args, json).unwrap_or_else(|error| {
+        Command::ActionMap(args) => actionmap::run(&args, json, mode),
+        Command::Compare(args) => Ok(compare::run(&args, json, mode).unwrap_or_else(|error| {
             report(&error);
             exit::for_compare_error(&error)
         })),

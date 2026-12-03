@@ -417,8 +417,9 @@ Use `read_client_profile_settings` for both documents or `read_client_profile_se
 `configurations.clientProfileSettings.documents` in General then VR order. A single-profile
 query retains the unselected document's directory candidates and status. Both calls return the
 Archive Build, values and encryption markers. Candidate `inputRef` values identify physical
-Entries within the report. The standalone JSON export uses
-`write_client_profile_settings_with_origins` to include the full source inventory.
+Entries within the report. The standalone CLI report also uses markers by default.
+With `--provenance full`, it uses `write_client_profile_settings_with_origins` to include
+the detailed source inventory.
 [Profile document contract](client-profile-settings.md).
 
 ## Localization Entry metadata
