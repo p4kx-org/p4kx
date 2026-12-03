@@ -1,0 +1,244 @@
+# VerseKit integration guide for P4KX 0.5.0
+
+Use this guide to migrate an embedded 0.4.2 reader and decide which additional
+game data is worth reading. VerseKit 5.9.0 still pins 0.4.2. The maintainer
+also tested selective readers on a separate integration. The reported LIVE
+13220821 parity covers that trial. The recommendations below describe work
+a consumer can choose independently.
+
+## Keep the refresh small
+
+Open one [CatalogQuerySession](catalog-sdk.md#reuse-an-archive-session) per
+Archive refresh and reuse its parsed view wherever available. The table uses
+session method names unless it gives a module explicitly. Keep working direct
+dictionary, commodity and signature readers. Replace filtered Catalog builds
+with selective queries. A diagnostic partial Catalog can contain open links.
+
+| Consumer output | Read during refresh | Defer or reuse |
+| --- | --- | --- |
+| Contracts, titles and reputation | `with_contract_summaries`, `with_reputation`, `with_reputation_reward_amounts`, `with_mission_location_templates` | Open one logical Contract with `with_contract` for details. Keep parent and optional sub-contract IDs together. |
+| Ship list | `with_ship_sources` and `with_manufacturers` | Resolve labels once per Build and language. Keep unknown playability visible as unknown. |
+| Ship, part and mining slots | `visit_loadouts` across all owners and `visit_item_definitions` over all Item records | Copy the needed values during each visit. Build all three indices together. A factory-only selection loses standalone parts, clothing, paints and mining equipment. |
+| Mining locations | `p4kx_export::mining_locations::read_mining_locations` | Cache the projection per language. It already includes resource links and Starmap ancestry. |
+| Warehouse access points | `with_location_inventories` and Starmap definitions | Resolve explicit redirects per inventory owner. Keep user observations overlaid separately. |
+| New details | Reuse keys from these indices | Fetch a selected blueprint, paint, host or placement when the page needs it. Batch expensive reverse lookups. |
+
+For selection examples see [equipment scope](catalog-sdk.md#choose-the-equipment-scope)
+and [the consumer workload](catalog-partitioning.md#local-consumer-refresh).
+The maintainer reported matching slot files and 5,188 matching Contract summaries
+on LIVE, including the release filters after their addition. In that trial the
+empty all-owner Loadout visit took 82 s and writing slot files took 0.06 s.
+Avoid repeating the traversal for each page. The [SDK measurements](catalog-partitioning.md#native-refresh-measurements)
+cover specific Builds and a small digest cache. Measure application-owned
+indices separately when budgeting a refresh. An application benchmark is
+optional feedback.
+
+## First additions
+
+### Match inventory and scans more reliably
+
+Index the original class, GUID, localized long name and `short_name()` from
+the same selected attachment. Keep the language and component ordinal with
+each candidate. A short label can identify several items. Show alternatives
+with manufacturer, type, grade and size before changing a user assignment.
+Use typed fields where present and label any description-based fallback.
+Keep learned aliases, scans and user corrections across Build changes.
+[Item definitions](catalog-item-definitions.md) · [Text forms](catalog-text-forms.md)
+
+### Explain a blueprint unlock
+
+Build a reverse index once. Read each summary's `blueprint_rewards`, expand
+referenced pools with `with_blueprint_pools` and retain the path back to
+the parent and optional child. Hide development rows from the ordinary
+view when either `not_for_release` or `work_in_progress` is `Some(true)`.
+Keep missing flags distinguishable. Show the fixed reward, buy-in, sharing,
+cooldowns, giver and offer rules separately. Read the three rank families with
+`ReputationSelection::contract_requirements()` and build `snapshot.rank_index()`
+once. Its `requirement(term)` matches the faction
+reputation, scope and bounds independently, preserving duplicate physical
+matches. Use `standing(guid)` for the separate parent bounds. Reuse `faction(guid)`
+and `scope(guid)` for reputation gains. Keep the original gain fields for their
+states and markers. See [reputation lookups](catalog-sdk.md#reputation). Check the
+ordered scope links before interpreting membership. Keep handler, parent and child conditions,
+exclusions, faction and guild conditions intact. A missing bound can be
+unknown. Show a possible reward separately from a guaranteed grant.
+
+For example, this diagnostic counts lower bounds that have a GUID but no
+matching selected row. Save the terms during the summary callback. Check
+coverage before interpreting the count as missing data in the Archive.
+
+```rust
+use p4kx_export::CatalogError;
+use p4kx_export::catalog_queries::{
+    ParsedCatalogQueries, ReputationMatch, ReputationSelection, StandingRequirement,
+};
+
+fn unmatched_minima(
+    parsed: &ParsedCatalogQueries<'_>,
+    terms: &[StandingRequirement],
+) -> Result<usize, CatalogError> {
+    parsed.with_reputation(ReputationSelection::contract_requirements(), None, |snapshot| {
+        let ranks = snapshot.rank_index();
+        terms.iter()
+            .filter(|term| matches!(ranks.requirement(term).minimum, ReputationMatch::NoMatch))
+            .count()
+    })
+}
+```
+
+Use [Contract queries](catalog-contract-queries.md) for the exact conditions.
+Location queries describe candidate rules. On Builds with board data,
+`with_mission_boards` and `with_contract_scopes` can distinguish offer boards
+from possible destinations. Allow a Build with no boards. A player's current mission, rank,
+payout and blueprint unlock still come from observations. For other sources,
+`with_blueprint_reward_sources` can read known enclosing owners. Its reverse
+target-pool selection can scan every Record. Schedule that once per Build.
+[Reward queries](catalog-sdk.md) · [Blueprint definitions](catalog-blueprint-queries.md)
+
+### Explain which equipment belongs on a ship
+
+Keep the ordered nested port path and the selected default attachment.
+Report slot compatibility, factory installation, editability and ownership
+independently. Read `mount_flags()` during the vehicle visit for the typed editability and
+independent `swap_only` flag. `source_flags()` preserves the original words.
+The convenience getter `flags()` returns an empty list for non-present cells. Preserve
+missing, conflicting and unresolved results. An Item can be fixed on one
+vehicle and editable on another. Item-only queries can leave
+`defaultMountEditability` unreadable without a vehicle survey.
+[Mount rules](catalog-item-definitions.md#default-mount-editability)
+
+For example, a UI can show both the editability and the swap condition on
+one row. For an absent or unreadable cell return its original state to the UI.
+
+```rust
+use p4kx_export::catalog_queries::equipment::{LoadoutPort, MountEditability};
+use p4kx_extraction::SourceValueState;
+
+fn slot_rules(port: &LoadoutPort) -> Result<(MountEditability, bool), SourceValueState> {
+    let flags = port.mount_flags();
+    flags.value()
+        .map(|value| (value.editability, value.swap_only))
+        .ok_or_else(|| flags.state())
+}
+```
+
+Keep the original cell alongside display values if the UI needs its encryption marker.
+
+Use [paint compatibility](catalog-sdk.md#paint-compatibility) for a single
+paint or its visitor for the index. Show partial matches with their coverage.
+Use [Ship sources](catalog-sdk.md#ship-source-fields-in-the-catalog) for crew,
+size, mass basis and manufacturers. Where a pledge carries a store ID,
+`with_ship_store_slugs` can supply curated matches. Keep multiple store
+identities, retired mappings and manual matches. Use the dated `equipment::ship_store_pledges()` snapshot for store-only entries.
+A Ship Record or structural
+playability alone cannot establish a pledge, ownership or a loaner.
+
+### Separate a warehouse from its access points
+
+Use [Starmap definitions](catalog-starmap-definitions.md#player-storage-at-starmap-locations)
+for location identity, names and amenities. Fetch `read_starmap_object_placement`
+only for selected physical Records. Each lookup can traverse several systems.
+Preserve hidden, unplaced and ambiguous locations.
+
+Read [location inventories](catalog-location-inventories.md) with
+`with_location_inventories`. Build `owner.location_index()` once per declaration.
+`resolve(guid)` distinguishes explicit routes, registered locations without a
+declared redirect, absent registrations, incomplete evidence, conflicts and cycles.
+`NoRedirect` means the game data declares no outgoing link there. Players may still share storage. Join `locations[].location`
+to the original Starmap GUID. Keep the source slot, player visibility,
+lawfulness and impound setting. Apply explicit `locationRedirects` from
+`location` to `inventoryLocation`. Keep the access GUID on transfers
+and count stock once by destination inventory. Flag conflicting or cyclic
+mappings. Retain user-created places and observed log aliases.
+
+* Six Lazarus redirects and two Contested Zone redirects were observed on
+  LIVE 13220821 and PTU 13340069. Read them per Build.
+* Shared QV Logistics storage has gameplay confirmation. Keep that rule
+  separately labelled and reversible. Preserve individual QV Extraction
+  locations even when their labels match.
+* Track registration, a known storage destination, deposit and withdrawal
+  separately. A terminal or inventory lookup alone cannot verify elevator
+  access. Preserve unknown status for untested sites.
+
+For example, depositing ten units at access A and withdrawing four at B
+leaves six units available for crafting across the shared inventory. Show
+the latest observed fill level and its timestamp at both access points.
+Ask the user to reconcile conflicting old balances before combining them.
+
+## Further page improvements
+
+| Existing page | What to add | Where to read it and what to keep separate |
+| --- | --- | --- |
+| Blueprint scans and crafting | Display tier, ingredient alternatives, quantities, time and quality ranges. Suggest a matching recipe when OCR is uncertain. | [`with_blueprints`](catalog-blueprint-queries.md) provides definitions, tiers and presentation. Keep each tier and source arena with its physical owner. Compare against known recipes before changing a scan. Player discovery and unlock history stay local. |
+| Fabricators and “for ship” | Show which installed station could make a recipe and why a size or category check failed. | [`with_crafters` and `read_crafter_hosts`](catalog-sdk.md#crafting-stations) give station limits and ship mount occurrences. Check only the selected ship. Keep active jobs, remaining time and actual installed changes from local observations. |
+| Quality and dismantling | Show alternative inputs and supported modifiers. Explain unresolved products. | [Quality definitions](catalog-quality.md), `with_quality_quantizations`, `with_quality_distributions` and `with_dismantle_processes`. Keep measured material quality and unsupported curves explicit. |
+| Fleet and salvage | Explain a role with installed facilities and show estimated factory contents separately from recovered goods. | [Facility placements](catalog-sdk.md#facility-placements-from-a-loadout) and resolved port paths. Load interiors on demand. Preserve the consumer's role model. |
+| Storage and cargo | Explain container restrictions, dimensions and incomplete ship capacity estimates. | [Inventory configurations](catalog-sdk.md#authored-inventory-configurations), `with_inventory_containers`, `with_item_bounds` and [cargo grids](catalog-sdk.md#cargo-grid-configurations) describe authored storage. Preserve units and axis labels. A dimension or summed volume alone cannot prove a fit. |
+| Mining scanner | Link a deposit to possible materials, physical occurrences, refined forms and mining equipment modifiers. | [Mining](catalog-mining-refining.md), `with_resource_types`, `with_mining_lasers`, `with_attachable_modifiers` and [consumables](catalog-sdk.md#direct-mining-equipment-and-consumable-configurations). Keep alternatives for identical signatures. The scanned rock supplies actual composition and state. |
+| Refinery comparison | Compare the open speed and quality labels with the existing description reader. | [`with_refining_processes` and mining globals](catalog-sdk.md#mining-globals-and-refining-processes). These labels supply no cost, yield or duration formula. Keep the existing cost source and observed quotes. |
+| Goods, shops and routes | Offer an offline list of possible sellers, buyers and rentals. Explain assumed loading and fee inputs. | [`visit_shops`](catalog-sdk.md#physical-shop-rows), `read_shop_inventory_resolutions` and `read_shop_inventories`. Follow the full shop key to a physical Entry and resolve line values in its own document. Keep ambiguous, unavailable and empty distinct. Label [authored fees](catalog-sdk.md#cargo-loading-and-shop-fees), prices and stock as design values. Keep dated market observations for live profit estimates. |
+| Translation and overlays | Diagnose missing keys by language and preview the source string beside the rendered label. | Use [text forms](catalog-text-forms.md) for referenced labels and the full localization dictionary for translation work. Preserve tokens, original whitespace and explicit fallback language. Keep player overrides. |
+| Controls and Stream Deck | Warn when an action disappeared or its default changed between installations. Compare general and VR defaults separately. | Use `read_action_maps` and [client profile settings](client-profile-settings.md). Keep the player's bindings, device choices and macros authoritative. |
+| Patch comparison and organization exports | Compare typed snapshots by identity, locale and field state. Distinguish an unavailable read from a removed definition. | Share compact identifiers and user observations under the consumer's existing policy. Preserve game-content markers. A local Archive supplies no account balance, organization membership, current stock ledger or live telemetry. |
+
+## Identity, markers and publication
+
+1. Include the channel, Archive identity and Build, requested languages, query
+   scope and local format revision in the cache key. A delivery can change
+   while its display version stays the same. Invalidate dependent indices together.
+2. Use original GUIDs as cross-Build candidates. Within a Build preserve physical
+   Record indices, component and slot ordinals, duplicate matches and unresolved
+   links. Keep shop registry coordinates separate from DataForge Record indices.
+3. The selective Catalog SDK returns marker data. Keep value state and encryption
+   (`true`, `false`, unknown) independent. Respect schema annotations `x-gameText` and
+   `x-gameMedia` where present. A missing annotation or a plain input grants
+   no redistribution permission. A Full Catalog is optional for source tracing.
+4. Copy compact keys and needed labels out of callbacks. Stage results until
+   outer success, accepted coverage and an unchanged Archive. On cancellation
+   or failed reads retain the last good generation and show its Build.
+   If a file consumer remains, follow the [v3 data map](catalog-v3-data-map.md)
+   for nested rows and sourced values. In the default marker envelope, first
+   select `catalog`, then follow `projections.contracts.rows` within v3.
+
+## Installed checks
+
+The ignored `real_archive` tests below run separately with
+`P4KX_DATA_P4K`, the matching `P4KX_NEW_SDK_BUILD` change number and the
+usual local Archive key configuration. These Windows test-profile peaks
+include opening, parsing and the comparison. Each row describes one process.
+
+| Build | Check | Working set peak (bytes) | Private peak (bytes) |
+| --- | --- | ---: | ---: |
+| LIVE 13220821 | Inventory | 1091575808 | 1021923328 |
+| PTU 13340069 | Inventory | 1115447296 | 1032208384 |
+| LIVE 13220821 | Contract ranks | 1133584384 | 1129734144 |
+| PTU 13340069 | Contract ranks | 1170001920 | 1166786560 |
+
+* `installed_location_inventories_match_original_records` checks each
+  declaration against its DataForge tree and follows the original links.
+  Both Builds have three owners, 782 slots, 776 distinct locations and eight
+  redirects.
+* `installed_contract_rank_matches` compares the index with independent
+  grouping of the selected physical rows for all summary bounds and prerequisites.
+  LIVE has 11,705 lookups across 5,188 summaries. PTU has 13,024 across
+  5,633 summaries.
+  The counts include repeated references. Every supplied GUID matched exactly
+  one selected row on both Builds. Synthetic tests also cover duplicate and
+  missing targets, redirect cycles, conflicting mount flags and encrypted slots.
+
+These checks measure SDK correctness and process size. A consumer's refresh
+also includes its own indices, language selection and caches.
+
+## Suggested checks for an adopter
+
+* Compare ordered outputs on one Build and locale against the existing cache.
+  Include a standalone component, repeated port names, one fixed and one
+  editable occurrence, and a partial paint result.
+* Check a parent and sub-contract, an explicit development flag, an absent
+  flag, an alternative rank requirement and a multi-member reward pool.
+* Transfer stock between two confirmed shared access points. Count it once.
+  Keep same-name unconfirmed sites separate. Test an explicit redirect and
+  a hidden site with unknown elevator access.
+* Change language and Build independently. Simulate cancellation after some
+  callbacks and an unreadable input. Check that user aliases and the last
+  good cache survive. Time cold, changed and warm paths separately.

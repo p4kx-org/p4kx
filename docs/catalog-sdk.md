@@ -1,5 +1,8 @@
 # Selective Catalog v3 data
 
+For a desktop companion migrating from 0.4.2, the [VerseKit integration guide](versekit-integration.md)
+maps each page to selective queries, identity joins and cache checks.
+
 ## Pick an entry point
 
 Use `p4kx_extraction::Archive` for the opened input and `p4kx_export` for Catalog output and

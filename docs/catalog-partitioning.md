@@ -206,6 +206,10 @@ expected PTU channel refusal.
 
 ### Local consumer refresh
 
+For the 5.9.0 consumer and the separate maintainer trial, see the
+[VerseKit integration guide](versekit-integration.md). The measurements below
+identify the consumer and SDK revisions used for each comparison.
+
 VerseKit 5.4.1 embeds the P4KX 0.4.2 Rust libraries. It uses raw DataForge and
 localization readers and path-filtered calls for contracts, mission locations
 and ship inventory. Its overlay also rebuilds the local mining-location cache

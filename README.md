@@ -217,6 +217,7 @@ P4KX only reads the game folders and refuses to write into a Star Citizen instal
 | Record formats | [docs/record-xml.md](docs/record-xml.md), [docs/record-json.md](docs/record-json.md), [docs/record-flat.md](docs/record-flat.md) |
 | P4KX catalog and ship base data | [docs/catalog.md](docs/catalog.md), [docs/ship-base-data.md](docs/ship-base-data.md) |
 | Rust Catalog SDK | [docs/catalog-sdk.md](docs/catalog-sdk.md) |
+| Embedded SDK example for VerseKit | [Integration guide](docs/versekit-integration.md) |
 | Blender package | [docs/blender-package.md](docs/blender-package.md) |
 | Plan and decisions | [docs/ROADMAP.md](docs/ROADMAP.md), [docs/adr/](docs/adr/) |
 | The terms used | [CONTEXT.md](CONTEXT.md) |
