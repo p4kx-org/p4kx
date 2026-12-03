@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogRecordSelection};
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
+};
 use p4kx_export::{CatalogPublicationMode, build_catalog};
 use p4kx_extraction::{DataForgeEntry, Language};
 use serde_json::{Value, json};
@@ -9,6 +11,8 @@ use serde_json::{Value, json};
 use crate::catalog_variants::decision_reader::variant_cell;
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
 use crate::health_origin_assertions as proof;
+use crate::marker_projection::project_full_value;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 #[path = "item_source_projection_fixture.rs"]
 mod fixture;
@@ -16,7 +20,6 @@ mod fixture;
 mod sdk;
 #[path = "item_source_sdk_coverage_tests.rs"]
 mod sdk_coverage;
-use crate::sdk_full_proof as full_proof;
 use fixture::Layout;
 
 #[test]
@@ -327,7 +330,13 @@ fn foreign_source_attachment_all_new_getters_match_the_actual_canonical_producer
             build_catalog(&archive, options.with_full_provenance())?.json(),
         )?;
         let entry = DataForgeEntry::read(&archive)?;
-        full_proof::from_entry(
+        let [canonical] = proof::rows(&catalog, "/definitions/items/rows")? else {
+            return Err("one actual canonical original".into());
+        };
+        proof::with_origins(canonical.clone(), &catalog)?;
+        let mut canonical = canonical.clone();
+        project_full_value(&mut canonical)?;
+        CatalogQuerySession::from_entry(
             &archive,
             &entry,
             CatalogLanguageSelection::Selected(&[Language::English, Language::German]),
@@ -337,10 +346,8 @@ fn foreign_source_attachment_all_new_getters_match_the_actual_canonical_producer
             let [row] = snapshot.rows() else {
                 return Err("one physical source Item".into());
             };
-            let [canonical] = proof::rows(&catalog, "/definitions/items/rows")? else {
-                return Err("one actual canonical original".into());
-            };
-            super::equipment_sdk::walk::definition(row, snapshot.source_inventory(), canonical)
+            assert_marker_inventory(snapshot.source_inventory());
+            super::equipment_sdk::walk::definition(row, snapshot.source_inventory(), &canonical)
         })??;
     }
     Ok(())

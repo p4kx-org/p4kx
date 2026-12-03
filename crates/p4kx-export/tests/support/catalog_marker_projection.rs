@@ -16,13 +16,15 @@ pub(crate) fn project_full_value(value: &mut Value) -> serde_json::Result<()> {
                 object.remove("sourceUsesRefs");
                 object.remove("sourceSetComplete");
             }
-            for child in object.values_mut() {
-                project_full_value(child)?;
+            for (field, child) in object {
+                project_full_value(child)
+                    .map_err(|error| Error::custom(format!("{field}: {error}")))?;
             }
         }
         Value::Array(children) => {
-            for child in children {
-                project_full_value(child)?;
+            for (index, child) in children.iter_mut().enumerate() {
+                project_full_value(child)
+                    .map_err(|error| Error::custom(format!("{index}: {error}")))?;
             }
         }
         _ => {}
