@@ -175,14 +175,15 @@ successfully with a closed journal and verified cleanup. Both targets and all th
 per target must pass. For failed runs, see [evidence and retries](windows-packages.md#reading-failures-and-retrying).
 
 Pull requests run synthetic Windows process controls on an isolated host for each CPU.
-The manual Release option `windows-observation-control-only` runs a small process-lifetime
-control on both native Windows CPUs. Set `$releaseCandidateRef` to the candidate branch:
+The manual Release option `windows-observation-control-only` runs process observation and
+[intentional timeout controls](windows-packages.md#manual-windows-timeout-controls) on both native CPUs.
+Set `$releaseCandidateRef` to the candidate branch before dispatching the controls.
 
 ```powershell
 gh workflow run release.yml --ref $releaseCandidateRef -f windows-observation-control-only=true
 ```
 
-The control verifies a source-bound worker across separate workflow steps, uploads its active
+The observation control verifies a source-bound worker across separate workflow steps, uploads its active
 phase checkpoint, and requires a closed journal after release or a failed terminal on deadline
 expiry. Receipts bind the original request, PID and start time, target, source hashes and
 unchanged runner tracking fingerprint. Their scope is process observation and owned cleanup.

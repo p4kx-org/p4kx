@@ -24,16 +24,12 @@ $jobs=Get-P4kxMsiProbeServiceJson "$base/attempts/$env:GITHUB_RUN_ATTEMPT/jobs?p
 if($jobs.total_count -gt 100){throw 'Probe service job inventory exceeds its bound.'}
 $results=@()
 $modes=if($Experiment -ceq 'chain'){@('complete','inner-watchdog','outer-runner')}else{@('complete','timeout')}
-$jobPrefix=if($Experiment -ceq 'chain'){'MSI feedback chain'}else{'MSI feedback fuse'}
+$route=Get-P4kxMsiProbeRoute $Experiment
 $stepName=if($Experiment -ceq 'chain'){'Dynamic parent and Portal fixture'}else{'Runner step fuse fixture'}
 $uploadName=if($Experiment -ceq 'chain'){'Upload original parent-chain capture'}else{'Upload actual diagnostic-only capture'}
 foreach($row in @((Get-P4kxPlatformContract).targets | Where-Object {$_.os -ceq 'windows'})){
     foreach($mode in $modes){
-        $name="$jobPrefix ($($row.target), $mode)"
-        $matching=@($jobs.jobs | Where-Object {$_.name -ceq $name})
-        if($matching.Count -ne 1){throw 'Missing or duplicate actual native probe job.'}
-        $job=$matching[0]
-        if($job.status -cne 'completed' -or [string]$job.run_id -cne $env:GITHUB_RUN_ID){throw 'Actual probe job is unfinished or from another run.'}
+        $job=Get-P4kxMsiProbeJob $route $run $jobs.jobs $row.target $mode
         $steps=@($job.steps | Where-Object {$_.name -ceq $stepName})
         $uploads=@($job.steps | Where-Object {$_.name -ceq $uploadName})
         if($steps.Count -ne 1 -or $uploads.Count -ne 1 -or $steps[0].status -cne 'completed' -or $uploads[0].conclusion -cne 'success'){throw 'Actual probe step or artifact upload did not complete.'}
@@ -75,10 +71,11 @@ foreach($row in @((Get-P4kxPlatformContract).targets | Where-Object {$_.os -ceq 
             }
         }
 
-        $proof.job_id=$job.id;$proof.step_conclusion=$steps[0].conclusion;$proof.annotation_count=$annotations.Count
+        $proof.job_name=$job.name;$proof.job_id=$job.id;$proof.step_conclusion=$steps[0].conclusion;$proof.annotation_count=$annotations.Count
         $results+=$proof
     }
 }
-@{schema=1;role='native-msi-feedback-service-verdict';experiment=$Experiment;revision=$env:GITHUB_SHA;head_revision=$env:P4KX_MSI_PROBE_HEAD;run=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT;cases=$results;release_runtime_evidence=$false} |
+$sources=if($Experiment -ceq 'chain'){Get-P4kxMsiChainSources}else{Get-P4kxLiteralMsiProbeSources}
+@{schema=1;role='native-msi-feedback-service-verdict';workflow=$route.path;sources=@($sources);experiment=$Experiment;revision=$env:GITHUB_SHA;head_revision=$env:P4KX_MSI_PROBE_HEAD;run=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT;cases=$results;release_runtime_evidence=$false} |
     ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $EvidenceDirectory 'verdict.json') -Encoding utf8NoBOM
 'PASS: actual native runner annotations and downloaded original feedback for the selected experiment; no installer fix or release receipt.'

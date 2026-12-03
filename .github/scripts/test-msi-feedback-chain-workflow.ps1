@@ -37,6 +37,8 @@ Assert-ChainWorkflow ($prepare.Contains('Write-P4kxMsiDiagnosticSources $paramet
     (Get-Content -Raw -LiteralPath (Join-Path $Repository '.github/scripts/msi-observer-parent.ps1')).Contains("'check-msi.ps1') @parameters") -and
     -not $diagnostics.Contains('msi-invocation.json')) 'Original input hashes must be recorded before the same local invocation is consumed, with its private manifest kept on the runner.'
 
+& (Join-Path $PSScriptRoot 'test-msi-feedback-route.ps1') -Repository $Repository
+
 $chain=Get-Content -Raw -LiteralPath (Join-Path $Repository '.github/workflows/msi-feedback-chain-probe.yml')
 $step=Get-ChainWorkflowStep $chain 'Dynamic parent and Portal fixture'
 $prepared=Get-ChainWorkflowStep $chain 'Prepare original dynamic chain allowance'

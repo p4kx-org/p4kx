@@ -5,6 +5,7 @@ param(
 )
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'platform-contract.ps1')
+. (Join-Path $PSScriptRoot 'msi-feedback-route.ps1')
 . (Join-Path $PSScriptRoot 'msi-diagnostic-phase.ps1')
 . (Join-Path $PSScriptRoot 'msi-observer-progress.ps1')
 $row=Get-P4kxPlatform $Target
@@ -16,9 +17,7 @@ if(Test-Path -LiteralPath $Directory){throw 'Diagnostic-only probe directory mus
 $feedback=Join-Path $Directory 'feedback'
 $diagnostics=Join-Path $Directory 'diagnostics'
 New-Item -ItemType Directory -Path $feedback,$diagnostics -Force | Out-Null
-$sources=@(foreach($name in @('invoke-msi-feedback-probe.ps1','msi-diagnostic-phase.ps1','msi-diagnostic-utf8.ps1','msi-observer-progress.ps1')){
-    @{name=$name;sha256=(Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $name) -Algorithm SHA256).Hash.ToLowerInvariant()}
-})
+$sources=@(Get-P4kxLiteralMsiProbeSources)
 $binding=@{schema=1;role='native-msi-runner-fuse-probe';revision=$env:GITHUB_SHA;head_revision=$env:P4KX_MSI_PROBE_HEAD;
     run=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT;target=$Target;process_arch=$processArch;mode=$Mode;sources=$sources}
 $binding | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $feedback 'step-feedback.json') -Encoding utf8NoBOM

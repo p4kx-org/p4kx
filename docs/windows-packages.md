@@ -498,6 +498,20 @@ an error. Received notices provide shell execution evidence. Runner or service
 failure can leave either notice unavailable. Native success requires the
 original bound receipts and CollectFinish.
 
+#### Manual Windows timeout controls
+
+The Release dispatch with `windows-observation-control-only=true` runs the observation
+control and two intentional timeout experiments on both Windows architectures. Use this
+entry point for branches where the probe workflows are absent from the default branch.
+Once available on the default branch, each probe also accepts a direct manual dispatch.
+Pull requests and normal release builds skip both timeout experiments.
+
+Expect the `timeout` and `outer-runner` steps to time out. Inspect the verifier jobs and
+the `msi-feedback-verdict-*` and `msi-chain-verdict-*` artifacts for the outcome.
+The verifier checks the exact direct or Release-prefixed job name, workflow path,
+run, attempt, service annotation and downloaded evidence. Missing proof fails the
+experiment. Neither verdict qualifies a package for release.
+
 The diagnostic-only `MSI feedback runner-fuse probe` workflow runs native AMD64 and ARM64
 complete/timeout controls through the same phase writer. Its separate verifier downloads the
 actual artifacts and checks the service's failed-step and timeout annotations, source revision,

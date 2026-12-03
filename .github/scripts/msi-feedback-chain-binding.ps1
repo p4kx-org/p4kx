@@ -3,18 +3,15 @@ $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'msi-diagnostic-budget.ps1')
 
 function Get-P4kxMsiChainSources {
-    $repository=Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
-    foreach($relative in @('.github/workflows/msi-feedback-chain-probe.yml','.github/scripts/prepare-msi-feedback.ps1',
-        '.github/scripts/prepare-msi-feedback-chain.ps1','.github/scripts/invoke-msi-feedback-chain.ps1',
-        '.github/scripts/msi-feedback-chain-binding.ps1','.github/scripts/msi-feedback-chain-artifact.ps1',
-        '.github/scripts/msi-feedback-chain-mutations.ps1',
-        '.github/scripts/msi-feedback-probe-artifact.ps1',
-        '.github/scripts/verify-msi-feedback-run.ps1','.github/scripts/platform-contract.ps1','.config/platforms.json',
-        '.github/scripts/msi-diagnostic-runner.ps1','.github/scripts/msi-diagnostic-budget.ps1',
-        '.github/scripts/portal-process.ps1','.github/scripts/package-process.ps1','.github/scripts/msi-feedback-worker-fixture.ps1',
-        '.github/scripts/msi-diagnostic-phase.ps1','.github/scripts/msi-diagnostic-utf8.ps1')){
-        @{name=$relative;sha256=(Get-FileHash -LiteralPath (Join-Path $repository $relative) -Algorithm SHA256).Hash.ToLowerInvariant()}
-    }
+    Get-P4kxMsiProbeSources chain @(
+        '.github/scripts/prepare-msi-feedback.ps1', '.github/scripts/prepare-msi-feedback-chain.ps1',
+        '.github/scripts/invoke-msi-feedback-chain.ps1', '.github/scripts/msi-feedback-chain-binding.ps1',
+        '.github/scripts/msi-feedback-chain-artifact.ps1', '.github/scripts/msi-feedback-chain-mutations.ps1',
+        '.github/scripts/msi-feedback-probe-artifact.ps1', '.github/scripts/msi-diagnostic-runner.ps1',
+        '.github/scripts/msi-diagnostic-budget.ps1', '.github/scripts/portal-process.ps1',
+        '.github/scripts/package-process.ps1', '.github/scripts/msi-feedback-worker-fixture.ps1',
+        '.github/scripts/msi-diagnostic-phase.ps1', '.github/scripts/msi-diagnostic-utf8.ps1'
+    )
 }
 function Assert-P4kxMsiChainBinding {
     param([hashtable]$Binding,[string]$Target,[string]$Mode,[string]$Revision,[string]$Head,[string]$Run,[string]$Attempt)
@@ -22,12 +19,7 @@ function Assert-P4kxMsiChainBinding {
     if($Binding.schema -ne 1 -or $Binding.role -cne 'native-msi-feedback-chain' -or $Binding.revision -cne $Revision -or
         $Binding.head_revision -cne $Head -or $Binding.run -cne $Run -or $Binding.attempt -cne $Attempt -or
         $Binding.target -cne $Target -or $Binding.mode -cne $Mode -or $Binding.process_arch -cne $arch){throw 'Chain source/run/CPU/mode binding differs.'}
-    $expected=@(Get-P4kxMsiChainSources)
-    if($Binding.sources.Count -ne $expected.Count){throw 'Chain source inventory differs.'}
-    foreach($source in $expected){
-        $matching=@($Binding.sources | Where-Object {$_.name -ceq $source.name})
-        if($matching.Count -ne 1 -or $matching[0].sha256 -cne $source.sha256){throw 'Chain original source hash differs.'}
-    }
+    Assert-P4kxMsiProbeSources $Binding.sources @(Get-P4kxMsiChainSources)
 }
 function Assert-P4kxMsiChainPreparation {
     param([hashtable]$Prepared,[hashtable]$Binding)

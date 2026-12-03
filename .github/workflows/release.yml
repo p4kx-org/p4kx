@@ -21,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       windows-observation-control-only:
-        description: Observe harmless native Windows worker lifetime without builds or installation
+        description: Run manual Windows observation and intentional timeout controls without installing packages
         type: boolean
         default: false
         required: false
@@ -72,6 +72,28 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/windows-msi-detached-control.yml
+
+  windows-fuse-control:
+    name: Intentional Windows fuse timeout
+    if: github.event_name == 'workflow_dispatch' && inputs.windows-observation-control-only
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+    uses: ./.github/workflows/msi-feedback-probe.yml
+    with:
+      release-control: ${{ inputs.windows-observation-control-only }}
+
+  windows-chain-control:
+    name: Intentional Windows chain timeout
+    if: github.event_name == 'workflow_dispatch' && inputs.windows-observation-control-only
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+    uses: ./.github/workflows/msi-feedback-chain-probe.yml
+    with:
+      release-control: ${{ inputs.windows-observation-control-only }}
 
   prepare:
     if: github.event_name != 'workflow_dispatch' || !inputs.windows-observation-control-only || inputs.windows-msi-deferred-finish || inputs.windows-msi-comparison || inputs.windows-msi-source-run != '' || inputs.windows-msi-prelude-last

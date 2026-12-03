@@ -31,7 +31,7 @@ function Assert-P4kxMsiChainMutations {
             else{
                 $hash=$value.sources[0].sha256
                 $head=if($hash[0] -ceq '0'){'1'}else{'0'}
-                $value.sources[0].sha256=$head+$hash.Substring(1);$expected='Chain original source hash differs.'
+                $value.sources[0].sha256=$head+$hash.Substring(1);$expected='Probe original source hash differs.'
             }
             $value | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $path -Encoding utf8NoBOM
             Copy-Item -LiteralPath $path -Destination (Join-Path $paths.Directory ('feedback/'+$name)) -Force

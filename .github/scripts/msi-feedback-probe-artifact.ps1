@@ -1,6 +1,7 @@
 #requires -Version 7.5
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'msi-diagnostic-phase.ps1')
+. (Join-Path $PSScriptRoot 'msi-feedback-route.ps1')
 . (Join-Path $PSScriptRoot 'msi-diagnostic-utf8.ps1')
 
 function Read-P4kxMsiProbeJson([string]$Path) {
@@ -12,13 +13,7 @@ function Assert-P4kxMsiProbeBinding {
     $arch=if($Target -ceq 'x86_64-pc-windows-msvc'){'X64'}elseif($Target -ceq 'aarch64-pc-windows-msvc'){'Arm64'}else{throw 'Unknown native probe target.'}
     if($Value.schema -ne 1 -or $Value.role -cne 'native-msi-runner-fuse-probe' -or $Value.revision -cne $Revision -or $Value.head_revision -cne $Head -or
         $Value.run -cne $Run -or $Value.attempt -cne $Attempt -or $Value.target -cne $Target -or $Value.mode -cne $Mode -or $Value.process_arch -cne $arch){throw 'Probe artifact source/run/attempt/CPU/mode binding differs.'}
-    $expected=@('invoke-msi-feedback-probe.ps1','msi-diagnostic-phase.ps1','msi-diagnostic-utf8.ps1','msi-observer-progress.ps1')
-    if($Value.sources.Count -ne $expected.Count){throw 'Probe source inventory differs.'}
-    foreach($name in $expected){
-        $actual=@($Value.sources | Where-Object {$_.name -ceq $name})
-        $hash=(Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $name) -Algorithm SHA256).Hash.ToLowerInvariant()
-        if($actual.Count -ne 1 -or $actual[0].sha256 -cne $hash){throw 'Probe original writer/fixture source hash differs.'}
-    }
+    Assert-P4kxMsiProbeSources $Value.sources @(Get-P4kxLiteralMsiProbeSources)
 }
 function Assert-P4kxMsiProbeArtifact {
     param([string]$Directory,[string]$Target,[string]$Mode,[string]$Revision,[string]$Head,[string]$Run,[string]$Attempt)
