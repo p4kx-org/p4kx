@@ -116,6 +116,7 @@ pub(super) enum RowSelection {
     PhysicalShip(u32),
     InteriorShip(u32),
     InteriorPlacement(u32),
+    StarmapPlacementRecords([u32; 2]),
     LoadoutFacilities,
 }
 
@@ -126,6 +127,21 @@ impl RowSelection {
             Self::PhysicalShip(ship) => ship_row::flight_includes(ship, row),
             Self::InteriorShip(ship) => ship_row::interior_includes(ship, row),
             Self::InteriorPlacement(ship) => ship_row::interior_placement_includes(ship, row),
+            Self::StarmapPlacementRecords(indices) => {
+                let index = row
+                    .pointer("/objectRecordIndex/value")
+                    .and_then(Value::as_u64)
+                    .and_then(|index| u32::try_from(index).ok())
+                    .ok_or_else(|| E::custom("a placement has no physical Starmap Record"))?;
+                if row
+                    .pointer("/objectRecordIndex/state")
+                    .and_then(Value::as_str)
+                    != Some("present")
+                {
+                    return Err(E::custom("a placement has no present Starmap identity"));
+                }
+                Ok(indices.contains(&index))
+            }
             Self::LoadoutFacilities => Ok(ship_row::interior_placement_root::<E>(row)?.is_none()),
         }
     }
@@ -256,6 +272,7 @@ impl<'de> Visitor<'de> for ComparedRows<'_> {
             RowSelection::PhysicalShip(_)
             | RowSelection::InteriorShip(_)
             | RowSelection::InteriorPlacement(_)
+            | RowSelection::StarmapPlacementRecords(_)
             | RowSelection::LoadoutFacilities => self.next_matching_row(&mut sequence)?.is_some(),
         };
         if has_extra {

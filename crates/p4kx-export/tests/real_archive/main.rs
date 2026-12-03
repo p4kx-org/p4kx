@@ -177,6 +177,7 @@ mod real_archive_spawns;
 mod real_archive_standalone_mining_sdk_parity;
 mod real_archive_starmap;
 mod real_archive_starmap_definitions;
+mod real_archive_starmap_placement_sdk;
 mod real_archive_store_slugs;
 mod real_archive_tag_sdk_parity;
 mod real_archive_tags;
@@ -194,8 +195,8 @@ mod real_archive_weapon_combat;
 mod real_archive_weapon_recoil_sdk;
 mod real_archive_weapon_reload;
 mod real_archive_world_definition_sdk_parity;
-mod real_archive_xml_definition_parity;
 mod real_archive_worn_gear;
+mod real_archive_xml_definition_parity;
 mod shield_generators;
 mod ship_matrix_compare;
 

@@ -314,6 +314,21 @@ impl SupplementalScope<'_> {
     }
 }
 
+impl Table {
+    pub(crate) fn selected_starmap_placement_markers(
+        indices: [u32; 2],
+        rows: Vec<Value>,
+    ) -> TestResult<Self> {
+        Ok(Self::from_wire(
+            DatasetAvailability::Available,
+            rows,
+            RowSelection::StarmapPlacementRecords(indices),
+            ProvenanceMode::MarkersOnly,
+        )?
+        .require_nonlocalized_origins())
+    }
+}
+
 pub(crate) fn capture_marker_rows<Row: Serialize, Id: Eq + Hash>(
     availability: DatasetAvailability,
     rows: &[Row],
