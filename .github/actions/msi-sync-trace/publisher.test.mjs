@@ -11,6 +11,8 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import test from 'node:test';
 import { boundedPublication, confirmedUpload, publishNoopAckDelivery, publishRequest, readBinding } from './publisher.mjs';
+import { relaySynchronousActivity } from '../msi-finish-relay/activity-relay.mjs';
+import { readSynchronousActivity } from '../msi-finish-relay/lifecycle-activity.mjs';
 
 const identity = {revision:'a'.repeat(40), run:'123', attempt:'1', target:'aarch64-pc-windows-msvc'};
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -182,4 +184,132 @@ test('refuses mismatched source, operation, caller, sequence and added raw data 
   await assert.rejects(publishRequest(request, root, identity, binding, 15, forbidden), /Invalid source/u);
   await put(join(root, 'windows-build-' + identity.target, 'msi-comparison-inputs.json'), {});
   await assert.rejects(readBinding(root, root, root, identity), /inventory differs/u);
+});
+
+async function directWorker(t, target, arch) {
+  const {root, binding} = await setup(t);
+  const job = {...identity, target};
+  const directory = join(root, 'installer-check', 'diagnostics');
+  await mkdir(directory, {recursive:true});
+  const write = (file, data) => put(join(directory, file + '.json'), data);
+  const now = Date.now() - 1_000;
+  const deadline = new Date(now + 120_000).toISOString();
+  const base = {schema:1, ...job, deadline_utc:deadline, worker_deadline_utc:new Date(now+60_000).toISOString(),
+    budget_ms:60_000, mutation_authority:false};
+  const start = {...base, role:'native-msi-diagnostic-start', process_arch:arch, parent_pid:413,
+    worker_script:'check-msi.ps1', worker_sha256:binding.worker_sha256, completed_success:false, native_completion_unproven:true};
+  const result = {...base, role:'native-msi-diagnostic-result', completed_success:true, native_completion_unproven:false,
+    worker_result_returned:true, journal_invalid:false, elapsed_ms:40, private_detail:'excluded'};
+  const inputs = {schema:1, ...job, role:'native-msi-diagnostic-inputs', inputs:[
+    {role:'Msi', sha256:binding.msi_sha256}, {role:'RegistryFixture', sha256:binding.registry_fixture_sha256},
+  ]};
+  await write('diagnostic-start', start);
+  await write('diagnostic-inputs', inputs);
+  const events = [];
+  const event = (id, parent, phase, status) => events.push({schema:1, sequence:events.length+1, id, parent, phase,
+    status, utc_ms:now+events.length, elapsed_ms:events.length, target, process_arch:arch});
+  const journal = (suffix = '') => writeFile(join(directory, 'phase-journal.jsonl'),
+    events.map((entry) => JSON.stringify(entry)+'\n').join('') + suffix);
+  const read = () => readSynchronousActivity(root, job, binding, deadline);
+  event(1,0,'worker','begin');
+  event(2,1,'lifecycle/upgrade','begin');
+  event(2,1,'lifecycle/upgrade','end');
+  return {write, start, result, inputs, event, journal, read};
+}
+
+test('direct journal follows upgraded runtime and cleanup on both CPUs until a matching worker result', async (t) => {
+  for (const [target, arch] of [[identity.target,'Arm64'], ['x86_64-pc-windows-msvc','X64']]) {
+    const {write, result, event, journal, read} = await directWorker(t, target, arch);
+    event(3,1,'runtime/upgraded','begin');
+    event(4,3,'runtime/upgraded/mcp','begin');
+    await journal('{"partial":');
+    const running = await read();
+    assert.equal(running.journal.trailing_incomplete,true);
+    assert.deepEqual(running.journal.active,['worker','runtime/upgraded','runtime/upgraded/mcp']);
+    assert.equal(running.result.status,'missing');
+    event(4,3,'runtime/upgraded/mcp','end');
+    event(3,1,'runtime/upgraded','end');
+    event(5,1,'raw-path-cases','begin');
+    event(5,1,'raw-path-cases','end');
+    event(6,1,'final-cleanup','begin');
+    await journal();
+    assert.equal((await read()).journal.last_event.phase,'final-cleanup');
+    event(6,1,'final-cleanup','end');
+    event(1,0,'worker','end');
+    await journal();
+    await write('diagnostic-result',{...result,attempt:'2'});
+    assert.equal((await read()).result.status,'unbound');
+    await write('diagnostic-result',result);
+    const complete = await read();
+    assert.equal(complete.result.status,'observed');
+    assert.equal(complete.journal.terminal,'end');
+    assert.ok(!JSON.stringify(complete).includes('excluded'));
+  }
+});
+
+test('direct samples withhold foreign inputs, mismatched starts and invalid journal fields', async (t) => {
+  const {write, start, inputs, event, journal, read} = await directWorker(t, identity.target,'Arm64');
+  await journal();
+  for (const bad of [{...inputs,run:'999'}, {...inputs,inputs:[inputs.inputs[0]]},
+    {...inputs,inputs:[...inputs.inputs,inputs.inputs[1]]}]) {
+    await write('diagnostic-inputs',bad);
+    assert.equal((await read()).journal,undefined);
+  }
+  await write('diagnostic-inputs',inputs);
+  await write('diagnostic-start',{...start,worker_sha256:'d'.repeat(64)});
+  assert.equal((await read()).journal,undefined);
+  await write('diagnostic-start',start);
+  event(3,1,'private-data','begin');
+  await journal();
+  const sample = await read();
+  assert.equal(sample.journal.status,'invalid');
+  assert.ok(!JSON.stringify(sample).includes('private-data'));
+});
+
+test('tail heartbeat survives upload failure, ends on a failed result and grants no authority', async () => {
+  let clock = 0;
+  const reports = [];
+  const binding = {worker_sha256:'b'.repeat(64)};
+  await relaySynchronousActivity({
+    task:'fixture', identity, binding, deadline:new Date(110_000).toISOString(),
+    now:() => clock, sleep:async (ms) => { clock += ms; },
+    read:async () => clock >= 95_000 ? {result:{status:'observed',reported_success:false}} :
+      {journal:{terminal:clock >= 85_000 ? 'error' : null}},
+    upload:async (name, wire) => {
+      reports.push({name, ...JSON.parse(wire), clock});
+      if (reports.length === 1) throw new Error('unavailable');
+    },
+  });
+  assert.deepEqual(reports.map((r) => r.clock),[0,15_000,75_000,90_000,95_000]);
+  assert.equal(reports.at(-1).failed_uploads,1);
+  for (const report of reports) {
+    assert.match(report.name,/^msi-sync-activity-123-1-aarch64-pc-windows-msvc-\d{3}\.json$/u);
+    assert.deepEqual(report.binding,binding);
+    assert.equal(report.diagnostic_only,true);
+    assert.equal(report.mutation_authority,false);
+    assert.equal(report.native_completion_unproven,true);
+  }
+});
+
+test('no activity upload starts when a journal read crosses the original deadline', async () => {
+  let clock = 0;
+  let attempts = 0;
+  await relaySynchronousActivity({
+    task:'fixture', identity, binding:{}, deadline:new Date(10).toISOString(), now:() => clock,
+    read:async () => { clock = 11; return {}; }, upload:async () => { attempts++; },
+  });
+  assert.equal(attempts,0);
+});
+
+test('a stalled read produces a bounded diagnostic without worker authority', async () => {
+  let clock = 0;
+  const reports = [];
+  await relaySynchronousActivity({
+    task:'fixture', identity, binding:{}, deadline:new Date(10).toISOString(), now:() => clock,
+    sleep:async (ms) => { clock += ms; }, read:() => new Promise(() => {}),
+    upload:async (_, wire) => { reports.push(JSON.parse(wire)); },
+  });
+  assert.equal(reports.length,1);
+  assert.equal(reports[0].activity.inputs,'timed-out');
+  assert.equal(reports[0].mutation_authority,false);
 });

@@ -145,7 +145,7 @@ async function publish(snapshot, identity, sequence, reason, failedUploads, outp
   }
 }
 
-async function withinUploadDeadline(milliseconds, send) {
+async function withinDeadline(milliseconds, run) {
   const controller = new AbortController();
   let deadline;
   const timeout = new Promise((resolve) => {
@@ -155,7 +155,7 @@ async function withinUploadDeadline(milliseconds, send) {
     }, milliseconds);
   });
   try {
-    return await Promise.race([send(controller.signal), timeout]);
+    return await Promise.race([run(controller.signal), timeout]);
   } finally {
     clearTimeout(deadline);
   }
@@ -235,7 +235,7 @@ export async function relayLifecycleActivity({
         publishAttempt: attempts, lastResult, failedUploads, requestStatus: snapshot.request_status,
       });
       recordStatus('publish-entered', evidence());
-      lastResult = await withinUploadDeadline(Math.min(uploadMilliseconds, remaining), (signal) => (
+      lastResult = await withinDeadline(Math.min(uploadMilliseconds, remaining), (signal) => (
         publish(snapshot, identity, attempts, reason, failedUploads, output, upload, signal)
       ));
       retry = lastResult !== 'uploaded';
@@ -252,6 +252,55 @@ export async function relayLifecycleActivity({
     if (wait > 0) await delay(Math.min(wait, pollMilliseconds));
   }
   return { attempts, failedUploads, terminal: false };
+}
+
+/** Publishes observations only after the final acknowledgement has released the worker. */
+export async function relaySynchronousActivity({
+  task, identity, binding, deadline, read, upload = uploadActivityInProcess, now = Date.now, sleep = delay,
+}) {
+  const cutoff = Date.parse(deadline);
+  const output = join(task, 'finish-relay', 'activity');
+  let previous = null;
+  let attempted = -Infinity;
+  let failures = 0;
+  let retry = false;
+  let sequence = 0;
+  let pending = null;
+  while (now() < cutoff && sequence < MAX_ARTIFACTS) {
+    pending ??= Promise.resolve().then(() => read(task, identity, binding, deadline))
+      .catch(() => ({ inputs: 'unreadable' }));
+    const sample = await withinDeadline(Math.min(READ_MILLISECONDS, cutoff - now()), () => pending);
+    if (sample !== 'timed-out') pending = null;
+    const activity = sample === 'timed-out' ? { inputs: 'timed-out' } : sample;
+    const observed = now();
+    if (observed >= cutoff) return;
+    const state = JSON.stringify(activity);
+    const terminal = activity.result?.status === 'observed';
+    const changed = state !== previous;
+    const interval = changed || retry ? CHANGE_MILLISECONDS : HEARTBEAT_MILLISECONDS;
+    if (observed - attempted >= interval || (terminal && changed)) {
+      attempted = observed;
+      previous = state;
+      sequence++;
+      const name = ['msi-sync-activity', identity.run, identity.attempt, identity.target,
+        String(sequence).padStart(3, '0')].join('-') + '.json';
+      const wire = JSON.stringify({
+        schema: 1, role: 'native-msi-sync-activity', ...identity, leg: 'synchronous', binding, sequence,
+        observed_utc: new Date(observed).toISOString(), failed_uploads: failures, activity,
+        diagnostic_only: true, native_completion_unproven: true, mutation_authority: false,
+      });
+      try {
+        await upload(name, wire, output, AbortSignal.timeout(Math.min(UPLOAD_MILLISECONDS, cutoff - observed)));
+        if (terminal) return;
+        retry = false;
+      } catch {
+        failures++;
+        retry = true;
+      }
+    }
+    const remaining = cutoff - now();
+    if (remaining > 0) await sleep(Math.min(POLL_MILLISECONDS, remaining));
+  }
 }
 
 export function startFinishWorker(entry) {
@@ -277,7 +326,7 @@ export function startFinishWorker(entry) {
 
 let uploaderActive = false;
 const UPLOAD_MODE = '--upload-activity';
-const ACTIVITY_NAME = /^windows-msi-activity-\d+-\d+-(?:x86_64|aarch64)-pc-windows-msvc-\d{3}\.json$/u;
+const ACTIVITY_NAME = /^(?:windows-msi|msi-sync)-activity-\d+-\d+-(?:x86_64|aarch64)-pc-windows-msvc-\d{3}\.json$/u;
 
 export async function uploadActivityInProcess(name, wire, output, signal) {
   signal.throwIfAborted();

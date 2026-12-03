@@ -197,7 +197,7 @@ async function serve(task, directory, identity) {
           void publishNoopAckDelivery(directory, identity, binding, ack, upload, cutoff)
             .catch((error) => console.error('MSI receipt observation failed:', error.message));
         }
-        if (terminal) return;
+        if (terminal) return binding;
         break;
       } catch (error) {
         if (error.code !== 'ENOENT') { await writeFile(stem + '.failed', 'publication-refused', {flag:'wx'}); throw error; }
@@ -216,7 +216,15 @@ async function main() {
   const identity = {revision:env.GITHUB_SHA, run:env.GITHUB_RUN_ID, attempt:env.GITHUB_RUN_ATTEMPT, target:env.P4KX_TARGET};
   const task = env.P4KX_PACKAGE_TASK;
   const directory = join(task, 'sync-markers');
-  if (process.argv[2] === '--serve') { await serve(task, directory, identity); return; }
+  if (process.argv[2] === '--serve') {
+    const binding = await serve(task, directory, identity);
+    const { readSynchronousActivity: read } = await import('./lifecycle-activity.mjs');
+    const { relaySynchronousActivity } = await import('./activity-relay.mjs');
+    const deadline = env.P4KX_MSI_DIAGNOSTIC_DEADLINE_UTC;
+    await relaySynchronousActivity({task, identity, binding, deadline, read});
+    // A stalled diagnostic read must not keep this detached publisher alive after its deadline.
+    process.exit(0);
+  }
   const binding = await readBinding(task, env.P4KX_WINDOWS_INPUTS, env.GITHUB_WORKSPACE, identity);
   await mkdir(directory);
   const staged = join(task, 'finish-relay', 'publisher.mjs');

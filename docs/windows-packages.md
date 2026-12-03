@@ -327,6 +327,17 @@ from the service. Its acknowledgement contains the provider artifact ID
 and the exact content digest. Marker names begin with `msi-sync-` and contain
 the run, attempt, CPU, sequence, operation and status.
 
+After writing the last acknowledgement (normally marker 38, upgrade return),
+the detached publisher follows the original worker journal through cleanup.
+Look for `msi-sync-activity-<run>-<attempt>-<target>-NNN.json`. Each sample
+reports the last event, recent activity, active phases and any bound worker
+result. A repeat after 60 seconds means the publisher still sees the same
+state. Changes can generate a sample every 15 seconds. A worker result
+triggers an immediate final attempt. Each sample upload runs in a separate
+process for up to 20 seconds within the original deadline. No worker phase
+waits for delivery. Samples cannot establish successful cleanup or authorize
+publication.
+
 At feature-noop/end the publisher also reports when the local acknowledgement
 was written. The worker atomically renames that acknowledgement after validating
 it. A separate observer checks its exact bytes and reports consumption,
@@ -335,7 +346,7 @@ bind the original artifact ID and digest. They run alongside the next operation
 and do not gate it. A missing receipt leaves local delivery unresolved.
 
 A missing or mismatched entry acknowledgement prevents the marked operation
-from starting. The publisher limits each upload to 12 seconds. The worker
+from starting. The publisher limits each required marker upload to 12 seconds. The worker
 waits up to 15 seconds within its original deadline. An entry without a return
 shows the last confirmed boundary. The existing worker result and closed
 journal determine native success. A retained wait-entry marker records the

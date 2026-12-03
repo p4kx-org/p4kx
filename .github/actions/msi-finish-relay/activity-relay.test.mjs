@@ -343,4 +343,7 @@ test('the isolated process can be stopped mid-upload and a fresh process can fin
   await assert.rejects(uploadActivityInProcess(name('002'), 'replacement', output, AbortSignal.timeout(2_000)),
     /did not report success/u);
   assert.equal(await readFile(next.paths[0], 'utf8'), wire, 'an existing artifact staging file is immutable');
+  const direct = name('003').replace('windows-msi-', 'msi-sync-');
+  await uploadActivityInProcess(direct, wire, output, AbortSignal.timeout(2_000));
+  assert.equal(await readFile(join(output, direct), 'utf8'), wire);
 });

@@ -207,7 +207,7 @@ function workerObservation(worker) {
   };
 }
 
-function summarizeJournal(original, start, identity, request, now) {
+function summarizeJournal(original, start, identity, prepared, now) {
   const empty = {
     events: 0, active: [], recent: [], last_event: null, terminal: null, trailing_incomplete: false, process_arch: null,
   };
@@ -222,7 +222,7 @@ function summarizeJournal(original, start, identity, request, now) {
   let terminal = null;
   let events = 0;
   let offset = 0;
-  const earliest = Math.max(request.prepared, utc(start.worker_deadline_utc) - start.budget_ms);
+  const earliest = Math.max(prepared, utc(start.worker_deadline_utc) - start.budget_ms);
 
   for (let end = bytes.indexOf(10, offset); end !== -1; end = bytes.indexOf(10, offset)) {
     if (events === MAX_EVENTS || end - offset + 1 > MAX_EVENT_BYTES) return { status: 'bounded', ...empty };
@@ -320,15 +320,18 @@ function parentReceipts(original, request, now) {
   return { observer_handle: handle, parent_start: start, parent_result: returned };
 }
 
+function validWorkerStart(value, identity) {
+  return pid(value.parent_pid) && value.worker_script === 'check-msi.ps1' && isDigest(value.worker_sha256) &&
+    value.completed_success === false && value.native_completion_unproven === true &&
+    TARGET_ARCH.get(identity.target) === value.process_arch && integer(value.budget_ms, 1, 600_000) &&
+    utc(value.worker_deadline_utc) <= utc(value.deadline_utc);
+}
+
 function diagnosticReceipts(original, parent, identity, request, now) {
   const start = assess(original.diagnostic_start, (value) => {
     const workerDeadline = utc(value.worker_deadline_utc);
-    const deadline = utc(value.deadline_utc);
     return binding(
-      pid(value.parent_pid) && value.worker_script === 'check-msi.ps1' && isDigest(value.worker_sha256) &&
-        value.completed_success === false && value.native_completion_unproven === true &&
-        TARGET_ARCH.get(identity.target) === value.process_arch && integer(value.budget_ms, 1, 600_000) &&
-        workerDeadline <= deadline,
+      validWorkerStart(value, identity),
       parent.parent_start.status === 'observed' && value.parent_pid === parent.parent_start.pid &&
         matchesIdentity(value, identity) && value.deadline_utc === request?.parsed?.deadline_utc &&
         value.worker_script === request?.parsed?.script && value.worker_sha256 === request?.parsed?.script_sha256 &&
@@ -338,7 +341,11 @@ function diagnosticReceipts(original, parent, identity, request, now) {
     process_arch: value.process_arch, parent_pid: value.parent_pid, worker_deadline_utc: value.worker_deadline_utc,
   }));
   const owned = start.status === 'observed' ? original.diagnostic_start.value : null;
-  const result = assess(original.diagnostic_result, (value) => binding(
+  return { diagnostic_start: start, diagnostic_result: diagnosticResult(original.diagnostic_result, owned, identity) };
+}
+
+function diagnosticResult(receipt, owned, identity) {
+  return assess(receipt, (value) => binding(
     integer(value.elapsed_ms, 0) && isBoolean(value.completed_success) &&
       value.native_completion_unproven === !value.completed_success &&
       isBoolean(value.worker_result_returned) && isBoolean(value.journal_invalid),
@@ -348,7 +355,39 @@ function diagnosticReceipts(original, parent, identity, request, now) {
     reported_success: value.completed_success, worker_returned: value.worker_result_returned,
     journal_invalid: value.journal_invalid, elapsed_ms: value.elapsed_ms, worker: workerObservation(value.worker),
   }));
-  return { diagnostic_start: start, diagnostic_result: result };
+}
+
+async function directInputs(base, identity, expected) {
+  const file = await boundedFile(join(base, 'diagnostics', 'diagnostic-inputs.json'), MAX_RECEIPT_BYTES);
+  if (file.status !== 'read') return file.status;
+  const value = parseJson(file.bytes);
+  if (value?.schema !== 1 || value.role !== 'native-msi-diagnostic-inputs' || !Array.isArray(value.inputs)) return 'invalid';
+  const matches = (role, hash) => {
+    const entries = value.inputs.filter((input) => input?.role === role);
+    return entries.length === 1 && isDigest(hash) && entries[0].sha256 === hash;
+  };
+  return matchesIdentity(value, identity) && matches('Msi', expected.msi_sha256) &&
+    matches('RegistryFixture', expected.registry_fixture_sha256) ? 'observed' : 'unbound';
+}
+
+/** Binds a direct worker to its admitted inputs without an asynchronous observer request. */
+export async function readSynchronousActivity(task, identity, expected, deadline) {
+  const base = join(await realpath(task), 'installer-check');
+  const inputs = await directInputs(base, identity, expected);
+  const start = await readReceipt(base, FILES.diagnostic_start);
+  const worker = assess(start, (value) => binding(validWorkerStart(value, identity),
+    inputs === 'observed' && matchesIdentity(value, identity) && value.deadline_utc === deadline &&
+    value.worker_sha256 === expected.worker_sha256 && utc(value.worker_deadline_utc) - value.budget_ms <= Date.now()));
+  if (worker.status !== 'observed') return { inputs, worker };
+  // Read the result first so a terminal sample includes the final journal writes.
+  const result = diagnosticResult(await readReceipt(base, FILES.diagnostic_result), start.value, identity);
+  const bytes = await boundedFile(join(base, 'diagnostics', 'phase-journal.jsonl'), MAX_JOURNAL_BYTES, true);
+  const { status, events, active, last_event, terminal, trailing_incomplete, recent } =
+    summarizeJournal(bytes, start.value, identity, 0, Date.now());
+  return {
+    inputs, worker, result,
+    journal: { status, events, active: active.slice(-16), last_event, terminal, trailing_incomplete, recent: recent.slice(-12) },
+  };
 }
 
 function finishReceipts(original, identity, request, now) {
@@ -490,7 +529,7 @@ export async function readLifecycleActivity(task, identity, request, sampleClien
   const diagnostic = diagnosticReceipts(originals, parent, identity, request, now);
   const finish = finishReceipts(originals, identity, request, now);
   const start = diagnostic.diagnostic_start.status === 'observed' ? originals.diagnostic_start.value : null;
-  const { currentLifecyclePhase, activeClientEvent, ...summary } = summarizeJournal(journal, start, identity, request, now);
+  const { currentLifecyclePhase, activeClientEvent, ...summary } = summarizeJournal(journal, start, identity, request?.prepared, now);
   const nativeClient = activeClientEvent?.native_client.started_utc_ms
     ? sampleClient?.(activeClientEvent.native_client, CONVERT_WAITS.has(activeClientEvent.phase) ? 'p4kx.exe' : 'msiexec.exe')
     : null;

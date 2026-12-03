@@ -7,12 +7,11 @@ $ErrorActionPreference = 'Stop'
 $source = Join-Path $PSScriptRoot '../actions/msi-finish-relay'
 $relay = Join-Path $TaskDirectory 'finish-relay'
 $null = New-Item -ItemType Directory -Path $relay
-$files = @('package.json','package-lock.json')
+$files = @('package.json','package-lock.json','lifecycle-activity.mjs','activity-relay.mjs','msi-engine-activity.mjs')
 if ($SynchronousTrace) {
     Copy-Item -LiteralPath (Join-Path $source '../msi-sync-trace/publisher.mjs') -Destination $relay
 } else {
-    $files += @('relay.mjs','lifecycle-activity.mjs','activity-relay.mjs','msi-engine-activity.mjs',
-        'msi-native-client-activity.mjs','msi-native-client-probe.ps1')
+    $files += @('relay.mjs','msi-native-client-activity.mjs','msi-native-client-probe.ps1')
 }
 foreach ($file in $files) {
     Copy-Item -LiteralPath (Join-Path $source $file) -Destination $relay
