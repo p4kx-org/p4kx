@@ -2,7 +2,8 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_extraction::{
-    EntryDirectoryFact, FieldOrigin, FieldOrigins, SourceEvidenceError, SourceUseRole, SourceUses,
+    EntryDirectoryFact, FieldOrigin, FieldOrigins, ProvenanceMode, SourceEvidenceError,
+    SourceUseRole, SourceUses,
 };
 
 use crate::decode::DecodeOutcome;
@@ -11,8 +12,11 @@ use crate::line_diff_side::SideOrigins;
 use crate::report_origins::{ReportOriginFields, ReportOriginsError, put};
 use crate::{DiffBody, LineDiff};
 
-pub(crate) fn capture(diff: &LineDiff<'_>) -> Result<ReportOriginFields, ReportOriginsError> {
-    let uses = SourceUses::with_compact_use_refs();
+pub(crate) fn capture(
+    diff: &LineDiff<'_>,
+    mode: ProvenanceMode,
+) -> Result<ReportOriginFields, ReportOriginsError> {
+    let uses = SourceUses::with_compact_use_refs_for(mode);
     let [old, new] = diff.original_inputs();
     let old = SideOrigins::capture(old, &uses)?;
     let new = SideOrigins::capture(new, &uses)?;

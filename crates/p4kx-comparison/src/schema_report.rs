@@ -4,7 +4,7 @@
 use std::borrow::Cow;
 
 use p4kx_channels::PublicPatches;
-use p4kx_extraction::SourceUses;
+use p4kx_extraction::{ProvenanceMode, SourceUses};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -72,6 +72,20 @@ pub fn schema_report_with_dataforge_entries<'a>(
     entries: [&DataForgeEntry; 2],
     patches: Option<&PublicPatches>,
 ) -> SchemaReport<'a> {
+    schema_report_with_provenance_mode(old, new, dataforges, entries, patches, ProvenanceMode::Full)
+}
+
+/// Returns schema drift with the requested source evidence profile.
+/// An Entry must match its parsed DataForge and Archive to supply original coordinates.
+#[must_use]
+pub fn schema_report_with_provenance_mode<'a>(
+    old: &'a Archive,
+    new: &'a Archive,
+    dataforges: DataForges<'_>,
+    entries: [&DataForgeEntry; 2],
+    patches: Option<&PublicPatches>,
+    mode: ProvenanceMode,
+) -> SchemaReport<'a> {
     let forges = [dataforges.old, dataforges.new];
     let (before, after) = rayon::join(
         || SideSchema::read(forges[0]),
@@ -79,7 +93,7 @@ pub fn schema_report_with_dataforge_entries<'a>(
     );
     let diff = schema_diff::compare_sides(&before, &after);
     let origins = (|| {
-        let uses = SourceUses::with_compact_use_refs();
+        let uses = SourceUses::with_compact_use_refs_for(mode);
         let witness = |archive, forge, entry: &DataForgeEntry| {
             let origin = entry
                 .origin_of(forge)

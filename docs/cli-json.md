@@ -3333,8 +3333,10 @@ stored paths. An observed Archive change leaves the completed byte proof incompl
 
 ## `p4kx compare <old> <new> --json`
 
-The Comparison report, the same document `--report <file>` writes (there pretty-printed). Its
-JSON Schema (draft 2020-12) is generated from the report types and checked in as
+The Comparison report uses the same source profile on stdout and in `--report <file>`.
+The file is pretty-printed. The default `fieldOrigins` entries carry `containsEncryptedSource`.
+Use `--provenance full` to include detailed contributors and their inventories.
+Its JSON Schema (draft 2020-12) is generated from the report types and checked in as
 [`schemas/comparison-report.schema.json`](../schemas/comparison-report.schema.json); a test fails
 when the two drift apart, and `P4KX_BLESS=1 cargo test -p p4kx-comparison --test report_schema`
 regenerates it. The output is deterministic: Entries are ordered by path and Records by record
@@ -3349,10 +3351,10 @@ code is 1 for differences or incomparable Entry pairs and 0 when neither occurs.
 | `filter` | string or `null` | The Filter that selected the Entries by path and the Records by the record path of either side |
 | `entries.counts` | object | `added`, `removed` and `changed` Entry counts |
 | `entries.directories` | array | The same counts per top-level directory (`directory`, empty for the root), ordered ignoring case |
-| `entries.fieldOrigins`, `entries.provenance` | objects | Immediate origins for the emitted Entry path, change decision, pairing ambiguity and each physical old or new side's size and checksum, with a shared source and use inventory. Paths are JSON Pointers from the report root. Historical v1 reports may omit these members. |
+| `entries.fieldOrigins`, `entries.provenance` | objects | Immediate origins for the emitted Entry path, change decision, pairing ambiguity and each physical old or new side's size and checksum, with a shared source and use inventory. Paths are JSON Pointers from the report root. `provenance` is present in Full mode. Historical v1 reports may omit both members. |
 | `entries.changes` | array | One object per Entry: `path` (as the new side stores it, the old side for a removed Entry), `change` (`added`, `removed` or `changed`), and `old` and `new` with `size` and the checksum for the sides that have it: `crc32c` for an Archive Entry, `crc32` for an Entry of a plain ZIP archive (a SHA-256 would be `sha256` as 64 hex digits; no Entry states one) |
 | `entries.incomparable` | array | Optional matched equal-size pairs whose declared checksum algorithms differ. Each row has `path`, required `old` and `new` directory operands, `reason: checksum_algorithms_differ` and, when applicable, `pairing_ambiguous: true`. |
-| `records.fieldOrigins`, `records.provenance` | objects | Immediate origins for Record GUIDs, present old/new fields, change decisions, read diagnostics and counts. Paths are JSON Pointers from the report root. Historical v1 reports may omit these members. |
+| `records.fieldOrigins`, `records.provenance` | objects | Immediate origins for Record GUIDs, present old/new fields, change decisions, read diagnostics and counts. Paths are JSON Pointers from the report root. `provenance` is present in Full mode. Historical v1 reports may omit both members. |
 | `records.counts` | object | `added`, `removed`, `moved`, `changed` and `unreadable` Record counts |
 | `records.changes` | array | One object per Record: `guid`, `change` (`added`, `removed`, `moved`, `changed` or `unreadable`), `old` and `new` with `record_path`, `name`, `tag` (version 8 only, absent without one) and `type` for the sides that have it and can be read, `fields`, and `errors` for an unreadable Record |
 | `records.changes[].fields` | array | One object per changed field or array element, nested ones included: `path` (its location, e.g. `hull.plates[1].armor`), and `old` and `new` values for the sides that have it; empty for an added, removed or unreadable Record |
@@ -3487,7 +3489,8 @@ A property is joined by name within its struct. Its data type, conversion type a
 determine whether it differs. A struct also differs with a different parent. Records are counted
 by their declared struct and rolled up its parent chain until the first repeated struct.
 
-Archive-backed reports include `fieldOrigins` and `provenance` in version 1. The field map uses
+Archive-backed reports include `fieldOrigins` with `containsEncryptedSource` in version 1.
+Use `--provenance full` for `provenance` and detailed field references. The field map uses
 JSON Pointers. Declaration values, such as `/structs/0/properties/0/new/target`, resolve to the
 corresponding physical DataForge definitions on their own side. A change decision uses both
 sides. An absent definition uses the inspected name range on that side. Mapping counts resolve
@@ -3527,7 +3530,8 @@ whole. An Entry whose bytes changed but whose lines (for CryXml: the converted X
 is 0 when `differs` is false, 1 when it is true, 2 when neither Archive has the Entry and 3 when an Entry cannot be read, does not
 hold the size its central directory states, or holds corrupt CryXml.
 
-The JSON adds `fieldOrigins` and `provenance`. Each line's `kind` uses the two-sided alignment.
+The JSON includes `fieldOrigins` with `containsEncryptedSource`. Use `--provenance full` for
+`provenance` and exact contributor references. Each line's `kind` uses the two-sided alignment.
 Its `text` points to the displayed input, with exact original byte ranges for raw text and
 UTF-16. UTF-16 also records the byte order mark. Converted CryXml lines cite half-open ranges
 in the original decoded CryXml bytes, with named selectors for offset words and string

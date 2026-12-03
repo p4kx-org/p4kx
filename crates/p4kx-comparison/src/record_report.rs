@@ -7,6 +7,8 @@ use serde::Serialize;
 #[path = "report_record_origins.rs"]
 mod origins;
 
+use p4kx_extraction::ProvenanceMode;
+
 use crate::report_origins::{ReportOriginFields, ReportOrigins};
 use crate::value_report::{GuidSchema, ValueReport, display};
 use crate::{
@@ -142,7 +144,10 @@ impl<'a> From<&'a RecordChange<'_>> for RecordChangeReport<'a> {
     }
 }
 
-pub(crate) fn record_level<'a>(comparison: &'a Comparison<'_>) -> RecordLevel<'a> {
+pub(crate) fn record_level<'a>(
+    comparison: &'a Comparison<'_>,
+    mode: ProvenanceMode,
+) -> RecordLevel<'a> {
     let changes = comparison
         .record_changes()
         .iter()
@@ -150,7 +155,7 @@ pub(crate) fn record_level<'a>(comparison: &'a Comparison<'_>) -> RecordLevel<'a
         .collect::<Vec<_>>();
     RecordLevel {
         counts: comparison.record_counts(),
-        origins: ReportOrigins(origins::capture(comparison, &changes)),
+        origins: ReportOrigins(origins::capture(comparison, &changes, mode)),
         changes,
     }
 }
