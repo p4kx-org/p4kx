@@ -8,7 +8,8 @@ use p4kx_export::catalog_queries::equipment::ordnance::{
     ExplosionDefinition, MissileConfiguration,
 };
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordSelection, DatasetAvailability, ParsedCatalogQueries,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
+    ParsedCatalogQueries,
 };
 use p4kx_extraction::Archive;
 use serde::Serialize;
@@ -16,8 +17,13 @@ use serde_json::Value;
 
 use super::component_family_parity;
 use super::equipment_input;
-use crate::real_archive_catalog_table_parity::{self, Origins, PhysicalSlot, Table, TestResult};
+use crate::real_archive_catalog_table_parity::{
+    self, Origins, PhysicalSlot, Table, TestResult, require_marker_inventory,
+};
 use crate::real_archive_verification::print_line;
+
+#[path = "real_archive_ordnance_marker_tests.rs"]
+mod marker_tests;
 
 #[derive(Clone, Copy)]
 enum Family {
@@ -48,16 +54,16 @@ impl Family {
         self,
         archive: &Archive,
         parsed: &ParsedCatalogQueries<'_>,
-        origins: Option<&mut Origins>,
+        retain: bool,
     ) -> TestResult<Option<Table>> {
         let all = CatalogRecordSelection::All;
         match self {
             Self::Missiles => parsed.with_missile_configurations(all, None, |snapshot| {
-                self.observe(archive, &snapshot, missile_order, origins)
+                self.observe(archive, &snapshot, missile_order, retain)
             })?,
             Self::ExplosionDefinitions => {
                 parsed.with_explosion_definitions(all, None, |snapshot| {
-                    self.observe(archive, &snapshot, explosion_order, origins)
+                    self.observe(archive, &snapshot, explosion_order, retain)
                 })?
             }
         }
@@ -68,7 +74,7 @@ impl Family {
         archive: &Archive,
         snapshot: &EquipmentSnapshot<'_, Row>,
         key: impl Fn(&Row) -> TestResult<Key>,
-        origins: Option<&mut Origins>,
+        retain: bool,
     ) -> TestResult<Option<Table>> {
         let path = self.path();
         let build = snapshot.build();
@@ -87,22 +93,19 @@ impl Family {
         let inventory = snapshot.source_inventory();
         let uses = inventory.use_count();
         let sources = inventory.source_count();
-        if !rows.is_empty() && (uses == 0 || sources == 0) {
-            return Err(
-                format!("{path}: physical rows lack their original source inventory").into(),
-            );
-        }
-        let retained = origins
-            .map(|origins| {
+        require_marker_inventory(inventory)?;
+        let retained = retain
+            .then(|| {
                 real_archive_catalog_table_parity::capture_rows(
                     availability,
                     rows,
                     inventory,
-                    origins,
+                    &mut Origins::default(),
                     |row| self.wire_identity(row),
                 )
             })
             .transpose()?;
+
         let evidence = match (availability, rows.is_empty()) {
             (DatasetAvailability::Available, false) => "present",
             (DatasetAvailability::Available, true) => "complete-empty",
@@ -184,25 +187,25 @@ fn installed_ordnance_matches_one_complete_catalog() -> TestResult {
     real_archive_catalog_table_parity::with_bound_measurement_from_producer(
         &producer,
         |archive, measurement| {
-            let mut origins = Origins::default();
             let tables = {
-                let session = equipment_input::full_source_session(
+                let session = CatalogQuerySession::open(
                     archive,
                     CatalogLanguageSelection::Selected(&[]),
+                    None,
                 )?;
                 let parsed = session.parsed(None)?;
                 let [missiles, definitions] = FAMILIES;
                 [
                     missiles
-                        .query(archive, &parsed, Some(&mut origins))?
+                        .query(archive, &parsed, true)?
                         .ok_or("missing complete missile table")?,
                     definitions
-                        .query(archive, &parsed, Some(&mut origins))?
+                        .query(archive, &parsed, true)?
                         .ok_or("missing complete explosion definition table")?,
                 ]
             };
-            let counts =
-                measurement.verify_tables(FAMILIES.map(Family::path), &tables, &origins)?;
+            let counts = measurement
+                .verify_tables_with_retained_marker_origins(FAMILIES.map(Family::path), &tables)?;
             print_line(&format!(
                 "complete ordnance SDK parity: rows={:?} sourceUses={} physicalSources={}",
                 counts.rows, counts.source_uses, counts.physical_sources,
@@ -222,9 +225,9 @@ fn installed_ordnance_cold_query() -> TestResult {
         .ok_or("configure one exact ordnance dataset path")?;
     equipment_input::with_archive(|archive| {
         let session =
-            equipment_input::full_source_session(archive, CatalogLanguageSelection::Selected(&[]))?;
+            CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
         let parsed = session.parsed(None)?;
-        let _ = family.query(archive, &parsed, None)?;
+        let _ = family.query(archive, &parsed, false)?;
         Ok(())
     })
 }

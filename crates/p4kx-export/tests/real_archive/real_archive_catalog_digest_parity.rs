@@ -2,7 +2,6 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use std::borrow::Borrow;
-use std::collections::btree_map::Entry as SlotEntry;
 use std::collections::hash_map::Entry as DigestEntry;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
@@ -19,6 +18,9 @@ use super::compare_rows::Projection;
 use super::selected_origins::SelectOrigin;
 use super::{BoundMeasurement, Counts, SOURCES, TestResult, USES, collect_references, measurement};
 use super::{update_json_digest, wire_row};
+
+#[path = "real_archive_slot_marker_digests.rs"]
+mod slot_digests;
 
 pub(crate) type WireDigest = [u8; 32];
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -53,20 +55,7 @@ impl DigestedTable {
         row: &impl Serialize,
         references: &mut HashSet<String>,
     ) -> TestResult {
-        if self
-            .rows
-            .last_key_value()
-            .is_some_and(|(last, _)| *last >= slot)
-        {
-            return Err(format!(
-                "the standalone SDK physical rows are unordered or duplicated at {slot:?}"
-            )
-            .into());
-        }
-        let digest = row_fingerprint(row, references)?;
-        self.rows.insert(slot, (Ownership::Direct, digest));
-        self.direct_rows += 1;
-        Ok(())
+        self.insert_direct(slot, row_fingerprint(row, references)?)
     }
 
     pub(crate) fn retain_dependency(
@@ -75,20 +64,7 @@ impl DigestedTable {
         row: &impl Serialize,
         references: &mut HashSet<String>,
     ) -> TestResult {
-        let digest = row_fingerprint(row, references)?;
-        match self.rows.entry(slot) {
-            SlotEntry::Vacant(entry) => {
-                entry.insert((Ownership::Dependency, digest));
-            }
-            SlotEntry::Occupied(entry) if entry.get() == &(Ownership::Dependency, digest) => {}
-            SlotEntry::Occupied(_) => {
-                return Err(format!(
-                    "a linked dependency conflicts with another physical row at {slot:?}"
-                )
-                .into());
-            }
-        }
-        Ok(())
+        self.insert_dependency(slot, row_fingerprint(row, references)?)
     }
 
     pub(crate) fn dependency_count(&self) -> usize {
@@ -212,25 +188,6 @@ pub(super) fn capture_physical_sources<'inventory>(
 }
 
 impl BoundMeasurement {
-    pub(crate) fn verify_digested_tables<const TABLES: usize>(
-        &self,
-        paths: [&str; TABLES],
-        tables: &[DigestedTable; TABLES],
-        inventory: &DigestedInventory,
-    ) -> TestResult<Counts<TABLES>> {
-        for (path, table) in paths.iter().zip(tables) {
-            if table.rows.is_empty() {
-                return Err(format!("the parity route has no rows at {path}").into());
-            }
-        }
-        self.verify_digested_tables_with_availability(
-            paths,
-            tables,
-            [DatasetAvailability::Available; TABLES],
-            inventory,
-        )
-    }
-
     pub(crate) fn verify_digested_tables_with_availability<const TABLES: usize>(
         &self,
         paths: [&str; TABLES],
