@@ -82,13 +82,19 @@ fn compare_relays(
             .get(ordinal)
             .ok_or("selected relay port in scoped Loadout")?;
         assert!(
-            row.pointer("/name/value").and_then(Value::as_str) == Some(port.name())
-                && row["itemGuid"].as_str() == Some(entity.guid().to_string().as_str())
-                && row
-                    .pointer("/sourceConstraints/attachedItem/targetRecordIndex/value")
-                    .and_then(Value::as_u64)
-                    == Some(u64::from(target)),
-            "the contextual relay port retains the independent physical attachment target"
+            proof::text(row, "/name/value")? == port.name(),
+            "the contextual relay port retains the original port name"
+        );
+        assert!(
+            proof::text(row, "/itemGuid/value")? == entity.guid().to_string(),
+            "the contextual relay port retains the attached Record GUID"
+        );
+        assert!(
+            proof::number(
+                row,
+                "/sourceConstraints/attachedItem/targetRecordIndex/value"
+            )? == u64::from(target),
+            "the contextual relay port retains the physical attachment target index"
         );
     }
     Ok(())
