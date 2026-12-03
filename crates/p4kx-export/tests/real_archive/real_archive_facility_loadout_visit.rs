@@ -8,12 +8,12 @@ use p4kx_export::catalog_queries::equipment::{
     LoadoutFacilityPlacementSnapshot, LoadoutFacilityPlacementVisitSummary,
 };
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogQuerySession, DatasetAvailability, ProvenanceMode,
+    CatalogLanguageSelection, CatalogQuerySession, DatasetAvailability,
 };
 use p4kx_extraction::Archive;
 
 use crate::real_archive_catalog_table_parity::{
-    Origins, Table, TestResult, wire_row, with_bound_measurement_from_producer,
+    Table, TestResult, require_marker_inventory, wire_row, with_bound_measurement_from_producer,
 };
 use crate::real_archive_jump_inventory_sdk::{self as jump, RetainedJump};
 use crate::real_archive_scoped_equipment_sdk::equipment_input::with_archive;
@@ -27,7 +27,7 @@ const GROUP_PRODUCER: &str = "P4KX_JUMP_FACILITY_CATALOG_PRODUCER_REVISION";
 #[ignore = "real Archive: run a fresh process with the exact installed Build"]
 fn installed_all_loadout_facility_placements_cold_visit() -> TestResult {
     with_archive(|archive| {
-        let summary = visit_installed(archive, ProvenanceMode::MarkersOnly, |_| Ok(()))?;
+        let summary = visit_installed(archive, |_| Ok(()))?;
         report(&summary);
         Ok(())
     })
@@ -38,9 +38,8 @@ fn installed_all_loadout_facility_placements_cold_visit() -> TestResult {
 fn installed_all_loadout_facility_placements_match_retained_complete_catalog() -> TestResult {
     let revision = env::var(PRODUCER)?;
     with_bound_measurement_from_producer(&revision, |archive, measurement| {
-        let mut origins = Origins::default();
-        let (table, summary) = capture_installed(archive, &mut origins)?;
-        let compared = measurement.verify_tables([TABLE], &[table], &origins)?;
+        let (table, summary) = capture_installed(archive)?;
+        let compared = measurement.verify_tables_with_retained_marker_origins([TABLE], &[table])?;
         require_placement_count(compared.rows[0], &summary)?;
         report(&summary);
         print_line(&format!(
@@ -58,14 +57,12 @@ fn installed_jump_and_loadout_facilities_match_retained_complete_catalog() -> Te
     with_bound_measurement_from_producer(&revision, |archive, measurement| {
         let RetainedJump {
             tables: [endpoints, connections],
-            mut origins,
             census,
         } = jump::capture_installed(archive)?;
-        let (facilities, summary) = capture_installed(archive, &mut origins)?;
-        let compared = measurement.verify_tables(
+        let (facilities, summary) = capture_installed(archive)?;
+        let compared = measurement.verify_tables_with_retained_marker_origins(
             [jump::ENDPOINTS, jump::CONNECTIONS, TABLE],
             &[endpoints, connections, facilities],
-            &origins,
         )?;
         let [endpoints, connections, placements] = compared.rows;
         require_placement_count(placements, &summary)?;
@@ -81,21 +78,13 @@ fn installed_jump_and_loadout_facilities_match_retained_complete_catalog() -> Te
 
 fn capture_installed(
     archive: &Archive,
-    origins: &mut Origins,
 ) -> TestResult<(Table, LoadoutFacilityPlacementVisitSummary)> {
     let mut rows = Vec::new();
-    let summary = visit_installed(archive, ProvenanceMode::Full, |owner| {
-        if owner.rows.is_empty() {
-            return Ok(());
-        }
-        let start = rows.len();
+    let summary = visit_installed(archive, |owner| {
         for row in &owner.rows {
             rows.push(wire_row(row)?);
         }
-        origins.extend(
-            &owner.source_inventory,
-            rows.get(start..).ok_or("retained owner rows")?,
-        )
+        Ok(())
     })?;
     let table = Table::loadout_facilities(summary.availability, rows)?;
     Ok((table, summary))
@@ -113,7 +102,6 @@ fn require_placement_count(
 
 fn visit_installed(
     archive: &Archive,
-    mode: ProvenanceMode,
     mut inspect: impl FnMut(&LoadoutFacilityPlacementSnapshot) -> TestResult,
 ) -> TestResult<LoadoutFacilityPlacementVisitSummary> {
     let build = archive.build().ok_or("expected an installed Build")?;
@@ -121,12 +109,12 @@ fn visit_installed(
         return Err("the selected installed Build differs from the nominated Build".into());
     }
     let session =
-        CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?
-            .with_provenance_mode(mode);
+        CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
     let mut owners = HashSet::new();
     let mut rows = 0;
     let mut incomplete = 0;
     let summary = session.visit_loadout_facility_placements(None, |owner| {
+        require_marker_inventory(&owner.source_inventory)?;
         if owner.build.as_ref() != Some(build) || !owners.insert(owner.ship_record_index) {
             return Err(
                 "the visit did not deliver distinct physical owners from the exact Build".into(),
