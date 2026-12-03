@@ -6,7 +6,7 @@ use std::io::{self, Write};
 use std::path::Path;
 
 use anyhow::Result;
-use p4kx_extraction::{FieldOrigins, SourceInventory, SourceUseRole};
+use p4kx_extraction::{FieldOrigins, ProvenanceMode, SourceInventory, SourceUseRole};
 use serde::Serialize;
 
 use crate::dcb_refs::{self, Info, Link, Listing, Mode};
@@ -167,7 +167,8 @@ struct ListingsJson<'a> {
     archive: String,
     direction: &'static str,
     records: Vec<ListingJson<'a>>,
-    provenance: SourceInventory,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    provenance: Option<SourceInventory>,
 }
 
 /// Writes the selected Reference JSON view with its original field evidence.
@@ -176,8 +177,9 @@ pub(crate) fn write(
     input: &ForgeInput,
     target: Option<&str>,
     mode: Mode,
+    provenance: ProvenanceMode,
 ) -> Result<()> {
-    origins::read(input, target, |origins, targets| {
+    origins::read(input, target, provenance, |origins, targets| {
         let index = origins.index();
         match mode {
             Mode::Incoming | Mode::Outgoing => {
@@ -227,7 +229,8 @@ struct UnresolvedJson<'a> {
     unresolved: Vec<LinkJson<'a>>,
     #[serde(rename = "fieldOrigins")]
     field_origins: FieldOrigins,
-    provenance: SourceInventory,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    provenance: Option<SourceInventory>,
 }
 
 fn unresolved(

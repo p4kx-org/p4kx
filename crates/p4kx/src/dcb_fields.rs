@@ -9,7 +9,7 @@ use p4kx_extraction::field_statistics_report::{
     FieldStatisticsAddressError, FieldStatisticsReport, FieldStatisticsReportError,
 };
 use p4kx_extraction::query::Query;
-use p4kx_extraction::{CsvCellMode, DataForge, FieldStat, FieldStatistics, Filter};
+use p4kx_extraction::{CsvCellMode, DataForge, FieldStat, FieldStatistics, Filter, ProvenanceMode};
 
 use crate::cli::{DcbFieldsArgs, QueryFormat};
 use crate::dcb_export::FlatConflict;
@@ -40,7 +40,7 @@ pub(crate) struct Listing<'a> {
 
 /// Counts the field paths of the Archive's DataForge as the arguments ask and writes the result
 /// to stdout.
-pub(crate) fn run(args: &DcbFieldsArgs, as_json: bool) -> Result<ExitCode> {
+pub(crate) fn run(args: &DcbFieldsArgs, as_json: bool, mode: ProvenanceMode) -> Result<ExitCode> {
     let format = match (as_json, args.format) {
         (true, Some(QueryFormat::Table | QueryFormat::Csv | QueryFormat::CsvStrict)) => {
             return Err(JsonWithTable.into());
@@ -61,7 +61,9 @@ pub(crate) fn run(args: &DcbFieldsArgs, as_json: bool) -> Result<ExitCode> {
     let input = ForgeInput::open(&args.archive)?;
     let forge = input.entry().open()?;
     let plain = match format {
-        QueryFormat::Json => return run_json(&input, &forge, query.as_ref(), args.path.as_deref()),
+        QueryFormat::Json => {
+            return run_json(&input, &forge, query.as_ref(), args.path.as_deref(), mode);
+        }
         QueryFormat::Table => PlainFormat::Table,
         QueryFormat::Csv if args.csv_raw => PlainFormat::Csv(CsvCellMode::Raw),
         QueryFormat::Csv => PlainFormat::Csv(CsvCellMode::Spreadsheet),
@@ -96,11 +98,14 @@ fn run_json(
     forge: &DataForge<'_>,
     selection: Option<&Selection>,
     path: Option<&str>,
+    mode: ProvenanceMode,
 ) -> Result<ExitCode> {
     let source = input.source_input()?;
     let result = selection.map_or_else(
-        || FieldStatisticsReport::all(forge, source),
-        |selection| FieldStatisticsReport::query(forge, source, &selection.query),
+        || FieldStatisticsReport::all_with_provenance_mode(forge, source, mode),
+        |selection| {
+            FieldStatisticsReport::query_with_provenance_mode(forge, source, &selection.query, mode)
+        },
     );
     let report = result.map_err(|error| report_error(error, selection))?;
     let filter = path.map(Filter::parse).transpose()?;

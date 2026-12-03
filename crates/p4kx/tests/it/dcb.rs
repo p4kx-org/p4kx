@@ -49,11 +49,25 @@ fn write_archive(dir: &Path, entries: Vec<TestEntry>) -> Result<PathBuf, Box<dyn
 }
 
 fn run(archive: &Path, json: bool, code: i32) -> Result<(String, String), Box<dyn Error>> {
+    run_info(archive, json, &[], code)
+}
+
+fn run_info(
+    archive: &Path,
+    json: bool,
+    extra: &[&str],
+    code: i32,
+) -> Result<(String, String), Box<dyn Error>> {
     let mut command = p4kx_testkit::p4kx()?;
     if json {
         command.arg("--json");
     }
-    let output = command.arg("dcb").arg("info").arg(archive).output()?;
+    let output = command
+        .arg("dcb")
+        .arg("info")
+        .arg(archive)
+        .args(extra)
+        .output()?;
     assert_eq!(output.status.code(), Some(code), "exit code: {output:?}");
     let dir = archive
         .parent()

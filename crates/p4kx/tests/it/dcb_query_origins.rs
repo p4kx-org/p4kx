@@ -42,6 +42,15 @@ fn query_file_receipt_is_optional_and_binds_exact_json_cells() -> TestResult {
     );
     assert!(!companion.exists(), "a plain write leaves only the result");
 
+    let mut full = command.to_vec();
+    full.extend_from_slice(&["--provenance", "full"]);
+    assert_eq!(query(&archive, &full)?.stdout, raw.stdout);
+    assert_eq!(fs::read(&out)?, original);
+    assert!(
+        !companion.exists(),
+        "Full mode alone does not publish a receipt"
+    );
+
     let mut flags = command.to_vec();
     flags.push("--origin-receipt");
     let measured = query(&archive, &flags)?;

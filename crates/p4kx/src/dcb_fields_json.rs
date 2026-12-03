@@ -7,7 +7,9 @@ use std::path::Path;
 use p4kx_extraction::field_statistics_report::{
     FieldStatisticsAddressedOrigins, FieldStatisticsReport,
 };
-use p4kx_extraction::{FieldOrigins, FieldStat, MAX_DISTINCT_VALUES, Number, SourceInventory};
+use p4kx_extraction::{
+    FieldOrigins, FieldStat, MAX_DISTINCT_VALUES, Number, ProvenanceMode, SourceInventory,
+};
 use serde::Serialize;
 
 use crate::dcb_fields::Listing;
@@ -35,8 +37,10 @@ pub(crate) fn write(
             .map(|field| FieldJson::of(field))
             .collect(),
         field_origins: &displayed.fields,
-        provenance: &report.inventory,
-        source_proof: SourceProof::of(report, displayed),
+        proof: (report.inventory.provenance_mode() == ProvenanceMode::Full).then(|| ProofJson {
+            provenance: &report.inventory,
+            source_proof: SourceProof::of(report, displayed),
+        }),
     };
     serde_json::to_writer(&mut *out, &result)?;
     writeln!(out)
@@ -53,6 +57,12 @@ struct ResultJson<'a> {
     fields: Vec<FieldJson<'a>>,
     #[serde(rename = "fieldOrigins")]
     field_origins: &'a FieldOrigins,
+    #[serde(flatten)]
+    proof: Option<ProofJson<'a>>,
+}
+
+#[derive(Serialize)]
+struct ProofJson<'a> {
     provenance: &'a SourceInventory,
     #[serde(rename = "sourceProof")]
     source_proof: SourceProof<'a>,

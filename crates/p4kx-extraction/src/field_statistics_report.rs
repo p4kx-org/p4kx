@@ -15,8 +15,8 @@ use p4kx_dataforge::{
 use thiserror::Error;
 
 use crate::{
-    FieldOrigin, InputScope, SourceEvidenceError, SourceInput, SourceInventory, SourceScope,
-    SourceUseRef, SourceUses,
+    FieldOrigin, InputScope, ProvenanceMode, SourceEvidenceError, SourceInput, SourceInventory,
+    SourceScope, SourceUseRef, SourceUses,
 };
 
 #[path = "field_statistics_addresses.rs"]
@@ -119,7 +119,20 @@ impl<'source> FieldStatisticsReport<'source> {
         forge: &'source DataForge<'source>,
         source: SourceInput<'_>,
     ) -> Result<Self, FieldStatisticsReportError> {
-        observed(forge, source, |scope, capture| {
+        Self::all_with_provenance_mode(forge, source, ProvenanceMode::Full)
+    }
+
+    /// Walks all Records and collects the requested source markers or detailed evidence.
+    ///
+    /// # Errors
+    ///
+    /// Returns the original scan or source evidence error.
+    pub fn all_with_provenance_mode(
+        forge: &'source DataForge<'source>,
+        source: SourceInput<'_>,
+        mode: ProvenanceMode,
+    ) -> Result<Self, FieldStatisticsReportError> {
+        observed(forge, source, mode, |scope, capture| {
             let reduction = FieldStatistics::of_all_with_reduction(
                 forge,
                 |entry| capture.path(scope, &entry),
@@ -147,7 +160,21 @@ impl<'source> FieldStatisticsReport<'source> {
         source: SourceInput<'_>,
         query: &Query,
     ) -> Result<Self, FieldStatisticsReportError> {
-        observed(forge, source, |scope, capture| {
+        Self::query_with_provenance_mode(forge, source, query, ProvenanceMode::Full)
+    }
+
+    /// Walks admitted Records and collects the requested source markers or detailed evidence.
+    ///
+    /// # Errors
+    ///
+    /// Returns the original Query, scan or source evidence error.
+    pub fn query_with_provenance_mode(
+        forge: &'source DataForge<'source>,
+        source: SourceInput<'_>,
+        query: &Query,
+        mode: ProvenanceMode,
+    ) -> Result<Self, FieldStatisticsReportError> {
+        observed(forge, source, mode, |scope, capture| {
             let (compiled, reference_coverage) = query.compile_observing_predicate_layouts(
                 forge,
                 |input| capture.query_type(scope, &input),
@@ -190,6 +217,7 @@ impl<'source> FieldStatisticsReport<'source> {
 fn observed<'source>(
     forge: &DataForge<'_>,
     source: SourceInput<'_>,
+    mode: ProvenanceMode,
     walk: impl FnOnce(
         &SourceScope,
         &Mutex<Capture>,
@@ -201,7 +229,7 @@ fn observed<'source>(
         FieldStatisticsReportError,
     >,
 ) -> Result<FieldStatisticsReport<'source>, FieldStatisticsReportError> {
-    let sources = SourceUses::with_field_statistics_coordinates();
+    let sources = SourceUses::with_field_statistics_coordinates(mode);
     let scope = sources.observe(source, InputScope::Payload)?;
     let capture = Mutex::new(Capture::default());
     let (reduction, selection_proof) = walk(&scope, &capture)?;

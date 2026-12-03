@@ -3,7 +3,8 @@
 
 use anyhow::Result;
 use p4kx_extraction::{
-    FieldOrigins, FieldPath, Guid, InputScope, SourceInventory, SourceUse, SourceUses, Tag, TagTree,
+    FieldOrigins, FieldPath, Guid, InputScope, ProvenanceMode, SourceInventory, SourceUse,
+    SourceUses, Tag, TagTree,
 };
 
 use super::{Listing, Selection};
@@ -77,16 +78,16 @@ struct Counts {
 pub(crate) struct TagOrigins {
     tree: TagTree,
     uses: SourceUses,
-    inventory: SourceInventory,
+    inventory: Option<SourceInventory>,
     nodes: Vec<Node>,
     counts: Counts,
 }
 
 impl TagOrigins {
-    pub(crate) fn build(input: &ForgeInput) -> Result<Self> {
+    pub(crate) fn build(input: &ForgeInput, mode: ProvenanceMode) -> Result<Self> {
         let entry = input.entry();
         let forge = entry.open()?;
-        let uses = SourceUses::new();
+        let uses = crate::dcb::source_uses(mode);
         let scope = uses.observe(input.source_input()?, InputScope::Payload)?;
         let mut capture = capture::Capture::default();
         let tree = TagTree::build_observed(&forge, &|| false, &mut |event| {
@@ -94,7 +95,9 @@ impl TagOrigins {
         })?
         .ok_or_else(|| anyhow::anyhow!("Tag tree was not completed"))?;
         let (nodes, counts) = capture.finish(&scope, forge.record_count(), &tree)?;
-        let inventory = uses.freeze()?;
+        let inventory = (mode == ProvenanceMode::Full)
+            .then(|| uses.freeze())
+            .transpose()?;
         Ok(Self {
             tree,
             uses,
@@ -108,8 +111,8 @@ impl TagOrigins {
         &self.tree
     }
 
-    pub(crate) const fn inventory(&self) -> &SourceInventory {
-        &self.inventory
+    pub(crate) const fn inventory(&self) -> Option<&SourceInventory> {
+        self.inventory.as_ref()
     }
 
     pub(crate) fn summary(&self, listing: &Listing<'_>) -> Result<FieldOrigins> {

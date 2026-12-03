@@ -113,10 +113,14 @@ impl SourceRegistry {
         )
     }
 
-    pub(crate) const fn with_field_statistics_coordinates(identity: Arc<()>) -> Self {
-        Self::with_references(
+    pub(crate) const fn with_field_statistics_coordinates(
+        identity: Arc<()>,
+        mode: ProvenanceMode,
+    ) -> Self {
+        Self::with_mode(
             identity,
             UseReferences::CompactCoordinates(CoordinateEncoding::FieldStatistics),
+            mode,
         )
     }
 

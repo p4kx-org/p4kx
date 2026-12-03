@@ -165,7 +165,7 @@ impl<T> Case<T> {
 
     pub(super) fn run_with_warnings(&self, args: &[&str]) -> TestResult<(Json, String)> {
         let output = p4kx_testkit::p4kx()?
-            .args(["dcb", "refs"])
+            .args(["dcb", "refs", "--provenance", "full"])
             .arg(&self.path)
             .args(args)
             .output()?;
