@@ -2,7 +2,8 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_export::catalog_queries::equipment::component_definitions::{
-    ComponentDefinitionSnapshot, ConsumableSubtype, MiningLaserGlobalDefinition,
+    ComponentDefinitionSnapshot, ConsumableSubtype, DamageResistanceMacro,
+    MiningLaserGlobalDefinition,
 };
 use p4kx_export::catalog_queries::{
     CanonicalRecordHeader, CatalogRecordSelection, ParsedCatalogQueries,
@@ -30,11 +31,7 @@ pub(crate) fn verify_linked_tool_definitions<'source>(
     globals: impl IntoIterator<Item = u32>,
     subtypes: impl IntoIterator<Item = u32>,
 ) -> TestResult {
-    let source = LinkedDefinitions {
-        evidence: Evidence::new(forge, entry.origin(), build)?,
-        archive,
-        entry,
-    };
+    let source = DefinitionEvidence::new(archive, entry, forge, build)?;
     for index in globals {
         sdk.with_mining_laser_globals(
             CatalogRecordSelection::RecordIndex(index),
@@ -75,32 +72,77 @@ pub(crate) fn verify_linked_tool_definitions<'source>(
     Ok(())
 }
 
-struct DefinitionTable {
+pub(super) struct DefinitionTable {
     family: &'static str,
     rows: &'static str,
-    record_index: &'static str,
+    header: &'static str,
 }
 
-const MINING: DefinitionTable = DefinitionTable {
+pub(super) const MINING: DefinitionTable = DefinitionTable {
     family: selection::MINING_LASER_GLOBAL,
     rows: "/definitions/miningLaserGlobals/rows",
-    record_index: "/source/recordIndex",
+    header: "/source",
 };
 
-const SUBTYPE: DefinitionTable = DefinitionTable {
+pub(super) const ARMOR: DefinitionTable = DefinitionTable {
+    family: selection::DAMAGE_RESISTANCE_MACRO,
+    rows: "/definitions/damageResistanceMacros/rows",
+    header: "/source",
+};
+
+pub(super) const TURRET: DefinitionTable = DefinitionTable {
+    family: selection::TURRET_HEALTH_MODIFIER,
+    rows: "/definitions/turretHealthModifiers/rows",
+    header: "/source",
+};
+
+pub(super) const CONSUMABLE: DefinitionTable = DefinitionTable {
+    family: selection::CONSUMABLE_TYPE,
+    rows: "/definitions/consumableTypes/rows",
+    header: "",
+};
+
+pub(super) const SUBTYPE: DefinitionTable = DefinitionTable {
     family: selection::CONSUMABLE_SUBTYPE,
     rows: "/definitions/consumableSubtypes/rows",
-    record_index: "/recordIndex",
+    header: "",
 };
 
-struct LinkedDefinitions<'source, 'archive> {
+pub(crate) struct DefinitionEvidence<'source, 'archive> {
     evidence: Evidence<'source>,
     archive: &'archive Archive,
     entry: &'archive DataForgeEntry,
 }
 
-impl<'source> LinkedDefinitions<'source, '_> {
-    fn verify<'sdk, Row: Serialize>(
+impl<'source, 'archive> DefinitionEvidence<'source, 'archive> {
+    pub(crate) fn new(
+        archive: &'archive Archive,
+        entry: &'archive DataForgeEntry,
+        forge: &'source DataForge<'source>,
+        build: &'source Build,
+    ) -> TestResult<Self> {
+        Ok(Self {
+            evidence: Evidence::new(forge, entry.origin(), build)?,
+            archive,
+            entry,
+        })
+    }
+
+    pub(crate) fn verify_resistance<'sdk>(
+        &self,
+        snapshot: &ComponentDefinitionSnapshot<'sdk, DamageResistanceMacro<'sdk>>,
+        index: u32,
+        compare: impl FnOnce(&Value, &RecordTree<'source>, &Trace<'_, 'source>) -> TestResult,
+    ) -> TestResult {
+        self.verify(
+            snapshot,
+            index,
+            &ARMOR,
+            DamageResistanceMacro::source,
+            |_, full, tree, trace| compare(full, tree, trace),
+        )
+    }
+    pub(super) fn verify<'sdk, Row: Serialize>(
         &self,
         snapshot: &ComponentDefinitionSnapshot<'sdk, Row>,
         index: u32,
@@ -119,8 +161,9 @@ impl<'source> LinkedDefinitions<'source, '_> {
             index,
             table.family,
         )?;
+        let index_path = format!("{}/recordIndex", table.header);
         let mut selected = rows(&catalog, table.rows)?.iter().filter(|row| {
-            row.pointer(table.record_index)
+            row.pointer(&index_path)
                 .and_then(|cell| cell.get("value"))
                 .and_then(Value::as_u64)
                 == Some(u64::from(index))
@@ -136,9 +179,13 @@ impl<'source> LinkedDefinitions<'source, '_> {
         let uses = indexed(&catalog, "/provenance/uses", "id")?;
         let trace = Trace::of(&tree, &uses, &self.evidence.scope, self.evidence.encrypted);
         let full_index = full
-            .pointer(table.record_index)
+            .pointer(&index_path)
             .ok_or("the Full producer omitted the Record index")?;
         trace.header(full_index, "recordIndex", "selector")?;
+        let guid = full
+            .pointer(&format!("{}/guid", table.header))
+            .ok_or("the Full producer omitted the Record GUID")?;
+        trace.header(guid, "guid", "payload")?;
         compare_marker_row(full, row)?;
         compare(row, full, &tree, &trace)?;
         origins.verify_in_document(&catalog)

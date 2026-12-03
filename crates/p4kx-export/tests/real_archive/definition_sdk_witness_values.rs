@@ -1,24 +1,20 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use p4kx_export::catalog_queries::ResourceFloat32;
 use p4kx_export::catalog_queries::equipment::component_definitions::{
-    ConsumableEffectParameters as EffectParameters, ConsumableSubtype, ConsumableType,
-    DamageResistanceMacro, MiningLaserGlobalDefinition, TurretHealthModifier,
+    DamageResistanceMacro, DurabilityResistanceEntry, MiningLaserGlobalDefinition,
+    TurretHealthModifier,
 };
-use p4kx_export::catalog_queries::{DefinitionStatus, ResourceFloat32, SourceRecordReference};
-use p4kx_extraction::{RecordTree, SourceValueState, SourcedValue, Value as Original, ValueError};
+use p4kx_extraction::{RecordTree, SourceValueState, SourcedValue, StructValue, Value as Original};
 use serde_json::Value;
 
 use super::{TestResult, Trace};
 use crate::real_archive_item_components::cell as field_value;
 
-pub(super) fn mining<'source>(
-    row: &MiningLaserGlobalDefinition<'_>,
-    original: &RecordTree<'source>,
-    trace: &Trace<'_, 'source>,
-) -> TestResult {
-    mining_with_source(row, &serde_json::to_value(row)?, original, trace)
-}
+#[path = "definition_sdk_witness_consumables.rs"]
+mod consumables;
+pub(super) use consumables::{consumable_subtype, consumable_type};
 
 pub(super) fn mining_with_source<'source>(
     row: &MiningLaserGlobalDefinition<'_>,
@@ -107,71 +103,9 @@ fn mining_audio<'source>(
     Ok(())
 }
 
-pub(super) fn consumable_type<'source>(
-    row: &ConsumableType<'_>,
-    original: &RecordTree<'source>,
-    trace: &Trace<'_, 'source>,
-) -> TestResult {
-    text(row.type_name(), original.field("typeName"), trace)?;
-    let source = original.field("subtypes");
-    let (raw, slots) = selected_array(row.subtypes(), source, trace)?;
-    let mut good = false;
-    for (raw, cell) in raw.iter().zip(slots) {
-        good |= subtype_link(cell, raw, trace)?;
-    }
-    assert!(
-        good,
-        "ConsumableType must exercise at least one resolved subtype Reference"
-    );
-    Ok(())
-}
-
-fn subtype_link<'source>(
-    cell: &SourcedValue<Box<SourceRecordReference<'_>>>,
-    raw: &Original<'source>,
-    trace: &Trace<'_, 'source>,
-) -> TestResult<bool> {
-    match raw {
-        Original::Reference(reference) => {
-            let actual = cell
-                .value()
-                .ok_or("the original subtype Reference is retained")?;
-            assert!(
-                actual.guid().value() == Some(&reference.guid()),
-                "original subtype GUID in its ordered slot"
-            );
-            assert!(
-                actual.resolved_index() == Some(reference.record_index()),
-                "physical original subtype target"
-            );
-            trace.check(&serde_json::to_value(cell)?, raw, "selector")?;
-            Ok(true)
-        }
-        Original::Error(ValueError::DanglingReference { guid }) => {
-            let actual = cell
-                .value()
-                .ok_or("the dangling original subtype Reference is retained")?;
-            assert!(
-                actual.guid().value() == Some(guid),
-                "dangling subtype GUID retains its slot"
-            );
-            assert!(
-                matches!(actual.status(), DefinitionStatus::Dangling),
-                "explicit dangling Reference"
-            );
-            trace.part(&serde_json::to_value(cell)?, raw, "$error.guid", "selector")?;
-            Ok(false)
-        }
-        _ => {
-            absent_or_null(cell, Some(raw))?;
-            trace.check(&serde_json::to_value(cell)?, raw, "selector")?;
-            Ok(false)
-        }
-    }
-}
-
 pub(super) fn armor<'source>(
     row: &DamageResistanceMacro<'_>,
+    full: &Value,
     original: &RecordTree<'source>,
     trace: &Trace<'_, 'source>,
 ) -> TestResult {
@@ -182,27 +116,30 @@ pub(super) fn armor<'source>(
         .damage_resistance()
         .value()
         .ok_or("typed resistance body")?;
+    let full = member_value(full, "damageResistance")?;
     let mut positive = false;
-    for (field, cell) in [
-        ("PhysicalResistance", body.channels().physical()),
-        ("EnergyResistance", body.channels().energy()),
-        ("DistortionResistance", body.channels().distortion()),
-        ("ThermalResistance", body.channels().thermal()),
-        ("BiochemicalResistance", body.channels().biochemical()),
-        ("StunResistance", body.channels().stun()),
+    for (field, key, cell) in [
+        ("PhysicalResistance", "physical", body.channels().physical()),
+        ("EnergyResistance", "energy", body.channels().energy()),
+        (
+            "DistortionResistance",
+            "distortion",
+            body.channels().distortion(),
+        ),
+        ("ThermalResistance", "thermal", body.channels().thermal()),
+        (
+            "BiochemicalResistance",
+            "biochemical",
+            body.channels().biochemical(),
+        ),
+        ("StunResistance", "stun", body.channels().stun()),
     ] {
         let original = raw.field(field);
         match original {
             Some(Original::Struct(authored)) => {
                 let typed = cell.value().ok_or("retained typed resistance channel")?;
-                positive |= single(typed.multiplier(), authored.field("Multiplier"), trace)?;
-                single(typed.threshold(), authored.field("Threshold"), trace)?;
-                single(typed.damage_cap(), authored.field("DamageCap"), trace)?;
-                single(
-                    typed.damage_cap_limit(),
-                    authored.field("DamageCapLimit"),
-                    trace,
-                )?;
+                positive |=
+                    verify_resistance_channel(typed, member_value(full, key)?, authored, trace)?;
             }
             raw => absent_or_null(cell, raw)?,
         }
@@ -214,8 +151,31 @@ pub(super) fn armor<'source>(
     Ok(())
 }
 
+fn verify_resistance_channel<'source>(
+    typed: &DurabilityResistanceEntry,
+    full: &Value,
+    authored: &StructValue<'source>,
+    trace: &Trace<'_, 'source>,
+) -> TestResult<bool> {
+    let multiplier = single_with_source(
+        typed.multiplier(),
+        field_value(full, "multiplier")?,
+        authored.field("Multiplier"),
+        trace,
+    )?;
+    for (field, key, cell) in [
+        ("Threshold", "threshold", typed.threshold()),
+        ("DamageCap", "damageCap", typed.damage_cap()),
+        ("DamageCapLimit", "damageCapLimit", typed.damage_cap_limit()),
+    ] {
+        single_with_source(cell, field_value(full, key)?, authored.field(field), trace)?;
+    }
+    Ok(multiplier)
+}
+
 pub(super) fn turret<'source>(
     row: &TurretHealthModifier<'_>,
+    full: &Value,
     original: &RecordTree<'source>,
     trace: &Trace<'_, 'source>,
 ) -> TestResult {
@@ -226,14 +186,30 @@ pub(super) fn turret<'source>(
         .damage_movement_modifier()
         .value()
         .ok_or("typed original curve")?;
-    let (raw, slots) = selected_array(curve.points(), raw.field("points"), trace)?;
+    let curve_wire = member_value(full, "damageMovementModifier")?;
     let mut positive = false;
-    for (raw, cell) in raw.iter().zip(slots) {
+    for (raw, cell, full) in selected_array(
+        curve.points(),
+        field_value(curve_wire, "points")?,
+        raw.field("points"),
+        trace,
+    )? {
         match raw {
             Original::Struct(authored) => {
                 let point = cell.value().ok_or("typed original curve knot")?;
-                positive |= single(point.x(), authored.field("x"), trace)?;
-                single(point.y(), authored.field("y"), trace)?;
+                let full = field_value(full, "value")?;
+                positive |= single_with_source(
+                    point.x(),
+                    field_value(full, "x")?,
+                    authored.field("x"),
+                    trace,
+                )?;
+                single_with_source(
+                    point.y(),
+                    field_value(full, "y")?,
+                    authored.field("y"),
+                    trace,
+                )?;
             }
             raw => absent_or_null(cell, Some(raw))?,
         }
@@ -245,88 +221,40 @@ pub(super) fn turret<'source>(
     Ok(())
 }
 
-pub(super) fn consumable_subtype<'source>(
-    row: &ConsumableSubtype<'_>,
-    original: &RecordTree<'source>,
-    trace: &Trace<'_, 'source>,
-) -> TestResult {
-    text(row.type_name(), original.field("typeName"), trace)?;
-    let (raw, slots) = selected_array(row.effects(), original.field("effectsPerMicroSCU"), trace)?;
-    let mut positive = false;
-    for (raw, cell) in raw.iter().zip(slots) {
-        match raw {
-            Original::Struct(authored) => {
-                let effect = cell.value().ok_or("typed original consumable effect")?;
-                assert!(
-                    effect.source().source_type().value() == Some(&authored.type_name()),
-                    "concrete authored effect at the exact list position"
-                );
-                positive |= match (authored.type_name(), effect.parameters()) {
-                    ("ConsumableEffectHealth", EffectParameters::Health { health_change }) => {
-                        single(health_change, authored.field("healthChange"), trace)?
-                    }
-                    ("ConsumableEffectResource", EffectParameters::Resource { amount, .. }) => {
-                        single(amount, authored.field("amount"), trace)?
-                    }
-                    (
-                        "ConsumableEffectModifyActorStatus",
-                        EffectParameters::ModifyActorStatus {
-                            stat_point_change,
-                            stat_cooldown_change,
-                            ..
-                        },
-                    ) => {
-                        let point =
-                            single(stat_point_change, authored.field("statPointChange"), trace)?;
-                        single(
-                            stat_cooldown_change,
-                            authored.field("statCooldownChange"),
-                            trace,
-                        )? || point
-                    }
-                    (
-                        "ConsumableEffectHealth"
-                        | "ConsumableEffectResource"
-                        | "ConsumableEffectModifyActorStatus",
-                        _,
-                    ) => return Err("wrong typed parameter family for the original effect".into()),
-                    _ => false,
-                };
-            }
-            raw => absent_or_null(cell, Some(raw))?,
-        }
-    }
-    assert!(
-        positive,
-        "ConsumableSubtype must exercise an authored scalar effect"
-    );
-    Ok(())
-}
+type ArraySlot<'row, 'source, Row> = (
+    &'row Original<'source>,
+    &'row SourcedValue<Row>,
+    &'row Value,
+);
 
-fn selected_array<'row, 'source, Row: serde::Serialize>(
+fn selected_array<'row, 'source, Row>(
     cell: &'row SourcedValue<Vec<SourcedValue<Row>>>,
+    full: &'row Value,
     original: Option<&'row Original<'source>>,
     trace: &Trace<'_, 'source>,
-) -> TestResult<(&'row [Original<'source>], &'row [SourcedValue<Row>])> {
+) -> TestResult<impl Iterator<Item = ArraySlot<'row, 'source, Row>>> {
     let Some(value @ Original::Array(raw)) = original else {
         return Err("select a witness with an original array".into());
     };
     let actual = cell.value().ok_or("retained typed array")?;
+    let full_slots = field_value(full, "value")?
+        .as_array()
+        .ok_or("the retained Full slots must be an array")?;
     assert!(!raw.is_empty(), "the source witness has a populated array");
     assert!(
-        raw.len() == actual.len(),
+        raw.len() == actual.len() && actual.len() == full_slots.len(),
         "one typed slot per original array occurrence"
     );
-    trace.check(&serde_json::to_value(cell)?, value, "selector")?;
-    Ok((raw, actual))
+    trace.check(full, value, "selector")?;
+    Ok(raw
+        .iter()
+        .zip(actual)
+        .zip(full_slots)
+        .map(|((raw, typed), wire)| (raw, typed, wire)))
 }
 
-fn single<'source>(
-    cell: &SourcedValue<ResourceFloat32>,
-    raw: Option<&Original<'source>>,
-    trace: &Trace<'_, 'source>,
-) -> TestResult<bool> {
-    single_with_source(cell, &serde_json::to_value(cell)?, raw, trace)
+fn member_value<'row>(row: &'row Value, key: &str) -> TestResult<&'row Value> {
+    field_value(field_value(row, key)?, "value")
 }
 
 fn single_with_source<'source>(
@@ -349,14 +277,6 @@ fn single_with_source<'source>(
             Ok(false)
         }
     }
-}
-
-pub(super) fn text<'source>(
-    cell: &SourcedValue<&str>,
-    raw: Option<&Original<'source>>,
-    trace: &Trace<'_, 'source>,
-) -> TestResult {
-    text_with_source(cell, &serde_json::to_value(cell)?, raw, trace)
 }
 
 pub(super) fn text_with_source<'source>(

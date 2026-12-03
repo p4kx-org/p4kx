@@ -9,7 +9,7 @@ use p4kx_export::catalog_queries::equipment::component_definitions::{
 };
 use p4kx_export::catalog_queries::{
     CanonicalRecordHeader, CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
-    DatasetAvailability, ParsedCatalogQueries, ProvenanceMode,
+    DatasetAvailability, ParsedCatalogQueries,
 };
 use p4kx_extraction::{
     Archive, ArchiveWatch, Build, DataForge, DataForgeEntry, DataForgeOrigin, InputScope,
@@ -18,7 +18,7 @@ use p4kx_extraction::{
 use p4kx_testkit::{real_archive_key, real_archive_path};
 use serde::Deserialize;
 
-use crate::real_archive_item_durability::{Trace, indexed};
+use crate::real_archive_item_durability::Trace;
 use crate::real_archive_verification::print_line;
 
 #[path = "definition_sdk_witness_values.rs"]
@@ -29,7 +29,8 @@ mod selection;
 
 #[path = "definition_sdk_linked_marker.rs"]
 mod linked_marker;
-pub(crate) use linked_marker::verify_linked_tool_definitions;
+use linked_marker::{ARMOR, CONSUMABLE, MINING, SUBTYPE, TURRET};
+pub(crate) use linked_marker::{DefinitionEvidence, verify_linked_tool_definitions};
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
@@ -113,10 +114,9 @@ fn installed_component_definition_sdk_preserves_selected_original_values() -> Te
         &entry,
         CatalogLanguageSelection::Selected(&[]),
         None,
-    )?
-    .with_provenance_mode(ProvenanceMode::Full);
+    )?;
     let parsed = session.parsed(None)?;
-    let evidence = Evidence::new(&original, session.dataforge_origin(), build)?;
+    let evidence = DefinitionEvidence::new(&archive, &entry, &original, build)?;
     prove_definitions(&parsed, &evidence, &selection)?;
     watch.check()?;
     print_line(&format!(
@@ -141,7 +141,7 @@ fn read_selection() -> TestResult<Option<Selection>> {
 
 fn prove_definitions(
     sdk: &ParsedCatalogQueries<'_>,
-    evidence: &Evidence<'_>,
+    evidence: &DefinitionEvidence<'_, '_>,
     selectors: &Selection,
 ) -> TestResult {
     let index = selectors.mining_laser_global;
@@ -149,9 +149,9 @@ fn prove_definitions(
         evidence.verify(
             &result,
             index,
-            selection::MINING_LASER_GLOBAL,
+            &MINING,
             MiningLaserGlobalDefinition::source,
-            values::mining,
+            values::mining_with_source,
         )
     })??;
     let index = selectors.damage_resistance_macro;
@@ -162,7 +162,7 @@ fn prove_definitions(
             evidence.verify(
                 &result,
                 index,
-                selection::DAMAGE_RESISTANCE_MACRO,
+                &ARMOR,
                 DamageResistanceMacro::source,
                 values::armor,
             )
@@ -176,7 +176,7 @@ fn prove_definitions(
             evidence.verify(
                 &result,
                 index,
-                selection::TURRET_HEALTH_MODIFIER,
+                &TURRET,
                 TurretHealthModifier::source,
                 values::turret,
             )
@@ -188,7 +188,7 @@ fn prove_definitions(
 
 fn prove_consumables(
     sdk: &ParsedCatalogQueries<'_>,
-    evidence: &Evidence<'_>,
+    evidence: &DefinitionEvidence<'_, '_>,
     selectors: &Selection,
 ) -> TestResult {
     let index = selectors.consumable_type;
@@ -196,7 +196,7 @@ fn prove_consumables(
         evidence.verify(
             &result,
             index,
-            selection::CONSUMABLE_TYPE,
+            &CONSUMABLE,
             ConsumableType::source,
             values::consumable_type,
         )
@@ -206,7 +206,7 @@ fn prove_consumables(
         evidence.verify(
             &result,
             index,
-            selection::CONSUMABLE_SUBTYPE,
+            &SUBTYPE,
             ConsumableSubtype::source,
             values::consumable_subtype,
         )
@@ -243,26 +243,6 @@ impl<'source> Evidence<'source> {
             scope,
             encrypted,
         })
-    }
-
-    fn verify<'sdk, Row>(
-        &self,
-        result: &ComponentDefinitionSnapshot<'sdk, Row>,
-        index: u32,
-        family: &str,
-        header: impl for<'row> Fn(&'row Row) -> &'row CanonicalRecordHeader<'sdk>,
-        compare: impl for<'record> FnOnce(&Row, &RecordTree<'record>, &Trace<'_, 'record>) -> TestResult,
-    ) -> TestResult {
-        let (row, tree) = self.checked_row(result, index, family, &header)?;
-        let inventory = serde_json::to_value(result.source_inventory())?;
-        let uses = indexed(&inventory, "/uses", "id")?;
-        let trace = Trace::of(&tree, &uses, &self.scope, self.encrypted);
-        trace.header(
-            &serde_json::to_value(header(row).record_index())?,
-            "recordIndex",
-            "selector",
-        )?;
-        compare(row, &tree, &trace)
     }
 
     fn checked_row<'result, 'sdk, Row>(

@@ -9,7 +9,9 @@ use p4kx_extraction::{
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::real_archive_catalog_table_parity::{StreamedDefinitionDigests, TestResult};
+use crate::real_archive_catalog_table_parity::{
+    StreamedDefinitionDigests, TestResult, require_marker_inventory,
+};
 use crate::real_archive_marker_sdk_ab::{ProbeMode, Rows, Workload};
 
 use super::{TABLES, Table};
@@ -79,7 +81,6 @@ pub(super) fn crafter_policy_exclusions(entry: &DataForgeEntry) -> TestResult<us
 pub(super) struct Observation<'scope, 'scratch> {
     family: &'static str,
     archive: &'scope Archive,
-    mode: ProbeMode,
     retained: Option<&'scope mut StreamedDefinitionDigests<'scratch, { TABLES.len() }>>,
     expected_policy_exclusions: usize,
 }
@@ -88,14 +89,12 @@ impl<'scope, 'scratch> Observation<'scope, 'scratch> {
     pub(super) const fn new(
         family: &'static str,
         archive: &'scope Archive,
-        mode: ProbeMode,
         retained: Option<&'scope mut StreamedDefinitionDigests<'scratch, { TABLES.len() }>>,
         expected_policy_exclusions: usize,
     ) -> Self {
         Self {
             family,
             archive,
-            mode,
             retained,
             expected_policy_exclusions,
         }
@@ -117,31 +116,23 @@ impl<'scope, 'scratch> Observation<'scope, 'scratch> {
         if build.map(build_identity) != Some(build_identity(source_build)) {
             return Err("the crafting SDK result has a different Build".into());
         }
-        if matches!(availability, DatasetAvailability::Unavailable) {
-            return Err(format!(
-                "{} source availability could not be established",
-                self.family
-            )
-            .into());
-        }
         let rows = match availability {
             DatasetAvailability::Available => {
-                let mut rows = Rows::new(self.mode, Workload::Verification)?;
+                let mut rows = Rows::new(ProbeMode::MarkersOnly, Workload::Verification)?;
                 rows.observe_inventory(inventory)?;
                 Some(rows)
             }
             DatasetAvailability::Absent => {
-                if inventory.provenance_mode() != self.mode.sdk()
-                    || inventory.source_count() != 0
-                    || inventory.use_count() != 0
-                {
-                    return Err(
-                        "an absent crafting SDK family carries unexpected source evidence".into(),
-                    );
-                }
+                require_marker_inventory(inventory)?;
                 None
             }
-            _ => return Err("unrecognized crafting source availability".into()),
+            _ => {
+                return Err(format!(
+                    "{} source availability could not be established",
+                    self.family
+                )
+                .into());
+            }
         };
         Ok(FamilyProof {
             observation: self,

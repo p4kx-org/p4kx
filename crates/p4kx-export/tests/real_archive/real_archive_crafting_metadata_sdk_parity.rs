@@ -5,14 +5,16 @@ use std::collections::HashSet;
 use std::env;
 
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordCoverage, CatalogRecordSelection, CatalogRecordSource,
-    DatasetAvailability, ParsedCatalogQueries,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordCoverage, CatalogRecordSelection,
+    CatalogRecordSource, DatasetAvailability, ParsedCatalogQueries,
 };
 use p4kx_extraction::{Archive, Build, Guid, SourceInventory, SourcedValue};
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::real_archive_catalog_table_parity::{self, Origins, Table, TestResult};
+use crate::real_archive_catalog_table_parity::{
+    self, Table, TestResult, capture_marker_rows, require_marker_inventory,
+};
 use crate::real_archive_scoped_equipment_sdk::{component_family_parity, equipment_input};
 use crate::real_archive_verification::print_line;
 
@@ -46,7 +48,7 @@ impl Family {
         self,
         archive: &Archive,
         parsed: &ParsedCatalogQueries<'_>,
-        origins: Option<&mut Origins>,
+        retain: bool,
     ) -> TestResult<Option<Table>> {
         let all = CatalogRecordSelection::All;
         match self {
@@ -61,7 +63,7 @@ impl Family {
                         inventory: snapshot.source_inventory(),
                     },
                     |row| position(&row.source().guid(), row.source().record_index()),
-                    origins,
+                    retain,
                 )
             })?,
             Self::Categories => {
@@ -76,7 +78,7 @@ impl Family {
                         inventory: &snapshot.source_inventory,
                     },
                     |row| record_position(&row.source),
-                    origins,
+                    retain,
                 )
             }
             Self::CategoryLists => {
@@ -91,7 +93,7 @@ impl Family {
                         inventory: &snapshot.source_inventory,
                     },
                     |row| record_position(&row.source),
-                    origins,
+                    retain,
                 )
             }
         }
@@ -102,7 +104,7 @@ impl Family {
         archive: &Archive,
         snapshot: &Snapshot<'_, Row>,
         key: impl Fn(&Row) -> TestResult<(String, u32)>,
-        origins: Option<&mut Origins>,
+        retain: bool,
     ) -> TestResult<Option<Table>> {
         let &Snapshot {
             build,
@@ -121,22 +123,17 @@ impl Family {
         }
         require_canonical_order(rows, key)?;
 
-        let uses = inventory.use_count();
-        let sources = inventory.source_count();
-        if !rows.is_empty() && (uses == 0 || sources == 0) {
-            return Err(format!("{path}: crafting metadata rows lack original sources").into());
-        }
-        let table = origins
-            .map(|origins| {
-                real_archive_catalog_table_parity::capture_rows(
-                    availability,
-                    rows,
-                    inventory,
-                    origins,
-                    wire_record_index,
-                )
-            })
-            .transpose()?;
+        let table = if retain {
+            Some(capture_marker_rows(
+                availability,
+                rows,
+                inventory,
+                wire_record_index,
+            )?)
+        } else {
+            require_marker_inventory(inventory)?;
+            None
+        };
         let state = match (availability, rows.is_empty()) {
             (DatasetAvailability::Available, false) => "present",
             (DatasetAvailability::Available, true) => "complete-empty",
@@ -144,7 +141,7 @@ impl Family {
             _ => return Err(format!("{path}: unresolved crafting metadata availability").into()),
         };
         print_line(&format!(
-            "Crafting metadata SDK: dataset={path} availability={availability:?} rowEvidence={state} rows={} inventoryUses={uses} inventorySources={sources} skippedLeftovers={}",
+            "Crafting metadata SDK: dataset={path} availability={availability:?} rowEvidence={state} rows={} inventoryUses=0 inventorySources=0 skippedLeftovers={}",
             rows.len(),
             coverage.skipped_leftovers,
         ));
@@ -209,29 +206,27 @@ fn installed_crafting_metadata_matches_one_complete_catalog() -> TestResult {
     real_archive_catalog_table_parity::with_bound_measurement_from_producer(
         &revision,
         |archive, measurement| {
-            let mut origins = Origins::default();
             let tables = {
-                let session = equipment_input::full_source_session(
+                let session = CatalogQuerySession::open(
                     archive,
                     CatalogLanguageSelection::Selected(&[]),
+                    None,
                 )?;
                 let parsed = session.parsed(None)?;
-                let mut capture = |family: Family| -> TestResult<Table> {
-                    family
-                        .query(archive, &parsed, Some(&mut origins))?
-                        .ok_or_else(|| {
-                            format!(
-                                "{}: missing complete crafting metadata table",
-                                family.path()
-                            )
-                            .into()
-                        })
+                let capture = |family: Family| -> TestResult<Table> {
+                    family.query(archive, &parsed, true)?.ok_or_else(|| {
+                        format!(
+                            "{}: missing complete crafting metadata table",
+                            family.path()
+                        )
+                        .into()
+                    })
                 };
                 let [global, categories, lists] = FAMILIES;
                 [capture(global)?, capture(categories)?, capture(lists)?]
             };
-            let counts =
-                measurement.verify_tables(FAMILIES.map(Family::path), &tables, &origins)?;
+            let counts = measurement
+                .verify_tables_with_retained_marker_origins(FAMILIES.map(Family::path), &tables)?;
             print_line(&format!(
                 "complete crafting metadata SDK parity: rows={:?} sourceUses={} physicalSources={}",
                 counts.rows, counts.source_uses, counts.physical_sources,
@@ -251,9 +246,9 @@ fn installed_crafting_metadata_cold_query() -> TestResult {
         .ok_or("configure one exact crafting metadata dataset path")?;
     equipment_input::with_archive(|archive| {
         let session =
-            equipment_input::full_source_session(archive, CatalogLanguageSelection::Selected(&[]))?;
+            CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
         let parsed = session.parsed(None)?;
-        let _ = family.query(archive, &parsed, None)?;
+        let _ = family.query(archive, &parsed, false)?;
         Ok(())
     })
 }
