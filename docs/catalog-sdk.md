@@ -2853,6 +2853,25 @@ The query checks structures and only resolves the selected root and its reached
 configuration roles. Docked ships can be queried independently. The host keeps
 the docking occurrence and any attached resource components it uses.
 
+On installed PTU `13340069`, the Windows AMD64 debug verifier
+`c2cd86b214ed356ca860c115365f01e86680675d` matched both independently
+selected Ship roots against their original declarations and scoped Full
+producer rows. The comparison included original attachment targets, relay
+occurrences, and a retained Loadout diagnostic. Separate SDK-only calls
+repeated all ordered marker values.
+
+| Selected root | Network nodes | Link bindings | Room bindings | Peak private bytes | Peak working set bytes | SDK process seconds |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 60 | 52 | 4 | 1,115,787,264 | 1,035,165,696 | 10.940 |
+| 2 | 75 | 70 | 2 | 1,115,799,552 | 1,035,116,544 | 10.693 |
+
+The cold calls wrote no scratch payload. The verifier SHA-256 was
+`4c96c418b5504dab5eb1d9faa057629eac64e1610a772950421ba4711f49f57a`.
+The scoped comparison receipt SHA-256 was
+`3fbdda036cc63fa5dc054ff067919212cb087471e68f557e33a7552f5077dea6`.
+The complete fleet comparison against the same Build's unfiltered Catalog
+remains pending.
+
 ## Resolved Loadouts
 
 Use `equipment::read_loadouts`, `equipment::read_loadouts_from`, or the
