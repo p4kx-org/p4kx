@@ -3509,7 +3509,7 @@ checksum = "1a80800c0488c3a21695ea981a54918fbb37abf04f4d0720c453632255e2ff0e"
 
 [[package]]
 name = "p4kx"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "assert_cmd",
@@ -3551,7 +3551,7 @@ dependencies = [
 
 [[package]]
 name = "p4kx-archive"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "aes",
  "cbc",
@@ -3570,7 +3570,7 @@ dependencies = [
 
 [[package]]
 name = "p4kx-assembly"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "crc32fast",
  "p4kx-archive",
@@ -3597,7 +3597,7 @@ dependencies = [
 
 [[package]]
 name = "p4kx-audio"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "lewton",
  "opus-pure",
@@ -3608,7 +3608,7 @@ dependencies = [
 
 [[package]]
 name = "p4kx-blender"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "base64",
  "crc32c",
@@ -3634,7 +3634,7 @@ dependencies = [
 
 [[package]]
 name = "p4kx-channels"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "dirs",
  "p4kx-archive",
@@ -3647,7 +3647,7 @@ dependencies = [
 
 [[package]]
 name = "p4kx-character"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "crc32c",
  "crc32fast",
@@ -3662,7 +3662,7 @@ dependencies = [
 
 [[package]]
 name = "p4kx-chunks"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "p4kx-foundation",
  "p4kx-testkit",
@@ -3672,7 +3672,7 @@ dependencies = [
 
 [[package]]
 name = "p4kx-comparison"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "jsonschema",
  "p4kx-archive",
@@ -3691,7 +3691,7 @@ dependencies = [
 
 [[package]]
 name = "p4kx-cryxml"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "p4kx-foundation",
  "p4kx-testkit",
@@ -3701,7 +3701,7 @@ dependencies = [
 
 [[package]]
 name = "p4kx-dataforge"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "p4kx-foundation",
  "p4kx-testkit",
@@ -3714,7 +3714,7 @@ dependencies = [
 
 [[package]]
 name = "p4kx-export"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "crc32c",
  "hashbrown 0.17.1",
@@ -3738,7 +3738,7 @@ dependencies = [
 
 [[package]]
 name = "p4kx-extraction"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "crc32c",
  "crc32fast",
@@ -3772,7 +3772,7 @@ dependencies = [
 
 [[package]]
 name = "p4kx-foundation"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "dirs",
  "thiserror 2.0.21",
@@ -3780,7 +3780,7 @@ dependencies = [
 
 [[package]]
 name = "p4kx-gfx"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "base64",
  "flate2",
@@ -3799,7 +3799,7 @@ dependencies = [
 
 [[package]]
 name = "p4kx-gltf"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "gltf-json",
  "p4kx-chunks",
@@ -3814,7 +3814,7 @@ dependencies = [
 
 [[package]]
 name = "p4kx-guard"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "nix",
  "p4kx-channels",
@@ -3829,7 +3829,7 @@ dependencies = [
 
 [[package]]
 name = "p4kx-gui"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -3873,7 +3873,7 @@ dependencies = [
 
 [[package]]
 name = "p4kx-localization"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "p4kx-testkit",
  "thiserror 2.0.21",
@@ -3881,7 +3881,7 @@ dependencies = [
 
 [[package]]
 name = "p4kx-mcp"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "base64",
@@ -3906,7 +3906,7 @@ dependencies = [
 
 [[package]]
 name = "p4kx-media"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "crc32fast",
  "jsonschema",
@@ -3925,7 +3925,7 @@ dependencies = [
 
 [[package]]
 name = "p4kx-model"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "half",
  "p4kx-chunks",
@@ -3940,7 +3940,7 @@ dependencies = [
 
 [[package]]
 name = "p4kx-msi-path"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "getrandom 0.4.3",
  "serde",
@@ -3951,7 +3951,7 @@ dependencies = [
 
 [[package]]
 name = "p4kx-render"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "bytemuck",
  "p4kx-assembly",
@@ -3967,7 +3967,7 @@ dependencies = [
 
 [[package]]
 name = "p4kx-screens"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "p4kx-assembly",
  "p4kx-dataforge",
@@ -3984,7 +3984,7 @@ dependencies = [
 
 [[package]]
 name = "p4kx-search"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "p4kx-extraction",
  "p4kx-testkit",
@@ -3996,7 +3996,7 @@ dependencies = [
 
 [[package]]
 name = "p4kx-settings"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "dirs",
  "p4kx-foundation",
@@ -4008,14 +4008,14 @@ dependencies = [
 
 [[package]]
 name = "p4kx-shader"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "p4kx-testkit"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "aes",
  "assert_cmd",
@@ -4038,7 +4038,7 @@ dependencies = [
 
 [[package]]
 name = "p4kx-texture"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "bcdec_rs",
  "exr",
@@ -4055,7 +4055,7 @@ dependencies = [
 
 [[package]]
 name = "p4kx-update"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "semver",
  "serde",
@@ -6682,7 +6682,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "xtask"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "serde_json",
