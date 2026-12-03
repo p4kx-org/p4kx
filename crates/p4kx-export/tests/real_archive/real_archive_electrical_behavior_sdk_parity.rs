@@ -5,13 +5,16 @@ use std::env;
 
 use p4kx_export::catalog_queries::weather::ElectricalBehaviorSnapshot;
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordCoverage, CatalogRecordSelection, DatasetAvailability,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordCoverage, CatalogRecordSelection,
+    DatasetAvailability,
 };
 use p4kx_extraction::Archive;
 use serde_json::Value;
 
 use super::equipment_input;
-use crate::real_archive_catalog_table_parity::{self, Origins, TestResult};
+use crate::real_archive_catalog_table_parity::{
+    self, TestResult, capture_marker_rows, require_marker_inventory,
+};
 use crate::real_archive_verification;
 
 const DATASET: &str = "/configurations/electricalBehaviors";
@@ -24,17 +27,16 @@ fn installed_electrical_behaviors_match_one_complete_catalog() -> TestResult {
     real_archive_catalog_table_parity::with_bound_measurement_from_producer(
         &revision,
         |archive, measurement| {
-            let mut origins = Origins::default();
             let table = read_all(archive, |snapshot| {
-                real_archive_catalog_table_parity::capture_rows(
+                capture_marker_rows(
                     snapshot.availability(),
                     snapshot.rows(),
                     snapshot.source_inventory(),
-                    &mut origins,
                     wire_record_index,
                 )
             })?;
-            let counts = measurement.verify_tables([DATASET], &[table], &origins)?;
+            let counts =
+                measurement.verify_tables_with_retained_marker_origins([DATASET], &[table])?;
             real_archive_verification::print_line(&format!(
                 "complete weather SDK parity: rows={:?} sourceUses={} physicalSources={}",
                 counts.rows, counts.source_uses, counts.physical_sources,
@@ -74,7 +76,7 @@ fn read_all<T>(
     inspect: impl FnOnce(&ElectricalBehaviorSnapshot<'_>) -> TestResult<T>,
 ) -> TestResult<T> {
     let session =
-        equipment_input::full_source_session(archive, CatalogLanguageSelection::Selected(&[]))?;
+        CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
     session.with_electrical_behaviors(CatalogRecordSelection::All, None, |snapshot| {
         if snapshot.build().is_none() || snapshot.build() != archive.build() {
             return Err("the weather query must report the matching installed Build".into());
@@ -95,14 +97,9 @@ fn read_all<T>(
         let rows = snapshot.rows().len();
         let coverage = snapshot.coverage();
         let evidence = row_evidence(availability, rows, coverage)?;
-        let inventory = snapshot.source_inventory();
-        let uses = inventory.use_count();
-        let sources = inventory.source_count();
-        if rows != 0 && (uses == 0 || sources == 0) {
-            return Err("physical ElectricalBehavior Records lack original source evidence".into());
-        }
+        require_marker_inventory(snapshot.source_inventory())?;
         real_archive_verification::print_line(&format!(
-            "weather SDK family: dataset={DATASET} availability={availability:?} rowEvidence={evidence} rows={rows} inventoryUses={uses} inventorySources={sources} skippedLeftovers={}",
+            "weather SDK family: dataset={DATASET} availability={availability:?} rowEvidence={evidence} rows={rows} inventoryUses=0 inventorySources=0 skippedLeftovers={}",
             coverage.skipped_leftovers,
         ));
         inspect(&snapshot)

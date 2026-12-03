@@ -84,7 +84,7 @@ pub(crate) struct Counts<const TABLES: usize> {
     pub(crate) physical_sources: usize,
 }
 
-pub(crate) use scope_parity::verify_tables;
+pub(crate) use scope_parity::{capture_marker_rows, verify_tables};
 
 pub(crate) struct BoundMeasurement {
     directory: PathBuf,

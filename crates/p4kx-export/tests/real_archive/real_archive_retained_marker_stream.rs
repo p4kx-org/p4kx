@@ -131,7 +131,7 @@ impl BoundMeasurement {
             availability,
             evidence,
             &RetainedOriginClosure::default(),
-            extend_capture,
+            |capture, _| extend_capture(capture),
             verify_extra,
         )
     }
@@ -142,7 +142,10 @@ impl BoundMeasurement {
         availability: [DatasetAvailability; TABLES],
         evidence: RetainedMarkerEvidence<'_, TABLES>,
         origins: &RetainedOriginClosure,
-        extend_capture: impl for<'scope> FnOnce(&mut CatalogCapture<Projection<'scope>>),
+        extend_capture: impl for<'scope> FnOnce(
+            &mut CatalogCapture<Projection<'scope>>,
+            &'scope RetainedOriginClosure,
+        ),
         verify_extra: impl FnOnce(&Value) -> TestResult,
     ) -> TestResult<Counts<TABLES>> {
         self.watch.check()?;
@@ -165,7 +168,7 @@ impl BoundMeasurement {
             texts.project_retained_markers(&mut capture, origins);
         }
         origins.project(&mut capture);
-        extend_capture(&mut capture);
+        extend_capture(&mut capture, origins);
         let catalog = self.read_catalog(&capture)?;
         verify_extra(&catalog)?;
         paths.verify(&catalog, &availability, &rows)?;
@@ -173,7 +176,8 @@ impl BoundMeasurement {
         if let Some(texts) = texts {
             texts.verify(&catalog)?;
         }
-        let (source_uses, physical_sources) = origins.counts(&catalog)?;
+        let (source_uses, physical_sources) =
+            self.verify_retained_origin_counts(origins, &catalog)?;
         self.watch.check()?;
         Ok(Counts {
             rows: rows.map(|row| row.count),

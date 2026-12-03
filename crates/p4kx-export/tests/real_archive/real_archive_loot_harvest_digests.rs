@@ -2,7 +2,6 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use std::collections::HashSet;
-use std::path::Path;
 
 use p4kx_export::catalog_queries::DatasetAvailability;
 use p4kx_extraction::SourceInventory;
@@ -10,11 +9,15 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::super::compare_rows::Projection;
-use super::super::digest_parity::{capture_inventory, fingerprint};
-use super::super::{BoundMeasurement, Counts, TestResult, collect_references, wire_row};
-use super::digest_runs::{DigestRuns, Fingerprint};
+use super::super::digest_parity::fingerprint;
+use super::super::retained_origins::RetainedOriginProjection;
+use super::super::{
+    BoundMeasurement, Counts, RetainedOriginClosure, TestResult, collect_references,
+    require_marker_inventory, wire_row,
+};
+use super::digest_runs::Fingerprint;
 use super::wire::{EncounterRow, OrderedRows, RowDigest};
-use super::{StreamedComponentDigests, spill};
+use super::{RetainedMarkerEvidence, StreamedRowPaths};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum LootHarvestDataset {
@@ -75,8 +78,8 @@ impl LootHarvestDataset {
     }
 }
 
-pub(crate) struct LootHarvestDigests<'directory> {
-    original: StreamedComponentDigests<'directory, { TABLES.len() }>,
+pub(crate) struct LootHarvestDigests {
+    original: [OrderedRows; TABLES.len()],
     arrays: [OrderedRows; ARRAYS.len()],
     available: [Option<DatasetAvailability>; TABLES.len()],
     visited: Vec<LootHarvestDataset>,
@@ -87,18 +90,19 @@ pub(crate) struct LootHarvestCounts {
     pub(crate) arrays: [usize; ARRAYS.len()],
 }
 
-impl<'directory> LootHarvestDigests<'directory> {
-    pub(crate) fn new(directory: &'directory Path) -> Self {
-        Self {
-            original: StreamedComponentDigests {
-                rows: TABLES.map(|dataset| OrderedRows::with_encounter(dataset.shape())),
-                uses: DigestRuns::new(directory),
-                sources: DigestRuns::new(directory),
-            },
-            arrays: ARRAYS.map(|dataset| OrderedRows::with_encounter(dataset.shape())),
+impl LootHarvestDigests {
+    pub(crate) fn new() -> TestResult<Self> {
+        let mut original = TABLES.map(|dataset| OrderedRows::with_encounter(dataset.shape()));
+        let mut arrays = ARRAYS.map(|dataset| OrderedRows::with_encounter(dataset.shape()));
+        for rows in original.iter_mut().chain(&mut arrays) {
+            rows.use_marker_projection()?;
+        }
+        Ok(Self {
+            original,
+            arrays,
             available: [None; TABLES.len()],
             visited: Vec::with_capacity(LootHarvestDataset::ALL.len()),
-        }
+        })
     }
 
     pub(crate) fn retain(
@@ -108,6 +112,7 @@ impl<'directory> LootHarvestDigests<'directory> {
         rows: &[impl Serialize],
         inventory: &SourceInventory,
     ) -> TestResult {
+        require_marker_inventory(inventory)?;
         if self.visited.contains(&dataset) {
             return Err(format!("duplicate SDK proof for {}", dataset.path()).into());
         }
@@ -118,7 +123,6 @@ impl<'directory> LootHarvestDigests<'directory> {
                 .ok_or("missing Loot table state")?;
             *state = Some(availability);
             self.original
-                .rows
                 .get_mut(position)
                 .ok_or("missing Loot table rows")?
         } else {
@@ -130,20 +134,7 @@ impl<'directory> LootHarvestDigests<'directory> {
                 .get_mut(position)
                 .ok_or("missing Loot array rows")?
         };
-        let referenced = retain_rows(dataset, rows, ordered)?;
-        if referenced.is_empty() {
-            if !rows.is_empty() {
-                return Err(format!("{} has no contributing source uses", dataset.path()).into());
-            }
-        } else {
-            capture_inventory(
-                inventory,
-                referenced,
-                |id, row| spill(&mut self.original.uses, id, row),
-                |id, row| spill(&mut self.original.sources, id, row),
-            )
-            .map_err(|error| format!("{}: {error}", dataset.path()))?;
-        }
+        retain_rows(dataset, rows, ordered)?;
         self.visited.push(dataset);
         Ok(())
     }
@@ -156,13 +147,21 @@ impl<'directory> LootHarvestDigests<'directory> {
             return Err("an original Loot or harvest table availability was not recorded".into());
         };
         let arrays = self.arrays.map(OrderedRows::finish);
-        let original = measurement.verify_streamed_tables(
-            TABLES.map(LootHarvestDataset::path),
+        let original = measurement.verify_retained_marker_scope_with_origins(
+            StreamedRowPaths::Tables(TABLES.map(LootHarvestDataset::path)),
             [context, single, multi],
-            self.original,
-            |capture| {
+            RetainedMarkerEvidence {
+                rows: self.original.map(OrderedRows::finish),
+                members: &[],
+                texts: None,
+            },
+            &RetainedOriginClosure::default(),
+            |capture, origins| {
                 for (dataset, rows) in ARRAYS.into_iter().zip(arrays) {
-                    capture.project(dataset.path(), Projection::StreamRows(rows));
+                    capture.project(
+                        dataset.path(),
+                        Projection::RetainedOrigins(RetainedOriginProjection::Rows(rows, origins)),
+                    );
                 }
             },
             |catalog| verify_array_sizes(catalog, &arrays),
@@ -178,9 +177,8 @@ fn retain_rows(
     dataset: LootHarvestDataset,
     rows: &[impl Serialize],
     ordered: &mut OrderedRows,
-) -> TestResult<HashSet<String>> {
+) -> TestResult {
     let mut identities = HashSet::new();
-    let mut referenced = HashSet::new();
     for row in rows {
         let wire = wire_row(row)?;
         let key = loot_harvest_key(dataset.shape(), &wire)?;
@@ -189,14 +187,12 @@ fn retain_rows(
         }
         let mut row_refs = HashSet::new();
         collect_references(&wire, &mut row_refs);
-        for reference in row_refs {
-            if !referenced.contains(reference) {
-                referenced.insert(reference.to_owned());
-            }
+        if !row_refs.is_empty() {
+            return Err(format!("{} SDK marker row retained source uses", dataset.path()).into());
         }
         ordered.append_encounter_row(key, fingerprint(wire)?)?;
     }
-    Ok(referenced)
+    Ok(())
 }
 
 fn verify_array_sizes(catalog: &Value, expected: &[RowDigest; ARRAYS.len()]) -> TestResult {
@@ -271,11 +267,10 @@ fn loot_harvest_comparison_retains_physical_and_projected_identity() -> TestResu
 
 #[test]
 fn loot_harvest_comparison_accepts_empty_routes() -> TestResult {
-    use p4kx_extraction::SourceUses;
+    use p4kx_extraction::{ProvenanceMode, SourceUses};
 
-    let directory = tempfile::tempdir()?;
-    let mut proof = LootHarvestDigests::new(directory.path());
-    let inventory = SourceUses::new().freeze()?;
+    let mut proof = LootHarvestDigests::new()?;
+    let inventory = SourceUses::with_provenance_mode(ProvenanceMode::MarkersOnly).freeze()?;
     let no_rows: &[Value] = &[];
     proof.retain(
         LootHarvestDataset::ContextPresets,
@@ -304,63 +299,78 @@ fn loot_harvest_comparison_accepts_empty_routes() -> TestResult {
 }
 
 #[test]
-fn loot_harvest_comparison_requires_every_claimed_source() -> TestResult {
-    use p4kx_extraction::SourceUses;
+fn loot_harvest_comparison_checks_slot_preset_markers_and_full_sources() -> TestResult {
+    use p4kx_extraction::{ProvenanceMode, SourceUses};
     use serde_json::json;
 
-    let directory = tempfile::tempdir()?;
-    let mut proof = LootHarvestDigests::new(directory.path());
-    let inventory = SourceUses::new().freeze()?;
-    let authored = [json!({"recordIndex":{"state":"present","value":5}})];
-    let result = proof.retain(
-        LootHarvestDataset::HarvestConfigs,
-        DatasetAvailability::Available,
-        &authored,
-        &inventory,
-    );
-    let Err(error) = result else {
-        return Err("an authored route accepted rows without contributors".into());
-    };
-    assert_eq!(
-        error.to_string(),
-        "/definitions/subHarvestableConfigs has no contributing source uses",
-        "a nonempty original route needs row-level source uses",
-    );
-
-    let value_only_slot = [json!({"guid":"slot", "recordPath":"slot-presets/one"})];
-    let result = proof.retain(
-        LootHarvestDataset::SlotPresets,
-        DatasetAvailability::Available,
-        &value_only_slot,
-        &inventory,
-    );
-    let Err(error) = result else {
-        return Err("a slot preset accepted a value-only row".into());
-    };
-    assert_eq!(
-        error.to_string(),
-        "/subHarvestableMultiConfigs has no contributing source uses",
-        "a nonempty projection needs field-level source uses",
-    );
-
-    let slot = [json!({
+    let full = json!({
         "guid":"slot",
         "recordPath":"slot-presets/one",
-        "fieldOrigins":{"/guid":{"sourceUsesRefs":["missing"]}}
-    })];
-    let result = proof.retain(
-        LootHarvestDataset::SlotPresets,
-        DatasetAvailability::Available,
-        &slot,
-        &inventory,
+        "fieldOrigins":{"/guid":{
+            "containsEncryptedSource":true,
+            "sourceSetComplete":true,
+            "sourceUsesRefs":["preset-use"]
+        }}
+    });
+    let mut markers = full.clone();
+    super::super::project_full_value(&mut markers)?;
+    let mut proof = LootHarvestDigests::new()?;
+    let inventory = SourceUses::with_provenance_mode(ProvenanceMode::MarkersOnly).freeze()?;
+    let dataset = LootHarvestDataset::SlotPresets;
+    assert!(
+        proof
+            .retain(
+                dataset,
+                DatasetAvailability::Available,
+                std::slice::from_ref(&full),
+                &inventory
+            )
+            .is_err(),
+        "a projected SDK row cannot carry detailed provenance"
     );
-    let Err(error) = result else {
-        return Err("a projection accepted a dangling source-use reference".into());
-    };
-    assert_eq!(
-        error.to_string(),
-        "/subHarvestableMultiConfigs: a value lacks its referenced SDK source use",
-        "every emitted projection source use is resolved when present",
+    proof.retain(
+        dataset,
+        DatasetAvailability::Available,
+        &[markers],
+        &inventory,
+    )?;
+    let [_, _, _, _, slot_presets] = proof.arrays;
+    let digest = slot_presets.finish();
+    let uses = json!([{"id":"preset-use","source":"entry"}]);
+    assert_eq!(replay_slot_presets(digest, &full, &uses)?, (1, 1));
+    assert!(
+        replay_slot_presets(digest, &full, &json!([])).is_err_and(|error| error
+            .to_string()
+            .contains("source-use reference is unresolved")),
+        "each claimed Full source must resolve inside the retained Catalog"
+    );
+    let mut changed_path = full;
+    *changed_path
+        .pointer_mut("/recordPath")
+        .ok_or("fixture Record path")? = json!("slot-presets/other");
+    assert!(
+        replay_slot_presets(digest, &changed_path, &uses).is_err(),
+        "an unchanged GUID cannot hide another original Record path"
     );
     Ok(())
+}
+
+#[cfg(test)]
+fn replay_slot_presets(digest: RowDigest, row: &Value, uses: &Value) -> TestResult<(usize, usize)> {
+    let origins = RetainedOriginClosure::default();
+    let mut capture = crate::catalog_capture::CatalogCapture::default();
+    capture.project(
+        LootHarvestDataset::SlotPresets.path(),
+        Projection::RetainedOrigins(RetainedOriginProjection::Rows(digest, &origins)),
+    );
+    origins.project(&mut capture);
+    let frame = format!(
+        r#"{{"provenance":{{"sources":[{{"id":"entry","ancestors":[]}}],"uses":{uses}}},"subHarvestableMultiConfigs":[{row}]}}"#
+    );
+    let rows = capture.read(frame.as_bytes())?;
+    origins.finish(&rows, || {
+        let mut inventory = crate::catalog_capture::CatalogCapture::default();
+        origins.project(&mut inventory);
+        Ok(inventory.read(frame.as_bytes())?)
+    })
 }

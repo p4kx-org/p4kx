@@ -97,7 +97,8 @@ impl BoundMeasurement {
         if let Some(table) = placements {
             check_table(&catalog, PLACEMENTS, table)?;
         }
-        let (source_uses, physical_sources) = origins.counts(&catalog)?;
+        let (source_uses, physical_sources) =
+            self.verify_retained_origin_counts(&origins, &catalog)?;
         self.watch.check()?;
         Ok(Counts {
             rows: [

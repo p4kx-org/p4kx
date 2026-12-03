@@ -8,14 +8,14 @@ use p4kx_export::catalog_queries::loot::{
     LegacyLootSnapshot, LootDefinitionKind, LootDefinitionSnapshot,
 };
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordCoverage, CatalogRecordSelection, DatasetAvailability,
-    ParsedCatalogQueries,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordCoverage, CatalogRecordSelection,
+    DatasetAvailability, ParsedCatalogQueries,
 };
 use p4kx_extraction::{Archive, Build, FieldPath, SourceInventory};
 use serde::Serialize;
 
 use crate::real_archive_catalog_table_parity::{
-    LootHarvestDataset as Dataset, LootHarvestDigests, TestResult,
+    LootHarvestDataset as Dataset, LootHarvestDigests, TestResult, require_marker_inventory,
     with_bound_measurement_from_producer,
 };
 use crate::real_archive_scoped_equipment_sdk::equipment_input;
@@ -40,17 +40,14 @@ fn installed_loot_harvest_matches_one_complete_catalog() -> TestResult {
     let producer = env::var(PRODUCER)?;
     let expected = Census::read()?;
     with_bound_measurement_from_producer(&producer, |archive, measurement| {
-        let directory = tempfile::tempdir()?;
         let mut proof = Proof {
             archive,
             expected,
-            retained: Some(LootHarvestDigests::new(directory.path())),
+            retained: Some(LootHarvestDigests::new()?),
         };
         {
-            let session = equipment_input::full_source_session(
-                archive,
-                CatalogLanguageSelection::Selected(&[]),
-            )?;
+            let session =
+                CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
             let parsed = session.parsed(None)?;
             for dataset in RETAINED_QUERIES {
                 observe(&parsed, dataset, &mut proof)?;
@@ -80,7 +77,7 @@ fn installed_loot_harvest_cold_query() -> TestResult {
     let expected = Census::read()?;
     equipment_input::with_archive(|archive| {
         let session =
-            equipment_input::full_source_session(archive, CatalogLanguageSelection::Selected(&[]))?;
+            CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
         let parsed = session.parsed(None)?;
         let mut proof = Proof {
             archive,
@@ -241,10 +238,10 @@ fn verify_slot_preset_origins(snapshot: &LootDefinitionSnapshot<'_>) -> TestResu
             let origin = row.field_origins.get(&path).ok_or_else(|| {
                 format!("{} has no slot preset origin at {pointer}", row.record_path)
             })?;
-            if is_header && (!origin.source_set_complete() || origin.source_uses_refs().is_empty())
+            if (is_header && !origin.source_set_complete()) || !origin.source_uses_refs().is_empty()
             {
                 return Err(format!(
-                    "{} has no complete slot preset header origin at {pointer}",
+                    "{} has incomplete or non-marker slot preset evidence at {pointer}",
                     row.record_path,
                 )
                 .into());
@@ -295,7 +292,7 @@ struct Scope<'read> {
 struct Proof<'archive> {
     archive: &'archive Archive,
     expected: Census,
-    retained: Option<LootHarvestDigests<'archive>>,
+    retained: Option<LootHarvestDigests>,
 }
 
 impl Proof<'_> {
@@ -308,8 +305,7 @@ impl Proof<'_> {
         let path = dataset.path();
         let count = rows.len();
         let (expected, leftovers) = self.expected.expected(dataset)?;
-        let uses = scope.inventory.use_count();
-        let sources = scope.inventory.source_count();
+        require_marker_inventory(scope.inventory)?;
         let coverage = scope.coverage;
         if scope.build.is_none()
             || scope.build != self.archive.build()
@@ -322,10 +318,9 @@ impl Proof<'_> {
             || !coverage.unreadable_headers.is_empty()
             || !coverage.unreadable_bodies.is_empty()
             || !coverage.incomplete_fields.is_empty()
-            || (count != 0 && (uses == 0 || sources == 0))
         {
             return Err(format!(
-                "{path}: expected {expected} rows and {leftovers} exclusions, observed {count} {:?}, skipped={}, unreadableHeaders={} unreadableBodies={} incompleteFields={} inventoryUses={uses} inventorySources={sources}",
+                "{path}: expected {expected} rows and {leftovers} exclusions, observed {count} {:?}, skipped={}, unreadableHeaders={} unreadableBodies={} incompleteFields={} inventoryUses=0 inventorySources=0",
                 scope.availability, coverage.skipped_leftovers, coverage.unreadable_headers.len(),
                 coverage.unreadable_bodies.len(), coverage.incomplete_fields.len(),
             ).into());
@@ -335,7 +330,7 @@ impl Proof<'_> {
         }
 
         print_line(&format!(
-            "Loot and harvest SDK: dataset={path} availability={:?} rowEvidence=source rows={count} inventoryUses={uses} inventorySources={sources} skippedLeftovers={leftovers}",
+            "Loot and harvest SDK: dataset={path} availability={:?} rowEvidence=markers rows={count} inventoryUses=0 inventorySources=0 skippedLeftovers={leftovers}",
             scope.availability,
         ));
         Ok(())

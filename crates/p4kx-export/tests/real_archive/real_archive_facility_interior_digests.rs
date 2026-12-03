@@ -74,7 +74,7 @@ impl StreamedInteriorDigests {
                 texts: None,
             },
             &RetainedOriginClosure::with_inputs(),
-            |capture| {
+            |capture, _| {
                 capture.keep(AVAILABILITY);
                 capture.project(LOADOUTS, Projection::ShipLoadoutRows(loadout_roots));
             },
