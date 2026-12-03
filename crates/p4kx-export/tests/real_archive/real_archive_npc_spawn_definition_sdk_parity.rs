@@ -6,15 +6,17 @@ use std::env;
 
 use p4kx_export::catalog_queries::npc_spawns::{NpcSpawnDefinitionFamily, NpcSpawnDefinitionRows};
 use p4kx_export::catalog_queries::{
-    CanonicalRecordHeader, CatalogLanguageSelection, CatalogRecordCoverage, CatalogRecordSelection,
-    DatasetAvailability, ParsedCatalogQueries,
+    CanonicalRecordHeader, CatalogLanguageSelection, CatalogQuerySession, CatalogRecordCoverage,
+    CatalogRecordSelection, DatasetAvailability, ParsedCatalogQueries,
 };
 use p4kx_extraction::{Archive, SourceInventory};
 use serde::Serialize;
 use serde_json::Value;
 
 use super::equipment_input;
-use crate::real_archive_catalog_table_parity::{self, Origins, Table, TestResult};
+use crate::real_archive_catalog_table_parity::{
+    self, Origins, Table, TestResult, require_marker_inventory,
+};
 use crate::real_archive_verification;
 
 #[derive(Clone, Copy)]
@@ -54,9 +56,11 @@ fn installed_npc_spawn_definitions_match_one_complete_catalog() -> TestResult {
     real_archive_catalog_table_parity::with_bound_measurement_from_producer(
         &revision,
         |archive, measurement| {
-            let (tables, origins) = retained_inputs(archive)?;
-            let counts =
-                measurement.verify_tables(FAMILIES.map(|family| family.path), &tables, &origins)?;
+            let tables = retained_inputs(archive)?;
+            let counts = measurement.verify_tables_with_retained_marker_origins(
+                FAMILIES.map(|family| family.path),
+                &tables,
+            )?;
             real_archive_verification::print_line(&format!(
                 "complete NPC spawn definition SDK parity: rows={:?} sourceUses={} physicalSources={}",
                 counts.rows, counts.source_uses, counts.physical_sources,
@@ -66,21 +70,19 @@ fn installed_npc_spawn_definitions_match_one_complete_catalog() -> TestResult {
     )
 }
 
-fn retained_inputs(archive: &Archive) -> TestResult<([Table; FAMILIES.len()], Origins)> {
+fn retained_inputs(archive: &Archive) -> TestResult<[Table; FAMILIES.len()]> {
     let session =
-        equipment_input::full_source_session(archive, CatalogLanguageSelection::Selected(&[]))?;
+        CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
     let parsed = session.parsed(None)?;
-    let mut origins = Origins::default();
     let mut tables = Vec::with_capacity(FAMILIES.len());
     for family in FAMILIES {
-        let table = read_family(archive, &parsed, family, Some(&mut origins))?
+        let table = read_family(archive, &parsed, family, true)?
             .ok_or("missing an NPC spawn definition parity table")?;
         tables.push(table);
     }
-    let tables = tables
+    tables
         .try_into()
-        .map_err(|_| "expected every NPC spawn definition family")?;
-    Ok((tables, origins))
+        .map_err(|_| "expected every NPC spawn definition family".into())
 }
 
 #[test]
@@ -94,9 +96,9 @@ fn installed_npc_spawn_definition_cold_query() -> TestResult {
         .ok_or("expected one exact NPC spawn definition dataset path")?;
     equipment_input::with_archive(|archive| {
         let session =
-            equipment_input::full_source_session(archive, CatalogLanguageSelection::Selected(&[]))?;
+            CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
         let parsed = session.parsed(None)?;
-        let _ = read_family(archive, &parsed, family, None)?;
+        let _ = read_family(archive, &parsed, family, false)?;
         Ok(())
     })
 }
@@ -105,7 +107,7 @@ fn read_family(
     archive: &Archive,
     parsed: &ParsedCatalogQueries<'_>,
     family: Family,
-    origins: Option<&mut Origins>,
+    retain: bool,
 ) -> TestResult<Option<Table>> {
     parsed.with_npc_spawn_definitions(
         family.kind,
@@ -122,7 +124,7 @@ fn read_family(
                 availability: snapshot.availability,
                 inventory: &snapshot.source_inventory,
                 coverage: &snapshot.coverage,
-                origins,
+                retain,
             };
             match &snapshot.rows {
                 NpcSpawnDefinitionRows::Archetypes(rows) => {
@@ -151,7 +153,7 @@ struct QueryWitness<'scope> {
     availability: DatasetAvailability,
     inventory: &'scope SourceInventory,
     coverage: &'scope CatalogRecordCoverage,
-    origins: Option<&'scope mut Origins>,
+    retain: bool,
 }
 
 impl QueryWitness<'_> {
@@ -161,24 +163,20 @@ impl QueryWitness<'_> {
         identity: impl Fn(&Row) -> TestResult<u32>,
     ) -> TestResult<Option<Table>> {
         require_complete(self.path, self.availability, rows.len(), self.coverage)?;
-        let uses = self.inventory.use_count();
-        let sources = self.inventory.source_count();
-        if !rows.is_empty() && (uses == 0 || sources == 0) {
-            return Err("NPC spawn definition rows have an empty original source inventory".into());
-        }
+        require_marker_inventory(self.inventory)?;
         real_archive_verification::print_line(&format!(
-            "NPC spawn definition SDK: dataset={} availability={:?} rows={} inventoryUses={uses} inventorySources={sources} skippedLeftovers={}",
+            "NPC spawn definition SDK: dataset={} availability={:?} rows={} inventoryUses=0 inventorySources=0 skippedLeftovers={}",
             self.path,
             self.availability,
             rows.len(),
             self.coverage.skipped_leftovers,
         ));
-        if let Some(origins) = self.origins {
+        if self.retain {
             return real_archive_catalog_table_parity::capture_rows(
                 self.availability,
                 rows,
                 self.inventory,
-                origins,
+                &mut Origins::default(),
                 wire_physical_index,
             )
             .map(Some);

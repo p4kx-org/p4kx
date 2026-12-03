@@ -5,14 +5,16 @@ use std::env;
 
 use p4kx_export::catalog_queries::loot::{LootDefinitionKind, LootDefinitionSnapshot};
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordCoverage, CatalogRecordSelection, DatasetAvailability,
-    ParsedCatalogQueries,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordCoverage, CatalogRecordSelection,
+    DatasetAvailability, ParsedCatalogQueries,
 };
 use p4kx_extraction::Archive;
 use serde_json::Value;
 
 use super::equipment_input;
-use crate::real_archive_catalog_table_parity::{self, Origins, Table, TestResult};
+use crate::real_archive_catalog_table_parity::{
+    self, Origins, Table, TestResult, require_marker_inventory,
+};
 use crate::real_archive_verification;
 
 #[derive(Clone, Copy)]
@@ -57,12 +59,9 @@ fn installed_loot_definitions_match_one_complete_catalog() -> TestResult {
     real_archive_catalog_table_parity::with_bound_measurement_from_producer(
         &revision,
         |archive, measurement| {
-            let session = equipment_input::full_source_session(
-                archive,
-                CatalogLanguageSelection::Selected(&[]),
-            )?;
+            let session =
+                CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
             let parsed = session.parsed(None)?;
-            let mut origins = Origins::default();
             let mut tables = Vec::with_capacity(FAMILIES.len());
             for family in FAMILIES {
                 tables.push(read_family(archive, &parsed, family, |snapshot| {
@@ -70,7 +69,7 @@ fn installed_loot_definitions_match_one_complete_catalog() -> TestResult {
                         snapshot.availability,
                         &snapshot.rows,
                         &snapshot.source_inventory,
-                        &mut origins,
+                        &mut Origins::default(),
                         |row| {
                             row.pointer("/recordIndex/value")
                                 .and_then(Value::as_u64)
@@ -84,8 +83,10 @@ fn installed_loot_definitions_match_one_complete_catalog() -> TestResult {
             let tables: [Table; FAMILIES.len()] = tables
                 .try_into()
                 .map_err(|_| "expected every Loot definition family")?;
-            let counts =
-                measurement.verify_tables(FAMILIES.map(|family| family.path), &tables, &origins)?;
+            let counts = measurement.verify_tables_with_retained_marker_origins(
+                FAMILIES.map(|family| family.path),
+                &tables,
+            )?;
             real_archive_verification::print_line(&format!(
                 "complete Loot definition SDK parity: rows={:?} sourceUses={} physicalSources={}",
                 counts.rows, counts.source_uses, counts.physical_sources,
@@ -106,17 +107,12 @@ fn installed_loot_definition_cold_query() -> TestResult {
         .ok_or("expected one exact Loot definition dataset path")?;
     equipment_input::with_archive(|archive| {
         let session =
-            equipment_input::full_source_session(archive, CatalogLanguageSelection::Selected(&[]))?;
+            CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
         let parsed = session.parsed(None)?;
         read_family(archive, &parsed, family, |snapshot| {
             let rows = snapshot.rows.len();
-            let uses = snapshot.source_inventory.use_count();
-            let sources = snapshot.source_inventory.source_count();
-            if rows > 0 && (uses == 0 || sources == 0) {
-                return Err("Loot definition rows have an empty source inventory".into());
-            }
             real_archive_verification::print_line(&format!(
-                "Loot definition SDK cold: dataset={path} rows={rows} inventoryUses={uses} inventorySources={sources}",
+                "Loot definition SDK cold: dataset={path} rows={rows} inventoryUses=0 inventorySources=0",
             ));
             Ok(())
         })
@@ -136,6 +132,7 @@ fn read_family<T>(
         let rows = snapshot.rows.len();
         let coverage = &snapshot.coverage;
         require_complete(family.path, snapshot.availability, rows, coverage)?;
+        require_marker_inventory(&snapshot.source_inventory)?;
         real_archive_verification::print_line(&format!(
             "Loot definition SDK family: dataset={} availability={:?} rows={rows} skippedLeftovers={}",
             family.path, snapshot.availability, coverage.skipped_leftovers,

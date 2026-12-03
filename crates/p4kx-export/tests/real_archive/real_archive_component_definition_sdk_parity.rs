@@ -8,14 +8,15 @@ use p4kx_export::catalog_queries::equipment::component_definitions::{
     ComponentDefinitionSnapshot, ConsumableSubtype,
 };
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordSelection, DatasetAvailability, GameTextRef,
-    ParsedCatalogQueries, PublicNameRef,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
+    GameTextRef, ParsedCatalogQueries, PublicNameRef,
 };
 use p4kx_extraction::Archive;
 use serde::Serialize;
 
 use crate::real_archive_catalog_table_parity::{
-    DefinitionOwner, StreamedDefinitionDigests, TestResult, with_bound_measurement_from_producer,
+    DefinitionOwner, StreamedDefinitionDigests, TestResult, require_marker_inventory,
+    with_bound_measurement_from_producer,
 };
 use crate::real_archive_scoped_equipment_sdk::equipment_input;
 use crate::real_archive_verification::print_line;
@@ -85,7 +86,7 @@ fn installed_component_definition_cold_query() -> TestResult {
         CatalogLanguageSelection::Selected(&[])
     };
     equipment_input::with_archive(|archive| {
-        let session = equipment_input::full_source_session(archive, languages)?;
+        let session = CatalogQuerySession::open(archive, languages, None)?;
         read_family(archive, &session.parsed(None)?, family, None)
     })
 }
@@ -98,10 +99,8 @@ fn installed_component_definitions_match_one_complete_catalog() -> TestResult {
         let scratch = tempfile::tempdir()?;
         let mut proof = StreamedDefinitionDigests::new(scratch.path(), FAMILIES.map(Family::owner));
         {
-            let session = equipment_input::full_source_session(
-                archive,
-                CatalogLanguageSelection::AllAvailable,
-            )?;
+            let session =
+                CatalogQuerySession::open(archive, CatalogLanguageSelection::AllAvailable, None)?;
             let parsed = session.parsed(None)?;
             for (table, family) in FAMILIES.into_iter().enumerate() {
                 read_family(
@@ -115,7 +114,8 @@ fn installed_component_definitions_match_one_complete_catalog() -> TestResult {
                 )?;
             }
         }
-        let compared = proof.compare(measurement, FAMILIES.map(Family::path))?;
+        let compared =
+            proof.compare_tables_with_retained_origins(measurement, FAMILIES.map(Family::path))?;
         print_line(&format!(
             "complete Component Definitions SDK parity: rows={:?} sourceUses={} physicalSources={}",
             compared.rows, compared.source_uses, compared.physical_sources
@@ -174,11 +174,7 @@ fn observe<Row: Serialize>(
     require_discovery(path, sdk)?;
     verify_language_scope(family, sdk)?;
     let inventory = sdk.source_inventory();
-    let uses = inventory.use_count();
-    let sources = inventory.source_count();
-    if !rows.is_empty() && (uses == 0 || sources == 0) {
-        return Err(format!("{path}: the rows lack original source evidence").into());
-    }
+    require_marker_inventory(inventory)?;
     if let Some(retention) = retention {
         retention
             .proof
@@ -186,11 +182,11 @@ fn observe<Row: Serialize>(
         if family.has_text_scope() {
             retention
                 .proof
-                .retain_texts(sdk.public_names(), sdk.game_texts(), inventory)?;
+                .retain_marker_texts(sdk.public_names(), sdk.game_texts())?;
         }
     }
     print_line(&format!(
-        "Component Definitions SDK family: dataset={path} availability={availability:?} rows={} publicNames={} protectedTexts={} requestedLanguages={} availableLanguages={} inventoryUses={uses} inventorySources={sources} skippedLeftovers={} discovery=complete",
+        "Component Definitions SDK family: dataset={path} availability={availability:?} rows={} publicNames={} protectedTexts={} requestedLanguages={} availableLanguages={} inventoryUses=0 inventorySources=0 skippedLeftovers={} discovery=complete",
         rows.len(),
         sdk.public_names().len(),
         sdk.game_texts().len(),

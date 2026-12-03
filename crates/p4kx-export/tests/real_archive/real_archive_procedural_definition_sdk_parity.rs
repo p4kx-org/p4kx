@@ -5,13 +5,15 @@ use std::env;
 
 use p4kx_export::catalog_queries::equipment::EquipmentSnapshot;
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordSelection, DatasetAvailability, ParsedCatalogQueries,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
+    ParsedCatalogQueries,
 };
 use p4kx_extraction::Archive;
 use serde::Serialize;
 
 use crate::real_archive_catalog_table_parity::{
-    DefinitionOwner, StreamedDefinitionDigests, TestResult, with_bound_measurement_from_producer,
+    DefinitionOwner, StreamedDefinitionDigests, TestResult, require_marker_inventory,
+    with_bound_measurement_from_producer,
 };
 use crate::real_archive_scoped_equipment_sdk::equipment_input;
 use crate::real_archive_verification;
@@ -61,7 +63,7 @@ fn installed_procedural_definitions_cold_query() -> TestResult {
         .ok_or("configure one exact Actor or Weapon Procedural definition dataset path")?;
     equipment_input::with_archive(|archive| {
         let session =
-            equipment_input::full_source_session(archive, CatalogLanguageSelection::Selected(&[]))?;
+            CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
         let parsed = session.parsed(None)?;
         read_family(archive, &parsed, family, None)
     })
@@ -76,10 +78,8 @@ fn installed_procedural_definitions_match_one_complete_catalog() -> TestResult {
         let mut proof =
             StreamedDefinitionDigests::new(scratch.path(), [DefinitionOwner::NestedRecord; COUNT]);
         {
-            let session = equipment_input::full_source_session(
-                archive,
-                CatalogLanguageSelection::Selected(&[]),
-            )?;
+            let session =
+                CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
             let parsed = session.parsed(None)?;
             for (table, family) in FAMILIES.into_iter().enumerate() {
                 read_family(
@@ -93,7 +93,8 @@ fn installed_procedural_definitions_match_one_complete_catalog() -> TestResult {
                 )?;
             }
         }
-        let compared = proof.compare(measurement, FAMILIES.map(Family::path))?;
+        let compared =
+            proof.compare_tables_with_retained_origins(measurement, FAMILIES.map(Family::path))?;
         real_archive_verification::print_line(&format!(
             "complete Procedural SDK parity: rows={:?} sourceUses={} physicalSources={}",
             compared.rows, compared.source_uses, compared.physical_sources
@@ -151,18 +152,14 @@ fn observe<Row: Serialize>(
         );
     }
     let inventory = sdk.source_inventory();
-    let uses = inventory.use_count();
-    let sources = inventory.source_count();
-    if !rows.is_empty() && (uses == 0 || sources == 0) {
-        return Err(format!("{path}: the Procedural definition rows lack original sources").into());
-    }
+    require_marker_inventory(inventory)?;
     if let Some(retention) = retention {
         retention
             .proof
             .retain(retention.table, availability, rows, inventory)?;
     }
     real_archive_verification::print_line(&format!(
-        "Procedural SDK family: dataset={path} availability={availability:?} rows={} inventoryUses={uses} inventorySources={sources} skippedLeftovers={}",
+        "Procedural SDK family: dataset={path} availability={availability:?} rows={} inventoryUses=0 inventorySources=0 skippedLeftovers={}",
         rows.len(),
         coverage.skipped_leftovers,
     ));
