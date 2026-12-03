@@ -1,26 +1,27 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use std::collections::HashSet;
 use std::env;
-use std::path::{Path, PathBuf};
 
 use p4kx_export::catalog_queries::equipment::weapon_animation_sources::WeaponAnimationSourcesSnapshot;
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, DatasetAvailability,
 };
-use p4kx_extraction::{Archive, SourceInventory, SourceValueState};
+use p4kx_extraction::{Archive, SourceValueState};
 use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::super::{wire_row, with_bound_measurement_from_producer};
 use super::{
-    BoundMeasurement, Counts, OrderedRows, StreamedComponentDigests, StreamedRowPaths, TestResult,
-    capture_inventory, row_fingerprint, spill,
+    BoundMeasurement, Counts, OrderedRows, RetainedMarkerEvidence, StreamedRowPaths, TestResult,
+    fingerprint,
 };
 use crate::real_archive_marker_sdk_ab::{ProbeMode, Rows, Workload};
 use crate::real_archive_scoped_equipment_sdk::equipment_input;
 use crate::real_archive_verification::print_line;
+
+#[path = "real_archive_weapon_graph_marker_test.rs"]
+mod tests;
 
 const PLAYER: &str = "/definitions/weaponAnimationSources/player";
 #[derive(Clone, Copy)]
@@ -58,76 +59,60 @@ impl GraphArray {
     }
 }
 const PRODUCER: &str = "P4KX_WEAPON_ANIMATION_GRAPH_CATALOG_PRODUCER_REVISION";
-const SCRATCH: &str = "P4KX_WEAPON_ANIMATION_GRAPH_SCRATCH";
 const EXPECTED: &str = "P4KX_WEAPON_ANIMATION_GRAPH_MARKER_EXPECTED";
 
-struct RetainedGraph<'scratch> {
+struct RetainedGraph {
     player: Value,
-    arrays: StreamedComponentDigests<'scratch, { ARRAYS.len() }>,
-    references: HashSet<String>,
+    arrays: [OrderedRows; ARRAYS.len()],
 }
 
-impl<'scratch> RetainedGraph<'scratch> {
-    fn new(directory: &'scratch Path, player: &impl Serialize) -> TestResult<Self> {
-        let mut references = HashSet::new();
-        row_fingerprint(player, &mut references)?;
-        let mut arrays = StreamedComponentDigests::for_tables(directory);
-        arrays.rows = std::array::from_fn(|_| OrderedRows::in_wire_order());
+impl RetainedGraph {
+    fn new(player: &impl Serialize) -> TestResult<Self> {
+        let mut arrays = std::array::from_fn(|_| OrderedRows::in_wire_order());
+        for rows in &mut arrays {
+            rows.use_marker_projection()?;
+        }
         Ok(Self {
             player: wire_row(player)?,
             arrays,
-            references,
         })
     }
 
     fn observe_row(&mut self, array: usize, row: &impl Serialize) -> TestResult {
-        let digest = row_fingerprint(row, &mut self.references)?;
         self.arrays
-            .rows
             .get_mut(array)
             .ok_or("unknown animation graph comparison array")?
-            .append_row(digest)
-    }
-
-    fn capture_uses(&mut self, inventory: &SourceInventory) -> TestResult {
-        capture_inventory(
-            inventory,
-            std::mem::take(&mut self.references),
-            |id, row| spill(&mut self.arrays.uses, id, row),
-            |id, row| spill(&mut self.arrays.sources, id, row),
-        )
+            .append_row(fingerprint(wire_row(row)?)?)
     }
 
     fn compare(self, measurement: &BoundMeasurement) -> TestResult<Counts<{ ARRAYS.len() }>> {
-        let Self { player, arrays, .. } = self;
-        let paths = ARRAYS.map(GraphArray::path);
-        measurement.verify_streamed_scope(
-            StreamedRowPaths::Arrays(paths),
+        let evidence = RetainedMarkerEvidence {
+            rows: self.arrays.map(OrderedRows::finish),
+            members: &[(PLAYER, &self.player)],
+            texts: None,
+        };
+        measurement.verify_retained_marker_scope(
+            StreamedRowPaths::Arrays(ARRAYS.map(GraphArray::path)),
             [DatasetAvailability::Available; ARRAYS.len()],
-            arrays,
-            None,
-            |capture| {
-                capture.keep(PLAYER);
-            },
+            evidence,
+            |_| {},
             |catalog| {
-                if catalog.pointer(PLAYER) != Some(&player) {
-                    return Err(
-                        "the original Player selector differs from the retained Catalog".into(),
-                    );
-                }
+                catalog
+                    .pointer(PLAYER)
+                    .ok_or("missing retained Player selector")?;
                 Ok(())
             },
         )
     }
 }
 
-struct ObservedGraph<'scratch> {
-    retained: Option<RetainedGraph<'scratch>>,
+struct ObservedGraph {
+    retained: Option<RetainedGraph>,
     markers: Rows,
     counts: [usize; ARRAYS.len()],
 }
 
-impl ObservedGraph<'_> {
+impl ObservedGraph {
     fn array(&mut self, array: GraphArray, rows: &[impl Serialize]) -> TestResult {
         let index = array as usize;
         for row in rows {
@@ -182,23 +167,22 @@ fn verify_graph_scope(
     Ok(())
 }
 
-struct Proof<'scratch> {
-    retained: Option<RetainedGraph<'scratch>>,
+struct Proof {
+    retained: Option<RetainedGraph>,
     marker_claim: Value,
 }
 
-fn inspect_graph<'scratch>(
+fn inspect_graph(
     archive: &Archive,
     snapshot: &WeaponAnimationSourcesSnapshot<'_>,
-    mode: ProbeMode,
-    scratch: Option<&'scratch Path>,
-) -> TestResult<Proof<'scratch>> {
+    retain: bool,
+) -> TestResult<Proof> {
     verify_graph_scope(archive, snapshot)?;
     let mut observed = ObservedGraph {
-        retained: scratch
-            .map(|directory| RetainedGraph::new(directory, &snapshot.sources.player))
+        retained: retain
+            .then(|| RetainedGraph::new(&snapshot.sources.player))
             .transpose()?,
-        markers: Rows::new(mode, Workload::Verification)?,
+        markers: Rows::new(ProbeMode::MarkersOnly, Workload::Verification)?,
         counts: [0; ARRAYS.len()],
     };
     observed
@@ -213,9 +197,6 @@ fn inspect_graph<'scratch>(
     observed.array(GraphArray::Scopes, &authored.scopes)?;
     observed.array(GraphArray::Branches, &authored.branches)?;
     observed.array(GraphArray::FragmentSelectors, &authored.fragment_selectors)?;
-    if let Some(retained) = &mut observed.retained {
-        retained.capture_uses(&snapshot.source_inventory)?;
-    }
     let build = archive.build().ok_or("the original Archive has no Build")?;
     let graph = &snapshot.graph_coverage;
     let scope = json!({
@@ -246,16 +227,11 @@ fn inspect_graph<'scratch>(
     })
 }
 
-fn read_graph<'scratch>(
-    archive: &Archive,
-    mode: ProbeMode,
-    scratch: Option<&'scratch Path>,
-) -> TestResult<Proof<'scratch>> {
+fn read_graph(archive: &Archive, retain: bool) -> TestResult<Proof> {
     let session =
-        CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?
-            .with_provenance_mode(mode.sdk());
+        CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
     session.with_player_weapon_animation_sources(None, |snapshot| {
-        inspect_graph(archive, &snapshot, mode, scratch)
+        inspect_graph(archive, &snapshot, retain)
     })?
 }
 
@@ -263,18 +239,14 @@ fn read_graph<'scratch>(
 #[ignore = "same Build: configure the installed Archive and exact completed Normal Full producer"]
 fn installed_weapon_animation_graph_matches_one_complete_catalog() -> TestResult {
     let producer = env::var(PRODUCER)?;
-    let directory = PathBuf::from(
-        env::var_os(SCRATCH).ok_or("configure the private animation digest directory")?,
-    );
-    let scratch = tempfile::tempdir_in(directory)?;
     let (counts, marker_claim) =
         with_bound_measurement_from_producer(&producer, |archive, measurement| {
             let Proof {
                 retained,
                 marker_claim,
-            } = read_graph(archive, ProbeMode::Full, Some(scratch.path()))?;
+            } = read_graph(archive, true)?;
             let counts = retained
-                .ok_or("the Full query lacks retained graph evidence")?
+                .ok_or("the marker query lacks its ordered graph rows")?
                 .compare(measurement)?;
             Ok((counts, marker_claim))
         })?;
@@ -293,7 +265,7 @@ fn installed_weapon_animation_graph_matches_one_complete_catalog() -> TestResult
 fn installed_weapon_animation_graph_marker_cold_query() -> TestResult {
     let expected: Value = serde_json::from_str(&env::var(EXPECTED)?)?;
     equipment_input::with_archive(|archive| {
-        let Proof { marker_claim, .. } = read_graph(archive, ProbeMode::MarkersOnly, None)?;
+        let Proof { marker_claim, .. } = read_graph(archive, false)?;
         if marker_claim != expected {
             return Err("the Marker animation graph values, markers or coverage differ".into());
         }
