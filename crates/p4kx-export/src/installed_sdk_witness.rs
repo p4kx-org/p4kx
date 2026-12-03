@@ -35,7 +35,7 @@ mod verify;
 
 use receipt::Report;
 use selection::{Census, Family};
-use verify::{Context, Evidence, Proof};
+use verify::{CheckedRows, Context, Evidence, Proof};
 
 type TestResult<T = ()> = Result<T, Box<dyn Error>>;
 
@@ -49,8 +49,8 @@ macro_rules! inspect {
                 coverage: $snapshot.coverage(),
                 dependencies: $dependencies,
             },
-            &$tables,
-            &$texts,
+            Vec::from($tables),
+            Vec::from($texts),
         )
     };
 }
@@ -67,19 +67,34 @@ fn installed_selective_sdk_has_original_owners_and_closed_sources() -> TestResul
         .map_err(|_| "Archive changed before SDK session open")?;
     let session =
         CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)
-            .map_err(|_| "installed SDK session open failed")?
-            .with_provenance_mode(ProvenanceMode::Full);
+            .map_err(|_| "installed SDK session open failed")?;
     let parsed = session
         .parsed(None)
         .map_err(|_| "installed SDK parsed view failed")?;
     binding(&archive, &session, &parsed)?;
+    let original = CatalogQuerySession::from_entry(
+        &archive,
+        session.entry.get(),
+        CatalogLanguageSelection::Selected(&[]),
+        None,
+    )?
+    .with_provenance_mode(ProvenanceMode::Full);
+    let original_parsed = original.parsed(None)?;
+    binding(&archive, &original, &original_parsed)?;
     let proof = Proof::read(session.dataforge_origin())?;
     let censuses = selection::DIRECT_FAMILIES
         .into_iter()
         .map(|family| family.census(&parsed.forge))
         .collect::<TestResult<Vec<_>>>()?;
     after_callback_cancellation(&parsed, censuses[0].selection())?;
-    let reports = run_all(&archive, &watch, &parsed, &proof, &censuses)?;
+    let reports = run_all(
+        &archive,
+        &watch,
+        &parsed,
+        &original_parsed,
+        &proof,
+        &censuses,
+    )?;
     watch
         .check()
         .map_err(|_| "Archive changed before private SDK receipt publication")?;
@@ -129,6 +144,7 @@ fn run_all(
     archive: &Archive,
     watch: &ArchiveWatch,
     parsed: &ParsedCatalogQueries<'_>,
+    original: &ParsedCatalogQueries<'_>,
     proof: &Proof,
     censuses: &[Census],
 ) -> TestResult<Vec<Report>> {
@@ -146,12 +162,26 @@ fn run_all(
             family,
             census,
         };
-        let result = match family {
-            Family::Globals | Family::Refining => mining_query(parsed, &context),
-            Family::Distributions | Family::Quantizations => quality_query(parsed, &context),
-            Family::Groups | Family::Parents => group_query(parsed, &context),
+        let query: fn(&ParsedCatalogQueries<'_>, &Context<'_>) -> QueryResult = match family {
+            Family::Globals | Family::Refining => mining_query,
+            Family::Distributions | Family::Quantizations => quality_query,
+            Family::Groups | Family::Parents => group_query,
         };
-        reports.push(result.map_err(|_| "selective public SDK query outer completion failed")??);
+        let marker = query(parsed, &context)??;
+        if marker.original.is_some() {
+            return Err("the public selective SDK query must use markers".into());
+        }
+        let expected = query(original, &context)??;
+        if marker.payload != expected.payload {
+            return Err(
+                format!("{} markers differ from the original values", family.name()).into(),
+            );
+        }
+        reports.push(
+            expected
+                .original
+                .ok_or("independent source witness missing")?,
+        );
         watch
             .check()
             .map_err(|_| "Archive changed after selective SDK query")?;
@@ -159,7 +189,7 @@ fn run_all(
     Ok(reports)
 }
 
-type QueryResult = Result<TestResult<Report>, CatalogError>;
+type QueryResult = Result<TestResult<CheckedRows>, CatalogError>;
 
 fn mining_query(parsed: &ParsedCatalogQueries<'_>, context: &Context<'_>) -> QueryResult {
     let selection = context.census.selection();

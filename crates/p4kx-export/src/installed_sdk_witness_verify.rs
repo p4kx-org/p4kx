@@ -4,9 +4,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use p4kx_extraction::{
-    Archive, Build, DataForge, DataForgeOrigin, EntryOrigin, InputScope, PhysicalSource,
-    PhysicalSourceKind, PhysicalSourceRef, SourceEncryptionState, SourceInput, SourceInventory,
-    SourceLocation, SourceUseDescription, SourceUseRole, SourceUses,
+    Archive, Build, DataForge, PhysicalSource, PhysicalSourceKind, ProvenanceMode,
+    SourceEncryptionState, SourceInventory, SourceLocation, SourceUseDescription, SourceUseRole,
 };
 use serde_json::Value;
 
@@ -20,10 +19,9 @@ use super::{TestResult, scope};
 #[path = "../tests/real_archive/contract_sdk_physical_facts.rs"]
 mod physical_facts;
 
-pub(super) struct Proof {
-    inventory: SourceInventory,
-    leaf: PhysicalSourceRef,
-}
+#[path = "installed_sdk_original_proof.rs"]
+mod original_proof;
+pub(super) use original_proof::Proof;
 
 pub(super) struct Context<'query> {
     pub(super) archive: &'query Archive,
@@ -42,76 +40,45 @@ pub(super) struct Evidence<'query> {
     pub(super) dependencies: Option<&'query CatalogRecordCoverage>,
 }
 
-impl Proof {
-    pub(super) fn read(origin: &DataForgeOrigin) -> TestResult<Self> {
-        Self::read_with_payload(origin, None)
-    }
-
-    pub(super) fn read_with_payload<'entry>(
-        origin: &DataForgeOrigin,
-        additional: impl IntoIterator<Item = &'entry EntryOrigin>,
-    ) -> TestResult<Self> {
-        let DataForgeOrigin::Archive(origin) = origin else {
-            return Err("expected original Archive-bound DataForge evidence".into());
-        };
-        let uses = SourceUses::new();
-        let scope = uses
-            .observe(SourceInput::Archive(origin), InputScope::Payload)
-            .map_err(|_| "original DataForge evidence capture failed")?;
-        for entry in additional {
-            uses.observe(SourceInput::Archive(entry), InputScope::Payload)
-                .map_err(|_| "original additional payload evidence capture failed")?;
-        }
-        Ok(Self {
-            leaf: scope.source_ref().clone(),
-            inventory: uses
-                .freeze()
-                .map_err(|_| "original evidence freeze failed")?,
-        })
-    }
-
-    pub(super) fn mapped_leaf<'actual>(
-        &self,
-        inventory: &'actual SourceInventory,
-    ) -> TestResult<&'actual PhysicalSource> {
-        let mut mapping = BTreeMap::new();
-        for expected in self.inventory.iter_sources() {
-            let mut matches = inventory
-                .iter_sources()
-                .filter(|actual| physical_facts::same(expected, actual));
-            let actual = matches
-                .next()
-                .ok_or("original physical source facts missing")?;
-            if matches.next().is_some() {
-                return Err("original physical source facts are ambiguous".into());
-            }
-            mapping.insert(expected.id(), actual);
-        }
-        for expected in self.inventory.iter_sources() {
-            let actual = mapping
-                .get(expected.id())
-                .ok_or("original source mapping missing")?;
-            for (parent, mapped) in expected.ancestors().iter().zip(actual.ancestors()) {
-                if mapping.get(parent).map(|source| source.id()) != Some(mapped) {
-                    return Err("original ancestor identity or order differs".into());
-                }
-            }
-        }
-        mapping
-            .get(&self.leaf)
-            .copied()
-            .ok_or_else(|| "original DCB source missing".into())
-    }
+pub(super) struct CheckedRows {
+    pub(super) payload: [Vec<Value>; 2],
+    pub(super) original: Option<Report>,
 }
 
 impl Context<'_> {
     pub(super) fn check(
         &self,
         evidence: Evidence<'_>,
+        tables: Vec<Value>,
+        text_context: Vec<Value>,
+    ) -> TestResult<CheckedRows> {
+        self.summary(&evidence)?;
+        let mut payload = [tables, text_context];
+        let original = match evidence.inventory.provenance_mode() {
+            ProvenanceMode::MarkersOnly => {
+                if evidence.inventory.source_count() != 0 || evidence.inventory.use_count() != 0 {
+                    return Err("selective SDK marker results retained source rows".into());
+                }
+                None
+            }
+            ProvenanceMode::Full => {
+                let report = self.check_original(evidence, &payload[0], &payload[1])?;
+                for value in payload.iter_mut().flatten() {
+                    crate::marker_projection::project_full_value(value)?;
+                }
+                Some(report)
+            }
+            _ => return Err("unrecognized selective query marker profile".into()),
+        };
+        Ok(CheckedRows { payload, original })
+    }
+
+    fn check_original(
+        &self,
+        evidence: Evidence<'_>,
         tables: &[Value],
         text_context: &[Value],
     ) -> TestResult<Report> {
-        self.summary(&evidence)?;
         let selected = self.census.owners.first().copied();
         let leaf = self.proof.mapped_leaf(evidence.inventory)?;
         let graph = Graph::read(evidence.inventory)?;
