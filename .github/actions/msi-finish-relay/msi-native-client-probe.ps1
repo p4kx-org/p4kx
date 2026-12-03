@@ -1,6 +1,7 @@
 param(
     [ValidateRange(1,2147483647)][int]$ClientPid,
-    [ValidateRange(1,[long]::MaxValue)][long]$StartedUtcMs
+    [ValidateRange(1,[long]::MaxValue)][long]$StartedUtcMs,
+    [ValidateSet('msiexec.exe','p4kx.exe')][string]$ImageName='msiexec.exe'
 )
 $ErrorActionPreference = 'Stop'
 
@@ -80,5 +81,5 @@ public static class P4kxMsiClientProbe
 }
 
 if ($MyInvocation.InvocationName -ne '.') {
-    Get-P4kxMsiNativeClientSample -Id $ClientPid -StartedUtcMs $StartedUtcMs | ConvertTo-Json -Compress
+    Get-P4kxMsiNativeClientSample -Id $ClientPid -StartedUtcMs $StartedUtcMs -ImageName $ImageName | ConvertTo-Json -Compress
 }

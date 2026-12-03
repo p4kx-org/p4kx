@@ -29,6 +29,7 @@ const RUNTIME_DETAILS = {
   cli: ['version', 'help', 'list', 'extract', 'convert'],
   mcp: ['help', 'start', 'initialize', 'initialized', 'list-tools', 'read-entry', 'write-receipt', 'close-input', 'shutdown'],
 };
+const CONVERT_WAITS = new Set(RUNTIME_SCOPES.map((scope) => `runtime/${scope}/cli/convert/process-wait`));
 const RUNTIME_DETAIL_PARENTS = new Map(RUNTIME_SCOPES.flatMap((scope) =>
   Object.entries(RUNTIME_DETAILS).flatMap(([group, checks]) => checks.flatMap((check) => {
     const parent = `runtime/${scope}/${group}`;
@@ -36,6 +37,9 @@ const RUNTIME_DETAIL_PARENTS = new Map(RUNTIME_SCOPES.flatMap((scope) =>
     const relations = [[phase, parent]];
     if (group === 'cli' || (group === 'mcp' && ['help', 'start'].includes(check))) {
       relations.push([`${phase}/launched`, phase]);
+    }
+    if (group === 'cli' && check === 'convert') {
+      for (const stage of ['process-wait', 'output-eof', 'xml-validate']) relations.push([`${phase}/${stage}`, phase]);
     }
     return relations;
   })),
@@ -259,7 +263,7 @@ function summarizeJournal(original, start, identity, request, now) {
     recent, last_event: recent.at(-1) ?? null,
     terminal, trailing_incomplete: offset < bytes.length, process_arch: start.process_arch,
     currentLifecyclePhase: active.findLast((event) => event.phase.startsWith('lifecycle/'))?.phase ?? latestLifecyclePhase,
-    activeNativeClient: active.findLast((event) => event.phase === 'msiexec/wait')?.native_client,
+    activeClientEvent: active.findLast((event) => event.native_client),
   };
 }
 
@@ -271,7 +275,9 @@ function projectEvent({ sequence, id, parent, phase, status, utc_ms, elapsed_ms,
 
 function validNativeClient(value) {
   const { native_client: client, phase, status, utc_ms } = value;
-  return phase === 'msiexec/wait' && isObject(client) && Object.keys(client).length === 3 &&
+  const convertWait = CONVERT_WAITS.has(phase);
+  return (phase === 'msiexec/wait' || convertWait) && isObject(client) && Object.keys(client).length === 3 &&
+    (!convertWait || (client.started_utc_ms !== null && (status !== 'end' || client.exit_code !== null))) &&
     integer(client.pid, 1, 0x7fffffff) &&
     (client.started_utc_ms === null || integer(client.started_utc_ms, 1, utc_ms)) &&
     (client.exit_code === null || (status === 'end' && integer(client.exit_code, -0x80000000, 0x7fffffff)));
@@ -280,7 +286,7 @@ function validNativeClient(value) {
 function validEvent(value, events, last, earliest, now, target, arch) {
   if (!value) return false;
   const hasClient = Object.hasOwn(value, 'native_client');
-  return (!hasClient || validNativeClient(value)) &&
+  return (hasClient ? validNativeClient(value) : !CONVERT_WAITS.has(value.phase)) &&
     Object.keys(value).length === EVENT_FIELDS.length + Number(hasClient) &&
     EVENT_FIELDS.every((key) => Object.hasOwn(value, key)) &&
     value.schema === 1 && value.sequence === events + 1 &&
@@ -484,8 +490,10 @@ export async function readLifecycleActivity(task, identity, request, sampleClien
   const diagnostic = diagnosticReceipts(originals, parent, identity, request, now);
   const finish = finishReceipts(originals, identity, request, now);
   const start = diagnostic.diagnostic_start.status === 'observed' ? originals.diagnostic_start.value : null;
-  const { currentLifecyclePhase, activeNativeClient, ...summary } = summarizeJournal(journal, start, identity, request, now);
-  const nativeClient = activeNativeClient?.started_utc_ms ? sampleClient?.(activeNativeClient) : null;
+  const { currentLifecyclePhase, activeClientEvent, ...summary } = summarizeJournal(journal, start, identity, request, now);
+  const nativeClient = activeClientEvent?.native_client.started_utc_ms
+    ? sampleClient?.(activeClientEvent.native_client, CONVERT_WAITS.has(activeClientEvent.phase) ? 'p4kx.exe' : 'msiexec.exe')
+    : null;
   return {
     journal: summary,
     receipts: { ...parent, ...diagnostic, ...finish },

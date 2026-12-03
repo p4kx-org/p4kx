@@ -5,7 +5,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 if ($Fixture -ceq 'success' -or $Fixture -ceq 'failure') {
-    if ($Fixture -ceq 'success') { [IO.File]::WriteAllText((Join-Path $Directory 'cli.pid'), [string]$PID) }
+    [IO.File]::WriteAllText((Join-Path $Directory "$Fixture.pid"), [string]$PID)
     [Console]::Out.Write('synthetic stdout')
     [Console]::Error.Write('synthetic stderr')
     if ($Fixture -ceq 'failure') { exit 37 }
@@ -58,11 +58,37 @@ if (-not $IsWindows) { throw 'The inherited writer fixture requires Windows.' }
 if ([IO.Directory]::Exists($Directory)) { throw 'Use a fresh package process fixture directory.' }
 [void][IO.Directory]::CreateDirectory($Directory)
 . (Join-Path $PSScriptRoot 'package-process.ps1')
+. (Join-Path $PSScriptRoot 'package-convert-observation.ps1')
+. (Join-Path $PSScriptRoot 'msi-diagnostic-phase.ps1')
+$target = if ([Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture -eq 'Arm64') {
+    'aarch64-pc-windows-msvc'
+} else { 'x86_64-pc-windows-msvc' }
+$convert = 'runtime/historical-upgrade/cli/convert'
+
 
 function Invoke-Fixture([string]$Mode, [int]$Seconds, [scriptblock]$OnLaunched) {
     $arguments = @('-NoLogo','-NoProfile','-NonInteractive','-File',$PSCommandPath,
         '-Directory',$Directory,'-Fixture',$Mode)
-    Invoke-P4kxPackageProcess ([Environment]::ProcessPath) $arguments $Directory (Join-Path $Directory "$Mode.log") -Seconds $Seconds -OnLaunched $OnLaunched
+    $folder = [IO.Directory]::CreateDirectory((Join-Path $Directory $Mode)).FullName
+    $MsiPhaseContext = New-P4kxMsiPhaseContext $folder $target
+    $owner = Start-P4kxMsiPhase $MsiPhaseContext $convert
+    $detailPhase = @{token=$owner}
+    $failure = $null
+    try {
+        Invoke-P4kxPackageProcess ([Environment]::ProcessPath) $arguments $Directory (Join-Path $Directory "$Mode.log") -Seconds $Seconds -OnLaunched $OnLaunched -OnWaitPhase ${function:Move-P4kxPackageConvertPhase}
+        if ($Mode -ceq 'success') {
+            $xml = Join-Path $folder 'smoke.xml'
+            [IO.File]::WriteAllText($xml, '<NativeSmoke><value>synthetic</value></NativeSmoke>')
+            Assert-P4kxPackageConvertedXml $xml
+            [IO.File]::WriteAllText($xml, '<NativeSmoke><value>incorrect</value></NativeSmoke>')
+            $invalidXml = $null
+            try { Assert-P4kxPackageConvertedXml $xml } catch { $invalidXml = $_.Exception.Message }
+            if ($invalidXml -cne 'CLI CryXml conversion differs.') { throw 'Invalid XML was not diagnosed.' }
+        }
+    } catch {
+        $failure = $_.Exception
+        throw
+    } finally { Stop-P4kxMsiPhase $MsiPhaseContext $owner -Failure $failure }
 }
 
 function Get-FixtureProcess([string]$Name) {
@@ -77,7 +103,7 @@ $stdout = Invoke-Fixture success 4 {
     param([int]$ProcessId)
     $cliLaunches.Add($ProcessId)
 }
-if ($cliLaunches.Count -ne 1 -or $cliLaunches[0] -ne [int][IO.File]::ReadAllText((Join-Path $Directory 'cli.pid'))) {
+if ($cliLaunches.Count -ne 1 -or $cliLaunches[0] -ne [int][IO.File]::ReadAllText((Join-Path $Directory 'success.pid'))) {
     throw 'The CLI launch observation did not identify the actual child exactly once.'
 }
 if ($stdout -cne 'synthetic stdout' -or
@@ -131,6 +157,45 @@ finally {
         finally { $holder.Dispose() }
     }
 }
+foreach ($mode in 'success','failure','hang','inherit') {
+    $events = [Collections.Generic.List[hashtable]]::new()
+    $journal = Read-P4kxMsiPhaseJournal (Join-Path $Directory "$mode/phase-journal.jsonl") -ObservedEvents $events
+    $children = @($events | Where-Object parent -EQ $events[0].id)
+    $stages = @($children | ForEach-Object { $_.phase.Substring($convert.Length + 1) + '/' + $_.status })
+    $expected = @('process-wait/begin')
+    if ($mode -ceq 'hang') {
+        $expected += 'process-wait/error'
+    } else {
+        $expected += 'process-wait/end','output-eof/begin'
+        $expected += if ($mode -ceq 'inherit') { 'output-eof/error' } else { 'output-eof/end' }
+    }
+    if ($mode -ceq 'success') { $expected += 'xml-validate/begin','xml-validate/end','xml-validate/begin','xml-validate/error' }
+    $pidFile = if ($mode -ceq 'inherit') { 'parent.pid' } else { "$mode.pid" }
+    $recorded = $children[0].native_client
+    $closed = $children[1].native_client
+    $exitCode = switch ($mode) { 'hang' { $null } 'failure' { 37 } default { 0 } }
+    if (-not $journal.complete -or $journal.active.Count -ne 0 -or ($stages -join '|') -cne ($expected -join '|') -or
+        $recorded.pid -ne [int][IO.File]::ReadAllText((Join-Path $Directory $pidFile)) -or
+        $recorded.started_utc_ms -le 0 -or $recorded.pid -ne $closed.pid -or
+        $recorded.started_utc_ms -ne $closed.started_utc_ms -or $null -ne $recorded.exit_code -or
+        $exitCode -ne $closed.exit_code -or @($children | Select-Object -Skip 2 | Where-Object { $_.ContainsKey('native_client') }).Count) {
+        throw "The $mode journal lost its owning process, wait result, or validation phase."
+    }
+}
+
+$successEvents = @(Get-Content -LiteralPath (Join-Path $Directory 'success/phase-journal.jsonl'))
+foreach ($property in 'pid','started_utc_ms') {
+    $changed = $successEvents.Clone()
+    $end = $changed[2] | ConvertFrom-Json -AsHashtable
+    $end.native_client[$property]++
+    $changed[2] = $end | ConvertTo-Json -Depth 4 -Compress
+    $path = Join-Path $Directory "mismatched-$property.jsonl"
+    [IO.File]::WriteAllLines($path, $changed)
+    $errorText = $null
+    try { Read-P4kxMsiPhaseJournal $path | Out-Null } catch { $errorText = $_.Exception.Message }
+    if ($errorText -cne 'Native process identity changed during its wait.') { throw "Accepted an unrelated $property at process exit." }
+}
+
 $guiArguments = @('-NoLogo','-NoProfile','-NonInteractive','-File',$PSCommandPath,
     '-Directory',$Directory,'-Fixture','gui')
 $observed = [Collections.Generic.List[int]]::new()

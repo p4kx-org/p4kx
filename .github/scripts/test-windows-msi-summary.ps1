@@ -238,6 +238,78 @@ if ($untrusted -cmatch 'client probe|client CPU|RAW-CPU-CONTENT') { throw 'Unapp
 $receipt.activity.Remove('native_client_sample')
 $journal.Remove('recent')
 
+foreach ($scope in 'historical-upgrade', 'installed', 'repaired', 'rollback-restored', 'upgraded', 'native-replacement') {
+    foreach ($leaf in 'process-wait', 'output-eof', 'xml-validate') {
+        $phase = "runtime/$scope/cli/convert/$leaf"
+        foreach ($status in 'begin', 'end', 'error') {
+            if ((Format-P4kxMsiSummaryJournalEvent @{phase=$phase; status=$status}) -cne "$phase/$status") {
+                throw 'An approved installed conversion boundary was omitted from the summary.'
+            }
+        }
+    }
+}
+$convertPhase = 'runtime/repaired/cli/convert/process-wait'
+$convertWait = @{id=4; phase=$convertPhase; status='end'; utc_ms=$waitEventTime;
+    native_client=@{pid=5192; started_utc_ms=$recordedStart; exit_code=[int]::MinValue}}
+$journal.last_event = @{phase='runtime/repaired/cli/convert/output-eof'; status='begin'}
+$journal.recent = @($convertWait, @{phase='msiexec/terminate'; status='error'; parent=4})
+$trace = ConvertTo-P4kxMsiSummaryActivity $receipt $revision $run $attempt $target 8
+if ($trace -cnotmatch 'runtime/repaired/cli/convert/output-eof/begin, CLI convert PID 5192 wait end, CLI convert started 2026-12-01 04:05:05.001 UTC, CLI convert exit -2147483648' -or
+    $trace -cmatch 'client (PID|termination)|CLI convert termination') {
+    throw 'The verified installed conversion identity or exact exit was lost or mislabeled as MSI.'
+}
+$convertWait.status = 'error'
+$convertWait.native_client.exit_code = $null
+$trace = ConvertTo-P4kxMsiSummaryActivity $receipt $revision $run $attempt $target 8
+if ($trace -cnotmatch 'CLI convert PID 5192 wait error' -or $trace -cmatch 'client (PID|exit)|CLI convert exit') {
+    throw 'A conversion wait error must leave its exit unobserved.'
+}
+foreach ($case in @(
+    @{phase=$convertPhase; status='begin'; started=$null; exit=$null},
+    @{phase=$convertPhase; status='end'; started=$recordedStart; exit=$null},
+    @{phase=$convertPhase; status='end'; started=$recordedStart; exit=2147483648L},
+    @{phase=$convertPhase; status='error'; started=$recordedStart; exit=0},
+    @{phase=$convertPhase; status='begin'; started=$waitEventTime + 1; exit=$null},
+    @{phase='runtime/foreign/cli/convert/process-wait'; status='end'; started=$recordedStart; exit=0},
+    @{phase='runtime/repaired/cli/extract/process-wait'; status='end'; started=$recordedStart; exit=0},
+    @{phase='runtime/repaired/cli/convert/xml-validate'; status='end'; started=$recordedStart; exit=0}
+)) {
+    $unapprovedWait = @{id=4; phase=$case.phase; status=$case.status; utc_ms=$waitEventTime;
+        native_client=@{pid=5192; started_utc_ms=$case.started; exit_code=$case.exit}}
+    if (Format-P4kxMsiSummaryClient @($unapprovedWait)) { throw 'An unapproved conversion process observation reached the summary.' }
+}
+foreach ($phase in 'runtime/foreign/cli/convert/process-wait', 'runtime/repaired/cli/extract/process-wait',
+    'runtime/repaired/cli/convert/process-wait/private') {
+    if (Format-P4kxMsiSummaryJournalEvent @{phase=$phase; status='begin'}) {
+        throw 'An unapproved conversion boundary reached the summary.'
+    }
+}
+$convertWait.status = 'begin'
+$journal.recent = @($convertWait)
+$receipt.activity.native_client_sample = @{pid=5192; started_utc_ms=$recordedStart; state='running'; cpu_ms=80}
+$previous.activity.native_client_sample = $receipt.activity.native_client_sample.Clone()
+$previous.activity.native_client_sample.cpu_ms = 30
+$previous.activity.journal = $journal.Clone()
+$readConvertActivity = {
+    param($Artifact)
+    if ($Artifact.id -eq 202) { return $receipt }
+    return $previous
+}
+$trace = Get-P4kxMsiSummaryRow AMD64 $target $revision $run $attempt $url $jobs $artifacts $readConvertActivity
+if ($trace -cnotmatch 'CLI convert probe running, CLI convert CPU 80 ms' -or
+    $trace -cnotmatch 'CLI convert CPU advanced by 50 ms' -or
+    $trace -cnotmatch '\[Previous CLI convert sample\].*/artifacts/201\)' -or $trace -cmatch 'client (probe|CPU)') {
+    throw 'The exact conversion process lost its probe or CPU progression.'
+}
+$previous.activity.journal.recent = @($convertWait + @{ignored=$true})
+foreach ($otherPhase in 'msiexec/wait', 'runtime/installed/cli/convert/process-wait') {
+    $previous.activity.journal.recent[0].phase = $otherPhase
+    $trace = Get-P4kxMsiSummaryRow AMD64 $target $revision $run $attempt $url $jobs $artifacts $readConvertActivity
+    if ($trace -cmatch 'CPU advanced|Previous .*sample') { throw 'A process from another phase supplied the conversion CPU comparison.' }
+}
+$receipt.activity.Remove('native_client_sample')
+$journal.Remove('recent')
+
 $receipt.reason = 'UNSTRUCTURED-PUBLISH-REASON'
 $receipt.finish_launch_activity.last.stage = 'UNSTRUCTURED-LAUNCH-PHASE'
 $receipt.activity.journal.last_event.phase = @('msiexec/wait', 'UNSTRUCTURED-JOURNAL-PHASE')

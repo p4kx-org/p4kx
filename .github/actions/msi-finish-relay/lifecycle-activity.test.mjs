@@ -481,6 +481,41 @@ test('keeps the original MSI client identity and distinguishes its timeout clean
   assert.equal((await readLifecycleActivity(fx.task, IDENTITY, fx.request)).journal.status, 'invalid');
 });
 
+test('samples the installed convert child only while its exact process wait is open', async (context) => {
+  const fx = await fixture(context);
+  const scope = 'runtime/historical-upgrade';
+  const command = `${scope}/cli/convert`;
+  const wait = `${command}/process-wait`;
+  const client = { pid: 43210, started_utc_ms: fx.start, exit_code: null };
+  const phases = ['worker', scope, `${scope}/cli`, command].map((phase, i) => fx.event(i + 1, i + 1, i, phase, 'begin'));
+  const launch = fx.event(5, 5, 4, `${command}/launched`, 'begin');
+  phases.push(launch, { ...launch, sequence: 6, status: 'end' });
+  await fx.startReceipts();
+  let sampled = null;
+  const read = async (tail) => {
+    await fx.journal([...phases, ...tail]);
+    sampled = null;
+    return readLifecycleActivity(fx.task, IDENTITY, fx.request, (active, image) => { sampled = { active, image }; return null; });
+  };
+  const begin = fx.event(7, 6, 4, wait, 'begin', { native_client: client });
+  const end = fx.event(8, 6, 4, wait, 'end', { native_client: { ...client, exit_code: 0 } });
+  assert.equal((await read([begin])).journal.status, 'observed');
+  assert.deepEqual(sampled, { active: client, image: 'p4kx.exe' });
+  for (const stage of ['output-eof', 'xml-validate']) {
+    assert.equal((await read([begin, end, fx.event(9, 7, 4, `${command}/${stage}`, 'begin')])).journal.status, 'observed');
+    assert.equal(sampled, null);
+  }
+  assert.equal((await read([begin, { ...end, status: 'error', native_client: client }])).journal.status, 'observed');
+  for (const invalid of [
+    [fx.event(7, 6, 4, wait, 'begin')], [{ ...begin, native_client: { ...client, started_utc_ms: null } }],
+    [{ ...begin, phase: `${command}/output-eof` }], [{ ...begin, phase: `${scope}/cli/extract/process-wait` }],
+    [begin, { ...end, native_client: client }], [begin, { ...end, native_client: { ...end.native_client, pid: client.pid + 1 } }],
+  ]) {
+    assert.equal((await read(invalid)).journal.status, 'invalid');
+    assert.equal(sampled, null);
+  }
+});
+
 test('samples only a bound, still active native client with a verified start time', async (context) => {
   const fx = await fixture(context);
   const client = { pid: 43210, started_utc_ms: fx.start, exit_code: null };

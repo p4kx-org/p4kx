@@ -2525,3 +2525,35 @@ GitHub returned HTTP 404 for both individual job logs, and the run-wide log
 archive contained the off-runner summary and successful jobs. The retained
 events establish the last reported activity. The time spent inside either
 operation and the reason subsequent reporting ceased are unknown.
+
+### Installed CLI conversion in the AMD64 historical upgrade
+
+The native AMD64 job in run 47013896841 started at 02:32:40 UTC. The portable
+CLI, MCP and GUI checks passed. The Windows Installer service and client both
+returned 0 during the historical rename upgrade. At 02:36:17.099 UTC, the
+installed CLI completed extraction. Event 108 at 02:36:17.105 UTC recorded
+the return of the launch callback for extraction with `--convert`. The last
+activity snapshot was taken 5.013 seconds later. It recorded zero failed
+uploads, an active relay and an open conversion phase. The tested merge
+`7425c78ec7098022c73fa2ee71b2ded58bc70f4e` and PR head `5b10bb98b`
+have the same Git tree. [Native job](https://github.com/p4kx-org/p4kx/actions/runs/47013896841/job/143960837907) · [Activity snapshot](https://github.com/p4kx-org/p4kx/actions/runs/47013896841/artifacts/15677699672)
+
+The Finish observer returned from its first receipt probe at 02:36:14 UTC.
+GitHub retained no later activity heartbeat or final observer receipt after
+the snapshot. The registered worker deadline was 02:45:56 UTC and collection
+was due by 02:48:52 UTC. GitHub recorded cancellation at 03:27:40 UTC,
+55 minutes after job start, with a 45-minute timeout annotation. The
+individual job log was unavailable. The last snapshot predates the CLI's
+120-second deadline. It leaves the duration of the CLI process, the state of
+its output pipes and the cause of the reporting gap unresolved. An earlier
+successful AMD64 run completed the same historical-upgrade conversion phase
+in 415 ms. [Successful original journal](https://github.com/p4kx-org/p4kx/actions/runs/46959519076/artifacts/15651803364)
+
+For installed conversion, `process-wait/begin` records the original CLI PID
+and creation time. Its matching end records the signed exit code.
+`output-eof` covers the wait for both redirected streams to close.
+`xml-validate` covers reading, parsing and checking the converted fixture.
+Each phase records an error when that operation fails. While the process wait
+is active, the relay can sample CPU time only for the matching `p4kx.exe`
+identity. These phase records supplement the terminal lifecycle
+checks. A successful process exit by itself cannot establish package success.

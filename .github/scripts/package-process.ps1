@@ -27,11 +27,19 @@ function New-P4kxPackageProcess {
 
 function Wait-P4kxPackageCompletion {
     param([Diagnostics.Process]$Process, [Diagnostics.Stopwatch]$Timer, [long]$Milliseconds,
-        [Threading.Tasks.Task[]]$OutputTasks, [string]$ExitTimeout, [string]$OutputTimeout)
-    $remaining = [int][Math]::Max(0L, $Milliseconds - $Timer.ElapsedMilliseconds)
-    if (-not $Process.WaitForExit($remaining)) { throw $ExitTimeout }
-    $remaining = [int][Math]::Max(0L, $Milliseconds - $Timer.ElapsedMilliseconds)
-    if (-not [Threading.Tasks.Task]::WaitAll($OutputTasks, $remaining)) { throw $OutputTimeout }
+        [Threading.Tasks.Task[]]$OutputTasks, [string]$ExitTimeout, [string]$OutputTimeout, [scriptblock]$OnWaitPhase)
+    try {
+        if ($OnWaitPhase) { $null = & $OnWaitPhase 'process-wait' $Process }
+        $remaining = [int][Math]::Max(0L, $Milliseconds - $Timer.ElapsedMilliseconds)
+        if (-not $Process.WaitForExit($remaining)) { throw $ExitTimeout }
+        if ($OnWaitPhase) { $null = & $OnWaitPhase 'output-eof' $Process }
+        $remaining = [int][Math]::Max(0L, $Milliseconds - $Timer.ElapsedMilliseconds)
+        if (-not [Threading.Tasks.Task]::WaitAll($OutputTasks, $remaining)) { throw $OutputTimeout }
+        if ($OnWaitPhase) { $null = & $OnWaitPhase $null $Process }
+    } catch {
+        if ($OnWaitPhase) { $null = & $OnWaitPhase $null $Process $_.Exception }
+        throw
+    }
 }
 
 function Close-P4kxPackageProcess {
@@ -57,7 +65,7 @@ function Close-P4kxPackageProcess {
 
 function Invoke-P4kxPackageCapture {
     param([Diagnostics.Process]$Process, [long]$Milliseconds, [string]$Log,
-        [string]$Name, [string]$ExitTimeout, [string]$OutputTimeout, [scriptblock]$OnLaunched)
+        [string]$Name, [string]$ExitTimeout, [string]$OutputTimeout, [scriptblock]$OnLaunched, [scriptblock]$OnWaitPhase)
     $timer = [Diagnostics.Stopwatch]::StartNew()
     $started = $false
     $outputReader = $null
@@ -70,7 +78,7 @@ function Invoke-P4kxPackageCapture {
         $stdout = $outputReader.ReadToEndAsync()
         $stderr = $errorReader.ReadToEndAsync()
         if ($OnLaunched) { $null = & $OnLaunched $Process.Id }
-        Wait-P4kxPackageCompletion $Process $timer $Milliseconds @($stdout, $stderr) $ExitTimeout $OutputTimeout
+        Wait-P4kxPackageCompletion $Process $timer $Milliseconds @($stdout, $stderr) $ExitTimeout $OutputTimeout $OnWaitPhase
         $output = $stdout.GetAwaiter().GetResult()
         $errors = $stderr.GetAwaiter().GetResult()
         $output + $errors | Set-Content -LiteralPath $Log -Encoding utf8NoBOM
@@ -83,10 +91,10 @@ function Invoke-P4kxPackageCapture {
 
 function Invoke-P4kxPackageProcess {
     param([string]$Executable, [string[]]$Arguments, [string]$Directory, [string]$Log,
-        [ValidateRange(1,2147483)][int]$Seconds = 120, [scriptblock]$OnLaunched)
+        [ValidateRange(1,2147483)][int]$Seconds = 120, [scriptblock]$OnLaunched, [scriptblock]$OnWaitPhase)
     $process = New-P4kxPackageProcess -Executable $Executable -Arguments $Arguments -Directory $Directory
     $timeout = "Packaged application timed out: $Executable"
-    $result = Invoke-P4kxPackageCapture $process ([long]$Seconds * 1000) $Log "Packaged application $Executable" $timeout "$timeout; stdout/stderr did not reach EOF" -OnLaunched $OnLaunched
+    $result = Invoke-P4kxPackageCapture $process ([long]$Seconds * 1000) $Log "Packaged application $Executable" $timeout "$timeout; stdout/stderr did not reach EOF" -OnLaunched $OnLaunched -OnWaitPhase $OnWaitPhase
     if ($result.exit_code -ne 0) { throw "Packaged application exited $($result.exit_code): $Executable; see $Log" }
     return $result.stdout
 }

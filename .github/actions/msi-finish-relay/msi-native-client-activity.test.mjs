@@ -53,6 +53,22 @@ test('sample refreshes only the original process identity and discards a replace
   assert.equal(sample({...replacement, started_utc_ms: null}), null);
 });
 
+test('binds the sampled executable to the operation, including when a PID and timestamp match', async () => {
+  const images = [];
+  const sample = createNativeClientSampler((_client, image) => {
+    images.push(image);
+    return { state: 'running', cpu_ms: 10 };
+  });
+  assert.equal(sample(first, 'foreign.exe'), null);
+  sample(first);
+  await setImmediate();
+  assert.deepEqual(sample(first), { ...first, state: 'running', cpu_ms: 10 });
+  assert.equal(sample(first, 'p4kx.exe'), null);
+  await setImmediate();
+  assert.deepEqual(sample(first, 'p4kx.exe'), { ...first, state: 'running', cpu_ms: 10 });
+  assert.deepEqual(images, ['msiexec.exe', 'p4kx.exe']);
+});
+
 test('unexpected probe replies expose no fields or diagnostic payload', async () => {
   const sample = createNativeClientSampler(() => ({ state: 'running', cpu_ms: 42, image: 'private' }));
   assert.equal(sample(first), null);
