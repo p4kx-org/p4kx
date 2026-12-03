@@ -55,6 +55,29 @@ limit to the standalone reads. Report verifier and producer costs separately.
 A passing synthetic fixture, a matching row count or a successful comparison
 alone cannot establish the installed memory result.
 
+## Measuring text contributors
+
+The complete text comparison merges keys across all owners. Its process
+peak includes the comparison tables. Measure each contributing SDK query
+in a fresh process with all available languages and the same selection.
+Reuse a standalone result only when the Build, revision and options match.
+
+For the following contributors run `installed_text_contributor_cold_query`
+once per value of `P4KX_TEXT_CONTRIBUTOR` on each Build.
+
+| Group | Values |
+| --- | --- |
+| Locations and standing | `law`, `joint_reputation`, `location_declarations` |
+| Missions | `contract_scopes` |
+| Equipment | `ship_sources`, `equipment_texts`, `item_ports`, `declared_equipment`, `interactions` |
+| Resources | `blueprints`, `resource_groups` |
+
+The query reads the same slice as the complete comparison and reports
+distinct public and protected key counts. Its peak includes the keys and
+fingerprints retained for that slice. Use the corresponding standalone
+domain checks for the other contributors. Keys can occur in several
+slices, so adding the counts cannot establish complete coverage.
+
 ## Two individual Starmap objects
 
 Choose two physical Records placed in different systems. Set

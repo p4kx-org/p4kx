@@ -2,16 +2,18 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_export::catalog_queries::equipment::{EquipmentVisitSummary, ItemDefinitionSelection};
-use p4kx_export::catalog_queries::law::LawFamily;
 use p4kx_export::catalog_queries::mission_definitions::{
     MissionDefinitionFamily, MissionDefinitionSelection,
 };
 use p4kx_export::catalog_queries::starmap::{StarmapDefinitionFamily, StarmapDefinitionSelection};
 use p4kx_export::catalog_queries::{
-    CatalogRecordSelection, DatasetAvailability, ParsedCatalogQueries, ReputationSelection,
+    CatalogRecordSelection, DatasetAvailability, ParsedCatalogQueries,
 };
 
 use super::{TestResult, Texts};
+
+#[path = "real_archive_text_query_memory.rs"]
+mod memory;
 
 const ALL: CatalogRecordSelection = CatalogRecordSelection::All;
 
@@ -25,15 +27,10 @@ pub(super) fn collect(parsed: &ParsedCatalogQueries<'_>) -> TestResult<Texts> {
 }
 
 fn world(parsed: &ParsedCatalogQueries<'_>, texts: &mut Texts) -> TestResult {
-    parsed.with_law(LawFamily::All, ALL, None, |s| {
-        texts.add(&s.public_names, &s.game_texts)
-    })??;
-    parsed.with_reputation(ReputationSelection::all(), None, |s| {
-        texts.add(&s.public_names, &s.game_texts)
-    })??;
+    memory::law(parsed, texts)?;
+    memory::joint_reputation(parsed, texts)?;
     parsed.with_faction_identities(ALL, None, |s| texts.game.add(&s.game_texts))??;
-    parsed
-        .with_location_entity_declarations(ALL, None, None, |s| texts.game.add(&s.game_texts))??;
+    memory::location_declarations(parsed, texts)?;
     for family in [
         StarmapDefinitionFamily::Objects,
         StarmapDefinitionFamily::Types,
@@ -55,7 +52,7 @@ fn missions(parsed: &ParsedCatalogQueries<'_>, texts: &mut Texts) -> TestResult 
     parsed.with_mission_location_templates(ALL, None, |s| texts.game.add(&s.game_texts))??;
     parsed.with_contract_template_context(ALL, None, |s| texts.game.add(&s.game_texts))??;
     parsed.with_mission_broker_context(ALL, None, |s| texts.game.add(&s.game_texts))??;
-    parsed.with_contract_scopes(ALL, None, |s| texts.add(s.public_names(), s.game_texts()))??;
+    memory::contract_scopes(parsed, texts)?;
     for family in [
         MissionDefinitionFamily::Scenarios,
         MissionDefinitionFamily::Modules,
@@ -78,22 +75,17 @@ fn equipment(parsed: &ParsedCatalogQueries<'_>, texts: &mut Texts) -> TestResult
         .add(&parsed.read_gameplay_properties(ALL, None)?.public_names)?;
     parsed.with_manufacturers(ALL, None, |s| texts.add(&s.public_names, &s.game_texts))??;
     parsed.with_item_recovery(ALL, None, |s| texts.game.add(&s.game_texts))??;
-    parsed.with_ship_sources(ALL, None, |s| texts.add(s.public_names(), s.game_texts()))??;
+    memory::ship_sources(parsed, texts)?;
     parsed.with_factions(ALL, None, |s| texts.add(s.public_names(), s.game_texts()))??;
-    parsed.with_ammo_definitions(ALL, None, |s| texts.add(s.public_names(), s.game_texts()))??;
-    require_owners(&parsed.visit_item_ports(ALL, None, |_, s| texts.public.add(&s.public_names))?)?;
+    memory::equipment_texts(parsed, texts)?;
+    memory::item_ports(parsed, texts)?;
     require_owners(&parsed.visit_item_definitions(
         ItemDefinitionSelection::Records(ALL),
         None,
         |_, s| texts.add(s.public_names(), s.game_texts()),
     )?)?;
-    require_owners(
-        &parsed
-            .visit_declared_equipment(ALL, None, |s| texts.add(s.public_names(), s.game_texts()))?,
-    )?;
-    require_owners(&parsed.visit_interactions(ALL, None, |_, s| {
-        texts.add(s.public_names(), s.game_texts())
-    })?)
+    memory::declared_equipment(parsed, texts)?;
+    memory::interactions(parsed, texts)
 }
 
 fn require_owners(summary: &EquipmentVisitSummary) -> TestResult {
@@ -108,8 +100,8 @@ fn require_owners(summary: &EquipmentVisitSummary) -> TestResult {
 
 fn resources(parsed: &ParsedCatalogQueries<'_>, texts: &mut Texts) -> TestResult {
     parsed.with_commodities(ALL, None, |s| texts.add(&s.public_names, &s.game_texts))??;
-    parsed.with_blueprints(ALL, None, |s| texts.add(s.public_names(), s.game_texts()))??;
-    parsed.with_resource_groups(ALL, None, |s| texts.add(s.public_names(), s.game_texts()))??;
+    memory::blueprints(parsed, texts)?;
+    memory::resource_groups(parsed, texts)?;
     parsed.with_resource_types(ALL, None, |s| texts.add(s.public_names(), s.game_texts()))??;
     parsed.with_mineable_elements(ALL, None, |s| texts.add(s.public_names(), s.game_texts()))??;
     parsed
