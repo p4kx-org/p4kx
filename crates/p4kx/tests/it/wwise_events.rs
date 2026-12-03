@@ -245,9 +245,14 @@ fn json_has_a_stable_shape() -> TestResult {
     assert_eq!(run.stdout.lines().count(), 1, "one line of JSON");
     let mut value: serde_json::Value = serde_json::from_str(&run.stdout)?;
     let fields = value.as_object_mut().ok_or("Wwise Events JSON object")?;
-    for key in ["fieldOrigins", "provenance"] {
-        assert!(fields.remove(key).is_some(), "Wwise Events includes {key}");
-    }
+    assert!(
+        fields.remove("fieldOrigins").is_some(),
+        "Wwise Events retains markers"
+    );
+    assert!(
+        !fields.contains_key("provenance"),
+        "Wwise Events defaults to markers"
+    );
     insta::assert_snapshot!(serde_json::to_string_pretty(&value)?);
     Ok(())
 }

@@ -84,7 +84,7 @@ fn the_loadout_tree_is_printed_as_json_with_a_stable_shape() -> TestResult {
     )?;
     assert_eq!(run.stdout.lines().count(), 1, "one line of JSON");
     let mut value: serde_json::Value = serde_json::from_str(&run.stdout)?;
-    super::wwise_resolve::remove_origins_for_payload_snapshot(&mut value)?;
+    super::wwise_resolve::remove_origins_for_payload_snapshot(&mut value, true)?;
     insta::assert_snapshot!(serde_json::to_string_pretty(&value)?);
     Ok(())
 }

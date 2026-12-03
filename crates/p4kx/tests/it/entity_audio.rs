@@ -128,7 +128,7 @@ fn the_triggers_are_listed_as_json_with_a_stable_shape() -> TestResult {
     let run = sample("0079c5d5-1678-4f8c-85ba-18ca8f642af6", true, 0)?;
     assert_eq!(run.stdout.lines().count(), 1, "one line of JSON");
     let mut value: serde_json::Value = serde_json::from_str(&run.stdout)?;
-    super::wwise_resolve::remove_origins_for_payload_snapshot(&mut value)?;
+    super::wwise_resolve::remove_origins_for_payload_snapshot(&mut value, true)?;
     insta::assert_snapshot!(serde_json::to_string_pretty(&value)?);
     Ok(())
 }
