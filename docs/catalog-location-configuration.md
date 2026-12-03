@@ -153,3 +153,13 @@ populated configuration. It runs a filtered diagnostic catalog for each selected
 compares original order, exact Single bits, physical Record links and individual source origins.
 It also checks populated module inputs and properties when present. Set
 `P4KX_EXPECT_POPULATED_LOCATION_MODULES=1` to require a populated embedded module owner.
+
+The selective SDK witness
+`real_archive_location_configuration::sdk::selected_mission_location_sdk_slots_match_original_sources`
+checks public marker rows against the actual location tree and a separate Full
+catalog scoped to each selected owner. On LIVE Change `13220821` it verified
+three physical owners, 18 lists and 33 resolved operands. It retained every
+immediate encryption marker and resolved each referenced Tag in the original
+DataForge. The single-worker Windows debug test finished in 241.04 s, including
+the independent producer reads. The verifier SHA-256 was
+`aea79980549b619b810fcaddcd7d7434a9cd87d0c994f66d938bffb819fb28d1`.
