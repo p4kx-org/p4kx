@@ -18,6 +18,7 @@ mod audio;
 mod audio_adpcm;
 mod audio_info_derived_origins;
 mod audio_loop;
+mod audio_marker_projection;
 mod audio_ogg;
 mod audio_opus;
 mod audio_vorbis_wav;

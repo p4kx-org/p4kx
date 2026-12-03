@@ -87,6 +87,19 @@ fn the_selected_physical_bank_and_paged_objects_keep_original_words() -> TestRes
     )
 }
 
+#[test]
+fn paged_objects_use_markers_by_default() -> TestResult {
+    let directory = tempfile::tempdir()?;
+    let archive = directory.path().join("fixture.p4k");
+    ArchiveBuilder::new()
+        .entry(TestEntry::stored(ENTRY, bank_fixture()).encrypted())
+        .write_to(&archive)?;
+    let selectors = ["--id", "0x01020304", "--offset", "1", "--limit", "1"];
+    let full = objects(&archive, Some(ENTRY), &selectors)?;
+    let markers = read_objects(&archive, Some(ENTRY), &selectors)?;
+    crate::audio_marker_projection::assert_default(&markers, &full)
+}
+
 fn bank_fixture() -> Vec<u8> {
     let bytes = TestBank::new(57)
         .version(154)
@@ -169,6 +182,18 @@ fn assert_json_cells(report: &Value, expected: &[(&str, Value)]) {
 }
 
 fn objects(path: &Path, entry: Option<&str>, selectors: &[&str]) -> Result<Value, Box<dyn Error>> {
+    let mut full = selectors.to_vec();
+    full.extend_from_slice(&["--provenance", "full"]);
+    let report = read_objects(path, entry, &full)?;
+    assert_reference_closure(&report)?;
+    Ok(report)
+}
+
+fn read_objects(
+    path: &Path,
+    entry: Option<&str>,
+    selectors: &[&str],
+) -> Result<Value, Box<dyn Error>> {
     let mut command = p4kx_testkit::p4kx()?;
     command.args(["--json", "bnk", "objects"]).arg(path);
     if let Some(entry) = entry {
@@ -178,9 +203,7 @@ fn objects(path: &Path, entry: Option<&str>, selectors: &[&str]) -> Result<Value
     }
     let output = command.args(selectors).output()?;
     assert_eq!(output.status.code(), Some(0), "{output:?}");
-    let report = serde_json::from_slice(&output.stdout)?;
-    assert_reference_closure(&report)?;
-    Ok(report)
+    Ok(serde_json::from_slice(&output.stdout)?)
 }
 
 fn assert_original_words(

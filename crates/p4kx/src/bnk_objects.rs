@@ -7,7 +7,7 @@ use std::process::ExitCode;
 use anyhow::Result;
 use p4kx_extraction::hirc_select::{self, LayoutCounts, ObjectPage};
 use p4kx_extraction::hirc_view::ObjectView;
-use p4kx_extraction::{Bank, FieldOrigins, SourceInventory};
+use p4kx_extraction::{Bank, ProvenanceMode};
 use serde::Serialize;
 
 use crate::bnk::{self, open};
@@ -27,13 +27,12 @@ struct ObjectsJson<'a> {
     limit: usize,
     next_offset: Option<usize>,
     objects: Vec<ObjectView<'a>>,
-    #[serde(rename = "fieldOrigins")]
-    field_origins: FieldOrigins,
-    provenance: SourceInventory,
+    #[serde(flatten)]
+    origins: json::QueryOrigins,
 }
 
 /// Runs `p4kx bnk objects`.
-pub(crate) fn run(args: &BnkObjectsArgs, as_json: bool) -> Result<ExitCode> {
+pub(crate) fn run(args: &BnkObjectsArgs, as_json: bool, mode: ProvenanceMode) -> Result<ExitCode> {
     let bank = if as_json {
         bnk::open_observed(&args.source)?
     } else {
@@ -44,7 +43,9 @@ pub(crate) fn run(args: &BnkObjectsArgs, as_json: bool) -> Result<ExitCode> {
     let limit = usize::try_from(args.limit)?;
     let counts = LayoutCounts::of(objects);
     if as_json {
-        let selection = hirc_select::select_with_origins(&bank, args.kind, args.id, offset, limit)?;
+        let selection = hirc_select::select_with_provenance_mode(
+            &bank, args.kind, args.id, offset, limit, mode,
+        )?;
         let page = selection.page;
         json::print(&ObjectsJson {
             soundbank: bank.name(),
@@ -57,8 +58,10 @@ pub(crate) fn run(args: &BnkObjectsArgs, as_json: bool) -> Result<ExitCode> {
             limit,
             next_offset: page.next_offset(),
             objects: page.shown,
-            field_origins: selection.field_origins,
-            provenance: selection.provenance,
+            origins: json::QueryOrigins::from_inventory(
+                selection.field_origins,
+                selection.provenance,
+            ),
         })?;
         return Ok(ExitCode::from(exit::SUCCESS));
     }

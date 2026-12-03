@@ -114,12 +114,27 @@ fn wwise_path_origins_hold_exact_object_bytes_across_banks() -> TestResult {
     Ok(())
 }
 
+#[test]
+fn cross_bank_paths_use_markers_by_default() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("Data.p4k");
+    fixture(&path)?;
+    let full = probe(&path, "Probe")?;
+    let markers = resolve_json(&path, "Probe", &[])?;
+    crate::audio_marker_projection::assert_default(&markers, &full)
+}
+
 fn probe(path: &Path, trigger: &str) -> Result<Value, Box<dyn Error>> {
+    resolve_json(path, trigger, &["--provenance", "full"])
+}
+
+fn resolve_json(path: &Path, trigger: &str, flags: &[&str]) -> Result<Value, Box<dyn Error>> {
     let output = p4kx_testkit::p4kx()?
         .env("P4KX_ARCHIVE_KEY", p4kx_testkit::test_key().to_hex())
         .args(["--json", "wwise", "resolve"])
         .arg(path)
         .arg(trigger)
+        .args(flags)
         .output()?;
     assert!(output.status.success(), "the fixture resolves: {output:?}");
     Ok(serde_json::from_slice(&output.stdout)?)

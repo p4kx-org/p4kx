@@ -3,7 +3,7 @@
 
 use p4kx_extraction::bank_wem_evidence::{BankWemEvidence, BankWemRead, BankWemReadMode};
 use p4kx_extraction::wem_payload_evidence::{EvidenceError, MetadataField, PayloadField, put};
-use p4kx_extraction::{Bank, FieldOrigins, SourceInventory};
+use p4kx_extraction::{Bank, FieldOrigins, ProvenanceMode, SourceInventory};
 
 use super::{WemJson, describe};
 
@@ -29,8 +29,8 @@ pub(super) struct Listing {
     pub(super) provenance: SourceInventory,
 }
 
-pub(super) fn list(bank: &Bank) -> Result<Listing, EvidenceError> {
-    let evidence = BankWemEvidence::new(bank)?;
+pub(super) fn list(bank: &Bank, mode: ProvenanceMode) -> Result<Listing, EvidenceError> {
+    let evidence = BankWemEvidence::with_provenance_mode(bank, mode)?;
     let mut field_origins = FieldOrigins::new();
     evidence.header("", &mut field_origins)?;
     put(&mut field_origins, "", "wems", evidence.membership()?)?;

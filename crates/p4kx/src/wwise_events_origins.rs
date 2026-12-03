@@ -4,23 +4,18 @@
 use anyhow::Result;
 use p4kx_assembly::audio::{AtlTriggerOrigins, AudioIndex, TriggerHit};
 use p4kx_extraction::{
-    Archive, FieldOrigin, FieldOrigins, FieldPath, SourceInventory, SourceUseRole, SourceUses,
+    Archive, FieldOrigin, FieldOrigins, FieldPath, ProvenanceMode, SourceUseRole, SourceUses,
 };
-use serde::Serialize;
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct DefinitionOrigins {
-    field_origins: FieldOrigins,
-    provenance: SourceInventory,
-}
+use crate::json::QueryOrigins;
 
 pub(super) fn capture(
     archive: &Archive,
     index: &AudioIndex,
     hits: &[TriggerHit<'_>],
-) -> Result<DefinitionOrigins> {
-    let uses = SourceUses::with_compact_use_refs();
+    mode: ProvenanceMode,
+) -> Result<QueryOrigins> {
+    let uses = SourceUses::with_compact_use_refs_for(mode);
     let mut fields = FieldOrigins::new();
     for (row, hit) in hits.iter().enumerate() {
         let definition = AtlTriggerOrigins::open(archive, index, &uses, hit.trigger())?;
@@ -49,10 +44,7 @@ pub(super) fn capture(
             )?;
         }
     }
-    Ok(DefinitionOrigins {
-        field_origins: fields,
-        provenance: uses.freeze()?,
-    })
+    Ok(QueryOrigins::from_inventory(fields, uses.freeze()?))
 }
 
 fn put(fields: &mut FieldOrigins, row: &str, field: &str, origin: FieldOrigin) -> Result<()> {

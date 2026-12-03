@@ -126,12 +126,14 @@ fn bnk_list_origin_distinguishes_physical_archive_and_standalone_fields() -> Tes
         .entry(TestEntry::stored(plain_path, bytes))
         .write_to(&archive)?;
 
-    let encrypted = list_origin_fixture(&archive, Some(encrypted_path))?;
+    let encrypted = list_fixture(&archive, Some(encrypted_path), &["--provenance", "full"])?;
     assert_encrypted_header(&encrypted)?;
     assert_encrypted_wems(&encrypted)?;
+    let markers = list_fixture(&archive, Some(encrypted_path), &[])?;
+    crate::audio_marker_projection::assert_default(&markers, &encrypted)?;
 
-    let plain = list_origin_fixture(&archive, Some(plain_path))?;
-    let standalone = list_origin_fixture(&bank, None)?;
+    let plain = list_fixture(&archive, Some(plain_path), &["--provenance", "full"])?;
+    let standalone = list_fixture(&bank, None, &["--provenance", "full"])?;
     let expected = at(&encrypted, "/wems")?;
     assert_eq!(at(&plain, "/wems")?, expected, "clear decoded WEM values");
     assert_eq!(
@@ -160,14 +162,14 @@ fn origin_bank_bytes() -> Result<Vec<u8>, Box<dyn Error>> {
         .bytes())
 }
 
-fn list_origin_fixture(file: &Path, entry: Option<&str>) -> Result<Value, Box<dyn Error>> {
+fn list_fixture(file: &Path, entry: Option<&str>, flags: &[&str]) -> Result<Value, Box<dyn Error>> {
     let mut cmd = p4kx_testkit::p4kx()?;
     cmd.args(["--json", "bnk", "list"]).arg(file);
     if let Some(entry) = entry {
         cmd.arg(entry)
             .env("P4KX_ARCHIVE_KEY", p4kx_testkit::test_key().to_hex());
     }
-    let output = cmd.output()?;
+    let output = cmd.args(flags).output()?;
     assert!(
         output.status.success(),
         "{}",
