@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use super::{TestResult, proof::View};
 
-impl View<'_> {
+impl View {
     pub(super) fn configuration(
         &mut self,
         value: &MissionLocationConfiguration<'_>,

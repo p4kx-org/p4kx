@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordSelection, DatasetAvailability,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
     MissionLocationTemplateSnapshot, with_mission_location_templates,
 };
 use p4kx_export::{CatalogError, CatalogPublicationMode, build_catalog};
@@ -18,8 +17,10 @@ mod source_cells;
 mod markers;
 
 use super::TestResult;
-use crate::commodity_v3_fixture::guid;
+use crate::commodity_v3_fixture::{guid, text_row};
 use crate::health_origin_assertions as proof;
+use crate::marker_projection::project_full_value;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 use crate::spawns_fixture::{self, LOCATION_A, LOCATION_DANGLING_TAG, LOCATION_DEV, TAG_HIJACKED};
 
 #[test]
@@ -33,7 +34,12 @@ fn selected_mission_location_templates_match_canonical_rows() -> TestResult {
     options.publication_mode = CatalogPublicationMode::DiagnosticPartial;
     let built = build_catalog(&archive, options.with_full_provenance())?;
     let catalog: Value = serde_json::from_slice(built.json())?;
-    let expected = proof::rows(&catalog, "/missionLocationTemplates")?;
+    let full = proof::rows(&catalog, "/missionLocationTemplates")?;
+    let full_row = full.first().ok_or("canonical row")?;
+    verify_wire_tags(&catalog, full_row)?;
+    verify_name_uses(&catalog, full_row)?;
+    let mut expected = json!(full);
+    project_full_value(&mut expected)?;
     let entry = DataForgeEntry::read(&archive)?;
     let selected_guid = guid(LOCATION_A).parse()?;
     let physical = entry
@@ -42,7 +48,7 @@ fn selected_mission_location_templates_match_canonical_rows() -> TestResult {
         .find(|record| record.guid() == selected_guid)
         .ok_or("location record")?
         .index();
-    let session = full_proof::from_entry(
+    let session = CatalogQuerySession::from_entry(
         &archive,
         &entry,
         CatalogLanguageSelection::AllAvailable,
@@ -50,18 +56,14 @@ fn selected_mission_location_templates_match_canonical_rows() -> TestResult {
     )?;
     let parsed = session.parsed(None)?;
     parsed.with_mission_location_templates(CatalogRecordSelection::All, None, |snapshot| {
-        verify_canonical_rows(&snapshot, expected)
+        verify_canonical_rows(&snapshot, &expected)
     })??;
     for selection in [
         CatalogRecordSelection::Guid(selected_guid),
         CatalogRecordSelection::RecordIndex(physical),
     ] {
         parsed.with_mission_location_templates(selection, None, |snapshot| {
-            verify_selected_row(
-                &snapshot,
-                expected.first().ok_or("canonical row")?,
-                physical,
-            )
+            verify_selected_row(&snapshot, expected.get(0).ok_or("canonical row")?, physical)
         })??;
     }
     Ok(())
@@ -69,7 +71,7 @@ fn selected_mission_location_templates_match_canonical_rows() -> TestResult {
 
 fn verify_canonical_rows(
     snapshot: &MissionLocationTemplateSnapshot<'_>,
-    expected: &[Value],
+    expected: &Value,
 ) -> TestResult {
     assert!(
         matches!(snapshot.availability, DatasetAvailability::Available),
@@ -80,10 +82,11 @@ fn verify_canonical_rows(
         "the dev template is skipped"
     );
     assert_eq!(
-        serde_json::to_value(&snapshot.rows)?,
-        json!(expected),
+        &serde_json::to_value(&snapshot.rows)?,
+        expected,
         "all SDK rows equal the canonical producer rows"
     );
+    assert_marker_inventory(&snapshot.source_inventory);
     Ok(())
 }
 
@@ -113,10 +116,10 @@ fn verify_selected_row(
         SourceValueState::Null,
         "nil slot is retained"
     );
-    assert_ne!(
-        path.origin().source_uses_refs(),
-        repeated.path()?.origin().source_uses_refs(),
-        "repeated paths carry distinct physical operands"
+    assert_eq!(
+        path.value().map(ToString::to_string),
+        repeated.path()?.value().map(ToString::to_string),
+        "the repeated original operand resolves to the same path"
     );
     let (missing_guid, _) = dangling.dangling_guid().ok_or("authored dangling target")?;
     assert_eq!(
@@ -139,7 +142,7 @@ fn verify_selected_row(
         [Language::English, Language::French],
         "the session loads only present languages"
     );
-    verify_name_origin(snapshot)
+    verify_names(snapshot)
 }
 
 pub(super) fn verify_wire_tags(catalog: &Value, row: &Value) -> TestResult {
@@ -228,7 +231,7 @@ fn check_tag_uses(catalog: &Value, first: &Value, repeated: &Value) -> TestResul
     Ok(())
 }
 
-fn verify_name_origin(snapshot: &MissionLocationTemplateSnapshot<'_>) -> TestResult {
+fn verify_names(snapshot: &MissionLocationTemplateSnapshot<'_>) -> TestResult {
     let row = snapshot.rows.first().ok_or("location template row")?;
     let names = row.names().value().ok_or("original name collection")?;
     let [first, second, placeholder] = names.as_slice() else {
@@ -250,26 +253,12 @@ fn verify_name_origin(snapshot: &MissionLocationTemplateSnapshot<'_>) -> TestRes
         placeholder.display_name.value().is_none(),
         "placeholder stays unprojected"
     );
-    assert_ne!(
-        first.display_name.origin().source_uses_refs(),
-        second.display_name.origin().source_uses_refs(),
-        "repeated name has a distinct authored occurrence"
-    );
     let name = snapshot.game_text(id).ok_or("protected text row")?;
     assert_eq!(
         name.key().value().copied(),
         Some("@place_name"),
         "original text key"
     );
-    let tag = first.tag.path()?;
-    for origin in [
-        first.display_name.origin(),
-        second.display_name.origin(),
-        name.key().origin(),
-        tag.origin(),
-    ] {
-        assert_source_uses(snapshot, origin.source_uses_refs());
-    }
     assert_eq!(
         first.display_name.origin().contains_encrypted_source(),
         Some(true),
@@ -284,6 +273,26 @@ fn verify_name_origin(snapshot: &MissionLocationTemplateSnapshot<'_>) -> TestRes
         translations.contains_key("fr"),
         "French translation present"
     );
+    Ok(())
+}
+
+fn verify_name_uses(catalog: &Value, row: &Value) -> TestResult {
+    let first = proof::at(row, "/names/value/0/value/displayName")?;
+    let second = proof::at(row, "/names/value/1/value/displayName")?;
+    let name = text_row(catalog, "gameTexts", proof::at(first, "/value")?)?;
+    let tag = proof::at(row, "/names/value/0/value/tag/path")?;
+    let first_uses = proof::uses(catalog, first)?;
+    let second_uses = proof::uses(catalog, second)?;
+    assert_ne!(
+        first_uses, second_uses,
+        "repeated name has a distinct authored occurrence"
+    );
+    for cell in [first, second, proof::at(name, "/key")?, tag] {
+        assert!(
+            !proof::uses(catalog, cell)?.is_empty(),
+            "the independent Full Catalog retains each original name and tag operand"
+        );
+    }
     Ok(())
 }
 
@@ -378,23 +387,4 @@ fn locked_locale_archive(folder: &std::path::Path) -> Result<Archive, Box<dyn st
         )
         .write_to(&path)?;
     Ok(Archive::open(path)?)
-}
-
-fn assert_source_uses(
-    snapshot: &MissionLocationTemplateSnapshot<'_>,
-    references: &[p4kx_extraction::SourceUseRef],
-) {
-    assert!(
-        !references.is_empty(),
-        "the operand and chosen Tag contribute"
-    );
-    for reference in references {
-        assert!(
-            snapshot
-                .source_inventory
-                .iter_uses()
-                .any(|used| used.id() == reference),
-            "known evidence stays reachable for every encryption state"
-        );
-    }
 }

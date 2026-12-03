@@ -2,14 +2,19 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_export::catalog_queries::{
-    CatalogRecordSelection, DatasetAvailability, MissionLocationTemplateSnapshot,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
+    MissionLocationTemplateSnapshot,
 };
+use p4kx_export::{CatalogPublicationMode, build_catalog};
 use p4kx_extraction::SourceValueState;
 use p4kx_testkit::DataForgeBuilder;
+use serde_json::Value;
 
 use crate::catalog_contracts::location_vocabulary::fixture as classification_fixture;
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
-use crate::sdk_full_proof as full_proof;
+use crate::health_origin_assertions as original;
+use crate::marker_projection::project_full_value;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 #[path = "mission_location_sdk_arena.rs"]
 mod arena;
@@ -27,35 +32,39 @@ mod proof;
 mod rows;
 #[path = "mission_location_sdk_spawn.rs"]
 mod spawn;
+#[path = "mission_location_sdk_spawn_examples.rs"]
+mod spawn_examples;
 
 #[test]
 fn configuration_limits_and_security_reference_have_complete_typed_access() -> TestResult {
-    verify_fixture(&super::database(), examples::limits)
+    verify_fixture(&super::database(), |snapshot, _| examples::limits(snapshot))
 }
 
 #[test]
 fn spawn_limits_and_tag_slots_have_complete_typed_access() -> TestResult {
-    verify_fixture(&super::auto_spawn::database(), examples::spawn)
+    verify_fixture(&super::auto_spawn::database(), spawn_examples::spawn)
 }
 
 #[test]
 fn repeated_inventory_has_typed_values_and_separate_original_occurrences() -> TestResult {
     verify_fixture(
         &super::auto_spawn::inventory_database(),
-        examples::inventory,
+        spawn_examples::inventory,
     )
 }
 
 #[test]
 fn module_inputs_properties_and_authored_payloads_have_complete_typed_access() -> TestResult {
-    verify_fixture(&super::mission_module::database(), examples::module)
+    verify_fixture(&super::mission_module::database(), |snapshot, _| {
+        examples::module(snapshot)
+    })
 }
 
 #[test]
 fn classification_reference_headers_keep_resolved_null_and_dangling_states() -> TestResult {
     verify_fixture(
         &classification_fixture::template_database("MissionLocationData"),
-        examples::classification,
+        |snapshot, _| examples::classification(snapshot),
     )
 }
 
@@ -66,12 +75,14 @@ fn tag_names_and_dangling_guid_cells_have_complete_typed_access() -> TestResult 
 
 #[test]
 fn entity_cluster_member_guid_preserves_an_original_nonnull_reference() -> TestResult {
-    verify_fixture(&fixture::entity_cluster(), examples::entity_cluster)
+    verify_fixture(&fixture::entity_cluster(), |snapshot, _| {
+        examples::entity_cluster(snapshot)
+    })
 }
 
 fn verify_fixture(
     database: &DataForgeBuilder,
-    verify: impl Fn(&MissionLocationTemplateSnapshot<'_>) -> TestResult,
+    verify: impl Fn(&MissionLocationTemplateSnapshot<'_>, &[Value]) -> TestResult,
 ) -> TestResult {
     for (origin, marker) in [
         (DcbOrigin::Plain, Some(false)),
@@ -79,10 +90,20 @@ fn verify_fixture(
         (DcbOrigin::Unknown, None),
     ] {
         let (_directory, archive) = common::open(database, origin)?;
-        full_proof::open(&archive, full_proof::NO_LANGUAGES, None)?
+        let mut options = common::options();
+        options.publication_mode = CatalogPublicationMode::DiagnosticPartial;
+        let full = build_catalog(&archive, options.with_full_provenance())?;
+        let catalog: Value = serde_json::from_slice(full.json())?;
+        let full_rows = original::at(&catalog, "/missionLocationTemplates")?;
+        proof::verify_full_origins(full_rows, full.summary().source_inventory())?;
+        original::closure(&catalog)?;
+        let mut expected = full_rows.clone();
+        project_full_value(&mut expected)?;
+        let full_rows = full_rows.as_array().ok_or("physical location rows")?;
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?
             .with_mission_location_templates(CatalogRecordSelection::All, None, |snapshot| {
-                verify_snapshot(&snapshot, marker)?;
-                verify(&snapshot)
+                verify_snapshot(&snapshot, &expected, marker)?;
+                verify(&snapshot, full_rows)
             })??;
     }
     Ok(())
@@ -90,6 +111,7 @@ fn verify_fixture(
 
 fn verify_snapshot(
     snapshot: &MissionLocationTemplateSnapshot<'_>,
+    expected: &Value,
     marker: Option<bool>,
 ) -> TestResult {
     assert!(
@@ -121,7 +143,13 @@ fn verify_snapshot(
         snapshot.localization_notes.is_empty(),
         "no localization decoding was requested"
     );
-    let mut view = proof::View::new(&snapshot.source_inventory);
+    assert_marker_inventory(&snapshot.source_inventory);
+    assert_eq!(
+        &serde_json::to_value(&snapshot.rows)?,
+        expected,
+        "canonical marker rows"
+    );
+    let mut view = proof::View::default();
     for row in &snapshot.rows {
         assert_eq!(
             view.row(row)?,
@@ -139,7 +167,7 @@ fn verify_snapshot(
     }
     assert!(
         view.cells > 0,
-        "typed sourced values were checked against this inventory"
+        "typed cells were checked against canonical marker rows"
     );
     Ok(())
 }

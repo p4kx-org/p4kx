@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 use super::{TestResult, proof::View};
 
-impl View<'_> {
+impl View {
     pub(super) fn input(&mut self, value: &MissionModuleInput<'_>) -> TestResult<Value> {
         let mut row = json!({
             "sourceType": self.scalar(value.source_type())?,

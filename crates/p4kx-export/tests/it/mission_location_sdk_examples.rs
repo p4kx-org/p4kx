@@ -5,8 +5,10 @@ use p4kx_export::catalog_queries::{
     MissionLocationTemplateSnapshot, MissionModuleInput, MissionModuleInputPayload,
 };
 use p4kx_extraction::{SourceValueState, SourcedValue};
+use serde_json::Value;
 
 use super::TestResult;
+use crate::health_origin_assertions::at;
 
 pub(super) fn limits(snapshot: &MissionLocationTemplateSnapshot<'_>) -> TestResult {
     let row = snapshot.rows.first().ok_or("template")?;
@@ -51,101 +53,6 @@ pub(super) fn limits(snapshot: &MissionLocationTemplateSnapshot<'_>) -> TestResu
     assert!(
         manifest.guid().value().is_some(),
         "the original target GUID remains typed"
-    );
-    Ok(())
-}
-
-pub(super) fn spawn(snapshot: &MissionLocationTemplateSnapshot<'_>) -> TestResult {
-    let spawn = first_spawn(snapshot)?;
-    assert_eq!(
-        spawn.limits().min_group_size().value(),
-        Some(&-1),
-        "signed limit"
-    );
-    let minimum = spawn
-        .limits()
-        .min_spawn_delay()
-        .value()
-        .ok_or("minimum delay")?;
-    let maximum = spawn
-        .limits()
-        .max_spawn_delay()
-        .value()
-        .ok_or("maximum delay")?;
-    assert_eq!(
-        minimum.raw_bits(),
-        (-0.0_f32).to_bits(),
-        "negative zero bits"
-    );
-    assert_eq!(maximum.raw_bits(), 0x7fc0_4321, "original nonfinite bits");
-    assert!(
-        maximum.finite().is_none(),
-        "nonfinite has no finite decimal projection"
-    );
-    let positive = spawn
-        .tags()
-        .positive_character_tags()
-        .value()
-        .ok_or("positive tags")?;
-    let slots = positive.tags().value().ok_or("tag slots")?;
-    let [first, null, repeated] = slots.as_slice() else {
-        return Err("three original operands".into());
-    };
-    assert_eq!(
-        null.state(),
-        SourceValueState::Null,
-        "null slot stays in its original position"
-    );
-    assert_eq!(
-        first.value().ok_or("first Tag")?.guid().value(),
-        repeated.value().ok_or("repeated Tag")?.guid().value(),
-        "same authored target"
-    );
-    assert_ne!(
-        first.origin().source_uses_refs(),
-        repeated.origin().source_uses_refs(),
-        "repeated references remain distinct source occurrences"
-    );
-    Ok(())
-}
-
-pub(super) fn inventory(snapshot: &MissionLocationTemplateSnapshot<'_>) -> TestResult {
-    complete_spawn(snapshot)?;
-    let items = first_spawn(snapshot)?
-        .inventory_items()
-        .value()
-        .ok_or("inventory")?;
-    let [first, repeated] = items.as_slice() else {
-        return Err("two authored inventory rows".into());
-    };
-    for item in items {
-        let item = item.value().ok_or("inventory row")?;
-        assert_eq!(
-            item.entity_class().state(),
-            SourceValueState::Null,
-            "original null reference"
-        );
-        assert_eq!(item.quantity().value(), Some(&-1), "signed quantity");
-        assert_eq!(
-            item.amount_inventories_to_fill().value(),
-            Some(&0),
-            "zero remains zero"
-        );
-        assert_eq!(
-            item.mark_as_mission_item().value(),
-            Some(&false),
-            "false remains false"
-        );
-        assert_eq!(
-            item.authored_fields().roots().len(),
-            1,
-            "additional original field stays typed"
-        );
-    }
-    assert_ne!(
-        first.origin().source_uses_refs(),
-        repeated.origin().source_uses_refs(),
-        "equal inventory contents do not merge physical occurrences"
     );
     Ok(())
 }
@@ -265,11 +172,12 @@ pub(super) fn classification(snapshot: &MissionLocationTemplateSnapshot<'_>) -> 
     Ok(())
 }
 
-pub(super) fn tags(snapshot: &MissionLocationTemplateSnapshot<'_>) -> TestResult {
-    let row = snapshot
+pub(super) fn tags(snapshot: &MissionLocationTemplateSnapshot<'_>, full: &[Value]) -> TestResult {
+    let (index, row) = snapshot
         .rows
         .iter()
-        .find(|row| row.names().value().is_some_and(|names| !names.is_empty()))
+        .enumerate()
+        .find(|(_, row)| row.names().value().is_some_and(|names| !names.is_empty()))
         .ok_or("template with original names")?;
     let names = row.names().value().ok_or("original name collection")?;
     assert_eq!(names.len(), 3, "name occurrences preserved");
@@ -282,9 +190,15 @@ pub(super) fn tags(snapshot: &MissionLocationTemplateSnapshot<'_>) -> TestResult
         dangling.value().is_some(),
         "full original GUID cell remains accessible"
     );
+    let original = full.get(index).ok_or("matching physical location row")?;
     assert!(
-        !dangling.origin().source_uses_refs().is_empty(),
-        "dangling operand has original evidence"
+        at(
+            original,
+            &format!("/tags/value/{}/danglingGuid/sourceUsesRefs", tags.len() - 1)
+        )?
+        .as_array()
+        .is_some_and(|uses| !uses.is_empty()),
+        "dangling operand has original evidence in the Full Catalog",
     );
     let reference = names
         .first()
@@ -298,22 +212,6 @@ pub(super) fn tags(snapshot: &MissionLocationTemplateSnapshot<'_>) -> TestResult
         "the referenced protected text is in the same snapshot"
     );
     Ok(())
-}
-
-fn first_spawn<'a, 'source>(
-    snapshot: &'a MissionLocationTemplateSnapshot<'source>,
-) -> TestResult<&'a p4kx_export::catalog_queries::LocationAutoSpawnSettings<'source>> {
-    let config = snapshot
-        .rows
-        .first()
-        .and_then(|row| row.configuration().value())
-        .ok_or("configuration")?;
-    config
-        .auto_spawn_settings()
-        .value()
-        .and_then(|rows| rows.first())
-        .and_then(|row| row.value())
-        .ok_or_else(|| "first spawn setting".into())
 }
 
 pub(super) fn entity_cluster(snapshot: &MissionLocationTemplateSnapshot<'_>) -> TestResult {
@@ -331,66 +229,6 @@ pub(super) fn entity_cluster(snapshot: &MissionLocationTemplateSnapshot<'_>) -> 
         guid.to_string(),
         crate::commodity_v3_fixture::guid(super::fixture::CLUSTER),
         "the nullable getter preserves the exact authored reference"
-    );
-    Ok(())
-}
-
-fn complete_spawn(snapshot: &MissionLocationTemplateSnapshot<'_>) -> TestResult {
-    spawn(snapshot)?;
-    let spawn = first_spawn(snapshot)?;
-    assert_eq!(
-        spawn.name().value().copied(),
-        Some("FixtureSpawnName"),
-        "original name"
-    );
-    assert_eq!(
-        spawn.initial_activity().value().copied(),
-        Some("FixtureSpawnActivity"),
-        "original activity"
-    );
-    assert_eq!(
-        spawn.exclude_ship_crew().value(),
-        Some(&true),
-        "authored crew flag"
-    );
-    assert_eq!(
-        spawn.limits().max_group_size().value(),
-        Some(&5),
-        "group limit"
-    );
-    assert_eq!(
-        spawn.limits().max_concurrent_spawns().value(),
-        Some(&7),
-        "concurrency limit"
-    );
-    assert_eq!(
-        spawn.limits().max_spawns().value(),
-        Some(&11),
-        "total limit"
-    );
-    assert_eq!(
-        spawn.mission_allied_marker().value(),
-        Some(&false),
-        "authored marker flag"
-    );
-    assert_eq!(
-        spawn.is_critical().value(),
-        Some(&true),
-        "authored critical flag"
-    );
-    assert_eq!(
-        spawn.authored_fields().roots().len(),
-        1,
-        "additional settings field stays typed"
-    );
-    let faction = spawn.faction_override().value().ok_or("faction selector")?;
-    assert!(
-        faction.guid().value().is_some(),
-        "original faction selector remains present"
-    );
-    assert!(
-        faction.resolved_index().is_none(),
-        "fixture target remains unresolved"
     );
     Ok(())
 }

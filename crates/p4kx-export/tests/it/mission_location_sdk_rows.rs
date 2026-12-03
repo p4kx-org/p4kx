@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use super::{TestResult, proof::View};
 
-impl View<'_> {
+impl View {
     pub(super) fn row(&mut self, row: &MissionLocationTemplate<'_>) -> TestResult<Value> {
         let mut result = self.header(row.source())?;
         let Value::Object(fields) = json!({

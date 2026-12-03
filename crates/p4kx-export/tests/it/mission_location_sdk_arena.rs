@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 use super::{TestResult, proof::View};
 
-impl View<'_> {
+impl View {
     pub(super) fn arena(&mut self, arena: &SourceArenaOutput<'_>) -> TestResult<Value> {
         check_links(arena)?;
         Ok(json!({
