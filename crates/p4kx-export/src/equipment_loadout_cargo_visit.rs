@@ -7,7 +7,7 @@ use p4kx_extraction::{CancelToken, DataForge, Guid};
 use super::read::{LoadoutCoverage, Query};
 use super::{LoadoutVisitSummary, scope, visit as loadout_visit};
 use crate::CatalogError;
-use crate::catalog_queries::{CatalogRecordCoverage, DatasetAvailability, ParsedCatalogQueries};
+use crate::catalog_queries::ParsedCatalogQueries;
 use crate::catalog_query_session::checkpoint;
 use crate::catalog_v3::facility_instance::{FacilityConfiguration, FacilityInstance};
 use crate::catalog_v3::facility_loadout_placements::project_loadout;
@@ -47,18 +47,8 @@ fn project<E: From<CatalogError>>(
     mut configurations: impl FnMut(u32) -> Result<Vec<FacilityConfiguration>, CatalogError>,
     mut visit: impl FnMut(ShipLoadoutPlacements<'_>) -> Result<(), E>,
 ) -> Result<LoadoutVisitSummary, E> {
-    let mut summary = LoadoutVisitSummary {
-        build: query.archive.build().cloned(),
-        availability: DatasetAvailability::Absent,
-        owner_count: 0,
-        row_count: 0,
-        owners_with_incomplete_dependencies: 0,
-        coverage: CatalogRecordCoverage::default(),
-        missing_record_indices: Vec::new(),
-        dependencies_complete: true,
-    };
+    let mut summary = LoadoutVisitSummary::new(query);
     let class_headers_complete = class_headers_complete(query.forge, query.cancel)?;
-    let mut reads = CatalogRecordCoverage::default();
     let admission = loadout_visit::visit_ship_roots(query, |inputs, texts, want| {
         let ((owner, placements), _) = loadout_visit::with_resolved_owner(
             query,
@@ -66,7 +56,7 @@ fn project<E: From<CatalogError>>(
             texts,
             want,
             LoadoutCoverage::Reduced {
-                coverage: &mut reads,
+                coverage: &mut summary.coverage,
                 class_headers_complete,
             },
             |input, _, owner| {
@@ -87,14 +77,14 @@ fn project<E: From<CatalogError>>(
         summary.record_owner(owner.row.is_some(), &owner.dependencies);
         Ok::<_, E>(())
     })?;
+    let reads = &mut summary.coverage;
     reads
         .unreadable_headers
         .extend(admission.unreadable_headers);
     reads.unreadable_bodies.extend(admission.unreadable_bodies);
     reads.incomplete_fields.extend(admission.incomplete_fields);
     reads.skipped_leftovers += admission.skipped_leftovers;
-    scope::finish_coverage(&mut reads);
-    summary.coverage = reads;
+    scope::finish_coverage(reads);
     summary.availability = query.availability(summary.row_count);
     Ok(summary)
 }

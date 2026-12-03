@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::Archive;
+use p4kx_extraction::{Archive, OpenOptions};
 use p4kx_testkit::{ArchiveBuilder, DataForgeBuilder, TestEntity, TestEntry, TestLoadout};
 
 use crate::CatalogError;
@@ -84,5 +84,47 @@ fn shared_failure_counts_rowless_owners() -> Result<(), Box<dyn std::error::Erro
         !cargo.dependencies_complete,
         "the failed ship remains visible"
     );
+    Ok(())
+}
+
+#[test]
+fn recovered_directory_limits_empty_placement_coverage() -> Result<(), Box<dyn std::error::Error>> {
+    let folder = tempfile::tempdir()?;
+    let path = folder.path().join("Data.p4k");
+    let database = p4kx_testkit::entity_schema(DataForgeBuilder::new().version(8))
+        .record(
+            TestEntity::new(
+                1,
+                "ACME_Part",
+                "libs/foundry/records/entities/scitem/fixture/part.xml",
+            )
+            .record(),
+        )
+        .build();
+    let mut bytes = ArchiveBuilder::new()
+        .entry(TestEntry::stored("Data/Game2.dcb", database))
+        .entry(TestEntry::stored("Data/unrelated.xml", "<unused/>"))
+        .build();
+    for damaged in [false, true] {
+        if damaged {
+            crate::damaged_archive::remove_directory_record_and_end(&mut bytes)?;
+        }
+        std::fs::write(&path, &bytes)?;
+        let archive = Archive::open_with(&path, OpenOptions::new().recover(true))?;
+        let session =
+            CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+        let summary = session
+            .parsed(None)?
+            .visit_ship_loadout_placements::<CatalogError>(None, |_| Ok(Vec::new()), |_| Ok(()))?;
+        assert_eq!(summary.owner_count, 0, "the only entity is an Item");
+        assert_eq!(
+            summary.owners_with_incomplete_dependencies, 0,
+            "no Ship was visited"
+        );
+        assert_eq!(
+            summary.dependencies_complete, !damaged,
+            "directory coverage is independent of the owner count"
+        );
+    }
     Ok(())
 }

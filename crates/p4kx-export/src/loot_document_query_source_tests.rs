@@ -12,9 +12,6 @@ use p4kx_testkit::{
 use super::{LootDocumentQuery, LootDocumentSelection, read};
 use crate::catalog_query_session::CatalogQuerySource;
 
-#[path = "../tests/support/recovered_archive.rs"]
-mod damaged_archive;
-
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 const ROOT: &str = "Data/ObjectContainers/PU/system/synthetic/syntheticsystem.socpak";
@@ -47,7 +44,7 @@ fn fixture(recovered: bool) -> TestResult<(tempfile::TempDir, Archive)> {
         ))
         .build();
     if recovered {
-        damaged_archive::remove_directory_record_and_end(&mut bytes)?;
+        crate::damaged_archive::remove_directory_record_and_end(&mut bytes)?;
     }
     std::fs::write(&path, bytes)?;
     let options = OpenOptions::new()

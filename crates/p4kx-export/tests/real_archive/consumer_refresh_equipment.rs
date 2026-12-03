@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use p4kx_export::catalog_queries::CatalogRecordSelection;
 use p4kx_export::catalog_queries::equipment::{
-    ItemDefinitionSelection, LoadoutOwnerKind, LoadoutOwnerSelection,
+    ItemDefinitionSelection, LoadoutOwnerKind, LoadoutOwnerSelection, LoadoutOwnerSnapshot,
 };
 
 use super::super::TestResult;
@@ -147,7 +147,7 @@ fn loadouts(
                 LoadoutOwnerKind::Item => items.contains(&owner.record_index),
                 _ => return Err("the consumer observed an unknown Loadout owner category".into()),
             };
-            counters.observe(owner.entity_kind, joined, owner.row.is_some());
+            counters.observe(owner, joined);
             digest.frame(&(
                 owner.record_index,
                 owner.entity_guid.stored(),
@@ -162,6 +162,7 @@ fn loadouts(
     if summary.build.as_ref() != Some(scope.build)
         || summary.owner_count != counters.owners
         || summary.row_count != counters.rows
+        || summary.owners_with_incomplete_dependencies != counters.incomplete
         || counters.joined_ships == 0
         || counters.joined_items == 0
         || !summary.missing_record_indices.is_empty()
@@ -181,14 +182,18 @@ fn loadouts(
 #[derive(Default)]
 struct LoadoutCounts {
     owners: usize,
+    incomplete: usize,
     rows: usize,
     joined_ships: usize,
     joined_items: usize,
 }
 
 impl LoadoutCounts {
-    fn observe(&mut self, kind: LoadoutOwnerKind, joined: bool, has_row: bool) {
+    fn observe(&mut self, owner: &LoadoutOwnerSnapshot, joined: bool) {
+        let kind = owner.entity_kind;
+        let has_row = owner.row.is_some();
         self.owners += 1;
+        self.incomplete += usize::from(!owner.dependencies.is_complete());
         self.rows += usize::from(has_row);
         self.joined_ships += usize::from(has_row && joined && kind == LoadoutOwnerKind::Ship);
         self.joined_items += usize::from(has_row && joined && kind == LoadoutOwnerKind::Item);

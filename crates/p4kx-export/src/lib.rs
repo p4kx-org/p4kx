@@ -149,6 +149,9 @@ mod crafting_sources;
 mod crafting_tier;
 mod crafting_types;
 mod crafting_warning;
+#[cfg(test)]
+#[path = "../tests/support/recovered_archive.rs"]
+mod damaged_archive;
 mod default_mount_editability;
 mod definition_reference;
 mod digest;

@@ -71,6 +71,19 @@ pub struct LoadoutVisitSummary {
 }
 
 impl LoadoutVisitSummary {
+    pub(super) fn new(query: &Query<'_>) -> Self {
+        Self {
+            build: query.archive.build().cloned(),
+            availability: DatasetAvailability::Absent,
+            owner_count: 0,
+            row_count: 0,
+            coverage: CatalogRecordCoverage::default(),
+            missing_record_indices: Vec::new(),
+            owners_with_incomplete_dependencies: 0,
+            dependencies_complete: crate::export_archive_health::inventory(query.archive).is_none(),
+        }
+    }
+
     pub(super) fn record_owner(
         &mut self,
         emitted_row: bool,
@@ -244,14 +257,9 @@ fn visit_owners<E: From<CatalogError>>(
         }
     })?;
     let mut summary = LoadoutVisitSummary {
-        build: query.archive.build().cloned(),
-        availability: query.availability(0),
-        owner_count: 0,
-        row_count: 0,
-        owners_with_incomplete_dependencies: 0,
         coverage,
         missing_record_indices,
-        dependencies_complete: crate::export_archive_health::inventory(query.archive).is_none(),
+        ..LoadoutVisitSummary::new(query)
     };
     if !wanted.is_empty() {
         let locale = TextSources::read_languages(query.archive, &[])?;
@@ -274,8 +282,8 @@ fn visit_owners<E: From<CatalogError>>(
             &mut summary,
             &mut visit,
         )?;
-        summary.availability = query.availability(summary.row_count);
     }
+    summary.availability = query.availability(summary.row_count);
     scope::finish_coverage(&mut summary.coverage);
     Ok(summary)
 }
