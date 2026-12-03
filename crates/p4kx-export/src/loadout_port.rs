@@ -77,6 +77,12 @@ impl<'rows> PortReader<'rows> {
         std::mem::take(&mut self.issues).into_iter().collect()
     }
 
+    pub(crate) fn finish_owner(&mut self) -> Result<(), CatalogError> {
+        self.alignment
+            .as_deref_mut()
+            .map_or(Ok(()), AlignmentLookup::finish_owner)
+    }
+
     pub(crate) fn root_ports(
         &mut self,
         node: &EntityNode,

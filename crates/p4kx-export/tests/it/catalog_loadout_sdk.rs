@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::collections::BTreeMap;
+
 use p4kx_export::catalog_queries::equipment::{AlignmentRole, LoadoutOwnerKind, LoadoutSnapshot};
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
@@ -134,6 +136,54 @@ fn direct_loadouts_preserve_nested_occurrences() -> TestResult {
         !snapshot.dependencies.is_complete(),
         "fixture retains deliberately unreadable resolver inputs"
     );
+    Ok(())
+}
+
+#[test]
+fn owned_loadouts_preserve_all_reached_roles_after_releasing_each_owner() -> TestResult {
+    let (_folder, archive) = fixture()?;
+    let parsed = CatalogQuerySession::open(&archive, NO_LANGUAGES, None)?;
+    let parsed = parsed.parsed(None)?;
+    let owned = parsed.read_loadouts(CatalogRecordSelection::All, None)?;
+    let mut scoped = BTreeMap::new();
+    let visited = parsed.visit_loadouts::<Box<dyn std::error::Error>>(
+        CatalogRecordSelection::All,
+        None,
+        |owner| {
+            for reached in &owner.dependencies.alignment {
+                let key = (reached.record_index, reached.role);
+                if let Some(previous) = scoped.insert(key, reached.state) {
+                    assert_eq!(previous, reached.state, "stable physical role state");
+                }
+            }
+            Ok(())
+        },
+    )?;
+    assert_eq!(
+        visited.row_count,
+        owned.rows.len(),
+        "both routes emit the same owners"
+    );
+    assert!(
+        !scoped.is_empty(),
+        "fixture reaches physical configuration roles"
+    );
+    let actual: Vec<_> = owned
+        .dependencies
+        .alignment
+        .iter()
+        .map(|reached| ((reached.record_index, reached.role), reached.state))
+        .collect();
+    assert_eq!(
+        actual,
+        scoped.into_iter().collect::<Vec<_>>(),
+        "the owned fleet retains ordered, distinct physical configuration outcomes"
+    );
+    assert!(
+        !owned.dependencies.resolver.failed_entries().is_empty(),
+        "broken vehicle operations remain visible"
+    );
+    assert_marker_inventory(&owned.source_inventory);
     Ok(())
 }
 

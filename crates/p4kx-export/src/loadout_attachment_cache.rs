@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use p4kx_assembly::PortDefinitionPosition;
 
 use super::coordinates::{self, OwnerCoordinateCache, ReachedOwners};
-use super::{AlignmentDependency, DirectAlignment};
+use super::{AlignmentDependency, AlignmentDependencyState, AlignmentRole, DirectAlignment};
 use crate::catalog_query_session;
 use crate::catalog_v3::catalog_item_alignment::{
     AttachmentDefinitionLink, ComponentOwnerCoordinate, PortDefinitionLink, PortOwnerCoordinate,
@@ -40,6 +40,7 @@ pub(crate) struct CachedAlignment<'owner, 'source> {
     cache: &'owner mut AlignmentOwnerCache,
     attachments: BTreeMap<u32, ReachedOwners<ComponentOwnerCoordinate>>,
     ports: BTreeMap<u32, ReachedOwners<PortOwnerCoordinate>>,
+    fleet: Option<BTreeMap<(u32, AlignmentRole), AlignmentDependencyState>>,
 }
 
 impl<'owner, 'source> CachedAlignment<'owner, 'source> {
@@ -52,21 +53,43 @@ impl<'owner, 'source> CachedAlignment<'owner, 'source> {
             cache,
             attachments: BTreeMap::new(),
             ports: BTreeMap::new(),
+            fleet: None,
+        }
+    }
+
+    pub(crate) fn for_fleet(
+        direct: &'owner mut DirectAlignment<'source>,
+        cache: &'owner mut AlignmentOwnerCache,
+    ) -> Self {
+        debug_assert!(
+            cache.ports.is_some(),
+            "fleet alignment projects port coordinates instead of retaining direct rows"
+        );
+        Self {
+            fleet: Some(BTreeMap::new()),
+            ..Self::new(direct, cache)
         }
     }
 
     pub(crate) fn dependencies(&self) -> Vec<AlignmentDependency> {
+        if let Some(fleet) = &self.fleet {
+            return fleet
+                .iter()
+                .map(|(&(record_index, role), &state)| AlignmentDependency {
+                    record_index,
+                    role,
+                    state,
+                })
+                .collect();
+        }
         let mut dependencies: Vec<AlignmentDependency> = self
             .direct
             .dependencies()
             .chain(coordinates::dependencies(
                 &self.attachments,
-                super::AlignmentRole::Attachment,
+                AlignmentRole::Attachment,
             ))
-            .chain(coordinates::dependencies(
-                &self.ports,
-                super::AlignmentRole::Port,
-            ))
+            .chain(coordinates::dependencies(&self.ports, AlignmentRole::Port))
             .collect();
         dependencies.sort_unstable_by_key(|dependency| (dependency.record_index, dependency.role));
         dependencies
@@ -74,6 +97,25 @@ impl<'owner, 'source> CachedAlignment<'owner, 'source> {
 }
 
 impl AlignmentLookup for CachedAlignment<'_, '_> {
+    fn finish_owner(&mut self) -> Result<(), CatalogError> {
+        let Some(fleet) = &mut self.fleet else {
+            return Ok(());
+        };
+        for dependency in coordinates::dependencies(&self.attachments, AlignmentRole::Attachment)
+            .chain(coordinates::dependencies(&self.ports, AlignmentRole::Port))
+        {
+            let key = (dependency.record_index, dependency.role);
+            if let Some(previous) = fleet.insert(key, dependency.state)
+                && previous != dependency.state
+            {
+                return Err(ExportAccountingError::ConflictingSourceDatum.into());
+            }
+        }
+        self.attachments.clear();
+        self.ports.clear();
+        Ok(())
+    }
+
     fn port(
         &mut self,
         position: PortDefinitionPosition,

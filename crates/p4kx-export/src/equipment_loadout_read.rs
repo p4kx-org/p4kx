@@ -147,7 +147,7 @@ impl LoadoutCoverage<'_> {
     }
 }
 
-impl Query<'_> {
+impl<'query> Query<'query> {
     pub(super) fn run(
         self,
         selection: CatalogRecordSelection,
@@ -156,13 +156,31 @@ impl Query<'_> {
             CatalogRecordSelection::All => LoadoutRetention::OwnedFleet,
             _ => LoadoutRetention::Projection,
         };
-        let scope::Scope {
-            wanted,
-            mut coverage,
-        } = scope::read(self.forge, selection, self.cancel)?;
+        let (
+            scope::Scope {
+                wanted,
+                mut coverage,
+            },
+            records,
+        ) = if matches!(retention, LoadoutRetention::OwnedFleet)
+            && self.entry.provenance_mode() == ProvenanceMode::MarkersOnly
+        {
+            let mut records = ResolverInputs::visit_record_cache(self.forge);
+            let scope = scope::read_visit(
+                self.forge,
+                LoadoutOwnerSelection::Records(selection),
+                self.cancel,
+                |tree| {
+                    let _ = records.try_seed(tree);
+                },
+            )?;
+            (scope.owners, Some(records))
+        } else {
+            (scope::read(self.forge, selection, self.cancel)?, None)
+        };
         let origins = self.entry.records(self.archive)?;
         let (rows, dependencies) =
-            self.resolve_with_retention(&origins, wanted, &mut coverage, retention)?;
+            self.resolve_with_retention(&origins, wanted, &mut coverage, retention, records)?;
         scope::finish_coverage(&mut coverage);
         let source_inventory = origins.uses.finish_with(|| checkpoint(self.cancel))?;
         checkpoint(self.cancel)?;
@@ -193,7 +211,13 @@ impl Query<'_> {
         wanted: Vec<Wanted>,
         coverage: &mut CatalogRecordCoverage,
     ) -> Result<(Vec<Loadout>, LoadoutDependencyCoverage), CatalogError> {
-        self.resolve_with_retention(origins, wanted, coverage, LoadoutRetention::Projection)
+        self.resolve_with_retention(
+            origins,
+            wanted,
+            coverage,
+            LoadoutRetention::Projection,
+            None,
+        )
     }
 
     fn resolve_with_retention(
@@ -202,6 +226,7 @@ impl Query<'_> {
         wanted: Vec<Wanted>,
         coverage: &mut CatalogRecordCoverage,
         retention: LoadoutRetention,
+        records: Option<LoadoutRecordCache<'query>>,
     ) -> Result<(Vec<Loadout>, LoadoutDependencyCoverage), CatalogError> {
         checkpoint(self.cancel)?;
         let input = OriginalCatalogInput::new(self.forge, origins);
@@ -209,8 +234,20 @@ impl Query<'_> {
         let texts = Texts::parse(&locale)?;
         let registry = CatalogTextRegistry::default();
         let projection = CatalogProjection::new(&texts, &input, &registry).for_kind(Kind::Loadouts);
-        let mut alignment = DirectAlignment::new(&projection, self.cancel);
-        self.resolve_rows_with_retention(&input, wanted, coverage, &mut alignment, retention)
+        let mut inputs = match records {
+            Some(records) if !wanted.is_empty() => {
+                ResolverInputs::for_visit(self.archive, self.forge, records, self.cancel)?
+                    .with_alignment_reuse(
+                        self.entry.provenance_mode(),
+                        LoadoutOwnerSelection::Records(CatalogRecordSelection::All),
+                    )
+            }
+            _ => ResolverInputs::new(self.archive, self.forge),
+        };
+        inputs.retention = retention;
+        let mut alignment =
+            inputs.configure_alignment(DirectAlignment::new(&projection, self.cancel));
+        self.collect_rows(&input, &inputs, wanted, coverage, &mut alignment)
     }
 
     pub(in crate::build::catalog_queries::equipment) fn resolve_rows(
@@ -220,22 +257,22 @@ impl Query<'_> {
         coverage: &mut CatalogRecordCoverage,
         alignment: &mut DirectAlignment<'_>,
     ) -> Result<(Vec<Loadout>, LoadoutDependencyCoverage), CatalogError> {
-        self.resolve_rows_with_retention(
+        self.collect_rows(
             input,
+            &ResolverInputs::new(self.archive, self.forge),
             wanted,
             coverage,
             alignment,
-            LoadoutRetention::Projection,
         )
     }
 
-    fn resolve_rows_with_retention(
+    fn collect_rows(
         &self,
         input: &OriginalCatalogInput<'_, '_>,
+        inputs: &ResolverInputs<'_>,
         wanted: Vec<Wanted>,
         coverage: &mut CatalogRecordCoverage,
         alignment: &mut DirectAlignment<'_>,
-        retention: LoadoutRetention,
     ) -> Result<(Vec<Loadout>, LoadoutDependencyCoverage), CatalogError> {
         if wanted.is_empty() {
             let mut resolver = EquipmentDependencyCoverage::default();
@@ -248,12 +285,10 @@ impl Query<'_> {
                 },
             ));
         }
-        let mut inputs = ResolverInputs::new(self.archive, self.forge);
-        inputs.retention = retention;
         let mut rows = Vec::new();
         let dependencies = self.resolve_prepared_rows(
             input,
-            &inputs,
+            inputs,
             wanted.into_iter(),
             LoadoutCoverage::Strict(coverage),
             alignment,
@@ -276,7 +311,11 @@ impl Query<'_> {
     ) -> Result<LoadoutDependencyCoverage, CatalogError> {
         let (resolver, alignment) = if let Some(cache) = &sources.alignment_cache {
             let mut cache = cache.borrow_mut();
-            let mut cached = CachedAlignment::new(alignment, &mut cache);
+            let mut cached = if matches!(sources.retention, LoadoutRetention::OwnedFleet) {
+                CachedAlignment::for_fleet(alignment, &mut cache)
+            } else {
+                CachedAlignment::new(alignment, &mut cache)
+            };
             let resolver =
                 self.resolve_prepared(input, sources, wanted, coverage, &mut cached, accept)?;
             (resolver, cached.dependencies())

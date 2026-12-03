@@ -68,7 +68,13 @@ pub(crate) fn read_rows<'source>(
     let failures = resolve_ordered(
         wanted,
         cancel,
-        |want| read_with(&mut resolver, &mut reader, entities.forge(), want, &capture),
+        |want| {
+            let result = read_with(&mut resolver, &mut reader, entities.forge(), want, &capture);
+            if owned_fleet {
+                reader.finish_owner()?;
+            }
+            Ok(result)
+        },
         |mut row| {
             if owned_fleet {
                 release_projection_proofs(&mut row.ports);
@@ -150,14 +156,17 @@ impl UseCompaction {
 pub(super) fn resolve_ordered<'source>(
     wanted: impl Iterator<Item = Wanted>,
     cancel: Option<&CancelToken>,
-    mut read: impl FnMut(Wanted) -> Result<Option<Loadout>, CatalogReadFailure<'source>>,
+    mut read: impl FnMut(
+        Wanted,
+    )
+        -> Result<Result<Option<Loadout>, CatalogReadFailure<'source>>, CatalogError>,
     mut accept: impl FnMut(Loadout) -> Result<(), CatalogError>,
     mut after_owner: impl FnMut(usize) -> Result<(), CatalogError>,
 ) -> Result<Vec<CatalogReadFailure<'source>>, CatalogError> {
     let mut failures = Vec::new();
     for (index, (position, want)) in in_catalog_order(wanted).enumerate() {
         checkpoint(cancel)?;
-        match read(want) {
+        match read(want)? {
             Ok(Some(entry)) => accept(entry)?,
             Ok(None) => {}
             Err(failure) => failures.push((position, failure)),
