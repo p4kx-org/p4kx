@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
+use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 use std::time::UNIX_EPOCH;
 
+use p4kx_export::CatalogOptions;
 use p4kx_export::catalog_queries::equipment::paints::{
     PaintCompatibilitySnapshot, PaintCompatibilityStatus, PaintSelection,
 };
-use p4kx_export::catalog_queries::{CatalogQuerySession, CatalogRecordSelection};
-use p4kx_export::{CatalogOptions, build_catalog};
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
+};
 use p4kx_extraction::{
-    Archive, DataForge, DataForgeEntry, FieldPath, Guid, InputScope, SourceUseRole, Step,
+    Archive, DataForge, DataForgeEntry, FieldPath, InputScope, SourceUseRole, Step,
 };
 use p4kx_testkit::{
     ArchiveBuilder, DataForgeBuilder, TestEntity, TestEntry, TestPort, entity_schema,
@@ -35,15 +37,15 @@ pub(super) fn read() -> TestResult<Route> {
         .entry(TestEntry::stored("Data/Game2.dcb", database().build()))
         .write_to(&path)?;
     let archive = Archive::open(path)?;
-    let session = full_proof::open(&archive, full_proof::NO_LANGUAGES, None)?;
+    let source = DataForgeEntry::read(&archive)?;
+    let session = CatalogQuerySession::from_entry(
+        &archive,
+        &source,
+        CatalogLanguageSelection::Selected(&[]),
+        None,
+    )?;
     let snapshot = session.read_paint_compatibility(PaintSelection::RecordIndex(0), None)?;
-    assert_eq!(
-        snapshot.status,
-        PaintCompatibilityStatus::Found,
-        "the selected Paint and all inputs were read"
-    );
-    assert_eq!(snapshot.paint_record_indices, [0], "physical Paint owner");
-    assert_eq!(snapshot.ship_record_indices, [1], "physical matching Ship");
+    verify_scope(&snapshot);
 
     let row = snapshot
         .row
@@ -54,28 +56,24 @@ pub(super) fn read() -> TestResult<Route> {
         "00000000-0000-0000-0000-000011665401".parse()?,
         "the row names the queried Paint"
     );
-    let ship: Guid = "00000000-0000-0000-0000-000011665402".parse()?;
     assert!(
-        row.ship_guids().eq([ship]),
+        row.ship_guids()
+            .eq(["00000000-0000-0000-0000-000011665402".parse()?]),
         "the original Ship Record port contributes the sole fitting Ship"
     );
-    let source = DataForgeEntry::read(&archive)?;
-    verify_inputs(&snapshot, &source.open()?)?;
+    let catalog = FixtureCatalogs::build(&archive, &source, CatalogOptions::new(UNIX_EPOCH))?;
+    verify_inputs(&snapshot, &source.open()?, &catalog)?;
     let link = row
         .ship_guid_origins()
         .get(&FieldPath::parse("/shipGuids/0")?)
         .ok_or("the sole compatible Ship has typed original evidence")?;
     assert!(
-        link.source_set_complete() && !link.source_uses_refs().is_empty(),
-        "the typed matching Ship origin has a complete physical source set",
+        link.source_set_complete() && link.source_uses_refs().is_empty(),
+        "the complete typed matching Ship carries only its marker",
     );
 
-    let normal = build_catalog(
-        &archive,
-        CatalogOptions::new(UNIX_EPOCH).with_full_provenance(),
-    )?;
-    let document: Value = serde_json::from_slice(normal.json())?;
-    let rows = document
+    let rows = catalog
+        .markers
         .get("paints")
         .and_then(Value::as_array)
         .ok_or("canonical Normal Paint array")?;
@@ -91,6 +89,17 @@ pub(super) fn read() -> TestResult<Route> {
         row,
         "fleet cold verified on LIVE 13220821 and PTU 13284307; PTU 13320575 cold and complete paired Normal parity open",
     )
+}
+
+fn verify_scope(snapshot: &PaintCompatibilitySnapshot) {
+    assert_marker_inventory(&snapshot.source_inventory);
+    assert_eq!(
+        snapshot.status,
+        PaintCompatibilityStatus::Found,
+        "the selected Paint and all inputs were read"
+    );
+    assert_eq!(snapshot.paint_record_indices, [0], "physical Paint owner");
+    assert_eq!(snapshot.ship_record_indices, [1], "physical matching Ship");
 }
 
 fn verify_visitor(session: &CatalogQuerySession<'_>, rows: &[Value]) -> TestResult {
@@ -117,7 +126,11 @@ fn verify_visitor(session: &CatalogQuerySession<'_>, rows: &[Value]) -> TestResu
     Ok(())
 }
 
-fn verify_inputs(snapshot: &PaintCompatibilitySnapshot, forge: &DataForge<'_>) -> TestResult {
+fn verify_inputs(
+    snapshot: &PaintCompatibilitySnapshot,
+    forge: &DataForge<'_>,
+    catalog: &FixtureCatalogs,
+) -> TestResult {
     let compatibility = snapshot
         .compatibility_inputs
         .as_ref()
@@ -149,19 +162,18 @@ fn verify_inputs(snapshot: &PaintCompatibilitySnapshot, forge: &DataForge<'_>) -
             ]
         )
     })?;
-    let inventory = &snapshot.source_inventory;
-    let ship_inputs = inventory.select_uses(compatibility.source_uses_refs())?;
+    let link_inputs = catalog.contributors("/paints/0/fieldOrigins/~1shipGuids~10")?;
+    catalog.assert_row_sources("/paints/0")?;
     assert!(
-        ship_inputs.iter_uses().any(|used| {
+        link_inputs.iter().any(|used| {
             used.location() == &ship_required_tags
                 && used.scope() == InputScope::Payload
                 && used.role() == SourceUseRole::Selector
         }),
         "the selected Ship port cites the exact original required tags"
     );
-    let paint_inputs = inventory.select_uses(snapshot.paint_inputs.source_uses_refs())?;
     assert!(
-        paint_inputs.iter_uses().any(|used| {
+        link_inputs.iter().any(|used| {
             used.location() == &paint_tags
                 && used.scope() == InputScope::Payload
                 && used.role() == SourceUseRole::Payload
