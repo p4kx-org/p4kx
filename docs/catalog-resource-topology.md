@@ -20,8 +20,8 @@ Each stored value retains its source state, exact contributors and encryption
 marker. A room association describes the authored attachment context.
 
 The Equipment SDK can read the three placement tables for one original physical
-Ship Record. It returns the scoped Loadout, typed dependency coverage and shared
-source inventory. See [resource topology placements](catalog-sdk.md#resource-topology-placements).
+Ship Record. It returns the scoped Loadout, typed dependency coverage, per-field
+encryption markers and an empty source inventory. See [resource topology placements](catalog-sdk.md#resource-topology-placements).
 
 ## Installed loadout contexts
 
@@ -65,7 +65,7 @@ rows carry the installed item's original type, subtype, size and tags. Unexpecte
 readable restriction storage is retained in the original source arena.
 `fuseEvidence` is `unestablished` until an original fuse discriminator
 can be verified from source evidence.
-## Installed SDK verification
+## Historical installed SDK verification
 
 The installed witness compares the direct placements of two independently
 selected ship Records with the same Build's scoped catalog. It also verifies

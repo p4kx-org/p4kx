@@ -51,11 +51,10 @@ domain. `requested_languages()` preserves the requested policy; `available_langu
 payloads actually present and read. Elements need no locales. An empty successful-owner selection
 leaves requested locale payloads unopened.
 
-Resolve each field's `origin().source_uses_refs()` through this snapshot's own
-`source_inventory()`, then follow its public physical source, ancestors and proof views. The
-per-datum encrypted-source marker is independent of text domain. Plain, encrypted and unknown
-source states remain distinct. Source-use IDs and text IDs are local to their originating context;
-do not substitute an inventory from another query.
+Read each sourced field's `origin().contains_encrypted_source()` marker independently of its text domain.
+The three marker states distinguish plain, encrypted and unknown input. The public snapshot has
+an empty `source_inventory()`. Use a Full Catalog for per-field source-use IDs and their physical
+ancestors. Resolve text IDs in the query that returned them.
 
 Borrowed ResourceType and text rows stay inside the callback. Return consumer-owned values if they
 must outlive the query. This additive SDK surface preserves Schema v3 wire fields and values.

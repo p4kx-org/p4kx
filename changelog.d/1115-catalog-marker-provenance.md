@@ -1,7 +1,6 @@
 ### Changed
 
-- Catalog exports default to the versioned marker document. Catalog SDK queries also default to
-  `MarkersOnly`. Serialized source values carry `state`, `value`, and
-  `containsEncryptedSource`. Consumers should accept missing `sourceUsesRefs` and
-  `sourceSetComplete`. Full v3 source proofs remain available through explicit provenance
-  selection.
+- Catalog exports default to the versioned marker document. Public Catalog SDK queries return
+  source states, values and `containsEncryptedSource` with an empty source inventory. Protected
+  game text and schema-marked game media keep their classifications. A Full Catalog export
+  supplies `sourceUsesRefs`, `sourceSetComplete` and detailed v3 source evidence.

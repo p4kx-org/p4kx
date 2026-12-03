@@ -10,8 +10,7 @@ remains 3; P4KX emits no v2 compatibility document.
 Every row flattens the sourced physical Record header: `guid`, `recordName`, `className`,
 `recordPath`, `recordIndex`, `sourceType`, `fileName` and `metadataTag`. Equal GUIDs retain
 separate physical rows in textual GUID order, with physical index breaking ties. Authored
-reference resolution remains separate from output selection. Join within the same Build and
-physical source inventory; a nominal GUID alone does not disambiguate duplicate declarations.
+reference resolution remains separate from output selection. Join by physical Record index within one Archive Build to distinguish duplicate GUIDs.
 
 `fields` contains the complete original owner-local `SourceArenaOutput` (`roots`, `values`).
 It includes projected fields and all other declarations, including effects, sound and default
@@ -21,10 +20,10 @@ and original errors. Its local links resolve through that row's arena. Reference
 headers without opening target bodies. The arena is a lossless source representation, not an
 engine interpretation or a reference-target materialization.
 
-Each projected datum has a direct `SourcedValue` state, immediate source uses and encrypted-source
-marker. Resolve uses through the returned snapshot's own `source_inventory()`, then follow its
-physical source/ancestor/proof views. Plain, encrypted and unknown remain separate. Protected text
-domain and input encryption are independent facts.
+Each projected datum carries its `SourcedValue` state and an encryption marker that can be plain,
+encrypted or unknown. Public SDK snapshots return an empty `source_inventory()`. Full Catalogs
+resolve per-value source uses to physical sources and their ancestors. The protected text domain
+is independent of input encryption.
 
 ## Refining
 

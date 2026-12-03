@@ -51,13 +51,14 @@ Check `coverage()` and each axis of `dependency_coverage()` before replacing a c
 The axes distinguish globals, demanded dismantle candidates and referenced categories from owner
 header/body/field issues. Availability describes family declarations, so an empty selection does
 not by itself prove family absence. Unclassifiable headers are coverage gaps, not invented
-Category identities. Inspect returned per-datum source states and incomplete origins as well.
+Category identities. Inspect each returned field's read state and encryption marker.
 
 `game_text()` and `public_name()` resolve only this result's text references. Blueprint names and
 selection labels retain their protected text domain. Requested languages include absent payloads;
 available languages list only requested payloads actually read. Empty/failed owner selections
 read no localization or rule payloads. Per-datum encrypted, plain and unknown origins remain
-independent of text domain. Resolve uses and physical ancestors through `source_inventory()`.
+independent of text domain. The public SDK returns an empty `source_inventory()`. A Full Catalog
+records each contributing source use and its physical ancestors.
 
 Borrowed definitions and text rows stay inside the callback. Build consumer-owned results there,
 then publish them only after the outer query succeeds: cancellation and Archive-change checks can

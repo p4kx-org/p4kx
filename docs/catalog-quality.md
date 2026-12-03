@@ -55,8 +55,8 @@ indexes. Selection supports the entire family, one GUID including all physical a
 physical Record index. Rows, nested values and original reference headers are the same canonical
 objects used by the producer; no JSON adapter or second interpretation changes their meaning.
 
-The callback's immutable rows resolve all sourced cells through its own source inventory. Read
-coverage independently for unreadable headers, unreadable bodies and retained rows with field
+The callback's immutable rows carry each cell's state and encryption marker. The public
+source inventory is empty. Full Catalog documents retain detailed evidence. Read coverage independently for unreadable headers, unreadable bodies and retained rows with field
 projection issues. Missing, null, present empty and unresolved-reference states remain distinct.
 An Archive change, source mismatch or cancellation remains an explicit outer query failure.
 Publish consumer-owned cache data only after outer success and the required coverage checks.

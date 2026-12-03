@@ -38,10 +38,9 @@ fields remain visible in owner coverage rather than being silently declared hand
 
 `public_name()` and `game_text()` resolve identities only in the direct snapshot's own text
 registries. Requested and available languages stay separate. Names and descriptions can use the
-same authored localization key without sharing a text domain. Each language form retains both
-the original DataForge key selectors and its actual locale inputs. Its encryption marker covers
-all of these contributors; the locale payload's own encryption remains independently readable
-in the source inventory.
+same authored localization key without sharing a text domain. Each language form's encryption
+marker covers both the original DataForge key selectors and its actual locale inputs. A Full Catalog identifies the physical contributors and their
+individual encryption states.
 
 ## Explicit parent projection
 
@@ -69,11 +68,10 @@ header is not a known group or a known absent target merely because its GUID was
 
 ## Source context, cancellation and memory
 
-Both results retain their own `source_inventory()`. Resolve direct per-value origins and physical
-ancestors in that inventory. `contains_encrypted_source()` can be true, false or unknown;
-`source_set_complete()` and actual source-use references remain independent from read/key status.
-Attempts and unread targets do not become actual contributors. The two endpoints do not share a
-mutable text or origin registry with each other.
+Both SDK results have an empty `source_inventory()`. Read each cell's
+`origin().contains_encrypted_source()` for true, false or unknown input encryption. Use coverage and field
+states to identify incomplete reads. A Full Catalog supplies per-field source-use references,
+source-set completeness and physical ancestry.
 
 Require outer query success, inspect all applicable coverage and handle incomplete/nonpresent
 cells before replacing a consumer cache. A callback can receive recoverable partial source
@@ -87,7 +85,7 @@ sequential original-field preparations are reused; a single body read does not i
 memory. Measure the application peak for the requested projection against
 the SDK memory budget.
 
-## Installed parity and memory
+## Historical installed parity and memory
 
 The Windows AMD64 verifier at `8e85fb65026b660deb1c5d4b82b1b71eff77a0a5`
 compared the SDK rows and their contributing source inventory to complete Normal

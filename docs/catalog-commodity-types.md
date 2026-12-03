@@ -103,7 +103,8 @@ only when the same fallback policy admits it.
 A selected Commodity Entity consults its linked resource and the needed direct resource-group
 memberships. A candidate fallback additionally checks Commodity representation, Blueprint costs and
 quality quantization dependencies. Neither path writes a Catalog or a persistent cache. The result
-carries selected language texts, exact per-value source uses, owner coverage and dependency coverage.
+carries selected language texts, per-value encryption markers, owner coverage and dependency coverage.
+The public query has an empty source inventory. A Full Catalog records the contributing sources.
 Publish a consumer-owned result after the query returns successfully and after examining both
 coverage reports.
 ## Consumer migration and evidence
