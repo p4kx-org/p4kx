@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use crate::sdk_full_proof as full_proof;
+use crate::marker_projection::project_full_value;
+use crate::sdk_fixture_catalogs::assert_marker_inventory;
 use p4kx_export::CatalogPublicationMode;
 use p4kx_export::catalog_queries::{
-    AttachmentAxisOptionStatus, CatalogLanguageSelection, CatalogRecordSelection, ItemPort,
-    ItemPortSnapshot,
+    AttachmentAxisOptionStatus, CatalogLanguageSelection, CatalogQuerySession,
+    CatalogRecordSelection, ItemPort, ItemPortSnapshot,
 };
 use p4kx_extraction::{Archive, DataForgeEntry, Filter, SourceInventory, SourceValueState};
 use serde_json::Value;
@@ -14,7 +15,7 @@ use super::{Layout, OWNER, PORTS, TestResult, common, proof};
 use crate::canonical_header::wire::Wire;
 
 #[test]
-fn item_port_axis_status_getter_matches_canonical_cells_and_original_sources() -> TestResult {
+fn public_axis_status_matches_record_values_and_original_enum_membership() -> TestResult {
     use AttachmentAxisOptionStatus::{Declared, Undeclared};
     use SourceValueState::{Absent, Present, Unreadable};
 
@@ -42,7 +43,10 @@ fn item_port_axis_status_getter_matches_canonical_cells_and_original_sources() -
             let [expected] = proof::rows(&catalog, PORTS)? else {
                 return Err("one selected physical port-container row".into());
             };
-            full_proof::from_entry(
+            check_original_axis_memberships(&catalog, expected)?;
+            let mut marker_row = expected.clone();
+            project_full_value(&mut marker_row)?;
+            CatalogQuerySession::from_entry(
                 &archive,
                 &entry,
                 CatalogLanguageSelection::Selected(&[]),
@@ -51,7 +55,7 @@ fn item_port_axis_status_getter_matches_canonical_cells_and_original_sources() -
             .with_item_ports(
                 CatalogRecordSelection::Guid(common::guid(OWNER).parse()?),
                 None,
-                |snapshot| visit_axes(&snapshot, expected, statuses, labels, marker),
+                |snapshot| visit_axes(&snapshot, &marker_row, statuses, labels, marker),
             )??;
             proof::closure(&catalog)?;
         }
@@ -68,6 +72,30 @@ fn canonical(archive: &Archive) -> TestResult<Value> {
     Ok(serde_json::from_slice(built.json())?)
 }
 
+fn check_original_axis_memberships(catalog: &Value, row: &Value) -> TestResult {
+    for slot in proof::rows(row, "/ports/value")? {
+        let status = proof::at(slot, "/value/attachAxesToAlign/optionStatus")?;
+        if status.is_null() {
+            continue;
+        }
+        let field = match proof::at(status, "/value")?.as_str() {
+            Some("declared") => "optionName",
+            Some("undeclared") => "optionNames",
+            _ => return Err("unrecognized original enum status".into()),
+        };
+        let observed = proof::uses(catalog, status)?;
+        assert!(
+            observed.iter().any(|entry| entry
+                .pointer("/location/namespace")
+                .and_then(Value::as_str)
+                == Some("dataforgeEnum")
+                && entry.pointer("/location/field").and_then(Value::as_str) == Some(field)),
+            "original enum membership reads {field}"
+        );
+    }
+    Ok(())
+}
+
 fn visit_axes(
     snapshot: &ItemPortSnapshot<'_>,
     expected: &Value,
@@ -75,6 +103,7 @@ fn visit_axes(
     labels: [SourceValueState; 2],
     marker: Option<bool>,
 ) -> TestResult {
+    assert_marker_inventory(&snapshot.source_inventory);
     let [container] = snapshot.rows.as_slice() else {
         return Err("one selected physical port-container row".into());
     };
@@ -114,8 +143,8 @@ fn visit_membership(
             "axis membership origin"
         );
         assert!(
-            !status.origin().source_uses_refs().is_empty(),
-            "axis membership uses original evidence"
+            status.origin().source_uses_refs().is_empty(),
+            "the public enum membership exposes its encryption marker"
         );
         Wire::new(canonical, inventory)
             .field("optionStatus")?
