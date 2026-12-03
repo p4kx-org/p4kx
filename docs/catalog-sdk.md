@@ -2990,18 +2990,23 @@ in a fresh release-profile process with the same Build and independent census.
 It checks the returned rows and marker inventory. Measure its private-commit and
 working-set peaks separately from the visitor.
 
-A Windows AMD64 release-profile run at `62421732e` used one Rayon worker.
-Both Builds returned the same ordered rows and dependency coverage digests as
-the earlier unbatched reader and an empty source-use inventory.
+The Windows AMD64 release-profile probe at `62421732e` ran with one Rayon
+worker and with the default Rayon configuration. Both Builds returned the same
+ordered rows and dependency coverage digests as the unbatched reader.
+Their source inventories contained zero physical sources and uses.
 
-| Build | Rows | Private commit (B) | Working set (B) | Seconds |
-| --- | ---: | ---: | ---: | ---: |
-| LIVE `13220821` | 10,812 | 1,675,984,896 | 1,665,314,816 | 104.634 |
-| PTU `13329268` | 10,363 | 1,712,627,712 | 1,698,267,136 | 113.194 |
+| Build | Rayon | Rows | Private commit (B) | Working set (B) | Query seconds |
+| --- | --- | ---: | ---: | ---: | ---: |
+| LIVE `13220821` | Default | 10,812 | 1,877,377,024 | 1,864,970,240 | 75.069 |
+| PTU `13329268` | Default | 10,363 | 1,909,977,088 | 1,897,033,728 | 99.182 |
+| LIVE `13220821` | One worker | 10,812 | 1,675,984,896 | 1,665,314,816 | 104.634 |
+| PTU `13329268` | One worker | 10,363 | 1,712,627,712 | 1,698,267,136 | 113.194 |
 
-The meter used native lifetime peaks. Another build ran on the same host
-during these checks, so the elapsed times describe these runs. The receipt
-SHA-256 values are `ace3f67d35340406c5b30b87bd1777a6fb3f40233fdfd3112e02aa148b418e8e`
+The meter used native lifetime peaks. Compilation also ran on the host. The
+times are specific to these runs. The default configuration receipt SHA-256
+values are `e404552c216d2782ac9694be6a9c5e53434e9594d6313618bd91747a1c5530c1`
+for LIVE and `b0112e4f5a307ba79906c87e735d9e3ddb85947bc5598f2525bf865e718e981f` for PTU.
+The one-worker receipts are `ace3f67d35340406c5b30b87bd1777a6fb3f40233fdfd3112e02aa148b418e8e`
 for LIVE and `fa81f194139e14afe0c91350b76b9318f18a113e10615f33479cfef318a6bde8` for PTU.
 
 The Ship-scope verifier on installed LIVE `13220821` compared resolver input
