@@ -21,6 +21,8 @@ use crate::real_archive_verification::print_line;
 
 #[path = "real_archive_loadout_direct_wire_tests.rs"]
 mod direct_wire_tests;
+#[path = "real_archive_owned_loadout.rs"]
+mod owned;
 
 const LOADOUTS: &str = "/loadouts";
 const PRODUCER: &str = "P4KX_LOADOUT_CATALOG_PRODUCER_REVISION";

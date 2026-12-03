@@ -2977,6 +2977,12 @@ total visitor time with a minimal callback. Measure private-commit and
 working-set peaks externally. Use the separate retained Catalog parity
 test to compare values, coverage and source references.
 
+For the materialized `read_loadouts(All)` route, run
+`real_archive_loadout_visitor_sdk::owned::installed_materialized_loadout_all_marker_timing`
+in a fresh release-profile process with the same Build and independent census.
+It checks the returned rows and marker inventory. Measure its private-commit and
+working-set peaks separately from the visitor.
+
 The Ship-scope verifier on installed LIVE `13220821` compared resolver input
 reuse on and off at signed revision `0ff026d07`. It ran fresh Windows AMD64
 processes with Rust 1.100.0, one Rayon worker and Marker provenance. It used
