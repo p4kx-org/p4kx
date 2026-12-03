@@ -3016,6 +3016,13 @@ for LIVE and `b0112e4f5a307ba79906c87e735d9e3ddb85947bc5598f2525bf865e718e981f` 
 The one-worker receipts are `ace3f67d35340406c5b30b87bd1777a6fb3f40233fdfd3112e02aa148b418e8e`
 for LIVE and `fa81f194139e14afe0c91350b76b9318f18a113e10615f33479cfef318a6bde8` for PTU.
 
+The same probe with the default Rayon configuration on PTU `13340069` returned
+10,363 rows and zero sources and uses in 100.295 s. Its lifetime peaks were
+1,935,171,584 private bytes and 1,922,265,088 working-set bytes. The Archive
+changed between the two PTU Builds, which have different row and coverage
+digests. The new receipt SHA-256 is
+`9b67f0a3917d3c7576ac7d64f684f146f7a365a110e3239bd80f9e8d61026b64`.
+
 The Ship-scope verifier on installed LIVE `13220821` compared resolver input
 reuse on and off at signed revision `0ff026d07`. It ran fresh Windows AMD64
 processes with Rust 1.100.0, one Rayon worker and Marker provenance. It used
