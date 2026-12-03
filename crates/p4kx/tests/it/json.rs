@@ -324,7 +324,7 @@ fn texture_info() -> TestResult {
 
     let json = fixture.json(
         fixture
-            .p4kx()?
+            .full()?
             .args(["texture", "info"])
             .arg(&archive)
             .arg(TEXTURE),

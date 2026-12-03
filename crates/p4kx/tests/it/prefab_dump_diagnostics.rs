@@ -8,7 +8,7 @@ use std::error::Error;
 use p4kx_testkit::{ArchiveBuilder, CryXmlByteOrder, CryXmlSignature, TestElement, TestEntry};
 use serde_json::Value;
 
-use super::{TestResult, entry_path, field, original_bytes, original_uses, run};
+use super::{TestResult, checked_json, entry_path, field, original_bytes, original_uses};
 
 pub(super) fn assert_text_root(report: &Value) -> TestResult {
     let reason = field(report, "/issues/0/reason")?;
@@ -88,9 +88,7 @@ fn malformed_fixture() -> Result<Value, Box<dyn Error>> {
         )
         .entry(TestEntry::stored("Data/Prefabs/test/truncated.xml", b"CryXmlB\0").encrypted())
         .write_to(&path)?;
-    let output = run(&["dump", "test/root", "Start"], &path, true)?;
-    assert_eq!(output.code, Some(0), "{}", output.stderr);
-    Ok(serde_json::from_str(&output.stdout)?)
+    checked_json("dump", &path, &["test/root", "Start"])
 }
 
 #[test]

@@ -45,6 +45,8 @@ fn audio_info() -> TestResult {
     let mut value = json(
         dir.path(),
         &[
+            "--provenance".as_ref(),
+            "full".as_ref(),
             "audio".as_ref(),
             "info".as_ref(),
             archive.as_os_str(),

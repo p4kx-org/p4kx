@@ -20,7 +20,15 @@ fn preserves_prefab_remappings_per_occurrence_and_proves_original_fields() -> Te
     write_archive(&path)?;
 
     let output = p4kx_testkit::p4kx()?
-        .args(["--json", "--key", &test_key().to_hex(), "prefab", "dump"])
+        .args([
+            "--provenance",
+            "full",
+            "--json",
+            "--key",
+            &test_key().to_hex(),
+            "prefab",
+            "dump",
+        ])
         .arg(&path)
         .args(["test/root", "root"])
         .output()?;
