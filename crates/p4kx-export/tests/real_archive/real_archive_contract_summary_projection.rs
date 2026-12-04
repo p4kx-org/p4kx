@@ -69,6 +69,12 @@ fn installed_board_candidate_links() -> TestResult {
         session.with_board_candidates(CatalogRecordSelection::All, None, |snapshot| {
             check_groups(&snapshot)?;
             check_tabs(&snapshot)?;
+            for row in snapshot.summaries {
+                crate::real_archive_contract_gaps::check_giver(
+                    &serde_json::to_value(row)?,
+                    crate::catalog_v3_consumer::source_values::marker_source_value,
+                )?;
+            }
             report::print_line(&format!(
                 "Board links boards={} groups={} summaries={} notice={} local={}",
                 snapshot.boards.len(),

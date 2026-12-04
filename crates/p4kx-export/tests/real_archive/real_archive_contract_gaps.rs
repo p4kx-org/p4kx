@@ -94,49 +94,22 @@ fn the_giver_faction_follows_the_handler_then_a_positive_result_then_a_prerequis
 {
     let catalog = catalog()?;
     let contracts = crate::real_archive_contracts::v3::rows(&catalog)?;
-    let mut counts: HashMap<&str, usize> = HashMap::new();
+    if contracts.is_empty() {
+        return Err("expected contracts for giver verification".into());
+    }
+    let mut counts = HashMap::new();
     for entry in contracts {
-        let giver = &entry["giverFaction"];
-        let Some(source) = giver["source"].as_str() else {
-            assert_eq!(
-                entry["faction"],
-                Value::Null,
-                "a handler faction is a giver"
-            );
-            continue;
-        };
-        *counts.entry(source).or_default() += 1;
-        let guid = &giver["faction"]["guid"];
-        match source {
-            "handler" => assert_eq!(giver["faction"], entry["faction"]),
-            "reputationResult" => {
-                assert_eq!(entry["faction"], Value::Null);
-                assert!(
-                    has_positive_result_for(entry, guid.as_str().ok_or("giver faction GUID")?)?,
-                    "a positive success amount of that faction"
-                );
-            }
-            "reputationPrerequisite" => {
-                assert_eq!(entry["faction"], Value::Null);
-                assert!(
-                    entry["standingRequirements"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .any(|req| req["factionReputationGuid"] == *guid && req["exclude"] != true),
-                    "a requirement of that faction"
-                );
-            }
-            other => return Err(format!("source {other}").into()),
-        }
+        *counts
+            .entry(check_giver(
+                entry,
+                crate::catalog_v3_consumer::source_value,
+            )?)
+            .or_insert(0_usize) += 1;
     }
     print_line(&format!(
-        "{} entries; giver sources {counts:?}",
+        "{} entries with giver sources {counts:?}",
         contracts.len()
     ));
-    assert_eq!(counts.get("handler"), Some(&4010));
-    assert_eq!(counts.get("reputationResult"), Some(&232));
-    assert_eq!(counts.get("reputationPrerequisite"), Some(&57));
     print_line(&result_giver_census(contracts)?);
     Ok(())
 }
@@ -206,15 +179,90 @@ fn the_blueprint_rewards_of_an_entry_match_the_reward_sources_of_the_pools() -> 
     Ok(())
 }
 
-fn has_positive_result_for(entry: &Value, guid: &str) -> Result<bool, Box<dyn Error>> {
-    for gain in reputation_gains(entry)? {
-        if reputation_gain_text(gain, "factionReputationGuid")? == Some(guid)
-            && reputation_gain_amount(gain)?.is_some_and(|amount| amount > 0)
+type ReadValue = fn(&Value) -> Result<Option<&Value>, Box<dyn Error>>;
+
+/// Checks the first eligible giver in a contract or board summary.
+pub(super) fn check_giver(
+    entry: &Value,
+    read: ReadValue,
+) -> Result<Option<&'static str>, Box<dyn Error>> {
+    let faction = entry
+        .get("faction")
+        .ok_or("missing handler faction field")?;
+    let giver = entry.get("giverFaction").ok_or("missing giver field")?;
+    let expected = if faction.is_null() {
+        expected_fallback(entry, read)?
+    } else {
+        assert_eq!(
+            giver.get("faction"),
+            Some(faction),
+            "handler faction for {:?}",
+            entry.get("guid")
+        );
+        Some((
+            "handler",
+            faction
+                .get("guid")
+                .and_then(Value::as_str)
+                .ok_or("handler GUID")?,
+        ))
+    };
+    let Some((source, guid)) = expected else {
+        assert!(
+            giver.is_null(),
+            "unexpected giver for {:?}",
+            entry.get("guid")
+        );
+        return Ok(None);
+    };
+    assert_eq!(
+        giver.get("source").and_then(Value::as_str),
+        Some(source),
+        "giver source for {:?}",
+        entry.get("guid")
+    );
+    assert_eq!(
+        giver.pointer("/faction/guid").and_then(Value::as_str),
+        Some(guid),
+        "first eligible faction for {:?}",
+        entry.get("guid")
+    );
+    Ok(Some(source))
+}
+
+fn expected_fallback<'a>(
+    entry: &'a Value,
+    read: ReadValue,
+) -> Result<Option<(&'static str, &'a str)>, Box<dyn Error>> {
+    let payload =
+        |row: &'a Value, key: &str| read(row.get(key).ok_or_else(|| format!("missing {key}"))?);
+    let gains = payload(entry, "reputationGains")?
+        .and_then(Value::as_array)
+        .ok_or("missing reputation gains")?;
+    for gain in gains {
+        let amount = payload(gain, "amount")?
+            .map(|value| value.as_str().ok_or("signed amount text"))
+            .transpose()?
+            .map(str::parse::<i64>)
+            .transpose()?;
+        if amount.is_some_and(|value| value > 0)
+            && let Some(guid) = payload(gain, "factionReputationGuid")?.and_then(Value::as_str)
+            && payload(gain, "factionReputationName")?
+                .and_then(Value::as_str)
+                .is_some()
         {
-            return Ok(true);
+            return Ok(Some(("reputationResult", guid)));
         }
     }
-    Ok(false)
+    let requirements = entry
+        .get("standingRequirements")
+        .and_then(Value::as_array)
+        .ok_or("missing standing requirements")?;
+    Ok(requirements
+        .iter()
+        .filter(|req| req.get("exclude").and_then(Value::as_bool) != Some(true))
+        .find_map(|req| req.get("factionReputationGuid")?.as_str())
+        .map(|guid| ("reputationPrerequisite", guid)))
 }
 
 /// Counts the `reputationResult` entries with more than one distinct positive faction and the

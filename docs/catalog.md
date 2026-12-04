@@ -1512,7 +1512,9 @@ template's `contractDisplayInfo`, else of the broker entry; `missionType` is the
 `ContractResult_LegacyReputation` results in stored order. A sub contract uses its own result list
 when that list has entries and otherwise uses its parent's results. Each row has separately sourced
 faction and scope GUIDs and path basenames. `amount.value` is the exact signed decimal string of
-the selected Reward Record's `reputationAmount`. Amounts can be negative. On LIVE the 48 negative amounts (of 2,809 success amounts) all belong to
+the selected Reward Record's `reputationAmount`. See [reward selection](catalog-contract-generators.md#reputation-gains)
+for folder, type and duplicate GUID handling. Amounts can be negative. On LIVE 13220821
+the 48 negative amounts among 4,857 success amounts all belong to
 the `CFP_OOS`, `CFP_OOS_Intro`, `HH_OOS` and `HH_OOS_Intro` handlers, twelve contracts each. In
 every one the success result names the rival faction (a `CFP_` handler deducts
 `factionreputation_unlawful_headhunters`, a `HH_` handler `factionreputation_lawful_citizensforprosperity`)
@@ -1561,16 +1563,16 @@ difference to `pickupPlaces`: those fall back to the broker location whenever no
 **Giver faction (ADR-0273).** `faction` stays the `factionReputation` of the handler. `giverFaction`
 states a faction for the contracts whose handler names none, together with the place that names it
 (`source`): `handler` (the same faction as `faction`); else `reputationResult`, the faction of the
-first success amount of `reputationGains` with a positive `amount`; else `reputationPrerequisite`,
-the faction of the first reputation prerequisite (order of `standingRequirements`) that is not an
-exclusion (`exclude` is not `true`); its name is the last part of the Reference's record path, as
-for `reputationGains`. The `displayName` on both `faction` and `giverFaction.faction` carries the
+first positive success amount in `reputationGains` with a faction GUID and name. The final
+fallback, `reputationPrerequisite`, uses the first available faction link in
+`standingRequirements` order with `exclude` other than `true`. Its name is the last part
+of the reference's Record path, as for `reputationGains`. The `displayName` on both `faction` and `giverFaction.faction` carries the
 sourced reference for the original faction reputation display-name field. A present
 `displayName.value` references `texts.gameTexts[].id.value`. An unavailable faction Record or
 one outside the faction folder has a null display-name cell while retaining its GUID and name.
 An admitted Record without a usable key carries its source state with a null value. A negative
 amount names a rival that loses standing and never counts. The catalog
-picks the first stated faction and does not weigh several against each other; on LIVE no
+picks the first eligible faction in that order. On LIVE 13220821 no
 `reputationResult` entry has more than one positive faction. The gains are those of the entry's own
 resolved results (see "Blueprint rewards"), like `reputationGains`.
 
