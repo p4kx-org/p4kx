@@ -5,7 +5,7 @@ use p4kx_assembly::ENTITY_TYPE;
 use p4kx_extraction::{CancelToken, DataForge, Guid};
 
 use super::read::{LoadoutCoverage, Query};
-use super::{LoadoutVisitSummary, scope, visit as loadout_visit};
+use super::{LoadoutVisitSummary, visit as loadout_visit};
 use crate::CatalogError;
 use crate::catalog_queries::ParsedCatalogQueries;
 use crate::catalog_query_session::checkpoint;
@@ -77,15 +77,7 @@ fn project<E: From<CatalogError>>(
         summary.record_owner(owner.row.is_some(), &owner.dependencies);
         Ok::<_, E>(())
     })?;
-    let reads = &mut summary.coverage;
-    reads
-        .unreadable_headers
-        .extend(admission.unreadable_headers);
-    reads.unreadable_bodies.extend(admission.unreadable_bodies);
-    reads.incomplete_fields.extend(admission.incomplete_fields);
-    reads.skipped_leftovers += admission.skipped_leftovers;
-    scope::finish_coverage(reads);
-    summary.availability = query.availability(summary.row_count);
+    summary.finish_ship_roots(query, admission);
     Ok(summary)
 }
 

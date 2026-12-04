@@ -18,6 +18,9 @@ use crate::health_origin_assertions as proof;
 use crate::sdk_fixture_catalogs::assert_marker_inventory;
 use crate::variants_fixture::item_rank as fixture;
 
+#[path = "catalog_fleet_headers.rs"]
+mod fleet_headers;
+
 const CANDIDATE_INDEX: u32 = 5;
 const CANDIDATE_GUID: u128 = 0x2000_0000_0000_4000_8000_0000_0000_0110;
 const NON_ITEM: &str = "FixtureVariantNonItem";
@@ -283,6 +286,10 @@ fn fixture_bytes(fault: Fault, scope: Scope) -> TestResult<Vec<u8>> {
         (Fault::SourceType, Scope::PossibleItem) => (NON_ITEM, ITEM_PATH),
         (_, Scope::Excluded) => (NON_ITEM, OUTSIDE_PATH),
     };
+    damaged_header(fault, source_type, path)
+}
+
+fn damaged_header(fault: Fault, source_type: &str, path: &str) -> TestResult<Vec<u8>> {
     let mut bytes = fixture::database()
         .structure(TestStruct::new(NON_ITEM).field("flag", TestType::Bool))
         .record(TestRecord::new(

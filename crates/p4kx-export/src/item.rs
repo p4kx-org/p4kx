@@ -18,7 +18,9 @@ use crate::{CatalogError, Playability};
 mod classification;
 #[path = "item_mount_projection.rs"]
 mod mount_projection;
-pub(crate) use mount_projection::{attach_default_mounts, no_vehicle_sources};
+pub(crate) use mount_projection::{
+    attach_default_mounts, mount_scope_observed, no_vehicle_sources,
+};
 
 #[path = "item_projection_inputs.rs"]
 mod inputs;

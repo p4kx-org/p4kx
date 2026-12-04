@@ -58,7 +58,7 @@ pub struct MountOccurrence {
 }
 
 /// Build-wide scope of the observed vehicle default Loadouts.
-#[derive(Debug, Default, Serialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, Default, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 pub struct DefaultMountCoverage {

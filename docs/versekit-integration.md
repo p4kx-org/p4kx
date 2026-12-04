@@ -303,11 +303,16 @@ target-pool selection can scan every Record. Schedule that once per Build.
 Keep the ordered nested port path and the selected default attachment.
 Report slot compatibility, factory installation, editability and ownership
 independently. Read `mount_flags()` during the vehicle visit for the typed editability and
-independent `swap_only` flag. `source_flags()` preserves the original words.
+independent `swap_only` flag. `source_flags()` returns the normalized words and their state.
 The convenience getter `flags()` returns an empty list for non-present cells. Preserve
 missing, conflicting and unresolved results. An Item can be fixed on one
 vehicle and editable on another. Item-only queries can leave
 `defaultMountEditability` unreadable without a vehicle survey.
+Use `visit_items_with_default_mounts` for the canonical counts and occurrence
+paths grouped by Item, including the original spelling and spacing in `rawFlags`.
+Check `fleet` and `mounts` on the returned summary. If normalized flags suffice and
+the refresh already visits vehicle Loadouts for nested slots, collect those flags
+in that pass to avoid resolving the fleet twice.
 [Mount rules](catalog-item-definitions.md#default-mount-editability)
 
 For example, a UI can show both the editability and the swap condition on

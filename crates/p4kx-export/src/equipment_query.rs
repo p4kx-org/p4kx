@@ -166,6 +166,8 @@ pub use item_storage::{
 
 #[path = "equipment_inventory_query.rs"]
 mod inventory;
+#[path = "equipment_item_mount_visit.rs"]
+mod item_mount_visit;
 #[path = "equipment_item_port_visit.rs"]
 pub(super) mod item_port_visit;
 #[path = "equipment_item_source_query.rs"]
@@ -276,6 +278,10 @@ pub use facilities::{
 pub use inventory::{
     InventoryConfigurationSnapshot, InventoryContainerSnapshot, with_inventory_configurations,
     with_inventory_configurations_from, with_inventory_containers, with_inventory_containers_from,
+};
+pub use item_mount_visit::{
+    ItemWithDefaultMountsVisitSummary, visit_items_with_default_mounts,
+    visit_items_with_default_mounts_from,
 };
 #[cfg(test)]
 pub(crate) use item_sources::{observe_item_source_query, with_item_source_evidence};

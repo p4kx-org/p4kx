@@ -44,6 +44,7 @@ mod catalog_crafting_support;
 mod catalog_crafting_tiers;
 mod catalog_default_mount_editability;
 mod catalog_entity_tags_sdk;
+mod catalog_facility_instance_fixture;
 mod catalog_failures;
 mod catalog_file;
 mod catalog_fixture;

@@ -200,8 +200,7 @@ pub(crate) fn add_loadouts<'f>(
     )?;
     run.begin(CatalogStage::ProjectDefaultMounts);
     if !collected.items.is_empty()
-        && (built.mounts.coverage().vehicle_records > 0
-            || crate::item::no_vehicle_sources(input.forge(), cancel)?)
+        && crate::item::mount_scope_observed(input.forge(), built.mounts.coverage(), cancel)?
     {
         crate::item::attach_default_mounts(
             &mut collected.items,

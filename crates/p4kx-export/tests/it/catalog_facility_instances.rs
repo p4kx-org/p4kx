@@ -4,11 +4,9 @@
 use p4kx_export::{CatalogOptions, CatalogPublicationMode, build_catalog};
 use serde_json::{Value, json};
 
+use crate::catalog_facility_instance_fixture as fixture;
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
 use crate::health_origin_assertions as proof;
-
-#[path = "catalog_facility_instance_fixture.rs"]
-mod fixture;
 
 #[test]
 fn ship_facility_instances_preserve_repeated_nested_and_docked_loadout_positions() -> TestResult {

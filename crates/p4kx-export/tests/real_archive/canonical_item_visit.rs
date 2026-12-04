@@ -5,7 +5,7 @@ use std::env;
 use std::fs::File;
 use std::io::{BufRead as _, BufReader, Write as _};
 
-use p4kx_export::catalog_queries::equipment::Item;
+use p4kx_export::catalog_queries::equipment::{Item, ItemWithDefaultMountsVisitSummary};
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
 };
@@ -33,24 +33,28 @@ fn installed_item_visit_matches_every_canonical_marker_row() -> TestResult {
         None,
     )?;
     let mut compared = 0_usize;
-    let summary = session.visit_items(
-        CatalogRecordSelection::All,
-        None,
-        |index, item| -> TestResult {
-            let line = expected.next().ok_or("SDK emitted an extra Item")??;
-            compare_row(&identities, index, item, &line, historical)?;
-            if item.variant_source_use_set_ref().is_some()
-                || !item.variant_failed_source_uses().is_empty()
-            {
-                return Err("the SDK returned detailed variant evidence".into());
-            }
-            compared += 1;
-            if compared.is_multiple_of(4096) {
-                writeln!(std::io::stderr().lock(), "Item rows compared={compared}")?;
-            }
-            Ok(())
-        },
-    )?;
+    let compare = |index, item: &Item<'_>| -> TestResult {
+        let line = expected.next().ok_or("SDK emitted an extra Item")??;
+        compare_row(&identities, index, item, &line, historical)?;
+        if item.variant_source_use_set_ref().is_some()
+            || !item.variant_failed_source_uses().is_empty()
+        {
+            return Err("the SDK returned detailed variant evidence".into());
+        }
+        compared += 1;
+        if compared.is_multiple_of(4096) {
+            writeln!(std::io::stderr().lock(), "Item rows compared={compared}")?;
+        }
+        Ok(())
+    };
+    let summary = if historical {
+        session.visit_items(CatalogRecordSelection::All, None, compare)?
+    } else {
+        let result =
+            session.visit_items_with_default_mounts(CatalogRecordSelection::All, None, compare)?;
+        report_fleet(&result)?;
+        result.items
+    };
     if expected.next().transpose()?.is_some() || u64::try_from(summary.row_count)? != count {
         return Err("SDK and canonical Item counts differ".into());
     }
@@ -71,6 +75,21 @@ fn installed_item_visit_matches_every_canonical_marker_row() -> TestResult {
         summary.coverage.unreadable_headers.len(),
         summary.coverage.unreadable_bodies.len(),
         summary.coverage.incomplete_fields.len()
+    )?;
+    Ok(())
+}
+
+fn report_fleet(result: &ItemWithDefaultMountsVisitSummary) -> TestResult {
+    if result.fleet.row_count != result.mounts.vehicle_records {
+        return Err("vehicle and observed mount scopes differ".into());
+    }
+    writeln!(
+        std::io::stderr().lock(),
+        "Fleet owners={} rows={} observed={} dependenciesComplete={}",
+        result.fleet.owner_count,
+        result.fleet.row_count,
+        result.mounts.vehicle_records,
+        result.fleet.dependencies_complete
     )?;
     Ok(())
 }
@@ -99,6 +118,7 @@ fn compare_row(
         if reference.get("defaultMountEditability").is_some()
             || mounts.state() != SourceValueState::Unreadable
             || mounts.origin().source_set_complete()
+            || mounts.origin().contains_encrypted_source().is_some()
         {
             return Err("historical comparison requires an unsurveyed SDK fleet and a producer without mount data".into());
         }

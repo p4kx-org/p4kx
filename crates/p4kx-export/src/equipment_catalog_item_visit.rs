@@ -14,6 +14,7 @@ use crate::catalog_queries::{
     DatasetAvailability, ParsedCatalogQueries,
 };
 use crate::catalog_query_session::checkpoint;
+use crate::default_mount_editability::DefaultMountIndex;
 use crate::item::Item;
 use crate::item_variant;
 use crate::item_variant_survey::Selection;
@@ -102,24 +103,50 @@ impl ParsedCatalogQueries<'_> {
         cancel: Option<&CancelToken>,
         visit: impl FnMut(u32, &Item<'_>) -> Result<(), E>,
     ) -> Result<ItemVisitSummary, E> {
-        self.project_fallible(cancel, |archive, entry, forge| {
-            let query = Query {
-                archive,
-                entry,
-                forge,
-                selection,
-                languages: &[],
-                cancel,
-            };
-            visit_selected(&query, visit)
-        })
+        let (summary, ()) = visit_selected(
+            self,
+            selection,
+            cancel,
+            |query, input, has_items| {
+                Ok((verified_empty_mounts(input, has_items, query.cancel)?, ()))
+            },
+            visit,
+        )?;
+        Ok(summary)
     }
 }
 
-fn visit_selected<E: From<CatalogError>>(
+type PrepareMounts<T> = for<'source> fn(
+    &Query<'source>,
+    &OriginalCatalogInput<'_, 'source>,
+    bool,
+) -> Result<(Option<DefaultMountIndex>, T), CatalogError>;
+
+pub(super) fn visit_selected<T, E: From<CatalogError>>(
+    parsed: &ParsedCatalogQueries<'_>,
+    selection: CatalogRecordSelection,
+    cancel: Option<&CancelToken>,
+    prepare: PrepareMounts<T>,
+    visit: impl FnMut(u32, &Item<'_>) -> Result<(), E>,
+) -> Result<(ItemVisitSummary, T), E> {
+    parsed.project_fallible(cancel, |archive, entry, forge| {
+        let query = Query {
+            archive,
+            entry,
+            forge,
+            selection,
+            languages: &[],
+            cancel,
+        };
+        visit_query(&query, prepare, visit)
+    })
+}
+
+fn visit_query<T, E: From<CatalogError>>(
     query: &Query<'_>,
+    prepare: PrepareMounts<T>,
     mut visit: impl FnMut(u32, &Item<'_>) -> Result<(), E>,
-) -> Result<ItemVisitSummary, E> {
+) -> Result<(ItemVisitSummary, T), E> {
     let plan = plan::OrderedOwnerPlan::select(
         query.forge,
         query.selection,
@@ -131,7 +158,7 @@ fn visit_selected<E: From<CatalogError>>(
     let texts = Texts::parse(&sources)?;
     let origins = query.entry.with_texts(query.archive, &sources)?;
     let input = OriginalCatalogInput::new(query.forge, &origins);
-    let mut empty_mounts = verified_empty_mounts(&input, !selection.is_empty(), query.cancel)?;
+    let (mut mounts, scope) = prepare(query, &input, !selection.is_empty())?;
     let mut variants = selection.prepare(&input, query.cancel)?;
     let sets = variants.sets()?;
     let options = query.read_options(Family::Items, None)?;
@@ -147,7 +174,7 @@ fn visit_selected<E: From<CatalogError>>(
             coverage,
             query.cancel,
         )?;
-        if let Some(mounts) = &mut empty_mounts {
+        if let Some(mounts) = &mut mounts {
             crate::item::attach_default_mounts(&mut rows, mounts, &origins.uses, query.cancel)?;
         }
         let index = owner.record.index();
@@ -169,14 +196,15 @@ fn visit_selected<E: From<CatalogError>>(
     coverage.incomplete_fields.dedup();
     let inventory = origins.uses.finish_with(|| checkpoint(query.cancel))?;
     checkpoint(query.cancel)?;
-    Ok(ItemVisitSummary {
+    let summary = ItemVisitSummary {
         build: query.archive.build().cloned(),
         availability: Family::Items.availability(query.forge, row_count),
         row_count,
         localization_notes: texts.notes().to_vec(),
         coverage,
         provenance: CatalogProvenance::new(inventory).with_variant_source_use_sets(sets),
-    })
+    };
+    Ok((summary, scope))
 }
 
 fn variant_selection<'source>(

@@ -102,8 +102,11 @@ count. On a filtered catalogue the counts describe the vehicles in that
 selection. If an archive has vehicle sources and the selected item has no
 surveyed vehicle scope, the cell reads `unreadable`. The item-only SDK query
 `with_items` also uses this state and avoids opening every vehicle. Consumers
-that need individual placements can visit vehicle loadouts with
-`visit_loadout_owners` and `LoadoutOwnerSelection::Ships`.
+that need the canonical per-Item counts, vehicle breakdown and individual
+placements can use `visit_items_with_default_mounts`. It surveys every vehicle
+even for a single selected Item. Check the returned fleet and mount coverage.
+For a vehicle-oriented traversal use `visit_loadout_owners` with
+`LoadoutOwnerSelection::Ships`.
 
 In each canonical value, `mounts[].position.loadoutRecordIndex` selects the
 physical vehicle loadout. Its `portOrdinals` descend through `ports[]` in

@@ -168,13 +168,18 @@ fn classify(
     kinds: RootKinds,
     coverage: &mut CatalogRecordCoverage,
 ) -> Option<EntityKind> {
-    let selection = record.type_name().and_then(|kind| {
-        if kind == p4kx_assembly::ENTITY_TYPE {
-            entity_selection::select(record, None)
-        } else {
-            Ok(None)
+    let selection = match kinds {
+        RootKinds::Ships => {
+            entity_selection::select_family_observed(record, Kind::Ships, |_, _| {})
         }
-    });
+        RootKinds::ShipsAndItems => record.type_name().and_then(|kind| {
+            if kind == p4kx_assembly::ENTITY_TYPE {
+                entity_selection::select(record, None)
+            } else {
+                Ok(None)
+            }
+        }),
+    };
     match selection {
         Ok(Some(Selected::Entity(kind))) => kinds.entity_kind(kind),
         Ok(Some(Selected::Leftover(kind))) if kinds.entity_kind(kind).is_some() => {

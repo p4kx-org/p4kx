@@ -27,6 +27,14 @@ pub(crate) fn no_vehicle_sources(
     Ok(true)
 }
 
+pub(crate) fn mount_scope_observed(
+    forge: &p4kx_extraction::DataForge<'_>,
+    coverage: &crate::default_mount_editability::DefaultMountCoverage,
+    cancel: Option<&CancelToken>,
+) -> Result<bool, CatalogError> {
+    Ok(coverage.vehicle_records > 0 || no_vehicle_sources(forge, cancel)?)
+}
+
 /// Applies mounts observed in the selected vehicle scope to their physical Item rows.
 pub(crate) fn attach_default_mounts(
     items: &mut [Item<'_>],

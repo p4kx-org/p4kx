@@ -7,6 +7,7 @@ use std::num::NonZeroUsize;
 
 use p4kx_extraction::{Archive, Build, CancelToken, DataForgeEntry, Guid, SourceInventory};
 
+pub(super) use super::fleet::visit_ship_roots;
 use super::read::{LoadoutCoverage, Query, ResolverInputs};
 use super::{Loadout, LoadoutDependencyCoverage, LoadoutOwnerKind, LoadoutOwnerSelection, scope};
 use crate::build::original_input::OriginalCatalogInput;
@@ -82,6 +83,22 @@ impl LoadoutVisitSummary {
             owners_with_incomplete_dependencies: 0,
             dependencies_complete: crate::export_archive_health::inventory(query.archive).is_none(),
         }
+    }
+
+    pub(super) fn finish_ship_roots(
+        &mut self,
+        query: &Query<'_>,
+        admission: CatalogRecordCoverage,
+    ) {
+        let reads = &mut self.coverage;
+        reads
+            .unreadable_headers
+            .extend(admission.unreadable_headers);
+        reads.unreadable_bodies.extend(admission.unreadable_bodies);
+        reads.incomplete_fields.extend(admission.incomplete_fields);
+        reads.skipped_leftovers += admission.skipped_leftovers;
+        scope::finish_coverage(reads);
+        self.availability = query.availability(self.row_count);
     }
 
     pub(super) fn record_owner(
@@ -288,41 +305,6 @@ fn visit_owners<E: From<CatalogError>>(
     Ok(summary)
 }
 
-pub(super) fn visit_ship_roots<E: From<CatalogError>>(
-    query: &Query<'_>,
-    mut visit: impl FnMut(&ResolverInputs<'_>, &Texts<'_>, Wanted) -> Result<(), E>,
-) -> Result<CatalogRecordCoverage, E> {
-    let scope::VisitScope {
-        owners: scope::Scope { wanted, coverage },
-        ..
-    } = scope::read_visit(
-        query.forge,
-        LoadoutOwnerSelection::Ships,
-        query.cancel,
-        drop,
-    )?;
-    if wanted.is_empty() {
-        return Ok(coverage);
-    }
-    let locale = TextSources::read_languages(query.archive, &[])?;
-    let texts = Texts::parse(&locale)?;
-    let inputs = if wanted.len() == 1 {
-        ResolverInputs::new(query.archive, query.forge)
-    } else {
-        ResolverInputs::for_visit(
-            query.archive,
-            query.forge,
-            ResolverInputs::visit_record_cache(query.forge),
-            query.cancel,
-        )?
-    };
-    for (_, want) in resolution::in_catalog_order(wanted.into_iter()) {
-        checkpoint(query.cancel)?;
-        visit(&inputs, &texts, want)?;
-    }
-    Ok(coverage)
-}
-
 fn read_owner(
     query: &Query<'_>,
     inputs: &ResolverInputs<'_>,
@@ -367,12 +349,29 @@ pub(super) fn with_resolved_owner<'source, T>(
 ) -> Result<(T, SourceInventory), CatalogError> {
     let origins = query.entry.records(query.archive)?;
     let input = OriginalCatalogInput::new(query.forge, &origins);
+    let result = project_owner(query, inputs, texts, want, coverage, &input, project)?;
+    let source_inventory = origins.uses.finish_with(|| checkpoint(query.cancel))?;
+    Ok((result, source_inventory))
+}
+pub(super) fn project_owner<'source, T>(
+    query: &Query<'source>,
+    inputs: &ResolverInputs<'_>,
+    texts: &Texts<'_>,
+    want: Wanted,
+    coverage: LoadoutCoverage<'_>,
+    input: &OriginalCatalogInput<'_, 'source>,
+    project: impl FnOnce(
+        &OriginalCatalogInput<'_, 'source>,
+        &mut DirectAlignment<'_>,
+        OwnerLoadout,
+    ) -> Result<T, CatalogError>,
+) -> Result<T, CatalogError> {
     let registry = CatalogTextRegistry::default();
-    let projection = CatalogProjection::new(texts, &input, &registry).for_kind(Kind::Loadouts);
+    let projection = CatalogProjection::new(texts, input, &registry).for_kind(Kind::Loadouts);
     let mut alignment = inputs.configure_alignment(DirectAlignment::new(&projection, query.cancel));
     let mut row = None;
     let dependencies = query.resolve_prepared_rows(
-        &input,
+        input,
         inputs,
         std::iter::once(want),
         coverage,
@@ -384,7 +383,5 @@ pub(super) fn with_resolved_owner<'source, T>(
             Ok(())
         },
     )?;
-    let result = project(&input, &mut alignment, OwnerLoadout { row, dependencies })?;
-    let source_inventory = origins.uses.finish_with(|| checkpoint(query.cancel))?;
-    Ok((result, source_inventory))
+    project(input, &mut alignment, OwnerLoadout { row, dependencies })
 }

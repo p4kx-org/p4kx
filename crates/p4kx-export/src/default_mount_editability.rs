@@ -62,6 +62,15 @@ impl DefaultMountIndex {
 
     /// Observes one physical vehicle once, including resolved siblings in partial Loadouts.
     pub(crate) fn observe(&mut self, row: &Loadout) -> Result<(), CatalogError> {
+        self.observe_selected(row, |_, _| true)
+    }
+
+    /// Retains selected targets while observing all roots and ancestor selectors.
+    pub(crate) fn observe_selected(
+        &mut self,
+        row: &Loadout,
+        retain: impl Fn(u32, CatalogGuid) -> bool + Copy,
+    ) -> Result<(), CatalogError> {
         if row.entity_kind() != EntityKind::Ship {
             return Ok(());
         }
@@ -86,13 +95,14 @@ impl DefaultMountIndex {
             ],
             selectors: Vec::new(),
         };
-        self.ports(row.ports(), &mut path)
+        self.ports(row.ports(), &mut path, retain)
     }
 
     fn ports<'row>(
         &mut self,
         ports: &'row [LoadoutPort],
         path: &mut MountPath<'row>,
+        retain: impl Fn(u32, CatalogGuid) -> bool + Copy,
     ) -> Result<(), CatalogError> {
         for (ordinal, port) in ports.iter().enumerate() {
             if port.unresolved().is_some() {
@@ -115,9 +125,9 @@ impl DefaultMountIndex {
             path.ordinals.push(ordinal);
             path.selectors.push(port.name().origin());
             if let Some(target) = target {
-                self.attachment(target, port, path)?;
+                self.attachment(target, port, path, retain)?;
             }
-            self.ports(port.ports(), path)?;
+            self.ports(port.ports(), path, retain)?;
             path.selectors.truncate(checkpoint);
             path.ordinals.pop();
         }
@@ -129,6 +139,7 @@ impl DefaultMountIndex {
         target: &'row crate::loadout::alignment::AttachmentIdentity,
         port: &LoadoutPort,
         path: &mut MountPath<'row>,
+        retain: impl Fn(u32, CatalogGuid) -> bool + Copy,
     ) -> Result<(), CatalogError> {
         let (Some(record), Some(guid)) = (
             target.target_record_index().value(),
@@ -143,6 +154,9 @@ impl DefaultMountIndex {
             target.target_record_index().origin(),
             target.target_guid().origin(),
         ]);
+        if !retain(*record, *guid) {
+            return Ok(());
+        }
         let item = self
             .items
             .entry(*record)

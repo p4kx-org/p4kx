@@ -21,7 +21,7 @@ use crate::loadout::Wanted;
 use crate::loadout::alignment::AlignmentLookup;
 use crate::loadout::alignment::direct::{AlignmentCaches, CachedAlignment, DirectAlignment};
 use crate::loadout::issue_reporting::LoadoutIssueReporting;
-use crate::loadout::ledger::{CompleteInspections, ResolverRejections};
+use crate::loadout::ledger::{CompleteInspections, MountFlagCapture, ResolverRejections};
 use crate::loadout::resolution::{self, LoadoutRetention, ResolverEvidence, UseCompaction};
 use crate::texts::{TextSources, Texts};
 use crate::{CatalogError, Kind};
@@ -45,6 +45,7 @@ pub(super) struct ResolverInputs<'source> {
     alignment_options: Option<AlignmentOptions<'source>>,
     complete_inspections: Option<CompleteInspections<'source>>,
     alignment_cache: Option<AlignmentCaches>,
+    pub(super) mount_flags: MountFlagCapture,
     retention: LoadoutRetention,
 }
 
@@ -57,6 +58,7 @@ impl<'source> ResolverInputs<'source> {
             alignment_options: None,
             complete_inspections: None,
             alignment_cache: None,
+            mount_flags: MountFlagCapture::Normalized,
             retention: LoadoutRetention::Projection,
         }
     }
@@ -353,7 +355,7 @@ impl<'query> Query<'query> {
                 &sources.entities,
                 wanted,
                 ResolverEvidence {
-                    mount_flags: crate::loadout::ledger::MountFlagCapture::Normalized,
+                    mount_flags: sources.mount_flags,
                     seed: &seed,
                     alignment,
                     record_reader: sources.record_reader(),

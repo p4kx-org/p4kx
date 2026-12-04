@@ -13,6 +13,9 @@ use serde_json::Value;
 use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
 use crate::variants_fixture::item_rank as fixture;
 
+#[path = "catalog_item_mount_visit.rs"]
+mod mounts;
+
 #[test]
 fn canonical_item_visit_matches_rows_variants_markers_and_physical_order() -> TestResult {
     for (origin, encrypted) in [

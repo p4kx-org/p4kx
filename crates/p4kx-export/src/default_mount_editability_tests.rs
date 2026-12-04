@@ -169,6 +169,69 @@ fn archive_with(
 }
 
 #[test]
+fn narrowed_mount_index_keeps_nested_occurrences_without_retaining_the_carrier() -> TestResult {
+    let folder = tempfile::tempdir()?;
+    let archive = archive_with(folder.path(), mixed_vehicle_fleet(), [])?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    let target = CatalogGuid("00000000-0000-0000-0000-00000000000b".parse()?);
+    let mut selected = DefaultMountIndex::reduced();
+    let _summary = session.visit_loadouts(CatalogRecordSelection::All, None, |owner| {
+        if let Some(row) = &owner.row {
+            selected.observe_selected(row, |_, guid| guid == target)?;
+        }
+        Ok::<(), CatalogError>(())
+    })?;
+    assert_eq!(
+        selected.coverage().unresolved_ports,
+        1,
+        "fleet diagnostics include other targets"
+    );
+    assert_eq!(
+        selected.items.len(),
+        1,
+        "only the selected target is retained"
+    );
+    let (item, encrypted) = selected.take_reduced(0, target)?;
+    check_reduced_mounts(&item, encrypted);
+    check_selected_paths(&session, target)
+}
+
+fn check_selected_paths(session: &CatalogQuerySession<'_>, target: CatalogGuid) -> TestResult {
+    let summary = session.visit_items_with_default_mounts(
+        CatalogRecordSelection::Guid(target.get()),
+        None,
+        |_, item| -> TestResult {
+            let cell = item.default_mount_editability();
+            let value = cell.value().ok_or("missing surveyed value")?;
+            let mounts = value.mounts.as_deref().ok_or("missing occurrences")?;
+            let paths = mounts
+                .iter()
+                .map(|entry| {
+                    (
+                        entry.position.loadout_record_index(),
+                        entry.position.port_ordinals(),
+                        entry.raw_flags.value().map(String::as_str),
+                    )
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(
+                paths,
+                [
+                    (2, &[0, 0][..], Some("$Editable swaponly")),
+                    (2, &[0, 1][..], Some("invisible")),
+                    (3, &[0][..], Some("$Uneditable")),
+                ],
+                "selection preserves both nested paths, the direct path and their original flags"
+            );
+            Ok(())
+        },
+    )?;
+    assert_eq!(summary.items.row_count, 1, "only the target was delivered");
+    Ok(())
+}
+
+#[test]
 fn nested_and_direct_physical_mounts_group_counts_without_including_item_roots() -> TestResult {
     let folder = tempfile::tempdir()?;
     let archive = archive_with(folder.path(), mixed_vehicle_fleet(), [])?;

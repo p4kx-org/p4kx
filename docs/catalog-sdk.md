@@ -1990,6 +1990,18 @@ prove the fleet is empty, the field contains zero counts. Catalog production can
 this field from a surveyed vehicle scope. Check terminal coverage before committing staged
 rows.
 
+Use `visit_items_with_default_mounts` when an Item needs the default placements from the
+whole vehicle fleet. The free function, its `_from` form, the session and the parsed view
+accept the same Item selection and visitor as their `visit_items` counterparts. Even a
+single selected Item requires a vehicle survey. The reader resolves one vehicle at a time
+and retains occurrences for the selected targets. It returns marker rows in the same Item order.
+
+Check `summary.items` for Item coverage and `summary.fleet` for vehicle admission,
+resolution and dependency coverage. `summary.mounts` counts observed vehicles, issues
+and unresolved or unbound ports. Resolved siblings still count. A zero describes only
+the surveyed scope. If no vehicle row could be observed and the original headers cannot
+prove an empty fleet, the cell stays unreadable.
+
 The full Item visit on LIVE 13220821 matched 23,685 original rows at 1,091,489,792 bytes of
 private memory. PTU 13329268 matched 24,513 at 1,115,262,976 bytes. Both Windows workers
 used zero scratch bytes. The captured rows predate `defaultMountEditability`, so its unreadable

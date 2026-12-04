@@ -12,6 +12,8 @@ use crate::catalog_queries::{
 
 #[path = "equipment_crafter_host_query.rs"]
 mod crafter_host;
+#[path = "equipment_loadout_fleet.rs"]
+pub(super) mod fleet;
 #[path = "equipment_loadout_read.rs"]
 pub(super) mod read;
 pub use crafter_host::{
