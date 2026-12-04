@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_extraction::{DataForge, RecordTree, StructValue, Value};
-use p4kx_testkit::{TestInstance, TestRecord, TestStruct, TestType, TestValue};
+use p4kx_testkit::{DataForgeBuilder, TestInstance, TestRecord, TestStruct, TestType, TestValue};
 use serde_json::{Value as Json, json};
 
 use crate::catalog_contracts;
@@ -24,7 +24,7 @@ const CONTROL_GENERATOR: u32 = OTHER + 1;
 
 #[test]
 fn a_failed_template_fallback_is_unreadable_and_a_readable_duplicate_wins() -> TestResult {
-    let data = database_with_failed_template();
+    let data = database_with_failed_template().build();
     for input in [Input::Plain, Input::Encrypted, Input::Standalone] {
         let fixture = Fixture::open(&data, input, Vec::new())?;
         check_original(&fixture.entry.open()?)?;
@@ -38,7 +38,7 @@ fn a_failed_template_fallback_is_unreadable_and_a_readable_duplicate_wins() -> T
     Ok(())
 }
 
-fn database_with_failed_template() -> Vec<u8> {
+fn database_with_failed_template() -> DataForgeBuilder {
     database()
         .structure(
             TestStruct::new("UnreadableContractTemplate")
@@ -60,7 +60,6 @@ fn database_with_failed_template() -> Vec<u8> {
             "libs/foundry/records/reputation/rewards/missionrewards_reputation/control.xml",
         ))
         .record(control_generator())
-        .build()
 }
 
 fn broken_template(guid: u128, name: &str) -> TestRecord {
@@ -315,3 +314,6 @@ fn array_item<'read, 'source>(
     };
     Ok(item)
 }
+
+#[path = "facts_template_failed_type.rs"]
+mod failed_type;

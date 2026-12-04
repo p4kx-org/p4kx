@@ -35,7 +35,7 @@ fn reached_nominal_reward_candidates_keep_their_physical_header_selectors() -> T
         "the selected physical Reward shares the authored nominal GUID"
     );
     let (_, catalog) = fixture.diagnostic()?;
-    let amount = amount_cell(&catalog)?;
+    let amount = amount_cell(&catalog, WIDE)?;
     assert_eq!(
         amount.get("sourceSetComplete"),
         Some(&json!(true)),
@@ -45,6 +45,11 @@ fn reached_nominal_reward_candidates_keep_their_physical_header_selectors() -> T
     assert_site(&uses, original.gains[0].reward.caller, "selector");
     assert_site(&uses, original.gains[0].amount, "payload");
     for index in [wide.index(), original.later_empty] {
+        assert!(
+            uses.iter().all(|used| !at_header(used, index)
+                || used.pointer("/location/field") != Some(&json!("sourceType"))),
+            "folder admission never consults the source type"
+        );
         for field in ["guid", "recordIndex", "fileName"] {
             assert_use(&uses, "dataforgeRecordHeader", index, field, "selector");
         }
@@ -197,7 +202,7 @@ fn corrupt_token(bytes: &mut [u8], token: &str) -> TestResult {
 }
 
 fn incomplete_amount(catalog: &Json) -> TestResult<&Json> {
-    let amount = amount_cell(catalog)?;
+    let amount = amount_cell(catalog, WIDE)?;
     assert_eq!(
         amount.get("sourceSetComplete"),
         Some(&json!(false)),
@@ -237,7 +242,7 @@ fn check_incomplete_amount(catalog: &Json, original: &source::Original, index: u
     Ok(())
 }
 
-fn amount_cell(catalog: &Json) -> TestResult<&Json> {
+fn amount_cell<'a>(catalog: &'a Json, expected: &str) -> TestResult<&'a Json> {
     let row = catalog_contracts::entry(catalog, &health_origin_fixture::guid(CONTRACT_A), None)?;
     let list = origin::cell(row, "reputationGains", "present")?;
     let [first, _] = origin::rows(list, "/value")? else {
@@ -246,8 +251,8 @@ fn amount_cell(catalog: &Json) -> TestResult<&Json> {
     let amount = origin::cell(first, "amount", "present")?;
     assert_eq!(
         amount.get("value"),
-        Some(&json!(WIDE)),
-        "the legacy selected amount is unchanged"
+        Some(&json!(expected)),
+        "the last usable nominal amount is selected"
     );
     Ok(amount)
 }
@@ -256,3 +261,6 @@ fn at_header(used: &Json, index: u32) -> bool {
     used.pointer("/location/namespace").and_then(Json::as_str) == Some("dataforgeRecordHeader")
         && used.pointer("/location/indices") == Some(&json!([index.to_string()]))
 }
+
+#[path = "reputation_gain_typed_sources.rs"]
+mod typed;

@@ -238,6 +238,13 @@ the entry's nonempty sub-contract results, falling back to its parent.
 Use [scoped locations](scoped-locations.md) for the linked override arrays, their
 variable references and the distinction between a candidate and a live assignment.
 
+For each successful reputation gain, P4KX follows the reward GUID to an
+`SReputationRewardAmount` in any folder. The mission reward folder also
+admits other source types. Full contracts, summaries and board candidates
+use the same selection. Preserve an absent amount separately from an
+explicit zero. A change to a referenced reward can affect many contracts,
+so refresh cached contract rows when their reward definitions change.
+
 The parent contract's standing bounds use `minStandingGuid` and `maxStandingGuid`.
 `standingRequirements` retains the authored reputation prerequisites at the handler, contract and
 sub-contract levels, in that order. A row carries its faction and scope GUIDs, standing bounds

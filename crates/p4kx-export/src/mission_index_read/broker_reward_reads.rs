@@ -7,7 +7,7 @@ use p4kx_extraction::{CancelToken, Guid, Record, SourcedValue, TagTree, TreeBuil
 
 use super::read;
 use super::read::selection::{Action, SelectionError};
-use super::{Piece, RewardDependency};
+use super::{FailedDependencies, Piece, RewardDependency};
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_read::original::{OriginalReferenceObservation, RewardRead};
 use crate::resource_integer::ResourceInt64;
@@ -48,7 +48,7 @@ impl<'source> BrokerRewardReads<'source> {
             Some(Err(SelectionError::Path(_))) => {
                 return Err(ExportAccountingError::ConflictingSourceDatum.into());
             }
-            Some(Err(SelectionError::SourceType(error))) => {
+            Some(Err(SelectionError::SourceType(error, _))) => {
                 return Err(CatalogError::DataForge(error));
             }
             _ => return Ok(None),
@@ -99,9 +99,13 @@ fn read_reward<'source>(
         {
             Ok(reward)
         }
-        Some(Piece::UnusableRewardCandidate(failure, RewardDependency::Original(reward)))
-            if failure.record().index() == record.index() =>
-        {
+        Some(Piece::Failed(
+            failure,
+            FailedDependencies {
+                reward: Some(RewardDependency::Original(reward)),
+                ..
+            },
+        )) if failure.record().index() == record.index() => {
             failures.push(failure);
             Ok(reward)
         }

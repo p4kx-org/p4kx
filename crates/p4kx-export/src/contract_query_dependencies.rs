@@ -240,7 +240,12 @@ fn mission(record: &p4kx_extraction::Record<'_>, expected: Action) -> Option<Can
     match selection::choose_dependency(record)? {
         Ok(actual) if actual == expected => Some(Candidate::Mission(Ok(()))),
         Ok(_) => None,
-        Err(SelectionError::Path(error) | SelectionError::SourceType(error)) => {
+        Err(SelectionError::SourceType(_, Some(action)))
+            if action != expected && expected != Action::Reward =>
+        {
+            None
+        }
+        Err(SelectionError::Path(error) | SelectionError::SourceType(error, _)) => {
             Some(Candidate::Mission(Err(error)))
         }
     }

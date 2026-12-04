@@ -8,6 +8,7 @@ use serde_json::Value as Json;
 use super::RewardRead;
 use crate::build::original_input::test_support::{self, TestResult};
 use crate::catalog_read::original::OriginalFlowFields;
+use crate::record_header_field::RecordHeaderField;
 use crate::record_observation::RecordObservation;
 use crate::{CatalogError, ExportAccountingError};
 
@@ -121,7 +122,16 @@ fn assert_amount_uses(
         (SourceUseRole::Payload, at(target)),
         (SourceUseRole::Conversion, at(target)),
         (SourceUseRole::Selector, at(caller)),
+        (
+            SourceUseRole::Selector,
+            RecordHeaderField::FileName.location(target),
+        ),
+        (
+            SourceUseRole::Selector,
+            RecordHeaderField::SourceType.location(target),
+        ),
     ];
+    let expected_count = uses.len();
     for (role, location) in uses {
         let observed = after
             .uses()
@@ -141,7 +151,7 @@ fn assert_amount_uses(
             .get("sourceUsesRefs")
             .and_then(Json::as_array)
             .map(Vec::len),
-        Some(3),
+        Some(expected_count),
         "no other nominal alternative contributes"
     );
     Ok(())
@@ -149,20 +159,22 @@ fn assert_amount_uses(
 
 fn fixture() -> Vec<u8> {
     let reward = |name, path, amount| {
-        TestRecord::new(GUID, "ReputationReward", name, path)
+        TestRecord::new(GUID, "SReputationRewardAmount", name, path)
             .value("reputationAmount", TestValue::Int64(amount))
     };
     DataForgeBuilder::new()
         .version(8)
-        .structure(TestStruct::new("ReputationReward").field("reputationAmount", TestType::Int64))
+        .structure(
+            TestStruct::new("SReputationRewardAmount").field("reputationAmount", TestType::Int64),
+        )
         .structure(TestStruct::new("MissionBrokerEntry").field("reward", TestType::Reference))
         .record(reward(
-            "ReputationReward.First",
+            "SReputationRewardAmount.First",
             "synthetic/rewards/first.xml",
             2,
         ))
         .record(reward(
-            "ReputationReward.Second",
+            "SReputationRewardAmount.Second",
             "synthetic/rewards/second.xml",
             9,
         ))

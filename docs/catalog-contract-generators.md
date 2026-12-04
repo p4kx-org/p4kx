@@ -199,7 +199,9 @@ their stored order.
 
 The faction and scope GUIDs retain the authored references. Each display name retains the actual
 target path used to read its basename. The amount retains the authored Reward reference and the
-original selected `reputationAmount`. When more than one Reward Record has the same GUID, the last
+original selected `reputationAmount`. A candidate can be an `SReputationRewardAmount` in any
+folder or a Record in `reputation/rewards/missionrewards_reputation/` under the Records root.
+When more than one candidate has the same GUID, the last
 readable integer in physical Record order wins. The amount also retains evidence of later candidates
 consulted during that selection. An unreadable candidate makes the amount's source set incomplete
 even when another candidate supplies the amount. Amounts use exact signed decimal strings, including

@@ -2,7 +2,8 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogRecordSelection, ContractSnapshot, with_contracts,
+    CatalogLanguageSelection, CatalogRecordSelection, ContractSnapshot, with_contract_summaries,
+    with_contracts,
 };
 use p4kx_extraction::DataForge;
 
@@ -52,6 +53,34 @@ fn contract_sdk_same_guid_other_family_cannot_activate_its_unreadable_body() -> 
             );
         },
     )?;
+    Ok(())
+}
+
+#[test]
+fn summary_resolves_a_typed_reward_outside_the_mission_folder() -> TestResult {
+    let (_folder, archive) =
+        commodity_v3_fixture::open_bytes(fixture::rewards(), DcbOrigin::Plain)?;
+    with_contract_summaries(
+        &archive,
+        CatalogRecordSelection::RecordIndex(0),
+        CatalogLanguageSelection::Selected(&[]),
+        None,
+        |snapshot| -> TestResult {
+            let [row] = snapshot.rows.as_slice() else {
+                return Err("one selected contract".into());
+            };
+            let [gain] = row
+                .reputation_gains
+                .value()
+                .ok_or("successful gains")?
+                .as_slice()
+            else {
+                return Err("one referenced reward".into());
+            };
+            assert_eq!(gain.amount.value().map(|amount| amount.get()), Some(9));
+            Ok(())
+        },
+    )??;
     Ok(())
 }
 

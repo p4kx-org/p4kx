@@ -18,8 +18,8 @@ use crate::export_ledger::{ExportLedger, SourceDiagnosis, SourceDisposition};
 use crate::record_observation::RecordObservation;
 use crate::{CatalogError, CatalogReadFailure, Kind};
 
-use super::template_read::FailedTemplate;
-use super::{Piece, RewardDependency};
+use super::template_read::{FailedSite, FailedTemplate};
+use super::{FailedDependencies, Piece, RewardDependency};
 use selection::{Action, SelectionError};
 
 pub(super) use catalog_scope::needed as catalog_needs_index;
@@ -75,50 +75,80 @@ fn failed<'f>(
         &crate::export_source_failure::diagnosis(error),
     )?;
     let failure = CatalogReadFailure::of(record, error);
-    let piece = match (action, disposition, input) {
-        (Action::Reward, SourceDisposition::ReadFailed, Some(input)) => {
-            let reward = RewardRead::failed(input, admission, &failure)?;
-            Piece::UnusableRewardCandidate(failure, RewardDependency::Original(reward))
+    let mut dependencies = FailedDependencies::default();
+    if let (SourceDisposition::ReadFailed, Some(input)) = (disposition, input) {
+        match action {
+            Action::Reward => {
+                let reward = RewardRead::failed(input, admission, &failure)?;
+                dependencies.reward = Some(RewardDependency::Original(reward));
+            }
+            Action::Template => {
+                dependencies.template = Some(FailedTemplate::read(
+                    input,
+                    admission,
+                    &failure,
+                    FailedSite::Body,
+                )?);
+            }
+            _ => {}
         }
-        (Action::Template, SourceDisposition::ReadFailed, Some(input)) => {
-            let attempt = FailedTemplate::read(input, admission, &failure)?;
-            Piece::FailedTemplate(failure, attempt)
-        }
-        _ => Piece::Failed(failure),
-    };
+    }
     Ok(ReadPiece {
-        piece: Some(piece),
+        piece: Some(Piece::Failed(failure, dependencies)),
         ledger,
     })
 }
 
 fn candidate<'f>(
     admission: &RecordObservation<'_, 'f>,
-    error: &p4kx_extraction::DataForgeError,
-    unreadable_path: Option<RewardRead>,
+    error: SelectionError,
+    input: Option<&OriginalCatalogInput<'_, '_>>,
 ) -> Result<ReadPiece<'f>, CatalogError> {
-    let mut ledger = ExportLedger::default();
-    ledger.observe(
-        admission
-            .source(
-                Some(Kind::Contracts),
-                ExportSourceRole::SelectionCandidate,
-                SourceDisposition::ReadFailed,
-            )?
-            .diagnosed(crate::export_source_failure::diagnosis(error)),
-    );
-    let failure = CatalogReadFailure::of(admission.record(), error);
-    let piece = match unreadable_path {
-        Some(path) => {
-            Piece::UnusableRewardCandidate(failure, RewardDependency::UnreadablePath(path))
-        }
-        None => Piece::Failed(failure),
+    let (error, action) = match error {
+        SelectionError::Path(error) => (error, None),
+        SelectionError::SourceType(error, action) => (error, action),
     };
+    let mut ledger = ExportLedger::default();
+    let diagnosis = crate::export_source_failure::diagnosis(&error);
+    if let Some(action) = action {
+        observe(
+            &mut ledger,
+            action,
+            admission,
+            SourceDisposition::ReadFailed,
+            &diagnosis,
+        )?;
+    } else {
+        ledger.observe(
+            admission
+                .source(
+                    Some(Kind::Contracts),
+                    ExportSourceRole::SelectionCandidate,
+                    SourceDisposition::ReadFailed,
+                )?
+                .diagnosed(diagnosis),
+        );
+    }
+    let failure = CatalogReadFailure::of(admission.record(), &error);
+    let mut dependencies = FailedDependencies::default();
+    if let Some(input) = input {
+        let header = RewardRead::unreadable_header(input, admission)?;
+        dependencies.reward = Some(RewardDependency::UnreadableHeader(header));
+        if action == Some(Action::Template) {
+            dependencies.template = Some(FailedTemplate::read(
+                input,
+                admission,
+                &failure,
+                FailedSite::SourceType,
+            )?);
+        }
+    }
     Ok(ReadPiece {
-        piece: Some(piece),
+        piece: Some(Piece::Failed(failure, dependencies)),
         ledger,
     })
 }
+
 pub(super) fn read<'f>(
     trees: &mut TreeBuilder<'f>,
     record: &Record<'f>,
@@ -154,15 +184,7 @@ pub(super) fn read_cached<'f>(
     };
     let action = match selection {
         Ok(action) => action,
-        Err(SelectionError::Path(error)) => {
-            let unreadable = input
-                .map(|input| RewardRead::unreadable_path(input, &admission))
-                .transpose()?;
-            return candidate(&admission, &error, unreadable).map(Some);
-        }
-        Err(SelectionError::SourceType(error)) => {
-            return candidate(&admission, &error, None).map(Some);
-        }
+        Err(error) => return candidate(&admission, error, input).map(Some),
     };
     let decoded;
     let tree = match cached {

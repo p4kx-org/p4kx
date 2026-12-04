@@ -40,9 +40,8 @@ impl MissionIndex<'_> {
         let mut unreadable = false;
         for (&key, reward) in self.nominal_rewards(guid) {
             let value = match reward {
-                RewardDependency::Original(reward) => reward.retain_nominal(input, key, uses)?,
-                RewardDependency::UnreadablePath(path) => {
-                    path.retain_unreadable_path(input, key, uses)?
+                RewardDependency::Original(reward) | RewardDependency::UnreadableHeader(reward) => {
+                    reward.retain_nominal(input, key, uses)?
                 }
                 #[cfg(test)]
                 RewardDependency::Accounting(_) => {
@@ -75,7 +74,7 @@ impl MissionIndex<'_> {
         let key = (reference.reference().guid(), reference.record_index());
         match self.rewards.get(&key) {
             Some(RewardDependency::Original(reward)) => reward.retain(input, reference).map(Some),
-            Some(RewardDependency::UnreadablePath(_)) => {
+            Some(RewardDependency::UnreadableHeader(_)) => {
                 Err(ExportAccountingError::ConflictingSourceDatum.into())
             }
             #[cfg(test)]

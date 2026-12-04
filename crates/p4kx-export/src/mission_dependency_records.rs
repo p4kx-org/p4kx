@@ -93,14 +93,7 @@ impl<'f> MissionIndex<'f> {
         let Some(found) = found else {
             return Ok(false);
         };
-        let failed = matches!(
-            &found.piece,
-            Some(
-                super::Piece::Failed(_)
-                    | super::Piece::FailedTemplate(_, _)
-                    | super::Piece::UnusableRewardCandidate(_, _)
-            )
-        );
+        let failed = matches!(found.piece, Some(super::Piece::Failed(..)));
         self.ledger.merge(found.ledger);
         if let Some(piece) = found.piece {
             self.insert(piece);

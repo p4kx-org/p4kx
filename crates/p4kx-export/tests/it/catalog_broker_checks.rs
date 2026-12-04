@@ -63,8 +63,8 @@ pub(super) fn reputation_amount(
             .pointer("/amount/sourceUsesRefs")
             .and_then(Value::as_array)
             .map(Vec::len),
-        Some(3),
-        "the actual caller selector, target payload and target conversion"
+        Some(4),
+        "the caller and folder selectors, target payload and target conversion"
     );
     Ok(())
 }

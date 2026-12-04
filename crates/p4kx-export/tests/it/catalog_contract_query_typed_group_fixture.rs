@@ -51,8 +51,24 @@ pub(super) fn rewards() -> Vec<u8> {
     );
     database()
         .record(generator(parent))
-        .record(reward(TARGET, "First", 5))
-        .record(reward(TARGET, "LastUsable", 9))
+        .record(
+            TestRecord::new(
+                TARGET,
+                "Reward",
+                "Reward.First",
+                format!("{REWARDS}first.xml"),
+            )
+            .value("reputationAmount", TestValue::Int64(5)),
+        )
+        .record(
+            TestRecord::new(
+                TARGET,
+                "SReputationRewardAmount",
+                "SReputationRewardAmount.LastUsable",
+                "libs/foundry/records/reputation/rewards/guild/last_usable.xml",
+            )
+            .value("reputationAmount", TestValue::Int64(9)),
+        )
         .record(TestRecord::new(
             TARGET,
             "Broken",
@@ -65,6 +81,10 @@ pub(super) fn rewards() -> Vec<u8> {
             "Broken.Unused",
             format!("{REWARDS}unused.xml"),
         ))
+        .record(
+            TestRecord::new(TARGET, "Reward", "Reward.Unrelated", "other/unrelated.xml")
+                .value("reputationAmount", TestValue::Int64(77)),
+        )
         .build()
 }
 
@@ -90,6 +110,7 @@ fn database() -> DataForgeBuilder {
             ),
         TestStruct::new("Amount").field("reward", TestType::Reference),
         TestStruct::new("Reward").field("reputationAmount", TestType::Int64),
+        TestStruct::new("SReputationRewardAmount").field("reputationAmount", TestType::Int64),
         TestStruct::new("Broken")
             .field("value", TestType::Int32)
             .declared_size(6),
@@ -125,14 +146,4 @@ fn generator(contract: TestInstance) -> TestRecord {
             TestValue::Array(vec![TestValue::Struct(contract)]),
         ))]),
     )
-}
-
-fn reward(guid: u128, name: &str, amount: i64) -> TestRecord {
-    TestRecord::new(
-        guid,
-        "Reward",
-        format!("Reward.{name}"),
-        format!("{REWARDS}{name}.xml"),
-    )
-    .value("reputationAmount", TestValue::Int64(amount))
 }

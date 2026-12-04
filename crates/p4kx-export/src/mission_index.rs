@@ -64,7 +64,7 @@ pub(crate) struct Template<'f> {
 
 enum RewardDependency {
     Original(RewardRead),
-    UnreadablePath(RewardRead),
+    UnreadableHeader(RewardRead),
     #[cfg(test)]
     Accounting(Option<i64>),
 }
@@ -74,22 +74,27 @@ impl RewardDependency {
     const fn amount(&self) -> Option<i64> {
         match self {
             Self::Original(reward) => reward.amount(),
-            Self::UnreadablePath(_) => None,
+            Self::UnreadableHeader(_) => None,
             #[cfg(test)]
             Self::Accounting(value) => *value,
         }
     }
 }
 
+/// A single damaged Record can affect both path-selected templates and nominal rewards.
+#[derive(Default)]
+struct FailedDependencies {
+    template: Option<FailedTemplate>,
+    reward: Option<RewardDependency>,
+}
+
 enum Piece<'f> {
     Template(Guid, Template<'f>, SpawnPools<'f>),
-    Failed(CatalogReadFailure<'f>),
-    FailedTemplate(CatalogReadFailure<'f>, FailedTemplate),
+    Failed(CatalogReadFailure<'f>, FailedDependencies),
     Type(Guid, ProtectedKey<'f>),
     Organization(Guid, Option<OrganizationTexts<'f>>),
     Item((Guid, u32), MissionItemTexts<'f>),
     Reward(Guid, u32, RewardDependency),
-    UnusableRewardCandidate(CatalogReadFailure<'f>, RewardDependency),
     Locality((Guid, u32), Vec<Guid>),
     Broker(Guid, Broker<'f>),
     Faction(Guid, ProtectedKey<'f>),
@@ -255,11 +260,16 @@ impl<'f> MissionIndex<'f> {
                 self.templates.insert(guid, template);
                 self.pools.merge(found);
             }
-            Piece::Failed(failure) => self.failures.push(failure),
-            Piece::FailedTemplate(failure, attempt) => {
+            Piece::Failed(failure, dependencies) => {
                 let guid = failure.guid();
-                if !self.templates.contains_key(&guid) {
+                if let Some(attempt) = dependencies.template
+                    && !self.templates.contains_key(&guid)
+                {
                     self.failed_templates.entry(guid).or_default().push(attempt);
+                }
+                if let Some(reward) = dependencies.reward {
+                    self.rewards
+                        .insert((guid, failure.record().index()), reward);
                 }
                 self.failures.push(failure);
             }
@@ -276,11 +286,6 @@ impl<'f> MissionIndex<'f> {
             }
             Piece::Reward(guid, position, amount) => {
                 self.rewards.insert((guid, position), amount);
-            }
-            Piece::UnusableRewardCandidate(failure, reward) => {
-                self.rewards
-                    .insert((failure.guid(), failure.record().index()), reward);
-                self.failures.push(failure);
             }
             Piece::Locality(key, locations) => {
                 self.localities.insert(key, locations);

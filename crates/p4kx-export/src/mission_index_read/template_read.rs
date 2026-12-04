@@ -7,6 +7,7 @@ use p4kx_extraction::{
 
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_origins::CatalogOrigins;
+use crate::record_header_field::RecordHeaderField;
 use crate::record_observation::RecordObservation;
 use crate::{CatalogError, CatalogReadFailure, ExportAccountingError};
 
@@ -42,10 +43,16 @@ impl TemplateReadSource {
     }
 }
 
-/// An admitted Template Record whose canonical tree read failed.
+pub(super) enum FailedSite {
+    Body,
+    SourceType,
+}
+
+/// A template candidate whose classification or tree read failed.
 pub(crate) struct FailedTemplate {
     source: TemplateReadSource,
     record_index: u32,
+    site: FailedSite,
 }
 
 impl FailedTemplate {
@@ -53,6 +60,7 @@ impl FailedTemplate {
         input: &OriginalCatalogInput<'_, '_>,
         admission: &RecordObservation<'_, '_>,
         failure: &CatalogReadFailure<'_>,
+        site: FailedSite,
     ) -> Result<Self, CatalogError> {
         admission.subject().check_input(input)?;
         input.record_context(admission.record())?;
@@ -64,6 +72,7 @@ impl FailedTemplate {
         Ok(Self {
             source: TemplateReadSource::new(input.origins()),
             record_index,
+            site,
         })
     }
 
@@ -73,17 +82,27 @@ impl FailedTemplate {
         decisions: &mut Vec<SourceUse>,
     ) -> Result<(), CatalogError> {
         self.source.check(origins)?;
-        decisions
-            .try_reserve(1)
-            .map_err(CatalogError::SourceUseAllocation)?;
-        let attempted = self.source.observe(
-            SourceLocation::Subresource {
+        let location = match self.site {
+            FailedSite::Body => SourceLocation::Subresource {
                 namespace: "dataforgeRecordBody".to_owned(),
                 indices: vec![u64::from(self.record_index)],
                 field: "body".to_owned(),
             },
-            SourceUseRole::Attempted,
-        )?;
+            FailedSite::SourceType => {
+                decisions
+                    .try_reserve(2)
+                    .map_err(CatalogError::SourceUseAllocation)?;
+                decisions.push(self.source.observe(
+                    RecordHeaderField::FileName.location(self.record_index),
+                    SourceUseRole::Selector,
+                )?);
+                RecordHeaderField::SourceType.location(self.record_index)
+            }
+        };
+        decisions
+            .try_reserve(1)
+            .map_err(CatalogError::SourceUseAllocation)?;
+        let attempted = self.source.observe(location, SourceUseRole::Attempted)?;
         decisions.push(attempted);
         Ok(())
     }

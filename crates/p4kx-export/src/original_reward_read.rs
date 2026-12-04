@@ -8,19 +8,50 @@ use p4kx_extraction::{
 
 use super::{
     OriginalDatum, OriginalReferenceObservation, OriginalValueEvent, OriginalValuePart,
-    RecordSubject,
+    RecordSubject, RecordSubjectKey,
 };
 use crate::build::original_input::OriginalCatalogInput;
 use crate::record_header_field::RecordHeaderField;
 use crate::record_observation::RecordObservation;
 use crate::resource_integer::ResourceInt64;
+use crate::selection;
 use crate::{CatalogError, ExportAccountingError};
 
 /// The actual read of a selected reward dependency, without an eager payload claim.
 pub(crate) struct RewardRead {
     subject: RecordSubject,
+    headers: RewardHeaders,
     value: SourceValue<i64>,
     origin: (SourceScope, SourceLocation, SourceUseRole),
+}
+
+enum RewardHeaders {
+    None,
+    Path,
+    PathAndType,
+}
+
+impl RewardHeaders {
+    fn selected(admission: &RecordObservation<'_, '_>) -> Result<Self, CatalogError> {
+        let path = admission
+            .subject()
+            .key()
+            .and_then(RecordSubjectKey::path)
+            .ok_or(ExportAccountingError::UnboundHealthSubject)?;
+        Ok(if selection::legacy_reward_path(path) {
+            Self::Path
+        } else {
+            Self::PathAndType
+        })
+    }
+
+    const fn fields(&self) -> &'static [RecordHeaderField] {
+        match self {
+            Self::None => &[],
+            Self::Path => &[RecordHeaderField::FileName],
+            Self::PathAndType => &[RecordHeaderField::FileName, RecordHeaderField::SourceType],
+        }
+    }
 }
 
 impl RewardRead {
@@ -38,6 +69,7 @@ impl RewardRead {
         let Some(original) = tree.field("reputationAmount") else {
             return Ok(Self {
                 subject: admission.subject().clone(),
+                headers: RewardHeaders::selected(admission)?,
                 value: SourceValue::Absent,
                 origin: (
                     scope.dataforge().clone(),
@@ -68,6 +100,7 @@ impl RewardRead {
             };
             return Ok(Self {
                 subject: admission.subject().clone(),
+                headers: RewardHeaders::selected(admission)?,
                 value,
                 origin: (
                     scope.dataforge().clone(),
@@ -94,6 +127,7 @@ impl RewardRead {
         }
         Ok(Self {
             subject: admission.subject().clone(),
+            headers: RewardHeaders::selected(admission)?,
             value: SourceValue::Unreadable,
             origin: (
                 context.dataforge().clone(),
@@ -106,20 +140,29 @@ impl RewardRead {
         })
     }
 
-    /// Retains the actual failed path classification without claiming a Reward body read.
-    pub(crate) fn unreadable_path(
+    /// Records the first failed classification header without claiming a body read.
+    pub(crate) fn unreadable_header(
         input: &OriginalCatalogInput<'_, '_>,
         admission: &RecordObservation<'_, '_>,
     ) -> Result<Self, CatalogError> {
         admission.subject().check_input(input)?;
         let record = admission.record();
         let context = input.record_context(record)?;
+        let key = admission
+            .subject()
+            .key()
+            .ok_or(ExportAccountingError::UnboundHealthSubject)?;
+        let (headers, failed) = match key.path() {
+            None => (RewardHeaders::None, RecordHeaderField::FileName),
+            Some(_) => (RewardHeaders::Path, RecordHeaderField::SourceType),
+        };
         Ok(Self {
             subject: admission.subject().clone(),
+            headers,
             value: SourceValue::Unreadable,
             origin: (
                 context.dataforge().clone(),
-                RecordHeaderField::FileName.location(record.index()),
+                failed.location(record.index()),
                 SourceUseRole::Attempted,
             ),
         })
@@ -156,7 +199,7 @@ impl RewardRead {
             .caller()
             .observe(OriginalValuePart::Value, SourceUseRole::Selector)?;
         let mut uses = vec![selector];
-        self.retain_inputs(&mut uses)?;
+        self.retain_inputs(key.index(), &mut uses)?;
         let complete = !matches!(self.value, SourceValue::Unreadable);
         let value =
             OriginalDatum::observed(self.value.clone(), uses, complete).map(ResourceInt64::new)?;
@@ -167,41 +210,8 @@ impl RewardRead {
     pub(crate) fn retain_nominal(
         &self,
         input: &OriginalCatalogInput<'_, '_>,
-        key: (Guid, u32),
-        uses: &mut Vec<SourceUse>,
-    ) -> Result<SourceValue<i64>, CatalogError> {
-        self.retain_candidate(
-            input,
-            key,
-            uses,
-            &[
-                RecordHeaderField::Guid,
-                RecordHeaderField::RecordIndex,
-                RecordHeaderField::FileName,
-            ],
-        )
-    }
-
-    pub(crate) fn retain_unreadable_path(
-        &self,
-        input: &OriginalCatalogInput<'_, '_>,
-        key: (Guid, u32),
-        uses: &mut Vec<SourceUse>,
-    ) -> Result<SourceValue<i64>, CatalogError> {
-        self.retain_candidate(
-            input,
-            key,
-            uses,
-            &[RecordHeaderField::Guid, RecordHeaderField::RecordIndex],
-        )
-    }
-
-    fn retain_candidate(
-        &self,
-        input: &OriginalCatalogInput<'_, '_>,
         (guid, record_index): (Guid, u32),
         uses: &mut Vec<SourceUse>,
-        selectors: &[RecordHeaderField],
     ) -> Result<SourceValue<i64>, CatalogError> {
         self.subject.check_input(input)?;
         let key = self
@@ -211,20 +221,39 @@ impl RewardRead {
         if key.guid() != guid || key.index() != record_index {
             return Err(ExportAccountingError::ConflictingSourceDatum.into());
         }
-        uses.try_reserve(selectors.len())
+        self.retain_headers(
+            record_index,
+            &[RecordHeaderField::Guid, RecordHeaderField::RecordIndex],
+            uses,
+        )?;
+        self.retain_inputs(record_index, uses)?;
+        Ok(self.value.clone())
+    }
+
+    fn retain_headers(
+        &self,
+        record_index: u32,
+        fields: &[RecordHeaderField],
+        uses: &mut Vec<SourceUse>,
+    ) -> Result<(), CatalogError> {
+        uses.try_reserve(fields.len())
             .map_err(CatalogError::SourceUseAllocation)?;
-        for field in selectors {
+        for field in fields {
             uses.push(
                 self.origin
                     .0
                     .at(field.location(record_index), SourceUseRole::Selector)?,
             );
         }
-        self.retain_inputs(uses)?;
-        Ok(self.value.clone())
+        Ok(())
     }
 
-    fn retain_inputs(&self, uses: &mut Vec<SourceUse>) -> Result<(), CatalogError> {
+    fn retain_inputs(
+        &self,
+        record_index: u32,
+        uses: &mut Vec<SourceUse>,
+    ) -> Result<(), CatalogError> {
+        self.retain_headers(record_index, self.headers.fields(), uses)?;
         let (scope, location, role) = &self.origin;
         uses.try_reserve(1 + usize::from(*role == SourceUseRole::Payload))
             .map_err(CatalogError::SourceUseAllocation)?;

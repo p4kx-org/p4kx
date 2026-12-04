@@ -1569,8 +1569,10 @@ rows and selection coverage.
 
 Each `ReputationRewardAmountDefinition` exposes its original header, `editor_name()`, signed
 `reputation_amount()` and additional authored fields through `authored_fields()`. This lookup supplies
-the authored reward amount for a resolved reference. Contract reward computation has its own
-source operands.
+the authored reward amount for a resolved reference. [Contract gains](catalog-contract-generators.md#reputation-gains)
+also consider the mission reward folder and select a readable integer across duplicate GUIDs.
+The definition query preserves individual occurrences. Include the reader revision in cache keys
+or rebuild cached contract results when updating the reader, even on an unchanged Archive.
 
 Use `with_reputation_triggers`, its decoded-Entry form or the session method to read
 `configurations.reputationTriggers` from the physical faction reputation Records. An
