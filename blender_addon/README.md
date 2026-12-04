@@ -48,9 +48,11 @@ python blender_addon/build_zip.py out
 ```
 
 writes `out/p4kx_importer-<version>.zip`. In Blender: Edit > Preferences > Get Extensions >
-Install from Disk. The release workflow builds the same zip and attaches it to every GitHub
-Release. On Linux the same extension ZIP installs through **Install from Disk**. Extract the
-exported package into a folder, keep the exact mesh and texture filename case, and open its
+Install from Disk. The release workflow attaches the extension ZIP to each release.
+Windows, macOS and Linux use the same member order, timestamps and Unix permission
+metadata. Byte comparisons also require matching source bytes and compression behavior.
+
+Extract the exported package into a folder, keep the exact mesh and texture filename case, and open its
 `scene.json` through the import menu. The manifest `version` must equal the workspace (Release)
 version. CI checks this with `cargo xtask addon`.
 
