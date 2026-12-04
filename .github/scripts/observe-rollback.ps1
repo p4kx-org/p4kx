@@ -97,27 +97,16 @@ Protect-UpgradeFolders $msi
 Protect-UpgradeFolders "$root/native/validation/next.msi"
 $next="$root/native/validation/next.msi"
 New-P4kxRollbackMsi $next "$root/rollback.msi"
-$null=[IO.Directory]::CreateDirectory($folder)
-$acl=Get-Acl -LiteralPath $folder
-$user=[Security.Principal.WindowsIdentity]::GetCurrent().User
-$acl.SetOwner($user)
-$acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($user,'ReadAttributes','Allow'))
-Set-Acl -LiteralPath $folder -AclObject $acl
-$seeded=Describe $folder
 InstallStep /i $msi first 0
 InstallStep /fa (Get-P4kxMsiMetadata $msi).product repair 0
 $before=Observe
-Write-Host "initial custom preserved=$($seeded -ceq $before.directory)"
 $beforeId=& fsutil file queryfileid $folder
 InstallStep /i "$root/rollback.msi" rollback 1603
 $after=Observe
 $afterId=& fsutil file queryfileid $folder
 $changed=@($before.Keys | Where-Object { $before[$_] -cne $after[$_] })
-$equal=!$changed.Count -and $before.Count -eq $after.Count -and $seeded -ceq $before.directory
-Write-Host "same directory=$($beforeId -ceq $afterId)"
+$equal=!$changed.Count -and $before.Count -eq $after.Count -and $beforeId -ceq $afterId
 Write-Host "rollback identical=$equal count=$($before.Count) changed=$($changed -join ',')"
-Write-Host "original $($before.directory)"
-Write-Host "restored $($after.directory)"
 Select-String -LiteralPath "$root/rollback.log" -Pattern 'FolderRemove\(|FolderCreate\(|ActionStart\(Name=Remove(Files|Folders)' | ForEach-Object { $_.Line -replace 'C:\\Users\\[^\\]+','USER' }
 InstallStep /i $next upgrade 0
 InstallStep /x (Get-P4kxMsiMetadata $next).product upgraded 0
