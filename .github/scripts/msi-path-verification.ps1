@@ -38,6 +38,22 @@ function Restore-P4kxMsiVerificationBaseline {
     return @{before=$beforeReset;after=$afterReset;fixture_only=$true}
 }
 
+function Invoke-P4kxRawPathClient {
+    param($Context, $Fixture, [string]$Name, [ValidateSet('install','uninstall')][string]$Operation)
+    $diagnostics = $Context.path_diagnostics
+    $arguments = if ($Operation -ceq 'install') { '/i', $Context.msi } else { '/x', $Context.metadata.product }
+    $log = Join-Path $Context.logs "$Name-$Operation.log"
+    $phase = if ($diagnostics) { Start-P4kxMsiPhase $diagnostics "path-client/$Operation" }
+    try {
+        $result = Invoke-P4kxMsiexec $arguments $log -RawFixture $Fixture -Diagnostics $diagnostics
+    } catch {
+        if ($phase) { Stop-P4kxMsiPhase $diagnostics $phase -Failure $_.Exception }
+        throw
+    }
+    if ($phase) { Stop-P4kxMsiPhase $diagnostics $phase }
+    return $result
+}
+
 function Invoke-P4kxMsiRawPathCases {
     param($Context,$Fixture,$Original,[Collections.Generic.List[Exception]]$Failures)
     Assert-P4kxMsiMutationReady $Fixture
@@ -49,12 +65,12 @@ function Invoke-P4kxMsiRawPathCases {
         try{
             Assert-P4kxInstallationOwnershipAbsent $Context.upgrade $Context.folder $Context.shortcut
             $before=Set-P4kxRawMsiPath $Fixture (Get-P4kxRawMsiImage $Fixture) (ConvertTo-P4kxRawPathFixture $case.state)
-            $install=Invoke-P4kxMsiexec @('/i',$Context.msi) (Join-Path $Context.logs ($case.name+'-install.log')) -RawFixture $Fixture -Diagnostics $diagnostics
+            $install=Invoke-P4kxRawPathClient $Context $Fixture $case.name install
             Assert-P4kxInstalledProduct $Context.metadata $Context.folder $Context.shortcut
             $installed=$install.raw_after
             Assert-P4kxRawMsiInstalled $before $installed $Context.metadata $Context.folder
             if($installed.core.owner.claim -cne 'inserted'){throw 'Synthetic raw case unexpectedly borrowed an existing entry.'}
-            $uninstall=Invoke-P4kxMsiexec @('/x',$Context.metadata.product) (Join-Path $Context.logs ($case.name+'-uninstall.log')) -RawFixture $Fixture -Diagnostics $diagnostics
+            $uninstall=Invoke-P4kxRawPathClient $Context $Fixture $case.name uninstall
             Assert-P4kxInstallationOwnershipAbsent $Context.upgrade $Context.folder $Context.shortcut
             $after=$uninstall.raw_after
             Assert-P4kxRawMsiPathEqual $before $after

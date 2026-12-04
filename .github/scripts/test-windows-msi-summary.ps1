@@ -471,6 +471,17 @@ if ((Format-P4kxMsiSummaryJournalEvent $guiLaunch) -cne 'runtime/rollback-restor
     throw 'The verified GUI launch completion is missing from the summary.'
 }
 
+foreach ($phase in 'raw/absent', 'raw/expand-leading', 'path-client/install', 'path-client/uninstall') {
+    if ((Format-P4kxMsiSummaryJournalEvent @{phase=$phase; status='begin'}) -cne "$phase/begin") {
+        throw 'The summary dropped an approved PATH operation.'
+    }
+}
+foreach ($phase in 'raw/private-path', 'path-client/private-path') {
+    if (Format-P4kxMsiSummaryJournalEvent @{phase=$phase; status='begin'}) {
+        throw 'The summary accepted an unapproved PATH operation.'
+    }
+}
+
 foreach ($phase in 'rollback-prepare/payload-hashes', 'rollback-prepare/probe-database') {
     foreach ($status in 'begin', 'end', 'error') {
         if ((Format-P4kxMsiSummaryJournalEvent @{phase=$phase; status=$status}) -cne "$phase/$status") {

@@ -130,6 +130,9 @@ function Format-P4kxMsiSummaryJournalEvent {
     $msiexec = '^msiexec/(pre-capture|start|wait|terminate|post-capture)\z'
     $namedPhases = @(
         'worker', 'source-binding', 'input-binding', 'raw-path-cases', 'foreign-edit-probe', 'final-cleanup', 'restore/baseline',
+        'raw/expand-plain', 'raw/expand-leading', 'raw/expand-trailing', 'raw/expand-doubled',
+        'raw/string-plain', 'raw/string-empty', 'raw/expand-empty', 'raw/absent',
+        'path-client/install', 'path-client/uninstall',
         'preamble/imports', 'preamble/guards', 'preamble/resolve-inputs', 'preamble/current-metadata',
         'preamble/next-metadata', 'preamble/opposite-metadata', 'preamble/transport', 'preamble/helper-binding',
         'preamble/current-embedded-helper', 'preamble/next-embedded-helper', 'preamble/fixture-create',

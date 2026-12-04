@@ -93,6 +93,7 @@ test('a bound, immutable snapshot retains the active raw case and hides incomple
   assert.equal(value.native_completion_unproven, true);
   assert.equal(value.mutation_authority, false);
   assert.deepEqual(value.journal.active, phases);
+  assert.deepEqual(value.journal.engine, { operation: null, status: 'ambiguous', log_bytes: null, recent: [] });
   assert.equal(value.journal.trailing_incomplete, true);
   assert.ok(value.journal.last_progress_age_ms >= 0);
   await assert.rejects(publish(data), { code: 'EEXIST' });
@@ -119,8 +120,65 @@ test('active installer exposes only known engine events', async (t) => {
   await writeFile(join(task, 'installer-check', 'install.log'),
     'private installer contents\r\nAction start 12:34:56: InstallValidate.\r\n');
   const sample = await readForegroundJournal(task, identity, owner);
+  assert.equal(sample.engine.operation, 'install');
+  assert.equal(sample.engine.status, 'observed');
+  assert.ok(sample.engine.log_bytes > 0);
   assert.equal(sample.engine.recent.at(-1).action, 'InstallValidate');
   assert.doesNotMatch(JSON.stringify(sample), /private installer/u);
+  await journal({ task, owner }, ['worker', 'lifecycle/install', 'final-cleanup', 'msiexec/wait']);
+  assert.deepEqual((await readForegroundJournal(task, identity, owner)).engine, {
+    operation: null, status: 'ambiguous', log_bytes: null, recent: [],
+  });
+});
+
+test('the open PATH client selects its own log even when both logs and cleanup exist', async (t) => {
+  const data = await fixture(t);
+  const phases = ['worker', 'raw-path-cases', 'raw/expand-leading'];
+  const read = async (...nested) => {
+    await journal(data, [...phases, ...nested]);
+    return (await readForegroundJournal(data.task, identity, data.owner)).engine;
+  };
+  await read();
+  const folder = join(data.task, 'installer-check');
+  const install = 'private property\r\nAction start 12:34:56: InstallValidate.\r\n';
+  const uninstall = Buffer.from('\uFEFFAction start 12:34:57: RemoveFiles.\r\nprivate partial', 'utf16le');
+  await writeFile(join(folder, 'expand_leading-uninstall.log'), uninstall);
+  await writeFile(join(folder, 'expand_leading-install.log'), install);
+  await writeFile(join(folder, 'raw-cleanup-0.log'), 'Action start 12:34:58: Rollback.\r\n');
+  assert.deepEqual(await read('path-client/install', 'msiexec/wait'), {
+    operation: 'expand_leading-install', status: 'observed', log_bytes: Buffer.byteLength(install),
+    recent: [{ event: 'action_start', clock: '12:34:56', action: 'InstallValidate' }],
+  });
+  assert.deepEqual(await read('path-client/uninstall', 'msiexec/wait', 'msiexec/terminate'), {
+    operation: 'expand_leading-uninstall', status: 'observed', log_bytes: uninstall.length,
+    recent: [{ event: 'action_start', clock: '12:34:57', action: 'RemoveFiles' }],
+  });
+  const ambiguous = { operation: null, status: 'ambiguous', log_bytes: null, recent: [] };
+  assert.deepEqual(await read('msiexec/wait'), ambiguous);
+  assert.deepEqual(await read('path-client/install', 'msiexec/wait', 'msiexec/wait'), ambiguous);
+  assert.deepEqual(await read('path-client/install', 'lifecycle/install', 'msiexec/wait'), ambiguous);
+  assert.deepEqual(await read('raw-path-cases', 'raw/expand-leading', 'path-client/install'), ambiguous);
+  assert.equal(await read(), null);
+});
+
+test('missing PATH log, empty log and invalid scope stay distinct', async (t) => {
+  const data = await fixture(t);
+  const phases = ['worker', 'raw-path-cases', 'raw/absent', 'path-client/install', 'msiexec/wait'];
+  await journal(data, phases);
+  const read = () => readForegroundJournal(data.task, identity, data.owner);
+  const folder = join(data.task, 'installer-check');
+  await writeFile(join(folder, 'absent-uninstall.log'), 'Action start 12:34:58: RemoveFiles.\r\n');
+  assert.deepEqual((await read()).engine, {
+    operation: 'absent-install', status: 'missing', log_bytes: null, recent: [],
+  });
+  await writeFile(join(folder, 'absent-install.log'), '');
+  assert.deepEqual((await read()).engine, {
+    operation: 'absent-install', status: 'observed', log_bytes: 0, recent: [],
+  });
+  await journal(data, ['worker', 'path-client/install', 'msiexec/wait']);
+  assert.deepEqual(await read(), { status: 'invalid' });
+  await journal(data, [...phases.slice(0, 3), 'path-client/private']);
+  assert.deepEqual(await read(), { status: 'invalid' });
 });
 
 const holder = `

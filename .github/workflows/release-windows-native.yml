@@ -51,7 +51,7 @@ jobs:
         timeout-minutes: 3
         run: |
           $env:P4KX_MSI_RELAY_TEST_ROOT = $env:P4KX_PACKAGE_TASK
-          node --test .github/actions/msi-foreground/foreground.test.mjs .github/actions/msi-finish-relay/lifecycle-activity.test.mjs .github/actions/msi-finish-relay/activity-relay.test.mjs
+          node --test .github/actions/msi-foreground/foreground.test.mjs .github/actions/msi-finish-relay/lifecycle-activity.test.mjs .github/actions/msi-finish-relay/activity-relay.test.mjs .github/actions/msi-finish-relay/msi-engine-activity.test.mjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         timeout-minutes: 2

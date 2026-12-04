@@ -6,7 +6,9 @@ import { open, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import process from 'node:process';
 
-import { MSI_LIFECYCLE_PHASES, readMsiEngineActivity } from './msi-engine-activity.mjs';
+import {
+  MSI_LIFECYCLE_PHASES, MSI_PATH_CLIENT_PHASES, MSI_RAW_PHASES, readForegroundEngine, readMsiEngineActivity,
+} from './msi-engine-activity.mjs';
 
 const MAX_JOURNAL_BYTES = 1024 * 1024;
 const MAX_EVENT_BYTES = 1024;
@@ -44,10 +46,8 @@ const RUNTIME_DETAIL_PARENTS = new Map(RUNTIME_SCOPES.flatMap((scope) =>
     return relations;
   })),
 ));
-const RAW_PHASES = ['expand-plain', 'expand-leading', 'expand-trailing', 'expand-doubled',
-  'string-plain', 'string-empty', 'expand-empty', 'absent'].map((name) => 'raw/' + name);
 const PHASES = new Set([
-  ...RAW_PHASES,
+  ...MSI_RAW_PHASES, ...MSI_PATH_CLIENT_PHASES,
   'worker', 'source-binding', 'input-binding', 'raw-path-cases', 'foreign-edit-probe', 'final-cleanup',
   'preamble/imports', 'preamble/guards', 'preamble/resolve-inputs', 'preamble/current-metadata',
   'preamble/next-metadata', 'preamble/opposite-metadata', 'preamble/transport', 'preamble/helper-binding',
@@ -210,7 +210,7 @@ function workerObservation(worker) {
   };
 }
 
-function summarizeJournal(original, start, identity, prepared, now) {
+function summarizeJournal(original, start, identity, prepared, now, { preserveStack = false } = {}) {
   const empty = {
     events: 0, active: [], recent: [], last_event: null, terminal: null, trailing_incomplete: false, process_arch: null,
   };
@@ -237,7 +237,8 @@ function summarizeJournal(original, start, identity, prepared, now) {
     if (status === 'begin') {
       const owner = active.at(-1);
       if (id <= latestId || parent !== (owner?.id ?? 0) ||
-          (phase.startsWith('raw/') && owner?.phase !== 'raw-path-cases') ||
+          (MSI_RAW_PHASES.has(phase) && owner?.phase !== 'raw-path-cases') ||
+          (MSI_PATH_CLIENT_PHASES.has(phase) && !MSI_RAW_PHASES.has(owner?.phase)) ||
           (RUNTIME_DETAIL_PARENTS.has(phase) && owner?.phase !== RUNTIME_DETAIL_PARENTS.get(phase)) ||
           (events === 0 ? phase !== 'worker' : phase === 'worker')) return { status: 'invalid', ...empty };
       latestId = id;
@@ -262,8 +263,9 @@ function summarizeJournal(original, start, identity, prepared, now) {
   if (bytes.length - offset >= MAX_EVENT_BYTES || (events === MAX_EVENTS && offset < bytes.length)) {
     return { status: 'bounded', ...empty };
   }
+  const phases = active.map((entry) => entry.phase);
   return {
-    status: 'observed', events, active: [...new Set(active.map((entry) => entry.phase))],
+    status: 'observed', events, active: preserveStack ? phases : [...new Set(phases)],
     recent, last_event: recent.at(-1) ?? null,
     terminal, trailing_incomplete: offset < bytes.length, process_arch: start.process_arch,
     currentLifecyclePhase: active.findLast((event) => event.phase.startsWith('lifecycle/'))?.phase ?? latestLifecyclePhase,
@@ -391,15 +393,17 @@ export async function readForegroundJournal(task, identity, { pid, began, deadli
   const bytes = await boundedFile(join(base, 'diagnostics', 'phase-journal.jsonl'), MAX_JOURNAL_BYTES, true);
   const now = Date.now();
   const { status, events, active, last_event, recent, trailing_incomplete } =
-    summarizeJournal(bytes, value, identity, began, now);
+    summarizeJournal(bytes, value, identity, began, now, { preserveStack: true });
   if (status !== 'observed' || !last_event) return { status: status === 'observed' ? 'waiting' : status };
   if (active.length > 16) return { status: 'bounded' };
-  const operation = active.find((phase) => MSI_LIFECYCLE_PHASES.has(phase));
-  const engine = operation ? await readMsiEngineActivity(task, operation) : null;
+  const engine = await readForegroundEngine(task, active);
   return {
     status, events, active, trailing_incomplete, last_progress_age_ms: now - last_event.utc_ms,
     recent: recent.slice(-4).map(({ sequence, phase, status, elapsed_ms }) => ({ sequence, phase, status, elapsed_ms })),
-    engine: engine && { operation: engine.operation, status: engine.status, recent: engine.events.slice(-3) },
+    engine: engine && {
+      operation: engine.operation, status: engine.status, log_bytes: engine.log_bytes ?? null,
+      recent: engine.events.slice(-3),
+    },
   };
 }
 

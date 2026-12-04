@@ -47,7 +47,7 @@ function Set-TestInstalled {
     $script:state.core.phase='committed'
 }
 function Invoke-P4kxMsiexec($Arguments,$Log,$ExpectedCode=0,$RawFixture,$Diagnostics){
-    if($Diagnostics){$Diagnostics.calls++}
+    if($Diagnostics){$Diagnostics.events+='invoke '+$Arguments[0]+' '+[IO.Path]::GetFileName($Log)}
     $before=Copy-TestValue $script:state
     if($Arguments[0] -ceq '/i'){
         $script:installs++
@@ -62,15 +62,33 @@ $results=Invoke-P4kxMsiRawPathCases $context $fixture $original $failures
 Assert-Test ($results.Count -eq 8 -and $failures.Count -eq 0 -and $script:installs -eq 8) 'The eight original cases did not all run.'
 Assert-Test (@($results | Where-Object outcome -CNE success).Count -eq 0) 'A valid pure raw scenario failed.'
 & {
-    function Start-P4kxMsiPhase($Context,$Name){$Context.opened+=$Name;return $Name}
-    function Stop-P4kxMsiPhase($Context,$Token,$Failure){if($Failure){throw $Failure};$Context.closed+=$Token}
+    function Start-P4kxMsiPhase($Context,$Name){$Context.events+="begin $Name";return $Name}
+    function Stop-P4kxMsiPhase($Context,$Token,$Failure){
+        $Context.events+=if($Failure){"error $Token"}else{"end $Token"}
+    }
     $traced=$context.Clone()
-    $trace=@{calls=0;opened=@();closed=@()}
+    $trace=@{events=@()}
     $traced.path_diagnostics=$trace
     $null=Invoke-P4kxMsiRawPathCases $traced $fixture $original $failures
-    $expected=@(Get-P4kxPathFixtureCases | ForEach-Object {'raw/'+$_.name.Replace('_','-')})
-    Assert-Test ($trace.calls -eq 16 -and $failures.Count -eq 0) 'Every PATH installation and removal must use the diagnostic context.'
-    Assert-Test (($trace.opened -join ',') -ceq ($expected -join ',') -and ($trace.closed -join ',') -ceq ($expected -join ',')) 'Missing or misordered PATH case phases.'
+    $expected=@(foreach($case in Get-P4kxPathFixtureCases){
+        $phase='raw/'+$case.name.Replace('_','-')
+        "begin $phase"
+        'begin path-client/install'
+        "invoke /i $($case.name)-install.log"
+        'end path-client/install'
+        'begin path-client/uninstall'
+        "invoke /x $($case.name)-uninstall.log"
+        'end path-client/uninstall'
+        "end $phase"
+    })
+    Assert-Test ($failures.Count -eq 0 -and ($trace.events -join ',') -ceq ($expected -join ',')) 'PATH scopes must identify the exact live client log.'
+
+    $trace.events=@()
+    $script:failNext=$true
+    $caught=$null
+    try{Invoke-P4kxRawPathClient $traced $fixture 'absent' install | Out-Null}catch{$caught=$_.Exception}
+    Assert-Test ([object]::ReferenceEquals($caught,$script:originalFailure)) 'The client phase replaced an installation failure.'
+    Assert-Test (($trace.events -join ',') -ceq 'begin path-client/install,invoke /i absent-install.log,error path-client/install') 'A failed PATH client must close before cleanup.'
 }
 $script:failNext=$true;$script:installs=0;$failures.Clear()
 $failedResults=Invoke-P4kxMsiRawPathCases $context $fixture $original $failures

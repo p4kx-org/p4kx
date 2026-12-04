@@ -12,6 +12,12 @@ export const MSI_LIFECYCLE_PHASES = new Set([
   'amd64-compatibility-install', 'same-version-native-replacement', 'same-version-amd64-replacement',
   'replacement-uninstall',
 ].map((operation) => LIFECYCLE_PREFIX + operation));
+export const MSI_RAW_PHASES = new Set([
+  'expand-plain', 'expand-leading', 'expand-trailing', 'expand-doubled',
+  'string-plain', 'string-empty', 'expand-empty', 'absent',
+].map((name) => 'raw/' + name));
+export const MSI_PATH_CLIENT_PHASES = new Set(['path-client/install', 'path-client/uninstall']);
+
 const IMMEDIATE_HELPER_TYPE = 8194;
 const DEFERRED_HELPER_TYPE = 9218;
 const ROLLBACK_HELPER_TYPE = 9474;
@@ -129,7 +135,33 @@ async function readTail(path) {
 
 export async function readMsiEngineActivity(task, lifecyclePhase) {
   if (!MSI_LIFECYCLE_PHASES.has(lifecyclePhase)) return null;
-  const operation = lifecyclePhase.slice(LIFECYCLE_PREFIX.length);
+  return readOperation(task, lifecyclePhase.slice(LIFECYCLE_PREFIX.length));
+}
+
+function clientStack(phases) {
+  return phases.length === 0 ||
+    (phases.length === 1 && phases[0].startsWith('msiexec/') && phases[0] !== 'msiexec/terminate') ||
+    (phases.length === 2 && phases[0] === 'msiexec/wait' && phases[1] === 'msiexec/terminate');
+}
+
+/** Selects a log only when the open journal scopes identify its operation. */
+export async function readForegroundEngine(task, active) {
+  const [worker, operation, fixture, client, ...nested] = active;
+  if (worker === 'worker' && MSI_LIFECYCLE_PHASES.has(operation) && clientStack(active.slice(2))) {
+    return readMsiEngineActivity(task, operation);
+  }
+  if (worker === 'worker' && operation === 'raw-path-cases' && MSI_RAW_PHASES.has(fixture) &&
+      MSI_PATH_CLIENT_PHASES.has(client) && clientStack(nested)) {
+    const name = fixture.slice('raw/'.length).replaceAll('-', '_');
+    return readOperation(task, name + '-' + client.slice('path-client/'.length));
+  }
+  if (active.some((phase) => phase === 'msiexec/wait' || MSI_LIFECYCLE_PHASES.has(phase) || MSI_PATH_CLIENT_PHASES.has(phase))) {
+    return { operation: null, status: 'ambiguous', events: [] };
+  }
+  return null;
+}
+
+async function readOperation(task, operation) {
   try {
     const base = await realpath(task);
     const path = join(base, 'installer-check', operation + '.log');

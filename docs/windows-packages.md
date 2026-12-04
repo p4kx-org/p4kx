@@ -170,12 +170,30 @@ They confer no release authority. Compare sequence numbers, elapsed time and ope
 phases across samples. A missing terminal result leaves the scenario unverified,
 even when the last sample reports cleanup.
 
+In a progress artifact, `journal.engine` describes the selected MSI log.
+Product uses the open lifecycle operation. A raw PATH case must identify both
+the fixture and its `path-client/install` or `path-client/uninstall` scope.
+For example, `raw/expand-leading` during uninstall selects
+`expand_leading-uninstall.log`. A wait without a unique operation, including
+an unlabelled cleanup wait, reports `ambiguous`. The observer never picks a
+log by timestamp. Outside an identified operation or wait the field is null.
+
+An `observed` sample gives the file size in `log_bytes` and up to three
+recognized events from complete lines in the last 64 KiB. An empty event list
+can mean the file is empty or contains no recognized complete lines in that
+window. Missing, redirected and unreadable logs have distinct statuses and a
+null size. Compare sizes and events for the same operation across samples.
+A stationary size or a final `InstallValidate` event alone cannot establish
+a hang, Restart Manager intervention or successful completion.
+
 The first sample starts immediately. After each completed or timed-out sample,
 the observer waits three seconds during the first minute and fifteen seconds
 thereafter. At most 64 samples start. Even with instant transfers, the 21st
 starts at 60 seconds and the 64th at 11 minutes 45 seconds. The next sample
-would reach the 12-minute lifecycle step limit. The 22-minute host allowance
-also covers preparation and other work outside that step.
+would reach the 12-minute lifecycle step limit. The internal 22-minute deadline
+also covers preparation and other work outside that step. GitHub enforces
+a separate 30-minute job limit. A job can remain visible while cancellation
+is being processed.
 
 The foreground action forwards the shell's standard output and error separately.
 It logs the original exit code as soon as the shell returns. If either stream
