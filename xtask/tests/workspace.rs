@@ -26,7 +26,9 @@ fn checkout(root: &Path, note: &str) -> Result<()> {
 }
 
 fn notes(directory: &Path) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_xtask"));
+    let binary = std::env::var_os("CARGO_BIN_EXE_xtask")
+        .unwrap_or_else(|| env!("CARGO_BIN_EXE_xtask").into());
+    let mut command = Command::new(binary);
     command
         .current_dir(directory)
         .env_remove("CARGO_MANIFEST_DIR")
