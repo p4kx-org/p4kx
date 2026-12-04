@@ -17,7 +17,7 @@ function Get-P4kxMsiTransportFixture {
     }
     $properties.P4kxPathPackageCode = $package
     $properties.MsiHiddenProperties = $hidden -join ';'
-    $actions = @(foreach ($action in $xml.Include.CustomAction) {
+    $actions = @(foreach ($action in @($xml.Include.CustomAction) + @($mainXml.Wix.Package.CustomAction)) {
         $type = if ($action.HasAttribute('ExeCommand')) {
             $base = switch ($action.Execute) { 'immediate' {2};'deferred' {1026};'rollback' {1282};'commit' {1538};default {throw 'Unknown synthetic execution mode.'} }
             if ($action.HideTarget -ceq 'yes') { $base = $base -bor 8192 }
@@ -29,7 +29,7 @@ function Get-P4kxMsiTransportFixture {
         $target = if ($type -eq 51) { [string]$action.Value } elseif ($type -eq 19) { [string]$action.Error } else { [string]$action.ExeCommand }
         Write-Output -NoEnumerate @([string]$action.Id,[string]$type,$source,$target)
     })
-    $execute = @(foreach ($action in $xml.Include.InstallExecuteSequence.ChildNodes) {
+    $execute = @(foreach ($action in @($xml.Include.InstallExecuteSequence.ChildNodes) + @($mainXml.Wix.Package.InstallExecuteSequence.Custom)) {
         if ($action -isnot [Xml.XmlElement]) { continue }
         $name = if ($action.LocalName -ceq 'Custom') { [string]$action.Action } else { $action.LocalName }
         $sequence = if ($action.HasAttribute('OnExit')) { if ($action.OnExit -ceq 'error') {-3} else {-2} } else { [int]$action.Sequence }

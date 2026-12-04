@@ -13,6 +13,14 @@
         Schedule="afterInstallInitialize"
         DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
     <MediaTemplate EmbedCab="yes" />
+    <CustomAction Id="SetP4kxCleanupApplication" Property="P4kxCleanupApplication" Value="[APPLICATIONFOLDER]" />
+    <CustomAction Id="SetP4kxCleanupPrograms" Property="P4kxCleanupPrograms" Value="[UserPrograms]" />
+    <InstallExecuteSequence>
+      <CreateFolders Condition="NOT WIX_UPGRADE_DETECTED" />
+      <Custom Action="SetP4kxCleanupApplication" Sequence="3401" Condition="NOT UPGRADINGPRODUCTCODE AND $Application = 2" />
+      <Custom Action="SetP4kxCleanupPrograms" Sequence="3402" Condition="NOT UPGRADINGPRODUCTCODE AND $Application = 2" />
+      <RemoveFolders Condition="NOT UPGRADINGPRODUCTCODE" />
+    </InstallExecuteSequence>
     <?include path-transport.wxi?>
     <Property Id="ARPURLINFOABOUT" Value="https://github.com/p4kx-org/p4kx" />
     <Property Id="ARPNOMODIFY" Value="1" />
@@ -45,8 +53,10 @@
                 Type="integer"
                 Value="1"
                 KeyPath="yes" />
-            <RemoveFolder Id="RemoveApplicationFolder" Directory="APPLICATIONFOLDER" On="uninstall" />
-            <RemoveFolder Id="RemoveUserPrograms" Directory="UserPrograms" On="uninstall" />
+            <CreateFolder Directory="APPLICATIONFOLDER" />
+            <CreateFolder Directory="UserPrograms" />
+            <RemoveFolder Id="RemoveApplicationFolder" Property="P4kxCleanupApplication" On="uninstall" />
+            <RemoveFolder Id="RemoveUserPrograms" Property="P4kxCleanupPrograms" On="uninstall" />
           </Component>
         </Directory>
       </Directory>

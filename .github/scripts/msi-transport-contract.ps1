@@ -1,6 +1,15 @@
 $ErrorActionPreference = 'Stop'
 
+function Get-P4kxMsiCleanupActions {
+    $condition = 'NOT UPGRADINGPRODUCTCODE AND $Application = 2'
+    return @(
+        @{name='SetP4kxCleanupApplication';type=51;source='P4kxCleanupApplication';target='[APPLICATIONFOLDER]';sequence=3401;condition=$condition},
+        @{name='SetP4kxCleanupPrograms';type=51;source='P4kxCleanupPrograms';target='[UserPrograms]';sequence=3402;condition=$condition}
+    )
+}
+
 function Get-P4kxMsiTransportActions {
+    Get-P4kxMsiCleanupActions
     return @(
         @{name='P4kxClearCapturedBinding';type=51;source='P4kxPathCapturedBinding';target='unbound';sequence=1;condition='NOT UPGRADINGPRODUCTCODE'},
         @{name='P4kxClearUpgradeDetected';type=51;source='WIX_UPGRADE_DETECTED';target='';sequence=20;condition='NOT UPGRADINGPRODUCTCODE'},
@@ -113,7 +122,9 @@ function Assert-P4kxMsiTransport {
     foreach ($name in @('FindRelatedProducts','CostInitialize','FileCost','CostFinalize','InstallValidate','InstallInitialize','RemoveExistingProducts','ProcessComponents','InstallFinalize')) {
         if (-not $sequence.ContainsKey($name)) { throw "Missing MSI ordering boundary: $name" }
     }
-    if ($sequence.FindRelatedProducts -ne 25 -or $sequence.FindRelatedProducts -ge $sequence.P4kxPathReserve -or
+    $detection = @($Metadata.execute | Where-Object { $_[0] -ceq 'FindRelatedProducts' })
+    if ($detection.Count -ne 1 -or ![object]::Equals($detection[0][1], '') -or
+        $sequence.FindRelatedProducts -ne 25 -or $sequence.FindRelatedProducts -ge $sequence.P4kxPathReserve -or
         $sequence.P4kxClearBindingSearch -ge $sequence.CostInitialize -or $sequence.CostInitialize -ge $sequence.FileCost -or
         $sequence.FileCost -ge $sequence.CostFinalize -or $sequence.CostFinalize -ge $sequence.InstallValidate -or
         $sequence.InstallValidate -ge $sequence.P4kxRequireRollback -or $sequence.P4kxPathCancelNoop -ge $sequence.InstallInitialize -or

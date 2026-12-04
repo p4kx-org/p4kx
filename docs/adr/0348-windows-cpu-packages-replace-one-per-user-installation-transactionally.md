@@ -25,6 +25,23 @@ installation. It must preserve unrelated files in the product directory and the 
 must also exercise both empty and populated directories. A cached predecessor runs its
 own removal sequence, so a migration test covers only the transitions it exercises.
 
+The Application component registers both local directories in `CreateFolder`.
+During replacement the outgoing MSI skips `RemoveFolders` and the incoming MSI skips
+`CreateFolders`. Reapplying a saved descriptor can change its automatic inheritance
+flag even when all access entries survive. File removal stays enabled so obsolete
+payload files can leave during replacement.
+
+Only ordinary component removal assigns the two private cleanup properties from
+`APPLICATIONFOLDER` and `UserPrograms`. Two uninstall-only `RemoveFile` rows target
+those properties with empty filenames. Windows Installer can then remove the empty
+directories, including ones that already existed before installation.
+
+Run all ICE checks. ICE64 looks for the directory identifiers directly in `RemoveFile`
+and cannot follow these conditional assignments. Accept only the exact pair of
+diagnostics for those directories in the validated package. Check the compiled tables
+before accepting the pair and require the native permission and cleanup tests on
+both architectures. Any other validation error blocks publication.
+
 The CI rollback probe is a separately identified, modified copy of the next MSI that executes
 its installation script and fails before InstallFinalize. The shipped MSI has no test action.
 The profile and `archive.key` remain outside MSI ownership, and survive upgrades, CPU

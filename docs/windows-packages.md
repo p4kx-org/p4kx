@@ -177,6 +177,12 @@ second installation starts with unrelated content. Uninstall must preserve
 that file and a sibling in the shared parent. These checks model existing
 local directories. They do not exercise domain profile synchronization.
 
+WiX runs the full installer validation. The build recognizes two specific ICE64
+messages about `UserPrograms` and `APPLICATIONFOLDER` after verifying their conditional
+cleanup paths in the compiled MSI. The messages remain visible. An additional error,
+a different directory or an incomplete pair fails validation. The native tests are
+mandatory even if the validator accepts the package without those messages.
+
 For each exercised state, `runtime_sha256` binds the exact `runtime.json`.
 The verifier checks its `msi_phase`, target, executable hashes and individual
 results again before assembling the release record. The GUI field is

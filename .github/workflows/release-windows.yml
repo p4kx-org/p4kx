@@ -130,6 +130,8 @@ jobs:
         run: .github/scripts/install-windows-package-tools.ps1 -Directory (Join-Path $env:P4KX_PACKAGE_TASK 'tools')
       - name: Validate MSI transport contracts without native adapter calls
         run: .github/scripts/test-msi-transport-contract.ps1 -Repository $env:GITHUB_WORKSPACE
+      - name: Reject unexpected installer validation errors
+        run: .github/scripts/test-msi-ice-validation.ps1 -Directory (Join-Path $env:P4KX_PACKAGE_TASK 'contracts/ice')
       - name: Build the independent embedded helper with a static CRT
         run: .github/scripts/build-msi-helper.ps1 -Target $env:P4KX_TARGET -Version $env:VERSION -Revision $env:GITHUB_SHA -Directory (Join-Path $env:P4KX_PACKAGE_TASK 'msi-helper')
       - name: Verify both installer schemas and malformed runtime inventories without installation

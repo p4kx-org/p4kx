@@ -38,6 +38,7 @@ $mutations = @(
     {param($m) ($m.execute | Where-Object { $_[0] -ceq 'InstallInitialize' })[2]='1425'},
     {param($m) ($m.execute | Where-Object { $_[0] -ceq 'FindRelatedProducts' })[2]='1300'},
     {param($m) ($m.execute | Where-Object { $_[0] -ceq 'AppSearch' })[2]='1415'},
+    {param($m) ($m.execute | Where-Object { $_[0] -ceq 'FindRelatedProducts' })[1]='0'},
     {param($m) $m.execute+=,@('AppSearch','','1440')},
     {param($m) $m.execute+=,@('InstallExecute','','6400')},
     {param($m) ($m.execute | Where-Object { $_[0] -ceq 'CostInitialize' })[2]='419'},
@@ -86,3 +87,4 @@ foreach ($name in @('P4kxPathPrepare','P4kxPathApply','P4kxPathCommit','P4kxPath
     }
 }
 "PASS: $count source/table mutations; no WiX, COM, MSI, Registry or helper execution."
+& (Join-Path $PSScriptRoot 'test-msi-folder-lifecycle.ps1')

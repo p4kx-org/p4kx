@@ -1,6 +1,7 @@
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'msi-database.ps1')
 . (Join-Path $PSScriptRoot 'msi-transport-contract.ps1')
+. (Join-Path $PSScriptRoot 'msi-ice-validation.ps1')
 
 <#
 .SYNOPSIS
@@ -58,8 +59,8 @@ function Invoke-P4kxWixMsiBuild {
     if ($LASTEXITCODE -ne 0) { throw "wix build failed with exit code $LASTEXITCODE" }
 
     Complete-P4kxMsiPackageCode $outputPath
-    & $Wix msi validate -acceptEula wix7 -intermediatefolder $validationWork $outputPath
-    if ($LASTEXITCODE -ne 0) { throw "wix msi validate failed with exit code $LASTEXITCODE" }
-
-    Assert-P4kxMsiTransport (Get-P4kxMsiMetadata $outputPath)
+    $metadata = Get-P4kxMsiMetadata $outputPath
+    Assert-P4kxMsiTransport $metadata
+    Assert-P4kxMsiFolderLifecycle $metadata
+    Invoke-P4kxMsiIceValidation $Wix $validationWork $outputPath
 }
