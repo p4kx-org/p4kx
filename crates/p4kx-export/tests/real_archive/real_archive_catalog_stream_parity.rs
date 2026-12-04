@@ -55,7 +55,7 @@ pub(super) use mission::{MissionDispositionRows, MissionRows, MissionUses};
 pub(crate) use ordered_placements::OrderedPlacementEvidence;
 pub(crate) use placement::StreamedPlacementDigests;
 use retained_marker::RetainedMarkerEvidence;
-pub(crate) use retained_marker::StreamedMarkerComponents;
+pub(crate) use retained_marker::{MarkerTable, StreamedMarkerComponents};
 pub(crate) use wire::DefinitionOwner;
 use wire::OrderedRows;
 pub(super) use wire::{RowDigest, StreamOrigins};

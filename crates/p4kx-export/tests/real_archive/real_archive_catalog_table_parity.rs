@@ -45,12 +45,12 @@ pub(crate) mod ship_markers;
 mod stream_parity;
 
 pub(crate) use digest_parity::{DigestedTable, PhysicalSlot, fingerprint};
-pub(crate) use json_digest::update_json_digest;
+pub(crate) use json_digest::{SHA256_TEXT_BYTES, hex_digest, update_json_digest};
 pub(crate) use loadout_census::ProducerSeal;
 pub(crate) use measurement::{with_bound_measurement, with_bound_measurement_from_producer};
 pub(crate) use retained_origins::RetainedOriginClosure;
 pub(crate) use stream_parity::{
-    DefinitionOwner, LootDocumentDigests, LootHarvestDataset, LootHarvestDigests,
+    DefinitionOwner, LootDocumentDigests, LootHarvestDataset, LootHarvestDigests, MarkerTable,
     MissionDisposition, OrderedPlacementEvidence, StreamedDefinitionDigests, StreamedFlightDigests,
     StreamedInteriorDigests, StreamedMarkerComponents, StreamedMissionDigests,
     StreamedPlacementDigests,

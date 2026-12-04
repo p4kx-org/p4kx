@@ -1,10 +1,21 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::fmt::Write as _;
 use std::io::{self, Write};
 
 use serde::Serialize;
 use sha2::{Digest, Sha256};
+
+pub(crate) const SHA256_TEXT_BYTES: usize = 64;
+
+pub(crate) fn hex_digest(digest: [u8; 32]) -> Result<String, std::fmt::Error> {
+    let mut text = String::with_capacity(SHA256_TEXT_BYTES);
+    for byte in digest {
+        write!(text, "{byte:02x}")?;
+    }
+    Ok(text)
+}
 
 /// Updates a SHA-256 digest with the JSON serialization of a value.
 pub(crate) fn update_json_digest(

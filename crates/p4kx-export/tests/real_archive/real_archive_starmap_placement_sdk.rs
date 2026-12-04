@@ -2,7 +2,6 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use std::env;
-use std::fmt::Write as _;
 use std::fs;
 
 use p4kx_export::catalog_queries::starmap::{
@@ -14,8 +13,8 @@ use p4kx_extraction::{Archive, ArchiveWatch, DataForgeEntry, Guid};
 use sha2::{Digest as _, Sha256};
 
 use crate::real_archive_catalog_table_parity::{
-    Table, TestResult, fingerprint, require_marker_inventory, wire_row,
-    with_bound_measurement_from_producer,
+    SHA256_TEXT_BYTES, Table, TestResult, fingerprint, hex_digest, require_marker_inventory,
+    wire_row, with_bound_measurement_from_producer,
 };
 use crate::real_archive_scoped_equipment_sdk::equipment_input::with_archive;
 use crate::real_archive_verification::print_line;
@@ -26,7 +25,6 @@ const RECORDS: &str = "P4KX_STARMAP_PLACEMENT_RECORDS";
 const EXPECTED: &str = "P4KX_STARMAP_PLACEMENT_EXPECTED";
 const MANIFEST: &str = "P4KX_STARMAP_PLACEMENT_MANIFEST_SHA256";
 const PRODUCER: &str = "P4KX_STARMAP_PLACEMENT_CATALOG_PRODUCER_REVISION";
-const SHA256_TEXT_BYTES: usize = 64;
 
 #[test]
 #[ignore = "installed Archive: configure the Build, manifest, Record and retained placement claim"]
@@ -254,14 +252,6 @@ fn verify_manifest(archive: &Archive, expected: &str) -> TestResult {
 
 fn marker_digest(row: &StarmapPlacement) -> TestResult<String> {
     Ok(hex_digest(fingerprint(wire_row(row)?)?)?)
-}
-
-fn hex_digest(digest: [u8; 32]) -> Result<String, std::fmt::Error> {
-    let mut text = String::with_capacity(SHA256_TEXT_BYTES);
-    for byte in digest {
-        write!(text, "{byte:02x}")?;
-    }
-    Ok(text)
 }
 
 #[test]

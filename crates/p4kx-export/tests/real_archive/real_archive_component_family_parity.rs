@@ -13,7 +13,7 @@ use serde::Serialize;
 
 use super::equipment_input;
 use crate::real_archive_catalog_table_parity::{
-    DigestedTable, PhysicalSlot, TestResult, require_marker_inventory,
+    MarkerTable, PhysicalSlot, StreamedMarkerComponents, TestResult, require_marker_inventory,
     with_bound_measurement_from_producer,
 };
 use crate::real_archive_verification::print_line;
@@ -37,11 +37,10 @@ pub(super) fn verify_retained<F: PhysicalComponentFamily, const N: usize>(
     let producer = env::var(producer_variable)?;
     with_bound_measurement_from_producer(&producer, |archive, measurement| {
         let retained = retained_inputs(archive, families)?;
-        let counts = measurement.verify_physical_marker_tables(
-            families.map(F::path),
-            &retained.tables,
-            retained.availability,
-        )?;
+        let counts =
+            retained
+                .tables
+                .compare(measurement, families.map(F::path), retained.availability)?;
         print_line(&format!(
             "complete {} SDK parity: rows={:?} sourceUses={} physicalSources={}",
             F::DOMAIN,
@@ -62,23 +61,18 @@ pub(super) fn verify_cold<F: PhysicalComponentFamily, const N: usize>(
         .into_iter()
         .find(|family| family.path() == path)
         .ok_or_else(|| format!("expected one exact {} dataset path", F::DOMAIN))?;
+    verify_one_cold(family)
+}
+
+pub(super) fn verify_one_cold(family: impl PhysicalComponentFamily) -> TestResult {
     equipment_input::with_archive(|archive| {
-        let session =
-            CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
-        let parsed = session.parsed(None)?;
-        let witness = QueryWitness {
-            archive,
-            domain: F::DOMAIN,
-            path: family.path(),
-            capture: None,
-        };
-        family.query(&parsed, witness)?;
+        retained_inputs(archive, [family])?;
         Ok(())
     })
 }
 
 struct RetainedInputs<const N: usize> {
-    tables: [DigestedTable; N],
+    tables: StreamedMarkerComponents<N>,
     availability: [DatasetAvailability; N],
 }
 
@@ -89,15 +83,14 @@ fn retained_inputs<F: PhysicalComponentFamily, const N: usize>(
     let session =
         CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
     let parsed = session.parsed(None)?;
-    let mut tables = families.map(|_| DigestedTable::default());
+    let mut tables = StreamedMarkerComponents::new()?;
     let mut availability = [DatasetAvailability::Unavailable; N];
-    for ((family, table), expected) in families.into_iter().zip(&mut tables).zip(&mut availability)
-    {
+    for (index, (family, expected)) in families.into_iter().zip(&mut availability).enumerate() {
         let witness = QueryWitness {
             archive,
             domain: F::DOMAIN,
             path: family.path(),
-            capture: Some(table),
+            capture: tables.table(index)?,
         };
         *expected = family.query(&parsed, witness)?;
     }
@@ -111,7 +104,7 @@ pub(super) struct QueryWitness<'scope> {
     archive: &'scope Archive,
     domain: &'static str,
     path: &'static str,
-    capture: Option<&'scope mut DigestedTable>,
+    capture: MarkerTable<'scope>,
 }
 
 pub(super) struct ComponentRows<'scope, Row> {
@@ -166,12 +159,12 @@ impl QueryWitness<'_> {
         require_marker_inventory(inventory)?;
         let uses = inventory.use_count();
         let sources = inventory.source_count();
-        check_cold_physical_slots(rows, &slot)?;
-        if let Some(table) = self.capture {
-            for row in rows {
-                table.retain_direct_marker(slot(row)?, row)?;
-            }
-        }
+        let mut capture = self.capture;
+        capture.retain(rows, slot)?;
+        print_line(&format!(
+            "componentMarkerSha256 {path}={}",
+            capture.sequence_hex()?
+        ));
         print_line(&format!(
             "{} SDK: dataset={path} availability={availability:?} rows={} inventoryUses={uses} inventorySources={sources} skippedLeftovers={}",
             self.domain,
@@ -180,24 +173,6 @@ impl QueryWitness<'_> {
         ));
         Ok(availability)
     }
-}
-
-fn check_cold_physical_slots<Row>(
-    rows: &[Row],
-    slot: impl Fn(&Row) -> TestResult<PhysicalSlot>,
-) -> TestResult {
-    let mut previous = None;
-    for row in rows {
-        let current = slot(row)?;
-        if previous.is_some_and(|prior| prior >= current) {
-            return Err(format!(
-                "the cold component query has an unordered or repeated physical slot at {current:?}"
-            )
-            .into());
-        }
-        previous = Some(current);
-    }
-    Ok(())
 }
 
 pub(super) fn physical_slot(

@@ -70,8 +70,12 @@ pub(super) struct OrderedRows {
 }
 
 impl OrderedRows {
+    pub(super) fn sequence_digest(&self) -> Fingerprint {
+        self.digest.clone().finalize().into()
+    }
+
     pub(super) fn bind_sequence(&self, claim: &mut Sha256) {
-        claim.update(self.digest.clone().finalize());
+        claim.update(self.sequence_digest());
     }
 
     fn with_order(order: RowOrder) -> Self {

@@ -19,12 +19,21 @@ the producer measurement, which can be a CI merge.
 | --- | --- | --- | --- |
 | Ships | `installed_ships_match_complete_catalog` | `P4KX_SHIP_FLEET_PRODUCER_REVISION` | `installed_ships_cold_all` |
 | Item definitions | `installed_item_definitions_match_complete_catalog` | `P4KX_ITEM_DEFINITION_CATALOG_PRODUCER_REVISION` | `installed_item_definition_cold_query` |
+| Durability | `installed_durability_matches_complete_catalog` | `P4KX_ITEM_CONDITION_CATALOG_PRODUCER_REVISION` | `installed_item_condition_cold_query` |
+| Quantum drives | `installed_quantum_drives_match_complete_catalog` | `P4KX_QUANTUM_DRIVE_CATALOG_PRODUCER_REVISION` | `installed_quantum_drives_cold_query` |
 | Crafting hosts | `installed_crafter_fleet_matches_retained_complete_catalog` | `P4KX_CRAFTER_CATALOG_PRODUCER_REVISION` | `installed_crafter_fleet_cold_query` |
 | Loot containers | `installed_all_loot_containers_match_retained_complete_catalog` | `P4KX_LOOT_CONTAINER_CATALOG_PRODUCER_REVISION` | `installed_all_loot_containers_cold_query` |
 | Game texts and public names | `installed_sdk_texts_match_the_complete_catalog` | `P4KX_TEXT_CATALOG_PRODUCER_REVISION` | Measure the owning queries separately. |
 | Locations and grids | `installed_all_location_placements_match_complete_catalog` | `P4KX_PLACEMENT_CATALOG_PRODUCER_REVISION` | `installed_all_location_placements_cold_query` |
 | Starmap objects | `installed_all_starmap_placements_match_complete_catalog` | `P4KX_PLACEMENT_CATALOG_PRODUCER_REVISION` | `installed_all_starmap_placements_cold_query` |
 | Resource topology | `installed_all_topology_placements_match_complete_catalog` | `P4KX_PLACEMENT_CATALOG_PRODUCER_REVISION` | `installed_all_topology_placements_cold_query` |
+
+For the isolated durability process set `P4KX_ITEM_CONDITION_SDK_COLD_DATASET`
+to `/configurations/durability`. The quantum drive process selects its own table.
+For both tables, match the `componentMarkerSha256` line, availability and row
+count between the successful comparison and the fresh process. The digest
+covers each physical owner index, component ordinal and marker row in order.
+Keep the broader item condition and ship system checks for their other tables.
 
 Copy the entire value after the first `=` on the indicated output line.
 Keep punctuation, order and case intact. Set the variable for the fresh

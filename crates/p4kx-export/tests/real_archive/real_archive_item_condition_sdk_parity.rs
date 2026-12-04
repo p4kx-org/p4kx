@@ -58,13 +58,18 @@ const FAMILIES: [Family; 4] = [
     Family::Emp,
 ];
 
+const PRODUCER: &str = "P4KX_ITEM_CONDITION_CATALOG_PRODUCER_REVISION";
+
 #[test]
 #[ignore = "same Build: configure the installed Archive and exact completed Normal producer"]
 fn installed_item_condition_tables_match_one_complete_catalog() -> TestResult {
-    component_family_parity::verify_retained(
-        FAMILIES,
-        "P4KX_ITEM_CONDITION_CATALOG_PRODUCER_REVISION",
-    )
+    component_family_parity::verify_retained(FAMILIES, PRODUCER)
+}
+
+#[test]
+#[ignore = "same Build: configure the installed Archive and exact completed Normal producer"]
+fn installed_durability_matches_complete_catalog() -> TestResult {
+    component_family_parity::verify_retained([Family::Durability], PRODUCER)
 }
 
 #[test]

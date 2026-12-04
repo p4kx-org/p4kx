@@ -21,6 +21,25 @@ pub(crate) struct StreamedMarkerComponents<const TABLES: usize> {
     rows: [OrderedRows; TABLES],
 }
 
+pub(crate) struct MarkerTable<'scope>(&'scope mut OrderedRows);
+
+impl MarkerTable<'_> {
+    pub(crate) fn retain<Row: Serialize>(
+        &mut self,
+        rows: &[Row],
+        slot: impl Fn(&Row) -> TestResult<PhysicalSlot>,
+    ) -> TestResult {
+        for row in rows {
+            self.0.append(slot(row)?, fingerprint(wire_row(row)?)?)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn sequence_hex(&self) -> TestResult<String> {
+        Ok(super::super::hex_digest(self.0.sequence_digest())?)
+    }
+}
+
 impl<const TABLES: usize> StreamedMarkerComponents<TABLES> {
     pub(crate) fn new() -> TestResult<Self> {
         let mut rows = std::array::from_fn(|_| OrderedRows::default());
@@ -36,14 +55,15 @@ impl<const TABLES: usize> StreamedMarkerComponents<TABLES> {
         rows: &[Row],
         slot: impl Fn(&Row) -> TestResult<PhysicalSlot>,
     ) -> TestResult {
-        let ordered = self
-            .rows
-            .get_mut(table)
-            .ok_or("unknown marker component table")?;
-        for row in rows {
-            ordered.append(slot(row)?, fingerprint(wire_row(row)?)?)?;
-        }
-        Ok(())
+        self.table(table)?.retain(rows, slot)
+    }
+
+    pub(crate) fn table(&mut self, index: usize) -> TestResult<MarkerTable<'_>> {
+        Ok(MarkerTable(
+            self.rows
+                .get_mut(index)
+                .ok_or("unknown marker component table")?,
+        ))
     }
 
     pub(crate) fn compare(
@@ -71,6 +91,36 @@ pub(super) struct RetainedMarkerEvidence<'scope, const TABLES: usize> {
     pub(super) rows: [RowDigest; TABLES],
     pub(super) members: &'scope [(&'scope str, &'scope Value)],
     pub(super) texts: Option<&'scope ScopedTextProof>,
+}
+
+#[test]
+fn marker_sequence_binds_slot_order_and_payload_across_batches() -> TestResult {
+    let slot = |index| PhysicalSlot {
+        record_index: index,
+        component_ordinal: 2,
+    };
+    let mut streams = StreamedMarkerComponents::<4>::new()?;
+    let mut batches = streams.table(0)?;
+    batches.retain(&[1], |_| Ok(slot(1)))?;
+    batches.retain(&[2], |_| Ok(slot(2)))?;
+    let expected = batches.sequence_hex()?;
+    for index in [2, 1] {
+        assert!(batches.retain(&[3], |_| Ok(slot(index))).is_err());
+    }
+
+    let mut whole = streams.table(1)?;
+    whole.retain(&[1, 2], |index| Ok(slot(*index)))?;
+    assert_eq!(whole.sequence_hex()?, expected);
+
+    let mut relocated = streams.table(2)?;
+    relocated.retain(&[1, 2], |index| Ok(slot(*index + 1)))?;
+    assert_ne!(relocated.sequence_hex()?, expected);
+
+    let mut changed = streams.table(3)?;
+    changed.retain(&[1], |_| Ok(slot(1)))?;
+    changed.retain(&[3], |_| Ok(slot(2)))?;
+    assert_ne!(changed.sequence_hex()?, expected);
+    Ok(())
 }
 
 #[test]
