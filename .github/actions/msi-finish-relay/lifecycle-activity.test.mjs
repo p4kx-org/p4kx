@@ -265,12 +265,14 @@ test('relays only fixed runtime inventory checks under their own scope', async (
   }
 });
 
-test('relays fixed CLI and MCP details only under the matching runtime owners', async (context) => {
+test('relays fixed application details only under the matching runtime owners', async (context) => {
   const fx = await fixture(context);
   await fx.startReceipts();
   const worker = fx.event(1, 1, 0, 'worker', 'begin');
   const read = () => readLifecycleActivity(fx.task, IDENTITY, fx.request);
   for (const [scope, group, check, hasLaunch] of [
+    ['rollback-restored', 'gui', 'process-wait', false],
+    ['rollback-restored', 'gui', 'output-eof', false],
     ['repaired', 'cli', 'version', true],
     ['repaired', 'cli', 'help', true],
     ['repaired', 'cli', 'list', true],
@@ -288,6 +290,8 @@ test('relays fixed CLI and MCP details only under the matching runtime owners', 
     await fx.journal([worker, runtime, owner, detail, fx.event(5, 4, 3, detail.phase, 'error')]);
     assert.equal((await read()).journal.last_event.phase, detail.phase);
     assert.equal((await read()).journal.last_event.status, 'error');
+    await fx.journal([worker, runtime, { ...detail, sequence: 3, id: 3, parent: runtime.id }]);
+    assert.equal((await read()).journal.status, 'invalid');
     await fx.journal([worker, runtime, owner, detail, launch]);
     assert.equal((await read()).journal.status, hasLaunch ? 'observed' : 'invalid');
     await fx.journal([worker, runtime, owner, { ...detail, phase: `${runtime.phase}/inventory/${check}` }]);

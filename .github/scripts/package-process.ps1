@@ -100,12 +100,13 @@ function Invoke-P4kxPackageProcess {
 }
 
 function Invoke-P4kxPackageGuiSmoke {
-    param([string]$Executable, [string[]]$Arguments, [string]$Directory, [string]$Os, [scriptblock]$OnLaunched)
+    param([string]$Executable, [string[]]$Arguments, [string]$Directory, [string]$Os,
+        [scriptblock]$OnLaunched, [scriptblock]$OnWaitPhase)
     $process = New-P4kxPackageProcess $Executable $Arguments $Directory
     $process.StartInfo.Environment['P4KX_SMOKE_FRAMES'] = '3'
     if ($Os -ceq 'macos') { $process.StartInfo.Environment['WGPU_BACKEND'] = 'metal' }
     $timeout = 'Packaged GUI frame smoke timed out.'
     $pipeTimeout = 'Packaged GUI frame smoke timed out waiting for stdout/stderr EOF.'
-    $result = Invoke-P4kxPackageCapture $process 120000 (Join-Path $Directory 'gui.log') 'Packaged GUI' $timeout $pipeTimeout -OnLaunched $OnLaunched
+    $result = Invoke-P4kxPackageCapture $process 120000 (Join-Path $Directory 'gui.log') 'Packaged GUI' $timeout $pipeTimeout -OnLaunched $OnLaunched -OnWaitPhase $OnWaitPhase
     if ($result.exit_code -ne 0) { throw "Packaged GUI exited $($result.exit_code)." }
 }

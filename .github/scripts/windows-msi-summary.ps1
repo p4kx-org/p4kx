@@ -125,7 +125,8 @@ function Format-P4kxMsiSummaryJournalEvent {
     $runtimeScope = '(historical-upgrade|installed|repaired|rollback-restored|upgraded|native-replacement)'
     $cli = 'cli(/((version|help|list|extract)(/launched)?|convert(/(launched|process-wait|output-eof|xml-validate))?))?'
     $mcp = 'mcp(/((help|start)(/launched)?|initialize|initialized|list-tools|read-entry|write-receipt|close-input|shutdown))?'
-    $runtimeCheck = '(inventory(/(setup|runtime-dlls|distribution|binaries))?|' + $cli + '|' + $mcp + '|gui(/launched)?|receipt|profile)'
+    $gui = 'gui(/(launched|process-wait|output-eof))?'
+    $runtimeCheck = '(inventory(/(setup|runtime-dlls|distribution|binaries))?|' + $cli + '|' + $mcp + '|' + $gui + '|receipt|profile)'
     $runtime = '^runtime/' + $runtimeScope + '(/' + $runtimeCheck + ')?\z'
     $msiexec = '^msiexec/(pre-capture|start|wait|terminate|post-capture)\z'
     $namedPhases = @(

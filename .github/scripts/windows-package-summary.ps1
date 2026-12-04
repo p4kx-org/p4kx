@@ -52,10 +52,24 @@ function Format-P4kxLatestMsiDiagnostic {
 
 <#
 .SYNOPSIS
+Formats only verified UTC bounds and leaves missing or reversed times explicit.
+#>
+function Format-P4kxWindowsInterval {
+    param($Start, $End)
+    $format = 'yyyy-MM-ddTHH:mm:ss.FFFFFFFZ'
+    $from = if ($Start) { $Start.ToString($format, [Globalization.CultureInfo]::InvariantCulture) } else { 'start unavailable' }
+    $to = if ($End -and (!$Start -or $End -ge $Start)) {
+        $End.ToString($format, [Globalization.CultureInfo]::InvariantCulture)
+    } else { 'end unavailable' }
+    return "$from to $to"
+}
+
+<#
+.SYNOPSIS
 Reports the last started task and any failed or interrupted task before cleanup.
 #>
 function Format-P4kxWindowsPackageSteps {
-    param($Steps, [string]$Url)
+    param($Steps, [string]$Url, [switch]$IncludeTimes)
     $active = @($Steps | Where-Object {
         $_.number -is [long] -and $_.number -gt 0 -and $_.status -cin @('completed','in_progress') -and
         $_.conclusion -cne 'skipped' -and $_.name -cnotmatch '^(?:Post |Complete job$)'
@@ -74,7 +88,8 @@ function Format-P4kxWindowsPackageSteps {
         $start = ConvertFrom-P4kxMsiSummaryUtc $step.started_at
         $end = ConvertFrom-P4kxMsiSummaryUtc $step.completed_at
         if ($start -and $end -and $end -ge $start) { $status += ", $([math]::Floor(($end - $start).TotalSeconds))s" }
-        "[$name]($Url#step:$($step.number):1) ($status)"
+        $bounds = if ($IncludeTimes) { ' ' + (Format-P4kxWindowsInterval $start $end) }
+        "[$name]($Url#step:$($step.number):1) ($status)$bounds"
     }
     return ($details -join ' · ')
 }
@@ -146,7 +161,14 @@ function Get-P4kxWindowsPackageRows {
                 $status = Get-P4kxWindowsSummaryConclusion $job
                 if ($job.status -cin @('queued','in_progress','waiting','pending')) { $status = $job.status }
                 $result = "[$status]($jobUrl)"
-                $steps = Format-P4kxWindowsPackageSteps $job.steps $jobUrl
+                $interrupted = $status -cin @('failure','timed_out','cancelled','startup_failure','stale')
+                if ($interrupted) {
+                    $runner = if ($job.runner_id -is [long] -and $job.runner_id -gt 0) { $job.runner_id } else { 'unavailable' }
+                    $start = ConvertFrom-P4kxMsiSummaryUtc $job.started_at
+                    $end = ConvertFrom-P4kxMsiSummaryUtc $job.completed_at
+                    $result += " · job $($job.id) · runner $runner · $(Format-P4kxWindowsInterval $start $end)"
+                }
+                $steps = Format-P4kxWindowsPackageSteps $job.steps $jobUrl -IncludeTimes:$interrupted
             }
             "| $stage | $when | $result | $steps | $links | $diagnostic |"
         }

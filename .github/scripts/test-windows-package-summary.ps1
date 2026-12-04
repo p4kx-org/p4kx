@@ -16,14 +16,17 @@ $foreground = 'Run the native MSI lifecycle in the foreground'
 $record = 'Verify both receipts and record the native release'
 $jobs = @(
     @{name="Native Windows packages / Build native Windows ($target)"; id=10; run_id=42; run_attempt=1; status='completed'; conclusion='success'}
-    @{name="$prefix / MSI Product ($target)"; id=11; run_id=42; run_attempt=1; status='completed'; conclusion='failure'}
-    @{name="$prefix / MSI Product ($target)"; id=12; run_id=42; run_attempt=2; status='completed'; conclusion='timed_out'; steps=@(
-        @{number=3; name=$foreground; status='in_progress'}
+    @{name="$prefix / MSI Product ($target)"; id=11; run_id=42; run_attempt=1; status='completed'; conclusion='failure'
+        runner_id=91; started_at='2026-01-01T11:00:00Z'; completed_at='2026-01-01T10:00:00Z'}
+    @{name="$prefix / MSI Product ($target)"; id=12; run_id=42; run_attempt=2; status='completed'; conclusion='timed_out'
+        runner_id=92; runner_name='private-host'; started_at='2026-01-02T12:00:00Z'; completed_at='2026-01-02T12:45:00Z'; steps=@(
+        @{number=3; name=$foreground; status='in_progress'; started_at='2026-01-02T12:01:02.123+00:00'}
         @{number=4; name=$record; status='completed'; conclusion='skipped'}
         @{number=5; name='Post Checkout'; status='completed'; conclusion='success'}
     )}
     @{name="$prefix / MSI Path ($target)"; id=16; run_id=42; run_attempt=2; status='completed'; conclusion='success'}
-    @{name="$prefix / Controls ($target)"; id=13; run_id=42; run_attempt=2; status='completed'; conclusion='failure'; steps=@(
+    @{name="$prefix / Controls ($target)"; id=13; run_id=42; run_attempt=2; status='completed'; conclusion='failure'
+        runner_id='private-runner'; started_at='private-start'; completed_at='2026-01-01T12:00:05Z'; steps=@(
         @{number=1; name='Controls'; status='completed'; conclusion='failure'; started_at='2026-01-01T12:00:00Z'; completed_at='2026-01-01T12:00:04Z'}
         @{number=2; name='Upload diagnostics'; status='completed'; conclusion='success'}
     )}
@@ -84,6 +87,12 @@ try {
     Assert-Summary ($pathRow -match '\[success\].+/artifacts/26\).+/artifacts/27\).+Snapshot 001.+/artifacts/33\) \(newer sequence ambiguous\)') 'Path evidence must retain the last unique diagnostic.'
     Assert-Summary ($productRow -match '\[timed_out\].+/artifacts/21\).+Snapshot 010.+/artifacts/28\)') 'A Product timeout must retain only its own latest available snapshot.'
     Assert-Summary ($priorRow -match 'Snapshot 031.+/artifacts/36\)') 'Earlier attempts need their own snapshot.'
+    Assert-Summary ($productRow.Contains('job 12 · runner 92 · 2026-01-02T12:00:00Z to 2026-01-02T12:45:00Z')) 'A timeout needs its own host assignment and job interval.'
+    Assert-Summary ($productRow.Contains('(reported running) 2026-01-02T12:01:02.123Z to end unavailable')) 'The job end must never supply a missing step end.'
+    Assert-Summary ($priorRow.Contains('job 11 · runner 91 · 2026-01-01T11:00:00Z to end unavailable')) 'Keep attempts separate and reject reversed bounds.'
+    Assert-Summary ($report.Contains('job 13 · runner unavailable · start unavailable to 2026-01-01T12:00:05Z')) 'Preserve valid bounds independently.'
+    Assert-Summary ($report -cnotmatch 'private-(host|runner|start)') 'Never print host names or unvalidated job metadata.'
+    Assert-Summary (!$pathRow.Contains(' · runner ')) 'Successful jobs keep the compact summary.'
     Assert-Summary ((($script:requested | Sort-Object) -join ',') -ceq '28,36,37,38') 'Only the affected attempts and latest unique samples may be downloaded.'
     Assert-Summary ($productRow.Contains('2026-12-04 14:30:39.203 UTC · 401 events, last lifecycle/rollback → msiexec/wait/begin, age 2130 ms at sample') -and
         $productRow.Contains('shell exit 0, proof file present (presence check only), journal unreadable') -and

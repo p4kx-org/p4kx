@@ -199,10 +199,16 @@ foreach ($property in 'pid','started_utc_ms') {
 $guiArguments = @('-NoLogo','-NoProfile','-NonInteractive','-File',$PSCommandPath,
     '-Directory',$Directory,'-Fixture','gui')
 $observed = [Collections.Generic.List[int]]::new()
+$guiWaits = [Collections.Generic.List[string]]::new()
 Invoke-P4kxPackageGuiSmoke ([Environment]::ProcessPath) $guiArguments $Directory 'macos' -OnLaunched {
     param([int]$ProcessId)
     $observed.Add($ProcessId)
+} -OnWaitPhase {
+    param([string]$Name, [Diagnostics.Process]$Child, [Exception]$Failure)
+    if ($Failure -or $Child.Id -ne $observed[0]) { throw 'Unexpected GUI wait owner or failure.' }
+    $guiWaits.Add($Name)
 }
+if (($guiWaits -join '|') -cne 'process-wait|output-eof|') { throw 'Missing or reordered GUI waits.' }
 if ($observed.Count -ne 1 -or $observed[0] -ne [int][IO.File]::ReadAllText((Join-Path $Directory 'gui.pid'))) {
     throw 'The GUI launch observation did not identify the actual child exactly once.'
 }

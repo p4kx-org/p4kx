@@ -42,7 +42,7 @@ if ($phaseInitializers.Count -ne 2) {
     throw 'The runtime phase states are absent or ambiguous.'
 }
 
-foreach ($functionName in 'Move-P4kxPackageRuntimePhase', 'Write-P4kxPackageProcessLaunch', 'Write-P4kxPackageGuiLaunch') {
+foreach ($functionName in 'Move-P4kxPackageRuntimePhase', 'Write-P4kxPackageProcessLaunch', 'Write-P4kxPackageGuiLaunch', 'Move-P4kxPackageGuiWait') {
     $definitions = @($runtimeSyntax.EndBlock.Statements | Where-Object {
         $_ -is [Management.Automation.Language.FunctionDefinitionAst] -and $_.Name -ceq $functionName
     })
@@ -87,8 +87,11 @@ $cliChecks = @('version', 'help', 'list', 'extract', 'convert')
 $mcpChecks = @('help', 'start', 'initialize', 'initialized', 'list-tools', 'read-entry', 'write-receipt', 'close-input', 'shutdown')
 
 foreach ($MsiPhaseScope in $runtimeScopes) {
-    foreach ($injectReadFailure in @($false, $true)) {
-        $caseName = $MsiPhaseScope + '-' + $injectReadFailure.ToString().ToLowerInvariant()
+    $cases = @('success', 'inventory')
+    if ($MsiPhaseScope -ceq 'rollback-restored') { $cases += 'process-wait', 'output-eof' }
+    foreach ($case in $cases) {
+        $injectReadFailure = $case -ceq 'inventory'
+        $caseName = "$MsiPhaseScope-$case"
         $caseDirectory = Join-Path $Directory $caseName
         [void][IO.Directory]::CreateDirectory($caseDirectory)
         $MsiPhaseContext = New-P4kxMsiPhaseContext $caseDirectory $nativeTarget
@@ -104,13 +107,17 @@ foreach ($MsiPhaseScope in $runtimeScopes) {
         $runtimeOwner = Start-P4kxMsiPhase $MsiPhaseContext "runtime/$MsiPhaseScope"
         Move-P4kxPackageRuntimePhase 'inventory'
         $actualFailure = $null
-        $expectedReadFailure = [IO.IOException]::new('synthetic inventory read failure')
+        $expectedFailure = switch ($case) {
+            'success' { $null }
+            'inventory' { [IO.IOException]::new('synthetic inventory read failure') }
+            default { [TimeoutException]::new("synthetic GUI $case timeout") }
+        }
 
         try {
             foreach ($inventoryCheck in $inventoryChecks) {
                 Move-P4kxPackageRuntimePhase "inventory/$inventoryCheck" $detailPhase
                 if ($injectReadFailure -and $inventoryCheck -ceq 'runtime-dlls') {
-                    throw $expectedReadFailure
+                    throw $expectedFailure
                 }
             }
             Move-P4kxPackageRuntimePhase -State $detailPhase
@@ -128,6 +135,14 @@ foreach ($MsiPhaseScope in $runtimeScopes) {
             Move-P4kxPackageRuntimePhase -State $detailPhase
             Move-P4kxPackageRuntimePhase 'gui'
             Write-P4kxPackageGuiLaunch 123
+            foreach ($wait in 'process-wait', 'output-eof') {
+                Move-P4kxPackageGuiWait $wait
+                if ($case -ceq $wait) {
+                    Move-P4kxPackageGuiWait $null $null $expectedFailure
+                    throw $expectedFailure
+                }
+            }
+            Move-P4kxPackageGuiWait
             Move-P4kxPackageRuntimePhase
         } catch {
             $caughtFailure = $_.Exception
@@ -138,16 +153,15 @@ foreach ($MsiPhaseScope in $runtimeScopes) {
             }
         }
 
-        if (($injectReadFailure -and -not [object]::ReferenceEquals($expectedReadFailure, $actualFailure)) -or
-            (-not $injectReadFailure -and $null -ne $actualFailure)) {
-            throw 'Runtime inventory cleanup changed the original operation outcome.'
+        if (-not [object]::ReferenceEquals($expectedFailure, $actualFailure)) {
+            throw 'Runtime cleanup changed the original operation outcome.'
         }
         Stop-P4kxMsiPhase $MsiPhaseContext $runtimeOwner -Failure $actualFailure
         Stop-P4kxMsiPhase $MsiPhaseContext $workerPhase -Failure $actualFailure
 
         $events = [Collections.Generic.List[hashtable]]::new()
         $journal = Read-P4kxMsiPhaseJournal $MsiPhaseContext.journal -ObservedEvents $events
-        $expectedTerminal = if ($injectReadFailure) { 'error' } else { 'end' }
+        $expectedTerminal = if ($expectedFailure) { 'error' } else { 'end' }
         if (-not $journal.complete -or $journal.active.Count -ne 0 -or $journal.terminal -cne $expectedTerminal) {
             throw 'Runtime inventory phases did not close the original journal.'
         }
@@ -214,10 +228,20 @@ foreach ($MsiPhaseScope in $runtimeScopes) {
             $guiPhases = @($events | Where-Object {
                 $_.phase -ceq "runtime/$MsiPhaseScope/gui" -and $_.status -ceq 'begin'
             })
-            $launchEvents = @($events | Where-Object phase -CEQ "runtime/$MsiPhaseScope/gui/launched")
-            if ($guiPhases.Count -ne 1 -or $launchEvents.Count -ne 2 -or
-                @($launchEvents | Where-Object parent -NE $guiPhases[0].id).Count -ne 0) {
-                throw 'The GUI launch observation lost its original parent.'
+            if ($guiPhases.Count -ne 1) { throw 'Missing or duplicate GUI parent.' }
+            $actual = @($events | Where-Object parent -EQ $guiPhases[0].id | ForEach-Object {
+                Format-P4kxMsiSummaryJournalEvent $_
+            })
+            $expected = foreach ($step in 'launched', 'process-wait', 'output-eof') {
+                "runtime/$MsiPhaseScope/gui/$step/begin"
+                if ($case -ceq $step) {
+                    "runtime/$MsiPhaseScope/gui/$step/error"
+                    break
+                }
+                "runtime/$MsiPhaseScope/gui/$step/end"
+            }
+            if (($actual -join '|') -cne ($expected -join '|')) {
+                throw "Unexpected GUI journal or summary for $caseName."
             }
         }
     }
@@ -240,7 +264,8 @@ foreach ($MsiPhaseScope in $runtimeScopes) {
 
     $unapprovedPhases = @(
         "runtime/$MsiPhaseScope/inventory/private-path", 'runtime/private/inventory/setup',
-        "runtime/$MsiPhaseScope/cli/private-command", "runtime/$MsiPhaseScope/mcp/read-entry/launched"
+        "runtime/$MsiPhaseScope/cli/private-command", "runtime/$MsiPhaseScope/mcp/read-entry/launched",
+        "runtime/$MsiPhaseScope/gui/xml-validate", "runtime/$MsiPhaseScope/gui/process-wait/private"
     )
     foreach ($unapprovedPhase in $unapprovedPhases) {
         if (Format-P4kxMsiSummaryJournalEvent @{phase = $unapprovedPhase; status = 'begin'}) {

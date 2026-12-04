@@ -27,6 +27,7 @@ const TARGET_ARCH = new Map([
 const RUNTIME_SCOPES = ['historical-upgrade', 'installed', 'repaired', 'rollback-restored', 'upgraded', 'native-replacement'];
 const RUNTIME_CHECKS = ['inventory', 'cli', 'mcp', 'gui', 'gui/launched', 'receipt', 'profile'];
 const RUNTIME_DETAILS = {
+  gui: ['process-wait', 'output-eof'],
   inventory: ['setup', 'runtime-dlls', 'distribution', 'binaries'],
   cli: ['version', 'help', 'list', 'extract', 'convert'],
   mcp: ['help', 'start', 'initialize', 'initialized', 'list-tools', 'read-entry', 'write-receipt', 'close-input', 'shutdown'],

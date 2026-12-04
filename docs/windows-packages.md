@@ -153,8 +153,13 @@ uses the job records and artifact list even when Windows stops reporting. Compar
 attempt and CPU before opening a receipt. Run-wide build and package names omit the
 attempt. The summary is diagnostic and can itself be incomplete.
 
-For an interrupted job, open **Summarize native Windows package jobs** on the
-run page. This job runs on Linux. When the small uploads are available and match
+For a failed or interrupted job, copy its job ID, numeric runner ID and UTC
+interval from the matching attempt when asking GitHub Support to check host
+contact. Each reported step has its own interval. A missing step end stays
+unknown even when GitHub closed the job. The job end gives no timestamp for
+the last runner contact. Compare the final independent snapshot below.
+
+When the small uploads are available and match
 the run, revision, attempt, architecture and scenario, its summary shows the
 observation time, last journal transition and the age of that event **when
 sampled**. The return diagnostic records whether the original shell exited.
@@ -183,6 +188,12 @@ holding a client thread open. An interrupted upload may leave no visible artifac
 They confer no release authority. Compare sequence numbers, elapsed time and open
 phases across samples. A missing terminal result leaves the scenario unverified,
 even when the last sample reports cleanup.
+
+For a packaged GUI check, `runtime/<scope>/gui/launched` confirms process start.
+`gui/process-wait` tracks the wait for exit. `gui/output-eof` starts after exit
+and tracks completion of both redirected reads. They share the 120-second budget.
+A sample ending at `launched` alone leaves both outcomes unknown. Check the
+enclosing `gui` result for acceptance of the exit code.
 
 In a progress artifact, `journal.engine` describes the selected MSI log.
 Product uses the open lifecycle operation. A raw PATH case must identify both

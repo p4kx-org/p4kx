@@ -21,11 +21,11 @@ if (($null -ne $MsiPhaseContext) -ne [bool]$MsiPhaseScope) {
 }
 $runtimePhase = @{token=$null}
 $detailPhase = if ($null -ne $MsiPhaseContext) { @{token=$null} }
-function Move-P4kxPackageRuntimePhase([string]$Name, [hashtable]$State=$runtimePhase) {
+function Move-P4kxPackageRuntimePhase([string]$Name, [hashtable]$State=$runtimePhase, [Exception]$Failure) {
     if ($null -eq $MsiPhaseContext -or $null -eq $State) { return }
     $token = $State.token
     $State.token = $null
-    Stop-P4kxMsiPhase $MsiPhaseContext $token
+    Stop-P4kxMsiPhase $MsiPhaseContext $token -Failure $Failure -RequiredCleanup:($null -ne $Failure)
     if ($Name) {
         $State.token = Start-P4kxMsiPhase $MsiPhaseContext "runtime/$MsiPhaseScope/$Name"
     }
@@ -39,6 +39,11 @@ function Write-P4kxPackageProcessLaunch([hashtable]$State) {
 function Write-P4kxPackageGuiLaunch([int]$ProcessId) {
     Write-P4kxPackageProcessLaunch $runtimePhase
     Write-Host "P4KX native package GUI started pid=$ProcessId"
+}
+
+function Move-P4kxPackageGuiWait([string]$Name, [Diagnostics.Process]$Child, [Exception]$Failure) {
+    $phase = if ($Name) { "gui/$Name" }
+    Move-P4kxPackageRuntimePhase $phase $detailPhase -Failure $Failure
 }
 
 $recordProcessLaunch = if ($null -ne $MsiPhaseContext) { { Write-P4kxPackageProcessLaunch $detailPhase } }
@@ -118,7 +123,8 @@ try {
     Move-P4kxPackageRuntimePhase 'gui'
     $window = $commands['p4kx-gui']
     $recordGuiLaunch = if ($null -ne $MsiPhaseContext) { ${function:Write-P4kxPackageGuiLaunch} }
-    Invoke-P4kxPackageGuiSmoke $window.executable $window.prefix $directory $row.os -OnLaunched $recordGuiLaunch
+    $recordGuiWait = if ($null -ne $MsiPhaseContext) { ${function:Move-P4kxPackageGuiWait} }
+    Invoke-P4kxPackageGuiSmoke $window.executable $window.prefix $directory $row.os -OnLaunched $recordGuiLaunch -OnWaitPhase $recordGuiWait
     Move-P4kxPackageRuntimePhase 'receipt'
     [ordered]@{
         target=$Target; package=$Package; binaries=$binaries
