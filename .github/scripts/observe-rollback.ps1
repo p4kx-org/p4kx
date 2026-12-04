@@ -89,10 +89,16 @@ Protect-UpgradeFolders "$root/native/validation/next.msi"
 $next="$root/native/validation/next.msi"
 New-P4kxRollbackMsi $next "$root/rollback.msi"
 InstallStep /i $msi first 0
-$before=Describe $folder
+InstallStep /fa (Get-P4kxMsiMetadata $msi).product repair 0
+$before=Observe
+$beforeId=& fsutil file queryfileid $folder
 InstallStep /i "$root/rollback.msi" rollback 1603
-$after=Describe $folder
-Write-Host "rollback identical=$($before -ceq $after)"
+$after=Observe
+$afterId=& fsutil file queryfileid $folder
+$changed=@($before.Keys | Where-Object { $before[$_] -cne $after[$_] })
+$equal=!$changed.Count -and $before.Count -eq $after.Count -and $beforeId -ceq $afterId
+Write-Host "rollback identical=$equal count=$($before.Count) changed=$($changed -join ',')"
+Select-String -LiteralPath "$root/rollback.log" -Pattern 'FolderRemove\(|FolderCreate\(|ActionStart\(Name=Remove(Files|Folders)' | ForEach-Object { $_.Line -replace 'C:\\Users\\[^\\]+','USER' }
 InstallStep /i $next upgrade 0
 InstallStep /x (Get-P4kxMsiMetadata $next).product upgraded 0
 Write-Host "upgraded folder remains=$(Test-Path $folder)"
@@ -119,4 +125,4 @@ foreach($keep in $false,$true) {
     if (!$keep) { $emptyRetained=$retained }
 }
 if ($emptyRetained) { throw 'Pre-existing empty directory remains' }
-if ($before -cne $after -or $upgradedRetained) { throw 'Upgrade lifecycle failed' }
+if (!$equal -or $upgradedRetained) { throw 'Upgrade lifecycle failed' }
