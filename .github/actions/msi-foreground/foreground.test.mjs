@@ -2,7 +2,8 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { writeFileSync } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -13,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
 import { readForegroundJournal } from '../msi-finish-relay/lifecycle-activity.mjs';
-import { publish } from './publish.mjs';
+import { publish, publishReturn } from './publish.mjs';
 
 const run = promisify(execFile);
 const identity = { revision: 'a'.repeat(40), run: '42', attempt: '2', target: 'aarch64-pc-windows-msvc' };
@@ -23,13 +24,20 @@ import { execFileSync } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
 export class DefaultArtifactClient {
   constructor() {
+    this.started = Date.now();
     if (process.env.TEST_CLIENT === 'block') Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20000);
     if (process.env.TEST_CLIENT === 'noisy') console.error('private-constructor-output');
   }
   async uploadArtifact(name, files, directory) {
-    if (files.length !== 1 || !files[0].endsWith('progress.json')) throw new Error('Invalid upload');
+    if (files.length !== 1 || !files[0].endsWith(name.startsWith('windows-msi-return-') ? 'return.json' : 'progress.json')) throw new Error('Invalid upload');
     if (process.env.TEST_UPLOAD) console.log('private-service-output');
+    await writeFile(directory + '/client-start-ms', String(this.started));
     await writeFile(directory + '/ack', name);
+    if (name.startsWith('windows-msi-return-')) {
+      if (process.env.TEST_RETURN === 'stall') await new Promise(resolve => setTimeout(resolve, 30000));
+      if (process.env.TEST_RETURN === 'fail') throw new Error('private-return-error');
+      return { id: 456 };
+    }
     if (process.env.TEST_UPLOAD === 'retry' && name.endsWith('-001')) {
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30000);
     }
@@ -89,6 +97,7 @@ test('a bound, immutable snapshot retains the active raw case and hides incomple
   const serialized = await readFile(join(folder, 'progress.json'), 'utf8');
   assert.doesNotMatch(serialized, /private|never-copy|foreground test/u);
   const value = JSON.parse(serialized);
+  assert.ok(Date.parse(value.observed_utc) <= Number(await readFile(join(folder, 'client-start-ms'), 'utf8')));
   assert.equal(value.diagnostic_only, true);
   assert.equal(value.native_completion_unproven, true);
   assert.equal(value.mutation_authority, false);
@@ -236,11 +245,14 @@ $now=[DateTimeOffset]::UtcNow
 @{schema=1;sequence=1;id=1;parent=0;phase='worker';status='begin';utc_ms=$now.ToUnixTimeMilliseconds();
   elapsed_ms=0;target=$env:P4KX_TARGET;process_arch='Arm64'} |
   ConvertTo-Json -Compress | Set-Content (Join-Path $dir 'phase-journal.jsonl')
+if ($env:TEST_UPLOAD -eq 'pressure') { [Console]::Error.Write(('z' * 4194304)) }
 $end=$now.AddSeconds(45)
 do {
   Start-Sleep -Milliseconds 100
   $ready=if ($env:TEST_UPLOAD -eq 'stall') {
     Test-Path 'finish-relay/windows-msi-progress-*/ack'
+  } elseif ($env:TEST_UPLOAD -eq 'pressure') {
+    Test-Path 'finish-relay/windows-msi-progress-*-003/ack'
   } elseif ($env:TEST_UPLOAD -eq 'blocking') {
     Test-Path 'holding'
   } else {
@@ -262,14 +274,14 @@ async function command(t, script = shell) {
     Target: identity.target, Scenario: 'Product', OutputDirectory: join(task, 'installer-check'),
   }));
   const env = {
-    ...process.env, GITHUB_ACTIONS: 'true', RUNNER_ENVIRONMENT: 'github-hosted', GITHUB_OUTPUT: output,
+    ...process.env, GITHUB_ACTIONS: 'true', RUNNER_ENVIRONMENT: 'github-hosted', GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: join(task, 'step-summary'),
     GITHUB_SHA: identity.revision, GITHUB_RUN_ID: identity.run, GITHUB_RUN_ATTEMPT: identity.attempt,
     ACTIONS_EXAMPLE_SERVICE_SETTING: 'test-only', P4KX_PACKAGE_TASK: task, P4KX_TARGET: identity.target,
     P4KX_MSI_SCENARIO: 'Product', P4KX_MSI_DIAGNOSTIC_DEADLINE_UTC: owner.deadline,
     TEST_EXIT: '0', TEST_UPLOAD: 'ok',
   };
   return {
-    task, output: () => readFile(output, 'utf8'),
+    task, env, output: () => readFile(output, 'utf8'),
     invoke(overrides = {}) {
       const result = run(process.execPath, [action], {
         cwd: task, env: { ...env, ...overrides }, timeout: 60000, windowsHide: true,
@@ -422,4 +434,102 @@ test('invalid scenario, missing client or existing diagnostics block launch', as
   await rm(join(task, 'finish-relay', 'activity-relay.mjs'));
   await assert.rejects(invoke(), { code: 1 });
   await assert.rejects(readFile(join(task, 'started')), { code: 'ENOENT' });
+});
+
+async function runWithPausedOutput(task, env, limit = 12000) {
+  const child = spawn(process.execPath, [action], { cwd: task, env, windowsHide: true, timeout: 60000 });
+  const exited = once(child, 'exit');
+  const timeout = AbortSignal.timeout(limit);
+  // Resume only on expiry so even a broken implementation can finish its own cleanup.
+  const drain = () => { child.stdout.resume(); child.stderr.resume(); };
+  timeout.addEventListener('abort', drain, { once: true });
+  const [code] = await exited;
+  timeout.removeEventListener('abort', drain);
+  drain();
+  assert.equal(timeout.aborted, false, 'The action needed the runner to read its console');
+  return code;
+}
+
+test('undrained runner pipes cannot stall the shell, its exit or its independent report', async (t) => {
+  const { task, env, output } = await command(t, `
+[Console]::Out.Write(('x' * 4194304))
+[Console]::Error.Write(('y' * 4194304))
+exit 17
+`);
+  const code = await runWithPausedOutput(task, env);
+  assert.equal(code, 17);
+  assert.equal((await output()).trim(), 'progress_observed=false');
+  const name = 'windows-msi-return-2-aarch64-pc-windows-msvc-Product';
+  const folder = join(task, 'finish-relay', name);
+  assert.equal(await readFile(join(folder, 'ack'), 'utf8'), name);
+  const report = JSON.parse(await readFile(join(folder, 'return.json'), 'utf8'));
+  assert.equal(report.shell_exit_code, 17);
+  assert.equal(report.proof_file, 'missing');
+  assert.equal(report.diagnostic_only, true);
+  assert.equal(report.native_completion_unproven, true);
+  assert.equal(report.mutation_authority, false);
+  assert.doesNotMatch(JSON.stringify(report), /xxxx|yyyy|foreground test/u);
+});
+
+test('the return report never copies proof contents or promotes a diagnostic to release evidence', async (t) => {
+  const data = await fixture(t);
+  await journal(data, ['worker']);
+  await writeFile(join(data.task, 'installer-check', 'foreground-proof.json'), 'private-invalid-proof');
+  const result = await publishReturn({ ...data, code: 0, signal: null });
+  assert.deepEqual(result, { status: 'reported' });
+  const name = 'windows-msi-return-2-aarch64-pc-windows-msvc-Path';
+  const text = await readFile(join(data.task, 'finish-relay', name, 'return.json'), 'utf8');
+  assert.doesNotMatch(text, /private|foreground test|proof_sha256/u);
+  const value = JSON.parse(text);
+  assert.deepEqual(value, {
+    schema: 1, role: 'native-msi-foreground-return', ...identity, scenario: 'Path',
+    shell_exit_code: 0, shell_signal: null, proof_file: 'present',
+    diagnostic_only: true, native_completion_unproven: true, mutation_authority: false,
+    observed_utc: new Date(value.observed_utc).toISOString(), journal: value.journal,
+  });
+  assert.equal(value.journal.status, 'observed');
+  assert.deepEqual(value.journal.active, ['worker']);
+  await assert.rejects(publishReturn({ ...data, code: 1, signal: null }), { code: 'EEXIST' });
+});
+
+test('a stalled or rejected return upload leaves both exit outcomes and original proof ownership intact', async (t) => {
+  const success = await command(t, "'proof_sha256=original' >> $env:GITHUB_OUTPUT");
+  const result = await success.invoke({ TEST_RETURN: 'stall' });
+  assert.match(result.stderr, /No acknowledged MSI shell return diagnostic/u);
+  assert.match(await success.output(), /proof_sha256=original/u);
+  const failure = await command(t, 'exit 19');
+  await assert.rejects(failure.invoke({ TEST_RETURN: 'fail' }), error => {
+    assert.equal(error.code, 19);
+    assert.match(error.stderr, /No acknowledged MSI shell return diagnostic/u);
+    assert.doesNotMatch(error.stdout + error.stderr, /private-return-error/u);
+    return true;
+  });
+  assert.equal((await failure.output()).trim(), 'progress_observed=false');
+});
+
+test('a broken runner output stream leaves the original return intact and records a fixed warning', async (t) => {
+  const { task, env } = await command(t, "[Console]::Out.Write(('private-output' * 50000)); exit 23");
+  const child = spawn(process.execPath, [action], { cwd: task, env, windowsHide: true, timeout: 60000 });
+  child.stdout.destroy();
+  child.stderr.resume();
+  const [code] = await once(child, 'exit');
+  assert.equal(code, 23);
+  const summary = await readFile(env.GITHUB_STEP_SUMMARY, 'utf8');
+  assert.match(summary, /interrupted or truncated/u);
+  assert.doesNotMatch(summary, /private-output/u);
+});
+
+test('an unread stderr cannot suppress later periodic journal samples', async (t) => {
+  const { task, env, output } = await command(t);
+  // The third transfer starts only after the second has returned to the observer.
+  assert.equal(await runWithPausedOutput(task, { ...env, TEST_UPLOAD: 'pressure' }, 20000), 0);
+  assert.match(await output(), /proof_sha256=from-original-process/u);
+  assert.match(await output(), /progress_observed=true/u);
+  assert.match(await readFile(env.GITHUB_STEP_SUMMARY, 'utf8'), /interrupted or truncated/u);
+});
+
+test('an unavailable summary cannot change the shell exit when console delivery fails', async (t) => {
+  const { task, env, output } = await command(t, "[Console]::Error.Write(('x' * 4194304)); exit 29");
+  assert.equal(await runWithPausedOutput(task, { ...env, GITHUB_STEP_SUMMARY: task }), 29);
+  assert.match(await output(), /console_summary_unavailable=true/u);
 });

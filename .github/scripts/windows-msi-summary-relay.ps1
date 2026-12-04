@@ -1,6 +1,7 @@
 function Read-P4kxMsiSummaryZipJson {
-    param([IO.Compression.ZipArchive]$Archive, [string]$Name, [int]$MaximumBytes, [switch]$WithDigest)
+    param([IO.Compression.ZipArchive]$Archive, [string]$Name, [int]$MaximumBytes, [switch]$WithDigest, [switch]$SingleObject)
 
+    if ($SingleObject -and ($Archive.Entries.Count -ne 1 -or !$Archive.Entries[0].FullName.Equals($Name))) { return }
     $entries = @($Archive.Entries | Where-Object { $_.FullName -ceq $Name })
     if ($entries.Count -ne 1 -or $entries[0].Length -lt 1 -or $entries[0].Length -gt $MaximumBytes) { return }
     $bytes = [byte[]]::new([int]$entries[0].Length)
@@ -10,7 +11,13 @@ function Read-P4kxMsiSummaryZipJson {
         $stream.ReadExactly($bytes, 0, $bytes.Length)
         if ($stream.ReadByte() -ne -1) { return }
         $utf8 = [Text.UTF8Encoding]::new($false, $true)
-        $record = $utf8.GetString($bytes) | ConvertFrom-Json -AsHashtable -DateKind String -ErrorAction Stop
+        $json = $utf8.GetString($bytes)
+        if ($SingleObject) {
+            $settings = [Newtonsoft.Json.Linq.JsonLoadSettings]::new()
+            $settings.DuplicatePropertyNameHandling = 'Error'
+            [void][Newtonsoft.Json.Linq.JObject]::Parse($json, $settings)
+        }
+        $record = $json | ConvertFrom-Json -AsHashtable -DateKind String -ErrorAction Stop
         if ($WithDigest -and $record) {
             $sha256 = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
             return @{record=$record; sha256=$sha256}

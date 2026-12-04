@@ -153,12 +153,21 @@ uses the job records and artifact list even when Windows stops reporting. Compar
 attempt and CPU before opening a receipt. Run-wide build and package names omit the
 attempt. The summary is diagnostic and can itself be incomplete.
 
+For an interrupted job, open **Summarize native Windows package jobs** on the
+run page. This job runs on Linux. When the small uploads are available and match
+the run, revision, attempt, architecture and scenario, its summary shows the
+observation time, last journal transition and the age of that event **when
+sampled**. The return diagnostic records whether the original shell exited.
+If a download fails or the time budget expires, follow the surviving artifact
+links. Missing observations leave the outcome unknown.
+
 | Last available evidence | What to check |
 | --- | --- |
 | Build admission or progress | Inspect the producer step, Cargo exit and sealed bundle upload. An installer may never have started. |
 | Portable receipt | Check the downstream artifact ID, both sealed inventories and MSI admission. |
 | `windows-msi-ready-<attempt>-<target>-<scenario>` | The host reached the pre-install checkpoint. Compare `installer-check/feedback/runner-host.json` across attempts for the Windows, Installer and PowerShell versions, architecture and available runner image identifiers. Installation and cleanup still need their own evidence. |
 | `windows-msi-progress-<attempt>-<target>-<scenario>-<sequence>` | Inspect the last acknowledged sample. The open phase identifies the last observation. Its duration and outcome can remain unknown. |
+| `windows-msi-return-<attempt>-<target>-<scenario>` | Inspect `return.json` for the PowerShell exit code or signal, the last readable journal state and whether a proof file was present. Only the subsequent verifier checks the proof. |
 | `windows-msi-foreground-<attempt>-<target>-<scenario>` | Inspect the worker result and journal. Require a successful return, closed phases and successful final cleanup. This upload also runs on failure. |
 | Release record | Check verification of both receipts, the package upload, Controls and the other CPU before considering publication. |
 
@@ -200,13 +209,25 @@ also covers preparation and other work outside that step. GitHub enforces
 a separate 30-minute job limit. A job can remain visible while cancellation
 is being processed.
 
-The foreground action forwards the shell's standard output and error separately.
-It logs the original exit code as soon as the shell returns. If either stream
-stays open for another second, the action names the open streams in a warning
-and closes its readers. A descendant can otherwise keep the runner waiting
-after the shell exits. Output written after closure can be lost. The shell exit
-code and required evidence still determine the result. The warning alone cannot
-establish the cause of an earlier runner timeout.
+The foreground action drains both shell streams independently of the runner
+console. A separate writer forwards the streams in order. It keeps one write
+in flight and queues up to 256 messages or 512 KiB, dropping the oldest queued
+output on overflow. A blocked writer gets one second to finish at shutdown.
+Check the step summary for an interruption or truncation warning. If a descendant
+keeps a shell stream open after PowerShell exits, the action closes that reader
+after one second. The phase journal remains the detailed local record.
+
+On shell exit the observer stops periodic transfers and gives a separate
+return upload at most ten seconds, overlapping the stream drain. Its snapshot
+and proof presence check are diagnostic. A missing upload, a zero exit in this
+file or a visible proof filename cannot replace the required original return,
+verified proof, complete journal, cleanup and final evidence.
+
+A regression test holds both runner streams unread while the shell emits
+4 MiB on each stream and exits with code 17. It checks that the action can
+finish with that code and retain the return diagnostic while output is blocked.
+This reproduces a console dependency under controlled pressure. It leaves the
+cause of earlier hosted interruptions open.
 
 In [a cancelled rehearsal](#regular-lifecycle-cancellation-on-revision-96ede0277),
 the last uploads showed different operations on the two CPUs. Both jobs later received

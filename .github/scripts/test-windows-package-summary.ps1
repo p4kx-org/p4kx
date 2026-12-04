@@ -4,6 +4,7 @@
 param([Parameter(Mandatory)][string]$Directory)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'windows-package-summary.ps1')
+. (Join-Path $PSScriptRoot 'test-windows-foreground-summary.ps1')
 
 function Assert-Summary([bool]$Condition, [string]$Message) {
     if (!$Condition) { throw $Message }
@@ -45,6 +46,10 @@ $files = @(
     @{name="windows-msi-progress-2-$target-Path-002"; id=34; workflow_run=@{id=42}; expired=$false}
     @{name="windows-msi-progress-2-$target-Path-002"; id=35; workflow_run=@{id=42}; expired=$false}
     @{name="windows-msi-progress-1-$target-Product-031"; id=36; workflow_run=@{id=42}; expired=$false}
+    @{name="windows-msi-return-2-$target-Product"; id=37; workflow_run=@{id=42}; expired=$false}
+    @{name="windows-msi-return-1-$target-Product"; id=38; workflow_run=@{id=42}; expired=$false}
+    @{name="windows-msi-return-2-$target-Path"; id=39; workflow_run=@{id=42}; expired=$true}
+    @{name="windows-msi-return-2-$target-Path"; id=40; workflow_run=@{id=43}; expired=$false}
     @{name="windows-portable-2-$target"; id=25; workflow_run=@{id=43}; expired=$false}
 )
 $jobPage = @{jobs=$jobs} | ConvertTo-Json -Depth 6 | ConvertFrom-Json -AsHashtable -DateKind String
@@ -56,11 +61,13 @@ function Get-P4kxMsiSummaryApiPages([string]$Path) {
 }
 
 $root = (New-Item -ItemType Directory -Path $Directory).FullName
-$saved = @($env:GITHUB_REPOSITORY, $env:GITHUB_RUN_ID, $env:GITHUB_RUN_ATTEMPT, $env:GITHUB_STEP_SUMMARY)
+$saved = @($env:GITHUB_REPOSITORY, $env:GITHUB_RUN_ID, $env:GITHUB_RUN_ATTEMPT, $env:GITHUB_STEP_SUMMARY, $env:GITHUB_SHA)
 try {
     $env:GITHUB_REPOSITORY = 'p4kx-org/p4kx'
     $env:GITHUB_RUN_ID = '42'
     $env:GITHUB_RUN_ATTEMPT = '2'
+    $env:GITHUB_SHA = 'a' * 40
+    Initialize-ForegroundArchives $filePage.artifacts
     $env:GITHUB_STEP_SUMMARY = Join-Path $root 'report.md'
     Write-P4kxWindowsPackageSummary
     $report = Get-Content -Raw -LiteralPath $env:GITHUB_STEP_SUMMARY
@@ -77,10 +84,23 @@ try {
     Assert-Summary ($pathRow -match '\[success\].+/artifacts/26\).+/artifacts/27\).+Snapshot 001.+/artifacts/33\) \(newer sequence ambiguous\)') 'Path evidence must retain the last unique diagnostic.'
     Assert-Summary ($productRow -match '\[timed_out\].+/artifacts/21\).+Snapshot 010.+/artifacts/28\)') 'A Product timeout must retain only its own latest available snapshot.'
     Assert-Summary ($priorRow -match 'Snapshot 031.+/artifacts/36\)') 'Earlier attempts need their own snapshot.'
+    Assert-Summary ((($script:requested | Sort-Object) -join ',') -ceq '28,36,37,38') 'Only the affected attempts and latest unique samples may be downloaded.'
+    Assert-Summary ($productRow.Contains('2026-12-04 14:30:39.203 UTC · 401 events, last lifecycle/rollback → msiexec/wait/begin, age 2130 ms at sample') -and
+        $productRow.Contains('shell exit 0, proof file present (presence check only), journal unreadable') -and
+        $priorRow.Contains('shell exit unknown, signal SIGTERM, proof file missing')) 'Lost hosts need inline observations separate from the job outcome.'
+    Assert-Summary ($productRow.Contains('[Shell return (diagnostic)](https://github.com/p4kx-org/p4kx/actions/runs/42/artifacts/37)') -and
+        !$productRow.Contains('/artifacts/38)') -and $priorRow.Contains('/artifacts/38)') -and !$priorRow.Contains('/artifacts/37)')) 'Shell returns must stay with their own attempt even when the job timed out.'
+    Assert-Summary (!$pathRow.Contains('Shell return') -and $report -notmatch '/artifacts/(39|40)\)') 'A foreign or expired shell return must stay unlinked.'
     Assert-Summary (!$report.Contains('Snapshot 009') -and $report -notmatch '/artifacts/(29|30|31|32|34|35)\)') 'Foreign, malformed, duplicate or older snapshots must stay unlinked.'
     foreach ($text in $record, 'Post Checkout', '/job/14)', '/job/15)', '/artifacts/23)', '/artifacts/25)') {
         Assert-Summary (!$report.Contains($text)) "Unrelated or skipped evidence appeared in the summary $text."
     }
+    Test-ForegroundRejections
+    $script:archives['28'] = [byte[]]@(1)
+    $env:GITHUB_STEP_SUMMARY = Join-Path $root 'lost-sample.md'
+    Write-P4kxWindowsPackageSummary 3>$null
+    $report = Get-Content -Raw -LiteralPath $env:GITHUB_STEP_SUMMARY
+    Assert-Summary ($report.Contains('/artifacts/28) (details unavailable)') -and $report.Contains('shell exit 0')) 'A failed download must retain links and independent details.'
     $script:noJobs = $true
     $env:GITHUB_STEP_SUMMARY = Join-Path $root 'no-jobs.md'
     Write-P4kxWindowsPackageSummary
@@ -99,4 +119,5 @@ try {
     $env:GITHUB_RUN_ID = $saved[1]
     $env:GITHUB_RUN_ATTEMPT = $saved[2]
     $env:GITHUB_STEP_SUMMARY = $saved[3]
+    $env:GITHUB_SHA = $saved[4]
 }

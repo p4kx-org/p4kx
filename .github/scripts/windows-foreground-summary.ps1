@@ -1,0 +1,103 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# SPDX-FileCopyrightText: 2026 the P4KX contributors
+
+<#
+.SYNOPSIS
+Formats the last complete journal transition and its age when sampled.
+#>
+function Format-P4kxForegroundJournal {
+    param($Journal)
+    if ($Journal -isnot [Collections.IDictionary] -or $Journal.status -isnot [string]) { return }
+    if ($Journal.status -cne 'observed') {
+        if ($Journal.status -cmatch '^(missing|unreadable|waiting|invalid|bounded|unbound|empty)\z') {
+            return "journal $($Journal.status)"
+        }
+        return
+    }
+    if (!(Test-P4kxMsiSummaryNumber $Journal.events 2048 1) -or
+        !(Test-P4kxMsiSummaryNumber $Journal.last_progress_age_ms) -or
+        $Journal.recent -isnot [array] -or $Journal.recent.Count -notin 1..4 -or
+        $Journal.active -isnot [array] -or $Journal.active.Count -gt 16) { return }
+    $last = $Journal.recent[-1]
+    if ($last -isnot [Collections.IDictionary] -or
+        !(Test-P4kxMsiSummaryNumber $last.sequence $Journal.events $Journal.events)) { return }
+    $event = Format-P4kxMsiSummaryJournalEvent $last
+    if (!$event -or $event -cnotmatch '^[a-z0-9/-]+\z') { return }
+    $scope = ''
+    foreach ($phase in $Journal.active) {
+        if ($phase -is [string] -and $phase -cmatch '^(lifecycle|raw)/[a-z0-9-]+\z' -and
+            (Format-P4kxMsiSummaryJournalEvent @{phase=$phase;status='begin'}) -and $phase -cne $last.phase) {
+            $scope = "$phase → "
+            break
+        }
+    }
+    return "$($Journal.events) events, last $scope$event, age $($Journal.last_progress_age_ms) ms at sample"
+}
+
+<#
+.SYNOPSIS
+Describes the shell result and the existence of the separate proof file.
+#>
+function Format-P4kxForegroundReturn {
+    param($Record)
+    $code = $Record.shell_exit_code
+    $signal = $Record.shell_signal
+    if (!$Record.Contains('shell_exit_code') -or !$Record.Contains('shell_signal') -or
+        ($null -ne $code -and !(Test-P4kxMsiSummaryNumber $code 4294967295 -2147483648)) -or
+        ($null -ne $signal -and ($signal -isnot [string] -or $signal -cnotmatch '^SIG[A-Z0-9]{1,16}\z')) -or
+        $Record.proof_file -isnot [string] -or $Record.proof_file -cnotmatch '^(present|missing|unreadable)\z') { return }
+    $result = "shell exit $($code ?? 'unknown')"
+    if ($signal) { $result += ", signal $signal" }
+    return "$result, proof file $($Record.proof_file) (presence check only)"
+}
+
+<#
+.SYNOPSIS
+Reads a single identity-bound observation for display without changing package acceptance.
+#>
+function Format-P4kxForegroundSample {
+    param($Artifact, $Observation, [int]$Sequence = 0)
+    $unavailable = ' (details unavailable)'
+    # All rows share this allowance. Each in-flight download has its own eight-second limit.
+    if ($Observation.clock.Elapsed.TotalSeconds -ge 32 -or $Observation.revision -cnotmatch '^[0-9a-f]{40}\z') {
+        return $unavailable
+    }
+    $kind = if ($Sequence) { 'progress' } else { 'return' }
+    $name = "windows-msi-$kind-$($Observation.suffix)"
+    if ($Sequence) { $name += '-{0:d3}' -f $Sequence }
+    if ($Artifact.name -isnot [string] -or !$Artifact.name.Equals($name)) { return $unavailable }
+    $memory = $archive = $null
+    try {
+        $bytes = Read-P4kxMsiSummaryArtifactBytes $env:GITHUB_REPOSITORY $Artifact 16KB
+        if ($null -eq $bytes) { return $unavailable }
+        $memory = [IO.MemoryStream]::new($bytes, $false)
+        $archive = [IO.Compression.ZipArchive]::new($memory, [IO.Compression.ZipArchiveMode]::Read)
+        $record = Read-P4kxMsiSummaryZipJson $archive "$kind.json" 8KB -SingleObject
+        if ($record -isnot [Collections.IDictionary] -or !(Test-P4kxMsiSummaryNumber $record.schema 1 1) -or
+            $record.role -isnot [string] -or !$record.role.Equals("native-msi-foreground-$kind") -or
+            $record.diagnostic_only -isnot [bool] -or !$record.diagnostic_only -or
+            $record.native_completion_unproven -isnot [bool] -or !$record.native_completion_unproven -or
+            $record.mutation_authority -isnot [bool] -or $record.mutation_authority) { return $unavailable }
+        foreach ($field in 'revision','run','attempt','target','scenario') {
+            if ($record[$field] -isnot [string] -or !$record[$field].Equals($Observation[$field])) { return $unavailable }
+        }
+        $at = ConvertFrom-P4kxMsiSummaryUtc $record.observed_utc
+        if (!$at) { return $unavailable }
+        $utc = $at.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss.fff 'UTC'", [Globalization.CultureInfo]::InvariantCulture)
+        $detail = Format-P4kxForegroundJournal $record.journal
+        if ($Sequence) {
+            if (!(Test-P4kxMsiSummaryNumber $record.sequence $Sequence $Sequence) -or !$detail) { return $unavailable }
+        } else {
+            if ($record.Contains('sequence')) { return $unavailable }
+            $result = Format-P4kxForegroundReturn $record
+            if (!$result) { return $unavailable }
+            $detail = "$result, $($detail ?? 'journal details unavailable')"
+        }
+        return "<br>$utc · $detail"
+    } catch {
+        return $unavailable
+    } finally {
+        if ($archive) { $archive.Dispose() }
+        if ($memory) { $memory.Dispose() }
+    }
+}

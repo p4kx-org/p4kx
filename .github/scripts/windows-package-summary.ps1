@@ -4,18 +4,25 @@
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'platform-contract.ps1')
 . (Join-Path $PSScriptRoot 'windows-msi-summary.ps1')
+. (Join-Path $PSScriptRoot 'windows-foreground-summary.ps1')
 
 <#
 .SYNOPSIS
 Links only unexpired artifacts reported for this run, preserving ambiguity.
 #>
 function Format-P4kxWindowsEvidence {
-    param($Artifacts, [long]$Run, [string]$Url, $Names)
+    param($Artifacts, [long]$Run, [string]$Url, $Names, $Observation)
     $links = @(foreach ($label in $Names.Keys) {
         $pattern = '^' + [regex]::Escape($Names[$label]) + '\z'
         $found = @(Find-P4kxWindowsSummaryArtifacts $Artifacts $Run $pattern)
         if ($found.Count -gt 1) { "$label (ambiguous)" }
-        elseif ($found.Count -eq 1) { "[$label]($Url/artifacts/$($found[0].id))" }
+        elseif ($found.Count -eq 1) {
+            $link = "[$label]($Url/artifacts/$($found[0].id))"
+            if ($Observation -and $Names[$label] -ceq "windows-msi-return-$($Observation.suffix)") {
+                $link += Format-P4kxForegroundSample $found[0] $Observation
+            }
+            $link
+        }
     })
     if (!$links.Count) { return '—' }
     return ($links -join ', ')
@@ -26,7 +33,7 @@ function Format-P4kxWindowsEvidence {
 Links the highest unique snapshot sequence for one run, attempt, CPU and scenario.
 #>
 function Format-P4kxLatestMsiDiagnostic {
-    param($Artifacts, [long]$Run, [string]$Url, [string]$Prefix)
+    param($Artifacts, [long]$Run, [string]$Url, [string]$Prefix, $Observation)
     $pattern = '^' + [regex]::Escape($Prefix) + '-(?!000)[0-9]{3}\z'
     $groups = Find-P4kxWindowsSummaryArtifacts $Artifacts $Run $pattern |
         Group-Object name | Sort-Object Name -Descending
@@ -35,7 +42,8 @@ function Format-P4kxLatestMsiDiagnostic {
         if ($group.Count -ne 1) { $ambiguous = $true; continue }
         $sequence = $group.Name.Substring($Prefix.Length + 1)
         $link = "[Snapshot $sequence]($Url/artifacts/$($group.Group[0].id))"
-        if ($ambiguous) { return "$link (newer sequence ambiguous)" }
+        if ($ambiguous) { $link += ' (newer sequence ambiguous)' }
+        if ($Observation) { $link += Format-P4kxForegroundSample $group.Group[0] $Observation ([int]$sequence) }
         return $link
     }
     if ($ambiguous) { return 'Ambiguous snapshots' }
@@ -76,7 +84,7 @@ function Format-P4kxWindowsPackageSteps {
 Keeps attempt-specific jobs and evidence separate from run-wide package links.
 #>
 function Get-P4kxWindowsPackageRows {
-    param([string]$Target, [long]$Run, [int]$Attempt, [string]$Url, $Jobs, $Artifacts)
+    param([string]$Target, [long]$Run, [int]$Attempt, [string]$Url, $Jobs, $Artifacts, $Clock)
     $prefix = 'Native Windows packages'
     $verify = "$prefix / Verify Windows ($Target)"
     $names = [ordered]@{
@@ -107,19 +115,30 @@ function Get-P4kxWindowsPackageRows {
         foreach ($number in $attempts) {
             $when = if ($number -eq $Attempt) { "$number (current)" } else { "$number (previous)" }
             $diagnostic = '—'
+            $job = Get-P4kxWindowsSummaryJob $matching $name $Run $number
+            $observation = $null
             $evidence = switch ($stage) {
                 Build { [ordered]@{Admission="windows-build-diagnostics-$Run-$number-$Target-admission"; Progress="windows-build-diagnostics-$Run-$number-$Target-progress"} }
                 Portable { [ordered]@{Logs="windows-portable-logs-$number-$Target"; Receipt="windows-portable-$number-$Target"} }
                 { $_ -cin 'MSI Path','MSI Product' } {
                     $scenario = $stage.Split(' ')[1]
                     $suffix = "$number-$Target-$scenario"
-                    $diagnostic = Format-P4kxLatestMsiDiagnostic $Artifacts $Run $Url "windows-msi-progress-$suffix"
-                    [ordered]@{Ready="windows-msi-ready-$suffix"; Evidence="windows-msi-foreground-$suffix"}
+                    if ($job -and (Get-P4kxWindowsSummaryConclusion $job) -cnotin 'success','skipped') {
+                        $observation = @{
+                            run="$Run"; attempt="$number"; target=$Target; scenario=$scenario
+                            revision=$env:GITHUB_SHA; suffix=$suffix; clock=$Clock
+                        }
+                    }
+                    $diagnostic = Format-P4kxLatestMsiDiagnostic $Artifacts $Run $Url "windows-msi-progress-$suffix" $observation
+                    [ordered]@{
+                        Ready="windows-msi-ready-$suffix"
+                        'Shell return (diagnostic)'="windows-msi-return-$suffix"
+                        Evidence="windows-msi-foreground-$suffix"
+                    }
                 }
                 Controls { @{Logs="windows-controls-$number-$Target"} }
             }
-            $links = Format-P4kxWindowsEvidence $Artifacts $Run $Url $evidence
-            $job = Get-P4kxWindowsSummaryJob $matching $name $Run $number
+            $links = Format-P4kxWindowsEvidence $Artifacts $Run $Url $evidence $observation
             $result = 'No unique job reported'
             $steps = '—'
             if ($job) {
@@ -166,8 +185,9 @@ function Write-P4kxWindowsPackageSummary {
     } catch {
         $summary += @('Artifact metadata unavailable. See the run artifacts.', '')
     }
+    $clock = [Diagnostics.Stopwatch]::StartNew()
     foreach ($platform in (Get-P4kxPlatformContract).targets | Where-Object os -CEQ 'windows') {
-        $summary += Get-P4kxWindowsPackageRows $platform.target $run $attempt $url $jobs $artifacts
+        $summary += Get-P4kxWindowsPackageRows $platform.target $run $attempt $url $jobs $artifacts $clock
     }
     $summary | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8NoBOM
 }

@@ -3,7 +3,7 @@
 
 import process from 'node:process';
 
-import { artifactClient, publish } from './publish.mjs';
+import { artifactClient, publish, publishReturn } from './publish.mjs';
 
 process.once('disconnect', () => process.exit(0));
 process.once('message', async data => {
@@ -14,6 +14,8 @@ process.once('message', async data => {
       result = { status: typeof client.uploadArtifact === 'function' ? 'ready' : 'failed' };
     } else if (data.operation === 'publish') {
       result = await publish(data);
+    } else if (data.operation === 'return') {
+      result = await publishReturn(data);
     } else {
       result = { status: 'failed', events: 0 };
     }

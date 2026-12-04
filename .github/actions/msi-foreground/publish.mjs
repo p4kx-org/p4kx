@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-import { mkdir, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -15,22 +15,47 @@ export async function artifactClient(task) {
   return relay.createArtifactClient();
 }
 
-/** Only an acknowledged immutable upload counts as an external observation. */
-export async function publish({ task, identity, scenario, owner, sequence }) {
-  const client = await artifactClient(task);
-  const journal = await readForegroundJournal(task, identity, owner);
-  const name = ['windows-msi-progress', identity.attempt, identity.target, scenario, String(sequence).padStart(3, '0')].join('-');
+async function upload({ task, identity, scenario }, kind, fields, journal, suffix = '') {
+  const name = ['windows-msi', kind, identity.attempt, identity.target, scenario].join('-') + suffix;
   const data = JSON.stringify({
-    schema: 1, role: 'native-msi-foreground-progress', ...identity, scenario, sequence,
+    schema: 1, role: `native-msi-foreground-${kind}`, ...identity, scenario, ...fields,
     diagnostic_only: true, native_completion_unproven: true, mutation_authority: false,
     observed_utc: new Date().toISOString(), journal,
   });
   if (Buffer.byteLength(data) > MAX_SAMPLE_BYTES) throw new Error('Diagnostic sample exceeds the size limit.');
   const directory = join(task, 'finish-relay', name);
   await mkdir(directory);
-  const path = join(directory, 'progress.json');
+  const path = join(directory, `${kind}.json`);
   await writeFile(path, data, { flag: 'wx' });
+  const client = await artifactClient(task);
   const receipt = await client.uploadArtifact(name, [path], directory, { retentionDays: 7 });
   if (!Number.isSafeInteger(receipt.id) || receipt.id < 1) throw new Error('Missing artifact acknowledgement.');
+}
+
+/** Only an acknowledged immutable upload counts as an external observation. */
+export async function publish(data) {
+  const { task, identity, owner, sequence } = data;
+  const journal = await readForegroundJournal(task, identity, owner);
+  await upload(data, 'progress', { sequence }, journal, '-' + String(sequence).padStart(3, '0'));
   return { status: journal.status, events: journal.events ?? 0 };
+}
+
+async function proofFile(task) {
+  try {
+    const info = await lstat(join(task, 'installer-check', 'foreground-proof.json'));
+    return info.isFile() ? 'present' : 'unreadable';
+  } catch (error) {
+    return error.code === 'ENOENT' ? 'missing' : 'unreadable';
+  }
+}
+
+/** Report the original shell return independently of periodic sampling and proof validation. */
+export async function publishReturn(data) {
+  const { task, identity, owner, code, signal } = data;
+  const proof = await proofFile(task);
+  const journal = await readForegroundJournal(task, identity, owner).catch(() => ({ status: 'unreadable' }));
+  await upload(data, 'return', {
+    shell_exit_code: code, shell_signal: signal, proof_file: proof,
+  }, journal);
+  return { status: 'reported' };
 }

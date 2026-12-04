@@ -6,7 +6,7 @@ import { fork } from 'node:child_process';
 const REQUEST_LIMIT_MS = 10000;
 
 /** Isolate blocking client calls and their output from the foreground action. */
-export async function request(data, signal) {
+export async function request(data, warn, signal) {
   const failed = { status: 'failed', events: 0 };
   let child;
   let timer;
@@ -31,7 +31,7 @@ export async function request(data, signal) {
     if (child) {
       if (child.connected) child.disconnect();
       if (child.exitCode === null && child.signalCode === null && child.pid && !child.kill()) {
-        console.warn('::warning::MSI diagnostic transfer did not stop cleanly.');
+        warn('::warning::MSI diagnostic transfer did not stop cleanly.');
       }
       child.unref();
     }

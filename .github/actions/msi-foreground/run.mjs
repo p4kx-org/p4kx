@@ -7,12 +7,13 @@ import { isAbsolute, join, relative } from 'node:path';
 import process from 'node:process';
 
 import { relayIdentity } from '../msi-finish-relay/activity-relay.mjs';
+import { openConsole } from './console.mjs';
 import { observe } from './observe.mjs';
 import { request } from './request.mjs';
 
 const OUTPUT_DRAIN_MS = 1000;
 
-async function prepare(env) {
+async function prepare(env, output) {
   const identity = relayIdentity(env);
   const task = env.P4KX_PACKAGE_TASK;
   const scenario = env.P4KX_MSI_SCENARIO;
@@ -33,27 +34,27 @@ async function prepare(env) {
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
   }
-  const { status } = await request({ operation: 'prepare', task });
-  if (status === 'timeout') console.error('::error::MSI artifact client preparation timed out.');
+  const { status } = await request({ operation: 'prepare', task }, output.warn);
+  if (status === 'timeout') output.warn('::error::MSI artifact client preparation timed out.');
   if (status !== 'ready') throw new Error('Missing artifact client.');
   return { identity, task, scenario, deadline, invocation };
 }
 
 /** Forward both shell streams without giving descendants the runner's output handles. */
-function forwardOutput(child) {
+function forwardOutput(child, output) {
   const { promise, resolve } = Promise.withResolvers();
   child.once('close', resolve);
   const streams = ['stdout', 'stderr'].filter(name => child[name]);
   for (const name of streams) {
-    child[name].on('error', () => console.warn(`\n::warning::Could not read MSI shell ${name}.`));
-    child[name].pipe(process[name], { end: false });
+    child[name].on('error', () => output.warn(`\n::warning::Could not read MSI shell ${name}.`));
+    child[name].on('data', bytes => output.write(name, bytes));
   }
   return () => {
     // Exit can precede EOF indefinitely when a descendant keeps a shell handle.
     const timer = setTimeout(() => {
       const open = streams.filter(name => !child[name].destroyed);
       if (open.length) {
-        console.warn(`\n::warning::MSI shell output still open after ${OUTPUT_DRAIN_MS} ms (${open.join(', ')}). ` +
+        output.warn(`\n::warning::MSI shell output still open after ${OUTPUT_DRAIN_MS} ms (${open.join(', ')}). ` +
           'Closing streams. Later output may be lost.');
         for (const name of open) child[name].destroy();
       }
@@ -63,8 +64,8 @@ function forwardOutput(child) {
   };
 }
 
-async function run(env) {
-  const { identity, task, scenario, deadline, invocation } = await prepare(env);
+async function run(env, output) {
+  const { identity, task, scenario, deadline, invocation } = await prepare(env, output);
   // A JavaScript action receives extra service variables that a normal shell step does not need.
   const shellEnv = Object.fromEntries(Object.keys(env).filter((key) => !/^ACTIONS_/iu.test(key)).map((key) => [key, env[key]]));
   const began = Date.now();
@@ -74,28 +75,45 @@ async function run(env) {
   ], { env: shellEnv, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   const exited = new Promise((resolve, reject) => {
     child.once('error', reject);
-    child.once('exit', (code) => resolve(code ?? 1));
+    child.once('exit', (code, signal) => resolve({ code, signal }));
   });
-  const drainOutput = forwardOutput(child);
-  const stop = observe({ identity, task, scenario, owner: { pid: child.pid, began, deadline } }, console.log);
-  let code;
+  const drainOutput = forwardOutput(child, output);
+  const data = { identity, task, scenario, owner: { pid: child.pid, began, deadline } };
+  const stop = observe(data, output);
+  let result;
   let outcome;
   try {
-    code = await exited;
-    console.log(`\n[P4KX-MSI] foreground shell exited with code=${code}`);
+    result = await exited;
   } finally {
     outcome = stop();
-    await drainOutput();
+    if (!result) await drainOutput();
   }
-  if (!outcome.observed) console.warn('::warning::No acknowledged MSI journal snapshot. Inspect the final evidence separately.');
-  if (outcome.failures) console.warn(`::warning::${outcome.failures} MSI progress samples failed validation or delivery.`);
+  output.log(`\n[P4KX-MSI] foreground shell exited with code=${result.code} signal=${result.signal}`);
+  const [report] = await Promise.all([
+    request({ operation: 'return', ...data, ...result }, output.warn),
+    drainOutput(),
+  ]);
+  if (report.status !== 'reported') output.warn('::warning::No acknowledged MSI shell return diagnostic.');
+  if (!outcome.observed) output.warn('::warning::No acknowledged MSI journal snapshot. Inspect the final evidence separately.');
+  if (outcome.failures) output.warn(`::warning::${outcome.failures} MSI progress samples failed validation or delivery.`);
   await appendFile(env.GITHUB_OUTPUT, `progress_observed=${outcome.observed}\n`);
-  return code;
+  return result.code ?? 1;
 }
 
+const output = openConsole();
 try {
-  process.exitCode = await run(process.env);
+  process.exitCode = await run(process.env, output);
 } catch {
-  console.error('::error::Could not prepare or complete the foreground MSI action. Check the staged client, fresh task, shell and step output.');
+  output.warn('::error::Could not prepare or complete the foreground MSI action. Check the staged client, fresh task, shell and step output.');
   process.exitCode = 1;
+} finally {
+  const { lost } = await output.close();
+  if (lost && process.env.GITHUB_STEP_SUMMARY) {
+    try {
+      await appendFile(process.env.GITHUB_STEP_SUMMARY,
+        'MSI console output was interrupted or truncated. Inspect the return diagnostic and required evidence separately.\n');
+    } catch {
+      await appendFile(process.env.GITHUB_OUTPUT, 'console_summary_unavailable=true\n');
+    }
+  }
 }
