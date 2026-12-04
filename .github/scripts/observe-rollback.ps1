@@ -1,0 +1,73 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# SPDX-FileCopyrightText: 2026 the P4KX contributors
+param([string]$Target)
+$ErrorActionPreference='Stop'
+if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or !$IsWindows -or
+    $env:GITHUB_REF -cne 'refs/heads/codex/msi-rollback-descriptors-47409398420') { throw 'Disposable host required' }
+. "$PSScriptRoot/msi-database.ps1"
+$root=$env:RUNNER_TEMP
+$msi="$root/native/package/P4KX-0.5.0-$Target.msi"
+$folder=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs/P4KX'
+$link=Join-Path ([Environment]::GetFolderPath('Programs')) 'P4KX.lnk'
+if ((Test-Path $folder) -or (Test-Path $link)) { throw 'Expected clean profile' }
+$aliases=@{}
+$aliases[[Security.Principal.WindowsIdentity]::GetCurrent().User.Value]='user'
+$aliases['S-1-5-18']='system'
+$aliases['S-1-5-32-544']='administrators'
+$aliases['S-1-3-0']='creator-owner'
+function AliasOf($Sid) {
+    if (!$aliases.ContainsKey($Sid.Value)) { $aliases[$Sid.Value]="other-$($aliases.Count)" }
+    return $aliases[$Sid.Value]
+}
+function Describe($Path) {
+    $acl=Get-Acl -LiteralPath $Path
+    $sd=[Security.AccessControl.RawSecurityDescriptor]::new($acl.GetSecurityDescriptorBinaryForm(),0)
+    $rules=foreach($ace in $sd.DiscretionaryAcl) {
+        $bytes=[byte[]]::new($ace.BinaryLength)
+        $ace.GetBinaryForm($bytes,0)
+        "$($ace.AceType) $($ace.AceFlags) $($ace.AccessMask) $(AliasOf $ace.SecurityIdentifier) $([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)))"
+    }
+    return (@{owner=AliasOf $sd.Owner;group=AliasOf $sd.Group;flags=$sd.ControlFlags.ToString();rules=@($rules)}|ConvertTo-Json -Compress)
+}
+function Observe {
+    $map=@{}
+    $child=Join-Path $folder 'inheritance.observation'
+    $null=New-Item -ItemType File -Path $child
+    try {
+        $map.directory=Describe $folder
+        $map.parent=Describe (Split-Path $folder)
+        $map.shortcut=Describe $link
+        foreach($f in Get-ChildItem -Force -LiteralPath $folder -File) { $map[$f.Name]=Describe $f.FullName }
+        $id=& fsutil file queryfileid $folder
+        Write-Host "directory identity $id"
+        return $map
+    } finally { Remove-Item -LiteralPath $child }
+}
+function InstallStep($Action,$File,$Name,$Expected) {
+    $log="$root/$Name.log"
+    $p=Start-Process msiexec.exe -WindowStyle Hidden -PassThru -Wait -ArgumentList @($Action,('"'+$File+'"'),'/qn','/norestart','/l*v',('"'+$log+'"'))
+    if ($p.ExitCode -ne $Expected) { throw "$Name exit $($p.ExitCode)" }
+    if ($Expected -eq 1603 -and !(Select-String -LiteralPath $log -Quiet -Pattern 'Action ended .*P4kxRollbackProbe\. Return value 3\.')) { throw 'Rollback probe did not run' }
+}
+New-P4kxRollbackMsi "$root/native/validation/next.msi" "$root/rollback.msi"
+foreach ($keep in $false,$true) {
+    Write-Host "Keep unrelated file $keep"
+    InstallStep /i $msi "install-$keep" 0
+    try {
+        InstallStep /fa $msi "repair-$keep" 0
+        $sentinel=Join-Path $folder 'unrelated.observation'
+        if ($keep) { $null=New-Item -ItemType File -Path $sentinel }
+        $before=Observe
+        InstallStep /i "$root/rollback.msi" "rollback-$keep" 1603
+        $after=Observe
+        if (Compare-Object @($before.Keys) @($after.Keys)) { throw 'Directory membership changed' }
+        $groups=$before.Keys|Group-Object { $before[$_]+' -> '+$after[$_] }
+        foreach ($g in $groups) {
+            $key=$g.Group[0]
+            Write-Host "entries $($g.Group -join ',')"
+            Write-Host "before $($before[$key])"
+            Write-Host "after $($after[$key])"
+        }
+        if ($keep) { Remove-Item -LiteralPath $sentinel }
+    } finally { InstallStep /x $msi "uninstall-$keep" 0 }
+}

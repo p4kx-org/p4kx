@@ -1,0 +1,39 @@
+name: Observe rollback descriptors on disposable native hosts
+on:
+  push:
+    branches: [codex/msi-rollback-descriptors-47409398420]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  observe:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+            artifact: '15885005970'
+            digest: 70dc2db8b7266b289656d9ab145bf8635feb68982a28d969e5188560a74947b7
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+            artifact: '15883457801'
+            digest: 726ab0b527850bf18b04cf8d9c51ad01494e04adce9a392537d8bb9c19d2f848
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify the exact native input archive
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $file = "$env:RUNNER_TEMP/native.zip"
+          gh api "repos/p4kx-org/p4kx/actions/artifacts/${{ matrix.artifact }}/zip" > $file
+          if ($LASTEXITCODE -or (Get-FileHash $file).Hash -ne '${{ matrix.digest }}') { throw 'Input digest mismatch' }
+          [IO.Compression.ZipFile]::ExtractToDirectory($file,"$env:RUNNER_TEMP/native")
+      - name: Compare rollback with and without an unrelated directory entry
+        shell: pwsh
+        run: .github/scripts/observe-rollback.ps1 -Target '${{ matrix.target }}'
