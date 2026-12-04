@@ -5,7 +5,7 @@ use p4kx_extraction::{DataForgeError, Record};
 
 use crate::Kind;
 use crate::catalog_v3::reputation_reward_amount_definition;
-use crate::selection::legacy_reward_path;
+use crate::selection::is_mission_reward_path;
 
 const TEMPLATES: &str = "libs/foundry/records/contracts/contracttemplates/";
 const TYPES: &str = "libs/foundry/records/missiontype/";
@@ -59,7 +59,7 @@ pub(crate) fn choose_dependency(record: &Record<'_>) -> Option<Result<Action, Se
 }
 
 fn choose_at_path(record: &Record<'_>, path: &str) -> Result<Option<Action>, DataForgeError> {
-    if legacy_reward_path(path) {
+    if is_mission_reward_path(path) {
         return Ok(Some(Action::Reward));
     }
     let source_type = record.type_name()?;

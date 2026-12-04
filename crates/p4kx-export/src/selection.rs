@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 pub use crate::selection_rules::KindRule;
-pub(crate) use crate::selection_rules::starts_with_folder;
+pub(crate) use crate::selection_rules::{is_mission_reward_path, starts_with_folder};
 
 mod blueprint_selection;
 mod exosuit;
@@ -18,13 +18,6 @@ pub(crate) use blueprint_selection::{BlueprintSelection, selects_blueprint};
 
 pub(crate) use record_leftovers::is_leftover;
 pub use record_leftovers::{EXCLUDED_TOKENS, SHIP_EXCLUDED_TOKENS, is_kind_leftover};
-
-pub(crate) fn legacy_reward_path(path: &str) -> bool {
-    starts_with_folder(
-        path,
-        "libs/foundry/records/reputation/rewards/missionrewards_reputation/",
-    )
-}
 
 /// A kind of entity in the P4KX catalog.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, schemars::JsonSchema)]

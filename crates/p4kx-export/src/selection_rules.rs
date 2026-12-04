@@ -10,6 +10,13 @@ mod kind_rule;
 pub use kind_rule::KindRule;
 pub(crate) use kind_rule::starts_with_folder;
 
+pub(crate) fn is_mission_reward_path(path: &str) -> bool {
+    starts_with_folder(
+        path,
+        "libs/foundry/records/reputation/rewards/missionrewards_reputation/",
+    )
+}
+
 impl Kind {
     /// Returns the rule of a kind that selects Records; a derived kind has the empty rule, which
     /// matches no path.

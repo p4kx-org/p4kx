@@ -38,7 +38,7 @@ impl RewardHeaders {
             .key()
             .and_then(RecordSubjectKey::path)
             .ok_or(ExportAccountingError::UnboundHealthSubject)?;
-        Ok(if selection::legacy_reward_path(path) {
+        Ok(if selection::is_mission_reward_path(path) {
             Self::Path
         } else {
             Self::PathAndType
