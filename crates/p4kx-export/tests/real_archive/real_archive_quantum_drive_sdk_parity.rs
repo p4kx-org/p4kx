@@ -7,6 +7,7 @@ use p4kx_export::catalog_queries::{
 
 use super::component_family_parity::{self, PhysicalComponentFamily, QueryWitness};
 use crate::real_archive_catalog_table_parity::TestResult;
+use crate::real_archive_ship_systems_sdk;
 
 #[derive(Clone, Copy)]
 struct QuantumDrives;
@@ -15,7 +16,7 @@ impl PhysicalComponentFamily for QuantumDrives {
     const DOMAIN: &'static str = "Quantum drives";
 
     fn path(self) -> &'static str {
-        "/configurations/quantumDrives"
+        real_archive_ship_systems_sdk::QUANTUM_DRIVES
     }
 
     fn query(

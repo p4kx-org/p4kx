@@ -12,10 +12,9 @@ use crate::real_archive_catalog_table_parity::{
 };
 use crate::real_archive_verification::print_line;
 
-pub(crate) const TABLES: [&str; 2] = [
-    "/configurations/shieldGenerators",
-    "/configurations/quantumDrives",
-];
+pub(crate) const SHIELD_GENERATORS: &str = "/configurations/shieldGenerators";
+pub(crate) const QUANTUM_DRIVES: &str = "/configurations/quantumDrives";
+pub(crate) const TABLES: [&str; 2] = [SHIELD_GENERATORS, QUANTUM_DRIVES];
 
 #[test]
 #[ignore = "same Build: set P4KX_DATA_P4K and P4KX_CATALOG_MEASUREMENT_DIR"]

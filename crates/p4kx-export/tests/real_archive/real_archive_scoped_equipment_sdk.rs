@@ -58,6 +58,9 @@ mod item_condition_parity;
 #[path = "real_archive_quantum_drive_sdk_parity.rs"]
 mod quantum_drive_parity;
 
+#[path = "real_archive_shield_generator_sdk_parity.rs"]
+mod shield_generator_parity;
+
 #[path = "real_archive_item_gameplay_sdk_parity.rs"]
 mod item_gameplay_parity;
 
