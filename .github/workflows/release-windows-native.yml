@@ -44,6 +44,7 @@ jobs:
       - name: Exercise receipt rejection and replay
         run: |
           .github/scripts/test-windows-native-workflow.ps1
+          .github/scripts/test-windows-gui-repeat.ps1 -Directory (Join-Path $env:P4KX_PACKAGE_TASK 'contracts/gui-repeat')
           .github/scripts/test-windows-portable-proof.ps1 -Directory (Join-Path $env:P4KX_PACKAGE_TASK 'contracts/portable')
           .github/scripts/test-msi-foreground.ps1 -Directory (Join-Path $env:P4KX_PACKAGE_TASK 'contracts/foreground')
           .github/scripts/test-msi-foreground.ps1 -PathHandoff -Directory (Join-Path $env:P4KX_PACKAGE_TASK 'contracts/path-handoff')
@@ -229,6 +230,53 @@ jobs:
           if ($proof.completed_success -ne $true -or $proof.scenario -cne $env:P4KX_MSI_SCENARIO) { throw 'Missing terminal MSI scenario proof.' }
           "proof_sha256=$env:MSI_PROOF_SHA256" >> $env:GITHUB_OUTPUT
           "artifact_id=$env:MSI_ARTIFACT_ID" >> $env:GITHUB_OUTPUT
+
+  gui-repeat:
+    name: Portable GUI repetition (${{ inputs.target }}, ${{ matrix.mode }})
+    if: github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && github.event.inputs.windows-only == 'true' && github.event.inputs.windows-gui-repeat == 'true'
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [default, dx12, visual]
+    steps:
+      - *checkout
+      - *task
+      - *download
+      - *retry
+      - *select
+      - *admit
+      - name: Observe portable launch 1
+        uses: ./.github/actions/windows-gui-repeat
+        timeout-minutes: 5
+        with:
+          mode: ${{ matrix.mode }}
+          index: '1'
+      - name: Observe portable launch 2
+        uses: ./.github/actions/windows-gui-repeat
+        timeout-minutes: 5
+        with:
+          mode: ${{ matrix.mode }}
+          index: '2'
+      - name: Observe portable launch 3
+        uses: ./.github/actions/windows-gui-repeat
+        timeout-minutes: 5
+        with:
+          mode: ${{ matrix.mode }}
+          index: '3'
+      - name: Observe portable launch 4
+        uses: ./.github/actions/windows-gui-repeat
+        timeout-minutes: 5
+        with:
+          mode: ${{ matrix.mode }}
+          index: '4'
+      - name: Observe portable launch 5
+        uses: ./.github/actions/windows-gui-repeat
+        timeout-minutes: 5
+        with:
+          mode: ${{ matrix.mode }}
+          index: '5'
 
   product:
     name: MSI Product (${{ inputs.target }})

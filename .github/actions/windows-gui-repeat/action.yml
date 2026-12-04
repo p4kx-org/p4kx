@@ -1,0 +1,38 @@
+name: Observe one portable GUI launch
+description: Save the admission before launching and the outcome after the process returns
+inputs:
+  mode:
+    description: Graphics backend choice
+    required: true
+  index:
+    description: One-based launch number on this runner
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Bind this launch to the verified portable application
+      shell: pwsh
+      env:
+        MODE: ${{ inputs.mode }}
+        INDEX: ${{ inputs.index }}
+      run: .github/scripts/windows-gui-repeat.ps1 -Mode $env:MODE -Index $env:INDEX -Phase prepare
+    - name: Preserve the launch boundary
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: windows-gui-repeat-${{ github.run_attempt }}-${{ env.P4KX_TARGET }}-${{ inputs.mode }}-${{ inputs.index }}-before
+        path: ${{ env.P4KX_PACKAGE_TASK }}/gui-repeat/evidence/${{ inputs.index }}-before.json
+        if-no-files-found: error
+    - name: Run the native GUI in a fresh profile
+      id: launch
+      shell: pwsh
+      env:
+        MODE: ${{ inputs.mode }}
+        INDEX: ${{ inputs.index }}
+      run: .github/scripts/windows-gui-repeat.ps1 -Mode $env:MODE -Index $env:INDEX -Phase run
+    - name: Preserve the observed outcome
+      if: always() && (steps.launch.outcome == 'success' || steps.launch.outcome == 'failure')
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: windows-gui-repeat-${{ github.run_attempt }}-${{ env.P4KX_TARGET }}-${{ inputs.mode }}-${{ inputs.index }}-after
+        path: ${{ env.P4KX_PACKAGE_TASK }}/gui-repeat/evidence/${{ inputs.index }}-after.json
+        if-no-files-found: error

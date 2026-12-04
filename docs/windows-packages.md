@@ -148,6 +148,11 @@ the portable receipt. Assembly requires all four jobs on each CPU.
 
 ### Reading failures and retrying
 
+If observations stop during a GUI launch, use the
+[portable GUI comparison](windows-gui-repeat.md) to repeat the starts on
+separate native hosts without an installer. Keep the original run and attempt
+IDs when comparing the last observation.
+
 Open **Summarize native Windows package jobs** in the Release run. This Ubuntu summary
 uses the job records and artifact list even when Windows stops reporting. Compare the
 attempt and CPU before opening a receipt. Run-wide build and package names omit the

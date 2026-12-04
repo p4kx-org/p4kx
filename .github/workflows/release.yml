@@ -36,6 +36,11 @@ on:
         default: false
         required: false
 
+      windows-gui-repeat:
+        description: Compare five portable GUI starts on fresh default, DX12 and Visual hosts alongside Windows-only checks
+        type: boolean
+        default: false
+        required: false
       windows-msi-comparison:
         description: Compare observed and synchronous native MSI lifecycles on a Windows-only branch dispatch
         type: boolean
@@ -96,7 +101,7 @@ jobs:
       release-control: ${{ inputs.windows-observation-control-only }}
 
   prepare:
-    if: github.event_name != 'workflow_dispatch' || !inputs.windows-observation-control-only || inputs.windows-msi-deferred-finish || inputs.windows-msi-comparison || inputs.windows-msi-source-run != '' || inputs.windows-msi-prelude-last
+    if: github.event_name != 'workflow_dispatch' || !inputs.windows-observation-control-only || inputs.windows-msi-deferred-finish || inputs.windows-msi-comparison || inputs.windows-msi-source-run != '' || inputs.windows-msi-prelude-last || inputs.windows-gui-repeat
     name: Release identity and package plan
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -119,12 +124,20 @@ jobs:
         env:
           LINUX_ONLY: ${{ inputs.linux-only }}
           WINDOWS_ONLY: ${{ inputs.windows-only }}
+          GUI_REPEAT: ${{ inputs.windows-gui-repeat }}
           MSI_COMPARISON: ${{ inputs.windows-msi-comparison }}
           MSI_SOURCE_RUN: ${{ inputs.windows-msi-source-run }}
           PRELUDE_LAST: ${{ inputs.windows-msi-prelude-last }}
           DEFER_MSI_FINISH: ${{ inputs.windows-msi-deferred-finish }}
           OBSERVATION_ONLY: ${{ inputs.windows-observation-control-only }}
         run: |
+          if ($env:GUI_REPEAT -eq 'true' -and (
+              $env:GITHUB_EVENT_NAME -ne 'workflow_dispatch' -or $env:GITHUB_REF_TYPE -ne 'branch' -or
+              $env:WINDOWS_ONLY -ne 'true' -or $env:LINUX_ONLY -eq 'true' -or $env:OBSERVATION_ONLY -eq 'true' -or
+              $env:MSI_COMPARISON -eq 'true' -or $env:MSI_SOURCE_RUN -or $env:PRELUDE_LAST -eq 'true' -or
+              $env:DEFER_MSI_FINISH -eq 'true')) {
+            throw 'GUI repetition requires a Windows-only branch dispatch with ordinary installer checks.'
+          }
           if ($env:PRELUDE_LAST -eq 'true' -and !$env:MSI_SOURCE_RUN) {
             throw 'Reordering requires the run ID of a baseline MSI comparison.'
           }
@@ -208,6 +221,34 @@ jobs:
       windows-msi-source-run: ${{ inputs.windows-msi-source-run || '' }}
       matrix: ${{ needs.prepare.outputs.windows-matrix }}
       windows-msi-deferred-finish: ${{ github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && inputs.windows-only && inputs.windows-msi-deferred-finish }}
+
+  windows-gui-summary:
+    name: Compare portable GUI observations
+    needs: windows
+    if: always() && !cancelled() && github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && inputs.windows-only && inputs.windows-gui-repeat
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check comparison against synthetic observations
+        shell: pwsh
+        run: .github/scripts/test-windows-gui-repeat-summary.ps1
+      - name: Collect this attempt's surviving observations
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: windows-gui-repeat-${{ github.run_attempt }}-*
+          path: ${{ runner.temp }}/gui-repeat
+          merge-multiple: false
+          digest-mismatch: error
+      - name: Identify the last confirmed return on each host
+        if: always() && !cancelled()
+        shell: pwsh
+        run: .github/scripts/windows-gui-repeat-summary.ps1 -Directory (Join-Path $env:RUNNER_TEMP 'gui-repeat')
 
   windows-package-summary:
     name: Summarize native Windows package jobs

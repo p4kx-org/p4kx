@@ -13,6 +13,48 @@ function Assert-Ordered([string]$Text, [string[]]$Required) {
     }
 }
 
+$release = Get-Content -Raw -LiteralPath (Join-Path $workflows 'release.yml')
+$action = Get-Content -Raw -LiteralPath (Join-Path $workflows '../actions/windows-gui-repeat/action.yml')
+Assert-Ordered $release @(
+    '      windows-gui-repeat:', 'type: boolean', 'default: false', 'required: false',
+    '|| inputs.windows-gui-repeat', 'GUI_REPEAT: ${{ inputs.windows-gui-repeat }}',
+    'if ($env:GUI_REPEAT -eq ''true'' -and (',
+    '$env:GITHUB_EVENT_NAME -ne ''workflow_dispatch''', '$env:GITHUB_REF_TYPE -ne ''branch''',
+    '$env:WINDOWS_ONLY -ne ''true''', '$env:LINUX_ONLY', '$env:OBSERVATION_ONLY',
+    '$env:MSI_COMPARISON', '$env:MSI_SOURCE_RUN', '$env:PRELUDE_LAST', '$env:DEFER_MSI_FINISH',
+    'throw ''GUI repetition requires a Windows-only branch dispatch'
+)
+Assert-Ordered $release @(
+    '  windows-gui-summary:', 'needs: windows', 'if: always() && !cancelled()', '&& inputs.windows-only && inputs.windows-gui-repeat',
+    'runs-on: ubuntu-24.04', 'test-windows-gui-repeat-summary.ps1', 'uses: actions/download-artifact@',
+    'pattern: windows-gui-repeat-${{ github.run_attempt }}-*', 'merge-multiple: false', 'digest-mismatch: error',
+    'if: always() && !cancelled()', 'windows-gui-repeat-summary.ps1 -Directory'
+)
+$repeat = [regex]::Match($native, '(?ms)^  gui-repeat:\r?\n.*?(?=^  \S+:)').Value
+Assert-Ordered $repeat @(
+    "if: github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && github.event.inputs.windows-only == 'true' && github.event.inputs.windows-gui-repeat == 'true'",
+    'runs-on: ${{ inputs.runner }}', 'timeout-minutes: 25', 'fail-fast: false',
+    'mode: [default, dx12, visual]', '- *checkout', '- *task', '- *download', '- *retry', '- *select', '- *admit'
+)
+$launches = [regex]::Matches($repeat, '(?m)^        uses: \./\.github/actions/windows-gui-repeat\r?\n        timeout-minutes: 5\r?\n        with:\r?\n          mode: \$\{\{ matrix.mode \}\}\r?\n          index: ''([1-5])''\r?$')
+if ((($launches | ForEach-Object { $_.Groups[1].Value }) -join ',') -cne '1,2,3,4,5') {
+    throw 'Each diagnostic host must exercise five ordered, bounded starts.'
+}
+if (($repeat + $action) -match 'continue-on-error:|outputs:|name: release-|installer-check|record-windows-release-runtime|gh release') {
+    throw 'GUI diagnostics cannot emit package results or ignore errors.'
+}
+$identity = 'windows-gui-repeat-${{ github.run_attempt }}-${{ env.P4KX_TARGET }}-${{ inputs.mode }}-${{ inputs.index }}'
+$directory = '${{ env.P4KX_PACKAGE_TASK }}/gui-repeat/evidence/${{ inputs.index }}'
+Assert-Ordered $action @(
+    '-Phase prepare', 'uses: actions/upload-artifact@', "name: $identity-before",
+    "path: $directory-before.json", 'if-no-files-found: error', 'id: launch', '-Phase run',
+    "if: always() && (steps.launch.outcome == 'success' || steps.launch.outcome == 'failure')",
+    'uses: actions/upload-artifact@', "name: $identity-after", "path: $directory-after.json", 'if-no-files-found: error'
+)
+if ([regex]::Matches($action, 'uses: actions/upload-artifact@').Count -ne 2) {
+    throw 'Only the two bounded observations may be uploaded.'
+}
+
 Assert-Ordered $entry @(
     '  verify:', 'needs: build', "needs.build.result == 'success' && !inputs.windows-msi-comparison && !inputs.windows-msi-deferred-finish",
     'fail-fast: false', 'fromJSON(inputs.matrix)', 'uses: ./.github/workflows/release-windows-native.yml',
@@ -23,7 +65,7 @@ Assert-Ordered $entry @(
 if ($manual.Contains('name: release-') -or $native -match 'invoke-msi-observer|uses: \./\.github/actions/msi-finish-relay|msi-sync-trace|P4KX_MSI_SYNC_TRACE|gh release download|cargo build') {
     throw 'Release execution and manual diagnostics must stay separate.'
 }
-if ([regex]::Matches($native, 'runs-on: \$\{\{ inputs.runner \}\}').Count -ne 4) { throw 'Each check needs its own native runner.' }
+if ([regex]::Matches($native, 'runs-on: \$\{\{ inputs.runner \}\}').Count -ne 5) { throw 'Each check needs its own native runner.' }
 if ([regex]::Matches($native, 'continue-on-error:').Count -ne 1) { throw 'Only the first bundle download has a retry.' }
 Assert-Ordered $native @(
     '  controls:', 'windows-package-controls.ps1', 'test-msi-foreground.ps1', 'test-msi-foreground.ps1 -PathHandoff', 'node --test .github/actions/msi-foreground/foreground.test.mjs',
