@@ -12,8 +12,8 @@ use p4kx_testkit::{ArchiveBuilder, TestEntry};
 use serde_json::Value;
 
 use super::{
-    Kind, OwnerScope, PATHS, Proof, RetainedOriginClosure, StreamedRowPaths, TestResult, query,
-    retain,
+    Kind, OwnerScope, PATHS, Proof, RetainedOriginClosure, ScopedTextProof, Selection,
+    StreamedRowPaths, TestResult, query, retain,
 };
 use crate::catalog_capture::CatalogCapture;
 use crate::real_archive_catalog_table_parity::{
@@ -64,11 +64,21 @@ fn replay(proof: &Proof, catalog: &Value) -> TestResult {
     Ok(())
 }
 
+fn document(archive: &Archive) -> TestResult<Value> {
+    let options = CatalogOptions {
+        publication_mode: CatalogPublicationMode::DiagnosticPartial,
+        ..CatalogOptions::new(UNIX_EPOCH)
+    };
+    Ok(serde_json::from_slice(
+        build_catalog(archive, options.with_full_provenance())?.json(),
+    )?)
+}
+
 #[test]
 fn contract_projections_check_both_ordered_tables_and_text_joins() -> TestResult {
     let directory = tempfile::tempdir()?;
     let archive = open(&directory)?;
-    let proof = query(&archive)?;
+    let proof = query(&archive, None)?;
     assert_eq!(proof.owners, 1, "one original Generator");
     assert_eq!(
         proof.rows.map(|row| row.count),
@@ -76,12 +86,7 @@ fn contract_projections_check_both_ordered_tables_and_text_joins() -> TestResult
         "one title per physical occurrence"
     );
     assert_eq!(proof.text_count, 2, "shared text is joined once");
-    let options = CatalogOptions {
-        publication_mode: CatalogPublicationMode::DiagnosticPartial,
-        ..CatalogOptions::new(UNIX_EPOCH)
-    };
-    let document: Value =
-        serde_json::from_slice(build_catalog(&archive, options.with_full_provenance())?.json())?;
+    let document = document(&archive)?;
     let full = document.get("catalog").unwrap_or(&document);
     replay(&proof, full)?;
     for path in PATHS {
@@ -119,6 +124,62 @@ fn contract_projections_check_both_ordered_tables_and_text_joins() -> TestResult
     assert!(
         replay(&proof, &changed).is_err(),
         "the Full registry must contain every joined text"
+    );
+    Ok(())
+}
+
+#[test]
+fn exact_contract_and_owner_match_the_same_full_rows() -> TestResult {
+    let directory = tempfile::tempdir()?;
+    let archive = open(&directory)?;
+    let document = document(&archive)?;
+    let full = document.get("catalog").unwrap_or(&document);
+    let guid = full
+        .pointer("/projections/contracts/rows/0/guid/value")
+        .and_then(Value::as_str)
+        .ok_or("fixture parent GUID")?;
+    for selector in [String::from("record/0"), format!("key/{guid}")] {
+        let selection = Selection::parse(&selector)?;
+        let evidence = selection.read(&archive)?;
+        assert_eq!(
+            evidence.receipt(),
+            selection.read(&archive)?.receipt(),
+            "reopening the same selection must preserve the cold receipt"
+        );
+        replay(&query(&archive, Some(evidence))?, full)?;
+    }
+    let missing_child = Selection::parse(&format!("key/{guid}/{guid}"))?;
+    assert!(
+        missing_child.read(&archive).is_err(),
+        "an absent child cannot match its parent"
+    );
+    Ok(())
+}
+
+#[test]
+fn selected_contract_rejects_missing_joins_and_mispaired_titles() -> TestResult {
+    let directory = tempfile::tempdir()?;
+    let archive = open(&directory)?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::AllAvailable, None)?;
+    let selection = Selection::Record(0);
+    let wrong = session.with_contracts(
+        CatalogRecordSelection::RecordIndex(0),
+        None,
+        |mut snapshot| -> TestResult<_> {
+            snapshot.mission_titles.swap(0, 1);
+            let wrong = selection.observe(&snapshot)?;
+            snapshot.mission_property_sets.clear();
+            assert!(
+                selection.observe(&snapshot).is_err(),
+                "every selected property link must resolve"
+            );
+            Ok(wrong)
+        },
+    )??;
+    assert!(
+        query(&archive, Some(wrong)).is_err(),
+        "the complete query must reject a different title for the same contract"
     );
     Ok(())
 }
@@ -165,7 +226,7 @@ fn contract_projections_reject_mispaired_sdk_occurrences_and_missing_joins() -> 
             snapshot.generators.push(owner);
             snapshot.game_texts.clear();
             assert!(
-                retain(&original, snapshot).is_err(),
+                retain(&original, snapshot, ScopedTextProof::default()).is_err(),
                 "every selected SDK text must resolve"
             );
             Ok(())

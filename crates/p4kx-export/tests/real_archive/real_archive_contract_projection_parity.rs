@@ -25,8 +25,12 @@ use crate::real_archive_verification::print_line;
 
 #[path = "real_archive_contract_projection_pools.rs"]
 mod pools;
+#[path = "real_archive_contract_selection.rs"]
+mod selection;
 #[path = "real_archive_contract_projection_tests.rs"]
 mod tests;
+
+use selection::{Evidence, Selection};
 
 const PATHS: [&str; 2] = ["/projections/contracts", "/projections/missionTitles"];
 const PRODUCER: &str = "P4KX_CONTRACT_PROJECTION_CATALOG_PRODUCER_REVISION";
@@ -46,37 +50,50 @@ struct Proof {
 #[test]
 #[ignore = "same Build: configure the installed Archive and sealed Normal Full producer"]
 fn installed_contract_projections_match_one_complete_catalog() -> TestResult {
+    compare(None)
+}
+
+fn compare(selection: Option<Selection>) -> TestResult {
     let producer = env::var(PRODUCER)?;
-    let report = with_bound_measurement_from_producer(&producer, |archive, measurement| {
-        let proof = query(archive)?;
-        let pools = proof.pools.finish()?;
-        let counts = measurement.verify_retained_marker_scope_with_origins(
-            StreamedRowPaths::Tables(PATHS),
-            [proof.availability; 2],
-            RetainedMarkerEvidence {
-                rows: proof.rows,
-                members: &[],
-                texts: Some(&proof.texts),
-            },
-            &RetainedOriginClosure::with_inputs(),
-            |capture, origins| pools.project(capture, origins),
-            |catalog| pools.verify(catalog),
-        )?;
-        Ok(format!(
-            "Contract projections match: generators={} [templates,brokers]={:?} contracts={} titles={} shadowed={} incompleteOwners={} projectionGameTexts={} [entities,npcs,ships,locations]={:?} sourceUses={} physicalSources={}",
-            proof.owners,
-            proof.context_owners,
-            counts.rows[0],
-            counts.rows[1],
-            proof.shadowed,
-            proof.incomplete,
-            proof.text_count,
-            pools.counts(),
-            counts.source_uses,
-            counts.physical_sources,
-        ))
-    })?;
+    let (report, receipt) = with_bound_measurement_from_producer(
+        &producer,
+        |archive, measurement| {
+            let selected = selection.map(|request| request.read(archive)).transpose()?;
+            let receipt = selected.as_ref().map(Evidence::receipt);
+            let proof = query(archive, selected)?;
+            let pools = proof.pools.finish()?;
+            let counts = measurement.verify_retained_marker_scope_with_origins(
+                StreamedRowPaths::Tables(PATHS),
+                [proof.availability; 2],
+                RetainedMarkerEvidence {
+                    rows: proof.rows,
+                    members: &[],
+                    texts: Some(&proof.texts),
+                },
+                &RetainedOriginClosure::with_inputs(),
+                |capture, origins| pools.project(capture, origins),
+                |catalog| pools.verify(catalog),
+            )?;
+            let report = format!(
+                "Contract projections match: generators={} [templates,brokers]={:?} contracts={} titles={} shadowed={} incompleteOwners={} projectionGameTexts={} [entities,npcs,ships,locations]={:?} sourceUses={} physicalSources={}",
+                proof.owners,
+                proof.context_owners,
+                counts.rows[0],
+                counts.rows[1],
+                proof.shadowed,
+                proof.incomplete,
+                proof.text_count,
+                pools.counts(),
+                counts.source_uses,
+                counts.physical_sources,
+            );
+            Ok((report, receipt))
+        },
+    )?;
     print_line(&report);
+    if let Some(receipt) = receipt {
+        print_line(&receipt);
+    }
     Ok(())
 }
 
@@ -89,7 +106,7 @@ fn original_scopes(entry: &DataForgeEntry) -> TestResult<[OwnerScope; 3]> {
     ])
 }
 
-fn query(archive: &Archive) -> TestResult<Proof> {
+fn query(archive: &Archive, selected: Option<Evidence>) -> TestResult<Proof> {
     let entry = DataForgeEntry::read(archive)?;
     let [original, templates, brokers] = original_scopes(&entry)?;
     let session = CatalogQuerySession::from_entry(
@@ -104,7 +121,10 @@ fn query(archive: &Archive) -> TestResult<Proof> {
         if snapshot.build.as_ref() != archive.build() {
             return Err("the contract query identifies a different Archive Build".into());
         }
-        retain(&original, snapshot)
+        match selected {
+            Some(evidence) => evidence.retain(&original, snapshot),
+            None => retain(&original, snapshot, ScopedTextProof::default()),
+        }
     })??;
     // Contract queries include reached dependencies. Unlinked Templates and Brokers
     // can contribute additional content to the global arrays.
@@ -151,7 +171,11 @@ fn query(archive: &Archive) -> TestResult<Proof> {
     Ok(proof)
 }
 
-fn retain(scope: &OwnerScope, snapshot: ContractSnapshot<'_>) -> TestResult<Proof> {
+fn retain(
+    scope: &OwnerScope,
+    snapshot: ContractSnapshot<'_>,
+    mut texts: ScopedTextProof,
+) -> TestResult<Proof> {
     require_marker_inventory(&snapshot.source_inventory)?;
     check_coverage(scope, &snapshot)?;
     check_occurrences(&snapshot)?;
@@ -162,7 +186,6 @@ fn retain(scope: &OwnerScope, snapshot: ContractSnapshot<'_>) -> TestResult<Proo
     drop(snapshot.generators);
     let rows = [digest(&snapshot.rows)?, digest(&snapshot.mission_titles)?];
     drop((snapshot.rows, snapshot.mission_titles));
-    let mut texts = ScopedTextProof::default();
     texts.retain_markers(&[] as &[Value], &selected.protected)?;
     let mut pools = pools::Pools::default();
     pools.merge(

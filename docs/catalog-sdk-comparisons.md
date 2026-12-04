@@ -18,6 +18,7 @@ the producer measurement, which can be a CI merge.
 | Scope | Installed comparison | Producer revision variable | Separate SDK process |
 | --- | --- | --- | --- |
 | Ships | `installed_ships_match_complete_catalog` | `P4KX_SHIP_FLEET_PRODUCER_REVISION` | `installed_ships_cold_all` |
+| Selected contracts | `installed_selected_contract_matches_complete_catalog` | `P4KX_CONTRACT_PROJECTION_CATALOG_PRODUCER_REVISION` | `installed_selected_contract_cold_query` |
 | Item definitions | `installed_item_definitions_match_complete_catalog` | `P4KX_ITEM_DEFINITION_CATALOG_PRODUCER_REVISION` | `installed_item_definition_cold_query` |
 | Durability | `installed_durability_matches_complete_catalog` | `P4KX_ITEM_CONDITION_CATALOG_PRODUCER_REVISION` | `installed_item_condition_cold_query` |
 | Quantum drives | `installed_quantum_drives_match_complete_catalog` | `P4KX_QUANTUM_DRIVE_CATALOG_PRODUCER_REVISION` | `installed_quantum_drives_cold_query` |
@@ -28,6 +29,20 @@ the producer measurement, which can be a CI merge.
 | Locations and grids | `installed_all_location_placements_match_complete_catalog` | `P4KX_PLACEMENT_CATALOG_PRODUCER_REVISION` | `installed_all_location_placements_cold_query` |
 | Starmap objects | `installed_all_starmap_placements_match_complete_catalog` | `P4KX_PLACEMENT_CATALOG_PRODUCER_REVISION` | `installed_all_starmap_placements_cold_query` |
 | Resource topology | `installed_all_topology_placements_match_complete_catalog` | `P4KX_PLACEMENT_CATALOG_PRODUCER_REVISION` | `installed_all_topology_placements_cold_query` |
+
+For each contract comparison, set `P4KX_CONTRACT_PROJECTION_SELECTION` to a
+nonempty selection from the same Build. Exercise all three forms.
+
+| Selector | Expected result |
+| --- | --- |
+| `record/<index>` | The ordered rows for one physical Generator record index |
+| `key/<parent-guid>` | The logical parent contract |
+| `key/<parent-guid>/<child-guid>` | The logical sub-contract |
+
+Repeat the same selector in the fresh process. Match the row count and
+`contractSelectionSha256`. The comparison binds the selected rows and titles
+to the complete projection and checks the referenced pools and text. The
+fresh process reads only the selection. Measure its peak separately.
 
 For the isolated durability process set `P4KX_ITEM_CONDITION_SDK_COLD_DATASET`
 to `/configurations/durability`. The quantum drive and shield generator tests

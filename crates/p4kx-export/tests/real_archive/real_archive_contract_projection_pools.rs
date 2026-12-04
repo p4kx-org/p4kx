@@ -79,6 +79,26 @@ pub(super) struct Pools {
 }
 
 impl Pools {
+    pub(super) fn check_subset(&self, selected: &Self) -> TestResult {
+        for (path, (selected, complete)) in PATHS.into_iter().zip([
+            (&selected.entities, &self.entities),
+            (&selected.npcs, &self.npcs),
+            (&selected.ships, &self.ships),
+            (&selected.locations, &self.locations),
+        ]) {
+            if selected
+                .0
+                .iter()
+                .any(|(id, row)| complete.0.get(id) != Some(row))
+            {
+                return Err(
+                    format!("{path}: selected content differs from the complete query").into(),
+                );
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn merge(
         &mut self,
         entities: &[EntitySpawnPool],
