@@ -4,7 +4,6 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { isMainThread, parentPort, workerData } from 'node:worker_threads';
 
 import { readForegroundJournal } from '../msi-finish-relay/lifecycle-activity.mjs';
 
@@ -34,12 +33,4 @@ export async function publish({ task, identity, scenario, owner, sequence }) {
   const receipt = await client.uploadArtifact(name, [path], directory, { retentionDays: 7 });
   if (!Number.isSafeInteger(receipt.id) || receipt.id < 1) throw new Error('Missing artifact acknowledgement.');
   return { status: journal.status, events: journal.events ?? 0 };
-}
-
-if (!isMainThread) {
-  try {
-    parentPort.postMessage(await publish(workerData));
-  } catch {
-    parentPort.postMessage({ status: 'failed', events: 0 });
-  }
 }

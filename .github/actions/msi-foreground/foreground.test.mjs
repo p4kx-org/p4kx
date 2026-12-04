@@ -19,13 +19,27 @@ const run = promisify(execFile);
 const identity = { revision: 'a'.repeat(40), run: '42', attempt: '2', target: 'aarch64-pc-windows-msvc' };
 const action = fileURLToPath(new URL('./run.mjs', import.meta.url));
 const client = `
+import { execFileSync } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
 export class DefaultArtifactClient {
+  constructor() {
+    if (process.env.TEST_CLIENT === 'block') Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20000);
+    if (process.env.TEST_CLIENT === 'noisy') console.error('private-constructor-output');
+  }
   async uploadArtifact(name, files, directory) {
     if (files.length !== 1 || !files[0].endsWith('progress.json')) throw new Error('Invalid upload');
     if (process.env.TEST_UPLOAD) console.log('private-service-output');
     await writeFile(directory + '/ack', name);
-    if (process.env.TEST_UPLOAD === 'stall' || (process.env.TEST_UPLOAD === 'retry' && name.endsWith('-001'))) await new Promise(resolve => setTimeout(resolve, 30000));
+    if (process.env.TEST_UPLOAD === 'retry' && name.endsWith('-001')) {
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30000);
+    }
+    if (process.env.TEST_UPLOAD === 'blocking') {
+      await writeFile(process.env.P4KX_PACKAGE_TASK + '/transfer-pid', String(process.pid));
+      execFileSync(process.execPath, [process.env.P4KX_PACKAGE_TASK + '/holder.mjs'], {
+        cwd: process.env.P4KX_MSI_RELAY_TEST_ROOT, stdio: 'ignore', windowsHide: true,
+      });
+    }
+    if (process.env.TEST_UPLOAD === 'stall') await new Promise(resolve => setTimeout(resolve, 30000));
     if (process.env.TEST_UPLOAD === 'fail') throw new Error('private-service-error');
     return { id: 123 };
   }
@@ -115,8 +129,12 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const file = name => join(process.env.P4KX_PACKAGE_TASK, name);
+writeFileSync(file('holding'), '');
 const deadline = Date.now() + 8000;
-while (!existsSync(file('release')) && Date.now() < deadline) await delay(25);
+while (!existsSync(file('release')) && Date.now() < deadline) {
+  if (!existsSync(file('holding'))) process.exit(0);
+  await delay(25);
+}
 const released = existsSync(file('release'));
 const writes = [1, 2].map(fd => {
   try {
@@ -165,6 +183,8 @@ do {
   Start-Sleep -Milliseconds 100
   $ready=if ($env:TEST_UPLOAD -eq 'stall') {
     Test-Path 'finish-relay/windows-msi-progress-*/ack'
+  } elseif ($env:TEST_UPLOAD -eq 'blocking') {
+    Test-Path 'holding'
   } else {
     Test-Path 'sample-returned'
   }
@@ -243,6 +263,29 @@ for (const code of [0, 17]) {
   });
 }
 
+test('a synchronous diagnostic transfer cannot hold the action open after the verifier exits', async (t) => {
+  const { task, invoke, output } = await command(t);
+  await writeFile(join(task, 'holder.mjs'), holder);
+  await invoke({ TEST_UPLOAD: 'blocking' });
+  // The mock can be terminated along with its parent. Only expiry proves a wait.
+  await readFile(join(task, 'holding'));
+  const pid = Number(await readFile(join(task, 'transfer-pid'), 'utf8'));
+  const deadline = Date.now() + 2000;
+  for (;;) {
+    try {
+      process.kill(pid, 0);
+    } catch (error) {
+      assert.equal(error.code, 'ESRCH');
+      break;
+    }
+    assert.ok(Date.now() < deadline, 'The blocked upload process survived the foreground action');
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  await assert.rejects(readFile(join(task, 'finished')), { code: 'ENOENT' });
+  assert.match(await output(), /proof_sha256=from-original-process/u);
+  assert.match(await output(), /progress_observed=false/u);
+});
+
 test('a normal shell exit forwards the final output on each stream without a drain warning', async (t) => {
   const bytes = 96 * 1024;
   const { invoke } = await command(t, `
@@ -297,6 +340,18 @@ test('failed transfers are reported without copying service errors', async (t) =
   assert.doesNotMatch(result.stdout + result.stderr, /private-service/u);
   assert.match(result.stderr, /failed validation or delivery/u);
   assert.match(await output(), /progress_observed=false/u);
+});
+
+test('a blocked artifact client fails preparation before starting the installer', async (t) => {
+  const { task, invoke } = await command(t);
+  await assert.rejects(invoke({ TEST_CLIENT: 'block' }), { code: 1, stderr: /client preparation timed out/u });
+  await assert.rejects(readFile(join(task, 'started')), { code: 'ENOENT' });
+});
+
+test('artifact client initialization stays outside runner output', async (t) => {
+  const { invoke } = await command(t);
+  const result = await invoke({ TEST_CLIENT: 'noisy' });
+  assert.doesNotMatch(result.stdout + result.stderr, /private-constructor-output/u);
 });
 
 test('invalid scenario, missing client or existing diagnostics block launch', async (t) => {

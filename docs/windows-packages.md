@@ -160,7 +160,12 @@ attempt. The summary is diagnostic and can itself be incomplete.
 The scenario is `Path` or `Product`. Ready and final uploads are required.
 The [observer](../.github/actions/msi-foreground/observe.mjs) samples the local
 journal during execution and sends bounded diagnostic records to separate artifacts.
-A blocked transfer cannot stall the installer. Samples may be skipped or lost.
+The action starts a separate process to check the staged artifact client before
+launching the installer. A failed check or a ten-second timeout stops preparation.
+Each subsequent sample uses its own process with the same time limit and private
+output streams. When the shell returns, the action cancels the active transfer.
+A blocked transfer can cost a sample. It cannot extend the installer step by
+holding a client thread open. An interrupted upload may leave no visible artifact.
 They confer no release authority. Compare sequence numbers, elapsed time and open
 phases across samples. A missing terminal result leaves the scenario unverified,
 even when the last sample reports cleanup.

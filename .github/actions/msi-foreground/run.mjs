@@ -8,7 +8,7 @@ import process from 'node:process';
 
 import { relayIdentity } from '../msi-finish-relay/activity-relay.mjs';
 import { observe } from './observe.mjs';
-import { artifactClient } from './publish.mjs';
+import { request } from './request.mjs';
 
 const OUTPUT_DRAIN_MS = 1000;
 
@@ -33,7 +33,9 @@ async function prepare(env) {
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
   }
-  if (typeof (await artifactClient(task)).uploadArtifact !== 'function') throw new Error('Missing artifact client.');
+  const { status } = await request({ operation: 'prepare', task });
+  if (status === 'timeout') console.error('::error::MSI artifact client preparation timed out.');
+  if (status !== 'ready') throw new Error('Missing artifact client.');
   return { identity, task, scenario, deadline, invocation };
 }
 
