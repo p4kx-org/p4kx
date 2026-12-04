@@ -2069,6 +2069,72 @@ unreadable-state restriction. Neither Build exercised that state, so the
 checks true, false and null on synthetic unreadable decisions. The schema correction
 changes validation only. The standalone Full schema is unchanged.
 
+### Field coverage and profile parity on PTU 13350365
+
+The [Windows AMD64 package](https://github.com/p4kx-org/p4kx/actions/runs/47320090029/artifacts/15838790278)
+used merge `4784012e0b619f33031ec3d139a626dc418f193d` with the same tree as
+`48d26ceaf`. The CLI SHA-256 was
+`ab04a286cadfe83b7c411666657d23da55ff86d3bf0351601e7d7f0ae2cae8ef`.
+Both Builds used this executable for the complete Normal catalog and its marker
+counterpart. The 40 GB limit applies to each producer. Measure selective SDK
+calls separately against their 2 GB limit.
+
+| Measurement | LIVE 13220821 | PTU 13350365 |
+| --- | ---: | ---: |
+| Full generation (s) | 1,551.804 | 2,069.754 |
+| Marker generation (s) | 503.617 | 537.430 |
+| Full peak private commit (B) | 36,053,770,240 | 37,356,089,344 |
+| Marker peak private commit (B) | 8,123,719,680 | 8,448,045,056 |
+| Full frame (B) | 1,599,086,362 | 1,692,093,579 |
+| Marker frame (B) | 84,132,101 | 93,234,784 |
+| Decoded Full JSON (B) | 102,455,184,255 | 105,455,813,679 |
+| Decoded marker JSON (B) | 10,212,614,525 | 10,757,512,106 |
+| Physical sources | 95,261 | 118,157 |
+| Source uses | 129,712,556 | 135,665,622 |
+| Replay (s) | 1,990.864 | 1,980.877 |
+| Replay peak private commit (B) | 8,652,869,632 | 8,850,440,192 |
+| Ordered tokens compared | 1,237,492,741 | 1,300,209,110 |
+| Encrypted | 1,498,690 | 1,503,799 |
+| Plain | 89,576,735 | 93,512,701 |
+| Unknown | 4,981,345 | 6,159,241 |
+| Variant decisions | 24,718 | 25,555 |
+
+Independent replay checked the Full document on each Build. A source counts
+once in the physical source table and can contribute to many field values.
+After removal of the profile envelope and provenance, both streams matched
+token for token, including field states and all three encryption marker values.
+Both schemas marked 118 game-text fields and 57 game-media fields. The variant
+check covered every Item and Ship. Synthetic tests also exercise unreadable
+decisions.
+
+| SHA-256 | LIVE 13220821 | PTU 13350365 |
+| --- | --- | --- |
+| Full frame | `4c6bf5a855b5e5ae89a7ec6dfb4b12073d43356ec97fbf1a2eddd06fa037441b` | `4a7fb5c56bc4e7d0a60e553ae62519a39900a35edb88201bd3f0617e6cfc3a26` |
+| Marker frame | `274ea08916be2b6af07b9747faea51ffaabdca436271f95bc722368bbdb2cc9d` | `c622833a26640b4d8de045276ca467f0c2a9a5caf7025eeb76d8eaa5c1e9143e` |
+| Common ordered tokens | `5c50796c503adb799e9eeb2da2c84f7691c6849a57cdce0d7fc32f766aff3d68` | `165e414457325db794ddc80fe9b1b9e17b8b23c7a26713f766b8efadda783ef1` |
+| Independent replay receipt | `93a63ac4d38a68bd2bd367fc249b9bfbcf41061538b9a22013c30705b13fb622` | `a4c859cc8265e1dd7cf3c94d16a3e7bdadb8a272c164c0cfc789a8bae079405b` |
+| Profile comparison receipt | `162701dc3139e7d16637d792e0744d3f413a98ceb00e9d0650c8320940757b4c` | `77589f1e25e850e425133ea4a0cbcaf7a32bcc22b2835545e510830f2daf92bf` |
+
+The [carrier registry](https://github.com/p4kx-org/p4kx/issues/1125#complete-carrier-routing)
+covers 45 families. Including the seven checks below, 139 mappings refer to
+132 distinct passing tests. The inventory digest is
+`310ff5305de442dccc7aa0db2cbf07caeea9344549073d092dfcf3222d7b1270`.
+Compared with `162c870fc`, 15 entries refer to changed code in 14 files.
+The Full schema adds `ContractEntry.fieldOrigins`,
+`LocalContractGeneratorSource.handlerIndexOrigin` and `Ship.runningGearOrigins`.
+The marker profile carries the immediate encryption state for the corresponding
+values.
+
+| Additional scope | Where to verify contributions |
+| --- | --- |
+| Contract terms and standings | [Field origins](../crates/p4kx-export/src/mission_contract_origins.rs), [standing](../crates/p4kx-export/src/mission_standing.rs) and [handler configuration](../crates/p4kx-export/src/local_contract_generator_configuration.rs) distinguish selected inputs and inherited values. |
+| Reduced contract fields | [Projection](../crates/p4kx-export/src/reduced_basetool/contracts.rs) and [title schema](../crates/p4kx-export/src/reduced_basetool/schema_mission_titles.rs) retain field markers. |
+| Completion groups | [Nested slots](../crates/p4kx-export/src/mission_completion.rs) and [selection](../crates/p4kx-export/src/mission_intro_requirements.rs) keep exclusions separate from intro grants. |
+| Vehicle running gear | [Assembly evidence](../crates/p4kx-assembly/src/vehicle/running_gear_evidence.rs) and [catalog fields](../crates/p4kx-export/src/loadout_ledger/running_gear.rs) retain effective values and contributing patches. |
+| Harvest placement | [Selection](../crates/p4kx-export/src/harvest_placement_query.rs) and [reading](../crates/p4kx-export/src/harvest_placement_read.rs) stop at the last consulted selector. |
+| Navigation | [Navigation points](../crates/p4kx-export/src/starmap_nav_point.rs) preserve keyed routes and ambiguity. |
+| Facility panels | [Facility declarations](../crates/p4kx-export/src/catalog_facility.rs) distinguish panel values from attachment candidates. |
+
 ### Shared installed SDK parity replay
 
 `installed_mining_turret_and_profiles_match_one_complete_catalog` prepares the

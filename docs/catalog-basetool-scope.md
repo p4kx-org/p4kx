@@ -529,6 +529,38 @@ wire format with the sealed LIVE artifact. The import tests cover
 successful LIVE ingestion and refusal for an ineligible Channel or
 incomplete selected data.
 
+### Paired LIVE readback at 48d26ceaf
+
+The [Windows AMD64 package](https://github.com/p4kx-org/p4kx/actions/runs/47320090029/artifacts/15838790278)
+from merge `4784012e0b619f33031ec3d139a626dc418f193d` produced both the reduced
+v1 document and the [complete catalog](catalog-partitioning.md#field-coverage-and-profile-parity-on-ptu-13350365)
+for **LIVE 13220821**. Generation took 223.182 seconds. The reduced frame uses
+5,919,819 compressed bytes and 548,976,674 decoded bytes. Both are within the
+upload limits. Schema validation passed 352 batches and rejected the negative control.
+
+| SHA-256 | Digest |
+| --- | --- |
+| Compressed frame | `0844615ba8712b7989509a356ead0bb2d794a40d5f2782f67b02698d7c9e22fa` |
+| Decoded document | `84af9ba47e9afcbf788b4d72497e78a3bc0e01dee78611e17b4aa416204c8c99` |
+
+| Process | Peak private commit (B) | Peak working set (B) |
+| --- | ---: | ---: |
+| P4KX | 1,589,460,992 | 1,571,864,576 |
+| Console host | 1,703,936 | 10,022,912 |
+
+Peak job commit was 1,590,935,552 bytes. Subtracting this from 64 GiB leaves
+about 62.52 GiB for the OS and other applications. One-second samples recorded
+at most 31,963,123 temporary bytes, at least 58,158,395,392 available RAM bytes
+and at least 82,242,797,568 bytes of commit headroom.
+
+All 67 selected collections matched the corresponding Full projections.
+The comparison checked 65 table counts and exact text reference closure.
+Ship identity and order matched for all 1,033 Ships, their Loadouts and their
+base facts. The 2,120 physical cargo mounts on 531 Ships had no matching typed
+CargoGrid configuration. The reduced freight value is complete and zero on
+461 Ships and incomplete with a null capacity on 572. Preserve that distinction
+when displaying capacity. Separate SDK and consumer checks cover different inputs.
+
 ### LIVE archive coverage
 
 On LIVE 13220821, a reduced producer built from `bb267306d34bf961c8c1eb87b332da04bd3d97e2`
@@ -583,7 +615,7 @@ the independent same-Build readback.
 The independent Cargo readback of these exact LIVE frames matched 1,033
 Loadouts and 1,033 Ship cargo fact rows in 82.647 seconds. Both frames
 have complete coverage and zero selected CargoGrid configurations and
-dependent placements. There were zero physical mounts to reconcile.
+dependent placements. No physical mount had a matching typed grid to reconcile.
 The contract readback matched all 5,188 contract and 5,188 mission-title rows.
 It checked the two missing-template title diagnostics and four dependent
 `illegal` and `canBeShared` diagnostics. Each dependent value and layer

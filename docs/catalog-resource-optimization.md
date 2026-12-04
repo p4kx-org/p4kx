@@ -631,6 +631,37 @@ The verifier SHA-256 is
 The measurement receipt SHA-256 is
 `88f34530d2a9f5621d0292f1566d3e7132840ac55de3917e642e4e4fc11a569d`.
 
+### LIVE 13220821 and PTU 13350365 at 48d26ceaf
+
+The Windows AMD64 release-profile harness repeated the nine marker queries
+in isolated processes and in a process that switched Builds. Each isolated
+process produced the same per-Build results as the transition. The warm
+digest check took under 1 ms. Cancellation and a failed input left the last
+valid digest intact. These times measure P4KX and its small digest cache.
+A consuming application also builds its own files and indexes.
+
+| Process | Seconds | Lifetime private commit (B) | Lifetime working set (B) | Logical writes (B) |
+| --- | ---: | ---: | ---: | ---: |
+| LIVE isolated | 120.191 | 1,209,860,096 | 1,192,263,680 | 1,753 |
+| PTU isolated | 122.537 | 1,252,495,360 | 1,236,033,536 | 1,753 |
+| LIVE to PTU, reuse and rollback | 243.584 | 1,257,287,680 | 1,246,101,504 | 3,567 |
+
+Loadouts accounted for 62.000 s on LIVE and 64.152 s on PTU in the isolated
+runs. The corresponding contract summaries took 19.839 s and 20.588 s.
+The transition's on-demand lookups took 0.778 s and 0.638 s.
+
+Subtracting the largest process peak from 16 GiB leaves 14.83 GiB before
+the OS, observer and other applications. The lowest sampled available RAM
+was 57,534,398,464 bytes. Minimum commit headroom was 82,656,059,392 bytes.
+Process-cold timings allow a warm OS file cache. These results cover the
+nine-query refresh. Each additional SDK route needs its own measurement.
+
+Verifier SHA-256
+`263c5c4a51dee25659f2adbc79c6dba7a1178b3f8fafbe794d9cf5c6e9ed6c44`.
+
+Receipt SHA-256
+`9c56b793f51e6eb9293578e200372f59719873593052121b9a82e4845573c8d6`.
+
 ## Implementation order for the embedded SDK
 
 | Order | Change and benefit | Cost, risk and first falsification test |

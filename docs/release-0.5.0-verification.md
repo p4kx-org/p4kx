@@ -14,7 +14,7 @@ Record dialects, [#269](https://github.com/p4kx-org/p4kx/issues/269) and
 
 The 76 prerequisite links formed an acyclic graph. The only prerequisite outside the milestone
 was [#318](https://github.com/p4kx-org/p4kx/issues/318), already complete and required by
-[#1144](https://github.com/p4kx-org/p4kx/issues/1144). Eleven of the gate's 15 direct prerequisites were complete
+[#1144](https://github.com/p4kx-org/p4kx/issues/1144). Twelve of the gate's 15 direct prerequisites have supporting results
 ([#827](https://github.com/p4kx-org/p4kx/issues/827),
 [#1030](https://github.com/p4kx-org/p4kx/issues/1030),
 [#1040](https://github.com/p4kx-org/p4kx/issues/1040),
@@ -23,21 +23,25 @@ was [#318](https://github.com/p4kx-org/p4kx/issues/318), already complete and re
 [#1088](https://github.com/p4kx-org/p4kx/issues/1088),
 [#1103](https://github.com/p4kx-org/p4kx/issues/1103),
 [#1113](https://github.com/p4kx-org/p4kx/issues/1113),
+[#1125](https://github.com/p4kx-org/p4kx/issues/1125),
 [#1151](https://github.com/p4kx-org/p4kx/issues/1151),
 [#1165](https://github.com/p4kx-org/p4kx/issues/1165) and
 [#1169](https://github.com/p4kx-org/p4kx/issues/1169)).
+The [field inventory](catalog-partitioning.md#field-coverage-and-profile-parity-on-ptu-13350365)
+maps 45 field-origin families and seven additional groups to declarations, schema fields
+and fixture tests for #1125. The paired LIVE and PTU exports agree on retained values and
+markers. Full evidence replay uses each exported document without reopening the Archive.
 The [field verification report](catalog-field-verification.md) records reader and consumer coverage.
 
-| Open prerequisite | Evidence to reconcile |
+| Prerequisite | Remaining evidence to reconcile |
 | --- | --- |
 | [#1114](https://github.com/p4kx-org/p4kx/issues/1114) | Match the final packages to MSI lifecycle and portable runtime receipts on both CPUs. [Both integration runs passed](https://github.com/p4kx-org/p4kx/issues/1114#issuecomment-7395919800). |
-| [#1125](https://github.com/p4kx-org/p4kx/issues/1125) | Reconcile the 45 field-origin families with their tests and the [two paired profile comparisons](catalog-partitioning.md#marker-and-full-profiles-on-the-same-package). |
 | [#1166](https://github.com/p4kx-org/p4kx/issues/1166) | Compare selective SDK datasets, stable lookups and joins with the same Build's marker projection. Measure each query. |
 | [#1177](https://github.com/p4kx-org/p4kx/issues/1177) | Use the verified Full exports and [SDK checks](https://github.com/p4kx-org/p4kx/issues/1166) to reconcile the reduced export with the selected fields, links, diagnostics and size limits. |
 
-The plan and gate remain open alongside the prerequisites above.
+This table tracks evidence independently of issue closure. The plan and release gate remain open.
 The [SDK timing comparison](https://github.com/p4kx-org/p4kx/issues/1185) is complete.
-The P4KX refresh harness supplies the required cache checks. External application timings are optional.
+The [P4KX refresh harness](catalog-resource-optimization.md#live-13220821-and-ptu-13350365-at-48d26ceaf) passed the cache checks. External application timings are optional.
 The consuming application owns its separate importer migration.
 
 To refresh this snapshot, page through the milestone's issues in all states, excluding pull requests.
@@ -78,9 +82,9 @@ paths, assets and keys local.
 
 | Workload | Required result |
 | --- | --- |
-| Complete packaged export | The [same-package exports and replays](catalog-partitioning.md#same-package-full-exports-on-live-and-ptu) passed at 35.87 GB private on LIVE and 37.13 GB on PTU. Recheck the 40 GB limit and output identity on the final candidate. |
+| Complete packaged export | The [Full exports, replays and marker comparisons](catalog-partitioning.md#field-coverage-and-profile-parity-on-ptu-13350365) passed on LIVE 13220821 and PTU 13350365. Full generation peaked at 36.05 GB and 37.36 GB private respectively. Recheck the 40 GB limit and output identity on the final candidate. |
 | Individual marker API and SDK queries | Peak below 2 GB. Check cold, changed-Build and warm caches, cancellation and failure recovery. Time the expensive calls separately. |
-| Reduced catalog | Peak at most 40 GB. Verify same-Build parity, retained diagnosed rows and import separately. Check LIVE against 64,000,000 compressed and 1,000,000,000 decoded bytes. The [paired LIVE comparison](catalog-basetool-scope.md#reduced-and-full-comparison-on-live-13220821) matched all 67 selected collections. SDK parity remains separate. The consumer owns import verification after this release. |
+| Reduced catalog | Peak at most 40 GB. Verify same-Build parity, retained diagnosed rows and import separately. Check LIVE against 64,000,000 compressed and 1,000,000,000 decoded bytes. The [paired LIVE comparison](catalog-basetool-scope.md#paired-live-readback-at-48d26ceaf) matched all 67 selected collections. SDK parity remains separate. The consumer owns import verification after this release. |
 
 ### Selective game data
 
