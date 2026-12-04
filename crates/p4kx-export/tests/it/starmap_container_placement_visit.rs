@@ -2,28 +2,29 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_export::catalog_queries::starmap::{
-    ContainerPlacementEvent, ContainerPlacementRootVisit, ContainerPlacementSelection,
-    ContainerRootStatus, ContainerTraversalStatus, DatasetAvailability, read_container_placements,
+    ContainerPlacementEvent, ContainerPlacementSelection, ContainerRootStatus,
+    ContainerTraversalStatus, DatasetAvailability, read_container_placements,
     read_location_instances, visit_container_placements, visit_location_placements,
 };
 use p4kx_export::{CatalogError, StarmapTraversalBudget, build_catalog};
 use p4kx_extraction::CancelToken;
-use p4kx_testkit::{TestElement, TestEntry};
-use serde_json::{Value, json};
+use serde_json::Value;
 
-use super::{ROOT, TILE, assert_marker_table, child, entry_index, packed};
+use super::{ROOT, assert_marker_table, entry_index, packed};
 use crate::health_origin_fixture::{self as fixture, Fixture, Input, TestResult};
 use crate::marker_projection::project_full_value;
 use crate::sdk_fixture_catalogs::assert_marker_inventory;
+use visit_fixture::{Captured, SECOND};
 
-const SECOND: &str = r"Data\ObjectContainers\PU\system\zeta\zetasystem.socpak";
-const MISSING: &str = r"Data\ObjectContainers\PU\alpha\unavailable.socpak";
+#[path = "starmap_container_visit_fixture.rs"]
+mod visit_fixture;
+
 const INSTANCES: &str = "/placements/containerInstances/rows";
 const UNRESOLVED: &str = "/placements/unresolvedContainerLinks/rows";
 
 #[test]
 fn marker_container_visit_matches_normal_for_each_physical_root() -> TestResult {
-    let input = source_fixture(false)?;
+    let input = visit_fixture::source_fixture(false)?;
     let catalog: Value = serde_json::from_slice(
         build_catalog(&input.archive, fixture::options().with_full_provenance())?.json(),
     )?;
@@ -81,7 +82,7 @@ fn marker_container_visit_matches_normal_for_each_physical_root() -> TestResult 
 
 #[test]
 fn container_visit_keeps_unreadable_root_coverage_and_cancellation_distinct() -> TestResult {
-    let input = source_fixture(true)?;
+    let input = visit_fixture::source_fixture(true)?;
     let mut roots = Vec::new();
     let summary = visit_container_placements(&input.archive, None, |event| {
         if let ContainerPlacementEvent::RootCompleted(root) = event {
@@ -179,116 +180,9 @@ fn container_visit_reports_ambiguous_root_without_using_a_lower_priority_path() 
     Ok(())
 }
 
-#[derive(Default)]
-struct Captured {
-    instances: Vec<Value>,
-    unresolved: Vec<Value>,
-    roots: Vec<CapturedRoot>,
-}
-
-struct CapturedRoot {
-    entry: u32,
-    verified_missing: usize,
-    document: Value,
-}
-
-impl Captured {
-    fn observe(&mut self, event: &ContainerPlacementEvent<'_>) -> Result<(), CatalogError> {
-        match event {
-            ContainerPlacementEvent::Instance(row) => {
-                self.instances
-                    .push(serde_json::to_value(row).map_err(CatalogError::Json)?);
-            }
-            ContainerPlacementEvent::UnresolvedLink(row) => {
-                self.unresolved
-                    .push(serde_json::to_value(row).map_err(CatalogError::Json)?);
-            }
-            ContainerPlacementEvent::RootCompleted(root) => self.close(root),
-            _ => {}
-        }
-        Ok(())
-    }
-
-    fn close(&mut self, root: &ContainerPlacementRootVisit) {
-        assert!(
-            root.coverage.is_complete(),
-            "a directory-proven absence permits full coverage"
-        );
-        assert_eq!(
-            self.instances.len(),
-            root.rows.instances,
-            "resolved count is root-local"
-        );
-        assert_eq!(
-            self.unresolved.len(),
-            root.rows.unresolved_links,
-            "unresolved count is root-local"
-        );
-        assert_marker_inventory(&root.source_inventory);
-        self.roots.push(CapturedRoot {
-            entry: root.root_entry_index,
-            verified_missing: root.coverage.verified_missing_containers,
-            document: json!({
-                "placements": {
-                    "containerInstances": { "rows": std::mem::take(&mut self.instances) },
-                    "unresolvedContainerLinks": { "rows": std::mem::take(&mut self.unresolved) },
-                },
-            }),
-        });
-    }
-}
-
-fn source_fixture(broken_tile: bool) -> TestResult<Fixture> {
-    let children = TestElement::new("ChildObjectContainers")
-        .child(child(TILE, "2,0,0"))
-        .child(child(TILE, "7,0,0"))
-        .child(child(MISSING, "12,0,0"));
-    let main = TestElement::new("ObjectContainer")
-        .attribute("version", "14")
-        .child(children)
-        .to_xml();
-    let tile = if broken_tile {
-        TestEntry::stored(TILE, b"not a readable target".as_slice())
-    } else {
-        packed(TILE, "tile.xml", b"<ObjectContainer/>")
-    };
-    Fixture::open(
-        &fixture::empty_database(),
-        Input::Plain,
-        vec![
-            packed(SECOND, "zetasystem.xml", b"<ObjectContainer/>"),
-            packed(ROOT, "alphasystem.xml", main.as_bytes()).encrypted(),
-            tile,
-        ],
-    )
-}
-
-fn shared_grid_fixture() -> TestResult<Fixture> {
-    let children = TestElement::new("ChildObjectContainers")
-        .child(
-            child(TILE, "2,0,0")
-                .attribute("locationType", "1")
-                .attribute("class", "FixtureRoot"),
-        )
-        .child(child(MISSING, "7,0,0"));
-    let main = TestElement::new("ObjectContainer").child(children).to_xml();
-    let tile = br#"<ObjectContainer gridRadius="4"><PhysicsGrid/><ChildObjectContainers>
-        <Child locationType="3" class="FixtureSettlement" pos="3,0,0"/>
-    </ChildObjectContainers></ObjectContainer>"#;
-    Fixture::open(
-        &fixture::empty_database(),
-        Input::Plain,
-        vec![
-            packed(SECOND, "zetasystem.xml", main.as_bytes()),
-            packed(ROOT, "alphasystem.xml", main.as_bytes()).encrypted(),
-            packed(TILE, "tile.xml", tile),
-        ],
-    )
-}
-
 #[test]
 fn exact_occurrences_preserve_verified_missing_sibling_counts() -> TestResult {
-    let input = shared_grid_fixture()?;
+    let input = visit_fixture::shared_grid_fixture()?;
     let root = entry_index(&input.archive, ROOT)?;
     let all = super::read_root(&input.archive, root)?;
     let tile = all
@@ -334,7 +228,7 @@ fn exact_occurrences_preserve_verified_missing_sibling_counts() -> TestResult {
 
 #[test]
 fn verified_missing_target_keeps_its_diagnostic_and_unknown_grid() -> TestResult {
-    let input = shared_grid_fixture()?;
+    let input = visit_fixture::shared_grid_fixture()?;
     let root = super::read_root(&input.archive, entry_index(&input.archive, ROOT)?)?;
     let [link] = root.unresolved_container_links.as_slice() else {
         return Err("expected one missing target".into());
@@ -358,7 +252,7 @@ fn verified_missing_target_keeps_its_diagnostic_and_unknown_grid() -> TestResult
 
 #[test]
 fn verified_absences_do_not_excuse_failed_reads_or_budget_stops() -> TestResult {
-    let broken = source_fixture(true)?;
+    let broken = visit_fixture::source_fixture(true)?;
     let system = ContainerPlacementSelection::SystemRoot(entry_index(&broken.archive, ROOT)?);
     let budget = StarmapTraversalBudget::new();
     let snapshot = read_container_placements(&broken.archive, system, budget, None)?;
@@ -385,7 +279,7 @@ fn verified_absences_do_not_excuse_failed_reads_or_budget_stops() -> TestResult 
 
 #[test]
 fn location_visit_preserves_repeated_routes_and_shares_one_physical_grid() -> TestResult {
-    let input = shared_grid_fixture()?;
+    let input = visit_fixture::shared_grid_fixture()?;
     let catalog: Value = serde_json::from_slice(
         build_catalog(&input.archive, fixture::options().with_full_provenance())?.json(),
     )?;
@@ -438,7 +332,7 @@ fn location_visit_preserves_repeated_routes_and_shares_one_physical_grid() -> Te
 
 #[test]
 fn location_visit_propagates_cancellation_and_consumer_errors() -> TestResult {
-    let input = shared_grid_fixture()?;
+    let input = visit_fixture::shared_grid_fixture()?;
     let cancel = CancelToken::new();
     let interrupted = visit_location_placements(&input.archive, Some(&cancel), |_| {
         cancel.cancel();
@@ -463,7 +357,7 @@ fn location_visit_propagates_cancellation_and_consumer_errors() -> TestResult {
 #[test]
 fn missing_or_unreadable_routes_prevent_a_conclusive_empty_grid_survey() -> TestResult {
     for broken in [false, true] {
-        let input = source_fixture(broken)?;
+        let input = visit_fixture::source_fixture(broken)?;
         let (_, catalog) = input.diagnostic()?;
         let summary = visit_location_placements(&input.archive, None, |_| Ok(()))?;
         assert_eq!(

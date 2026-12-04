@@ -4,11 +4,8 @@
 use p4kx_export::StarmapTraversalBudget;
 use p4kx_export::catalog_queries::DatasetAvailability;
 use p4kx_export::catalog_queries::equipment::resource_topology::ResourceTopologyPlacementSnapshot;
-use p4kx_export::catalog_queries::starmap::{
-    self, ContainerPlacementCoverage, ContainerPlacementSelection, ContainerRootStatus,
-    ContainerTraversalStatus, LocationPhysicsDescriptorSelection, LocationPhysicsDescriptorStatus,
-};
-use p4kx_extraction::{Archive, ProvenanceMode, SourcedValue};
+use p4kx_export::catalog_queries::starmap::{self, ContainerPlacementSelection};
+use p4kx_extraction::{Archive, ProvenanceMode};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -18,6 +15,9 @@ use super::{
 };
 use crate::real_archive_scoped_equipment_sdk::equipment_input::with_archive;
 use crate::real_archive_verification::print_line;
+
+#[path = "real_archive_occurrence_checks.rs"]
+mod checks;
 
 #[path = "real_archive_complete_placements.rs"]
 mod complete;
@@ -146,26 +146,6 @@ pub(super) fn matches_occurrence(row: &Value, expected: &[Value]) -> TestResult<
     Ok(key == occurrence_key(selected)?)
 }
 
-fn require_coverage(coverage: &ContainerPlacementCoverage, expected_missing: usize) -> TestResult {
-    let expected = if expected_missing == 0 {
-        ContainerTraversalStatus::Complete
-    } else {
-        ContainerTraversalStatus::VerifiedAbsences
-    };
-    if coverage.root != ContainerRootStatus::Selected
-        || coverage.traversal != expected
-        || coverage.missing_containers != expected_missing
-        || coverage.verified_missing_containers != expected_missing
-        || coverage.is_complete() != (expected_missing == 0)
-    {
-        return Err(format!(
-            "expected {expected_missing} proven missing occurrences, got {coverage:?}"
-        )
-        .into());
-    }
-    Ok(())
-}
-
 fn location(archive: &Archive, expected_missing: usize) -> TestResult<Table> {
     let key = Occurrence::configured("P4KX_LOCATION_OCCURRENCE")?;
     let snapshot = starmap::read_location_instances(
@@ -176,7 +156,7 @@ fn location(archive: &Archive, expected_missing: usize) -> TestResult<Table> {
     )
     .map_err(|_| "read one exact location occurrence")?;
     require_marker_inventory(&snapshot.source_inventory)?;
-    require_coverage(&snapshot.coverage, expected_missing)?;
+    checks::require_coverage(&snapshot.coverage, expected_missing)?;
     if snapshot.build.as_ref() != archive.build()
         || snapshot.root_entry_index != key.root_entry_index
     {
@@ -198,7 +178,7 @@ fn grid(archive: &Archive, expected_missing: usize) -> TestResult<[Table; 2]> {
     )
     .map_err(|_| "read one exact container occurrence")?;
     require_marker_inventory(&snapshot.source_inventory)?;
-    require_coverage(&snapshot.coverage, expected_missing)?;
+    checks::require_coverage(&snapshot.coverage, expected_missing)?;
     if snapshot.build.as_ref() != archive.build()
         || snapshot.root_entry_index != key.root_entry_index
         || !snapshot.unresolved_container_links.is_empty()
@@ -219,7 +199,7 @@ fn grid(archive: &Archive, expected_missing: usize) -> TestResult<[Table; 2]> {
         .container
         .value()
         .ok_or("missing physical container")?;
-    let wire = verify_grid_descriptor(archive, container, grid.as_ref())?;
+    let wire = checks::verify_grid_descriptor(archive, container, grid.as_ref())?;
     Ok([
         key.table(instance)?,
         Table::from_wire(
@@ -229,42 +209,6 @@ fn grid(archive: &Archive, expected_missing: usize) -> TestResult<[Table; 2]> {
             ProvenanceMode::MarkersOnly,
         )?,
     ])
-}
-
-fn verify_grid_descriptor(
-    archive: &Archive,
-    container: &starmap::PhysicalEntryRef,
-    grid: &starmap::LocationPhysicsGrid,
-) -> TestResult<Value> {
-    let descriptor = grid
-        .descriptor
-        .value()
-        .ok_or("missing physical descriptor")?;
-    if grid.container.value() != Some(container) {
-        return Err("the selected grid belongs to a different physical container".into());
-    }
-    let direct = starmap::read_location_physics_descriptor(
-        archive,
-        LocationPhysicsDescriptorSelection::new(container.entry_index(), descriptor.entry_index()),
-        None,
-    )
-    .map_err(|_| "read the exact location physics descriptor")?;
-    require_marker_inventory(&direct.source_inventory)?;
-    let wire = wire_row(grid)?;
-    if direct.build.as_ref() != archive.build()
-        || direct.status != LocationPhysicsDescriptorStatus::Read
-        || direct.present.value() != Some(&true)
-        || direct.descriptor.as_ref().and_then(SourcedValue::value) != Some(descriptor)
-        || wire_row(
-            direct
-                .grid
-                .as_deref()
-                .ok_or("direct lookup returned no grid")?,
-        )? != wire
-    {
-        return Err("the direct descriptor disagrees with its occurrence grid".into());
-    }
-    Ok(wire)
 }
 
 fn claim<const N: usize>(tables: &[Table; N]) -> TestResult<String> {
