@@ -28,6 +28,9 @@ use crate::source_value_catalog::SourceValueRef;
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 pub struct ContractSummary<'source> {
+    /// Relative JSON Pointers to handler, template, reward and standing field origins.
+    #[schemars(transform = crate::mission_entry_source::origins::require_fields)]
+    pub field_origins: p4kx_extraction::FieldOrigins,
     /// The physical Generator Record position in this Archive.
     pub source_record_index: u32,
     /// The handler occurrence within this Generator, shared with the detailed row.
@@ -118,6 +121,7 @@ impl<'source> ContractSummary<'source> {
     ) -> Self {
         let base = row.base;
         Self {
+            field_origins: base.field_origins,
             source_record_index: base.source.record_index(),
             source_handler: base.source.handler(),
             handler: base.handler,

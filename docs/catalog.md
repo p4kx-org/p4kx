@@ -6,6 +6,10 @@ and `formatVersion: 1`. Its `catalog` object contains the version 3 data. A sour
 value carries `state`, `value` and `containsEncryptedSource`; the marker remains
 `true`, `false` or `null` according to the observed origin.
 
+Regenerate pre-release v0.5.0 caches against the shipped schema. Earlier
+previews can have the same version number and lack required field markers,
+including `runningGearOrigins` on ships and `fieldOrigins` on contracts.
+
 Use `--provenance full` in the CLI, the full-provenance export action in the GUI,
 or `CatalogOptions::with_provenance_mode(ProvenanceMode::Full)` in Rust to write
 the standalone version 3 catalog with its source inventory and proof references.
@@ -1419,6 +1423,7 @@ that the rule on equal `guid` and `subContractGuid` above drops.
 | `guid`, `subContractGuid` | Sourced `id` of the contract and sub contract. The parent has an absent sub-contract ID |
 | `source` | Physical Generator reference and the original handler, contract and optional sub-contract sites. The definition carries the sourced Record GUID and path |
 | `debugName`, `handler` | The `debugName` of the contract and of its handler |
+| `fieldOrigins` | Markers for plain contract fields and standing requirements, keyed by JSON Pointer relative to this contract. Full also retains the contributing source references. |
 | `handlerIndex` | Zero-based slot in the physical Generator's `generators` array, counting null slots |
 | `handlerNotForRelease`, `handlerWorkInProgress` | Independent flags on that handler, null when absent. The parent flags below remain unchanged |
 | `missionBoardAvailability`, `localGeneratorScope` | Original nonempty names from the handler's `defaultAvailability.missionBoardAvailability` and `localGeneratorParams.scope`, otherwise null |

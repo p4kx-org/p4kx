@@ -16,6 +16,7 @@ const GENERATOR: &str = "ContractGenerator";
 const HANDLER: &str = "ContractGeneratorHandler_List";
 const CONTRACT: &str = "CareerContract";
 const CHILD: &str = "SubContract";
+const REQUIREMENT: &str = "ContractPrerequisite_Reputation";
 const PARAMS: &str = "ContractParamOverrides";
 const STRING_PARAM: &str = "ContractStringParam";
 const BOOL_PARAM: &str = "ContractBoolParam";
@@ -102,8 +103,10 @@ fn database(second: TestInstance) -> Vec<u8> {
         .structure(
             TestStruct::new(CHILD)
                 .field("id", TestType::Guid)
-                .field("debugName", TestType::String),
+                .field("debugName", TestType::String)
+                .array("additionalPrerequisites", class(REQUIREMENT)),
         )
+        .structure(TestStruct::new(REQUIREMENT).field("exclude", TestType::Bool))
         .structure(
             TestStruct::new(PARAMS)
                 .array("stringParamOverrides", class(STRING_PARAM))
@@ -124,15 +127,22 @@ fn database(second: TestInstance) -> Vec<u8> {
             "A",
             contract(20, true, AUTHORED_FLAGS).value(
                 "subContracts",
-                TestValue::Array(vec![TestValue::Struct(
-                    TestInstance::new(CHILD)
-                        .value("id", TestValue::Guid(30))
-                        .value("debugName", TestValue::text("Child")),
-                )]),
+                TestValue::Array(vec![TestValue::Struct(child())]),
             ),
         ))
         .record(generator(11, "B", second))
         .build()
+}
+
+fn child() -> TestInstance {
+    let rule = TestInstance::new(REQUIREMENT).value("exclude", TestValue::Bool(true));
+    TestInstance::new(CHILD)
+        .value("id", TestValue::Guid(30))
+        .value("debugName", TestValue::text("Child"))
+        .value(
+            "additionalPrerequisites",
+            TestValue::Array(vec![TestValue::Struct(rule)]),
+        )
 }
 
 fn class(name: &str) -> TestType {

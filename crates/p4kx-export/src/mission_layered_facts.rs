@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{Guid, SourceUse, StructValue};
+use p4kx_extraction::{Guid, SourceUse, SourcedValue, StructValue};
 
 use crate::catalog_origins::CatalogOrigins;
 use crate::catalog_read::original::OriginalFlowFields;
@@ -12,7 +12,7 @@ use crate::mission_index::MissionIndex;
 use crate::record_read::ReadError;
 use crate::{CatalogError, ExportAccountingError};
 
-use super::choice::{Choice, Selected};
+use super::choice::{Choice, Evidence, Selected};
 use super::source::{Field, Layer, ParentLayers, Reader, TemplateCaller};
 
 const SHARE: Field<bool> = Field::flag("canBeShared");
@@ -28,6 +28,7 @@ const HIDE: Field<bool> = Field::flag("hideInMobiGlas");
 pub(crate) struct PreparedFacts<'fields, 'scope, 'read, 'source> {
     reader: Reader<'fields, 'scope, 'read, 'source>,
     parent: Choices,
+    pub(crate) preview: SourcedValue<bool>,
     missing_template_target: Option<MissingTemplateTarget>,
 }
 
@@ -59,8 +60,12 @@ impl<'fields, 'scope, 'read, 'source> PreparedFacts<'fields, 'scope, 'read, 'sou
             caller: None,
         };
         let parent = Choices {
-            share: template.choice(&reader, &mut layers, TemplateField::Sharing)?,
-            illegal: template.choice(&reader, &mut layers, TemplateField::Legality)?,
+            share: reader.with_template(&SHARE, &mut layers, |evidence| {
+                template.select(&reader, evidence, TemplateField::Sharing)
+            })?,
+            illegal: reader.with_template(&ILLEGAL, &mut layers, |evidence| {
+                template.select(&reader, evidence, TemplateField::Legality)
+            })?,
             once: reader.parent(&ONCE, &mut layers)?,
             players: reader.parent(&PLAYERS, &mut layers)?,
             prison: reader.parent(&PRISON, &mut layers)?,
@@ -68,10 +73,20 @@ impl<'fields, 'scope, 'read, 'source> PreparedFacts<'fields, 'scope, 'read, 'sou
             fail: reader.parent(&FAIL, &mut layers)?,
             hide: reader.parent(&HIDE, &mut layers)?,
         };
+        let missing_template_target = template
+            .caller
+            .as_mut()
+            .and_then(|caller| caller.missing_target.take());
+        let mut evidence = Evidence::default();
+        let selected = template.select(&reader, &mut evidence, TemplateField::Preview)?;
+        let preview = Choice::new(selected, evidence)
+            .bind(reader.sources())?
+            .value;
         Ok(Self {
             reader,
             parent,
-            missing_template_target: template.caller.and_then(|caller| caller.missing_target),
+            preview,
+            missing_template_target,
         })
     }
 
@@ -153,15 +168,7 @@ fn bind<'fields, 'scope, 'read, 'source, T: Copy>(
 enum TemplateField {
     Sharing,
     Legality,
-}
-
-impl TemplateField {
-    const fn parameter(self) -> &'static Field<bool> {
-        match self {
-            Self::Sharing => &SHARE,
-            Self::Legality => &ILLEGAL,
-        }
-    }
+    Preview,
 }
 
 struct TemplateDefaults<'owner, 'source> {
@@ -172,31 +179,29 @@ struct TemplateDefaults<'owner, 'source> {
 }
 
 impl<'source> TemplateDefaults<'_, 'source> {
-    fn choice<'fields, 'scope, 'read>(
+    fn select<'fields, 'scope, 'read>(
         &mut self,
         reader: &Reader<'fields, 'scope, 'read, 'source>,
-        layers: &mut ParentLayers<'_, 'fields, 'scope, 'read, 'source>,
+        evidence: &mut Evidence,
         field: TemplateField,
-    ) -> Result<Choice<bool>, ReadError> {
-        reader.with_template(field.parameter(), layers, |evidence| {
-            let caller = match &mut self.caller {
-                Some(caller) => caller,
-                empty => empty.insert(reader.template_caller(self.contract)?),
-            };
-            evidence.extend(&caller.evidence)?;
-            let Some(guid) = caller.guid else {
-                return Ok(None);
-            };
-            let mut consulted = Vec::new();
-            let selected = self.retain(guid, field, &mut consulted)?;
-            for source in consulted {
-                evidence.retain(source)?;
-            }
-            selected
-                .map(|(value, payload)| Selected::template(value, payload))
-                .transpose()
-                .map_err(Into::into)
-        })
+    ) -> Result<Option<Selected<bool>>, ReadError> {
+        let caller = match &mut self.caller {
+            Some(caller) => caller,
+            empty => empty.insert(reader.template_caller(self.contract)?),
+        };
+        evidence.extend(&caller.evidence)?;
+        let Some(guid) = caller.guid else {
+            return Ok(None);
+        };
+        let mut consulted = Vec::new();
+        let selected = self.retain(guid, field, &mut consulted)?;
+        for source in consulted {
+            evidence.retain(source)?;
+        }
+        selected
+            .map(|(value, payload)| Selected::template(value, payload))
+            .transpose()
+            .map_err(Into::into)
     }
 
     fn retain(
@@ -218,6 +223,9 @@ impl<'source> TemplateDefaults<'_, 'source> {
         match field {
             TemplateField::Sharing => facts
                 .retain_can_be_shared(self.origins, consulted)
+                .map_err(Into::into),
+            TemplateField::Preview => facts
+                .retain_preview(self.origins, consulted)
                 .map_err(Into::into),
             TemplateField::Legality => facts
                 .retain_illegal(self.origins, consulted)

@@ -106,6 +106,56 @@ fn reduced_contracts_share_title_coordinates_and_keep_layered_choices() -> TestR
     Ok(())
 }
 
+#[test]
+fn reduced_contracts_keep_only_markers_at_their_projected_paths() -> TestResult {
+    let scratch = tempfile::tempdir()?;
+    let archive = archive(scratch.path())?;
+    session(&archive)?.parsed(None)?.with_contracts(
+        CatalogRecordSelection::All,
+        None,
+        |mut input| -> TestResult {
+            let stage = |rows: &crate::catalog_queries::ContractSnapshot<'_>| {
+                contracts::stage(rows, scratch.path(), None, &mut SelectedTexts::default())
+            };
+            let table = serde_json::to_value(stage(&input)?.rows)?;
+            let mut saw_requirement = false;
+            for (row, original) in array(&table, "rows")?.iter().zip(&input.rows) {
+                let mut expected = json!({});
+                for (path, origin) in original.base.field_origins.iter() {
+                    let path = path.as_str();
+                    if row.pointer(path).is_some() {
+                        expected[path] =
+                            json!({"containsEncryptedSource": origin.contains_encrypted_source()});
+                    }
+                }
+                let markers = &row["fieldOrigins"];
+                assert_eq!(markers, &expected);
+                assert!(markers.get("/handlerNotForRelease").is_some());
+                assert!(markers.get("/standingRequirements").is_some());
+                assert!(markers.get("/source/handlerIndex").is_none());
+                if !original.base.standing_requirements.is_empty() {
+                    saw_requirement = true;
+                    assert!(markers.get("/standingRequirements/0/exclude").is_some());
+                    assert!(
+                        markers
+                            .get("/standingRequirements/0/minStandingGuid")
+                            .is_some()
+                    );
+                }
+            }
+            assert!(saw_requirement);
+            let first = input.rows.first_mut().ok_or("missing contract")?;
+            first.base.field_origins = p4kx_extraction::FieldOrigins::new();
+            assert!(matches!(
+                stage(&input),
+                Err(ReducedError::IncompleteScope(contracts::PATH))
+            ));
+            Ok(())
+        },
+    )??;
+    Ok(())
+}
+
 fn check_release_flags(contract: &Value) {
     assert_eq!(
         contract.get("handlerNotForRelease"),

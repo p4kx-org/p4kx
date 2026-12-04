@@ -52,6 +52,9 @@ pub struct ContractEntry<'source> {
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 pub struct ContractBase<'a> {
+    /// Relative JSON Pointers to handler, template, reward and standing field origins.
+    #[schemars(transform = crate::mission_entry_source::origins::require_fields)]
+    pub field_origins: p4kx_extraction::FieldOrigins,
     /// The actual owner and original source positions of this row.
     pub source: ContractOccurrence,
     /// The original `id` of the contract.

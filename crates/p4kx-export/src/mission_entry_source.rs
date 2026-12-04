@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+#[path = "mission_contract_origins.rs"]
+pub(crate) mod origins;
+
 use p4kx_extraction::{CancelToken, Guid, RecordTree, SourcedValue, StructValue};
 
 use crate::CatalogError;
@@ -67,7 +70,6 @@ impl<'t, 'f> MissionEntrySource<'t, 'f> {
         let template = reference(Some(self.contract), "template").map(|guid| guid.0);
         let (template_data, broker) = self.linked_dependencies(context, template)?;
         let contract_layer = Layer::read(self.contract, LayerKind::Contract, owner.fields())?;
-        let shared = Shared::read(owner.fields(), self.handler, self.contract)?;
         let spawn_levels = self.spawns.contract(
             self.contract,
             template_data.and_then(|data| data.spawns.as_ref()),
@@ -75,6 +77,8 @@ impl<'t, 'f> MissionEntrySource<'t, 'f> {
         let prepared_texts =
             PreparedContractTexts::read(self, owner, context, template_data, broker)?;
         let (cooldown, prepared_facts) = self.prepare_facts(owner, context)?;
+        let mut origins = self.parent_origins(owner.fields(), prepared_facts.preview.origin())?;
+        let shared = Shared::read(owner.fields(), self.handler, self.contract, &mut origins)?;
         let make = |sub: Option<&'t StructValue<'f>>| -> Result<PendingContract<'f>, ReadError> {
             let spawns = spawn_levels.resolve(sub)?;
             let property_set_guids = self.property_sets.links(self.handler, self.contract, sub)?;
@@ -100,6 +104,8 @@ impl<'t, 'f> MissionEntrySource<'t, 'f> {
                 (
                     &shared,
                     Found {
+                        origins: origins.clone(),
+                        preview: prepared_facts.preview.value().copied(),
                         pickup,
                         offered_at,
                         contractor,
@@ -200,16 +206,17 @@ impl<'t, 'f> MissionEntrySource<'t, 'f> {
             &OriginalFlowFields<'_, '_, 'f>,
         ),
     ) -> Result<ContractBase<'f>, ReadError> {
-        let index = context.index;
-        let faction = self.faction(context)?;
-        let rewards = Rewards::read(
-            (self.handler, self.contract, sub),
-            faction.as_ref(),
-            index,
-            (fields, context.projection),
-        )?;
+        let (faction, rewards) = self.faction_rewards(context, fields, sub)?;
         let mission_type = selected_mission_type(levels, template_data, broker);
+        let mut field_origins = found.origins;
+        let (calculated, origin) = rewards.calculated_on_success;
+        origins::add(&mut field_origins, "/hasCalculatedRewardOnSuccess", origin)?;
+        let standing_requirements =
+            shared
+                .standing
+                .requirements_of(fields, sub, &mut field_origins)?;
         Ok(ContractBase {
+            field_origins,
             source: selection.source,
             guid: selection.guid,
             sub_contract_guid: selection.sub_contract_guid,
@@ -217,8 +224,8 @@ impl<'t, 'f> MissionEntrySource<'t, 'f> {
             debug_name: self.name,
             handler: text(Some(self.handler), "debugName"),
             handler_index: self.handler_index,
-            template_pre_show_objectives: template_data.and_then(|data| data.pre_show_objectives),
-            has_calculated_reward_on_success: rewards.calculated_on_success,
+            template_pre_show_objectives: found.preview,
+            has_calculated_reward_on_success: calculated,
             handler_not_for_release: boolean(Some(self.handler), "notForRelease"),
             handler_work_in_progress: boolean(Some(self.handler), "workInProgress"),
             mission_board_availability: self
@@ -230,12 +237,7 @@ impl<'t, 'f> MissionEntrySource<'t, 'f> {
             not_for_release: boolean(Some(self.contract), "notForRelease"),
             work_in_progress: boolean(Some(self.contract), "workInProgress"),
             mission_type_guid: mission_type.map(CatalogGuid),
-            mission_type: mission_type
-                .map(|guid| index.lookup_mission_type_name(guid))
-                .transpose()?
-                .flatten()
-                .map(|key| context.projection.finish_protected_key(key.clone()))
-                .transpose()?,
+            mission_type: mission_type_name(context, mission_type)?,
             contractor: found.contractor,
             faction,
             pickup_places: found.pickup,
@@ -246,7 +248,7 @@ impl<'t, 'f> MissionEntrySource<'t, 'f> {
             reputation_gains: rewards.gains,
             min_standing_guid: shared.standing.min,
             max_standing_guid: shared.standing.max,
-            standing_requirements: shared.standing.requirements_of(sub),
+            standing_requirements,
             cooldown: found.cooldown,
             facts: found.facts,
             ship_spawns: found.spawns.ship_spawns,
@@ -261,15 +263,36 @@ impl<'t, 'f> MissionEntrySource<'t, 'f> {
         })
     }
 
-    /// Returns the `factionReputation` of the handler with its display name.
-    fn faction(
+    fn faction_rewards(
         &self,
         context: &MissionEntryContext<'_, 'f>,
-    ) -> Result<Option<ContractFaction<'f>>, ReadError> {
-        link(self.handler, "factionReputation")
+        fields: &OriginalFlowFields<'_, '_, 'f>,
+        sub: Option<&StructValue<'f>>,
+    ) -> Result<(Option<ContractFaction<'f>>, Rewards<'f>), ReadError> {
+        let faction = link(self.handler, "factionReputation")
             .map(|link| mission_giver::faction(link, context.index, context.projection))
-            .transpose()
+            .transpose()?;
+        let rewards = Rewards::read(
+            (self.handler, self.contract, sub),
+            faction.as_ref(),
+            context.index,
+            (fields, context.projection),
+        )?;
+        Ok((faction, rewards))
     }
+}
+
+fn mission_type_name(
+    context: &MissionEntryContext<'_, '_>,
+    mission_type: Option<Guid>,
+) -> Result<Option<SourcedValue<GameTextRef>>, ReadError> {
+    let key = mission_type
+        .map(|guid| context.index.lookup_mission_type_name(guid))
+        .transpose()?
+        .flatten();
+    Ok(key
+        .map(|key| context.projection.finish_protected_key(key.clone()))
+        .transpose()?)
 }
 
 struct PreparedContractTexts<'read, 'source> {

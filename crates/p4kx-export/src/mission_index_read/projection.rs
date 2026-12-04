@@ -119,7 +119,6 @@ fn template_of<'f>(
         texts: texts
             .map(|input| TemplateTexts::read(input.fields, input.origins))
             .transpose()?,
-        pre_show_objectives: record_fields::boolean(display, "preShowObjectives"),
         mission_type: record_fields::reference(display, "type").map(|guid| guid.0),
         hauling: mission_hauling::property_orders(
             root,

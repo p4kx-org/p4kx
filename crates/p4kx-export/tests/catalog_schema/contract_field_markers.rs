@@ -11,6 +11,10 @@ fn contract_projection_requires_immediate_source_markers() -> TestResult {
     let catalog = minimal_catalog();
     assert!(validator.is_valid(&catalog), "the minimal catalog is valid");
     for path in [
+        "/fieldOrigins/~1handlerIndex",
+        "/fieldOrigins/~1templatePreShowObjectives",
+        "/fieldOrigins/~1hasCalculatedRewardOnSuccess",
+        "/fieldOrigins/~1standingRequirements~10~1includePrerequisiteWhenSharing",
         "/cooldownLayer",
         "/cooldownLayers/abandonedCooldownTimeVariation",
         "/hasPersonalCooldown",
@@ -47,5 +51,14 @@ fn contract_projection_requires_immediate_source_markers() -> TestResult {
             "origin is required at {path}"
         );
     }
+    let mut missing = catalog;
+    missing["projections"]["contracts"]["rows"][0]["fieldOrigins"]
+        .as_object_mut()
+        .ok_or("contract origins")?
+        .remove("/handlerIndex");
+    assert!(
+        !validator.is_valid(&missing),
+        "a required pointer cannot be omitted"
+    );
     Ok(())
 }

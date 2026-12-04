@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
-use p4kx_extraction::{CancelToken, SourcedValue};
+use p4kx_extraction::{CancelToken, FieldPath, SourcedValue};
 use serde::Serialize;
 
 use super::ReducedError;
@@ -11,6 +12,7 @@ use super::cell::Cell;
 use super::completeness;
 use super::mission_titles::{self, ContractPosition, TemplateDiagnostic};
 use super::selected_texts::{SelectedTexts, TextRefs};
+use crate::CatalogError;
 use crate::catalog_queries::{
     BlueprintReward, ContractBase, ContractFaction, ContractSnapshot, FixedReward, GiverFaction,
     GiverSource, LocationPrerequisite, LocationQueryLink, MissionTitles, OfferedAt, PickupPlace,
@@ -20,6 +22,8 @@ use crate::catalog_query_session::checkpoint;
 use crate::catalog_rows::staged::{StagedCatalogRows, StagedCatalogTable};
 use crate::catalog_text_contract::GameTextRef;
 use crate::guid_text::CatalogGuid;
+use crate::mission_entry_source::origins::IDENTITY_AND_STANDING;
+use crate::mission_standing::requirement_paths;
 use crate::resource_integer::ResourceInt64;
 
 #[path = "contract_terms.rs"]
@@ -64,6 +68,7 @@ pub(super) fn stage(
 #[serde(rename_all = "camelCase")]
 struct Contract<'read, 'source> {
     source: ContractPosition,
+    field_origins: BTreeMap<FieldPath, ContractMarker>,
     guid: Cell<&'read CatalogGuid>,
     sub_contract_guid: Cell<&'read CatalogGuid>,
     debug_name: Option<&'source str>,
@@ -95,6 +100,40 @@ struct Contract<'read, 'source> {
     location_prerequisites: &'read [LocationPrerequisite],
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ContractMarker {
+    contains_encrypted_source: Option<bool>,
+}
+
+fn contract_markers(
+    row: &ContractBase<'_>,
+) -> Result<BTreeMap<FieldPath, ContractMarker>, ReducedError> {
+    let mut markers = BTreeMap::new();
+    let mut keep = |pointer: &str| -> Result<(), ReducedError> {
+        let path = FieldPath::parse(pointer).map_err(CatalogError::field_path)?;
+        let origin = row
+            .field_origins
+            .get(&path)
+            .ok_or(ReducedError::IncompleteScope(PATH))?;
+        markers.insert(
+            path,
+            ContractMarker {
+                contains_encrypted_source: origin.contains_encrypted_source(),
+            },
+        );
+        Ok(())
+    };
+    for path in IDENTITY_AND_STANDING {
+        keep(path)?;
+    }
+    // The reduced row keeps the entire list in its original order.
+    for path in (0..row.standing_requirements.len()).flat_map(requirement_paths) {
+        keep(&path)?;
+    }
+    Ok(markers)
+}
+
 impl<'read, 'source> Contract<'read, 'source> {
     fn read(
         row: &'read ContractBase<'source>,
@@ -104,6 +143,7 @@ impl<'read, 'source> Contract<'read, 'source> {
         let (title, title_diagnostic) = mission_titles::read_title(PATH, titles, references)?;
         Ok(Self {
             source: ContractPosition::from(&row.source),
+            field_origins: contract_markers(row)?,
             guid: completeness::cell(PATH, &row.guid)?,
             sub_contract_guid: completeness::cell(PATH, &row.sub_contract_guid)?,
             debug_name: row.debug_name,

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{SourceUse, StructValue, Value};
+use crate::mission_entry_source::origins::Selection;
+use p4kx_extraction::{FieldOrigin, SourceUse, StructValue, Value};
 
 use crate::blueprint::as_struct;
 use crate::catalog_read::original::{OriginalFlowFields, OriginalValueFact};
@@ -98,27 +99,38 @@ fn success_flag(result: &StructValue<'_>) -> Option<bool> {
 }
 
 /// Reports a calculated success payout only when the selected result list decides it.
-pub(crate) fn calculated_on_success(block: Option<&StructValue<'_>>) -> Option<bool> {
-    let Value::Array(entries) = block?.field(RESULT_BLOCK)? else {
-        return None;
+pub(crate) fn calculated_on_success<'source>(
+    fields: &OriginalFlowFields<'_, '_, 'source>,
+    contract: &StructValue<'source>,
+    sub: Option<&StructValue<'source>>,
+) -> Result<(Option<bool>, FieldOrigin), CatalogError> {
+    let mut path = Selection::default();
+    let result = selected_result_fact(fields, contract, sub, |input| path.retain(input))?;
+    let Some(Value::Array(entries)) = result.map(OriginalValueFact::value) else {
+        return Ok((None, path.origin(fields.sources())));
     };
     let mut found = Some(false);
     for entry in entries {
-        let result = match entry {
-            Value::Struct(result) if result.type_name() == "ContractResult_CalculatedReward" => {
-                result
-            }
-            Value::Struct(_) | Value::Null => continue,
-            _ => {
+        fields.check_cancel()?;
+        let fact = fields.fact(entry)?;
+        path.consult(fact)?;
+        let Value::Struct(result) = entry else {
+            if !matches!(entry, Value::Null) {
                 found = None;
-                continue;
             }
+            continue;
         };
-        match success_flag(result) {
-            Some(true) => return Some(true),
-            None => found = None,
-            Some(false) => {}
+        path.retain(fields.observe_type(result)?)?;
+        if result.type_name() != "ContractResult_CalculatedReward" {
+            continue;
+        }
+        if fields.first_mission_outcome(fact, |input| path.retain(input))? {
+            found = Some(true);
+            break;
+        }
+        if success_flag(result).is_none() {
+            found = None;
         }
     }
-    found
+    Ok((found, path.origin(fields.sources())))
 }

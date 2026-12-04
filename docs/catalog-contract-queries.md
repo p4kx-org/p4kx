@@ -144,6 +144,18 @@ and protected localized title and description. The result includes the shared au
 location-query rows, protected text lookups and coverage. Blueprint rewards link to their
 original pool IDs. Runtime results of location rules are outside this Archive query.
 
+Read `field_origins` on the summary or the detailed contract base for plain
+fields. In JSON, look up the relative pointer in `fieldOrigins`. For example,
+`/notForRelease` and `/handlerNotForRelease` describe separate flags.
+`/standingRequirements` describes list membership. For the sharing condition
+on its first row use `/standingRequirements/0/includePrerequisiteWhenSharing`.
+The marker describes the contributing inputs even when the field is null.
+Keep an unknown encryption marker distinct from an unencrypted input.
+Fields that already return a sourced value keep their marker on that value.
+
+On a local generator configuration, `handler_index_origin()` gives the origin
+of the selected physical slot. Its JSON path is `source.handlerIndexOrigin`.
+
 Use `completion_requirements` in both views for the [authored tag groups](catalog.md).
 An exclusion-only group can restrict an offer even when the positive intro join
 is empty. Keep the handler, contract and sub-contract conditions separate.

@@ -4,6 +4,8 @@
 use serde_json::{Value, json};
 
 use super::{MISSION_TITLE_DIAGNOSTIC, TABLE, diagnostic_cell};
+use crate::mission_entry_source::origins::IDENTITY_AND_STANDING;
+use crate::mission_standing::requirement_names;
 
 pub(super) fn projected_titles() -> Value {
     table(&title_rule(true))
@@ -14,6 +16,7 @@ pub(super) fn contracts() -> Value {
     table(&json!({
         "allOf": [
             title_rule(false),
+            contract_origins(),
             {
                 "if": {"anyOf": [
                     required_property("canBeShared", &annotated_choice),
@@ -27,6 +30,30 @@ pub(super) fn contracts() -> Value {
             }
         ]
     }))
+}
+
+fn contract_origins() -> Value {
+    let names = requirement_names().collect::<Vec<_>>().join("|");
+    let standing = format!("^/standingRequirements/(0|[1-9][0-9]*)/({names})$");
+    json!({
+        "required": ["fieldOrigins"],
+        "properties": {
+            "fieldOrigins": {
+                "type": "object",
+                "required": IDENTITY_AND_STANDING,
+                "propertyNames": {"anyOf": [
+                    {"enum": IDENTITY_AND_STANDING},
+                    {"pattern": standing}
+                ]},
+                "additionalProperties": {
+                    "type": "object",
+                    "required": ["containsEncryptedSource"],
+                    "properties": {"containsEncryptedSource": {"type": ["boolean", "null"]}},
+                    "additionalProperties": false
+                }
+            }
+        }
+    })
 }
 
 fn table(row: &Value) -> Value {

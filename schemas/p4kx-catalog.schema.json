@@ -12998,6 +12998,27 @@
           ],
           "description": "The `factionReputation` of the handler, as stored: the faction of a contract that has no\nreputation result, e.g. the collector's. `null` when the handler names none."
         },
+        "fieldOrigins": {
+          "$ref": "#/$defs/FieldOrigins",
+          "description": "Relative JSON Pointers to handler, template, reward and standing field origins.",
+          "required": [
+            "/handler",
+            "/handlerNotForRelease",
+            "/handlerWorkInProgress",
+            "/debugName",
+            "/notForRelease",
+            "/workInProgress",
+            "/templateGuid",
+            "/minStandingGuid",
+            "/maxStandingGuid",
+            "/standingRequirements",
+            "/handlerIndex",
+            "/templatePreShowObjectives",
+            "/missionBoardAvailability",
+            "/localGeneratorScope",
+            "/hasCalculatedRewardOnSuccess"
+          ]
+        },
         "fixedRewards": {
           "$ref": "#/$defs/SourcedValueOfArray_of_FixedReward",
           "description": "The parent contract's ordered successful fixed payouts and their membership evidence."
@@ -13276,6 +13297,7 @@
         "debugName",
         "entitySpawns",
         "faction",
+        "fieldOrigins",
         "fixedRewards",
         "giverFaction",
         "guid",
@@ -29817,6 +29839,9 @@
           "minimum": 0,
           "type": "integer"
         },
+        "handlerIndexOrigin": {
+          "$ref": "#/$defs/FieldOrigin"
+        },
         "inputRef": {
           "$ref": "#/$defs/PhysicalSourceRef"
         },
@@ -29829,6 +29854,7 @@
       "required": [
         "handler",
         "handlerIndex",
+        "handlerIndexOrigin",
         "inputRef",
         "recordIndex"
       ],

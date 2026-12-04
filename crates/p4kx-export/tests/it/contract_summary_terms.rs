@@ -8,7 +8,7 @@ use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ContractSummaries,
     ContractSummary,
 };
-use p4kx_extraction::{Archive, Guid};
+use p4kx_extraction::{Archive, FieldPath, Guid};
 use serde_json::json;
 
 #[test]
@@ -87,6 +87,29 @@ fn verify_outcomes(summary: &ContractSummaries<'_>) -> TestResult {
     Ok(())
 }
 
+fn verify_markers(terms: &ContractSummary<'_>) -> TestResult {
+    for path in [
+        "/handlerIndex",
+        "/templatePreShowObjectives",
+        "/hasCalculatedRewardOnSuccess",
+        "/handlerNotForRelease",
+        "/handlerWorkInProgress",
+        "/missionBoardAvailability",
+        "/localGeneratorScope",
+    ] {
+        let origin = terms
+            .field_origins
+            .get(&FieldPath::parse(path)?)
+            .ok_or(path)?;
+        assert_eq!(
+            json!(origin),
+            json!({"containsEncryptedSource": true}),
+            "compact marker at {path}"
+        );
+    }
+    Ok(())
+}
+
 fn verify_local(summary: &ContractSummaries<'_>, terms: &ContractSummary<'_>) -> TestResult {
     assert_eq!(terms.handler_index, 0, "first handler slot");
     let [local] = summary.local_generators.as_slice() else {
@@ -101,6 +124,17 @@ fn verify_local(summary: &ContractSummaries<'_>, terms: &ContractSummary<'_>) ->
     );
     assert_eq!(local.record_index(), terms.source_record_index, "record");
     assert_eq!(local.handler_index(), terms.handler_index, "slot");
+    assert_eq!(
+        json!(local.handler_index_origin()),
+        json!(
+            terms
+                .field_origins
+                .get(&FieldPath::parse("/handlerIndex")?)
+                .ok_or("index marker")?
+        ),
+        "shared Handler selection"
+    );
+    verify_markers(terms)?;
     assert_eq!(
         local.handler().value_index(),
         terms.source_handler.value_index(),

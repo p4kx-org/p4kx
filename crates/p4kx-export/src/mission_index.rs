@@ -53,7 +53,6 @@ pub(crate) struct Broker<'f> {
 /// class.
 #[derive(Debug, Default)]
 pub(crate) struct Template<'f> {
-    pub(crate) pre_show_objectives: Option<bool>,
     pub(crate) texts: Option<TemplateTexts<'f>>,
     pub(crate) mission_type: Option<Guid>,
     pub(crate) hauling: HaulingLayer<'f>,

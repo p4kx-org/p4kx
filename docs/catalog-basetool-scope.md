@@ -466,6 +466,23 @@ texts. The selected manufacturer link must resolve in the same generation.
 Purchase and attachment text references use the canonical public-name and
 protected game-text domains, including when a key occurs in both.
 
+## Contract field markers
+
+Regenerate pre-release reduced files before importing them. The version 1
+schema requires contract field markers that earlier previews can lack.
+
+Each reduced contract keeps `fieldOrigins` for the plain identity, release
+and standing fields selected from the complete row. Each key is a JSON
+Pointer relative to that reduced contract. Read `containsEncryptedSource`
+as `true`, `false` or `null` for encrypted, clear or unknown inputs.
+
+For example, read the contract flag at `/notForRelease` and the handler
+flag at `/handlerNotForRelease`. The `/standingRequirements` marker covers
+list membership. The original order is preserved, so the first sharing
+flag uses `/standingRequirements/0/includePrerequisiteWhenSharing`.
+Physical source coordinates stay separate. The reduced map omits detailed
+source references and fields outside the selected contract.
+
 ## Mission title diagnostics
 
 A scalar authored `template` reference with no matching Record in the

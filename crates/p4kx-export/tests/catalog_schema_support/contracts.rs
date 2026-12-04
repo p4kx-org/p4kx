@@ -43,8 +43,41 @@ fn reputation_gains() -> Value {
     }]))
 }
 
+fn contract_origins() -> Value {
+    let origin = p4kx_extraction::SourceUses::new().origin(&[], false);
+    let markers: std::collections::BTreeMap<_, _> = [
+        "/handlerIndex",
+        "/templatePreShowObjectives",
+        "/handler",
+        "/handlerNotForRelease",
+        "/handlerWorkInProgress",
+        "/debugName",
+        "/notForRelease",
+        "/workInProgress",
+        "/templateGuid",
+        "/minStandingGuid",
+        "/maxStandingGuid",
+        "/missionBoardAvailability",
+        "/localGeneratorScope",
+        "/hasCalculatedRewardOnSuccess",
+        "/standingRequirements",
+        "/standingRequirements/0/level",
+        "/standingRequirements/0/exclude",
+        "/standingRequirements/0/includePrerequisiteWhenSharing",
+        "/standingRequirements/0/factionReputationGuid",
+        "/standingRequirements/0/scopeGuid",
+        "/standingRequirements/0/minStandingGuid",
+        "/standingRequirements/0/maxStandingGuid",
+    ]
+    .into_iter()
+    .map(|path| (path, &origin))
+    .collect();
+    json!(markers)
+}
+
 pub(super) fn contracts() -> Value {
     let mut entry = json!({
+        "fieldOrigins": contract_origins(),
         "source": occurrence(),
         "guid": present(json!("20000000-0000-4000-8000-000000000001")),
         "subContractGuid": present(json!("30000000-0000-4000-8000-000000000002")),

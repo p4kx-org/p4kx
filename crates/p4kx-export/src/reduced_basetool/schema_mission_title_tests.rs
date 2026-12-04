@@ -6,6 +6,86 @@ use serde_json::{Value, json};
 use super::basetool_catalog_schema;
 use super::tests::fixture;
 
+fn contract_origins() -> Value {
+    [
+        "/debugName",
+        "/handler",
+        "/handlerNotForRelease",
+        "/handlerWorkInProgress",
+        "/notForRelease",
+        "/workInProgress",
+        "/templateGuid",
+        "/minStandingGuid",
+        "/maxStandingGuid",
+        "/standingRequirements",
+    ]
+    .into_iter()
+    .map(|path| (path.to_owned(), json!({"containsEncryptedSource": false})))
+    .collect()
+}
+
+#[test]
+fn requires_reduced_contract_markers_and_excludes_proof_references()
+-> Result<(), Box<dyn std::error::Error>> {
+    let validator = jsonschema::validator_for(&basetool_catalog_schema())?;
+    let mut document = fixture()?;
+    let path = "/catalog/projections/contracts/rows";
+    let mut check = |row: Value, valid: bool| -> Result<(), Box<dyn std::error::Error>> {
+        *document.pointer_mut(path).ok_or("contract rows")? = json!([row]);
+        assert_eq!(validator.is_valid(&document), valid, "{row}");
+        Ok(())
+    };
+    let mut origins = contract_origins();
+    origins["/standingRequirements/0/level"] = json!({"containsEncryptedSource": null});
+    check(json!({"fieldOrigins": origins}), true)?;
+    check(json!({}), false)?;
+    check(json!({"fieldOrigins": {}}), false)?;
+    for (path, marker) in [
+        ("/debugName", json!({})),
+        ("/debugName", json!({"containsEncryptedSource": "false"})),
+        (
+            "/debugName",
+            json!({"containsEncryptedSource": true, "sourceUsesRefs": []}),
+        ),
+        (
+            "/source/handlerIndex",
+            json!({"containsEncryptedSource": false}),
+        ),
+        (
+            "/standingRequirements/01/level",
+            json!({"containsEncryptedSource": true}),
+        ),
+        (
+            "/standingRequirements/0/missing",
+            json!({"containsEncryptedSource": null}),
+        ),
+    ] {
+        let mut invalid = origins.clone();
+        invalid[path] = marker;
+        check(json!({"fieldOrigins": invalid}), false)?;
+    }
+    Ok(())
+}
+
+fn diagnosed_row(projected: bool) -> Value {
+    let key = json!({"state": "unreadable", "value": null, "containsEncryptedSource": null});
+    let mut row = json!({
+        "title": if projected { json!({"key": key, "translations": {}}) } else { key },
+        "titleDiagnostic": {
+            "kind": "verifiedMissingTemplateTarget",
+            "targetGuid": {
+                "state": "present",
+                "value": "11111111-1111-1111-1111-111111111111",
+                "containsEncryptedSource": true
+            }
+        }
+    });
+    if !projected {
+        row["fieldOrigins"] = contract_origins();
+    }
+    row
+}
+
 #[test]
 fn limits_title_diagnostics_to_unreadable_keys() -> Result<(), Box<dyn std::error::Error>> {
     let schema = basetool_catalog_schema();
@@ -13,18 +93,7 @@ fn limits_title_diagnostics_to_unreadable_keys() -> Result<(), Box<dyn std::erro
     let mut document = fixture()?;
     for (table, projected) in [("missionTitles", true), ("contracts", false)] {
         let rows_path = format!("/catalog/projections/{table}/rows");
-        let key = json!({"state": "unreadable", "value": null, "containsEncryptedSource": null});
-        let mut row = json!({
-            "title": if projected { json!({"key": key, "translations": {}}) } else { key },
-            "titleDiagnostic": {
-                "kind": "verifiedMissingTemplateTarget",
-                "targetGuid": {
-                    "state": "present",
-                    "value": "11111111-1111-1111-1111-111111111111",
-                    "containsEncryptedSource": true
-                }
-            }
-        });
+        let mut row = diagnosed_row(projected);
         *document.pointer_mut(&rows_path).ok_or("fixture rows")? = json!([row]);
         assert!(validator.is_valid(&document), "{table}");
         let diagnostic = row
@@ -85,6 +154,7 @@ fn requires_template_diagnostics_for_unreadable_contract_value_and_layer_pairs()
     });
     let choice = json!({"value": cell, "layer": cell, "diagnostic": diagnostic});
     let row = json!({
+        "fieldOrigins": contract_origins(),
         "title": cell, "titleDiagnostic": diagnostic, "canBeShared": choice, "illegal": choice
     });
     *document.pointer_mut(path).ok_or("fixture rows")? = json!([row]);

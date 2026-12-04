@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{SourcedValue, StructValue};
+use p4kx_extraction::{FieldOrigins, SourcedValue, StructValue};
 
 use crate::CatalogError;
 use crate::catalog_projection::CatalogProjection;
@@ -27,6 +27,8 @@ use crate::spawn_layers::Resolved;
 
 /// What an entry is resolved to besides its layers: its places, facts and spawn descriptions.
 pub(crate) struct Found<'f> {
+    pub(crate) origins: FieldOrigins,
+    pub(crate) preview: Option<bool>,
     pub(crate) pickup: Vec<PickupPlace<'f>>,
     pub(crate) offered_at: OfferedAt<'f>,
     pub(crate) contractor: SourcedValue<GameTextRef>,
@@ -49,9 +51,10 @@ impl<'f> Shared<'f> {
         fields: &OriginalFlowFields<'_, '_, 'f>,
         handler: &StructValue<'f>,
         contract: &StructValue<'f>,
+        origins: &mut FieldOrigins,
     ) -> Result<Self, CatalogError> {
         Ok(Self {
-            standing: Standing::read(handler, contract),
+            standing: Standing::read(fields, handler, contract, origins)?,
             facts: SharedFacts::read(fields, handler, contract)?,
             fixed_rewards: fixed_rewards(fields, contract)?,
         })
@@ -60,7 +63,7 @@ impl<'f> Shared<'f> {
 
 /// The giver faction and blueprint pools resolved from the entry's results and overrides.
 pub(crate) struct Rewards<'f> {
-    pub(crate) calculated_on_success: Option<bool>,
+    pub(crate) calculated_on_success: (Option<bool>, p4kx_extraction::FieldOrigin),
     pub(crate) gains: SourcedValue<Vec<ReputationGain<'f>>>,
     pub(crate) giver_faction: Option<GiverFaction<'f>>,
     pub(crate) blueprints: Vec<BlueprintReward>,
@@ -93,7 +96,9 @@ impl<'f> Rewards<'f> {
         Ok(Self {
             gains,
             giver_faction,
-            calculated_on_success: crate::mission_results::calculated_on_success(block),
+            calculated_on_success: crate::mission_results::calculated_on_success(
+                fields, contract, sub,
+            )?,
             blueprints: blueprint_rewards(block, &overrides),
             item_results: item_reward_results::links::read(fields, contract, sub)?,
         })

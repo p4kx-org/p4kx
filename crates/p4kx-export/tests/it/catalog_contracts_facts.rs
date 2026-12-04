@@ -352,3 +352,49 @@ fn check_exclusion_group(excluded: &Value) -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn contract_field_origins_distinguish_template_handler_and_selected_rewards() -> TestResult {
+    let document = catalog()?;
+    let row = v3::rows(&document)?
+        .iter()
+        .find(|row| {
+            row.get("templatePreShowObjectives") == Some(&json!(true))
+                && row.get("hasCalculatedRewardOnSuccess") == Some(&json!(true))
+        })
+        .ok_or("contract with template preview and calculated reward")?;
+    let markers = row
+        .get("fieldOrigins")
+        .and_then(Value::as_object)
+        .ok_or("contract origins")?;
+    for (path, marker) in markers {
+        assert!(row.pointer(path).is_some(), "serialized value at {path}");
+        assert_eq!(
+            marker.get("containsEncryptedSource"),
+            Some(&json!(true)),
+            "encrypted input for {path}"
+        );
+        assert!(
+            !crate::health_origin_assertions::uses(&document, marker)?.is_empty(),
+            "resolvable inputs at {path}"
+        );
+    }
+    let refs = |path: &str| {
+        markers
+            .get(path)
+            .and_then(|origin| origin.get("sourceUsesRefs"))
+            .cloned()
+    };
+    let preview = refs("/templatePreShowObjectives").ok_or("preview")?;
+    let result = refs("/hasCalculatedRewardOnSuccess").ok_or("reward")?;
+    assert_ne!(
+        preview, result,
+        "template and selected results are independent"
+    );
+    assert_ne!(
+        refs("/handlerIndex").ok_or("slot")?,
+        result,
+        "handler position is independent of result selection"
+    );
+    Ok(())
+}

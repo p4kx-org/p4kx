@@ -47,6 +47,7 @@ pub(super) fn compact(snapshot: &ContractSummaries<'_>) -> Result<Projection> {
 }
 
 const PROJECTED_BASE_FIELDS: &[&str] = &[
+    "fieldOrigins",
     "guid",
     "subContractGuid",
     "debugName",

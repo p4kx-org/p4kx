@@ -16,6 +16,7 @@ pub(crate) struct TemplateFacts {
     source: TemplateReadSource,
     can_be_shared: DeferredBool,
     illegal: DeferredBool,
+    preview: DeferredBool,
 }
 
 impl TemplateFacts {
@@ -30,11 +31,14 @@ impl TemplateFacts {
         let mut can_be_shared = DeferredBool::default();
         can_be_shared.selected = reader.can_be_shared(&mut can_be_shared.consulted)?;
         let mut illegal = DeferredBool::default();
-        illegal.selected = reader.illegal(&mut illegal.consulted)?;
+        illegal.selected = reader.display_flag("illegal", &mut illegal.consulted)?;
+        let mut preview = DeferredBool::default();
+        preview.selected = reader.display_flag("preShowObjectives", &mut preview.consulted)?;
         Ok(Self {
             source: TemplateReadSource::new(origins),
             can_be_shared,
             illegal,
+            preview,
         })
     }
 
@@ -52,6 +56,14 @@ impl TemplateFacts {
         decisions: &mut Vec<SourceUse>,
     ) -> Result<Option<(bool, SourceUse)>, CatalogError> {
         self.retain(&self.illegal, origins, decisions)
+    }
+
+    pub(crate) fn retain_preview(
+        &self,
+        origins: &CatalogOrigins,
+        decisions: &mut Vec<SourceUse>,
+    ) -> Result<Option<(bool, SourceUse)>, CatalogError> {
+        self.retain(&self.preview, origins, decisions)
     }
 
     fn retain(
@@ -116,14 +128,15 @@ struct Reader<'fields, 'scope, 'read, 'source> {
 }
 
 impl<'fields, 'scope, 'read, 'source> Reader<'fields, 'scope, 'read, 'source> {
-    fn illegal(
+    fn display_flag(
         &self,
+        name: &str,
         decisions: &mut DeferredDecisions,
     ) -> Result<Option<(bool, SourceLocation)>, CatalogError> {
         let Some(display) = self.first_struct("contractDisplayInfo", decisions)? else {
             return Ok(None);
         };
-        self.boolean(display, "illegal", decisions)
+        self.boolean(display, name, decisions)
     }
 
     fn can_be_shared(

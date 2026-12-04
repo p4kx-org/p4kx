@@ -20,9 +20,9 @@ use crate::source_fields::FieldError;
 use crate::source_value_catalog::{SourceRecordReference, SourceValueRef};
 use crate::{CatalogError, ExportAccountingError};
 
-const LOCAL_PARAMS: &str = "localGeneratorParams";
-const AVAILABILITY: &str = "defaultAvailability";
-const BOARD_AVAILABILITY: &str = "missionBoardAvailability";
+pub(crate) const LOCAL_PARAMS: &str = "localGeneratorParams";
+pub(crate) const AVAILABILITY: &str = "defaultAvailability";
+pub(crate) const BOARD_AVAILABILITY: &str = "missionBoardAvailability";
 const LOCAL_PARAMS_TYPE: &str = "LocalContractGeneratorParams";
 const AVAILABILITY_TYPE: &str = "ContractAvailability";
 
@@ -35,6 +35,7 @@ pub type ContractGeneratorReferences<'source> =
 #[serde(rename_all = "camelCase")]
 #[schemars(transform = every_field_required)]
 struct LocalContractGeneratorSource {
+    handler_index_origin: p4kx_extraction::FieldOrigin,
     input_ref: PhysicalSourceRef,
     record_index: u32,
     handler_index: usize,
@@ -68,6 +69,12 @@ impl<'source> LocalContractGeneratorConfiguration<'source> {
     #[must_use]
     pub const fn handler_index(&self) -> usize {
         self.source.handler_index
+    }
+
+    /// Borrows the original array and handler slot used to derive the index.
+    #[must_use]
+    pub const fn handler_index_origin(&self) -> &p4kx_extraction::FieldOrigin {
+        &self.source.handler_index_origin
     }
 
     /// Returns the source arena reference of the original Handler.
@@ -303,6 +310,9 @@ pub(crate) fn read<'source>(
             continue;
         }
         let source = LocalContractGeneratorSource {
+            handler_index_origin: crate::mission_entry_source::origins::handler_index(
+                fields, handler,
+            )?,
             input_ref: fields.input_ref().clone(),
             record_index: fields.record_index(),
             handler_index,
