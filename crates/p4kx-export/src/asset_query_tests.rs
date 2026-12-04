@@ -14,6 +14,9 @@ use crate::catalog_queries::loot::{self, HarvestPlacementLink};
 use crate::catalog_queries::particle_libraries::{self, ParticleLibrarySelection};
 use crate::catalog_queries::{AssetReadError, terrain};
 
+#[path = "harvest_placement_marker_tests.rs"]
+mod harvest_markers;
+
 type TestResult = Result<(), Box<dyn Error>>;
 
 fn archive(builder: &ArchiveBuilder) -> Result<(tempfile::TempDir, Archive), Box<dyn Error>> {
@@ -165,12 +168,27 @@ fn harvest_join_uses_physical_owner_and_target_without_a_location_type() -> Test
         "unique typed Record"
     );
     assert_eq!(resolved.entity_indices, [1], "same-container owner only");
-    assert_eq!(resolved.positions, ["0,0,0"], "descriptor frame");
     assert_eq!(
-        result.entities.get(&1).ok_or("entity")?.positions,
-        ["3,4,5"],
-        "entity frame"
+        resolved.entity_indices_encryption,
+        SourceEncryption::Unknown,
+        "plain ZIP lacks encryption declarations"
     );
+    assert_eq!(
+        resolved.link_encryption,
+        SourceEncryption::Unknown,
+        "a clear directory cannot resolve unknown ZIP evidence"
+    );
+    let candidate = result.entities.get(&1).ok_or("entity")?;
+    let [config] = candidate.configs.as_slice() else {
+        return Err("expected one config".into());
+    };
+    assert_eq!(
+        config.records_encryption,
+        SourceEncryption::Unknown,
+        "the selector carries unknown entity evidence"
+    );
+    assert_eq!(resolved.positions, ["0,0,0"], "descriptor frame");
+    assert_eq!(candidate.positions, ["3,4,5"], "entity frame");
     assert_eq!(
         missing.link,
         HarvestPlacementLink::MissingEntity,

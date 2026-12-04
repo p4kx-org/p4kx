@@ -18,6 +18,20 @@ use crate::{CatalogError, Kind, loot_container_source, loot_entxml, starmap_inde
 
 const HARVEST_CLASS: &str = "HarvestableStreamableObjectContainer";
 
+struct EntityMatches {
+    indices: Vec<usize>,
+    encryption: SourceEncryption,
+}
+
+impl Default for EntityMatches {
+    fn default() -> Self {
+        Self {
+            indices: Vec::new(),
+            encryption: SourceEncryption::Unencrypted,
+        }
+    }
+}
+
 pub(super) fn placements(
     archive: &Archive,
     entry_index: usize,
@@ -34,15 +48,20 @@ pub(super) fn placements(
     let descriptor = SocContainerDescriptor::parse(&bytes)?;
     let index = starmap_index::Index::new(archive);
     let mut owners = HashMap::<Guid, usize>::new();
+    let mut matches = HashMap::new();
     let mut placements = Vec::new();
     for child in descriptor.children() {
         catalog_query_session::checkpoint(cancel)?;
         let element = child.element();
         let owner_guids = asset_query::values(element, "guid");
+        let harvestable = is_harvestable(element);
         for id in owner_guids.iter().filter_map(|s| guid(s)) {
             *owners.entry(id).or_default() += 1;
+            if harvestable {
+                matches.entry(id).or_default();
+            }
         }
-        if !is_harvestable(element) {
+        if !harvestable {
             continue;
         }
         placements.push(HarvestPlacement {
@@ -53,35 +72,56 @@ pub(super) fn placements(
             rotations: asset_query::values(element, "rot"),
             containers: containers(element, "name", &index),
             entity_indices: Vec::new(),
+            entity_indices_encryption: descriptor_encryption,
             link: HarvestPlacementLink::InvalidOwner,
+            link_encryption: descriptor_encryption,
         });
     }
-    let mut matches = HashMap::<Guid, Vec<usize>>::new();
-    for placement in &placements {
-        for id in placement.owner_guids.iter().filter_map(|s| guid(s)) {
-            matches.entry(id).or_default();
-        }
-    }
-    let entities = entities(&container, &index, forge, &mut matches, cancel)?;
-    for placement in &mut placements {
-        catalog_query_session::checkpoint(cancel)?;
-        for id in placement.owner_guids.iter().filter_map(|s| guid(s)) {
-            if let Some(rows) = matches.get(&id) {
-                placement.entity_indices.extend(rows);
-            }
-        }
-        placement.entity_indices.sort_unstable();
-        placement.entity_indices.dedup();
-        placement.link = resolve(placement, &owners, &entities);
-    }
-    Ok(HarvestPlacements {
+    let entities = entities(
+        &container,
+        &index,
+        forge,
+        data_forge_encryption,
+        &mut matches,
+        cancel,
+    )?;
+    let mut result = HarvestPlacements {
         entry_index,
         descriptor_index,
         descriptor_encryption,
         data_forge_encryption,
         placements,
         entities,
-    })
+    };
+    match_owners(&mut result, &owners, &matches, cancel)?;
+    Ok(result)
+}
+
+fn match_owners(
+    result: &mut HarvestPlacements,
+    owners: &HashMap<Guid, usize>,
+    matches: &HashMap<Guid, EntityMatches>,
+    cancel: Option<&CancelToken>,
+) -> Result<(), AssetReadError> {
+    for placement in &mut result.placements {
+        catalog_query_session::checkpoint(cancel)?;
+        for id in placement.owner_guids.iter().filter_map(|s| guid(s)) {
+            if let Some(rows) = matches.get(&id) {
+                placement.entity_indices.extend_from_slice(&rows.indices);
+                placement.entity_indices_encryption =
+                    placement.entity_indices_encryption.combine(rows.encryption);
+            }
+        }
+        placement.entity_indices.sort_unstable();
+        placement.entity_indices.dedup();
+        (placement.link, placement.link_encryption) = resolve(
+            placement,
+            owners,
+            &result.entities,
+            result.descriptor_encryption,
+        );
+    }
+    Ok(())
 }
 
 fn descriptor_entry<'a>(
@@ -114,7 +154,8 @@ fn entities(
     container: &Archive,
     index: &starmap_index::Index<'_>,
     forge: &DataForge<'_>,
-    matches: &mut HashMap<Guid, Vec<usize>>,
+    data_forge_encryption: SourceEncryption,
+    matches: &mut HashMap<Guid, EntityMatches>,
     cancel: Option<&CancelToken>,
 ) -> Result<BTreeMap<usize, HarvestEntity>, AssetReadError> {
     let mut entities = BTreeMap::new();
@@ -130,7 +171,8 @@ fn entities(
         let mut retain = false;
         for id in owner_guids.iter().filter_map(|s| guid(s)) {
             if let Some(rows) = matches.get_mut(&id) {
-                rows.push(entry.index());
+                rows.indices.push(entry.index());
+                rows.encryption = rows.encryption.combine(encryption);
                 retain = true;
             }
         }
@@ -154,7 +196,13 @@ fn entities(
                 retain = true;
                 for (_, base) in asset_query::children(harvest, "looseSubConfigBase") {
                     for value in asset_query::values(base, loot_entxml::CONFIG_ATTRIBUTE) {
-                        entity.configs.push(config(forge, value, cancel)?);
+                        entity.configs.push(config(
+                            forge,
+                            value,
+                            encryption,
+                            data_forge_encryption,
+                            cancel,
+                        )?);
                     }
                 }
             }
@@ -193,10 +241,14 @@ fn guid(value: &str) -> Option<Guid> {
 fn config(
     forge: &DataForge<'_>,
     value: String,
+    entity_encryption: SourceEncryption,
+    data_forge_encryption: SourceEncryption,
     cancel: Option<&CancelToken>,
 ) -> Result<HarvestConfigReference, AssetReadError> {
     let mut records = Vec::new();
+    let mut records_encryption = entity_encryption;
     if let Some(id) = guid(&value) {
+        records_encryption = records_encryption.combine(data_forge_encryption);
         for record in forge.records_by_guid(id) {
             catalog_query_session::checkpoint(cancel)?;
             records.push(HarvestConfigCandidate {
@@ -211,6 +263,7 @@ fn config(
     Ok(HarvestConfigReference {
         guid: value,
         records,
+        records_encryption,
     })
 }
 
@@ -232,44 +285,54 @@ fn resolve(
     placement: &HarvestPlacement,
     owners: &HashMap<Guid, usize>,
     entities: &BTreeMap<usize, HarvestEntity>,
-) -> HarvestPlacementLink {
+    descriptor_encryption: SourceEncryption,
+) -> (HarvestPlacementLink, SourceEncryption) {
     use HarvestPlacementLink as Link;
     let owner = match placement.owner_guids.as_slice() {
-        [] => return Link::InvalidOwner,
+        [] => return (Link::InvalidOwner, descriptor_encryption),
         [value] => guid(value),
-        _ => return Link::AmbiguousOwner,
+        _ => return (Link::AmbiguousOwner, descriptor_encryption),
     };
     let Some(owner) = owner else {
-        return Link::InvalidOwner;
+        return (Link::InvalidOwner, descriptor_encryption);
     };
     if owners.get(&owner) != Some(&1) {
-        return Link::AmbiguousOwner;
+        return (Link::AmbiguousOwner, descriptor_encryption);
     }
+    let matched = placement.entity_indices_encryption;
     let entity = match placement.entity_indices.as_slice() {
-        [] => return Link::MissingEntity,
+        [] => return (Link::MissingEntity, matched),
         [entry] => match entities.get(entry) {
             Some(entity) => entity,
-            None => return Link::MissingEntity,
+            None => return (Link::MissingEntity, matched),
         },
-        _ => return Link::AmbiguousOwner,
+        _ => return (Link::AmbiguousOwner, matched),
     };
     if entity.owner_guids.len() != 1 {
-        return Link::AmbiguousOwner;
+        return (Link::AmbiguousOwner, matched);
     }
     match (target(&placement.containers), target(&entity.containers)) {
-        (Err(reason), _) | (_, Err(reason)) => return reason,
-        (Ok(a), Ok(b)) if a != b => return Link::DifferentContainer,
+        (Err(reason), _) | (_, Err(reason)) => return (reason, matched),
+        (Ok(a), Ok(b)) if a != b => return (Link::DifferentContainer, matched),
         _ => {}
     }
-    let config = match entity.configs.as_slice() {
-        [] => return Link::MissingConfig,
+    resolve_config(&entity.configs, matched)
+}
+
+fn resolve_config(
+    configs: &[HarvestConfigReference],
+    matched: SourceEncryption,
+) -> (HarvestPlacementLink, SourceEncryption) {
+    use HarvestPlacementLink as Link;
+    let config = match configs {
+        [] => return (Link::MissingConfig, matched),
         [only] => only,
-        _ => return Link::AmbiguousConfig,
+        _ => return (Link::AmbiguousConfig, matched),
     };
     if guid(&config.guid).is_none() {
-        return Link::InvalidConfig;
+        return (Link::InvalidConfig, matched);
     }
-    match config.records.as_slice() {
+    let link = match config.records.as_slice() {
         [] => Link::MissingRecord,
         [only]
             if LootDefinitionKind::kind_for_type(&only.type_name)
@@ -281,5 +344,6 @@ fn resolve(
         }
         [_] => Link::WrongRecordType,
         _ => Link::AmbiguousConfig,
-    }
+    };
+    (link, matched.combine(config.records_encryption))
 }

@@ -37,10 +37,21 @@ even when it has no location type.
    Other link states report the first unresolved step. Candidate paths,
    duplicate Records and original selector strings remain available.
 
-The result includes encryption markers for the descriptor, entity documents
-and DataForge. It makes no claim about world reachability, ground contact or
-the contents of a spawned container. Unreadable required documents fail the
-query. The reader never substitutes a similarly named child or a nearby POI.
+The descriptor, entity documents and DataForge retain their individual
+encryption markers. Three additional markers describe the result of each join.
+
+| Marker | Contributing inputs |
+| --- | --- |
+| `placement.entity_indices_encryption` | The descriptor and the matching entity documents. An empty list carries the descriptor marker. |
+| `entity.configs[i].records_encryption` | The entity document and, for a valid GUID, the DataForge directory even when it returns zero Records. An invalid selector uses the entity marker alone. |
+| `placement.link_encryption` | The descriptor up to owner validation, then the matched entities, then the Record lookup if resolution reaches it. A duplicate owner in the descriptor stops at the descriptor. |
+
+For one hit in a mixed candidate list, use
+`result.descriptor_encryption.combine(result.entities[&index].encryption)`.
+An encrypted contribution wins. Otherwise an unknown contribution keeps
+the result unknown. Unrelated scanned documents and unopened target payloads
+do not contribute. The query makes no claim about world reachability, ground
+contact or spawned contents. Unreadable required documents fail the query.
 
 ## Material surfaces
 

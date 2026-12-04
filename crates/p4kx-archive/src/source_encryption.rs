@@ -54,7 +54,9 @@ impl SourceEncryption {
         }
     }
 
-    pub(crate) const fn combine(self, other: Self) -> Self {
+    /// Combines contributing sources, with encrypted taking precedence over unknown.
+    #[must_use]
+    pub const fn combine(self, other: Self) -> Self {
         match (self, other) {
             (Self::Encrypted, _) | (_, Self::Encrypted) => Self::Encrypted,
             (Self::Unknown, _) | (_, Self::Unknown) => Self::Unknown,

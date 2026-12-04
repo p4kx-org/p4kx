@@ -48,8 +48,12 @@ pub struct HarvestPlacement {
     pub containers: Vec<HarvestContainer>,
     /// Matching physical `EntXML` members by owner GUID in this container.
     pub entity_indices: Vec<usize>,
+    /// Combined encryption of the descriptor and matching entity documents.
+    pub entity_indices_encryption: SourceEncryption,
     /// Result of checking uniqueness, target agreement and Record type.
     pub link: HarvestPlacementLink,
+    /// Encryption of the contributions used up to the first unresolved step or resolution.
+    pub link_encryption: SourceEncryption,
 }
 
 /// One original child path and all matching physical root Entries.
@@ -88,6 +92,8 @@ pub struct HarvestConfigReference {
     pub guid: String,
     /// Matching Records in physical order, including unexpected types.
     pub records: Vec<HarvestConfigCandidate>,
+    /// Encryption of the entity and, for a valid selector, the searched DataForge directory.
+    pub records_encryption: SourceEncryption,
 }
 
 /// One Record candidate for use with the selective loot reader.
