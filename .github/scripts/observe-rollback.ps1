@@ -59,6 +59,7 @@ function Protect-UpgradeFolders($File) {
     $summary = $null
     try {
         $queries = @()
+        $queries += 'DELETE FROM `RemoveFile`'
         $sequence = 3401
         foreach ($directory in 'APPLICATIONFOLDER','UserPrograms') {
             $property = 'P4kxCleanup' + $directory
@@ -102,7 +103,8 @@ foreach ($keep in $false,$true) {
             Write-Host "before $($before[$key])"
             Write-Host "after $($after[$key])"
         }
+        Select-String -LiteralPath "$root/rollback-$keep.log" -Pattern 'FolderRemove\(|FolderCreate\(|ActionStart\(Name=Remove(Files|Folders)|Skipping action: SetP4kxCleanup|Doing action: SetP4kxCleanup' | ForEach-Object { $_.Line -replace 'C:\\Users\\[^\\]+','USER' }
         if ($keep) { Remove-Item -LiteralPath $sentinel }
     } finally { InstallStep /x (Get-P4kxMsiMetadata $msi).product "uninstall-$keep" 0 }
-    if ((Test-Path $folder) -or (Test-Path $link)) { throw 'Incomplete uninstall' }
+    if ((Test-Path $folder) -or (Test-Path $link)) { Write-Host 'Directory retained on uninstall' }
 }
