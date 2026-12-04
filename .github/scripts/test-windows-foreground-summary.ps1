@@ -74,12 +74,46 @@ function Initialize-ForegroundArchives($Artifacts) {
     }
 }
 
+function Test-ForegroundSampling($Artifact, $Identity) {
+    $sample = New-ForegroundSample '2' 10
+    $sample.sampling = @{
+        elapsed_ms = 21903; available_mib = 0
+        previous = @{sequence=9; status='timeout'; duration_ms=10008; unconfirmed=2}
+    }
+    $render = {
+        Set-ForegroundArchive $Artifact (New-ForegroundZip 'progress.json' ($sample | ConvertTo-Json -Depth 8))
+        Format-P4kxForegroundSample $Artifact $Identity 10
+    }
+    $text = & $render
+    Assert-Summary ($text.Contains('observer +21903 ms, available RAM 0 MiB') -and
+        $text.Contains('transfer 9 timeout in 10008 ms, 2 unconfirmed through 9')) 'Missing bounded sampling context.'
+    $sample.sampling.Remove('available_mib')
+    $sample.sampling.previous.status = 'acknowledged'
+    $text = & $render
+    Assert-Summary ($text.Contains('transfer 9 acknowledged') -and !$text.Contains('available RAM')) 'Missing memory must not become zero.'
+    foreach ($edit in @(
+        {$s.elapsed_ms='123'}, {$s.elapsed_ms=1800001}, {$s.available_mib=-1}, {$s.available_mib=4294967296L},
+        {$s.available_mib=@('private')}, {$s.previous.sequence=8}, {$s.previous.duration_ms=21904},
+        {$s.previous.status='timeout|private'}, {$s.previous.unconfirmed=9}, {$s.previous.unconfirmed=0.5},
+        {$s.previous.status='failed';$s.previous.unconfirmed=0}, {$s.previous='private'}
+    )) {
+        $s = @{elapsed_ms=21903; previous=@{sequence=9; status='acknowledged'; duration_ms=250; unconfirmed=0}}
+        & $edit
+        $sample.sampling = $s
+        $text = & $render
+        Assert-Summary ($text.Contains('401 events') -and $text -cnotmatch 'observer|private|transfer') "Invalid context leaked or hid the journal for $edit."
+    }
+    $sample.sampling = @{elapsed_ms=100}
+    Assert-Summary ((& $render).Contains('observer +100 ms')) 'A partial observation must remain readable.'
+}
+
 function Test-ForegroundRejections {
     $identity = @{
         run='42'; attempt='2'; target=$target; scenario='Product'; revision=$env:GITHUB_SHA
         suffix="2-$target-Product"; clock=[Diagnostics.Stopwatch]::StartNew()
     }
     $artifact = @{id=80L; name="windows-msi-progress-2-$target-Product-010"}
+    Test-ForegroundSampling $artifact $identity
     $invalid = ' (details unavailable)'
     $valid = New-ForegroundSample '2' 10 | ConvertTo-Json -Depth 8 -Compress
     foreach ($bytes in @(
@@ -120,8 +154,12 @@ function Test-ForegroundRejections {
     $r.journal.recent[-1].status = 'end'
     $returned = New-ForegroundSample '2' 0
     $returned.journal = $r.journal
+    $returned.sampling = @{
+        elapsed_ms=820000; previous=@{sequence=64; status='failed'; duration_ms=120; unconfirmed=4}
+    }
     Set-ForegroundArchive $artifact (New-ForegroundZip 'return.json' ($returned | ConvertTo-Json -Depth 8))
-    Assert-Summary ((Format-P4kxForegroundSample $artifact $identity).Contains('last worker/end')) 'A closed journal has a final event even with no active phase.'
+    $text = Format-P4kxForegroundSample $artifact $identity
+    Assert-Summary ($text.Contains('last worker/end') -and $text.Contains('transfer 64 failed in 120 ms')) 'Return details must preserve the final event and last settled transfer.'
     foreach ($edit in @({$r.shell_signal='SIG|private'}, {$r.shell_exit_code='0'}, {$r.proof_file='success'}, {$r.sequence=1})) {
         $r = New-ForegroundSample '2' 0
         & $edit

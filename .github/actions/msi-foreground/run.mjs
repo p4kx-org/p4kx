@@ -90,7 +90,7 @@ async function run(env, output) {
   }
   output.log(`\n[P4KX-MSI] foreground shell exited with code=${result.code} signal=${result.signal}`);
   const [report] = await Promise.all([
-    request({ operation: 'return', ...data, ...result }, output.warn),
+    request({ operation: 'return', ...data, ...result, timing: outcome.timing }, output.warn),
     drainOutput(),
   ]);
   if (report.status !== 'reported') output.warn('::warning::No acknowledged MSI shell return diagnostic.');

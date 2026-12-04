@@ -53,6 +53,33 @@ function Format-P4kxForegroundReturn {
 
 <#
 .SYNOPSIS
+Formats optional host and transfer measurements using only bounded numbers and fixed statuses.
+#>
+function Format-P4kxForegroundSampling {
+    param($Sampling, [int]$Sequence)
+    if ($Sampling -isnot [Collections.IDictionary] -or
+        !(Test-P4kxMsiSummaryNumber $Sampling.elapsed_ms 1800000)) { return }
+    $text = ", observer +$($Sampling.elapsed_ms) ms"
+    if ($Sampling.Contains('available_mib')) {
+        if (!(Test-P4kxMsiSummaryNumber $Sampling.available_mib)) { return }
+        $text += ", available RAM $($Sampling.available_mib) MiB"
+    }
+    if (!$Sampling.Contains('previous')) { return $text }
+    $p = $Sampling.previous
+    if ($p -isnot [Collections.IDictionary] -or
+        !(Test-P4kxMsiSummaryNumber $p.sequence 64 1) -or
+        ($Sequence -and $p.sequence -ne ($Sequence - 1)) -or
+        !(Test-P4kxMsiSummaryNumber $p.duration_ms $Sampling.elapsed_ms) -or
+        !(Test-P4kxMsiSummaryNumber $p.unconfirmed $p.sequence) -or
+        $p.status -isnot [string] -or $p.status -cnotmatch '^(acknowledged|failed|timeout)\z') { return }
+    if ($p.status -ceq 'acknowledged') {
+        if ($p.unconfirmed -eq $p.sequence) { return }
+    } elseif (!$p.unconfirmed) { return }
+    return "$text, transfer $($p.sequence) $($p.status) in $($p.duration_ms) ms, $($p.unconfirmed) unconfirmed through $($p.sequence)"
+}
+
+<#
+.SYNOPSIS
 Reads a single identity-bound observation for display without changing package acceptance.
 #>
 function Format-P4kxForegroundSample {
@@ -93,7 +120,8 @@ function Format-P4kxForegroundSample {
             if (!$result) { return $unavailable }
             $detail = "$result, $($detail ?? 'journal details unavailable')"
         }
-        return "<br>$utc · $detail"
+        $sampling = Format-P4kxForegroundSampling $record.sampling $Sequence
+        return "<br>$utc · $detail$sampling"
     } catch {
         return $unavailable
     } finally {

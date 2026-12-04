@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
 import { readForegroundJournal } from '../msi-finish-relay/lifecycle-activity.mjs';
-import { publish, publishReturn } from './publish.mjs';
+import { encodeSample, publish, publishReturn } from './publish.mjs';
 
 const run = promisify(execFile);
 const identity = { revision: 'a'.repeat(40), run: '42', attempt: '2', target: 'aarch64-pc-windows-msvc' };
@@ -90,7 +90,7 @@ test('a bound, immutable snapshot retains the active raw case and hides incomple
   const data = await fixture(t);
   const phases = ['worker', 'raw-path-cases', 'raw/expand-leading', 'msiexec/wait'];
   await journal(data, phases, '{"private":"never-copy');
-  assert.deepEqual(await publish(data), { status: 'observed', events: 4 });
+  assert.deepEqual(await publish(data), { status: 'observed', events: 4, acknowledged: true });
   const name = 'windows-msi-progress-2-aarch64-pc-windows-msvc-Path-001';
   const folder = join(data.task, 'finish-relay', name);
   assert.equal(await readFile(join(folder, 'ack'), 'utf8'), name);
@@ -112,6 +112,8 @@ test('missing, foreign, stale, oversized and malformed journals never supply a p
   const { task, owner } = await fixture(t);
   const read = (overrides = {}) => readForegroundJournal(task, identity, { ...owner, ...overrides });
   assert.deepEqual(await read(), { status: 'missing' });
+  const missing = await publish({ task, owner, identity, scenario: 'Path', sequence: 1 });
+  assert.deepEqual(missing, { status: 'missing', events: 0, acknowledged: true });
   await journal({ task, owner }, ['worker', 'private-value']);
   assert.deepEqual(await read(), { status: 'invalid' });
   assert.deepEqual(await read({ pid: 556 }), { status: 'unbound' });
@@ -297,6 +299,38 @@ async function command(t, script = shell) {
   };
 }
 
+async function sampling(task, sequence) {
+  const kind = sequence ? 'progress' : 'return';
+  const suffix = sequence ? '-' + String(sequence).padStart(3, '0') : '';
+  const name = `windows-msi-${kind}-2-${identity.target}-Product${suffix}`;
+  return JSON.parse(await readFile(join(task, 'finish-relay', name, `${kind}.json`), 'utf8')).sampling;
+}
+
+test('optional sampling preserves the journal and omits unavailable memory', () => {
+  const timing = { elapsed_ms: 12 };
+  const encode = (record, memory) => JSON.parse(encodeSample(record, timing, memory));
+  assert.deepEqual(encode({}, () => 3 * 1024 ** 2 + 1).sampling, { ...timing, available_mib: 3 });
+  assert.deepEqual(encode({}, () => { throw new Error('private OS error'); }), { sampling: timing });
+  for (const invalid of [-1, Infinity, Number.MAX_SAFE_INTEGER, 'private']) {
+    assert.deepEqual(encode({}, () => invalid), { sampling: timing });
+  }
+  const nearLimit = { journal: 'x'.repeat(8170) };
+  assert.deepEqual(encode(nearLimit, () => 123), nearLimit);
+  assert.throws(() => encode({ journal: 'x'.repeat(8192) }, () => 123), /size limit/u);
+});
+
+test('sampling admits only bounded measurements from the preceding progress request', () => {
+  const previous = { sequence: 1, status: 'failed', duration_ms: 11, unconfirmed: 1 };
+  const encode = (prior, elapsed_ms = 13) => JSON.parse(encodeSample(
+    { sequence: 2 }, { elapsed_ms, private: 'private', previous: prior }, () => 0,
+  )).sampling;
+  assert.deepEqual(encode({ ...previous, private: 'private' }), { elapsed_ms: 13, available_mib: 0, previous });
+  for (const invalid of [{ sequence: 2 }, { status: 'private' }, { duration_ms: 14 }, { unconfirmed: 0 }]) {
+    assert.equal(encode({ ...previous, ...invalid }), undefined);
+  }
+  assert.equal(encode(previous, 1800001), undefined);
+});
+
 async function waitForHolder(task) {
   const deadline = Date.now() + 10000;
   while (Date.now() < deadline) {
@@ -389,24 +423,41 @@ test('acknowledged snapshots cannot turn a failed original return into success',
 });
 
 test('a stalled upload cannot delay the original exit or count as an observation', async (t) => {
-  const { invoke, output } = await command(t);
+  const { task, invoke, output } = await command(t);
   const result = await invoke({ TEST_UPLOAD: 'stall' });
+  assert.equal((await sampling(task)).previous, undefined);
   assert.match(result.stderr, /::warning::No acknowledged/u);
   assert.match(await output(), /progress_observed=false/u);
   assert.match(await output(), /proof_sha256=from-original-process/u);
 });
 
 test('a timed-out transfer releases its slot for the next immutable sample', async (t) => {
-  const { invoke, output } = await command(t);
+  const { task, invoke, output } = await command(t);
   const result = await invoke({ TEST_UPLOAD: 'retry' });
+  const first = await sampling(task, 1);
+  assert.equal(first.previous, undefined);
+  assert.ok(Number.isInteger(first.available_mib) && first.available_mib >= 0);
+  const second = await sampling(task, 2);
+  assert.ok(second.elapsed_ms > first.elapsed_ms);
+  assert.equal(second.previous.status, 'timeout');
+  assert.equal(second.previous.sequence, 1);
+  assert.equal(second.previous.unconfirmed, 1);
+  assert.ok(second.previous.duration_ms > 0 && second.previous.duration_ms <= second.elapsed_ms);
+  const returned = await sampling(task);
+  assert.equal(returned.previous.status, 'acknowledged');
+  assert.equal(returned.previous.sequence, 2);
+  assert.equal(returned.previous.unconfirmed, 1);
   assert.match(result.stdout, /snapshot=1 journal=timeout/u);
   assert.match(result.stdout, /journal=observed/u);
   assert.match(await output(), /progress_observed=true/u);
 });
 
 test('failed transfers are reported without copying service errors', async (t) => {
-  const { invoke, output } = await command(t);
+  const { task, invoke, output } = await command(t);
   const result = await invoke({ TEST_UPLOAD: 'fail' });
+  const { previous } = await sampling(task);
+  assert.equal(previous.status, 'failed');
+  assert.equal(previous.unconfirmed, previous.sequence);
   assert.doesNotMatch(result.stdout + result.stderr, /private-service/u);
   assert.match(result.stderr, /failed validation or delivery/u);
   assert.match(await output(), /progress_observed=false/u);

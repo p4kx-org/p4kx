@@ -166,6 +166,16 @@ sampled**. The return diagnostic records whether the original shell exited.
 If a download fails or the time budget expires, follow the surviving artifact
 links. Missing observations leave the outcome unknown.
 
+Progress and return samples can include `sampling`. The observer uses a monotonic
+clock to measure milliseconds from its start to dispatch. The transfer process
+samples available **host** RAM in whole MiB alongside the journal. Each sample
+can report the last settled progress request, its duration including process
+startup, and the cumulative number without an acknowledgement through that
+sequence. A timeout leaves delivery uncertain. Acknowledgement concerns the
+upload only, even when the journal was unreadable. A transfer cancelled at shell
+exit is excluded. Older samples and records near the 8 KiB limit can omit these
+details. A sudden loss still requires the provider's host records.
+
 | Last available evidence | What to check |
 | --- | --- |
 | Build admission or progress | Inspect the producer step, Cargo exit and sealed bundle upload. An installer may never have started. |
