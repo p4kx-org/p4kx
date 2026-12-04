@@ -102,13 +102,13 @@ if ($manual.Contains('name: release-') -or $native -match 'invoke-msi-observer|u
 if ([regex]::Matches($native, 'runs-on: \$\{\{ inputs.runner \}\}').Count -ne 5) { throw 'Each check needs its own native runner.' }
 if ([regex]::Matches($native, 'continue-on-error:').Count -ne 1) { throw 'Only the first bundle download has a retry.' }
 Assert-Ordered $native @(
-    '  controls:', "if: github.event_name != 'workflow_dispatch' || github.event.inputs.windows-gui-repeat != 'true'", 'windows-package-controls.ps1', 'test-msi-foreground.ps1', 'test-msi-foreground.ps1 -PathHandoff', 'node --test .github/actions/msi-foreground/foreground.test.mjs',
+    '  controls:', "if: github.event_name != 'workflow_dispatch' || github.event.inputs.windows-gui-repeat != 'true'", 'windows-package-controls.ps1', 'test-msi-existing-folder.ps1', 'test-msi-foreground.ps1', 'test-msi-foreground.ps1 -PathHandoff', 'node --test .github/actions/msi-foreground/foreground.test.mjs',
     '  portable:', "if: github.event_name != 'workflow_dispatch' || github.event.inputs.windows-gui-repeat != 'true'", 'receipt: ${{ steps.receipt.outputs.artifact-id }}',
     '- &download', 'continue-on-error: true', 'pattern: windows-build-*-pc-windows-msvc', 'digest-mismatch: error',
     '- &retry', "steps.windows-input-download.outcome == 'failure'", 'pattern: windows-build-*-pc-windows-msvc', 'digest-mismatch: error',
     '- &select', 'steps.windows-input-download.outputs.download-path || steps.windows-input-retry.outputs.download-path',
     '- &admit', 'Confirm-P4kxWindowsPackageInputs', '-ValidateArchive -PackagedRuntime',
-    'windows-portable-smoke.ps1', 'New-P4kxWindowsPortableProof', '- id: receipt', 'if-no-files-found: error',
+    'windows-portable-smoke.ps1', 'check-msi-existing-folder.ps1', 'New-P4kxWindowsPortableProof', '- id: receipt', 'if-no-files-found: error',
     '  path:', 'name: MSI Path (${{ inputs.target }})', 'needs: portable', 'P4KX_MSI_SCENARIO: Path',
     'proof_sha256: ${{ steps.verified.outputs.proof_sha256 }}', 'artifact_id: ${{ steps.verified.outputs.artifact_id }}',
     '- &reserve', '- *checkout', '- *task', '- *download', '- *retry', '- *select', '- *admit',
@@ -141,6 +141,9 @@ Assert-Ordered $native @(
     '-PathProofSha256 $env:PATH_PROOF_SHA256 -PathArtifactId $env:PATH_ARTIFACT_ID -ProductArtifactId $env:PRODUCT_ARTIFACT_ID',
     "success() && steps.record.outcome == 'success'", 'name: release-${{ inputs.target }}', 'if-no-files-found: error'
 )
+if ($native -cnotmatch '(?m)^      - name: Verify MSI rollback and uninstall in existing profile folders\r?\n        timeout-minutes: 6\r?\n        run: \.github/scripts/check-msi-existing-folder\.ps1\r?\n      - ') {
+    throw 'The bounded existing-folder check must run unconditionally before portable admission.'
+}
 if ($native.Contains('steps.lifecycle.outputs.progress_observed') -or $native.Contains('windows-msi-progress-')) {
     throw 'Optional progress snapshots cannot gate or substitute for release evidence.'
 }

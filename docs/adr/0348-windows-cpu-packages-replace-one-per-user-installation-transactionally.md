@@ -13,6 +13,18 @@ Installer rejects an ARM64 MSI on AMD64 through its package platform metadata.
 
 Removal of the previous product follows InstallInitialize, inside the transaction, before the
 new files are installed. A failed upgrade must restore the original product, payload and PATH.
+
+Rollback must preserve the installation directory's owner, group, access rules and
+inheritance flags. Recreating an empty directory under the installer account can change
+those permissions even when every payload byte matches. A foreign file can mask this
+failure by keeping the directory alive during replacement.
+
+Ordinary uninstall must remove the empty product directory even when it predates
+installation. It must preserve unrelated files in the product directory and the shared
+`Programs` parent. ICE64 checks the package tables for profile cleanup. Runtime checks
+must also exercise both empty and populated directories. A cached predecessor runs its
+own removal sequence, so a migration test covers only the transitions it exercises.
+
 The CI rollback probe is a separately identified, modified copy of the next MSI that executes
 its installation script and fails before InstallFinalize. The shipped MSI has no test action.
 The profile and `archive.key` remain outside MSI ownership, and survive upgrades, CPU

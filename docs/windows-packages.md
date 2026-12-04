@@ -163,6 +163,20 @@ The installed GUI runs once per CPU in the Product job. Repeated starts
 belong to the separate [GUI diagnostic](windows-gui-repeat.md). A matched
 installation does not establish GUI execution after a particular transition.
 
+The [folder ownership requirements](adr/0348-windows-cpu-packages-replace-one-per-user-installation-transactionally.md)
+cover rollback permissions and cleanup of pre-existing directories. If permissions
+change, the job identifies the affected object and security fields. Account names,
+security identifiers and full access rules stay out of that diagnostic. An older
+cached installer executes the removal rules embedded in its own package.
+
+Before the portable job issues its receipt, the same disposable host exercises
+two existing directories. An empty product directory starts with a known owner
+and an explicit access rule. The test checks permissions across installation,
+repair, a forced rollback and upgrade, then requires removal on uninstall. A
+second installation starts with unrelated content. Uninstall must preserve
+that file and a sibling in the shared parent. These checks model existing
+local directories. They do not exercise domain profile synchronization.
+
 For each exercised state, `runtime_sha256` binds the exact `runtime.json`.
 The verifier checks its `msi_phase`, target, executable hashes and individual
 results again before assembling the release record. The GUI field is

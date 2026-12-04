@@ -265,8 +265,7 @@ function Invoke-ProductChecks {
         }
         Invoke-TrackedLifecycleCheck 'rollback' { Invoke-LifecycleMsi @('/i',$rollbackMsi) 'rollback' 1603 | Out-Null }
         Invoke-TrackedLifecycleCheck 'rollback-proof' {
-            $rollbackLog=Get-Content (Join-Path $logs 'rollback.log') -Raw
-            if($rollbackLog -notmatch 'Action ended .*InstallExecute\. Return value 1\.' -or $rollbackLog -notmatch 'Action ended .*P4kxRollbackProbe\. Return value 3\.' -or $rollbackLog -notmatch 'Rollback'){throw 'Failure did not demonstrate post-execute MSI rollback.'}
+            Assert-P4kxPostExecuteRollback (Join-Path $logs 'rollback.log')
             Assert-InstalledRaw $current rolledBack
             Assert-P4kxRawMsiPathEqual $installed (Get-P4kxRawMsiImage $fixture)
             foreach($name in $before.Keys){if((Get-FileHash (Join-Path $folder $name)).Hash -cne $before[$name]){throw 'Rollback changed installed payload bytes.'}}

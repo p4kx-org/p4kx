@@ -46,6 +46,7 @@ jobs:
         run: |
           .github/scripts/test-windows-native-workflow.ps1
           .github/scripts/test-msi-installed-state.ps1 -Directory (Join-Path $env:P4KX_PACKAGE_TASK 'contracts/msi-installed-state')
+          .github/scripts/test-msi-existing-folder.ps1 -Directory (Join-Path $env:P4KX_PACKAGE_TASK 'contracts/msi-existing-folder')
           .github/scripts/test-msi-transition.ps1 -Directory (Join-Path $env:P4KX_PACKAGE_TASK 'contracts/msi-transition')
           .github/scripts/test-msi-runtime-evidence.ps1 -Directory (Join-Path $env:P4KX_PACKAGE_TASK 'contracts/msi-runtime')
           .github/scripts/test-windows-portable-proof.ps1 -Directory (Join-Path $env:P4KX_PACKAGE_TASK 'contracts/portable')
@@ -117,6 +118,9 @@ jobs:
           .github/scripts/check-native-platform.ps1 -Target $env:P4KX_TARGET -ArchivePath "$base/package/$zip" -MetadataPath "$base/validation/build.json" -ValidateArchive -PackagedRuntime
       - name: Execute portable CLI, MCP and bounded GUI
         run: .github/scripts/windows-portable-smoke.ps1
+      - name: Verify MSI rollback and uninstall in existing profile folders
+        timeout-minutes: 6
+        run: .github/scripts/check-msi-existing-folder.ps1
       - name: Bind portable smoke results to both packages
         run: |
           . .github/scripts/windows-package-inputs.ps1

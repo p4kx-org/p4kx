@@ -152,9 +152,24 @@ function Assert-P4kxUninstalled {
 
 function Assert-P4kxInstallationOwnershipAbsent {
     param([string]$UpgradeCode, [string]$Folder, [string]$Shortcut)
+    Assert-P4kxMsiRegistrationAbsent $UpgradeCode $Shortcut
+    if (Test-Path -LiteralPath $Folder) { throw 'MSI left behind installation ownership.' }
+}
+
+function Assert-P4kxMsiRegistrationAbsent {
+    param([string]$UpgradeCode, [string]$Shortcut)
     if (@(Get-P4kxInstalledProducts $UpgradeCode).Count -ne 0 -or
-        (Test-Path -LiteralPath $Folder) -or (Test-Path -LiteralPath $Shortcut) -or
+        (Test-Path -LiteralPath $Shortcut) -or
         (Test-Path 'HKCU:\Software\P4KX')) { throw 'MSI left behind installation ownership.' }
+}
+
+function Assert-P4kxPostExecuteRollback([string]$Log) {
+    $text = Get-Content -LiteralPath $Log -Raw
+    if ($text -notmatch 'Action ended .*InstallExecute\. Return value 1\.' -or
+        $text -notmatch 'Action ended .*P4kxRollbackProbe\. Return value 3\.' -or
+        $text -notmatch 'Rollback') {
+        throw 'Failure did not demonstrate post-execute MSI rollback.'
+    }
 }
 
 function Assert-P4kxLegacyOwnershipAbsent {
