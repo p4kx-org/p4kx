@@ -44,7 +44,9 @@ function Observe {
     } finally { Remove-Item -LiteralPath $child }
 }
 function InstallStep($Action,$File,$Name,$Expected) {
-    $log="$root/$Name.log"
+    $log=[IO.Path]::GetFullPath("$root/$Name.log")
+    if ($File -notmatch '^\{') { $File=(Get-Item -LiteralPath $File).FullName }
+    Write-Host "MSI $Action $Name"
     $p=Start-Process msiexec.exe -WindowStyle Hidden -PassThru -Wait -ArgumentList @($Action,('"'+$File+'"'),'/qn','/norestart','/l*v',('"'+$log+'"'))
     if ($p.ExitCode -ne $Expected) { throw "$Name exit $($p.ExitCode)" }
     if ($Expected -eq 1603 -and !(Select-String -LiteralPath $log -Quiet -Pattern 'Action ended .*P4kxRollbackProbe\. Return value 3\.')) { throw 'Rollback probe did not run' }
@@ -54,7 +56,7 @@ foreach ($keep in $false,$true) {
     Write-Host "Keep unrelated file $keep"
     InstallStep /i $msi "install-$keep" 0
     try {
-        InstallStep /fa $msi "repair-$keep" 0
+        InstallStep /fa (Get-P4kxMsiMetadata $msi).product "repair-$keep" 0
         $sentinel=Join-Path $folder 'unrelated.observation'
         if ($keep) { $null=New-Item -ItemType File -Path $sentinel }
         $before=Observe
@@ -69,5 +71,5 @@ foreach ($keep in $false,$true) {
             Write-Host "after $($after[$key])"
         }
         if ($keep) { Remove-Item -LiteralPath $sentinel }
-    } finally { InstallStep /x $msi "uninstall-$keep" 0 }
+    } finally { InstallStep /x (Get-P4kxMsiMetadata $msi).product "uninstall-$keep" 0 }
 }
