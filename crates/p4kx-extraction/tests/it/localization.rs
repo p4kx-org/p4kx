@@ -13,6 +13,9 @@ use p4kx_extraction::{
 };
 use p4kx_testkit::{ArchiveBuilder, GlobalIniBuilder, TestEntry};
 
+#[path = "localization_lookup.rs"]
+mod lookup;
+
 type TestResult = Result<(), Box<dyn Error>>;
 
 fn english() -> Vec<u8> {

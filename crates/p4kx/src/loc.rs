@@ -10,8 +10,8 @@ use anyhow::{Context, Result};
 use p4kx_export::{Language, TableFormat, write_localization_table};
 use p4kx_extraction::{
     ArchiveWriteProtection, CancelToken, FileReceipt, LocalizationEntry, LocalizationNote,
-    LocalizationSet, Lookup, OriginArtifactBinding, OriginDigestWriter, ProvenanceMode,
-    StdoutReceipt, TextSet, decode_line_breaks,
+    LocalizationSet, OriginArtifactBinding, OriginDigestWriter, ProvenanceMode, StdoutReceipt,
+    TextSet, decode_line_breaks,
 };
 use serde::Serialize;
 use thiserror::Error;
@@ -21,14 +21,11 @@ use crate::dcb_export::FlatConflict;
 use crate::json::QueryOrigins;
 use crate::{exit, json};
 
-#[path = "loc_locale_scope.rs"]
-mod locale_scope;
 #[path = "loc_json_origin.rs"]
 mod origin;
 #[path = "loc_table_origins.rs"]
 mod table_origins;
 
-use locale_scope::LocaleScope;
 use table_origins::TableOrigins;
 
 /// A language the Archive holds no `global.ini` for was asked for.
@@ -120,16 +117,6 @@ fn languages(path: &Path, as_json: bool, mode: ProvenanceMode) -> Result<()> {
     Ok(())
 }
 
-#[derive(Serialize)]
-struct GetJson<'a> {
-    key: &'a str,
-    language: &'static str,
-    fallback: Option<&'static str>,
-    status: &'static str,
-    text_language: Option<&'static str>,
-    text: Option<&'a str>,
-}
-
 fn get(args: &LocGetArgs, as_json: bool, mode: ProvenanceMode) -> Result<ExitCode> {
     let archive = crate::key::open(&args.archive)?;
     let wanted: Vec<Language> = std::iter::once(args.lang).chain(args.fallback).collect();
@@ -139,32 +126,22 @@ fn get(args: &LocGetArgs, as_json: bool, mode: ProvenanceMode) -> Result<ExitCod
             return Err(LanguageNotInArchive { language }.into());
         }
     }
-    let texts = set.index()?;
-    print_notes(&set.notes(&texts));
-    let lookup = texts.lookup(&args.key, args.lang, args.fallback);
-    let decoded = lookup.text().map(decode_line_breaks);
-    let status = match lookup {
-        Lookup::Found { language, .. } if language == args.lang => "found",
-        Lookup::Found { .. } => "fallback",
-        Lookup::Placeholder => "placeholder",
-        _ => "missing",
-    };
+    let index = set.lookup_index()?;
+    print_notes(&set.notes(index.texts()));
     let mut out = BufWriter::new(io::stdout().lock());
-    if as_json {
-        let report = GetJson {
-            key: &args.key,
-            language: args.lang.code(),
-            fallback: args.fallback.map(Language::code),
-            status,
-            text_language: lookup.language().map(Language::code),
-            text: decoded.as_deref(),
-        };
-        let report = origin::get(&set, &texts, args.lang, args.fallback, lookup, report, mode)?;
+    let lookup = if as_json {
+        let report =
+            index.lookup_with_provenance_mode(&args.key, args.lang, args.fallback, mode)?;
         serde_json::to_writer(&mut out, &report)?;
         writeln!(out)?;
-    } else if let Some(text) = &decoded {
-        writeln!(out, "{}", printable(text))?;
-    }
+        report.lookup
+    } else {
+        let lookup = index.texts().lookup(&args.key, args.lang, args.fallback);
+        if let Some(text) = lookup.text() {
+            writeln!(out, "{}", printable(&decode_line_breaks(text)))?;
+        }
+        lookup
+    };
     out.flush()?;
     if lookup.is_missing() {
         let _ignored = writeln!(

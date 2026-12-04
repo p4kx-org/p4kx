@@ -15,8 +15,8 @@ use p4kx_extraction::{
     SourceUseRole, SourceUses, StagedOriginCompanion, TextSet,
 };
 
-use super::LocaleScope;
 use crate::json::QueryOrigins;
+use p4kx_extraction::LocalizationScope;
 
 pub(super) struct TableOrigins<'entry> {
     archive: &'entry Archive,
@@ -81,8 +81,8 @@ impl<'entry> TableOrigins<'entry> {
         let mut complete = true;
         let mut key_inputs = Vec::new();
         for locale in self.locales(&uses)? {
-            let decoded_len = u64::try_from(locale.entry.text().text().len())?;
-            key_inputs.push(locale.scope.at(
+            let decoded_len = u64::try_from(locale.entry().text().text().len())?;
+            key_inputs.push(locale.scope().at(
                 SourceLocation::Subresource {
                     namespace: "globalIniDecodedText".to_owned(),
                     indices: vec![0, decoded_len],
@@ -90,7 +90,7 @@ impl<'entry> TableOrigins<'entry> {
                 },
                 SourceUseRole::Selector,
             )?);
-            complete &= locale.complete;
+            complete &= locale.is_complete();
         }
         fields.insert(
             FieldPath::parse("/keys")?,
@@ -109,11 +109,11 @@ impl<'entry> TableOrigins<'entry> {
         Ok(QueryOrigins::from_inventory(fields, uses.freeze()?))
     }
 
-    fn locales(&self, uses: &SourceUses) -> Result<Vec<LocaleScope<'entry>>> {
+    fn locales(&self, uses: &SourceUses) -> Result<Vec<LocalizationScope<'entry>>> {
         self.set
             .entries()
             .iter()
-            .map(|entry| LocaleScope::new(uses, entry))
+            .map(|entry| LocalizationScope::new(uses, entry).map_err(anyhow::Error::from))
             .collect()
     }
 
@@ -139,7 +139,7 @@ struct Selection {
 
 struct Capture<'table, 'entry> {
     table: &'table TableOrigins<'entry>,
-    locales: Vec<LocaleScope<'entry>>,
+    locales: Vec<LocalizationScope<'entry>>,
     spool: OriginCompanionSpool,
     current_key: Option<KeySelector>,
 }
@@ -193,14 +193,22 @@ impl Capture<'_, '_> {
         let mut inputs = Vec::new();
         let mut complete = true;
         for locale in &self.locales {
-            complete &= locale.complete;
-            if locale.entry.language() == winner {
+            complete &= locale.is_complete();
+            if locale.entry().language() == winner {
                 let location = locale.decoded_location(key, "key")?;
                 let mut selectors = inputs.clone();
-                selectors.push(locale.scope.at(location.clone(), SourceUseRole::Selector)?);
-                inputs.push(locale.scope.at(location.clone(), SourceUseRole::Payload)?);
+                selectors.push(
+                    locale
+                        .scope()
+                        .at(location.clone(), SourceUseRole::Selector)?,
+                );
+                inputs.push(
+                    locale
+                        .scope()
+                        .at(location.clone(), SourceUseRole::Payload)?,
+                );
                 if locale.decoded() || csv_changes(self.table.format, key, written) {
-                    inputs.push(locale.scope.at(location, SourceUseRole::Conversion)?);
+                    inputs.push(locale.scope().at(location, SourceUseRole::Conversion)?);
                 }
                 self.current_key = Some(KeySelector {
                     inputs: selectors,
@@ -210,7 +218,7 @@ impl Capture<'_, '_> {
             }
             inputs.push(
                 locale
-                    .scope
+                    .scope()
                     .at(locale.location(key, None)?, SourceUseRole::Selector)?,
             );
         }
@@ -230,19 +238,23 @@ impl Capture<'_, '_> {
         let locale = self
             .locales
             .iter()
-            .find(|locale| locale.entry.language() == language)
+            .find(|locale| locale.entry().language() == language)
             .context("localization table column")?;
         let location = locale.location(key, stored)?;
         let mut inputs = selector.inputs.clone();
-        inputs.push(locale.scope.at(location.clone(), SourceUseRole::Selector)?);
+        inputs.push(
+            locale
+                .scope()
+                .at(location.clone(), SourceUseRole::Selector)?,
+        );
         if let Some(value) = stored {
             inputs.extend(locale.text_uses(location.clone(), value)?);
             if csv_changes(self.table.format, value, written) {
-                inputs.push(locale.scope.at(location, SourceUseRole::Conversion)?);
+                inputs.push(locale.scope().at(location, SourceUseRole::Conversion)?);
             }
         }
         self.spool
-            .push(address, &inputs, selector.complete && locale.complete)?;
+            .push(address, &inputs, selector.complete && locale.is_complete())?;
         Ok(())
     }
 }

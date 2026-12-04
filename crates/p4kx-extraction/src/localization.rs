@@ -10,9 +10,18 @@ use thiserror::Error;
 
 use crate::entry_path::same_entry_path;
 
+#[path = "localization_lookup.rs"]
+mod lookup;
+#[path = "localization_scope.rs"]
+mod scope;
+#[path = "localization_set.rs"]
+mod set;
 #[path = "localization_value_source.rs"]
 mod value_source;
 
+pub use lookup::{LocalizationLookupError, LocalizationLookupIndex, ObservedLocalization};
+pub use scope::LocalizationScope;
+pub use set::{LocalizationNote, LocalizationSet};
 pub(crate) use value_source::{LocalizationValueEvidence, offset_of};
 
 const INITIAL_RESERVE: u64 = 16 << 20;

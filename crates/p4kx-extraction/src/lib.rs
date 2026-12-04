@@ -84,7 +84,6 @@ pub mod hirc_select;
 pub mod hirc_view;
 mod loaded_dataforge;
 mod localization;
-mod localization_set;
 pub mod material_source_info;
 mod material_source_mapping;
 mod material_source_owned;
@@ -250,8 +249,10 @@ pub use folder_source::{
     MAX_FOLDER_ENTRIES,
 };
 pub use loaded_dataforge::{DataForgeStopped, LoadedDataForge};
-pub use localization::{LocalizationEntry, LocalizationLoadError};
-pub use localization_set::{LocalizationNote, LocalizationSet};
+pub use localization::{
+    LocalizationEntry, LocalizationLoadError, LocalizationLookupError, LocalizationLookupIndex,
+    LocalizationNote, LocalizationScope, LocalizationSet, ObservedLocalization,
+};
 pub use material_source_info::*;
 pub use model_chunk_source_info::{
     MODEL_CHUNK_SOURCE_INFO_VERSION, ModelChunkLayoutInfo, ModelChunkSourceInfo, ModelChunkSpanInfo,
