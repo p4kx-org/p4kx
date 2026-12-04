@@ -23,10 +23,7 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use egui_kittest::wgpu::WgpuTestRenderer;
 use p4kx_channels::SearchPaths;
-use p4kx_gui::{
-    ChannelList, ComparisonSide, ComparisonStatus, Language, ListStatus, Model, SoundsListStatus,
-    WorkTab, ui,
-};
+use p4kx_gui::{ChannelList, ComparisonSide, ComparisonStatus, Language, Model, WorkTab, ui};
 use p4kx_settings::ManualChannels;
 use tempfile::TempDir;
 
@@ -180,13 +177,7 @@ fn the_sounds_tab_stripes_its_rows_in_the_table_stripe() -> TestResult {
             .sounds_mut()
             .set_entity_text("TEST_Ship");
         harness.state_mut().sounds_mut().show_entity_text();
-        entity_sounds::wait_until(&mut harness, |model| {
-            matches!(model.sounds().list_status(), ListStatus::Ready(_))
-        })?;
-        harness.state_mut().sounds_mut().select(1);
-        entity_sounds::wait_until(&mut harness, |model| {
-            matches!(model.sounds().sounds_status(), SoundsListStatus::Ready(_))
-        })?;
+        entity_sounds::select_trigger(&mut harness, 1)?;
         harness.run_steps(3);
         let picture = picture(&mut harness, &format!("sounds-{suffix}.png"))?;
         let head = harness

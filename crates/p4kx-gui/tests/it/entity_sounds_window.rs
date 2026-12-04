@@ -4,7 +4,9 @@
 //! The Sounds tab in the window, driven headless over a synthetic Archive with an Entity, ATL
 //! definitions and a soundbank.
 
-use crate::entity_sounds::{TestResult, opened, wait_until};
+use crate::entity_sounds::{
+    TestResult, listed, opened, select_playable, select_trigger, wait_until,
+};
 use crate::sounding::FakeOutput;
 
 use egui::accesskit::Role;
@@ -22,12 +24,6 @@ fn rows(harness: &egui_kittest::Harness<'_, p4kx_gui::Model>) -> Vec<String> {
         ListStatus::Ready(list) => list.rows.iter().map(|row| row.name.clone()).collect(),
         _ => Vec::new(),
     }
-}
-
-fn listed(harness: &mut egui_kittest::Harness<'_, p4kx_gui::Model>) -> TestResult {
-    wait_until(harness, |model| {
-        matches!(model.sounds().list_status(), ListStatus::Ready(_))
-    })
 }
 
 #[test]
@@ -102,11 +98,7 @@ fn a_trigger_lists_its_variants_with_their_source_details_and_plays_one() -> Tes
     let output = FakeOutput::default();
     let (_dir, mut harness) = opened(Language::BritishEnglish, SIZE, &output)?;
     harness.state_mut().sounds_mut().set_query("play_multi");
-    listed(&mut harness)?;
-    harness.state_mut().sounds_mut().select(0);
-    wait_until(&mut harness, |model| {
-        matches!(model.sounds().sounds_status(), SoundsListStatus::Ready(_))
-    })?;
+    select_trigger(&mut harness, 0)?;
 
     let SoundsListStatus::Ready(list) = harness.state().sounds().sounds_status() else {
         return Err("not resolved".into());
@@ -131,24 +123,12 @@ fn a_trigger_lists_its_variants_with_their_source_details_and_plays_one() -> Tes
         "the soundbank is shown for every variant"
     );
 
-    harness.state_mut().select_sound_variant(1, || {});
-    wait_until(&mut harness, |model| {
-        model
-            .sounds()
-            .audio()
-            .is_some_and(|audio| audio.player().is_some())
-    })?;
+    select_playable(&mut harness, 1)?;
     harness.get_by_role_and_label(Role::Button, "Play").click();
     harness.run_steps(3);
 
     assert_eq!(output.started(), 1, "the loose WEM plays");
-    harness.state_mut().select_sound_variant(0, || {});
-    wait_until(&mut harness, |model| {
-        model
-            .sounds()
-            .audio()
-            .is_some_and(|audio| audio.player().is_some())
-    })?;
+    select_playable(&mut harness, 0)?;
     harness.state_mut().toggle_playback();
     assert_eq!(output.started(), 2, "the embedded WEM plays");
     Ok(())
@@ -163,12 +143,8 @@ fn the_search_finds_triggers_and_events_by_name() -> TestResult {
     assert_eq!(rows(&harness), ["Play_Single"], "a glob, ignoring case");
 
     harness.state_mut().sounds_mut().set_query("zzz");
-    wait_until(&mut harness, |model| {
-        matches!(
-            model.sounds().list_status(),
-            ListStatus::Ready(list) if list.rows.is_empty()
-        )
-    })?;
+    listed(&mut harness)?;
+    assert_eq!(rows(&harness), Vec::<String>::new());
     assert!(
         harness
             .query_by_label("No trigger or event name matches the search.")
@@ -187,7 +163,7 @@ fn a_record_that_is_no_entity_is_reported() -> TestResult {
         .set_entity_text("no_such_ship");
     harness.state_mut().sounds_mut().show_entity_text();
 
-    wait_until(&mut harness, |model| {
+    wait_until(&mut harness, "the missing Entity error", |model| {
         matches!(model.sounds().list_status(), ListStatus::Failed(_))
     })?;
     Ok(())
@@ -211,11 +187,7 @@ fn assert_sound_receipts(report: &ExportReport) -> TestResult {
 fn the_sounds_of_a_trigger_are_exported_with_progress_and_the_trigger_name() -> TestResult {
     let (dir, mut harness) = opened(Language::BritishEnglish, SIZE, &FakeOutput::default())?;
     harness.state_mut().sounds_mut().set_query("play_");
-    listed(&mut harness)?;
-    harness.state_mut().sounds_mut().select(0);
-    wait_until(&mut harness, |model| {
-        matches!(model.sounds().sounds_status(), SoundsListStatus::Ready(_))
-    })?;
+    select_trigger(&mut harness, 0)?;
 
     assert!(harness.state_mut().begin_sounds_export(), "setup opens");
     let out = dir.path().join("out");
@@ -228,7 +200,7 @@ fn the_sounds_of_a_trigger_are_exported_with_progress_and_the_trigger_name() -> 
     setup.set_format(SoundFormat::Wav);
     assert!(harness.state_mut().submit_sounds_export(), "starts");
 
-    wait_until(&mut harness, |model| {
+    wait_until(&mut harness, "the sound export to finish", |model| {
         model
             .sounds()
             .export()
