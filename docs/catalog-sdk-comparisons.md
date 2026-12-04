@@ -81,6 +81,35 @@ limit to the standalone reads. Report verifier and producer costs separately.
 A passing synthetic fixture, a matching row count or a successful comparison
 alone cannot establish the installed memory result.
 
+## Items with default mounts
+
+The [installed Item test](../crates/p4kx-export/tests/real_archive/canonical_item_visit.rs)
+at SDK revision `d7296d332` read every Item with `visit_items_with_default_mounts`,
+`All` and an empty language selection. It compared each physical identity and complete
+ordered marker row against the same Build's capture from the `48d26ceaf` producer
+(merge `4784012e0`). Both runs covered every admitted fleet owner and reported complete
+dependencies. No Item headers, bodies or fields were missing from the survey. The
+comparison included `defaultMountEditability`. The returned source inventory was empty.
+
+| Windows AMD64 comparison | LIVE 13220821 | PTU 13350365 |
+| --- | ---: | ---: |
+| Item rows | 23,685 | 24,512 |
+| Fleet owners observed | 1,033 | 1,043 |
+| Elapsed including comparison | 93.199 s | 122.639 s |
+| Worker peak private bytes | 1,091,395,584 | 1,115,578,368 |
+| Console host peak private bytes | 1,495,040 | 1,474,560 |
+| Sum of private peaks | 1,092,890,624 | 1,117,052,928 |
+| Sum of working set peaks | 1,045,852,160 | 1,039,876,096 |
+| Minimum available RAM in bytes | 57,859,522,560 | 56,058,429,440 |
+| Sampled scratch peak in bytes | 0 | 0 |
+
+Summing process peaks gives a conservative bound even when they occur at different
+times. The higher private bound leaves about 14.96 GiB of a nominal 16 GiB for other
+uses. The timings include parsing, reading the captured rows and comparing them.
+An earlier PTU attempt rejected the console host. The reported repeat verifies its
+identity and counts its memory. Historical captures that lack the placement field
+exercise the separate `visit_items` path.
+
 ## Measuring text contributors
 
 The complete text comparison merges keys across all owners. Its process

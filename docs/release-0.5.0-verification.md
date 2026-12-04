@@ -123,7 +123,14 @@ when reporting agreement between GLB and Blender.
 
 ### Native packages and physical desktop
 
-The [integration run](https://github.com/p4kx-org/p4kx/actions/runs/47222990481) completed on all five targets, including assembly and checksums. The final tag requires its own evidence.
+The [five-target rehearsal](https://github.com/p4kx-org/p4kx/actions/runs/47367827545)
+tested merge `7c07428ce` of `bb287d9d3`. Independent readback verified the
+[assembled files](https://github.com/p4kx-org/p4kx/actions/runs/47367827545/artifacts/15864562181)
+against the signed revision's inventory. The 48 subjects include 13 native packages,
+15 binary SBOMs and five native runtime receipts. Reassembly reproduced the SHA-256
+and SHA3-512 lists and [both release texts](https://github.com/p4kx-org/p4kx/actions/runs/47367827545/artifacts/15866620079)
+byte for byte. The local Blender build also reproduced the 44-member ZIP. The final
+tag needs its own artifacts, physical desktop evidence, scans and attestations.
 
 1. Follow [CI](../.github/workflows/ci.yml) with the pinned compiler and test runner. Record synthetic
    tests, doctests, Clippy, layers and native no-device audio coverage. Exercise the packaged CLI, GUI

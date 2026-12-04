@@ -352,10 +352,10 @@ working directory. Relative output paths use the working directory in both cases
 
 1. Set `workspace.package.version` in `Cargo.toml` to the Release version. Synchronise the
    workspace entries in `Cargo.lock` and `blender_addon/p4kx_importer/blender_manifest.toml`.
-   Fold the `changelog.d/` fragments into `CHANGELOG.md` with `cargo xtask changelog --release
-   <version>`. Merge these changes together after the checks pass.
-2. Push the tag `vMAJOR.MINOR.PATCH[-suffix]` on the merge commit. The workflow refuses any other
-   tag name.
+   [Prepare the changelog](#preparing-the-changelog), including any late fragments.
+   Merge these changes together after the checks pass.
+2. Push the tag `v<version>` on the merge commit. The tag must match the version shared by
+   all three shipped applications.
 3. The workflow builds and tests packages for the [five native targets](docs/supported-platforms.md).
    Windows AMD64 and ARM64 ship MSI and portable ZIP packages. Native consumers exercise the
    release EXEs, upgrades, blocked downgrades, rollback, explicit CPU replacement and profile
@@ -364,10 +364,12 @@ working directory. Relative output paths use the working directory in both cases
    preservation and Flatpak Documents portal grants. Hosted Apple Silicon consumers verify the
    exact DMG on macOS 26 and the approved macOS 27 runner pinned in the
    [platform contract](docs/supported-platforms.md#release-preflight-and-evidence).
-   Record physical verification on the
-   [owner's Windows AMD64 desktop](docs/supported-platforms.md#windows-amd64-desktop-verification).
    CycloneDX SBOMs identify each target and shipped binary (`p4kx-gui`, `p4kx`, `p4kx-mcp`).
    The architecture-neutral Python add-on has its own provenance bundle.
+   On the [owner's Windows AMD64 desktop](docs/supported-platforms.md#windows-amd64-desktop-verification),
+   test the package from the original tag run. After that run finishes,
+   [submit the desktop receipt](docs/supported-platforms.md#submit-the-windows-desktop-receipt)
+   on the same tag. Once validation succeeds, rerun the failed jobs of the original run.
 4. Tag publication requires a completed VirusTotal report for every native package digest.
    The release gate verifies the package bytes, source revision, version and workflow run against
    the report receipt. Pending, missing or failed reports stop publication. The release notes link
@@ -376,10 +378,11 @@ working directory. Relative output paths use the working directory in both cases
    (Sigstore, via GitHub Artifact Attestations). Tagged assembly requires the exact
    publication asset set and validates every bundle's signer, workflow run, subject names
    and SHA-256 digests. Each signed CycloneDX predicate must match its published SBOM.
-6. `SHA256SUMS.txt` and `SHA3-512SUMS.txt` list every other asset, as plain text files that open
-   in any text editor. The Release notes are the
-   `CHANGELOG.md` section, the VirusTotal result, the verification commands, and GitHub's generated
-   "What's Changed" list.
+6. `SHA256SUMS.txt` and `SHA3-512SUMS.txt` cover all assets except the two checksum files.
+   [Release assembly](.github/scripts/assemble-release.ps1) saves the complete notes and the
+   GitHub release body in the `release-notes` workflow artifact. If the complete notes exceed
+   the body limit, the published text links to `CHANGELOG.md` at the release revision.
+   It keeps the legal notice, scan results, macOS distribution details and verification commands.
 
 Pull requests matching the release paths build the complete matrix in a dry run. Scans,
 attestations and publication run at their respective release gates. A full manual branch
@@ -392,6 +395,28 @@ packages and binaries to the source revision. See [Windows package verification]
 [Linux package verification](docs/linux-packages.md) and [macOS support](docs/macos-support.md).
 
 Set the repository secret `VIRUSTOTAL_API_KEY` in the GitHub Actions settings before tagging.
+
+### Preparing the changelog
+
+The tag workflow reads the workspace version's section in `CHANGELOG.md`. Check that all
+pending fragments belong to this release. The [fold command](xtask/src/fragments.rs) consumes
+and removes them all. Keep a recoverable copy of the inputs for comparison. For a rehearsal,
+use a disposable checkout.
+
+1. If the **unpublished** version already has a section, move its complete contents under
+   `## [Unreleased]` and remove the draft version heading. When the draft immediately
+   follows an empty `## [Unreleased]`, removing just the draft heading is sufficient.
+   Preserve every subsection and entry. Leave published versions untouched.
+2. Run `cargo xtask changelog --release <version> --date <YYYY-MM-DD>` with the intended
+   release date. Omitting `--date` uses the current UTC date. The command refuses an
+   existing version heading.
+3. Review the diff against the draft, any existing unreleased entries and every fragment.
+   Check that each entry appears once in its section, earlier releases are unchanged,
+   `## [Unreleased]` is empty and only `README.md` remains in `changelog.d/`.
+4. From the workspace, run `cargo xtask changelog` and
+   `cargo xtask release-notes v<version> <output-file>`. Choose a fresh output path in an
+   existing scratch directory. Inspect the notes. Commit the updated changelog together
+   with the fragment deletions.
 
 ### Verifying a download
 

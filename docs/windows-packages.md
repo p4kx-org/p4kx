@@ -243,6 +243,17 @@ returned after 67.5 seconds with the expected synthetic exit code 17 and a
 truncated console stream. This comparison assumes a reader that stops draining.
 The hosted jobs provide no evidence that their readers actually stopped.
 
+In the [five-target rehearsal](https://github.com/p4kx-org/p4kx/actions/runs/47367827545)
+at `bb287d9d3`, all four native MSI jobs passed on the first attempt. Independent
+readback matched 46 progress samples, four zero exit codes, the final journal counts
+and all 38 file digests in the completion records. The times below cover the foreground
+lifecycle on each clean runner. They exclude compilation and queue time.
+
+| CPU | PATH | Product |
+| --- | ---: | ---: |
+| AMD64 | [46.11 s](https://github.com/p4kx-org/p4kx/actions/runs/47367827545/job/145192475326) | [77.80 s](https://github.com/p4kx-org/p4kx/actions/runs/47367827545/job/145193625852) |
+| ARM64 | [44.80 s](https://github.com/p4kx-org/p4kx/actions/runs/47367827545/job/145193123084) | [63.99 s](https://github.com/p4kx-org/p4kx/actions/runs/47367827545/job/145194942894) |
+
 In [a cancelled rehearsal](#regular-lifecycle-cancellation-on-revision-96ede0277),
 the last uploads showed different operations on the two CPUs. Both jobs later received
 the same timeout annotation. That annotation identifies the outer limit. It says

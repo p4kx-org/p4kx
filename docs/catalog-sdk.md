@@ -2002,7 +2002,10 @@ and unresolved or unbound ports. Resolved siblings still count. A zero describes
 the surveyed scope. If no vehicle row could be observed and the original headers cannot
 prove an empty fleet, the cell stays unreadable.
 
-The full Item visit on LIVE 13220821 matched 23,685 original rows at 1,091,489,792 bytes of
+The [fleet comparison](catalog-sdk-comparisons.md#items-with-default-mounts)
+checked the complete placement fields and markers on LIVE 13220821 and PTU 13350365.
+
+An earlier `visit_items` comparison on LIVE 13220821 matched 23,685 original rows at 1,091,489,792 bytes of
 private memory. PTU 13329268 matched 24,513 at 1,115,262,976 bytes. Both Windows workers
 used zero scratch bytes. The captured rows predate `defaultMountEditability`, so its unreadable
 state for the unsurveyed fleet was checked separately on every row.
