@@ -60,15 +60,18 @@ function Protect-UpgradeFolders($File) {
     try {
         $queries = @()
         $queries += 'DELETE FROM `RemoveFile`'
-        $sequence = 3401
-        foreach ($directory in 'APPLICATIONFOLDER','UserPrograms') {
-            $property = 'P4kxCleanup' + $directory
-            $action = 'Set' + $property
-            $queries += ('UPDATE `RemoveFile` SET `DirProperty` = ''{0}'' WHERE `DirProperty` = ''{1}''' -f $property,$directory)
-            $queries += ('INSERT INTO `CustomAction` (`Action`, `Type`, `Source`, `Target`) VALUES (''{0}'', 51, ''{1}'', ''[{2}]'')' -f $action,$property,$directory)
-            $queries += ('INSERT INTO `InstallExecuteSequence` (`Action`, `Condition`, `Sequence`) VALUES (''{0}'', ''NOT UPGRADINGPRODUCTCODE AND $Application = 2'', {1})' -f $action,$sequence)
-            $sequence++
+        $existing=@(Read-P4kxMsiRows $database 'SELECT `Name` FROM `_Tables` WHERE `Name` = ''CreateFolder''' 1)
+        if (!$existing.Count) {
+            $queries += 'CREATE TABLE `CreateFolder` (`Directory_` CHAR(72) NOT NULL, `Component_` CHAR(72) NOT NULL PRIMARY KEY `Directory_`, `Component_`)'
         }
+        foreach ($directory in 'APPLICATIONFOLDER','UserPrograms') {
+            $queries += ('INSERT INTO `CreateFolder` (`Directory_`, `Component_`) VALUES (''{0}'', ''Application'')' -f $directory)
+        }
+        foreach ($action in 'RemoveFolders','CreateFolders') {
+            $queries += ('DELETE FROM `InstallExecuteSequence` WHERE `Action` = ''{0}''' -f $action)
+        }
+        $queries += 'INSERT INTO `InstallExecuteSequence` (`Action`, `Condition`, `Sequence`) VALUES (''RemoveFolders'', ''NOT UPGRADINGPRODUCTCODE'', 3600)'
+        $queries += 'INSERT INTO `InstallExecuteSequence` (`Action`, `Sequence`) VALUES (''CreateFolders'', 3700)'
         foreach ($query in $queries) {
             $view = Invoke-P4kxComMethod $database 'OpenView' @($query)
             try { [void](Invoke-P4kxComMethod $view 'Execute' @()) }
