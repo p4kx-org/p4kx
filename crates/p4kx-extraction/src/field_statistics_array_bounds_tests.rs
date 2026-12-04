@@ -7,7 +7,7 @@ use p4kx_dataforge::DataForge;
 use p4kx_dataforge::query::Query;
 use p4kx_testkit::{DataForgeBuilder, TestInstance, TestRecord, TestStruct, TestType, TestValue};
 
-use crate::{SourceInput, SourceLocation, SourceUseRole};
+use crate::{SourceLocation, SourceUseRole};
 
 use super::FieldStatisticsReport;
 
@@ -25,7 +25,7 @@ fn value_pool_check_retains_the_constant_original_word_on_success_and_failure() 
         ),
     ] {
         let query = Query::parse(text)?;
-        let report = FieldStatisticsReport::query(&forge, SourceInput::Unknown, &query)?;
+        let report = super::full::query(&forge, &query)?;
         assert_eq!(
             report.reduction.statistics().records(),
             1,
@@ -70,7 +70,7 @@ fn class_range_uses_the_exact_mapping_row_or_the_proved_absence() -> TestResult 
         "the unused class has no original mapping row"
     );
     let query = Query::parse("from Owner where occupied[0].ready = true")?;
-    let present = FieldStatisticsReport::query(&forge, SourceInput::Unknown, &query)?;
+    let present = super::full::query(&forge, &query)?;
     assert_eq!(
         present.reduction.statistics().records(),
         1,
@@ -92,7 +92,7 @@ fn class_range_uses_the_exact_mapping_row_or_the_proved_absence() -> TestResult 
 
 fn assert_missing_mapping(forge: &DataForge<'_>) -> TestResult {
     let query = Query::parse("from Owner where unmapped[0].ready = true or fallback = true")?;
-    let absent = FieldStatisticsReport::query(forge, SourceInput::Unknown, &query)?;
+    let absent = super::full::query(forge, &query)?;
     assert_eq!(
         absent.reduction.statistics().records(),
         2,
@@ -139,7 +139,7 @@ fn explicit_zero_mapping_is_a_physical_bound() -> TestResult {
         "no instances in this explicitly mapped block"
     );
     let query = Query::parse("from Owner where unmapped[0].ready = true or fallback = true")?;
-    let report = FieldStatisticsReport::query(&forge, SourceInput::Unknown, &query)?;
+    let report = super::full::query(&forge, &query)?;
     assert!(
         selector(
             &report,

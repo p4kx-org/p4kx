@@ -29,16 +29,27 @@ fn recovered_traversal_failures_keep_original_bytes_and_unavailable_targets() ->
     ] {
         let text = format!("from Station where {comparison} or fallback = true");
         let query = Query::parse(&text)?;
-        let report = FieldStatisticsReport::query(&forge, SourceInput::Unknown, &query)?;
+        let report = super::full::query(&forge, &query)?;
         assert_eq!(
             report.reduction.statistics().records(),
             1,
             "a terminal error must leave the decisive OR branch available for {comparison}"
         );
         check_attempt(&report, label, instance)?;
+        let markers = FieldStatisticsReport::query(&forge, SourceInput::Unknown, &query)?;
+        assert_eq!(
+            markers.unavailable_traversals, report.unavailable_traversals,
+            "traversal diagnostics survive marker mode"
+        );
+        assert_eq!(
+            markers.selection_attempts,
+            [],
+            "no detached attempt references"
+        );
         let demanded = Query::parse(&format!("from Station where {comparison}"))?;
         assert!(
-            FieldStatisticsReport::query(&forge, SourceInput::Unknown, &demanded).is_err(),
+            super::full::query(&forge, &demanded).is_err()
+                && FieldStatisticsReport::query(&forge, SourceInput::Unknown, &demanded).is_err(),
             "the same terminal failure remains an error when demanded: {comparison}"
         );
     }

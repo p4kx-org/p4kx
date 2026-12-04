@@ -7,7 +7,7 @@ use p4kx_dataforge::DataForge;
 use p4kx_dataforge::query::Query;
 use p4kx_testkit::{DataForgeBuilder, TestRecord, TestStruct, TestType, TestValue};
 
-use crate::{SourceInput, SourceLocation, SourceUseDescription, SourceUseRole};
+use crate::{SourceLocation, SourceUseDescription, SourceUseRole};
 
 use super::FieldStatisticsReport;
 
@@ -18,7 +18,7 @@ fn selected_reference_uses_first_physical_duplicate_and_proves_a_dangling_key() 
     let bytes = fixture();
     let forge = DataForge::open(&bytes)?;
     let query = Query::parse("from Station where linked->ready = true")?;
-    let report = FieldStatisticsReport::query(&forge, SourceInput::Unknown, &query)?;
+    let report = super::full::query(&forge, &query)?;
     assert_eq!(
         report.reduction.statistics().records(),
         1,
@@ -54,7 +54,7 @@ fn path_lookup_keeps_both_physical_matches_and_the_record_bounds() -> TestResult
     let bytes = fixture();
     let forge = DataForge::open(&bytes)?;
     let query = Query::parse(r#"referencing "synthetic/shared""#)?;
-    let report = FieldStatisticsReport::query(&forge, SourceInput::Unknown, &query)?;
+    let report = super::full::query(&forge, &query)?;
     assert!(
         has_range(&report, "fileName", 6),
         "the normalized path lookup is bounded by the actual raw filename column"
@@ -83,7 +83,7 @@ fn kleene_recovery_keeps_failed_scalar_outside_the_contributing_inputs() -> Test
     let bytes = fixture();
     let forge = DataForge::open(&bytes)?;
     let query = Query::parse("from Station where corrupt = true or fallback = true")?;
-    let report = FieldStatisticsReport::query(&forge, SourceInput::Unknown, &query)?;
+    let report = super::full::query(&forge, &query)?;
     assert_eq!(
         report.reduction.statistics().records(),
         3,
@@ -102,7 +102,7 @@ fn kleene_recovery_keeps_failed_scalar_outside_the_contributing_inputs() -> Test
     }
     let demanded = Query::parse("from Station where corrupt = true")?;
     assert!(
-        FieldStatisticsReport::query(&forge, SourceInput::Unknown, &demanded).is_err(),
+        super::full::query(&forge, &demanded).is_err(),
         "a demanded decode failure still refuses the entire selection"
     );
     Ok(())

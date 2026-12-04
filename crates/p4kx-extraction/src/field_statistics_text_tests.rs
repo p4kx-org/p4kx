@@ -7,7 +7,7 @@ use p4kx_dataforge::DataForge;
 use p4kx_dataforge::query::{Query, QueryUnavailable};
 use p4kx_testkit::{DataForgeBuilder, TestRecord, TestStruct, TestType, TestValue};
 
-use crate::{SourceInput, SourceLocation, SourceUseRole};
+use crate::{SourceLocation, SourceUseRole};
 
 use super::FieldStatisticsReport;
 
@@ -19,7 +19,7 @@ fn original_empty_string_and_locale_each_use_their_authored_nul() -> TestResult 
     let forge = DataForge::open(&bytes)?;
     for field in ["title", "localeKey"] {
         let query = Query::parse(&format!(r#"from Owner at "libs/empty" where {field} = """#))?;
-        let report = FieldStatisticsReport::query(&forge, SourceInput::Unknown, &query)?;
+        let report = super::full::query(&forge, &query)?;
         assert_eq!(
             report.reduction.statistics().records(),
             1,
@@ -38,7 +38,7 @@ fn unreadable_text_offset_does_not_supply_an_empty_input() -> TestResult {
     let bytes = fixture();
     let forge = DataForge::open(&bytes)?;
     let query = Query::parse(r#"from Owner at "libs/bad" where title = "" or fallback = true"#)?;
-    let report = FieldStatisticsReport::query(&forge, SourceInput::Unknown, &query)?;
+    let report = super::full::query(&forge, &query)?;
     assert_eq!(
         report.reduction.statistics().records(),
         1,

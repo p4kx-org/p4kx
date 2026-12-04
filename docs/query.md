@@ -436,6 +436,22 @@ The contract is recorded in [ADR-0358](adr/0358-query-selection-is-complete-or-e
 a Query needs. They read every selected Record once, in parallel
 ([ADR-0049](adr/0049-field-statistics-are-counted-per-path-in-one-parallel-pass.md)).
 
+For the Rust report with addressed markers, use
+`p4kx_extraction::field_statistics_report::FieldStatisticsReport`.
+Both `all(forge, source)` and `query(forge, source, query)` default to
+`ProvenanceMode::MarkersOnly`, matching `p4kx dcb fields --json`.
+Read `reduction.statistics()` for the values and `addressed_origins(filter)`
+for each displayed value's encryption marker. Selection diagnostics survive
+in either mode. In marker mode the source inventory and reference lists
+are empty. Those empty lists say nothing about whether a read failed.
+
+For exact operand, attempt and source references, pass
+`ProvenanceMode::Full` as the final argument of `all_with_provenance_mode`
+or `query_with_provenance_mode`. The CLI equivalent is
+`p4kx dcb fields <archive> --json --provenance full`.
+Narrow the Record selection to reduce scan work. The display filter
+`--path` applies after reduction.
+
 A field path is the field names from the Record down, joined by `/`, with no array positions.
 The target of a strong pointer adds the name of its actual struct as a segment, so
 `Components/SCItemWeaponComponentParams/fireActions/SWeaponActionFireRapidParams/fireRate` is

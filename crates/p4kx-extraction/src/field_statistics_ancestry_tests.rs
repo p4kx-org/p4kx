@@ -8,9 +8,7 @@ use p4kx_dataforge::query::{Query, QuerySource};
 use p4kx_dataforge::{DataForge, LayoutSource};
 use p4kx_testkit::{DataForgeBuilder, TestInstance, TestRecord, TestStruct, TestType, TestValue};
 
-use crate::{SourceInput, SourceLocation, SourceUseRole};
-
-use super::FieldStatisticsReport;
+use crate::{SourceLocation, SourceUseRole};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -40,7 +38,7 @@ fn typed_where_keeps_compile_names_and_rejected_runtime_parents() -> TestResult 
         0,
         "a rejected type with an authored root sentinel has complete ancestry"
     );
-    let report = FieldStatisticsReport::query(&forge, SourceInput::Unknown, &query)?;
+    let report = super::full::query(&forge, &query)?;
     assert!(
         report.inventory.iter_uses().any(|usage| {
             usage.role() == SourceUseRole::Selector

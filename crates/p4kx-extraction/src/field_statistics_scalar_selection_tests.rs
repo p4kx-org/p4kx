@@ -7,7 +7,7 @@ use p4kx_dataforge::DataForge;
 use p4kx_dataforge::query::Query;
 use p4kx_testkit::{DataForgeBuilder, TestInstance, TestRecord, TestStruct, TestType, TestValue};
 
-use crate::{SourceInput, SourceLocation, SourceUseRole};
+use crate::{SourceLocation, SourceUseRole};
 
 use super::FieldStatisticsReport;
 
@@ -18,7 +18,7 @@ fn rejected_scalar_keeps_the_inline_width_used_to_locate_its_bytes() -> TestResu
     let bytes = inline_fixture();
     let forge = DataForge::open(&bytes)?;
     let query = Query::parse("from Owner where score > 100")?;
-    let report = FieldStatisticsReport::query(&forge, SourceInput::Unknown, &query)?;
+    let report = super::full::query(&forge, &query)?;
     assert_eq!(
         report.reduction.statistics().records(),
         0,
@@ -48,7 +48,7 @@ fn boolean_by_head_keeps_its_original_physical_dispatch_key() -> TestResult {
     let bytes = inline_fixture();
     let forge = DataForge::open(&bytes)?;
     let query = Query::parse(r#"at "synthetic/*" where enabled = true"#)?;
-    let report = FieldStatisticsReport::query(&forge, SourceInput::Unknown, &query)?;
+    let report = super::full::query(&forge, &query)?;
     assert_eq!(
         report.reduction.statistics().records(),
         0,
@@ -72,7 +72,7 @@ fn compound_fixed_comparisons_bind_only_demanded_operand_bytes() -> TestResult {
     let query = Query::parse(
         "from Owner where not ((score < 10 and enabled = false) or aux.unrelated = 999)",
     )?;
-    let report = FieldStatisticsReport::query(&forge, SourceInput::Unknown, &query)?;
+    let report = super::full::query(&forge, &query)?;
     assert_eq!(report.reduction.statistics().records(), 0);
     assert!(report.selection_origin.source_set_complete());
 
@@ -87,7 +87,7 @@ fn fixed_text_selection_binds_the_original_bytes_and_terminator() -> TestResult 
     let bytes = text_fixture();
     let forge = DataForge::open(&bytes)?;
     let query = Query::parse(r#"from Owner where label = "Other""#)?;
-    let report = FieldStatisticsReport::query(&forge, SourceInput::Unknown, &query)?;
+    let report = super::full::query(&forge, &query)?;
     assert_eq!(report.reduction.statistics().records(), 0);
     assert!(report.selection_origin.source_set_complete());
     assert!(selection_bytes(&report, &bytes, "text").contains(&b"Verdigris".as_slice()));
@@ -117,7 +117,7 @@ fn an_unreadable_fixed_text_operand_keeps_a_recovered_selection_incomplete() -> 
     *bytes.get_mut(start).ok_or("first fixture label byte")? = 0xff;
     let forge = DataForge::open(&bytes)?;
     let query = Query::parse(r#"from Owner where label = "Other" or enabled = true"#)?;
-    let report = FieldStatisticsReport::query(&forge, SourceInput::Unknown, &query)?;
+    let report = super::full::query(&forge, &query)?;
     assert_eq!(report.reduction.statistics().records(), 1);
     assert!(!report.selection_origin.source_set_complete());
     assert!(
@@ -149,7 +149,7 @@ fn a_retained_unreadable_predicate_root_keeps_selection_incomplete() -> TestResu
         .build();
     let forge = DataForge::open(&bytes)?;
     let query = Query::parse("from Owner where score > 3")?;
-    let report = FieldStatisticsReport::query(&forge, SourceInput::Unknown, &query)?;
+    let report = super::full::query(&forge, &query)?;
     assert_eq!(
         (
             report.reduction.statistics().records(),
@@ -184,7 +184,7 @@ fn numeric_where_behind_a_pointer_keeps_selection_incomplete() -> TestResult {
         .build();
     let forge = DataForge::open(&bytes)?;
     let query = Query::parse("from Owner where child.score > 3")?;
-    let report = FieldStatisticsReport::query(&forge, SourceInput::Unknown, &query)?;
+    let report = super::full::query(&forge, &query)?;
     assert_eq!(
         report.reduction.statistics().records(),
         1,

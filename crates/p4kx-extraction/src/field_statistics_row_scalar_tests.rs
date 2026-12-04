@@ -6,7 +6,7 @@ use std::error::Error;
 use p4kx_dataforge::{DataForge, FieldStat};
 use p4kx_testkit::{DataForgeBuilder, TestRecord, TestStruct, TestType, TestValue};
 
-use crate::{SourceInput, SourceLocation, SourceUseRef, SourceUseRole};
+use crate::{SourceLocation, SourceUseRef, SourceUseRole};
 
 use super::{FieldStatisticsReport, FieldStatisticsRowProof};
 
@@ -16,7 +16,7 @@ type TestResult = Result<(), Box<dyn Error>>;
 fn uncapped_empty_text_keeps_the_original_distinct_exclusion() -> TestResult {
     let bytes = fixture(TestType::String, "");
     let forge = DataForge::open(&bytes)?;
-    let report = FieldStatisticsReport::all(&forge, SourceInput::Unknown)?;
+    let report = super::full::all(&forge)?;
     let (stat, proof) = field(&report)?;
     let distinct = proof.distinct.source_uses_refs();
     assert_eq!(stat.distinct(), 0, "the empty text admits no fingerprint");
@@ -55,7 +55,7 @@ fn uncapped_empty_text_keeps_the_original_distinct_exclusion() -> TestResult {
 fn enum_value_retains_the_exact_count_target_and_text_inputs() -> TestResult {
     let bytes = fixture(TestType::Enum("State".into()), "Open");
     let forge = DataForge::open(&bytes)?;
-    let report = FieldStatisticsReport::all(&forge, SourceInput::Unknown)?;
+    let report = super::full::all(&forge)?;
     let (stat, proof) = field(&report)?;
     assert_eq!(
         stat.distinct(),
@@ -94,7 +94,7 @@ fn enum_value_retains_the_exact_count_target_and_text_inputs() -> TestResult {
 fn invalid_enum_counts_original_enum_bound_without_reading_text() -> TestResult {
     let bytes = fixture(TestType::Enum("Unknown".into()), "Open");
     let forge = DataForge::open(&bytes)?;
-    let report = FieldStatisticsReport::all(&forge, SourceInput::Unknown)?;
+    let report = super::full::all(&forge)?;
     let (_, proof) = field(&report)?;
     let checked = report.counters.unreadable_values.source_uses_refs();
     assert!(
@@ -125,7 +125,7 @@ fn malformed_text_retains_actual_attempt_and_successful_read_bound_separately() 
         .get_mut(start)
         .ok_or("the first original text byte exists")? = u8::MAX;
     let forge = DataForge::open(&bytes)?;
-    let report = FieldStatisticsReport::all(&forge, SourceInput::Unknown)?;
+    let report = super::full::all(&forge)?;
     let (_, proof) = field(&report)?;
     assert!(
         report.inventory.iter_uses().any(|site| {

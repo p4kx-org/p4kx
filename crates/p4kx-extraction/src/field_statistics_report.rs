@@ -83,7 +83,10 @@ pub enum FieldStatisticsReportError {
     UnboundSelection,
 }
 
-/// Statistics and original source evidence from their canonical scanner.
+/// Statistics with encryption markers or a full graph of their original sources.
+///
+/// Source-use reference lists are empty in marker mode. Selection diagnostics
+/// and the reduced statistics are available in both modes.
 #[derive(Debug)]
 #[non_exhaustive]
 pub struct FieldStatisticsReport<'source> {
@@ -110,7 +113,9 @@ pub struct FieldStatisticsReport<'source> {
 }
 
 impl<'source> FieldStatisticsReport<'source> {
-    /// Walks all canonical Record paths with their original census and value operands.
+    /// Walks all canonical Record paths with encryption markers.
+    ///
+    /// For detailed evidence use [`Self::all_with_provenance_mode`] with [`ProvenanceMode::Full`].
     ///
     /// # Errors
     ///
@@ -119,7 +124,7 @@ impl<'source> FieldStatisticsReport<'source> {
         forge: &'source DataForge<'source>,
         source: SourceInput<'_>,
     ) -> Result<Self, FieldStatisticsReportError> {
-        Self::all_with_provenance_mode(forge, source, ProvenanceMode::Full)
+        Self::all_with_provenance_mode(forge, source, ProvenanceMode::default())
     }
 
     /// Walks all Records and collects the requested source markers or detailed evidence.
@@ -150,7 +155,9 @@ impl<'source> FieldStatisticsReport<'source> {
         })
     }
 
-    /// Walks the query's exact admitted Records with original runtime predicate evidence.
+    /// Walks the query's admitted Records with encryption markers.
+    ///
+    /// For detailed evidence use [`Self::query_with_provenance_mode`] with [`ProvenanceMode::Full`].
     ///
     /// # Errors
     ///
@@ -160,7 +167,7 @@ impl<'source> FieldStatisticsReport<'source> {
         source: SourceInput<'_>,
         query: &Query,
     ) -> Result<Self, FieldStatisticsReportError> {
-        Self::query_with_provenance_mode(forge, source, query, ProvenanceMode::Full)
+        Self::query_with_provenance_mode(forge, source, query, ProvenanceMode::default())
     }
 
     /// Walks admitted Records and collects the requested source markers or detailed evidence.
@@ -262,6 +269,9 @@ mod ancestry_tests;
 #[path = "field_statistics_array_bounds_tests.rs"]
 mod array_bounds_tests;
 #[cfg(test)]
+#[path = "field_statistics_full_fixture.rs"]
+mod full;
+#[cfg(test)]
 #[path = "field_statistics_header_tests.rs"]
 mod header_tests;
 #[cfg(test)]
@@ -270,6 +280,9 @@ mod instance_target_tests;
 #[cfg(test)]
 #[path = "field_statistics_instance_tests.rs"]
 mod instance_tests;
+#[cfg(test)]
+#[path = "field_statistics_mode_tests.rs"]
+mod mode_tests;
 #[cfg(test)]
 #[path = "field_statistics_row_scalar_tests.rs"]
 mod row_scalar_tests;

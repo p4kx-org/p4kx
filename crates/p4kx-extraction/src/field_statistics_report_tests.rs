@@ -7,7 +7,7 @@ use p4kx_dataforge::query::{Query, ReferenceCoverage};
 use p4kx_dataforge::{DataForge, FieldStatistics, Number};
 use p4kx_testkit::{DataForgeBuilder, TestInstance, TestRecord, TestStruct, TestType, TestValue};
 
-use crate::{SourceInput, SourceLocation, SourceUseDescription, SourceUseRef, SourceUseRole};
+use crate::{SourceLocation, SourceUseDescription, SourceUseRef, SourceUseRole};
 
 use super::{FieldStatisticsReport, FieldStatisticsRowProof, FieldStatisticsSelectionProof};
 
@@ -17,7 +17,7 @@ type TestResult = Result<(), Box<dyn Error>>;
 fn ties_in_display_paths_keep_original_comparison_operands() -> TestResult {
     let bytes = fixture(false);
     let forge = DataForge::open(&bytes)?;
-    let report = FieldStatisticsReport::all(&forge, SourceInput::Unknown)?;
+    let report = super::full::all(&forge)?;
     assert_eq!(
         report.reduction.statistics(),
         &FieldStatistics::of_all(&forge)?,
@@ -95,7 +95,7 @@ fn nonempty_pointer_words_prove_the_empty_count() -> TestResult {
         .record(TestRecord::new(2, "Owner", "B", "libs/two.xml").value("pointer", TestValue::Null))
         .build();
     let forge = DataForge::open(&bytes)?;
-    let report = FieldStatisticsReport::all(&forge, SourceInput::Unknown)?;
+    let report = super::full::all(&forge)?;
     let row = report
         .reduction
         .statistics()
@@ -131,8 +131,8 @@ fn selection_retains_where_operands_from_admitted_and_rejected_candidates() -> T
     let bytes = fixture(false);
     let forge = DataForge::open(&bytes)?;
     let query = Query::parse("from Owner where choice > 0")?;
-    let all = FieldStatisticsReport::all(&forge, SourceInput::Unknown)?;
-    let selected = FieldStatisticsReport::query(&forge, SourceInput::Unknown, &query)?;
+    let all = super::full::all(&forge)?;
+    let selected = super::full::query(&forge, &query)?;
     assert_eq!(
         selected.selection_proof,
         FieldStatisticsSelectionProof::QueryRuntime {
@@ -203,7 +203,7 @@ fn predicate_uses_absent_field_layout_without_a_runtime_operand() -> TestResult 
         .build();
     let forge = DataForge::open(&bytes)?;
     let query = Query::parse(r#"at "libs/*" where chosen > 0"#)?;
-    let report = FieldStatisticsReport::query(&forge, SourceInput::Unknown, &query)?;
+    let report = super::full::query(&forge, &query)?;
     assert_eq!(
         report.reduction.statistics().records(),
         1,
@@ -233,7 +233,7 @@ fn field_census_keeps_layouts_that_have_no_matching_descendant() -> TestResult {
         ))
         .build();
     let forge = DataForge::open(&bytes)?;
-    let report = FieldStatisticsReport::all(&forge, SourceInput::Unknown)?;
+    let report = super::full::all(&forge)?;
     let row = numeric(&report, 12)?;
     assert!(
         has_declaration(
@@ -279,7 +279,7 @@ fn has_declaration(
 fn failed_root_read_is_not_a_contributor_to_a_proved_field() -> TestResult {
     let bytes = fixture(true);
     let forge = DataForge::open(&bytes)?;
-    let report = FieldStatisticsReport::all(&forge, SourceInput::Unknown)?;
+    let report = super::full::all(&forge)?;
     let [attempt] = report.root_attempts.as_slice() else {
         return Err("one admitted root read must fail at its physical instance".into());
     };

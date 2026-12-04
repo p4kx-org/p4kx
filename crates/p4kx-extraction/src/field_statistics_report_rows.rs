@@ -11,7 +11,10 @@ use p4kx_dataforge::{
 use super::FieldStatisticsReportError;
 
 use crate::field_statistics_evidence::{FieldStatisticsSourceUses, storage};
-use crate::{FieldOrigin, SharedFieldOrigin, SourceScope, SourceUse, SourceUseRef, SourceUses};
+use crate::{
+    FieldOrigin, ProvenanceMode, SharedFieldOrigin, SourceScope, SourceUse, SourceUseRef,
+    SourceUses,
+};
 
 /// Original contributors to one emitted statistic row.
 #[derive(Debug)]
@@ -211,7 +214,8 @@ impl Rows {
             return Ok(None);
         };
         let coverage = row.metric_coverage();
-        let (basis, attempts) = self.enclosing(&segments);
+        let mode = sources.provenance_mode();
+        let (basis, attempts) = self.enclosing(&segments, mode);
         let distinct_uses = if row.statistic().distinct_capped() {
             bind_fingerprints(scope, row.distinct())?
         } else {
@@ -239,8 +243,18 @@ impl Rows {
                 basis.iter().chain(local.numeric.iter()),
                 coverage.extrema.is_covered(),
             )?,
-            minimum_uses: operand_refs(scope, row.minimum(), row.statistic().min().is_some())?,
-            maximum_uses: operand_refs(scope, row.maximum(), row.statistic().max().is_some())?,
+            minimum_uses: operand_refs(
+                scope,
+                mode,
+                row.minimum(),
+                row.statistic().min().is_some(),
+            )?,
+            maximum_uses: operand_refs(
+                scope,
+                mode,
+                row.maximum(),
+                row.statistic().max().is_some(),
+            )?,
             attempts,
         }))
     }
@@ -282,7 +296,11 @@ impl Rows {
             .flat_map(|root| root.attempts.0.values())
     }
 
-    fn enclosing(&self, segments: &[&str]) -> (Vec<SourceUse>, Vec<SourceUseRef>) {
+    fn enclosing(
+        &self,
+        segments: &[&str],
+        mode: ProvenanceMode,
+    ) -> (Vec<SourceUse>, Vec<SourceUseRef>) {
         let mut selectors = Vec::new();
         let mut attempts = BTreeSet::new();
         for start in 0..segments.len() {
@@ -290,7 +308,9 @@ impl Rows {
                 continue;
             };
             selectors.extend(proof.selectors.0.values().cloned());
-            attempts.extend(proof.attempts.0.keys().cloned());
+            if mode == ProvenanceMode::Full {
+                attempts.extend(proof.attempts.0.keys().cloned());
+            }
         }
         (selectors, attempts.into_iter().collect())
     }
@@ -314,6 +334,7 @@ fn bind_fingerprints(
 
 fn operand_refs(
     scope: &SourceScope,
+    mode: ProvenanceMode,
     operand: Option<&FieldStatisticsOperand>,
     expected: bool,
 ) -> Result<Vec<SourceUseRef>, FieldStatisticsReportError> {
@@ -323,6 +344,9 @@ fn operand_refs(
         }
         return Ok(Vec::new());
     };
+    if mode == ProvenanceMode::MarkersOnly {
+        return Ok(Vec::new());
+    }
     let bound = FieldStatisticsSourceUses::bind_operand(scope, operand)?;
     let mut retained = Uses::default();
     retained.extend(bound.operands());

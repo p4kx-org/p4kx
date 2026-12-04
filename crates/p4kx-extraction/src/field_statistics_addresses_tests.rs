@@ -6,9 +6,7 @@ use std::error::Error;
 use p4kx_dataforge::DataForge;
 use p4kx_testkit::{DataForgeBuilder, TestRecord, TestStruct, TestType, TestValue};
 
-use crate::{FieldPath, Filter, SourceInput, SourceLocation, SourceUseRole};
-
-use super::FieldStatisticsReport;
+use crate::{FieldPath, Filter, SourceLocation, SourceUseRole};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -16,7 +14,7 @@ type TestResult = Result<(), Box<dyn Error>>;
 fn filtered_addresses_reuse_the_exact_selected_original_row() -> TestResult {
     let bytes = fixture();
     let forge = DataForge::open(&bytes)?;
-    let report = FieldStatisticsReport::all(&forge, SourceInput::Unknown)?;
+    let report = super::full::all(&forge)?;
     let filter = Filter::parse("zSelected")?;
     let displayed = report.addressed_origins(Some(&filter))?;
     let [ordinal] = displayed.ordinals.as_slice() else {
@@ -65,7 +63,7 @@ fn filtered_addresses_reuse_the_exact_selected_original_row() -> TestResult {
 fn summary_keeps_unreadable_value_attempts_for_paths_without_output() -> TestResult {
     let bytes = fixture();
     let forge = DataForge::open(&bytes)?;
-    let report = FieldStatisticsReport::all(&forge, SourceInput::Unknown)?;
+    let report = super::full::all(&forge)?;
     assert_eq!(
         report.reduction.statistics().unreadable_values(),
         1,
@@ -112,7 +110,7 @@ fn summary_keeps_unreadable_value_attempts_for_paths_without_output() -> TestRes
     Ok(())
 }
 
-fn fixture() -> Vec<u8> {
+pub(super) fn fixture() -> Vec<u8> {
     let mut array_header = 1_u32.to_le_bytes().to_vec();
     array_header.extend_from_slice(&0_u32.to_le_bytes());
     DataForgeBuilder::new()

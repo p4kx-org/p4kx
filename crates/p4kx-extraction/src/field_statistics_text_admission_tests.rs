@@ -7,7 +7,7 @@ use p4kx_dataforge::DataForge;
 use p4kx_dataforge::query::Query;
 use p4kx_testkit::{DataForgeBuilder, TestRecord, TestStruct, TestType, TestValue};
 
-use crate::{SourceInput, SourceLocation, SourceUseRole};
+use crate::{SourceLocation, SourceUseRole};
 
 use super::FieldStatisticsReport;
 use super::instance_tests::selector;
@@ -21,7 +21,7 @@ fn enum_keeps_each_consulted_declaration_and_the_original_count_bound() -> TestR
     let bytes = fixture();
     let forge = DataForge::open(&bytes)?;
     let query = Query::parse(r#"at "libs/enums/valid/*" where state = "Open""#)?;
-    let report = FieldStatisticsReport::query(&forge, SourceInput::Unknown, &query)?;
+    let report = super::full::query(&forge, &query)?;
     assert_eq!(
         report.reduction.statistics().records(),
         2,
@@ -53,7 +53,7 @@ fn invalid_enum_target_checks_count_before_attempting_any_text_read() -> TestRes
     let bytes = fixture();
     let forge = DataForge::open(&bytes)?;
     let query = Query::parse(r#"from BrokenEnum where state = "Open" or fallback = true"#)?;
-    let report = FieldStatisticsReport::query(&forge, SourceInput::Unknown, &query)?;
+    let report = super::full::query(&forge, &query)?;
     assert_eq!(
         report.reduction.statistics().records(),
         1,
@@ -84,7 +84,7 @@ fn nonempty_string_and_locale_use_the_authored_termination() -> TestResult {
         let query = Query::parse(&format!(
             r#"from TextOwner at "libs/text/good" where {column} = "Ready""#
         ))?;
-        let report = FieldStatisticsReport::query(&forge, SourceInput::Unknown, &query)?;
+        let report = super::full::query(&forge, &query)?;
         assert_eq!(
             report.reduction.statistics().records(),
             1,
@@ -126,7 +126,7 @@ fn invalid_utf8_keeps_attempted_original_text_through_its_terminator() -> TestRe
     let forge = DataForge::open(&bytes)?;
     let query =
         Query::parse(r#"from TextOwner at "libs/text/bad" where title = "" or fallback = true"#)?;
-    let report = FieldStatisticsReport::query(&forge, SourceInput::Unknown, &query)?;
+    let report = super::full::query(&forge, &query)?;
     assert_eq!(
         report.reduction.statistics().records(),
         1,

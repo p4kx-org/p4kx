@@ -7,7 +7,7 @@ use p4kx_dataforge::DataForge;
 use p4kx_dataforge::query::{Query, QueryUnavailable};
 use p4kx_testkit::{DataForgeBuilder, TestRecord, TestStruct, TestType, TestValue};
 
-use crate::{SourceInput, SourceLocation, SourceUseRole};
+use crate::{SourceLocation, SourceUseRole};
 
 use super::FieldStatisticsReport;
 
@@ -18,7 +18,7 @@ fn where_retains_examined_root_links_and_only_the_actual_mapping_prefix() -> Tes
     let bytes = fixture();
     let forge = DataForge::open(&bytes)?;
     let query = Query::parse("from Selected where score > 3")?;
-    let report = FieldStatisticsReport::query(&forge, SourceInput::Unknown, &query)?;
+    let report = super::full::query(&forge, &query)?;
     assert_eq!(
         report.reduction.statistics().records(),
         2,

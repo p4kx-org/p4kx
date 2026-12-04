@@ -7,7 +7,7 @@ use p4kx_dataforge::DataForge;
 use p4kx_dataforge::query::{Query, QueryUnavailable};
 use p4kx_testkit::{DataForgeBuilder, TestInstance, TestRecord, TestStruct, TestType, TestValue};
 
-use crate::{SourceInput, SourceLocation, SourceUseRole};
+use crate::{SourceLocation, SourceUseRole};
 
 use super::FieldStatisticsReport;
 use super::instance_tests::selector;
@@ -25,7 +25,7 @@ fn located_pointer_class_array_and_reference_use_the_target_block() -> TestResul
         "linked->ready = true",
     ] {
         let query = Query::parse(&format!("from Owner where {condition}"))?;
-        let report = FieldStatisticsReport::query(&forge, SourceInput::Unknown, &query)?;
+        let report = super::full::query(&forge, &query)?;
         assert_eq!(
             report.reduction.statistics().records(),
             1,
@@ -51,7 +51,7 @@ fn later_unavailable_target_does_not_extend_the_located_block_prefix() -> TestRe
     let query = Query::parse(
         "from Owner where (direct.ready = true and late->ready = true) or fallback = true",
     )?;
-    let report = FieldStatisticsReport::query(&forge, SourceInput::Unknown, &query)?;
+    let report = super::full::query(&forge, &query)?;
     assert_eq!(
         report.reduction.statistics().records(),
         1,
@@ -110,7 +110,7 @@ fn unknown_pointer_struct_does_not_claim_an_original_size_or_mapping() -> TestRe
     let bytes = fixture();
     let forge = DataForge::open(&bytes)?;
     let query = Query::parse("from Owner where unknown.ready = true or fallback = true")?;
-    let report = FieldStatisticsReport::query(&forge, SourceInput::Unknown, &query)?;
+    let report = super::full::query(&forge, &query)?;
     assert_eq!(
         report.reduction.statistics().records(),
         1,
@@ -140,7 +140,7 @@ fn typed_pointer_rejection_retains_extent_without_claiming_a_selected_instance()
     let bytes = fixture();
     let forge = DataForge::open(&bytes)?;
     let query = Query::parse("from Owner where pointers[Wanted].ready = true or fallback = true")?;
-    let report = FieldStatisticsReport::query(&forge, SourceInput::Unknown, &query)?;
+    let report = super::full::query(&forge, &query)?;
     assert_eq!(
         report.reduction.statistics().records(),
         1,

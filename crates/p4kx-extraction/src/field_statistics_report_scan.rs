@@ -19,7 +19,8 @@ use crate::query_admission_evidence::{self, HeaderCensus};
 use crate::query_instance_bounds::InstanceBounds;
 use crate::query_source_evidence::QuerySourceSite;
 use crate::{
-    FieldOrigin, SourceEvidenceError, SourceScope, SourceUseRef, SourceUseRole, SourceUses,
+    FieldOrigin, ProvenanceMode, SourceEvidenceError, SourceScope, SourceUseRef, SourceUseRole,
+    SourceUses,
 };
 
 use super::counts::{FieldStatisticsCounterProof, ScanAccounting};
@@ -263,15 +264,21 @@ impl Capture {
         let counters =
             self.accounting
                 .bind(inventory, reduction.statistics(), &selection, &self.rows)?;
+        let (root_attempts, selection_attempts) = match inventory.provenance_mode() {
+            ProvenanceMode::MarkersOnly => (Vec::new(), Vec::new()),
+            ProvenanceMode::Full => (
+                self.rows
+                    .root_attempts()
+                    .map(|source| source.reference().clone())
+                    .collect(),
+                self.selection_attempts.refs(),
+            ),
+        };
         Ok(BoundCapture {
             selection_origin: counters.records.clone(),
             counters,
-            root_attempts: self
-                .rows
-                .root_attempts()
-                .map(|source| source.reference().clone())
-                .collect(),
-            selection_attempts: self.selection_attempts.refs(),
+            root_attempts,
+            selection_attempts,
             unresolved_ancestry_positions: self.ancestry_gaps.into_iter().collect(),
             unavailable_traversals: self.unavailable_traversals.into_iter().collect(),
             fields,

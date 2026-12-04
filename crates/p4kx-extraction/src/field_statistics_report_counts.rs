@@ -8,7 +8,7 @@ use p4kx_dataforge::{
     FieldStatisticsUse,
 };
 
-use crate::{FieldOrigin, SharedFieldOrigin, SourceUseRef, SourceUses};
+use crate::{FieldOrigin, ProvenanceMode, SharedFieldOrigin, SourceUseRef, SourceUses};
 
 use super::FieldStatisticsReportError;
 use super::rows::Rows;
@@ -84,12 +84,15 @@ impl ScanAccounting {
             rows.shape_uses(),
             self.unreadable_roots == 0 && !self.shape_unavailable,
         )?;
-        let value_attempts = rows
-            .value_attempts()
-            .map(|usage| usage.reference().clone())
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .collect();
+        let value_attempts = match sources.provenance_mode() {
+            ProvenanceMode::MarkersOnly => Vec::new(),
+            ProvenanceMode::Full => rows
+                .value_attempts()
+                .map(|usage| usage.reference().clone())
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect(),
+        };
         Ok(FieldStatisticsCounterProof {
             unreadable_records: records.clone(),
             records,
