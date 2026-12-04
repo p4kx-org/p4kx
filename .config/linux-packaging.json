@@ -8,7 +8,9 @@
     "sdk": "org.freedesktop.Sdk",
     "runtime_branch": "25.08",
     "application_branch": "stable",
-    "runtime_repository": "https://dl.flathub.org/repo/flathub.flatpakrepo",
+    "runtime_repository": "https://dl.flathub.org/repo/",
+    "runtime_key_sha256": "8bdc20abc4e19c0796460beb5bfe0e7aa4138716999e19c6f2dbdd78cc41aeaa",
+    "runtime_key_fingerprint": "6E5C05D979C76DAF93C081354184DD4D907A7CAE",
     "finish_args": [
       "--share=ipc",
       "--share=network",

@@ -77,8 +77,9 @@ function Invoke-P4kxFlatpakLifecycleReplacement {
         $Before.proof.flatpak.runtime_commit -cne $After.proof.flatpak.runtime_commit) {
         throw 'Flatpak lifecycle requires distinct application commits under the same ref and runtime.'
     }
-    Install-P4kxFlatpakRuntime $Before.proof $Platform
+    Assert-P4kxFreshFlatpakUser
     Install-P4kxFlatpakBundle $Before.asset
+    Assert-P4kxFlathubRemote (Get-P4kxFlathubDescriptor)
     $old = Get-P4kxLifecycleFlatpakState $Before.proof $Platform
     $State.sentinels = @(New-P4kxProfileSentinels $old.profile)
     Install-P4kxFlatpakBundle $After.asset

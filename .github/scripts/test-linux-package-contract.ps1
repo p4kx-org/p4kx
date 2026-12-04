@@ -8,6 +8,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'linux-runtime-host-evidence.ps1')
 . (Join-Path $PSScriptRoot 'linux-shared-libraries.ps1')
 New-Item -ItemType Directory -Force -Path $Directory | Out-Null
+& (Join-Path $PSScriptRoot 'test-flatpak-runtime-remote.ps1') -Directory (Join-Path $Directory 'flatpak-runtime')
 $appImage = Join-Path $Directory 'P4KX package.AppImage'
 $mounted = Get-P4kxAppImageLaunchers $appImage Mounted
 $extracted = Get-P4kxAppImageLaunchers $appImage Extracted

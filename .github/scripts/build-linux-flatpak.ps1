@@ -8,13 +8,16 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'linux-payload.ps1')
+. (Join-Path $PSScriptRoot 'flatpak-runtime-remote.ps1')
 $platform = Get-P4kxLinuxPlatform -Target $Target
 $settings = Get-P4kxLinuxPackaging
 $name = Get-P4kxAssetName -Target $Target -Version $Version -Package flatpak
 $staging = [IO.Path]::GetFullPath($StagingDirectory)
 $payload = Join-Path $staging 'payload'
 $original = @(New-P4kxLinuxPayload -Target $Target -Version $Version -Package flatpak -BinaryDirectory $BinaryDirectory -OutputDirectory $payload)
-Invoke-P4kxLinuxTool flatpak @('remote-add', '--user', '--if-not-exists', 'flathub', $settings.flatpak.runtime_repository) | Out-Null
+$descriptor = Get-P4kxFlathubDescriptor
+$runtimeRepository = Get-P4kxFlathubBundleUrl $descriptor
+Register-P4kxFlathubRemote $descriptor
 $runtime = "$($settings.flatpak.runtime)//$($settings.flatpak.runtime_branch)"
 $sdk = "$($settings.flatpak.sdk)//$($settings.flatpak.runtime_branch)"
 Invoke-P4kxLinuxTool flatpak @('install', '--user', '--assumeyes', '--noninteractive', "--arch=$($platform.unix_arch)", 'flathub', $runtime, $sdk) | Out-Null
@@ -39,7 +42,7 @@ Invoke-P4kxLinuxTool flatpak-builder @(
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 $asset = [IO.Path]::GetFullPath((Join-Path $OutputDirectory $name))
 Invoke-P4kxLinuxTool flatpak @(
-    'build-bundle', "--arch=$($platform.unix_arch)", "--runtime-repo=$($settings.flatpak.runtime_repository)",
+    'build-bundle', "--arch=$($platform.unix_arch)", "--runtime-repo=$runtimeRepository",
     $repository, $asset, $settings.application_id, $settings.flatpak.application_branch
 ) | Out-Null
 $producerPath = Join-Path $OutputDirectory "$name.producer.json"

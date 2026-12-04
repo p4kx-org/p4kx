@@ -6,6 +6,9 @@ $ErrorActionPreference = 'Stop'
 $platform = Get-P4kxCurrentPlatform
 Assert-P4kxDisposableLinuxRunner $platform
 $null = ConvertFrom-P4kxLinuxOsRelease (Get-Content -LiteralPath '/etc/os-release' -Raw)
+if ($Build -and $env:GITHUB_ACTIONS -ceq 'true') {
+    Assert-P4kxPublishedFlathubDescriptor -Directory $env:P4KX_PACKAGE_TASK
+}
 $packages = @(
     'binutils', 'dbus-x11', 'flatpak', 'fuse3', 'libasound2t64', 'libegl1', 'libgl1',
     'libvulkan1', 'libx11-6', 'libxcursor1', 'libxi6', 'libxrandr2', 'libxkbcommon0',

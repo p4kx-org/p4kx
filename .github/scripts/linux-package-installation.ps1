@@ -3,6 +3,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'linux-debian.ps1')
 . (Join-Path $PSScriptRoot 'flatpak-metadata.ps1')
 . (Join-Path $PSScriptRoot 'flatpak-installed-identity.ps1')
+. (Join-Path $PSScriptRoot 'flatpak-runtime-remote.ps1')
 
 function Assert-P4kxDisposableLinuxRunner {
     param($Platform)
@@ -137,19 +138,6 @@ function Get-P4kxFlatpakLaunchers {
     return $launchers
 }
 
-function Install-P4kxFlatpakRuntime {
-    param($Producer, $Platform)
-    $settings = Get-P4kxLinuxPackaging
-    $runtime = $Producer.flatpak.runtime_ref
-    $expected = "runtime/$($settings.flatpak.runtime)/$($Platform.unix_arch)/$($settings.flatpak.runtime_branch)"
-    if ($runtime -cne $expected -or $Producer.flatpak.runtime_commit -cnotmatch '^[0-9a-f]{64}$') {
-        throw 'Flatpak producer has no target-correct runtime identity.'
-    }
-    Invoke-P4kxLinuxTool flatpak @('remote-add', '--user', '--if-not-exists', 'flathub', $settings.flatpak.runtime_repository) | Out-Null
-    Invoke-P4kxLinuxTool flatpak @('install', '--user', '--assumeyes', '--noninteractive', "--arch=$($Platform.unix_arch)", 'flathub', $runtime) | Out-Null
-    Invoke-P4kxLinuxTool flatpak @('update', '--user', '--assumeyes', '--noninteractive', "--commit=$($Producer.flatpak.runtime_commit)", $runtime) | Out-Null
-}
-
 function Install-P4kxFlatpakBundle {
     param([string]$Asset)
     Invoke-P4kxLinuxTool flatpak @('install', '--user', '--assumeyes', '--noninteractive', '--bundle', $Asset) | Out-Null
@@ -159,8 +147,8 @@ function Install-P4kxFlatpak {
     param([string]$Asset, $Producer, $Platform, [string]$FixtureDirectory, [string]$CheckDirectory)
     Assert-P4kxDisposableLinuxRunner $Platform
     $settings = Get-P4kxLinuxPackaging
-    Install-P4kxFlatpakRuntime $Producer $Platform
     Install-P4kxFlatpakBundle $Asset
+    Assert-P4kxFlathubRemote (Get-P4kxFlathubDescriptor)
     $identity = Get-P4kxLiveFlatpakIdentity $Platform $Producer
     $location = (Invoke-P4kxLinuxTool flatpak @('info', '--user', "--arch=$($Platform.unix_arch)", '--show-location', $settings.application_id) | Out-String).Trim()
     $metadata = @(Invoke-P4kxLinuxTool flatpak @('info', '--user', "--arch=$($Platform.unix_arch)", '--show-metadata', $settings.application_id))

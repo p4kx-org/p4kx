@@ -128,13 +128,24 @@ The tar.gz GUI uses the host's window and graphics libraries, the desktop file c
 and ALSA (`libasound2t64` on Ubuntu 24.04). The deb declares its shared-library and portal
 dependencies so `apt` can install them. [Ubuntu runner dependencies](../.github/scripts/install-linux-package-dependencies.ps1)
 
-The Flatpak bundle points to Flathub for Freedesktop Platform 25.08. To install that runtime
-separately in the same user installation, use the native Flatpak on the target CPU.
+The Flatpak bundle gets Freedesktop Platform 25.08 from Flathub. It points to the
+[repository descriptor](../packaging/linux/flathub.flatpakrepo) at the exact P4KX source
+commit. Normal bundle installation reads this small file automatically.
+
+If that commit is unavailable, for example for an unpublished local build, use a trusted
+P4KX source checkout. Run the first command from its root only if your user installation
+lacks a verified Flathub remote. Keep existing remote names and filters. Substitute your
+remote name in the second command if needed.
 
 ```text
-flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+flatpak remote-add --user flathub ./packaging/linux/flathub.flatpakrepo
 flatpak install --user --arch="$(uname -m)" flathub org.freedesktop.Platform//25.08
 ```
+
+After that runtime and its extensions install successfully, the manual fallback is
+`flatpak install --user --no-deps --bundle ./P4KX-<version>-<target>.flatpak`.
+This skips the descriptor download even on Flatpak versions that fetch it for an
+already installed runtime. Keep GPG verification enabled.
 
 Flatpak CLI and MCP commands are selected before the application ID:
 
@@ -275,6 +286,24 @@ Release acceptance requires physical desktop evidence on the maintainer's Window
 [Desktop audio verification](supported-platforms.md#desktop-audio-verification)
 
 ## Source, licensing and package identity
+
+The P4KX Flatpak descriptor contains the [Flathub repository address](https://dl.flathub.org/repo/config)
+and the [public Flathub signing key](https://dl.flathub.org/repo/flathub.gpg) in the
+[Flatpak repository format](https://docs.flatpak.org/en/latest/hosting-a-repository.html).
+Flathub signs the runtime and SDK. Its primary fingerprint is
+`6E5C05D979C76DAF93C081354184DD4D907A7CAE`. The included certificate expires on
+14 June 2027. Before expiry or rotation, verify the replacement fingerprint and a current
+signed repository index. Update the descriptor, the key digest and fingerprint in the
+[Linux package settings](../.config/linux-packaging.json), and this notice together.
+Recheck both native targets. Older bundles retain their original descriptor URL. If their
+key expires, use the manual installation above with a current verified Flathub remote.
+
+Hosted builds compare the published descriptor byte for byte by SHA-256 with the file in
+the checked-out commit. Producers and consumers check the configured repository URL,
+signature verification for commits and summaries, and the primary key. On each native
+target the upgrade fixture starts in an empty user installation. Its bundle must add
+Flathub and resolve the exact runtime commit used by the producer. A different commit
+fails the check. If Flathub updated the runtime between jobs, rebuild both stages together.
 
 Each distribution includes `p4kx-distribution.json` beside the real executables. The update
 selector checks the compiled target and format before choosing a compatible download.
