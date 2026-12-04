@@ -42,9 +42,18 @@ function Read-P4kxMsiProducer {
 function Read-P4kxTransitionState($Journal, [string]$Name, [hashtable]$Capture, $Reference) {
     $token = Start-P4kxMsiPhase $Journal $Name
     try {
-        $state = Get-P4kxMsiInstalledState @Capture
+        if ($null -eq $Journal.aclIndex) { $Journal.aclIndex = @{} }
+        $state = Get-P4kxMsiInstalledState @Capture -AclIndex $Journal.aclIndex
         if ($state.target -cne $Capture.Platform.target) { throw 'Captured installation belongs to another platform.' }
-        if ($Reference) { Assert-P4kxMatchingMsiInstalledState $state $Reference }
+        if ($Reference) {
+            try { Assert-P4kxMatchingMsiInstalledState $state $Reference }
+            catch {
+                foreach ($detail in Get-P4kxMsiAclChanges $Journal.aclIndex $Reference $state) {
+                    [Console]::Error.WriteLine($detail)
+                }
+                throw
+            }
+        }
     } catch {
         Stop-P4kxMsiPhase $Journal $token -Failure $_.Exception
         throw

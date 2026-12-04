@@ -3,6 +3,7 @@
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'msi-database.ps1')
+. (Join-Path $PSScriptRoot 'msi-acl-diagnostics.ps1')
 . (Join-Path $PSScriptRoot 'msi-state-evidence.ps1')
 . (Join-Path $PSScriptRoot 'native-application-binaries.ps1')
 . (Join-Path $PSScriptRoot 'windows-runtime.ps1')
@@ -21,15 +22,7 @@ function Get-P4kxMsiOrdinaryPath([string]$Path, [bool]$Directory) {
     return $full
 }
 
-function Get-P4kxMsiAclDigest([IO.FileSystemInfo]$Entry) {
-    # The same host supplies both observations. SIDs and local paths stay out of the receipt.
-    $sections = [Security.AccessControl.AccessControlSections]'Owner, Group, Access'
-    $acl = [IO.FileSystemAclExtensions]::GetAccessControl($Entry, $sections)
-    $bytes = [Text.Encoding]::UTF8.GetBytes($acl.GetSecurityDescriptorSddlForm($sections))
-    return [Convert]::ToHexStringLower([Security.Cryptography.SHA256]::HashData($bytes))
-}
-
-function Get-P4kxMsiShortcutState([string]$Path, [string]$Folder) {
+function Get-P4kxMsiShortcutState([string]$Path, [string]$Folder, [hashtable]$AclIndex) {
     $file = Get-P4kxMsiOrdinaryPath $Path $false
     if ([IO.Path]::GetFileName($file) -cne 'P4KX.lnk') { throw 'Unexpected Start menu shortcut name.' }
     $shell = New-Object -ComObject WScript.Shell
@@ -46,7 +39,7 @@ function Get-P4kxMsiShortcutState([string]$Path, [string]$Folder) {
     }
     return [ordered]@{
         target='p4kx-gui.exe'; working_directory='.'; arguments=''
-        acl_sha256=Get-P4kxMsiAclDigest ([IO.FileInfo]::new($file))
+        acl_sha256=Get-P4kxMsiAclDigest ([IO.FileInfo]::new($file)) $AclIndex
     }
 }
 
@@ -70,7 +63,7 @@ function Get-P4kxMsiPayloadNames([string]$Folder, $Names) {
     return $ordered
 }
 
-function Get-P4kxMsiPayloadFiles([string]$Folder, $Names, $Binaries) {
+function Get-P4kxMsiPayloadFiles([string]$Folder, $Names, $Binaries, [hashtable]$AclIndex) {
     $digests = @{}
     foreach ($binary in $Binaries) { $digests[$binary.name + '.exe'] = $binary.sha256 }
     foreach ($name in $Names) {
@@ -79,7 +72,7 @@ function Get-P4kxMsiPayloadFiles([string]$Folder, $Names, $Binaries) {
         [ordered]@{
             name=$name
             sha256=$digest
-            acl_sha256=Get-P4kxMsiAclDigest $file
+            acl_sha256=Get-P4kxMsiAclDigest $file $AclIndex
         }
     }
 }
@@ -97,7 +90,8 @@ function Get-P4kxMsiInstalledState {
         [Parameter(Mandatory)][string]$Shortcut,
         [Parameter(Mandatory)]$Metadata,
         [Parameter(Mandatory)]$Platform,
-        [Parameter(Mandatory)][object[]]$ExpectedBinaries
+        [Parameter(Mandatory)][object[]]$ExpectedBinaries,
+        [hashtable]$AclIndex
     )
     if ($Platform.os -cne 'windows') { throw 'Expected a Windows platform.' }
     $root = Get-P4kxMsiOrdinaryPath $Folder $true
@@ -119,9 +113,9 @@ function Get-P4kxMsiInstalledState {
     if ($dlls.Count) { throw 'Installed DLL outside the runtime inventory.' }
     $state = [ordered]@{
         schema=1; target=$Platform.target
-        folder_acl_sha256=Get-P4kxMsiAclDigest ([IO.DirectoryInfo]::new($root))
-        shortcut=Get-P4kxMsiShortcutState $Shortcut $root
-        files=@(Get-P4kxMsiPayloadFiles $root $names $actual)
+        folder_acl_sha256=Get-P4kxMsiAclDigest ([IO.DirectoryInfo]::new($root)) $AclIndex
+        shortcut=Get-P4kxMsiShortcutState $Shortcut $root $AclIndex
+        files=@(Get-P4kxMsiPayloadFiles $root $names $actual $AclIndex)
     }
     Assert-P4kxMsiInstalledState $state
     return $state

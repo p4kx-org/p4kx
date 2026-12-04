@@ -4,7 +4,7 @@
 param([Parameter(Mandatory)][string]$Directory)
 
 $ErrorActionPreference = 'Stop'
-. (Join-Path $PSScriptRoot 'msi-installed-state.ps1')
+. (Join-Path $PSScriptRoot 'msi-transition.ps1')
 
 function Assert-StateRejected([scriptblock]$Action, [string]$Reason) {
     try { $null = & $Action } catch {
@@ -49,13 +49,54 @@ function New-TestInstallation($Platform, [string]$Folder) {
     [IO.File]::SetAttributes("$Folder/NOTICE", [IO.FileAttributes]::Hidden)
 }
 
+function Test-DescriptorDiagnostics {
+    $principal = 'S-1-5-21-1000-2000-3000-4102'
+    $sddl = "O:${principal}G:SYD:(A;;FA;;;SY)"
+    $index = @{old=Get-P4kxMsiAclDimensions ([Security.AccessControl.RawSecurityDescriptor]::new($sddl))}
+    foreach ($case in @(
+        @($sddl.Replace($principal,'BA'), 'owner'),
+        @($sddl.Replace('G:SY','G:BA'), 'group'),
+        @($sddl.Replace('FA','FR'), 'dacl,entries'),
+        @($sddl.Replace('(A;;','(A;ID;'), 'dacl,entries,inherited'),
+        @($sddl.Replace('D:','D:P'), 'dacl,protected=0->1'),
+        @($sddl.Replace('D:','D:AI'), 'dacl,autoInherited=0->1'),
+        @($sddl.Replace('D:','D:AR'), 'dacl,inheritRequired=0->1')
+    )) {
+        $index.new = Get-P4kxMsiAclDimensions ([Security.AccessControl.RawSecurityDescriptor]::new($case[0]))
+        $message = Format-P4kxMsiAclChange $index folder old new
+        if ($message -cne "[P4KX-MSI-ACL] folder $($case[1])") { throw 'Incorrect ACL change classification.' }
+        $private = "$principal`n[P4KX-MSI-ACL] folder owner $principal`n[P4KX-MSI-ACL] file[0] unknown`n"
+        if ((Get-P4kxMsiAclFailureDetail "$private$message`r`n") -cne " $message") { throw 'Unsafe or missing job diagnostic.' }
+    }
+    $line = '[P4KX-MSI-ACL] file[0] owner'
+    $bounded = Get-P4kxMsiAclFailureDetail (("$line`n") * 10)
+    if ($bounded -cne ((" $line" * 8) + ' (+2 in lifecycle-worker-stderr.log)')) { throw 'Unbounded ACL error detail.' }
+}
+
 function Test-ChangedAcl([string]$Path, [string]$Kind) {
+    $prior = Read-P4kxTransitionState $journal 'state/installed/check' $capture $null
+    Assert-P4kxMatchingMsiInstalledState $prior $baseline
+    $sddl = (Get-Acl -LiteralPath $capture.Folder).GetSecurityDescriptorSddlForm('Owner, Group, Access')
+    if ($prior.folder_acl_sha256 -cne (Get-P4kxMsiSecurityDigest $sddl)) { throw 'Folder digest differs from SDDL.' }
     $acl = Get-Acl -LiteralPath $Path
     $acl.SetAccessRuleProtection(!$acl.AreAccessRulesProtected, $true)
     Set-Acl -LiteralPath $Path -AclObject $acl
     $changed = Get-P4kxMsiInstalledState @capture
     $reason = if ($Kind -eq 'file') { 'differs at acl_sha256' } else { 'permissions changed' }
     Assert-StateRejected { Assert-P4kxMatchingMsiInstalledState $changed $baseline } $reason
+    $log = [IO.StringWriter]::new()
+    $saved = [Console]::Error
+    try {
+        [Console]::SetError($log)
+        Assert-StateRejected { Read-P4kxTransitionState $journal 'state/repaired/check' $capture $prior } $reason
+    } finally {
+        [Console]::SetError($saved)
+        $log.Dispose()
+    }
+    $object = if ($Kind -ceq 'file') { "file[$([Array]::IndexOf($prior.files.name, 'NOTICE'))]" } else { $Kind }
+    $message = Get-P4kxMsiAclFailureDetail $log.ToString()
+    if (!$message.Contains("[P4KX-MSI-ACL] $object dacl") -or $message -cnotmatch 'protected=[01]->[01]' -or
+        $log.ToString() -match 'S-1-|[A-Za-z]:\\|NOTICE|\.lnk') { throw "Unsafe or missing ACL diagnosis for $Kind." }
     switch ($Kind) {
         folder { $before = $baseline.folder_acl_sha256; $after = $changed.folder_acl_sha256 }
         shortcut { $before = $baseline.shortcut.acl_sha256; $after = $changed.shortcut.acl_sha256 }
@@ -68,9 +109,11 @@ function Test-ChangedAcl([string]$Path, [string]$Kind) {
     return $changed
 }
 
+Test-DescriptorDiagnostics
 $root = (New-Item -ItemType Directory -Path $Directory).FullName
 foreach ($platform in (Get-P4kxPlatformContract).targets | Where-Object os -CEQ windows) {
     $hostRoot = (New-Item -ItemType Directory -Path (Join-Path $root $platform.target)).FullName
+    $journal = New-P4kxMsiPhaseContext $hostRoot $platform.target
     $folder = Join-Path $hostRoot 'Programs with spaces/P4KX'
     $shortcut = Join-Path $hostRoot 'P4KX.lnk'
     $gui = Join-Path $folder 'p4kx-gui.exe'

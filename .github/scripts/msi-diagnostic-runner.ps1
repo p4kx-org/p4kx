@@ -1,5 +1,6 @@
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'portal-process.ps1')
+. (Join-Path $PSScriptRoot 'msi-acl-diagnostics.ps1')
 . (Join-Path $PSScriptRoot 'msi-diagnostic-phase.ps1')
 . (Join-Path $PSScriptRoot 'msi-diagnostic-budget.ps1')
 
@@ -38,7 +39,7 @@ function Write-P4kxMsiDiagnosticInputs {
 function Get-P4kxMsiDiagnosticSources {
     param([string]$ScriptDirectory)
     $sources = @()
-    foreach ($name in @('check-msi.ps1','msi-diagnostic-runner.ps1','msi-diagnostic-budget.ps1','msi-diagnostic-phase.ps1','msi-diagnostic-utf8.ps1','portal-process.ps1','package-process.ps1','package-convert-observation.ps1','msi-path-verification.ps1','msi-path-evidence.ps1','msi-path-fixture.ps1','msi-raw-fixture.ps1','msi-installation.ps1','msi-invocation.ps1','msi-database.ps1','msi-package-code.ps1','msi-transport-contract.ps1','msi-embedded-helper.ps1','msi-transition.ps1','msi-installed-state.ps1','msi-state-evidence.ps1','msi-runtime-evidence.ps1','windows-package-inputs.ps1','native-application-binaries.ps1','windows-runtime.ps1','check-package-runtime.ps1')) {
+    foreach ($name in @('check-msi.ps1','msi-diagnostic-runner.ps1','msi-diagnostic-budget.ps1','msi-diagnostic-phase.ps1','msi-diagnostic-utf8.ps1','portal-process.ps1','package-process.ps1','package-convert-observation.ps1','msi-path-verification.ps1','msi-path-evidence.ps1','msi-path-fixture.ps1','msi-raw-fixture.ps1','msi-installation.ps1','msi-invocation.ps1','msi-database.ps1','msi-package-code.ps1','msi-transport-contract.ps1','msi-embedded-helper.ps1','msi-transition.ps1','msi-installed-state.ps1','msi-acl-diagnostics.ps1','msi-state-evidence.ps1','msi-runtime-evidence.ps1','windows-package-inputs.ps1','native-application-binaries.ps1','windows-runtime.ps1','check-package-runtime.ps1')) {
         $sources += @{name=$name; sha256=(Get-FileHash -LiteralPath (Join-Path $ScriptDirectory $name) -Algorithm SHA256).Hash.ToLowerInvariant()}
     }
     return $sources
@@ -77,7 +78,10 @@ function Invoke-P4kxMsiDiagnosticWorker {
         $deadline = ConvertFrom-P4kxMsiBudgetTimestamp $window.deadline_utc
         $result = Invoke-P4kxPortalProcess (Get-Process -Id $PID).Path $arguments $directory 'lifecycle-worker' -Milliseconds $milliseconds -MaximumBytes 4MB -Environment $workerEnvironment -Observation $observation -OnProgress $OnProgress -DeadlineUtc $deadline
         if ([DateTimeOffset]::UtcNow -gt $deadline) { throw 'Native MSI worker returned after its original deadline.' }
-        if ($result.exit_code -ne 0) { throw "Native MSI worker exited $($result.exit_code); see captured diagnostics." }
+        if ($result.exit_code -ne 0) {
+            $detail = Get-P4kxMsiAclFailureDetail $result.stderr
+            throw "Native MSI worker exited $($result.exit_code); see captured diagnostics.$detail"
+        }
     } catch { $failure=$_.Exception }
     try { $journal=Read-P4kxMsiPhaseJournal (Join-Path $directory 'phase-journal.jsonl') } catch { $inspectionFailure=$_.Exception }
     $proven = $null -eq $failure -and $null -eq $inspectionFailure -and $null -ne $result -and $result.exit_code -eq 0 -and
