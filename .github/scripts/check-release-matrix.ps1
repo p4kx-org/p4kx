@@ -11,6 +11,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'platform-contract.ps1')
 . (Join-Path $PSScriptRoot 'native-evidence.ps1')
 . (Join-Path $PSScriptRoot 'package-release-evidence.ps1')
+. (Join-Path $PSScriptRoot 'windows-portable-proof.ps1')
 $contract = Get-P4kxPlatformContract
 if ($ReleaseRunId -and $ReleaseRunId -cnotmatch '\A[1-9][0-9]*\z') {
     throw 'The expected release run ID must be a positive decimal string.'
@@ -30,6 +31,7 @@ $compiler = ($pinLines | Where-Object { $_.StartsWith('rust-version=') }).Substr
 $nextest = ($pinLines | Where-Object { $_.StartsWith('nextest-version=') }).Substring('nextest-version='.Length)
 
 $windowsStates = @{}
+$windowsManifests = $null
 foreach ($row in $contract.targets) {
     foreach ($package in $row.packages) {
         $name = Get-P4kxAssetName -Target $row.target -Version $Version -Package $package
@@ -62,6 +64,15 @@ foreach ($row in $contract.targets) {
             $runtime.installer.profile_preserved -isnot [bool] -or !$runtime.installer.profile_preserved) {
             throw 'Both native MSI scenarios must belong to the package run and admitted attempts.'
         }
+        $json = ConvertTo-Json -InputObject $verification.portable -Compress -Depth 6
+        $digest = Get-P4kxPortableJsonDigest $json
+        if (![object]::Equals($verification.portable_proof_sha256, $digest)) {
+            throw 'The embedded portable receipt differs from the admitted file.'
+        }
+        $portable = $json | ConvertFrom-Json -AsHashtable -DateKind String
+        if ($null -eq $windowsManifests) { $windowsManifests = $portable.manifests }
+        $expected = Get-P4kxWindowsPortableIdentity $row.target $Version $Revision $installer.run 'p4kx-org/p4kx'
+        Assert-P4kxWindowsPortableEnvelope $portable $expected $windowsManifests $installer.path.attempt
         foreach ($key in 'path_artifact_id','product_artifact_id') {
             if ($verification.$key -isnot [string] -or $verification.$key -cnotmatch '\A[1-9][0-9]*\z') {
                 throw "Missing native evidence ID at $key."

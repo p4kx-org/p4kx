@@ -7,10 +7,11 @@ if (!$IsWindows -or $env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT 
 }
 . (Join-Path $PSScriptRoot 'windows-package-inputs.ps1')
 . (Join-Path $PSScriptRoot 'msi-existing-folder.ps1')
+. (Join-Path $PSScriptRoot 'windows-portable-proof.ps1')
 
 $platform = Get-P4kxPlatform -Target $env:P4KX_TARGET
 Assert-P4kxNativeHost $platform
-$null = Confirm-P4kxWindowsPackageInputs $env:P4KX_WINDOWS_INPUTS $env:VERSION
+$admitted = Confirm-P4kxWindowsPackageInputs $env:P4KX_WINDOWS_INPUTS $env:VERSION
 $base = Join-Path $env:P4KX_WINDOWS_INPUTS "windows-build-$env:P4KX_TARGET"
 $name = Get-P4kxAssetName -Target $env:P4KX_TARGET -Version $env:VERSION -Package msi
 $msi = Resolve-P4kxMsiInput "$base/package/$name"
@@ -25,10 +26,18 @@ $folder = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Prog
 $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'P4KX.lnk'
 $report = Join-Path $env:P4KX_PACKAGE_TASK 'portable-check/existing-folder.log'
 try {
-    Invoke-P4kxExistingFolderChecks $msi $current $nextMsi $next $folder $shortcut $logs.FullName $report
+    $stages = @(Invoke-P4kxExistingFolderChecks $msi $current $nextMsi $next $folder $shortcut $logs.FullName $report)
 } catch {
     $source = [IO.Path]::GetFileName($_.InvocationInfo.ScriptName)
     $failure = "MSI existing folder check failed in $source at line $($_.InvocationInfo.ScriptLineNumber) ($($_.Exception.GetType().Name))."
     Add-Content -LiteralPath $report -Value $failure
     throw $failure
 }
+$folderProof = [ordered]@{
+    target=$platform.target; revision=$env:GITHUB_SHA; run=$env:GITHUB_RUN_ID
+    attempt=$env:GITHUB_RUN_ATTEMPT; manifests=$admitted; stages=$stages
+}
+$digests = Confirm-P4kxWindowsPackageInputs $env:P4KX_WINDOWS_INPUTS $env:VERSION
+New-P4kxWindowsPortableProof -Directory "$env:P4KX_PACKAGE_TASK/receipt" -Digests $digests `
+    -Target $platform.target -Version $env:VERSION -ExistingFolder $folderProof `
+    -Result "$env:P4KX_PACKAGE_TASK/portable-check/smoke/runtime.json"

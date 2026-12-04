@@ -102,7 +102,9 @@ if ($manual.Contains('name: release-') -or $native -match 'invoke-msi-observer|u
 Assert-Ordered $entry @('uses: ./.github/workflows/release-windows-native.yml', 'msi-version: ${{ inputs.msi-version }}')
 Assert-Ordered $native @('MSI_VERSION: ${{ inputs.msi-version }}', 'check-msi-existing-folder.ps1')
 $existingFolder = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'check-msi-existing-folder.ps1')
-Assert-Ordered $existingFolder @('-Version $env:VERSION -Package msi', 'Assert-P4kxMsiMetadata $current $platform $env:MSI_VERSION $upgrade')
+Assert-Ordered $existingFolder @('-Version $env:VERSION -Package msi', 'Assert-P4kxMsiMetadata $current $platform $env:MSI_VERSION $upgrade',
+    '$stages = @(Invoke-P4kxExistingFolderChecks', 'manifests=$admitted; stages=$stages',
+    '$digests = Confirm-P4kxWindowsPackageInputs', 'New-P4kxWindowsPortableProof', '-ExistingFolder $folderProof')
 if ([regex]::Matches($native, 'runs-on: \$\{\{ inputs.runner \}\}').Count -ne 5) { throw 'Each check needs its own native runner.' }
 if ([regex]::Matches($native, 'continue-on-error:').Count -ne 1) { throw 'Only the first bundle download has a retry.' }
 Assert-Ordered $native @(
@@ -112,7 +114,7 @@ Assert-Ordered $native @(
     '- &retry', "steps.windows-input-download.outcome == 'failure'", 'pattern: windows-build-*-pc-windows-msvc', 'digest-mismatch: error',
     '- &select', 'steps.windows-input-download.outputs.download-path || steps.windows-input-retry.outputs.download-path',
     '- &admit', 'Confirm-P4kxWindowsPackageInputs', '-ValidateArchive -PackagedRuntime',
-    'windows-portable-smoke.ps1', 'check-msi-existing-folder.ps1', 'New-P4kxWindowsPortableProof', '- id: receipt', 'if-no-files-found: error',
+    'windows-portable-smoke.ps1', 'check-msi-existing-folder.ps1', '- id: receipt', 'if-no-files-found: error',
     '  path:', 'name: MSI Path (${{ inputs.target }})', 'needs: portable', 'P4KX_MSI_SCENARIO: Path',
     'proof_sha256: ${{ steps.verified.outputs.proof_sha256 }}', 'artifact_id: ${{ steps.verified.outputs.artifact_id }}',
     '- &reserve', '- *checkout', '- *task', '- *download', '- *retry', '- *select', '- *admit',

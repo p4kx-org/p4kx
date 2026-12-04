@@ -127,7 +127,7 @@ Controls runs independently. Portable supplies the receipt for both installer ho
 | Job | Work and required evidence |
 | --- | --- |
 | Controls | Exercises synthetic failures, process supervision and receipt rejection. |
-| Portable | Runs the CLI, MCP and GUI from the ZIP and uploads its verified receipt. |
+| Portable | Runs the CLI, MCP and GUI from the ZIP, checks existing MSI folders and uploads the combined receipt. |
 | MSI Path | Exercises eight exact user PATH cases and rollback with a foreign edit. Checks the original profile and final restoration, then passes the artifact ID and proof digest to Product. |
 | MSI Product | Verifies the Path receipt against fresh inputs before installation. Runs the entire product chain and checks the two independent results before uploading `release-<target>`. |
 
@@ -176,6 +176,16 @@ repair, a forced rollback and upgrade, then requires removal on uninstall. A
 second installation starts with unrelated content. Uninstall must preserve
 that file and a sibling in the shared parent. These checks model existing
 local directories. They do not exercise domain profile synchronization.
+
+The internal `portable-proof.json` schema 2 carries the ordered successful
+checks in `existing_folder.stages`. Each entry follows its native assertions.
+The receipt binds these checks to the target, revision, run, portable attempt
+and both admitted input manifests. The runner verifies the manifests again
+before writing the receipt. No local paths or account identities enter this
+record. Both installer jobs verify the same receipt. Offline assembly checks
+the embedded copy against its original SHA-256, requires matching manifests
+across CPUs and rejects a portable attempt newer than the Path job. A rerun
+can reuse a matching earlier receipt without changing its attempt.
 
 WiX runs the full installer validation. The build recognizes two specific ICE64
 messages about `UserPrograms` and `APPLICATIONFOLDER` after verifying their conditional

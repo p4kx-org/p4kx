@@ -32,7 +32,13 @@ try {
     $result = Join-Path $Directory 'source.json'
     $smoke = @{target=$platform.target; package='portable-zip'; binaries=$binaries; runtime=$runtime}
     $smoke | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $result
-    New-P4kxWindowsPortableProof @params -Result $result
+    $folder = [ordered]@{
+        target=$platform.target; revision=$env:GITHUB_SHA; run=$env:GITHUB_RUN_ID; attempt=$env:GITHUB_RUN_ATTEMPT
+        manifests=$digests
+        stages=@('installed-permissions','repaired-permissions','rollback-permissions','upgraded-permissions',
+            'empty-folder-removed','occupied-installed','foreign-content-preserved')
+    }
+    New-P4kxWindowsPortableProof @params -ExistingFolder $folder -Result $result
     $path = Confirm-P4kxWindowsPortableProof @params
     if ($path -isnot [string] -or -not [IO.Path]::IsPathFullyQualified($path) -or
         (Get-FileHash -LiteralPath $result).Hash -cne (Get-FileHash -LiteralPath $path).Hash) {
@@ -43,6 +49,33 @@ try {
     $null = Confirm-P4kxWindowsPortableProof @params
     $file = Join-Path $params.Directory 'portable-proof.json'
     $original = Get-Content -LiteralPath $file -Raw
+    $embedded = $original | ConvertFrom-Json -DateKind String
+    if ((Get-P4kxPortableJsonDigest ($embedded | ConvertTo-Json -Depth 6 -Compress)) -cne (Get-FileHash -LiteralPath $file).Hash.ToLowerInvariant()) {
+        throw 'The embedded receipt cannot reproduce the admitted portable file digest.'
+    }
+    foreach ($mutation in @(
+        {param($p) $p.schema = 1},
+        {param($p) $p.Remove('existing_folder')},
+        {param($p) $p.existing_folder.private_path = 'forbidden'},
+        {param($p) $p.existing_folder.target = 'other'},
+        {param($p) $p.existing_folder.revision = 'b'*40},
+        {param($p) $p.existing_folder.run = '124'},
+        {param($p) $p.existing_folder.attempt = '10'},
+        {param($p) $p.existing_folder.manifests.Remove($platform.target)},
+        {param($p) $p.existing_folder.manifests[$platform.target] = 'f'*64},
+        {param($p) $p.existing_folder.Remove('stages')},
+        {param($p) $p.existing_folder.stages = $p.existing_folder.stages[0..5]},
+        {param($p) $p.existing_folder.stages[2] = 'skipped'},
+        {param($p) $p.existing_folder.stages[2] = @('rollback-permissions')},
+        {param($p) [array]::Reverse($p.existing_folder.stages)}
+    )) {
+        $changed = $original | ConvertFrom-Json -AsHashtable
+        & $mutation $changed
+        $changed | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $file
+        try { $null = Confirm-P4kxWindowsPortableProof @params }
+        catch { continue }
+        throw "Invalid existing-folder receipt accepted ($mutation)."
+    }
     $changes = @{
         revision=('b' * 40); run='124'; version='0.5.1'; arch='other'; target='other'; os='linux'
         image_version=''; os_version=''; outcome=$true; attempt='11'
@@ -67,10 +100,16 @@ try {
     $original | Set-Content -LiteralPath $file
     Add-Content -LiteralPath $path -Value ' '
     Assert-Rejected { Confirm-P4kxWindowsPortableProof @params } 'digest differs'
+    $params.Directory=Join-Path $Directory 'stale'
+    Assert-Rejected { New-P4kxWindowsPortableProof @params -ExistingFolder $folder -Result $result } 'attempt'
+    if (Test-Path -LiteralPath (Join-Path $params.Directory 'portable-proof.json')) {
+        throw 'A stale folder result left a success receipt.'
+    }
+    $env:GITHUB_RUN_ATTEMPT=$folder.attempt
     $smoke.runtime.gui_frames='failed'
     $smoke | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $result
     $params.Directory=Join-Path $Directory 'failed'
-    Assert-Rejected { New-P4kxWindowsPortableProof @params -Result $result } 'gui_frames'
+    Assert-Rejected { New-P4kxWindowsPortableProof @params -ExistingFolder $folder -Result $result } 'gui_frames'
     if (Test-Path -LiteralPath (Join-Path $params.Directory 'portable-proof.json')) {
         throw 'A failed smoke result left a success receipt.'
     }
@@ -78,7 +117,7 @@ try {
     $smoke.binaries[0].machine=0
     $smoke | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $result
     $params.Directory=Join-Path $Directory 'wrong-machine'
-    Assert-Rejected { New-P4kxWindowsPortableProof @params -Result $result } 'machine or digest'
+    Assert-Rejected { New-P4kxWindowsPortableProof @params -ExistingFolder $folder -Result $result } 'machine or digest'
     Write-Output 'Windows portable proof checks passed.'
 } finally {
     foreach ($name in $saved.Keys) { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }

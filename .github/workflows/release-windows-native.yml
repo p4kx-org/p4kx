@@ -123,12 +123,6 @@ jobs:
       - name: Verify MSI rollback and uninstall in existing profile folders
         timeout-minutes: 6
         run: .github/scripts/check-msi-existing-folder.ps1
-      - name: Bind portable smoke results to both packages
-        run: |
-          . .github/scripts/windows-package-inputs.ps1
-          . .github/scripts/windows-portable-proof.ps1
-          $digests = Confirm-P4kxWindowsPackageInputs -Directory $env:P4KX_WINDOWS_INPUTS -Version $env:VERSION
-          New-P4kxWindowsPortableProof -Directory "$env:P4KX_PACKAGE_TASK/receipt" -Digests $digests -Target $env:P4KX_TARGET -Version $env:VERSION -Result "$env:P4KX_PACKAGE_TASK/portable-check/smoke/runtime.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         timeout-minutes: 2

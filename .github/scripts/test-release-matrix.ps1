@@ -10,6 +10,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'msi-state-evidence.ps1')
 
 . (Join-Path $PSScriptRoot 'test-msi-state-fixture.ps1')
+. (Join-Path $PSScriptRoot 'windows-portable-proof.ps1')
 
 New-Item -ItemType Directory -Path $Directory -Force | Out-Null
 $contract = Get-P4kxPlatformContract
@@ -143,7 +144,23 @@ foreach ($row in $contract.targets) {
         }
         $earlier = & (Join-Path $PSScriptRoot 'test-msi-path-verification.ps1') -Split -FixtureTarget $row.target -FixtureRevision $revision -FixtureMsiSha256 $msiHash -FixtureRunId '1' -FixtureAttempt '1'
         $reports[0].path = $earlier.path
+        $portable = Get-P4kxWindowsPortableIdentity $row.target $version $revision '1' 'p4kx-org/p4kx'
+        $portable.schema = 2L
+        $portable.attempt = '1'
+        $portable.os_version = 'fixture'
+        $portable.image_os = 'windows'
+        $portable.image_version = '1.0'
+        $portable.runtime_sha256 = 'c' * 64
+        $portable.manifests = [ordered]@{'x86_64-pc-windows-msvc'=('1'*64); 'aarch64-pc-windows-msvc'=('2'*64)}
+        $portable.existing_folder = [ordered]@{
+            target=$row.target; revision=$revision; run='1'; attempt='1'; manifests=$portable.manifests
+            stages=@('installed-permissions','repaired-permissions','rollback-permissions','upgraded-permissions',
+                'empty-folder-removed','occupied-installed','foreign-content-preserved')
+        }
+        $json = $portable | ConvertTo-Json -Compress -Depth 6
         $proof | Add-Member -NotePropertyName windows_verification -NotePropertyValue @{
+            portable=$portable
+            portable_proof_sha256=[Convert]::ToHexStringLower([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($json)))
             path_artifact_id='123'; product_artifact_id='124'
             installer_proof_sha256=('a'*64); path_proof_sha256=('b'*64)
         }
@@ -375,6 +392,23 @@ foreach ($mutation in @(
     { param($proof) $proof.installer.repair = 'skipped' },
     { param($proof) $proof.installer.profile_preserved = $false },
     { param($proof) $proof.installer.path_contract.path.attempt = '999' },
+    { param($proof) $proof.windows_verification.PSObject.Properties.Remove('portable') },
+    { param($proof) $proof.windows_verification.portable_proof_sha256 = 'f'*64 },
+    { param($proof)
+        $v = $proof.windows_verification
+        $v.portable.PSObject.Properties.Remove('existing_folder')
+        $v.portable_proof_sha256 = Get-P4kxPortableJsonDigest ($v.portable | ConvertTo-Json -Depth 6 -Compress)
+    },
+    { param($proof)
+        $v = $proof.windows_verification
+        $v.portable.attempt = $v.portable.existing_folder.attempt = '2'
+        $v.portable_proof_sha256 = Get-P4kxPortableJsonDigest ($v.portable | ConvertTo-Json -Depth 6 -Compress)
+    },
+    { param($proof)
+        $v = $proof.windows_verification
+        $v.portable.manifests.'x86_64-pc-windows-msvc' = $v.portable.existing_folder.manifests.'x86_64-pc-windows-msvc' = 'f'*64
+        $v.portable_proof_sha256 = Get-P4kxPortableJsonDigest ($v.portable | ConvertTo-Json -Depth 6 -Compress)
+    },
     { param($proof) $proof.windows_verification.path_artifact_id = $proof.windows_verification.product_artifact_id },
     { param($proof) $proof.windows_verification.path_proof_sha256 = $proof.windows_verification.installer_proof_sha256 },
     { param($proof) $proof.windows_verification.PSObject.Properties.Remove('path_artifact_id') },

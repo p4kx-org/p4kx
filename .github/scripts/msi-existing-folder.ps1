@@ -75,6 +75,10 @@ function Invoke-P4kxFolderMsi([hashtable]$Run, [string]$Name, [string[]]$Argumen
     Write-P4kxFolderResult $Run.report "MSI existing profile $Name exited $Expected"
 }
 
+<#
+.SYNOPSIS
+Emits each completed native check in order for the portable receipt.
+#>
 function Invoke-P4kxExistingFolderChecks($Msi, $Current, $NextMsi, $Next, $Folder, $Shortcut, $Directory, $Report) {
     $run = @{directory=$Directory; report=$Report}
     $original = Get-P4kxUserPathState
@@ -90,28 +94,35 @@ function Invoke-P4kxExistingFolderChecks($Msi, $Current, $NextMsi, $Next, $Folde
     Invoke-P4kxFolderMsi $run install @('/i',$Msi)
     Assert-P4kxInstalledProduct $Current $Folder $Shortcut
     Assert-P4kxExistingMsiFolder $Folder $index $descriptor $Report
+    'installed-permissions'
     Invoke-P4kxFolderMsi $run repair @('/fa',$Current.product)
     Assert-P4kxExistingMsiFolder $Folder $index $descriptor $Report
+    'repaired-permissions'
     Invoke-P4kxFolderMsi $run rollback @('/i',$probe) 1603
     Assert-P4kxPostExecuteRollback (Join-Path $Directory 'rollback.log')
     Assert-P4kxInstalledProduct $Current $Folder $Shortcut
     Assert-P4kxExistingMsiFolder $Folder $index $descriptor $Report
+    'rollback-permissions'
     Invoke-P4kxFolderMsi $run upgrade @('/i',$NextMsi)
     Assert-P4kxInstalledProduct $Next $Folder $Shortcut
     Assert-P4kxExistingMsiFolder $Folder $index $descriptor $Report
+    'upgraded-permissions'
     Invoke-P4kxFolderMsi $run uninstall @('/x',$Next.product)
     Assert-P4kxUninstalled $Current.upgrade $Folder $Shortcut $original
     Assert-P4kxForeignMsiFile $sibling
+    'empty-folder-removed'
     Write-P4kxFolderResult $Report 'PASS: existing folder permissions survived rollback and the empty folder was removed.'
 
     $null = New-Item -ItemType Directory -Path $Folder
     $foreign = New-P4kxForeignMsiFile $Folder
     Invoke-P4kxFolderMsi $run occupied-install @('/i',$Msi)
     Assert-P4kxInstalledProduct $Current $Folder $Shortcut
+    'occupied-installed'
     Invoke-P4kxFolderMsi $run occupied-uninstall @('/x',$Current.product)
     Assert-P4kxMsiRegistrationAbsent $Current.upgrade $Shortcut
     Assert-P4kxPathRestored $original (Get-P4kxUserPathState)
     Assert-P4kxForeignMsiFile $sibling
     Assert-P4kxForeignMsiFile $foreign -OnlyEntry
+    'foreign-content-preserved'
     Write-P4kxFolderResult $Report 'PASS: uninstall preserved foreign content and removed all installed files.'
 }
