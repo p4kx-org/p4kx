@@ -157,7 +157,7 @@ attempt. The summary is diagnostic and can itself be incomplete.
 | --- | --- |
 | Build admission or progress | Inspect the producer step, Cargo exit and sealed bundle upload. An installer may never have started. |
 | Portable receipt | Check the downstream artifact ID, both sealed inventories and MSI admission. |
-| `windows-msi-ready-<attempt>-<target>-<scenario>` | The host reached the pre-install checkpoint. Check the actual lifecycle step. Installation and cleanup are still unproven. |
+| `windows-msi-ready-<attempt>-<target>-<scenario>` | The host reached the pre-install checkpoint. Compare `installer-check/feedback/runner-host.json` across attempts for the Windows, Installer and PowerShell versions, architecture and available runner image identifiers. Installation and cleanup still need their own evidence. |
 | `windows-msi-progress-<attempt>-<target>-<scenario>-<sequence>` | Inspect the last acknowledged sample. The open phase identifies the last observation. Its duration and outcome can remain unknown. |
 | `windows-msi-foreground-<attempt>-<target>-<scenario>` | Inspect the worker result and journal. Require a successful return, closed phases and successful final cleanup. This upload also runs on failure. |
 | Release record | Check verification of both receipts, the package upload, Controls and the other CPU before considering publication. |
