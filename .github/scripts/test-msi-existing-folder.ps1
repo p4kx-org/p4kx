@@ -36,12 +36,37 @@ Assert-FolderFailure { Assert-P4kxForeignMsiFile $marker -OnlyEntry } 'Unexpecte
 Assert-FolderFailure { Assert-P4kxForeignMsiFile $marker } 'Foreign content changed'
 
 $log = Join-Path $root 'rollback.log'
-$lines = @('Action ended 00:00:00: InstallExecute. Return value 1.', 'Action ended 00:00:01: P4kxRollbackProbe. Return value 3.', 'Rollback')
-$lines | Set-Content -LiteralPath $log
+$engine = 'MSI (s) (44:D8) [00:00:01:725]: Executing op: '
+$lines = @(
+    'Action ended 00:00:00: InstallExecute. Return value 1.',
+    'Action ended 00:00:01: P4kxRollbackProbe. Return value 3.',
+    ($engine + 'CustomActionRollback(Action=P4kxPathRollback,ActionType=1282)'),
+    'Action ended 00:00:02: INSTALL. Return value 3.'
+)
+@($lines[0], 'Unrelated record', $lines[1], $lines[2], $lines[3]) | Set-Content -LiteralPath $log
 Assert-P4kxPostExecuteRollback $log
-foreach ($line in $lines[0..1]) {
-    $lines | Where-Object { $_ -cne $line } | Set-Content -LiteralPath $log
+
+function Assert-RejectedRollback([string[]]$Records) {
+    $Records | Set-Content -LiteralPath $log
     Assert-FolderFailure { Assert-P4kxPostExecuteRollback $log } 'post-execute MSI rollback'
+}
+
+for ($i = 0; $i -lt $lines.Count; $i++) {
+    Assert-RejectedRollback ($lines | Where-Object { $_ -cne $lines[$i] })
+    if ($i -gt 0) {
+        $reversed = $lines.Clone()
+        $reversed[$i-1], $reversed[$i] = $reversed[$i], $reversed[$i-1]
+        Assert-RejectedRollback $reversed
+    }
+}
+foreach ($misleading in @(
+    'Rollback',
+    ($engine + 'RollbackInfo(,RollbackAction=Rollback)'),
+    ($engine + 'ActionStart(Name=P4kxPathRollback,,)'),
+    $lines[2].Replace('P4kxPathRollback', 'AnotherRollback'),
+    ('Property(S): CopiedText = ' + $lines[2])
+)) {
+    Assert-RejectedRollback @($lines[0], $lines[1], $misleading, $lines[3])
 }
 
 function Invoke-P4kxMsiexec {

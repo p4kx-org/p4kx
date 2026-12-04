@@ -164,12 +164,23 @@ function Assert-P4kxMsiRegistrationAbsent {
 }
 
 function Assert-P4kxPostExecuteRollback([string]$Log) {
-    $text = Get-Content -LiteralPath $Log -Raw
-    if ($text -notmatch 'Action ended .*InstallExecute\. Return value 1\.' -or
-        $text -notmatch 'Action ended .*P4kxRollbackProbe\. Return value 3\.' -or
-        $text -notmatch 'Rollback') {
-        throw 'Failure did not demonstrate post-execute MSI rollback.'
+    # RollbackInfo also occurs during forward execution. Require the engine to run our rollback action.
+    $end = '^Action ended [0-9:]+: '
+    $engine = '^MSI \(s\) \([0-9A-Fa-f]+:[0-9A-Fa-f]+\) \[[0-9:]+\]: Executing op: '
+    $evidence = @(
+        ($end + 'InstallExecute\. Return value 1\.$'),
+        ($end + 'P4kxRollbackProbe\. Return value 3\.$'),
+        ($engine + 'CustomActionRollback\(Action=P4kxPathRollback,[^\r\n]*\)$'),
+        ($end + 'INSTALL\. Return value 3\.$')
+    )
+    $next = 0
+    foreach ($line in Get-Content -LiteralPath $Log) {
+        if ($line -cmatch $evidence[$next]) {
+            $next++
+            if ($next -eq $evidence.Count) { return }
+        }
     }
+    throw 'Failure did not demonstrate post-execute MSI rollback.'
 }
 
 function Assert-P4kxLegacyOwnershipAbsent {
