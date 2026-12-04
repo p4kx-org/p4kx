@@ -12,6 +12,9 @@ use crate::health_origin_assertions as proof;
 use crate::mission_values_fixture::{self as values, Owner};
 use crate::scoped_fixture::property;
 
+#[path = "catalog_contract_dependency_origins.rs"]
+mod dependencies;
+
 fn properties() -> Vec<TestValue> {
     let option = TestInstance::new("MissionPropertyValueOption_StringHash")
         .value("value", TestValue::text("Small"))

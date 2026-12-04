@@ -1,13 +1,38 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{Guid, RecordTree, Reference, StructValue, Value, ValueError};
+use p4kx_extraction::{Guid, RecordTree, Reference, StructValue, TagTree, Value, ValueError};
 
 use super::fixture;
 use crate::CatalogError;
 use crate::build::original_input::test_support::{self, TestResult};
 use crate::catalog_read::original::{OriginalFlowFields, OriginalValueEdge};
+use crate::spawn_read::Reader;
 use crate::template_reference_index::{TargetSelectionKind, TemplateReferences};
+
+#[test]
+fn mission_reader_follows_physical_targets_with_identical_display_paths() -> TestResult {
+    test_support::with_input(&fixture::database(fixture::Values::Distinct), |forge, _| {
+        let tree = forge.record(0).ok_or("mission owner")?.tree()?;
+        let tags = TagTree::default();
+        let reader = Reader::for_record(&tags, &tree);
+        for (pointer, ordinal) in [("backward", 0), ("forward", 4)] {
+            let link = reference(tree.root(), pointer)?;
+            let resolved = reader
+                .owned_target(link)
+                .ok_or("resolved mission instance")?;
+            let Value::Struct(expected) = tree.fields().get(ordinal).ok_or("target field")?.value()
+            else {
+                return Err("expected a mission instance".into());
+            };
+            assert!(
+                std::ptr::eq(resolved, expected),
+                "{pointer} must use the original field ordinal even when both paths read target"
+            );
+        }
+        Ok(())
+    })
+}
 
 #[test]
 fn genuine_forward_backward_and_array_receipts_select_original_typed_positions() -> TestResult {

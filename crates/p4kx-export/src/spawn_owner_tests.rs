@@ -133,3 +133,46 @@ fn normal_guid_and_weak_record_links_report_the_actual_resolved_target_index() -
     );
     Ok(())
 }
+
+#[test]
+fn variable_links_preserve_literal_punctuation_and_array_positions() -> TestResult {
+    let bytes = DataForgeBuilder::new()
+        .structure(
+            TestStruct::new("MissionProperty").field("missionVariableName", TestType::String),
+        )
+        .structure(
+            TestStruct::new("Root")
+                .array(
+                    "local.slots[0]",
+                    TestType::Class("MissionProperty".to_owned()),
+                )
+                .field("link", TestType::WeakPointer("MissionProperty".to_owned())),
+        )
+        .record(
+            TestRecord::new(OWNER, "Root", "Root.One", "synthetic/local.xml")
+                .value(
+                    "local.slots[0]",
+                    TestValue::Array(vec![
+                        TestValue::Struct(TestInstance::new("MissionProperty")),
+                        TestValue::Struct(
+                            TestInstance::new("MissionProperty")
+                                .named("selected")
+                                .value("missionVariableName", TestValue::text("Size")),
+                        ),
+                    ]),
+                )
+                .value("link", TestValue::pointer("selected")),
+        )
+        .build();
+    let forge = DataForge::open(&bytes)?;
+    let tree = forge.record(0).ok_or("mission owner")?.tree()?;
+    let tags = TagTree::default();
+    let reader = Reader::for_record(&tags, &tree);
+    let link = tree.field("link").ok_or("mission link")?;
+    assert_eq!(
+        reader.variable_of(link).as_deref(),
+        Some("Size"),
+        "punctuation belongs to the literal field name and the link selects its second element"
+    );
+    Ok(())
+}

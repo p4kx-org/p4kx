@@ -175,8 +175,13 @@ array at `/stringOptions`. A null array member has its own indexed entry.
 Each string option carries its own map for `/value`, `/textId`, `/weighting`,
 `/debugForceChooseThisOption` and the shape of `/dependentProperties`. Dependency
 value arrays and null links have individual entries. Array markers describe the
-declaration and its shape only. Resolved weak-link target fields have no individual
-marker here. Treat missing coverage as unknown. Keep the protected `displayName`
+declaration and its shape only. Follow a non-null link to its individual entries
+such as `/dependentProperties/0/property/variable` or
+`/dependentProperties/0/values/0/location`. Full retains the original pointer and
+the specific Record header, instance steps or variable used for each field.
+Unresolved links mark the stored pointer coordinates and diagnostic when present.
+Their null target fields describe the failed resolution. They provide no evidence
+about another owner's contents. Keep the protected `displayName`
 reference and its localized text markers separate from the authored token.
 
 The SDK and marker catalog expose `containsEncryptedSource` on each entry. Full

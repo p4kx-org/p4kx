@@ -86,15 +86,19 @@ pub(crate) fn database(properties: Vec<TestValue>, owner: Owner) -> DataForgeBui
     database_with(properties, owner, AutoLayout::Authored)
 }
 
+pub(crate) fn schema_builder(layout: AutoLayout) -> DataForgeBuilder {
+    schema::add(
+        scoped_fixture::schema(DataForgeBuilder::new().version(8)),
+        layout,
+    )
+}
+
 pub(crate) fn database_with(
     properties: Vec<TestValue>,
     owner: Owner,
     layout: AutoLayout,
 ) -> DataForgeBuilder {
-    let mut builder = schema::add(
-        scoped_fixture::schema(DataForgeBuilder::new().version(8)),
-        layout,
-    );
+    let mut builder = schema_builder(layout);
     let generator = match owner {
         Owner::Generator => mission_property_sets_fixture::generator(std::array::from_fn(|_| {
             mission_property_sets_fixture::parameters(properties.clone())

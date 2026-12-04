@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+#[path = "mission_property_dependency_origins.rs"]
+mod dependency;
+
 use std::collections::BTreeMap;
+
+use self::dependency::Link;
 
 use p4kx_extraction::{FieldOrigin, SourceUseRole, StructValue, Value};
 use serde::Serializer;
@@ -97,26 +102,51 @@ pub(crate) fn string_option<'source>(
         &mut origins,
     )?;
     if let Some(Value::Array(dependencies)) = option.field("dependentProperties") {
-        for (index, dependency) in dependencies.iter().enumerate() {
-            if let Value::Struct(dependency) = dependency {
-                let prefix = format!("/dependentProperties/{index}");
-                if matches!(dependency.field("property"), None | Some(Value::Null)) {
-                    origins.insert(
-                        format!("{prefix}/property"),
-                        scalar(fields, dependency, "property")?,
-                    );
-                }
-                retain_array(
+        for (index, value) in dependencies.iter().enumerate() {
+            fields.check_cancel()?;
+            if let Value::Struct(item) = value {
+                retain_dependency(
                     fields,
-                    dependency,
-                    "values",
-                    &format!("{prefix}/values"),
+                    item,
+                    &format!("/dependentProperties/{index}"),
                     &mut origins,
                 )?;
             }
         }
     }
     Ok(origins)
+}
+
+fn retain_dependency<'source>(
+    fields: &OriginalFlowFields<'_, '_, 'source>,
+    item: &StructValue<'source>,
+    prefix: &str,
+    origins: &mut Origins,
+) -> Result<(), CatalogError> {
+    let property = format!("{prefix}/property");
+    match item.field("property") {
+        None | Some(Value::Null) => {
+            origins.insert(property, scalar(fields, item, "property")?);
+        }
+        Some(value) => dependency::retain(fields, value, Link::Property, &property, origins)?,
+    }
+    let path = format!("{prefix}/values");
+    retain_array(fields, item, "values", &path, origins)?;
+    if let Some(Value::Array(values)) = item.field("values") {
+        for (index, value) in values.iter().enumerate() {
+            fields.check_cancel()?;
+            if !matches!(value, Value::Null) {
+                dependency::retain(
+                    fields,
+                    value,
+                    Link::Option,
+                    &format!("{path}/{index}"),
+                    origins,
+                )?;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Array shape and null slots have independent evidence from resolved member fields.

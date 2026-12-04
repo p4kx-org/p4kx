@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{Reference, StructValue, Value};
+use p4kx_extraction::{Reference, Step, StructValue, Value};
 
 use super::Reader;
 use crate::mission_layers::{items, one};
@@ -20,8 +20,42 @@ impl<'x, 'f> Reader<'x, 'f> {
         if !self.owns(target) {
             return None;
         }
-        self.target(target.location()?.as_str())
+        let origin = target.original_target();
+        let steps = origin.instance_location()?.steps();
+        let positions = origin.instance_positions()?;
+        if steps.is_empty() || steps.len() != positions.len() {
+            return None;
+        }
+        let mut cursor = Cursor::Struct(self.root);
+        for (&step, &position) in steps.iter().zip(positions) {
+            let index = usize::try_from(position).ok()?;
+            let value = match (cursor, step) {
+                (Cursor::Struct(parent), Step::Field(name)) => {
+                    let field = parent.fields().get(index)?;
+                    if field.name() != name {
+                        return None;
+                    }
+                    field.value()
+                }
+                (Cursor::Array(items), Step::Element(element))
+                    if u64::from(element) == position =>
+                {
+                    items.get(index)?
+                }
+                _ => return None,
+            };
+            cursor = match value {
+                Value::Struct(owner) => Cursor::Struct(owner),
+                Value::Array(items) => Cursor::Array(items),
+                _ => return None,
+            };
+        }
+        match cursor {
+            Cursor::Struct(found) if found.type_name() == target.type_name() => Some(found),
+            _ => None,
+        }
     }
+
     /// Returns the tag paths of the `TagList` struct in the field `name`.
     pub(crate) fn tag_list(&self, parent: Option<&StructValue<'f>>, name: &str) -> TagPaths {
         self.tag_array(one(parent, name), "tags")
@@ -62,66 +96,14 @@ impl<'x, 'f> Reader<'x, 'f> {
     }
 
     pub(super) fn variable_of(&self, pointer: &Value<'f>) -> Option<String> {
-        let property = self.target(self.place(pointer)?)?;
-        text(Some(property), "missionVariableName").map(str::to_owned)
-    }
-
-    /// Returns where inside this Record the weak pointer `pointer` points.
-    fn place<'v>(&self, pointer: &'v Value<'f>) -> Option<&'v str> {
         let Value::Reference(target) = pointer else {
             return None;
         };
-        if !self.owns(target) {
-            return None;
-        }
-        let location = target.location()?;
-        Some(location.as_str())
-    }
-
-    /// Returns the struct at `place` inside this Record.
-    fn target(&self, place: &str) -> Option<&'x StructValue<'f>> {
-        match place
-            .split('.')
-            .try_fold(Cursor::Struct(self.root), Cursor::step)?
-        {
-            Cursor::Struct(found) => Some(found),
-            Cursor::Array(_) => None,
-        }
+        text(self.owned_target(target), "missionVariableName").map(str::to_owned)
     }
 }
 
-/// A position while following the text of a location: a struct or an array of a field.
-enum Cursor<'t, 'f> {
-    Struct(&'t StructValue<'f>),
-    Array(&'t [Value<'f>]),
-}
-
-impl Cursor<'_, '_> {
-    /// Follows `step`, a field name followed by any number of `[index]`.
-    fn step(self, step: &str) -> Option<Self> {
-        let (field, mut indices) = step.split_once('[').map_or((step, ""), |(field, rest)| {
-            (field, rest.trim_end_matches(']'))
-        });
-        let Self::Struct(parent) = self else {
-            return None;
-        };
-        let mut at = match parent.field(field)? {
-            Value::Struct(value) => Self::Struct(value),
-            Value::Array(values) => Self::Array(values),
-            _ => return None,
-        };
-        while !indices.is_empty() {
-            let (index, rest) = indices.split_once("][").unwrap_or((indices, ""));
-            let Self::Array(values) = at else {
-                return None;
-            };
-            at = match values.get(index.parse::<usize>().ok()?)? {
-                Value::Struct(value) => Self::Struct(value),
-                Value::Array(values) => Self::Array(values),
-                _ => return None,
-            };
-            indices = rest;
-        }
-        Some(at)
-    }
+enum Cursor<'tree, 'source> {
+    Struct(&'tree StructValue<'source>),
+    Array(&'tree [Value<'source>]),
 }
