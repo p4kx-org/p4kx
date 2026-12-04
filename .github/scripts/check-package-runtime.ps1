@@ -14,7 +14,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-. (Join-Path $PSScriptRoot 'package-convert-observation.ps1')
+. (Join-Path $PSScriptRoot 'package-command-observation.ps1')
 
 function Get-P4kxPackageRuntimeScope {
     if (($null -ne $MsiPhaseContext) -ne [bool]$MsiPhaseScope) {
@@ -84,7 +84,7 @@ function Complete-P4kxPackageRuntime([string]$Directory) {
     Move-P4kxPackageRuntimePhase
 }
 
-$recordProcessLaunch = if ($null -ne $MsiPhaseContext) { { Write-P4kxPackageProcessLaunch $detailPhase } }
+$commandObserver = Get-P4kxPackageCommandObserver
 $recordMcpPhase = if ($null -ne $MsiPhaseContext) {
     { param([string]$Name) Move-P4kxPackageRuntimePhase "mcp/$Name" $detailPhase }
 }
@@ -133,30 +133,29 @@ try {
     Move-P4kxPackageRuntimePhase 'cli'
     $cli = $commands['p4kx']
     Move-P4kxPackageRuntimePhase 'cli/version' $detailPhase
-    $version = Invoke-P4kxPackageProcess $cli.executable (Get-P4kxPackageArguments $cli @('--version')) $directory (Join-Path $directory 'cli-version.log') -OnLaunched $recordProcessLaunch
+    $version = Invoke-P4kxPackageProcess $cli.executable (Get-P4kxPackageArguments $cli @('--version')) $directory (Join-Path $directory 'cli-version.log') @commandObserver
     if ($ExpectedVersion -and ($version -split '\r?\n')[0] -cne "p4kx $ExpectedVersion") { throw 'Packaged CLI version differs from the release.' }
     Move-P4kxPackageRuntimePhase 'cli/help' $detailPhase
-    $null = Invoke-P4kxPackageProcess $cli.executable (Get-P4kxPackageArguments $cli @('--help')) $directory (Join-Path $directory 'cli-help.log') -OnLaunched $recordProcessLaunch
+    $null = Invoke-P4kxPackageProcess $cli.executable (Get-P4kxPackageArguments $cli @('--help')) $directory (Join-Path $directory 'cli-help.log') @commandObserver
     Move-P4kxPackageRuntimePhase 'cli/list' $detailPhase
-    $list = Invoke-P4kxPackageProcess $cli.executable (Get-P4kxPackageArguments $cli @('list', $archive)) $directory (Join-Path $directory 'cli-list.log') -OnLaunched $recordProcessLaunch
+    $list = Invoke-P4kxPackageProcess $cli.executable (Get-P4kxPackageArguments $cli @('list', $archive)) $directory (Join-Path $directory 'cli-list.log') @commandObserver
     if ($list -cnotmatch 'Data/hello\.txt' -or $list -cnotmatch 'Data/smoke\.xml') { throw 'CLI omitted synthetic Entries.' }
     Move-P4kxPackageRuntimePhase 'cli/extract' $detailPhase
     $extract = Join-Path $directory 'extract'
-    $null = Invoke-P4kxPackageProcess $cli.executable (Get-P4kxPackageArguments $cli @('extract', $archive, '--filter', '*', '--out', $extract)) $directory (Join-Path $directory 'cli-extract.log') -OnLaunched $recordProcessLaunch
+    $null = Invoke-P4kxPackageProcess $cli.executable (Get-P4kxPackageArguments $cli @('extract', $archive, '--filter', '*', '--out', $extract)) $directory (Join-Path $directory 'cli-extract.log') @commandObserver
     if ((Get-FileHash (Join-Path $extract 'Data/hello.txt')).Hash -cne
         (Get-FileHash (Join-Path $FixtureDirectory 'hello.txt')).Hash) { throw 'CLI extracted different bytes.' }
     Move-P4kxPackageRuntimePhase 'cli/convert' $detailPhase
     $convert = Join-Path $directory 'convert'
-    $convertObserver = if ($null -ne $MsiPhaseContext) { ${function:Move-P4kxPackageConvertPhase} }
-    $null = Invoke-P4kxPackageProcess $cli.executable (Get-P4kxPackageArguments $cli @('extract', $archive, '--filter', '*', '--out', $convert, '--convert')) $directory (Join-Path $directory 'cli-convert.log') -OnLaunched $recordProcessLaunch -OnWaitPhase $convertObserver
+    $null = Invoke-P4kxPackageProcess $cli.executable (Get-P4kxPackageArguments $cli @('extract', $archive, '--filter', '*', '--out', $convert, '--convert')) $directory (Join-Path $directory 'cli-convert.log') @commandObserver
     Assert-P4kxPackageConvertedXml (Join-Path $convert 'Data/smoke.xml')
     Move-P4kxPackageRuntimePhase -State $detailPhase
     Move-P4kxPackageRuntimePhase 'mcp'
     Move-P4kxPackageRuntimePhase 'mcp/help' $detailPhase
     $mcp = $commands['p4kx-mcp']
-    $null = Invoke-P4kxPackageProcess $mcp.executable (Get-P4kxPackageArguments $mcp @('--help')) $directory (Join-Path $directory 'mcp-help.log') -OnLaunched $recordProcessLaunch
+    $null = Invoke-P4kxPackageProcess $mcp.executable (Get-P4kxPackageArguments $mcp @('--help')) $directory (Join-Path $directory 'mcp-help.log') @commandObserver
     Move-P4kxPackageRuntimePhase 'mcp/start' $detailPhase
-    Invoke-P4kxPackageMcpSmoke $mcp.executable $archive $directory $expected $mcp.prefix -OnLaunched $recordProcessLaunch -OnPhase $recordMcpPhase
+    Invoke-P4kxPackageMcpSmoke $mcp.executable $archive $directory $expected $mcp.prefix -OnLaunched $commandObserver.OnLaunched -OnPhase $recordMcpPhase
     Move-P4kxPackageRuntimePhase -State $detailPhase
     Complete-P4kxPackageRuntime $directory
 } catch {

@@ -1,7 +1,7 @@
 param(
     [ValidateRange(1,2147483647)][int]$ClientPid,
     [ValidateRange(1,[long]::MaxValue)][long]$StartedUtcMs,
-    [ValidateSet('msiexec.exe','p4kx.exe')][string]$ImageName='msiexec.exe'
+    [ValidateSet('msiexec.exe','p4kx.exe','p4kx-mcp.exe')][string]$ImageName='msiexec.exe'
 )
 $ErrorActionPreference = 'Stop'
 

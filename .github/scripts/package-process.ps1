@@ -73,6 +73,7 @@ function Invoke-P4kxPackageCapture {
     try {
         $started = $Process.Start()
         if (-not $started) { throw "$Name did not start." }
+        $Process.StandardInput.Close()
         $outputReader = $Process.StandardOutput
         $errorReader = $Process.StandardError
         $stdout = $outputReader.ReadToEndAsync()

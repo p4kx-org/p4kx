@@ -123,8 +123,9 @@ function Format-P4kxMsiSummaryJournalEvent {
     param($Event)
 
     $runtimeScope = '(historical-upgrade|installed|repaired|rollback-restored|upgraded|native-replacement)'
-    $cli = 'cli(/((version|help|list|extract)(/launched)?|convert(/(launched|process-wait|output-eof|xml-validate))?))?'
-    $mcp = 'mcp(/((help|start)(/launched)?|initialize|initialized|list-tools|read-entry|write-receipt|close-input|shutdown))?'
+    $command = '(/(launched|process-wait|output-eof))?'
+    $cli = "cli(/((version|help|list|extract|convert)$command|convert/xml-validate))?"
+    $mcp = "mcp(/(help$command|start(/launched)?|initialize|initialized|list-tools|read-entry|write-receipt|close-input|shutdown))?"
     $gui = 'gui(/(launched|process-wait|output-eof))?'
     $runtimeCheck = '(inventory(/(setup|runtime-dlls|distribution|binaries))?|' + $cli + '|' + $mcp + '|' + $gui + '|receipt|profile)'
     $runtime = '^runtime/' + $runtimeScope + '(/' + $runtimeCheck + ')?\z'
@@ -161,8 +162,10 @@ function Get-P4kxMsiSummaryWaitLabel {
 
     if ($Phase -isnot [string]) { return }
     if ($Phase -ceq 'msiexec/wait') { return 'client' }
-    if ($Phase.EndsWith('/cli/convert/process-wait', [StringComparison]::Ordinal) -and
-        (Format-P4kxMsiSummaryJournalEvent @{phase=$Phase; status='begin'})) { return 'CLI convert' }
+    if ($Phase -cmatch '/(cli|mcp)/([a-z]+)/process-wait\z' -and
+        (Format-P4kxMsiSummaryJournalEvent @{phase=$Phase; status='begin'})) {
+        return $Matches[1].ToUpperInvariant() + ' ' + $Matches[2]
+    }
 }
 
 function ConvertTo-P4kxMsiSummaryActivity {
@@ -259,7 +262,7 @@ function Test-P4kxMsiSummaryClient {
         !(Test-P4kxMsiSummaryNumber $Event.id 2048 1) -or
         !(Test-P4kxMsiSummaryNumber $client.pid ([int]::MaxValue) 1)) { return $false }
 
-    if (($label -ceq 'CLI convert' -or $null -ne $client.started_utc_ms) -and
+    if (($label -cne 'client' -or $null -ne $client.started_utc_ms) -and
         (!(Test-P4kxMsiSummaryNumber $Event.utc_ms ([DateTimeOffset]::MaxValue.ToUnixTimeMilliseconds()) 1) -or
         !(Test-P4kxMsiSummaryNumber $client.started_utc_ms $Event.utc_ms 1))) { return $false }
 

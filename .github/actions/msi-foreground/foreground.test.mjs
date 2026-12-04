@@ -21,10 +21,18 @@ const identity = { revision: 'a'.repeat(40), run: '42', attempt: '2', target: 'a
 const action = fileURLToPath(new URL('./run.mjs', import.meta.url));
 const client = `
 import { execFileSync } from 'node:child_process';
+import { existsSync, writeFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
+import { threadId } from 'node:worker_threads';
 export class DefaultArtifactClient {
   constructor() {
     this.started = Date.now();
+    if (process.env.TEST_UPLOAD === 'retry') {
+      const path = process.env.P4KX_PACKAGE_TASK + '/prepared-' + process.pid;
+      if (!existsSync(path) && !existsSync(process.env.P4KX_PACKAGE_TASK + '/started')) {
+        writeFileSync(path, String(threadId), { flag: 'wx' });
+      }
+    }
     if (process.env.TEST_CLIENT === 'block') Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20000);
     if (process.env.TEST_CLIENT === 'noisy') console.error('private-constructor-output');
   }
@@ -32,16 +40,21 @@ export class DefaultArtifactClient {
     if (files.length !== 1 || !files[0].endsWith(name.startsWith('windows-msi-return-') ? 'return.json' : 'progress.json')) throw new Error('Invalid upload');
     if (process.env.TEST_UPLOAD) console.log('private-service-output');
     await writeFile(directory + '/client-start-ms', String(this.started));
+    if (process.env.TEST_UPLOAD === 'retry') {
+      if (process.env.ACTIONS_EXAMPLE_SERVICE_SETTING !== 'test-only') throw new Error('Missing service environment');
+      await writeFile(directory + '/worker', JSON.stringify({ pid: process.pid, threadId }));
+    }
     await writeFile(directory + '/ack', name);
     if (name.startsWith('windows-msi-return-')) {
       if (process.env.TEST_RETURN === 'stall') await new Promise(resolve => setTimeout(resolve, 30000));
       if (process.env.TEST_RETURN === 'fail') throw new Error('private-return-error');
       return { id: 456 };
     }
+    if (process.env.TEST_UPLOAD === 'crash') process.kill(process.pid, 'SIGKILL');
     if (process.env.TEST_UPLOAD === 'retry' && name.endsWith('-001')) {
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30000);
     }
-    if (process.env.TEST_UPLOAD === 'blocking') {
+    if (['blocking', 'native-timeout'].includes(process.env.TEST_UPLOAD)) {
       await writeFile(process.env.P4KX_PACKAGE_TASK + '/transfer-pid', String(process.pid));
       execFileSync(process.execPath, [process.env.P4KX_PACKAGE_TASK + '/holder.mjs'], {
         cwd: process.env.P4KX_MSI_RELAY_TEST_ROOT, stdio: 'ignore', windowsHide: true,
@@ -235,7 +248,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 const file = name => join(process.env.P4KX_PACKAGE_TASK, name);
 writeFileSync(file('holding'), '');
-const deadline = Date.now() + 8000;
+const deadline = Date.now() + (process.env.TEST_UPLOAD === 'native-timeout' ? 30000 : 8000);
 while (!existsSync(file('release')) && Date.now() < deadline) {
   if (!existsSync(file('holding'))) process.exit(0);
   await delay(25);
@@ -314,7 +327,8 @@ async function command(t, script = shell) {
   const env = {
     ...process.env, GITHUB_ACTIONS: 'true', RUNNER_ENVIRONMENT: 'github-hosted', GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: join(task, 'step-summary'),
     GITHUB_SHA: identity.revision, GITHUB_RUN_ID: identity.run, GITHUB_RUN_ATTEMPT: identity.attempt,
-    ACTIONS_EXAMPLE_SERVICE_SETTING: 'test-only', P4KX_PACKAGE_TASK: task, P4KX_TARGET: identity.target,
+    [process.platform === 'win32' ? 'Actions_Example_Service_Setting' : 'ACTIONS_EXAMPLE_SERVICE_SETTING']: 'test-only',
+    P4KX_PACKAGE_TASK: task, P4KX_TARGET: identity.target,
     P4KX_MSI_SCENARIO: 'Product', P4KX_MSI_DIAGNOSTIC_DEADLINE_UTC: owner.deadline,
     TEST_EXIT: '0', TEST_UPLOAD: 'ok',
   };
@@ -324,7 +338,8 @@ async function command(t, script = shell) {
       const result = run(process.execPath, [action], {
         cwd: task, env: { ...env, ...overrides }, timeout: 60000, windowsHide: true,
       });
-      const expected = overrides.TEST_UPLOAD === 'fail' ? 'journal=failed' : 'journal=observed';
+      const expected = ['fail', 'crash', 'native-timeout'].includes(overrides.TEST_UPLOAD)
+        ? 'journal=failed' : 'journal=observed';
       let output = '';
       result.child.stdout.on('data', (chunk) => {
         output += chunk;
@@ -335,11 +350,16 @@ async function command(t, script = shell) {
   };
 }
 
-async function sampling(task, sequence) {
+function sampleDirectory(task, sequence) {
   const kind = sequence ? 'progress' : 'return';
   const suffix = sequence ? '-' + String(sequence).padStart(3, '0') : '';
   const name = `windows-msi-${kind}-2-${identity.target}-Product${suffix}`;
-  return JSON.parse(await readFile(join(task, 'finish-relay', name, `${kind}.json`), 'utf8')).sampling;
+  return join(task, 'finish-relay', name);
+}
+
+async function sampling(task, sequence) {
+  const file = sequence ? 'progress.json' : 'return.json';
+  return JSON.parse(await readFile(join(sampleDirectory(task, sequence), file), 'utf8')).sampling;
 }
 
 test('optional sampling preserves the journal and omits unavailable memory', () => {
@@ -406,7 +426,9 @@ for (const code of [0, 17]) {
 test('a synchronous diagnostic transfer cannot hold the action open after the verifier exits', async (t) => {
   const { task, invoke, output } = await command(t);
   await writeFile(join(task, 'holder.mjs'), holder);
-  await invoke({ TEST_UPLOAD: 'blocking' });
+  const result = await invoke({ TEST_UPLOAD: 'blocking' });
+  assert.doesNotMatch(result.stderr, /No acknowledged MSI shell return/u);
+  assert.equal((await sampling(task)).previous, undefined);
   // The mock can be terminated along with its parent. Only expiry proves a wait.
   await readFile(join(task, 'holding'));
   const pid = Number(await readFile(join(task, 'transfer-pid'), 'utf8'));
@@ -424,6 +446,20 @@ test('a synchronous diagnostic transfer cannot hold the action open after the ve
   await assert.rejects(readFile(join(task, 'finished')), { code: 'ENOENT' });
   assert.match(await output(), /proof_sha256=from-original-process/u);
   assert.match(await output(), /progress_observed=false/u);
+});
+
+test('a native timeout cannot accumulate workers or block the separate return report', async (t) => {
+  const { task, invoke } = await command(t);
+  await writeFile(join(task, 'holder.mjs'), holder);
+  const result = await invoke({ TEST_UPLOAD: 'native-timeout' });
+  assert.match(result.stdout, /snapshot=1 journal=timeout/u);
+  assert.match(result.stdout, /snapshot=2 journal=failed/u);
+  assert.doesNotMatch(result.stderr, /No acknowledged MSI shell return/u);
+  await assert.rejects(readFile(join(sampleDirectory(task, 2), 'progress.json')), { code: 'ENOENT' });
+  await assert.rejects(readFile(join(task, 'finished')), { code: 'ENOENT' });
+  const { previous } = await sampling(task);
+  assert.equal(previous.status, 'failed');
+  assert.equal(previous.unconfirmed, 2);
 });
 
 test('a normal shell exit forwards the final output on each stream without a drain warning', async (t) => {
@@ -467,9 +503,28 @@ test('a stalled upload cannot delay the original exit or count as an observation
   assert.match(await output(), /proof_sha256=from-original-process/u);
 });
 
+test('a failed progress helper leaves the independent return channel and proof intact', async (t) => {
+  const { task, invoke, output } = await command(t);
+  const result = await invoke({ TEST_UPLOAD: 'crash' });
+  assert.doesNotMatch(result.stderr, /No acknowledged MSI shell return|private-service/u);
+  assert.equal((await sampling(task)).previous.status, 'failed');
+  assert.match(await output(), /progress_observed=false/u);
+  assert.match(await output(), /proof_sha256=from-original-process/u);
+});
+
 test('a timed-out transfer releases its slot for the next immutable sample', async (t) => {
   const { task, invoke, output } = await command(t);
   const result = await invoke({ TEST_UPLOAD: 'retry' });
+  const [one, two, report] = await Promise.all([1, 2, undefined].map(async sequence => {
+    const worker = JSON.parse(await readFile(join(sampleDirectory(task, sequence), 'worker'), 'utf8'));
+    const prepared = Number(await readFile(join(task, `prepared-${worker.pid}`), 'utf8'));
+    assert.ok(prepared > 0 && worker.threadId > 0);
+    assert.notEqual(worker.threadId, prepared);
+    return worker;
+  }));
+  assert.equal(one.pid, two.pid);
+  assert.notEqual(one.threadId, two.threadId);
+  assert.notEqual(one.pid, report.pid);
   const first = await sampling(task, 1);
   assert.equal(first.previous, undefined);
   assert.ok(Number.isInteger(first.available_mib) && first.available_mib >= 0);

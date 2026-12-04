@@ -246,13 +246,26 @@ $receipt.activity.Remove('native_client_sample')
 $journal.Remove('recent')
 
 foreach ($scope in 'historical-upgrade', 'installed', 'repaired', 'rollback-restored', 'upgraded', 'native-replacement') {
-    foreach ($leaf in 'process-wait', 'output-eof', 'xml-validate') {
-        $phase = "runtime/$scope/cli/convert/$leaf"
-        foreach ($status in 'begin', 'end', 'error') {
-            if ((Format-P4kxMsiSummaryJournalEvent @{phase=$phase; status=$status}) -cne "$phase/$status") {
-                throw 'An approved installed conversion boundary was omitted from the summary.'
+    foreach ($command in 'cli/version', 'cli/help', 'cli/list', 'cli/extract', 'cli/convert', 'mcp/help') {
+        $leaves = @('process-wait', 'output-eof')
+        if ($command -ceq 'cli/convert') { $leaves += 'xml-validate' }
+        foreach ($leaf in $leaves) {
+            $phase = "runtime/$scope/$command/$leaf"
+            foreach ($status in 'begin', 'end', 'error') {
+                if ((Format-P4kxMsiSummaryJournalEvent @{phase=$phase; status=$status}) -cne "$phase/$status") {
+                    throw "An approved installed command boundary was omitted from the summary ($phase)."
+                }
             }
         }
+        $group, $verb = $command.Split('/')
+        $label = $group.ToUpperInvariant() + ' ' + $verb
+        $wait = @{id=4; phase="runtime/$scope/$command/process-wait"; status='end'; utc_ms=$waitEventTime;
+            native_client=@{pid=5192; started_utc_ms=$recordedStart; exit_code=37}}
+        if (((Format-P4kxMsiSummaryClient @($wait)) -join ', ') -cnotmatch "$label PID 5192 wait end, $label started .+, $label exit 37") {
+            throw "Missing or misattributed installed command identity ($command)."
+        }
+        $wait.native_client.started_utc_ms = $null
+        if (Format-P4kxMsiSummaryClient @($wait)) { throw "An unbound $command identity reached the summary." }
     }
 }
 $convertPhase = 'runtime/repaired/cli/convert/process-wait'
@@ -279,17 +292,17 @@ foreach ($case in @(
     @{phase=$convertPhase; status='error'; started=$recordedStart; exit=0},
     @{phase=$convertPhase; status='begin'; started=$waitEventTime + 1; exit=$null},
     @{phase='runtime/foreign/cli/convert/process-wait'; status='end'; started=$recordedStart; exit=0},
-    @{phase='runtime/repaired/cli/extract/process-wait'; status='end'; started=$recordedStart; exit=0},
+    @{phase='runtime/repaired/mcp/start/process-wait'; status='end'; started=$recordedStart; exit=0},
     @{phase='runtime/repaired/cli/convert/xml-validate'; status='end'; started=$recordedStart; exit=0}
 )) {
     $unapprovedWait = @{id=4; phase=$case.phase; status=$case.status; utc_ms=$waitEventTime;
         native_client=@{pid=5192; started_utc_ms=$case.started; exit_code=$case.exit}}
-    if (Format-P4kxMsiSummaryClient @($unapprovedWait)) { throw 'An unapproved conversion process observation reached the summary.' }
+    if (Format-P4kxMsiSummaryClient @($unapprovedWait)) { throw 'An unapproved command process observation reached the summary.' }
 }
-foreach ($phase in 'runtime/foreign/cli/convert/process-wait', 'runtime/repaired/cli/extract/process-wait',
-    'runtime/repaired/cli/convert/process-wait/private') {
+foreach ($phase in 'runtime/foreign/cli/convert/process-wait', 'runtime/repaired/mcp/start/process-wait',
+    'runtime/repaired/cli/extract/xml-validate', 'runtime/repaired/mcp/help/xml-validate', 'runtime/repaired/cli/convert/process-wait/private') {
     if (Format-P4kxMsiSummaryJournalEvent @{phase=$phase; status='begin'}) {
-        throw 'An unapproved conversion boundary reached the summary.'
+        throw 'An unapproved command boundary reached the summary.'
     }
 }
 $convertWait.status = 'begin'

@@ -234,9 +234,9 @@ If a download fails or the time budget expires, follow the surviving artifact
 links. Missing observations leave the outcome unknown.
 
 Progress and return samples can include `sampling`. The observer uses a monotonic
-clock to measure milliseconds from its start to dispatch. The transfer process
+clock to measure milliseconds from its start to dispatch. The transfer worker
 samples available **host** RAM in whole MiB alongside the journal. Each sample
-can report the last settled progress request, its duration including process
+can report the last settled progress request, its duration including worker
 startup, and the cumulative number without an acknowledgement through that
 sequence. A timeout leaves delivery uncertain. Acknowledgement concerns the
 upload only, even when the journal was unreadable. A transfer cancelled at shell
@@ -256,15 +256,28 @@ details. A sudden loss still requires the provider's host records.
 The scenario is `Path` or `Product`. Ready and final uploads are required.
 The [observer](../.github/actions/msi-foreground/observe.mjs) samples the local
 journal during execution and sends bounded diagnostic records to separate artifacts.
-The action starts a separate process to check the staged artifact client before
-launching the installer. A failed check or a ten-second timeout stops preparation.
-Each subsequent sample uses its own process with the same time limit and private
-output streams. When the shell returns, the action cancels the active transfer.
-A blocked transfer can cost a sample. It cannot extend the installer step by
-holding a client thread open. An interrupted upload may leave no visible artifact.
-They confer no release authority. Compare sequence numbers, elapsed time and open
-phases across samples. A missing terminal result leaves the scenario unverified,
-even when the last sample reports cleanup.
+Before launching the installer, the action starts two helper processes and
+checks the staged artifact client in each. A failed check or a ten-second timeout
+stops preparation. One helper sends progress samples. The other stays available
+for the shell return. Neither path starts a new helper process during installation.
+
+Each transfer runs in a worker thread with private output streams. After ten
+seconds the observer requests cancellation. If a native call prevents the worker
+from stopping, that helper cannot accept another sample until the worker exits.
+Sequence numbers can therefore have gaps. When the shell exits the action can
+stop the entire progress helper and report the return independently.
+
+Compare sequence numbers, elapsed time and open phases across samples. A missing
+terminal result leaves the scenario unverified, even when the last sample reports
+cleanup.
+
+For CLI commands and MCP help, inspect the events below `runtime/<scope>/cli/<command>`
+or `runtime/<scope>/mcp/help`. A `launched` event confirms process creation.
+`process-wait/begin` identifies the child by PID and creation time. Its matching
+successful end records the exit code. An open `output-eof` means the child
+exited and the reader still needs to finish collecting redirected output.
+Conversion also checks the extracted XML in `xml-validate`. The interactive
+MCP check keeps its own request and response phases.
 
 For a packaged GUI check, `runtime/<scope>/gui/launched` confirms process start.
 `gui/process-wait` tracks the wait for exit. `gui/output-eof` starts after exit
@@ -2922,14 +2935,10 @@ its output pipes and the cause of the reporting gap unresolved. An earlier
 successful AMD64 run completed the same historical-upgrade conversion phase
 in 415 ms. [Successful original journal](https://github.com/p4kx-org/p4kx/actions/runs/46959519076/artifacts/15651803364)
 
-For installed conversion, `process-wait/begin` records the original CLI PID
-and creation time. Its matching end records the signed exit code.
-`output-eof` covers the wait for both redirected streams to close.
-`xml-validate` covers reading, parsing and checking the converted fixture.
-Each phase records an error when that operation fails. While the process wait
-is active, the relay can sample CPU time only for the matching `p4kx.exe`
-identity. These phase records supplement the terminal lifecycle
-checks. A successful process exit by itself cannot establish package success.
+The [runtime journal](#reading-failures-and-retrying) distinguishes process
+exit, stream completion and XML validation. During a process wait the relay
+can sample CPU time only for the matching process identity. Package acceptance
+still requires the terminal lifecycle checks.
 
 ### Isolated AMD64 retry of the native lifecycle
 

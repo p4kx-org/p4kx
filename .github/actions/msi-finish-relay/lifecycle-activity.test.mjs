@@ -485,13 +485,13 @@ test('keeps the original MSI client identity and distinguishes its timeout clean
   assert.equal((await readLifecycleActivity(fx.task, IDENTITY, fx.request)).journal.status, 'invalid');
 });
 
-test('samples the installed convert child only while its exact process wait is open', async (context) => {
+async function assertCommandObservation(context, path, image) {
   const fx = await fixture(context);
   const scope = 'runtime/historical-upgrade';
-  const command = `${scope}/cli/convert`;
+  const command = `${scope}/${path}`;
   const wait = `${command}/process-wait`;
   const client = { pid: 43210, started_utc_ms: fx.start, exit_code: null };
-  const phases = ['worker', scope, `${scope}/cli`, command].map((phase, i) => fx.event(i + 1, i + 1, i, phase, 'begin'));
+  const phases = ['worker', scope, `${scope}/${path.split('/')[0]}`, command].map((phase, i) => fx.event(i + 1, i + 1, i, phase, 'begin'));
   const launch = fx.event(5, 5, 4, `${command}/launched`, 'begin');
   phases.push(launch, { ...launch, sequence: 6, status: 'end' });
   await fx.startReceipts();
@@ -504,21 +504,30 @@ test('samples the installed convert child only while its exact process wait is o
   const begin = fx.event(7, 6, 4, wait, 'begin', { native_client: client });
   const end = fx.event(8, 6, 4, wait, 'end', { native_client: { ...client, exit_code: 0 } });
   assert.equal((await read([begin])).journal.status, 'observed');
-  assert.deepEqual(sampled, { active: client, image: 'p4kx.exe' });
-  for (const stage of ['output-eof', 'xml-validate']) {
+  assert.deepEqual(sampled, { active: client, image });
+  const stages = ['output-eof'];
+  if (path === 'cli/convert') stages.push('xml-validate');
+  else assert.equal((await read([fx.event(7, 6, 4, `${command}/xml-validate`, 'begin')])).journal.status, 'invalid');
+  for (const stage of stages) {
     assert.equal((await read([begin, end, fx.event(9, 7, 4, `${command}/${stage}`, 'begin')])).journal.status, 'observed');
     assert.equal(sampled, null);
   }
   assert.equal((await read([begin, { ...end, status: 'error', native_client: client }])).journal.status, 'observed');
   for (const invalid of [
     [fx.event(7, 6, 4, wait, 'begin')], [{ ...begin, native_client: { ...client, started_utc_ms: null } }],
-    [{ ...begin, phase: `${command}/output-eof` }], [{ ...begin, phase: `${scope}/cli/extract/process-wait` }],
+    [{ ...begin, phase: `${command}/output-eof` }], [{ ...begin, phase: `${scope}/mcp/start/process-wait` }],
     [begin, { ...end, native_client: client }], [begin, { ...end, native_client: { ...end.native_client, pid: client.pid + 1 } }],
   ]) {
     assert.equal((await read(invalid)).journal.status, 'invalid');
     assert.equal(sampled, null);
   }
-});
+}
+
+for (const path of ['cli/version', 'cli/help', 'cli/list', 'cli/extract', 'cli/convert', 'mcp/help']) {
+  test(`samples the installed ${path} child only while its exact process wait is open`, async (context) => {
+    await assertCommandObservation(context, path, path === 'mcp/help' ? 'p4kx-mcp.exe' : 'p4kx.exe');
+  });
+}
 
 test('samples only a bound, still active native client with a verified start time', async (context) => {
   const fx = await fixture(context);

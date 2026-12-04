@@ -10,7 +10,7 @@ const ROLE = 'msi-native-client-sample';
 const PROBE_COMMAND_MILLISECONDS = 2_000;
 const SAMPLE_MILLISECONDS = 2_500;
 const REFRESH_MILLISECONDS = 30_000;
-const CLIENT_IMAGES = new Set(['msiexec.exe', 'p4kx.exe']);
+const CLIENT_IMAGES = new Set(['msiexec.exe', 'p4kx.exe', 'p4kx-mcp.exe']);
 const PROBE = fileURLToPath(new URL('./msi-native-client-probe.ps1', import.meta.url));
 
 function validClient({ pid, started_utc_ms }) {

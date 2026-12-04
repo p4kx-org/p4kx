@@ -9,6 +9,7 @@ param(
 $ErrorActionPreference = 'Stop'
 . (Join-Path $SourceDirectory 'msi-diagnostic-phase.ps1')
 . (Join-Path $SourceDirectory 'msi-state-evidence.ps1')
+. (Join-Path $SourceDirectory 'package-command-observation.ps1')
 
 if ([IO.Path]::Exists($Directory)) {
     throw 'Runtime inventory phase fixtures require a fresh directory.'
@@ -97,6 +98,20 @@ function Invoke-P4kxPackageGuiSmoke {
     & $OnWaitPhase
 }
 
+function Invoke-CommandObservationFixture {
+    $observer = Get-P4kxPackageCommandObserver
+    $child = [Diagnostics.Process]::new()
+    try {
+        $child | Add-Member -Force -NotePropertyMembers @{Id=123; StartTime=[DateTime]::UtcNow; ExitCode=0}
+        & $observer.OnLaunched $child.Id
+        & $observer.OnWaitPhase 'process-wait' $child
+        & $observer.OnWaitPhase 'output-eof' $child
+        & $observer.OnWaitPhase $null $child
+    } finally {
+        $child.Dispose()
+    }
+}
+
 function Assert-RuntimeReceipt([string]$ExpectedGui) {
     $receipt = Get-Content -LiteralPath (Join-Path $OutputDirectory 'runtime.json') -Raw | ConvertFrom-Json -AsHashtable
     if ($receipt.target -cne $Target -or $receipt.package -cne $Package -or $receipt.runtime.gui_frames -cne $ExpectedGui -or
@@ -165,13 +180,19 @@ foreach ($MsiPhaseScope in $runtimeScopes) {
             Move-P4kxPackageRuntimePhase 'cli'
             foreach ($command in $cliChecks) {
                 Move-P4kxPackageRuntimePhase "cli/$command" $detailPhase
-                Write-P4kxPackageProcessLaunch $detailPhase
+                Invoke-CommandObservationFixture
+                if ($command -ceq 'convert') {
+                    $xml = Join-Path $caseDirectory 'smoke.xml'
+                    [IO.File]::WriteAllText($xml, '<NativeSmoke><value>synthetic</value></NativeSmoke>')
+                    Assert-P4kxPackageConvertedXml $xml
+                }
             }
             Move-P4kxPackageRuntimePhase -State $detailPhase
             Move-P4kxPackageRuntimePhase 'mcp'
             foreach ($check in $mcpChecks) {
                 Move-P4kxPackageRuntimePhase "mcp/$check" $detailPhase
-                if ($check -cin @('help', 'start')) { Write-P4kxPackageProcessLaunch $detailPhase }
+                if ($check -ceq 'help') { Invoke-CommandObservationFixture }
+                if ($check -ceq 'start') { Write-P4kxPackageProcessLaunch $detailPhase }
             }
             Move-P4kxPackageRuntimePhase -State $detailPhase
             Complete-P4kxPackageRuntime $OutputDirectory
@@ -251,15 +272,21 @@ foreach ($MsiPhaseScope in $runtimeScopes) {
                     if ($phasePair.Count -ne 2 -or $phasePair[1].status -cne 'end') {
                         throw 'An observed runtime detail did not close.'
                     }
-                    $launches = @($events | Where-Object parent -EQ $child.id)
-                    $expectsLaunch = $group -ceq 'cli' -or $child.phase -cmatch '/(help|start)$'
-                    if ($expectsLaunch) {
-                        if ($launches.Count -ne 2 -or $launches[0].phase -cne "$($child.phase)/launched" -or
-                            $launches[0].id -ne $launches[1].id -or $launches[0].status -cne 'begin' -or $launches[1].status -cne 'end') {
-                            throw 'The packaged child launch lost its exact owning command or receipt.'
+                    $details = @($events | Where-Object parent -EQ $child.id)
+                    $expected = @()
+                    if ($group -ceq 'cli' -or $child.phase -cmatch '/help$') {
+                        $expected = @('launched','process-wait','output-eof')
+                        if ($child.phase -cmatch '/convert$') { $expected += 'xml-validate' }
+                    } elseif ($child.phase -cmatch '/start$') { $expected = @('launched') }
+                    if ($details.Count -ne 2 * $expected.Count) { throw 'Unexpected command observation count.' }
+                    for ($i=0; $i -lt $expected.Count; $i++) {
+                        $begin = $details[2*$i]
+                        $end = $details[2*$i+1]
+                        $phase = "$($child.phase)/$($expected[$i])"
+                        if ($begin.id -ne $end.id -or (Format-P4kxMsiSummaryJournalEvent $begin) -cne "$phase/begin" -or
+                            (Format-P4kxMsiSummaryJournalEvent $end) -cne "$phase/end") {
+                            throw "An installed command lost its ordered observation ($phase)."
                         }
-                    } elseif ($launches.Count) {
-                        throw 'An MCP protocol phase incorrectly claims a child process launch.'
                     }
                 }
             }
@@ -326,6 +353,7 @@ foreach ($initializer in $phaseInitializers) {
 if ($null -ne $detailPhase) {
     throw 'A non-MSI runtime allocated inventory diagnostics.'
 }
+if ((Get-P4kxPackageCommandObserver).Count) { throw 'A non-MSI runtime enabled command diagnostics.' }
 Move-P4kxPackageRuntimePhase 'inventory'
 Move-P4kxPackageRuntimePhase 'inventory/setup' $detailPhase
 

@@ -9,11 +9,11 @@ import process from 'node:process';
 import { relayIdentity } from '../msi-finish-relay/activity-relay.mjs';
 import { openConsole } from './console.mjs';
 import { observe } from './observe.mjs';
-import { request } from './request.mjs';
+import { openTransfers } from './request.mjs';
 
 const OUTPUT_DRAIN_MS = 1000;
 
-async function prepare(env, output) {
+async function prepare(env) {
   const identity = relayIdentity(env);
   const task = env.P4KX_PACKAGE_TASK;
   const scenario = env.P4KX_MSI_SCENARIO;
@@ -34,9 +34,6 @@ async function prepare(env, output) {
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
   }
-  const { status } = await request({ operation: 'prepare', task }, output.warn);
-  if (status === 'timeout') output.warn('::error::MSI artifact client preparation timed out.');
-  if (status !== 'ready') throw new Error('Missing artifact client.');
   return { identity, task, scenario, deadline, invocation };
 }
 
@@ -65,7 +62,16 @@ function forwardOutput(child, output) {
 }
 
 async function run(env, output) {
-  const { identity, task, scenario, deadline, invocation } = await prepare(env, output);
+  const options = await prepare(env);
+  const transfers = await openTransfers(options.task, output.warn);
+  try {
+    return await verify(env, output, options, transfers);
+  } finally {
+    transfers.close();
+  }
+}
+
+async function verify(env, output, { identity, task, scenario, deadline, invocation }, transfers) {
   // A JavaScript action receives extra service variables that a normal shell step does not need.
   const shellEnv = Object.fromEntries(Object.keys(env).filter((key) => !/^ACTIONS_/iu.test(key)).map((key) => [key, env[key]]));
   const began = Date.now();
@@ -79,7 +85,7 @@ async function run(env, output) {
   });
   const drainOutput = forwardOutput(child, output);
   const data = { identity, task, scenario, owner: { pid: child.pid, began, deadline } };
-  const stop = observe(data, output);
+  const stop = observe(data, output, transfers.progress);
   let result;
   let outcome;
   try {
@@ -90,7 +96,7 @@ async function run(env, output) {
   }
   output.log(`\n[P4KX-MSI] foreground shell exited with code=${result.code} signal=${result.signal}`);
   const [report] = await Promise.all([
-    request({ operation: 'return', ...data, ...result, timing: outcome.timing }, output.warn),
+    transfers.report.send({ operation: 'return', ...data, ...result, timing: outcome.timing }),
     drainOutput(),
   ]);
   if (report.status !== 'reported') output.warn('::warning::No acknowledged MSI shell return diagnostic.');

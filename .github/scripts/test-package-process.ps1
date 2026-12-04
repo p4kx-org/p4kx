@@ -6,6 +6,7 @@ $ErrorActionPreference = 'Stop'
 
 if ($Fixture -ceq 'success' -or $Fixture -ceq 'failure') {
     [IO.File]::WriteAllText((Join-Path $Directory "$Fixture.pid"), [string]$PID)
+    if ([Console]::In.ReadToEnd().Length -ne 0) { exit 9 }
     [Console]::Out.Write('synthetic stdout')
     [Console]::Error.Write('synthetic stderr')
     if ($Fixture -ceq 'failure') { exit 37 }
@@ -58,12 +59,17 @@ if (-not $IsWindows) { throw 'The inherited writer fixture requires Windows.' }
 if ([IO.Directory]::Exists($Directory)) { throw 'Use a fresh package process fixture directory.' }
 [void][IO.Directory]::CreateDirectory($Directory)
 . (Join-Path $PSScriptRoot 'package-process.ps1')
-. (Join-Path $PSScriptRoot 'package-convert-observation.ps1')
+. (Join-Path $PSScriptRoot 'package-command-observation.ps1')
 . (Join-Path $PSScriptRoot 'msi-diagnostic-phase.ps1')
 $target = if ([Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture -eq 'Arm64') {
     'aarch64-pc-windows-msvc'
 } else { 'x86_64-pc-windows-msvc' }
-$convert = 'runtime/historical-upgrade/cli/convert'
+$commands = @{
+    success='cli/convert'
+    failure='cli/list'
+    hang='cli/extract'
+    inherit='mcp/help'
+}
 
 
 function Invoke-Fixture([string]$Mode, [int]$Seconds, [scriptblock]$OnLaunched) {
@@ -71,11 +77,11 @@ function Invoke-Fixture([string]$Mode, [int]$Seconds, [scriptblock]$OnLaunched) 
         '-Directory',$Directory,'-Fixture',$Mode)
     $folder = [IO.Directory]::CreateDirectory((Join-Path $Directory $Mode)).FullName
     $MsiPhaseContext = New-P4kxMsiPhaseContext $folder $target
-    $owner = Start-P4kxMsiPhase $MsiPhaseContext $convert
+    $owner = Start-P4kxMsiPhase $MsiPhaseContext "runtime/historical-upgrade/$($commands[$Mode])"
     $detailPhase = @{token=$owner}
     $failure = $null
     try {
-        Invoke-P4kxPackageProcess ([Environment]::ProcessPath) $arguments $Directory (Join-Path $Directory "$Mode.log") -Seconds $Seconds -OnLaunched $OnLaunched -OnWaitPhase ${function:Move-P4kxPackageConvertPhase}
+        Invoke-P4kxPackageProcess ([Environment]::ProcessPath) $arguments $Directory (Join-Path $Directory "$Mode.log") -Seconds $Seconds -OnLaunched $OnLaunched -OnWaitPhase ${function:Move-P4kxPackageCommandPhase}
         if ($Mode -ceq 'success') {
             $xml = Join-Path $folder 'smoke.xml'
             [IO.File]::WriteAllText($xml, '<NativeSmoke><value>synthetic</value></NativeSmoke>')
@@ -161,7 +167,9 @@ foreach ($mode in 'success','failure','hang','inherit') {
     $events = [Collections.Generic.List[hashtable]]::new()
     $journal = Read-P4kxMsiPhaseJournal (Join-Path $Directory "$mode/phase-journal.jsonl") -ObservedEvents $events
     $children = @($events | Where-Object parent -EQ $events[0].id)
-    $stages = @($children | ForEach-Object { $_.phase.Substring($convert.Length + 1) + '/' + $_.status })
+    $command = "runtime/historical-upgrade/$($commands[$mode])"
+    if ($events[0].phase -cne $command) { throw "Unexpected command for $mode." }
+    $stages = @($children | ForEach-Object { $_.phase.Substring($command.Length + 1) + '/' + $_.status })
     $expected = @('process-wait/begin')
     if ($mode -ceq 'hang') {
         $expected += 'process-wait/error'
@@ -194,6 +202,31 @@ foreach ($property in 'pid','started_utc_ms') {
     $errorText = $null
     try { Read-P4kxMsiPhaseJournal $path | Out-Null } catch { $errorText = $_.Exception.Message }
     if ($errorText -cne 'Native process identity changed during its wait.') { throw "Accepted an unrelated $property at process exit." }
+}
+
+foreach ($verb in 'version', 'help') {
+    $folder = [IO.Directory]::CreateDirectory((Join-Path $Directory $verb)).FullName
+    $MsiPhaseContext = New-P4kxMsiPhaseContext $folder $target
+    $owner = Start-P4kxMsiPhase $MsiPhaseContext "runtime/installed/cli/$verb"
+    $detailPhase = @{token=$owner}
+    $observed = @{}
+    $null = Invoke-P4kxPackageProcess ([Environment]::ProcessPath) @("--$verb") $folder (Join-Path $folder 'output.log') -OnWaitPhase {
+        param([string]$Name, [Diagnostics.Process]$Child, [Exception]$Failure)
+        if ($Name -ceq 'process-wait') {
+            if (!$Child.WaitForExit(4000)) { throw "The $verb fixture did not exit before observation." }
+            $observed.pid = $Child.Id
+        }
+        Move-P4kxPackageCommandPhase $Name $Child $Failure
+    }
+    Stop-P4kxMsiPhase $MsiPhaseContext $owner
+    $events = [Collections.Generic.List[hashtable]]::new()
+    $journal = Read-P4kxMsiPhaseJournal (Join-Path $folder 'phase-journal.jsonl') -ObservedEvents $events
+    $end = $events[2]
+    if (!$journal.complete -or $end.phase -cne "$($owner.phase)/process-wait" -or $end.status -cne 'end' -or
+        $end.native_client.pid -ne $observed.pid -or $end.native_client.started_utc_ms -le 0 -or
+        $null -eq $end.native_client.exit_code -or $end.native_client.exit_code -ne 0) {
+        throw "A short-lived $verb child lost its identity or exit code."
+    }
 }
 
 $guiArguments = @('-NoLogo','-NoProfile','-NonInteractive','-File',$PSCommandPath,

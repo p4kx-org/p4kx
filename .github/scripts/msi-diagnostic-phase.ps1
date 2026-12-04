@@ -76,13 +76,13 @@ function Get-P4kxMsiDiagnosticFailure {
 function Assert-P4kxMsiPhaseEvent {
     param([hashtable]$phaseEvent)
     $fields = @('schema','sequence','id','parent','phase','status','utc_ms','elapsed_ms','target','process_arch')
-    $convertWait = $phaseEvent.phase -cmatch '\Aruntime/(historical-upgrade|installed|repaired|rollback-restored|upgraded|native-replacement)/cli/convert/process-wait\z'
-    if ($convertWait -and -not $phaseEvent.ContainsKey('native_client')) { throw 'Missing CLI convert process identity.' }
+    $commandWait = $phaseEvent.phase -cmatch '\Aruntime/(historical-upgrade|installed|repaired|rollback-restored|upgraded|native-replacement)/(cli/(version|help|list|extract|convert)|mcp/help)/process-wait\z'
+    if ($commandWait -and -not $phaseEvent.ContainsKey('native_client')) { throw 'Missing package command process identity.' }
     if ($phaseEvent.ContainsKey('native_client')) {
         $fields += 'native_client'
         $client = $phaseEvent.native_client
-        if ((-not $convertWait -and $phaseEvent.phase -cne 'msiexec/wait') -or $client -isnot [System.Collections.IDictionary] -or
-            ($convertWait -and ($null -eq $client.started_utc_ms -or ($phaseEvent.status -ceq 'end' -and $null -eq $client.exit_code))) -or
+        if ((-not $commandWait -and $phaseEvent.phase -cne 'msiexec/wait') -or $client -isnot [System.Collections.IDictionary] -or
+            ($commandWait -and ($null -eq $client.started_utc_ms -or ($phaseEvent.status -ceq 'end' -and $null -eq $client.exit_code))) -or
             $client.Count -ne 3 -or @($client.Keys | Where-Object { $_ -cnotin @('pid','started_utc_ms','exit_code') }).Count -ne 0 -or
             ($client.pid -isnot [int] -and $client.pid -isnot [long]) -or $client.pid -le 0 -or $client.pid -gt [int]::MaxValue -or
             ($null -ne $client.started_utc_ms -and ($client.started_utc_ms -isnot [long] -or

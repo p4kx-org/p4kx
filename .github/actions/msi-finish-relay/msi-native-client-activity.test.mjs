@@ -68,10 +68,12 @@ test('binds the sampled executable to the operation, including when a PID and ti
   sample(first);
   await setImmediate();
   assert.deepEqual(sample(first), { ...first, state: 'running', cpu_ms: 10 });
-  assert.equal(sample(first, 'p4kx.exe'), null);
-  await setImmediate();
-  assert.deepEqual(sample(first, 'p4kx.exe'), { ...first, state: 'running', cpu_ms: 10 });
-  assert.deepEqual(images, ['msiexec.exe', 'p4kx.exe']);
+  for (const image of ['p4kx.exe', 'p4kx-mcp.exe']) {
+    assert.equal(sample(first, image), null);
+    await setImmediate();
+    assert.deepEqual(sample(first, image), { ...first, state: 'running', cpu_ms: 10 });
+  }
+  assert.deepEqual(images, ['msiexec.exe', 'p4kx.exe', 'p4kx-mcp.exe']);
 });
 
 test('unexpected probe replies expose no fields or diagnostic payload', async () => {
