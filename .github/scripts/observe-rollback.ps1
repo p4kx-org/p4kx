@@ -10,39 +10,6 @@ $msi="$root/native/package/P4KX-0.5.0-$Target.msi"
 $folder=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs/P4KX'
 $link=Join-Path ([Environment]::GetFolderPath('Programs')) 'P4KX.lnk'
 if ((Test-Path $folder) -or (Test-Path $link)) { throw 'Expected clean profile' }
-$aliases=@{}
-$aliases[[Security.Principal.WindowsIdentity]::GetCurrent().User.Value]='user'
-$aliases['S-1-5-18']='system'
-$aliases['S-1-5-32-544']='administrators'
-$aliases['S-1-3-0']='creator-owner'
-function AliasOf($Sid) {
-    if (!$aliases.ContainsKey($Sid.Value)) { $aliases[$Sid.Value]="other-$($aliases.Count)" }
-    return $aliases[$Sid.Value]
-}
-function Describe($Path) {
-    $acl=Get-Acl -LiteralPath $Path
-    $sd=[Security.AccessControl.RawSecurityDescriptor]::new($acl.GetSecurityDescriptorBinaryForm(),0)
-    $rules=foreach($ace in $sd.DiscretionaryAcl) {
-        $bytes=[byte[]]::new($ace.BinaryLength)
-        $ace.GetBinaryForm($bytes,0)
-        "$($ace.AceType) $($ace.AceFlags) $($ace.AccessMask) $(AliasOf $ace.SecurityIdentifier) $([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)))"
-    }
-    return (@{owner=AliasOf $sd.Owner;group=AliasOf $sd.Group;flags=$sd.ControlFlags.ToString();rules=@($rules)}|ConvertTo-Json -Compress)
-}
-function Observe {
-    $map=@{}
-    $child=Join-Path $folder 'inheritance.observation'
-    $null=New-Item -ItemType File -Path $child
-    try {
-        $map.directory=Describe $folder
-        $map.parent=Describe (Split-Path $folder)
-        $map.shortcut=Describe $link
-        foreach($f in Get-ChildItem -Force -LiteralPath $folder -File) { $map[$f.Name]=Describe $f.FullName }
-        $id=& fsutil file queryfileid $folder
-        Write-Host "directory identity $id"
-        return $map
-    } finally { Remove-Item -LiteralPath $child }
-}
 function InstallStep($Action,$File,$Name,$Expected) {
     $log=[IO.Path]::GetFullPath("$root/$Name.log")
     if ($File -notmatch '^\{') { $File=(Get-Item -LiteralPath $File).FullName }
@@ -87,27 +54,25 @@ function Protect-UpgradeFolders($File) {
 }
 Protect-UpgradeFolders $msi
 Protect-UpgradeFolders "$root/native/validation/next.msi"
-New-P4kxRollbackMsi "$root/native/validation/next.msi" "$root/rollback.msi"
-foreach ($keep in $false,$true) {
-    Write-Host "Keep unrelated file $keep"
+$parent=Split-Path $folder
+$outer=Join-Path $parent "unrelated-$([guid]::NewGuid()).txt"
+$inner=Join-Path $folder 'foreign.txt'
+$original=[guid]::NewGuid().ToString()
+$null=[IO.Directory]::CreateDirectory($parent)
+[IO.File]::WriteAllText($outer,$original)
+foreach($keep in $false,$true) {
+    $null=[IO.Directory]::CreateDirectory($folder)
+    if ($keep) { [IO.File]::WriteAllText($inner,$original) }
     InstallStep /i $msi "install-$keep" 0
     try {
-        InstallStep /fa (Get-P4kxMsiMetadata $msi).product "repair-$keep" 0
-        $sentinel=Join-Path $folder 'unrelated.observation'
-        if ($keep) { $null=New-Item -ItemType File -Path $sentinel }
-        $before=Observe
-        InstallStep /i "$root/rollback.msi" "rollback-$keep" 1603
-        $after=Observe
-        if (Compare-Object @($before.Keys) @($after.Keys)) { throw 'Directory membership changed' }
-        $groups=$before.Keys|Group-Object { $before[$_]+' -> '+$after[$_] }
-        foreach ($g in $groups) {
-            $key=$g.Group[0]
-            Write-Host "entries $($g.Group -join ',')"
-            Write-Host "before $($before[$key])"
-            Write-Host "after $($after[$key])"
-        }
-        Select-String -LiteralPath "$root/rollback-$keep.log" -Pattern 'FolderRemove\(|FolderCreate\(|ActionStart\(Name=Remove(Files|Folders)|Skipping action: SetP4kxCleanup|Doing action: SetP4kxCleanup' | ForEach-Object { $_.Line -replace 'C:\\Users\\[^\\]+','USER' }
-        if ($keep) { Remove-Item -LiteralPath $sentinel }
+        if (!(Test-Path $link) -or !(Test-Path (Join-Path $folder 'p4kx.exe'))) { throw 'Missing installed payload' }
     } finally { InstallStep /x (Get-P4kxMsiMetadata $msi).product "uninstall-$keep" 0 }
-    if ((Test-Path $folder) -or (Test-Path $link)) { Write-Host 'Directory retained on uninstall' }
+    $retained=Test-Path $folder
+    $outerOk=[IO.File]::ReadAllText($outer) -ceq $original
+    $innerOk=!$keep -or ((Test-Path $inner) -and [IO.File]::ReadAllText($inner) -ceq $original)
+    $extra=if ($retained) { @(Get-ChildItem -Force -LiteralPath $folder | Where-Object FullName -ne $inner).Count } else { 0 }
+    Write-Host "cleanup foreign=$keep retained=$retained parentData=$outerOk userData=$innerOk extra=$extra shortcut=$(Test-Path $link)"
+    if (!$outerOk -or !$innerOk -or $extra -or (Test-Path $link)) { throw 'Unexpected removal or leftover' }
+    if (!$keep) { $emptyRetained=$retained }
 }
+if ($emptyRetained) { throw 'Pre-existing empty directory remains' }
