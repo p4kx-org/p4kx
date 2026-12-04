@@ -99,6 +99,10 @@ Assert-Ordered $entry @(
 if ($manual.Contains('name: release-') -or $native -match 'invoke-msi-observer|uses: \./\.github/actions/msi-finish-relay|msi-sync-trace|P4KX_MSI_SYNC_TRACE|gh release download|cargo build') {
     throw 'Release execution and manual diagnostics must stay separate.'
 }
+Assert-Ordered $entry @('uses: ./.github/workflows/release-windows-native.yml', 'msi-version: ${{ inputs.msi-version }}')
+Assert-Ordered $native @('MSI_VERSION: ${{ inputs.msi-version }}', 'check-msi-existing-folder.ps1')
+$existingFolder = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'check-msi-existing-folder.ps1')
+Assert-Ordered $existingFolder @('-Version $env:VERSION -Package msi', 'Assert-P4kxMsiMetadata $current $platform $env:MSI_VERSION $upgrade')
 if ([regex]::Matches($native, 'runs-on: \$\{\{ inputs.runner \}\}').Count -ne 5) { throw 'Each check needs its own native runner.' }
 if ([regex]::Matches($native, 'continue-on-error:').Count -ne 1) { throw 'Only the first bundle download has a retry.' }
 Assert-Ordered $native @(

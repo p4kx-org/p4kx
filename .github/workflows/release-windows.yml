@@ -207,6 +207,7 @@ jobs:
     uses: ./.github/workflows/release-windows-native.yml
     with:
       version: ${{ inputs.version }}
+      msi-version: ${{ inputs.msi-version }}
       next-msi-version: ${{ inputs.next-msi-version }}
       target: ${{ matrix.target }}
       runner: ${{ matrix.runner }}

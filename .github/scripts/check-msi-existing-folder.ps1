@@ -18,7 +18,7 @@ $nextMsi = Resolve-P4kxMsiInput "$base/validation/next.msi"
 $current = Get-P4kxMsiMetadata $msi
 $next = Get-P4kxMsiMetadata $nextMsi
 $upgrade = ([xml](Get-Content -Raw crates/p4kx-gui/wix/main.wxs)).Wix.Package.UpgradeCode
-Assert-P4kxMsiMetadata $current $platform $env:VERSION $upgrade
+Assert-P4kxMsiMetadata $current $platform $env:MSI_VERSION $upgrade
 Assert-P4kxMsiMetadata $next $platform $env:NEXT_MSI_VERSION $upgrade
 $logs = New-Item -ItemType Directory -Path (Join-Path $env:P4KX_PACKAGE_TASK 'existing-folder-private')
 $folder = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs/P4KX'
