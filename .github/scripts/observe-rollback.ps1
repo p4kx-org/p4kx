@@ -48,9 +48,41 @@ function InstallStep($Action,$File,$Name,$Expected) {
     if ($File -notmatch '^\{') { $File=(Get-Item -LiteralPath $File).FullName }
     Write-Host "MSI $Action $Name"
     $p=Start-Process msiexec.exe -WindowStyle Hidden -PassThru -Wait -ArgumentList @($Action,('"'+$File+'"'),'/qn','/norestart','/l*v',('"'+$log+'"'))
-    if ($p.ExitCode -ne $Expected) { throw "$Name exit $($p.ExitCode)" }
+    if ($p.ExitCode -ne $Expected) {
+        Select-String -Path $log -Pattern 'Error [0-9]+|Return value 3' | Select-Object -First 8 | ForEach-Object Line
+        throw "$Name exit $($p.ExitCode)" }
     if ($Expected -eq 1603 -and !(Select-String -LiteralPath $log -Quiet -Pattern 'Action ended .*P4kxRollbackProbe\. Return value 3\.')) { throw 'Rollback probe did not run' }
 }
+function Protect-UpgradeFolders($File) {
+    $installer = New-Object -ComObject WindowsInstaller.Installer
+    $database = Invoke-P4kxComMethod $installer 'OpenDatabase' @([IO.Path]::GetFullPath($File), 1)
+    $summary = $null
+    try {
+        $queries = @()
+        $sequence = 3401
+        foreach ($directory in 'APPLICATIONFOLDER','UserPrograms') {
+            $property = 'P4kxCleanup' + $directory
+            $action = 'Set' + $property
+            $queries += ('UPDATE `RemoveFile` SET `DirProperty` = ''{0}'' WHERE `DirProperty` = ''{1}''' -f $property,$directory)
+            $queries += ('INSERT INTO `CustomAction` (`Action`, `Type`, `Source`, `Target`) VALUES (''{0}'', 51, ''{1}'', ''[{2}]'')' -f $action,$property,$directory)
+            $queries += ('INSERT INTO `InstallExecuteSequence` (`Action`, `Condition`, `Sequence`) VALUES (''{0}'', ''NOT UPGRADINGPRODUCTCODE AND $Application = 2'', {1})' -f $action,$sequence)
+            $sequence++
+        }
+        foreach ($query in $queries) {
+            $view = Invoke-P4kxComMethod $database 'OpenView' @($query)
+            try { [void](Invoke-P4kxComMethod $view 'Execute' @()) }
+            finally { [void](Invoke-P4kxComMethod $view 'Close' @()); Close-P4kxComObject $view }
+        }
+        $summary = Get-P4kxComProperty $database 'SummaryInformation' @(1)
+        $package = "{$([guid]::NewGuid())}"
+        [void]$summary.GetType().InvokeMember('Property', [Reflection.BindingFlags]::SetProperty, $null, $summary, @(9, $package))
+        Set-P4kxMsiPrivatePackageCode $database $package
+        [void](Invoke-P4kxComMethod $summary 'Persist' @())
+        [void](Invoke-P4kxComMethod $database 'Commit' @())
+    } finally { Close-P4kxComObject $summary; Close-P4kxComObject $database; Close-P4kxComObject $installer }
+}
+Protect-UpgradeFolders $msi
+Protect-UpgradeFolders "$root/native/validation/next.msi"
 New-P4kxRollbackMsi "$root/native/validation/next.msi" "$root/rollback.msi"
 foreach ($keep in $false,$true) {
     Write-Host "Keep unrelated file $keep"
@@ -72,4 +104,5 @@ foreach ($keep in $false,$true) {
         }
         if ($keep) { Remove-Item -LiteralPath $sentinel }
     } finally { InstallStep /x (Get-P4kxMsiMetadata $msi).product "uninstall-$keep" 0 }
+    if ((Test-Path $folder) -or (Test-Path $link)) { throw 'Incomplete uninstall' }
 }
