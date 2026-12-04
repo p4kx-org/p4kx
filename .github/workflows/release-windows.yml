@@ -57,6 +57,9 @@ jobs:
           $task = New-P4kxNativePackageTask -Directory $env:RUNNER_TEMP -RunId $env:GITHUB_RUN_ID -Attempt $env:GITHUB_RUN_ATTEMPT -Target $env:P4KX_TARGET -Role producer
           "P4KX_PACKAGE_TASK=$task" >> $env:GITHUB_ENV
           .github/scripts/test-native-package-task.ps1 -Directory (Join-Path $task 'contracts/task-paths')
+      - name: Verify GUI diagnostic process and timeout handling before compiling
+        timeout-minutes: 2
+        run: .github/scripts/test-windows-gui-repeat.ps1 -Directory (Join-Path $env:P4KX_PACKAGE_TASK 'contracts/gui-repeat')
       - name: Verify MSI invocation without installing
         run: .github/scripts/test-msi-invocation.ps1 -Directory (Join-Path $env:P4KX_PACKAGE_TASK 'contracts/msi-invocation')
       - name: Verify CRT resolution and copy contracts with synthetic PE fixtures

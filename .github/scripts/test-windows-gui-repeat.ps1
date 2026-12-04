@@ -56,7 +56,7 @@ $originalFactory = ${function:New-P4kxPackageProcess}
 function New-P4kxPackageProcess($Executable,$Arguments,$Directory) {
     $process = & $originalFactory -Executable $Executable -Arguments $Arguments -Directory $Directory
     $process.StartInfo.FileName = [Environment]::ProcessPath
-    foreach ($arg in '-NoProfile','-NonInteractive','-File',$child,$expectedMode,$Directory,$exitCode) {
+    foreach ($arg in '-NoProfile','-NonInteractive','-File',$child,'-Mode',$expectedMode,'-ProfilePath',$Directory,'-Behavior',$behavior) {
         $process.StartInfo.ArgumentList.Add([string]$arg)
     }
     return $process
@@ -107,7 +107,7 @@ function Test-Rejections {
     Assert-Rejected { Invoke-P4kxGuiRepeat default 1 run } 'DLL files'
     Remove-Item -LiteralPath "$root/payload/extra.dll"
     Assert-Repeat (!(Test-Path "$root/profile-1")) 'A failed binding launched the child.'
-    $exitCode = 17
+    $behavior = 'fail'
     Assert-Rejected { Invoke-P4kxGuiRepeat default 1 run } 'nonzero'
     $after = Get-Content "$root/evidence/1-after.json" -Raw | ConvertFrom-Json
     Assert-Repeat ($after.result.status -ceq 'failed' -and $after.result.exit_code -eq 17) 'The original exit was lost.'
@@ -133,11 +133,12 @@ function Test-Rejections {
 
 function Test-Bounds {
     $expectedMode = 'default'
-    $exitCode = -1
+    $behavior = 'wait'
     $profilePath = Join-Path $Directory 'timeout'
     $result = @{status='failed'}
     $graphics = Get-P4kxGuiGraphics default
-    Assert-Rejected { Invoke-P4kxGuiDiagnosticProcess 'inert' $profilePath $graphics $result 500 } 'GUI exit timeout'
+    Assert-Rejected { Invoke-P4kxGuiDiagnosticProcess 'inert' $profilePath $graphics $result 10000 } 'GUI exit timeout'
+    Assert-Repeat (Test-Path -LiteralPath (Join-Path $profilePath 'waiting') -PathType Leaf) 'The child timed out before it entered the wait branch.'
     Assert-Repeat ($result.launched -and $result.stage -ceq 'process-wait' -and $null -eq $result.exit_code) 'Incorrect timeout state.'
     Assert-Rejected { Invoke-P4kxGuiDiagnosticProcess 'inert' $profilePath $graphics $result } 'profile must be fresh'
     $path = Join-Path $Directory 'unsafe-portable.zip'
@@ -152,7 +153,12 @@ if (!$IsWindows -or [IO.Path]::GetFileName([Environment]::ProcessPath) -ine 'pws
 $Directory = (New-Item -ItemType Directory -Path $Directory).FullName
 $child = Join-Path $Directory 'child.ps1'
 @'
-param($Mode,$ProfilePath,[int]$Code)
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][string]$Mode,
+    [Parameter(Mandatory)][string]$ProfilePath,
+    [Parameter(Mandatory)][ValidateSet('succeed','fail','wait')][string]$Behavior
+)
 $ErrorActionPreference='Stop'
 if ($env:P4KX_SMOKE_FRAMES -cne '3' -or $env:P4KX_FOLDERS_ROOT -cne $ProfilePath -or $env:GITHUB_OUTPUT) { exit 31 }
 if ($Mode -ceq 'default') {
@@ -161,11 +167,16 @@ if ($Mode -ceq 'default') {
 if ($Mode -ceq 'visual') {
     if ($env:WGPU_DX12_PRESENTATION_SYSTEM -cne 'Visual') { exit 34 }
 } elseif (Test-Path Env:WGPU_DX12_PRESENTATION_SYSTEM) { exit 35 }
-if ($Code -eq -1) { Start-Sleep -Seconds 20 }
+if ($Behavior -ceq 'wait') {
+    $null = New-Item -ItemType File -Path (Join-Path $ProfilePath 'waiting')
+    Start-Sleep -Seconds 60
+    exit 35
+}
 $null = New-Item -ItemType File -Path (Join-Path $ProfilePath 'visited')
 [Console]::Out.Write('private' * 100000)
 [Console]::Error.Write('private' * 100000)
-exit $Code
+if ($Behavior -ceq 'fail') { exit 17 }
+exit 0
 '@ | Set-Content -LiteralPath $child
 $settings = @{
     GITHUB_ACTIONS='true'; RUNNER_ENVIRONMENT='github-hosted'; GITHUB_JOB='diagnostic'
@@ -175,7 +186,7 @@ $settings = @{
     P4KX_PACKAGE_TASK=$null; P4KX_WINDOWS_INPUTS=$null
 }
 $saved = @{}
-$exitCode = 0
+$behavior = 'succeed'
 try {
     foreach ($key in $settings.Keys) {
         $saved[$key] = [Environment]::GetEnvironmentVariable($key)
