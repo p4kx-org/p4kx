@@ -39,7 +39,7 @@ pub(crate) use gear::gears;
 pub(crate) use item_port::{
     ITEM_SUBTYPES_ATTRIBUTE, ITEM_TYPE_ATTRIBUTE, PORT_OBSERVED_ATTRIBUTES, flags_contain,
 };
-pub use item_port::{VehicleItemPort, VehicleItemType};
+pub use item_port::{PortVisibility, VehicleItemPort, VehicleItemType};
 pub use light_ports::{VehicleLightAttachment, VehicleLightPort};
 pub(crate) use locate::{load, load_observed};
 pub use number_diagnostic::{VehicleNumberDiagnostic, VehicleNumberUse};
@@ -55,32 +55,6 @@ pub use threshold::{VehicleThresholdKind, VehicleThresholdUse};
 pub use totals::{OriginTally, PartThreshold, PartialValue, UnreadableValue, VehicleTotals};
 pub use totals::{VehicleTotalFieldPresence, VehicleTotalFieldUse, VehicleTotalMetric};
 pub use xml_evidence::{VehicleAttributeEvidence, VehicleXmlSite};
-
-/// Whether a port shows its item: the vehicle implementation's part of that name decides, else
-/// the flags of the port definition.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-#[non_exhaustive]
-pub enum PortVisibility {
-    /// Neither the vehicle implementation nor the port definition states it.
-    #[default]
-    Unspecified,
-    /// The part's item port is shown.
-    Visible,
-    /// The part's item port, or else the port definition, carries the flag `invisible`.
-    Invisible,
-}
-
-impl PortVisibility {
-    /// Returns the stable code of the visibility, e.g. `invisible`.
-    #[must_use]
-    pub const fn code(self) -> &'static str {
-        match self {
-            Self::Unspecified => "unspecified",
-            Self::Visible => "visible",
-            Self::Invisible => "invisible",
-        }
-    }
-}
 
 /// What a part of the vehicle implementation is, by its `class`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

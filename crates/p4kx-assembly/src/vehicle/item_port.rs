@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use p4kx_extraction::SourceValue;
 
-use super::{PortVisibility, ValueOrigin, VehicleAttributeEvidence, VehicleXmlSite};
+use super::{ValueOrigin, VehicleAttributeEvidence, VehicleXmlSite};
 use crate::markup::AttributeOrigins;
 
 pub(crate) const ITEM_TYPE_ATTRIBUTE: &str = "type";
@@ -24,6 +24,32 @@ pub(crate) fn flags_contain(flags: &str, flag: &str) -> bool {
     flags
         .split_ascii_whitespace()
         .any(|token| token.trim_start_matches('$').eq_ignore_ascii_case(flag))
+}
+
+/// Whether a port shows its item: the vehicle implementation's part of that name decides, else
+/// the flags of the port definition.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[non_exhaustive]
+pub enum PortVisibility {
+    /// Neither the vehicle implementation nor the port definition states it.
+    #[default]
+    Unspecified,
+    /// The part's item port is shown.
+    Visible,
+    /// The part's item port, or else the port definition, carries the flag `invisible`.
+    Invisible,
+}
+
+impl PortVisibility {
+    /// Returns the stable code of the visibility, e.g. `invisible`.
+    #[must_use]
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Unspecified => "unspecified",
+            Self::Visible => "visible",
+            Self::Invisible => "invisible",
+        }
+    }
 }
 
 /// One `Types/Type` element of an item port: an item type and the sub-types of it the port takes.
