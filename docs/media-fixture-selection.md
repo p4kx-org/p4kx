@@ -451,8 +451,11 @@ The Ubuntu 24.04 ARM64 row runs the native P4KX producer and pure Python validat
 Its native Blender 5.2 headless check runs separately in a pinned ARM64 Debian container using
 Blender `5.2.2+dfsg-1`. Debian supplies the required newer glibc and runtime libraries. The
 container verifies the host, daemon, image and Python architecture and mounts the exchanged
-packages read-only. It uses a dated, signed APT snapshot for build reproducibility. Docker and
-Blender are CI consumer dependencies. The image explicitly installs NumPy for glTF import
+packages read-only. It uses a dated, signed APT snapshot for build reproducibility. For recognized
+transient package transfer errors, the image build can repeat the download twice, after 20 and
+40 seconds. It keeps complete archives and discards interrupted transfers. Index, signature,
+checksum and installation failures stop the build. Installation runs once with downloads disabled.
+Docker and Blender are CI consumer dependencies. The image explicitly installs NumPy for glTF import
 and cattrs for the extension manager. [Debian ARM64 Blender](https://packages.debian.org/sid/arm64/graphics/blender) · [Debian Snapshot](https://snapshot.debian.org/archive/debian/20261104T000000Z/) · [Docker Official Debian image](https://hub.docker.com/_/debian)
 
 The supported upstream wheels and standalone release files do not include Linux ARM64, and the

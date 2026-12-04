@@ -23,7 +23,11 @@ if (-not [IO.Path]::IsPathFullyQualified($ArtifactDirectory) -or
 
 $repository = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
 [void][IO.Directory]::CreateDirectory($BuildDirectory)
-Copy-Item -LiteralPath (Join-Path $repository '.github/blender-arm64/Dockerfile') -Destination $BuildDirectory
+$fixture = Join-Path $repository '.github/blender-arm64'
+& /bin/sh (Join-Path $fixture 'test-snapshot-packages.sh') ([IO.Path]::GetDirectoryName($BuildDirectory))
+if ($LASTEXITCODE -ne 0) { throw 'The Debian snapshot download regression tests failed.' }
+Copy-Item -LiteralPath (Join-Path $fixture 'Dockerfile') -Destination $BuildDirectory
+Copy-Item -LiteralPath (Join-Path $fixture 'snapshot-packages.sh') -Destination $BuildDirectory
 Copy-Item -LiteralPath '/etc/ssl/certs/ca-certificates.crt' -Destination $BuildDirectory
 $image = 'p4kx-blender-headless-arm64'
 docker build --platform linux/arm64 --tag $image $BuildDirectory
