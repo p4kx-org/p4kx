@@ -405,11 +405,16 @@ creates no map key. The [TextForms contract](catalog-text-forms.md) defines exac
 accounting and consumer paths. Game-text protection remains independent of source encryption;
 consumers cannot infer per-value proof from the global `source.archiveKey` or unread-entry counts.
 
-This coverage includes ResourceTypes, Commodities and Manufacturers, their canonical text rows
-and Commodity presentation. The linked family contracts describe further implemented per-value
-coverage. Remaining families and structured/raw tool outputs continue their migration under
-[#1125](https://github.com/p4kx-org/p4kx/issues/1125); the presence of `provenance` is not proof that
-all current output fields have origin metadata.
+The [field-origin registry](https://github.com/p4kx-org/p4kx/issues/1125#complete-carrier-routing)
+identifies the field or companion that carries each result. Read the marker on the
+individual value. A global source inventory alone cannot establish its origin.
+The [paired profile measurements](catalog-partitioning.md#marker-and-full-profiles-on-the-same-package)
+compare retained values, markers, memory, time and file sizes.
+
+For an unreadable Item or Ship variant decision, `value` is null. A known encrypted
+contributor still sets `containsEncryptedSource` to true. Otherwise the marker is null.
+Both schemas reject false for that state. Full additionally requires
+`sourceSetComplete` to be false.
 
 ### Ordering Builds
 

@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use p4kx_extraction::ProvenanceMode;
 use serde_json::{Map, Value, json};
 
 use super::document::{MARKER_FORMAT, MARKER_FORMAT_VERSION};
+use crate::variant_decision::decision_constraints;
 
 const PROOF_FIELDS: &[&str] = &["sourceUsesRefs", "sourceSetComplete"];
 const VARIANT_PROOF_FIELDS: &[&str] = &[
@@ -57,11 +59,7 @@ fn project_definition(name: &str, schema: &mut Map<String, Value>) {
             forbid_properties(schema, VARIANT_PROOF_FIELDS);
             schema.insert(
                 "allOf".into(),
-                json!([{
-                    "if": {"properties": {"state": {"const": "present"}}, "required": ["state"]},
-                    "then": {"properties": {"value": {"type": "object"}}},
-                    "else": {"properties": {"value": {"type": "null"}}}
-                }]),
+                decision_constraints(ProvenanceMode::MarkersOnly),
             );
         }
         "ExportDiagnosticExample" => {

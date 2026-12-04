@@ -31,11 +31,11 @@ The [field verification report](catalog-field-verification.md) records reader an
 | Open prerequisite | Evidence to reconcile |
 | --- | --- |
 | [#1114](https://github.com/p4kx-org/p4kx/issues/1114) | Match the final packages to MSI lifecycle and portable runtime receipts on both CPUs. [Both integration runs passed](https://github.com/p4kx-org/p4kx/issues/1114#issuecomment-7395919800). |
-| [#1125](https://github.com/p4kx-org/p4kx/issues/1125) | Compare all 45 field-origin families across the supported output profiles, including companions and nested values. |
+| [#1125](https://github.com/p4kx-org/p4kx/issues/1125) | Reconcile the 45 field-origin families with their tests and the [two paired profile comparisons](catalog-partitioning.md#marker-and-full-profiles-on-the-same-package). |
 | [#1166](https://github.com/p4kx-org/p4kx/issues/1166) | Compare selective SDK datasets, stable lookups and joins with the same Build's marker projection. Measure each query. |
 | [#1177](https://github.com/p4kx-org/p4kx/issues/1177) | Use the verified Full exports and [SDK checks](https://github.com/p4kx-org/p4kx/issues/1166) to reconcile the reduced export with the selected fields, links, diagnostics and size limits. |
 
-Only the plan and gate remained open alongside these five prerequisites.
+The plan and gate remain open alongside the prerequisites above.
 The [SDK timing comparison](https://github.com/p4kx-org/p4kx/issues/1185) is complete.
 The P4KX refresh harness supplies the required cache checks. External application timings are optional.
 The consuming application owns its separate importer migration.

@@ -2030,6 +2030,45 @@ throughout both exports. Windows and other applications share the estimated spac
 on a 64 GiB host. The linked report records host load, paging and the frame, decoded
 stream and receipt digests. Reconcile the final release package separately.
 
+### Marker and Full profiles on the same package
+
+The two [Full exports](#same-package-full-exports-on-live-and-ptu) also have matching
+marker exports. Each pair used the same executable, Build, settings and fixed timestamp.
+An independent streaming comparison removed the profile envelope and proof fields,
+then compared the remaining ordered tokens. Values, states and immediate encryption
+markers matched on both Builds. The default schema matched the explicit marker schema.
+Both profiles retained the same 118 game-text and 57 game-media schema annotations.
+
+| Marker export | LIVE 13220821 | PTU 13340069 |
+| --- | ---: | ---: |
+| Generation seconds | 495.733 | 511.649 |
+| Peak private commit (B) | 8,118,185,984 | 8,430,333,952 |
+| Published frame (B) | 83,448,907 | 92,496,776 |
+| Decoded JSON (B) | 10,139,959,036 | 10,677,348,611 |
+| Compared tokens | 1,229,548,226 | 1,291,420,511 |
+| Encrypted (`true`) | 1,491,588 | 1,496,929 |
+| Plain (`false`) | 89,149,340 | 93,032,947 |
+| Unknown (`null`) | 4,658,175 | 5,802,780 |
+
+On these Builds the marker producer used about 77% less peak private memory and
+finished in about a quarter of the Full generation time. Its compressed output was
+about 95% smaller. The decoded documents still exceed the reduced import size limit.
+These process peaks describe entire catalog exports. Individual SDK queries have
+their own measurements and budget.
+
+The comparison establishes equality of retained fields on these inputs. Field coverage
+also depends on the [carrier tests](https://github.com/p4kx-org/p4kx/issues/1125#complete-carrier-routing).
+The comparison receipt digests are
+`79510b0c9f2a0bc23f7e0e2b2d0d4fbd8214601b68ba430e0fb73f976a7b4593` for LIVE and
+`a087c30a50849ca211751934a474ad3f3e7638017f37f9f4ebdf11d31d811f54` for PTU.
+
+A separate check of the required variant decision on every Item and Ship found
+24,718 decisions on LIVE and 25,556 on PTU. All satisfy the marker schema's
+unreadable-state restriction. Neither Build exercised that state, so the
+[marker regression test](../crates/p4kx-export/tests/catalog_schema/marker_profile.rs)
+checks true, false and null on synthetic unreadable decisions. The schema correction
+changes validation only. The standalone Full schema is unchanged.
+
 ### Shared installed SDK parity replay
 
 `installed_mining_turret_and_profiles_match_one_complete_catalog` prepares the

@@ -53,6 +53,25 @@ fn marker_schema_requires_distinct_wire_and_preserves_game_text() -> TestResult 
 }
 
 #[test]
+fn unreadable_variant_decisions_preserve_encryption_uncertainty() -> TestResult {
+    let marker = p4kx_export::catalog_marker_schema();
+    let scoped = json!({
+        "$defs": marker["$defs"],
+        "$ref": "#/$defs/VariantDecision",
+    });
+    let validator = jsonschema::validator_for(&scoped)?;
+    for (encrypted, valid) in [(Some(true), true), (None, true), (Some(false), false)] {
+        let decision = json!({
+            "state": "unreadable",
+            "value": null,
+            "containsEncryptedSource": encrypted,
+        });
+        assert_eq!(validator.is_valid(&decision), valid, "{decision}");
+    }
+    Ok(())
+}
+
+#[test]
 fn marker_schema_projects_flattened_origins_inside_mission_binding_alternatives() -> TestResult {
     let marker = p4kx_export::catalog_marker_schema();
     let full = p4kx_export::catalog_schema();

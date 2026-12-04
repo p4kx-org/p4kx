@@ -10,6 +10,7 @@ use p4kx_extraction::{
 };
 use schemars::{JsonSchema, Schema, SchemaGenerator};
 use serde::{Serialize, Serializer};
+use serde_json::{Map, Value, json};
 
 use crate::schema_fields;
 use crate::variant_target::VariantTarget;
@@ -124,38 +125,58 @@ struct VariantDecisionWire<'source> {
 
 fn correlate_decision(schema: &mut Schema) {
     schema_fields::every_field_required(schema);
-    schema.insert(
-        "allOf".into(),
-        serde_json::json!([
-            {
-                "if": {"properties": {"state": {"const": "present"}}},
-                "then": {"properties": {
-                    "value": {"type": "object"},
-                    "sourceUseSetRef": {"type": "integer"}
-                }},
-                "else": {"properties": {"value": {"type": "null"}}}
-            },
-            {
-                "if": {"properties": {"state": {"const": "unreadable"}}},
-                "then": {"properties": {
-                    "sourceSetComplete": {"const": false},
-                    "containsEncryptedSource": {"enum": [true, null], "x-p4kx-vocabularyClass": "control"}
-                }},
-                "else": {"properties": {"sourceSetComplete": {"const": true}}}
-            },
-            {
-                "if": {"properties": {
-                    "sourceUseSetRef": {"type": "null"},
-                    "sourceUsesRefs": {"maxItems": 0}
-                }},
-                "then": {
-                    "if": {"properties": {"sourceSetComplete": {"const": true}}},
-                    "then": {"properties": {"containsEncryptedSource": {"const": false}}},
-                    "else": {"properties": {"containsEncryptedSource": {"type": "null"}}}
-                }
-            }
-        ]),
+    schema.insert("allOf".into(), decision_constraints(ProvenanceMode::Full));
+}
+
+/// Keeps the state and encryption rules independent of the optional proof fields.
+pub(crate) fn decision_constraints(mode: ProvenanceMode) -> Value {
+    let full = mode == ProvenanceMode::Full;
+    let mut present = Map::new();
+    let mut unreadable = Map::new();
+    present.insert("value".into(), json!({"type": "object"}));
+    if full {
+        present.insert("sourceUseSetRef".into(), json!({"type": "integer"}));
+        unreadable.insert("sourceSetComplete".into(), json!({"const": false}));
+    }
+    unreadable.insert(
+        "containsEncryptedSource".into(),
+        json!({"enum": [true, null], "x-p4kx-vocabularyClass": "control"}),
     );
+
+    let value_rule = json!({
+        "if": {"properties": {"state": {"const": "present"}}},
+        "then": {"properties": present},
+        "else": {"properties": {"value": {"type": "null"}}}
+    });
+    let mut marker_rule = Map::new();
+    marker_rule.insert(
+        "if".into(),
+        json!({"properties": {"state": {"const": "unreadable"}}}),
+    );
+    marker_rule.insert("then".into(), json!({"properties": unreadable}));
+    if !full {
+        return Value::Array(vec![value_rule, Value::Object(marker_rule)]);
+    }
+    marker_rule.insert(
+        "else".into(),
+        json!({"properties": {"sourceSetComplete": {"const": true}}}),
+    );
+    let empty_sources_rule = json!({
+        "if": {"properties": {
+            "sourceUseSetRef": {"type": "null"},
+            "sourceUsesRefs": {"maxItems": 0}
+        }},
+        "then": {
+            "if": {"properties": {"sourceSetComplete": {"const": true}}},
+            "then": {"properties": {"containsEncryptedSource": {"const": false}}},
+            "else": {"properties": {"containsEncryptedSource": {"type": "null"}}}
+        }
+    });
+    Value::Array(vec![
+        value_rule,
+        Value::Object(marker_rule),
+        empty_sources_rule,
+    ])
 }
 
 impl Serialize for VariantDecision {
