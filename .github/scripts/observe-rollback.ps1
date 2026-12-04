@@ -79,7 +79,7 @@ function Protect-UpgradeFolders($File) {
             $queries += ('DELETE FROM `InstallExecuteSequence` WHERE `Action` = ''{0}''' -f $action)
         }
         $queries += 'INSERT INTO `InstallExecuteSequence` (`Action`, `Condition`, `Sequence`) VALUES (''RemoveFolders'', ''NOT UPGRADINGPRODUCTCODE'', 3600)'
-        $queries += 'INSERT INTO `InstallExecuteSequence` (`Action`, `Sequence`) VALUES (''CreateFolders'', 3700)'
+        $queries += 'INSERT INTO `InstallExecuteSequence` (`Action`, `Condition`, `Sequence`) VALUES (''CreateFolders'', ''NOT WIX_UPGRADE_DETECTED'', 3700)'
         foreach ($query in $queries) {
             $view = Invoke-P4kxComMethod $database 'OpenView' @($query)
             try { [void](Invoke-P4kxComMethod $view 'Execute' @()) }
