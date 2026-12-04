@@ -133,6 +133,28 @@ fingerprints retained for that slice. Use the corresponding standalone
 domain checks for the other contributors. Keys can occur in several
 slices, so adding the counts cannot establish complete coverage.
 
+## Exact locations and physical grids
+
+Use `P4KX_PLACEMENT_CATALOG_PRODUCER_REVISION` and select one positive
+`P4KX_LOCATION_OCCURRENCE` and one `P4KX_GRID_OCCURRENCE`. Supply the complete
+`instanceId.value` JSON for each. Match the grid to its physical container.
+Run `installed_occurrence_placements_match_retained_complete_catalog` when both
+roots have complete coverage. Pass its two claims as
+`P4KX_LOCATION_OCCURRENCE_EXPECTED` and `P4KX_GRID_OCCURRENCE_EXPECTED` to
+`installed_location_occurrence_cold_query` and
+`installed_grid_occurrence_cold_query` respectively.
+
+If a root has proven missing siblings, first check the complete unresolved
+link table and the full visitor. Count missing **occurrences** per selected
+root, including repeated targets. Reject other unresolved causes. Set
+`P4KX_LOCATION_VERIFIED_MISSING` and `P4KX_GRID_VERIFIED_MISSING` to those
+independent counts, including zero for an unaffected root. Append
+`_with_verified_absences` to all three test names. The comparison still
+requires exact positive rows and a matching physical grid descriptor. It
+checks the strict coverage result against each count. Keep the unresolved
+links and the source count with the evidence. A positive match cannot
+establish the absence of additional rows under a missing target.
+
 ## Two individual Starmap objects
 
 Choose two physical Records placed in different systems. Set

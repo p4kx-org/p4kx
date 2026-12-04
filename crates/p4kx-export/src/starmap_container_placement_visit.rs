@@ -107,7 +107,7 @@ impl ContainerPlacementRootCoverage {
             && entry_counts_complete(&self.source_entries)
     }
 
-    fn measure(
+    pub(super) fn measure(
         directory_complete: bool,
         attempted_descriptors: usize,
         read: &SystemRead,

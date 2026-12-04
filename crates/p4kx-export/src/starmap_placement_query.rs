@@ -77,7 +77,7 @@ pub use crate::starmap_containers::unresolved::{
     ContainerTargetReadStatus, ContainerTargetStatus, UnresolvedChild, UnresolvedContainerLink,
 };
 pub use crate::starmap_parse::entxml::{NavigationLink, NavigationPoint, NavigationStatus};
-pub use coverage::{ContainerPlacementCoverage, ContainerRootStatus};
+pub use coverage::{ContainerPlacementCoverage, ContainerRootStatus, ContainerTraversalStatus};
 pub use definitions::{
     DisplayFields, NavigationData, NavigationRecord, NavigationSettings, NavigationTargets,
     NavigationType, ObjectNavigation, ObjectText, RadarProperties, RadarRoomParams,

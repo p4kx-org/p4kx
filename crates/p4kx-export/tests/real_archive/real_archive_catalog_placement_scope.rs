@@ -5,8 +5,8 @@ use p4kx_export::StarmapTraversalBudget;
 use p4kx_export::catalog_queries::DatasetAvailability;
 use p4kx_export::catalog_queries::equipment::resource_topology::ResourceTopologyPlacementSnapshot;
 use p4kx_export::catalog_queries::starmap::{
-    self, ContainerPlacementSelection, LocationPhysicsDescriptorSelection,
-    LocationPhysicsDescriptorStatus,
+    self, ContainerPlacementCoverage, ContainerPlacementSelection, ContainerRootStatus,
+    ContainerTraversalStatus, LocationPhysicsDescriptorSelection, LocationPhysicsDescriptorStatus,
 };
 use p4kx_extraction::{Archive, ProvenanceMode, SourcedValue};
 use serde::{Deserialize, Serialize};
@@ -146,7 +146,27 @@ pub(super) fn matches_occurrence(row: &Value, expected: &[Value]) -> TestResult<
     Ok(key == occurrence_key(selected)?)
 }
 
-fn location(archive: &Archive) -> TestResult<Table> {
+fn require_coverage(coverage: &ContainerPlacementCoverage, expected_missing: usize) -> TestResult {
+    let expected = if expected_missing == 0 {
+        ContainerTraversalStatus::Complete
+    } else {
+        ContainerTraversalStatus::VerifiedAbsences
+    };
+    if coverage.root != ContainerRootStatus::Selected
+        || coverage.traversal != expected
+        || coverage.missing_containers != expected_missing
+        || coverage.verified_missing_containers != expected_missing
+        || coverage.is_complete() != (expected_missing == 0)
+    {
+        return Err(format!(
+            "expected {expected_missing} proven missing occurrences, got {coverage:?}"
+        )
+        .into());
+    }
+    Ok(())
+}
+
+fn location(archive: &Archive, expected_missing: usize) -> TestResult<Table> {
     let key = Occurrence::configured("P4KX_LOCATION_OCCURRENCE")?;
     let snapshot = starmap::read_location_instances(
         archive,
@@ -156,11 +176,11 @@ fn location(archive: &Archive) -> TestResult<Table> {
     )
     .map_err(|_| "read one exact location occurrence")?;
     require_marker_inventory(&snapshot.source_inventory)?;
+    require_coverage(&snapshot.coverage, expected_missing)?;
     if snapshot.build.as_ref() != archive.build()
         || snapshot.root_entry_index != key.root_entry_index
-        || !snapshot.coverage.is_complete()
     {
-        return Err(format!("location Build, selected root or coverage is unverified, missing={} unreadable={} malformed={}",snapshot.coverage.missing_containers,snapshot.coverage.unreadable_containers,snapshot.coverage.malformed_children).into());
+        return Err("location Build or selected root is unverified".into());
     }
     let [row] = snapshot.location_instances.as_slice() else {
         return Err("select exactly one positive location occurrence".into());
@@ -168,7 +188,7 @@ fn location(archive: &Archive) -> TestResult<Table> {
     key.table(row)
 }
 
-fn grid(archive: &Archive) -> TestResult<[Table; 2]> {
+fn grid(archive: &Archive, expected_missing: usize) -> TestResult<[Table; 2]> {
     let key = Occurrence::configured("P4KX_GRID_OCCURRENCE")?;
     let snapshot = starmap::read_container_placements(
         archive,
@@ -178,16 +198,16 @@ fn grid(archive: &Archive) -> TestResult<[Table; 2]> {
     )
     .map_err(|_| "read one exact container occurrence")?;
     require_marker_inventory(&snapshot.source_inventory)?;
+    require_coverage(&snapshot.coverage, expected_missing)?;
     if snapshot.build.as_ref() != archive.build()
         || snapshot.root_entry_index != key.root_entry_index
-        || !snapshot.coverage.is_complete()
         || !snapshot.unresolved_container_links.is_empty()
         || !matches!(
             snapshot.location_physics_availability,
             DatasetAvailability::Available
         )
     {
-        return Err(format!("grid Build, selected root, coverage or availability is unverified, missing={} unreadable={} malformed={}",snapshot.coverage.missing_containers,snapshot.coverage.unreadable_containers,snapshot.coverage.malformed_children).into());
+        return Err("grid Build, selected root, links or availability is unverified".into());
     }
     let [instance] = snapshot.container_instances.as_slice() else {
         return Err("select exactly one physical container occurrence".into());
@@ -306,8 +326,18 @@ pub(crate) fn cold(
 #[test]
 #[ignore = "installed Archive: configure the exact Build, location occurrence and verified claim"]
 fn installed_location_occurrence_cold_query() -> TestResult {
+    cold_location(0)
+}
+
+#[test]
+#[ignore = "installed Archive: supply the independently counted missing targets for the selected root"]
+fn installed_location_occurrence_cold_query_with_verified_absences() -> TestResult {
+    cold_location(std::env::var("P4KX_LOCATION_VERIFIED_MISSING")?.parse()?)
+}
+
+fn cold_location(expected_missing: usize) -> TestResult {
     cold(
-        |archive| claim(&[location(archive)?]),
+        |archive| claim(&[location(archive, expected_missing)?]),
         "P4KX_LOCATION_OCCURRENCE_EXPECTED",
         "locationOccurrenceObserved",
     )
@@ -316,8 +346,18 @@ fn installed_location_occurrence_cold_query() -> TestResult {
 #[test]
 #[ignore = "installed Archive: configure the exact Build and one container occurrence with a grid"]
 fn installed_grid_occurrence_cold_query() -> TestResult {
+    cold_grid(0)
+}
+
+#[test]
+#[ignore = "installed Archive: supply the independently counted missing targets for the selected root"]
+fn installed_grid_occurrence_cold_query_with_verified_absences() -> TestResult {
+    cold_grid(std::env::var("P4KX_GRID_VERIFIED_MISSING")?.parse()?)
+}
+
+fn cold_grid(expected_missing: usize) -> TestResult {
     cold(
-        |archive| claim(&grid(archive)?),
+        |archive| claim(&grid(archive, expected_missing)?),
         "P4KX_GRID_OCCURRENCE_EXPECTED",
         "gridOccurrenceObserved",
     )
@@ -326,11 +366,25 @@ fn installed_grid_occurrence_cold_query() -> TestResult {
 #[test]
 #[ignore = "same Build: select exact location and grid occurrences and a complete Full producer"]
 fn installed_occurrence_placements_match_retained_complete_catalog() -> TestResult {
+    compare_occurrences(0, 0)
+}
+
+#[test]
+#[ignore = "same Build: supply the independently counted missing targets for each selected root"]
+fn installed_occurrence_placements_match_retained_complete_catalog_with_verified_absences()
+-> TestResult {
+    compare_occurrences(
+        std::env::var("P4KX_LOCATION_VERIFIED_MISSING")?.parse()?,
+        std::env::var("P4KX_GRID_VERIFIED_MISSING")?.parse()?,
+    )
+}
+
+fn compare_occurrences(location_missing: usize, grid_missing: usize) -> TestResult {
     let producer = std::env::var(PRODUCER)?;
     let (location_claim, grid_claim) =
         with_bound_measurement_from_producer(&producer, |archive, measurement| {
-            let locations = [location(archive)?];
-            let grids = grid(archive)?;
+            let locations = [location(archive, location_missing)?];
+            let grids = grid(archive, grid_missing)?;
             let claims = (claim(&locations)?, claim(&grids)?);
             let [location] = locations;
             let [container, grid] = grids;

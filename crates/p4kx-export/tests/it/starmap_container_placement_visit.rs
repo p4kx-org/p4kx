@@ -2,10 +2,11 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_export::catalog_queries::starmap::{
-    ContainerPlacementEvent, ContainerPlacementRootVisit, ContainerRootStatus, DatasetAvailability,
-    visit_container_placements, visit_location_placements,
+    ContainerPlacementEvent, ContainerPlacementRootVisit, ContainerPlacementSelection,
+    ContainerRootStatus, ContainerTraversalStatus, DatasetAvailability, read_container_placements,
+    read_location_instances, visit_container_placements, visit_location_placements,
 };
-use p4kx_export::{CatalogError, build_catalog};
+use p4kx_export::{CatalogError, StarmapTraversalBudget, build_catalog};
 use p4kx_extraction::CancelToken;
 use p4kx_testkit::{TestElement, TestEntry};
 use serde_json::{Value, json};
@@ -283,6 +284,103 @@ fn shared_grid_fixture() -> TestResult<Fixture> {
             packed(TILE, "tile.xml", tile),
         ],
     )
+}
+
+#[test]
+fn exact_occurrences_preserve_verified_missing_sibling_counts() -> TestResult {
+    let input = shared_grid_fixture()?;
+    let root = entry_index(&input.archive, ROOT)?;
+    let all = super::read_root(&input.archive, root)?;
+    let tile = all
+        .container_instances
+        .iter()
+        .find(|row| row.parent_instance_id.value().is_some())
+        .and_then(|row| row.instance_id.value())
+        .ok_or("expected an external tile")?;
+    let containers = super::read_occurrence(&input.archive, tile)?;
+    assert_eq!(containers.container_instances.len(), 1);
+    assert_eq!(containers.location_physics_grids.len(), 1);
+    assert!(containers.unresolved_container_links.is_empty());
+    let budget = StarmapTraversalBudget::new();
+    let system = ContainerPlacementSelection::SystemRoot(root);
+    let declared = read_location_instances(&input.archive, system, budget, None)?;
+    let location = declared
+        .location_instances
+        .first()
+        .and_then(|row| row.instance_id().value())
+        .ok_or("expected a location")?;
+    let exact = ContainerPlacementSelection::ExactOccurrence {
+        root_entry_index: root,
+        child_node_indices: location.child_node_indices(),
+        external_child_step_indices: location.external_child_step_indices(),
+    };
+    let locations = read_location_instances(&input.archive, exact, budget, None)?;
+    assert_eq!(locations.location_instances.len(), 1);
+    for coverage in [&containers.coverage, &locations.coverage] {
+        assert_eq!(coverage.missing_containers, 1);
+        assert_eq!(coverage.verified_missing_containers, 1);
+        assert_eq!(
+            coverage.traversal,
+            ContainerTraversalStatus::VerifiedAbsences
+        );
+        assert!(!coverage.routes_complete);
+        assert!(!coverage.is_complete());
+        let wire = serde_json::to_value(coverage)?;
+        assert_eq!(wire["verifiedMissingContainers"], 1);
+        assert_eq!(wire["traversal"], "verifiedAbsences");
+    }
+    Ok(())
+}
+
+#[test]
+fn verified_missing_target_keeps_its_diagnostic_and_unknown_grid() -> TestResult {
+    let input = shared_grid_fixture()?;
+    let root = super::read_root(&input.archive, entry_index(&input.archive, ROOT)?)?;
+    let [link] = root.unresolved_container_links.as_slice() else {
+        return Err("expected one missing target".into());
+    };
+    let key = link.instance_id.value().ok_or("missing link identity")?;
+    let selected = super::read_occurrence(&input.archive, key)?;
+    assert_eq!(
+        selected.coverage.traversal,
+        ContainerTraversalStatus::VerifiedAbsences
+    );
+    assert!(!selected.coverage.is_complete());
+    assert_eq!(selected.unresolved_container_links.len(), 1);
+    assert!(selected.container_instances.is_empty());
+    assert!(selected.location_physics_grids.is_empty());
+    assert!(matches!(
+        selected.location_physics_availability,
+        DatasetAvailability::Unavailable
+    ));
+    Ok(())
+}
+
+#[test]
+fn verified_absences_do_not_excuse_failed_reads_or_budget_stops() -> TestResult {
+    let broken = source_fixture(true)?;
+    let system = ContainerPlacementSelection::SystemRoot(entry_index(&broken.archive, ROOT)?);
+    let budget = StarmapTraversalBudget::new();
+    let snapshot = read_container_placements(&broken.archive, system, budget, None)?;
+    assert_eq!(snapshot.coverage.verified_missing_containers, 1);
+    assert_eq!(snapshot.coverage.unreadable_containers, 2);
+    assert_eq!(
+        snapshot.coverage.traversal,
+        ContainerTraversalStatus::Incomplete
+    );
+    assert!(!snapshot.coverage.is_complete());
+    let limited = read_container_placements(
+        &broken.archive,
+        system,
+        budget.with_placed_children_per_system(0),
+        None,
+    )?;
+    assert!(limited.coverage.placement_budget_exhausted);
+    assert_eq!(
+        limited.coverage.traversal,
+        ContainerTraversalStatus::Incomplete
+    );
+    Ok(())
 }
 
 #[test]

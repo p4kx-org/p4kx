@@ -3831,6 +3831,22 @@ Its source inventory is empty. Check
 Entry failures, malformed or blocked routes and caller-selected traversal allowances remain visible
 even if the query could emit some rows.
 
+Both single-root readers report coverage for the whole root, even with
+`ExactOccurrence`. An exact row can have a missing sibling outside the selected
+path. `verified_missing_containers` counts occurrences whose target absence the
+Archive directory proves. Inspect `coverage.traversal` on both readers.
+
+| Wire value | Meaning |
+| --- | --- |
+| `complete` | All routes were examined or the root is conclusively absent. |
+| `verifiedAbsences` | Only proven missing targets prevented full traversal. The full visitor counts those outcomes as conclusive. |
+| `incomplete` | At least one outcome remains uncertain, for example after a failed read, ambiguous root or exhausted budget. |
+
+A location can be declared even if its external target is missing. For a
+positive match check the selected root, returned identity, table availability
+and diagnostics separately. Any missing target still prevents
+`coverage.is_complete()`.
+
 Use `starmap::visit_container_placements` for both complete, unfiltered placement tables.
 Its visitor receives a single typed resolved or unresolved row in Normal traversal order.
 After each uniquely admitted root, `RootCompleted` supplies that root's coverage. The emitted

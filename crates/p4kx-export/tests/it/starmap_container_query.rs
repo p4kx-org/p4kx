@@ -5,7 +5,7 @@ use p4kx_export::StarmapTraversalBudget;
 use p4kx_export::catalog_queries::starmap::{
     ContainerInstanceKey, ContainerPlacementSelection, ContainerPlacementSnapshot,
     ContainerRootStatus, ContainerTargetReadStatus, ContainerTargetStatus,
-    read_container_placements,
+    ContainerTraversalStatus, read_container_placements,
 };
 use p4kx_extraction::Archive;
 use p4kx_testkit::{TestContainer, TestElement, TestEntry};
@@ -132,12 +132,23 @@ fn an_exact_occurrence_keeps_the_whole_route_and_selected_system_health() -> Tes
         impossible.coverage.is_complete(),
         "the requested graph was completely checked"
     );
+    Ok(())
+}
+
+#[test]
+fn non_root_selection_is_conclusive_at_directory_admission() -> TestResult {
+    let source = fixture(false)?;
     let non_root = read_root(&source.archive, entry_index(&source.archive, TILE)?)?;
     assert_eq!(
         non_root.coverage.root,
         ContainerRootStatus::Absent,
         "the tile is outside canonical root selection"
     );
+    assert_eq!(
+        non_root.coverage.traversal,
+        ContainerTraversalStatus::Complete
+    );
+    assert!(non_root.coverage.is_complete());
     assert_eq!(
         non_root.coverage.attempted_descriptors, 0,
         "non-root selection ends at directory admission"

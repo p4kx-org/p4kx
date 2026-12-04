@@ -3,10 +3,10 @@
 
 use serde::Serialize;
 
+use super::ContainerPlacementRootCoverage;
 use crate::export_entry_counts::ExportEntryCounts;
 use crate::export_health_entries;
 use crate::export_ledger::ExportLedger;
-use crate::starmap_containers::finish_route_coverage;
 use crate::starmap_walk::SystemRead;
 use crate::{CatalogError, Kind};
 
@@ -23,6 +23,19 @@ pub enum ContainerRootStatus {
     Ambiguous,
     /// The directory cannot establish that the requested root is missing.
     Unavailable,
+}
+
+/// Quality of the route evidence for one root, independent of the number of matching rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub enum ContainerTraversalStatus {
+    /// Every route was examined or the root is conclusively absent.
+    Complete,
+    /// Only targets proven absent from the Archive prevented full traversal.
+    VerifiedAbsences,
+    /// At least one outcome remains uncertain.
+    Incomplete,
 }
 
 /// Observed coverage of one system's container descriptor reads and placement traversal.
@@ -44,6 +57,10 @@ pub struct ContainerPlacementCoverage {
     pub unreadable_containers: usize,
     /// Occurrences whose declared target was missing.
     pub missing_containers: usize,
+    /// Missing occurrences whose target absence is proven by the Archive directory.
+    pub verified_missing_containers: usize,
+    /// Coverage of the whole root, including routes outside the selected occurrence.
+    pub traversal: ContainerTraversalStatus,
     /// Malformed or stopped Child placement operations.
     pub malformed_children: usize,
     /// Physical and authored Entry outcomes counted by the canonical Entry health compiler.
@@ -72,32 +89,43 @@ impl ContainerPlacementCoverage {
         directory_complete: bool,
         attempted_descriptors: usize,
         read: &SystemRead,
-        mut ledger: ExportLedger,
+        ledger: ExportLedger,
     ) -> Result<Self, CatalogError> {
-        let routes_complete = matches!(
+        let observed = ContainerPlacementRootCoverage::measure(
+            directory_complete,
+            attempted_descriptors,
+            read,
+            ledger,
+        )?;
+        let root_resolved = matches!(
             root,
             ContainerRootStatus::Selected | ContainerRootStatus::Absent
-        ) && finish_route_coverage(std::slice::from_ref(read), &mut ledger)
+        );
+        let traversal =
+            if !root_resolved || read.placement_budget_exhausted || !observed.is_complete() {
+                ContainerTraversalStatus::Incomplete
+            } else if observed.verified_missing_containers > 0 {
+                ContainerTraversalStatus::VerifiedAbsences
+            } else {
+                ContainerTraversalStatus::Complete
+            };
+        let routes_complete = root_resolved
+            && observed.routes_complete
             && read.unreadable == 0
             && read.missing == 0
             && read.malformed == 0;
-        let source_inventory_complete = directory_complete
-            && descriptor_inventory_complete(&ledger)
-            && !matches!(
-                root,
-                ContainerRootStatus::Ambiguous | ContainerRootStatus::Unavailable
-            );
-        let source_entries = compile_entry_counts(ledger)?;
         Ok(Self {
             root,
-            source_inventory_complete,
+            source_inventory_complete: root_resolved && observed.descriptor_inventory_complete,
             routes_complete,
             placement_budget_exhausted: read.placement_budget_exhausted,
             attempted_descriptors,
             unreadable_containers: read.unreadable,
             missing_containers: read.missing,
+            verified_missing_containers: observed.verified_missing_containers,
+            traversal,
             malformed_children: read.malformed,
-            source_entries,
+            source_entries: observed.source_entries,
         })
     }
 }
