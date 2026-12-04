@@ -13,16 +13,9 @@ $packages = @(
     'mesa-vulkan-drivers', 'ostree', 'xauth', 'xdg-desktop-portal', 'xdg-desktop-portal-gtk', 'xvfb'
 )
 if ($Build) {
-    $sources = Get-Content -LiteralPath '/etc/apt/sources.list.d/ubuntu.sources' -Raw
-    if ($sources -notmatch '(?m)^Types: deb(?: deb-src)?\s*$') { throw 'Unexpected native Ubuntu source repository configuration.' }
-    $sources = $sources -replace '(?m)^Types: deb\s*$', 'Types: deb deb-src'
-    $temporary = Join-Path $env:RUNNER_TEMP 'p4kx-ubuntu.sources'
-    $sources | Set-Content -LiteralPath $temporary -Encoding utf8NoBOM
-    Invoke-P4kxLinuxTool sudo @('install', '--mode=0644', $temporary, '/etc/apt/sources.list.d/ubuntu.sources') | Out-Null
     $packages += @('appstream', 'desktop-file-utils', 'dpkg-dev', 'flatpak-builder', 'gzip', 'libasound2-dev', 'librsvg2-common', 'lintian', 'patchelf', 'zstd')
 }
-Invoke-P4kxLinuxTool sudo @('apt-get', 'update') | Out-Null
-Invoke-P4kxLinuxTool sudo (@('apt-get', 'install', '--yes', '--no-install-recommends') + $packages) | Out-Null
+& (Join-Path $PSScriptRoot 'install-ubuntu-ci-packages.ps1') -Packages $packages -IncludeSourceIndexes:$Build
 $drivers = @(Get-ChildItem -LiteralPath '/usr/share/vulkan/icd.d' -Filter 'lvp_icd*.json' -File)
 if ($drivers.Count -ne 1) { throw 'Native Mesa software adapter ICD is unavailable or ambiguous.' }
 if ($env:GITHUB_ENV) {

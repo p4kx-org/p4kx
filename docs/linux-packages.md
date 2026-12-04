@@ -284,6 +284,19 @@ source versions, ELF machines, hashes and original copyright notices are invento
 embedded static runtime is built natively from the exact type2-runtime source commit, pinned
 libfuse/squashfuse sources and hash-checked signed Alpine packages, including compiler runtime
 archives. A native linker map rejects archives outside this recorded source closure.
+Both native Linux jobs give their initial dependency step 15 minutes. The
+[Ubuntu installer](../.github/scripts/install-ubuntu-ci-packages.ps1) selects
+the runner's `ubuntu.sources`. The build installs ALSA headers with the package
+dependencies in a single refresh. Each stanza must list `deb` and may also list
+`deb-src`. The build enables `deb-src` there and keeps the
+runner's mirror, architecture, suites and signing key. Verification leaves that
+file unchanged. Each refresh requires every requested index to succeed. After a
+failure the helper waits 15 seconds before the second attempt and 30 seconds
+before the third. Only a successful refresh starts the single install command.
+APT reports both phases directly in the job log. Check the phase, attempt,
+repository and first APT error when diagnosing an exit. A missing completion
+line alone cannot distinguish a stalled process from interrupted reporting.
+
 Ubuntu shared-library sources use the installed source package and version. APT allows two
 retries per file and uses 30-second HTTP and HTTPS acquisition timeouts for these downloads.
 A terminal acquisition error stops the package build before the source inventory is published.

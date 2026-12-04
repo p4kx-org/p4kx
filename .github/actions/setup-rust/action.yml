@@ -14,6 +14,9 @@ inputs:
   nextest:
     description: Install cargo-nextest
     default: "false"
+  install-linux-alsa:
+    description: Install ALSA headers when the caller does not provide its own Linux dependencies
+    default: "true"
   cache-on-failure:
     description: Retain dependency builds when a later job step fails
     default: "false"
@@ -53,6 +56,6 @@ runs:
         key: ${{ inputs.cache-key }}-${{ steps.toolchain.outputs.cache-platform }}
         cache-on-failure: ${{ inputs.cache-on-failure }}
     - name: Install the native ALSA headers
-      if: runner.os == 'Linux'
+      if: runner.os == 'Linux' && inputs.install-linux-alsa != 'false'
       shell: pwsh
       run: .github/scripts/install-ubuntu-ci-packages.ps1 -Packages libasound2-dev

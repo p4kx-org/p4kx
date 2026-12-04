@@ -94,7 +94,9 @@ Linux CI installs its ALSA, native fixture, desktop validation and Blender
 dependencies from the runner's Ubuntu sources. The refresh preserves cached
 indexes for the other repositories. A local Ubuntu 24.04 AMD64 check excluded
 an unrelated fixture source and resolved all four package lists with APT
-simulation. A failed refresh prevents the helper from starting the install.
+simulation. The [Linux package jobs](linux-packages.md) use the same helper for
+their initial dependencies. It retries failed or incomplete index refreshes
+and starts installation only after a successful refresh.
 
 A local Windows AMD64 Blender 5.2.5 LTS process ran the repository add-on
 smoke test and independently verified all four native fixture artifacts

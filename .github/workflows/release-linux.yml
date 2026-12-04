@@ -44,9 +44,11 @@ jobs:
         with:
           target: ${{ matrix.target }}
           cache-key: linux-release
+          install-linux-alsa: "false"
           cache-on-failure: "true"
           nextest: "true"
       - name: Install native baseline, desktop, source and package dependencies
+        timeout-minutes: 15
         run: .github/scripts/install-linux-package-dependencies.ps1 -Build
       - name: Source-bound reproducible package timestamp
         run: |
@@ -173,6 +175,7 @@ jobs:
           target: ${{ matrix.target }}
           nextest: "true"
       - name: Install native desktop and runtime dependencies
+        timeout-minutes: 15
         run: .github/scripts/install-linux-package-dependencies.ps1
       - name: Verify Documents source, session and evidence contracts without services
         run: |
