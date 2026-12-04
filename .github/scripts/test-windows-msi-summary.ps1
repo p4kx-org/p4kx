@@ -1,6 +1,8 @@
 . (Join-Path $PSScriptRoot 'windows-msi-summary.ps1')
 $ErrorActionPreference = 'Stop'
 
+$null = & (Join-Path $PSScriptRoot 'test-msi-state-observations.ps1')
+
 $run = '123'
 $attempt = '2'
 $revision = 'a' * 40

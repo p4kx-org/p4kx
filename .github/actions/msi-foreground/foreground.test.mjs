@@ -70,18 +70,19 @@ async function fixture(t) {
 }
 
 async function journal(data, phases, suffix = '') {
-  const { task, owner } = data;
+  const { task, owner, identity: source = identity } = data;
+  const arch = source.target === 'x86_64-pc-windows-msvc' ? 'X64' : 'Arm64';
   const folder = join(task, 'installer-check', 'diagnostics');
   await mkdir(folder, { recursive: true });
   await writeFile(join(folder, 'diagnostic-start.json'), JSON.stringify({
-    schema: 1, role: 'native-msi-diagnostic-start', ...identity, process_arch: 'Arm64',
+    schema: 1, role: 'native-msi-diagnostic-start', ...source, process_arch: arch,
     parent_pid: owner.pid, worker_script: 'check-msi.ps1', worker_sha256: 'b'.repeat(64),
     completed_success: false, native_completion_unproven: true, mutation_authority: false,
     deadline_utc: owner.deadline, worker_deadline_utc: new Date(owner.began + 60000).toISOString(), budget_ms: 60000,
   }));
   const rows = phases.map((phase, i) => JSON.stringify({
     schema: 1, sequence: i + 1, id: i + 1, parent: i, phase, status: 'begin',
-    utc_ms: owner.began + i + 1, elapsed_ms: i + 1, target: identity.target, process_arch: 'Arm64',
+    utc_ms: owner.began + i + 1, elapsed_ms: i + 1, target: source.target, process_arch: arch,
   }));
   await writeFile(join(folder, 'phase-journal.jsonl'), rows.join('\n') + '\n' + suffix);
 }
@@ -123,6 +124,41 @@ test('missing, foreign, stale, oversized and malformed journals never supply a p
   assert.deepEqual(await read(), { status: 'invalid' });
   await journal({ task, owner }, ['worker'], 'x'.repeat(1024 * 1024));
   assert.deepEqual(await read(), { status: 'bounded' });
+});
+
+test('both hosts retain progress through every installed state and reject unrelated observations', async (t) => {
+  const script = fileURLToPath(new URL('../../scripts/test-msi-state-observations.ps1', import.meta.url));
+  const { stdout } = await run('pwsh', ['-NoProfile', '-NonInteractive', '-File', script], { windowsHide: true });
+  const hosts = JSON.parse(stdout);
+  assert.deepEqual(hosts.map(({ target }) => target).sort(), ['aarch64-pc-windows-msvc', 'x86_64-pc-windows-msvc']);
+  for (const { target, phases } of hosts) {
+    const data = await fixture(t);
+    data.identity = { ...identity, target };
+    const read = () => readForegroundJournal(data.task, data.identity, data.owner);
+    const path = join(data.task, 'installer-check', 'diagnostics', 'phase-journal.jsonl');
+    await journal(data, ['worker']);
+    const worker = JSON.parse(await readFile(path, 'utf8'));
+    const events = [worker];
+    for (const phase of phases) {
+      const id = events.length + 1;
+      events.push({ ...worker, sequence: id, id, parent: worker.id, phase });
+      events.push({ ...events.at(-1), sequence: id + 1, status: 'end' });
+    }
+    events.push({ ...worker, sequence: events.length + 1, id: events.length + 1, parent: worker.id, phase: 'final-cleanup' });
+    await writeFile(path, events.map((event) => JSON.stringify(event) + '\n').join(''));
+    const result = await read();
+    assert.equal(result.status, 'observed');
+    assert.equal(result.events, events.length);
+    assert.deepEqual(result.active, ['worker', 'final-cleanup']);
+    const other = hosts.find((host) => host.target !== target);
+    for (const phase of ['state/private/check', 'state/installed/check/private', 'state/feature-noop/after-runtime',
+      ...other.phases.filter((phase) => !phases.includes(phase))]) {
+      await journal(data, ['worker', phase]);
+      assert.deepEqual(await read(), { status: 'invalid' });
+    }
+    await journal(data, ['worker', 'final-cleanup', 'state/installed/check']);
+    assert.deepEqual(await read(), { status: 'invalid' });
+  }
 });
 
 test('active installer exposes only known engine events', async (t) => {

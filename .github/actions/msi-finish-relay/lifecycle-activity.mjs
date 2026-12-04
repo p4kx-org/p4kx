@@ -25,6 +25,16 @@ const TARGET_ARCH = new Map([
   ['x86_64-pc-windows-msvc', 'X64'], ['aarch64-pc-windows-msvc', 'Arm64'],
 ]);
 const RUNTIME_SCOPES = ['historical-upgrade', 'installed', 'repaired', 'rollback-restored', 'upgraded', 'native-replacement'];
+const STATE_ONLY_SCOPES = ['feature-noop', 'rollback-disabled', 'downgrade-blocked',
+  'amd64-compatibility-install', 'same-version-amd64-replacement'];
+const STATE_HOSTS = new Map([
+  ['historical-upgrade', 'X64'], ['native-replacement', 'Arm64'],
+  ['amd64-compatibility-install', 'Arm64'], ['same-version-amd64-replacement', 'Arm64'],
+]);
+const STATE_PHASES = new Map([...RUNTIME_SCOPES, ...STATE_ONLY_SCOPES].flatMap((scope) => {
+  const checks = RUNTIME_SCOPES.includes(scope) ? ['check', 'after-runtime'] : ['check'];
+  return checks.map((check) => [`state/${scope}/${check}`, STATE_HOSTS.get(scope)]);
+}));
 const RUNTIME_CHECKS = ['inventory', 'cli', 'mcp', 'gui', 'gui/launched', 'receipt', 'profile'];
 const RUNTIME_DETAILS = {
   gui: ['process-wait', 'output-eof'],
@@ -57,7 +67,7 @@ const PHASES = new Set([
   ...RUNTIME_SCOPES.flatMap((scope) => [
     `runtime/${scope}`, ...RUNTIME_CHECKS.map((check) => `runtime/${scope}/${check}`),
   ]),
-  ...RUNTIME_DETAIL_PARENTS.keys(),
+  ...RUNTIME_DETAIL_PARENTS.keys(), ...STATE_PHASES.keys(),
   'rollback-prepare/payload-hashes', 'rollback-prepare/probe-database',
   ...MSI_LIFECYCLE_PHASES, 'restore/baseline',
   'msiexec/pre-capture', 'msiexec/start', 'msiexec/wait', 'msiexec/terminate', 'msiexec/post-capture',
@@ -237,7 +247,10 @@ function summarizeJournal(original, start, identity, prepared, now, { preserveSt
     const { id, parent, phase, status } = event;
     if (status === 'begin') {
       const owner = active.at(-1);
+      const stateHost = STATE_PHASES.get(phase);
       if (id <= latestId || parent !== (owner?.id ?? 0) ||
+          (STATE_PHASES.has(phase) && owner?.phase !== 'worker') ||
+          (stateHost && stateHost !== event.process_arch) ||
           (MSI_RAW_PHASES.has(phase) && owner?.phase !== 'raw-path-cases') ||
           (MSI_PATH_CLIENT_PHASES.has(phase) && !MSI_RAW_PHASES.has(owner?.phase)) ||
           (RUNTIME_DETAIL_PARENTS.has(phase) && owner?.phase !== RUNTIME_DETAIL_PARENTS.get(phase)) ||

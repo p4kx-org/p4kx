@@ -128,6 +128,8 @@ function Format-P4kxMsiSummaryJournalEvent {
     $gui = 'gui(/(launched|process-wait|output-eof))?'
     $runtimeCheck = '(inventory(/(setup|runtime-dlls|distribution|binaries))?|' + $cli + '|' + $mcp + '|' + $gui + '|receipt|profile)'
     $runtime = '^runtime/' + $runtimeScope + '(/' + $runtimeCheck + ')?\z'
+    $stateOnly = '(feature-noop|rollback-disabled|downgrade-blocked|amd64-compatibility-install|same-version-amd64-replacement)'
+    $state = '^state/(' + $runtimeScope + '/(check|after-runtime)|' + $stateOnly + '/check)\z'
     $msiexec = '^msiexec/(pre-capture|start|wait|terminate|post-capture)\z'
     $namedPhases = @(
         'worker', 'source-binding', 'input-binding', 'raw-path-cases', 'foreign-edit-probe', 'final-cleanup', 'restore/baseline',
@@ -147,7 +149,7 @@ function Format-P4kxMsiSummaryJournalEvent {
         'lifecycle/same-version-amd64-replacement', 'lifecycle/replacement-uninstall'
     )
     if ($Event.phase -is [string] -and ($Event.phase -cmatch $runtime -or
-        $Event.phase -cmatch $msiexec -or
+        $Event.phase -cmatch $state -or $Event.phase -cmatch $msiexec -or
         $Event.phase -cin $namedPhases) -and
         $Event.status -is [string] -and $Event.status -cin @('begin', 'end', 'error')) {
         return $Event.phase + '/' + $Event.status
