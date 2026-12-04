@@ -1997,6 +1997,39 @@ container instances. The verifier exited 0 after 2,446.700 s. This separate
 offline verification peaked at 8,640,086,016 B private commit and
 8,562,712,576 B working set.
 
+### Same-package Full exports on LIVE and PTU
+
+The [paired measurements](https://github.com/p4kx-org/p4kx/issues/1151#issuecomment-7399229967)
+use one Windows AMD64 executable from [run 47222990481](https://github.com/p4kx-org/p4kx/actions/runs/47222990481),
+artifact `15784234028`. The package used merge `18dd16a0db94f397e6825523b3f7f1b65f117c1a`
+for integration head `2e0f35090`. The CLI SHA-256 is
+`23b73a7c3221278752552ec657e9a22218ba7a20f3533c7f87dc03bfb62f083d`.
+
+Both producers used Normal mode without filters, all default languages, Full provenance,
+one Rayon worker, below-normal process priority, export time zero and Zstandard level 3. Each published frame
+matches the earlier digest for that Build. The independent reader checked the decoded
+stream without reopening the Archive. A physical source can contribute to many values.
+
+| Measurement | LIVE 13220821 | PTU 13340069 |
+| --- | ---: | ---: |
+| Producer seconds | 1,826.112 | 1,976.410 |
+| Peak private commit (B) | 35,874,009,088 | 37,125,734,400 |
+| Peak working set (B) | 34,713,296,896 | 35,928,129,536 |
+| Space left on 64 GiB after the larger process peak (GiB, estimated) | 30.59 | 29.42 |
+| Logical process writes (B) | 2,383,413,393 | 2,528,053,780 |
+| Peak temporary storage including publication (B) | 2,383,403,338 | 2,528,043,415 |
+| Published frame (B) | 1,590,566,611 | 1,677,077,291 |
+| Decoded JSON (B) | 101,656,554,697 | 104,598,269,098 |
+| Physical sources | 95,261 | 116,721 |
+| Source uses | 129,434,631 | 135,331,923 |
+| Independent replay seconds | 1,946.624 | 2,125.691 |
+| Replay peak private commit (B) | 8,639,848,448 | 8,830,672,896 |
+
+The host had 100,573,523,968 B of physical RAM. Available RAM stayed above 22 GB
+throughout both exports. Windows and other applications share the estimated space
+on a 64 GiB host. The linked report records host load, paging and the frame, decoded
+stream and receipt digests. Reconcile the final release package separately.
+
 ### Shared installed SDK parity replay
 
 `installed_mining_turret_and_profiles_match_one_complete_catalog` prepares the

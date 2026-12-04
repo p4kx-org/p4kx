@@ -865,6 +865,33 @@ Draft 2020-12 validation. The decoded output matches the `7188e6605`
 reference byte for byte after restoring the old `toolVersion` stamp.
 The exact repeat receipt SHA-256 is
 `0c0235bc5a9ddbde7a5893c5a4fca48946aea4ec642cdca74cb0ea21b15729f6`.
-The release gate also requires comparison with the complete current
-same-Build Normal Full producer.
-[Native package run](https://github.com/p4kx-org/p4kx/actions/runs/47052466579)
+[Earlier native package run](https://github.com/p4kx-org/p4kx/actions/runs/47052466579)
+
+#### Reduced and Full comparison on LIVE 13220821
+
+The [same Windows AMD64 package](https://github.com/p4kx-org/p4kx/actions/runs/47222990481)
+produced both documents. All 67 selected collections matched the
+[complete export](catalog-partitioning.md#same-package-full-exports-on-live-and-ptu).
+The comparison checked 65 reduced row counts, text row equality and the exact set of
+referenced texts. All 352 schema batches passed and the negative control was rejected.
+This comparison covers the selected projection. SDK parity is a separate check.
+The consumer owns the importer migration after the P4KX release.
+
+| LIVE measurement | Reduced v1 | Normal Full |
+| --- | ---: | ---: |
+| Compressed bytes | 5,903,871 | 1,590,566,611 |
+| Decoded bytes | 545,323,609 | 101,656,554,697 |
+| Producer seconds | 265.967 | 1,826.112 |
+
+The reduced producer and console host peaked at 1,601,835,008 B of combined commit.
+Their summed lifetime working-set peaks bound simultaneous residency at 1,598,414,848 B.
+That leaves an estimated 62.51 GiB on a 64 GiB host for Windows and other processes.
+Minimum available physical RAM was 53,751,128,064 B. Sampled temporary storage peaked
+at 32,066,820 B and logical process writes totaled 32,093,769 B. The independent
+comparison took 303.087 s with 1,374,760,960 B peak job commit.
+
+| SHA-256 | Digest |
+| --- | --- |
+| Reduced frame | `7e0118ee2d4e1eae87c65caef60a2843e9c6efd63da34e3f1b30f9ddd7e69283` |
+| Producer receipt | `2c31f58fa15e11b9580fedc1535bc564db6d35cd3f0804614ad447be01525d1f` |
+| Comparison receipt | `fa2a13decda5227c42079a71ab467f9a4848dca82cd003a7c2052e6a59961796` |

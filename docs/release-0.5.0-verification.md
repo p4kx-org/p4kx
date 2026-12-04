@@ -7,14 +7,14 @@ outcome, revision and inputs before counting it as evidence.
 
 ## Plan coverage
 
-On 3 December 2026 the [milestone](https://github.com/p4kx-org/p4kx/milestone/17) contained
+On 4 December 2026 the [milestone](https://github.com/p4kx-org/p4kx/milestone/17) contained
 175 issues. The plan named all 174 other issues. The map includes the plan’s completed work. The two declined
 Record dialects, [#269](https://github.com/p4kx-org/p4kx/issues/269) and
 [#284](https://github.com/p4kx-org/p4kx/issues/284), remain outside delivery.
 
 The 76 prerequisite links formed an acyclic graph. The only prerequisite outside the milestone
 was [#318](https://github.com/p4kx-org/p4kx/issues/318), already complete and required by
-[#1144](https://github.com/p4kx-org/p4kx/issues/1144). Ten of the gate's 15 direct prerequisites were complete
+[#1144](https://github.com/p4kx-org/p4kx/issues/1144). Eleven of the gate's 15 direct prerequisites were complete
 ([#827](https://github.com/p4kx-org/p4kx/issues/827),
 [#1030](https://github.com/p4kx-org/p4kx/issues/1030),
 [#1040](https://github.com/p4kx-org/p4kx/issues/1040),
@@ -23,17 +23,17 @@ was [#318](https://github.com/p4kx-org/p4kx/issues/318), already complete and re
 [#1088](https://github.com/p4kx-org/p4kx/issues/1088),
 [#1103](https://github.com/p4kx-org/p4kx/issues/1103),
 [#1113](https://github.com/p4kx-org/p4kx/issues/1113),
+[#1151](https://github.com/p4kx-org/p4kx/issues/1151),
 [#1165](https://github.com/p4kx-org/p4kx/issues/1165) and
 [#1169](https://github.com/p4kx-org/p4kx/issues/1169)).
 The [field verification report](catalog-field-verification.md) records reader and consumer coverage.
 
 | Open prerequisite | Evidence to reconcile |
 | --- | --- |
-| [#1114](https://github.com/p4kx-org/p4kx/issues/1114) | Collect completed MSI lifecycle and portable runtime receipts for both Windows CPUs. A progress log alone cannot establish completion. |
+| [#1114](https://github.com/p4kx-org/p4kx/issues/1114) | Match the final packages to MSI lifecycle and portable runtime receipts on both CPUs. [Both integration runs passed](https://github.com/p4kx-org/p4kx/issues/1114#issuecomment-7395919800). |
 | [#1125](https://github.com/p4kx-org/p4kx/issues/1125) | Compare all 45 field-origin families across the supported output profiles, including companions and nested values. |
-| [#1151](https://github.com/p4kx-org/p4kx/issues/1151) | Bind complete packaged LIVE and current PTU exports, replay and memory measurements to the candidate. |
 | [#1166](https://github.com/p4kx-org/p4kx/issues/1166) | Compare selective SDK datasets, stable lookups and joins with the same Build's marker projection. Measure each query. |
-| [#1177](https://github.com/p4kx-org/p4kx/issues/1177) | After [#1151](https://github.com/p4kx-org/p4kx/issues/1151) and [#1166](https://github.com/p4kx-org/p4kx/issues/1166), reconcile the reduced export with the selected fields, links, diagnostics and size limits. |
+| [#1177](https://github.com/p4kx-org/p4kx/issues/1177) | Use the verified Full exports and [SDK checks](https://github.com/p4kx-org/p4kx/issues/1166) to reconcile the reduced export with the selected fields, links, diagnostics and size limits. |
 
 Only the plan and gate remained open alongside these five prerequisites.
 The [SDK timing comparison](https://github.com/p4kx-org/p4kx/issues/1185) is complete.
@@ -78,9 +78,9 @@ paths, assets and keys local.
 
 | Workload | Required result |
 | --- | --- |
-| Complete packaged export | Peak below 40 GB. Verify both Builds. The [earlier LIVE run](https://github.com/p4kx-org/p4kx/issues/1151#issuecomment-7381432270) and [partition measurements](catalog-partitioning.md) apply to their own producers. |
+| Complete packaged export | The [same-package exports and replays](catalog-partitioning.md#same-package-full-exports-on-live-and-ptu) passed at 35.87 GB private on LIVE and 37.13 GB on PTU. Recheck the 40 GB limit and output identity on the final candidate. |
 | Individual marker API and SDK queries | Peak below 2 GB. Check cold, changed-Build and warm caches, cancellation and failure recovery. Time the expensive calls separately. |
-| Reduced catalog | Peak at most 40 GB. Verify same-Build parity, retained diagnosed rows and import separately. Check LIVE against 64,000,000 compressed and 1,000,000,000 decoded bytes. The [package measurement](catalog-basetool-scope.md#version-050-package-measurement) gives an earlier comparison. |
+| Reduced catalog | Peak at most 40 GB. Verify same-Build parity, retained diagnosed rows and import separately. Check LIVE against 64,000,000 compressed and 1,000,000,000 decoded bytes. The [paired LIVE comparison](catalog-basetool-scope.md#reduced-and-full-comparison-on-live-13220821) matched all 67 selected collections. SDK parity remains separate. The consumer owns import verification after this release. |
 
 ### Media and conversion
 
@@ -98,6 +98,8 @@ Ursa observation establishes red over blue. It leaves green overlap unresolved. 
 when reporting agreement between GLB and Blender.
 
 ### Native packages and physical desktop
+
+The [integration run](https://github.com/p4kx-org/p4kx/actions/runs/47222990481) completed on all five targets, including assembly and checksums. The final tag requires its own evidence.
 
 1. Follow [CI](../.github/workflows/ci.yml) with the pinned compiler and test runner. Record synthetic
    tests, doctests, Clippy, layers and native no-device audio coverage. Exercise the packaged CLI, GUI
