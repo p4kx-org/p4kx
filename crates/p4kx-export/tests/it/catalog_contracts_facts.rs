@@ -26,10 +26,11 @@ const FAIL_TAG: &str = "23000000-0000-4000-8000-000000000002";
 
 pub(crate) fn catalog() -> Result<Value, Box<dyn Error>> {
     let dir = tempfile::tempdir()?;
-    let archive = Archive::open_with_key(
-        facts_fixture::write_archive(dir.path())?,
-        Some(p4kx_testkit::test_key()),
-    )?;
+    read_catalog(facts_fixture::write_archive(dir.path())?)
+}
+
+fn read_catalog(path: std::path::PathBuf) -> Result<Value, Box<dyn Error>> {
+    let archive = Archive::open_with_key(path, Some(p4kx_testkit::test_key()))?;
     let options = CatalogOptions::new(UNIX_EPOCH + Duration::from_secs(1_792_000_000));
     Ok(serde_json::from_slice(
         build_catalog(&archive, options.with_full_provenance())?.json(),
@@ -246,4 +247,108 @@ fn a_contract_without_template_results_or_availability_has_absent_facts() -> Tes
             "hideInMobiGlas": null,
         }),
     )
+}
+
+#[test]
+fn completion_groups_keep_exclusions_separate_from_intro_grants() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let catalog = read_catalog(facts_fixture::write_missing_tag(dir.path())?)?;
+    let row = entry(&catalog, OVERRIDDEN, Some(SUB))?;
+    let groups = v3::cell(row, "completionRequirements")?
+        .and_then(Value::as_array)
+        .ok_or("completion groups")?;
+    let [handler, mixed, excluded] = groups.as_slice() else {
+        return Err("handler and two sub-contract groups".into());
+    };
+    assert_eq!(
+        v3::cell(handler, "level")?,
+        Some(&json!("handler")),
+        "inherited layer"
+    );
+    assert_eq!(
+        v3::cell(mixed, "level")?,
+        Some(&json!("subContract")),
+        "local layer"
+    );
+    assert_eq!(
+        mixed.pointer("/requiredCompletedContractTags/value/0/value"),
+        Some(&json!(TAG)),
+        "positive tag stays in its group"
+    );
+    assert_eq!(
+        mixed.pointer("/excludedCompletedContractTags/value/0/value"),
+        Some(&json!(FAIL_TAG)),
+        "exclusion stays in the same group"
+    );
+    assert_eq!(
+        v3::cell(row, "completionSelectionComplete")?,
+        Some(&json!(true)),
+        "null and unrelated entries are readable"
+    );
+    check_exclusion_group(excluded)?;
+    assert_eq!(
+        v3::cell(row, "requiredIntros")?
+            .and_then(Value::as_array)
+            .map(Vec::len),
+        Some(2),
+        "excluded slots never become intro lookups"
+    );
+    Ok(())
+}
+
+fn check_exclusion_group(excluded: &Value) -> TestResult {
+    assert_eq!(
+        v3::cell(excluded, "prerequisiteIndex")?,
+        Some(&json!(3)),
+        "the ordinal counts null and unrelated entries"
+    );
+    assert_eq!(
+        v3::cell(excluded, "requiredCompletedContractTags")?,
+        Some(&json!([])),
+        "explicitly empty positive list"
+    );
+    for index in 0..2 {
+        let slot = excluded
+            .pointer(&format!("/excludedCompletedContractTags/value/{index}"))
+            .ok_or("repeated slot")?;
+        assert_eq!(
+            slot.get("value"),
+            Some(&json!(TAG)),
+            "repeated tag at {index}"
+        );
+        assert_eq!(
+            slot.get("containsEncryptedSource"),
+            Some(&json!(true)),
+            "the original slot is encrypted"
+        );
+    }
+    let dangling = excluded
+        .pointer("/excludedCompletedContractTags/value/2")
+        .ok_or("dangling slot")?;
+    assert_eq!(
+        dangling.get("value"),
+        Some(&json!("23000000-0000-4000-8000-000000000003")),
+        "the missing target keeps its authored GUID"
+    );
+    assert_eq!(
+        dangling.get("containsEncryptedSource"),
+        Some(&json!(true)),
+        "the original slot is encrypted"
+    );
+    assert_eq!(
+        v3::cell(excluded, "requiredCountValue")?,
+        Some(&json!(1)),
+        "declared count survives an empty list"
+    );
+    assert_eq!(
+        v3::cell(excluded, "excludedCountValue")?,
+        Some(&json!(0)),
+        "the exclusion count may be zero"
+    );
+    assert_eq!(
+        v3::cell(excluded, "includePrerequisiteWhenSharing")?,
+        Some(&json!(false)),
+        "explicit sharing setting"
+    );
+    Ok(())
 }

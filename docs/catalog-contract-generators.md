@@ -130,7 +130,11 @@ zero, or negative player count retains its original value.
 
 ## Intro prerequisites
 
-`requiredIntros` carries the ordered list of authored completion tag requirements. Handler,
+Read [completion groups](catalog.md) for required and excluded tag lists, counts
+and sharing settings. Check `completionSelectionComplete` before treating an empty
+list as evidence that the source has no such condition.
+
+`requiredIntros` carries the ordered positive tag references used by the grant join. Handler,
 contract and sub-contract declarations are appended in that order. Repeated authored tag
 references retain their separate occurrences. The sourced `level` describes where each
 requirement occurs. The sourced `tagGuid` retains the original tag reference.

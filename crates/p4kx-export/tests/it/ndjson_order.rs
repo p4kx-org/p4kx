@@ -3,6 +3,9 @@
 
 //! The record-path order of the NDJSON Record export.
 
+#[path = "ndjson_stream.rs"]
+mod stream;
+
 use std::error::Error;
 use std::fs;
 use std::io::{self, Write as _};
@@ -12,8 +15,9 @@ use p4kx_export::{
     NDJSON_FILE, RecordExportOptions, RecordForm, write_ndjson_with_origins, write_record_export,
 };
 use p4kx_extraction::{
-    Archive, DataForge, DataForgeEntry, JsonLayout, OriginArtifactBinding, OriginDigestWriter,
-    RecordJson, RecordStreamInput, RecordStreamRows, RecordStreamSpool, TreeBuilder,
+    Archive, DataForge, DataForgeEntry, JsonLayout, OriginArtifactBinding, OriginArtifactName,
+    OriginDigestWriter, RecordJson, RecordStreamInput, RecordStreamRows, RecordStreamSpool,
+    TreeBuilder,
 };
 use p4kx_testkit::{
     ArchiveBuilder, DataForgeBuilder, TestEntry, TestRecord, TestStruct, TestType, TestValue,
@@ -160,7 +164,53 @@ fn ndjson_origin_lines_follow_successful_rows_across_worker_parts() -> TestResul
     );
     let payload = fs::read_to_string(dir.path().join(NDJSON_FILE))?;
     let proof = summary.origin_receipts().first().ok_or("companion path")?;
-    check_part_positions(&payload, &fs::read_to_string(proof)?)?;
+    let proof = fs::read_to_string(proof)?;
+    check_part_positions(&payload, &proof)?;
+    check_grouped_companion(&entry, &forge, &payload, &proof)?;
+    Ok(())
+}
+
+fn check_grouped_companion(
+    entry: &DataForgeEntry,
+    forge: &DataForge<'_>,
+    payload: &str,
+    proof: &str,
+) -> TestResult {
+    let input = RecordStreamInput::new(entry, forge)?;
+    let mut spool = RecordStreamSpool::new(input)?;
+    let mut writer = RecordJson::new(JsonLayout::Compact);
+    let mut trees = TreeBuilder::new();
+    let mut bytes = Vec::new();
+    for group in forge.path_order().chunks(64) {
+        let start = u64::try_from(bytes.len())?;
+        let mut rows = Vec::new();
+        for index in group {
+            let record = forge.record(*index).ok_or("selected Record")?;
+            let tree = trees.build_positioned_partial(&record)?;
+            rows.push(RecordStreamRows::write_json(
+                input,
+                &mut writer,
+                &tree,
+                &mut bytes,
+                None,
+                None,
+            )?);
+        }
+        spool.append_part(rows, start)?;
+    }
+    assert_eq!(bytes, payload.as_bytes(), "same ordered payload");
+    let mut measured = OriginDigestWriter::new(io::sink());
+    measured.write_all(&bytes)?;
+    let binding = OriginArtifactBinding::File {
+        path: OriginArtifactName::from_basename(NDJSON_FILE.as_ref())?,
+        digest: measured.finish()?,
+    };
+    let mut grouped = Vec::new();
+    spool.finish()?.write(&mut grouped, &binding)?;
+    assert!(
+        grouped == proof.as_bytes(),
+        "grouped and streamed companions agree byte for byte"
+    );
     Ok(())
 }
 

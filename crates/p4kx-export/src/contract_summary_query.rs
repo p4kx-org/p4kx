@@ -89,6 +89,12 @@ pub struct ContractSummary<'source> {
     pub max_standing_guid: Option<CatalogGuid>,
     /// Authored faction and scope requirements with standing bounds, in source layer order.
     pub standing_requirements: Vec<StandingRequirement>,
+    /// Whether every prerequisite list and member type could be inspected. Check individual group cells separately.
+    pub completion_selection_complete: SourcedValue<bool>,
+    /// Completion groups, including exclusions and sharing rules from every declared layer.
+    pub completion_requirements: SourcedValue<Vec<std::sync::Arc<super::CompletionRequirement>>>,
+    /// Declared hauling orders with their source layers and alternatives.
+    pub hauling_orders: Vec<super::HaulingOrder<'source>>,
     /// Original location prerequisites, independent of board and rank conditions.
     pub location_prerequisites: Vec<LocationPrerequisite>,
     /// Override arrays in handler, parent and sub-contract order.
@@ -142,6 +148,9 @@ impl<'source> ContractSummary<'source> {
             min_standing_guid: base.min_standing_guid,
             max_standing_guid: base.max_standing_guid,
             standing_requirements: base.standing_requirements,
+            completion_selection_complete: row.completion_selection_complete,
+            completion_requirements: row.completion_requirements,
+            hauling_orders: base.hauling_orders,
             location_prerequisites: base.location_prerequisites,
             property_set_guids: base.property_set_guids,
             location_queries: base.location_queries,
@@ -168,7 +177,7 @@ pub struct ContractSummaries<'source> {
     /// Authored location queries projected from admitted source dependencies.
     pub location_queries: Vec<LocationQuery>,
     /// Shared override slots and scoped filters in canonical property set GUID order.
-    pub location_sets: Vec<ContractLocationSet>,
+    pub location_sets: Vec<ContractLocationSet<'source>>,
     /// Public names published during canonical contract projection.
     pub public_names: Vec<CanonicalText<'source, PublicNameRef>>,
     /// Protected texts published during canonical contract projection.

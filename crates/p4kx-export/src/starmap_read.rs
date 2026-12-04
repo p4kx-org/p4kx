@@ -14,7 +14,7 @@ use crate::starmap_index::{SOCPAK, key};
 use crate::{CatalogError, Kind};
 
 /// The largest container XML that is read, 128 MiB.
-const MAX_XML_LEN: u64 = 128 << 20;
+pub(crate) const MAX_XML_LEN: u64 = 128 << 20;
 
 /// The main XML paired to its original Entry read.
 pub(crate) struct MainXml {
@@ -216,7 +216,7 @@ fn choose_descriptor<'archive>(
     Descriptor::Ambiguous([first, second].into_iter().chain(others).collect())
 }
 
-fn named_descriptors<'archive>(
+pub(crate) fn named_descriptors<'archive>(
     container: &'archive Archive,
     socpak: &Entry,
 ) -> Result<impl Iterator<Item = &'archive Entry>, String> {

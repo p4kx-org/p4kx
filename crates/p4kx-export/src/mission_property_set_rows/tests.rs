@@ -23,6 +23,7 @@ fn set(id: u128, value: PropertyValue<'static>) -> MissionPropertySet<'static> {
         source_location: "generators[0].contractParams.propertyOverrides".to_owned(),
         level: MissionPropertyLevel::Handler,
         properties: vec![Some(MissionPropertyDeclaration {
+            field_origins: std::collections::BTreeMap::new(),
             variable: Some("value".to_owned()),
             token: None,
             value_type: Some("Synthetic".to_owned()),

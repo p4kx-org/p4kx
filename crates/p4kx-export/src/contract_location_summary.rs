@@ -15,7 +15,7 @@ use crate::mission_property_set::MissionPropertyLevel;
 #[derive(Debug, JsonSchema, Serialize)]
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]
-pub struct ContractLocationSet {
+pub struct ContractLocationSet<'source> {
     /// The matching catalog mission property set.
     pub guid: CatalogGuid,
     /// Logical Generator identity, which physical aliases may share.
@@ -25,10 +25,10 @@ pub struct ContractLocationSet {
     /// The layer declaring the array.
     pub level: MissionPropertyLevel,
     /// Original slot order, including null declarations and other variable types.
-    pub properties: Vec<Option<ContractLocationSlot>>,
+    pub properties: Vec<Option<ContractLocationSlot<'source>>>,
 }
 
-impl ContractLocationSet {
+impl ContractLocationSet<'_> {
     /// Follows a resolved link to its exact slot in a linked set from the same snapshot.
     /// The selected row supplies the physical owner when equal declarations share a set.
     #[must_use]
@@ -36,7 +36,7 @@ impl ContractLocationSet {
         &self,
         row: &ContractSummary<'_>,
         reference: &PropertyReference,
-    ) -> Option<(usize, &ContractLocationSlot)> {
+    ) -> Option<(usize, &ContractLocationSlot<'_>)> {
         if !row.property_set_guids.contains(&self.guid)
             || !matches!(reference.status, PropertyReferenceStatus::Resolved)
             || reference.target_record_index != Some(row.source_record_index)
@@ -65,31 +65,43 @@ impl ContractLocationSet {
 #[derive(Debug, JsonSchema, Serialize)]
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]
-pub struct ContractLocationSlot {
+pub struct ContractLocationSlot<'source> {
+    /// Selection and string array origins by JSON Pointer relative to this slot.
+    pub field_origins: std::collections::BTreeMap<String, p4kx_extraction::FieldOrigin>,
     /// The authored variable name, including an explicit empty string.
     pub variable: Option<String>,
     /// The authored extended text token.
     pub token: Option<String>,
     /// Original value kind, including overrides with a different kind.
     pub value_type: Option<String>,
+    /// Authored string alternatives, including nullable slots, weights and dependent properties.
+    pub string_options: Option<Vec<Option<super::StringOption<'source>>>>,
     /// All scoped filters and cross-variable references when this slot declares a location.
     pub scoped_location: Option<Box<ScopedLocation>>,
 }
 
-impl From<MissionPropertySet<'_>> for ContractLocationSet {
-    fn from(set: MissionPropertySet<'_>) -> Self {
+impl<'source> From<MissionPropertySet<'source>> for ContractLocationSet<'source> {
+    fn from(set: MissionPropertySet<'source>) -> Self {
         let properties = set
             .properties
             .into_iter()
             .map(|slot| {
-                slot.map(|property| ContractLocationSlot {
-                    variable: property.variable,
-                    token: property.token,
-                    value_type: property.value_type,
-                    scoped_location: match property.value {
-                        Some(PropertyValue::ScopedLocation(location)) => Some(location),
-                        _ => None,
-                    },
+                slot.map(|property| {
+                    let (scoped_location, string_options) = match property.value {
+                        Some(PropertyValue::ScopedLocation(location)) => (Some(location), None),
+                        Some(PropertyValue::StringHash { options }) => (None, options),
+                        _ => (None, None),
+                    };
+                    ContractLocationSlot {
+                        field_origins: crate::mission_property_set::origins::summary(
+                            property.field_origins,
+                        ),
+                        variable: property.variable,
+                        token: property.token,
+                        value_type: property.value_type,
+                        scoped_location,
+                        string_options,
+                    }
                 })
             })
             .collect();
@@ -114,16 +126,16 @@ pub enum LocationOverride<'read> {
     /// Exactly one slot declares the name, including a possible change of value type.
     Unique {
         /// Original layer and array.
-        set: &'read ContractLocationSet,
+        set: &'read ContractLocationSet<'read>,
         /// Zero-based slot in the original array.
         slot: usize,
         /// Declaration with any scoped filters.
-        property: &'read ContractLocationSlot,
+        property: &'read ContractLocationSlot<'read>,
     },
     /// Several declarations in the same nearest layer share the name.
     Ambiguous {
         /// Original layer and array.
-        set: &'read ContractLocationSet,
+        set: &'read ContractLocationSet<'read>,
         /// Matching slots in original order.
         slots: Vec<usize>,
     },
@@ -132,7 +144,7 @@ pub enum LocationOverride<'read> {
 impl ContractSummaries<'_> {
     /// Resolves a property set link in the snapshot's canonical GUID order.
     #[must_use]
-    pub fn location_set(&self, guid: CatalogGuid) -> Option<&ContractLocationSet> {
+    pub fn location_set(&self, guid: CatalogGuid) -> Option<&ContractLocationSet<'_>> {
         find(&self.location_sets, guid)
     }
 
@@ -151,7 +163,7 @@ impl ContractSummaries<'_> {
 impl super::BoardCandidateSnapshot<'_, '_> {
     /// Resolves a property set link in the snapshot's canonical GUID order.
     #[must_use]
-    pub fn location_set(&self, guid: CatalogGuid) -> Option<&ContractLocationSet> {
+    pub fn location_set(&self, guid: CatalogGuid) -> Option<&ContractLocationSet<'_>> {
         find(self.location_sets, guid)
     }
 
@@ -167,7 +179,10 @@ impl super::BoardCandidateSnapshot<'_, '_> {
     }
 }
 
-fn find(sets: &[ContractLocationSet], guid: CatalogGuid) -> Option<&ContractLocationSet> {
+fn find<'read, 'source>(
+    sets: &'read [ContractLocationSet<'source>],
+    guid: CatalogGuid,
+) -> Option<&'read ContractLocationSet<'source>> {
     let index = sets
         .binary_search_by_key(&guid.text(), |set| set.guid.text())
         .ok()?;
@@ -175,7 +190,7 @@ fn find(sets: &[ContractLocationSet], guid: CatalogGuid) -> Option<&ContractLoca
 }
 
 fn resolve<'read>(
-    sets: &'read [ContractLocationSet],
+    sets: &'read [ContractLocationSet<'read>],
     row: &ContractSummary<'_>,
     variable: &str,
 ) -> LocationOverride<'read> {

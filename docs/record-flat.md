@@ -20,9 +20,12 @@ The same Records always give the same bytes.
 The rows follow the order of `records.ndjson`: the Records by record path ignoring ASCII case with
 `/` and `\` alike, then by Record name, then in definition order; within a Record the rows follow
 the fields in declaration order, the fields of the root ancestor first, and the elements of an array
-in stored order. The Records are built in parallel batches and streamed into a temporary file that
-replaces the file only when complete, so memory does not grow with the number of Records; a
-cancelled run leaves no file. `--conflict` applies to the file as it does to `records.ndjson`.
+in stored order. The writer stages each observed Record and its field addresses before
+advancing. CSV byte offsets include the header and all earlier Records. The
+[Record NDJSON storage rules](record-json.md#files) also apply to flat output,
+including source-use grouping and the memory needed for one large Record.
+The temporary file replaces the destination only when complete. Cancellation
+discards pending output. `--conflict` applies as it does to `records.ndjson`.
 `--filter`, `--lang`, `--out` work as for the other forms; `--combined` and `--tags` are refused
 with `--flat`, and so is `--format xml|json`.
 

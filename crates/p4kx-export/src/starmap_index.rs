@@ -79,10 +79,7 @@ impl<'a> Index<'a> {
     }
 
     fn selected_key(&self, path: &str) -> Option<(&String, &usize)> {
-        let mut wanted = key(path);
-        if !wanted.starts_with("data\\") {
-            wanted.insert_str(0, "data\\");
-        }
+        let wanted = root_key(path);
         self.by_path.get_key_value(&wanted).or_else(|| {
             ChildContainerPath::new(path)?
                 .root_candidates()
@@ -164,6 +161,15 @@ pub(crate) fn system_path_parts(key: &str) -> Option<(&str, &str)> {
 pub(crate) fn system_container_folder(path: &str) -> Option<&str> {
     let (folder, file) = system_path_parts(path)?;
     is_socpak(file).then_some(folder)
+}
+
+/// Normalizes a declared root path with an optional Data prefix.
+pub(crate) fn root_key(path: &str) -> String {
+    let mut wanted = key(path);
+    if !wanted.starts_with("data\\") {
+        wanted.insert_str(0, "data\\");
+    }
+    wanted
 }
 
 /// Returns `path` in lower case with `\` as separator and no leading separator.

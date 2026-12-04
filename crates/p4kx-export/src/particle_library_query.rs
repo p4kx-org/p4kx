@@ -12,6 +12,10 @@ use crate::catalog_read::loose_definition::Selection;
 pub use crate::catalog_read::original::{PhysicalEntryIdentity, SourcedXmlAttribute};
 use crate::{CatalogError, Kind};
 
+#[path = "particle_texture_query.rs"]
+mod textures;
+pub use textures::ParticleTexture;
+
 /// Selects original particle libraries in the opened root Archive.
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]

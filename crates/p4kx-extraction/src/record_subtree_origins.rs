@@ -21,6 +21,14 @@ pub(super) fn bound_source(origin: &DataForgeOrigin) -> (SourceInput<'_>, bool) 
     }
 }
 
+pub(super) fn header_location(index: u32, field: &str) -> SourceLocation {
+    SourceLocation::Subresource {
+        namespace: "dataforgeRecordHeader".into(),
+        indices: vec![u64::from(index)],
+        field: field.into(),
+    }
+}
+
 pub(super) struct Capture<'a> {
     uses: &'a SourceUses,
     scope: &'a SourceScope,
@@ -38,15 +46,8 @@ impl<'a> Capture<'a> {
         index: u32,
         owner_type: u32,
     ) -> Result<Self, crate::SourceEvidenceError> {
-        let selector = |field: &str| {
-            scope.at(
-                SourceLocation::DataForge {
-                    record_index: index,
-                    field: field.into(),
-                },
-                SourceUseRole::Selector,
-            )
-        };
+        let selector =
+            |field: &str| scope.at(header_location(index, field), SourceUseRole::Selector);
         Ok(Self {
             uses,
             scope,

@@ -108,6 +108,24 @@ actual free space, simultaneous packing and permitted rotations separately.
 For example, a 52-litre set leaves 2 litres in a 54-litre container.
 A separate 7-litre layer takes the total to 59 litres and exceeds capacity.
 
+### Storage values and encryption markers
+
+Each measurement and comparison is a `StorageField`. Read the scalar with
+`piece.volume_micro_scu.value()` or `check.volume.value()` when migrating
+from direct field reads. Use `.contains_encrypted_source()` on the same
+field. `check.arithmetic_field()` also returns the marker for the combined
+decision. A volume excess decides that result before dimensions or policy
+are needed. A positive decision needs both comparisons and the policy.
+
+The JSON scalar keys stay unchanged. The sibling `fieldOrigins` map
+addresses each field by JSON Pointer. A present vector also has an entry
+per axis. All three lengths must be usable to emit any axis. An encrypted
+input yields `true`, even if the numeric result is absent. Complete plain
+input yields `false`. Otherwise the marker is `null`. Use
+`StorageFootprint::from_measurements` and `StorageSpace::from_measurements`
+for caller values with unknown origins. Keep the original visit rows when
+you need the source units or the reason a measurement is unavailable.
+
 ### Complete item storage visit
 
 One Windows x64 run of the unoptimized development CLI against PTU

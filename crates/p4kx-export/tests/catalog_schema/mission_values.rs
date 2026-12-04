@@ -22,7 +22,7 @@ fn with_value(value: &Value) -> TestResult<Value> {
     *catalog
         .pointer_mut(CONTRACT_PROPERTY)
         .ok_or("contract property fixture absent")? = json!({
-        "variable": "Schema_BP", "token": null, "valueType": null, "value": value
+        "variable": "Schema_BP", "token": null, "valueType": null, "value": value, "fieldOrigins": {}
     });
     Ok(catalog)
 }

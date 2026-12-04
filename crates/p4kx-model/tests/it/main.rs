@@ -50,6 +50,7 @@ mod soc_entities;
 mod soc_entity_source;
 mod soc_light_source;
 mod soc_location_physics;
+mod soc_navigation_volume;
 mod soc_room_source;
 mod stat_obj_physics;
 mod structured;

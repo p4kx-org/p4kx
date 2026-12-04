@@ -77,7 +77,7 @@ pub struct BoardCandidateSnapshot<'read, 'source> {
     pub local_generators:
         &'read [crate::catalog_queries::LocalContractGeneratorConfiguration<'source>],
     /// Shared property sets referenced by summaries.
-    pub location_sets: &'read [ContractLocationSet],
+    pub location_sets: &'read [ContractLocationSet<'source>],
     /// Public names referenced by summaries.
     pub public_names: &'read [CanonicalText<'source, PublicNameRef>],
     /// Protected game texts referenced by summaries.

@@ -54,6 +54,8 @@ mod archive_screen_origin;
 mod assets;
 mod bindings;
 mod boxes;
+mod brand_diagnostic;
+mod brand_origin;
 mod button_component;
 mod canvas;
 mod colour;
@@ -108,6 +110,10 @@ mod widget_canvas_ref;
 pub use archive_screen::{ArchiveScreen, ArchiveScreenError, ArchiveScreenRender};
 pub use archive_screen_origin::ScreenRenderOrigin;
 pub use assets::ScreenAssets;
+pub use brand_diagnostic::{
+    BrandStyleDiagnostic, BrandStyleField, BrandStyleSelection, BrandStyleState,
+};
+pub use brand_origin::BrandStyleOrigin;
 pub use canvas::canvas_record_index;
 pub use compose::{Composed, ScreenComposer, TextSources};
 pub use content_omission_origin::ContentOmissionOrigin;
@@ -116,7 +122,7 @@ pub use font_file::ScreenFontFile;
 pub use images::{ImageSources, LoadTexture, LoadVector};
 pub use inspect::ElementCount;
 pub use limits::Limits;
-pub use p4kx_extraction::{CanvasBindings, CanvasBindingsError};
+pub use p4kx_extraction::{CanvasBindings, CanvasBindingsError, StyleBindings, style_record_index};
 pub use report::{ContentOmission, ContentOmissionCode, Report, Unsupported, VariableInForce};
 pub use screen_asset_inputs::{
     CanvasRouteInput, ScreenAssetInputs, WidgetAssetInput, WidgetInput, WidgetSection,

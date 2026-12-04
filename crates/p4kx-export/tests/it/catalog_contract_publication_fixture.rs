@@ -28,7 +28,7 @@ pub(super) fn database() -> DataForgeBuilder {
         .record(selected(properties))
 }
 
-fn selected(properties: Vec<TestValue>) -> TestRecord {
+pub(super) fn selected(properties: Vec<TestValue>) -> TestRecord {
     let contract = TestInstance::new("CareerContract")
         .value("id", TestValue::Guid(SELECTED_CONTRACT))
         .value("debugName", TestValue::text("Selected"))

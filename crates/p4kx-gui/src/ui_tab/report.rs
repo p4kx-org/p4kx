@@ -3,7 +3,7 @@
 
 use p4kx_extraction::gfx::{Skipped, TagFailure};
 use p4kx_extraction::{ImportReport, UiBitmapFailure};
-use p4kx_screens::{ContentOmission, Still};
+use p4kx_screens::{BrandStyleDiagnostic, ContentOmission, Still};
 
 use crate::UiText;
 use crate::model::describe;
@@ -28,6 +28,7 @@ pub struct UiReport {
     lines: Vec<ReportLine>,
     counts: Vec<(UiText, usize)>,
     content_omissions: Vec<ContentOmission>,
+    brand_style_diagnostics: Vec<BrandStyleDiagnostic>,
 }
 
 impl UiReport {
@@ -53,6 +54,12 @@ impl UiReport {
     #[must_use]
     pub fn content_omissions(&self) -> &[ContentOmission] {
         &self.content_omissions
+    }
+
+    /// Returns the original brand diagnostics in preview source order.
+    #[must_use]
+    pub fn brand_style_diagnostics(&self) -> &[BrandStyleDiagnostic] {
+        &self.brand_style_diagnostics
     }
 
     /// Returns the counts of a screen: its widgets, the shapes drawn, and the texts drawn and
@@ -123,6 +130,7 @@ impl UiReport {
             lines,
             counts: Vec::new(),
             content_omissions: Vec::new(),
+            brand_style_diagnostics: Vec::new(),
         }
     }
 
@@ -135,6 +143,15 @@ impl UiReport {
                 detail: warning.clone(),
             })
             .collect();
+        lines.extend(
+            report
+                .brand_style_diagnostics
+                .iter()
+                .map(|issue| ReportLine {
+                    label: UiText::ReportWarning,
+                    detail: issue.to_string(),
+                }),
+        );
         lines.extend(still.skipped().iter().map(|skipped| ReportLine {
             label: UiText::ReportSkipped,
             detail: skipped.reason.to_string(),
@@ -176,6 +193,7 @@ impl UiReport {
                 (UiText::FactTextsLeftOut, report.texts_left_out),
             ],
             content_omissions: report.content_omissions.clone(),
+            brand_style_diagnostics: report.brand_style_diagnostics.clone(),
         }
     }
 }

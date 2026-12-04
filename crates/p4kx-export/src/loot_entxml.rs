@@ -18,10 +18,10 @@ use crate::starmap_xml::{Node, XmlError};
 pub(crate) mod documents;
 
 /// The attribute of an entity component that names the container the entity places.
-const CONTAINER_ATTRIBUTE: &str = "objectContainer";
+pub(crate) const CONTAINER_ATTRIBUTE: &str = "objectContainer";
 
 /// The attribute of a harvestable component that names its `SubHarvestableMultiConfigRecord`.
-const CONFIG_ATTRIBUTE: &str = "multiConfigRef";
+pub(crate) const CONFIG_ATTRIBUTE: &str = "multiConfigRef";
 
 /// What the property file of one entity (`entdata/*.entxml` of a container) says about the
 /// container it places and the multi config it carries.

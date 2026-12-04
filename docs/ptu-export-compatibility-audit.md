@@ -8,6 +8,34 @@ of the current checkout. This report contains technical structures and implement
 only. Game values, text dumps, concrete test-build Record identities, build payloads and
 extracted assets are not included. Public technical issue updates were explicitly authorized.
 
+## PTU 13350365
+
+Compared with the second delivery of `13340069`, the DataForge schema
+comparison found no added, removed or changed structures, properties,
+enums or options. The Record comparison found 137 additions, one removal,
+11 moves and 1,693 changes. Two moved Records also changed fields. Rebuild
+physical indices per Archive and revisit dependants when a missing GUID
+acquires a target. Eleven existing blueprint pools gained readable targets
+this way. The pool links alone say nothing about reward probability.
+
+| Area | What an importer can read |
+| --- | --- |
+| [Contracts](catalog-contract-queries.md) | Preserve positive and excluded completion tags together with their counts, layer, ordinal and sharing setting. Exclusion-only groups occur in the Archive. Follow shared string options for hauling hints and keep the original overrides. |
+| [Power](catalog-resource-topology.md) | Inspect ordered pools, including absent slots, explicit nulls and signed limits. Default allocation and observed consumption are separate quantities. |
+| [Placement and materials](nyx-asset-queries.md) | Read navigation polygons directly, follow child placements to harvest configurations, keep local frames and inspect physical material and particle texture candidates. |
+| [Screen styles](cli-json.md#shared-style-declarations) | Follow a shared style by Record identity. A broken brand branch has a separate diagnostic with its selection status. |
+| [Record export](record-json.md) | Stream observed Records in order and flush source contributions between fields. A single large Record still affects peak memory. |
+
+The existing document reader handles both directions of the change between
+binary XML and UTF-8 XML with a byte-order mark. The prefab reader also
+accepted both renamed lighting library roots. Keep format detection per Entry.
+Read changed model containers again even when their root paths are stable.
+
+The audit found no dependable link from a mineral definition alone to a
+specific surface spawn. A local placement is insufficient to establish a
+world position or herd size. Runtime collision, rendering, respawn and
+server-side offer selection remain outside these projections.
+
 ## PTU 13340069 redownload
 
 The two deliveries share change `13340069` and internal version

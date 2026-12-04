@@ -7,6 +7,7 @@ use std::rc::Rc;
 use p4kx_dataforge::{DataForge, Guid, RecordTree, Reference, StructValue, Value};
 
 use crate::bindings::{TextBinding, index_at, text_bindings};
+use crate::brand_diagnostic::BrandStyleDiagnostic;
 use crate::geometry::Dim;
 use crate::reader::{as_struct, child, float, items, reference, text};
 use crate::rest::Operations;
@@ -16,6 +17,8 @@ use crate::style::Entry;
 use crate::style::parse_entries;
 use crate::widget::{Parent, Target, Widget};
 
+#[path = "canvas_brands.rs"]
+mod brands;
 #[path = "canvas_lookup.rs"]
 mod lookup;
 
@@ -32,6 +35,7 @@ pub(crate) struct StyleRef {
 
 #[derive(Debug)]
 pub(crate) struct BrandStyle {
+    slot: usize,
     pub(crate) style: StyleRef,
     pub(crate) entries: Rc<[Entry]>,
     shared: Option<StyleRef>,
@@ -59,6 +63,7 @@ pub(crate) struct Canvas {
     pub(crate) roots: Vec<usize>,
     pub(crate) children: Vec<Vec<usize>>,
     pub(crate) brands: Vec<BrandStyle>,
+    brand_issues: Vec<BrandStyleDiagnostic>,
     pub(crate) shared: Vec<StyleRef>,
     pub(crate) defaults: Rc<[Entry]>,
     pub(crate) embedded: Rc<[Entry]>,
@@ -66,6 +71,19 @@ pub(crate) struct Canvas {
     pub(crate) text_bindings: HashMap<usize, TextBinding>,
     pub(crate) operations: Operations,
     pub(crate) arrays: HashMap<String, usize>,
+}
+
+fn append_widgets(out: &mut Vec<Widget>, tree: &RecordTree<'_>, section: WidgetSection) {
+    for (slot, value) in items(tree.root(), section.field_name()).iter().enumerate() {
+        if let Some(widget) = as_struct(value) {
+            let input = WidgetInput {
+                record_index: tree.record_index(),
+                section,
+                slot,
+            };
+            out.push(Widget::parse(widget, tree.guid(), input));
+        }
+    }
 }
 
 const WORLD_UNIT_LIMIT: f32 = 3.0;
@@ -90,10 +108,12 @@ impl Canvas {
         })
     }
 
-    /// Returns the brand style of the manufacturer `code`; without a code the first brand style.
-    /// A code the canvas has no style for gets none, as the master's default entry does: the default entries apply.
+    /// Selects the requested brand or the original slot zero when no code was requested.
     pub(crate) fn pick_brand(&self, code: Option<&str>) -> Option<&BrandStyle> {
-        code.map_or_else(|| self.brands.first(), |code| self.brand_of(code))
+        code.map_or_else(
+            || self.brands.first().filter(|brand| brand.slot == 0),
+            |code| self.brand_of(code),
+        )
     }
 
     /// Returns the index in `widgets` of the widget a clone or list repeats.
@@ -101,30 +121,22 @@ impl Canvas {
         widget_at(&self.widgets, self.scene_len, target)
     }
 
-    pub(crate) fn read(tree: &RecordTree<'_>) -> Self {
+    fn read(
+        tree: &RecordTree<'_>,
+        forge: &DataForge<'_>,
+        targets: &mut brands::BrandTargets,
+    ) -> Self {
+        let (brands, brand_issues) = targets.read(forge, tree);
         let root = tree.root();
         let guid = tree.guid();
         let size_fields =
             child(root, "size").map_or([None; 2], |size| [float(size, "x"), float(size, "y")]);
         let raw = text(root, "coordinateMethod") == Some("useRaw");
         let record_index = tree.record_index();
-        let widgets_in = |field, section| {
-            items(root, field)
-                .iter()
-                .enumerate()
-                .filter_map(move |(slot, value)| {
-                    let widget = as_struct(value)?;
-                    let input = WidgetInput {
-                        record_index,
-                        section,
-                        slot,
-                    };
-                    Some(Widget::parse(widget, guid, input))
-                })
-        };
-        let mut widgets: Vec<Widget> = widgets_in("scene", WidgetSection::Scene).collect();
+        let mut widgets = Vec::new();
+        append_widgets(&mut widgets, tree, WidgetSection::Scene);
         let scene_len = widgets.len();
-        widgets.extend(widgets_in("library", WidgetSection::Library));
+        append_widgets(&mut widgets, tree, WidgetSection::Library);
         let find_widget = |reference: &Reference<'_>| {
             let location = reference.location();
             let target = index_at(location, "scene")
@@ -156,7 +168,8 @@ impl Canvas {
             children,
             scene_len,
             widgets,
-            brands: brand_styles(root),
+            brands,
+            brand_issues,
             shared: shared_styles(root),
             defaults: child(root, "defaultStyles")
                 .map_or_default(|defaults| parse_entries(items(defaults, "entries")).into()),
@@ -292,20 +305,6 @@ fn style_ref(structure: &StructValue<'_>, name: &str) -> Option<StyleRef> {
     })
 }
 
-fn brand_styles(root: &StructValue<'_>) -> Vec<BrandStyle> {
-    items(root, "brandStyles")
-        .iter()
-        .filter_map(as_struct)
-        .filter_map(|brand| {
-            Some(BrandStyle {
-                style: style_ref(brand, "brandIdentifier")?,
-                shared: style_ref(brand, "sharedStyles"),
-                entries: parse_entries(items(brand, "entries")).into(),
-            })
-        })
-        .collect()
-}
-
 fn shared_styles(root: &StructValue<'_>) -> Vec<StyleRef> {
     let defaults =
         child(root, "defaultStyles").and_then(|defaults| style_ref(defaults, "sharedStyles"));
@@ -318,6 +317,7 @@ fn shared_styles(root: &StructValue<'_>) -> Vec<StyleRef> {
 pub(crate) struct CanvasStore<'a, 'f> {
     forge: &'a DataForge<'f>,
     cache: HashMap<Guid, Option<Rc<Canvas>>>,
+    targets: brands::BrandTargets,
 }
 
 impl<'a, 'f> CanvasStore<'a, 'f> {
@@ -325,6 +325,7 @@ impl<'a, 'f> CanvasStore<'a, 'f> {
         Self {
             forge,
             cache: HashMap::new(),
+            targets: brands::BrandTargets::default(),
         }
     }
 
@@ -341,7 +342,7 @@ impl<'a, 'f> CanvasStore<'a, 'f> {
             .record_by_guid(guid)
             .and_then(|record| record.tree().ok())
             .filter(|tree| tree.type_name() == CANVAS_TYPE)
-            .map(|tree| Rc::new(Canvas::read(&tree)));
+            .map(|tree| Rc::new(Canvas::read(&tree, self.forge, &mut self.targets)));
         self.cache.insert(guid, canvas.clone());
         canvas
     }

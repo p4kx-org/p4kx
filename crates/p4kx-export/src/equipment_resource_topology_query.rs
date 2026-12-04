@@ -20,6 +20,10 @@ pub use crate::catalog_v3::catalog_entity_configurations::{
 
 #[path = "equipment_topology_placements_query.rs"]
 mod placements;
+#[path = "resource_power_pools.rs"]
+mod power_pools;
+
+pub use power_pools::{PowerPool, PowerPoolField, PowerPoolSetup, PowerPoolSlot, PowerPoolSlots};
 
 pub use crate::catalog_v3::resource_network_placements::{
     EndpointCandidate, FuseEvidence, InstalledResourceComponent, LinkFamily, LoadoutPosition,

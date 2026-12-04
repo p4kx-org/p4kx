@@ -74,6 +74,7 @@ impl<'f> PropertyReader<'_, '_, 'f> {
                     token: source_fields::text(property, "extendedTextToken", capture)?,
                     value_type: value.map(|value| value_type(value).to_owned()),
                     value: value.map(|value| self.value(value)).transpose()?,
+                    field_origins: capture.property_origins(property)?,
                 }))
             })
             .collect()
@@ -115,7 +116,7 @@ impl<'f> PropertyReader<'_, '_, 'f> {
                 }
             }
             Some(PropertyValueKind::HaulingOrders) => PropertyValue::HaulingOrders {
-                requirements: value_requirements(value),
+                requirements: value_requirements(value)?,
             },
             Some(PropertyValueKind::Reward) => PropertyValue::Reward {
                 reward: one(parent, "rewardDef").map(mission_reward),

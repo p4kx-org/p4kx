@@ -89,6 +89,28 @@ fn check_inherited(catalog: &Value, original: &Sources, marker: Option<bool>) ->
 
 fn check_repeated(catalog: &Value, original: &Sources, marker: Option<bool>) -> TestResult {
     let row = catalog_contracts::entry(catalog, &health_origin_fixture::guid(REPEATED), None)?;
+    let [group] = origin::rows(row, "/completionRequirements/value")? else {
+        return Err("one authored completion group".into());
+    };
+    let slots = origin::rows(group, "/requiredCompletedContractTags/value")?;
+    assert_eq!(slots.len(), 3, "every physical tag slot survives");
+    for (slot, id) in slots.iter().zip([TAG, MISSING_TAG, TAG]) {
+        assert_eq!(
+            slot.get("state"),
+            Some(&json!("present")),
+            "declared GUID survives target lookup"
+        );
+        assert_eq!(
+            slot.get("value"),
+            Some(&json!(health_origin_fixture::guid(id))),
+            "physical slot order and repeated GUIDs"
+        );
+        assert_eq!(
+            slot.get("containsEncryptedSource"),
+            Some(&json!(marker)),
+            "each slot inherits its original encryption marker"
+        );
+    }
     let [first, last] = requirements(row)? else {
         return Err("two resolved original occurrences around the omitted dangling slot".into());
     };

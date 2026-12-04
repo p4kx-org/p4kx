@@ -13,6 +13,9 @@ pub(super) fn sets() -> Value {
     if let Value::Array(variants) = super::contract_properties::template_properties() {
         properties.extend(variants);
     }
+    for property in properties.iter_mut().filter_map(Value::as_object_mut) {
+        property.insert("fieldOrigins".to_owned(), json!({}));
+    }
     json!([{
         "guid": "a7000000-0000-4000-8000-000000000001",
         "recordGuid": "10000000-0000-4000-8000-000000000001",

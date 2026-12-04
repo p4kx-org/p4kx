@@ -5,6 +5,10 @@
 //!
 //! Reuse [`ParsedCatalogQueries`] for calls on the same Archive.
 
+#[path = "asset_query.rs"]
+mod asset_query;
+pub use asset_query::AssetReadError;
+
 #[path = "blueprint_query.rs"]
 mod blueprints;
 
@@ -68,10 +72,11 @@ pub use contracts::{
 };
 pub use contracts::{
     BoardCandidateSnapshot, BoardCandidates, BoardSelection, CandidateBoard, CandidateCoverage,
-    CandidateFailure, CandidateLocalizationNote, CareerCandidates, ContractBoardIndex,
-    ContractLocationSet, ContractLocationSlot, ContractSummaries, ContractSummary,
-    LocationOverride, with_board_candidates, with_board_candidates_from, with_contract_summaries,
-    with_contract_summaries_from, with_contract_summary, with_contract_summary_from,
+    CandidateFailure, CandidateLocalizationNote, CareerCandidates, CompletionRequirement,
+    ContractBoardIndex, ContractLocationSet, ContractLocationSlot, ContractSummaries,
+    ContractSummary, LocationOverride, with_board_candidates, with_board_candidates_from,
+    with_contract_summaries, with_contract_summaries_from, with_contract_summary,
+    with_contract_summary_from,
 };
 
 #[path = "catalog_query_build.rs"]

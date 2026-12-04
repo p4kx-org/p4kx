@@ -15,6 +15,9 @@ use p4kx_testkit::{
 
 use crate::support::{TestResult, database, guid_text, near, pixel, stage};
 
+#[path = "brand_diagnostics.rs"]
+mod diagnostics;
+
 const CANVAS: u128 = 0x5b00_0000_0000_4000_8000_0000_0000_0002;
 const STYLE: u128 = 0x5b00_0000_0000_4000_8000_0000_0000_0003;
 const SHARED: u128 = STYLE + 1;
@@ -45,6 +48,11 @@ fn centre(brand: Option<&str>) -> Result<[u8; 4], Box<dyn Error>> {
     let bytes = database([canvas().record(), style.record()]);
     let forge = DataForge::open(&bytes)?;
     let composed = ScreenComposer::new(&forge).compose(&guid_text(CANVAS), brand)?;
+    assert_eq!(
+        composed.report().brand_style_diagnostics.len(),
+        0,
+        "all references resolve"
+    );
     Ok(pixel(&composed.rasterize(&stage())?.image, 5, 5))
 }
 

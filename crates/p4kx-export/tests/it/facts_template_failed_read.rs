@@ -16,10 +16,11 @@ const FAILED_REWARD: u128 = 0x2600_0000_0000_4000_8000_0000_0000_0002;
 const FAILED_CALLER: u128 = 0x2600_0000_0000_4000_8000_0000_0000_0003;
 const OTHER_CALLER: u128 = 0x2600_0000_0000_4000_8000_0000_0000_0004;
 const GENERATOR: u128 = 0x2600_0000_0000_4000_8000_0000_0000_0005;
-const BROKEN: u32 = 4;
-const LAST_READABLE: u32 = 5;
-const FAILED_DUPLICATE: u32 = 6;
-const OTHER: u32 = 7;
+const BROKEN: u32 = super::super::FIRST_APPENDED_RECORD;
+const LAST_READABLE: u32 = BROKEN + 1;
+const FAILED_DUPLICATE: u32 = LAST_READABLE + 1;
+const OTHER: u32 = FAILED_DUPLICATE + 1;
+const CONTROL_GENERATOR: u32 = OTHER + 1;
 
 #[test]
 fn a_failed_template_fallback_is_unreadable_and_a_readable_duplicate_wins() -> TestResult {
@@ -153,7 +154,9 @@ fn check_original(forge: &DataForge<'_>) -> TestResult {
     let last_tree = last.tree()?;
     check_template_bits(&first_tree, false, true)?;
     check_template_bits(&last_tree, true, false)?;
-    let caller = forge.record(8).ok_or("original control Generator")?;
+    let caller = forge
+        .record(CONTROL_GENERATOR)
+        .ok_or("original control Generator")?;
     let caller_tree = caller.tree()?;
     let handler = array_item(caller_tree.root(), "generators", 0)?;
     for (slot, index) in [(0, BROKEN), (1, OTHER)] {

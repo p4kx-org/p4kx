@@ -18,7 +18,7 @@ use super::{
     with_installed_forge, with_screen_texts,
 };
 use crate::button_component::GENERAL;
-use crate::canvas::Canvas;
+use crate::canvas::CanvasStore;
 use crate::elements::GENERAL_CANVAS;
 use crate::reader::{as_struct, items, reference};
 use crate::{TextSources, WidgetInput};
@@ -183,7 +183,9 @@ pub(super) fn verify_rsi_style(forge: &DataForge<'_>, template: &RecordTree<'_>)
     {
         return Err("the original RSI shared Style does not name its actual Record");
     }
-    let parsed = Canvas::read(template);
+    let parsed = CanvasStore::new(forge)
+        .get(template.guid())
+        .ok_or("the button template is not a readable Canvas")?;
     let selected = parsed
         .pick_brand(Some("rsi"))
         .and_then(|brand| brand.styles().nth(1))

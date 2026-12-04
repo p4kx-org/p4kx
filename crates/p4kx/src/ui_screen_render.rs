@@ -151,9 +151,7 @@ fn warn(error: &impl std::fmt::Display) {
     ));
 }
 
-fn print_report(options: &Options<'_>, still: &Still, skipped: &[SkippedJson]) -> io::Result<()> {
-    let report = still.report();
-    let (width, height) = (still.width(), still.height());
+fn print_warnings(report: &Report, skipped: &[SkippedJson]) -> io::Result<()> {
     let mut stderr = io::stderr().lock();
     for skipped in skipped {
         writeln!(stderr, "skipped by the renderer: {}", skipped.message)?;
@@ -167,6 +165,9 @@ fn print_report(options: &Options<'_>, still: &Still, skipped: &[SkippedJson]) -
             entry.reason,
             entry.examples.join(", ")
         )?;
+    }
+    for diagnostic in &report.brand_style_diagnostics {
+        writeln!(stderr, "brand style: {diagnostic}")?;
     }
     for name in report.unknown_variables() {
         writeln!(
@@ -186,7 +187,13 @@ fn print_report(options: &Options<'_>, still: &Still, skipped: &[SkippedJson]) -
             "stopped early: a limit of the composition was reached"
         )?;
     }
-    drop(stderr);
+    Ok(())
+}
+
+fn print_report(options: &Options<'_>, still: &Still, skipped: &[SkippedJson]) -> io::Result<()> {
+    let report = still.report();
+    print_warnings(report, skipped)?;
+    let (width, height) = (still.width(), still.height());
     let mut stdout = io::stdout().lock();
     if !report.variables.is_empty() {
         let forced: Vec<String> = report

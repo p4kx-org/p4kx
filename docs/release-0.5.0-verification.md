@@ -91,6 +91,10 @@ outcomes.
 | Query | Candidate check |
 | --- | --- |
 | [Board candidates](catalog-contract-queries.md) | Run the [summary and board link comparisons](../crates/p4kx-export/tests/real_archive/real_archive_contract_summary_projection.rs) on both Builds. Preserve independent release flags, prerequisite sharing and missing slots even when the Build has no boards. |
+| [Contract conditions](catalog-contract-queries.md) | Compare mixed and exclusion-only groups, dangling tag GUIDs and linked hauling options in the summary and detail projections. |
+| [Placed assets](nyx-asset-queries.md) | Check independent navigation polygons, local child and entity coordinates, multiple targets, material slots and texture candidates. |
+| [Shared styles](cli-json.md#shared-style-declarations) | Compare declarations and markers in both provenance modes. Check the effect of selected and unselected broken brands on completeness. |
+| [Record streams](record-json.md) | Check ordered bytes and companion addresses across flushes, cancellation and peak private memory with a large multi-Record selection. |
 | [Navigation](catalog-location-navigation.md) | Check [target resolution](../crates/p4kx-export/tests/catalog_schema/sdk_starmap_navigation.rs) including missing identities and preset object types. |
 | [Item storage](catalog-inventory-storage.md) | Compare [joined items](../crates/p4kx-export/tests/catalog_schema/sdk_item_storage.rs) and [fit decisions](../crates/p4kx-export/src/equipment_storage_fit_tests.rs). Keep unknown restrictions distinct from rejection. |
 | [Location inventories](catalog-location-inventories.md) | Check [localization fallback](../crates/p4kx-extraction/tests/it/localization_lookup.rs) independently of inventory access. |

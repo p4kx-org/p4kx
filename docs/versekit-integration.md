@@ -372,6 +372,25 @@ leaves six units available for crafting across the shared inventory. Show
 the latest observed fill level and its timestamp at both access points.
 Ask the user to reconcile conflicting old balances before combining them.
 
+### Completion, hauling and equipment details
+
+Read `completion_requirements` alongside standing requirements. A row can
+exclude completed tags even with no required intro. Preserve each group's
+counts and sharing flag. Show missing input separately from an empty list.
+Check `completion_selection_complete` before interpreting missing groups.
+Player history is still needed to decide eligibility.
+
+For a hauling hint, follow each summary's property set GUIDs through
+`location_set` and inspect the ordered `string_options` and protected texts.
+Keep the selected layer and alternatives alongside `hauling_orders`. A hint
+alone does not establish a hard capacity check.
+
+For equipment details, [power pools](catalog-resource-topology.md) preserve
+slot order and signed limits. A missing slot, a null slot and a negative limit
+have distinct representations. Rebuild joins when changing Archives, including
+previously missing blueprint targets. [Placement and material queries](nyx-asset-queries.md)
+can be deferred until a user opens a specific location or asset.
+
 ## Further page improvements
 
 | Existing page | What to add | Where to read it and what to keep separate |

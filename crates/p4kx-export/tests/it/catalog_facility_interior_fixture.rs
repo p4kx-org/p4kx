@@ -12,7 +12,7 @@ use crate::commodity_v3_fixture::{self as common, TestResult};
 
 #[path = "catalog_facility_model_fixture.rs"]
 mod model;
-use model::{helper_model, uses_model};
+use model::{model_entries, uses_model};
 
 pub(super) const SHIP: u128 = 0x1063_0520;
 pub(super) const SEAT: u128 = 0x1063_0521;
@@ -28,6 +28,8 @@ pub(super) const MODEL: &str = "Objects/Fixture/room_hull.cgf";
 pub(super) enum Case {
     Direct,
     Devices,
+    RoomCrafter,
+    MountedCrafter,
     Gateway,
     RepeatedStream,
     NestedChildren,
@@ -109,25 +111,6 @@ pub(super) fn archive(case: Case) -> TestResult<(tempfile::TempDir, Archive)> {
     Ok((folder, archive))
 }
 
-fn model_entries(mut archive: ArchiveBuilder, case: Case) -> ArchiveBuilder {
-    if uses_model(case) {
-        let model = helper_model(case);
-        archive = archive
-            .entry(TestEntry::stored(format!("Data/{MODEL}"), model.cgf()).encrypted())
-            .entry(TestEntry::stored(
-                "Data/Objects/Fixture/room_hull.cgfm",
-                model.cgfm(),
-            ));
-    }
-    if matches!(case, Case::AmbiguousModel) {
-        archive = archive.entry(TestEntry::stored(
-            format!("Data/{}", MODEL.to_ascii_uppercase()),
-            b"second physical entry at the selected path",
-        ));
-    }
-    archive
-}
-
 fn descriptor(case: Case) -> TestResult<Vec<u8>> {
     let mut descriptor = if matches!(case, Case::UnexpectedDescriptorRoot) {
         format!("<Unrelated><StreamingOCs><OC name='{STREAM}'/></StreamingOCs></Unrelated>")
@@ -168,12 +151,20 @@ fn device_database(case: Case) -> DataForgeBuilder {
         "libs/foundry/records/entities/spaceships/fixture_host.xml",
     )
     .vehicle("", "")
-    .port(TestPort::new("mounted"))
-    .loadout(TestLoadout::Manual(vec![TestLoadoutEntry::reference(
-        "mounted", MODULE,
-    )]))
-    .object_container(ROOM, "", [0.0; 3], [0.0; 3])
-    .object_container(ROOM, "", [5.0, 0.0, 0.0], [0.0; 3]);
+    .object_container(ROOM, "", [0.0; 3], [0.0; 3]);
+    let ship = if matches!(case, Case::RoomCrafter) {
+        ship
+    } else {
+        ship.port(TestPort::new("mounted"))
+            .loadout(TestLoadout::Manual(vec![TestLoadoutEntry::reference(
+                "mounted", MODULE,
+            )]))
+    };
+    let ship = if matches!(case, Case::RoomCrafter | Case::MountedCrafter) {
+        ship
+    } else {
+        ship.object_container(ROOM, "", [5.0, 0.0, 0.0], [0.0; 3])
+    };
     let mounted = TestEntity::new(
         MODULE,
         "FixtureMounted",
@@ -196,11 +187,17 @@ fn device_database(case: Case) -> DataForgeBuilder {
 }
 
 fn database(case: Case) -> DataForgeBuilder {
+    match case {
+        Case::Devices | Case::RoomCrafter | Case::MountedCrafter | Case::Gateway => {
+            device_database(case)
+        }
+        _ => seat_database(case),
+    }
+}
+
+fn seat_database(case: Case) -> DataForgeBuilder {
     const COMPONENT: &str = "SCItemSeatParams";
     const SEAT_TYPE: &str = "SeatTypes";
-    if matches!(case, Case::Devices | Case::Gateway) {
-        return device_database(case);
-    }
     let database = p4kx_testkit::entity_schema(DataForgeBuilder::new().version(8))
         .enumeration(SEAT_TYPE, ["FixtureSeat"])
         .structure(
@@ -337,7 +334,11 @@ fn ship(case: Case) -> TestRecord {
 }
 
 fn soc(case: Case) -> TestResult<Vec<u8>> {
-    let class = common::guid(SEAT);
+    let class = common::guid(if matches!(case, Case::RoomCrafter) {
+        MODULE
+    } else {
+        SEAT
+    });
     let entity = |name: &str, position: &str| {
         let entity = TestElement::new("Entity")
             .attribute("Name", name)
@@ -355,11 +356,16 @@ fn soc(case: Case) -> TestResult<Vec<u8>> {
             entity
         }
     };
-    let mut xml = TestElement::new("Entities")
-        .child(entity("seat_valid", "1,2,3").child(geometry()))
-        .child(TestElement::new("Metadata"))
-        .child(entity("seat_invalid", "bad,0,0"))
-        .to_cryxml(CryXmlSignature::CryXmlB, CryXmlByteOrder::Little);
+    let entities = TestElement::new("Entities");
+    let entities = match case {
+        Case::RoomCrafter => entities.child(entity("workstation", "1,2,3")),
+        Case::MountedCrafter => entities,
+        _ => entities
+            .child(entity("seat_valid", "1,2,3").child(geometry()))
+            .child(TestElement::new("Metadata"))
+            .child(entity("seat_invalid", "bad,0,0")),
+    };
+    let mut xml = entities.to_cryxml(CryXmlSignature::CryXmlB, CryXmlByteOrder::Little);
     if matches!(case, Case::LossyChunk) {
         break_string(&mut xml, b"seat_valid")?;
     }

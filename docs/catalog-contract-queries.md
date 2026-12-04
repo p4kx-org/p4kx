@@ -144,6 +144,45 @@ and protected localized title and description. The result includes the shared au
 location-query rows, protected text lookups and coverage. Blueprint rewards link to their
 original pool IDs. Runtime results of location rules are outside this Archive query.
 
+Use `completion_requirements` in both views for the [authored tag groups](catalog.md).
+An exclusion-only group can restrict an offer even when the positive intro join
+is empty. Keep the handler, contract and sub-contract conditions separate.
+The board snapshot borrows the same summary rows.
+
+`hauling_orders` retains the detailed projection's ordered alternatives and
+source layers. Follow `property_set_guids` to the shared `location_sets` for
+Generator overrides. A string-hash slot exposes `string_options`, including
+weights, dependencies and protected display-name references. Match the authored
+token even when the variable name is empty. A localized ship-size hint, the
+quantity to transport and the maximum container size answer separate questions.
+The Archive cannot establish which option a server selected.
+
+Each hauling order carries a `fieldOrigins` map (`field_origins` in Rust).
+Look up the JSON Pointer relative to that order, for example
+`/requirements/0/options/0/0/maxContainerSize`. The indices follow the emitted
+alternatives. The marker applies to that quantity and the inputs that selected
+it. A sibling quantity, another declaration with the same name or an encrypted
+localized title cannot supply its marker. `source` identifies the winning
+layer. Full catalog provenance additionally records the physical inputs.
+Array markers describe membership, including empty alternatives.
+
+Both property views keep scalar values unchanged. Read `fieldOrigins` by JSON
+Pointer relative to the object holding the map. Declaration entries cover
+`/variable`, `/token` and `/valueType`. For a string hash the detailed declaration
+also marks `/value/type` and the `/value/options` array. The summary exposes that
+array at `/stringOptions`. A null array member has its own indexed entry.
+
+Each string option carries its own map for `/value`, `/textId`, `/weighting`,
+`/debugForceChooseThisOption` and the shape of `/dependentProperties`. Dependency
+value arrays and null links have individual entries. Array markers describe the
+declaration and its shape only. Resolved weak-link target fields have no individual
+marker here. Treat missing coverage as unknown. Keep the protected `displayName`
+reference and its localized text markers separate from the authored token.
+
+The SDK and marker catalog expose `containsEncryptedSource` on each entry. Full
+adds the original source uses and their completeness. Equal physical aliases
+compare by authored payload and retain the selected occurrence's evidence.
+
 `notForRelease` and `workInProgress` copy the parent contract's flags for both parent
 and sub-contract rows, with `null` for an absent flag. The SDK returns the same
 canonical rows regardless of these flags. The enclosing handler has independent

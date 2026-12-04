@@ -1437,9 +1437,11 @@ that the rule on equal `guid` and `subContractGuid` above drops.
 | `abandonedCooldownTime`, `abandonedCooldownTimeVariation` | Sourced cooldown after abandonment and its variation |
 | `timeToComplete`, `buyInAmount` | Sourced `timeToComplete` (floating point) and `contractBuyInAmount` (integer) from the parent contract's `contractResults`. Sub contracts share the same original inputs. The Archive states no unit |
 | `canBeShared`, `illegal`, `onceOnly`, `maxPlayersPerInstance`, `availableInPrison`, `canReacceptAfterAbandoning`, `canReacceptAfterFailing`, `hideInMobiGlas` | Each contains a sourced `value` and a sourced `layer`. The layer value is `subContract`, `contract`, `handler` or `template` when selected. See [Layered contract facts](catalog-contract-generators.md#layered-contract-facts). |
+| `completionSelectionComplete` | Whether all prerequisite lists and member types were readable |
+| `completionRequirements` | Ordered groups of required and excluded completion tags, counts and sharing flags |
 | `requiredIntros` | Sourced ordered completion tag requirements and sourced lists of intro contracts that grant them. See [Intro prerequisites](catalog-contract-generators.md#intro-prerequisites). |
 | `fixedRewards` | Sourced list of stored success payouts. Each `currency`, `amount`, `max` and `plusBonuses` has its own sourced value. `amount` and `max` are signed decimal strings. See [Fixed payouts](catalog-contract-generators.md#fixed-payouts). |
-| `haulingOrders` | What the contract has to haul (see "Hauling orders"); empty for a contract that hauls nothing |
+| `haulingOrders` | Authored hauling candidates and objective orders (see "Hauling orders"). An empty list means no applicable declaration supplied orders. |
 
 **Layers.** Sub contract, contract and handler each override the template: the first of them that
 states a value wins, the template last. A level states its overrides in `paramOverrides` (sub
@@ -1649,19 +1651,38 @@ the contract (`paramOverrides`) or the handler (`contractParams`). The handler's
 parameters. A readable contract without a template or applicable overrides has absent cells
 for `illegal` and `canBeShared`. A negative `maxPlayersPerInstance` is retained as stored.
 
-`requiredIntros.value` lists the `ContractPrerequisite_CompletedContractTags` required tags of the handler
+When `completionSelectionComplete.value` is false, retain the readable groups.
+An empty result in that case cannot establish the absence of a condition.
+A true value covers selection only. Each field within a group has its own state.
+
+`completionRequirements.value` preserves each completed-tag prerequisite on
+the handler, contract and sub-contract. Use the row's physical occurrence, the
+group's `level` and its zero-based `prerequisiteIndex` in the entire original list
+to identify the declaration. Both `requiredCompletedContractTags` and
+`excludedCompletedContractTags` contain ordered sourced GUID slots. A GUID may
+lack a target. A present GUID records the declared identity alone. Resolve it
+against the same Archive to establish whether its target exists. An explicitly empty list remains present even when the associated
+count is positive. Read `requiredCountValue`, `excludedCountValue` and
+`includePrerequisiteWhenSharing` independently. Inspect each cell's state before
+interpreting zero, false or an empty list. The client data describes conditions.
+Evaluating a player's eligibility also needs runtime state.
+
+`requiredIntros.value` lists resolved positive completion tags from the handler
 (`defaultAvailability`), the contract and the sub contract (`additionalPrerequisites`), in that order
 and as stored. Each row carries sourced `level` and `tagGuid` cells and a sourced `introContracts`
 list. The grant IDs come from the intro contracts whose success result grants the tag
 (`ContractResult_CompletionTags`). IDs are ordered and deduplicated by GUID. Each lookup and its grant
 IDs retain the authored tag occurrence that selected them. An empty list records that no matching
 grant was observed in the admitted scan. Relevant read failures make the list's source set
-incomplete. The excluded tags are not exported, and the catalog does not decide how the levels combine. On LIVE 4.10 (2026-10-30) 2,464 of the 5,175 entries
+incomplete. Read `completionRequirements` for excluded tags and dangling GUIDs.
+The catalog leaves the combination of levels to the consumer.
+
+On LIVE 4.10 (2026-10-30) 2,464 of the 5,175 entries
 have a required tag and 598 have one an intro contract grants; the facts are stated by the handler
 for most values (`onceOnly` 5,049 of 5,175), by the contract for 96 `onceOnly` and 365 `illegal`
 values, and by the template for 4,501 `canBeShared` values.
 
-**Hauling orders (ADR-0265).** `haulingOrders` lists what a contract has to haul. The Archive
+**Hauling orders (ADR-0265).** `haulingOrders` lists the applicable hauling declarations. The Archive
 states it in three places: a `MissionPropertyValue_HaulingOrders` property in the overrides of a sub
 contract or contract, the parameters of the handler or the `contractProperties` of the template;
 the hauling objectives (`ObjectiveHandler_Hauling`) of the template; and the same objectives of the
@@ -1673,8 +1694,16 @@ the hauling objectives (`ObjectiveHandler_Hauling`) of the template; and the sam
 | `variableName` | The `missionVariableName` of the property; `null` for an objective order |
 | `requirements` | What is hauled: per requirement `options`, the alternatives of which one is hauled, each a list of items that are all hauled. A plain order is one option with one item; an `or` has one option per alternative |
 
-Of the property levels the nearest wins per `variableName` (the layer rule above; a property without a name shadows nothing); the objective
-orders are those of the template, else those of the broker entry. An item has a `kind` and the
+For each nonempty `variableName`, the nearest layer declaring that name shadows
+all outer layers, even if the nearer value has a different type. The list keeps
+every hauling declaration in that layer in physical order. Repeated names are
+candidates. Their order gives no runtime priority and their quantities must
+not be added together. For mixed types, inspect the original property slots
+to see the other declarations. In SDK summaries, `location_override` reports
+all matching Generator slots, including non-location types. Template orders
+retain separate physical property links. Unnamed orders shadow nothing.
+
+Objective orders come from the template when present, otherwise the broker entry. An item has a `kind` and the
 fields of that kind, the others `null`:
 
 | `kind` | Fields |

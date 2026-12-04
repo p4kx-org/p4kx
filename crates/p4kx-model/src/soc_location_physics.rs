@@ -4,7 +4,7 @@
 use p4kx_cryxml::{SourceAttribute, SourceElement};
 
 use crate::soc_entities;
-use crate::soc_source_node::{SocSourceNode, SocSourceValue};
+use crate::soc_source_node::{self, SocSourceNode, SocSourceValue};
 
 /// Location physics declarations of one authored `ObjectContainer` descriptor.
 #[derive(Debug, Clone, Copy)]
@@ -121,7 +121,7 @@ impl<'document> SocPhysicsGrid<'document> {
     /// Reads the authored gravity inheritance switch.
     #[must_use]
     pub fn inherit_gravity(self) -> SocPhysicsField<'document, bool> {
-        SocPhysicsField::read(self.node, "inheritGravity", boolean)
+        SocPhysicsField::read(self.node, "inheritGravity", soc_source_node::boolean)
     }
 
     /// Reads the three authored gravity components in source order.
@@ -147,7 +147,7 @@ impl<'document> SocPhysicsGrid<'document> {
     /// Reads the authored part-presence switch.
     #[must_use]
     pub fn has_part(self) -> SocPhysicsField<'document, bool> {
-        SocPhysicsField::read(self.node, "hasPart", boolean)
+        SocPhysicsField::read(self.node, "hasPart", soc_source_node::boolean)
     }
 
     /// Reads the authored numeric portal mode.
@@ -245,17 +245,6 @@ fn real(value: &str) -> Option<f64> {
         .parse::<f64>()
         .ok()
         .filter(|value| value.is_finite())
-}
-
-fn boolean(value: &str) -> Option<bool> {
-    let value = value.trim();
-    if value == "1" || value.eq_ignore_ascii_case("true") {
-        Some(true)
-    } else if value == "0" || value.eq_ignore_ascii_case("false") {
-        Some(false)
-    } else {
-        None
-    }
 }
 
 fn nonempty(value: &str) -> Option<&str> {

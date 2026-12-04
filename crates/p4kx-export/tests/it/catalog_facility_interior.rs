@@ -15,6 +15,8 @@ use crate::health_origin_assertions as proof;
 
 #[path = "catalog_facility_availability.rs"]
 mod availability;
+#[path = "catalog_facility_crafter_move.rs"]
+mod crafter_move;
 #[path = "catalog_facility_interior_fixture.rs"]
 mod fixture;
 #[path = "catalog_facility_item_rooms.rs"]

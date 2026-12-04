@@ -50,6 +50,7 @@ fn summary_fields(still: &Still, source: &ScreenRenderOrigin) -> Result<FieldOri
     }
     diagnostics(&mut fields, still, tool, unknown)?;
     content_omission_fields(&mut fields, source)?;
+    brand_style_fields(&mut fields, source)?;
     Ok(fields)
 }
 
@@ -81,6 +82,35 @@ fn content_omission_fields(fields: &mut FieldOrigins, source: &ScreenRenderOrigi
         }
         if let Some(origin) = &item.source {
             fields.insert(FieldPath::parse(&format!("{path}/source"))?, origin.clone())?;
+        }
+    }
+    Ok(())
+}
+
+fn brand_style_fields(fields: &mut FieldOrigins, source: &ScreenRenderOrigin) -> Result<()> {
+    if source.brand_style_diagnostics.is_empty() {
+        return Ok(());
+    }
+    fields.insert(
+        FieldPath::parse("/brand_style_diagnostics")?,
+        source.unknown.clone(),
+    )?;
+    for (index, item) in source.brand_style_diagnostics.iter().enumerate() {
+        let path = format!("/brand_style_diagnostics/{index}");
+        for (suffix, origin) in [
+            ("", &item.decision),
+            ("/record_index", &item.canvas),
+            ("/canvas_guid", &item.canvas),
+            ("/slot", &item.reference),
+            ("/field", &item.reference),
+            ("/target_guid", &item.reference),
+            ("/state", &item.decision),
+            ("/selection", &item.decision),
+        ] {
+            fields.insert(
+                FieldPath::parse(&format!("{path}{suffix}"))?,
+                origin.clone(),
+            )?;
         }
     }
     Ok(())

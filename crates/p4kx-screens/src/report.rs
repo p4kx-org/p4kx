@@ -3,6 +3,7 @@
 
 use serde::Serialize;
 
+use crate::brand_diagnostic::{BrandStyleDiagnostic, BrandStyleSelection};
 use crate::screen_asset_inputs::WidgetInput;
 use crate::widget::Widget;
 
@@ -107,6 +108,9 @@ pub struct Report {
     /// Runtime content omissions, once per original widget, authored source location and reason code.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub content_omissions: Vec<ContentOmission>,
+    /// Failed brand references in entered canvases, including unselected groups.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub brand_style_diagnostics: Vec<BrandStyleDiagnostic>,
     /// Record paths of nested canvases that could not be read.
     pub missing_canvases: Vec<String>,
     /// The Archive paths of textures that widgets name and the Archive does not hold or cannot
@@ -207,6 +211,13 @@ impl Report {
     /// Returns whether the whole screen was drawn with every effect.
     #[must_use]
     pub const fn is_complete(&self) -> bool {
+        let mut issues = self.brand_style_diagnostics.as_slice();
+        while let [issue, rest @ ..] = issues {
+            if !matches!(issue.selection, BrandStyleSelection::Unselected) {
+                return false;
+            }
+            issues = rest;
+        }
         self.unsupported.is_empty() && self.missing_canvases.is_empty() && !self.truncated
     }
 }

@@ -25,6 +25,13 @@ pub use crate::contract_loot_legacy::{
     LegacyLootTableEntry, LegacySecondaryEntry, LegacySecondaryGroup, LegacySpawnWith,
 };
 
+#[path = "harvest_placement_query.rs"]
+mod harvest_placements;
+pub use harvest_placements::{
+    HarvestConfigCandidate, HarvestConfigReference, HarvestContainer, HarvestEntity,
+    HarvestPlacement, HarvestPlacementLink, HarvestPlacements, read_harvest_placements,
+};
+
 #[path = "legacy_loot_query.rs"]
 mod legacy;
 pub use legacy::LegacyLootSnapshot;

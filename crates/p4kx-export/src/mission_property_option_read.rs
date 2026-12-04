@@ -118,6 +118,9 @@ pub(crate) fn string<'source>(
     Ok(StringOption {
         metadata: metadata(reader, source, path, capture)?,
         value: string_value(source, path, capture)?.map(str::to_owned),
+        field_origins: capture
+            .ok_or(crate::ExportAccountingError::ConflictingSourceDatum)?
+            .string_option_origins(source)?,
     })
 }
 

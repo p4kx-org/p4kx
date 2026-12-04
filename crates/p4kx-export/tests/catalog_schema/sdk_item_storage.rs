@@ -65,13 +65,24 @@ fn inspect_storage(
             };
             let footprint = attachment.footprint();
             assert_eq!(
-                footprint.volume_micro_scu,
+                footprint.volume_micro_scu.value(),
                 Some(0.0),
                 "authored zero volume"
             );
             assert_eq!(
-                footprint.dimensions, None,
+                footprint.dimensions.value(),
+                None,
                 "non-finite dimensions stay unknown"
+            );
+            assert_eq!(
+                footprint.volume_micro_scu.contains_encrypted_source(),
+                Some(true),
+                "the converted amount retains encrypted input"
+            );
+            assert_eq!(
+                footprint.dimensions.contains_encrypted_source(),
+                Some(true),
+                "rejected non-finite coordinates still contributed"
             );
             kinds.push("occupancy");
         }
@@ -80,10 +91,21 @@ fn inspect_storage(
         let [Some(linked), None] = row.containers.as_slice() else {
             return Err("expected a resolved storage component and a dangling one".into());
         };
+        let space = linked.storage_space();
         assert_eq!(
-            linked.storage_space().capacity_micro_scu,
+            space.capacity_micro_scu.value(),
             None,
             "open grid has no closed capacity"
+        );
+        assert_eq!(
+            space.capacity_micro_scu.contains_encrypted_source(),
+            Some(true),
+            "the open policy explains the absent capacity"
+        );
+        assert_eq!(
+            space.no_declared_exclusions.contains_encrypted_source(),
+            Some(true),
+            "the open policy rules out a closed exclusion check"
         );
         kinds.push("storage");
     }

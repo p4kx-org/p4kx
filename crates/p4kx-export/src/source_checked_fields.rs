@@ -14,6 +14,14 @@ use crate::record_read::ReadError;
 
 /// The existing original frame receiving actual borrowed fields and guard failures.
 pub(crate) trait FieldCapture<'source> {
+    fn property_origins(
+        &self,
+        parent: &StructValue<'source>,
+    ) -> Result<crate::mission_property_set::origins::Origins, CatalogError>;
+    fn string_option_origins(
+        &self,
+        parent: &StructValue<'source>,
+    ) -> Result<crate::mission_property_set::origins::Origins, CatalogError>;
     fn check_parent(&self, parent: &StructValue<'source>) -> Result<(), CatalogError>;
     /// Retains an original key occurrence on an admitted structure.
     fn protected_key(

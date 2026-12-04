@@ -54,6 +54,10 @@ pub struct DependentProperty {
 #[schemars(transform = crate::contract::every_field_required)]
 #[non_exhaustive]
 pub struct StringOption<'f> {
+    /// Origins of authored scalars, array shapes and null slots by relative JSON Pointer.
+    #[serde(serialize_with = "crate::mission_property_set::origins::serialize")]
+    #[schemars(with = "std::collections::BTreeMap<String, p4kx_extraction::FieldOrigin>")]
+    pub field_origins: std::collections::BTreeMap<String, p4kx_extraction::FieldOrigin>,
     /// The metadata of this projection.
     #[serde(flatten)]
     pub metadata: OptionMetadata<'f>,

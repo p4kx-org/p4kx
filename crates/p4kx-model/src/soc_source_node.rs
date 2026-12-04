@@ -110,3 +110,23 @@ pub enum SocSourceValue<T> {
     /// The authored value was interpreted without changing its order.
     Present(T),
 }
+
+pub(crate) fn vector<const N: usize>(text: &str) -> Option<[f64; N]> {
+    crate::soc_entities::numbers(Some(text))
+}
+
+pub(crate) fn finite(text: &str) -> Option<f64> {
+    let value: f64 = text.trim().parse().ok()?;
+    value.is_finite().then_some(value)
+}
+
+pub(crate) fn boolean(value: &str) -> Option<bool> {
+    let value = value.trim();
+    if value == "1" || value.eq_ignore_ascii_case("true") {
+        Some(true)
+    } else if value == "0" || value.eq_ignore_ascii_case("false") {
+        Some(false)
+    } else {
+        None
+    }
+}

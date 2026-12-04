@@ -372,6 +372,29 @@ values identify the exact canvas Record fields used to derive them.
 Explicit dimensions and command options have their own tool-authored origins.
 A report value whose contributors cannot be established has a null marker.
 
+### Brand style references
+
+A Screen report lists unresolved references under `brand_style_diagnostics`
+when an entered canvas has any. Each diagnostic identifies the physical canvas
+Record index and GUID, the original zero-based `brandStyles` slot and its field.
+A missing target keeps its GUID when available. The states are `missing`,
+`unreadable` and `ambiguous`. A null optional `sharedStyles` reference is valid.
+Use `ui bindings` on that canvas to inspect the original group and inline rules.
+
+Without a brand code the renderer uses slot zero. If its identifier fails,
+the canvas keeps its ordinary defaults. An explicit code can still select a
+different readable group. A `selected` failure makes the render partial. So does
+an `indeterminate` failure when no group matches the requested code and a
+group's identity is unknown. An `unselected` failure leaves completeness
+unchanged. Repeated placements of the same canvas share one diagnostic per
+failed field.
+
+The CLI and preview keep the original reference field and canvas header as
+separate sources. The resolution decision retains those inputs and the
+DataForge lookup with incomplete attribution.
+
+### Preview and publication
+
 The in-memory UI tab preview retains the observed drawing inputs, independent
 width and height origins, and source inventory for the displayed Movie or
 Screen. The picture's tooltip and accessibility label show the encryption

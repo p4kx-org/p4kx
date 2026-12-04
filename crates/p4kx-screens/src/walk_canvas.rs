@@ -45,12 +45,17 @@ impl Walk<'_, '_, '_, '_> {
         #[cfg(test)]
         self.trace_enter_canvas(canvas, roots);
         let sheet = self.sheet(canvas);
-        self.note_unsupported(canvas.guid, &sheet);
+        if self.noted.insert(canvas.guid) {
+            canvas.report_brands(self.brand, &mut self.cx.report.brand_style_diagnostics);
+            self.note_unsupported(&sheet);
+        }
         self.sheets.push(sheet);
         let over = self.pending_sheet.take();
         if let Some(guid) = over {
             let sheet = self.override_sheet(guid);
-            self.note_unsupported(guid, &sheet);
+            if self.noted.insert(guid) {
+                self.note_unsupported(&sheet);
+            }
             self.sheets.push(sheet);
         }
         self.enter_rest(canvas);
@@ -206,10 +211,7 @@ impl Walk<'_, '_, '_, '_> {
             .collect()
     }
 
-    fn note_unsupported(&mut self, sheet_guid: Guid, sheet: &CanvasStyles) {
-        if !self.noted.insert(sheet_guid) {
-            return;
-        }
+    fn note_unsupported(&mut self, sheet: &CanvasStyles) {
         for (entry, selector) in sheet.unsupported() {
             self.cx.report.note(
                 "StyleEntry",

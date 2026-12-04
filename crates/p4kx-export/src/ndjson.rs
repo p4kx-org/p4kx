@@ -10,7 +10,7 @@ use p4kx_extraction::{
     CancelToken, ConflictPolicy, DataForge, ExtractionError, ObservedTagTree, Record,
     RecordExportError, RecordExportOptions, RecordFailure, RecordLocalization, RecordStreamInput,
 };
-use rayon::prelude::*;
+use rayon::prelude::{ParallelIterator as _, ParallelSlice as _};
 
 use crate::line_writer::LineWriter;
 use crate::record_summary::RecordExportReceipt;
@@ -136,66 +136,126 @@ fn write_output<'input>(
     Ok(())
 }
 
-/// Builds and writes `lines` in batches of at most [`BATCH_LEN`] Records, sized from the previous
-/// batch to hold about [`BATCH_BYTES`]; returns `false` when the run was cancelled.
+/// Streams Records in path order and returns false on cancellation.
 fn stream<'input>(
-    lines: &[Line<'_, '_>],
+    mut lines: &[Line<'_, '_>],
     output: &mut Output<'input>,
     destination: &Path,
     options: &RecordExportOptions<'_>,
     summary: &mut RecordExportSummary,
     original: Option<StreamEvidence<'input, '_, '_>>,
 ) -> Result<bool, ExtractionError> {
-    let form = summary.form;
-    let retain_receipt = summary.receipt.is_some();
-    let mut failed_lines = 0_usize;
-    let mut start = 0;
-    let mut batch_len = BATCH_LEN;
-    while start < lines.len() {
-        let end = start.saturating_add(batch_len).min(lines.len());
-        let batch = lines.get(start..end).unwrap_or_default();
-        start = end;
-        if options.cancel.is_some_and(CancelToken::is_cancelled) {
-            discard(summary);
-            summary.cancelled = lines.len().saturating_sub(failed_lines);
-            return Ok(false);
-        }
-        let parts: Vec<Part<'_, '_, '_, '_>> = batch
-            .par_chunks(PART_LEN)
-            .map_init(
-                || Scratch::new(form),
-                |scratch, lines| scratch.write_part(lines, options, form, retain_receipt, original),
-            )
-            .collect();
-        batch_len = next_batch_len(batch.len(), parts.iter().map(|part| part.bytes.len()).sum());
-        for mut part in parts {
-            if form == RecordForm::FlatCsvStrict
-                && let Some(source) = malformed_flat_row(&part)
-            {
-                return Err(write_error(
-                    destination,
-                    io::Error::new(source.kind(), source.to_string()),
-                ));
+    let selected = lines.len();
+    let foreign = summary.failures.len();
+    let mut observed = original.map(|evidence| (evidence, Scratch::new(summary.form)));
+    // The observed batch only defines reference groups. Plain batches hold rendered payloads.
+    let mut batch_len = if original.is_some() {
+        BATCH_LEN
+    } else {
+        PART_LEN
+    };
+    while !lines.is_empty() && !options.cancel.is_some_and(CancelToken::is_cancelled) {
+        let (batch, rest) = lines.split_at(batch_len.min(lines.len()));
+        lines = rest;
+        let start = output.len;
+        match &mut observed {
+            Some((evidence, scratch)) => {
+                stream_observed(batch, output, options, summary, *evidence, scratch)
             }
-            output
-                .append_part(&part.bytes, part.origins.take())
-                .map_err(|error| write_error(destination, error))?;
-            failed_lines = failed_lines.saturating_add(part.failures.len());
-            part.account(summary);
+            None => stream_plain(batch, output, options, summary),
         }
+        .map_err(|error| write_error(destination, error))?;
+        let bytes = usize::try_from(output.len.saturating_sub(start)).unwrap_or(usize::MAX);
+        let estimate = next_batch_len(batch.len(), bytes);
+        batch_len = if original.is_some() {
+            estimate.max(PART_LEN)
+        } else {
+            estimate.min(PART_LEN.saturating_mul(rayon::current_num_threads()))
+        };
+    }
+    if options.cancel.is_some_and(CancelToken::is_cancelled) {
+        discard(summary);
+        summary.cancelled = selected.saturating_sub(summary.failures.len().saturating_sub(foreign));
+        return Ok(false);
     }
     Ok(true)
 }
 
-fn malformed_flat_row<'a>(part: &'a Part<'_, '_, '_, '_>) -> Option<&'a io::Error> {
-    part.failures.iter().find_map(|(_, error)| match error {
-        RecordExportError::Write(ExtractionError::Write { source, .. })
-            if source.kind() == io::ErrorKind::InvalidData =>
-        {
-            Some(source)
+fn stream_plain(
+    batch: &[Line<'_, '_>],
+    output: &mut Output<'_>,
+    options: &RecordExportOptions<'_>,
+    summary: &mut RecordExportSummary,
+) -> io::Result<()> {
+    let form = summary.form;
+    let retain_receipt = summary.receipt.is_some();
+    let parts: Vec<_> = batch
+        .par_chunks(PART_LEN)
+        .map_init(
+            || Scratch::new(form),
+            |scratch, lines| scratch.write_part(lines, options, form, retain_receipt),
+        )
+        .collect();
+    for part in parts {
+        for (_, error) in &part.failures {
+            check_record_error(form, error)?;
         }
-        _ => None,
-    })
+        output.append(&part.bytes)?;
+        part.account(summary);
+    }
+    Ok(())
+}
+
+fn stream_observed<'input, 'forge>(
+    batch: &[Line<'_, 'forge>],
+    output: &mut Output<'input>,
+    options: &RecordExportOptions<'_>,
+    summary: &mut RecordExportSummary,
+    original: StreamEvidence<'input, '_, '_>,
+    scratch: &mut Scratch<'forge>,
+) -> io::Result<()> {
+    // Keep reference groups independent of the lifetime of each positioned Record.
+    for lines in batch.chunks(PART_LEN) {
+        let mut part = Part::new(summary.receipt.is_some());
+        for line in lines {
+            if options.cancel.is_some_and(CancelToken::is_cancelled) {
+                part.account(summary);
+                return Ok(());
+            }
+            part.bytes.clear();
+            let result = scratch.observe(line.record, summary.form, original, &mut part.bytes);
+            if let Some(progress) = options.progress {
+                progress();
+            }
+            match result {
+                Ok((row, errors)) => {
+                    output.append_observed(&part.bytes, row)?;
+                    part.written(line.record, errors, 0);
+                }
+                Err(error) => {
+                    check_record_error(summary.form, &error)?;
+                    part.failed(line.record, error, 0);
+                }
+            }
+            if part.bytes.capacity() > BATCH_BYTES {
+                part.bytes = Vec::new();
+                *scratch = Scratch::new(summary.form);
+            }
+        }
+        output.finish_part()?;
+        part.account(summary);
+    }
+    Ok(())
+}
+
+fn check_record_error(form: RecordForm, error: &RecordExportError) -> io::Result<()> {
+    if form == RecordForm::FlatCsvStrict
+        && let RecordExportError::Write(ExtractionError::Write { source, .. }) = error
+        && source.kind() == io::ErrorKind::InvalidData
+    {
+        return Err(io::Error::new(source.kind(), source.to_string()));
+    }
+    Ok(())
 }
 
 /// Returns how many Records the next batch takes after `len` Records gave `bytes`.
@@ -203,7 +263,7 @@ fn next_batch_len(len: usize, bytes: usize) -> usize {
     len.saturating_mul(BATCH_BYTES)
         .checked_div(bytes)
         .unwrap_or(BATCH_LEN)
-        .clamp(PART_LEN, BATCH_LEN)
+        .clamp(1, BATCH_LEN)
 }
 
 /// Forgets the Records counted as written, since the file is not put in place.

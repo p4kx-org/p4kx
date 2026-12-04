@@ -52,14 +52,25 @@ fn overrides(bools: Vec<TestValue>, ints: Vec<TestValue>) -> TestValue {
 }
 
 fn requires(tags: &[u128]) -> TestValue {
+    completion(tags, &[])
+}
+
+const EXCLUDED_TAG: u128 = 0x2300_0000_0000_4000_8000_0000_0000_0003;
+
+fn completion(required: &[u128], excluded: &[u128]) -> TestValue {
+    let tags = |ids: &[u128]| {
+        TestValue::Struct(TestInstance::new("TagList").value(
+            "tags",
+            TestValue::Array(ids.iter().copied().map(TestValue::Reference).collect()),
+        ))
+    };
     TestValue::Struct(
-        TestInstance::new("ContractPrerequisite_CompletedContractTags").value(
-            "requiredCompletedContractTags",
-            TestValue::Struct(TestInstance::new("TagList").value(
-                "tags",
-                TestValue::Array(tags.iter().map(|tag| TestValue::Reference(*tag)).collect()),
-            )),
-        ),
+        TestInstance::new("ContractPrerequisite_CompletedContractTags")
+            .value("requiredCompletedContractTags", tags(required))
+            .value("excludedCompletedContractTags", tags(excluded))
+            .value("requiredCountValue", TestValue::Int32(1))
+            .value("excludedCountValue", TestValue::Int32(0))
+            .value("includePrerequisiteWhenSharing", TestValue::Bool(false)),
     )
 }
 
@@ -151,7 +162,12 @@ fn overridden_contract() -> TestInstance {
                         )
                         .value(
                             "additionalPrerequisites",
-                            TestValue::Array(vec![requires(&[TAG])]),
+                            TestValue::Array(vec![
+                                completion(&[TAG], &[FAIL_TAG]),
+                                TestValue::Null,
+                                TestValue::Struct(TestInstance::new("ContractPrerequisite")),
+                                completion(&[], &[TAG, TAG, EXCLUDED_TAG]),
+                            ]),
                         ),
                 ),
                 TestValue::Struct(sub_contract(SUB_DIRECT, "SubDirect").value(
@@ -289,11 +305,20 @@ fn tag(guid: u128, name: &str) -> TestRecord {
     .value("tagName", TestValue::text(name))
 }
 
+const FIRST_APPENDED_RECORD: u32 = 5;
+
 fn database() -> DataForgeBuilder {
     add_contracts(DataForgeBuilder::new().version(8), TestValue::Null)
 }
 
 pub(crate) fn add_contracts(builder: DataForgeBuilder, faction: TestValue) -> DataForgeBuilder {
+    contracts_without_excluded_target(builder, faction).record(tag(EXCLUDED_TAG, "excluded"))
+}
+
+fn contracts_without_excluded_target(
+    builder: DataForgeBuilder,
+    faction: TestValue,
+) -> DataForgeBuilder {
     let builder = facts_structs::add_to(builder);
     builder
         .record(template())
@@ -315,9 +340,20 @@ pub(crate) fn add_contracts(builder: DataForgeBuilder, faction: TestValue) -> Da
 
 /// Writes the fixture Archive into `dir` and returns its path.
 pub(crate) fn write_archive(dir: &Path) -> Result<PathBuf, Box<dyn Error>> {
+    write_database(dir, &database())
+}
+
+pub(crate) fn write_missing_tag(dir: &Path) -> Result<PathBuf, Box<dyn Error>> {
+    write_database(
+        dir,
+        &contracts_without_excluded_target(DataForgeBuilder::new().version(8), TestValue::Null),
+    )
+}
+
+fn write_database(dir: &Path, database: &DataForgeBuilder) -> Result<PathBuf, Box<dyn Error>> {
     let path = dir.join("Data.p4k");
     ArchiveBuilder::new()
-        .entry(TestEntry::zstd("Data\\Game2.dcb", database().build()).encrypted())
+        .entry(TestEntry::zstd("Data\\Game2.dcb", database.build()).encrypted())
         .write_to(&path)?;
     Ok(path)
 }

@@ -14,6 +14,7 @@ use crate::soc_entities::{self, ENTITIES};
 use crate::soc_entity_component::SocEntityComponent;
 use crate::soc_entity_links::SocEntityLinks;
 use crate::soc_light_source::{SocLightGroupSource, SocLightSource};
+use crate::soc_navigation_volume::SocNavigationVolume;
 use crate::soc_source_node::SocSourceNode;
 use crate::soc_tile_port::SocTileAttachment;
 
@@ -229,6 +230,11 @@ impl<'document> SocEntity<'document> {
     /// Visits original tile attachment declarations in Entity order.
     pub fn tile_attachments(self) -> impl Iterator<Item = SocTileAttachment<'document>> {
         SocTileAttachment::read(self.element)
+    }
+
+    /// Visits direct navigation volumes in their original Entity slots.
+    pub fn navigation_volumes(self) -> impl Iterator<Item = SocNavigationVolume<'document>> {
+        SocNavigationVolume::read(self.element)
     }
 
     /// Visits `AreaComponent` occurrences in their original Entity slots.

@@ -13,6 +13,8 @@ use serde_json::Value;
 mod checks;
 #[path = "catalog_contract_publication_fixture.rs"]
 mod fixture;
+#[path = "catalog_contract_option_origins.rs"]
+mod option_origins;
 #[path = "catalog_contract_publication_origins.rs"]
 mod origins;
 

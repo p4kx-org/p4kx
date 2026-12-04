@@ -65,7 +65,7 @@ impl<'t, 'f> ContractSource<'t, 'f> {
             )
             .ok()
             .and_then(|index| self.local.get(index));
-        let handler_layer = Layer::read(one(Some(handler), "contractParams"));
+        let handler_layer = Layer::read(handler, LayerKind::Handler, fields)?;
         let handler_texts = LayerTexts::read(
             fields,
             context.projection.origins(),

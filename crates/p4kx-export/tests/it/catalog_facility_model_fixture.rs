@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use super::Case;
+use p4kx_testkit::{ArchiveBuilder, TestEntry};
+
+use super::{Case, MODEL};
 
 pub(super) const fn uses_model(case: Case) -> bool {
     matches!(
@@ -14,7 +16,7 @@ pub(super) const fn uses_model(case: Case) -> bool {
     )
 }
 
-pub(super) fn helper_model(case: Case) -> p4kx_testkit::TestModel {
+fn helper_model(case: Case) -> p4kx_testkit::TestModel {
     use p4kx_testkit::{TestModel, TestNode};
 
     let node = |name: &str, parent, translation: [f32; 3], kind| TestNode {
@@ -44,4 +46,23 @@ pub(super) fn helper_model(case: Case) -> p4kx_testkit::TestModel {
         nodes.push(node("fixture_room_bone", Some(0), [0.0, 9.0, 0.0], 2));
     }
     TestModel::cube().with_nodes(nodes)
+}
+
+pub(super) fn model_entries(mut archive: ArchiveBuilder, case: Case) -> ArchiveBuilder {
+    if uses_model(case) {
+        let model = helper_model(case);
+        archive = archive
+            .entry(TestEntry::stored(format!("Data/{MODEL}"), model.cgf()).encrypted())
+            .entry(TestEntry::stored(
+                "Data/Objects/Fixture/room_hull.cgfm",
+                model.cgfm(),
+            ));
+    }
+    if matches!(case, Case::AmbiguousModel) {
+        archive = archive.entry(TestEntry::stored(
+            format!("Data/{}", MODEL.to_ascii_uppercase()),
+            b"second physical entry at the selected path",
+        ));
+    }
+    archive
 }

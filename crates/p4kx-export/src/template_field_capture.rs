@@ -39,6 +39,20 @@ impl<'fields, 'scope, 'read, 'source> TemplateFieldCapture<'fields, 'scope, 'rea
 }
 
 impl<'source> FieldCapture<'source> for TemplateFieldCapture<'_, '_, '_, 'source> {
+    fn property_origins(
+        &self,
+        parent: &StructValue<'source>,
+    ) -> Result<crate::mission_property_set::origins::Origins, CatalogError> {
+        crate::mission_property_set::origins::declaration(self.fields, parent)
+    }
+
+    fn string_option_origins(
+        &self,
+        parent: &StructValue<'source>,
+    ) -> Result<crate::mission_property_set::origins::Origins, CatalogError> {
+        crate::mission_property_set::origins::string_option(self.fields, parent)
+    }
+
     fn check_parent(&self, parent: &StructValue<'source>) -> Result<(), CatalogError> {
         self.fields.owner_of(parent)?;
         Ok(())

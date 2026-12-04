@@ -44,7 +44,9 @@ impl Sources {
     pub(super) fn read(fixture: &Fixture) -> TestResult<Self> {
         let forge = fixture.entry.open()?;
         let first = forge.record(3).ok_or("first original Generator")?;
-        let second = forge.record(4).ok_or("second original Generator")?;
+        let second = forge
+            .record(crate::facts_fixture::FIRST_APPENDED_RECORD)
+            .ok_or("second original Generator")?;
         check_generators(&first, &second)?;
         let first_tree = first.tree()?;
         let second_tree = second.tree()?;

@@ -9,7 +9,10 @@ use crate::catalog_v3::tag_catalog::CapturedTags;
 use crate::mission_text_inputs::{BrokerTexts, MissionItemTexts, OrganizationTexts, TemplateTexts};
 
 use crate::mission_data;
-use crate::mission_hauling;
+use crate::mission_hauling::{
+    self,
+    origin::{Capture, Inputs},
+};
 use crate::mission_layers;
 use crate::record_fields;
 use crate::record_read::ReadError;
@@ -76,20 +79,25 @@ pub(super) fn project<'f>(
             (guid, tree.record_index()),
             available_locations(root),
         )),
-        Action::Broker => Some(Piece::Broker(
-            guid,
-            Broker {
-                texts: texts
-                    .map(|input| BrokerTexts::read(input.fields, input.origins))
-                    .transpose()?,
-                mission_type: record_fields::reference(root, "type").map(|guid| guid.0),
-                location: record_fields::reference(root, "locationMissionAvailable")
-                    .map(|guid| guid.0),
-                objective_orders: mission_hauling::objective_orders(root),
-            },
-        )),
+        Action::Broker => Some(Piece::Broker(guid, broker_of(tree, texts)?)),
         Action::Faction => None,
         Action::Reward => Some(Piece::Reward(guid, tree.record_index(), reward()?)),
+    })
+}
+
+fn broker_of<'f>(
+    tree: &RecordTree<'f>,
+    texts: Option<TextInputs<'_, '_, '_, '_, 'f>>,
+) -> Result<Broker<'f>, ReadError> {
+    let root = Some(tree.root());
+    let capture = Capture(texts.as_ref().map(|input| input.fields));
+    Ok(Broker {
+        objective_orders: mission_hauling::objective_orders(tree.root(), capture)?,
+        texts: texts
+            .map(|input| BrokerTexts::read(input.fields, input.origins))
+            .transpose()?,
+        mission_type: record_fields::reference(root, "type").map(|guid| guid.0),
+        location: record_fields::reference(root, "locationMissionAvailable").map(|guid| guid.0),
     })
 }
 
@@ -106,14 +114,20 @@ fn template_of<'f>(
         .as_ref()
         .map(|input| TemplateFacts::read(tree, input.fields, input.origins).map(Box::new))
         .transpose()?;
+    let capture = Capture(texts.as_ref().map(|input| input.fields));
     Ok(Template {
         texts: texts
             .map(|input| TemplateTexts::read(input.fields, input.origins))
             .transpose()?,
         pre_show_objectives: record_fields::boolean(display, "preShowObjectives"),
         mission_type: record_fields::reference(display, "type").map(|guid| guid.0),
-        hauling: mission_hauling::property_orders(root, "contractProperties"),
-        objective_orders: mission_hauling::objective_orders(root),
+        hauling: mission_hauling::property_orders(
+            root,
+            "contractProperties",
+            capture,
+            Inputs::default(),
+        )?,
+        objective_orders: mission_hauling::objective_orders(tree.root(), capture)?,
         facts,
         spawns: Some(spawns),
     })

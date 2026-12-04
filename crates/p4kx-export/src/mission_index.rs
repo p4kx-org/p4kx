@@ -9,9 +9,8 @@ use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_origins::CatalogOrigins;
 use crate::catalog_projection::ProtectedKey;
 use crate::catalog_read::original::RewardRead;
-use crate::contract_hauling::HaulingRequirement;
 use crate::export_ledger::ExportLedger;
-use crate::mission_hauling::HaulingProperty;
+use crate::mission_hauling::{HaulingLayer, HaulingProperty};
 use crate::mission_text_inputs::{BrokerTexts, MissionItemTexts, OrganizationTexts, TemplateTexts};
 use crate::spawn_layers::Level;
 use crate::spawn_pools::SpawnPools;
@@ -46,7 +45,7 @@ pub(crate) struct Broker<'f> {
     pub(crate) texts: Option<BrokerTexts<'f>>,
     pub(crate) mission_type: Option<Guid>,
     pub(crate) location: Option<Guid>,
-    pub(crate) objective_orders: Vec<HaulingRequirement>,
+    pub(crate) objective_orders: HaulingProperty<'f>,
 }
 
 /// What a `ContractTemplate` Record contributes to a contract: the title, the mission type and the
@@ -57,8 +56,8 @@ pub(crate) struct Template<'f> {
     pub(crate) pre_show_objectives: Option<bool>,
     pub(crate) texts: Option<TemplateTexts<'f>>,
     pub(crate) mission_type: Option<Guid>,
-    pub(crate) hauling: Vec<HaulingProperty<'f>>,
-    pub(crate) objective_orders: Vec<HaulingRequirement>,
+    pub(crate) hauling: HaulingLayer<'f>,
+    pub(crate) objective_orders: HaulingProperty<'f>,
     pub(crate) facts: Option<Box<TemplateFacts>>,
     /// The ship spawns and location queries of the template.
     pub(crate) spawns: Option<Level>,

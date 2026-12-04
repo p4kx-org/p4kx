@@ -3,69 +3,41 @@
 
 use serde::Serialize;
 
-use super::super::{
-    InventoryContainerDefinition, InventoryContainerType, InventoryVector3, ResourceCapacity,
-};
-use super::StorageOccupancy;
-
-const MICRO_PER_SCU: f64 = 1_000_000.0;
-const MICRO_PER_CENTI: f64 = 10_000.0;
+use super::measurements;
+use super::storage_field::{Marker, StorageField};
 
 /// Item measurements that callers can keep after a storage visit.
-#[derive(Clone, Copy, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Copy, Debug)]
 #[non_exhaustive]
 pub struct StorageFootprint {
     /// Original occupancy converted to micro-SCU when readable and nonnegative.
-    pub volume_micro_scu: Option<f64>,
+    pub volume_micro_scu: StorageField<Option<f64>>,
     /// Original positive x, y and z occupancy lengths, excluding UI overrides.
-    pub dimensions: Option<[f32; 3]>,
+    pub dimensions: StorageField<Option<[f32; 3]>>,
 }
 
-impl StorageOccupancy<'_> {
-    /// Extracts physical measurements for a later arithmetic comparison.
+impl StorageFootprint {
+    /// Uses caller measurements with unknown source markers.
     #[must_use]
-    pub fn footprint(&self) -> StorageFootprint {
-        StorageFootprint {
-            volume_micro_scu: self.occupancy.volume().value().and_then(volume),
-            dimensions: self.occupancy.dimensions().value().and_then(dimensions),
+    pub fn from_measurements(volume_micro_scu: Option<f64>, dimensions: Option<[f32; 3]>) -> Self {
+        Self {
+            volume_micro_scu: Marker::UNKNOWN
+                .bind(volume_micro_scu.and_then(measurements::usable_volume)),
+            dimensions: Marker::UNKNOWN.bind(dimensions.filter(measurements::usable_dimensions)),
         }
     }
 }
 
 /// Container measurements for comparing a proposed set against an empty container.
-#[derive(Clone, Copy, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Copy, Debug)]
 #[non_exhaustive]
 pub struct StorageSpace {
     /// Closed capacity in micro-SCU when readable and nonnegative.
-    pub capacity_micro_scu: Option<f64>,
+    pub capacity_micro_scu: StorageField<Option<f64>>,
     /// Original positive interior lengths in source axis order.
-    pub interior: Option<[f32; 3]>,
+    pub interior: StorageField<Option<[f32; 3]>>,
     /// Whether the closed policy has a readable, empty excluded-type list.
-    pub no_declared_exclusions: bool,
-}
-
-impl InventoryContainerDefinition<'_> {
-    /// Extracts the capacity, interior dimensions and exclusion coverage.
-    #[must_use]
-    pub fn storage_space(&self) -> StorageSpace {
-        let closed = match self.inventory_type().value() {
-            Some(InventoryContainerType::Closed { capacity, .. }) => Some(capacity),
-            _ => None,
-        };
-        StorageSpace {
-            capacity_micro_scu: closed
-                .and_then(|capacity| capacity.value())
-                .and_then(volume),
-            interior: self.interior_dimensions().value().and_then(dimensions),
-            no_declared_exclusions: closed.is_some()
-                && self
-                    .excluded_item_sub_types()
-                    .value()
-                    .is_some_and(Vec::is_empty),
-        }
-    }
+    pub no_declared_exclusions: StorageField<bool>,
 }
 
 /// Axis assumption for a caller's arithmetic comparison.
@@ -90,37 +62,64 @@ pub enum StorageComparison {
 }
 
 /// Independent reasons a proposed set may exceed storage limits.
-#[derive(Clone, Copy, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Copy, Debug)]
 #[non_exhaustive]
 pub struct StorageCheck {
     /// Combined known volume versus the closed capacity.
-    pub volume: StorageComparison,
+    pub volume: StorageField<StorageComparison>,
     /// Each item's lengths versus the interior, independently of other items.
-    pub dimensions: StorageComparison,
+    pub dimensions: StorageField<StorageComparison>,
     /// Additional restrictions are present or their absence cannot be established.
-    pub unchecked_restrictions: bool,
+    pub unchecked_restrictions: StorageField<bool>,
 }
 
 impl StorageCheck {
     /// Reports only arithmetic feasibility under the chosen axes, excluding packing and live state.
     #[must_use]
     pub const fn arithmetic(&self) -> StorageComparison {
-        match (self.volume, self.dimensions) {
-            (StorageComparison::Exceeded, _) | (_, StorageComparison::Exceeded) => {
-                StorageComparison::Exceeded
+        self.arithmetic_field().value()
+    }
+
+    /// Includes only the comparisons consulted before the result is determined.
+    #[must_use]
+    pub const fn arithmetic_field(&self) -> StorageField<StorageComparison> {
+        if matches!(self.volume.value(), StorageComparison::Exceeded) {
+            return self.volume;
+        }
+        let marker = self.volume.marker.combine(self.dimensions.marker);
+        match (self.volume.value(), self.dimensions.value()) {
+            (_, StorageComparison::Exceeded) => marker.bind(StorageComparison::Exceeded),
+            (StorageComparison::Within, StorageComparison::Within) => {
+                let result = if self.unchecked_restrictions.value() {
+                    StorageComparison::Unknown
+                } else {
+                    StorageComparison::Within
+                };
+                marker
+                    .combine(self.unchecked_restrictions.marker)
+                    .bind(result)
             }
-            (StorageComparison::Within, StorageComparison::Within)
-                if !self.unchecked_restrictions =>
-            {
-                StorageComparison::Within
-            }
-            _ => StorageComparison::Unknown,
+            _ => marker.bind(StorageComparison::Unknown),
         }
     }
 }
 
 impl StorageSpace {
+    /// Uses caller measurements and exclusion coverage with unknown source markers.
+    #[must_use]
+    pub fn from_measurements(
+        capacity_micro_scu: Option<f64>,
+        interior: Option<[f32; 3]>,
+        no_declared_exclusions: bool,
+    ) -> Self {
+        Self {
+            capacity_micro_scu: Marker::UNKNOWN
+                .bind(capacity_micro_scu.and_then(measurements::usable_volume)),
+            interior: Marker::UNKNOWN.bind(interior.filter(measurements::usable_dimensions)),
+            no_declared_exclusions: Marker::UNKNOWN.bind(no_declared_exclusions),
+        }
+    }
+
     /// Compares individual lengths and the summed volume, counting each supplied item once.
     #[must_use]
     pub fn check(
@@ -131,14 +130,19 @@ impl StorageSpace {
         let mut total = 0.0;
         let mut known = true;
         let mut lengths = StorageComparison::Within;
-        let interior = self.interior.filter(usable_dimensions);
+        let mut volume_marker = self.capacity_micro_scu.marker;
+        let mut length_marker = Marker::EMPTY;
         for item in items {
-            if let Some(value) = item.volume_micro_scu.and_then(usable_volume) {
+            volume_marker = volume_marker.combine(item.volume_micro_scu.marker);
+            if let Some(value) = item.volume_micro_scu.value() {
                 total += value;
             } else {
                 known = false;
             }
-            match (item.dimensions.filter(usable_dimensions), interior) {
+            length_marker = length_marker
+                .combine(item.dimensions.marker)
+                .combine(self.interior.marker);
+            match (item.dimensions.value(), self.interior.value()) {
                 (Some(mut item), Some(mut space)) => {
                     if orientation == StorageOrientation::QuarterTurns {
                         item.sort_unstable_by(f32::total_cmp);
@@ -156,51 +160,20 @@ impl StorageSpace {
                 _ => {}
             }
         }
-        let volume = match self.capacity_micro_scu.and_then(usable_volume) {
+        let volume = match self.capacity_micro_scu.value() {
             Some(capacity) if total > capacity => StorageComparison::Exceeded,
             Some(_) if known => StorageComparison::Within,
             _ => StorageComparison::Unknown,
         };
         StorageCheck {
-            volume,
-            dimensions: lengths,
-            unchecked_restrictions: !self.no_declared_exclusions,
+            volume: volume_marker.bind(volume),
+            dimensions: length_marker.bind(lengths),
+            unchecked_restrictions: self
+                .no_declared_exclusions
+                .marker
+                .bind(!self.no_declared_exclusions.value()),
         }
     }
-}
-
-fn usable_volume(value: f64) -> Option<f64> {
-    (value.is_finite() && value >= 0.0).then_some(value)
-}
-
-fn usable_dimensions(sizes: &[f32; 3]) -> bool {
-    sizes
-        .iter()
-        .all(|&length| length.is_finite() && length > 0.0)
-}
-
-fn volume(capacity: &ResourceCapacity<'_>) -> Option<f64> {
-    let value = match capacity {
-        ResourceCapacity::StandardCargoUnit {
-            standard_cargo_units,
-            ..
-        } => f64::from(standard_cargo_units.value()?.finite()?) * MICRO_PER_SCU,
-        ResourceCapacity::CentiCargoUnit { centi_scu, .. } => {
-            f64::from(*centi_scu.value()?) * MICRO_PER_CENTI
-        }
-        ResourceCapacity::MicroCargoUnit { micro_scu, .. } => f64::from(*micro_scu.value()?),
-        _ => return None,
-    };
-    usable_volume(value)
-}
-
-fn dimensions(vector: &InventoryVector3<'_>) -> Option<[f32; 3]> {
-    let sizes = [
-        vector.x().value()?.finite()?,
-        vector.y().value()?.finite()?,
-        vector.z().value()?.finite()?,
-    ];
-    usable_dimensions(&sizes).then_some(sizes)
 }
 
 #[cfg(test)]

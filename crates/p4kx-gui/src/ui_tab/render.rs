@@ -9,7 +9,9 @@ use p4kx_extraction::{
     CancelToken, FieldOrigin, LocalizationEntry, ScreenTexts, SourceInventory, UiMovie,
     WriteProtectionError,
 };
-use p4kx_screens::{ArchiveScreen, ContentOmissionOrigin, StillFormat, StillRequest, Variable};
+use p4kx_screens::{
+    ArchiveScreen, BrandStyleOrigin, ContentOmissionOrigin, StillFormat, StillRequest, Variable,
+};
 
 use super::contents::UiContents;
 use super::report::UiReport;
@@ -128,6 +130,8 @@ pub struct UiPreviewOrigins {
     pub report: FieldOrigin,
     /// Original field origins in the order of the Screen report's structured omissions.
     pub content_omissions: Vec<ContentOmissionOrigin>,
+    /// Field origins aligned with the preview's brand diagnostics.
+    pub brand_style_diagnostics: Vec<BrandStyleOrigin>,
     /// Physical source declarations and uses referenced by the fields.
     pub inventory: SourceInventory,
 }
@@ -246,6 +250,7 @@ fn movie(
             height: drawn.summary_origins.height,
             report: drawn.summary_origins.unknown,
             content_omissions: Vec::new(),
+            brand_style_diagnostics: Vec::new(),
             inventory: drawn.provenance,
         },
         report: UiReport::of_movie(
@@ -295,6 +300,7 @@ fn screen(
             height: origin.height,
             report: origin.unknown,
             content_omissions: origin.content_omissions,
+            brand_style_diagnostics: origin.brand_style_diagnostics,
             inventory: origin.provenance,
         },
         report,

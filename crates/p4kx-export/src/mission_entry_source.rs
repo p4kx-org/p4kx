@@ -18,7 +18,7 @@ use crate::mission_giver;
 use crate::mission_hauling_levels::HaulingLevels;
 use crate::mission_index::{Broker, MissionIndex, Template};
 use crate::mission_intros::PendingContract;
-use crate::mission_layers::{Layer, one};
+use crate::mission_layers::Layer;
 use crate::mission_places::{Places, Prerequisites, Where};
 use crate::mission_property_set_registry::MissionPropertySetRegistry;
 use crate::mission_results::link;
@@ -66,7 +66,7 @@ impl<'t, 'f> MissionEntrySource<'t, 'f> {
         let contract_where = Where::read(Some(self.contract), "additionalPrerequisites");
         let template = reference(Some(self.contract), "template").map(|guid| guid.0);
         let (template_data, broker) = self.linked_dependencies(context, template)?;
-        let contract_layer = Layer::read(one(Some(self.contract), "paramOverrides"));
+        let contract_layer = Layer::read(self.contract, LayerKind::Contract, owner.fields())?;
         let shared = Shared::read(owner.fields(), self.handler, self.contract)?;
         let spawn_levels = self.spawns.contract(
             self.contract,
@@ -78,8 +78,9 @@ impl<'t, 'f> MissionEntrySource<'t, 'f> {
         let make = |sub: Option<&'t StructValue<'f>>| -> Result<PendingContract<'f>, ReadError> {
             let spawns = spawn_levels.resolve(sub)?;
             let property_set_guids = self.property_sets.links(self.handler, self.contract, sub)?;
-            let sub_layer =
-                sub.map(|sub| Layer::read(one(Some(sub), "paramOverrides").or(Some(sub))));
+            let sub_layer = sub
+                .map(|sub| Layer::read(sub, LayerKind::SubContract, owner.fields()))
+                .transpose()?;
             let levels = Levels {
                 sub: sub_layer.as_ref(),
                 contract: &contract_layer,
@@ -113,7 +114,9 @@ impl<'t, 'f> MissionEntrySource<'t, 'f> {
             Ok(PendingContract {
                 base,
                 titles,
-                requirements,
+                requirements: requirements.intros,
+                completion_selection_complete: requirements.complete,
+                completion_requirements: requirements.groups,
             })
         };
         self.append_entries(out, make)
@@ -252,7 +255,8 @@ impl<'t, 'f> MissionEntrySource<'t, 'f> {
             location_queries: found.spawns.location_queries,
             property_set_guids: found.property_set_guids,
             location_prerequisites: found.spawns.location_prerequisites,
-            hauling_orders: HaulingLevels::of(levels, template_data, broker).orders(),
+            hauling_orders: HaulingLevels::of(levels, template_data, broker)
+                .orders(fields, self.contract)?,
             fixed_rewards: shared.fixed_rewards.clone(),
         })
     }

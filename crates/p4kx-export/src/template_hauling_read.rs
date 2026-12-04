@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use std::collections::HashSet;
-
 use p4kx_extraction::Value;
 
 use crate::catalog_read::original::OriginalValueFact;
@@ -20,7 +18,6 @@ pub(crate) fn read(
 ) -> Result<Vec<TemplateHaulingOrder>, CatalogError> {
     let fields = members.fields();
     let mut result = Vec::new();
-    let mut seen = HashSet::new();
     if matches!(owner, FlowOwnerKind::ContractTemplate)
         && let Some((_, properties)) = fields.field(None, owner.properties())?
     {
@@ -32,10 +29,6 @@ pub(crate) fn read(
                 continue;
             }
             let variable = fields.field(Some(property), "missionVariableName")?;
-            let name = variable.and_then(|(_, fact)| text(fact.value()));
-            if name.is_some_and(|name| !seen.insert(name)) {
-                continue;
-            }
             result.push(TemplateHaulingOrder {
                 source: HaulingSource::Template,
                 property: Some(members.value_ref(property)?),
@@ -141,11 +134,4 @@ fn item<'scope, 'read, 'source>(
 
 fn is_type(fact: &OriginalValueFact<'_, '_, '_>, name: &str) -> bool {
     matches!(fact.value(), Value::Struct(source) if source.type_name() == name)
-}
-
-const fn text<'source>(value: &Value<'source>) -> Option<&'source str> {
-    match value {
-        Value::String(value) | Value::Enum(value) if !value.is_empty() => Some(value),
-        _ => None,
-    }
 }

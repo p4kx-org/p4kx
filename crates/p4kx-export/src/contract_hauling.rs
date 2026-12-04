@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use p4kx_extraction::FieldOrigins;
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -21,6 +22,8 @@ pub struct HaulingOrder<'a> {
     /// What has to be hauled, all of it. A requirement with several `options` is satisfied by any
     /// one of them.
     pub requirements: Vec<HaulingRequirement>,
+    /// Immediate origins at exact JSON pointers relative to this order.
+    pub field_origins: FieldOrigins,
 }
 
 /// The level of the contract that states a hauling order. Of the property levels the nearest one

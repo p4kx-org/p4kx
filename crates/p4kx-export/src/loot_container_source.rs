@@ -15,7 +15,6 @@ use crate::export_entry_ledger::EntryOperation;
 use crate::export_ledger::{ExportLedger, SourceDisposition};
 use crate::loot_entxml::{self, CapturedEntityLink};
 use crate::loot_unreadable::Unreadable;
-use crate::starmap_index;
 use crate::{CatalogError, ExportAccountingError, Kind};
 
 /// The actual source operations and readable entity links of one container.
@@ -245,10 +244,9 @@ fn read_entity(
     Ok(())
 }
 
-fn is_entity_file(path: &str) -> bool {
-    starmap_index::key(path)
-        .replace('\\', "/")
-        .contains("entdata/")
+pub(crate) fn is_entity_file(path: &str) -> bool {
+    path.split(['/', '\\'])
+        .any(|part| part.eq_ignore_ascii_case("entdata"))
         && Path::new(path)
             .extension()
             .is_some_and(|extension| extension.eq_ignore_ascii_case("entxml"))

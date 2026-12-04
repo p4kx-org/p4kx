@@ -70,24 +70,7 @@ pub(super) fn finish<'source>(
     cancel: Option<&CancelToken>,
 ) -> Result<(), CatalogError> {
     let finished = finalize(roots, target, &mut transaction, coverage)?;
-    if !output.local_generators.is_empty() {
-        let linked: BTreeSet<_> = finished
-            .rows
-            .iter()
-            .map(|entry| {
-                (
-                    entry.row.base.source.record_index(),
-                    entry.row.base.handler_index,
-                )
-            })
-            .collect();
-        output
-            .local_generators
-            .retain(|row| linked.contains(&(row.record_index(), row.handler_index())));
-        output
-            .local_generators
-            .sort_unstable_by_key(|row| (row.record_index(), row.handler_index()));
-    }
+    retain_linked_generators(&finished, output);
     match transaction.retention {
         Retention::Details => {
             for ContractWithTitles { row, titles } in finished.rows {
@@ -108,9 +91,18 @@ pub(super) fn finish<'source>(
                 .flat_map(|row| row.property_set_guids.iter().map(|guid| guid.0))
                 .collect();
             transaction.sets.retain_guids(&linked);
-            for set in transaction.sets.into_rows() {
+            let texts = projection.for_kind(Kind::MissionPropertySets);
+            for mut set in transaction.sets.into_rows() {
                 if cancel.is_some_and(CancelToken::is_cancelled) {
                     return Err(CatalogError::Cancelled);
+                }
+                for slot in set.properties.iter_mut().flatten() {
+                    if let Some(
+                        value @ crate::template_property::PropertyValue::StringHash { .. },
+                    ) = &mut slot.value
+                    {
+                        value.publish_texts(&texts, cancel)?;
+                    }
                 }
                 output.location_sets.push(set.into());
             }
@@ -161,4 +153,28 @@ fn selected_key(row: &PendingContract<'_>, target: Option<ContractKey>) -> bool 
         row.base.guid.value().map(|value| value.0) == Some(target.contract_guid())
             && row.base.sub_contract_guid.value().map(|value| value.0) == target.sub_contract_guid()
     })
+}
+
+fn retain_linked_generators(
+    finished: &crate::missions::FinalizedContracts<'_>,
+    output: &mut Projected<'_>,
+) {
+    if !output.local_generators.is_empty() {
+        let linked: BTreeSet<_> = finished
+            .rows
+            .iter()
+            .map(|entry| {
+                (
+                    entry.row.base.source.record_index(),
+                    entry.row.base.handler_index,
+                )
+            })
+            .collect();
+        output
+            .local_generators
+            .retain(|row| linked.contains(&(row.record_index(), row.handler_index())));
+        output
+            .local_generators
+            .sort_unstable_by_key(|row| (row.record_index(), row.handler_index()));
+    }
 }

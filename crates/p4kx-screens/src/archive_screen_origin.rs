@@ -9,6 +9,7 @@ use p4kx_extraction::{
 use p4kx_gfx::CanvasSize;
 
 use crate::archive_screen_images::ImageReads;
+use crate::brand_origin::BrandStyleOrigin;
 use crate::content_omission_origin::ContentOmissionOrigin;
 use crate::still::ObservedStill;
 use crate::still_inputs::StillInputs;
@@ -38,6 +39,8 @@ pub struct ScreenRenderOrigin {
     pub unknown: FieldOrigin,
     /// Source evidence aligned with each structured omission in the Screen report.
     pub content_omissions: Vec<ContentOmissionOrigin>,
+    /// Source evidence aligned with each brand style diagnostic in the Screen report.
+    pub brand_style_diagnostics: Vec<BrandStyleOrigin>,
     /// The physical source and use inventory for the artifact, its dimensions and diagnostics.
     pub provenance: SourceInventory,
 }
@@ -64,6 +67,13 @@ impl ScreenRenderOrigin {
             Conversion,
         )?;
         let dimensions = dimensions(&scope, drawn.inputs.canvas_record)?;
+        let brand_style_diagnostics = drawn
+            .still
+            .report()
+            .brand_style_diagnostics
+            .iter()
+            .map(|issue| BrandStyleOrigin::capture(issue, &scope, &registry, &dataforge))
+            .collect::<Result<_, _>>()?;
         let mut actual = vec![dataforge];
         actual.extend_from_slice(&dimensions);
         let mut complete = drawn.still.is_complete();
@@ -93,6 +103,7 @@ impl ScreenRenderOrigin {
             tool_authored,
             unknown: registry.origin(&[], false),
             content_omissions,
+            brand_style_diagnostics,
             provenance: registry.freeze()?,
         })
     }

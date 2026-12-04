@@ -256,7 +256,7 @@ fn code_for(error: &anyhow::Error) -> u8 {
         || is_screen_error(error, |error| !matches!(error, ScreenError::DataForge(_)))
         || matches!(
             error.downcast_ref::<CanvasBindingsError>(),
-            Some(CanvasBindingsError::Identity)
+            Some(CanvasBindingsError::Identity | CanvasBindingsError::StyleIdentity)
         )
         || is_unknown_audio_input(error)
         || error.downcast_ref::<InvalidChfJson>().is_some()

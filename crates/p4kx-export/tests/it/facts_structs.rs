@@ -83,7 +83,11 @@ fn prerequisite_structs() -> Vec<TestStruct> {
         TestStruct::new("ContractPrerequisite"),
         TestStruct::new("ContractPrerequisite_CompletedContractTags")
             .parent("ContractPrerequisite")
-            .field("requiredCompletedContractTags", class("TagList")),
+            .field("requiredCompletedContractTags", class("TagList"))
+            .field("excludedCompletedContractTags", class("TagList"))
+            .field("requiredCountValue", TestType::Int32)
+            .field("excludedCountValue", TestType::Int32)
+            .field("includePrerequisiteWhenSharing", TestType::Bool),
         TestStruct::new("TagList").array("tags", TestType::Reference),
     ]
 }

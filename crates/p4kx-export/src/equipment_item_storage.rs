@@ -24,13 +24,21 @@ use crate::record_observation::RecordObservation;
 
 #[path = "equipment_storage_fit.rs"]
 mod fit;
+#[path = "equipment_storage_measurements.rs"]
+mod measurements;
 #[path = "equipment_storage_paths.rs"]
 mod paths;
+#[path = "storage_field.rs"]
+mod storage_field;
 #[path = "equipment_storage_tags.rs"]
 mod tags;
+#[path = "equipment_storage_wire.rs"]
+mod wire;
+
 pub use fit::{
     StorageCheck, StorageComparison, StorageFootprint, StorageOrientation, StorageSpace,
 };
+pub use storage_field::StorageField;
 
 pub use paths::StoragePathEnd;
 pub use storage::{StorageComponent, StorageItem, StorageOccupancy};

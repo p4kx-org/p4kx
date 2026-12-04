@@ -24,7 +24,12 @@ const NONE: &str = "-";
 pub(crate) fn run(args: &UiArgs, as_json: bool, mode: ProvenanceMode) -> Result<ExitCode> {
     match &args.action {
         UiAction::Screens(screens) => ui_screens::run(screens, as_json, mode),
-        UiAction::Bindings { archive, canvas } => bindings::run(archive, canvas, as_json, mode),
+        UiAction::Bindings { archive, canvas } => {
+            bindings::run(archive, bindings::Selection::Canvas(canvas), as_json, mode)
+        }
+        UiAction::Style { archive, style } => {
+            bindings::run(archive, bindings::Selection::Style(style), as_json, mode)
+        }
         UiAction::Hologram(hologram) => ui_hologram::run(hologram, as_json),
         UiAction::Assets(source) => {
             with_movie(source, None, as_json, |movie| assets(movie, as_json, mode))

@@ -5,6 +5,10 @@
 
 use p4kx_extraction::{Archive, CancelToken, ProvenanceMode};
 
+#[path = "material_surface_query.rs"]
+mod material_surfaces;
+pub use material_surfaces::{MaterialSurface, MaterialSurfaces, read_material_surfaces};
+
 pub use super::geology_asset_query::{
     GeologyAssetSnapshot, GeologyGeometry, GeologyPlacement, GeologyReferences, GeologySubstrate,
     LooseRecordCandidate, LooseRecordLink, PlanetGeologyAsset, SunShadowMode, read_geology_assets,

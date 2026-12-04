@@ -12,6 +12,14 @@ fn atl_complete_text_keeps_all_257_original_events() -> TestResult {
 }
 
 #[test]
+fn atl_utf8_bom_keeps_all_original_events() -> TestResult {
+    let names = source::names();
+    let [text, _] = source::inputs(&names);
+    let bytes = ["\u{feff}".as_bytes(), &text].concat();
+    complete(&bytes, &names)
+}
+
+#[test]
 fn atl_complete_cryxml_keeps_all_257_original_events() -> TestResult {
     let names = source::names();
     let [_, binary] = source::inputs(&names);

@@ -13,7 +13,9 @@ a final location or evaluate the game rules.
 `with_contract_summaries` keeps each linked Generator array once in `location_sets`.
 Resolve a row's `property_set_guids` with `location_set(guid)`. Each set retains its
 layer, slot order, null entries, variable names, tokens and value types. A scoped slot
-includes all filters and cross-variable references below. Other payloads remain
+includes all filters and cross-variable references below. String-hash slots retain
+their ordered `string_options` with nullable entries and dependencies. Use
+`value_type` to distinguish other slot kinds from missing options. Other payloads remain
 available through the detailed query. The separate `location_queries` collection
 covers the older Location and Locations types. Check `location_prerequisites` as well.
 

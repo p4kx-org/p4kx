@@ -6,17 +6,23 @@
 use std::error::Error;
 use std::time::{Duration, UNIX_EPOCH};
 
+use p4kx_export::catalog_queries::{
+    self, CatalogLanguageSelection, CatalogRecordSelection, LocationOverride,
+};
 use p4kx_export::{CatalogOptions, build_catalog};
 use p4kx_extraction::Archive;
 use serde_json::{Value, json};
 
 use crate::hauling_fixture::{
-    BROKERED, CRATE, CRATES, FAR, GOLD, NAMELESS, NEAR, NOTHING, PLAIN, SCRAP, SUB, guid,
-    write_archive,
+    ALTERNATIVE_TEMPLATE, ALTERNATIVES, BROKERED, CRATE, CRATES, FAR, GOLD, NAMELESS, NEAR,
+    NOTHING, PLAIN, SCRAP, SUB, guid, write_archive,
 };
+use crate::template_canonical_graph::Template;
 
 #[path = "catalog_hauling_manifests.rs"]
 mod manifests;
+#[path = "catalog_hauling_origins.rs"]
+mod origins;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -43,7 +49,19 @@ fn json_array<'row>(value: &'row Value, pointer: &str) -> Result<&'row [Value], 
         .ok_or_else(|| format!("expected JSON array at {pointer}").into())
 }
 
-fn orders(catalog: &Value, contract: u128, sub: Option<u128>) -> Result<&[Value], Box<dyn Error>> {
+fn orders(
+    catalog: &Value,
+    contract: u128,
+    sub: Option<u128>,
+) -> Result<Vec<Value>, Box<dyn Error>> {
+    origins::values(raw_orders(catalog, contract, sub)?.to_vec(), true, true)
+}
+
+fn raw_orders(
+    catalog: &Value,
+    contract: u128,
+    sub: Option<u128>,
+) -> Result<&[Value], Box<dyn Error>> {
     let contract = guid(contract);
     let sub = sub.map(guid);
     let entry = crate::catalog_contracts::entry(catalog, &contract, sub.as_deref())?;
@@ -123,7 +141,8 @@ fn a_contract_lists_the_nearest_property_per_variable_and_the_template_objective
 #[test]
 fn a_sub_contract_overrides_the_contract_and_an_or_lists_its_options() -> TestResult {
     let (_, catalog) = build()?;
-    let [overridden, handler, _] = orders(&catalog, NEAR, Some(SUB))? else {
+    let rows = orders(&catalog, NEAR, Some(SUB))?;
+    let [overridden, handler, _] = rows.as_slice() else {
         return Err("three sub-contract hauling orders".into());
     };
     assert_eq!(
@@ -189,7 +208,8 @@ fn the_template_property_is_the_last_level_and_the_handler_wins_over_it() -> Tes
 #[test]
 fn a_broker_entry_states_the_objective_orders_of_a_contract_without_template() -> TestResult {
     let (_, catalog) = build()?;
-    let [_, _, objective] = orders(&catalog, BROKERED, None)? else {
+    let rows = orders(&catalog, BROKERED, None)?;
+    let [_, _, objective] = rows.as_slice() else {
         return Err("three hauling orders from the brokered contract".into());
     };
     assert_eq!(
@@ -213,7 +233,8 @@ fn a_broker_entry_states_the_objective_orders_of_a_contract_without_template() -
 #[test]
 fn properties_without_a_variable_name_shadow_nothing() -> TestResult {
     let (_, catalog) = build()?;
-    let [contract, handler] = orders(&catalog, NAMELESS, None)? else {
+    let rows = orders(&catalog, NAMELESS, None)?;
+    let [contract, handler] = rows.as_slice() else {
         return Err("two independently retained nameless hauling properties".into());
     };
     for (order, source, item) in [
@@ -251,4 +272,91 @@ fn a_contract_that_hauls_nothing_has_no_orders() -> TestResult {
 #[test]
 fn cargo_manifests_list_their_fill_resources_and_spawn_rules() -> TestResult {
     manifests::verify()
+}
+
+fn alternative_orders() -> Vec<Value> {
+    [
+        ("contract", "Mixed", GOLD, 3),
+        ("contract", "Mixed", SCRAP, 4),
+        ("template", "Repeated", SCRAP, 5),
+        ("template", "Repeated", GOLD, 6),
+    ]
+    .into_iter()
+    .map(|(source, variable, commodity, count)| {
+        json!({
+            "source":source,"variableName":variable,
+            "requirements":[single(resource(commodity,count,count,-1))]
+        })
+    })
+    .collect()
+}
+
+#[test]
+fn nearest_level_keeps_each_candidate_and_template_links_stay_physical() -> TestResult {
+    let (_, catalog) = build()?;
+    assert_eq!(
+        orders(&catalog, ALTERNATIVES, None)?,
+        alternative_orders(),
+        "a type change shadows and a tie retains both declarations"
+    );
+    let template = Template::new(&catalog, &guid(ALTERNATIVE_TEMPLATE))?;
+    let [_, _, first, second] = json_array(template.projection, "/haulingOrders")? else {
+        return Err("four independent template properties".into());
+    };
+    let first = json_at(first, "/property")?;
+    let second = json_at(second, "/property")?;
+    assert!(
+        !first.is_null() && !second.is_null(),
+        "both property links exist"
+    );
+    assert_ne!(
+        first, second,
+        "duplicate variables point to separate source slots"
+    );
+    Ok(())
+}
+
+#[test]
+fn compact_orders_match_the_catalog_and_expose_mixed_ambiguity() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let archive =
+        Archive::open_with_key(write_archive(dir.path())?, Some(p4kx_testkit::test_key()))?;
+    compact(&archive, true)
+}
+
+fn compact(archive: &Archive, encrypted: bool) -> TestResult {
+    catalog_queries::with_contract_summaries(
+        archive,
+        CatalogRecordSelection::All,
+        CatalogLanguageSelection::AllAvailable,
+        None,
+        |summary| -> TestResult {
+            let row = summary
+                .rows
+                .iter()
+                .find(|row| row.handler == Some("Alternatives_Career"))
+                .ok_or("alternative row")?;
+            assert_eq!(
+                origins::values(
+                    serde_json::from_value(serde_json::to_value(&row.hauling_orders)?)?,
+                    false,
+                    encrypted
+                )?,
+                alternative_orders(),
+                "same nearest-level hauling alternatives"
+            );
+            assert!(
+                matches!(
+                    summary.location_override(row, "Changed"),
+                    LocationOverride::Unique { .. }
+                ),
+                "the nearer boolean owns the name"
+            );
+            assert!(
+                matches!(summary.location_override(row,"Mixed"),LocationOverride::Ambiguous{slots,..} if slots==[1,2,3]),
+                "all physical slots, including the boolean, remain addressable"
+            );
+            Ok(())
+        },
+    )?
 }

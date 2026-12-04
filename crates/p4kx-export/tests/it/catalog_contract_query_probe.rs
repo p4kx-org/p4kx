@@ -135,6 +135,31 @@ fn verify_intro(snapshot: &ContractSnapshot<'_>) -> TestResult {
             })
         })
         .ok_or("the final consumer contract")?;
+    let [group] = consumer
+        .completion_requirements
+        .value()
+        .ok_or("groups")?
+        .as_slice()
+    else {
+        return Err("one completion group".into());
+    };
+    assert_eq!(
+        consumer.completion_selection_complete.value(),
+        Some(&true),
+        "all prerequisite types were readable"
+    );
+    for state in [
+        group.excluded_completed_contract_tags.state(),
+        group.required_count_value.state(),
+        group.excluded_count_value.state(),
+        group.include_prerequisite_when_sharing.state(),
+    ] {
+        assert_eq!(
+            state,
+            p4kx_extraction::SourceValueState::Absent,
+            "undeclared group fields remain absent"
+        );
+    }
     let [required] = consumer
         .required_intros
         .value()

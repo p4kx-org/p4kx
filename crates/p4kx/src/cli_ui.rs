@@ -40,6 +40,14 @@ pub(crate) enum UiAction {
         /// Canvas Record path, GUID or zero-based physical Record index.
         canvas: String,
     },
+    /// Reads the original rules, conditions and modifiers of a shared `BuildingBlocks` style.
+    #[command(after_help = EXIT_CODES_HELP)]
+    Style {
+        /// Path of the Data.p4k Archive.
+        archive: PathBuf,
+        /// Shared style Record path, GUID or zero-based physical Record index.
+        style: String,
+    },
     /// Writes every bitmap of a GFx or SWF UI movie into a folder as `bitmap_<ID>.png` and every
     /// shape as `shape_<ID>.json` and morph shape as `morph_shape_<ID>.json`, in twips as the movie
     /// stores them. External images are decoded from the DDS texture they name, relative to the

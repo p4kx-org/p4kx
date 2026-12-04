@@ -778,6 +778,9 @@ for the detailed evidence, including source-use references, when the report supp
   port, the Entity, the canvas Record and its size, the canvases, textures, vector graphics, movies
   and localisation keys it uses, and its widgets by element type with whether they are drawn; the
   UI movies the Entities name are listed after them. `--json` carries the same.
+- `p4kx ui style <archive> <style> [--json]` reads the authored rules and palette of
+  a shared BuildingBlocks style. Pass its Record path, GUID or physical index.
+  Use [shared style declarations](cli-json.md#shared-style-declarations) to follow a canvas link.
 - `p4kx ui bindings <archive> <canvas> [--json]` reads the authored operations, styles,
   scene and library of a single canvas. Select it by path, GUID or physical Record index.
   Use [the JSON fields](cli-json.md) to follow local references and inspect display thresholds.

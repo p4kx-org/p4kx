@@ -9,7 +9,7 @@ use crate::template_property::PropertyValue;
 use crate::{CatalogError, ExportAccountingError};
 
 impl<'source> PropertyValue<'source> {
-    pub(super) fn publish_texts(
+    pub(crate) fn publish_texts(
         &mut self,
         projection: &CatalogProjection<'_, 'source>,
         cancel: Option<&CancelToken>,

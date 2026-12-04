@@ -2709,6 +2709,24 @@ The known contributors of `drawn_parts` and `triangles` come from the placed sce
 set can still have a positive encryption marker when a known contributor is encrypted. Other
 Assembly counters and diagnostics retain unknown origins where their inputs are unproved.
 
+## Shared style declarations
+
+`p4kx ui style <archive> <style> --json`
+
+Follow a shared style reference from a canvas by its GUID, exact Record path or
+zero-based physical Record index in the same Archive. The selection must identify
+one `BuildingBlocks_Style`. A missing, ambiguous or wrong-type selection exits with
+code 2. A path searches style Records. A duplicated GUID requires a physical index.
+
+The result includes `recordIndex`, `guid`, `recordPath` and `declarations`. The
+last object preserves all authored fields in Record JSON form, including ordered
+rule entries, conditions, modifiers, palette slots, missing targets and nulls.
+`fieldOrigins` addresses fields relative to that object. `headerOrigins` addresses
+`/recordIndex`, `/guid` and `/recordPath` from the result root. The default includes
+encryption markers. Use `--provenance full` for the associated source inventory.
+Choosing a rule for a visible widget also requires the applicable brand, state and
+other runtime inputs.
+
 ## Canvas bindings
 
 `p4kx ui bindings <archive> <canvas> --json`
@@ -2742,6 +2760,8 @@ selected canvas. Both signs pass at exactly 1%. Other conditions can still hide 
 The query keeps every input regardless of the display threshold. Mining composition, cargo
 and current salvage yield need runtime values. The query performs no simulation.
 
+`headerOrigins` addresses `/recordIndex`, `/guid` and `/recordPath` from the result root.
+Both commands trace the normalized Record path to its stored file name.
 `fieldOrigins` uses JSON Pointers relative to `declarations`. The default retains encryption
 markers. With `--provenance full`, `provenance` holds the shared physical sources. The SDK
 offers `read_with_provenance_mode` for the same choice.
@@ -2838,6 +2858,13 @@ placement. See [ADR-0106](adr/0106-screens-repeat-library-templates-and-lay-widg
 | `variable_missing` | A direct localised binding has no caller value. |
 | `unsupported_field` | The field or its binding kind is outside the renderer. |
 | `unresolved_input` | The graph input could not be evaluated, or its value failed the field's checks. |
+
+When present, `brand_style_diagnostics` identifies a broken brand identifier
+or shared style by canvas Record index and GUID, zero-based slot, field and target
+GUID (when readable). The state distinguishes missing, unreadable and ambiguous
+targets. Selection is `selected`, `unselected` or `indeterminate`. A defect in an
+unselected branch alone leaves the render complete. Use `ui bindings` to inspect
+the canvas and `ui style` to follow an available shared declaration.
 
 Report field origins identify the physical widget, direct authored field or binding operation.
 The omission has an incomplete origin when its runtime inputs are unavailable. Named static

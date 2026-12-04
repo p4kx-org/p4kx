@@ -3,25 +3,38 @@
 
 use p4kx_extraction::{Guid, StructValue, Value, is_placeholder_key};
 
+use crate::CatalogError;
 use crate::blueprint::as_struct;
-use crate::mission_hauling::{HaulingProperty, property_orders};
+use crate::catalog_read::original::OriginalFlowFields;
+use crate::mission_hauling::{HaulingLayer, origin::Capture, property_orders};
+use crate::mission_text_inputs::LayerKind;
 use crate::record_fields::reference;
 
 /// The mission type and hauling properties that one contract level overrides.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Default)]
 pub(crate) struct Layer<'f> {
     pub(crate) mission_type: Option<Guid>,
-    pub(crate) hauling: Vec<HaulingProperty<'f>>,
+    pub(crate) hauling: HaulingLayer<'f>,
 }
 
 impl<'f> Layer<'f> {
-    /// Reads the overrides in `params`, the `paramOverrides` of a contract or sub contract or
-    /// the `contractParams` of a handler.
-    pub(crate) fn read(params: Option<&StructValue<'f>>) -> Self {
-        Self {
+    pub(crate) fn read(
+        owner: &StructValue<'f>,
+        kind: LayerKind,
+        fields: &OriginalFlowFields<'_, '_, 'f>,
+    ) -> Result<Self, CatalogError> {
+        let name = match kind {
+            LayerKind::Handler => "contractParams",
+            LayerKind::Contract | LayerKind::SubContract => "paramOverrides",
+        };
+        let params = one(Some(owner), name)
+            .or_else(|| matches!(kind, LayerKind::SubContract).then_some(owner));
+        let capture = Capture(Some(fields));
+        let selected = capture.selector(owner, name)?;
+        Ok(Self {
             mission_type: reference(params, "missionTypeOverride").map(|guid| guid.0),
-            hauling: property_orders(params, "propertyOverrides"),
-        }
+            hauling: property_orders(params, "propertyOverrides", capture, selected)?,
+        })
     }
 }
 

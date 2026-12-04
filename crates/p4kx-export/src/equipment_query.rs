@@ -159,8 +159,9 @@ pub mod factions;
 mod item_storage;
 pub use item_storage::{
     ItemStorageRow, ItemStorageSummary, StorageCheck, StorageComparison, StorageComponent,
-    StorageFootprint, StorageItem, StorageOccupancy, StorageOrientation, StoragePathEnd,
-    StorageSpace, StorageTag, StorageTagEdge, visit_item_storage, visit_item_storage_from,
+    StorageField, StorageFootprint, StorageItem, StorageOccupancy, StorageOrientation,
+    StoragePathEnd, StorageSpace, StorageTag, StorageTagEdge, visit_item_storage,
+    visit_item_storage_from,
 };
 
 #[path = "equipment_inventory_query.rs"]

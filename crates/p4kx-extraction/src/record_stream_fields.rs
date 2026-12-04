@@ -101,12 +101,16 @@ impl StreamAddress {
     }
 }
 
+// Flush between fields so every contributor to a field remains in the same reference batch.
+const MAX_BATCH_CONTRIBUTIONS: usize = 16 * 1024;
+
 /// Stages proven fields from emitted Records in the order their output commits.
 pub struct RecordStreamSpool<'input> {
     input: &'input DataForgeOrigin,
     original: RecordOriginal,
     spool: OriginCompanionSpool,
     row_count: u64,
+    contributions: usize,
 }
 
 impl<'input> RecordStreamSpool<'input> {
@@ -122,6 +126,7 @@ impl<'input> RecordStreamSpool<'input> {
             original,
             spool,
             row_count: 0,
+            contributions: 0,
         })
     }
 
@@ -138,24 +143,54 @@ impl<'input> RecordStreamSpool<'input> {
             return Err(foreign());
         }
         for record in rows {
-            let next = add(self.row_count, record.count)?;
-            for field in record.fields {
-                let address = field.address.at(self.row_count, part_start)?;
-                let (sources, complete) = match field.lookup {
-                    Some(lookup) => self.original.bind_lookup(
-                        field.sites,
-                        lookup.authored_key.as_ref(),
-                        field.complete,
-                        lookup.evidence.as_ref(),
-                        self.spool.sources(),
-                    )?,
-                    None => self.original.bind(field.sites, field.complete)?,
-                };
-                self.spool.push(&address, &sources, complete)?;
-            }
-            self.row_count = next;
+            self.append_record(record, part_start)?;
         }
-        self.spool.finish_batch()
+        self.finish_part()
+    }
+
+    /// Stages one Record using the absolute offset of the buffer used to render it.
+    ///
+    /// # Errors
+    /// Returns a foreign evidence, coordinate overflow or staging error.
+    pub fn append_record(
+        &mut self,
+        record: RecordStreamRows<'input, '_>,
+        buffer_start: u64,
+    ) -> io::Result<()> {
+        if !std::ptr::eq(record.input, self.input) {
+            return Err(foreign());
+        }
+        let next = add(self.row_count, record.count)?;
+        for field in record.fields {
+            if self.contributions >= MAX_BATCH_CONTRIBUTIONS {
+                self.finish_part()?;
+            }
+            let address = field.address.at(self.row_count, buffer_start)?;
+            let (sources, complete) = match field.lookup {
+                Some(lookup) => self.original.bind_lookup(
+                    field.sites,
+                    lookup.authored_key.as_ref(),
+                    field.complete,
+                    lookup.evidence.as_ref(),
+                    self.spool.sources(),
+                )?,
+                None => self.original.bind(field.sites, field.complete)?,
+            };
+            self.spool.push(&address, &sources, complete)?;
+            self.contributions = self.contributions.saturating_add(sources.len());
+        }
+        self.row_count = next;
+        Ok(())
+    }
+
+    /// Writes the current source-use group and releases its registry.
+    ///
+    /// # Errors
+    /// Returns a source evidence or temporary stream error.
+    pub fn finish_part(&mut self) -> io::Result<()> {
+        self.spool.finish_batch()?;
+        self.contributions = 0;
+        Ok(())
     }
 
     /// Completes the companion for publication with the measured artifact.

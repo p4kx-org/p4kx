@@ -141,7 +141,7 @@ fn verify_original_cells(
     Ok(())
 }
 
-fn cites_owner(used: &Value, owner: u32) -> bool {
+pub(super) fn cites_owner(used: &Value, owner: u32) -> bool {
     match used.pointer("/location/type").and_then(Value::as_str) {
         Some("subresource") => {
             used.pointer("/location/namespace").and_then(Value::as_str) == Some("dataforgeValue")

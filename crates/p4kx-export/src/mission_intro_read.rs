@@ -61,12 +61,20 @@ impl Evidence {
         Ok(())
     }
 
+    pub(super) const fn is_complete(&self) -> bool {
+        !self.incomplete
+    }
+
     pub(super) const fn incomplete(&mut self) {
         self.incomplete = true;
     }
 
     pub(super) fn bind<T>(&self, sources: &SourceUses, value: T) -> SourcedValue<T> {
-        sources.value(SourceValue::Present(value), &self.uses, !self.incomplete)
+        self.state(sources, SourceValue::Present(value))
+    }
+
+    pub(super) fn state<T>(&self, sources: &SourceUses, value: SourceValue<T>) -> SourcedValue<T> {
+        sources.value(value, &self.uses, !self.incomplete)
     }
 
     pub(super) fn shared_origin(&self, sources: &SourceUses) -> SharedFieldOrigin {

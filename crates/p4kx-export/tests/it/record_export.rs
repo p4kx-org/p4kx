@@ -78,7 +78,11 @@ fn json_writes_one_file_per_record_under_its_record_path() -> TestResult {
     assert_eq!(avenger["$guid"], AVENGER_TEXT, "the GUID");
     assert_eq!(avenger["maker"]["type"], "Item", "a Reference");
     assert_eq!(avenger["wheels"][1]["size"], 17, "an owned child");
-    assert!(avenger["trailer"].is_null(), "a null pointer");
+    assert_eq!(
+        avenger.get("trailer"),
+        Some(&serde_json::Value::Null),
+        "the declared pointer remains explicitly null"
+    );
     assert!(
         avenger["parts"][2]["error"].is_string(),
         "an error in an array"
@@ -105,13 +109,19 @@ fn ndjson_writes_one_line_per_record_in_record_path_order() -> TestResult {
     assert_eq!(failed_guids(&summary), [BROKEN_TEXT], "the unreadable one");
     assert!(!summary.is_complete(), "a Record failed");
     let text = fs::read_to_string(dir.path().join(NDJSON_FILE))?;
-    let names: Vec<String> = text
+    let rows = text
         .lines()
-        .map(|line| {
-            serde_json::from_str::<serde_json::Value>(line)
-                .map(|value| format!("{} {}", value["$path"], value["$type"]))
-        })
-        .collect::<Result<_, _>>()?;
+        .map(serde_json::from_str::<serde_json::Value>)
+        .collect::<Result<Vec<_>, _>>()?;
+    assert_eq!(
+        rows.last().and_then(|row| row.get("trailer")),
+        Some(&serde_json::Value::Null),
+        "the ship retains the declared null pointer"
+    );
+    let names: Vec<String> = rows
+        .iter()
+        .map(|value| format!("{} {}", value["$path"], value["$type"]))
+        .collect();
     assert_eq!(
         names,
         [

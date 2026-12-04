@@ -39,10 +39,20 @@ fn authored_sets_keep_declarations_and_deduplicate_contract_fanout() -> TestResu
         handler["sourceLocation"],
         "generators[0].contractParams.propertyOverrides"
     );
+    let declaration = &handler["properties"][0];
+    assert_eq!(declaration["variable"], "");
+    assert_eq!(declaration["token"], "");
+    assert_eq!(declaration["valueType"], "Boolean");
     assert_eq!(
-        handler["properties"][0],
-        json!({"variable":"", "token":"", "valueType":"Boolean", "value":{"type":"boolean", "value":false}})
+        declaration["value"],
+        json!({"type":"boolean", "value":false})
     );
+    for path in ["/variable", "/token", "/valueType"] {
+        assert_eq!(
+            declaration["fieldOrigins"][path]["containsEncryptedSource"],
+            false
+        );
+    }
     assert_eq!(handler["properties"][1], Value::Null);
     let contract = level(&report.document, "contract")?;
     let contracts = crate::catalog_contracts::v3::rows(&report.document)?;
@@ -98,7 +108,15 @@ fn source_identity_survives_payload_changes_but_distinguishes_authored_positions
         json!([])
     );
     assert_ne!(handler["guid"], contract["guid"]);
-    assert_eq!(handler["properties"], contract["properties"]);
+    assert_eq!(
+        handler["properties"][0]["value"],
+        contract["properties"][0]["value"]
+    );
+    assert_ne!(
+        handler["properties"][0]["fieldOrigins"]["/variable"]["sourceUsesRefs"],
+        contract["properties"][0]["fieldOrigins"]["/variable"]["sourceUsesRefs"],
+        "equal variables in different arrays keep distinct physical occurrences"
+    );
     assert_ne!(
         level(&before.document, "handler")?["properties"],
         level(&after.document, "handler")?["properties"]

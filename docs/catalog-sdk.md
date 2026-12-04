@@ -336,6 +336,9 @@ stay unopened.
 
 ## Original geology assets and creatures
 
+See [navigation, harvest placements, material slots and particle textures](nyx-asset-queries.md)
+for selective joins across authored assets.
+
 `catalog_queries::terrain::read_geology_assets` and
 `catalog_queries::creatures::read_creatures` expose
 `/definitions/geologyAssets` and `/definitions/creatures` by GUID, Archive path,
@@ -2963,8 +2966,10 @@ canonical `resourceNetworkNodes`, `resourceNetworkLinkBindings` and
 Use `loadoutRecordIndex` to identify the root. Follow `portOrdinals` through
 that root's resolved ports. The Full Catalog retains the contributing uses
 for endpoint selectors, candidates, resource components and vehicle boundaries.
-For full original declaration bodies, use the existing resource-link and room
-declaration queries by physical Record index.
+For full original declaration bodies, use the resource-link and room
+declaration queries by physical Record index. On a resource-link row,
+`power_pools()` gives a [typed view of the declared power pools](catalog-resource-topology.md#reading-the-declared-power-pools)
+with their original slot order, signed counts and field states.
 
 Check `root_state`, `coverage`, `loadout_dependencies` and
 `declaration_dependencies` before replacing a cached result. Table availability
@@ -4216,6 +4221,14 @@ For a readable canvas, pass its physical Record index to
 `operations()` borrows the original slots. `linked_operation(reference)` follows a
 local link after checking its owner, slot and type. The [CLI JSON guide](cli-json.md)
 describes the matching `ui bindings` output, including styles and widget declarations.
+
+For a shared style link, call `p4kx_screens::style_record_index(&forge, selector)`
+and pass the physical index to `p4kx_screens::StyleBindings::read(&entry, &forge, index)`.
+The returned declarations retain the original rule order and field markers. The
+[shared style command](cli-json.md#shared-style-declarations) exposes the same data.
+Both binding views expose `header_origins` for the physical index, GUID and Record
+path. Its pointers start at the result root. The pointers in `field_origins`
+start inside `declarations`.
 
 ### Interior room coverage
 

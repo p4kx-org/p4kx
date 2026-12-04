@@ -202,6 +202,16 @@ fn facts() -> Value {
         "canReacceptAfterAbandoning": layered(Some((json!(true), "handler"))),
         "canReacceptAfterFailing": layered(None),
         "hideInMobiGlas": layered(None),
+        "completionSelectionComplete": present(json!(true)),
+        "completionRequirements": present(json!([{
+            "level":present(json!("handler")),
+            "prerequisiteIndex":present(json!(0)),
+            "requiredCompletedContractTags":present(json!([present(json!("90000000-0000-4000-8000-000000000002"))])),
+            "excludedCompletedContractTags":present(json!([])),
+            "requiredCountValue":present(json!(1)),
+            "excludedCountValue":present(json!(1)),
+            "includePrerequisiteWhenSharing":present(json!(false))
+        }])),
         "requiredIntros": present(json!([{
             "level": present(json!("handler")),
             "tagGuid": present(json!("90000000-0000-4000-8000-000000000002")),
@@ -227,6 +237,9 @@ fn orders() -> Value {
     json!([{
         "source": "contract",
         "variableName": "HaulingOverride",
+        "fieldOrigins": {"/requirements/0/options/0/0/maxContainerSize": {
+            "containsEncryptedSource": null, "sourceSetComplete": false, "sourceUsesRefs": []
+        }},
         "requirements": [{"options": [[{
             "kind": "resource",
             "resourceGuid": "f5000000-0000-4000-8000-000000000001",

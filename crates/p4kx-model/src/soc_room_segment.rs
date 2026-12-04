@@ -3,8 +3,7 @@
 
 use p4kx_cryxml::SourceElement;
 
-use crate::soc_entities;
-use crate::soc_source_node::{Attribute, SocSourceNode, SocSourceValue};
+use crate::soc_source_node::{self, Attribute, SocSourceNode, SocSourceValue};
 
 /// One original positioned segment in a SOC `AreaComponent`.
 #[derive(Debug, Clone, Copy)]
@@ -40,11 +39,11 @@ impl<'document> SocRoomSegment<'document> {
     pub fn geometry(self) -> SocSegmentGeometry<'document> {
         match self.node.attribute("Type") {
             Attribute::Value("Box") => SocSegmentGeometry::Box {
-                min: self.node.read("BoxMin", vector),
-                max: self.node.read("BoxMax", vector),
+                min: self.node.read("BoxMin", soc_source_node::vector),
+                max: self.node.read("BoxMax", soc_source_node::vector),
             },
             Attribute::Value("Shape") => SocSegmentGeometry::Outline {
-                height: self.node.read("Height", finite),
+                height: self.node.read("Height", soc_source_node::finite),
             },
             Attribute::Value("Trimesh") => SocSegmentGeometry::TriangleSoup,
             label => SocSegmentGeometry::Other {
@@ -132,17 +131,8 @@ impl<'document> SocSegmentPoint<'document> {
     /// Reads the original segment-local point without modifying its slot.
     #[must_use]
     pub fn position(self) -> SocSourceValue<[f64; 3]> {
-        self.node.read(self.position_name, vector)
+        self.node.read(self.position_name, soc_source_node::vector)
     }
-}
-
-fn vector<const N: usize>(text: &str) -> Option<[f64; N]> {
-    soc_entities::numbers(Some(text))
-}
-
-fn finite(text: &str) -> Option<f64> {
-    let value: f64 = text.trim().parse().ok()?;
-    value.is_finite().then_some(value)
 }
 
 fn parse_transform(text: &str) -> Option<SocSegmentTransform> {
@@ -151,8 +141,8 @@ fn parse_transform(text: &str) -> Option<SocSegmentTransform> {
     for field in text.split('|') {
         let (name, value) = field.split_once(':')?;
         match name.trim() {
-            "Q" if rotation.is_none() => rotation = Some(vector(value)?),
-            "T" if translation.is_none() => translation = Some(vector(value)?),
+            "Q" if rotation.is_none() => rotation = Some(soc_source_node::vector(value)?),
+            "T" if translation.is_none() => translation = Some(soc_source_node::vector(value)?),
             _ => return None,
         }
     }

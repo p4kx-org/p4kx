@@ -97,7 +97,7 @@ fn survey_record<'source>(
                         sub.and_then(identity),
                     ));
                     if survey.lookup.is_none() && record.index() == 1 && sub.is_none() {
-                        let source = requirements.row(&fields, sub)?;
+                        let source = requirements.row(&fields, sub)?.intros;
                         survey.lookup = source
                             .value()
                             .and_then(|items| items.first())

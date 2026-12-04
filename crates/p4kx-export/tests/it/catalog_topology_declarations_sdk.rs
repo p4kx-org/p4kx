@@ -20,6 +20,8 @@ use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 #[path = "catalog_topology_declarations_fixture.rs"]
 mod fixture;
+#[path = "catalog_power_pools_sdk.rs"]
+mod power_pools;
 
 #[test]
 fn topology_sdk_declarations_match_canonical_rows_and_original_uses() -> TestResult {
@@ -140,6 +142,10 @@ fn check_links(snapshot: &ResourceNetworkLinksSnapshot<'_>) -> TestResult {
         row.owner().record_index().value(),
         Some(&0),
         "original ship Record"
+    );
+    assert!(
+        row.power_pools().is_none(),
+        "a missing power setup has no typed view"
     );
     let links = row
         .internal_hardpoint_links()

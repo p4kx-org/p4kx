@@ -6,6 +6,8 @@
 #![recursion_limit = "256"]
 
 mod catalog_schema_support;
+#[path = "catalog_schema/contract_field_markers.rs"]
+mod contract_field_markers;
 
 use catalog_schema_support::minimal_catalog;
 use p4kx_extraction::{SourceUses, SourceValue};
@@ -308,42 +310,6 @@ fn catalog_health_rejects_unknown_control_states() -> TestResult {
         assert!(
             !validator.is_valid(&unknown),
             "{pointer} rejects an unknown control"
-        );
-    }
-    Ok(())
-}
-
-#[test]
-fn contract_projection_requires_immediate_source_markers() -> TestResult {
-    let validator = jsonschema::validator_for(&p4kx_export::catalog_schema())?;
-    let catalog = minimal_catalog();
-    assert!(validator.is_valid(&catalog), "the minimal catalog is valid");
-    for path in [
-        "/cooldownLayer",
-        "/cooldownLayers/abandonedCooldownTimeVariation",
-        "/hasPersonalCooldown",
-        "/personalCooldownTime",
-        "/timeToComplete",
-        "/buyInAmount",
-        "/canBeShared/value",
-        "/canBeShared/layer",
-        "/maxPlayersPerInstance/value",
-        "/hideInMobiGlas/layer",
-        "/requiredIntros",
-        "/requiredIntros/value/0/tagGuid",
-        "/requiredIntros/value/0/introContracts",
-        "/requiredIntros/value/0/introContracts/value/0",
-    ] {
-        let mut missing = catalog.clone();
-        let row = &mut missing["projections"]["contracts"]["rows"][0];
-        let cell = row
-            .pointer_mut(path)
-            .and_then(Value::as_object_mut)
-            .ok_or(path)?;
-        assert!(cell.remove("containsEncryptedSource").is_some(), "{path}");
-        assert!(
-            !validator.is_valid(&missing),
-            "origin is required at {path}"
         );
     }
     Ok(())

@@ -9,6 +9,10 @@ use crate::contract_missions::{ContractBase, ContractEntry, ContractWithTitles, 
 use crate::guid_text::CatalogGuid;
 use crate::mission_titles::MissionTitles;
 
+#[path = "mission_completion.rs"]
+mod completion;
+pub use completion::CompletionRequirement;
+
 #[path = "mission_intro_grant_read.rs"]
 mod grant_read;
 #[path = "mission_intro_grants.rs"]
@@ -19,7 +23,7 @@ mod read;
 mod requirements;
 
 pub(crate) use self::grants::{Grants, INTRO_CONTRACTS};
-pub(crate) use self::requirements::Requirements;
+pub(crate) use self::requirements::{Requirements, collect_required_tags};
 
 use self::read::Lookup;
 
@@ -30,17 +34,13 @@ pub(crate) struct AuthoredIntro {
     lookup: Lookup,
 }
 
-impl AuthoredIntro {
-    pub(crate) fn tag_guid(&self) -> Option<p4kx_extraction::Guid> {
-        self.tag_guid.value().map(|guid| guid.0)
-    }
-}
-
 /// A contract row whose authored prerequisites still need the admitted grant join.
 pub(crate) struct PendingContract<'source> {
     pub(crate) base: ContractBase<'source>,
     pub(crate) titles: MissionTitles<'source>,
     pub(crate) requirements: SourcedValue<Vec<AuthoredIntro>>,
+    pub(crate) completion_selection_complete: SourcedValue<bool>,
+    pub(crate) completion_requirements: SourcedValue<Vec<std::sync::Arc<CompletionRequirement>>>,
 }
 
 /// Joins authored requirements to successful physical intro grant witnesses.
@@ -73,6 +73,8 @@ pub(crate) fn resolve(
             Ok(ContractWithTitles {
                 row: ContractEntry {
                     base: entry.base,
+                    completion_selection_complete: entry.completion_selection_complete,
+                    completion_requirements: entry.completion_requirements,
                     required_intros,
                 },
                 titles: entry.titles,

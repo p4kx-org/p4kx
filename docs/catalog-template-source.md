@@ -93,7 +93,7 @@ configurations.contractTemplates rows permanently contain these established cont
 | propertyBindings/objectiveBindings/linkedOutputs | actual same-owner target-field references and existing interpretation controls, including the narrower MissionProperty target-type/status rule where applicable |
 | vocabularies/modifiers | existing case-sensitive known labels and supported modifier decisions, linked to the unchanged original cells |
 | owner | actual foreign Record-header class-name continuation from the same selected Reference receipt, including the original header failure |
-| haulingOrders | established shadowing/grouping/level choices using actual selected original fields |
+| haulingOrders | each template hauling declaration retains its physical property link, including repeated variable names, followed by grouped objective orders |
 | spawnPools/poolBindings | established content IDs, empty-result decisions and first-variable/level selection linked to actual registrations and original variable/token fields |
 
 Raw PartialPayout, ActiveSettings, AutoFinish, Handler, NavPoint and ordinary HaulingSettings

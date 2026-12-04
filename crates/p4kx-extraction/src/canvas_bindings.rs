@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-//! Selected authored declarations for one physical `BuildingBlocks` canvas.
+//! Authored declarations for a physical `BuildingBlocks` canvas or shared style.
 
 use std::collections::BTreeMap;
 use std::io;
@@ -13,10 +13,10 @@ use serde::Serialize;
 use serde_json::Value as Json;
 use thiserror::Error;
 
-use super::record_subtree_origins::{Capture, bound_source};
+use super::record_subtree_origins::{Capture, bound_source, header_location};
 use crate::{
     DataForgeEntry, FieldOrigins, FieldPath, InputScope, ProvenanceMode, SourceInventory,
-    SourceUses,
+    SourceScope, SourceUseRole, SourceUses,
 };
 
 const CANVAS: &str = "BuildingBlocks_Canvas";
@@ -33,20 +33,36 @@ const DECLARATIONS: &[&str] = &[
     "brandStyles",
 ];
 
-/// Authored bindings and presentation inputs, with the original scene and operation indices.
+/// Canvas declaration selection.
+#[derive(Debug)]
+#[non_exhaustive]
+pub struct CanvasFields;
+/// Shared style declaration selection.
+#[derive(Debug)]
+#[non_exhaustive]
+pub struct StyleFields;
+/// Authored canvas inputs with the original scene and operation indices.
+pub type CanvasBindings = BindingDeclarations<CanvasFields>;
+/// Shared style rules and original values in Record JSON form.
+pub type StyleBindings = BindingDeclarations<StyleFields>;
+/// Declarations and field origins from one physical presentation Record.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]
-pub struct CanvasBindings {
+pub struct BindingDeclarations<Kind> {
+    #[serde(skip)]
+    kind: std::marker::PhantomData<Kind>,
     /// Physical Record position within this DataForge.
     pub record_index: u32,
-    /// Canvas identity for joining incoming references.
+    /// Record identity for joining incoming references.
     #[serde(serialize_with = "serialize_guid")]
     pub guid: Guid,
     /// Authored Record path.
     pub record_path: String,
     /// Selected canonical Record JSON fields. Missing keys were undeclared.
     pub declarations: BTreeMap<String, Json>,
+    /// Origins of the three Record header values, addressed from the result root.
+    pub header_origins: FieldOrigins,
     /// Origins relative to the declarations object.
     pub field_origins: FieldOrigins,
     /// Shared sources for full provenance.
@@ -62,13 +78,16 @@ fn markers_only(inventory: &SourceInventory) -> bool {
     inventory.provenance_mode() == ProvenanceMode::MarkersOnly
 }
 
-/// A selected canvas could not be read from its original input.
+/// A presentation Record could not be read from its original input.
 #[derive(Debug, Error)]
 #[non_exhaustive]
 pub enum CanvasBindingsError {
     /// The input or the physical canvas owner could not be established.
     #[error("expected a BuildingBlocks canvas at this position in the supplied DataForge entry")]
     Identity,
+    /// The selector did not identify one physical shared style in the supplied input.
+    #[error("expected one BuildingBlocks shared style in the supplied DataForge entry")]
+    StyleIdentity,
     /// An original Record or its layout could not be read.
     #[error(transparent)]
     Record(#[from] DataForgeError),
@@ -137,14 +156,103 @@ impl CanvasBindings {
         record_index: u32,
         mode: ProvenanceMode,
     ) -> Result<Self, CanvasBindingsError> {
-        let origin = entry
-            .origin_of(forge)
-            .ok_or(CanvasBindingsError::Identity)?;
-        let record = forge
-            .record(record_index)
-            .ok_or(CanvasBindingsError::Identity)?;
-        if record.type_name()? != CANVAS {
-            return Err(CanvasBindingsError::Identity);
+        Self::capture(
+            entry,
+            forge,
+            record_index,
+            mode,
+            CANVAS,
+            || CanvasBindingsError::Identity,
+            |name| DECLARATIONS.contains(&name),
+        )
+    }
+}
+
+impl StyleBindings {
+    /// Reads all declarations of one shared style with field markers.
+    ///
+    /// # Errors
+    /// Returns an error for mismatched inputs, a different Record type or unreadable fields.
+    pub fn read(
+        entry: &DataForgeEntry,
+        forge: &DataForge<'_>,
+        record_index: u32,
+    ) -> Result<Self, CanvasBindingsError> {
+        Self::read_with_provenance_mode(entry, forge, record_index, ProvenanceMode::MarkersOnly)
+    }
+
+    /// Reads shared rules, conditions and modifiers without applying a theme.
+    ///
+    /// # Errors
+    /// Returns an error when the Record or its sources cannot be read.
+    pub fn read_with_provenance_mode(
+        entry: &DataForgeEntry,
+        forge: &DataForge<'_>,
+        record_index: u32,
+        mode: ProvenanceMode,
+    ) -> Result<Self, CanvasBindingsError> {
+        Self::capture(
+            entry,
+            forge,
+            record_index,
+            mode,
+            STYLE,
+            || CanvasBindingsError::StyleIdentity,
+            |_| true,
+        )
+    }
+}
+
+const STYLE: &str = "BuildingBlocks_Style";
+
+/// Resolves a shared style by physical index, GUID or exact Record path.
+///
+/// # Errors
+/// Rejects missing, ambiguous, unreadable and wrong-type selections.
+pub fn style_record_index(
+    forge: &DataForge<'_>,
+    selector: &str,
+) -> Result<u32, CanvasBindingsError> {
+    let text = selector.trim();
+    let invalid = || CanvasBindingsError::StyleIdentity;
+    let record = if let Ok(index) = text.parse::<u32>() {
+        forge.record(index).ok_or_else(invalid)?
+    } else if let Ok(guid) = text.parse::<Guid>() {
+        let mut matches = forge.records_by_guid(guid);
+        let first = matches.next().ok_or_else(invalid)?;
+        if matches.next().is_some() {
+            return Err(invalid());
+        }
+        first
+    } else {
+        let mut selected = None;
+        for record in forge.records_at_path(text) {
+            if record.type_name()? == STYLE && selected.replace(record).is_some() {
+                return Err(invalid());
+            }
+        }
+        selected.ok_or_else(invalid)?
+    };
+    if record.type_name()? != STYLE {
+        return Err(invalid());
+    }
+    Ok(record.index())
+}
+
+impl<Kind> BindingDeclarations<Kind> {
+    fn capture(
+        entry: &DataForgeEntry,
+        forge: &DataForge<'_>,
+        record_index: u32,
+        mode: ProvenanceMode,
+        expected: &str,
+        invalid: impl Fn() -> CanvasBindingsError,
+        include: impl Fn(&str) -> bool,
+    ) -> Result<Self, CanvasBindingsError> {
+        let origin = entry.origin_of(forge).ok_or_else(&invalid)?;
+        let record = forge.record(record_index).ok_or_else(&invalid)?;
+        if record.type_name()? != expected {
+            return Err(invalid());
         }
         let positioned = TreeBuilder::new().build_positioned(&record)?;
         let root = positioned.tree().root();
@@ -157,7 +265,7 @@ impl CanvasBindings {
         let mut declarations = BTreeMap::new();
         for (index, field) in root.fields().iter().enumerate() {
             let name = field.name();
-            if !DECLARATIONS.contains(&name) {
+            if !include(name) {
                 continue;
             }
             let mut path = FieldPath::root();
@@ -173,12 +281,34 @@ impl CanvasBindings {
             declarations.insert(name.to_owned(), serde_json::from_slice(&bytes)?);
         }
         Ok(Self {
+            kind: std::marker::PhantomData,
             record_index,
             guid: record.guid(),
             record_path: record.record_path()?.to_owned(),
             declarations,
+            header_origins: header_origins(&uses, &scope, complete, record_index)?,
             field_origins: capture.fields,
             provenance: uses.freeze()?,
         })
     }
+}
+
+fn header_origins(
+    uses: &SourceUses,
+    scope: &SourceScope,
+    complete: bool,
+    index: u32,
+) -> Result<FieldOrigins, CanvasBindingsError> {
+    let mut fields = FieldOrigins::new();
+    for (path, field, role) in [
+        ("/recordIndex", "recordIndex", SourceUseRole::Selector),
+        ("/guid", "guid", SourceUseRole::Payload),
+        ("/recordPath", "fileName", SourceUseRole::Conversion),
+    ] {
+        let source = scope.at(header_location(index, field), role)?;
+        fields
+            .insert(FieldPath::parse(path)?, uses.origin(&[source], complete))
+            .map_err(io::Error::other)?;
+    }
+    Ok(fields)
 }

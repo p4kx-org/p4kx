@@ -19,7 +19,7 @@ crc32c.workspace = true
 rayon.workspace = true
 roxmltree.workspace = true
 schemars.workspace = true
-serde.workspace = true
+serde = { workspace = true, features = ["rc"] }
 serde_json = { workspace = true, features = ["raw_value"] }
 sha2.workspace = true
 tempfile.workspace = true

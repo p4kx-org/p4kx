@@ -56,6 +56,7 @@ mod summary;
 #[path = "contract_query_survey.rs"]
 mod survey;
 
+pub use crate::mission_intros::CompletionRequirement;
 pub use board_index::{BoardCandidates, BoardSelection, CareerCandidates, ContractBoardIndex};
 pub use key::{ContractKey, with_contract, with_contract_from};
 pub use location_summary::{ContractLocationSet, ContractLocationSlot, LocationOverride};

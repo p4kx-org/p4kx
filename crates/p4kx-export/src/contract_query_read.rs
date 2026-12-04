@@ -30,7 +30,7 @@ pub(super) struct Projected<'source> {
     pub(super) local_generators:
         Vec<crate::catalog_queries::LocalContractGeneratorConfiguration<'source>>,
     pub(super) summaries: Vec<ContractSummary<'source>>,
-    pub(super) location_sets: Vec<super::ContractLocationSet>,
+    pub(super) location_sets: Vec<super::ContractLocationSet<'source>>,
     pub(super) rows: Vec<ContractEntry<'source>>,
     pub(super) titles: Vec<MissionTitles<'source>>,
     pub(super) generators: Vec<GeneratorDefinition<'source>>,

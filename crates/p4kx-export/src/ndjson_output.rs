@@ -75,20 +75,25 @@ impl<'input> Output<'input> {
         Ok(())
     }
 
-    pub(crate) fn append_part(
+    pub(crate) fn append_observed(
         &mut self,
         bytes: &[u8],
-        rows: Option<Vec<RecordStreamRows<'input, '_>>>,
+        row: RecordStreamRows<'input, '_>,
     ) -> io::Result<()> {
-        let part_start = self.len;
+        let start = self.len;
         self.append(bytes)?;
-        match (&mut self.observed, rows) {
-            (Some(observed), Some(rows)) => observed.spool.append_part(rows, part_start),
-            (None, None) => Ok(()),
-            _ => Err(io::Error::other(
-                "Record stream output and origin mode differ",
-            )),
-        }
+        self.spool()?.append_record(row, start)
+    }
+
+    pub(crate) fn finish_part(&mut self) -> io::Result<()> {
+        self.spool()?.finish_part()
+    }
+
+    fn spool(&mut self) -> io::Result<&mut RecordStreamSpool<'input>> {
+        self.observed
+            .as_mut()
+            .map(|observed| &mut observed.spool)
+            .ok_or_else(|| io::Error::other("Record stream output has no origin spool"))
     }
 
     pub(crate) fn persist_record_stream(

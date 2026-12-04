@@ -81,6 +81,9 @@ const PROJECTED_BASE_FIELDS: &[&str] = &[
     "minStandingGuid",
     "maxStandingGuid",
     "standingRequirements",
+    "completionSelectionComplete",
+    "completionRequirements",
+    "haulingOrders",
     "locationPrerequisites",
     "propertySetGuids",
     "locationQueries",
@@ -164,6 +167,24 @@ fn linked_sets(snapshot: &ContractSnapshot<'_>) -> Result<Vec<[u8; 32]>> {
             .filter_map(Value::as_object_mut)
         {
             let mut value = slot.remove("value").ok_or("property payload")?;
+            let options = if value.get("type").and_then(Value::as_str) == Some("stringHash") {
+                value
+                    .as_object_mut()
+                    .ok_or("string options")?
+                    .remove("options")
+                    .ok_or("options")?
+            } else {
+                Value::Null
+            };
+            slot.insert("stringOptions".to_owned(), options);
+            let origins = slot
+                .get_mut("fieldOrigins")
+                .and_then(Value::as_object_mut)
+                .ok_or("property origins")?;
+            origins.remove("/value/type");
+            for (path, origin) in std::mem::take(origins) {
+                origins.insert(path.replacen("/value/options", "/stringOptions", 1), origin);
+            }
             if value.get("type").and_then(Value::as_str) == Some("scopedLocation") {
                 value.as_object_mut().ok_or("location")?.remove("type");
             } else {

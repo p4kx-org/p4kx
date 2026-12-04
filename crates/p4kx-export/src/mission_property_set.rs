@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+#[path = "mission_property_origins.rs"]
+pub(crate) mod origins;
 #[path = "mission_property_set_rows/mod.rs"]
 mod rows;
 #[path = "mission_property_text.rs"]
@@ -36,6 +38,10 @@ pub enum MissionPropertyLevel {
 #[schemars(transform = every_field_required)]
 #[non_exhaustive]
 pub struct MissionPropertyDeclaration<'f> {
+    /// Origins of selection keys and string option array shape, indexed by relative JSON Pointer.
+    #[serde(serialize_with = "crate::mission_property_set::origins::serialize")]
+    #[schemars(with = "std::collections::BTreeMap<String, p4kx_extraction::FieldOrigin>")]
+    pub field_origins: std::collections::BTreeMap<String, p4kx_extraction::FieldOrigin>,
     /// The exact source `missionVariableName`, including an empty string.
     pub variable: Option<String>,
     /// The exact source `extendedTextToken`, including an empty string.

@@ -25,6 +25,10 @@ fn render_omissions() -> Result<Still, Box<dyn Error>> {
         .widget(picture("map").with("imageSource", TestValue::text("synthetic-map")))
         .widget(picture("dock").with("imageSource", TestValue::text("synthetic-dock")))
         .widget(picture("display").with("imageSource", TestValue::text("")));
+    render(&canvas)
+}
+
+fn render(canvas: &TestCanvas) -> Result<Still, Box<dyn Error>> {
     let bytes = screens_schema(entity_schema(DataForgeBuilder::new()))
         .record(canvas.record())
         .build();
@@ -40,6 +44,29 @@ fn render_omissions() -> Result<Still, Box<dyn Error>> {
         format: StillFormat::Png,
     };
     Ok(Still::render(&forge, None, None, &request)?)
+}
+
+#[test]
+fn an_unresolved_brand_is_visible_and_keeps_the_original_diagnostic() -> Result<(), Box<dyn Error>>
+{
+    let canvas = TestCanvas::new(CANVAS, "omissions", 60.0, 20.0)
+        .brand_style(CANVAS + 1, Vec::new())
+        .widget(TestWidget::display("root"));
+    let still = render(&canvas)?;
+    let report = UiReport::of_still(&still, &[]);
+    assert_eq!(
+        report.brand_style_diagnostics(),
+        still.report().brand_style_diagnostics
+    );
+    assert!(
+        report.lines().iter().any(|line| {
+            line.label == UiText::ReportWarning
+                && line.detail.contains("brandStyles[0].brandIdentifier")
+                && line.detail.contains("5a000000-0000-4000-8000-000000000096")
+        }),
+        "show the original slot and missing GUID in the preview warnings"
+    );
+    Ok(())
 }
 
 #[test]

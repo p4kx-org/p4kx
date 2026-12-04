@@ -11883,6 +11883,49 @@
       ],
       "type": "object"
     },
+    "CompletionRequirement": {
+      "description": "One authored completion condition before player state or sharing rules are evaluated.",
+      "properties": {
+        "excludedCompletedContractTags": {
+          "$ref": "#/$defs/SourcedValueOfArray_of_SourcedValueOfGuid",
+          "description": "Excluded tag slots in their original order, including repeats."
+        },
+        "excludedCountValue": {
+          "$ref": "#/$defs/SourcedValueOfint64",
+          "description": "The declared exclusion count, independent of the list length."
+        },
+        "includePrerequisiteWhenSharing": {
+          "$ref": "#/$defs/SourcedValueOfboolean",
+          "description": "Whether the source includes this condition when sharing the contract."
+        },
+        "level": {
+          "$ref": "#/$defs/SourcedValueOfStandingLevel",
+          "description": "The layer that declares this group."
+        },
+        "prerequisiteIndex": {
+          "$ref": "#/$defs/SourcedValueOfuint",
+          "description": "Zero-based position in that layer's entire prerequisite array."
+        },
+        "requiredCompletedContractTags": {
+          "$ref": "#/$defs/SourcedValueOfArray_of_SourcedValueOfGuid",
+          "description": "Required tag slots, preserving GUIDs even when their targets are missing."
+        },
+        "requiredCountValue": {
+          "$ref": "#/$defs/SourcedValueOfint64",
+          "description": "The declared required count, independent of the list length."
+        }
+      },
+      "required": [
+        "excludedCompletedContractTags",
+        "excludedCountValue",
+        "includePrerequisiteWhenSharing",
+        "level",
+        "prerequisiteIndex",
+        "requiredCompletedContractTags",
+        "requiredCountValue"
+      ],
+      "type": "object"
+    },
     "ComponentOwner": {
       "description": "The shared physical Record and original Components slot of a configuration.",
       "properties": {
@@ -12909,6 +12952,14 @@
           "$ref": "#/$defs/Stated_boolean",
           "description": "Parameter `CanReacceptAfterFailing`; base: `canReacceptAfterFailing` of the handler's\n`defaultAvailability`."
         },
+        "completionRequirements": {
+          "$ref": "#/$defs/SourcedValueOfArray_of_CompletionRequirement",
+          "description": "Authored completion groups in layer and physical prerequisite order."
+        },
+        "completionSelectionComplete": {
+          "$ref": "#/$defs/SourcedValueOfboolean",
+          "description": "Whether every prerequisite list and member type could be inspected. Check individual group cells separately."
+        },
         "contractor": {
           "$ref": "#/$defs/SourcedValueOfGameTextRef",
           "description": "The `Contractor` string parameter of the first level that states one (sub contract,\ncontract, handler): the text the game shows as the giver of the contract, e.g. the\nagency, when the contract has no faction reputation.",
@@ -13217,6 +13268,8 @@
         "canBeShared",
         "canReacceptAfterAbandoning",
         "canReacceptAfterFailing",
+        "completionRequirements",
+        "completionSelectionComplete",
         "contractor",
         "cooldownLayer",
         "cooldownLayers",
@@ -22463,6 +22516,10 @@
     "HaulingOrder": {
       "description": "What a contract has to haul, as one level of the contract states it.",
       "properties": {
+        "fieldOrigins": {
+          "$ref": "#/$defs/FieldOrigins",
+          "description": "Immediate origins at exact JSON pointers relative to this order."
+        },
         "requirements": {
           "description": "What has to be hauled, all of it. A requirement with several `options` is satisfied by any\none of them.",
           "items": {
@@ -22483,6 +22540,7 @@
         }
       },
       "required": [
+        "fieldOrigins",
         "requirements",
         "source",
         "variableName"
@@ -34343,6 +34401,13 @@
     "MissionPropertyDeclaration": {
       "description": "A mission property's authored declaration within one canonical source set.",
       "properties": {
+        "fieldOrigins": {
+          "additionalProperties": {
+            "$ref": "#/$defs/FieldOrigin"
+          },
+          "description": "Origins of selection keys and string option array shape, indexed by relative JSON Pointer.",
+          "type": "object"
+        },
         "token": {
           "description": "The exact source `extendedTextToken`, including an empty string.",
           "type": [
@@ -34377,6 +34442,7 @@
         }
       },
       "required": [
+        "fieldOrigins",
         "token",
         "value",
         "valueType",
@@ -53706,6 +53772,139 @@
               "value": {
                 "items": {
                   "$ref": "#/$defs/AreaEntity"
+                },
+                "type": "array"
+              }
+            }
+          }
+        }
+      ],
+      "description": "A typed data value with its immediate, materialized source origin.",
+      "properties": {
+        "containsEncryptedSource": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "sourceSetComplete": {
+          "type": "boolean"
+        },
+        "sourceUsesRefs": {
+          "items": {
+            "$ref": "#/$defs/SourceUseRef"
+          },
+          "type": "array"
+        },
+        "state": {
+          "$ref": "#/$defs/SourceValueState"
+        },
+        "value": true
+      },
+      "required": [
+        "containsEncryptedSource",
+        "sourceSetComplete",
+        "sourceUsesRefs",
+        "state",
+        "value"
+      ],
+      "type": "object"
+    },
+    "SourcedValueOfArray_of_CompletionRequirement": {
+      "allOf": [
+        {
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "containsEncryptedSource": {
+                    "const": false
+                  }
+                },
+                "required": [
+                  "containsEncryptedSource"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "sourceSetComplete": {
+                    "const": true
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "sourceUsesRefs": {
+                    "maxItems": 0
+                  }
+                },
+                "required": [
+                  "sourceUsesRefs"
+                ]
+              },
+              "then": {
+                "else": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "type": "null"
+                    }
+                  }
+                },
+                "if": {
+                  "properties": {
+                    "sourceSetComplete": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "sourceSetComplete"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "const": false
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "properties": {
+            "sourceUsesRefs": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "uniqueItems": true
+            }
+          }
+        },
+        {
+          "else": {
+            "properties": {
+              "value": {
+                "type": "null"
+              }
+            }
+          },
+          "if": {
+            "properties": {
+              "state": {
+                "const": "present"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "items": {
+                  "$ref": "#/$defs/CompletionRequirement"
                 },
                 "type": "array"
               }
@@ -146340,6 +146539,13 @@
           "description": "The protected text reference derived from this option's original key.\nThe display name of this projection.",
           "x-gameText": true
         },
+        "fieldOrigins": {
+          "additionalProperties": {
+            "$ref": "#/$defs/FieldOrigin"
+          },
+          "description": "Origins of authored scalars, array shapes and null slots by relative JSON Pointer.",
+          "type": "object"
+        },
         "textId": {
           "description": "The original nullable `textId`, retaining empty and placeholder tokens.",
           "type": [
@@ -146367,6 +146573,7 @@
         "debugForceChooseThisOption",
         "dependentProperties",
         "displayName",
+        "fieldOrigins",
         "textId",
         "value",
         "weighting"

@@ -23,7 +23,7 @@ struct Targets {
 
 #[test]
 fn weak_intro_selection_keeps_the_exact_target_guid_headers() -> TestResult {
-    let bytes = fixture_bytes();
+    let bytes = fixture_bytes(TestValue::Null);
     let fixture = Fixture::open(&bytes, Input::Encrypted, Vec::new())?;
     let targets = original_targets(&fixture)?;
     let (_, catalog) = fixture.diagnostic()?;
@@ -152,13 +152,66 @@ fn at_header(used: &Json, index: u32) -> bool {
         && used.pointer("/location/field").and_then(Json::as_str) == Some("guid")
 }
 
-fn fixture_bytes() -> Vec<u8> {
+#[test]
+fn unreadable_handler_keeps_readable_contract_groups_and_marks_selection_incomplete() -> TestResult
+{
+    let bytes = fixture_bytes(TestValue::Reference(
+        0x8100_0000_0000_4000_8000_0000_0000_0001,
+    ));
+    let fixture = Fixture::open(&bytes, Input::Encrypted, Vec::new())?;
+    let (_, catalog) = fixture.diagnostic()?;
+    let row = catalog_contracts::entry(&catalog, &health_origin_fixture::guid(GATED), None)?;
+    let complete = origin::cell(row, "completionSelectionComplete", "present")?;
+    assert_eq!(
+        complete.get("value"),
+        Some(&json!(false)),
+        "a missing layer can hide conditions"
+    );
+    assert_eq!(
+        complete.get("containsEncryptedSource"),
+        Some(&json!(true)),
+        "the readable selectors are encrypted"
+    );
+    assert_eq!(
+        complete.get("sourceSetComplete"),
+        Some(&json!(false)),
+        "the missing input cannot supply a complete proof"
+    );
+    let groups = origin::cell(row, "completionRequirements", "present")?;
+    let [group] = origin::rows(groups, "/value")? else {
+        return Err("the readable contract group must survive".into());
+    };
+    origin::present(group, "level", &json!("contract"), Some(true))?;
+    Ok(())
+}
+
+#[path = "facts_completion_wrappers.rs"]
+mod wrappers;
+
+fn fixture_bytes(availability: TestValue) -> Vec<u8> {
+    fixture_with(
+        TestStruct::new("WeakIntroHandler").field("defaultAvailability", TestType::Reference),
+        availability,
+        TestStruct::new(REQUIREMENT).field(
+            "requiredCompletedContractTags",
+            TestType::Class("WeakIntroTags".to_owned()),
+        ),
+        tag_list(),
+    )
+}
+
+fn fixture_with(
+    handler: TestStruct,
+    availability: TestValue,
+    requirement: TestStruct,
+    required: TestValue,
+) -> Vec<u8> {
     let class = |name: &str| TestType::Class(name.to_owned());
     let weak = || TestType::WeakPointer("Tag".to_owned());
     let structures = [
         TestStruct::new("Tag").field("tagName", TestType::String),
         TestStruct::new("ContractGenerator").array("generators", class("WeakIntroHandler")),
-        TestStruct::new("WeakIntroHandler")
+        handler
             .array("contracts", class("WeakIntroContract"))
             .array("introContracts", class("WeakIntroContract")),
         TestStruct::new("WeakIntroContract")
@@ -166,7 +219,8 @@ fn fixture_bytes() -> Vec<u8> {
             .field("debugName", TestType::String)
             .array("additionalPrerequisites", class(REQUIREMENT))
             .field("contractResults", class("WeakIntroResults")),
-        TestStruct::new(REQUIREMENT).field("requiredCompletedContractTags", class("WeakIntroTags")),
+        requirement,
+        TestStruct::new("WeakIntroAvailability").array("prerequisites", class(REQUIREMENT)),
         TestStruct::new("WeakIntroTags").array("tags", weak()),
         TestStruct::new("WeakIntroResults").array("contractResults", class(COMPLETION)),
         TestStruct::new(COMPLETION)
@@ -183,7 +237,7 @@ fn fixture_bytes() -> Vec<u8> {
         )
         .record(tag_record(FIRST_TAG, "first"))
         .record(tag_record(SECOND_TAG, "second"))
-        .record(generator())
+        .record(generator(availability, required))
         .build()
 }
 
@@ -197,13 +251,16 @@ fn tag_record(name: &str, label: &str) -> TestRecord {
     .value("tagName", TestValue::text(label))
 }
 
-fn generator() -> TestRecord {
-    let tags = TestInstance::new("WeakIntroTags").value(
+fn tag_list() -> TestValue {
+    TestValue::Struct(TestInstance::new("WeakIntroTags").value(
         "tags",
         TestValue::Array(vec![TestValue::pointer(FIRST_TAG)]),
-    );
-    let prerequisite = TestInstance::new(REQUIREMENT)
-        .value("requiredCompletedContractTags", TestValue::Struct(tags));
+    ))
+}
+
+fn generator(availability: TestValue, required: TestValue) -> TestRecord {
+    let prerequisite =
+        TestInstance::new(REQUIREMENT).value("requiredCompletedContractTags", required);
     let contract = TestInstance::new("WeakIntroContract")
         .value("id", TestValue::Guid(GATED))
         .value(
@@ -211,6 +268,7 @@ fn generator() -> TestRecord {
             TestValue::Array(vec![TestValue::Struct(prerequisite)]),
         );
     let handler = TestInstance::new("WeakIntroHandler")
+        .value("defaultAvailability", availability)
         .value(
             "contracts",
             TestValue::Array(vec![TestValue::Struct(contract)]),

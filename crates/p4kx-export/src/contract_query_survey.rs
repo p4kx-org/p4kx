@@ -10,7 +10,7 @@ use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_read::CatalogRecordContext;
 use crate::catalog_read::original::OriginalFlowFields;
 use crate::mission_generator::entries as mission_generator_entries;
-use crate::mission_intros::{AuthoredIntro, Grants, Requirements};
+use crate::mission_intros::{Grants, collect_required_tags};
 use crate::mission_property_set_registry::links::MissionPropertySetLinks;
 use crate::record_fields::identity;
 use crate::record_observation::RecordObservation;
@@ -85,14 +85,13 @@ impl Survey {
             if target.is_some_and(|target| target != row.key) {
                 continue;
             }
-            let required =
-                Requirements::shared(&fields, row.handler, row.contract)?.row(&fields, row.sub)?;
             let dependencies = self.rows.entry(row.key).or_default();
-            if let Some(required) = required.value() {
-                dependencies
-                    .required_tags
-                    .extend(required.iter().filter_map(AuthoredIntro::tag_guid));
-            }
+            collect_required_tags(
+                row.handler,
+                row.contract,
+                row.sub,
+                &mut dependencies.required_tags,
+            );
             if let Some(links) = &links {
                 dependencies.property_sets.extend(
                     links

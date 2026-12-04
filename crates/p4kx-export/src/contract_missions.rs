@@ -38,6 +38,11 @@ pub struct ContractEntry<'source> {
     /// The base of this projection.
     #[serde(flatten)]
     pub base: ContractBase<'source>,
+    /// Whether every prerequisite list and member type could be inspected. Check individual group cells separately.
+    pub completion_selection_complete: SourcedValue<bool>,
+    /// Authored completion groups in layer and physical prerequisite order.
+    pub completion_requirements:
+        SourcedValue<Vec<std::sync::Arc<crate::mission_intros::CompletionRequirement>>>,
     /// The completed-contract tags required by the handler, contract and sub contract in source order.
     pub required_intros: SourcedValue<Vec<RequiredIntro>>,
 }

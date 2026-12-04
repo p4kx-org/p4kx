@@ -43,6 +43,13 @@ and present zero or false have distinct source states.
 | `controlPanel` | `SAttachableComponentParams.AttachDef` of type `SItemDefinition` with exact `Type = ControlPanel` | `definition.value.itemType` retains the selector. The same component still supplies its attachment constraints. |
 | `transportGatewayControlPanel` | `TransportGatewayControlPanelParams` | The physical component identifies the gateway control. |
 
+A Build may place the same machine in a room or mount it in the default
+Loadout. The mounted entry can have an empty class name and a valid
+`entityClassReference`. Use `read_ship_facility_placements` or
+`catalog ship-facilities` to cover both paths and keep the placement source.
+Count physical occurrences separately when the same class appears twice.
+A declared machine alone cannot confirm operation during play.
+
 A dedicated facility type establishes availability even when the selection
 has no rows. Generic attachment declarations alone leave the family absent
 after a complete declaration scan. An actual selected control panel also

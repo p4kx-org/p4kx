@@ -98,6 +98,9 @@ impl<'a, 't> serde::Serializer for &'a mut Emitter<'t> {
         value: &T,
     ) -> Result<(), Error> {
         self.emit(Token::Label(name));
+        if name == crate::mission_property_set::origins::EVIDENCE {
+            return Ok(());
+        }
         value.serialize(self)
     }
     fn serialize_newtype_variant<T: Serialize + ?Sized>(

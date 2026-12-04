@@ -181,10 +181,24 @@ line and a JSON Pointer relative to that line. The companion digest binds
 the complete file. Language and tag annotations carry the inputs selected
 for the emitted values.
 
-`--format ndjson` writes the one file `records.ndjson` into the target folder: one compact Record
-object per line, ordered by record path ignoring ASCII case with `/` and `\` alike, then by Record
-name ignoring ASCII case, then in definition order, the order of `--combined`; each selected
-Record once. The Records are built in parallel batches of at most 4096 Records and about 64 MiB
-and streamed into a temporary file, which replaces `records.ndjson` only when complete; a
-cancelled run leaves no file. `--conflict` applies to `records.ndjson`: `skip` keeps an existing file
+`--format ndjson` writes one compact Record object per line in `records.ndjson`.
+As with `--combined`, each selected Record occurs once. Order follows the Record path
+(ASCII case insensitive, treating both separators alike), then the Record name
+(ASCII case insensitive), then definition order.
+
+When writing a companion, the exporter stages each successful Record and its field
+addresses before decoding the next Record. The largest Record still needs space for
+its positioned tree, rendered bytes and field observations. A single Record has
+no fixed memory bound. When its payload buffer grows beyond 64 MiB, the writer
+releases the buffer and reusable scratch before the next Record. It also retains
+the ordered selection, summary and shared source identities. It spills source uses
+to temporary storage at group boundaries and between fields once a group reaches
+16,384 contributions. One field always retains all its contributors together.
+Resolve each source-use ID in the companion that contains it. A later group can
+describe the same source use under a different document-local ID. The payload
+order and field coordinates are independent of these groups. SDK writes without
+a companion can render Records in parallel.
+
+The writer replaces the destination only after completing the temporary file.
+Cancellation discards pending output. Under `--conflict`, `skip` keeps an existing file
 without building any Record, `if-changed` keeps it when size and CRC-32C equal the new content.

@@ -111,7 +111,9 @@ fn check_original(
     file_name: Option<&str>,
 ) -> TestResult<u32> {
     let forge = fixture.entry.open()?;
-    let record = forge.record(4).ok_or("actual appended original Record")?;
+    let record = forge
+        .record(crate::facts_fixture::FIRST_APPENDED_RECORD)
+        .ok_or("actual appended original Record")?;
     assert_eq!(
         record.guid().to_string(),
         health_origin_fixture::guid(CANDIDATE),

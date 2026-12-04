@@ -16,6 +16,49 @@ target type, Record and original owned-instance location when available.
 Endpoint names and pointer identities describe the authored declaration.
 The two endpoint positions retain their ordering in the source pair.
 
+## Reading the declared power pools
+
+Call `with_resource_network_links` in `equipment::resource_topology` and
+use `row.power_pools()` to borrow a readable setup. The outer declaration
+and its state remain available through `row.resource_network_power_pools()`.
+No second table or additional allocation is required.
+
+- Read `max_default_distribution()` separately from `item_pools()`.
+- On a present array, `slots()` yields zero-based positions in order.
+  `get(index)` distinguishes a missing position from a stored null.
+- A present slot exposes its original `source_type()`, `item_type()`,
+  `max_item_count()` and `pool_size()`. A dynamic count and a fixed size
+  are distinct signed integers. Keep zero and negative values verbatim.
+  These declarations alone cannot establish the power delivered at runtime.
+- Match `PowerPoolField` to handle missing, ambiguous, unresolved or
+  unexpected inputs. For `PowerPoolField::Unavailable(node)`, inspect
+  `node.value().state()` and `node.original_error()`.
+  The node carries the original field marker and any retained evidence.
+  Use `into_value()` only when all unavailable cases may be treated alike.
+
+The v3 wire path remains
+`declarations.resourceNetworkLinks.rows[].resourceNetworkPowerPools`.
+Its arena retains additional fields and unrecognized concrete classes.
+
+### Checking coverage across Builds
+
+Even an exact `CatalogRecordSelection::RecordIndex` applies canonical
+admission. Inspect `snapshot.coverage().skipped_leftovers` before treating
+a missing row as a missing setup. For excluded records, use the original
+DataForge if your application needs all declarations.
+
+A paired check of PTU 13350365 and the retained comparison archive for
+13340069 selected each physical spaceship Record in a single parsed
+session per archive. Of 1,071 candidate Records, the SDK admitted the
+same 996 owner GUIDs in both. The other 75 queries each reported one
+skipped development leftover in both archives. At index 7 the admitted rows
+had 921 explicit nulls and 75 missing positions in the comparison
+archive. All 996 positions contain a dynamic pool with a negative count
+on 13350365. Always inspect the actual array and component
+ordinal. These positions and counts are specific to this comparison.
+
+## Source evidence
+
 Each stored value retains its source state, exact contributors and encryption
 marker. A room association describes the authored attachment context.
 
