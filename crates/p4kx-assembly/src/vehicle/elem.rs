@@ -104,6 +104,9 @@ fn read_elems(
                     && super::structure::is_compared(name, false))
                 .then(|| scope.vehicle_site(node, "value", MissingAttribute::Element))
                 .flatten(),
+                name_site: evidence
+                    .as_ref()
+                    .and_then(|_| scope.vehicle_site(node, "name", MissingAttribute::Omit)),
                 evidence,
                 light_bone: value
                     .filter(|_| name.eq_ignore_ascii_case("bone"))
@@ -227,6 +230,7 @@ pub struct ElemOverride {
     pub(super) light_bone: Option<p4kx_cryxml::SourceAttributePosition>,
     pub(super) evidence: Option<Arc<VehicleAttributeEvidence>>,
     pub(super) structure_value: Option<VehicleXmlSite>,
+    pub(super) name_site: Option<VehicleXmlSite>,
 }
 
 impl PartialEq for ElemOverride {

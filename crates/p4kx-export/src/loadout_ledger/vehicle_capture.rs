@@ -10,7 +10,7 @@ use p4kx_assembly::{
     LoadoutFileObservation, LoadoutRequest, VehicleAggregateIssue, VehicleImplementation,
     VehicleXmlSite,
 };
-use p4kx_extraction::{Record, SourceUseRole, SourceValueState};
+use p4kx_extraction::{FieldOrigin, Record, SourceUseRole, SourceValueState, SourcedValue};
 
 use super::path_proofs::PathProofs;
 use super::standalone_vehicle_path;
@@ -195,7 +195,8 @@ impl Capture<'_> {
             .ok_or(ExportAccountingError::UnobservedFailure)?;
         let mut membership = bind_sites(state, pending, &caller, entries, original.selectors())?;
         let rolling = rolling_part_proof(state, pending, &caller, entries, implementation)?;
-        let gear_fields = gear_proof(state, pending, &caller, entries, implementation)?;
+        let gear_fields =
+            super::running_gear::capture(state, pending, &caller, entries, implementation)?;
         let (base_path, patch_path_origin) = if self.standalone_loadout {
             (
                 standalone_vehicle_path::capture(
@@ -248,28 +249,6 @@ impl Capture<'_> {
     }
 }
 
-fn gear_proof(
-    state: &State,
-    pending: &PendingVehicle,
-    caller: &VehicleCaller,
-    entries: &EntryCapture<'_>,
-    implementation: &VehicleImplementation,
-) -> Result<Option<p4kx_extraction::FieldOrigin>, CatalogError> {
-    let Some(inputs) = implementation.running_gear_evidence() else {
-        return Ok(None);
-    };
-    let mut proof = Contributions::default();
-    for (role, group) in inputs {
-        for site in group.selectors() {
-            proof.add(bind_site(state, pending, caller, entries, site, role)?);
-        }
-        if !group.has_complete_coordinates() {
-            proof.incomplete();
-        }
-    }
-    Ok(Some(proof.origin(entries.source_uses())))
-}
-
 fn rolling_part_proof(
     state: &State,
     pending: &PendingVehicle,
@@ -311,7 +290,7 @@ fn bind_sites<'site>(
     Ok(proof)
 }
 
-fn bind_site(
+pub(super) fn bind_site(
     state: &State,
     pending: &PendingVehicle,
     caller: &VehicleCaller,
@@ -330,7 +309,7 @@ fn bind_site(
     selected.site(entries, site, role)
 }
 
-pub(super) fn known<T>(value: &p4kx_extraction::SourcedValue<T>) -> bool {
+pub(super) fn known<T>(value: &SourcedValue<T>) -> bool {
     matches!(
         value.state(),
         SourceValueState::Present | SourceValueState::Absent | SourceValueState::Null
@@ -345,4 +324,27 @@ const fn unreadable_stage(issue: VehicleAggregateIssue) -> bool {
             | VehicleAggregateIssue::PatchPathRejected
             | VehicleAggregateIssue::OriginalEvidenceUnavailable
     )
+}
+
+pub(super) fn modification_origin(
+    caller: &VehicleCaller,
+    operand: &SourcedValue<bool>,
+    emitted: Option<&str>,
+    capture: &EntryCapture<'_>,
+) -> Result<FieldOrigin, CatalogError> {
+    let Some(proof) = caller.modification() else {
+        if emitted.is_some() || operand.value() == Some(&true) {
+            return Err(ExportAccountingError::UnobservedFailure.into());
+        }
+        return Ok(operand.origin().clone());
+    };
+    let text = proof.as_str();
+    if (!text.is_empty()).then_some(text) != emitted {
+        return Err(ExportAccountingError::ConflictingSourceDatum.into());
+    }
+    let original = proof.retain_in(capture)?;
+    let (inputs, complete) = original.contributions();
+    let sources = capture.source_uses();
+    let authored = sources.origin(inputs, complete);
+    Ok(sources.origin_with_origins([operand.origin(), &authored], true)?)
 }

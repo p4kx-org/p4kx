@@ -657,6 +657,7 @@ its key and has absent translation forms.
 | `massBasis` | Sourced selection of `parts` or `physics`; present exactly when `mass` is present. |
 | `hullHealth` | Immediately sourced structural hull hit points; see "Ship base data" below. |
 | `runningGear` | Effective wheel settings, movement physics and declared gears. See [Wheel settings](#wheel-settings). |
+| `runningGearOrigins` | Individual field markers keyed by JSON Pointer relative to `runningGear.value`. |
 | `insurance` | Sourced first `SEntityInsuranceProperties` declaration and its independent parameter state |
 | `playabilityInputs` | Selected original `crewManifestComponentOrdinal` and authored `crewManifest` Record link with target header state |
 
@@ -694,7 +695,13 @@ in the [item recovery configuration tables](#item-recovery-rules).
 Read `ships[].runningGear` in the full Catalog or call `ShipSource::running_gear()` in the
 [SDK](catalog-sdk.md). This sourced cell is absent for a complete selection with no active
 wheel parts. A failed lookup can leave it unreadable. Check `sourceSetComplete` before
-comparing variants. The reduced Basetool selection omits this cell.
+comparing variants. The reduced selection omits both the cell and its field markers.
+
+Use `runningGearOrigins` to inspect one setting. For example, an encrypted override of
+`/wheels/0/settings/0/damping` can mark the whole cell while the adjacent `axle` stays
+clear. Each scalar, array and empty object has a relative JSON Pointer. An array marker
+covers its membership and order. Omitted attributes have no entry. Absent or unreadable
+gear has an empty map. Full output also supplies the detailed source references.
 
 - `modification` records the Entity's requested variant when supplied. The reader applies
   the selected patch and element overrides before reading values.

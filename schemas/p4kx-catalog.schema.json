@@ -48183,6 +48183,10 @@
           "$ref": "#/$defs/SourcedValueOfRunningGear",
           "description": "Effective wheel settings and declared movement blocks of the selected vehicle."
         },
+        "runningGearOrigins": {
+          "$ref": "#/$defs/FieldOrigins",
+          "description": "Origins at JSON Pointers relative to the running gear value."
+        },
         "size": {
           "$ref": "#/$defs/SourcedValueOfResourceNumber",
           "description": "The original `Size` of the selected `AttachDef`."
@@ -48228,6 +48232,7 @@
         "recordPath",
         "role",
         "runningGear",
+        "runningGearOrigins",
         "size",
         "sourceType",
         "variantOf",

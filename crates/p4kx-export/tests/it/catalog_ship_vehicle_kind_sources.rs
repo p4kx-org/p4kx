@@ -66,6 +66,31 @@ fn running_gear_retains_each_effective_wheel_and_the_encrypted_patch_value() -> 
     let damping = attribute_sources(&catalog, cell, "damping", "conversion")?;
     assert!(damping.contains(&PATCH));
     assert!(damping.contains(&fixture::XML));
+    let fields = proof::at(row, "/runningGearOrigins")?;
+    let patched = &fields["/wheels/0/settings/0/damping"];
+    assert_eq!(patched["containsEncryptedSource"], true);
+    assert_eq!(
+        attribute_sources(&catalog, patched, "damping", "conversion")?,
+        [PATCH]
+    );
+    for field in [
+        "/modification",
+        "/wheels/0/settings/0/axle",
+        "/wheels/1/settings/0/damping/invalid",
+        "/movement/0/settings/0/ratios/0/ratio",
+    ] {
+        assert_eq!(fields[field]["containsEncryptedSource"], false, "{field}");
+        assert_eq!(fields[field]["sourceSetComplete"], true, "{field}");
+    }
+    assert_eq!(
+        attribute_sources(
+            &catalog,
+            &fields["/wheels/1/settings/0/damping/invalid"],
+            "damping",
+            "conversion"
+        )?,
+        [fixture::XML]
+    );
     verify_parity(&archive, &catalog, &row["vehicleKind"])
 }
 
@@ -302,6 +327,24 @@ fn verify_parity(archive: &Archive, catalog: &Value, kind: &Value) -> TestResult
         proof::at(&expected_gear, "/state")?,
         "the standalone read state matches the Catalog cell"
     );
+    let mut expected_fields = proof::at(super::one(catalog)?, "/runningGearOrigins")?.clone();
+    let fields = expected_fields.as_object().ok_or("running gear origins")?;
+    let mut paths = std::collections::BTreeSet::new();
+    if base.running_gear.is_some() {
+        collect_gear_paths(&expected_gear["value"], "", &mut paths);
+    }
+    assert!(paths.iter().all(|path| fields.contains_key(path)));
+    assert_eq!(paths.len(), fields.len());
+    for (path, origin) in fields {
+        assert!(expected_gear["value"].pointer(path).is_some(), "{path}");
+        let key = p4kx_extraction::FieldPath::parse(&format!("/runningGear{path}"))?;
+        let actual = evidence
+            .field_origins()
+            .get(&key)
+            .ok_or("missing standalone gear field")?;
+        assert_eq!(&serde_json::to_value(actual)?, origin, "{path}");
+    }
+    project_full_value(&mut expected_fields)?;
     project_full_value(&mut expected_gear)?;
     CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?
         .with_ship_sources(
@@ -313,6 +356,10 @@ fn verify_parity(archive: &Archive, catalog: &Value, kind: &Value) -> TestResult
                 let [row] = snapshot.rows() else {
                     return Err("one selected SDK Ship".into());
                 };
+                assert_eq!(
+                    serde_json::to_value(row.running_gear_origins())?,
+                    expected_fields
+                );
                 assert_eq!(
                     serde_json::to_value(row.running_gear())?,
                     expected_gear,
@@ -327,4 +374,23 @@ fn verify_parity(archive: &Archive, catalog: &Value, kind: &Value) -> TestResult
             },
         )??;
     proof::closure(catalog)
+}
+
+fn collect_gear_paths(value: &Value, path: &str, paths: &mut std::collections::BTreeSet<String>) {
+    match value {
+        Value::Object(object) if !object.is_empty() => {
+            for (name, child) in object {
+                collect_gear_paths(child, &format!("{path}/{name}"), paths);
+            }
+        }
+        Value::Array(array) => {
+            paths.insert(path.to_owned());
+            for (index, child) in array.iter().enumerate() {
+                collect_gear_paths(child, &format!("{path}/{index}"), paths);
+            }
+        }
+        _ => {
+            paths.insert(path.to_owned());
+        }
+    }
 }

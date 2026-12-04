@@ -39,6 +39,8 @@ pub(super) fn row(
     wire.field("massBasis")?.leaf(row.mass_basis())?;
     wire.field("hullHealth")?.leaf(row.hull_health())?;
     wire.field("runningGear")?.leaf(row.running_gear())?;
+    wire.field("runningGearOrigins")?
+        .raw(row.running_gear_origins())?;
     wire.field("vehicleKind")?.leaf(row.vehicle_kind())?;
     wire.field("playability")?.leaf(row.playability())?;
     vehicle_manufacturer(

@@ -78,7 +78,16 @@ pub(super) fn vehicle_inputs(
     })
 }
 
-pub(super) fn known_empty_vehicle(pending: &PendingVehicle) -> bool {
+fn known_empty_vehicle(pending: &PendingVehicle) -> bool {
     let vehicle = &pending.operands.vehicle;
     vehicle_capture::known(vehicle) && vehicle.value() != Some(&true)
+}
+
+impl PendingVehicle {
+    pub(in super::super) fn unavailable_inputs(&self) -> bool {
+        self.selected.as_ref().map_or_else(
+            || !known_empty_vehicle(self),
+            |selected| selected.unavailable_inputs,
+        )
+    }
 }

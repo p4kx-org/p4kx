@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::SourceValue;
+use p4kx_extraction::{SourceUses, SourceValue};
 use serde_json::{Value, json};
 
 use super::source_values::{present, source};
@@ -32,6 +32,7 @@ pub(super) fn rows() -> Value {
         "mass": present(json!(1210.0)),
         "massBasis": present(json!("parts")),
         "hullHealth": present(json!(600.0)),
+        "runningGearOrigins": gear_origins(),
         "runningGear": present(json!({
             "wheels": [{"partPath": [0, 1], "settings": [{"axle": 0, "damping": -1.0}]}],
             "movement": [{"model": "Wheeled", "path": [1, 0], "settings": [
@@ -85,4 +86,35 @@ fn single(value: f32) -> Value {
     present(json!({
         "type": "f32", "rawBits": format!("{:08x}", value.to_bits()), "finite": f64::from(value)
     }))
+}
+
+fn gear_origins() -> Value {
+    let paths = [
+        "/wheels",
+        "/wheels/0/partPath",
+        "/wheels/0/partPath/0",
+        "/wheels/0/partPath/1",
+        "/wheels/0/settings",
+        "/wheels/0/settings/0/axle",
+        "/wheels/0/settings/0/damping",
+        "/movement",
+        "/movement/0/model",
+        "/movement/0/path",
+        "/movement/0/path/0",
+        "/movement/0/path/1",
+        "/movement/0/settings",
+        "/movement/0/settings/0/kind",
+        "/movement/0/settings/0/path",
+        "/movement/0/settings/0/path/0",
+        "/movement/0/settings/0/ratios",
+        "/movement/0/settings/0/ratios/0/name",
+        "/movement/0/settings/0/ratios/0/ratio",
+    ];
+    let origin = json!(SourceUses::new().origin(&[], false));
+    Value::Object(
+        paths
+            .into_iter()
+            .map(|path| (path.to_owned(), origin.clone()))
+            .collect(),
+    )
 }

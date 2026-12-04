@@ -150,6 +150,7 @@ fn a_new_value_of_a_closed_value_set_is_additive() -> TestResult {
 fn missing_ship_values_retain_nullable_payloads() -> TestResult {
     let validator = jsonschema::validator_for(&p4kx_export::catalog_schema())?;
     let mut unknown_values = minimal_catalog();
+    unknown_values["ships"][0]["runningGearOrigins"] = json!({});
     let cargo = &mut unknown_values["projections"]["shipBaseFacts"]["rows"][0]["cargo"]["scu"];
     cargo["state"] = json!("unreadable");
     cargo["value"] = Value::Null;

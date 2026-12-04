@@ -348,6 +348,26 @@ fn set_elems<'e>(
             let evidence = elem.evidence.as_ref().map(|assignment| {
                 VehicleAttributeEvidence::with_targets(assignment, &[target.as_ref()])
             });
+            if element.name.eq_ignore_ascii_case("Gears") && element.attribute(&elem.name).is_none()
+            {
+                let label = elem
+                    .name_site
+                    .as_ref()
+                    .zip(evidence.as_ref())
+                    .map(|(site, value)| {
+                        let selectors = value
+                            .selectors()
+                            .iter()
+                            .filter(|selector| {
+                                selector.location() != site.location()
+                                    || !selector.file().is_same_operation(site.file())
+                            })
+                            .cloned()
+                            .collect();
+                        std::sync::Arc::new(VehicleAttributeEvidence::new(site.clone(), selectors))
+                    });
+                element.origins.retain_name(&elem.name, label);
+            }
             element.set_attribute(&elem.name, &elem.value, ValueOrigin::Elem, evidence);
             if elem.name.eq_ignore_ascii_case("name") {
                 element.port_name.clone_from(&elem.port_name);

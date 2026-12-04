@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{Archive, FieldOrigin, SourcedValue};
+use p4kx_extraction::{Archive, FieldOrigin};
 
 use super::PendingVehicle;
-use crate::catalog_read::original::{EntryCapture, VehicleCaller};
+use crate::catalog_read::original::EntryCapture;
 use crate::ship_base::Implementation;
 use crate::{CatalogError, ExportAccountingError};
 
@@ -26,7 +26,7 @@ pub(super) fn take(
         .selected
         .as_mut()
         .ok_or(ExportAccountingError::UnobservedFailure)?;
-    let modification = modification(
+    let modification = super::super::vehicle_capture::modification_origin(
         &selected.caller,
         &pending.operands.modification,
         implementation.modification.as_deref(),
@@ -37,27 +37,4 @@ pub(super) fn take(
         None => capture.source_uses().origin(&[], false),
     };
     Ok(Some(Box::new(ImplementationOrigins { file, modification })))
-}
-
-fn modification(
-    caller: &VehicleCaller,
-    operand: &SourcedValue<bool>,
-    emitted: Option<&str>,
-    capture: &EntryCapture<'_>,
-) -> Result<FieldOrigin, CatalogError> {
-    let Some(proof) = caller.modification() else {
-        if emitted.is_some() || operand.value() == Some(&true) {
-            return Err(ExportAccountingError::UnobservedFailure.into());
-        }
-        return Ok(operand.origin().clone());
-    };
-    let text = proof.as_str();
-    if (!text.is_empty()).then_some(text) != emitted {
-        return Err(ExportAccountingError::ConflictingSourceDatum.into());
-    }
-    let original = proof.retain_in(capture)?;
-    let (inputs, complete) = original.contributions();
-    let sources = capture.source_uses();
-    let authored = sources.origin(inputs, complete);
-    Ok(sources.origin_with_origins([operand.origin(), &authored], true)?)
 }

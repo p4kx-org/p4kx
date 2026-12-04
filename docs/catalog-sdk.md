@@ -2754,6 +2754,9 @@ crew-manifest inputs, plus canonical sourced vehicle kind, mass, mass basis, hul
 running gear and playability. For wheel parts, `ShipSource::running_gear()` returns the
 [effective settings](catalog.md#wheel-settings) as one sourced cell. Match wheels by their
 part path within the selected implementation. Match gears by their authored names.
+Use `ShipSource::running_gear_origins()` for individual markers. Look up a JSON Pointer
+relative to the value, such as `/wheels/0/settings/0/axle`. The map is empty when the
+cell is absent or unreadable.
 The same physical selection includes the supported ATLS Actor owners. Their sourced vehicle kind and
 playability retain the original control and driver-seat selectors. For those exosuits,
 `name()` uses the selected attachment's `AttachDef.Localization.Name` when the original

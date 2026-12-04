@@ -2,8 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_extraction::{
-    DataType, FieldOrigins, FieldPath, FieldPathError, SourceUse, SourceUseRole, SourceUses,
-    StructValue, Value,
+    DataType, FieldOrigins, FieldPath, SourceUse, SourceUseRole, SourceUses, StructValue, Value,
 };
 
 use crate::catalog_read::original::{OriginalFlowFields, OriginalValuePart};
@@ -32,7 +31,7 @@ pub(crate) struct Evidence {
 
 impl Evidence {
     pub(crate) fn add(&mut self, path: &str, inputs: Inputs) -> Result<(), CatalogError> {
-        let path = parse(path)?;
+        let path = FieldPath::parse(path).map_err(CatalogError::field_path)?;
         self.fields.push((path, inputs));
         Ok(())
     }
@@ -53,19 +52,15 @@ impl Evidence {
                 .map_err(|_| ExportAccountingError::ConflictingSourceDatum)?;
             Ok(())
         };
-        add(parse("/requirements")?, membership)?;
+        add(
+            FieldPath::parse("/requirements").map_err(CatalogError::field_path)?,
+            membership,
+        )?;
         for (path, inputs) in &self.fields {
             add(path.clone(), inputs)?;
         }
         Ok(fields)
     }
-}
-
-fn parse(path: &str) -> Result<FieldPath, CatalogError> {
-    FieldPath::parse(path).map_err(|error| match error {
-        FieldPathError::Allocation(source) => CatalogError::JsonSourceAllocation(source),
-        _ => ExportAccountingError::ConflictingSourceDatum.into(),
-    })
 }
 
 /// The property-only reader can request the values without materializing a derived order.

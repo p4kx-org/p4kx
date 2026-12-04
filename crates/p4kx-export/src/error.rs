@@ -3,7 +3,8 @@
 
 use p4kx_assembly::LoadoutFileError;
 use p4kx_extraction::{
-    ArchiveChanged, DataForgeError, DataForgeLoadError, LocalizationError, LocalizationLoadError,
+    ArchiveChanged, DataForgeError, DataForgeLoadError, FieldPathError, LocalizationError,
+    LocalizationLoadError,
 };
 use thiserror::Error;
 
@@ -103,6 +104,15 @@ pub enum CatalogError {
     /// The build was cancelled.
     #[error("the catalog build was cancelled")]
     Cancelled,
+}
+
+impl CatalogError {
+    pub(crate) fn field_path(error: FieldPathError) -> Self {
+        match error {
+            FieldPathError::Allocation(source) => Self::JsonSourceAllocation(source),
+            _ => crate::ExportAccountingError::ConflictingSourceDatum.into(),
+        }
+    }
 }
 
 #[cfg(test)]

@@ -118,6 +118,8 @@ pub struct Ship<'a> {
     pub(crate) hull_health: SourcedValue<f64>,
     /// Effective wheel settings and declared movement blocks of the selected vehicle.
     pub(crate) running_gear: SourcedValue<Box<p4kx_assembly::RunningGear>>,
+    /// Origins at JSON Pointers relative to the running gear value.
+    pub(crate) running_gear_origins: FieldOrigins,
     /// The sourced classification selected by the original Ship rules.
     #[schemars(with = "SourcedValue<String>")]
     pub(crate) playability: SourcedValue<Playability>,

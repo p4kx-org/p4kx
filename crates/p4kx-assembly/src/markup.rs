@@ -87,6 +87,11 @@ impl Element {
         origin: ValueOrigin,
         evidence: Option<Arc<VehicleAttributeEvidence>>,
     ) {
+        // Replacing a value keeps the existing spelling of a gear attribute.
+        if self.name.eq_ignore_ascii_case("Gears") && self.attribute(name).is_some() {
+            self.origins
+                .retain_name(name, self.origins.evidence(name).cloned());
+        }
         self.origins.assign(name, origin, evidence);
         if let Some((_, old)) = self
             .attributes

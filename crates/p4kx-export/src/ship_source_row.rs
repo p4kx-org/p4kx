@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{SourceUseRef, SourcedValue};
+use p4kx_extraction::{FieldOrigins, SourceUseRef, SourcedValue};
 
 use crate::canonical_record_header::CanonicalRecordHeader;
 use crate::catalog_projections::ship_base_facts::ShipBaseFacts;
@@ -175,6 +175,12 @@ impl<'source> ShipSource<'source> {
     #[must_use]
     pub const fn running_gear(&self) -> &SourcedValue<Box<p4kx_assembly::RunningGear>> {
         &self.ship.running_gear
+    }
+
+    /// Borrows field markers keyed by JSON Pointer relative to the running gear value.
+    #[must_use]
+    pub const fn running_gear_origins(&self) -> &FieldOrigins {
+        &self.ship.running_gear_origins
     }
 
     pub(crate) fn missing_vehicle_source<T>(

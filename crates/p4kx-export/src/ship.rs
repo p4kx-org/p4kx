@@ -90,6 +90,7 @@ impl<'source> Ship<'source> {
             mass_basis: vehicle.mass_basis,
             hull_health: vehicle.hull_health,
             running_gear: vehicle.running_gear,
+            running_gear_origins: vehicle.running_gear_origins,
             variant_of: source.unchecked_variant,
             insurance: source.insurance,
             playability_inputs: source.playability_inputs,

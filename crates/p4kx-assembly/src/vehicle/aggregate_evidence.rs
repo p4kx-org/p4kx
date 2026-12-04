@@ -139,9 +139,16 @@ impl VehicleAggregateEvidence {
     }
 }
 
+#[derive(Debug, Clone)]
 pub(super) struct VehicleEvidenceCapture {
     evidence: VehicleAggregateEvidence,
     seen: HashSet<SelectorSite>,
+}
+
+impl Default for VehicleEvidenceCapture {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl VehicleEvidenceCapture {
@@ -160,7 +167,6 @@ impl VehicleEvidenceCapture {
         self.evidence
     }
 
-    #[cfg(test)]
     pub(super) const fn evidence(&self) -> &VehicleAggregateEvidence {
         &self.evidence
     }
@@ -176,12 +182,24 @@ impl VehicleEvidenceCapture {
             self.issue(VehicleAggregateIssue::OriginalEvidenceUnavailable);
             return;
         };
-        let key = SelectorSite(Arc::new(site));
+        self.retain(SelectorSite(Arc::new(site)));
+    }
+
+    fn retain(&mut self, key: SelectorSite) {
         if self.seen.insert(key.clone()) {
             if key.0.location().is_none() && self.evidence.first_unpositioned.is_none() {
                 self.evidence.first_unpositioned = Some(self.evidence.selectors.len());
             }
             self.evidence.selectors.push(key.0);
+        }
+    }
+
+    pub(super) fn include(&mut self, other: &Self) {
+        for issue in &other.evidence.issues {
+            self.issue(*issue);
+        }
+        for site in &other.evidence.selectors {
+            self.retain(SelectorSite(Arc::clone(site)));
         }
     }
 

@@ -48,6 +48,8 @@ mod port_attributes;
 mod port_type_attributes;
 #[path = "loadout_ledger/root_index.rs"]
 mod root_index;
+#[path = "loadout_ledger/running_gear.rs"]
+mod running_gear;
 #[path = "loadout_ledger/standalone_placement.rs"]
 mod standalone_placement;
 #[path = "loadout_ledger/standalone_vehicle_path.rs"]

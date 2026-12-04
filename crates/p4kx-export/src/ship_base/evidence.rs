@@ -72,6 +72,13 @@ impl ShipBaseEvidence {
         ] {
             insert(&mut field_origins, path, origin)?;
         }
+        for (path, origin) in values.vehicle.running_gear_origins.iter() {
+            insert(
+                &mut field_origins,
+                &format!("/runningGear{}", path.as_str()),
+                origin,
+            )?;
+        }
         match (&ship.size, &size.source) {
             (Some(_), Some(source)) => {
                 insert(&mut field_origins, "/size/value", size.measure.origin())?;

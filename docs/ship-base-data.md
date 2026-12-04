@@ -131,7 +131,7 @@ removed. Measurement values, row order and addressed origins agree between JSON 
 | `guid`, `className`, `recordPath` | Identity of the ship's Record |
 | `implementation` | `file`, `modification`, `patchFile` of the vehicle implementation read; `null` when the ship names none or it cannot be read |
 | `vehicleKind` | `spaceship`, `groundVehicle` or `exosuit`, see below; `null` when the kind cannot be determined |
-| `runningGear` | [Effective wheel settings](catalog.md#wheel-settings), or `null`. The grouped origin covers the complete value at `/runningGear`. |
+| `runningGear` | [Effective wheel settings](catalog.md#wheel-settings), or `null`. The origin at `/runningGear` covers the complete value. Descendant pointers such as `/runningGear/wheels/0/settings/0/axle` identify individual inputs. |
 | `runningGearState` | Source state of the grouped wheel settings. Its origin is at `/runningGearState`. |
 | `size` | `{value, source}` from `AttachDef.Size`; `null` without one |
 | `mass` | hull mass, see below; `null` when neither parts nor physics controller state one |

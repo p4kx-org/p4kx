@@ -36,7 +36,7 @@ pub(super) struct SelectedVehicle {
     pub(super) caller: VehicleCaller,
     pub(super) membership: Contributions,
     pub(super) rolling: FieldOrigin,
-    pub(super) gear_fields: Option<FieldOrigin>,
+    pub(super) gear_fields: Option<super::running_gear::CapturedGear>,
     pub(super) unavailable_inputs: bool,
     pub(super) base_path: Option<Box<VehiclePath>>,
     pub(super) threshold_documents: Option<FieldOrigin>,

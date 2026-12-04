@@ -16,7 +16,14 @@ struct AttributeOrigin {
     name: String,
     origin: Option<ValueOrigin>,
     evidence: Option<Arc<VehicleAttributeEvidence>>,
-    donor_ordinal: Option<usize>,
+    slot: Slot,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Slot {
+    Effective,
+    Donor(usize),
+    RetainedName,
 }
 
 impl PartialEq for AttributeOrigins {
@@ -76,8 +83,14 @@ impl AttributeOrigins {
             name: name.to_owned(),
             origin: None,
             evidence,
-            donor_ordinal: Some(ordinal),
+            slot: Slot::Donor(ordinal),
         });
+    }
+
+    fn donor(&self, name: &str, ordinal: usize) -> Option<&AttributeOrigin> {
+        self.entries
+            .iter()
+            .find(|entry| entry.slot == Slot::Donor(ordinal) && entry.name == name)
     }
 
     pub(crate) fn donor_evidence(
@@ -85,14 +98,43 @@ impl AttributeOrigins {
         name: &str,
         ordinal: usize,
     ) -> Option<&Arc<VehicleAttributeEvidence>> {
-        if let Some(slot) = self
-            .entries
-            .iter()
-            .find(|entry| entry.donor_ordinal == Some(ordinal) && entry.name == name)
-        {
+        if let Some(slot) = self.donor(name, ordinal) {
             return slot.evidence.as_ref();
         }
         self.evidence(name)
+    }
+
+    pub(crate) fn retain_name(
+        &mut self,
+        name: &str,
+        evidence: Option<Arc<VehicleAttributeEvidence>>,
+    ) {
+        if self.retained_name(name).is_none() {
+            self.entries.push(AttributeOrigin {
+                name: name.to_owned(),
+                origin: None,
+                evidence,
+                slot: Slot::RetainedName,
+            });
+        }
+    }
+
+    fn retained_name(&self, name: &str) -> Option<&AttributeOrigin> {
+        self.entries
+            .iter()
+            .find(|entry| entry.slot == Slot::RetainedName && entry.name.eq_ignore_ascii_case(name))
+    }
+
+    pub(crate) fn attribute_name_evidence(
+        &self,
+        name: &str,
+        ordinal: usize,
+    ) -> Option<&Arc<VehicleAttributeEvidence>> {
+        if let Some(slot) = self.donor(name, ordinal) {
+            return slot.evidence.as_ref();
+        }
+        self.retained_name(name)
+            .map_or_else(|| self.evidence(name), |entry| entry.evidence.as_ref())
     }
 
     pub(crate) fn mark(&mut self, name: &str, origin: ValueOrigin) {
@@ -131,7 +173,7 @@ impl AttributeOrigins {
             name: name.to_owned(),
             origin: None,
             evidence: None,
-            donor_ordinal: None,
+            slot: Slot::Effective,
         };
         change(&mut entry);
         self.entries.push(entry);
@@ -140,7 +182,7 @@ impl AttributeOrigins {
 
 impl AttributeOrigin {
     fn is_effective(&self, name: &str) -> bool {
-        self.donor_ordinal.is_none() && self.name.eq_ignore_ascii_case(name)
+        self.slot == Slot::Effective && self.name.eq_ignore_ascii_case(name)
     }
 }
 

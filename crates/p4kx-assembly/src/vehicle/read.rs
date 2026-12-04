@@ -187,9 +187,9 @@ impl PartReader<'_> {
         self.rolling_field(element, "class");
         self.rolling_parts |= matches!(kind, PartKind::Wheel | PartKind::Tread);
         if kind == PartKind::Wheel {
-            let observe = self.rolling_observation.is_some();
+            let prefix = self.rolling_observation.as_ref();
             self.running_gear
-                .get_or_insert_with(|| super::running_gear_read::Reader::new(observe))
+                .get_or_insert_with(|| super::running_gear_read::Reader::new(prefix))
                 .wheel(element, &self.path);
         }
         let damage_max = number(element.attribute("damageMax"));
