@@ -9,7 +9,8 @@ param(
     [Parameter(ParameterSetName='Fixture')]
     [ValidatePattern('\A[1-9][0-9]*\z')][string]$FixtureRunId = '12',
     [Parameter(ParameterSetName='Fixture')]
-    [ValidatePattern('\A[1-9][0-9]*\z')][string]$FixtureAttempt = '3'
+    [ValidatePattern('\A[1-9][0-9]*\z')][string]$FixtureAttempt = '3',
+    [Parameter(ParameterSetName='Fixture')][switch]$Split
 )
 $revision=if($PSCmdlet.ParameterSetName -ceq 'Fixture'){$FixtureRevision}else{'1'*40}
 $msiHash=if($PSCmdlet.ParameterSetName -ceq 'Fixture'){$FixtureMsiSha256}else{'a'*64}
@@ -45,7 +46,8 @@ function Set-TestInstalled {
     $script:state.core.owner=@{product=('1'*32);package=('2'*32);claim='inserted'}
     $script:state.core.phase='committed'
 }
-function Invoke-P4kxMsiexec($Arguments,$Log,$ExpectedCode=0,$RawFixture){
+function Invoke-P4kxMsiexec($Arguments,$Log,$ExpectedCode=0,$RawFixture,$Diagnostics){
+    if($Diagnostics){$Diagnostics.calls++}
     $before=Copy-TestValue $script:state
     if($Arguments[0] -ceq '/i'){
         $script:installs++
@@ -59,6 +61,17 @@ $failures=[Collections.Generic.List[Exception]]::new()
 $results=Invoke-P4kxMsiRawPathCases $context $fixture $original $failures
 Assert-Test ($results.Count -eq 8 -and $failures.Count -eq 0 -and $script:installs -eq 8) 'The eight original cases did not all run.'
 Assert-Test (@($results | Where-Object outcome -CNE success).Count -eq 0) 'A valid pure raw scenario failed.'
+& {
+    function Start-P4kxMsiPhase($Context,$Name){$Context.opened+=$Name;return $Name}
+    function Stop-P4kxMsiPhase($Context,$Token,$Failure){if($Failure){throw $Failure};$Context.closed+=$Token}
+    $traced=$context.Clone()
+    $trace=@{calls=0;opened=@();closed=@()}
+    $traced.path_diagnostics=$trace
+    $null=Invoke-P4kxMsiRawPathCases $traced $fixture $original $failures
+    $expected=@(Get-P4kxPathFixtureCases | ForEach-Object {'raw/'+$_.name.Replace('_','-')})
+    Assert-Test ($trace.calls -eq 16 -and $failures.Count -eq 0) 'Every PATH installation and removal must use the diagnostic context.'
+    Assert-Test (($trace.opened -join ',') -ceq ($expected -join ',') -and ($trace.closed -join ',') -ceq ($expected -join ',')) 'Missing or misordered PATH case phases.'
+}
 $script:failNext=$true;$script:installs=0;$failures.Clear()
 $failedResults=Invoke-P4kxMsiRawPathCases $context $fixture $original $failures
 Assert-Test ($failedResults.Count -eq 8 -and $script:installs -eq 8 -and $failures.Count -eq 1) 'One case failure prevented the remaining owned cases.'
@@ -124,9 +137,94 @@ function Set-TestArm($Value){
 Set-TestArm $arm
 Assert-P4kxMsiPathVerification $arm @{target=$arm.target;arch='arm64'} $report.revision $report.msi_sha256
 $checks++
+function New-TestSplitReport($Combined,$Row) {
+    $shared=Get-P4kxMsiCommonIdentity $Combined
+    $shared.schema=2
+    $shared.attempt=$Combined.attempt
+    $shared.raw_root=$Combined.raw_root
+    $shared.folder=$Combined.folder
+    $shared.baseline=$Combined.lifecycle_steps[0].before
+    $shared.final_reset=@{fixture_only=$true;before=$shared.baseline;after=$shared.baseline}
+    $product=Copy-TestValue $shared
+    $product.scenario='Product'
+    $product.legacy=$null
+    $product.lifecycle_reset=Copy-TestValue $shared.final_reset
+    $order=@('install','feature-noop','rollback-disabled','repair','rollback','upgrade','downgrade-blocked','uninstall')
+    $steps=@()
+    if($Row.arch -ceq 'amd64'){
+        $product.legacy=@{calibration='success';upgrade='success';before=$shared.baseline;observed_cleanup_rest=$shared.baseline;after=$shared.baseline;prior_mutation=$false}
+        foreach($name in @('legacy-calibration-install','legacy-calibration-uninstall','previous-install','rename-upgrade','historical-uninstall')){
+            $steps+=@{name=$name;exit_code=0;before=$shared.baseline;after=$shared.baseline}
+        }
+        $order+='wrong-cpu-rejected'
+    }else{
+        $order+=@('amd64-compatibility-install','same-version-native-replacement','same-version-amd64-replacement','replacement-uninstall')
+    }
+    foreach($name in $order){$steps+=@($Combined.lifecycle_steps | Where-Object name -CEQ $name)}
+    $product.lifecycle_steps=Copy-TestValue $steps
+    $path=Copy-TestValue $shared
+    $path.scenario='Path'
+    $path.raw_cases=$Combined.raw_cases
+    $path.adapter=$Combined.adapter
+    return Join-P4kxMsiPathVerification $product $path $Row $revision $msiHash
+}
+
+$armPlatform=@{target=$arm.target;arch='arm64'}
 if($PSCmdlet.ParameterSetName -ceq 'Fixture'){
-    if($FixtureTarget -ceq $report.target){return $report}
-    return $arm
+    if($FixtureTarget -ceq $report.target){$selected=$report;$row=$platform}
+    else{$selected=$arm;$row=$armPlatform}
+    if($Split){return New-TestSplitReport $selected $row}
+    return $selected
+}
+
+function Set-TestSource($Value){
+    if($Value -is [Collections.IDictionary]){
+        if($Value.Contains('root')){$Value.root='D:\path-host\raw';$Value.attempt='2'}
+        foreach($child in @($Value.Values)){Set-TestSource $child}
+    }elseif($Value -is [array]){foreach($child in $Value){Set-TestSource $child}}
+}
+foreach($combined in @($report,$arm)){
+    $row=if($combined.target -ceq $report.target){$platform}else{$armPlatform}
+    $joined=Copy-TestValue (New-TestSplitReport $combined $row)
+    $joined.path.raw_root='D:\path-host\raw'
+    $joined.path.attempt='2'
+    Set-TestSource $joined.path
+    $json=$joined | ConvertTo-Json -Depth 12 -WarningAction Stop
+    foreach($asDictionary in @($true,$false)){
+        $wire=ConvertFrom-Json $json -AsHashtable:$asDictionary
+        Assert-P4kxMsiPathVerification $wire $row $revision $msiHash
+        $checks++
+    }
+    foreach($change in @(
+        {$bad.Remove('path')},
+        {$bad.product.scenario='Path'},
+        {$bad.path=$bad.product},
+        {$bad.path.legacy=$null},
+        {$bad.path.raw_cases[0].before.root=$bad.product.raw_root},
+        {$bad.product.baseline.attempt=$bad.path.attempt},
+        {$bad.product.lifecycle_steps=@($bad.product.lifecycle_steps[1..($bad.product.lifecycle_steps.Count-1)])},
+        {[array]::Reverse($bad.product.lifecycle_steps)},
+        {$bad.product.lifecycle_reset.fixture_only=$false},
+        {$bad.product.final_reset.after.image.keys.environment=$false},
+        {$bad.path.final_reset.after.image.path.bytes_hex='0000'},
+        {$bad.path.raw_cases[0].fixture_reset.after.image.path=$null},
+        {$bad.path.adapter.fixture_reset.after.image.state=@{registry_type=1;bytes_hex='0000'}},
+        {$bad.path.helper_sha256=('e'*64)},
+        {$bad.product.fixture_sha256=('f'*64)},
+        {$bad.run='99'},
+        {$bad.schema=3},
+        {$bad.msi_identity.package='33333333-3333-3333-3333-333333333333'}
+    )){
+        $bad=Copy-TestValue $joined
+        & $change
+        $wire=$bad | ConvertTo-Json -Depth 12 -WarningAction Stop | ConvertFrom-Json
+        $rejected=$false
+        try{Assert-P4kxMsiPathVerification $wire $row $revision $msiHash}catch{$rejected=$true}
+        Assert-Test $rejected "Accepted invalid split evidence $change"
+    }
+    $rejected=$false
+    try{Join-P4kxMsiPathVerification $joined.path $joined.product $row $revision $msiHash | Out-Null}catch{$rejected=$true}
+    Assert-Test $rejected 'The join accepted switched scenario roles.'
 }
 foreach($mutation in @('seed','active-type','case-missing','case-duplicate','action-missing','exit-code','revision','adapter','foreign-bytes','cleanup','noop-fence','noop-receipt','disabled-owner','downgrade-binding')){
     $bad=Copy-TestValue $report

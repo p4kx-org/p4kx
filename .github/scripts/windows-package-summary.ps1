@@ -23,6 +23,27 @@ function Format-P4kxWindowsEvidence {
 
 <#
 .SYNOPSIS
+Links the highest unique snapshot sequence for one run, attempt, CPU and scenario.
+#>
+function Format-P4kxLatestMsiDiagnostic {
+    param($Artifacts, [long]$Run, [string]$Url, [string]$Prefix)
+    $pattern = '^' + [regex]::Escape($Prefix) + '-(?!000)[0-9]{3}\z'
+    $groups = Find-P4kxWindowsSummaryArtifacts $Artifacts $Run $pattern |
+        Group-Object name | Sort-Object Name -Descending
+    $ambiguous = $false
+    foreach ($group in $groups) {
+        if ($group.Count -ne 1) { $ambiguous = $true; continue }
+        $sequence = $group.Name.Substring($Prefix.Length + 1)
+        $link = "[Snapshot $sequence]($Url/artifacts/$($group.Group[0].id))"
+        if ($ambiguous) { return "$link (newer sequence ambiguous)" }
+        return $link
+    }
+    if ($ambiguous) { return 'Ambiguous snapshots' }
+    return '—'
+}
+
+<#
+.SYNOPSIS
 Reports the last started task and any failed or interrupted task before cleanup.
 #>
 function Format-P4kxWindowsPackageSteps {
@@ -61,7 +82,8 @@ function Get-P4kxWindowsPackageRows {
     $names = [ordered]@{
         Build="$prefix / Build native Windows ($Target)"
         Portable="$verify / Portable ($Target)"
-        MSI="$verify / MSI ($Target)"
+        'MSI Path'="$verify / MSI Path ($Target)"
+        'MSI Product'="$verify / MSI Product ($Target)"
         Controls="$verify / Controls ($Target)"
     }
     "### $Target"
@@ -71,8 +93,8 @@ function Get-P4kxWindowsPackageRows {
     })
     "Run-wide files (attempt unspecified) — $runLinks"
     ''
-    '| Stage | Attempt | GitHub job | Reported steps | Attempt files |'
-    '| --- | --- | --- | --- | --- |'
+    '| Stage | Attempt | GitHub job | Reported steps | Attempt files | Latest diagnostic snapshot |'
+    '| --- | --- | --- | --- | --- | --- |'
     foreach ($stage in $names.Keys) {
         $name = $names[$stage]
         $matching = @($Jobs | Where-Object {
@@ -84,10 +106,16 @@ function Get-P4kxWindowsPackageRows {
         if ($prior) { $attempts += $prior.run_attempt }
         foreach ($number in $attempts) {
             $when = if ($number -eq $Attempt) { "$number (current)" } else { "$number (previous)" }
+            $diagnostic = '—'
             $evidence = switch ($stage) {
                 Build { [ordered]@{Admission="windows-build-diagnostics-$Run-$number-$Target-admission"; Progress="windows-build-diagnostics-$Run-$number-$Target-progress"} }
                 Portable { [ordered]@{Logs="windows-portable-logs-$number-$Target"; Receipt="windows-portable-$number-$Target"} }
-                MSI { [ordered]@{Ready="windows-msi-ready-$number-$Target"; MSI="windows-msi-foreground-$number-$Target"} }
+                { $_ -cin 'MSI Path','MSI Product' } {
+                    $scenario = $stage.Split(' ')[1]
+                    $suffix = "$number-$Target-$scenario"
+                    $diagnostic = Format-P4kxLatestMsiDiagnostic $Artifacts $Run $Url "windows-msi-progress-$suffix"
+                    [ordered]@{Ready="windows-msi-ready-$suffix"; Evidence="windows-msi-foreground-$suffix"}
+                }
                 Controls { @{Logs="windows-controls-$number-$Target"} }
             }
             $links = Format-P4kxWindowsEvidence $Artifacts $Run $Url $evidence
@@ -101,7 +129,7 @@ function Get-P4kxWindowsPackageRows {
                 $result = "[$status]($jobUrl)"
                 $steps = Format-P4kxWindowsPackageSteps $job.steps $jobUrl
             }
-            "| $stage | $when | $result | $steps | $links |"
+            "| $stage | $when | $result | $steps | $links | $diagnostic |"
         }
     }
     ''

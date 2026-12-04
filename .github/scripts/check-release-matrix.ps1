@@ -54,9 +54,26 @@ foreach ($row in $contract.targets) {
     Assert-P4kxRuntimeEvidence -Metadata $runtime -Platform $row -Version $Version -Revision $Revision -ExpectedRunId $ReleaseRunId
     if ($row.os -ceq 'windows') {
         $installer = $runtime.installer.path_contract
-        if ($installer.run -isnot [string] -or $installer.attempt -isnot [string] -or
-            $installer.run -cne $runtime.workflow_run.Split('/')[-1] -or $installer.attempt -cne $runtime.workflow_attempt) {
-            throw 'MSI PATH evidence belongs to a different workflow run or attempt than its package runtime.'
+        $verification = $runtime.windows_verification
+        if ($installer.schema -ne 2 -or $installer.run -cne $runtime.workflow_run.Split('/')[-1] -or
+            $installer.product.attempt -cne $runtime.workflow_attempt -or
+            [long]$installer.path.attempt -gt [long]$runtime.workflow_attempt -or
+            $runtime.installer.profile_preserved -isnot [bool] -or !$runtime.installer.profile_preserved) {
+            throw 'Both native MSI scenarios must belong to the package run and admitted attempts.'
+        }
+        foreach ($key in 'path_artifact_id','product_artifact_id') {
+            if ($verification.$key -isnot [string] -or $verification.$key -cnotmatch '\A[1-9][0-9]*\z') {
+                throw "Missing native evidence ID at $key."
+            }
+        }
+        foreach ($key in 'installer_proof_sha256','path_proof_sha256') {
+            if ($verification.$key -isnot [string] -or $verification.$key -cnotmatch '\A[a-f0-9]{64}\z') {
+                throw "Missing native evidence digest at $key."
+            }
+        }
+        if ($verification.path_artifact_id -ceq $verification.product_artifact_id -or
+            $verification.path_proof_sha256 -ceq $verification.installer_proof_sha256) {
+            throw 'The native MSI scenarios must supply distinct artifacts and proofs.'
         }
     }
     Assert-P4kxPackageRuntime $runtime $row $AssetDirectory $Version

@@ -116,37 +116,30 @@ Both producer bundles must be available because each installer tests the other C
 package. The consumers check the file sets and digests before executing package code.
 
 The [native verification workflow](../.github/workflows/release-windows-native.yml)
-uses three disposable Windows hosts per target. Controls can run alongside Portable.
-MSI depends on the successful Portable job for that target.
+uses four disposable Windows hosts per target after the two native builds.
+Controls runs independently. Portable supplies the receipt for both installer hosts.
 
 | Job | Work and required evidence |
 | --- | --- |
-| Controls | Runs the synthetic process, PATH and observer checks on an isolated host. These checks can deliberately stall or fail child processes. |
-| Portable | Runs the packaged CLI, MCP and GUI from the ZIP. Uploads `windows-portable-<attempt>-<target>` and passes its artifact ID to MSI. |
-| MSI | Checks both inventories and the portable receipt on a fresh host. Runs the real installer lifecycle in the foreground, checks the resulting evidence and prepares `release-<target>`. |
+| Controls | Exercises synthetic failures, process supervision and receipt rejection. |
+| Portable | Runs the CLI, MCP and GUI from the ZIP and uploads its verified receipt. |
+| MSI Path | Exercises eight exact user PATH cases and rollback with a foreign edit. Checks the original profile and final restoration, then passes the artifact ID and proof digest to Product. |
+| MSI Product | Verifies the Path receipt against fresh inputs before installation. Runs the entire product chain and checks the two independent results before uploading `release-<target>`. |
 
-The [portable receipt](../.github/scripts/windows-portable-proof.ps1) records its own
-Windows version and runner image. It binds the unchanged smoke result to both inventory
-digests. The release runtime record's top-level OS version describes the MSI host.
-The MSI host can run a different image of the same native architecture.
-The runtime record retains the portable receipt and both receipt hashes under
-`windows_verification`. The invocation contains host-local paths and stays on the
-installer host. The final verification replays it there before the package upload.
-A per-target package can finish while Controls runs. Release assembly still requires
-successful checks on both architectures.
-It checks the producer's recorded compiler and nextest versions against the repository
-pins and consumes the compiled fixture. It does not install Rust or rebuild the fixture.
+Both installer hosts check the two sealed inventories, pinned build metadata and
+[portable receipt](../.github/scripts/windows-portable-proof.ps1). Neither rebuilds the
+fixture. Each [foreground worker](../.github/scripts/msi-foreground.ps1) must return
+successfully with a closed journal and verified cleanup. The product chain keeps installation,
+repair, rollback, upgrades, downgrade refusal and removal on one machine. Historical
+calibration and migration also share one baseline.
 
-The [MSI step](../.github/scripts/msi-foreground.ps1) runs the bounded
-`check-msi.ps1` worker directly and waits for its return. It samples progress locally.
-Installation, repair, rollback, upgrade, downgrade rejection and removal stay on one
-host so each check sees the Registry and files left by the preceding operation.
-The historical calibration and migration also share one baseline. Splitting these checks
-across machines would require independent setup and cleanup proofs for each chain.
-
-The split costs additional runner starts and artifact transfers. It isolates synthetic
-failures and lets an MSI retry reuse a successful portable result. Publication requires
-all three jobs to pass on **both** targets, even if one has already uploaded its package.
+The release record identifies the Product host. Its version 2 `path_contract` preserves
+separate Registry roots, original images, attempts and final resets under `path` and
+`product`. The [handoff verifier](../.github/scripts/msi-path-handoff.ps1) checks the original
+invocation digest, replays the Path journal and compares both source and input inventories
+using locally staged files. Paths from the other machine are evidence only.
+`windows_verification` retains both installer artifact IDs and proof digests alongside
+the portable receipt. Assembly requires all four jobs on each CPU.
 
 ### Reading failures and retrying
 
@@ -159,15 +152,18 @@ attempt. The summary is diagnostic and can itself be incomplete.
 | --- | --- |
 | Build admission or progress | Inspect the producer step, Cargo exit and sealed bundle upload. An installer may never have started. |
 | Portable receipt | Check the downstream artifact ID, both sealed inventories and MSI admission. |
-| `windows-msi-ready-<attempt>-<target>` | The host reached the pre-install checkpoint. Check the actual lifecycle step. Installation and cleanup are still unproven. |
-| `windows-msi-foreground-<attempt>-<target>` | Inspect the worker result and journal. Require a successful return, closed phases and successful final cleanup. This upload also runs on failure. |
+| `windows-msi-ready-<attempt>-<target>-<scenario>` | The host reached the pre-install checkpoint. Check the actual lifecycle step. Installation and cleanup are still unproven. |
+| `windows-msi-progress-<attempt>-<target>-<scenario>-<sequence>` | Inspect the last acknowledged sample. The open phase identifies the last observation. Its duration and outcome can remain unknown. |
+| `windows-msi-foreground-<attempt>-<target>-<scenario>` | Inspect the worker result and journal. Require a successful return, closed phases and successful final cleanup. This upload also runs on failure. |
 | Release record | Check verification of both receipts, the package upload, Controls and the other CPU before considering publication. |
 
-The ready and final uploads are required. On the MSI host the release step reads the
-portable proof again and verifies `foreground-proof.json` against the digest from the
-lifecycle step. It reconstructs the proof from local inputs, worker records, journal and
-installed runtime result before recording the payload. The worker writes `installer.json`
-**before** final cleanup. A missing terminal result leaves the installer outcome unknown.
+The scenario is `Path` or `Product`. Ready and final uploads are required.
+The [observer](../.github/actions/msi-foreground/observe.mjs) samples the local
+journal during execution and sends bounded diagnostic records to separate artifacts.
+A blocked transfer cannot stall the installer. Samples may be skipped or lost.
+They confer no release authority. Compare sequence numbers, elapsed time and open
+phases across samples. A missing terminal result leaves the scenario unverified,
+even when the last sample reports cleanup.
 
 In [a cancelled rehearsal](#regular-lifecycle-cancellation-on-revision-96ede0277),
 the last uploads showed different operations on the two CPUs. Both jobs later received
@@ -177,9 +173,10 @@ between the last observation and cancellation, even with a shorter worker deadli
 
 For a transient runner loss, choose **Re-run failed jobs** on the same run or use
 `gh run rerun $runId --failed` with the affected Release run ID. Keep the
-original revision and inputs. A matching successful producer or portable receipt may
-come from an earlier attempt of that run. The MSI retry starts from a clean VM and
-executes the whole lifecycle. Never combine fragments of incomplete installer attempts.
+original revision and inputs. A matching producer, portable receipt or verified Path
+result may come from an earlier attempt of the same run. Each retried scenario starts
+on a clean native VM and repeats its complete chain. Never combine partial attempts.
+
 Investigate a reproducible assertion failure before retrying. If inputs expired, changed
 or cannot be matched, start a fresh run and verify both targets together.
 
@@ -281,8 +278,8 @@ the post-capture Registry proof. The wait and termination calls debit
 elapsed time from that allowance. Insufficient time before launch produces
 a start error before any client invocation.
 
-The native release jobs allow 15 minutes for Controls, 20 for Portable and 30 for MSI.
-The MSI host sets its internal deadline 22 minutes after the first step starts to leave
+The native release jobs allow 15 minutes for Controls, 20 for Portable and 30 per MSI scenario.
+Each MSI host sets its internal deadline 22 minutes after the first step starts to leave
 time for evidence and packaging. The lifecycle step gets at most 12 whole minutes
 within that deadline. The console samples phase events while the worker runs. Use the
 persisted journal for the complete sequence. Runner or service failure can prevent

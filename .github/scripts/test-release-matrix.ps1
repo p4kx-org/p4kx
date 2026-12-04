@@ -128,11 +128,17 @@ foreach ($row in $contract.targets) {
     if ($row.os -ceq 'windows') {
         $msi = Get-P4kxAssetName -Target $row.target -Version $version -Package msi
         $msiHash = (Get-FileHash -LiteralPath (Join-Path $Directory $msi) -Algorithm SHA256).Hash.ToLowerInvariant()
-        $reports = @(& (Join-Path $PSScriptRoot 'test-msi-path-verification.ps1') -FixtureTarget $row.target -FixtureRevision $revision -FixtureMsiSha256 $msiHash -FixtureRunId '1' -FixtureAttempt $proof.workflow_attempt)
+        $reports = @(& (Join-Path $PSScriptRoot 'test-msi-path-verification.ps1') -Split -FixtureTarget $row.target -FixtureRevision $revision -FixtureMsiSha256 $msiHash -FixtureRunId '1' -FixtureAttempt $proof.workflow_attempt)
         if ($reports.Count -ne 1 -or $reports[0] -isnot [Collections.IDictionary] -or $reports[0].scope -cne 'native-synthetic') {
             throw 'The pure MSI fixture must return exactly one synthetic report in its own script scope.'
         }
-        $proof | Add-Member -NotePropertyName installer -NotePropertyValue @{
+        $earlier = & (Join-Path $PSScriptRoot 'test-msi-path-verification.ps1') -Split -FixtureTarget $row.target -FixtureRevision $revision -FixtureMsiSha256 $msiHash -FixtureRunId '1' -FixtureAttempt '1'
+        $reports[0].path = $earlier.path
+        $proof | Add-Member -NotePropertyName windows_verification -NotePropertyValue @{
+            path_artifact_id='123'; product_artifact_id='124'
+            installer_proof_sha256=('a'*64); path_proof_sha256=('b'*64)
+        }
+        $proof | Add-Member -NotePropertyName installer -NotePropertyValue @{profile_preserved=$true;
             lifecycle='success'; repair='success'; rollback='success'; path_contract=$reports[0]
         }
     }
@@ -297,9 +303,15 @@ $originalProof = Get-Content -LiteralPath $windowsProofPath -Raw
 foreach ($mutation in @(
     { param($proof) $proof.PSObject.Properties.Remove('installer') },
     { param($proof) $proof.installer.repair = 'skipped' },
+    { param($proof) $proof.installer.profile_preserved = $false },
+    { param($proof) $proof.installer.path_contract.path.attempt = '999' },
+    { param($proof) $proof.windows_verification.path_artifact_id = $proof.windows_verification.product_artifact_id },
+    { param($proof) $proof.windows_verification.path_proof_sha256 = $proof.windows_verification.installer_proof_sha256 },
+    { param($proof) $proof.windows_verification.PSObject.Properties.Remove('path_artifact_id') },
+    { param($proof) $proof.installer.path_contract.PSObject.Properties.Remove('path') },
     { param($proof) $proof.installer.path_contract.run = '2' },
     { param($proof) $proof.workflow_attempt = '1' },
-    { param($proof) $proof.installer.path_contract.raw_cases = @($proof.installer.path_contract.raw_cases | Select-Object -Skip 1) },
+    { param($proof) $proof.installer.path_contract.path.raw_cases = @($proof.installer.path_contract.path.raw_cases | Select-Object -Skip 1) },
     { param($proof) $proof.package_smokes = @($proof.package_smokes | Select-Object -First 1) },
     { param($proof) $proof.package_smokes[0].archive_sha256 = 'f' * 64 },
     { param($proof) $proof.package_smokes[0].binaries[0].sha256 = 'f' * 64 },

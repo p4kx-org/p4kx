@@ -7,7 +7,7 @@ function Get-P4kxMsiWorkerArguments {
     param([string]$Script, [System.Collections.IDictionary]$Parameters, [string]$Location, [string]$NativeDirectory)
     $arguments = [Collections.Generic.List[string]]::new()
     foreach ($value in @('-NoLogo','-NoProfile','-NonInteractive','-File',$Script)) { $arguments.Add($value) }
-    foreach ($name in @('Target','Msi','NextMsi','NextVersion','UpgradeCode','OtherArchitectureMsi','FixtureDirectory','OutputDirectory','RegistryFixture','RegistryFixtureSha256','HelperExecutable','PreviousMsi')) {
+    foreach ($name in @('Target','Msi','NextMsi','NextVersion','UpgradeCode','OtherArchitectureMsi','FixtureDirectory','OutputDirectory','RegistryFixture','RegistryFixtureSha256','HelperExecutable','PreviousMsi','Scenario')) {
         if ($Parameters.Keys -contains $name) { $arguments.Add('-'+$name); $arguments.Add([string]$Parameters[$name]) }
     }
     if ($Parameters.Keys -contains 'AdmissionOnly' -and $Parameters['AdmissionOnly']) { $arguments.Add('-AdmissionOnly') }
@@ -38,7 +38,7 @@ function Write-P4kxMsiDiagnosticInputs {
 function Get-P4kxMsiDiagnosticSources {
     param([string]$ScriptDirectory)
     $sources = @()
-    foreach ($name in @('check-msi.ps1','msi-diagnostic-runner.ps1','msi-diagnostic-budget.ps1','msi-diagnostic-phase.ps1','msi-diagnostic-utf8.ps1','portal-process.ps1','package-process.ps1','package-convert-observation.ps1','msi-path-verification.ps1','msi-raw-fixture.ps1','msi-installation.ps1','msi-invocation.ps1','msi-database.ps1','msi-embedded-helper.ps1','check-package-runtime.ps1')) {
+    foreach ($name in @('check-msi.ps1','msi-diagnostic-runner.ps1','msi-diagnostic-budget.ps1','msi-diagnostic-phase.ps1','msi-diagnostic-utf8.ps1','portal-process.ps1','package-process.ps1','package-convert-observation.ps1','msi-path-verification.ps1','msi-path-evidence.ps1','msi-path-fixture.ps1','msi-raw-fixture.ps1','msi-installation.ps1','msi-invocation.ps1','msi-database.ps1','msi-package-code.ps1','msi-transport-contract.ps1','msi-embedded-helper.ps1','check-package-runtime.ps1')) {
         $sources += @{name=$name; sha256=(Get-FileHash -LiteralPath (Join-Path $ScriptDirectory $name) -Algorithm SHA256).Hash.ToLowerInvariant()}
     }
     return $sources

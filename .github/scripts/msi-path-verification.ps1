@@ -2,6 +2,7 @@ $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'msi-path-fixture.ps1')
 . (Join-Path $PSScriptRoot 'msi-installation.ps1')
 . (Join-Path $PSScriptRoot 'msi-raw-fixture.ps1')
+. (Join-Path $PSScriptRoot 'msi-path-evidence.ps1')
 
 function ConvertTo-P4kxRawPathFixture {
     param($State)
@@ -27,7 +28,7 @@ function Restore-P4kxMsiVerificationBaseline {
     Assert-P4kxMsiMutationReady $Fixture
     $index=0
     foreach($product in @(Get-P4kxInstalledProducts $Context.upgrade)){
-        Invoke-P4kxMsiexec @('/x',$product) (Join-Path $Context.logs "raw-cleanup-$index.log") -RawFixture $Fixture | Out-Null
+        Invoke-P4kxMsiexec @('/x',$product) (Join-Path $Context.logs "raw-cleanup-$index.log") -RawFixture $Fixture -Diagnostics $Context.path_diagnostics | Out-Null
         $index++
     }
     Assert-P4kxInstallationOwnershipAbsent $Context.upgrade $Context.folder $Context.shortcut
@@ -43,23 +44,28 @@ function Invoke-P4kxMsiRawPathCases {
     $results=@()
     foreach($case in Get-P4kxPathFixtureCases){
         $before=$null;$installed=$null;$after=$null;$reset=$null;$failure=$null
+        $diagnostics=$Context.path_diagnostics
+        $phase=if($diagnostics){Start-P4kxMsiPhase $diagnostics ('raw/'+$case.name.Replace('_','-'))}
         try{
             Assert-P4kxInstallationOwnershipAbsent $Context.upgrade $Context.folder $Context.shortcut
             $before=Set-P4kxRawMsiPath $Fixture (Get-P4kxRawMsiImage $Fixture) (ConvertTo-P4kxRawPathFixture $case.state)
-            $install=Invoke-P4kxMsiexec @('/i',$Context.msi) (Join-Path $Context.logs ($case.name+'-install.log')) -RawFixture $Fixture
+            $install=Invoke-P4kxMsiexec @('/i',$Context.msi) (Join-Path $Context.logs ($case.name+'-install.log')) -RawFixture $Fixture -Diagnostics $diagnostics
             Assert-P4kxInstalledProduct $Context.metadata $Context.folder $Context.shortcut
             $installed=$install.raw_after
             Assert-P4kxRawMsiInstalled $before $installed $Context.metadata $Context.folder
             if($installed.core.owner.claim -cne 'inserted'){throw 'Synthetic raw case unexpectedly borrowed an existing entry.'}
-            $uninstall=Invoke-P4kxMsiexec @('/x',$Context.metadata.product) (Join-Path $Context.logs ($case.name+'-uninstall.log')) -RawFixture $Fixture
+            $uninstall=Invoke-P4kxMsiexec @('/x',$Context.metadata.product) (Join-Path $Context.logs ($case.name+'-uninstall.log')) -RawFixture $Fixture -Diagnostics $diagnostics
             Assert-P4kxInstallationOwnershipAbsent $Context.upgrade $Context.folder $Context.shortcut
             $after=$uninstall.raw_after
             Assert-P4kxRawMsiPathEqual $before $after
         }catch{$failure=$_.Exception;$Failures.Add($failure)}
         try{$reset=Restore-P4kxMsiVerificationBaseline $Context $Fixture $Original}catch{
-            if($null -ne $failure){throw [AggregateException]::new('Raw PATH verification and ownership cleanup/reset failed.',[Exception[]]@($failure,$_.Exception))}
-            throw
+            $cleanup=$_.Exception
+            if($null -ne $failure){$cleanup=[AggregateException]::new('Raw PATH verification and ownership cleanup/reset failed.',[Exception[]]@($failure,$cleanup))}
+            if($phase){Stop-P4kxMsiPhase $diagnostics $phase -Failure $cleanup -RequiredCleanup}
+            throw $cleanup
         }
+        if($phase){Stop-P4kxMsiPhase $diagnostics $phase -Failure $failure}
         $results+=@{name=$case.name;outcome=$(if($null -eq $failure){'success'}else{'failed'});before=$before;installed=$installed;after=$after;fixture_reset=$reset;
             error=$(if($null -ne $failure){$failure.Message}else{$null})}
     }
@@ -130,58 +136,4 @@ function Assert-P4kxMsiReservedCleanup {
             if($Before.core.owner.$field -cne $After.core.owner.$field){throw 'Reservation cleanup changed the terminal owner.'}
         }
     }
-}
-
-function Assert-P4kxMsiPathVerification {
-    param($Report,$Platform,[string]$Revision,[string]$MsiHash)
-    if($MsiHash -cnotmatch '\A[0-9a-f]{64}\z' -or $Revision -cnotmatch '\A[0-9a-f]{40}(?:[0-9a-f]{24})?\z' -or
-        $Report.folder -isnot [string] -or [string]::IsNullOrEmpty($Report.folder) -or $Report.raw_root -isnot [string] -or [string]::IsNullOrEmpty($Report.raw_root) -or
-        $Report.schema -ne 1 -or $Report.scope -cne 'native-synthetic' -or $Report.target -cne $Platform.target -or $Report.revision -cne $Revision -or
-        $Report.msi_sha256 -cne $MsiHash -or $Report.helper_sha256 -cnotmatch '\A[0-9a-f]{64}\z' -or $Report.fixture_sha256 -cnotmatch '\A[0-9a-f]{64}\z' -or
-        $Report.run -cnotmatch '\A[1-9][0-9]*\z' -or $Report.attempt -cnotmatch '\A[1-9][0-9]*\z' -or $Report.adapter.outcome -cne 'success'){
-        throw 'MSI PATH source/target/probe evidence is missing or failed.'
-    }
-    $context=@{revision=$Revision;run=$Report.run;attempt=$Report.attempt;root=$Report.raw_root;arch=$(if($Platform.arch -ceq 'amd64'){'x86_64'}else{'aarch64'})}
-    $expected=@(Get-P4kxPathFixtureCases)
-    if((($Report.raw_cases.name | Sort-Object) -join ',') -cne (($expected.name | Sort-Object) -join ',')){throw 'The eight exact PATH cases did not execute exactly once.'}
-    foreach($case in $Report.raw_cases){
-        if($case.outcome -cne 'success' -or $null -ne $case.error -or $case.fixture_reset.fixture_only -isnot [bool] -or -not $case.fixture_reset.fixture_only){throw 'A raw PATH case failed or lacks independent cleanup/reset.'}
-        foreach($snapshot in @($case.before,$case.installed,$case.after,$case.fixture_reset.before,$case.fixture_reset.after)){Assert-P4kxRawMsiEnvelope $context $snapshot}
-        $definition=@($expected | Where-Object name -CEQ $case.name)[0]
-        if(-not (Test-P4kxRawMsiValueEqual $case.before.image.path (ConvertTo-P4kxRawPathFixture $definition.state))){throw 'Observed raw seed differs from the declared original eight cases.'}
-        Assert-P4kxRawMsiPathEqual $case.before $case.after
-        Assert-P4kxRawMsiInstalled $case.before $case.installed $Report.msi_identity $Report.folder
-        if($case.installed.core.owner.claim -cne 'inserted'){throw 'Synthetic PATH case lacks an actual insertion claim.'}
-    }
-    Assert-P4kxMsiAdapterEvidence $Report.adapter $Report $context
-    $required=@{install=0;'feature-noop'=0;'rollback-disabled'=1603;repair=0;rollback=1603;upgrade=0;'downgrade-blocked'=1603;uninstall=0}
-    if($Platform.arch -ceq 'arm64'){
-        foreach($name in @('amd64-compatibility-install','same-version-native-replacement','same-version-amd64-replacement','replacement-uninstall')){$required[$name]=0}
-    }else{$required['wrong-cpu-rejected']=1633}
-    foreach($name in $required.Keys){
-        $steps=@($Report.lifecycle_steps | Where-Object name -CEQ $name)
-        if($steps.Count -ne 1 -or $steps[0].exit_code -ne $required[$name]){throw 'Required MSI lifecycle action or actual exit code is missing.'}
-        Assert-P4kxRawMsiEnvelope $context $steps[0].before
-        Assert-P4kxRawMsiEnvelope $context $steps[0].after
-        if($name -cin @('feature-noop','rollback-disabled')){Assert-P4kxMsiReservedCleanup $steps[0].before $steps[0].after $Report.msi_identity}
-        if($name -ceq 'downgrade-blocked'){
-            foreach($slot in @('path','state','sequence','binding')){
-                if(-not (Test-P4kxRawMsiValueEqual $steps[0].before.image[$slot] $steps[0].after.image[$slot])){throw 'Downgrade mutated the invocation store.'}
-            }
-        }
-    }
-    if($Platform.arch -ceq 'amd64' -and ($Report.legacy.calibration -cne 'success' -or $Report.legacy.upgrade -cne 'success')){throw 'Historical observed-cleanup calibration or migration failed.'}
-}
-
-function Assert-P4kxMsiAdapterEvidence {
-    param($Adapter,$Report,$Context)
-    foreach($snapshot in @($Adapter.before,$Adapter.applied,$Adapter.foreign,$Adapter.after,$Adapter.fixture_reset.before,$Adapter.fixture_reset.after)){Assert-P4kxRawMsiEnvelope $Context $snapshot}
-    Assert-P4kxRawMsiInstalled $Adapter.before $Adapter.applied $Report.msi_identity $Report.folder applied
-    $prefix=[Convert]::ToHexString([Text.Encoding]::Unicode.GetBytes('C:\P4kxSynthetic\external;')).ToLowerInvariant()
-    if($Adapter.after.core.phase -cne 'rolledBack' -or $null -ne $Adapter.after.core.owner -or
-        $Adapter.applied.core.journal_binding -cnotmatch '\Av1\|[0-9]+\|[0-9a-f]{32}\|[0-9a-f]{32}\|[0-9a-f]{64}\z' -or
-        $Adapter.after.core.journal_binding -cne $Adapter.applied.core.journal_binding -or
-        -not (Test-P4kxRawMsiValueEqual $Adapter.foreign.image.path @{registry_type=2;bytes_hex=$prefix+$Adapter.applied.image.path.bytes_hex}) -or
-        -not (Test-P4kxRawMsiValueEqual $Adapter.after.image.path @{registry_type=2;bytes_hex=$prefix+$Adapter.before.image.path.bytes_hex}) -or
-        $Adapter.fixture_reset.fixture_only -isnot [bool] -or -not $Adapter.fixture_reset.fixture_only){throw 'Native helper rollback did not preserve the external raw edit and captured binding.'}
 }

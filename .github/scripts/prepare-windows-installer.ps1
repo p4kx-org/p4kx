@@ -1,3 +1,4 @@
+param([ValidateSet('Path','Product')][string]$Scenario)
 $ErrorActionPreference = 'Stop'
 . .github/scripts/platform-contract.ps1
 . .github/scripts/msi-diagnostic-runner.ps1
@@ -25,6 +26,7 @@ $parameters = @{
 if ($row.arch -ceq 'amd64') {
   $parameters.PreviousMsi = Join-Path $base 'comparison/P4K-Extractor-0.2.0-x86_64.msi'
 }
+if ($Scenario) { $parameters.Scenario = $Scenario }
 $parameters | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath (Join-Path $env:P4KX_PACKAGE_TASK 'msi-invocation.json') -Encoding utf8NoBOM
 $feedback = Join-Path $output 'feedback'
 .github/scripts/prepare-msi-feedback.ps1 -Directory $feedback

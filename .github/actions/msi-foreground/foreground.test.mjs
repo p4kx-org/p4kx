@@ -1,0 +1,222 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-FileCopyrightText: 2026 the P4KX contributors
+
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import process from 'node:process';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+
+import { readForegroundJournal } from '../msi-finish-relay/lifecycle-activity.mjs';
+import { publish } from './publish.mjs';
+
+const run = promisify(execFile);
+const identity = { revision: 'a'.repeat(40), run: '42', attempt: '2', target: 'aarch64-pc-windows-msvc' };
+const action = fileURLToPath(new URL('./run.mjs', import.meta.url));
+const client = `
+import { writeFile } from 'node:fs/promises';
+export class DefaultArtifactClient {
+  async uploadArtifact(name, files, directory) {
+    if (files.length !== 1 || !files[0].endsWith('progress.json')) throw new Error('Invalid upload');
+    if (process.env.TEST_UPLOAD) console.log('private-service-output');
+    await writeFile(directory + '/ack', name);
+    if (process.env.TEST_UPLOAD === 'stall' || (process.env.TEST_UPLOAD === 'retry' && name.endsWith('-001'))) await new Promise(resolve => setTimeout(resolve, 30000));
+    if (process.env.TEST_UPLOAD === 'fail') throw new Error('private-service-error');
+    return { id: 123 };
+  }
+}`;
+
+async function fixture(t) {
+  assert.ok(process.env.P4KX_MSI_RELAY_TEST_ROOT, 'Provide a private test directory');
+  const root = resolve(process.env.P4KX_MSI_RELAY_TEST_ROOT);
+  const task = await mkdtemp(join(root, 'foreground test '));
+  t.after(() => rm(task, { recursive: true }));
+  const relay = join(task, 'finish-relay');
+  const module = join(relay, 'node_modules', '@actions', 'artifact');
+  await mkdir(module, { recursive: true });
+  await copyFile(new URL('../msi-finish-relay/activity-relay.mjs', import.meta.url), join(relay, 'activity-relay.mjs'));
+  await writeFile(join(module, 'package.json'), JSON.stringify({ type: 'module', exports: { import: './client.mjs' } }));
+  await writeFile(join(module, 'client.mjs'), client);
+  const began = Date.now() - 2000;
+  const deadline = new Date(began + 120000).toISOString();
+  return { task, identity, scenario: 'Path', sequence: 1, owner: { pid: 555, began, deadline } };
+}
+
+async function journal(data, phases, suffix = '') {
+  const { task, owner } = data;
+  const folder = join(task, 'installer-check', 'diagnostics');
+  await mkdir(folder, { recursive: true });
+  await writeFile(join(folder, 'diagnostic-start.json'), JSON.stringify({
+    schema: 1, role: 'native-msi-diagnostic-start', ...identity, process_arch: 'Arm64',
+    parent_pid: owner.pid, worker_script: 'check-msi.ps1', worker_sha256: 'b'.repeat(64),
+    completed_success: false, native_completion_unproven: true, mutation_authority: false,
+    deadline_utc: owner.deadline, worker_deadline_utc: new Date(owner.began + 60000).toISOString(), budget_ms: 60000,
+  }));
+  const rows = phases.map((phase, i) => JSON.stringify({
+    schema: 1, sequence: i + 1, id: i + 1, parent: i, phase, status: 'begin',
+    utc_ms: owner.began + i + 1, elapsed_ms: i + 1, target: identity.target, process_arch: 'Arm64',
+  }));
+  await writeFile(join(folder, 'phase-journal.jsonl'), rows.join('\n') + '\n' + suffix);
+}
+
+test('a bound, immutable snapshot retains the active raw case and hides incomplete input', async (t) => {
+  const data = await fixture(t);
+  const phases = ['worker', 'raw-path-cases', 'raw/expand-leading', 'msiexec/wait'];
+  await journal(data, phases, '{"private":"never-copy');
+  assert.deepEqual(await publish(data), { status: 'observed', events: 4 });
+  const name = 'windows-msi-progress-2-aarch64-pc-windows-msvc-Path-001';
+  const folder = join(data.task, 'finish-relay', name);
+  assert.equal(await readFile(join(folder, 'ack'), 'utf8'), name);
+  const serialized = await readFile(join(folder, 'progress.json'), 'utf8');
+  assert.doesNotMatch(serialized, /private|never-copy|foreground test/u);
+  const value = JSON.parse(serialized);
+  assert.equal(value.diagnostic_only, true);
+  assert.equal(value.native_completion_unproven, true);
+  assert.equal(value.mutation_authority, false);
+  assert.deepEqual(value.journal.active, phases);
+  assert.equal(value.journal.trailing_incomplete, true);
+  assert.ok(value.journal.last_progress_age_ms >= 0);
+  await assert.rejects(publish(data), { code: 'EEXIST' });
+});
+
+test('missing, foreign, stale, oversized and malformed journals never supply a phase', async (t) => {
+  const { task, owner } = await fixture(t);
+  const read = (overrides = {}) => readForegroundJournal(task, identity, { ...owner, ...overrides });
+  assert.deepEqual(await read(), { status: 'missing' });
+  await journal({ task, owner }, ['worker', 'private-value']);
+  assert.deepEqual(await read(), { status: 'invalid' });
+  assert.deepEqual(await read({ pid: 556 }), { status: 'unbound' });
+  assert.deepEqual(await read({ began: owner.began + 1000 }), { status: 'unbound' });
+  assert.deepEqual(await read({ deadline: new Date().toISOString() }), { status: 'unbound' });
+  await journal({ task, owner }, ['worker', 'raw/absent']);
+  assert.deepEqual(await read(), { status: 'invalid' });
+  await journal({ task, owner }, ['worker'], 'x'.repeat(1024 * 1024));
+  assert.deepEqual(await read(), { status: 'bounded' });
+});
+
+test('active installer exposes only known engine events', async (t) => {
+  const { task, owner } = await fixture(t);
+  await journal({ task, owner }, ['worker', 'lifecycle/install', 'msiexec/wait']);
+  await writeFile(join(task, 'installer-check', 'install.log'),
+    'private installer contents\r\nAction start 12:34:56: InstallValidate.\r\n');
+  const sample = await readForegroundJournal(task, identity, owner);
+  assert.equal(sample.engine.recent.at(-1).action, 'InstallValidate');
+  assert.doesNotMatch(JSON.stringify(sample), /private installer/u);
+});
+
+const shell = `param([string]$Invocation)
+$ErrorActionPreference='Stop'
+if ($env:ACTIONS_EXAMPLE_SERVICE_SETTING -or $env:GITHUB_ACTIONS -ne 'true') { throw 'Wrong shell environment' }
+if ($Invocation -ne (Join-Path $env:P4KX_PACKAGE_TASK 'msi-invocation.json')) { throw 'Wrong invocation' }
+New-Item -ItemType File -Path 'started' -ErrorAction Stop | Out-Null
+$dir=New-Item -ItemType Directory -Path 'installer-check/diagnostics' -Force
+$now=[DateTimeOffset]::UtcNow
+@{schema=1;role='native-msi-diagnostic-start';revision=$env:GITHUB_SHA;run=$env:GITHUB_RUN_ID;
+  attempt=$env:GITHUB_RUN_ATTEMPT;target=$env:P4KX_TARGET;process_arch='Arm64';parent_pid=$PID;
+  worker_script='check-msi.ps1';worker_sha256=('b'*64);completed_success=$false;native_completion_unproven=$true;
+  mutation_authority=$false;deadline_utc=$env:P4KX_MSI_DIAGNOSTIC_DEADLINE_UTC;
+  worker_deadline_utc=$now.AddSeconds(60).ToString('o');budget_ms=60000} |
+  ConvertTo-Json -Compress | Set-Content (Join-Path $dir 'diagnostic-start.json')
+@{schema=1;sequence=1;id=1;parent=0;phase='worker';status='begin';utc_ms=$now.ToUnixTimeMilliseconds();
+  elapsed_ms=0;target=$env:P4KX_TARGET;process_arch='Arm64'} |
+  ConvertTo-Json -Compress | Set-Content (Join-Path $dir 'phase-journal.jsonl')
+$end=$now.AddSeconds(45)
+do {
+  Start-Sleep -Milliseconds 100
+  $ready=if ($env:TEST_UPLOAD -eq 'stall') {
+    Test-Path 'finish-relay/windows-msi-progress-*/ack'
+  } else {
+    Test-Path 'sample-returned'
+  }
+} while (!$ready -and [DateTimeOffset]::UtcNow -lt $end)
+if (!$ready) { throw 'Expected asynchronous samples' }
+if ($env:TEST_EXIT -ne '0') { exit ([int]$env:TEST_EXIT) }
+'proof_sha256=from-original-process' >> $env:GITHUB_OUTPUT
+`;
+
+async function command(t) {
+  const { task, owner } = await fixture(t);
+  const scripts = join(task, '.github', 'scripts');
+  const output = join(task, 'step-output');
+  await mkdir(scripts, { recursive: true });
+  await writeFile(join(scripts, 'msi-foreground.ps1'), shell);
+  await writeFile(join(task, 'msi-invocation.json'), JSON.stringify({
+    Target: identity.target, Scenario: 'Product', OutputDirectory: join(task, 'installer-check'),
+  }));
+  const env = {
+    ...process.env, GITHUB_ACTIONS: 'true', RUNNER_ENVIRONMENT: 'github-hosted', GITHUB_OUTPUT: output,
+    GITHUB_SHA: identity.revision, GITHUB_RUN_ID: identity.run, GITHUB_RUN_ATTEMPT: identity.attempt,
+    ACTIONS_EXAMPLE_SERVICE_SETTING: 'test-only', P4KX_PACKAGE_TASK: task, P4KX_TARGET: identity.target,
+    P4KX_MSI_SCENARIO: 'Product', P4KX_MSI_DIAGNOSTIC_DEADLINE_UTC: owner.deadline,
+    TEST_EXIT: '0', TEST_UPLOAD: 'ok',
+  };
+  return {
+    task, output: () => readFile(output, 'utf8'),
+    invoke(overrides = {}) {
+      const result = run(process.execPath, [action], {
+        cwd: task, env: { ...env, ...overrides }, timeout: 60000, windowsHide: true,
+      });
+      const expected = overrides.TEST_UPLOAD === 'fail' ? 'journal=failed' : 'journal=observed';
+      let output = '';
+      result.child.stdout.on('data', (chunk) => {
+        output += chunk;
+        if (output.includes(expected)) writeFileSync(join(task, 'sample-returned'), '');
+      });
+      return result;
+    },
+  };
+}
+
+test('the original foreground shell owns the proof and its return is mandatory', async (t) => {
+  const { invoke, output } = await command(t);
+  const result = await invoke();
+  assert.doesNotMatch(result.stdout + result.stderr, /private-service/u);
+  assert.match(await output(), /proof_sha256=from-original-process/u);
+  assert.match(await output(), /progress_observed=true/u);
+});
+
+test('acknowledged snapshots cannot turn a failed original return into success', async (t) => {
+  const { invoke, output } = await command(t);
+  await assert.rejects(invoke({ TEST_EXIT: '17' }), { code: 17 });
+  assert.equal((await output()).trim(), 'progress_observed=true');
+});
+
+test('a stalled upload cannot delay the original exit or count as an observation', async (t) => {
+  const { invoke, output } = await command(t);
+  const result = await invoke({ TEST_UPLOAD: 'stall' });
+  assert.match(result.stderr, /::warning::No acknowledged/u);
+  assert.match(await output(), /progress_observed=false/u);
+  assert.match(await output(), /proof_sha256=from-original-process/u);
+});
+
+test('a timed-out transfer releases its slot for the next immutable sample', async (t) => {
+  const { invoke, output } = await command(t);
+  const result = await invoke({ TEST_UPLOAD: 'retry' });
+  assert.match(result.stdout, /snapshot=1 journal=timeout/u);
+  assert.match(result.stdout, /journal=observed/u);
+  assert.match(await output(), /progress_observed=true/u);
+});
+
+test('failed transfers are reported without copying service errors', async (t) => {
+  const { invoke, output } = await command(t);
+  const result = await invoke({ TEST_UPLOAD: 'fail' });
+  assert.doesNotMatch(result.stdout + result.stderr, /private-service/u);
+  assert.match(result.stderr, /failed validation or delivery/u);
+  assert.match(await output(), /progress_observed=false/u);
+});
+
+test('invalid scenario, missing client or existing diagnostics block launch', async (t) => {
+  const { task, invoke } = await command(t);
+  await assert.rejects(invoke({ P4KX_MSI_SCENARIO: 'untrusted' }), { code: 1 });
+  await assert.rejects(invoke({ P4KX_MSI_SCENARIO: 'Path' }), { code: 1 });
+  await mkdir(join(task, 'installer-check', 'diagnostics'), { recursive: true });
+  await assert.rejects(invoke(), { code: 1 });
+  await rm(join(task, 'installer-check', 'diagnostics'), { recursive: true });
+  await rm(join(task, 'finish-relay', 'activity-relay.mjs'));
+  await assert.rejects(invoke(), { code: 1 });
+  await assert.rejects(readFile(join(task, 'started')), { code: 'ENOENT' });
+});

@@ -15,12 +15,13 @@ $foreground = 'Run the native MSI lifecycle in the foreground'
 $record = 'Verify both receipts and record the native release'
 $jobs = @(
     @{name="Native Windows packages / Build native Windows ($target)"; id=10; run_id=42; run_attempt=1; status='completed'; conclusion='success'}
-    @{name="$prefix / MSI ($target)"; id=11; run_id=42; run_attempt=1; status='completed'; conclusion='failure'}
-    @{name="$prefix / MSI ($target)"; id=12; run_id=42; run_attempt=2; status='completed'; conclusion='timed_out'; steps=@(
+    @{name="$prefix / MSI Product ($target)"; id=11; run_id=42; run_attempt=1; status='completed'; conclusion='failure'}
+    @{name="$prefix / MSI Product ($target)"; id=12; run_id=42; run_attempt=2; status='completed'; conclusion='timed_out'; steps=@(
         @{number=3; name=$foreground; status='in_progress'}
         @{number=4; name=$record; status='completed'; conclusion='skipped'}
         @{number=5; name='Post Checkout'; status='completed'; conclusion='success'}
     )}
+    @{name="$prefix / MSI Path ($target)"; id=16; run_id=42; run_attempt=2; status='completed'; conclusion='success'}
     @{name="$prefix / Controls ($target)"; id=13; run_id=42; run_attempt=2; status='completed'; conclusion='failure'; steps=@(
         @{number=1; name='Controls'; status='completed'; conclusion='failure'; started_at='2026-01-01T12:00:00Z'; completed_at='2026-01-01T12:00:04Z'}
         @{number=2; name='Upload diagnostics'; status='completed'; conclusion='success'}
@@ -29,10 +30,21 @@ $jobs = @(
     @{name="$prefix / Portable ($target)"; id=15; run_id=42; run_attempt=3; status='completed'; conclusion='success'}
 )
 $files = @(
-    @{name="windows-msi-ready-2-$target"; id=21; workflow_run=@{id=42}; expired=$false}
-    @{name="windows-msi-foreground-1-$target"; id=22; workflow_run=@{id=42}; expired=$false}
-    @{name="windows-msi-foreground-2-$target"; id=23; workflow_run=@{id=42}; expired=$true}
+    @{name="windows-msi-ready-2-$target-Product"; id=21; workflow_run=@{id=42}; expired=$false}
+    @{name="windows-msi-foreground-1-$target-Product"; id=22; workflow_run=@{id=42}; expired=$false}
+    @{name="windows-msi-foreground-2-$target-Product"; id=23; workflow_run=@{id=42}; expired=$true}
     @{name="release-$target"; id=24; workflow_run=@{id=42}; expired=$false}
+    @{name="windows-msi-ready-2-$target-Path"; id=26; workflow_run=@{id=42}; expired=$false}
+    @{name="windows-msi-foreground-2-$target-Path"; id=27; workflow_run=@{id=42}; expired=$false}
+    @{name="windows-msi-progress-2-$target-Product-010"; id=28; workflow_run=@{id=42}; expired=$false}
+    @{name="windows-msi-progress-2-$target-Product-009"; id=29; workflow_run=@{id=42}; expired=$false}
+    @{name="windows-msi-progress-2-$target-Product-011"; id=30; workflow_run=@{id=42}; expired=$true}
+    @{name="windows-msi-progress-2-$target-Product-012"; id=31; workflow_run=@{id=43}; expired=$false}
+    @{name="windows-msi-progress-2-$target-Product-013.json"; id=32; workflow_run=@{id=42}; expired=$false}
+    @{name="windows-msi-progress-2-$target-Path-001"; id=33; workflow_run=@{id=42}; expired=$false}
+    @{name="windows-msi-progress-2-$target-Path-002"; id=34; workflow_run=@{id=42}; expired=$false}
+    @{name="windows-msi-progress-2-$target-Path-002"; id=35; workflow_run=@{id=42}; expired=$false}
+    @{name="windows-msi-progress-1-$target-Product-031"; id=36; workflow_run=@{id=42}; expired=$false}
     @{name="windows-portable-2-$target"; id=25; workflow_run=@{id=43}; expired=$false}
 )
 $jobPage = @{jobs=$jobs} | ConvertTo-Json -Depth 6 | ConvertFrom-Json -AsHashtable -DateKind String
@@ -53,11 +65,19 @@ try {
     Write-P4kxWindowsPackageSummary
     $report = Get-Content -Raw -LiteralPath $env:GITHUB_STEP_SUMMARY
     foreach ($text in '| Build | 2 (current) | No unique job reported', '| Build | 1 (previous) | [success]',
-        '| MSI | 2 (current) | [timed_out]', '| MSI | 1 (previous) | [failure]', "[$foreground]",
+        '| MSI Product | 2 (current) | [timed_out]', '| MSI Product | 1 (previous) | [failure]', "[$foreground]",
         '/job/12#step:3:1) (reported running)', '/job/13#step:1:1) (failure, 4s)', 'Upload diagnostics',
         '/artifacts/21)', '/artifacts/22)', '/artifacts/24)', '### aarch64-pc-windows-msvc') {
         Assert-Summary ($report.Contains($text)) "Missing Windows summary detail $text."
     }
+    $rows = $report -split '\r?\n'
+    $pathRow = $rows | Where-Object { $_.StartsWith('| MSI Path | 2 (current)') -and $_.Contains('/job/16)') }
+    $productRow = $rows | Where-Object { $_.StartsWith('| MSI Product | 2 (current)') -and $_.Contains('/job/12)') }
+    $priorRow = $rows | Where-Object { $_.StartsWith('| MSI Product | 1 (previous)') -and $_.Contains('/job/11)') }
+    Assert-Summary ($pathRow -match '\[success\].+/artifacts/26\).+/artifacts/27\).+Snapshot 001.+/artifacts/33\) \(newer sequence ambiguous\)') 'Path evidence must retain the last unique diagnostic.'
+    Assert-Summary ($productRow -match '\[timed_out\].+/artifacts/21\).+Snapshot 010.+/artifacts/28\)') 'A Product timeout must retain only its own latest available snapshot.'
+    Assert-Summary ($priorRow -match 'Snapshot 031.+/artifacts/36\)') 'Earlier attempts need their own snapshot.'
+    Assert-Summary (!$report.Contains('Snapshot 009') -and $report -notmatch '/artifacts/(29|30|31|32|34|35)\)') 'Foreign, malformed, duplicate or older snapshots must stay unlinked.'
     foreach ($text in $record, 'Post Checkout', '/job/14)', '/job/15)', '/artifacts/23)', '/artifacts/25)') {
         Assert-Summary (!$report.Contains($text)) "Unrelated or skipped evidence appeared in the summary $text."
     }

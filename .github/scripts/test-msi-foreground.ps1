@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Directory)
+param([Parameter(Mandatory)][string]$Directory, [switch]$PathHandoff)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'msi-foreground-evidence.ps1')
 if (-not $IsWindows) { throw 'Synthetic foreground checks require native Windows PowerShell.' }
@@ -79,17 +79,17 @@ Copy-Item -LiteralPath (Join-Path $PSScriptRoot '../../.config/platforms.json') 
 foreach ($source in @(Get-P4kxMsiDiagnosticSources $PSScriptRoot)) {
     if ($source.name -cne 'check-msi.ps1') { Copy-Item -LiteralPath (Join-Path $PSScriptRoot $source.name) -Destination $scripts }
 }
-foreach ($name in @('platform-contract.ps1','msi-foreground.ps1','msi-foreground-evidence.ps1')) {
+foreach ($name in @('platform-contract.ps1','msi-foreground.ps1','msi-foreground-evidence.ps1','msi-path-handoff.ps1','msi-path.ps1','binary-machine.ps1','macho-image.ps1')) {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $scripts
 }
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'test-msi-foreground-worker.ps1') -Destination (Join-Path $scripts 'check-msi.ps1')
 . (Join-Path $scripts 'msi-foreground-evidence.ps1')
 $row = Get-P4kxCurrentPlatform
 $entry = Join-Path $scripts 'msi-foreground.ps1'
-$invocation = Join-Path $root 'invocation.json'
+$invocation = Join-Path $root 'msi-invocation.json'
 $now = [DateTimeOffset]::UtcNow
 $environment = @{
-    GITHUB_ACTIONS='true'; RUNNER_ENVIRONMENT='github-hosted'; GITHUB_SHA='synthetic-foreground'
+    GITHUB_ACTIONS='true'; RUNNER_ENVIRONMENT='github-hosted'; GITHUB_SHA=('f'*40)
     GITHUB_RUN_ID='1'; GITHUB_RUN_ATTEMPT='2'; GITHUB_OUTPUT=Join-Path $root 'outputs'
     P4KX_TARGET=$row.target; P4KX_MSI_DIAGNOSTIC_DEADLINE_UTC=$now.AddMinutes(15).ToString('o')
     P4KX_MSI_STEP_MINUTES='12'; P4KX_MSI_STEP_COMPUTED_AT_UTC=$now.ToString('o')
@@ -101,7 +101,7 @@ try {
         $original[$key] = [Environment]::GetEnvironmentVariable($key)
         [Environment]::SetEnvironmentVariable($key,$environment[$key])
     }
-    $parameters = @{Target=$row.target; NextVersion='1'; UpgradeCode='test'; FixtureDirectory=$fixture; OutputDirectory=$output}
+    $parameters = @{Scenario='Product'; Target=$row.target; NextVersion='1'; UpgradeCode='test'; FixtureDirectory=$fixture; OutputDirectory=$output}
     $roles = @('Msi','NextMsi','OtherArchitectureMsi','RegistryFixture','HelperExecutable')
     if ($row.arch -ceq 'amd64') { $roles += 'PreviousMsi' }
     foreach ($role in $roles) {
@@ -110,6 +110,14 @@ try {
     }
     'fixture' | Set-Content -LiteralPath (Join-Path $fixture 'sample')
     $parameters.RegistryFixtureSha256 = Get-P4kxForegroundDigest $parameters.RegistryFixture
+    if ($PathHandoff) {
+        $parameters.Scenario = 'Path'
+        $report = & (Join-Path $PSScriptRoot 'test-msi-path-verification.ps1') -Split -FixtureTarget $row.target -FixtureRevision $env:GITHUB_SHA -FixtureRunId $env:GITHUB_RUN_ID -FixtureAttempt $env:GITHUB_RUN_ATTEMPT -FixtureMsiSha256 (Get-P4kxForegroundDigest $parameters.Msi)
+        $report.path.fixture_sha256 = $parameters.RegistryFixtureSha256
+        $report.path.helper_sha256 = Get-P4kxForegroundDigest $parameters.HelperExecutable
+        @{target=$row.target; scenario='Path'; profile_preserved=$true; path_contract=$report.path} |
+            ConvertTo-Json -Depth 24 | Set-Content -LiteralPath (Join-Path $fixture 'expected.json')
+    }
     $parameters | ConvertTo-Json | Set-Content -LiteralPath $invocation -Encoding utf8NoBOM
     Write-P4kxMsiDiagnosticSources $parameters $scripts $feedback
     Write-P4kxMsiDiagnosticInputs $parameters $feedback
@@ -123,6 +131,36 @@ try {
     $proof = & $entry -Invocation $invocation -ExpectedProofSha256 $digest
     if (-not $proof.completed_success -or $proof.events -ne 4 -or $proof.parent_pid -ne $PID -or $proof.worker_pid -eq $PID) {
         throw 'Harmless foreground worker did not produce independent process and cleanup proof.'
+    }
+    if ($PathHandoff) {
+        . (Join-Path $scripts 'msi-path-handoff.ps1')
+        $receipt = New-Item -ItemType Directory -Path (Join-Path $root 'receipt')
+        $portable = Join-Path $receipt 'portable-proof.json'
+        '{}' | Set-Content -LiteralPath $portable
+        $params = $parameters.Clone()
+        $params.Scenario = 'Product'
+        $params.OutputDirectory = Join-Path $root 'separate-host'
+        $params.Msi = Join-Path $root 'product.msi'
+        Copy-Item -LiteralPath $parameters.Msi -Destination $params.Msi
+        $current = Join-Path $root 'product.json'
+        $params | ConvertTo-Json | Set-Content -LiteralPath $current
+        $env:GITHUB_RUN_ATTEMPT = '3'
+        $env:P4KX_MSI_DIAGNOSTIC_DEADLINE_UTC = $now.AddMinutes(30).ToString('o')
+        $part = Read-P4kxPathHandoff $root $digest $current $portable
+        if ($part.scenario -cne 'Path' -or $part.attempt -cne '2') { throw 'Original PATH attempt lost.' }
+        Assert-Refused { Read-P4kxPathHandoff $root ('0'*64) $current $portable } 'digest'
+        Assert-Refused { Read-P4kxPathHandoff $root $digest $current $current } 'different portable'
+        Assert-Refused { Read-P4kxPathHandoff $root $digest $invocation $portable } 'roles'
+        $env:GITHUB_RUN_ATTEMPT = '1'
+        Assert-Refused { Read-P4kxPathHandoff $root $digest $current $portable } 'attempt'
+        $env:GITHUB_RUN_ATTEMPT = '3'
+        'changed' | Set-Content -LiteralPath $params.Msi
+        Assert-Refused { Read-P4kxPathHandoff $root $digest $current $portable } 'digest'
+        Copy-Item -LiteralPath $parameters.Msi -Destination $params.Msi -Force
+        '{}' | Set-Content -LiteralPath (Join-Path $output 'installer.json')
+        Assert-Refused { Read-P4kxPathHandoff $root $digest $current $portable } 'evidence differs'
+        Write-Host 'PASS independent PATH handoff, earlier attempts, role, package and proof rejection.'
+        return
     }
     Assert-Refused { & $entry -Invocation $invocation } 'requires fresh'
     Assert-Refused { & $entry -Invocation $invocation -ExpectedProofSha256 ('0'*64) } 'proof digest'

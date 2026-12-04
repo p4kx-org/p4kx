@@ -37,11 +37,7 @@ $tries=@($checkAst.FindAll({param($node) $node -is [Management.Automation.Langua
 if($tries.Count -ne 1){throw 'Expected the actual lifecycle finally block.'}
 $actualFinally=[ScriptBlock]::Create('try { throw $primaryFailure } finally '+$tries[0].Finally.Extent.Text)
 
-$profileCommands=@($checkAst.FindAll({param($node) $node -is [Management.Automation.Language.CommandAst] -and $node.GetCommandName() -ceq 'New-Item' -and $node.Extent.Text.Contains('$profileFolder')},$true))
-if($profileCommands.Count -ne 1){throw 'Expected actual profile creation command.'}
-$sourceText=[IO.File]::ReadAllText((Join-Path $SourceDirectory 'check-msi.ps1'))
-$profileStart=$profileCommands[0].Parent.Extent.StartOffset
-$actualProfileLifecycle=[ScriptBlock]::Create($sourceText.Substring($profileStart,$tries[0].Extent.EndOffset-$profileStart))
+$actualProfileLifecycle=[ScriptBlock]::Create($tries[0].Extent.Text)
 
 function Test-SummaryPersistence([bool]$PortalFails,[string]$Name) {
     . $actualWorker
@@ -143,6 +139,9 @@ function Test-ActualPreconditionTelemetryFailure {
     $expectedTelemetryFailure=[IO.IOException]::new('synthetic actual preconditions telemetry failure')
     $evidence=@{restore=0;path=0;unexpected_native=0;markers_present=$false}
     $profileFolder=Join-Path $root 'preconditions-profile'
+    $markers=@('settings.toml','archive.key')
+    $markerHashes=@{}
+    $profileCreated=$false
     $logs=$root;$context=@{};$fixture=@{};$originalRaw=$null;$originalPath=$null;$PreviousMsi=$null
     $actualStop=(Get-Item 'Function:Stop-P4kxMsiPhase').ScriptBlock
     function Stop-P4kxMsiPhase {

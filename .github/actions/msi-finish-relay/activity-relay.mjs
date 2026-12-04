@@ -385,12 +385,16 @@ async function stageActivity(name, output) {
   return path;
 }
 
+export async function createArtifactClient() {
+  const { DefaultArtifactClient } = await import('@actions/artifact');
+  return new DefaultArtifactClient();
+}
+
 if (isMainThread && process.argv[2] === UPLOAD_MODE) {
   try {
     const [, , , name, output] = process.argv;
     const path = await stageActivity(name, output);
-    const { DefaultArtifactClient } = await import('@actions/artifact');
-    const client = new DefaultArtifactClient();
+    const client = await createArtifactClient();
     await client.uploadArtifact(name, [path], output, ACTIVITY_OPTIONS);
     process.exit(0);
   } catch {

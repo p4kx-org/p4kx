@@ -170,11 +170,11 @@ mutually exclusive. These scoped checks do not replace the final full release ma
 source commit.
 
 [Windows package verification](windows-packages.md#normal-windows-verification) requires
-both native builds. For each CPU, isolated controls test synthetic failures, a portable job
-executes the ZIP and a fresh MSI job runs the installer in the foreground. The portable
-receipt identifies its own host and both package inventories. The installer must return
-successfully with a closed journal and verified cleanup. Both targets and all three jobs
-per target must pass. For failed runs, see [evidence and retries](windows-packages.md#reading-failures-and-retrying).
+both native builds. Each CPU then requires four independent hosts for synthetic controls,
+portable execution, MSI PATH cases and the MSI product lifecycle. Both installer jobs
+must return successfully with closed journals and verified cleanup. Product replays the
+Path evidence against the same package inventories and portable receipt. For failed runs,
+see [evidence and retries](windows-packages.md#reading-failures-and-retrying).
 
 Pull requests run synthetic Windows process controls on an isolated host for each CPU.
 The manual Release option `windows-observation-control-only` runs process observation and

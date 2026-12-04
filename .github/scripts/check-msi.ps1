@@ -11,6 +11,7 @@ param(
     [Parameter(Mandatory)][string]$RegistryFixtureSha256,
     [Parameter(Mandatory)][string]$HelperExecutable,
     [string]$PreviousMsi,
+    [ValidateSet('Combined','Product','Path', IgnoreCase=$false)][string]$Scenario='Combined',
     [switch]$AdmissionOnly,
     [switch]$LifecycleWorker,
     [string]$WorkerLocation,
@@ -37,6 +38,7 @@ Stop-P4kxMsiPhase $diagnostics $importPhase
 $guardPhase = Start-P4kxMsiPhase $diagnostics 'preamble/guards'
 $row=Get-P4kxPlatform -Target $Target
 Assert-P4kxNativeHost $row
+if($Scenario -cne 'Combined' -and [bool]$PreviousMsi -ne ($row.arch -ceq 'amd64')){throw 'Only x64 verification requires the historical MSI.'}
 if(-not $IsWindows -or $env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted'){throw 'MSI verification requires a disposable native Windows runner.'}
 Stop-P4kxMsiPhase $diagnostics $guardPhase
 $resolvePhase = Start-P4kxMsiPhase $diagnostics 'preamble/resolve-inputs'
@@ -108,18 +110,22 @@ Stop-P4kxMsiPhase $diagnostics $capturePhase
 $capturePhase = Start-P4kxMsiPhase $diagnostics 'preamble/original-raw'
 $originalRaw=Get-P4kxRawMsiImage $fixture
 Stop-P4kxMsiPhase $diagnostics $capturePhase
+if($PreviousMsi){
+    if($row.arch -cne 'amd64'){throw 'Historical AMD64 MSI is not an ARM64 predecessor.'}
+    $previousPhase=Start-P4kxMsiPhase $diagnostics 'preamble/historical-metadata'
+    $previous=Get-P4kxMsiMetadata $PreviousMsi
+    Stop-P4kxMsiPhase $diagnostics $previousPhase
+    if($previous.template -cne 'x64;1033' -or $previous.version -cne '0.2.0' -or $previous.upgrade -ine $current.upgrade){throw 'Historical MSI identity differs.'}
+    $context.legacy_keys=@(Get-P4kxPredecessorRegistryKeys $previous)
+    Assert-P4kxLegacyOwnershipAbsent $context
+}
 $preconditionPhase = Start-P4kxMsiPhase $diagnostics 'preamble/preconditions'
 Assert-P4kxUninstalled $UpgradeCode $folder $shortcut $originalPath
 if(Test-Path -LiteralPath $profileFolder){throw 'Installer verification requires an absent P4KX profile.'}
-New-Item -ItemType Directory -Path $profileFolder | Out-Null
 $markers=@('settings.toml','archive.key');$markerHashes=@{}
-foreach($marker in $markers){
-    'synthetic installer preservation marker' | Set-Content (Join-Path $profileFolder $marker) -Encoding utf8NoBOM
-    $markerHashes[$marker]=(Get-FileHash (Join-Path $profileFolder $marker)).Hash
-}
 $steps=[Collections.Generic.List[object]]::new()
 $failures=[Collections.Generic.List[Exception]]::new()
-$legacy=$null;$rawCases=@();$adapter=$null;$lifecycle='failed';$primaryFailure=$null;$finalFailure=$null
+$profileCreated=$false;$primaryFailure=$null;$finalFailure=$null
 
 function Invoke-TrackedLifecycleCheck([string]$Name,[scriptblock]$Operation) {
     if ($diagnostics.sync_trace) { Invoke-P4kxMsiSyncOperation $diagnostics.sync_trace $Name $Operation }
@@ -158,16 +164,12 @@ function Assert-InstalledRaw($Metadata,[string]$Phase='committed') {
     Assert-P4kxRawMsiInstalled $originalRaw (Get-P4kxRawMsiImage $fixture) $Metadata $folder $Phase
 }
 
-try{
-    Stop-P4kxMsiPhase $diagnostics $preconditionPhase
+function Invoke-ProductChecks {
+    $legacy=$null
+    $lifecycle='failed'
     if($PreviousMsi){
         try{
-            if($row.arch -cne 'amd64'){throw 'Historical AMD64 MSI is not an ARM64 predecessor.'}
-            $previousPhase=Start-P4kxMsiPhase $diagnostics 'preamble/historical-metadata'
-            $previous=Get-P4kxMsiMetadata $PreviousMsi
-            Stop-P4kxMsiPhase $diagnostics $previousPhase
-            if($previous.template -cne 'x64;1033' -or $previous.version -cne '0.2.0' -or $previous.upgrade -ine $current.upgrade){throw 'Historical MSI identity differs.'}
-            $oldKeys=@(Get-P4kxPredecessorRegistryKeys $previous);$context.legacy_keys=$oldKeys
+            $oldKeys=$context.legacy_keys
             Invoke-LifecycleMsi @('/i',$PreviousMsi) 'legacy-calibration-install' | Out-Null
             $calibration=Invoke-LifecycleMsi @('/x',$previous.product) 'legacy-calibration-uninstall'
             Assert-P4kxInstallationOwnershipAbsent $UpgradeCode $folder $shortcut
@@ -283,19 +285,57 @@ try{
     $restorePhase=Start-P4kxMsiPhase $diagnostics 'restore/baseline' -RequiredCleanup
     $lifecycleReset=Restore-P4kxMsiVerificationBaseline $context $fixture $originalRaw
     Stop-P4kxMsiPhase $diagnostics $restorePhase -RequiredCleanup
+    $pathContract.lifecycle_reset=$lifecycleReset
+    $pathContract.lifecycle_steps=@($steps)
+    $pathContract.legacy=$legacy
+    $installer.lifecycle=$lifecycle
+    $installer.repair=$lifecycle
+    $installer.rollback=$lifecycle
+    $installer.cross_cpu=if($row.arch -ceq 'arm64'){'explicit replacement both ways; AMD64 compatibility is not native evidence'}else{'ARM64 package rejected'}
+}
+
+function Invoke-PathChecks {
     $rawPhase=Start-P4kxMsiPhase $diagnostics 'raw-path-cases'
     $rawCases=Invoke-P4kxMsiRawPathCases $context $fixture $originalRaw $failures
     Stop-P4kxMsiPhase $diagnostics $rawPhase
     $foreignPhase=Start-P4kxMsiPhase $diagnostics 'foreign-edit-probe'
     try{$adapter=Invoke-P4kxMsiForeignEditProbe $context $fixture $originalRaw;Stop-P4kxMsiPhase $diagnostics $foreignPhase}catch{Stop-P4kxMsiPhase $diagnostics $foreignPhase -Failure $_.Exception;$failures.Add($_.Exception);$adapter=@{outcome='failed';error=$_.Exception.Message}}
-    $pathContract=@{schema=1;scope='native-synthetic';target=$Target;revision=$env:GITHUB_SHA;run=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT;
-        msi_sha256=(Get-FileHash $Msi -Algorithm SHA256).Hash.ToLowerInvariant();helper_sha256=$helperHash;fixture_sha256=$RegistryFixtureSha256;msi_identity=@{product=$current.product;package=$current.package};
-        folder=$folder;raw_root=$fixture.root;raw_cases=$rawCases;adapter=$adapter;lifecycle_reset=$lifecycleReset;lifecycle_steps=@($steps);legacy=$legacy}
-    if($failures.Count -eq 0){Assert-P4kxMsiPathVerification $pathContract $row $env:GITHUB_SHA $pathContract.msi_sha256}
-    @{target=$Target;lifecycle=$lifecycle;repair=$lifecycle;rollback=$lifecycle;profile_preserved=($failures.Count -eq 0);path_contract=$pathContract;
-        cross_cpu=$(if($row.arch -ceq 'arm64'){'explicit replacement both ways; AMD64 compatibility is not native evidence'}else{'ARM64 package rejected'})} |
-        ConvertTo-Json -Depth 12 | Set-Content (Join-Path $logs 'installer.json') -Encoding utf8NoBOM
-    if($failures.Count -ne 0){$finalFailure=[AggregateException]::new('MSI lifecycle or exact raw PATH verification failed.',$failures);throw $finalFailure}
+    $pathContract.raw_cases=$rawCases
+    $pathContract.adapter=$adapter
+}
+
+$pathContract=@{
+    schema=1;scope='native-synthetic';target=$Target;revision=$env:GITHUB_SHA;run=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT
+    msi_sha256=(Get-FileHash -LiteralPath $Msi -Algorithm SHA256).Hash.ToLowerInvariant()
+    helper_sha256=$helperHash;fixture_sha256=$RegistryFixtureSha256
+    msi_identity=@{product=$current.product;package=$current.package}
+    folder=$folder;raw_root=$fixture.root
+}
+$installer=@{target=$Target;profile_preserved=$false;path_contract=$pathContract}
+if($Scenario -cne 'Combined'){
+    $installer.scenario=$Scenario
+    $pathContract.schema=2
+    $pathContract.scenario=$Scenario
+    $pathContract.baseline=$originalRaw
+}
+if($Scenario -ceq 'Path'){$context.path_diagnostics=$diagnostics}
+try{
+    New-Item -ItemType Directory -Path $profileFolder | Out-Null
+    $profileCreated=$true
+    foreach($marker in $markers){
+        'synthetic installer preservation marker' | Set-Content (Join-Path $profileFolder $marker) -Encoding utf8NoBOM
+        $markerHashes[$marker]=(Get-FileHash (Join-Path $profileFolder $marker)).Hash
+    }
+    Stop-P4kxMsiPhase $diagnostics $preconditionPhase
+    if($Scenario -cne 'Path'){Invoke-ProductChecks}
+    if($Scenario -cne 'Product'){Invoke-PathChecks}
+    Assert-ProfilePreserved
+    $installer.profile_preserved=($failures.Count -eq 0)
+    if($failures.Count -ne 0){
+        $installer | ConvertTo-Json -Depth 12 | Set-Content (Join-Path $logs 'installer.json') -Encoding utf8NoBOM
+        $finalFailure=[AggregateException]::new('MSI lifecycle or exact raw PATH verification failed.',$failures)
+        throw $finalFailure
+    }
 }catch{
     $primaryFailure=$_.Exception
     if($failures.Count -ne 0 -and -not [object]::ReferenceEquals($primaryFailure,$finalFailure)){
@@ -311,16 +351,25 @@ try{
     try{
     try{
         $restorePhase=Start-P4kxMsiPhase $diagnostics 'restore/baseline' -RequiredCleanup
-        Restore-P4kxMsiVerificationBaseline $context $fixture $originalRaw | Out-Null
+        $finalReset=Restore-P4kxMsiVerificationBaseline $context $fixture $originalRaw
         Stop-P4kxMsiPhase $diagnostics $restorePhase -RequiredCleanup
-        foreach($marker in $markers){$path=Join-Path $profileFolder $marker;if(Test-Path -LiteralPath $path){Remove-Item -LiteralPath $path}}
-        if((Get-ChildItem -LiteralPath $profileFolder -Force).Count -eq 0){Remove-Item -LiteralPath $profileFolder}
+        if($profileCreated){
+            foreach($marker in $markers){$path=Join-Path $profileFolder $marker;if(Test-Path -LiteralPath $path){Remove-Item -LiteralPath $path}}
+            if((Get-ChildItem -LiteralPath $profileFolder -Force).Count -eq 0){Remove-Item -LiteralPath $profileFolder}
+        }
         Write-P4kxPathTransition $originalPath (Get-P4kxUserPathState) (Join-Path $logs 'final-path.json')
     }catch{$cleanupFailure=$_.Exception;if($null -ne $primaryFailure){throw [AggregateException]::new('MSI verification and cleanup failed.',[Exception[]]@($primaryFailure,$_.Exception))};throw}
     }finally{ Stop-P4kxMsiPhase $diagnostics $cleanupPhase -Failure $cleanupFailure -RequiredCleanup }
 }
 $diagnosticFailure=Get-P4kxMsiDiagnosticFailure $diagnostics
 if ($null -ne $diagnosticFailure) { throw $diagnosticFailure }
+if($Scenario -ceq 'Combined'){
+    Assert-P4kxMsiPathVerification $pathContract $row $env:GITHUB_SHA $pathContract.msi_sha256
+}else{
+    $pathContract.final_reset=$finalReset
+    Assert-P4kxMsiScenarioVerification $pathContract $Scenario $row $env:GITHUB_SHA $pathContract.msi_sha256
+}
+$installer | ConvertTo-Json -Depth 12 | Set-Content (Join-Path $logs 'installer.json') -Encoding utf8NoBOM
 Stop-P4kxMsiPhase $diagnostics $workerPhase
 } catch {
     $originalWorkerFailure=$_.Exception

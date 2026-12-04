@@ -44,7 +44,10 @@ const RUNTIME_DETAIL_PARENTS = new Map(RUNTIME_SCOPES.flatMap((scope) =>
     return relations;
   })),
 ));
+const RAW_PHASES = ['expand-plain', 'expand-leading', 'expand-trailing', 'expand-doubled',
+  'string-plain', 'string-empty', 'expand-empty', 'absent'].map((name) => 'raw/' + name);
 const PHASES = new Set([
+  ...RAW_PHASES,
   'worker', 'source-binding', 'input-binding', 'raw-path-cases', 'foreign-edit-probe', 'final-cleanup',
   'preamble/imports', 'preamble/guards', 'preamble/resolve-inputs', 'preamble/current-metadata',
   'preamble/next-metadata', 'preamble/opposite-metadata', 'preamble/transport', 'preamble/helper-binding',
@@ -234,6 +237,7 @@ function summarizeJournal(original, start, identity, prepared, now) {
     if (status === 'begin') {
       const owner = active.at(-1);
       if (id <= latestId || parent !== (owner?.id ?? 0) ||
+          (phase.startsWith('raw/') && owner?.phase !== 'raw-path-cases') ||
           (RUNTIME_DETAIL_PARENTS.has(phase) && owner?.phase !== RUNTIME_DETAIL_PARENTS.get(phase)) ||
           (events === 0 ? phase !== 'worker' : phase === 'worker')) return { status: 'invalid', ...empty };
       latestId = id;
@@ -372,6 +376,31 @@ async function directInputs(base, identity, expected) {
   };
   return matchesIdentity(value, identity) && matches('Msi', expected.msi_sha256) &&
     matches('RegistryFixture', expected.registry_fixture_sha256) ? 'observed' : 'unbound';
+}
+
+/** Returns only allowlisted observations from the journal of this foreground process. */
+export async function readForegroundJournal(task, identity, { pid, began, deadline }) {
+  const base = join(await realpath(task), 'installer-check');
+  const start = await readReceipt(base, FILES.diagnostic_start);
+  if (start.status !== 'read') return { status: start.status };
+  const value = start.value;
+  if (!validWorkerStart(value, identity) || !matchesIdentity(value, identity) ||
+      value.parent_pid !== pid || value.deadline_utc !== deadline ||
+      utc(value.worker_deadline_utc) - value.budget_ms < began) return { status: 'unbound' };
+
+  const bytes = await boundedFile(join(base, 'diagnostics', 'phase-journal.jsonl'), MAX_JOURNAL_BYTES, true);
+  const now = Date.now();
+  const { status, events, active, last_event, recent, trailing_incomplete } =
+    summarizeJournal(bytes, value, identity, began, now);
+  if (status !== 'observed' || !last_event) return { status: status === 'observed' ? 'waiting' : status };
+  if (active.length > 16) return { status: 'bounded' };
+  const operation = active.find((phase) => MSI_LIFECYCLE_PHASES.has(phase));
+  const engine = operation ? await readMsiEngineActivity(task, operation) : null;
+  return {
+    status, events, active, trailing_incomplete, last_progress_age_ms: now - last_event.utc_ms,
+    recent: recent.slice(-4).map(({ sequence, phase, status, elapsed_ms }) => ({ sequence, phase, status, elapsed_ms })),
+    engine: engine && { operation: engine.operation, status: engine.status, recent: engine.events.slice(-3) },
+  };
 }
 
 /** Binds a direct worker to its admitted inputs without an asynchronous observer request. */
