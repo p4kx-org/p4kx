@@ -59,6 +59,15 @@ function Protect-UpgradeFolders($File) {
     $summary = $null
     try {
         $queries = @()
+        $sequence = 3401
+        foreach ($directory in 'APPLICATIONFOLDER','UserPrograms') {
+            $property = if ($directory -eq 'APPLICATIONFOLDER') { 'P4kxCleanupApplication' } else { 'P4kxCleanupPrograms' }
+            $action = 'Set' + $property
+            $queries += ('UPDATE `RemoveFile` SET `DirProperty` = ''{0}'' WHERE `DirProperty` = ''{1}''' -f $property,$directory)
+            $queries += ('INSERT INTO `CustomAction` (`Action`, `Type`, `Source`, `Target`) VALUES (''{0}'', 51, ''{1}'', ''[{2}]'')' -f $action,$property,$directory)
+            $queries += ('INSERT INTO `InstallExecuteSequence` (`Action`, `Condition`, `Sequence`) VALUES (''{0}'', ''NOT UPGRADINGPRODUCTCODE AND $Application = 2'', {1})' -f $action,$sequence)
+            $sequence++
+        }
         $existing=@(Read-P4kxMsiRows $database 'SELECT `Name` FROM `_Tables` WHERE `Name` = ''CreateFolder''' 1)
         if (!$existing.Count) {
             $queries += 'CREATE TABLE `CreateFolder` (`Directory_` CHAR(72) NOT NULL, `Component_` CHAR(72) NOT NULL PRIMARY KEY `Directory_`, `Component_`)'
