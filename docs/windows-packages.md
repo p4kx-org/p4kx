@@ -229,6 +229,20 @@ finish with that code and retain the return diagnostic while output is blocked.
 This reproduces a console dependency under controlled pressure. It leaves the
 cause of earlier hosted interruptions open.
 
+A second regression runs the action under a .NET parent with redirected
+standard streams. It sends 520 synthetic phase lines and waits for the
+original return before reading either stream. This exercises the smaller
+buffers encountered on Windows.
+
+A local comparison replayed 520 phase lines (44,284 bytes) from the successful
+[ARM64 job](https://github.com/p4kx-org/p4kx/actions/runs/47320090029/job/145025558558)
+at their journal times. Both revisions exited with a paused Node parent. With
+the .NET parent deliberately withholding reads, `682059c41` was still waiting
+when the harness drained the pipes after 82 seconds. Revision `bb287d9d3`
+returned after 67.5 seconds with the expected synthetic exit code 17 and a
+truncated console stream. This comparison assumes a reader that stops draining.
+The hosted jobs provide no evidence that their readers actually stopped.
+
 In [a cancelled rehearsal](#regular-lifecycle-cancellation-on-revision-96ede0277),
 the last uploads showed different operations on the two CPUs. Both jobs later received
 the same timeout annotation. That annotation identifies the outer limit. It says

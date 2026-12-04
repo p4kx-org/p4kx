@@ -471,6 +471,19 @@ exit 17
   assert.doesNotMatch(JSON.stringify(report), /xxxx|yyyy|foreground test/u);
 });
 
+test('ordinary phase output can finish with both redirected .NET streams unread', async (t) => {
+  const { task, env } = await command(t, `
+foreach ($seq in 1..520) {
+  [Console]::Out.WriteLine("[P4KX-MSI] seq=$seq phase=runtime/installed/cli/list status=end elapsed_ms=$seq")
+}
+exit 17
+`);
+  const parent = fileURLToPath(new URL('./test-redirected-console.ps1', import.meta.url));
+  const { stdout } = await run('pwsh', ['-NoProfile', '-NonInteractive', '-File', parent, process.execPath, action],
+    { cwd: task, env, windowsHide: true, timeout: 40000 });
+  assert.equal(stdout.trim(), '17');
+});
+
 test('the return report never copies proof contents or promotes a diagnostic to release evidence', async (t) => {
   const data = await fixture(t);
   await journal(data, ['worker']);
