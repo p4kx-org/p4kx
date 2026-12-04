@@ -16,6 +16,7 @@ param(
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'package-release-evidence.ps1')
 . (Join-Path $PSScriptRoot 'msi-path-handoff.ps1')
+. (Join-Path $PSScriptRoot 'msi-runtime-evidence.ps1')
 $platform = Get-P4kxPlatform -Target $Target
 Assert-P4kxNativeHost -Platform $platform
 $installer = Get-Content -LiteralPath $InstallerResult -Raw | ConvertFrom-Json
@@ -43,6 +44,8 @@ if ($product.scenario -cne 'Product' -or $installer.scenario -cne 'Product' -or
 $pathReport = Read-P4kxPathHandoff -Directory (Join-Path $env:P4KX_PACKAGE_TASK 'path-handoff') -ExpectedDigest $PathProofSha256 -CurrentInvocation $invocation -PortableProof $portableProof
 $msi = Get-P4kxAssetName -Target $Target -Version $Version -Package msi
 $installer.path_contract = Join-P4kxMsiPathVerification $installer.path_contract $pathReport $platform $env:GITHUB_SHA (Get-P4kxForegroundDigest (Join-Path $AssetDirectory $msi))
+Assert-P4kxMsiRuntimeResults (Split-Path -Parent $InstallerResult) $installer.installed_states $platform $metadata.binaries
+$packages[1].PSObject.Properties.Remove('msi_phase')
 $installer.PSObject.Properties.Remove('scenario')
 $metadata | Add-Member -NotePropertyName windows_verification -NotePropertyValue ([ordered]@{
     portable = Get-Content -LiteralPath $portableProof -Raw | ConvertFrom-Json -DateKind String

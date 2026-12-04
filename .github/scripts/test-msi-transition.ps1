@@ -162,6 +162,33 @@ function New-TestSnapshot([string]$Target, [string]$Digest) {
 
 <#
 .SYNOPSIS
+Rejects missing, ambiguous or malformed runtime evidence at the callback boundary.
+#>
+function Test-InvalidExercise($Context, $Rows, $Params) {
+    $valid = @{runtime='cli-mcp'; runtime_sha256=('a' * 64)}
+    $countError = 'Expected exactly one MSI runtime result.'
+    Assert-Rejected { Add-P4kxMsiTransition $Context $Rows 'empty' $Params {} } $countError
+    Assert-Rejected { Add-P4kxMsiTransition $Context $Rows 'multiple' $Params { $valid; $valid } } $countError
+    Assert-Rejected {
+        Add-P4kxMsiTransition $Context $Rows 'extra' $Params { $valid + @{unexpected=$true} }
+    } 'Missing or unexpected MSI evidence field.'
+    Assert-Rejected {
+        Add-P4kxMsiTransition $Context $Rows 'missing' $Params { @{runtime='cli-mcp'} }
+    } 'Missing or unexpected MSI evidence field.'
+    foreach ($badMode in 'state-only','CLI-MCP','executed',@('cli-mcp')) {
+        Assert-Rejected {
+            Add-P4kxMsiTransition $Context $Rows 'bad-mode' $Params { @{runtime=$badMode; runtime_sha256=$valid.runtime_sha256} }
+        } 'Invalid MSI runtime mode.'
+    }
+    foreach ($badHash in $null,('A' * 64),('a' * 63),(('a' * 64) + [char]10),@('a' * 64)) {
+        Assert-Rejected {
+            Add-P4kxMsiTransition $Context $Rows 'bad-hash' $Params { @{runtime='cli-mcp'; runtime_sha256=$badHash} }
+        } 'Invalid installed state digest.'
+    }
+}
+
+<#
+.SYNOPSIS
 Checks transition recording with independent snapshots for each capture.
 #>
 function Test-Transitions([string]$Native, [string]$Other) {
@@ -174,26 +201,36 @@ function Test-Transitions([string]$Native, [string]$Other) {
     $fixture = @{reads=0; calls=@(); current=(New-TestSnapshot $Native ('d' * 64))}
     $context = New-P4kxMsiPhaseContext $root $Native
     $params = @{Source=$fixture; Platform=@{target=$Native}}
-    $run = { param($Name) $fixture.calls += $Name }
-    Add-P4kxMsiTransition $context $rows 'install' $params $run
+    $full = @{runtime='cli-mcp-gui'; runtime_sha256=('a' * 64)}
+    $headless = [ordered]@{runtime='cli-mcp'; runtime_sha256=('b' * 64)}
+    $run = {
+        param($Name)
+        $fixture.calls += $Name
+        if ($Name -ceq 'installed') { return $full }
+        return $headless
+    }
+    Add-P4kxMsiTransition $context $rows 'installed' $params $run
     $fixture.current = New-TestSnapshot $Other ('e' * 64)
     $params.Platform.target = $Other
-    Add-P4kxMsiTransition $context $rows 'replace' $params
+    Add-P4kxMsiTransition $context $rows 'amd64-compatibility-install' $params
     $params.Platform.target = $Native
     $fixture.current = New-TestSnapshot $Native ('d' * 64)
-    Add-P4kxMsiTransition $context $rows 'restore' $params $run
-    if ($fixture.reads -ne 5 -or ($fixture.calls -join ',') -cne 'install,restore' -or
-        ($rows.phase -join ',') -cne 'install,replace,restore' -or
-        ($rows.runtime -join ',') -cne 'executed,state-only,executed' -or
+    Add-P4kxMsiTransition $context $rows 'native-replacement' $params $run
+    if ($fixture.reads -ne 5 -or ($fixture.calls -join ',') -cne 'installed,native-replacement' -or
+        ($rows.phase -join ',') -cne 'installed,amd64-compatibility-install,native-replacement' -or
+        ($rows.runtime -join ',') -cne 'cli-mcp-gui,state-only,cli-mcp' -or
+        $rows[0].runtime_sha256 -cne $full.runtime_sha256 -or $rows[2].runtime_sha256 -cne $headless.runtime_sha256 -or
+        !$rows[1].Contains('runtime_sha256') -or $null -ne $rows[1].runtime_sha256 -or
         ($rows.state.target -join ',') -cne "$Native,$Other,$Native") {
         throw 'Transition capture, exercise or per-CPU identity differs.'
     }
     $before = ConvertTo-Json -InputObject $rows -Depth 7
+    Test-InvalidExercise $context $rows $params
     Assert-Rejected { Add-P4kxMsiTransition $context $rows 'exercise' $params { throw 'Exercise failed.' } } 'Exercise failed.'
-    Assert-Rejected { Add-P4kxMsiTransition $context $rows 'post-read' $params { $fixture.fail=$true } } 'Capture failed.'
+    Assert-Rejected { Add-P4kxMsiTransition $context $rows 'post-read' $params { $fixture.fail=$true; $headless } } 'Capture failed.'
     $fixture.fail=$false
     Assert-Rejected {
-        Add-P4kxMsiTransition $context $rows 'changed' $params { $fixture.current.files[0].sha256='f' * 64 }
+        Add-P4kxMsiTransition $context $rows 'changed' $params { $fixture.current.files[0].sha256='f' * 64; $headless }
     } 'Installed MSI file 0 differs at sha256.'
     $fixture.current = New-TestSnapshot $Other ('e' * 64)
     $params.Platform.target = $Other
@@ -202,8 +239,9 @@ function Test-Transitions([string]$Native, [string]$Other) {
     $events = @(Get-Content -LiteralPath $context.journal | ConvertFrom-Json)
     $ends = @($events | Where-Object status -CEQ 'end' | ForEach-Object phase)
     $errors = @($events | Where-Object status -CEQ 'error' | ForEach-Object phase)
-    if ($context.active.Count -or 'state/install/after-runtime' -cnotin $ends -or
-        'state/replace/check' -cnotin $ends -or 'state/replace/after-runtime' -cin $ends -or
+    if ($context.active.Count -or 'state/installed/after-runtime' -cnotin $ends -or
+        'state/native-replacement/after-runtime' -cnotin $ends -or 'state/changed/after-runtime' -cnotin $errors -or
+        'state/amd64-compatibility-install/check' -cnotin $ends -or 'state/amd64-compatibility-install/after-runtime' -cin $ends -or
         'state/post-read/after-runtime' -cnotin $errors -or 'state/before/check' -cnotin $errors) {
         throw 'Transition journal lost a check, failure or execution boundary.'
     }

@@ -9,16 +9,34 @@ param(
     [string]$MacBundle,
     [object[]]$ExpectedBinaries,
     [hashtable]$MsiPhaseContext,
-    [ValidateSet('historical-upgrade','installed','repaired','rollback-restored','upgraded','native-replacement')]
+    [ValidateSet('historical-upgrade','installed','repaired','rollback-restored','upgraded','native-replacement', IgnoreCase=$false)]
     [string]$MsiPhaseScope
 )
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'package-convert-observation.ps1')
 
-if (($null -ne $MsiPhaseContext) -ne [bool]$MsiPhaseScope) {
-    throw 'MSI runtime phase scope requires its matching diagnostic context.'
+function Get-P4kxPackageRuntimeScope {
+    if (($null -ne $MsiPhaseContext) -ne [bool]$MsiPhaseScope) {
+        throw 'MSI runtime phase scope requires its matching diagnostic context.'
+    }
+    if ($null -eq $MsiPhaseContext) { return 'cli-mcp-gui' }
+
+    $owners = $MsiPhaseContext.active
+    $leaf = [IO.Path]::GetFileName([IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($OutputDirectory)))
+    if ($Package -cne 'msi' -or $Target -cnotin 'x86_64-pc-windows-msvc','aarch64-pc-windows-msvc' -or
+        $MsiPhaseContext.target -cne $Target -or $null -ne $Launchers -or $leaf -cne $MsiPhaseScope -or
+        $owners.Count -lt 2 -or $owners[0].phase -cne 'worker' -or $owners[-1].phase -cne "runtime/$MsiPhaseScope" -or
+        ($MsiPhaseScope -ceq 'historical-upgrade' -and $Target -cne 'x86_64-pc-windows-msvc') -or
+        ($MsiPhaseScope -ceq 'native-replacement' -and $Target -cne 'aarch64-pc-windows-msvc')) {
+        throw 'MSI runtime check requires its matching Windows package, journal owner and output directory.'
+    }
+    $scope = Get-P4kxMsiRuntimeScope $MsiPhaseScope
+    if ($scope -cnotin 'cli-mcp-gui','cli-mcp') { throw 'This MSI transition has no runtime check.' }
+    return $scope
 }
+
+$runtimeScope = Get-P4kxPackageRuntimeScope
 $runtimePhase = @{token=$null}
 $detailPhase = if ($null -ne $MsiPhaseContext) { @{token=$null} }
 function Move-P4kxPackageRuntimePhase([string]$Name, [hashtable]$State=$runtimePhase, [Exception]$Failure) {
@@ -44,6 +62,26 @@ function Write-P4kxPackageGuiLaunch([int]$ProcessId) {
 function Move-P4kxPackageGuiWait([string]$Name, [Diagnostics.Process]$Child, [Exception]$Failure) {
     $phase = if ($Name) { "gui/$Name" }
     Move-P4kxPackageRuntimePhase $phase $detailPhase -Failure $Failure
+}
+
+function Complete-P4kxPackageRuntime([string]$Directory) {
+    $gui = 'not-run'
+    if ($runtimeScope -ceq 'cli-mcp-gui') {
+        Move-P4kxPackageRuntimePhase 'gui'
+        $window = $commands['p4kx-gui']
+        $recordGuiLaunch = if ($null -ne $MsiPhaseContext) { ${function:Write-P4kxPackageGuiLaunch} }
+        $recordGuiWait = if ($null -ne $MsiPhaseContext) { ${function:Move-P4kxPackageGuiWait} }
+        Invoke-P4kxPackageGuiSmoke $window.executable $window.prefix $directory $row.os -OnLaunched $recordGuiLaunch -OnWaitPhase $recordGuiWait
+        $gui = 'success'
+    } elseif ($runtimeScope -cne 'cli-mcp') { throw 'Unknown package runtime scope.' }
+    Move-P4kxPackageRuntimePhase 'receipt'
+    $receipt = [ordered]@{
+        target=$Target; package=$Package; binaries=$binaries
+        runtime=@{cli_list='success'; cli_extract='success'; cli_convert='success'; mcp_tools='success'; mcp_read='success'; gui_frames=$gui}
+    }
+    if ($null -ne $MsiPhaseContext) { $receipt.msi_phase = $MsiPhaseScope }
+    $receipt | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $directory 'runtime.json') -Encoding utf8NoBOM
+    Move-P4kxPackageRuntimePhase
 }
 
 $recordProcessLaunch = if ($null -ne $MsiPhaseContext) { { Write-P4kxPackageProcessLaunch $detailPhase } }
@@ -120,17 +158,7 @@ try {
     Move-P4kxPackageRuntimePhase 'mcp/start' $detailPhase
     Invoke-P4kxPackageMcpSmoke $mcp.executable $archive $directory $expected $mcp.prefix -OnLaunched $recordProcessLaunch -OnPhase $recordMcpPhase
     Move-P4kxPackageRuntimePhase -State $detailPhase
-    Move-P4kxPackageRuntimePhase 'gui'
-    $window = $commands['p4kx-gui']
-    $recordGuiLaunch = if ($null -ne $MsiPhaseContext) { ${function:Write-P4kxPackageGuiLaunch} }
-    $recordGuiWait = if ($null -ne $MsiPhaseContext) { ${function:Move-P4kxPackageGuiWait} }
-    Invoke-P4kxPackageGuiSmoke $window.executable $window.prefix $directory $row.os -OnLaunched $recordGuiLaunch -OnWaitPhase $recordGuiWait
-    Move-P4kxPackageRuntimePhase 'receipt'
-    [ordered]@{
-        target=$Target; package=$Package; binaries=$binaries
-        runtime=@{cli_list='success'; cli_extract='success'; cli_convert='success'; mcp_tools='success'; mcp_read='success'; gui_frames='success'}
-    } | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $directory 'runtime.json') -Encoding utf8NoBOM
-    Move-P4kxPackageRuntimePhase
+    Complete-P4kxPackageRuntime $directory
 } catch {
     if ($null -ne $MsiPhaseContext) {
         $failure = $_.Exception

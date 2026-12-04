@@ -47,6 +47,7 @@ jobs:
           .github/scripts/test-windows-native-workflow.ps1
           .github/scripts/test-msi-installed-state.ps1 -Directory (Join-Path $env:P4KX_PACKAGE_TASK 'contracts/msi-installed-state')
           .github/scripts/test-msi-transition.ps1 -Directory (Join-Path $env:P4KX_PACKAGE_TASK 'contracts/msi-transition')
+          .github/scripts/test-msi-runtime-evidence.ps1 -Directory (Join-Path $env:P4KX_PACKAGE_TASK 'contracts/msi-runtime')
           .github/scripts/test-windows-gui-repeat.ps1 -Directory (Join-Path $env:P4KX_PACKAGE_TASK 'contracts/gui-repeat')
           .github/scripts/test-windows-portable-proof.ps1 -Directory (Join-Path $env:P4KX_PACKAGE_TASK 'contracts/portable')
           .github/scripts/test-msi-foreground.ps1 -Directory (Join-Path $env:P4KX_PACKAGE_TASK 'contracts/foreground')

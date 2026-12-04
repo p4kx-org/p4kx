@@ -150,7 +150,25 @@ local to each comparison.
 The journal brackets these observations with `state/<phase>/check` and,
 when programs run, `state/<phase>/after-runtime`. An unfinished observation
 cannot establish a successful transition. The final receipt distinguishes
-executed runtime checks from state-only checks.
+three kinds of checks.
+
+| Transition | Required application checks | Recorded scope |
+| --- | --- | --- |
+| Fresh native MSI installation | CLI, MCP and a three-frame GUI start | `cli-mcp-gui` |
+| Historical x64 upgrade, repair, restored rollback, upgrade and ARM64 native replacement | CLI and MCP | `cli-mcp` |
+| Maintenance with no component changes, refusal with rollback disabled, blocked downgrade and both x64 compatibility states on ARM64 | Installed state and profile | `state-only` |
+
+The portable ZIP also runs all three applications on its own native host.
+The installed GUI runs once per CPU in the Product job. Repeated starts
+belong to the separate [GUI diagnostic](windows-gui-repeat.md). A matched
+installation does not establish GUI execution after a particular transition.
+
+For each exercised state, `runtime_sha256` binds the exact `runtime.json`.
+The verifier checks its `msi_phase`, target, executable hashes and individual
+results again before assembling the release record. The GUI field is
+`not-run` on CLI and MCP repetitions. State-only entries have a null digest.
+Missing CLI or MCP results, a missing initial GUI success or an unexpected
+claim of a later GUI start fail verification.
 
 The release record identifies the Product host. Its version 2 `path_contract` preserves
 separate Registry roots, original images, attempts and final resets under `path` and

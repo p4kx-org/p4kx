@@ -35,6 +35,7 @@ $importPhase = Start-P4kxMsiPhase $diagnostics 'preamble/imports'
 . (Join-Path $PSScriptRoot 'msi-path-verification.ps1')
 . (Join-Path $PSScriptRoot 'msi-embedded-helper.ps1')
 . (Join-Path $PSScriptRoot 'msi-transition.ps1')
+. (Join-Path $PSScriptRoot 'msi-runtime-evidence.ps1')
 Stop-P4kxMsiPhase $diagnostics $importPhase
 $guardPhase = Start-P4kxMsiPhase $diagnostics 'preamble/guards'
 $row=Get-P4kxPlatform -Target $Target
@@ -139,7 +140,7 @@ function Test-InstalledPayload([string]$Name) {
     $phaseScope = "runtime/$Name"
     $payloadPhase = Start-P4kxMsiPhase $diagnostics $phaseScope
     try {
-        & (Join-Path $PSScriptRoot 'check-package-runtime.ps1') -Target $Target -BinaryDirectory $folder -FixtureDirectory $FixtureDirectory -OutputDirectory (Join-Path $logs $Name) -Package msi -MsiPhaseContext $diagnostics -MsiPhaseScope $Name
+        $null = & (Join-Path $PSScriptRoot 'check-package-runtime.ps1') -Target $Target -BinaryDirectory $folder -FixtureDirectory $FixtureDirectory -OutputDirectory (Join-Path $logs $Name) -Package msi -MsiPhaseContext $diagnostics -MsiPhaseScope $Name
         $profilePhase = Start-P4kxMsiPhase $diagnostics "$phaseScope/profile"
         try {
             Assert-ProfilePreserved
@@ -148,7 +149,9 @@ function Test-InstalledPayload([string]$Name) {
             throw
         }
         Stop-P4kxMsiPhase $diagnostics $profilePhase
+        $receipt = Read-P4kxMsiRuntimeResult $logs $Name $row $producer.binaries
         Stop-P4kxMsiPhase $diagnostics $payloadPhase
+        return $receipt
     } catch { Stop-P4kxMsiPhase $diagnostics $payloadPhase -Failure $_.Exception; throw }
 }
 function Invoke-LifecycleMsi([string[]]$Arguments,[string]$Name,[int]$Code=0) {
@@ -221,6 +224,7 @@ function Invoke-ProductChecks {
                 $noopLog -match 'Action start [^\r\n]*P4kxPath(?:SealEnsure|SealRemove|Prepare)\.') {throw 'Maintenance did not execute the genuine no-component-action cancellation path.'}
         }
         Add-P4kxMsiTransition $diagnostics $records 'feature-noop' $native
+        Assert-ProfilePreserved
         $disabled=Invoke-TrackedLifecycleCheck 'rollback-disabled' { Invoke-LifecycleMsi @('/i',$Msi,'REINSTALL=ALL','REINSTALLMODE=a','DISABLEROLLBACK=1') 'rollback-disabled' 1603 }
         Invoke-TrackedLifecycleCheck 'rollback-disabled-proof' {
             Assert-P4kxMsiReservedCleanup $disabled.raw_before $disabled.raw_after $current
@@ -230,6 +234,7 @@ function Invoke-ProductChecks {
             Assert-InstalledRaw $current
         }
         Add-P4kxMsiTransition $diagnostics $records 'rollback-disabled' $native
+        Assert-ProfilePreserved
         Invoke-TrackedLifecycleCheck 'repair' { Invoke-LifecycleMsi @('/fa',$current.product) 'repair' | Out-Null }
         Invoke-TrackedLifecycleCheck 'repair-proof' {
             Assert-InstalledRaw $current
@@ -274,6 +279,7 @@ function Invoke-ProductChecks {
         Assert-InstalledRaw $next
         Assert-P4kxRawMsiPathEqual $blocked.raw_before $blocked.raw_after
         Add-P4kxMsiTransition $diagnostics $records 'downgrade-blocked' $upgraded
+        Assert-ProfilePreserved
         Invoke-LifecycleMsi @('/x',$next.product) 'uninstall' | Out-Null
         Assert-P4kxUninstalled $UpgradeCode $folder $shortcut $originalPath
         Assert-P4kxRawMsiPathEqual $originalRaw (Get-P4kxRawMsiImage $fixture)
@@ -281,12 +287,14 @@ function Invoke-ProductChecks {
             Invoke-LifecycleMsi @('/i',$OtherArchitectureMsi) 'amd64-compatibility-install' | Out-Null
             Assert-InstalledRaw $other
             Add-P4kxMsiTransition $diagnostics $records 'amd64-compatibility-install' $amd64
+            Assert-ProfilePreserved
             Invoke-LifecycleMsi @('/i',$Msi) 'same-version-native-replacement' | Out-Null
             Assert-InstalledRaw $current
             Add-P4kxMsiTransition $diagnostics $records 'native-replacement' $native $exercise
             Invoke-LifecycleMsi @('/i',$OtherArchitectureMsi) 'same-version-amd64-replacement' | Out-Null
             Assert-InstalledRaw $other
             Add-P4kxMsiTransition $diagnostics $records 'same-version-amd64-replacement' $amd64
+            Assert-ProfilePreserved
             Invoke-LifecycleMsi @('/x',$other.product) 'replacement-uninstall' | Out-Null
         }else{
             $wrong=Invoke-LifecycleMsi @('/i',$OtherArchitectureMsi) 'wrong-cpu-rejected' 1633

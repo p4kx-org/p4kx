@@ -8,6 +8,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $SourceDirectory 'msi-diagnostic-phase.ps1')
+. (Join-Path $SourceDirectory 'msi-state-evidence.ps1')
 
 if ([IO.Path]::Exists($Directory)) {
     throw 'Runtime inventory phase fixtures require a fresh directory.'
@@ -32,6 +33,9 @@ if ($scopeContract.Count -ne 1) {
     throw 'The runtime scope contract is absent or ambiguous.'
 }
 $runtimeScopes = @($scopeContract[0].PositionalArguments | ForEach-Object Value)
+if (($runtimeScopes -join ',') -cne 'historical-upgrade,installed,repaired,rollback-restored,upgraded,native-replacement') {
+    throw 'Unexpected MSI runtime scope set.'
+}
 
 $phaseInitializers = @($runtimeSyntax.EndBlock.Statements | Where-Object {
     $_ -is [Management.Automation.Language.AssignmentStatementAst] -and
@@ -42,7 +46,8 @@ if ($phaseInitializers.Count -ne 2) {
     throw 'The runtime phase states are absent or ambiguous.'
 }
 
-foreach ($functionName in 'Move-P4kxPackageRuntimePhase', 'Write-P4kxPackageProcessLaunch', 'Write-P4kxPackageGuiLaunch', 'Move-P4kxPackageGuiWait') {
+foreach ($functionName in 'Move-P4kxPackageRuntimePhase', 'Write-P4kxPackageProcessLaunch', 'Write-P4kxPackageGuiLaunch',
+    'Move-P4kxPackageGuiWait', 'Get-P4kxPackageRuntimeScope', 'Complete-P4kxPackageRuntime') {
     $definitions = @($runtimeSyntax.EndBlock.Statements | Where-Object {
         $_ -is [Management.Automation.Language.FunctionDefinitionAst] -and $_.Name -ceq $functionName
     })
@@ -77,24 +82,59 @@ if ($summaryFormatters.Count -ne 1) {
 }
 . ([scriptblock]::Create($summaryFormatters[0].Extent.Text))
 
-$nativeTarget = if ([Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture -eq 'Arm64') {
-    'aarch64-pc-windows-msvc'
-} else {
-    'x86_64-pc-windows-msvc'
+function Invoke-P4kxPackageGuiSmoke {
+    param($Executable, $Arguments, $Directory, $Os, $OnLaunched, $OnWaitPhase)
+    $guiCalls.Add($Directory)
+    if (!$OnLaunched) { return }
+    & $OnLaunched 123
+    foreach ($wait in 'process-wait','output-eof') {
+        & $OnWaitPhase $wait
+        if ($case -ceq $wait) {
+            & $OnWaitPhase $null $null $expectedFailure
+            throw $expectedFailure
+        }
+    }
+    & $OnWaitPhase
 }
+
+function Assert-RuntimeReceipt([string]$ExpectedGui) {
+    $receipt = Get-Content -LiteralPath (Join-Path $OutputDirectory 'runtime.json') -Raw | ConvertFrom-Json -AsHashtable
+    if ($receipt.target -cne $Target -or $receipt.package -cne $Package -or $receipt.runtime.gui_frames -cne $ExpectedGui -or
+        $receipt.Contains('msi_phase') -ne [bool]$MsiPhaseScope -or
+        ($MsiPhaseScope -and $receipt.msi_phase -cne $MsiPhaseScope)) {
+        throw 'The package runtime receipt differs from the executed scope.'
+    }
+    foreach ($check in 'cli_list','cli_extract','cli_convert','mcp_tools','mcp_read') {
+        if ($receipt.runtime[$check] -cne 'success') { throw "Missing required $check outcome." }
+    }
+    $expectedCalls = if ($ExpectedGui -ceq 'success') { 1 } else { 0 }
+    if ($guiCalls.Count -ne $expectedCalls -or ($expectedCalls -and $guiCalls[0] -cne $OutputDirectory)) {
+        throw 'The GUI launch count or destination differs from the receipt.'
+    }
+}
+
+$commands = @{'p4kx-gui'=@{executable='synthetic';prefix=@()}}
+$binaries = @()
+$row = @{os='windows'}
+$Launchers = $null
+$Package = 'msi'
+$guiCalls = [Collections.Generic.List[string]]::new()
 $inventoryChecks = @('setup', 'runtime-dlls', 'distribution', 'binaries')
 $cliChecks = @('version', 'help', 'list', 'extract', 'convert')
 $mcpChecks = @('help', 'start', 'initialize', 'initialized', 'list-tools', 'read-entry', 'write-receipt', 'close-input', 'shutdown')
 
 foreach ($MsiPhaseScope in $runtimeScopes) {
+    $Target = if ($MsiPhaseScope -ceq 'native-replacement') { 'aarch64-pc-windows-msvc' } else { 'x86_64-pc-windows-msvc' }
     $cases = @('success', 'inventory')
-    if ($MsiPhaseScope -ceq 'rollback-restored') { $cases += 'process-wait', 'output-eof' }
+    if ($MsiPhaseScope -ceq 'installed') { $cases += 'process-wait', 'output-eof' }
     foreach ($case in $cases) {
         $injectReadFailure = $case -ceq 'inventory'
         $caseName = "$MsiPhaseScope-$case"
         $caseDirectory = Join-Path $Directory $caseName
         [void][IO.Directory]::CreateDirectory($caseDirectory)
-        $MsiPhaseContext = New-P4kxMsiPhaseContext $caseDirectory $nativeTarget
+        $MsiPhaseContext = New-P4kxMsiPhaseContext $caseDirectory $Target
+        $OutputDirectory = [IO.Directory]::CreateDirectory((Join-Path $caseDirectory $MsiPhaseScope)).FullName
+        $guiCalls.Clear()
 
         foreach ($initializer in $phaseInitializers) {
             . ([scriptblock]::Create($initializer.Extent.Text))
@@ -105,6 +145,7 @@ foreach ($MsiPhaseScope in $runtimeScopes) {
 
         $workerPhase = Start-P4kxMsiPhase $MsiPhaseContext 'worker'
         $runtimeOwner = Start-P4kxMsiPhase $MsiPhaseContext "runtime/$MsiPhaseScope"
+        $runtimeScope = Get-P4kxPackageRuntimeScope
         Move-P4kxPackageRuntimePhase 'inventory'
         $actualFailure = $null
         $expectedFailure = switch ($case) {
@@ -133,17 +174,7 @@ foreach ($MsiPhaseScope in $runtimeScopes) {
                 if ($check -cin @('help', 'start')) { Write-P4kxPackageProcessLaunch $detailPhase }
             }
             Move-P4kxPackageRuntimePhase -State $detailPhase
-            Move-P4kxPackageRuntimePhase 'gui'
-            Write-P4kxPackageGuiLaunch 123
-            foreach ($wait in 'process-wait', 'output-eof') {
-                Move-P4kxPackageGuiWait $wait
-                if ($case -ceq $wait) {
-                    Move-P4kxPackageGuiWait $null $null $expectedFailure
-                    throw $expectedFailure
-                }
-            }
-            Move-P4kxPackageGuiWait
-            Move-P4kxPackageRuntimePhase
+            Complete-P4kxPackageRuntime $OutputDirectory
         } catch {
             $caughtFailure = $_.Exception
             try {
@@ -155,6 +186,13 @@ foreach ($MsiPhaseScope in $runtimeScopes) {
 
         if (-not [object]::ReferenceEquals($expectedFailure, $actualFailure)) {
             throw 'Runtime cleanup changed the original operation outcome.'
+        }
+        if ($expectedFailure) {
+            if (Test-Path -LiteralPath (Join-Path $OutputDirectory 'runtime.json')) { throw 'A failed check wrote a receipt.' }
+        } elseif ($MsiPhaseScope -ceq 'installed') {
+            Assert-RuntimeReceipt 'success'
+        } else {
+            Assert-RuntimeReceipt 'not-run'
         }
         Stop-P4kxMsiPhase $MsiPhaseContext $runtimeOwner -Failure $actualFailure
         Stop-P4kxMsiPhase $MsiPhaseContext $workerPhase -Failure $actualFailure
@@ -228,6 +266,12 @@ foreach ($MsiPhaseScope in $runtimeScopes) {
             $guiPhases = @($events | Where-Object {
                 $_.phase -ceq "runtime/$MsiPhaseScope/gui" -and $_.status -ceq 'begin'
             })
+            if ($MsiPhaseScope -cne 'installed') {
+                if (@($events | Where-Object phase -CLike "runtime/$MsiPhaseScope/gui*").Count) {
+                    throw 'A CLI and MCP transition claimed a GUI phase.'
+                }
+                continue
+            }
             if ($guiPhases.Count -ne 1) { throw 'Missing or duplicate GUI parent.' }
             $actual = @($events | Where-Object parent -EQ $guiPhases[0].id | ForEach-Object {
                 Format-P4kxMsiSummaryJournalEvent $_
@@ -285,4 +329,39 @@ if ($null -ne $detailPhase) {
 Move-P4kxPackageRuntimePhase 'inventory'
 Move-P4kxPackageRuntimePhase 'inventory/setup' $detailPhase
 
-'PASS: every declared MSI runtime scope preserves inventory, CLI, MCP and GUI child parentage, closure, error propagation and fixed summary names; no package application or installer executed.'
+foreach ($Package in 'portable-zip','msi') {
+    $guiCalls.Clear()
+    $OutputDirectory = [IO.Directory]::CreateDirectory((Join-Path $Directory $Package)).FullName
+    $runtimeScope = Get-P4kxPackageRuntimeScope
+    Complete-P4kxPackageRuntime $OutputDirectory
+    Assert-RuntimeReceipt 'success'
+}
+
+$rejectRoot = [IO.Directory]::CreateDirectory((Join-Path $Directory 'admission')).FullName
+$context = New-P4kxMsiPhaseContext $rejectRoot 'x86_64-pc-windows-msvc'
+$worker = Start-P4kxMsiPhase $context 'worker'
+$owner = Start-P4kxMsiPhase $context 'runtime/repaired'
+$valid = @{
+    Target=$context.target; Package='msi'; BinaryDirectory=$rejectRoot; FixtureDirectory=$rejectRoot
+    OutputDirectory=(Join-Path $rejectRoot 'repaired'); MsiPhaseContext=$context; MsiPhaseScope='repaired'
+}
+foreach ($override in @(
+    @{Package='portable-zip'}, @{Target='aarch64-pc-windows-msvc'}, @{Target='x86_64-unknown-linux-gnu'},
+    @{OutputDirectory=(Join-Path $rejectRoot 'installed')}, @{Launchers=@{}},
+    @{MsiPhaseScope='upgraded';OutputDirectory=(Join-Path $rejectRoot 'upgraded')},
+    @{MsiPhaseContext=$null}, @{MsiPhaseContext=@{}}
+)) {
+    $invalid = $valid.Clone()
+    foreach ($key in $override.Keys) { $invalid[$key] = $override[$key] }
+    try {
+        & $runtimeSource @invalid
+        throw 'An invalid MSI invocation passed admission.'
+    } catch {
+        if ($_.Exception.Message -notlike 'MSI runtime *requires its matching*') { throw }
+    }
+}
+Stop-P4kxMsiPhase $context $owner
+Stop-P4kxMsiPhase $context $worker
+if ($context.sequence -ne 4) { throw 'A rejected invocation entered the runtime journal.' }
+
+'PASS: package runtime scopes preserve inventory, CLI, MCP, required GUI checks, journal closure and receipt identity.'

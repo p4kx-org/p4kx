@@ -23,7 +23,12 @@ replacement; old-product removal skips the helper while the replacing invocation
 
 Both target packages are executed on matching native hosted runners, with source commit,
 compiler, nextest, PE machines, payload hashes and package hashes recorded. Shipped release
-EXEs receive the CLI/MCP/GUI smokes directly. Host-only WiX, dumpbin and CycloneDX execution
+EXEs receive the CLI, MCP and GUI checks directly from the portable ZIP and fresh MSI
+installation. Subsequent native runtime exercises repeat CLI and MCP. The installer checks
+file content, permissions, shortcuts and registration across transitions on the same host.
+The release record distinguishes execution from a matching installed state. A separate
+[GUI comparison](../windows-gui-repeat.md) isolates repeated window starts from the installer
+transactions. Host-only WiX, dumpbin and CycloneDX execution
 establishes package/dependency metadata and is recorded separately from native app execution.
 Runtime DLLs come from the matching Microsoft redistributable directory and have an inventory
 and licence notice. No DLL search-path expansion is introduced.

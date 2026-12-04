@@ -12,8 +12,8 @@ function Assert-P4kxMsiStateFileName($Name) {
     }
 }
 
-function Assert-P4kxMsiStateDigest($Value) {
-    if ($Value -isnot [string] -or $Value -cnotmatch '\A[0-9a-f]{64}\z') { throw 'Invalid installed state digest.' }
+function Assert-P4kxMsiStateDigest($Value, [string]$Kind = 'installed state') {
+    if ($Value -isnot [string] -or $Value -cnotmatch '\A[0-9a-f]{64}\z') { throw "Invalid $Kind digest." }
 }
 
 function Assert-P4kxMsiInstalledState($State) {
@@ -99,6 +99,22 @@ function Assert-P4kxMsiProducerFiles($State, $Platform, $Binaries) {
 
 <#
 .SYNOPSIS
+Returns the required application checks for a known MSI product transition.
+#>
+function Get-P4kxMsiRuntimeScope([string]$Phase) {
+    if ([object]::Equals($Phase, 'installed')) { return 'cli-mcp-gui' }
+    if (@('historical-upgrade','repaired','rollback-restored','upgraded','native-replacement').Contains($Phase)) {
+        return 'cli-mcp'
+    }
+    if (@('feature-noop','rollback-disabled','downgrade-blocked',
+        'amd64-compatibility-install','same-version-amd64-replacement').Contains($Phase)) {
+        return 'state-only'
+    }
+    throw 'Unknown MSI product transition.'
+}
+
+<#
+.SYNOPSIS
 Requires ordered observations for every product transition and the runtime checks for that host.
 #>
 function Assert-P4kxMsiStateEvidence($Evidence, $Platform, $Binaries) {
@@ -111,19 +127,23 @@ function Assert-P4kxMsiStateEvidence($Evidence, $Platform, $Binaries) {
         if ($Platform.arch -ceq 'arm64') { 'amd64-compatibility-install','native-replacement','same-version-amd64-replacement' }
     )
     if ($Evidence -isnot [array] -or $Evidence.Count -ne $phases.Count) { throw 'Incomplete MSI state sequence.' }
-    $executed = @('historical-upgrade','installed','repaired','rollback-restored','upgraded','native-replacement')
     $references = @{}
     for ($index = 0; $index -lt $phases.Count; $index++) {
         $entry = $Evidence[$index]
-        Assert-P4kxMsiFields $entry @('phase','state','runtime')
+        Assert-P4kxMsiFields $entry @('phase','state','runtime','runtime_sha256')
         $phase = $phases[$index]
-        $runtime = if ($phase -cin $executed) { 'executed' } else { 'state-only' }
+        $runtime = Get-P4kxMsiRuntimeScope $phase
         $target = if ($phase -cin @('amd64-compatibility-install','same-version-amd64-replacement')) {
             'x86_64-pc-windows-msvc'
         } else { $Platform.target }
         if (![object]::Equals($entry.phase, $phase) -or ![object]::Equals($entry.runtime, $runtime) -or
             ![object]::Equals($entry.state.target, $target)) {
             throw "Unexpected phase, runtime or target at MSI transition $phase."
+        }
+        if ($runtime -ceq 'state-only') {
+            if ($null -ne $entry.runtime_sha256) { throw "Unexpected runtime digest at MSI transition $phase." }
+        } else {
+            Assert-P4kxMsiStateDigest $entry.runtime_sha256 "runtime for MSI transition $phase"
         }
         if ($references.ContainsKey($target)) {
             Assert-P4kxMatchingMsiInstalledState $entry.state $references[$target]

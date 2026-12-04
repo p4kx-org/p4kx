@@ -62,11 +62,19 @@ function Add-P4kxMsiTransition {
     $reference = $Records | Where-Object { $_.state.target -ceq $Capture.Platform.target } | Select-Object -First 1
     $baseline = if ($reference) { $reference.state }
     $state = Read-P4kxTransitionState $Journal "state/$Phase/check" $Capture $baseline
-    $runtime = 'state-only'
+    $entry = [ordered]@{phase=$Phase; state=$state; runtime='state-only'; runtime_sha256=$null}
     if ($Exercise) {
-        & $Exercise $Phase
+        $results = @(& $Exercise $Phase)
+        if ($results.Count -ne 1) { throw 'Expected exactly one MSI runtime result.' }
+        $result = $results[0]
+        Assert-P4kxMsiFields $result @('runtime','runtime_sha256')
+        if ($result.runtime -isnot [string] -or $result.runtime -cnotin 'cli-mcp-gui','cli-mcp') {
+            throw 'Invalid MSI runtime mode.'
+        }
+        Assert-P4kxMsiStateDigest $result.runtime_sha256
         $null = Read-P4kxTransitionState $Journal "state/$Phase/after-runtime" $Capture $state
-        $runtime = 'executed'
+        $entry.runtime = $result.runtime
+        $entry.runtime_sha256 = $result.runtime_sha256
     }
-    $Records.Add([ordered]@{phase=$Phase; state=$state; runtime=$runtime})
+    $Records.Add($entry)
 }

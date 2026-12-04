@@ -9,37 +9,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'linux-package-lifecycle-evidence.ps1')
 . (Join-Path $PSScriptRoot 'msi-state-evidence.ps1')
 
-function New-TestMsiStates($Platform) {
-    $amd64 = 'x86_64-pc-windows-msvc'
-    $acl = if ($Platform.arch -ceq 'amd64') { 'a' * 64 } else { 'b' * 64 }
-    $phases = [ordered]@{}
-    if ($Platform.arch -ceq 'amd64') { $phases['historical-upgrade'] = 'executed' }
-    $phases.installed = 'executed'
-    $phases['feature-noop'] = 'state-only'
-    $phases['rollback-disabled'] = 'state-only'
-    $phases.repaired = 'executed'
-    $phases['rollback-restored'] = 'executed'
-    $phases.upgraded = 'executed'
-    $phases['downgrade-blocked'] = 'state-only'
-    if ($Platform.arch -ceq 'arm64') {
-        $phases['amd64-compatibility-install'] = 'state-only'
-        $phases['native-replacement'] = 'executed'
-        $phases['same-version-amd64-replacement'] = 'state-only'
-    }
-    foreach ($phase in $phases.Keys) {
-        $target = if ($phase.Contains('amd64')) { $amd64 } else { $Platform.target }
-        $files = @(foreach ($name in 'CHANGELOG.md','LICENSE-APACHE','LICENSE-APACHE.md','LICENSE-MIT','LICENSE-MIT.md',
-            'MICROSOFT-REDISTRIBUTABLE-NOTICE.txt','THIRD-PARTY-NOTICES.md','p4kx-distribution.json','p4kx-gui.exe',
-            'p4kx-mcp.exe','p4kx-msi-helper-NOTICE.txt','p4kx-msi-helper.cdx.json','p4kx-msi-helper.json',
-            'p4kx.exe','vcruntime140.dll','windows-runtime.json') {
-            @{name=$name; sha256=('c'*64); acl_sha256=$acl}
-        })
-        @{phase=$phase; runtime=$phases[$phase]; state=@{
-            schema=1; target=$target; folder_acl_sha256=$acl; files=$files
-            shortcut=@{target='p4kx-gui.exe'; working_directory='.'; arguments=''; acl_sha256=$acl}
-        }}
-    }
-}
+. (Join-Path $PSScriptRoot 'test-msi-state-fixture.ps1')
 
 New-Item -ItemType Directory -Path $Directory -Force | Out-Null
 $contract = Get-P4kxPlatformContract
@@ -49,6 +19,11 @@ $pins = & (Join-Path $PSScriptRoot 'check-build-tools.ps1')
 $compiler = ($pins | Where-Object { $_.StartsWith('rust-version=') }).Substring('rust-version='.Length)
 $nextest = ($pins | Where-Object { $_.StartsWith('nextest-version=') }).Substring('nextest-version='.Length)
 $validator = Join-Path $PSScriptRoot 'check-release-matrix.ps1'
+
+foreach ($phase in 'unknown','Installed','',"in`u{00ad}stalled") {
+    $failure = try { Get-P4kxMsiRuntimeScope $phase } catch { $_.Exception.Message }
+    if ($failure -cne 'Unknown MSI product transition.') { throw 'Unknown MSI transition acquired a runtime scope.' }
+}
 
 foreach ($row in $contract.targets) {
     foreach ($package in $row.packages) {
@@ -356,8 +331,17 @@ $originalProof = Get-Content -LiteralPath $windowsProofPath -Raw
 foreach ($mutation in @(
     { param($proof) $proof.installer.installed_states = $proof.installer.installed_states[0..8] },
     { param($proof) $proof.installer.installed_states[1].phase = 'installed' },
-    { param($proof) $proof.installer.installed_states[3].runtime = 'state-only' },
-    { param($proof) $proof.installer.installed_states[6].runtime = 'executed' },
+    { param($proof) $proof.installer.installed_states[0].runtime = 'cli-mcp' },
+    { param($proof) $proof.installer.installed_states[3].runtime = 'cli-mcp-gui' },
+    { param($proof) $proof.installer.installed_states[6].runtime = 'cli-mcp' },
+    { param($proof) $proof.installer.installed_states[4].runtime = 'executed' },
+    { param($proof) $proof.installer.installed_states[0].PSObject.Properties.Remove('runtime_sha256') },
+    { param($proof) $proof.installer.installed_states[1].PSObject.Properties.Remove('runtime_sha256') },
+    { param($proof) $proof.installer.installed_states[2].runtime_sha256 = 'e'*64 },
+    { param($proof) $proof.installer.installed_states[3].runtime_sha256 = $null },
+    { param($proof) $proof.installer.installed_states[4].runtime_sha256 = 'F'*64 },
+    { param($proof) $proof.installer.installed_states[5].runtime_sha256 = @(('e'*64)) },
+    { param($proof) $proof.installer.installed_states[8].runtime_sha256 = 'e'*63 },
     { param($proof) $proof.installer.installed_states[0].phase = @('installed') },
     { param($proof) $proof.installer.installed_states[7].state.target = $proof.target },
     { param($proof) $proof.installer.installed_states[8].state.folder_acl_sha256 = 'f'*64 },
