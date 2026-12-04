@@ -122,12 +122,42 @@ fn check_all(root: &Path) -> Result<Vec<String>> {
     Ok(violations)
 }
 
+/// Selects Cargo's invocation workspace or the nearest checkout for a standalone binary.
 fn workspace_root() -> Result<PathBuf> {
-    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    manifest_dir
+    let manifest = if let Some(directory) = std::env::var_os("CARGO_MANIFEST_DIR") {
+        PathBuf::from(directory).join("Cargo.toml")
+    } else {
+        let directory = std::env::current_dir().context("cannot read the working directory")?;
+        find_manifest(&directory)?
+    };
+    let root = manifest
         .parent()
-        .map(PathBuf::from)
-        .context("xtask has no parent directory")
+        .and_then(Path::parent)
+        .context("missing P4KX workspace above xtask")?;
+    if manifest != root.join("xtask/Cargo.toml")
+        || !manifest.is_file()
+        || !root.join("Cargo.toml").is_file()
+        || !root.join("crates/p4kx-foundation/Cargo.toml").is_file()
+    {
+        bail!(
+            "expected the xtask manifest of a P4KX workspace at {}",
+            manifest.display()
+        );
+    }
+    Ok(root.to_owned())
+}
+
+fn find_manifest(directory: &Path) -> Result<PathBuf> {
+    for ancestor in directory.ancestors() {
+        let manifest = ancestor.join("xtask/Cargo.toml");
+        if manifest
+            .try_exists()
+            .with_context(|| format!("cannot inspect {}", manifest.display()))?
+        {
+            return Ok(manifest);
+        }
+    }
+    bail!("no P4KX workspace contains {}", directory.display())
 }
 
 fn report(lines: &[String]) {

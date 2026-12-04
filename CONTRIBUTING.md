@@ -345,7 +345,10 @@ For 0.5.0, use the [verification map](docs/release-0.5.0-verification.md) to mat
 the planned changes to their tests and record evidence for the release candidate.
 
 Maintainers only. The [Release workflow](.github/workflows/release.yml) builds and publishes
-everything; nobody uploads assets by hand.
+all release assets. Run `cargo xtask` in the intended checkout. Cargo selects the workspace
+at invocation time, so release rehearsals can share a build directory. When launched directly
+without `CARGO_MANIFEST_DIR`, the binary looks for the nearest P4KX workspace above or at the
+working directory. Relative output paths use the working directory in both cases.
 
 1. Set `workspace.package.version` in `Cargo.toml` to the Release version. Synchronise the
    workspace entries in `Cargo.lock` and `blender_addon/p4kx_importer/blender_manifest.toml`.
