@@ -158,6 +158,10 @@ fn project(
     };
     let thresholds_observed = observation.is_some_and(Observation::observes_vehicle_thresholds);
     let parts = super::read::parts(root, totals, ports_observed, thresholds_observed);
+    let (running_gear, gear_evidence) = parts.running_gear.map_or((None, None), |reader| {
+        let (gear, evidence) = reader.finish(root, selected.as_deref());
+        (Some(gear), evidence)
+    });
     VehicleImplementation {
         structure: super::structure::digest(root),
         declarations: super::origin::DeclarationOrigins {
@@ -169,6 +173,7 @@ fn project(
             port_occurrences: parts.port_occurrences,
             rolling_documents,
             rolling_parts: parts.rolling_selectors.map(VehicleEvidenceCapture::finish),
+            running_gear: gear_evidence,
             base: physical,
             patch: modified.patch_origin,
             patch_route: modified.patch_route,
@@ -184,6 +189,7 @@ fn project(
         port_paths: parts.paths,
         parts: parts.parts,
         rolling_parts: parts.rolling_parts,
+        running_gear,
         issues,
     }
 }

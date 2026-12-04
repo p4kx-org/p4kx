@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_assembly::{Attachment, EntityNode, PortNode};
-use p4kx_dataforge::{Guid, Location, StructValue, Value};
+use p4kx_assembly::{Attachment, ENTITY_TYPE, EntityNode, PortNode};
+use p4kx_dataforge::{DataForgeError, Guid, Location, RecordTree, StructValue, Value};
 use serde::Serialize;
 
 use crate::assets::ScreenAssets;
@@ -68,6 +68,23 @@ pub struct EntityScreens {
     pub movies: Vec<MovieUse>,
 }
 
+#[derive(Clone, Copy)]
+struct ScreenOwner<'a> {
+    index: Option<u32>,
+    name: &'a str,
+    path: &'a str,
+}
+
+impl<'a> From<&'a EntityNode> for ScreenOwner<'a> {
+    fn from(node: &'a EntityNode) -> Self {
+        Self {
+            index: node.record_index(),
+            name: node.class_name(),
+            path: node.record_path(),
+        }
+    }
+}
+
 struct Found {
     canvases: Vec<FoundCanvas>,
     movies: Vec<FoundMovie>,
@@ -87,6 +104,41 @@ struct FoundMovie {
 }
 
 impl ScreenComposer<'_, '_> {
+    /// Lists the screens owned directly by one physical entity record, including canvas read states.
+    /// Returns `None` for an absent index or a record outside the entity family.
+    ///
+    /// # Errors
+    /// Returns a DataForge error if the selected entity header or body cannot be read.
+    pub fn screens_of_record(
+        &mut self,
+        index: u32,
+    ) -> Result<Option<ObservedEntityScreens>, DataForgeError> {
+        let Some(record) = self.store().forge().record(index) else {
+            return Ok(None);
+        };
+        if record.type_name()? != ENTITY_TYPE {
+            return Ok(None);
+        }
+        let name = record.name()?;
+        let name = name.split_once('.').map_or(name, |(_, class)| class);
+        let owner = ScreenOwner {
+            index: Some(index),
+            name,
+            path: record.record_path()?,
+        };
+        let mut inputs = EntityScreenInputs::default();
+        let mut listing = self.empty_listing(owner, Some(&mut inputs));
+        self.list_record(
+            "",
+            owner,
+            &record.tree()?,
+            None,
+            &mut listing,
+            Some(&mut inputs),
+        );
+        Ok(Some(ObservedEntityScreens { listing, inputs }))
+    }
+
     /// Lists the screens and UI movies of `root` and of every Entity attached in its resolved
     /// Loadout, with the UI assets each screen uses.
     ///
@@ -103,21 +155,29 @@ impl ScreenComposer<'_, '_> {
         ObservedEntityScreens { listing, inputs }
     }
 
+    fn empty_listing(
+        &self,
+        owner: ScreenOwner<'_>,
+        inputs: Option<&mut EntityScreenInputs>,
+    ) -> EntityScreens {
+        let brand = self.brand_selection(owner.name);
+        if let Some(inputs) = inputs {
+            inputs.entity_record = owner.index;
+            inputs.brand_style_record = brand.as_ref().map(|brand| brand.record_index);
+        }
+        EntityScreens {
+            entity: owner.name.to_owned(),
+            brand: brand.map(|brand| brand.code),
+            ..EntityScreens::default()
+        }
+    }
+
     fn list_screens(
         &mut self,
         root: &EntityNode,
         mut inputs: Option<&mut EntityScreenInputs>,
     ) -> EntityScreens {
-        let brand = self.brand_selection(root.class_name());
-        if let Some(inputs) = inputs.as_deref_mut() {
-            inputs.entity_record = root.record_index();
-            inputs.brand_style_record = brand.as_ref().map(|brand| brand.record_index);
-        }
-        let mut listed = EntityScreens {
-            entity: root.class_name().to_owned(),
-            brand: brand.map(|brand| brand.code),
-            ..EntityScreens::default()
-        };
+        let mut listed = self.empty_listing(ScreenOwner::from(root), inputs.as_deref_mut());
         self.list_entity("", root, None, &mut listed, inputs.as_deref_mut());
         root.visit_ports(|path, route| {
             if let Some(port) = route.last()
@@ -135,7 +195,7 @@ impl ScreenComposer<'_, '_> {
         node: &EntityNode,
         route: Option<&[&PortNode]>,
         listed: &mut EntityScreens,
-        mut inputs: Option<&mut EntityScreenInputs>,
+        inputs: Option<&mut EntityScreenInputs>,
     ) {
         let Some(tree) = self
             .store()
@@ -145,6 +205,18 @@ impl ScreenComposer<'_, '_> {
         else {
             return;
         };
+        self.list_record(port, ScreenOwner::from(node), &tree, route, listed, inputs);
+    }
+
+    fn list_record(
+        &mut self,
+        port: &str,
+        owner: ScreenOwner<'_>,
+        tree: &RecordTree<'_>,
+        route: Option<&[&PortNode]>,
+        listed: &mut EntityScreens,
+        mut inputs: Option<&mut EntityScreenInputs>,
+    ) {
         let found = find(tree.root());
         if found.canvases.is_empty() && found.movies.is_empty() {
             return;
@@ -161,14 +233,14 @@ impl ScreenComposer<'_, '_> {
         for movie in found.movies {
             if let Some(inputs) = inputs.as_deref_mut() {
                 inputs.movies.push(MovieInput {
-                    entity_record: node.record_index(),
+                    entity_record: owner.index,
                     movie_path: source(movie.ordinal),
                     attachment_route,
                 });
             }
             listed.movies.push(MovieUse {
                 port: port.to_owned(),
-                entity: node.class_name().to_owned(),
+                entity: owner.name.to_owned(),
                 movie: movie.path,
             });
         }
@@ -178,10 +250,10 @@ impl ScreenComposer<'_, '_> {
             let stored_guid = canvas.stored_guid;
             let mut assets = ScreenAssetInputs::default();
             let observed = inputs.is_some().then_some(&mut assets);
-            let (screen, canvas) = self.screen(port, node, canvas, observed);
+            let (screen, canvas) = self.screen(port, owner, canvas, observed);
             if let Some(inputs) = inputs.as_deref_mut() {
                 inputs.screens.push(ScreenInput {
-                    entity_record: node.record_index(),
+                    entity_record: owner.index,
                     reference,
                     target_record,
                     stored_guid,
@@ -197,7 +269,7 @@ impl ScreenComposer<'_, '_> {
     fn screen(
         &mut self,
         port: &str,
-        node: &EntityNode,
+        owner: ScreenOwner<'_>,
         FoundCanvas {
             field,
             guid,
@@ -213,8 +285,8 @@ impl ScreenComposer<'_, '_> {
         );
         let listed = Screen {
             port: port.to_owned(),
-            entity: node.class_name().to_owned(),
-            entity_record_path: node.record_path().to_owned(),
+            entity: owner.name.to_owned(),
+            entity_record_path: owner.path.to_owned(),
             field,
             canvas_guid: guid.to_string(),
             canvas: canvas
@@ -266,69 +338,5 @@ fn find(root: &StructValue<'_>) -> Found {
 }
 
 #[cfg(test)]
-mod tests {
-    use p4kx_dataforge::DataForge;
-    use p4kx_testkit::{
-        DataForgeBuilder, TestCanvas, TestInstance, TestRecord, TestStruct, TestType, TestValue,
-        entity_schema, screens_schema,
-    };
-
-    use super::find;
-    use crate::assets::WidgetAssets;
-
-    #[test]
-    fn deep_owned_fields_still_supply_screen_references_and_asset_paths()
-    -> Result<(), Box<dyn std::error::Error>> {
-        const DEPTH: usize = 96;
-        const CANVAS: u128 = 0x2a8c_7d22_ee36_478c_8fa2_af44_b63f_c7a3;
-        const MOVIE: &str = "Data/UI/synthetic/deep.gfx";
-        let mut source = screens_schema(entity_schema(DataForgeBuilder::new()))
-            .structure(
-                TestStruct::new("Leaf")
-                    .field("moviePath", TestType::String)
-                    .field("canvas", TestType::Reference),
-            )
-            .record(TestCanvas::new(CANVAS, "deep", 9.0, 7.0).record());
-        let mut nested = TestInstance::new("Leaf")
-            .value("moviePath", TestValue::text(MOVIE))
-            .value("canvas", TestValue::Reference(CANVAS));
-        let mut type_name = "Leaf".to_owned();
-        for depth in 0..DEPTH {
-            let parent = format!("Owned{depth}");
-            source = source
-                .structure(TestStruct::new(&parent).field("child", TestType::Class(type_name)));
-            nested = TestInstance::new(&parent).value("child", TestValue::Struct(nested));
-            type_name = parent;
-        }
-        let bytes = source
-            .structure(TestStruct::new("Owner").field("child", TestType::Class(type_name)))
-            .record(
-                TestRecord::new(CANVAS + 1, "Owner", "Owner.Sample", "synthetic/owner.xml")
-                    .value("child", TestValue::Struct(nested)),
-            )
-            .build();
-        let forge = DataForge::open(&bytes)?;
-        let record = forge
-            .records_at_path("synthetic/owner")
-            .next()
-            .ok_or("owner")?;
-        let tree = record.tree()?;
-
-        let found = find(tree.root());
-        assert_eq!(
-            found.movies.first().map(|movie| movie.path.as_str()),
-            Some(MOVIE)
-        );
-        assert_eq!(
-            found.canvases.first().map(|canvas| canvas.field.as_str()),
-            Some(format!("{}canvas", "child.".repeat(DEPTH + 1)).as_str()),
-        );
-        assert_eq!(found.canvases.len(), 1);
-        let assets = WidgetAssets::scan(tree.root());
-        assert_eq!(
-            assets.movies.first().map(|asset| asset.value.as_str()),
-            Some(MOVIE)
-        );
-        Ok(())
-    }
-}
+#[path = "screen_listing_tests.rs"]
+mod tests;

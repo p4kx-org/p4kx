@@ -7,9 +7,10 @@ use p4kx_assembly::{ENTITY_TYPE, LoadoutRecordReader};
 use p4kx_extraction::{CancelToken, DataForgeError, Record, RecordTree, TreeBuilder};
 
 use super::coordinates::OwnerProjection;
-use super::{AlignmentDependencyState, AlignmentRole, Prepared, Rows};
+use super::{AlignmentDependencyState, AlignmentRole, ConfigurationOwners, Prepared, Rows};
 use crate::catalog_projection::CatalogProjection;
 use crate::catalog_v3::catalog_entity_configurations;
+use crate::catalog_v3::catalog_facility::GatewayProbe;
 use crate::catalog_v3::catalog_item_alignment::{
     AlignmentOptions, AttachmentDefinitionLink, ComponentOwnerCoordinate, PortDefinitionLink,
     PortOwnerCoordinate,
@@ -23,6 +24,7 @@ pub(super) struct DemandReader<'source> {
     projection: &'source CatalogProjection<'source, 'source>,
     pub(super) cancel: Option<&'source CancelToken>,
     trees: TreeBuilder<'source>,
+    gateways: std::cell::OnceCell<GatewayProbe<'source>>,
     options: Option<AlignmentOptions<'source>>,
     shared_options: Option<&'source AlignmentOptions<'source>>,
     records: Option<&'source dyn LoadoutRecordReader>,
@@ -37,6 +39,7 @@ impl<'source> DemandReader<'source> {
             projection,
             cancel,
             trees: TreeBuilder::new(),
+            gateways: std::cell::OnceCell::new(),
             options: None,
             shared_options: None,
             records: None,
@@ -58,7 +61,7 @@ impl<'source> DemandReader<'source> {
         index: u32,
         role: AlignmentRole,
     ) -> Result<Prepared<'source>, CatalogError> {
-        let (record, tree) = match self.read_owner(index)? {
+        let (record, tree) = match self.read_owner(index, ConfigurationOwners::Entities)? {
             Ok(owner) => owner,
             Err(state) => return Ok(Prepared::unavailable(state)),
         };
@@ -122,7 +125,7 @@ impl<'source> DemandReader<'source> {
             CatalogError,
         >,
     ) -> Result<OwnerProjection<T>, CatalogError> {
-        let (record, tree) = match self.read_owner(index)? {
+        let (record, tree) = match self.read_owner(index, ConfigurationOwners::Entities)? {
             Ok(owner) => owner,
             Err(state) => {
                 return Ok(OwnerProjection {
@@ -195,6 +198,7 @@ impl<'source> DemandReader<'source> {
     pub(super) fn read_configuration<T>(
         &mut self,
         index: u32,
+        scope: ConfigurationOwners,
         read: impl FnOnce(
             &RecordTree<'source>,
             &CatalogProjection<'_, 'source>,
@@ -202,7 +206,7 @@ impl<'source> DemandReader<'source> {
             Option<&CancelToken>,
         ) -> Result<T, CatalogError>,
     ) -> Result<Result<T, AlignmentDependencyState>, CatalogError> {
-        let (record, tree) = match self.read_owner(index)? {
+        let (record, tree) = match self.read_owner(index, scope)? {
             Ok(owner) => owner,
             Err(state) => return Ok(Err(state)),
         };
@@ -213,12 +217,21 @@ impl<'source> DemandReader<'source> {
     fn read_owner(
         &mut self,
         index: u32,
+        scope: ConfigurationOwners,
     ) -> Result<Result<(Record<'source>, ReadTree<'source>), AlignmentDependencyState>, CatalogError>
     {
         let Some(record) = self.projection.original().forge().record(index) else {
             return Ok(Err(AlignmentDependencyState::MissingRecord));
         };
-        match self.admitted(&record) {
+        let admitted = self.admitted(&record).and_then(|regular| {
+            if regular || matches!(scope, ConfigurationOwners::Entities) {
+                return Ok(regular);
+            }
+            self.gateways
+                .get_or_init(|| GatewayProbe::new(self.projection.original().forge()))
+                .matches(&record, &mut self.trees)
+        });
+        match admitted {
             Ok(true) => {}
             Ok(false) => return Ok(Err(AlignmentDependencyState::NotAdmitted)),
             Err(DataForgeError::ObservationStopped) => return Err(CatalogError::Cancelled),

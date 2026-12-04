@@ -9,6 +9,9 @@ use crate::catalog_read::original::{OriginalFlowFields, OriginalRecordScope};
 use crate::catalog_v3::mission_sources::contract_generator_facets::{
     self, AuthoredGeneratorFacets,
 };
+use crate::catalog_v3::mission_sources::local_contract_generator_configuration::{
+    self, LocalContractGeneratorConfiguration,
+};
 use crate::contract_generator_definition::{self, DefinitionProjection, OccurrenceFacts};
 use crate::export_diagnostic::ExportSourceRole;
 use crate::export_ledger::{ExportLedger, SourceDisposition};
@@ -139,7 +142,17 @@ pub(crate) fn project_observed<'source>(
         &mut ledger,
     )?;
     let projected = item_error.map_or_else(
-        || resolve_generator(admission, tree, &options, &fields, &capture, resolve),
+        || {
+            resolve_generator(
+                admission,
+                tree,
+                &options,
+                &fields,
+                &capture,
+                &authored.local_generators,
+                resolve,
+            )
+        },
         Err,
     );
     if projected
@@ -157,6 +170,7 @@ fn resolve_generator<'source>(
     options: &GeneratorProjection<'_>,
     fields: &OriginalFlowFields<'_, '_, 'source>,
     capture: &dyn FieldCapture<'source>,
+    local: &[LocalContractGeneratorConfiguration<'source>],
     resolve: impl FnOnce(
         &ProjectContracts<'_, 'source>,
     ) -> Result<ProjectedContracts<'source>, PieceError>,
@@ -167,7 +181,7 @@ fn resolve_generator<'source>(
     let registry =
         MissionPropertySetRegistry::new_observed(admission, tree, options.tags, capture)?;
     let mut projected =
-        resolve(&|context| project(admission, tree, context, fields, capture, &registry))?;
+        resolve(&|context| project(admission, tree, context, fields, capture, &registry, local))?;
     let (property_sets, descriptions) = registry.finish();
     projected.pools.merge(descriptions);
     Ok(ContractPiece {
@@ -224,13 +238,16 @@ fn authored_facets<'source>(
     tree: &RecordTree<'source>,
     fields: &OriginalFlowFields<'_, '_, 'source>,
     capture: &dyn FieldCapture<'source>,
-    notes: Vec<FieldError>,
+    mut notes: Vec<FieldError>,
 ) -> Result<AuthoredGeneratorFacets<'source>, CatalogError> {
     match facets {
         GeneratorFacets::All => {
             contract_generator_facets::read(input, tree, fields, capture, notes)
         }
         GeneratorFacets::Contracts | GeneratorFacets::Summaries => Ok(AuthoredGeneratorFacets {
+            local_generators: local_contract_generator_configuration::read(
+                input, tree, fields, capture, &mut notes,
+            )?,
             notes,
             ..AuthoredGeneratorFacets::default()
         }),

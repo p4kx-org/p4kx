@@ -22,9 +22,10 @@ mod notes;
 mod read;
 
 pub use facets::{
-    ContractGeneratorFacetSnapshot, ContractScenarioRequirements,
-    LocalContractGeneratorConfiguration, with_contract_generator_facets,
-    with_contract_generator_facets_from,
+    ContractBoardAvailability, ContractGeneratorFacetSnapshot, ContractGeneratorReferences,
+    ContractLocationTagTerm, ContractLocationTags, ContractScenarioRequirements,
+    LocalContractGeneratorConfiguration, LocalContractGeneratorParams,
+    with_contract_generator_facets, with_contract_generator_facets_from,
 };
 pub use notes::{ContractGeneratorProjectionFailure, ContractGeneratorProjectionNote};
 

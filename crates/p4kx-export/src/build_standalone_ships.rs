@@ -158,7 +158,7 @@ impl<'source> Reader<'_, 'source> {
             self.input,
             self.options.cancel,
         )?;
-        let base = match observed.read {
+        let mut base = match observed.read {
             Ok(read) => read.base,
             Err(failure) => return Ok(Err(failure.into_interpreted())),
         };
@@ -189,6 +189,7 @@ impl<'source> Reader<'_, 'source> {
             loadout_origins,
             &self.input.origins().uses,
         )?;
+        base.running_gear = aggregates.vehicle.running_gear.into_value();
         Ok(Ok((base, evidence)))
     }
 }

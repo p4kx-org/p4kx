@@ -270,6 +270,7 @@ impl Eval<'_> {
                 Ok(Rest::Num(value))
             }
             Node::Same(input) => Ok(Rest::Num(self.number(*input, depth)?)),
+            Node::Absolute(input) => Ok(Rest::Num(self.number(*input, depth)?.abs())),
             Node::Arith {
                 op,
                 amount,

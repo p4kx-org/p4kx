@@ -32,6 +32,11 @@ pub(super) fn rows() -> Value {
         "mass": present(json!(1210.0)),
         "massBasis": present(json!("parts")),
         "hullHealth": present(json!(600.0)),
+        "runningGear": present(json!({
+            "wheels": [{"partPath": [0, 1], "settings": [{"axle": 0, "damping": -1.0}]}],
+            "movement": [{"model": "Wheeled", "path": [1, 0], "settings": [
+                {"kind": "gears", "path": [0], "ratios": [{"name": "first", "ratio": 2.0}]}]}]
+        })),
         "playability": present(json!("ai")),
         "variantOf": {
             "state": "present",

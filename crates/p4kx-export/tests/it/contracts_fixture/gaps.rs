@@ -103,5 +103,5 @@ pub(super) fn sub_two() -> TestValue {
 
 /// One reputation prerequisite that is an exclusion.
 pub(super) fn exclusion() -> TestValue {
-    TestValue::Array(vec![standing_prerequisite(true, None)])
+    TestValue::Array(vec![standing_prerequisite(true, false, None)])
 }

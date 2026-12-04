@@ -4,16 +4,17 @@
 use std::io;
 
 use p4kx_dataforge::{
-    DataForge, DataForgeError, Guid, JsonLayout, RecordJson, RecordJsonObserver, RecordJsonSource,
-    RecordJsonStep, RecordJsonUse, StructValue, TreeBuilder, Value,
+    DataForge, DataForgeError, Guid, JsonLayout, RecordJson, RecordJsonStep, StructValue,
+    TreeBuilder, Value,
 };
 use serde_json::Value as JsonValue;
 use thiserror::Error;
 
 use crate::{
-    DataForgeEntry, DataForgeOrigin, FieldOrigins, FieldPath, InputScope, RecordJsonLocation,
-    SourceInput, SourceInventory, SourceLocation, SourceScope, SourceUseRole, SourceUses,
+    DataForgeEntry, DataForgeOrigin, FieldOrigins, InputScope, SourceInventory, SourceUses,
 };
+
+use super::record_subtree_origins::{Capture, bound_source};
 
 const ENTITY: &str = "EntityClassDefinition";
 const EFFECTS: &str = "SEntityComponentEffects";
@@ -143,17 +144,6 @@ impl EntityMaterialEffects {
     }
 }
 
-fn bound_source(origin: &DataForgeOrigin) -> (SourceInput<'_>, bool) {
-    match origin {
-        DataForgeOrigin::Archive(entry) => (
-            SourceInput::Archive(entry),
-            entry.ancestors().all(|step| step.is_some()),
-        ),
-        DataForgeOrigin::File(file) => (SourceInput::File(file), true),
-        _ => (SourceInput::Unknown, false),
-    }
-}
-
 fn field<'tree, 'source>(
     structure: &'tree StructValue<'source>,
     name: &str,
@@ -178,102 +168,4 @@ fn path(structure: &StructValue<'_>) -> Option<[RecordJsonStep; 2]> {
         RecordJsonStep::Field(effects),
         RecordJsonStep::Field(material),
     ])
-}
-
-struct Capture<'a> {
-    uses: &'a SourceUses,
-    scope: &'a SourceScope,
-    complete: bool,
-    identity: [crate::SourceUse; 3],
-    fields: FieldOrigins,
-}
-
-impl<'a> Capture<'a> {
-    fn new(
-        uses: &'a SourceUses,
-        scope: &'a SourceScope,
-        complete: bool,
-        index: u32,
-        component_type: u32,
-    ) -> Result<Self, crate::SourceEvidenceError> {
-        let selector = |field: &str| {
-            scope.at(
-                SourceLocation::DataForge {
-                    record_index: index,
-                    field: field.into(),
-                },
-                SourceUseRole::Selector,
-            )
-        };
-        Ok(Self {
-            uses,
-            scope,
-            complete,
-            identity: [
-                selector("guid")?,
-                selector("sourceType")?,
-                scope.at(
-                    SourceLocation::Subresource {
-                        namespace: "dataforgeStructDefinition".to_owned(),
-                        indices: vec![u64::from(component_type)],
-                        field: "name".to_owned(),
-                    },
-                    SourceUseRole::Selector,
-                )?,
-            ],
-            fields: FieldOrigins::new(),
-        })
-    }
-
-    fn record(
-        &mut self,
-        pointer: &str,
-        locations: impl IntoIterator<Item = Option<RecordJsonLocation>>,
-        mut complete: bool,
-    ) -> io::Result<()> {
-        let mut uses = self.identity.to_vec();
-        for location in locations {
-            if let Some(located) = location {
-                uses.push(
-                    self.scope
-                        .at(located.location, located.role)
-                        .map_err(io::Error::other)?,
-                );
-            } else {
-                complete = false;
-            }
-        }
-        let origin = self.uses.origin(&uses, complete && self.complete);
-        self.fields
-            .insert(FieldPath::parse(pointer).map_err(io::Error::other)?, origin)
-            .map_err(io::Error::other)
-    }
-}
-
-impl RecordJsonObserver for Capture<'_> {
-    fn value(
-        &mut self,
-        pointer: &str,
-        sources: &[RecordJsonSource<'_>],
-        complete: bool,
-    ) -> io::Result<()> {
-        self.record(
-            pointer,
-            sources.iter().copied().map(RecordJsonLocation::of),
-            complete,
-        )
-    }
-
-    fn reference_value(
-        &mut self,
-        pointer: &str,
-        sources: &[RecordJsonUse],
-        complete: bool,
-    ) -> io::Result<()> {
-        self.record(
-            pointer,
-            sources.iter().map(RecordJsonLocation::of_use),
-            complete,
-        )
-    }
 }

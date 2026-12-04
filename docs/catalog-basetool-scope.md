@@ -183,7 +183,7 @@ selected data.
 | `projections.blueprintPoolWeights` | Total weight by pool. |
 | `projections.blueprintPresentation` | Blueprint identity, name, category, product, default availability, dismantle process and tier, first tier, ingredients and the class name used as the v2 Wiki key. Resolve tier and ingredient links without publishing raw arenas. |
 | `projections.commodityPresentation` | Commodity GUID, name, description, display type, density, type, subtype and refined-subtype GUIDs. |
-| `projections.contracts` | Parent and sub-contract GUIDs, debug name, handler, title/giver/type references, faction and giver faction, standing and reputation data, cooldowns, fixed and Blueprint rewards, layered values, offer locations and pickup points. Keep additional domain pointers as opaque GUIDs only when their target tables are outside the published scope. |
+| `projections.contracts` | Parent and sub-contract GUIDs, debug name, handler, independent handler and parent release flags, per-prerequisite sharing flags, title/giver/type references, faction and giver faction, standing and reputation data, cooldowns, fixed and Blueprint rewards, layered values, offer locations and pickup points. Keep additional domain pointers as opaque GUIDs only when their target tables are outside the published scope. |
 | `projections.jumpConnections` | Preserve the table and its availability, including an empty surveyed table while no connection is established. |
 | `projections.missionTitles` | Title and description per contract, with English and German text closure. |
 | `projections.resourceGroupParents` | Parent per group. |

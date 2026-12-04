@@ -41,6 +41,7 @@ pub(super) struct DeclarationOrigins {
     pub(super) port_occurrences: Vec<Checkpoint>,
     pub(super) rolling_documents: Option<Checkpoint>,
     pub(super) rolling_parts: Option<VehicleAggregateEvidence>,
+    pub(super) running_gear: Option<Box<super::running_gear_read::Evidence>>,
     pub(super) base: Option<EntryOrigin>,
     pub(super) patch: Option<EntryOrigin>,
     pub(super) patch_route: Option<PatchRoute>,

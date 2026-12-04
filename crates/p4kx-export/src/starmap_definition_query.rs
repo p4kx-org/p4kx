@@ -30,6 +30,13 @@ pub use crate::catalog_v3::starmap_object_definition::{
 pub use crate::catalog_v3::starmap_preset_definition::StarmapPresetDefinition;
 pub use crate::catalog_v3::starmap_type_definition::StarmapTypeDefinition;
 
+#[path = "starmap_navigation_targets.rs"]
+mod navigation_targets;
+pub use navigation_targets::{
+    NavigationData, NavigationRecord, NavigationSettings, NavigationTargets, NavigationType,
+    read_navigation_targets, read_navigation_targets_from,
+};
+
 /// Selects the authored starmap definition family.
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]

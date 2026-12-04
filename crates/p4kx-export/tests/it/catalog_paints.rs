@@ -3,6 +3,9 @@
 
 //! Paints and the ships they fit in the P4KX catalog, through the public API.
 
+#[path = "catalog_paints_shared_family.rs"]
+mod shared_family;
+
 #[path = "catalog_paints_vehicle_lookup.rs"]
 mod vehicle_lookup;
 

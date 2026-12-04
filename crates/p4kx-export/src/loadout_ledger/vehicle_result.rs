@@ -45,6 +45,7 @@ pub(crate) struct ShipVehicleValues {
     pub(crate) mass: SourcedValue<f64>,
     pub(crate) mass_basis: SourcedValue<MassBasis>,
     pub(crate) hull_health: SourcedValue<f64>,
+    pub(crate) running_gear: SourcedValue<Box<p4kx_assembly::RunningGear>>,
     pub(crate) physics_used: bool,
     pub(crate) missing_source: Option<Box<MissingVehicleSource>>,
 }
@@ -58,6 +59,7 @@ struct MeasuredVehicle<'read> {
     kind_path: VehicleKindPath,
     kind: Option<VehicleKind>,
     mass: Option<&'read Mass>,
+    running_gear: Option<Box<p4kx_assembly::RunningGear>>,
     hull: Option<&'read Hull>,
     physics_used: bool,
 }
@@ -67,7 +69,7 @@ impl Capture<'_> {
         &self,
         archive: &Archive,
         record: &Record<'_>,
-        read: Option<&ShipRead>,
+        read: Option<&mut ShipRead>,
         physics_used: bool,
         cargo: ShipCargoObservation<'_, '_>,
     ) -> Result<Option<ShipAggregateValues>, CatalogError> {
@@ -78,10 +80,12 @@ impl Capture<'_> {
             .input
             .ok_or(ExportAccountingError::UnboundHealthSubject)?;
         let read = read.ok_or(ExportAccountingError::UnobservedFailure)?;
-        let base = &read.base;
+        let base = &mut read.base;
         let measurement = MeasuredVehicle {
             kind_path: VehicleKindPath::of(&base.record_path),
             kind: base.vehicle_kind,
+            // Transfer ownership to the sourced cell. Standalone rows move the payload back.
+            running_gear: base.running_gear.take(),
             mass: base.mass.as_ref(),
             hull: base.hull.as_ref(),
             physics_used,
@@ -91,7 +95,7 @@ impl Capture<'_> {
             &pending.cargo_membership(input, self.cancel.as_ref())?,
         )?;
         let capture = EntryCapture::for_input(input);
-        let vehicle = bind_values(&pending, &measurement, &capture, archive)?;
+        let vehicle = bind_values(&pending, measurement, &capture, archive)?;
         let hull_parts_origin = if self.standalone_loadout && base.hull.is_some() {
             let uses = capture.source_uses();
             let membership = pending.hull.choice.origin(uses);
@@ -131,7 +135,7 @@ impl Capture<'_> {
         &self,
         archive: &Archive,
         record: &Record<'_>,
-        measurements: &crate::ship_base::VehicleMeasurements,
+        measurements: crate::ship_base::VehicleMeasurements,
         physics_used: bool,
     ) -> Result<ShipVehicleValues, CatalogError> {
         let pending = self
@@ -142,9 +146,10 @@ impl Capture<'_> {
             .ok_or(ExportAccountingError::UnboundHealthSubject)?;
         bind_values(
             &pending,
-            &MeasuredVehicle {
+            MeasuredVehicle {
                 kind_path: measurements.path_kind,
                 kind: measurements.kind,
+                running_gear: measurements.running_gear,
                 mass: measurements.mass.as_ref(),
                 hull: measurements.hull.as_ref(),
                 physics_used,
@@ -194,7 +199,7 @@ impl Capture<'_> {
 
 fn bind_values(
     pending: &PendingVehicle,
-    measurement: &MeasuredVehicle<'_>,
+    measurement: MeasuredVehicle<'_>,
     capture: &EntryCapture<'_>,
     archive: &Archive,
 ) -> Result<BoundVehicleValues, CatalogError> {
@@ -204,7 +209,8 @@ fn bind_values(
         mass,
         hull,
         physics_used,
-    } = *measurement;
+        running_gear,
+    } = measurement;
     let uses = capture.source_uses();
     let inputs = vehicle_inputs(pending, capture, archive, physics_used)?;
     let selected_inputs = inputs.origin;
@@ -217,6 +223,7 @@ fn bind_values(
         true,
     )?;
     let vehicle_kind = bind_kind(pending, kind_path, kind, uses, &selected_inputs)?;
+    let running_gear = bind_running_gear(pending, uses, &selected_inputs, running_gear)?;
     let mass_choice = pending.mass.choice.origin(uses);
     let hull_values = pending.hull.value.origin(uses);
     let mass_value = bind_mass(pending, mass, uses, &common, &mass_choice, physics_used)?;
@@ -245,11 +252,40 @@ fn bind_values(
             mass: mass_value,
             mass_basis,
             hull_health,
+            running_gear,
             physics_used,
             missing_source: inputs.missing_source,
         },
         selection: common,
     })
+}
+
+fn bind_running_gear(
+    pending: &PendingVehicle,
+    uses: &SourceUses,
+    selected_inputs: &FieldOrigin,
+    gear: Option<Box<p4kx_assembly::RunningGear>>,
+) -> Result<SourcedValue<Box<p4kx_assembly::RunningGear>>, CatalogError> {
+    let missing = if unavailable_inputs(pending) {
+        SourceValue::Unreadable
+    } else {
+        SourceValue::Absent
+    };
+    if pending
+        .selected
+        .as_ref()
+        .is_some_and(|v| v.gear_fields.is_some())
+        != gear.is_some()
+    {
+        return Err(ExportAccountingError::ConflictingSourceDatum.into());
+    }
+    let Some(selected) = &pending.selected else {
+        return Ok(uses.value_with_origins(missing, &[selected_inputs])?);
+    };
+    let value = gear.map_or(missing, SourceValue::Present);
+    let mut origins = vec![selected_inputs, &selected.rolling];
+    origins.extend(selected.gear_fields.as_ref());
+    Ok(uses.value_with_origins(value, &origins)?)
 }
 
 fn bind_kind(
@@ -267,13 +303,8 @@ fn bind_kind(
     if pending.kind_path != VehicleKindPath::Space {
         return Ok(uses.value_with_origins(value, &[path])?);
     }
-    let rolling = pending
-        .selected
-        .as_ref()
-        .and_then(|selected| selected.rolling.as_ref())
-        .map(|proof| proof.origin(uses));
     let mut origins = vec![path, selected_inputs];
-    origins.extend(rolling.as_ref());
+    origins.extend(pending.selected.iter().map(|selected| &selected.rolling));
     Ok(uses.value_with_origins(value, &origins)?)
 }
 

@@ -7,7 +7,6 @@ use std::rc::Rc;
 use p4kx_dataforge::{DataForge, Guid, RecordTree, Reference, StructValue, Value};
 
 use crate::bindings::{TextBinding, index_at, text_bindings};
-use crate::error::ScreenError;
 use crate::geometry::Dim;
 use crate::reader::{as_struct, child, float, items, reference, text};
 use crate::rest::Operations;
@@ -16,6 +15,12 @@ use crate::statics::static_arrays;
 use crate::style::Entry;
 use crate::style::parse_entries;
 use crate::widget::{Parent, Target, Widget};
+
+#[path = "canvas_lookup.rs"]
+mod lookup;
+
+pub use lookup::canvas_record_index;
+pub(crate) use lookup::find_canvas;
 
 pub(crate) const CANVAS_TYPE: &str = "BuildingBlocks_Canvas";
 
@@ -339,37 +344,5 @@ impl<'a, 'f> CanvasStore<'a, 'f> {
             .map(|tree| Rc::new(Canvas::read(&tree)));
         self.cache.insert(guid, canvas.clone());
         canvas
-    }
-}
-
-pub(crate) fn find_canvas(forge: &DataForge<'_>, text: &str) -> Result<Guid, ScreenError> {
-    let unknown = || ScreenError::UnknownCanvas {
-        text: text.to_owned(),
-    };
-    if let Ok(guid) = text.trim().parse::<Guid>() {
-        let record = forge.record_by_guid(guid).ok_or_else(unknown)?;
-        return if record.type_name().is_ok_and(|name| name == CANVAS_TYPE) {
-            Ok(guid)
-        } else {
-            Err(ScreenError::NotACanvas {
-                path: record.record_path().unwrap_or_default().to_owned(),
-                type_name: record.type_name().unwrap_or_default().to_owned(),
-            })
-        };
-    }
-    let path = text.trim().replace('\\', "/");
-    let path = path.strip_suffix(".xml").unwrap_or(&path);
-    let matches: Vec<Guid> = forge
-        .records_at_path(path)
-        .filter(|record| record.type_name().is_ok_and(|name| name == CANVAS_TYPE))
-        .map(|record| record.guid())
-        .collect();
-    match matches.as_slice() {
-        [] => Err(unknown()),
-        [guid] => Ok(*guid),
-        many => Err(ScreenError::AmbiguousCanvas {
-            text: text.to_owned(),
-            count: many.len(),
-        }),
     }
 }

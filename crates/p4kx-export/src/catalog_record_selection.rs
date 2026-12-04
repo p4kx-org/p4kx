@@ -107,7 +107,8 @@ impl RecordVisit<'_> {
 }
 
 /// Physical Records that could not be read fully, or were skipped by selection policy.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 pub struct CatalogRecordCoverage {
     /// Physical indices whose headers could not be classified.

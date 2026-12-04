@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+#[path = "sdk_starmap_navigation.rs"]
+mod navigation;
+
 use std::time::UNIX_EPOCH;
 
 use p4kx_export::catalog_queries::starmap::{

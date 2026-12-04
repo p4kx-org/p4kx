@@ -31,8 +31,15 @@ pub(crate) use attachments::{AlignmentCaches, CachedAlignment};
 #[path = "loadout_owner_coordinates.rs"]
 mod coordinates;
 
+#[derive(Clone, Copy)]
+pub(crate) enum ConfigurationOwners {
+    Entities,
+    Facilities,
+}
+
 /// Canonical configuration family reached by a resolved Loadout.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 pub enum AlignmentRole {
     /// The definition of an original port used by the resolver.
@@ -42,7 +49,8 @@ pub enum AlignmentRole {
 }
 
 /// What the exact reached Record and configuration role established.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 pub enum AlignmentDependencyState {
     /// The consulted role was completely classified and projected.
@@ -60,7 +68,8 @@ pub enum AlignmentDependencyState {
 }
 
 /// Physical dependency visited for a Loadout configuration link.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 pub struct AlignmentDependency {
     /// The reached physical Record index in the queried DataForge.
@@ -151,6 +160,7 @@ impl<'source> DirectAlignment<'source> {
     pub(crate) fn read_configuration<T>(
         &mut self,
         record: u32,
+        scope: ConfigurationOwners,
         read: impl FnOnce(
             &RecordTree<'source>,
             &CatalogProjection<'_, 'source>,
@@ -159,7 +169,7 @@ impl<'source> DirectAlignment<'source> {
         ) -> Result<T, CatalogError>,
     ) -> Result<Result<T, AlignmentDependencyState>, CatalogError> {
         crate::catalog_query_session::checkpoint(self.reader.cancel)?;
-        self.reader.read_configuration(record, read)
+        self.reader.read_configuration(record, scope, read)
     }
 
     pub(crate) fn include_port_inventory(&mut self, record: u32) -> Result<(), CatalogError> {

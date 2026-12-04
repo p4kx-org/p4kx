@@ -15,7 +15,9 @@ use crate::catalog_v3::catalog_entity_configurations::{
 use crate::catalog_v3::catalog_item_alignment::AlignmentOptions;
 use crate::catalog_v3::resource_topology_projection;
 use crate::contract_loadout::Loadout;
-use crate::loadout::alignment::direct::{AlignmentDependencyState, DirectAlignment};
+use crate::loadout::alignment::direct::{
+    AlignmentDependencyState, ConfigurationOwners, DirectAlignment,
+};
 
 #[derive(Default)]
 pub(super) struct Originals<'source> {
@@ -38,8 +40,10 @@ pub(super) fn read<'source>(
     let mut originals = Originals::default();
     for (index, context) in reached(root, cancel)? {
         checkpoint(cancel)?;
-        let source =
-            alignment.read_configuration(index, |tree, projection, admission, cancel| {
+        let source = alignment.read_configuration(
+            index,
+            ConfigurationOwners::Entities,
+            |tree, projection, admission, cancel| {
                 let resources = catalog_entity_configurations::read_resource_components(
                     tree,
                     projection,
@@ -59,7 +63,8 @@ pub(super) fn read<'source>(
                     }
                 }
                 Ok(record)
-            })?;
+            },
+        )?;
         match source {
             Ok(record) => {
                 if record.declarations.has_context_rows() {

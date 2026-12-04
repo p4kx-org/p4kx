@@ -5,12 +5,14 @@ use p4kx_extraction::SourcedValue;
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use super::authored_fields::Observed;
+use super::authored_fields::{AuthoredRestriction, Observed};
+use super::catalog_item_alignment::{ATTACHABLE, DEFINITION};
 use super::catalog_seat::{self, Seat};
 use super::item_component_owner::ComponentOwner;
 use super::medical::med_bed::{self, MedBed};
 use crate::CatalogError;
 use crate::catalog_projection::CatalogProjection;
+use crate::scan::CRAFTER_STRUCT;
 use crate::schema_fields::every_field_required;
 use crate::source_fields::FieldError;
 
@@ -30,16 +32,47 @@ mod outfit_hanger;
 
 pub(crate) const CARGO_GRID_SOURCE_TYPE: &str = cargo_grid::COMPONENT;
 
-pub(crate) const SOURCE_TYPES: &[&str] = &[
+pub(crate) const TRANSPORT_PANEL: &str = "TransportGatewayControlPanelParams";
+
+pub(crate) struct GatewayProbe<'source>(Option<p4kx_extraction::PointerProbe<'source>>);
+
+impl<'source> GatewayProbe<'source> {
+    pub(crate) fn new(forge: &'source p4kx_extraction::DataForge<'source>) -> Self {
+        Self(forge.pointer_probe("Components", TRANSPORT_PANEL))
+    }
+
+    pub(crate) fn matches(
+        &self,
+        record: &p4kx_extraction::Record<'source>,
+        trees: &mut p4kx_extraction::TreeBuilder<'source>,
+    ) -> Result<bool, p4kx_extraction::DataForgeError> {
+        let Some(probe) = &self.0 else {
+            return Ok(false);
+        };
+        Ok(record.type_name()? == p4kx_assembly::ENTITY_TYPE && trees.holds(probe, record)?)
+    }
+}
+
+// Attachment components need a value check before they establish a control panel.
+pub(crate) fn declares_facility(name: &str) -> bool {
+    FacilityKind::of(name).is_some()
+}
+
+pub(crate) const CANDIDATE_TYPES: &[&str] = &[
     catalog_seat::COMPONENT,
     med_bed::COMPONENT,
     cargo_grid::COMPONENT,
     logout::COMPONENT,
     outfit_hanger::COMPONENT,
+    CRAFTER_STRUCT,
+    TRANSPORT_PANEL,
+    ATTACHABLE,
 ];
 
 /// The authored family of a facility component.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+#[schemars(transform = crate::schema_vocabulary::open_string_vocabulary)]
 #[non_exhaustive]
 pub enum FacilityKind {
     /// A seat and its controls.
@@ -52,6 +85,12 @@ pub enum FacilityKind {
     Logout,
     /// An outfit hanger and its interaction settings.
     OutfitHanger,
+    /// A fabrication component, independently of its available recipes.
+    Crafter,
+    /// An attachment explicitly classified as a control panel.
+    ControlPanel,
+    /// A transport gateway control component.
+    TransportGatewayControlPanel,
 }
 
 impl FacilityKind {
@@ -62,6 +101,8 @@ impl FacilityKind {
             cargo_grid::COMPONENT => Some(Self::CargoGrid),
             logout::COMPONENT => Some(Self::Logout),
             outfit_hanger::COMPONENT => Some(Self::OutfitHanger),
+            CRAFTER_STRUCT => Some(Self::Crafter),
+            TRANSPORT_PANEL => Some(Self::TransportGatewayControlPanel),
             _ => None,
         }
     }
@@ -87,6 +128,18 @@ enum FacilityFields<'source> {
     CargoGrid(Box<CargoGrid<'source>>),
     Logout(Box<logout::Logout<'source>>),
     OutfitHanger(Box<outfit_hanger::OutfitHanger<'source>>),
+    Crafter {},
+    ControlPanel {
+        definition: Box<SourcedValue<PanelDefinition<'source>>>,
+    },
+    TransportGatewayControlPanel {},
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+#[schemars(transform = every_field_required)]
+struct PanelDefinition<'source> {
+    item_type: SourcedValue<AuthoredRestriction<'source, &'source str>>,
 }
 
 impl<'source> Facility<'source> {
@@ -103,6 +156,11 @@ impl<'source> Facility<'source> {
             FacilityFields::CargoGrid(_) => FacilityKind::CargoGrid,
             FacilityFields::Logout(_) => FacilityKind::Logout,
             FacilityFields::OutfitHanger(_) => FacilityKind::OutfitHanger,
+            FacilityFields::Crafter {} => FacilityKind::Crafter,
+            FacilityFields::ControlPanel { .. } => FacilityKind::ControlPanel,
+            FacilityFields::TransportGatewayControlPanel {} => {
+                FacilityKind::TransportGatewayControlPanel
+            }
         }
     }
 
@@ -132,6 +190,18 @@ impl<'source> Facility<'source> {
         Ok(())
     }
 
+    pub(super) fn gateway(
+        owner: ComponentOwner,
+        source: Observed<'_, '_, '_, 'source>,
+        _notes: &mut Vec<FieldError>,
+    ) -> Result<Self, CatalogError> {
+        Ok(Self {
+            owner,
+            source_type: source.source_type_value()?,
+            fields: FacilityFields::TransportGatewayControlPanel {},
+        })
+    }
+
     pub(super) fn read(
         kind: FacilityKind,
         owner: ComponentOwner,
@@ -140,6 +210,22 @@ impl<'source> Facility<'source> {
         notes: &mut Vec<FieldError>,
     ) -> Result<Self, CatalogError> {
         let fields = match kind {
+            FacilityKind::Crafter => FacilityFields::Crafter {},
+            FacilityKind::TransportGatewayControlPanel => {
+                return Self::gateway(owner, source, notes);
+            }
+            FacilityKind::ControlPanel => FacilityFields::ControlPanel {
+                definition: Box::new(source.owned(
+                    "AttachDef",
+                    &[DEFINITION],
+                    notes,
+                    |item, notes| {
+                        Ok(PanelDefinition {
+                            item_type: item.restriction_label("Type", notes)?,
+                        })
+                    },
+                )?),
+            },
             FacilityKind::Seat => FacilityFields::Seat(Box::new(Seat::read(source, notes)?)),
             FacilityKind::MedBed => {
                 FacilityFields::MedBed(Box::new(MedBed::read(source, projection, notes)?))

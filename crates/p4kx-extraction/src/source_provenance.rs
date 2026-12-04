@@ -5,6 +5,8 @@
 mod archive_animation_path;
 #[path = "archive_layout_origins.rs"]
 pub(crate) mod archive_layout_origins;
+#[path = "canvas_bindings.rs"]
+mod canvas_bindings;
 #[path = "chunk_table_evidence.rs"]
 mod chunk_table_evidence;
 #[path = "default_material_receipt.rs"]
@@ -31,11 +33,14 @@ mod origin_applicability;
 mod record_export_provenance;
 #[path = "record_json_location.rs"]
 mod record_json_location;
+#[path = "record_subtree_origins.rs"]
+mod record_subtree_origins;
 #[path = "sourced_value_seed.rs"]
 mod sourced_value_seed;
 #[path = "xml_render_origins.rs"]
 mod xml_render_origins;
 
+pub use self::canvas_bindings::{CanvasBindings, CanvasBindingsError};
 pub use self::entity_material_effects::{
     EntityMaterialEffects, EntityMaterialEffectsComponent, EntityMaterialEffectsError,
 };

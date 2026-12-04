@@ -275,6 +275,8 @@ pub struct ShipBase {
     pub implementation: Option<Implementation>,
     /// The resolved vehicle kind, `null` when the original sources do not establish it.
     pub vehicle_kind: Option<VehicleKind>,
+    /// Effective wheel settings and movement declarations, when available.
+    pub running_gear: Option<Box<p4kx_assembly::RunningGear>>,
     /// The item size from `AttachDef.Size`.
     pub size: Option<Sourced<i64>>,
     /// The hull mass, `null` when neither the parts nor the physics controller state one.

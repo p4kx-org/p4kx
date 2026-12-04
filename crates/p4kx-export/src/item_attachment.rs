@@ -77,13 +77,17 @@ pub(super) struct AttachmentDefinition<'reader, 'scope, 'read, 'source> {
 }
 
 impl<'reader, 'scope, 'read, 'source> AttachmentDefinition<'reader, 'scope, 'read, 'source> {
+    pub(super) const fn from_observed(observed: Observed<'reader, 'scope, 'read, 'source>) -> Self {
+        Self { observed }
+    }
+
     pub(super) fn read<T>(
         component: Observed<'reader, 'scope, 'read, 'source>,
         notes: &mut Vec<FieldError>,
         decode: impl FnOnce(&Self, &mut Vec<FieldError>) -> Result<T, CatalogError>,
     ) -> Result<SourcedValue<T>, CatalogError> {
         component.declared_owned(DEFINITION, notes, |observed, notes| {
-            decode(&Self { observed }, notes)
+            decode(&Self::from_observed(observed), notes)
         })
     }
 

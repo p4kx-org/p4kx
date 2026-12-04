@@ -17,6 +17,15 @@ use crate::catalog_table::DatasetAvailability;
 use crate::catalog_text_contract::{CanonicalText, GameTextRef, PublicNameRef};
 use crate::texts::{TextSources, Texts};
 
+#[path = "contract_board_query.rs"]
+mod board_query;
+pub use board_query::{
+    BoardCandidateSnapshot, CandidateBoard, CandidateCoverage, CandidateFailure,
+    CandidateLocalizationNote, with_board_candidates, with_board_candidates_from,
+};
+
+#[path = "contract_board_index.rs"]
+mod board_index;
 #[path = "contract_query_coverage.rs"]
 mod coverage;
 #[path = "contract_query_dependencies.rs"]
@@ -29,6 +38,10 @@ mod interpret;
 mod key;
 #[path = "contract_query_key_plan.rs"]
 mod key_plan;
+#[path = "contract_local_lookup.rs"]
+mod local_lookup;
+#[path = "contract_location_summary.rs"]
+mod location_summary;
 #[path = "contract_query_plan.rs"]
 mod plan;
 #[path = "contract_query_read.rs"]
@@ -43,7 +56,9 @@ mod summary;
 #[path = "contract_query_survey.rs"]
 mod survey;
 
+pub use board_index::{BoardCandidates, BoardSelection, CareerCandidates, ContractBoardIndex};
 pub use key::{ContractKey, with_contract, with_contract_from};
+pub use location_summary::{ContractLocationSet, ContractLocationSlot, LocationOverride};
 pub use summary::{
     ContractSummaries, ContractSummary, with_contract_summaries, with_contract_summaries_from,
     with_contract_summary, with_contract_summary_from,
@@ -81,6 +96,8 @@ pub use rows::{
 #[non_exhaustive]
 #[must_use]
 pub struct ContractSnapshot<'source> {
+    /// Original local configuration for referenced handlers, ordered by Record and array slot.
+    pub local_generators: Vec<crate::catalog_queries::LocalContractGeneratorConfiguration<'source>>,
     /// The installed Archive Build, when available.
     pub build: Option<Build>,
     /// Availability of the `ContractGenerator` source family.
@@ -290,6 +307,7 @@ impl<'source> QueryOutput<'source> {
         ContractSnapshot {
             build: self.build,
             availability: self.availability,
+            local_generators: self.projected.local_generators,
             rows: self.projected.rows,
             mission_titles: self.projected.titles,
             generators: self.projected.generators,

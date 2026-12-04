@@ -26,7 +26,9 @@ const BOARD_AVAILABILITY: &str = "missionBoardAvailability";
 const LOCAL_PARAMS_TYPE: &str = "LocalContractGeneratorParams";
 const AVAILABILITY_TYPE: &str = "ContractAvailability";
 
-type References<'source> = SourcedValue<Vec<SourcedValue<Box<SourceRecordReference<'source>>>>>;
+/// A sourced list of ordered reference slots, including null and dangling entries.
+pub type ContractGeneratorReferences<'source> =
+    SourcedValue<Vec<SourcedValue<Box<SourceRecordReference<'source>>>>>;
 
 /// The physical Handler occurrence in its original Generator arena.
 #[derive(Debug, Serialize, JsonSchema)]
@@ -35,6 +37,7 @@ type References<'source> = SourcedValue<Vec<SourcedValue<Box<SourceRecordReferen
 struct LocalContractGeneratorSource {
     input_ref: PhysicalSourceRef,
     record_index: u32,
+    handler_index: usize,
     handler: SourceValueRef,
 }
 
@@ -61,26 +64,45 @@ impl<'source> LocalContractGeneratorConfiguration<'source> {
         self.source.record_index
     }
 
+    /// Returns the zero-based slot in the original Generator array, counting null slots.
+    #[must_use]
+    pub const fn handler_index(&self) -> usize {
+        self.source.handler_index
+    }
+
     /// Returns the source arena reference of the original Handler.
     #[must_use]
     pub const fn handler(&self) -> SourceValueRef {
         self.source.handler
     }
 
-    /// Borrows the scope declaration of the owned local generator parameters.
+    /// Borrows the local parameter container, preserving its own read state.
+    #[must_use]
+    pub const fn local_generator_params(
+        &self,
+    ) -> &SourcedValue<LocalContractGeneratorParams<'source>> {
+        &self.local_generator_params
+    }
+
+    /// Borrows the default availability container, preserving its own read state.
+    #[must_use]
+    pub const fn default_availability(&self) -> &SourcedValue<ContractBoardAvailability<'source>> {
+        &self.default_availability
+    }
+
+    /// Borrows the local scope when its container has a value.
     #[must_use]
     pub fn scope(&self) -> Option<&SourcedValue<&'source str>> {
-        Some(&self.local_generator_params.value()?.scope)
+        Some(self.local_generator_params().value()?.scope())
     }
 
     /// Borrows the original default mission board availability declaration.
     #[must_use]
     pub fn mission_board_availability(&self) -> Option<&SourcedValue<&'source str>> {
         Some(
-            &self
-                .default_availability
+            self.default_availability()
                 .value()?
-                .mission_board_availability,
+                .mission_board_availability(),
         )
     }
 
@@ -116,24 +138,56 @@ impl<'source> LocalContractGeneratorConfiguration<'source> {
     }
 }
 
+/// The default availability declared by one handler.
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[schemars(transform = every_field_required)]
-struct ContractBoardAvailability<'source> {
+#[non_exhaustive]
+pub struct ContractBoardAvailability<'source> {
     mission_board_availability: SourcedValue<&'source str>,
 }
 
+impl<'source> ContractBoardAvailability<'source> {
+    /// Borrows the original board availability enum and its state.
+    #[must_use]
+    pub const fn mission_board_availability(&self) -> &SourcedValue<&'source str> {
+        &self.mission_board_availability
+    }
+}
+
+/// Local generation criteria declared by one handler.
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[schemars(transform = every_field_required)]
-struct LocalContractGeneratorParams<'source> {
+#[non_exhaustive]
+pub struct LocalContractGeneratorParams<'source> {
     scope: SourcedValue<&'source str>,
     parent_location_general_tags: SourcedValue<ContractLocationTags<'source>>,
     #[schemars(with = "SourcedValue<Vec<SourcedValue<CatalogRecordReference>>>")]
-    faction_identities: References<'source>,
+    faction_identities: ContractGeneratorReferences<'source>,
 }
 
 impl<'source> LocalContractGeneratorParams<'source> {
+    /// Borrows the declared local generation scope.
+    #[must_use]
+    pub const fn scope(&self) -> &SourcedValue<&'source str> {
+        &self.scope
+    }
+
+    /// Borrows the original parent location condition.
+    #[must_use]
+    pub const fn parent_location_general_tags(
+        &self,
+    ) -> &SourcedValue<ContractLocationTags<'source>> {
+        &self.parent_location_general_tags
+    }
+
+    /// Borrows the original faction identity references in slot order.
+    #[must_use]
+    pub const fn faction_identities(&self) -> &ContractGeneratorReferences<'source> {
+        &self.faction_identities
+    }
+
     fn read(
         fields: Observed<'_, '_, '_, 'source>,
         notes: &mut Vec<FieldError>,
@@ -164,23 +218,49 @@ impl<'source> LocalContractGeneratorParams<'source> {
     }
 }
 
+/// The original disjunction of parent location tag terms.
 #[derive(Debug, Serialize, JsonSchema)]
 #[schemars(transform = every_field_required)]
-struct ContractLocationTags<'source> {
+#[non_exhaustive]
+pub struct ContractLocationTags<'source> {
     terms: SourcedValue<Vec<SourcedValue<ContractLocationTagTerm<'source>>>>,
 }
 
+impl<'source> ContractLocationTags<'source> {
+    /// Borrows every term in declaration order, with its individual read state.
+    #[must_use]
+    pub const fn terms(
+        &self,
+    ) -> &SourcedValue<Vec<SourcedValue<ContractLocationTagTerm<'source>>>> {
+        &self.terms
+    }
+}
+
+/// One term with separate positive and negative tag references.
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[schemars(transform = every_field_required)]
-struct ContractLocationTagTerm<'source> {
+#[non_exhaustive]
+pub struct ContractLocationTagTerm<'source> {
     #[schemars(with = "SourcedValue<Vec<SourcedValue<CatalogRecordReference>>>")]
-    positive_tags: References<'source>,
+    positive_tags: ContractGeneratorReferences<'source>,
     #[schemars(with = "SourcedValue<Vec<SourcedValue<CatalogRecordReference>>>")]
-    negative_tags: References<'source>,
+    negative_tags: ContractGeneratorReferences<'source>,
 }
 
 impl<'source> ContractLocationTagTerm<'source> {
+    /// Borrows the positive tag slots in declaration order.
+    #[must_use]
+    pub const fn positive_tags(&self) -> &ContractGeneratorReferences<'source> {
+        &self.positive_tags
+    }
+
+    /// Borrows the negative tag slots in declaration order.
+    #[must_use]
+    pub const fn negative_tags(&self) -> &ContractGeneratorReferences<'source> {
+        &self.negative_tags
+    }
+
     fn read(
         fields: Observed<'_, '_, '_, 'source>,
         notes: &mut Vec<FieldError>,
@@ -209,7 +289,7 @@ pub(crate) fn read<'source>(
     let numbers = RefCell::new(Vec::new());
     let root = Observed::definition(fields, input, capture, &numbers);
     let mut rows = Vec::new();
-    for slot in slots {
+    for (handler_index, slot) in slots.iter().enumerate() {
         fields.check_cancel()?;
         let Value::Struct(handler) = slot else {
             continue;
@@ -225,6 +305,7 @@ pub(crate) fn read<'source>(
         let source = LocalContractGeneratorSource {
             input_ref: fields.input_ref().clone(),
             record_index: fields.record_index(),
+            handler_index,
             handler: SourceValueRef {
                 value_index: DecimalU64::new(owner.ordinal()),
             },

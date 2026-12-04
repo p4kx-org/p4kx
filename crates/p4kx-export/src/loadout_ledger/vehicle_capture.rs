@@ -195,6 +195,7 @@ impl Capture<'_> {
             .ok_or(ExportAccountingError::UnobservedFailure)?;
         let mut membership = bind_sites(state, pending, &caller, entries, original.selectors())?;
         let rolling = rolling_part_proof(state, pending, &caller, entries, implementation)?;
+        let gear_fields = gear_proof(state, pending, &caller, entries, implementation)?;
         let (base_path, patch_path_origin) = if self.standalone_loadout {
             (
                 standalone_vehicle_path::capture(
@@ -236,7 +237,8 @@ impl Capture<'_> {
         Ok(SelectedVehicle {
             caller,
             membership,
-            rolling,
+            rolling: rolling.origin(entries.source_uses()),
+            gear_fields,
             unavailable_inputs,
             base_path,
             threshold_documents,
@@ -246,16 +248,35 @@ impl Capture<'_> {
     }
 }
 
+fn gear_proof(
+    state: &State,
+    pending: &PendingVehicle,
+    caller: &VehicleCaller,
+    entries: &EntryCapture<'_>,
+    implementation: &VehicleImplementation,
+) -> Result<Option<p4kx_extraction::FieldOrigin>, CatalogError> {
+    let Some(inputs) = implementation.running_gear_evidence() else {
+        return Ok(None);
+    };
+    let mut proof = Contributions::default();
+    for (role, group) in inputs {
+        for site in group.selectors() {
+            proof.add(bind_site(state, pending, caller, entries, site, role)?);
+        }
+        if !group.has_complete_coordinates() {
+            proof.incomplete();
+        }
+    }
+    Ok(Some(proof.origin(entries.source_uses())))
+}
+
 fn rolling_part_proof(
     state: &State,
     pending: &PendingVehicle,
     caller: &VehicleCaller,
     entries: &EntryCapture<'_>,
     implementation: &VehicleImplementation,
-) -> Result<Option<Contributions>, CatalogError> {
-    if pending.kind_path != VehicleKindPath::Space {
-        return Ok(None);
-    }
+) -> Result<Contributions, CatalogError> {
     let mut proof = bind_sites(
         state,
         pending,
@@ -266,7 +287,7 @@ fn rolling_part_proof(
     if !implementation.rolling_part_selectors_complete() {
         proof.incomplete();
     }
-    Ok(Some(proof))
+    Ok(proof)
 }
 
 fn bind_sites<'site>(
@@ -278,17 +299,35 @@ fn bind_sites<'site>(
 ) -> Result<Contributions, CatalogError> {
     let mut proof = Contributions::default();
     for site in sites {
-        if !state.files.contains(site.file()) {
-            return Err(ExportAccountingError::UnobservedFailure.into());
-        }
-        let selected = pending
-            .files
-            .iter()
-            .find(|file| file.matches(site.file(), caller))
-            .ok_or(ExportAccountingError::UnobservedFailure)?;
-        proof.add(selected.site(entries, site, SourceUseRole::Selector)?);
+        proof.add(bind_site(
+            state,
+            pending,
+            caller,
+            entries,
+            site,
+            SourceUseRole::Selector,
+        )?);
     }
     Ok(proof)
+}
+
+fn bind_site(
+    state: &State,
+    pending: &PendingVehicle,
+    caller: &VehicleCaller,
+    entries: &EntryCapture<'_>,
+    site: &VehicleXmlSite,
+    role: SourceUseRole,
+) -> Result<crate::catalog_read::original::OriginalDatum<()>, CatalogError> {
+    if !state.files.contains(site.file()) {
+        return Err(ExportAccountingError::UnobservedFailure.into());
+    }
+    let selected = pending
+        .files
+        .iter()
+        .find(|file| file.matches(site.file(), caller))
+        .ok_or(ExportAccountingError::UnobservedFailure)?;
+    selected.site(entries, site, role)
 }
 
 pub(super) fn known<T>(value: &p4kx_extraction::SourcedValue<T>) -> bool {

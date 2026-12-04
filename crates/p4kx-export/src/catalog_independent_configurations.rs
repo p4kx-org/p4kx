@@ -7,9 +7,7 @@ use p4kx_extraction::DataForge;
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use super::catalog_entity_component_read::{
-    self as entity_component, ComponentKind, ComponentRead, ComponentSelection,
-};
+use super::catalog_entity_component_read::ComponentKind;
 use super::catalog_mission_board::{KIND as MISSION_BOARDS, MissionBoard};
 use super::catalog_radar_options::RadarOptionsConfiguration;
 use super::catalog_resource_network_configuration::ResourceNetworkConfiguration;
@@ -31,6 +29,8 @@ use crate::{CatalogError, CatalogOptions};
 use entity_animation_controller::{EntityAnimationController, KIND as ANIMATION_CONTROLLERS};
 use loot_generation_component::{KIND as LOOT_GENERATION, LootGenerationComponent};
 
+#[path = "independent_component_table.rs"]
+mod component_table;
 #[path = "consumable_tables.rs"]
 pub(crate) mod consumables;
 #[path = "electrical_behavior.rs"]
@@ -155,6 +155,7 @@ pub(crate) fn read<'source>(
     let weapon_action_recoil_definitions = components.weapon_recoil()?;
     let weapon_procedural = components.weapon_procedural()?;
     let mission_boards = components.table(MISSION_BOARDS, MissionBoard::read)?;
+    components.gateway_panels()?;
     let entity_animation_controllers =
         components.table(ANIMATION_CONTROLLERS, EntityAnimationController::read)?;
     let loot_generation = components.table(LOOT_GENERATION, LootGenerationComponent::read)?;
@@ -293,6 +294,20 @@ impl<'source> PhysicalComponents<'_, '_, 'source> {
         definitions.rows.into_iter().map(|(_, row)| row).collect()
     }
 
+    fn gateway_panels(&mut self) -> Result<(), CatalogError> {
+        let panels = self.table(
+            ComponentKind {
+                source_type: super::catalog_facility::TRANSPORT_PANEL,
+                inspection: ConfigurationInspection::TransportGatewayPanel,
+            },
+            super::catalog_facility::Facility::gateway,
+        )?;
+        self.collected
+            .entity_configurations
+            .add_gateway_panels(panels.rows);
+        Ok(())
+    }
+
     fn jump_points(
         &mut self,
         owners: &HashSet<u32>,
@@ -358,42 +373,5 @@ impl<'source> PhysicalComponents<'_, '_, 'source> {
         self.collected.ledger.merge(evidence.ledger);
         self.collected.add_failures(evidence.failures);
         Ok(tables)
-    }
-
-    fn table<Row>(
-        &mut self,
-        component: ComponentKind,
-        project: entity_component::Projection<'source, Row>,
-    ) -> Result<CatalogTable<Row>, CatalogError> {
-        self.selected_table(component, project, None)
-    }
-
-    fn selected_table<Row>(
-        &mut self,
-        component: ComponentKind,
-        project: entity_component::Projection<'source, Row>,
-        dependencies: Option<&HashSet<u32>>,
-    ) -> Result<CatalogTable<Row>, CatalogError> {
-        let ComponentRead {
-            rows,
-            numbers,
-            ledger,
-            failures,
-        } = entity_component::read(
-            self.forge,
-            self.projection.original(),
-            &ComponentSelection::export(self.options.filter, dependencies),
-            self.options.cancel,
-            &component,
-            project,
-        )?;
-        self.collected.ledger.merge(ledger);
-        self.collected.add_failures(failures);
-        self.numbers.extend(numbers);
-        Ok(CatalogTable::new(
-            self.forge,
-            &[component.source_type],
-            rows,
-        ))
     }
 }

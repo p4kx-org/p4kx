@@ -112,21 +112,25 @@ pub use loadout_query::{
     FacilityInteriorPlacementSnapshot, FacilityInteriorPlacementVisitSummary,
     FacilityPlacementDependency, FlightConfigurationKind, FlightConfigurationLink,
     InstalledConfiguration, InstalledConfigurationDependency, InstalledConfigurationSnapshot,
-    InstalledConfigurationVisitSummary, InteriorCoverageDependency, InteriorFacilityPlacement,
-    InteriorRoomCoverage, InteriorSocPosition, Loadout, LoadoutDependencyCoverage,
-    LoadoutFacilityPlacementSnapshot, LoadoutFacilityPlacementVisitSummary, LoadoutOwnerKind,
-    LoadoutOwnerSelection, LoadoutOwnerSnapshot, LoadoutPort, LoadoutSnapshot, LoadoutVisitSummary,
-    PortType, SocAttribute, read_crafter_hosts, read_crafter_hosts_from,
-    read_facility_interior_coverage, read_facility_interior_coverage_from,
-    read_facility_interior_placements, read_facility_interior_placements_from,
-    read_installed_configurations, read_installed_configurations_from,
-    read_loadout_facility_placements, read_loadout_facility_placements_from, read_loadouts,
-    read_loadouts_from, visit_facility_interior_placements,
-    visit_facility_interior_placements_from, visit_installed_configurations,
-    visit_installed_configurations_from, visit_loadout_facility_placements,
-    visit_loadout_facility_placements_from, visit_loadout_owners, visit_loadout_owners_from,
-    visit_loadout_owners_parallel, visit_loadout_owners_parallel_from, visit_loadouts,
-    visit_loadouts_from,
+    InstalledConfigurationVisitSummary, InteriorChild, InteriorChildPosition,
+    InteriorCoverageDependency, InteriorFacilityPlacement, InteriorFinding, InteriorFindingKind,
+    InteriorRoomContainer, InteriorRoomCoverage, InteriorSocPosition, Loadout,
+    LoadoutDependencyCoverage, LoadoutFacilityPlacementSnapshot,
+    LoadoutFacilityPlacementVisitSummary, LoadoutOwnerKind, LoadoutOwnerSelection,
+    LoadoutOwnerSnapshot, LoadoutPort, LoadoutSnapshot, LoadoutVisitSummary, PortType,
+    ShipFacilityPlacementSnapshot, ShipFacilityPlacementVisitSummary, SocAttribute,
+    read_crafter_hosts, read_crafter_hosts_from, read_facility_interior_coverage,
+    read_facility_interior_coverage_from, read_facility_interior_placements,
+    read_facility_interior_placements_from, read_installed_configurations,
+    read_installed_configurations_from, read_loadout_facility_placements,
+    read_loadout_facility_placements_from, read_loadouts, read_loadouts_from,
+    read_ship_facility_placements, read_ship_facility_placements_from,
+    visit_facility_interior_placements, visit_facility_interior_placements_from,
+    visit_installed_configurations, visit_installed_configurations_from,
+    visit_loadout_facility_placements, visit_loadout_facility_placements_from,
+    visit_loadout_owners, visit_loadout_owners_from, visit_loadout_owners_parallel,
+    visit_loadout_owners_parallel_from, visit_loadouts, visit_loadouts_from,
+    visit_ship_facility_placements, visit_ship_facility_placements_from,
 };
 
 #[path = "equipment_ammo_query.rs"]
@@ -151,6 +155,14 @@ mod definitions;
 mod facilities;
 #[path = "equipment_faction_query.rs"]
 pub mod factions;
+#[path = "equipment_item_storage.rs"]
+mod item_storage;
+pub use item_storage::{
+    ItemStorageRow, ItemStorageSummary, StorageCheck, StorageComparison, StorageComponent,
+    StorageFootprint, StorageItem, StorageOccupancy, StorageOrientation, StoragePathEnd,
+    StorageSpace, StorageTag, StorageTagEdge, visit_item_storage, visit_item_storage_from,
+};
+
 #[path = "equipment_inventory_query.rs"]
 mod inventory;
 #[path = "equipment_item_port_visit.rs"]

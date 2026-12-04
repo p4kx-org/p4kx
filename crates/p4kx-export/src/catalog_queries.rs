@@ -67,9 +67,16 @@ pub use contracts::{
     with_contracts, with_contracts_from,
 };
 pub use contracts::{
-    ContractSummaries, ContractSummary, with_contract_summaries, with_contract_summaries_from,
-    with_contract_summary, with_contract_summary_from,
+    BoardCandidateSnapshot, BoardCandidates, BoardSelection, CandidateBoard, CandidateCoverage,
+    CandidateFailure, CandidateLocalizationNote, CareerCandidates, ContractBoardIndex,
+    ContractLocationSet, ContractLocationSlot, ContractSummaries, ContractSummary,
+    LocationOverride, with_board_candidates, with_board_candidates_from, with_contract_summaries,
+    with_contract_summaries_from, with_contract_summary, with_contract_summary_from,
 };
+
+#[path = "catalog_query_build.rs"]
+mod query_build;
+pub use query_build::QueryBuild;
 
 #[path = "contract_generator_query.rs"]
 mod contract_generators;
@@ -327,10 +334,12 @@ pub use crate::template_value_meaning::{
     TemplateDatasetCondition, TemplateMissionItemSelection, TemplateSpecificItems,
 };
 pub use contract_generators::{
-    ContractGeneratorFacetSnapshot, ContractGeneratorProjectionFailure,
-    ContractGeneratorProjectionNote, ContractGeneratorSnapshot, ContractScenarioRequirements,
-    LocalContractGeneratorConfiguration, with_contract_generator_facets,
-    with_contract_generator_facets_from, with_contract_generators, with_contract_generators_from,
+    ContractBoardAvailability, ContractGeneratorFacetSnapshot, ContractGeneratorProjectionFailure,
+    ContractGeneratorProjectionNote, ContractGeneratorReferences, ContractGeneratorSnapshot,
+    ContractLocationTagTerm, ContractLocationTags, ContractScenarioRequirements,
+    LocalContractGeneratorConfiguration, LocalContractGeneratorParams,
+    with_contract_generator_facets, with_contract_generator_facets_from, with_contract_generators,
+    with_contract_generators_from,
 };
 
 pub use mining_definitions::{

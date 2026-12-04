@@ -11,8 +11,13 @@ use crate::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordCoverage, DatasetAvailability,
     ParsedCatalogQueries,
 };
-use crate::catalog_table::CatalogTable;
-use crate::catalog_v3::facility_loadout_placements::facility_placement_source_type;
+#[path = "equipment_ship_facility_query.rs"]
+mod ship;
+pub use ship::{
+    ShipFacilityPlacementSnapshot, ShipFacilityPlacementVisitSummary,
+    read_ship_facility_placements, read_ship_facility_placements_from,
+    visit_ship_facility_placements, visit_ship_facility_placements_from,
+};
 
 #[path = "equipment_facility_interior_read.rs"]
 mod read_scope;
@@ -23,9 +28,11 @@ mod visit;
 mod sources;
 
 pub use crate::catalog_v3::facility_loadout_placements::{
-    InteriorFacilityPlacement, InteriorRoomCoverage, InteriorSocPosition, SocAttribute,
+    InteriorChild, InteriorChildPosition, InteriorFacilityPlacement, InteriorFinding,
+    InteriorFindingKind, InteriorRoomContainer, InteriorRoomCoverage, InteriorSocPosition,
+    SocAttribute,
 };
-use read_scope::selected;
+use read_scope::{Scope, selected};
 pub use sources::InteriorCoverageDependency;
 pub use visit::{
     FacilityInteriorPlacementVisitSummary, visit_facility_interior_placements,
@@ -33,11 +40,13 @@ pub use visit::{
 };
 
 /// Original room coverage reached from one physical Ship.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 #[must_use]
 #[non_exhaustive]
 pub struct FacilityInteriorCoverageSnapshot {
     /// Build of the queried Archive.
+    #[serde(serialize_with = "crate::catalog_queries::query_build::serialize")]
     pub build: Option<Build>,
     /// Physical Record selector supplied to the query.
     pub ship_record_index: u32,
@@ -56,6 +65,7 @@ pub struct FacilityInteriorCoverageSnapshot {
     /// Physical Record dependencies of declaration and class selection.
     pub dependencies: Vec<InteriorCoverageDependency>,
     /// Empty source inventory for this marker-only result.
+    #[serde(skip)]
     pub source_inventory: SourceInventory,
 }
 
@@ -183,9 +193,9 @@ impl ParsedCatalogQueries<'_> {
                     cancel,
                 },
                 ship_record_index,
-                false,
+                Scope::Coverage,
             )
-            .map(|(coverage, _)| coverage)
+            .map(|snapshot| snapshot.coverage)
         })
     }
 
@@ -199,7 +209,7 @@ impl ParsedCatalogQueries<'_> {
         cancel: Option<&CancelToken>,
     ) -> Result<FacilityInteriorPlacementSnapshot, CatalogError> {
         self.project(cancel, |archive, entry, forge| {
-            let (coverage, rows) = selected(
+            selected(
                 &Query {
                     archive,
                     entry,
@@ -207,15 +217,9 @@ impl ParsedCatalogQueries<'_> {
                     cancel,
                 },
                 ship_record_index,
-                true,
-            )?;
-            let table =
-                CatalogTable::matching_source_types(forge, facility_placement_source_type, rows);
-            Ok(FacilityInteriorPlacementSnapshot {
-                availability: table.availability,
-                rows: table.rows,
-                coverage,
-            })
+                Scope::Interior,
+            )
+            .map(ShipFacilityPlacementSnapshot::into_interior)
         })
     }
 }

@@ -20,7 +20,8 @@ use crate::texts::{TextSources, Texts};
 use crate::{CatalogError, ExportAccountingError, Kind};
 
 /// Outcome of visiting a selected physical equipment family.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 #[must_use]
 pub struct EquipmentVisitSummary {
     availability: DatasetAvailability,

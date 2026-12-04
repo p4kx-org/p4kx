@@ -28,6 +28,8 @@ use crate::{CatalogError, ExportAccountingError};
 mod localization_read;
 #[path = "item_definition_staging.rs"]
 mod staging;
+#[path = "item_storage_read.rs"]
+pub(crate) mod storage;
 #[path = "item_definition_views.rs"]
 mod views;
 
@@ -172,7 +174,11 @@ impl<'source> ItemDefinition<'source> {
     ) -> Result<Self, CatalogError> {
         Ok(Self {
             header: CanonicalRecordHeader::read(tree, projection.origins())?,
-            components: read_components(originals, capture, projection, numbers, notes)?,
+            components: read_components(originals, |fact| {
+                let source =
+                    Observed::new(originals, projection.original(), fact, capture, numbers);
+                read_component(source, projection, notes)
+            })?,
         })
     }
 
@@ -184,13 +190,10 @@ impl<'source> ItemDefinition<'source> {
     }
 }
 
-fn read_components<'source>(
-    originals: &OriginalFlowFields<'_, '_, 'source>,
-    capture: &TemplateFieldCapture<'_, '_, '_, 'source>,
-    projection: &CatalogProjection<'_, 'source>,
-    numbers: &RefCell<Vec<CapturedNumber>>,
-    notes: &mut Vec<FieldError>,
-) -> Result<SourcedValue<Vec<ItemDefinitionComponent<'source>>>, CatalogError> {
+fn read_components<'scope, 'read, 'source, T>(
+    originals: &OriginalFlowFields<'scope, 'read, 'source>,
+    mut read: impl FnMut(&OriginalValueFact<'scope, 'read, 'source>) -> Result<Option<T>, CatalogError>,
+) -> Result<SourcedValue<Vec<T>>, CatalogError> {
     let Some((_, cell)) = originals.field(None, "Components")? else {
         return Ok(originals.sources().value(
             SourceValue::Absent,
@@ -211,9 +214,7 @@ fn read_components<'source>(
                         uses.push(
                             fact.observe(OriginalValuePart::ConcreteType, SourceUseRole::Selector)?,
                         );
-                        let source =
-                            Observed::new(originals, projection.original(), fact, capture, numbers);
-                        if let Some(component) = read_component(source, projection, notes)? {
+                        if let Some(component) = read(fact)? {
                             components.push(component);
                         }
                     }
@@ -251,13 +252,9 @@ fn read_component<'source>(
                 ItemAttachmentPresentation::read(definition, projection, notes).map(Box::new)
             })?,
         ),
-        PHYSICS => ItemDefinitionComponentKind::Physics(
-            if source.storage_type("PhysType")? == Some(DataType::StrongPointer) {
-                source.declared_pointer("PhysType", notes, ItemPhysics::read)?
-            } else {
-                source.declared_class("PhysType", notes, ItemPhysics::read)?
-            },
-        ),
+        PHYSICS => {
+            ItemDefinitionComponentKind::Physics(ItemPhysics::from_component(source, notes)?)
+        }
         PURCHASABLE => {
             let (display_name, name_input) =
                 ItemPurchasable::read_display_name(source, notes, |fact| {
@@ -313,6 +310,17 @@ impl<'source> ItemPurchasable<'source> {
 }
 
 impl ItemPhysics {
+    fn from_component(
+        source: Observed<'_, '_, '_, '_>,
+        notes: &mut Vec<FieldError>,
+    ) -> Result<SourcedValue<Self>, CatalogError> {
+        if source.storage_type("PhysType")? == Some(DataType::StrongPointer) {
+            source.declared_pointer("PhysType", notes, Self::read)
+        } else {
+            source.declared_class("PhysType", notes, Self::read)
+        }
+    }
+
     fn read(
         source: Observed<'_, '_, '_, '_>,
         notes: &mut Vec<FieldError>,

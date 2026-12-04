@@ -10,6 +10,10 @@ use p4kx_testkit::{
 
 use crate::commodity_v3_fixture::{self as common, TestResult};
 
+#[path = "catalog_facility_model_fixture.rs"]
+mod model;
+use model::{helper_model, uses_model};
+
 pub(super) const SHIP: u128 = 0x1063_0520;
 pub(super) const SEAT: u128 = 0x1063_0521;
 const MODULE: u128 = 0x1063_0522;
@@ -23,6 +27,8 @@ pub(super) const MODEL: &str = "Objects/Fixture/room_hull.cgf";
 #[derive(Clone, Copy)]
 pub(super) enum Case {
     Direct,
+    Devices,
+    Gateway,
     RepeatedStream,
     NestedChildren,
     ChildFaults,
@@ -152,9 +158,49 @@ fn descriptor(case: Case) -> TestResult<Vec<u8>> {
     Ok(descriptor)
 }
 
+#[path = "catalog_facility_device_fixture.rs"]
+mod devices;
+
+fn device_database(case: Case) -> DataForgeBuilder {
+    let ship = TestEntity::new(
+        SHIP,
+        "FixtureHost",
+        "libs/foundry/records/entities/spaceships/fixture_host.xml",
+    )
+    .vehicle("", "")
+    .port(TestPort::new("mounted"))
+    .loadout(TestLoadout::Manual(vec![TestLoadoutEntry::reference(
+        "mounted", MODULE,
+    )]))
+    .object_container(ROOM, "", [0.0; 3], [0.0; 3])
+    .object_container(ROOM, "", [5.0, 0.0, 0.0], [0.0; 3]);
+    let mounted = TestEntity::new(
+        MODULE,
+        "FixtureMounted",
+        "libs/foundry/records/entities/scitem/fixture/mounted.xml",
+    )
+    .attach_type("Misc")
+    .component(TestValue::Struct(TestInstance::new(devices::CRAFTER)));
+    let interior = devices::panel(
+        SEAT,
+        if matches!(case, Case::Gateway) {
+            "libs/foundry/records/transportsystem/gatewayperipherals/fixture.xml"
+        } else {
+            "libs/foundry/records/entities/scitem/fixture/interior.xml"
+        },
+    );
+    devices::schema()
+        .record(ship.record())
+        .record(mounted.record())
+        .record(interior)
+}
+
 fn database(case: Case) -> DataForgeBuilder {
     const COMPONENT: &str = "SCItemSeatParams";
     const SEAT_TYPE: &str = "SeatTypes";
+    if matches!(case, Case::Devices | Case::Gateway) {
+        return device_database(case);
+    }
     let database = p4kx_testkit::entity_schema(DataForgeBuilder::new().version(8))
         .enumeration(SEAT_TYPE, ["FixtureSeat"])
         .structure(
@@ -293,13 +339,21 @@ fn ship(case: Case) -> TestRecord {
 fn soc(case: Case) -> TestResult<Vec<u8>> {
     let class = common::guid(SEAT);
     let entity = |name: &str, position: &str| {
-        TestElement::new("Entity")
+        let entity = TestElement::new("Entity")
             .attribute("Name", name)
             .attribute("EntityClass", "EntityComponent")
             .attribute("EntityClassGUID", &class)
             .attribute("Pos", position)
             .attribute("Rotate", "1,0,0,0")
-            .attribute("Scale", "1,1,1")
+            .attribute("Scale", "1,1,1");
+        if matches!(case, Case::Devices) {
+            entity.attribute(
+                "EntityCryGUID",
+                common::guid(if name == "seat_valid" { 91 } else { 92 }),
+            )
+        } else {
+            entity
+        }
     };
     let mut xml = TestElement::new("Entities")
         .child(entity("seat_valid", "1,2,3").child(geometry()))
@@ -332,47 +386,4 @@ fn geometry() -> TestElement {
             ),
         ),
     ))
-}
-
-const fn uses_model(case: Case) -> bool {
-    matches!(
-        case,
-        Case::HelperFrame
-            | Case::HelperAtOrigin
-            | Case::MissingHelper
-            | Case::AmbiguousHelper
-            | Case::AmbiguousModel
-    )
-}
-
-fn helper_model(case: Case) -> p4kx_testkit::TestModel {
-    use p4kx_testkit::{TestModel, TestNode};
-
-    let node = |name: &str, parent, translation: [f32; 3], kind| TestNode {
-        name: name.to_owned(),
-        parent,
-        local: [
-            [1.0, 0.0, 0.0, translation[0]],
-            [0.0, 1.0, 0.0, translation[1]],
-            [0.0, 0.0, 1.0, translation[2]],
-        ],
-        kind,
-    };
-    let mut nodes = vec![
-        node("hull", None, [5.0, 0.0, 0.0], 2),
-        node("hull_mesh", Some(0), [0.0; 3], 0),
-    ];
-    match case {
-        Case::HelperFrame | Case::AmbiguousHelper => {
-            nodes.push(node("Fixture_Room_Bone", Some(0), [0.0, 7.0, 0.0], 2));
-        }
-        Case::HelperAtOrigin => {
-            nodes.push(node("Fixture_Room_Bone", Some(0), [-5.0, 0.0, 0.0], 2));
-        }
-        _ => {}
-    }
-    if matches!(case, Case::AmbiguousHelper) {
-        nodes.push(node("fixture_room_bone", Some(0), [0.0, 9.0, 0.0], 2));
-    }
-    TestModel::cube().with_nodes(nodes)
 }

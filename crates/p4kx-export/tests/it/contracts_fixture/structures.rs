@@ -42,6 +42,7 @@ fn prerequisite_structs() -> Vec<TestStruct> {
         TestStruct::new("ContractPrerequisite_Reputation")
             .parent("ContractPrerequisite")
             .field("exclude", TestType::Bool)
+            .field("includePrerequisiteWhenSharing", TestType::Bool)
             .field("factionReputation", TestType::Reference)
             .field("scope", TestType::Reference)
             .field("minStanding", TestType::Reference)

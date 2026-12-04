@@ -66,7 +66,7 @@ impl VisibilityFields {
 pub(super) struct VisibilitySettings<'source> {
     source_type: SourcedValue<&'source str>,
     #[serde(flatten)]
-    fields: VisibilityFields,
+    pub(super) fields: VisibilityFields,
     authored_fields: SourceArenaOutput<'source>,
 }
 

@@ -23,10 +23,7 @@ pub(super) enum Case {
 }
 
 pub(super) fn open(case: Case, input: Input) -> TestResult<(Fixture, Original)> {
-    let mut builder = crate::facts_structs::all().into_iter().fold(
-        DataForgeBuilder::new().version(8),
-        DataForgeBuilder::structure,
-    );
+    let mut builder = crate::facts_structs::add_to(DataForgeBuilder::new().version(8));
     for structure in extra_structs(case) {
         builder = builder.structure(structure);
     }

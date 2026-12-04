@@ -30,6 +30,8 @@ mod configurations;
 mod entities;
 #[path = "../it/catalog_inventory_container_fixture.rs"]
 mod fixture;
+#[path = "sdk_item_storage.rs"]
+mod storage;
 
 pub(super) fn read_configurations() -> TestResult<Route> {
     configurations::read()

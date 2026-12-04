@@ -3,17 +3,19 @@
 
 use p4kx_extraction::{PathKeys, SourceInventory, SourceValueState};
 
+use super::super::facility_placements::{ProjectedPlacements, read_placements};
 use super::super::visit::OwnerLoadout;
 use super::super::{LoadoutDependencyCoverage, read::Query, scope};
+use super::ship::ShipFacilityPlacementSnapshot;
 use super::sources::{self, ClassReads, RoomReads};
 use super::{FacilityInteriorCoverageSnapshot, InteriorCoverageDependency, InteriorRoomCoverage};
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_projection::{CatalogProjection, CatalogTextRegistry};
-use crate::catalog_queries::CatalogRecordCoverage;
+use crate::catalog_queries::{CatalogRecordCoverage, DatasetAvailability};
 use crate::catalog_query_session::checkpoint;
-use crate::catalog_v3::facility_instance::FacilityInstance;
 use crate::catalog_v3::facility_loadout_placements::{
-    RoomProjection, RoomScope, collect_room_attachments, project_rooms,
+    RoomProjection, RoomScope, collect_room_attachments, facility_placement_source_type,
+    project_rooms,
 };
 use crate::contract_loadout::Loadout;
 use crate::loadout::Wanted;
@@ -21,11 +23,18 @@ use crate::loadout::alignment::direct::DirectAlignment;
 use crate::texts::{TextSources, Texts};
 use crate::{CatalogError, ExportAccountingError, Kind};
 
+#[derive(Clone, Copy)]
+pub(super) enum Scope {
+    Coverage,
+    Interior,
+    Ship,
+}
+
 pub(super) fn selected(
     query: &Query<'_>,
     ship_record_index: u32,
-    include_placements: bool,
-) -> Result<(FacilityInteriorCoverageSnapshot, Vec<FacilityInstance>), CatalogError> {
+    scope: Scope,
+) -> Result<ShipFacilityPlacementSnapshot, CatalogError> {
     let origins = query.entry.records(query.archive)?;
     let input = OriginalCatalogInput::new(query.forge, &origins);
     let locales = TextSources::read_languages(query.archive, &[])?;
@@ -40,7 +49,7 @@ pub(super) fn selected(
         loadout.root,
         loadout.row.as_ref(),
         &mut alignment,
-        include_placements,
+        scope,
         &mut None,
     )?;
     let source_inventory = origins.uses.finish_with(|| checkpoint(query.cancel))?;
@@ -49,6 +58,7 @@ pub(super) fn selected(
     Ok(finish_scope(
         query,
         archive_complete,
+        DatasetAvailability::from_source_declarations(query.forge, facility_placement_source_type),
         ship_record_index,
         loadout,
         rooms,
@@ -59,11 +69,12 @@ pub(super) fn selected(
 pub(super) fn finish_scope(
     query: &Query<'_>,
     archive_complete: bool,
+    declared: DatasetAvailability,
     ship_record_index: u32,
     loadout: ResolvedLoadout,
     rooms: ReadRooms,
     source_inventory: SourceInventory,
-) -> (FacilityInteriorCoverageSnapshot, Vec<FacilityInstance>) {
+) -> ShipFacilityPlacementSnapshot {
     let complete = loadout.complete
         && archive_complete
         && rooms
@@ -88,7 +99,23 @@ pub(super) fn finish_scope(
         dependencies: rooms.dependencies,
         source_inventory,
     };
-    (coverage, rooms.projected.placements)
+    let rows = if rooms.ports.rows.is_empty() {
+        rooms.projected.placements
+    } else {
+        let mut rows = rooms.ports.rows;
+        rows.extend(rooms.projected.placements);
+        rows
+    };
+    ShipFacilityPlacementSnapshot {
+        availability: if rows.is_empty() {
+            declared
+        } else {
+            DatasetAvailability::Available
+        },
+        rows,
+        coverage,
+        configuration_dependencies: rooms.ports.dependencies,
+    }
 }
 
 pub(super) struct ResolvedLoadout {
@@ -164,6 +191,7 @@ fn resolve_loadout(
 
 #[derive(Default)]
 pub(super) struct ReadRooms {
+    ports: ProjectedPlacements,
     projected: RoomProjection,
     dependencies: Vec<InteriorCoverageDependency>,
 }
@@ -174,11 +202,16 @@ pub(super) fn read_room_scope(
     root: Option<Wanted>,
     loadout: Option<&Loadout>,
     alignment: &mut DirectAlignment<'_>,
-    include_placements: bool,
+    scope: Scope,
     path_keys: &mut Option<PathKeys>,
 ) -> Result<ReadRooms, CatalogError> {
     let Some(root) = root else {
         return Ok(ReadRooms::default());
+    };
+    let include_placements = !matches!(scope, Scope::Coverage);
+    let ports = match (scope, loadout) {
+        (Scope::Ship, Some(row)) => read_placements(row, input.origins(), alignment, query.cancel)?,
+        _ => ProjectedPlacements::default(),
     };
     let mut room_reads = RoomReads::default();
     room_reads.read(root.record_index, alignment)?;
@@ -205,6 +238,7 @@ pub(super) fn read_room_scope(
         path_keys,
     )?;
     Ok(ReadRooms {
+        ports,
         projected,
         dependencies: sources::dependencies(room_reads, class_reads),
     })

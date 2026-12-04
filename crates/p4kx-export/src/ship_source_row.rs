@@ -171,6 +171,12 @@ impl<'source> ShipSource<'source> {
         &self.ship.hull_health
     }
 
+    /// Borrows the wheel settings after the selected modification has been applied.
+    #[must_use]
+    pub const fn running_gear(&self) -> &SourcedValue<Box<p4kx_assembly::RunningGear>> {
+        &self.ship.running_gear
+    }
+
     pub(crate) fn missing_vehicle_source<T>(
         &self,
         field: ShipVehicleField,

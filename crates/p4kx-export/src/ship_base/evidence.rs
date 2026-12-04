@@ -30,6 +30,7 @@ pub(crate) struct SizeSourceOrigins {
 pub struct ShipBaseEvidence {
     record_index: u32,
     vehicle_kind_state: SourceValueState,
+    running_gear_state: SourceValueState,
     playability: SourcedValue<Playability>,
     field_origins: FieldOrigins,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -66,6 +67,8 @@ impl ShipBaseEvidence {
             ("/recordPath", header.record_path().origin()),
             ("/vehicleKind", kind.origin()),
             ("/vehicleKindState", kind.origin()),
+            ("/runningGear", values.vehicle.running_gear.origin()),
+            ("/runningGearState", values.vehicle.running_gear.origin()),
         ] {
             insert(&mut field_origins, path, origin)?;
         }
@@ -93,6 +96,7 @@ impl ShipBaseEvidence {
         Ok(Self {
             record_index,
             vehicle_kind_state: kind.state(),
+            running_gear_state: values.vehicle.running_gear.state(),
             playability,
             field_origins,
             field_read_attempts: BTreeMap::new(),
@@ -167,6 +171,12 @@ impl ShipBaseEvidence {
     #[must_use]
     pub const fn vehicle_kind_state(&self) -> SourceValueState {
         self.vehicle_kind_state
+    }
+
+    /// Returns the state of the grouped wheel settings.
+    #[must_use]
+    pub const fn running_gear_state(&self) -> SourceValueState {
+        self.running_gear_state
     }
 
     /// Borrows the canonical sourced playability decision.

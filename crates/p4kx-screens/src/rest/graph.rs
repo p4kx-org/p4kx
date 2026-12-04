@@ -55,6 +55,7 @@ pub(crate) enum Node {
     },
     NumberSwitch(IntegerNumberSwitch),
     Same(Input),
+    Absolute(Input),
     Arith {
         op: Arith,
         amount: f64,
@@ -259,6 +260,7 @@ fn numeric(short: &str, op: &StructValue<'_>) -> Option<Node> {
         },
         "NumberFromIntegerSwitch" => Node::NumberSwitch(IntegerNumberSwitch::read(op, input())?),
         "NumberFromInteger" => Node::Same(input()),
+        "NumberFunction" if text(op, "type") == Some("Abs") => Node::Absolute(input()),
         "NumberArithmatic" | "IntegerArithmatic" => {
             let arith = Arith::parse(text(op, "type"))?;
             let (left, right) = if whole {

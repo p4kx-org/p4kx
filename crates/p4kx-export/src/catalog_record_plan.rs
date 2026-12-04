@@ -71,24 +71,6 @@ impl<'source> Plan<'source> {
         Self::read_entities_matching(forge, selection, cancel, observer, may_match)
     }
 
-    pub(in crate::build::catalog_queries) fn read_checked_entity_components(
-        forge: &'source DataForge<'source>,
-        component_types: &[&str],
-        selection: CatalogRecordSelection,
-        cancel: Option<&CancelToken>,
-        observer: Option<Arc<dyn CanonicalReadObserver>>,
-    ) -> Result<Self, CatalogError> {
-        checkpoint(cancel)?;
-        let probe = forge.checked_pointer_probe(COMPONENTS, component_types);
-        Self::read_entities_matching(
-            forge,
-            selection,
-            cancel,
-            observer,
-            component_filter(forge, [probe]),
-        )
-    }
-
     pub(in crate::build::catalog_queries) fn visit_entity_components<E: From<CatalogError>>(
         forge: &'source DataForge<'source>,
         component_types: &[&str],

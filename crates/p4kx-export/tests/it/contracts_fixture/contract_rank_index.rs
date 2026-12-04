@@ -167,8 +167,8 @@ fn check_requirements(
 fn dangling_requirements() -> DataForgeBuilder {
     let bounds = (RANK_FIFTY, RANK_TWO_HUNDRED);
     let requirements = TestValue::Array(vec![
-        super::prerequisites::standing_prerequisite(false, Some(bounds)),
-        super::prerequisites::standing_prerequisite(true, None),
+        super::prerequisites::standing_prerequisite(false, true, Some(bounds)),
+        super::prerequisites::standing_prerequisite(true, false, None),
     ]);
     let contract = TestInstance::new("CareerContract")
         .value("id", TestValue::Guid(CONTRACT_A))

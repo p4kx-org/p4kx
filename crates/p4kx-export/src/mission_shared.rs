@@ -60,6 +60,7 @@ impl<'f> Shared<'f> {
 
 /// The giver faction and blueprint pools resolved from the entry's results and overrides.
 pub(crate) struct Rewards<'f> {
+    pub(crate) calculated_on_success: Option<bool>,
     pub(crate) gains: SourcedValue<Vec<ReputationGain<'f>>>,
     pub(crate) giver_faction: Option<GiverFaction<'f>>,
     pub(crate) blueprints: Vec<BlueprintReward>,
@@ -92,6 +93,7 @@ impl<'f> Rewards<'f> {
         Ok(Self {
             gains,
             giver_faction,
+            calculated_on_success: crate::mission_results::calculated_on_success(block),
             blueprints: blueprint_rewards(block, &overrides),
             item_results: item_reward_results::links::read(fields, contract, sub)?,
         })

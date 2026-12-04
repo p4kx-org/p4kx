@@ -185,6 +185,8 @@ fn direct_values(
 ) -> TestResult {
     if row.base.debug_name != source::text(contract, "debugName")
         || row.base.handler != source::text(handler, "debugName")
+        || row.base.handler_not_for_release != source::boolean(handler, "notForRelease")
+        || row.base.handler_work_in_progress != source::boolean(handler, "workInProgress")
         || row.base.not_for_release != source::boolean(contract, "notForRelease")
         || row.base.work_in_progress != source::boolean(contract, "workInProgress")
     {

@@ -137,7 +137,12 @@ impl Family {
             Self::Configuration(family) => family.source_types(),
             Self::ItemEquipment(family) => family.source_types(),
             Self::CargoGrids => &[crate::catalog_v3::catalog_facility::CARGO_GRID_SOURCE_TYPE],
-            Self::Facilities => crate::catalog_v3::catalog_facility::SOURCE_TYPES,
+            Self::Facilities => {
+                return DatasetAvailability::from_source_declarations(
+                    forge,
+                    crate::catalog_v3::catalog_facility::declares_facility,
+                );
+            }
             Self::InventoryContainers
             | Self::CargoLoadingGlobals
             | Self::ShopCommodityGlobals

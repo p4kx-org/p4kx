@@ -13,6 +13,8 @@ use serde_json::{Value, json};
 use crate::commodity_v3_fixture::{self as common, TestResult};
 use crate::health_origin_assertions as proof;
 
+#[path = "catalog_facility_availability.rs"]
+mod availability;
 #[path = "catalog_facility_interior_fixture.rs"]
 mod fixture;
 #[path = "catalog_facility_item_rooms.rs"]

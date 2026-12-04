@@ -116,6 +116,8 @@ pub struct Ship<'a> {
     pub(crate) mass_basis: SourcedValue<MassBasis>,
     /// The sum of positive structural part `damageMax` values, rounded to four decimals.
     pub(crate) hull_health: SourcedValue<f64>,
+    /// Effective wheel settings and declared movement blocks of the selected vehicle.
+    pub(crate) running_gear: SourcedValue<Box<p4kx_assembly::RunningGear>>,
     /// The sourced classification selected by the original Ship rules.
     #[schemars(with = "SourcedValue<String>")]
     pub(crate) playability: SourcedValue<Playability>,

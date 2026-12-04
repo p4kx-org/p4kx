@@ -150,6 +150,7 @@ impl<'f> ShipReader<'f> {
             record_path: tree.record_path().to_owned(),
             implementation: vehicle.map(implementation),
             vehicle_kind: measurements.kind,
+            running_gear: measurements.running_gear,
             size: size(tree),
             mass: measurements.mass,
             hull: measurements.hull,

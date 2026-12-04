@@ -146,14 +146,48 @@ original pool IDs. Runtime results of location rules are outside this Archive qu
 
 `notForRelease` and `workInProgress` copy the parent contract's flags for both parent
 and sub-contract rows, with `null` for an absent flag. The SDK returns the same
-canonical rows regardless of these flags. To hide rows explicitly marked for development,
-keep rows satisfying `row.not_for_release != Some(true) && row.work_in_progress != Some(true)`.
-This policy keeps rows whose flags are absent.
+canonical rows regardless of these flags. The enclosing handler has independent
+`handlerNotForRelease` and `handlerWorkInProgress` flags. A consumer hiding development
+content can exclude a row when any of these four flags is explicitly true. Missing flags
+stay unknown. This filter alone cannot establish that the server offers a contract.
+
+Within one Build, use `sourceRecordIndex` and the zero-based `handlerIndex` to address
+the original Generator array slot. Null slots count. The separate `sourceHandler`
+points into that record's value arena. Retain the parent and optional sub-contract
+GUIDs for logical identity.
+
+The detailed, compact and board snapshots expose `local_generators` once per linked
+handler with local settings. In Rust call `local_generator(row)` on the snapshot. In
+JSON match `source.recordIndex` and `source.handlerIndex` to
+the summary indices. Read the authored parent-location tag conditions, faction
+identity restrictions and sourced enum states there. The separate Generator facets
+query also covers handlers whose contracts did not survive selection.
+
+Use [board candidates](catalog-sdk.md#static-board-candidates) or
+`p4kx catalog board-candidates Data.p4k --json` to join board tabs and summaries.
+Resolve [scoped location overrides](scoped-locations.md) within that same snapshot.
+Board membership, rank limits and location requirements describe candidates.
+Only a running server can confirm which offers are currently available.
+
+`missionBoardAvailability` and `localGeneratorScope` preserve the original nonempty
+handler enum names. A missing or unreadable value remains null. Check the separate layered
+`hideInMobiGlas` decision for visibility. The explicit handler `faction` is the
+Career tab join key. The inferred `giverFaction` can come from other evidence.
+`templatePreShowObjectives` copies the referenced template's display setting.
+`hasCalculatedRewardOnSuccess` identifies a calculated success result separately
+from fixed payouts. An absent result list or an undecidable success flag gives null
+unless another entry explicitly confirms the reward. The selected list follows
+the entry's nonempty sub-contract results, falling back to its parent.
+
+Use [scoped locations](scoped-locations.md) for the linked override arrays, their
+variable references and the distinction between a candidate and a live assignment.
 
 The parent contract's standing bounds use `minStandingGuid` and `maxStandingGuid`.
 `standingRequirements` retains the authored reputation prerequisites at the handler, contract and
 sub-contract levels, in that order. A row carries its faction and scope GUIDs, standing bounds
-and exclusion flag when stated. A guild requirement can use these links to resolve the standing
+and exclusion flag when stated. The optional `includePrerequisiteWhenSharing` flag belongs
+to that single prerequisite. Keep it separate from whether a contract can be shared.
+A guild requirement can use these links to resolve the standing
 in the queried reputation data.
 
 The summary projection skips building Generator source arenas, retains neither ship, NPC nor
@@ -161,6 +195,24 @@ entity spawn pools across Generator transactions, and skips property-set text pu
 still reads each required whole Generator and performs the canonical dependency, intro and alias
 joins. The ordinary contract queries supply the complete derived and original-source projections.
 Summary cells follow the same marker-only contract as the other public queries.
+
+### Reproducing the contract and board checks
+
+Point `P4KX_DATA_P4K` at the installed Archive and set `P4KX_NEW_SDK_BUILD` to
+its change number. Run the two ignored tests separately from the workspace root.
+
+```powershell
+cargo test -p p4kx-export --test real_archive installed_contract_summary_projection -- --ignored --nocapture
+cargo test -p p4kx-export --test real_archive installed_board_candidate_links -- --ignored --nocapture
+```
+
+The first test compares ordered compact rows with an independent projection of
+the detailed rows, including marker states, local configurations and referenced
+location sets. It omits localization to isolate the joins. The second reads all
+available languages and checks the original faction slots, shared group indices,
+Notice membership and handlers without a faction. An Archive without declared
+boards can still supply contracts. For a CLI check, compare the same Build and
+language selection and keep both coverage reports with the result.
 
 ### Installed LIVE comparison
 

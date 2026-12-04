@@ -33,6 +33,10 @@ pub use inventory_index::{InventoryRoute, LocationInventoryIndex};
 #[path = "location_inventory_query.rs"]
 mod location_inventories;
 
+#[path = "starmap_location_hierarchy.rs"]
+mod hierarchy;
+pub use hierarchy::{LocationAncestors, LocationChainStatus, LocationHierarchy};
+
 #[path = "starmap_location_query.rs"]
 mod locations;
 
@@ -72,14 +76,16 @@ pub use crate::starmap_containers::jump_endpoint::JumpEndpoint;
 pub use crate::starmap_containers::unresolved::{
     ContainerTargetReadStatus, ContainerTargetStatus, UnresolvedChild, UnresolvedContainerLink,
 };
+pub use crate::starmap_parse::entxml::{NavigationLink, NavigationPoint, NavigationStatus};
 pub use coverage::{ContainerPlacementCoverage, ContainerRootStatus};
 pub use definitions::{
-    DisplayFields, ObjectNavigation, ObjectText, RadarProperties, RadarRoomParams,
+    DisplayFields, NavigationData, NavigationRecord, NavigationSettings, NavigationTargets,
+    NavigationType, ObjectNavigation, ObjectText, RadarProperties, RadarRoomParams,
     StarmapAmenityDefinition, StarmapAssetManager, StarmapAsteroidRing, StarmapDefinitionFamily,
     StarmapDefinitionRows, StarmapDefinitionSelection, StarmapDefinitionSnapshot, StarmapLocation,
     StarmapObjectDefinition, StarmapObjectLinks, StarmapObjectOwned, StarmapPresetDefinition,
-    StarmapQuantumTravel, StarmapTypeDefinition, VisibilityFields, with_starmap_definitions,
-    with_starmap_definitions_from,
+    StarmapQuantumTravel, StarmapTypeDefinition, VisibilityFields, read_navigation_targets,
+    read_navigation_targets_from, with_starmap_definitions, with_starmap_definitions_from,
 };
 
 pub use crate::catalog_v3::location_inventory_definition::{

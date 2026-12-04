@@ -8,6 +8,9 @@ use serde_json::{Value, json};
 
 use crate::commodity_v3_fixture::{self as fixture, DcbOrigin, TestResult, at, guid};
 
+#[path = "catalog_local_contract_generator_sdk.rs"]
+mod sdk;
+
 const GENERATOR: &str = "ContractGenerator";
 const HANDLER: &str = "ContractGeneratorHandlerBase";
 const PARAMS: &str = "LocalContractGeneratorParams";

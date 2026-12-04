@@ -105,6 +105,7 @@ fn project_scope<'source>(
 ) -> Result<ScopedSourceRead<EntityConfigurationRows<'source>>, CatalogError> {
     let input = projection.original();
     let scope = input.record_scope(admission.record(), tree)?;
+    let requested = requested.for_record(tree, admission)?;
     let mut selection_complete = requested.selection_complete(tree, input, cancel)?;
     let mut rows = EntityConfigurationRows::default();
     let mut notes = Vec::new();
@@ -198,13 +199,18 @@ fn selected_components<'scope, 'source>(
         return None;
     };
     let requested = requested.for_owner(components)?;
-    let selected = components.iter().filter_map(move |component| {
-        let Value::Struct(value) = component else {
-            return None;
-        };
-        requested
-            .configuration(value, input)
-            .map(|kind| (component, kind))
-    });
+    let selected = components
+        .iter()
+        .filter_map(move |component| {
+            let Value::Struct(value) = component else {
+                return None;
+            };
+            Some(
+                requested
+                    .configurations(value, input)
+                    .map(move |kind| (component, kind)),
+            )
+        })
+        .flatten();
     Some((authored, selected))
 }

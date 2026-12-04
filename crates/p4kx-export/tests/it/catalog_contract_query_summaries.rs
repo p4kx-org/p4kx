@@ -8,13 +8,11 @@ use p4kx_export::catalog_queries::{
     ContractSnapshot, ContractSummaries, ContractSummary, with_contract_summaries,
     with_contract_summaries_from, with_contract_summary, with_contract_summary_from,
 };
-use p4kx_extraction::{Archive, CancelToken, DataForgeEntry, Guid};
-use serde_json::{Map, Value, json};
+use p4kx_extraction::{Archive, CancelToken, DataForgeEntry};
+use serde_json::{Map, Value};
 
 use super::{TestResult, full_catalog};
-use crate::catalog_contracts_facts::SUB;
 use crate::contracts_fixture;
-use crate::facts_fixture;
 use crate::health_origin_assertions as proof;
 use crate::sdk_fixture_catalogs::assert_marker_inventory;
 use crate::spawns_fixture;
@@ -99,6 +97,157 @@ fn one_shot_contract_summary_queries_match_parsed_view() -> TestResult {
     Ok(())
 }
 
+#[test]
+fn an_exact_location_link_survives_duplicate_names_and_a_nearer_override() -> TestResult {
+    use crate::commodity_v3_fixture::{DcbOrigin, open};
+    use crate::mission_property_sets_fixture::{database, generator, parameters};
+    use crate::scoped_fixture::{object, property, scoped};
+    use p4kx_export::catalog_queries::{LocationOverride, OtherLocationFilter};
+    use p4kx_testkit::{TestInstance, TestValue};
+
+    let origin = object(
+        TestInstance::new("MissionProperty")
+            .named("source-origin")
+            .value("missionVariableName", TestValue::text("Place")),
+    );
+    let target = object(
+        TestInstance::new("LocationCondition_SameLocation")
+            .value("location", TestValue::pointer("source-origin")),
+    );
+    let source = generator([
+        parameters(vec![property("Place", scoped([])), TestValue::Null, origin]),
+        parameters(vec![property("Place", scoped([]))]),
+        parameters(vec![property(
+            "Destination",
+            scoped([("otherLocationFilter", target)]),
+        )]),
+    ]);
+    let (_dir, archive) = open(&database(source), DcbOrigin::Plain)?;
+    with_contract_summaries(
+        &archive,
+        CatalogRecordSelection::All,
+        CatalogLanguageSelection::AllAvailable,
+        None,
+        |mut summary| -> TestResult {
+            let mut row = summary.rows.pop().ok_or("sub-contract")?;
+            let handler = summary
+                .location_set(row.property_set_guids[0])
+                .ok_or("handler")?;
+            let LocationOverride::Unique { property, .. } =
+                summary.location_override(&row, "Destination")
+            else {
+                return Err("expected one destination".into());
+            };
+            let location = property.scoped_location.as_ref().ok_or("location")?;
+            let Some(OtherLocationFilter::SameLocation(target)) = &location.other else {
+                return Err("expected an explicit reference".into());
+            };
+            let link = target.location.as_ref().ok_or("link")?;
+            assert!(matches!(summary.location_override(&row, "Place"),
+                LocationOverride::Unique { set, slot: 0, .. } if set.guid != handler.guid));
+            assert_eq!(
+                handler.referenced_slot(&row, link).ok_or("exact slot")?.0,
+                2
+            );
+            row.source_record_index = row.source_record_index.wrapping_add(1);
+            assert!(handler.referenced_slot(&row, link).is_none());
+            Ok(())
+        },
+    )??;
+    Ok(())
+}
+
+#[test]
+fn summary_keeps_linked_scope_layers_and_null_slots() -> TestResult {
+    use crate::commodity_v3_fixture::{DcbOrigin, open};
+    use crate::mission_property_sets_fixture::{database, generator, parameters};
+    use crate::scoped_fixture::{property, scoped};
+    use p4kx_testkit::{TestInstance, TestValue};
+
+    let source = generator([
+        parameters(vec![TestValue::Null, property("Place", scoped([]))]),
+        parameters(vec![
+            property(
+                "Place",
+                TestInstance::new("MissionPropertyValue_Boolean")
+                    .value("value", TestValue::Bool(false)),
+            ),
+            property("Destination", scoped([])),
+        ]),
+        parameters(vec![
+            property("Destination", scoped([])),
+            TestValue::Null,
+            property("Destination", scoped([])),
+        ]),
+    ]);
+    let (_dir, archive) = open(&database(source), DcbOrigin::Plain)?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::AllAvailable, None)?;
+    let parsed = session.parsed(None)?;
+    let all = CatalogRecordSelection::All;
+    let expected = parsed.with_contracts(all, None, |snapshot| full_rows(&snapshot))??;
+    parsed.with_contract_summaries(all, None, |mut summary| {
+        verify_summary(&summary, &expected)?;
+        verify_scope_layers(&mut summary)
+    })??;
+    Ok(())
+}
+
+fn verify_scope_layers(summary: &mut ContractSummaries<'_>) -> TestResult {
+    use p4kx_export::catalog_queries::LocationOverride;
+    let row = summary
+        .rows
+        .iter()
+        .find(|row| row.property_set_guids.len() == 3)
+        .ok_or("all three scope layers")?;
+    let [handler_guid, parent_guid, sub_guid] = row.property_set_guids.as_slice() else {
+        return Err("expected three layer links".into());
+    };
+    for &guid in &row.property_set_guids {
+        assert_eq!(
+            summary.location_set(guid).ok_or("linked set")?.guid,
+            guid,
+            "lookup returns the original identity"
+        );
+    }
+    let handler = summary.location_set(*handler_guid).ok_or("handler")?;
+    assert!(
+        matches!(summary.location_override(row, "Place"),
+            LocationOverride::Unique { set, slot: 0, property }
+            if set.guid == *parent_guid && property.scoped_location.is_none()),
+        "a type change shadows the outer location"
+    );
+    assert!(
+        matches!(summary.location_override(row, "Destination"),
+            LocationOverride::Ambiguous { set, slots }
+            if set.guid == *sub_guid && slots == [0, 2]),
+        "duplicates keep their physical slots"
+    );
+    for name in ["", "elsewhere"] {
+        assert!(
+            matches!(
+                summary.location_override(row, name),
+                LocationOverride::NotDeclared
+            ),
+            "unnamed and undeclared variables have no match"
+        );
+    }
+    let [None, Some(place)] = handler.properties.as_slice() else {
+        return Err("expected a null slot followed by the original location".into());
+    };
+    assert!(
+        place.scoped_location.is_some(),
+        "the outer location remains readable"
+    );
+    summary.location_sets.retain(|set| set.guid != *sub_guid);
+    assert!(
+        matches!(summary.location_override(row, "Place"),
+                LocationOverride::MissingSet(guid) if guid == *sub_guid),
+        "an unresolved nearer layer prevents a false match in its parent"
+    );
+    Ok(())
+}
+
 fn summary_rows(summary: ContractSummaries<'_>) -> serde_json::Result<Value> {
     assert_marker_inventory(&summary.source_inventory);
     serde_json::to_value(summary.rows)
@@ -138,69 +287,8 @@ fn contract_summaries_keep_locations_while_omitting_ship_spawn_tables() -> TestR
     Ok(())
 }
 
-#[test]
-fn summaries_preserve_stated_run_terms_and_release_flags() -> TestResult {
-    let folder = tempfile::tempdir()?;
-    let archive = Archive::open_with_key(
-        facts_fixture::write_archive(folder.path())?,
-        Some(p4kx_testkit::test_key()),
-    )?;
-    let session =
-        CatalogQuerySession::open(&archive, CatalogLanguageSelection::AllAvailable, None)?;
-    let parsed = session.parsed(None)?;
-    let expected = parsed.with_contracts(CatalogRecordSelection::All, None, |snapshot| {
-        full_rows(&snapshot)
-    })??;
-    parsed.with_contract_summaries(CatalogRecordSelection::All, None, |summary| {
-        verify_summary(&summary, &expected)?;
-        let terms = summary
-            .rows
-            .iter()
-            .find(|row| row.buy_in_amount.value() == Some(&1500))
-            .ok_or("stated contract buy-in")?;
-        assert_eq!(
-            terms.can_reaccept_after_abandoning.value.value(),
-            Some(&true),
-            "the authored positive reacceptance value survives"
-        );
-        assert_eq!(
-            terms.can_reaccept_after_failing.value.value(),
-            Some(&false),
-            "explicit false is distinct from an absent reacceptance value"
-        );
-        verify_release_flags(&summary)
-    })??;
-    Ok(())
-}
-
-fn verify_release_flags(summary: &ContractSummaries<'_>) -> TestResult {
-    let cases = [
-        ("Bare", None, Some(true), Some(false)),
-        ("Overridden", None, Some(false), Some(true)),
-        ("Overridden", Some(SUB), Some(false), Some(true)),
-        ("Stripped", None, None, None),
-    ];
-    for (name, sub_contract, not_for_release, work_in_progress) in cases {
-        let sub_contract_guid = sub_contract.map(str::parse::<Guid>).transpose()?;
-        let row = summary
-            .rows
-            .iter()
-            .find(|row| {
-                row.debug_name == Some(name)
-                    && row.sub_contract_guid.value().map(|guid| guid.get()) == sub_contract_guid
-            })
-            .ok_or_else(|| format!("summary row for {name}, sub-contract {sub_contract:?}"))?;
-        assert_eq!(
-            row.not_for_release, not_for_release,
-            "{name} uses the parent contract's notForRelease"
-        );
-        assert_eq!(
-            row.work_in_progress, work_in_progress,
-            "{name} uses the parent contract's workInProgress"
-        );
-    }
-    Ok(())
-}
+#[path = "contract_summary_terms.rs"]
+mod terms;
 
 #[test]
 fn summary_schema_keeps_both_mission_texts_protected() -> TestResult {
@@ -215,71 +303,23 @@ fn summary_schema_keeps_both_mission_texts_protected() -> TestResult {
     Ok(())
 }
 
-const PROJECTED_BASE_FIELDS: &[&str] = &[
-    "guid",
-    "subContractGuid",
-    "debugName",
-    "notForRelease",
-    "workInProgress",
-    "blueprintRewards",
-    "fixedRewards",
-    "giverFaction",
-    "offeredAt",
-    "canBeShared",
-    "cooldownLayer",
-    "cooldownLayers",
-    "hasPersonalCooldown",
-    "personalCooldownTime",
-    "personalCooldownTimeVariation",
-    "abandonedCooldownTime",
-    "abandonedCooldownTimeVariation",
-    "buyInAmount",
-    "canReacceptAfterAbandoning",
-    "canReacceptAfterFailing",
-    "minStandingGuid",
-    "maxStandingGuid",
-    "standingRequirements",
-    "locationQueries",
-    "reputationGains",
-];
+#[path = "../support/contract_summary_projection.rs"]
+mod projection;
 
-fn full_rows(snapshot: &ContractSnapshot<'_>) -> Result<Value, Box<dyn Error>> {
+fn full_rows(snapshot: &ContractSnapshot<'_>) -> Result<projection::Projection, Box<dyn Error>> {
     assert_marker_inventory(&snapshot.source_inventory);
-    let rows = snapshot
-        .rows
-        .iter()
-        .zip(&snapshot.mission_titles)
-        .map(|(row, texts)| {
-            let mut projected = serde_json::to_value(row)?;
-            let fields = projected.as_object_mut().ok_or("detailed contract row")?;
-            let mut summary = Map::new();
-            for &field in PROJECTED_BASE_FIELDS {
-                let value = fields
-                    .remove(field)
-                    .ok_or_else(|| format!("the detailed contract must include {field}"))?;
-                summary.insert(field.to_owned(), value);
-            }
-            summary.insert(
-                "sourceRecordIndex".to_owned(),
-                json!(row.base.source.record_index()),
-            );
-            summary.insert("title".to_owned(), serde_json::to_value(&texts.title)?);
-            summary.insert(
-                "description".to_owned(),
-                serde_json::to_value(&texts.description)?,
-            );
-            Ok::<_, Box<dyn Error>>(Value::Object(summary))
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(serde_json::to_value((&rows, &snapshot.location_queries))?)
+    projection::detailed(snapshot)
 }
 
-fn verify_summary(summary: &ContractSummaries<'_>, expected: &Value) -> TestResult {
+fn verify_summary(
+    summary: &ContractSummaries<'_>,
+    expected: &projection::Projection,
+) -> TestResult {
     assert_marker_inventory(&summary.source_inventory);
     assert_eq!(
-        &serde_json::to_value((&summary.rows, &summary.location_queries))?,
+        &projection::compact(summary)?,
         expected,
-        "the summary contains precisely the original typed fields in the canonical order"
+        "all projected fields and original slot order"
     );
     for row in &summary.rows {
         for field in [&row.title, &row.description] {

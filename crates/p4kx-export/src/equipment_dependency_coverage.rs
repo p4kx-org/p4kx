@@ -11,7 +11,8 @@ use crate::export_ledger::{ExportLedger, SourceDisposition};
 use crate::{CatalogError, ExportAccountingError};
 
 /// The failed operation observed on an equipment resolver input.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 pub enum EquipmentFailureStage {
     /// Reading the required input failed.
@@ -21,7 +22,8 @@ pub enum EquipmentFailureStage {
 }
 
 /// One actual failed Archive-entry operation of this query.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct EquipmentEntryFailure {
     operation: EntryOperation,
     entry_index: Option<usize>,
@@ -63,7 +65,8 @@ impl EquipmentEntryFailure {
 }
 
 /// Actual resolver coverage, separate from the selected output-owner survey.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct EquipmentDependencyCoverage {
     failed_records: Vec<u32>,
     failed_entries: Vec<EquipmentEntryFailure>,

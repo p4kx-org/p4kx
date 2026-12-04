@@ -41,6 +41,7 @@ pub(crate) struct ProjectedContracts<'f> {
 }
 
 struct ContractSource<'t, 'f> {
+    local: &'t [LocalContractGeneratorConfiguration<'f>],
     tree: &'t RecordTree<'f>,
     spawns: &'t RecordSpawns<'t, 'f>,
     pub(crate) property_sets: &'t MissionPropertySetRegistry<'t, 'f>,
@@ -49,12 +50,21 @@ struct ContractSource<'t, 'f> {
 impl<'t, 'f> ContractSource<'t, 'f> {
     fn handler(
         &self,
+        handler_index: usize,
         handler: &'t StructValue<'f>,
         context: &MissionEntryContext<'_, 'f>,
         fields: &OriginalFlowFields<'_, '_, 'f>,
         contracts: &mut Vec<PendingContract<'f>>,
         grants: &mut Grants,
     ) -> Result<usize, PieceError> {
+        let local = self
+            .local
+            .binary_search_by_key(
+                &handler_index,
+                LocalContractGeneratorConfiguration::handler_index,
+            )
+            .ok()
+            .and_then(|index| self.local.get(index));
         let handler_layer = Layer::read(one(Some(handler), "contractParams"));
         let handler_texts = LayerTexts::read(
             fields,
@@ -73,6 +83,8 @@ impl<'t, 'f> ContractSource<'t, 'f> {
                 let parent = MissionEntrySource {
                     tree: self.tree,
                     handler,
+                    handler_index,
+                    local,
                     handler_layer: &handler_layer,
                     handler_texts: &handler_texts,
                     handler_where: &handler_where,
@@ -195,11 +207,13 @@ fn project<'f>(
     fields: &OriginalFlowFields<'_, '_, 'f>,
     capture: &dyn FieldCapture<'f>,
     property_sets: &MissionPropertySetRegistry<'_, 'f>,
+    local: &[LocalContractGeneratorConfiguration<'f>],
 ) -> Result<ProjectedContracts<'f>, PieceError> {
     let mut contracts = Vec::new();
     let mut grants = Grants::new(context.projection.origins());
     let spawns = RecordSpawns::new(context.index.tags(), tree, capture)?;
     let source = ContractSource {
+        local,
         tree,
         spawns: &spawns,
         property_sets,
@@ -213,7 +227,9 @@ fn project<'f>(
         fields,
         &record,
         &mut grants,
-        |handler, grants| source.handler(handler, context, fields, &mut contracts, grants),
+        |slot, handler, grants| {
+            source.handler(slot, handler, context, fields, &mut contracts, grants)
+        },
     )?;
     Ok(ProjectedContracts {
         contracts,

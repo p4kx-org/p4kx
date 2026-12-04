@@ -136,27 +136,38 @@ fn a_new_value_of_a_closed_value_set_is_additive() -> TestResult {
         "the vehicle kind stays a string"
     );
 
-    let mut unknown_values = catalog.clone();
-    let cargo = &mut unknown_values["projections"]["shipBaseFacts"]["rows"][0]["cargo"]["scu"];
-    cargo["state"] = json!("unreadable");
-    cargo["value"] = Value::Null;
-    for field in ["vehicleKind", "mass", "massBasis", "hullHealth"] {
-        unknown_values["ships"][0][field]["state"] = json!("absent");
-        unknown_values["ships"][0][field]["value"] = Value::Null;
-    }
-    unknown_values["ships"][0]["size"]["state"] = json!("absent");
-    unknown_values["ships"][0]["size"]["value"] = Value::Null;
-    assert!(
-        validator.is_valid(&unknown_values),
-        "missing ship values retain their nullable payloads"
-    );
-
     let mut no_playability = catalog;
     no_playability["items"][0]["playability"]["state"] = json!("absent");
     no_playability["items"][0]["playability"]["value"] = json!(null);
     assert!(
         validator.is_valid(&no_playability),
         "the playability may be absent"
+    );
+    Ok(())
+}
+
+#[test]
+fn missing_ship_values_retain_nullable_payloads() -> TestResult {
+    let validator = jsonschema::validator_for(&p4kx_export::catalog_schema())?;
+    let mut unknown_values = minimal_catalog();
+    let cargo = &mut unknown_values["projections"]["shipBaseFacts"]["rows"][0]["cargo"]["scu"];
+    cargo["state"] = json!("unreadable");
+    cargo["value"] = Value::Null;
+    for field in [
+        "vehicleKind",
+        "mass",
+        "massBasis",
+        "hullHealth",
+        "runningGear",
+        "size",
+    ] {
+        unknown_values["ships"][0][field]["state"] = json!("absent");
+        unknown_values["ships"][0][field]["value"] = Value::Null;
+    }
+
+    assert!(
+        validator.is_valid(&unknown_values),
+        "missing ship values retain their nullable payloads"
     );
     Ok(())
 }

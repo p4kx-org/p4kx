@@ -64,7 +64,7 @@ pub(crate) fn read<'read, 'source>(
         physics_used = true;
         source.aggregate.physics.value().copied()
     });
-    let vehicle = capture.finish_direct_vehicle(files.archive(), record, &measured, physics_used);
+    let vehicle = capture.finish_direct_vehicle(files.archive(), record, measured, physics_used);
     ledger.merge(capture.finish()?);
     let vehicle = vehicle?;
     record_notes(&mut source, admission, tree, vehicle.physics_used, ledger)?;

@@ -32,7 +32,7 @@ use crate::source_fields::FieldError;
 use crate::{CatalogError, ExportAccountingError};
 
 pub(crate) fn loadout_facility_owner_source_type(name: &str) -> bool {
-    catalog_facility::SOURCE_TYPES.contains(&name)
+    catalog_facility::declares_facility(name)
         || matches!(
             name,
             inventory_owner_storage::ITEM_COMPONENT | room_associations::VEHICLE
@@ -109,8 +109,21 @@ pub(crate) struct EntityConfigurationRows<'source> {
 }
 
 impl<'source> EntityConfigurationRows<'source> {
-    pub(super) fn facility_owners(&self) -> impl Iterator<Item = &ComponentOwner> {
-        self.facilities.iter().map(Facility::owner)
+    pub(super) fn add_gateway_panels(&mut self, panels: Vec<Facility<'source>>) {
+        if panels.is_empty() {
+            return;
+        }
+        self.facilities.extend(panels);
+        self.facilities.sort_unstable_by_key(|row| {
+            (
+                row.owner().record_index().value().copied(),
+                row.owner().component_ordinal().value().copied(),
+            )
+        });
+    }
+
+    pub(super) fn facility_owners(&self) -> impl Iterator<Item = (&ComponentOwner, FacilityKind)> {
+        self.facilities.iter().map(|row| (row.owner(), row.kind()))
     }
 
     pub(super) fn storage_owners(&self) -> impl Iterator<Item = &ComponentOwner> {
@@ -291,7 +304,11 @@ impl<'source> EntityConfigurationRows<'source> {
             interactions: self.staged_interactions.unwrap_or_else(|| {
                 StagedCatalogTable::empty(catalog_interactions::empty_availability(forge))
             }),
-            facilities: CatalogTable::new(forge, catalog_facility::SOURCE_TYPES, self.facilities),
+            facilities: CatalogTable::matching_source_types(
+                forge,
+                catalog_facility::declares_facility,
+                self.facilities,
+            ),
             resource_components: CatalogTable::new(
                 forge,
                 &[catalog_resource_component::COMPONENT],

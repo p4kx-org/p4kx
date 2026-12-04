@@ -167,7 +167,7 @@ fn source_rows<'tree, 'source>(
     keys: &mut BTreeSet<LogicalKey>,
 ) -> Result<Vec<SourceRow<'tree, 'source>>, ReadError> {
     let mut rows = Vec::new();
-    mission_generator_entries::handlers(tree, fields, context, grants, |handler, grants| {
+    mission_generator_entries::handlers(tree, fields, context, grants, |_, handler, grants| {
         mission_generator_entries::candidates(tree, handler, fields, grants, |candidate| {
             mission_generator_entries::rows(tree, candidate.contract, |sub| {
                 let key = (

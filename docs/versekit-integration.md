@@ -252,7 +252,8 @@ Keep learned aliases, scans and user corrections across Build changes.
 Build a reverse index once. Read each summary's `blueprint_rewards`, expand
 referenced pools with `with_blueprint_pools` and retain the path back to
 the parent and optional child. Hide development rows from the ordinary
-view when either `not_for_release` or `work_in_progress` is `Some(true)`.
+view when any of `not_for_release`, `work_in_progress`, `handler_not_for_release`
+or `handler_work_in_progress` is `Some(true)`.
 Keep missing flags distinguishable. Show the fixed reward, buy-in, sharing,
 cooldowns, giver and offer rules separately. Read the three rank families with
 `ReputationSelection::contract_requirements()` and build `snapshot.rank_index()`

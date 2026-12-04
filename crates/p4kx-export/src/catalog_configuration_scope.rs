@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use std::ops::Range;
-
 use p4kx_extraction::{CancelToken, RecordTree, StructValue, Value};
 
 use super::super::{
@@ -11,7 +9,6 @@ use super::super::{
 use super::read_scope;
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_projection::CatalogProjection;
-use crate::catalog_read::original::{OriginalFlowFields, OriginalValueFact};
 use crate::catalog_read::scoped_source_read::ScopedSourceRead;
 use crate::catalog_v3::authored_fields::Observed;
 use crate::catalog_v3::catalog_facility::{CARGO_GRID_SOURCE_TYPE, FacilityKind};
@@ -23,10 +20,12 @@ use crate::catalog_v3::catalog_item_alignment::{
 use crate::catalog_v3::item_alignment_options::AlignmentOptions;
 use crate::catalog_v3::item_component_owner::ComponentOwner;
 use crate::catalog_v3::{inventory_owner_storage, room_associations};
-use crate::export_field_inspection::ConfigurationInspection;
 use crate::record_observation::RecordObservation;
 use crate::source_fields::FieldError;
 use crate::{CatalogError, ExportAccountingError};
+
+#[path = "catalog_configuration_inspection.rs"]
+mod inspection;
 
 #[derive(Clone, Copy)]
 pub(super) enum Scope {
@@ -39,6 +38,7 @@ pub(super) enum Scope {
     CargoGrids,
     Facilities,
     FacilitiesWithCargoStorage,
+    GatewayPanels,
     LoadoutFacilityOwners,
     InventoryConfigurations,
     VehicleArmor,
@@ -89,8 +89,63 @@ pub(crate) fn read_declared_equipment<'source>(
     Ok(read.map(|rows| rows.alignment))
 }
 
+const fn accepts_topology(declaration: ResourceTopologyKind, kind: ConfigurationKind) -> bool {
+    matches!(
+        (declaration, kind),
+        (
+            ResourceTopologyKind::Links,
+            ConfigurationKind::Alignment {
+                alignment: ItemAlignmentKind::Port,
+                ..
+            }
+        ) | (
+            ResourceTopologyKind::VehicleRooms,
+            ConfigurationKind::RoomAssociations
+        ) | (
+            ResourceTopologyKind::ItemRooms,
+            ConfigurationKind::ItemRoomAssociation
+        )
+    )
+}
+
+fn panel_selection(
+    component: &StructValue<'_>,
+    input: &OriginalCatalogInput<'_, '_>,
+) -> Option<bool> {
+    if component.type_name() != ATTACHABLE {
+        return Some(false);
+    }
+    match attachment_target(component, input) {
+        AttachmentTarget::Other => return Some(false),
+        AttachmentTarget::Unknown => return None,
+        AttachmentTarget::Definition => {}
+    }
+    match component.field("AttachDef") {
+        Some(Value::Struct(item)) => match item.field("Type") {
+            Some(Value::String(label) | Value::Enum(label)) => Some(*label == "ControlPanel"),
+            None | Some(Value::Null) => Some(false),
+            _ => None,
+        },
+        None | Some(Value::Null) => Some(false),
+        _ => None,
+    }
+}
+
 impl Scope {
-    pub(super) fn configuration(
+    pub(super) fn configurations(
+        self,
+        value: &StructValue<'_>,
+        input: &OriginalCatalogInput<'_, '_>,
+    ) -> impl Iterator<Item = ConfigurationKind> {
+        // An attachment can independently declare both placement constraints and a panel.
+        let panel = self.accepts(ConfigurationKind::Facility(FacilityKind::ControlPanel))
+            && matches!(panel_selection(value, input), Some(true));
+        self.configuration(value, input)
+            .into_iter()
+            .chain(panel.then_some(ConfigurationKind::Facility(FacilityKind::ControlPanel)))
+    }
+
+    fn configuration(
         self,
         value: &StructValue<'_>,
         input: &OriginalCatalogInput<'_, '_>,
@@ -125,6 +180,38 @@ impl Scope {
         self.accepts(kind).then_some(kind)
     }
 
+    pub(super) fn for_record(
+        self,
+        tree: &RecordTree<'_>,
+        admission: &RecordObservation<'_, '_>,
+    ) -> Result<Self, CatalogError> {
+        use crate::entity_selection::{self, Selected};
+        use crate::scan::CRAFTER_STRUCT;
+
+        if !matches!(self, Self::Facilities | Self::LoadoutFacilityOwners) {
+            return Ok(self);
+        }
+        let Some(Value::Array(components)) = tree.field("Components") else {
+            return Ok(self);
+        };
+        let contains = |name| {
+            components.iter().any(
+                |slot| matches!(slot, Value::Struct(component) if component.type_name() == name),
+            )
+        };
+        if !contains(crate::catalog_v3::catalog_facility::TRANSPORT_PANEL) {
+            return Ok(self);
+        }
+        let generic = match entity_selection::select(admission.record(), None)
+            .map_err(CatalogError::DataForge)?
+        {
+            Some(Selected::Entity(crate::Kind::Crafters)) => contains(CRAFTER_STRUCT),
+            Some(Selected::Entity(_)) => true,
+            _ => false,
+        };
+        Ok(if generic { self } else { Self::GatewayPanels })
+    }
+
     pub(super) fn for_owner(self, components: &[Value<'_>]) -> Option<Self> {
         if !matches!(self, Self::CargoGrids | Self::Facilities) {
             return Some(self);
@@ -141,7 +228,15 @@ impl Scope {
 
     fn accepts(self, kind: ConfigurationKind) -> bool {
         match self {
-            Self::All => true,
+            // Gateway owners also occur outside the generic entity families.
+            Self::All => !matches!(
+                kind,
+                ConfigurationKind::Facility(FacilityKind::TransportGatewayControlPanel)
+            ),
+            Self::GatewayPanels => matches!(
+                kind,
+                ConfigurationKind::Facility(FacilityKind::TransportGatewayControlPanel)
+            ),
             Self::Attachments => matches!(
                 kind,
                 ConfigurationKind::Alignment {
@@ -176,22 +271,7 @@ impl Scope {
             Self::VehicleArmor => matches!(kind, ConfigurationKind::VehicleArmor),
             Self::ResourceComponents => matches!(kind, ConfigurationKind::Resource),
             Self::ResourceConnections => matches!(kind, ConfigurationKind::Connection(_)),
-            Self::ResourceTopology(declaration) => matches!(
-                (declaration, kind),
-                (
-                    ResourceTopologyKind::Links,
-                    ConfigurationKind::Alignment {
-                        alignment: ItemAlignmentKind::Port,
-                        ..
-                    }
-                ) | (
-                    ResourceTopologyKind::VehicleRooms,
-                    ConfigurationKind::RoomAssociations
-                ) | (
-                    ResourceTopologyKind::ItemRooms,
-                    ConfigurationKind::ItemRoomAssociation
-                )
-            ),
+            Self::ResourceTopology(declaration) => accepts_topology(declaration, kind),
             Self::Fuel(requested) => {
                 matches!(kind, ConfigurationKind::Fuel(actual) if actual == requested)
             }
@@ -199,110 +279,6 @@ impl Scope {
             | Self::Ports
             | Self::PortsAndAttachments
             | Self::InventoryConfigurations => false,
-        }
-    }
-
-    pub(super) const fn inspection(self) -> Option<ConfigurationInspection> {
-        match self {
-            Self::VehicleArmor => Some(ConfigurationInspection::VehicleArmor),
-            Self::ResourceComponents => Some(ConfigurationInspection::ResourceComponent),
-            Self::ResourceConnections => Some(ConfigurationInspection::ResourceConnection),
-            Self::ResourceTopology(declaration) => Some(declaration.inspection()),
-            Self::Fuel(FuelConfigurationKind::Tank) => Some(ConfigurationInspection::FuelTank),
-            Self::Fuel(FuelConfigurationKind::Intake) => Some(ConfigurationInspection::FuelIntake),
-            Self::Fuel(FuelConfigurationKind::Container) => {
-                Some(ConfigurationInspection::ResourceContainer)
-            }
-            _ => None,
-        }
-    }
-
-    pub(super) const fn inspected_members(self) -> Option<&'static [&'static str]> {
-        match self {
-            Self::ResourceTopology(declaration) => declaration.inspected_members(),
-            _ => None,
-        }
-    }
-
-    pub(super) fn append_inspection_spans<'scope, 'read, 'source>(
-        self,
-        originals: &OriginalFlowFields<'scope, 'read, 'source>,
-        component: &OriginalValueFact<'scope, 'read, 'source>,
-        spans: &mut Vec<Range<usize>>,
-    ) -> Result<(), CatalogError> {
-        if let Some(members) = self.inspected_members() {
-            for name in members {
-                if let Some((_, field)) = originals.field(Some(component), name)? {
-                    spans.push(originals.span(field)?);
-                }
-            }
-        } else {
-            spans.push(originals.span(component)?);
-        }
-        Ok(())
-    }
-
-    pub(super) fn selection_complete(
-        self,
-        tree: &RecordTree<'_>,
-        input: &OriginalCatalogInput<'_, '_>,
-        cancel: Option<&CancelToken>,
-    ) -> Result<bool, CatalogError> {
-        if matches!(self, Self::All) {
-            return Ok(false);
-        }
-        let Some(value) = tree.field("Components") else {
-            return Ok(true);
-        };
-        let Value::Array(components) = value else {
-            return Ok(matches!(value, Value::Null));
-        };
-        for value in components {
-            if cancel.is_some_and(CancelToken::is_cancelled) {
-                return Err(CatalogError::Cancelled);
-            }
-            let complete = match value {
-                Value::Error(_) => false,
-                Value::Struct(component)
-                    if matches!(
-                        self,
-                        Self::Attachments | Self::PortsAndAttachments | Self::Bounds
-                    ) && component.type_name() == ATTACHABLE =>
-                {
-                    self.attachment_complete(component, input)
-                }
-                Value::Struct(_) | Value::Null => true,
-                _ => !matches!(
-                    self,
-                    Self::CargoGrids
-                        | Self::Facilities
-                        | Self::FacilitiesWithCargoStorage
-                        | Self::LoadoutFacilityOwners
-                        | Self::InventoryConfigurations
-                ),
-            };
-            if !complete {
-                return Ok(false);
-            }
-        }
-        Ok(true)
-    }
-
-    fn attachment_complete(
-        self,
-        component: &StructValue<'_>,
-        input: &OriginalCatalogInput<'_, '_>,
-    ) -> bool {
-        if matches!(self, Self::Bounds) && matches!(component.field("AttachDef"), Some(Value::Null))
-        {
-            return true;
-        }
-        match attachment_target(component, input) {
-            AttachmentTarget::Unknown => false,
-            AttachmentTarget::Definition if matches!(self, Self::Bounds) => {
-                !matches!(component.field("AttachDef"), Some(Value::Error(_)))
-            }
-            _ => true,
         }
     }
 
@@ -330,6 +306,7 @@ impl Scope {
             | Self::CargoGrids
             | Self::Facilities
             | Self::FacilitiesWithCargoStorage
+            | Self::GatewayPanels
             | Self::LoadoutFacilityOwners
             | Self::VehicleArmor
             | Self::ResourceComponents

@@ -93,6 +93,7 @@ mod real_archive_inventory_interactions;
 #[path = "../it/hackable_device_fixture.rs"]
 mod hackable_device_fixture;
 mod real_archive_contract_rank_index;
+mod real_archive_contract_summary_projection;
 mod real_archive_inventory_storage;
 mod real_archive_item_alignment;
 mod real_archive_item_components;

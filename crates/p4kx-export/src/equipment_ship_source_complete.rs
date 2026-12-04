@@ -40,6 +40,7 @@ pub(super) fn complete(row: &ShipSource<'_>, scope: Scope) -> bool {
         && vehicle(row, scope, ShipVehicleField::Metric, row.mass())
         && vehicle(row, scope, ShipVehicleField::Metric, row.mass_basis())
         && vehicle(row, scope, ShipVehicleField::Metric, row.hull_health())
+        && (matches!(scope, Scope::Reduced) || known(row.running_gear()))
         && known(row.vehicle_manufacturer().component_ordinal())
         && manufacturer(row.vehicle_manufacturer().manufacturer())
         && known(row.attachment_manufacturer().component_ordinal())

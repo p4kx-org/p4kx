@@ -15,7 +15,7 @@ use p4kx_extraction::{
     ArchiveChanged, ArchiveError, DataForgeError, DataForgeLoadError, FieldStatisticsError,
     FilterError, FolderError, LocalizationLoadError, UnknownEntries,
 };
-use p4kx_screens::ScreenError;
+use p4kx_screens::{CanvasBindingsError, ScreenError};
 
 use crate::armour_loadout::UnreadableLoadout;
 use crate::channels::InvalidPath;
@@ -254,6 +254,10 @@ fn code_for(error: &anyhow::Error) -> u8 {
         || is_missing_root_geometry(error)
         || error.downcast_ref::<EntityLookupError>().is_some()
         || is_screen_error(error, |error| !matches!(error, ScreenError::DataForge(_)))
+        || matches!(
+            error.downcast_ref::<CanvasBindingsError>(),
+            Some(CanvasBindingsError::Identity)
+        )
         || is_unknown_audio_input(error)
         || error.downcast_ref::<InvalidChfJson>().is_some()
         || crate::catalog_input::is_invalid_input(error)
@@ -289,6 +293,10 @@ fn is_loadout_or_screen_forge_error(error: &anyhow::Error) -> bool {
     error.downcast_ref::<UnreadableSchema>().is_some()
         || error.downcast_ref::<LoadoutError>().is_some()
         || is_screen_error(error, |error| matches!(error, ScreenError::DataForge(_)))
+        || matches!(
+            error.downcast_ref::<CanvasBindingsError>(),
+            Some(CanvasBindingsError::Record(_))
+        )
 }
 
 /// Returns whether `error` is an audio trigger or language the Archive does not define.

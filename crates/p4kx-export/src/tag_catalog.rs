@@ -31,5 +31,5 @@ pub(crate) use capture::{
 pub(crate) use contract::TagRows;
 pub use contract::{EntityTags, TagDefinition, TagRoots};
 pub(crate) use declaration::{Declaration, read_declaration};
-pub(crate) use entities::read as entity;
+pub(crate) use entities::{read as entity, references as entity_references};
 pub use path_row::{TagPath, TagPathParentHeader, TagPathRow};

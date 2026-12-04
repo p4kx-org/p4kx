@@ -33,6 +33,76 @@ File conversions and asset exports with bound receipts publish the receipts desc
 in their own command contracts. Catalog file generation uses its versioned
 [marker or Full document schema](catalog-sdk.md#provenance-detail).
 
+## Ship facilities
+
+`p4kx catalog ship-facilities <archive> --record-index N --json` emits the
+SDK's `ShipFacilityPlacementSnapshot` as compact JSON. Omit `--json` for
+indentation. The response uses `version = 1` and accepts only the marker profile.
+
+Check `complete` before interpreting an empty `rows` array. Inspect `coverage`
+for the selected ship, Loadout and individual room results, including unresolved
+classes. `configurationDependencies` records the Loadout configuration reads.
+`availability` describes the source declarations in the archive.
+
+Each placement uses the [catalog representation](catalog-ship-facilities.md).
+Filter `configurations[]` by `kind = facility` and read `family` for the
+declared component, such as `crafter` or `controlPanel`. Keep the physical
+owner and component ordinal for joins. A declaration alone cannot establish
+whether a player can operate the device.
+
+## Item storage
+
+`p4kx catalog item-storage <archive> --json` emits a single object with
+`rows` and `summary`. An optional `--record-index` or `--guid` selects
+items. Omit both for every admitted item. Full provenance is rejected.
+
+Each row has `item` (source, direct tags and ordered components),
+`containers` (one matched definition or null per storage component) and
+`hierarchy` (all reachable Tag nodes with incoming parent and database
+slots). Original fields use SDK sourced values with game markers.
+
+`summary.version` is 1. `build` identifies the archive when known.
+`items` reports item counts, coverage and missing batch indices.
+`containers` and `tags` report dependency coverage. Check
+`containerAvailability`, `tagAvailability`, `rootAvailability` and
+`unresolvedTagEdges` alongside the individual reference states.
+See [joined item storage](catalog-inventory-storage.md#joined-item-storage)
+for joins and arithmetic limits.
+
+## Board candidates
+
+`p4kx catalog board-candidates <archive> --json` emits the SDK's
+`BoardCandidateSnapshot` as compact JSON. Omit `--json` for indentation.
+The response uses `version = 1` and accepts only the marker profile.
+The zero-based indices in `tabs`, `career[].rows`, `notice` and `unassignedCareer`
+are local to this response. Record indices address the physical DataForge in this
+Build. A `handlerIndex` addresses the original Generator array, including null slots.
+A `sourceHandler.valueIndex` addresses the owning Generator's separate value arena,
+available through `with_contract_generators`.
+
+| Field | Meaning |
+| --- | --- |
+| `boards[].board` | Original provider, component slot, board type and faction reference states. |
+| `boards[].selection` | Null for unknown or unsupported declarations. A `notice` selection uses the shared `notice` list. A `career` selection contains `tabs` in original slot order. |
+| `career[]` | One faction GUID and its `rows` of summary indices. A non-null tab indexes this array. Repeated tabs can address the same group. A null tab has no usable GUID. |
+| `summaries`, `notice`, `unassignedCareer` | Canonical rows once, Notice indices and Career indices lacking an explicit handler faction. |
+| `locationQueries`, `locationSets`, `publicNames`, `gameTexts` | Shared lookup tables for the summaries. |
+| `localGenerators` | Original local generator conditions and faction identities. Match `sourceRecordIndex` and `handlerIndex` on each summary to `source.recordIndex` and `source.handlerIndex` here. |
+| `build`, `requestedLanguages`, `availableLanguages`, `localizationNotes`, `coverage` | Input identity, language availability and independent read coverage. |
+
+For displaced candidates and field diagnostics, `coverage` reports counts.
+Use `with_contract_summaries` on the same input for individual entries and source
+coordinates. See [scoped locations](scoped-locations.md) for exact slot links.
+
+When the archive has no board declarations, `coverage.boardAvailability`
+is `absent` and `boards` is empty. Contract summaries remain available
+according to `coverage.contractAvailability`.
+
+A dangling faction with a readable GUID still gets a group. Its original
+reference status remains on the board. An empty list means no matching
+summary was read. Check coverage before treating this as absence. The command
+does not evaluate rank, location, event, release or live server conditions.
+
 ## `p4kx media export <archive> --out <directory> --json`
 
 The successful response is `{"status":"published","index":{...}}`; `status` is `published`,
@@ -1886,8 +1956,11 @@ and its translation payload may have a different encryption state.
 and `text` are `null` for the last two; `text` has `\n` decoded to a line feed. A `missing` key is
 printed and then ends the command with exit code 2.
 
-The `fieldOrigins` map and shared `provenance` inventory describe each output
-field. `/text` cites the winning value and its byte range in the decoded
+By default `fieldOrigins` carries encryption markers. The SDK returns the
+same JSON through [`LocalizationSet::lookup_index`](catalog-location-inventories.md#freight-elevator-messages).
+Use `lookup_with_provenance_mode` with `ProvenanceMode::Full` or pass
+`--provenance full` in the CLI for the shared `provenance` inventory.
+In that mode `/text` cites the winning value and its byte range in the decoded
 UTF-8 localization input. It also retains the selectors that chose the result.
 `/status` and `/text_language` cite those selectors. A missing or empty preferred
 value can select a fallback, so a plain translation can carry an encrypted
@@ -2635,6 +2708,43 @@ even when the camera later culls them. An unused LOD or material library carries
 The known contributors of `drawn_parts` and `triangles` come from the placed scene. An incomplete
 set can still have a positive encryption marker when a known contributor is encrypted. Other
 Assembly counters and diagnostics retain unknown origins where their inputs are unproved.
+
+## Canvas bindings
+
+`p4kx ui bindings <archive> <canvas> --json`
+
+Select one BuildingBlocks canvas by Record path, GUID or zero-based physical Record index.
+Use `ui screens` to discover canvases and inspect shared HUD components as well as the parent.
+The Rust equivalent is `p4kx_screens::CanvasBindings::read(entry, forge, record_index)`.
+Pass the canvas position from `ScreenInput` for the same DataForge. Use
+`canvas_record_index` for a unique path or GUID.
+
+The result identifies the canvas by `recordIndex`, `guid` and `recordPath`. Under
+`declarations`, the selected fields retain canonical Record JSON, including explicit nulls,
+unreadable values and references. Undeclared fields are omitted.
+
+- `operations` keeps every slot and concrete `$type`. Start with a variable's `binding`.
+  Follow the reference's GUID and `at` path, such as `operations[3]` or `scene[2]`.
+  In Rust, `operations()` borrows the array and `linked_operation(reference)` checks the
+  canvas identity, slot and concrete type before following a local operation link.
+  Slot numbers can change across builds. Inspect both the comparison operator and its
+  connected inputs, including any additional boolean gates.
+- `defaultStyles`, `embeddedStyles`, `style`, `brandStyles` and `staticVariables` keep
+  the original entries. This includes named colors, opacity and position modifiers.
+  Resolve external style references separately before assigning a final color.
+- `scene` and `library` retain complete ordered widget declarations. These include concrete
+  types, parent links, inline styles, layout and activity bindings. Read `size` and
+  `coordinateMethod` on the same canvas when interpreting positions.
+
+For example, a salvage preview can divide a signed percentage by 100, take its magnitude
+and compare it with 0.01 using `GreaterOrEqual` when those operations are connected in the
+selected canvas. Both signs pass at exactly 1%. Other conditions can still hide the label.
+The query keeps every input regardless of the display threshold. Mining composition, cargo
+and current salvage yield need runtime values. The query performs no simulation.
+
+`fieldOrigins` uses JSON Pointers relative to `declarations`. The default retains encryption
+markers. With `--provenance full`, `provenance` holds the shared physical sources. The SDK
+offers `read_with_provenance_mode` for the same choice.
 
 ## `p4kx ui screens <archive> <entity> --json`
 

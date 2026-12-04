@@ -17,7 +17,7 @@ use crate::entry_source::EntrySource;
 use crate::export_diagnostic::ExportDiagnosticCode;
 use crate::export_ledger::{ExportLedger, SourceDisposition};
 use crate::schema_fields::every_field_required;
-use crate::starmap_xml::{Node, Root};
+use crate::starmap_xml::{Node, Root, attribute};
 use crate::{CatalogError, ExportAccountingError, Kind};
 
 #[path = "starmap_entxml_document.rs"]
@@ -25,7 +25,15 @@ mod document;
 pub use document::{AreaEntity, EntXmlDocument, HarvestableComponent};
 use document::{ENTITY, ENTITY_GUID, parse_guid};
 
+#[path = "starmap_nav_point.rs"]
+mod navigation;
+pub use navigation::{NavigationLink, NavigationPoint, NavigationStatus};
+
 const CHILD_GUID: &str = "guid";
+
+pub(super) fn child_guid(child: Root<'_>) -> Option<Guid> {
+    attribute(child, CHILD_GUID).and_then(parse_guid)
+}
 
 /// Results of the same-container entity lookup for this original Child.
 #[derive(Clone, Debug, Serialize, JsonSchema)]
@@ -83,6 +91,7 @@ impl EntXmlCandidate {
 pub(crate) struct EntXmlRequest {
     guid: Option<Guid>,
     selector: SourceUse,
+    markers: navigation::Markers,
     complete: bool,
 }
 
@@ -93,6 +102,7 @@ impl EntXmlRequest {
         guid: Option<Guid>,
     ) -> Result<Self, CatalogError> {
         Ok(Self {
+            markers: navigation::Markers::read(xml, child)?,
             guid: guid.filter(|guid| *guid != Guid::default()),
             selector: xml
                 .attribute_source(child, CHILD_GUID)?
@@ -116,6 +126,8 @@ pub(crate) struct EntXmlIndex {
     complete: bool,
     selected: HashMap<Guid, Vec<Candidate>>,
     surveyed_paths: Option<SourceUse>,
+    navigation: navigation::Survey,
+    repeated: HashSet<Guid>,
 }
 
 pub(crate) struct EntXmlFiles<'a, 'input> {
@@ -129,7 +141,8 @@ pub(crate) struct EntXmlFiles<'a, 'input> {
 impl EntXmlFiles<'_, '_> {
     pub(crate) fn scan(
         &self,
-        wanted: &HashSet<Guid>,
+        wanted: &HashMap<Guid, usize>,
+        truncated: bool,
         descriptor: &EntryXml<'_, '_, '_>,
         ledger: &mut ExportLedger,
     ) -> Result<EntXmlIndex, CatalogError> {
@@ -137,6 +150,11 @@ impl EntXmlFiles<'_, '_> {
             complete: true,
             selected: HashMap::new(),
             surveyed_paths: None,
+            navigation: navigation::Survey::new(truncated),
+            repeated: wanted
+                .iter()
+                .filter_map(|(&id, &count)| (count > 1).then_some(id))
+                .collect(),
         };
         if wanted.is_empty() {
             return Ok(index);
@@ -166,6 +184,8 @@ impl EntXmlFiles<'_, '_> {
             }
             if selected_entry(entry.path()) {
                 index.complete &= self.read_member(entry, wanted, &mut index.selected, ledger)?;
+            } else {
+                index.navigation.inspect(self, entry, wanted, ledger)?;
             }
         }
         let scope = self
@@ -188,7 +208,7 @@ impl EntXmlFiles<'_, '_> {
     fn read_member(
         &self,
         entry: &Entry,
-        wanted: &HashSet<Guid>,
+        wanted: &HashMap<Guid, usize>,
         selected: &mut HashMap<Guid, Vec<Candidate>>,
         ledger: &mut ExportLedger,
     ) -> Result<bool, CatalogError> {
@@ -232,7 +252,7 @@ impl EntXmlFiles<'_, '_> {
                 ExportDiagnosticCode::MalformedSource,
             ));
         };
-        if wanted.contains(&guid) {
+        if wanted.contains_key(&guid) {
             let (document, root_selector) = EntXmlDocument::project(&xml)?;
             let reference = source
                 .receipt()
@@ -270,6 +290,16 @@ fn failed_projection(
 }
 
 impl EntXmlIndex {
+    pub(crate) fn navigation(
+        &self,
+        request: &EntXmlRequest,
+        sources: &SourceUses,
+    ) -> NavigationLink {
+        let repeated = request.guid.is_some_and(|id| self.repeated.contains(&id));
+        self.navigation
+            .link(request, self.surveyed_paths.as_ref(), repeated, sources)
+    }
+
     pub(crate) fn project(&self, request: &EntXmlRequest, sources: &SourceUses) -> EntXmlLink {
         let uses = [request.selector.clone()];
         let Some(guid) = request.guid else {

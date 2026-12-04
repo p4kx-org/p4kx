@@ -70,6 +70,24 @@ pub(super) fn finish<'source>(
     cancel: Option<&CancelToken>,
 ) -> Result<(), CatalogError> {
     let finished = finalize(roots, target, &mut transaction, coverage)?;
+    if !output.local_generators.is_empty() {
+        let linked: BTreeSet<_> = finished
+            .rows
+            .iter()
+            .map(|entry| {
+                (
+                    entry.row.base.source.record_index(),
+                    entry.row.base.handler_index,
+                )
+            })
+            .collect();
+        output
+            .local_generators
+            .retain(|row| linked.contains(&(row.record_index(), row.handler_index())));
+        output
+            .local_generators
+            .sort_unstable_by_key(|row| (row.record_index(), row.handler_index()));
+    }
     match transaction.retention {
         Retention::Details => {
             for ContractWithTitles { row, titles } in finished.rows {
@@ -84,6 +102,18 @@ pub(super) fn finish<'source>(
                 .into_iter()
                 .map(ContractSummary::from_row)
                 .collect();
+            let linked = output
+                .summaries
+                .iter()
+                .flat_map(|row| row.property_set_guids.iter().map(|guid| guid.0))
+                .collect();
+            transaction.sets.retain_guids(&linked);
+            for set in transaction.sets.into_rows() {
+                if cancel.is_some_and(CancelToken::is_cancelled) {
+                    return Err(CatalogError::Cancelled);
+                }
+                output.location_sets.push(set.into());
+            }
             output.locations = transaction.pools.locations.into_values().collect();
         }
     }

@@ -84,7 +84,12 @@ fn database(second: TestInstance) -> Vec<u8> {
             TestStruct::new(GENERATOR)
                 .array("generators", TestType::StrongPointer(HANDLER.to_owned())),
         )
-        .structure(TestStruct::new(HANDLER).array("contracts", class(CONTRACT)))
+        .structure(
+            TestStruct::new(HANDLER)
+                .field("notForRelease", TestType::Bool)
+                .field("workInProgress", TestType::Bool)
+                .array("contracts", class(CONTRACT)),
+        )
         .structure(
             TestStruct::new(CONTRACT)
                 .field("id", TestType::Guid)
@@ -135,10 +140,13 @@ fn class(name: &str) -> TestType {
 }
 
 fn generator(id: u128, name: &str, contract: TestInstance) -> TestRecord {
-    let handler = TestInstance::new(HANDLER).value(
-        "contracts",
-        TestValue::Array(vec![TestValue::Struct(contract)]),
-    );
+    let handler = TestInstance::new(HANDLER)
+        .value("notForRelease", TestValue::Bool(true))
+        .value("workInProgress", TestValue::Bool(false))
+        .value(
+            "contracts",
+            TestValue::Array(vec![TestValue::Struct(contract)]),
+        );
     TestRecord::new(
         id,
         GENERATOR,

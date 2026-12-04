@@ -4,6 +4,11 @@ The `configurations.facilities` table contains original facility components
 of selected Entity Records. The `seat` kind identifies `SCItemSeatParams`.
 Use `ownerRecordIndex` and `componentOrdinal` to distinguish physical
 components. `ownerGuid` supplies the authored Entity identity for joins.
+Transport gateway controls can belong to physical Entity Records outside the
+ordinary Item families. Such an owner contributes its gateway components
+without becoming an Item.
+Each `kind = facility` link in `placements.facilityInstances` also gives
+the component's `family`, matching the target configuration kind.
 Rows use the same source carriers and encryption markers as other component
 tables.
 
@@ -29,6 +34,34 @@ camera and interaction declarations, head adjustment references and
 ADS audio triggers. Member order, source types, array slots and references
 are retained in the arena. A missing field, null pointer, unreadable field
 and present zero or false have distinct source states.
+
+## Fabricators and control panels
+
+| Configuration kind | Required declaration | Join |
+| --- | --- | --- |
+| `crafter` | `CrafterComponentParams` | Match the physical owner and component ordinal in `definitions.crafters` before using its queue details. |
+| `controlPanel` | `SAttachableComponentParams.AttachDef` of type `SItemDefinition` with exact `Type = ControlPanel` | `definition.value.itemType` retains the selector. The same component still supplies its attachment constraints. |
+| `transportGatewayControlPanel` | `TransportGatewayControlPanelParams` | The physical component identifies the gateway control. |
+
+A dedicated facility type establishes availability even when the selection
+has no rows. Generic attachment declarations alone leave the family absent
+after a complete declaration scan. An actual selected control panel also
+establishes availability. Check query coverage separately for unreadable owners.
+
+Use `placements.facilityInstances` for both mounted equipment and fixtures placed
+in streamed rooms. A single placement can have several component links. Count
+occurrences by placement and keep repeated room slots distinct. Restrict the
+join to `source.kind = loadout` when comparing actual port mounts with
+`projections.crafterHosts`. The latter retains its port-only contract.
+
+An attachment type alone cannot distinguish room, light and door controls.
+Inspect the selected class and its optional screen declarations separately.
+A physical switch may have no canvas. The placement reader uses streamed SOC
+entities, never editor previews. Keep original entity attributes, including
+instance identifiers when present, alongside the physical slot. Use the
+linked room declaration and its additional fields for authored conditions.
+The reader does not evaluate variant activation, power, access or usability
+in a running game. A missing or ambiguous room reduces coverage.
 
 ## Medical facilities and tier definitions
 

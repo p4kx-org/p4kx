@@ -58,7 +58,11 @@ impl RunTerms {
         assert_eq!(tree.error_count(), 0, "all original run terms are readable");
 
         let handler = element(tree.root(), "generators", 0)?;
-        let bare_handler = element(tree.root(), "generators", 1)?;
+        assert!(
+            matches!(element(tree.root(), "generators", 1)?, Value::Null),
+            "the second physical slot is empty"
+        );
+        let bare_handler = element(tree.root(), "generators", 2)?;
         let parent = element(structure(handler)?, "contracts", 1)?;
         let stripped = element(structure(bare_handler)?, "contracts", 0)?;
         let parent = structure(parent)?;

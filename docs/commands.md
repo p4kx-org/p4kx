@@ -564,6 +564,17 @@ for the detailed evidence, including source-use references, when the report supp
   containing the v3 dataset. Select `--provenance full` for the standalone v3 document with
   proof references. `p4kx catalog schema` prints the default marker schema. Use
   `p4kx catalog schema --provenance full` for the standalone schema.
+- `p4kx catalog ship-facilities <archive> --record-index N [--json]`
+  lists mounted and interior placements for one physical Ship Record, including
+  unresolved dependencies and room findings. See the [response fields](cli-json.md#ship-facilities).
+- `p4kx catalog item-storage <archive> [--record-index N | --guid GUID] [--json]`
+  streams item storage, mass, linked container definitions and Tag ancestry into a
+  staged JSON response. See the [response fields](cli-json.md#item-storage).
+- `p4kx catalog board-candidates <archive> [--record-index N | --guid GUID] [--language CODE] [--json]`
+  lists original mission boards, shared contract summaries and static candidate
+  links. The selector restricts board providers. Repeat `--language` to choose
+  locales. The default reads all available languages. Output uses markers only.
+  See the [response fields](cli-json.md#board-candidates).
 - `p4kx catalog basetool <archive> --out <file.json.zst> [--exported-at <seconds>]`
   writes the fixed Basetool selection as `p4kx-basetool-catalog` format v1. It retains
   English and German text references and per-value encryption markers. The export requires
@@ -767,6 +778,10 @@ for the detailed evidence, including source-use references, when the report supp
   port, the Entity, the canvas Record and its size, the canvases, textures, vector graphics, movies
   and localisation keys it uses, and its widgets by element type with whether they are drawn; the
   UI movies the Entities name are listed after them. `--json` carries the same.
+- `p4kx ui bindings <archive> <canvas> [--json]` reads the authored operations, styles,
+  scene and library of a single canvas. Select it by path, GUID or physical Record index.
+  Use [the JSON fields](cli-json.md) to follow local references and inspect display thresholds.
+  Supply runtime values separately when preparing a preview.
 - `p4kx ui render <archive> --screen <canvas> --out <file.png> [--svg] [--size Ã¢â‚¬Â¦] [--background Ã¢â‚¬Â¦]
   [--brand <code>] [--var <name>=<value>]Ã¢â‚¬Â¦` renders such a canvas, named by record path or GUID,
   as a still through the

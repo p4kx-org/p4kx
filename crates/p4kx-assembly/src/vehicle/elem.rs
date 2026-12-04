@@ -123,10 +123,8 @@ fn assignment_evidence(
     let visibility = ["flags", "id"]
         .into_iter()
         .any(|field| name.eq_ignore_ascii_case(field));
-    let totals = scope.observes_vehicle_totals()
-        && ["mass", "damageMax", "skipPart"]
-            .into_iter()
-            .any(|field| name.eq_ignore_ascii_case(field));
+    // A selected override can set an arbitrary gear attribute by target id.
+    let totals = scope.observes_vehicle_totals();
     let port = scope.observes_vehicle_port_attributes()
         && PORT_OBSERVED_ATTRIBUTES
             .into_iter()

@@ -95,6 +95,10 @@ fn requirements(
             StandingRequirement {
                 level,
                 exclude: boolean(prerequisite, "exclude"),
+                include_prerequisite_when_sharing: boolean(
+                    prerequisite,
+                    "includePrerequisiteWhenSharing",
+                ),
                 faction_reputation_guid: record_fields::linked(prerequisite, "factionReputation"),
                 scope_guid: record_fields::linked(prerequisite, "scope"),
                 min_standing_guid: record_fields::linked(prerequisite, "minStanding"),

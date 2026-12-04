@@ -340,6 +340,9 @@ fn assert_field_sources(uses: &SourceUses, cell: &Value, expected: &[(&str, &str
     }
 }
 
+#[path = "starmap_nav_point_tests.rs"]
+mod navigation;
+
 fn location(guid: &str, class: &str) -> TestElement {
     TestElement::new("Child")
         .attribute("locationType", "3")

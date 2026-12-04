@@ -24,6 +24,7 @@ pub(crate) use scan_fold::ScanInspectionFold;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum ConfigurationInspection {
     MissionBoard,
+    TransportGatewayPanel,
     ResourceNetwork,
     ResourceComponent,
     ResourceConnection,

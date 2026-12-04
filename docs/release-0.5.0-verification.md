@@ -82,6 +82,22 @@ paths, assets and keys local.
 | Individual marker API and SDK queries | Peak below 2 GB. Check cold, changed-Build and warm caches, cancellation and failure recovery. Time the expensive calls separately. |
 | Reduced catalog | Peak at most 40 GB. Verify same-Build parity, retained diagnosed rows and import separately. Check LIVE against 64,000,000 compressed and 1,000,000,000 decoded bytes. The [paired LIVE comparison](catalog-basetool-scope.md#reduced-and-full-comparison-on-live-13220821) matched all 67 selected collections. SDK parity remains separate. The consumer owns import verification after this release. |
 
+### Selective game data
+
+Use the same Archive, language selection and physical Record identities on both sides
+of each comparison. The following checks distinguish authored settings from runtime
+outcomes.
+
+| Query | Candidate check |
+| --- | --- |
+| [Board candidates](catalog-contract-queries.md) | Run the [summary and board link comparisons](../crates/p4kx-export/tests/real_archive/real_archive_contract_summary_projection.rs) on both Builds. Preserve independent release flags, prerequisite sharing and missing slots even when the Build has no boards. |
+| [Navigation](catalog-location-navigation.md) | Check [target resolution](../crates/p4kx-export/tests/catalog_schema/sdk_starmap_navigation.rs) including missing identities and preset object types. |
+| [Item storage](catalog-inventory-storage.md) | Compare [joined items](../crates/p4kx-export/tests/catalog_schema/sdk_item_storage.rs) and [fit decisions](../crates/p4kx-export/src/equipment_storage_fit_tests.rs). Keep unknown restrictions distinct from rejection. |
+| [Location inventories](catalog-location-inventories.md) | Check [localization fallback](../crates/p4kx-extraction/tests/it/localization_lookup.rs) independently of inventory access. |
+| [Ship facilities](catalog-ship-facilities.md) | Compare [room occurrences](../crates/p4kx-export/tests/real_archive/real_archive_facility_interior_sdk.rs) and mounted placements. Preserve repeated physical occurrences. |
+| [Vehicle data](ship-base-data.md) | Check [variant running gear](../crates/p4kx-assembly/src/vehicle/running_gear_tests.rs) and [shared paints](../crates/p4kx-export/tests/it/catalog_paints_shared_family.rs). |
+| [Screen bindings](cli-json.md) | Check [physical canvas selection and output](../crates/p4kx/tests/it/ui_bindings.rs). Preserve the underlying value when a widget changes its presentation. |
+
 ### Media and conversion
 
 Check deterministic provider selection, missing targets, retained bytes and hashes, expected texture

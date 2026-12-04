@@ -12,7 +12,7 @@ use crate::catalog_read::original::{EntryCapture, EntryXml};
 use crate::export_ledger::ExportLedger;
 use crate::guid_text::CatalogGuid;
 use crate::schema_fields::every_field_required;
-use crate::starmap_parse::entxml::{EntXmlIndex, EntXmlLink, EntXmlRequest};
+use crate::starmap_parse::entxml::{EntXmlIndex, EntXmlLink, EntXmlRequest, NavigationLink};
 use crate::starmap_parse::hcd::{HcdLink, HcdLookup, HcdReader};
 use crate::starmap_xml::{Node, Root, attribute};
 
@@ -44,6 +44,7 @@ pub struct ChildLocation {
     #[schemars(skip)]
     entity_request: Option<EntXmlRequest>,
     ent_xml: Option<EntXmlLink>,
+    navigation: Option<NavigationLink>,
     invalid_attributes: Vec<LocationAttribute>,
     instance_metadata: SourcedValue<Vec<LocationMetadataElement>>,
 }
@@ -121,6 +122,12 @@ impl ChildLocation {
         self.ent_xml.as_ref()
     }
 
+    /// Returns navigation metadata when this query surveyed location companions.
+    #[must_use]
+    pub const fn navigation(&self) -> Option<&NavigationLink> {
+        self.navigation.as_ref()
+    }
+
     /// Returns the original text of invalid typed attributes.
     #[must_use]
     pub const fn invalid_attributes(&self) -> &[LocationAttribute] {
@@ -170,6 +177,7 @@ impl ChildLocation {
             hierarchical_context: None,
             entity_request: None,
             ent_xml: None,
+            navigation: None,
             instance_metadata: metadata::read(xml, child, capture)?,
             invalid_attributes: fields.invalid_attributes,
         }))
@@ -188,6 +196,7 @@ impl ChildLocation {
 
     pub(crate) fn attach_entity(&mut self, index: &EntXmlIndex, sources: &SourceUses) {
         if let Some(request) = self.entity_request.take() {
+            self.navigation = Some(index.navigation(&request, sources));
             self.ent_xml = Some(index.project(&request, sources));
         }
     }

@@ -129,7 +129,10 @@ impl CargoGrids {
             .get(&record)
             .into_iter()
             .flatten()
-            .map(|grid| FacilityConfiguration::Facility(grid.owner.clone()))
+            .map(|grid| FacilityConfiguration::Facility {
+                owner: grid.owner.clone(),
+                family: crate::catalog_v3::catalog_facility::FacilityKind::CargoGrid,
+            })
             .collect()
     }
 

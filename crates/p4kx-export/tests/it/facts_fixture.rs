@@ -105,11 +105,15 @@ fn sub_contract(id: u128, name: &str) -> TestInstance {
         .value("debugName", TestValue::text(name))
 }
 
-fn contracts() -> Vec<TestValue> {
-    let bare = contract(BARE, "Bare")
-        .value("notForRelease", TestValue::Bool(true))
-        .value("workInProgress", TestValue::Bool(false));
-    let overridden = contract(OVERRIDDEN, "Overridden")
+fn calculated(outcomes: &[bool]) -> TestValue {
+    TestValue::Struct(TestInstance::new("ContractResult_CalculatedReward").value(
+        "missionResults",
+        TestValue::Array(outcomes.iter().copied().map(TestValue::Bool).collect()),
+    ))
+}
+
+fn overridden_contract() -> TestInstance {
+    contract(OVERRIDDEN, "Overridden")
         .value("notForRelease", TestValue::Bool(false))
         .value("workInProgress", TestValue::Bool(true))
         .value(
@@ -126,7 +130,10 @@ fn contracts() -> Vec<TestValue> {
                 ],
             ),
         )
-        .value("contractResults", terms(25.0, 1500, Vec::new()))
+        .value(
+            "contractResults",
+            terms(25.0, 1500, vec![calculated(&[]), calculated(&[true])]),
+        )
         .value(
             "subContracts",
             TestValue::Array(vec![
@@ -152,14 +159,25 @@ fn contracts() -> Vec<TestValue> {
                     TestValue::Array(vec![flag("OnceOnly", true)]),
                 )),
             ]),
-        );
+        )
+}
+
+fn contracts() -> Vec<TestValue> {
+    let bare = contract(BARE, "Bare")
+        .value("notForRelease", TestValue::Bool(true))
+        .value("workInProgress", TestValue::Bool(false));
+    let overridden = overridden_contract();
     let gated = contract(GATED, "Gated").value(
         "additionalPrerequisites",
         TestValue::Array(vec![requires(&[TAG, FAIL_TAG])]),
     );
     let fails_only = contract(FAILS_ONLY, "FailsOnly").value(
         "contractResults",
-        terms(0.0, 0, vec![grants(false, FAIL_TAG)]),
+        terms(
+            0.0,
+            0,
+            vec![grants(false, FAIL_TAG), calculated(&[false, true])],
+        ),
     );
     [bare, overridden, gated, fails_only]
         .into_iter()
@@ -183,19 +201,31 @@ fn stripped_handler() -> TestValue {
 }
 
 fn intro_contract() -> TestValue {
-    TestValue::Struct(
-        contract(INTRO, "Intro").value("contractResults", terms(0.0, 0, vec![grants(true, TAG)])),
-    )
+    TestValue::Struct(contract(INTRO, "Intro").value(
+        "contractResults",
+        terms(0.0, 0, vec![grants(true, TAG), calculated(&[])]),
+    ))
 }
 
-fn handler() -> TestValue {
+fn handler(faction: TestValue) -> TestValue {
     TestValue::Struct(
         TestInstance::new("ContractHandler_Career")
+            .value("notForRelease", TestValue::Bool(true))
+            .value("workInProgress", TestValue::Bool(false))
             .value("debugName", TestValue::text("Facts_Career"))
+            .value("factionReputation", faction)
+            .value(
+                "localGeneratorParams",
+                TestValue::Struct(
+                    TestInstance::new("LocalContractGeneratorParams")
+                        .value("scope", TestValue::text("Sector")),
+                ),
+            )
             .value(
                 "defaultAvailability",
                 TestValue::Struct(
                     TestInstance::new("ContractAvailability")
+                        .value("missionBoardAvailability", TestValue::text("Career"))
                         .value("onceOnly", TestValue::Bool(true))
                         .value("maxPlayersPerInstance", TestValue::Int32(1))
                         .value("canReacceptAfterAbandoning", TestValue::Bool(true))
@@ -232,7 +262,9 @@ fn template() -> TestRecord {
     .value(
         "contractDisplayInfo",
         TestValue::Struct(
-            TestInstance::new("ContractDisplayInfo").value("illegal", TestValue::Bool(false)),
+            TestInstance::new("ContractDisplayInfo")
+                .value("illegal", TestValue::Bool(false))
+                .value("preShowObjectives", TestValue::Bool(true)),
         ),
     )
     .value(
@@ -258,10 +290,11 @@ fn tag(guid: u128, name: &str) -> TestRecord {
 }
 
 fn database() -> DataForgeBuilder {
-    let builder = facts_structs::all().into_iter().fold(
-        DataForgeBuilder::new().version(8),
-        DataForgeBuilder::structure,
-    );
+    add_contracts(DataForgeBuilder::new().version(8), TestValue::Null)
+}
+
+pub(crate) fn add_contracts(builder: DataForgeBuilder, faction: TestValue) -> DataForgeBuilder {
+    let builder = facts_structs::add_to(builder);
     builder
         .record(template())
         .record(tag(TAG, "intro_done"))
@@ -275,7 +308,7 @@ fn database() -> DataForgeBuilder {
             )
             .value(
                 "generators",
-                TestValue::Array(vec![handler(), stripped_handler()]),
+                TestValue::Array(vec![handler(faction), TestValue::Null, stripped_handler()]),
             ),
         )
 }

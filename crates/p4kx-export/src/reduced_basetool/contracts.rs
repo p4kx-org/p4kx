@@ -85,6 +85,8 @@ struct Contract<'read, 'source> {
     standing_requirements: &'read [StandingRequirement],
     #[serde(flatten)]
     terms: Terms<'read>,
+    handler_not_for_release: Option<bool>,
+    handler_work_in_progress: Option<bool>,
     not_for_release: Option<bool>,
     work_in_progress: Option<bool>,
     template_guid: Option<CatalogGuid>,
@@ -132,6 +134,8 @@ impl<'read, 'source> Contract<'read, 'source> {
                 &row.facts,
                 titles.missing_template_target.as_ref(),
             )?,
+            handler_not_for_release: row.handler_not_for_release,
+            handler_work_in_progress: row.handler_work_in_progress,
             not_for_release: row.not_for_release,
             work_in_progress: row.work_in_progress,
             template_guid: row.template_guid,

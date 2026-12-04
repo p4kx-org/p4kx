@@ -61,7 +61,40 @@ pub(super) fn original_sites(
         );
     }
     retain_measurement_attributes(&mut origins, node, scope, attributes, is_part);
+    if scope.observes_vehicle_totals() && may_supply_running_gear(node, scope, attributes) {
+        // Gear labels are open-ended, and a donor can address a differently named element by id.
+        for (name, _) in attributes {
+            if origins.evidence(name).is_none() {
+                retain(
+                    &mut origins,
+                    node,
+                    scope,
+                    attributes,
+                    name,
+                    MissingAttribute::Omit,
+                );
+            }
+        }
+    }
     origins
+}
+
+fn may_supply_running_gear(
+    node: Node<'_, '_>,
+    scope: &Scope<'_, '_>,
+    attributes: &[(String, String)],
+) -> bool {
+    ["SubPartWheel", "PhysicsParams", "WheeledLegacy", "Gears"]
+        .into_iter()
+        .any(|name| node.name().eq_ignore_ascii_case(name))
+        || is_patch_donor(scope, attributes)
+}
+
+fn is_patch_donor(scope: &Scope<'_, '_>, attributes: &[(String, String)]) -> bool {
+    scope.is_vehicle_patch()
+        && attributes
+            .iter()
+            .any(|(name, value)| name.eq_ignore_ascii_case("id") && !value.is_empty())
 }
 
 fn retain_measurement_attributes(
@@ -102,10 +135,7 @@ fn retain_port_attributes(
     if !all && !scope.observes_vehicle_paint_ports() {
         return;
     }
-    let patch_donor = scope.is_vehicle_patch()
-        && attributes
-            .iter()
-            .any(|(name, value)| name.eq_ignore_ascii_case("id") && !value.is_empty());
+    let patch_donor = is_patch_donor(scope, attributes);
     let item_type = node.name().eq_ignore_ascii_case("Type");
     if item_type || patch_donor {
         let missing = absence_scope(item_type);

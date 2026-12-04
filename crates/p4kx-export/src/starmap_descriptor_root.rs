@@ -46,8 +46,9 @@ pub(super) fn read(
     let mut reader = children::ChildReader::new(bounds, &xml, &mut hcd, index, &mut companions);
     let root = reader.level(xml.root())?;
     let pending_external = reader.pending_external;
-    let guids = reader.entity_guids;
-    let entities = files.scan(&guids, &xml, &mut companions)?;
+    let truncated = reader.truncated;
+    let guids = reader.into_requested_guids();
+    let entities = files.scan(&guids, truncated, &xml, &mut companions)?;
     let name_inputs_complete = name_coverage::descriptor_inputs_complete(ledger);
     ledger.merge(companions);
     let (gate, gate_proof) = if bounds.scope.reads_jump_endpoints() {

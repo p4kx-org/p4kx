@@ -47,7 +47,7 @@ mod topology;
 
 pub(crate) const CONTAINER: &str = "SItemPortContainerComponentParams";
 pub(crate) const ATTACHABLE: &str = "SAttachableComponentParams";
-const DEFINITION: &str = "SItemDefinition";
+pub(super) const DEFINITION: &str = "SItemDefinition";
 const PORT: &str = "SItemPortDef";
 
 pub(super) struct TopologyPortDefinition<'rows> {

@@ -21,6 +21,15 @@ pub enum ItemDefinitionSelection<'records> {
     RecordIndices(&'records [u32]),
 }
 
+impl<'records> ItemDefinitionSelection<'records> {
+    pub(super) const fn parts(self) -> (CatalogRecordSelection, Option<&'records [u32]>) {
+        match self {
+            Self::Records(records) => (records, None),
+            Self::RecordIndices(indices) => (CatalogRecordSelection::All, Some(indices)),
+        }
+    }
+}
+
 /// Visits the canonical Item definitions one readable original owner at a time.
 ///
 /// The callback receives the physical Record index and its projected rows.
@@ -82,12 +91,7 @@ impl ParsedCatalogQueries<'_> {
         cancel: Option<&CancelToken>,
         mut visit: impl FnMut(u32, &ItemDefinitionSnapshot<'_>) -> Result<(), E>,
     ) -> Result<EquipmentVisitSummary, E> {
-        let (records, indices) = match selection {
-            ItemDefinitionSelection::Records(records) => (records, None),
-            ItemDefinitionSelection::RecordIndices(indices) => {
-                (CatalogRecordSelection::All, Some(indices))
-            }
-        };
+        let (records, indices) = selection.parts();
         self.visit_equipment_owners::<Definitions, E>(
             records,
             EntityScope::Items(indices),

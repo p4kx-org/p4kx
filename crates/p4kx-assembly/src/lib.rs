@@ -344,13 +344,14 @@ pub use spec::LoadoutOrigin;
 pub use spec::read_geometry;
 pub use tree::{Attachment, EntityNode, PortNode, PortSource, Target, Unresolved};
 pub use vehicle::{
-    ElemOverride, LandingGear, ModificationReport, OriginTally, PartKind, PartThreshold,
-    PartialValue, PortVisibility, UnreadableValue, ValueOrigin, VehicleAggregateEvidence,
-    VehicleAggregateIssue, VehicleAttributeEvidence, VehicleImplementation, VehicleItemPort,
-    VehicleItemType, VehicleLightAttachment, VehicleLightPort, VehicleNumberDiagnostic,
-    VehicleNumberUse, VehiclePart, VehiclePortSelection, VehicleStructureEvidence,
-    VehicleThresholdKind, VehicleThresholdUse, VehicleTotalFieldPresence, VehicleTotalFieldUse,
-    VehicleTotalMetric, VehicleTotals, VehicleXmlSite,
+    ElemOverride, GearRatio, LandingGear, LegacySuspension, ModificationReport, MovementModel,
+    MovementPhysics, MovementSetting, OriginTally, PartKind, PartThreshold, PartialValue,
+    PortVisibility, RunningGear, RunningGearNumber, RunningWheel, UnreadableValue, ValueOrigin,
+    VehicleAggregateEvidence, VehicleAggregateIssue, VehicleAttributeEvidence,
+    VehicleImplementation, VehicleItemPort, VehicleItemType, VehicleLightAttachment,
+    VehicleLightPort, VehicleNumberDiagnostic, VehicleNumberUse, VehiclePart, VehiclePortSelection,
+    VehicleStructureEvidence, VehicleThresholdKind, VehicleThresholdUse, VehicleTotalFieldPresence,
+    VehicleTotalFieldUse, VehicleTotalMetric, VehicleTotals, VehicleXmlSite, WheelSettings,
 };
 pub use xml_port_replacement::{XmlPortReplacement, XmlPortSelection};
 

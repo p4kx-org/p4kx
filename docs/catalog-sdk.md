@@ -1636,6 +1636,20 @@ occurrences within that arena. Retrieve the arena for that owner through
 `with_contract_generators` when needed. Scenario references retain their original target
 headers for independent lookup.
 
+The same typed local settings are available through `local_generators` in the
+facets, detailed contract, summary and board candidate queries.
+
+- `default_availability()` preserves the outer read state. On its value,
+  `mission_board_availability()` gives the sourced board declaration.
+- `local_generator_params()` distinguishes a null or unreadable container from
+  present parameters. On its value, read `scope()`, `faction_identities()` and
+  `parent_location_general_tags()`. For the latter, inspect `terms()` and each
+  term's `positive_tags()` and `negative_tags()`. Keep repeated and null slots.
+  For a present reference, inspect `status()` before following its target.
+- The handler shortcuts `scope()` and `mission_board_availability()` return
+  `None` when the enclosing container has no value. Otherwise they borrow the
+  same inner sourced field, including its state and encryption marker.
+
 Facet coverage follows the canonical Catalog's source error policy. A stored
 reference with a missing target keeps its authored identity and resolution
 state. Blocking decoder or projection errors are reported in the selected
@@ -2207,6 +2221,26 @@ duplicated, and dangling slots. The snapshot supplies immediate encryption
 markers for original values and resolved target headers. The query reads the selected owners
 that carry a provider component and uses the original header for referenced factions.
 
+### Static board candidates
+
+`catalog_queries::with_board_candidates`, its decoded-entry form and both
+session methods combine the original mission boards with the canonical summary
+reader. The physical record selector applies to board owners. All summaries
+remain available in canonical order. Each callback borrows a marker-only
+`BoardCandidateSnapshot`. Publish output after the call returns successfully.
+
+For a Career board, follow each non-null `tabs` index into `career`, then
+resolve that group's `rows` against `summaries`. Notice boards share `notice`.
+The join uses the explicit handler faction. A guild, giver or location cannot
+substitute for a missing handler faction. Inspect the original board links,
+coverage and conditions before presenting a candidate.
+
+Call `snapshot.local_generator(row)` for the original local conditions of a
+summary. The lookup uses its physical Record and handler slot. Use
+`snapshot.location_override(row, variable)` for the nearest declared
+location value and `snapshot.location_set(guid)` to inspect an entire set.
+The [CLI response](cli-json.md#board-candidates) serializes the same snapshot.
+
 ### Installed mission board and contract scope queries
 
 The independent `location_vocabulary::with_contract_scopes` query reads
@@ -2713,7 +2747,10 @@ Use `equipment::with_ship_sources`, its `_from` form or the session and parsed-v
 GUID order, then physical Record order for ties. The supplied `ShipSource` has immutable typed
 getters for the complete original Header, name/description/role/career, crew size, both
 manufacturer declarations, original vehicle selector, exact size, insurance and authored
-crew-manifest inputs, plus canonical sourced vehicle kind, mass, mass basis, hull health and playability.
+crew-manifest inputs, plus canonical sourced vehicle kind, mass, mass basis, hull health,
+running gear and playability. For wheel parts, `ShipSource::running_gear()` returns the
+[effective settings](catalog.md#wheel-settings) as one sourced cell. Match wheels by their
+part path within the selected implementation. Match gears by their authored names.
 The same physical selection includes the supported ATLS Actor owners. Their sourced vehicle kind and
 playability retain the original control and driver-seat selectors. For those exosuits,
 `name()` uses the selected attachment's `AttachDef.Localization.Name` when the original
@@ -3636,6 +3673,8 @@ registered Starmap locations, their flags and explicit storage redirects.
 `owner.location_index().resolve(guid)` follows the declared links within one
 owner. Reuse the index for multiple locations. Actual freight elevator access
 and additional shared inventories require gameplay evidence.
+See [freight elevator messages](catalog-location-inventories.md#freight-elevator-messages)
+for reusable language lookups, the configured capacity join and transfer limits.
 
 ## Authored Starmap definitions
 
@@ -3807,8 +3846,11 @@ Use `starmap::read_location_instances` for the canonical `placements.locationIns
 rows of one physical system root. `ContainerPlacementSelection` selects the root, an
 ordered Child route, or an exact route with its external descriptor steps.
 
-The query checks the reachable descriptor graph and same-container HCD and EntXML
-companions for that root. An exact occurrence limits the materialized rows. Source
+See [Navigation at placed locations](catalog-location-navigation.md) for ancestor
+lookup, direct markers, companion candidates and `read_navigation_targets`.
+
+The query checks the reachable descriptor graph and same-container HCD, EntXML and
+navigation companions for that root. An exact occurrence limits the materialized rows. Source
 coverage still describes the selected root. Input payloads are scoped to those
 descriptors and companions. Route keys, authored class names, transforms, metadata and
 the companion lookup states match the producer. Inspect `coverage.is_complete()`
@@ -3844,6 +3886,11 @@ to identify the same Build's completed Normal Full export. Run
 separately so the comparison's memory stays outside the SDK measurement.
 
 ## Authored inventory configurations
+
+Use [joined item storage](catalog-inventory-storage.md#joined-item-storage) for a
+single item visit with mass, occupancy, container definitions, restrictions and
+all reachable Tag parents. The arithmetic helper checks volume and individual
+lengths independently of the UI grid.
 
 Use `equipment::with_inventory_configurations`, its decoded-Entry form or the equivalent
 session methods to read canonical Item and Vehicle storage configurations. Choose all matching
@@ -3936,6 +3983,10 @@ Both retained runs verified the frame hash and a stable Archive. These
 measurements cover the dedicated interaction visitor.
 
 ## Paint compatibility
+
+Family tags can make a concrete paint fit several base models and their variants.
+Use the full list of compatible Ship GUIDs even when a finish has a model-specific selector.
+A compatible pair alone cannot establish in-game editability or the rendered appearance.
 
 Use `equipment::paints::read_paint_compatibility` with a physical Paint
 Record index, or with a GUID when the original Paint owner is unique. The
@@ -4124,6 +4175,47 @@ for the operating system and other applications on a 16 GiB host.
 The complete Loadout comparison is recorded above. The P4KX refresh harness
 measures the combined SDK workflow. Whole-application measurements from
 external consumers are optional feedback.
+
+### Combined ship facilities
+
+Use `equipment::read_ship_facility_placements(archive, ship_record_index, cancel)`
+for one physical ship or `visit_ship_facility_placements` for a fallible callback
+per ship. Both also have decoded-entry, session and parsed-session forms.
+Each query resolves the selected Loadout once and follows the declared rooms.
+The snapshot carries Loadout rows first, then direct and attached SOC placements.
+The ordinary Loadout query never needs this room traversal.
+Serializing the snapshot produces the [ship facilities CLI response](cli-json.md#ship-facilities).
+
+* Iterate `row.facilities()` to obtain each `(FacilityKind, ComponentOwner)`
+  link. Select `Crafter`, `ControlPanel` or `TransportGatewayControlPanel` as
+  needed. Use the physical owner index and component ordinal within this Build.
+* Use `loadout_position()` for port occurrences. For `interior_placement()`,
+  retain the room owner, `object_container_ordinal()`, optional attachment path
+  and physical SOC position. The position's container occurrence indexes the
+  matching room coverage row's `containers()`. Follow `parent_ordinal` toward
+  the root. `instance_guids()` yields the original `EntityCryGUID` values.
+  A repeated room can reuse the same identifier. Original entity and child
+  attributes retain their source markers.
+* Check `snapshot.is_complete()` before treating an empty result as conclusive.
+  Inspect the Loadout and configuration dependencies and each room's
+  `findings()`. A positive result describes an authored placement. Runtime
+  activation, variant selection and access can still differ.
+
+For optional UI details, pass the physical owner index to
+`ScreenComposer::screens_of_record` on the same DataForge. This reads only that
+class's direct screen and movie references. `None` means the selector did not
+identify an entity. An empty listing means no supported references were found.
+Pair `listing().screens` with `inputs().screens()` in order for the field,
+canvas identifier, physical target and `CanvasInput` read state. Keep
+`Unreadable` and `Unproved` distinct. The CLI's `ui screens` command can also
+inspect a uniquely named class and its attachments. Only rows with an empty
+port belong directly to that root. See [ship facilities](catalog-ship-facilities.md).
+
+For a readable canvas, pass its physical Record index to
+`p4kx_screens::CanvasBindings::read(entry, forge, index)` on that same input.
+`operations()` borrows the original slots. `linked_operation(reference)` follows a
+local link after checking its owner, slot and type. The [CLI JSON guide](cli-json.md)
+describes the matching `ui bindings` output, including styles and widget declarations.
 
 ### Interior room coverage
 

@@ -60,6 +60,20 @@ pub struct ContractBase<'a> {
     pub debug_name: Option<&'a str>,
     /// The `debugName` of the handler that holds the contract, `null` when it has none.
     pub handler: Option<&'a str>,
+    /// Zero-based slot in the original Generator array, including preceding null slots.
+    pub handler_index: usize,
+    /// The referenced template's objective preview setting, when stated.
+    pub template_pre_show_objectives: Option<bool>,
+    /// Whether the selected result list declares a calculated reward on success.
+    pub has_calculated_reward_on_success: Option<bool>,
+    /// The handler's own release exclusion, when stated.
+    pub handler_not_for_release: Option<bool>,
+    /// The handler's own work-in-progress flag, when stated.
+    pub handler_work_in_progress: Option<bool>,
+    /// Board availability from the handler's default availability.
+    pub mission_board_availability: Option<&'a str>,
+    /// The handler's declared local generation scope.
+    pub local_generator_scope: Option<&'a str>,
     /// The GUID of the `ContractTemplate` Record the contract names, `null` when it names none.
     pub template_guid: Option<CatalogGuid>,
     /// The GUID of the `MissionBrokerEntry` Record the contract names in `missionBrokerEntry`, an
@@ -181,6 +195,8 @@ pub struct StandingRequirement {
     pub level: StandingLevel,
     /// The `exclude` flag as stored, `null` when absent.
     pub exclude: Option<bool>,
+    /// Whether sharing includes this prerequisite, when stated.
+    pub include_prerequisite_when_sharing: Option<bool>,
     /// The `factionReputation` the prerequisite is about, `null` when it names none.
     pub faction_reputation_guid: Option<CatalogGuid>,
     /// The `scope`, `null` when the prerequisite names none.

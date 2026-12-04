@@ -8,6 +8,40 @@ the Generator sets through ordered `propertySetGuids` without duplicating their 
 Derived contract texts use the established LOCATION placeholder; the exporter does not choose
 a final location or evaluate the game rules.
 
+## Compact lookup
+
+`with_contract_summaries` keeps each linked Generator array once in `location_sets`.
+Resolve a row's `property_set_guids` with `location_set(guid)`. Each set retains its
+layer, slot order, null entries, variable names, tokens and value types. A scoped slot
+includes all filters and cross-variable references below. Other payloads remain
+available through the detailed query. The separate `location_queries` collection
+covers the older Location and Locations types. Check `location_prerequisites` as well.
+
+**Follow an authored reference.** Each compact set keeps `recordGuid` and
+`sourceLocation`, the logical owner and original array path. For a resolved
+`PropertyReference`, call `set.referenced_slot(row, reference)` on the row's
+linked sets from the same snapshot. It checks the physical target Record index
+against the selected row, the Record GUID, the exact array path and slot, and the
+declared variable. The returned slot can have an empty or repeated name.
+A missing match leaves the reference unresolved in this projection.
+
+Identical physical aliases can share a [canonical set](mission-property-sets.md).
+The set alone therefore cannot identify a unique physical owner. Conflicting
+aliases follow the catalog's quarantine rules.
+
+**Look up a name across layers.**
+
+For one named variable, `location_override(row, name)` searches the sub-contract,
+parent and handler in that order. A unique declaration exposes the original slot
+and type, even when a nearer layer changes a location to another type. Multiple
+declarations in the nearest matching array return all matching slot indices.
+A missing linked set stops lookup with its GUID. Empty names never match.
+
+`NotDeclared` means the Generator supplies no named override. Use the row's
+`template_guid` to inspect template defaults separately. An unresolved reference,
+ambiguous variable or absent template leaves the target open. A matched filter
+describes a possible location. The server chooses the actual assignment.
+
 The source is configuration owned by the original Record. Scope/location vocabulary definitions
 are separate datasets; preserving a link does not imply that the linked kind was selected or
 that a location is currently available.

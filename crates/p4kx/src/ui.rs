@@ -15,12 +15,16 @@ use crate::ui_json::{AssetsJson, describe};
 use crate::ui_render::render;
 use crate::{exit, ui_asset_origins, ui_screen_render, ui_screens};
 
+#[path = "ui_bindings.rs"]
+mod bindings;
+
 const NONE: &str = "-";
 
-/// Runs `p4kx ui assets`, `p4kx ui extract`, `p4kx ui render` or `p4kx ui screens`.
+/// Runs the selected UI action.
 pub(crate) fn run(args: &UiArgs, as_json: bool, mode: ProvenanceMode) -> Result<ExitCode> {
     match &args.action {
         UiAction::Screens(screens) => ui_screens::run(screens, as_json, mode),
+        UiAction::Bindings { archive, canvas } => bindings::run(archive, canvas, as_json, mode),
         UiAction::Hologram(hologram) => ui_hologram::run(hologram, as_json),
         UiAction::Assets(source) => {
             with_movie(source, None, as_json, |movie| assets(movie, as_json, mode))

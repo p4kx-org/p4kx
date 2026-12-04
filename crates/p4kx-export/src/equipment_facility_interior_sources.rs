@@ -10,13 +10,16 @@ use crate::catalog_v3::catalog_entity_configurations::{
 };
 use crate::catalog_v3::facility_instance::FacilityConfiguration;
 use crate::catalog_v3::facility_loadout_placements::{ClassLookup, ClassMembership};
-use crate::loadout::alignment::direct::{AlignmentDependencyState, DirectAlignment};
+use crate::loadout::alignment::direct::{
+    AlignmentDependencyState, ConfigurationOwners, DirectAlignment,
+};
 use crate::{CatalogError, ExportAccountingError};
 
 type State = AlignmentDependencyState;
 
 /// One physical declaration or class dependency reached by the selected room scope.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 pub struct InteriorCoverageDependency {
     /// Record index in the original DataForge.
@@ -64,8 +67,10 @@ impl<'source> RoomReads<'source> {
             Entry::Occupied(slot) => return Ok(slot.get().has_rooms),
             Entry::Vacant(slot) => slot,
         };
-        let source =
-            alignment.read_configuration(index, |tree, projection, admission, cancel| {
+        let source = alignment.read_configuration(
+            index,
+            ConfigurationOwners::Entities,
+            |tree, projection, admission, cancel| {
                 let vehicle = read_resource_topology(
                     tree,
                     projection,
@@ -87,7 +92,8 @@ impl<'source> RoomReads<'source> {
                 let mut declarations = vehicle.value;
                 declarations.extend(item.value);
                 Ok((declarations, states.0, states.1))
-            })?;
+            },
+        )?;
         let read = match source {
             Ok((declarations, vehicle, item)) => {
                 let has_rooms = declarations.has_room_declarations();

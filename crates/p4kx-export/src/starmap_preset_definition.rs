@@ -12,7 +12,7 @@ use super::starmap_navigation::{
 };
 use super::starmap_radar::RadarSettings;
 use super::starmap_type_definition;
-use super::starmap_visibility::VisibilitySettings;
+use super::starmap_visibility::{VisibilityFields, VisibilitySettings};
 use crate::CatalogError;
 use crate::canonical_record_header::CanonicalRecordHeader;
 use crate::catalog_projection::CatalogProjection;
@@ -52,6 +52,26 @@ impl<'source> StarmapPresetDefinition<'source> {
     #[must_use]
     pub const fn object_type(&self) -> &SourcedValue<Box<SourceRecordReference<'source>>> {
         &self.r#type
+    }
+
+    /// Returns the authored visibility settings when readable.
+    #[must_use]
+    pub fn visibility(&self) -> Option<&VisibilityFields> {
+        self.visibility_settings
+            .value()
+            .map(|settings| &settings.fields)
+    }
+
+    pub(crate) fn into_navigation(
+        self,
+    ) -> (
+        SourcedValue<VisibilityFields>,
+        SourcedValue<CatalogRecordReference>,
+    ) {
+        (
+            self.visibility_settings.map(|settings| settings.fields),
+            self.r#type.map(|link| link.into_catalog()),
+        )
     }
 
     /// Original fields outside the typed projection.

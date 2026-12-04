@@ -142,7 +142,7 @@ impl<'f> ShipPool<'f> {
         let mut standalone_loadout = self
             .standalone_loadout
             .then(|| StandaloneLoadoutCapture::new(&observed.capture));
-        let read = observed.reader.read_with_digest_using(
+        let mut read = observed.reader.read_with_digest_using(
             record,
             tree,
             |vehicle| self.measure_vehicle(&observed.capture, record.index(), vehicle),
@@ -159,7 +159,7 @@ impl<'f> ShipPool<'f> {
         let aggregates = observed.capture.finish_vehicle(
             self.files.archive(),
             record,
-            read.as_ref().ok(),
+            read.as_mut().ok(),
             physics_used,
             cargo,
         )?;

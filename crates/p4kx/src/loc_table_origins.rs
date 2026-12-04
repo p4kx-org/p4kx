@@ -10,13 +10,12 @@ use p4kx_export::{
     Language, LocalizationTableDatum, TableFormat, write_observed_localization_table,
 };
 use p4kx_extraction::{
-    Archive, DecimalU64, FieldOrigins, FieldPath, LocalizationSet, OriginArtifactBinding,
-    OriginCompanionSpool, OriginOutputAddress, ProvenanceMode, SourceLocation, SourceUse,
-    SourceUseRole, SourceUses, StagedOriginCompanion, TextSet,
+    Archive, DecimalU64, FieldOrigins, FieldPath, LocalizationScope, LocalizationSet,
+    OriginArtifactBinding, OriginCompanionSpool, OriginOutputAddress, ProvenanceMode,
+    SourceLocation, SourceUse, SourceUseRole, SourceUses, StagedOriginCompanion, TextSet,
 };
 
 use crate::json::QueryOrigins;
-use p4kx_extraction::LocalizationScope;
 
 pub(super) struct TableOrigins<'entry> {
     archive: &'entry Archive,

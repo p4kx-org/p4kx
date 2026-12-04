@@ -9,9 +9,19 @@ use crate::CatalogError;
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_read::CatalogFields;
 use crate::catalog_read::original::OriginalFlowFields;
+use crate::catalog_record_reference::CatalogRecordReference;
 use crate::record_observation::RecordObservation;
 use crate::source_fields::FieldError;
 use crate::template_field_capture::TemplateFieldCapture;
+use p4kx_extraction::SourcedValue;
+
+pub(crate) fn references(
+    fields: &CatalogFields<'_, '_, '_>,
+    notes: &mut Vec<FieldError>,
+    cancel: Option<&CancelToken>,
+) -> Result<SourcedValue<Vec<SourcedValue<CatalogRecordReference>>>, CatalogError> {
+    fields::references(fields, "tags", notes, cancel)
+}
 
 pub(crate) fn read<'source>(
     tree: &RecordTree<'source>,
@@ -25,7 +35,7 @@ pub(crate) fn read<'source>(
     let capture = TemplateFieldCapture::new(&original, input, admission)?;
     let fields = CatalogFields::observed(tree.root(), "", &context, &capture)?;
     let mut notes = Vec::new();
-    let tags = fields::references(&fields, "tags", &mut notes, cancel)?;
+    let tags = references(&fields, &mut notes, cancel)?;
     Ok((
         EntityTags {
             source: header::read(tree, input.origins())?,

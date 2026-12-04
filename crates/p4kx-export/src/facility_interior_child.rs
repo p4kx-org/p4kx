@@ -16,19 +16,29 @@ use crate::{CatalogError, ExportAccountingError};
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[schemars(transform = every_field_required)]
-pub(super) struct InteriorChild {
-    position: SourcedValue<InteriorChildPosition>,
-    name: SourcedValue<String>,
-    local_transform: SourcedValue<[[f32; 4]; 3]>,
-    attributes: Vec<SocAttribute>,
+/// A descriptor link to a nested room container.
+#[non_exhaustive]
+pub struct InteriorChild {
+    /// Physical position of the declaration.
+    pub position: SourcedValue<InteriorChildPosition>,
+    /// Original child name.
+    pub name: SourcedValue<String>,
+    /// Transform relative to the parent.
+    pub local_transform: SourcedValue<[[f32; 4]; 3]>,
+    /// Original attributes in source order.
+    pub attributes: Vec<SocAttribute>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[schemars(transform = every_field_required)]
-struct InteriorChildPosition {
-    descriptor: PhysicalEntryRef,
-    descriptor_node_index: u32,
+/// Physical position of a child declaration.
+#[non_exhaustive]
+pub struct InteriorChildPosition {
+    /// Descriptor entry containing this declaration.
+    pub descriptor: PhysicalEntryRef,
+    /// Original node index within that descriptor.
+    pub descriptor_node_index: u32,
 }
 
 pub(super) struct ChildDeclaration {

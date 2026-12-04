@@ -86,7 +86,7 @@ fn survey_record<'source>(
         &fields,
         &context,
         &mut current,
-        |handler, current| {
+        |_, handler, current| {
             mission_generator_entries::candidates(&tree, handler, &fields, current, |candidate| {
                 let requirements = Requirements::shared(&fields, handler, candidate.contract)?;
                 mission_generator_entries::rows(&tree, candidate.contract, |sub| {

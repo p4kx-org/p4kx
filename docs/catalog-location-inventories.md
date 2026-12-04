@@ -106,3 +106,76 @@ matching visibility flag creates an edge. Keep observations of actual
 deposits, withdrawals and shared storage separate. See the
 [storage evidence](catalog-starmap-definitions.md#player-storage-at-starmap-locations)
 for examples.
+
+## Freight elevator messages
+
+Use localization for the labels an Archive can display. Keep the lookup keyed
+by Build, original key and requested languages. A progress label cannot tell
+whether a particular transfer ran or whether its items were accepted.
+
+For a known key, set `$key` to its original spelling and run the following in
+PowerShell. Choose languages present in `loc languages`. Omit `--fallback` to
+check one language in isolation.
+
+```powershell
+p4kx loc get Data.p4k $key --lang de --fallback en --json
+```
+
+Read `status`, `text_language`, `text` and
+`fieldOrigins["/text"].containsEncryptedSource`. A missing key still yields
+JSON and exits with code 2. An unavailable language also exits with code 2
+and reports an input error. See the [CLI JSON contract](cli-json.md).
+
+For repeated lookups, index the requested languages once. This example
+discovers English elevator keys and asks for German with English fallback.
+To discover keys unique to other languages, also iterate those languages.
+A caller that already knows its keys can skip discovery.
+
+```rust
+use p4kx_extraction::{Archive, Language, LocalizationSet};
+
+fn messages(archive: &Archive) -> Result<(), Box<dyn std::error::Error>> {
+    let (en, de) = (Language::English, Language::German);
+    let set = LocalizationSet::read(archive, &[de, en])?;
+    let index = set.lookup_index()?;
+    let english = index.texts().ini(en).ok_or("English is unavailable")?;
+    for (key, _) in english.iter() {
+        if key.get(..PREFIX.len()).is_some_and(|s| s.eq_ignore_ascii_case(PREFIX)) {
+            let row = index.lookup(key, de, Some(en))?;
+            println!("{}", serde_json::to_string(&row)?);
+        }
+    }
+    Ok(())
+}
+
+const PREFIX: &str = "FreightElevator_";
+```
+
+`row.lookup` keeps the stored text and actual language. Serialization
+decodes line breaks and uses the same JSON as `loc get`. The marker includes
+a failed preferred lookup when the fallback supplied the text. An unused
+fallback contributes no marker. Use `set.notes(index.texts())` for parse
+diagnostics. Treat the returned strings as game text.
+
+## Separate evidence for storage and transfers
+
+| Question | Evidence to retain |
+| --- | --- |
+| Is the location registered? | Keep each physical `locations` slot and its flags. |
+| Where does storage redirect? | Follow the explicit links above. Record observed sharing separately. |
+| What capacity is configured? | Follow the resolved `container_params()` reference by `target_record_index()` to `equipment::with_inventory_containers` on the same input. Inspect `inventory_type()` and preserve the [capacity unit](catalog-inventory-storage.md). |
+| Can players use an elevator? | Track deposits and withdrawals separately for the tested Build and access point. Leave unverified operations unknown. |
+| How many loose items or simultaneous transfers are allowed? | Require a value, unit and scope for each limit. Leave an unknown limit unset. Storage volume, grid dimensions and error labels cannot establish these counts. |
+
+To inspect the original links in the CLI, export the declaration Records,
+then export the container at the path in `containerParams`. In PowerShell,
+set `$containerPath` to that exact path. Use separate output directories.
+
+```powershell
+p4kx dcb export Data.p4k --filter '*inventorycontainers/*landingzoneinventory*' --format ndjson --out registrations
+p4kx dcb export Data.p4k --filter $containerPath --format ndjson --out containers
+```
+
+The first filter is a path shortcut. Use the SDK type selection for a census
+across arbitrary paths. Check the export summaries and match the target GUID
+before interpreting `inventoryType.capacity` on a closed container.

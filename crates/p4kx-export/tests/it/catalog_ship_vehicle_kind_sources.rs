@@ -34,6 +34,42 @@ const BASE: &[u8] = br#"<Vehicle><Parts>
 const WHEEL_PATCH: &[u8] = br#"<Patch><Part id="chosen" class="SubPartWheel"/></Patch>"#;
 
 #[test]
+fn running_gear_retains_each_effective_wheel_and_the_encrypted_patch_value() -> TestResult {
+    let xml = br#"<Vehicle><Parts>
+        <Part name="front" class="SubPartWheel"><SubPartWheel id="wheel" axle="0" damping="-0.25"/></Part>
+        <Part class="SubPartWheel"><SubPartWheel axle="1" stiffness="0" damping="bad"/></Part>
+        </Parts><MovementParams><ArcadeWheeled><Gears first="12"/></ArcadeWheeled></MovementParams>
+        <Modifications><Modification name="Rolling" patchFile="Modifications/rolling_fixture.xml"/></Modifications>
+        </Vehicle>"#;
+    let patch = br#"<Patch><SubPartWheel id="wheel" damping="-1"/></Patch>"#;
+    let (_directory, archive) = open(
+        "groundvehicles",
+        TestEntry::zstd(fixture::XML, xml),
+        Some(patch),
+    )?;
+    let catalog = fixture::catalog(&archive)?;
+    let row = super::one(&catalog)?;
+    let cell = proof::present(
+        row,
+        "runningGear",
+        &json!({
+            "modification": "Rolling",
+            "wheels": [
+                {"partPath": [0], "partName": "front", "settings": [{"id":"wheel", "axle":0, "damping":-1.0}]},
+                {"partPath": [1], "settings": [{"axle":1, "stiffness":0.0, "damping":{"invalid":"bad"}}]}
+            ],
+            "movement": [{"model":"ArcadeWheeled", "path":[1,0], "settings":[
+                {"kind":"gears", "path":[0], "ratios":[{"name":"first", "ratio":12.0}]}]}]
+        }),
+        Some(true),
+    )?;
+    let damping = attribute_sources(&catalog, cell, "damping", "conversion")?;
+    assert!(damping.contains(&PATCH));
+    assert!(damping.contains(&fixture::XML));
+    verify_parity(&archive, &catalog, &row["vehicleKind"])
+}
+
+#[test]
 fn ground_path_classification_is_independent_of_encrypted_vehicle_xml() -> TestResult {
     let (_directory, archive) = open(
         "groundvehicles",
@@ -141,6 +177,7 @@ fn tread_decision_retains_the_complete_no_wheel_survey() -> TestResult {
     let kind = proof::cell(super::one(&catalog)?, "vehicleKind", "absent")?;
     assert_eq!(kind["containsEncryptedSource"], true);
     assert_eq!(kind["sourceSetComplete"], true);
+    proof::cell(super::one(&catalog)?, "runningGear", "absent")?;
     let mut paths = class_sources(&catalog, kind)?;
     paths.sort_unstable();
     assert_eq!(paths, [fixture::XML, PATCH]);
@@ -209,23 +246,29 @@ fn class_sources<'catalog>(
     catalog: &'catalog Value,
     kind: &Value,
 ) -> TestResult<Vec<&'catalog str>> {
+    attribute_sources(catalog, kind, "class", "selector")
+}
+
+fn attribute_sources<'catalog>(
+    catalog: &'catalog Value,
+    cell: &Value,
+    attribute: &str,
+    role: &str,
+) -> TestResult<Vec<&'catalog str>> {
     let mut sources = Vec::new();
-    for used in proof::uses(catalog, kind)? {
+    for used in proof::uses(catalog, cell)? {
         if used
             .pointer("/location/field")
             .and_then(Value::as_str)
-            .is_some_and(|field| field.trim_start_matches('@') == "class")
+            .is_some_and(|field| field.trim_start_matches('@') == attribute)
         {
-            assert_eq!(
-                used["role"], "selector",
-                "a class is used to select the vehicle kind"
-            );
+            assert_eq!(used["role"], role, "source role for {attribute}");
             let source = proof::source(catalog, used)?;
             sources.push(
                 source
                     .pointer("/path/value")
                     .and_then(Value::as_str)
-                    .ok_or("physical class source Entry")?,
+                    .ok_or("physical attribute source Entry")?,
             );
         }
     }
@@ -244,15 +287,37 @@ fn verify_parity(archive: &Archive, catalog: &Value, kind: &Value) -> TestResult
     );
     let mut expected = kind.clone();
     project_full_value(&mut expected)?;
+    let mut expected_gear = proof::at(super::one(catalog)?, "/runningGear")?.clone();
+    assert_eq!(
+        &serde_json::to_value(&base.running_gear)?,
+        proof::at(&expected_gear, "/value")?,
+        "the standalone wheel settings match the Catalog payload"
+    );
+    let (_, evidence) = built
+        .rows_with_evidence()
+        .next()
+        .ok_or("standalone evidence")?;
+    assert_eq!(
+        &serde_json::to_value(evidence.running_gear_state())?,
+        proof::at(&expected_gear, "/state")?,
+        "the standalone read state matches the Catalog cell"
+    );
+    project_full_value(&mut expected_gear)?;
     CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?
         .with_ship_sources(
             CatalogRecordSelection::All,
             None,
             |snapshot| -> TestResult {
                 assert_marker_inventory(snapshot.source_inventory());
+
                 let [row] = snapshot.rows() else {
                     return Err("one selected SDK Ship".into());
                 };
+                assert_eq!(
+                    serde_json::to_value(row.running_gear())?,
+                    expected_gear,
+                    "the SDK and Catalog retain the same wheel settings and marker",
+                );
                 assert_eq!(
                     serde_json::to_value(row.vehicle_kind())?,
                     expected,

@@ -14,6 +14,7 @@ pub(crate) struct VehicleMeasurements {
     #[cfg(test)]
     pub(crate) path_kind: VehicleKindPath,
     pub(crate) kind: Option<VehicleKind>,
+    pub(crate) running_gear: Option<Box<p4kx_assembly::RunningGear>>,
     pub(crate) mass: Option<Mass>,
     pub(crate) hull: Option<Hull>,
 }
@@ -30,6 +31,10 @@ impl VehicleMeasurements {
             #[cfg(test)]
             path_kind,
             kind: path_kind.classify(tree, vehicle),
+            running_gear: vehicle
+                .and_then(VehicleImplementation::running_gear)
+                .cloned()
+                .map(Box::new),
             mass: mass(tree, vehicle, totals, physics_mass),
             hull: vehicle
                 .zip(totals)

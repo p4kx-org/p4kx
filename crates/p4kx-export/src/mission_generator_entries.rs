@@ -31,15 +31,15 @@ pub(crate) fn handlers<'tree, 'source>(
     fields: &OriginalFlowFields<'_, '_, 'source>,
     context: &CatalogRecordContext<'_>,
     grants: &mut Grants,
-    mut visit: impl FnMut(&'tree StructValue<'source>, &mut Grants) -> Result<usize, ReadError>,
+    mut visit: impl FnMut(usize, &'tree StructValue<'source>, &mut Grants) -> Result<usize, ReadError>,
 ) -> Result<usize, ReadError> {
     fields.check_tree(tree)?;
     grants.begin_record(fields, context)?;
     let mut skipped = 0_usize;
-    for value in items(Some(tree.root()), "generators") {
+    for (slot, value) in items(Some(tree.root()), "generators").iter().enumerate() {
         grants.handler_slot(fields, value)?;
         if let Some(handler) = as_struct(value) {
-            skipped = skipped.saturating_add(visit(handler, grants)?);
+            skipped = skipped.saturating_add(visit(slot, handler, grants)?);
         }
     }
     Ok(skipped)

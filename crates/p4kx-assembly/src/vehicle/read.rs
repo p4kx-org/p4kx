@@ -28,6 +28,7 @@ pub(super) struct PartTree {
     pub(super) selectors: Option<VehicleEvidenceCapture>,
     pub(super) port_occurrences: Vec<Checkpoint>,
     pub(super) rolling_parts: bool,
+    pub(super) running_gear: Option<super::running_gear_read::Reader>,
     pub(super) threshold_behaviors: Vec<Option<BehaviorEvidence>>,
     pub(super) rolling_selectors: Option<VehicleEvidenceCapture>,
 }
@@ -44,7 +45,7 @@ pub(super) fn parts(
         selectors: observe_ports.then(VehicleEvidenceCapture::new),
         rolling_observation: rolling_selectors,
         rolling_parts: false,
-        found_wheel: false,
+        running_gear: None,
         paths: HashMap::new(),
         path: Vec::new(),
         port_count: 0,
@@ -71,6 +72,7 @@ pub(super) fn parts(
         port_occurrences: reader.port_occurrences,
         threshold_behaviors: reader.threshold_behaviors.unwrap_or_default(),
         rolling_parts: reader.rolling_parts,
+        running_gear: reader.running_gear,
         rolling_selectors: reader.rolling_observation,
     }
 }
@@ -80,7 +82,7 @@ struct PartReader<'scope> {
     selectors: Option<VehicleEvidenceCapture>,
     rolling_observation: Option<VehicleEvidenceCapture>,
     rolling_parts: bool,
-    found_wheel: bool,
+    running_gear: Option<super::running_gear_read::Reader>,
     paths: HashMap<String, IndexedPort>,
     path: Vec<usize>,
     port_count: usize,
@@ -100,13 +102,14 @@ impl PartReader<'_> {
         }
     }
 
-    const fn rolling_observation(&mut self) -> Option<&mut VehicleEvidenceCapture> {
-        if self.found_wheel {
-            None
-        } else {
-            self.rolling_observation.as_mut()
+    fn rolling_observation(&mut self) -> Option<&mut VehicleEvidenceCapture> {
+        // Freeze the classification prefix when the first wheel starts the full wheel scan.
+        match &mut self.running_gear {
+            Some(gear) => gear.selectors(),
+            None => self.rolling_observation.as_mut(),
         }
     }
+
     fn element(&mut self, element: &Element, field: &str) {
         if let Some(totals) = &mut self.totals {
             totals.element(element, field);
@@ -183,7 +186,12 @@ impl PartReader<'_> {
         let kind = kind_of(class);
         self.rolling_field(element, "class");
         self.rolling_parts |= matches!(kind, PartKind::Wheel | PartKind::Tread);
-        self.found_wheel |= kind == PartKind::Wheel;
+        if kind == PartKind::Wheel {
+            let observe = self.rolling_observation.is_some();
+            self.running_gear
+                .get_or_insert_with(|| super::running_gear_read::Reader::new(observe))
+                .wheel(element, &self.path);
+        }
         let damage_max = number(element.attribute("damageMax"));
         self.threshold_part(element);
         let threshold_path = self

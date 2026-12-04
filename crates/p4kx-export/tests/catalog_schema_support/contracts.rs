@@ -33,20 +33,30 @@ fn gaps() -> Value {
     })
 }
 
-pub(super) fn contracts() -> Value {
-    let gains = present(json!([{
+fn reputation_gains() -> Value {
+    present(json!([{
         "factionReputationGuid": present(json!("60000000-0000-4000-8000-000000000001")),
         "factionReputationName": present(json!("acme")),
         "scopeGuid": present(json!("60000000-0000-4000-8000-000000000002")),
         "scopeName": present(json!("faction")),
         "amount": present(json!("200"))
-    }]));
+    }]))
+}
+
+pub(super) fn contracts() -> Value {
     let mut entry = json!({
         "source": occurrence(),
         "guid": present(json!("20000000-0000-4000-8000-000000000001")),
         "subContractGuid": present(json!("30000000-0000-4000-8000-000000000002")),
         "debugName": "Deliver_A",
         "handler": "Delivery_Career",
+        "handlerIndex": 0,
+        "templatePreShowObjectives": null,
+        "hasCalculatedRewardOnSuccess": null,
+        "handlerNotForRelease": true,
+        "handlerWorkInProgress": null,
+        "missionBoardAvailability": "Career",
+        "localGeneratorScope": "Cluster",
         "templateGuid": "40000000-0000-4000-8000-000000000001",
         "brokerEntryGuid": "b1000000-0000-4000-8000-000000000001",
         "propertySetGuids": ["a7000000-0000-4000-8000-000000000001"],
@@ -61,12 +71,13 @@ pub(super) fn contracts() -> Value {
             "displayName": present(json!("text:13:@faction_acme"))
         },
         "pickupPlaces": places(),
-        "reputationGains": gains,
+        "reputationGains": reputation_gains(),
         "minStandingGuid": "62000000-0000-4000-8000-000000000001",
         "maxStandingGuid": null,
         "standingRequirements": [{
             "level": "contract",
             "exclude": false,
+            "includePrerequisiteWhenSharing": false,
             "factionReputationGuid": "60000000-0000-4000-8000-000000000001",
             "scopeGuid": "61000000-0000-4000-8000-000000000001",
             "minStandingGuid": "62000000-0000-4000-8000-000000000001",

@@ -7,6 +7,7 @@ use crate::CatalogError;
 use crate::catalog_projection::CatalogProjection;
 use crate::catalog_read::original::OriginalFlowFields;
 use crate::catalog_text_contract::GameTextRef;
+use crate::catalog_v3::mission_sources::local_contract_generator_configuration::LocalContractGeneratorConfiguration;
 use crate::contract_missions::{ContractBase, ContractFaction, PickupPlace};
 use crate::contract_offer::OfferedAt;
 use crate::guid_text::CatalogGuid;
@@ -42,6 +43,8 @@ pub(crate) struct MissionEntryContext<'x, 'f> {
 pub(crate) struct MissionEntrySource<'t, 'f> {
     pub(crate) tree: &'t RecordTree<'f>,
     pub(crate) handler: &'t StructValue<'f>,
+    pub(crate) handler_index: usize,
+    pub(crate) local: Option<&'t LocalContractGeneratorConfiguration<'f>>,
     pub(crate) handler_layer: &'t Layer<'f>,
     pub(crate) handler_texts: &'t LayerTexts<'f>,
     pub(crate) handler_where: &'t Where,
@@ -194,15 +197,6 @@ impl<'t, 'f> MissionEntrySource<'t, 'f> {
             &OriginalFlowFields<'_, '_, 'f>,
         ),
     ) -> Result<ContractBase<'f>, ReadError> {
-        let Found {
-            pickup,
-            offered_at,
-            contractor,
-            facts,
-            cooldown,
-            spawns,
-            property_set_guids,
-        } = found;
         let index = context.index;
         let faction = self.faction(context)?;
         let rewards = Rewards::read(
@@ -219,6 +213,15 @@ impl<'t, 'f> MissionEntrySource<'t, 'f> {
             record_guid: CatalogGuid(self.tree.guid()),
             debug_name: self.name,
             handler: text(Some(self.handler), "debugName"),
+            handler_index: self.handler_index,
+            template_pre_show_objectives: template_data.and_then(|data| data.pre_show_objectives),
+            has_calculated_reward_on_success: rewards.calculated_on_success,
+            handler_not_for_release: boolean(Some(self.handler), "notForRelease"),
+            handler_work_in_progress: boolean(Some(self.handler), "workInProgress"),
+            mission_board_availability: self
+                .local
+                .and_then(|row| row.mission_board_availability()?.value().copied()),
+            local_generator_scope: self.local.and_then(|row| row.scope()?.value().copied()),
             template_guid: template.map(CatalogGuid),
             broker_entry_guid: reference(Some(self.contract), "missionBrokerEntry"),
             not_for_release: boolean(Some(self.contract), "notForRelease"),
@@ -230,10 +233,10 @@ impl<'t, 'f> MissionEntrySource<'t, 'f> {
                 .flatten()
                 .map(|key| context.projection.finish_protected_key(key.clone()))
                 .transpose()?,
-            contractor,
+            contractor: found.contractor,
             faction,
-            pickup_places: pickup,
-            offered_at,
+            pickup_places: found.pickup,
+            offered_at: found.offered_at,
             giver_faction: rewards.giver_faction,
             blueprint_rewards: rewards.blueprints,
             item_reward_results: rewards.item_results,
@@ -241,14 +244,14 @@ impl<'t, 'f> MissionEntrySource<'t, 'f> {
             min_standing_guid: shared.standing.min,
             max_standing_guid: shared.standing.max,
             standing_requirements: shared.standing.requirements_of(sub),
-            cooldown,
-            facts,
-            ship_spawns: spawns.ship_spawns,
-            npc_spawns: spawns.npc_spawns,
-            entity_spawns: spawns.entity_spawns,
-            location_queries: spawns.location_queries,
-            property_set_guids,
-            location_prerequisites: spawns.location_prerequisites,
+            cooldown: found.cooldown,
+            facts: found.facts,
+            ship_spawns: found.spawns.ship_spawns,
+            npc_spawns: found.spawns.npc_spawns,
+            entity_spawns: found.spawns.entity_spawns,
+            location_queries: found.spawns.location_queries,
+            property_set_guids: found.property_set_guids,
+            location_prerequisites: found.spawns.location_prerequisites,
             hauling_orders: HaulingLevels::of(levels, template_data, broker).orders(),
             fixed_rewards: shared.fixed_rewards.clone(),
         })

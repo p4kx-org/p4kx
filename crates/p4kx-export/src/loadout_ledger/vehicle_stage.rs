@@ -35,7 +35,8 @@ pub(super) struct PendingVehicle {
 pub(super) struct SelectedVehicle {
     pub(super) caller: VehicleCaller,
     pub(super) membership: Contributions,
-    pub(super) rolling: Option<Contributions>,
+    pub(super) rolling: FieldOrigin,
+    pub(super) gear_fields: Option<FieldOrigin>,
     pub(super) unavailable_inputs: bool,
     pub(super) base_path: Option<Box<VehiclePath>>,
     pub(super) threshold_documents: Option<FieldOrigin>,

@@ -21,6 +21,18 @@ Callers may independently limit physical declarations and instantiated visits pe
 `StarmapTraversalBudget`; exhaustion remains incomplete and normal publication is refused before
 output creation. The CLI and GUI select no Child-count allowance.
 
+## Finding related data
+
+| Question | Starting point | What the data establishes |
+| --- | --- | --- |
+| Which contracts belong to a board? | [Board candidates](cli-json.md#board-candidates) and [contract queries](catalog-contract-queries.md) | Tabs, handler flags, rank conditions, rewards and location rules. A server can further restrict offers. |
+| Which point belongs to a placed location? | [Location navigation](catalog-location-navigation.md) | Original placement, possible targets and visibility flags. Keep placements without a match. |
+| Can a container hold a set of items? | [Item storage](catalog-inventory-storage.md#joined-item-storage) | Mass, volume, size limits, restrictions and tag ancestry. A numerical fit can still fail a rule. |
+| Where is equipment installed inside a ship? | [Ship facilities](catalog-sdk.md#combined-ship-facilities) | Mounted devices and physical room occurrences, including repeated instances. |
+| Which vehicles share a paint? | [Paint compatibility](catalog-sdk.md#paint-compatibility) | Compatible pairs. Check editability separately. |
+| Which suspension applies to a variant? | [Wheel settings](#wheel-settings) | Effective wheel declarations, signed damping and gears. |
+| How does a display format a value? | [Canvas bindings](cli-json.md#canvas-bindings) | Authored presentation rules. Keep the underlying value when the display hides it. |
+
 ## System memory
 
 The complete unfiltered Catalog must use less than 40 GB of P4KX memory.
@@ -644,6 +656,7 @@ its key and has absent translation forms.
 | `mass` | Immediately sourced hull mass in kilograms; use `value` when `state` is present. A positive total rounding to zero stays present. See "Ship base data" below. |
 | `massBasis` | Sourced selection of `parts` or `physics`; present exactly when `mass` is present. |
 | `hullHealth` | Immediately sourced structural hull hit points; see "Ship base data" below. |
+| `runningGear` | Effective wheel settings, movement physics and declared gears. See [Wheel settings](#wheel-settings). |
 | `insurance` | Sourced first `SEntityInsuranceProperties` declaration and its independent parameter state |
 | `playabilityInputs` | Selected original `crewManifestComponentOrdinal` and authored `crewManifest` Record link with target header state |
 
@@ -675,6 +688,28 @@ values. Earlier unknown static candidates remain visible on the selected declara
 parameter container and typed leaves. Source-set completeness is independent of the encryption
 marker. The wait and restore meanings are inferred from source names. Related multipliers are
 in the [item recovery configuration tables](#item-recovery-rules).
+
+#### Wheel settings
+
+Read `ships[].runningGear` in the full Catalog or call `ShipSource::running_gear()` in the
+[SDK](catalog-sdk.md). This sourced cell is absent for a complete selection with no active
+wheel parts. A failed lookup can leave it unreadable. Check `sourceSetComplete` before
+comparing variants. The reduced Basetool selection omits this cell.
+
+- `modification` records the Entity's requested variant when supplied. The reader applies
+  the selected patch and element overrides before reading values.
+- `wheels` follows the effective parts tree. Each `partPath` gives zero-based sibling indices
+  after skipped parts are removed. Names and IDs can repeat or be absent. Each wheel retains
+  all direct `SubPartWheel` settings in order, including an empty list when none exist.
+- `movement` retains each direct model under `MovementParams`, with a zero-based XML
+  child path from the effective vehicle root. Within each model, `settings` paths are
+  relative to that model. The block kinds are `physics` for `PhysicsParams`, `legacy` for
+  `WheeledLegacy` suspension and `gears` for explicit `Gears` attributes. Gear ratios keep
+  their authored names. Neither `FakeGears` nor a missing ratio supplies an inferred gear.
+
+Numbers preserve signed damping and explicit zeros. A malformed or non-finite number is
+`{"invalid":"original spelling"}`. Omitted attributes have no declared value. These settings
+do not establish handling behaviour, units or a special interpretation of negative values.
 
 #### Ship base data
 
@@ -1377,6 +1412,11 @@ that the rule on equal `guid` and `subContractGuid` above drops.
 | `guid`, `subContractGuid` | Sourced `id` of the contract and sub contract. The parent has an absent sub-contract ID |
 | `source` | Physical Generator reference and the original handler, contract and optional sub-contract sites. The definition carries the sourced Record GUID and path |
 | `debugName`, `handler` | The `debugName` of the contract and of its handler |
+| `handlerIndex` | Zero-based slot in the physical Generator's `generators` array, counting null slots |
+| `handlerNotForRelease`, `handlerWorkInProgress` | Independent flags on that handler, null when absent. The parent flags below remain unchanged |
+| `missionBoardAvailability`, `localGeneratorScope` | Original nonempty names from the handler's `defaultAvailability.missionBoardAvailability` and `localGeneratorParams.scope`, otherwise null |
+| `templatePreShowObjectives` | Original `contractDisplayInfo.preShowObjectives` on the referenced template, null when unavailable |
+| `hasCalculatedRewardOnSuccess` | A calculated reward declares success in the selected entry result list. False means no such successful result was found in a known list. Null preserves an unknown decision. See [contract summaries](catalog-contract-queries.md#contract-summaries) |
 | `templateGuid` | The `ContractTemplate` Record the contract names, an entry of `contractTemplates` |
 | `brokerEntryGuid` | The `MissionBrokerEntry` Record the contract names in `missionBrokerEntry`, an entry of `missionBrokerEntries`; `null` when it names none (on LIVE the 419 contracts that name one all resolve) |
 | `notForRelease`, `workInProgress` | The flags as stored, `null` when absent; the catalog does not filter on them |
@@ -1570,7 +1610,9 @@ of its own and shares the contract's. `standingRequirements` lists the
 `ContractPrerequisite_Reputation` prerequisites, each with `level` (`handler`, `contract` or `subContract`; `handler`: the
 `defaultAvailability` of the handler; `contract` and `subContract`: their
 `additionalPrerequisites`; in that order and as stored), `exclude` as stored, the faction, the scope
-and the standings it names (`null` for what it leaves out). The catalog does not decide how the
+and the standings it names (`null` for what it leaves out). The optional
+`includePrerequisiteWhenSharing` records the original sharing condition per prerequisite.
+The catalog does not decide how the
 levels combine or what `exclude` inverts. On LIVE 4.10 (2026-10-28) 3,976 of the 5,175 entries
 have a range, always both ends; 638 entries have requirements (607 at the contract, 306 at a sub
 contract, 21 at a handler; 145 with `exclude`). The Wikelo contracts have a requirement and no
@@ -2205,6 +2247,9 @@ enclosing physical SOCpak occurrence. The original Child's GUID is a declaration
 repeat across uses of one container. The local transform and composed system transform use
 the same conventions as container instances.
 
+For direct navigation markers, companion identities, parent walks and preset or object
+resolution see [Navigation at placed locations](catalog-location-navigation.md).
+
 The `declaration` preserves the stored numeric `locationType`, `streamingRoot`, original
 `class` string, independently sourced GUIDs, label, entity name, tag text and ordered GUID tokens. Invalid typed attributes retain the
 original text with its source. `instanceMetadata` retains ordered component element
@@ -2673,6 +2718,8 @@ physical crafter Record. `shipRecordIndex` joins the original ship and Loadout w
 `mountPositions` cell identifies the actual Loadout root and nested port ordinal route. The same
 station mounted in several ports has one pair row and several positions. A ship that owns a
 crafting component has its own definition. Its component alone yields no mount relationship.
+For mounted and fixed room equipment together, join the `crafter` configurations
+to [ship facility placements](catalog-ship-facilities.md#fabricators-and-control-panels).
 
 ### Shops
 

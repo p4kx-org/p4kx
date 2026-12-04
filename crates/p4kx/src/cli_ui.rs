@@ -32,6 +32,14 @@ pub(crate) enum UiAction {
     /// Entities name.
     #[command(after_help = EXIT_CODES_HELP)]
     Screens(UiScreensArgs),
+    /// Reads `BuildingBlocks` canvas operations, styles and widget presentation inputs.
+    #[command(after_help = EXIT_CODES_HELP)]
+    Bindings {
+        /// Path of the `Data.p4k` Archive.
+        archive: PathBuf,
+        /// Canvas Record path, GUID or zero-based physical Record index.
+        canvas: String,
+    },
     /// Writes every bitmap of a GFx or SWF UI movie into a folder as `bitmap_<ID>.png` and every
     /// shape as `shape_<ID>.json` and morph shape as `morph_shape_<ID>.json`, in twips as the movie
     /// stores them. External images are decoded from the DDS texture they name, relative to the

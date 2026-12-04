@@ -1,15 +1,58 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{CancelToken, DataForge, Record, TreeBuilder};
+use std::sync::Arc;
 
-use super::{Owner, Plan};
+use p4kx_extraction::{CancelToken, CanonicalReadObserver, DataForge, Record, TreeBuilder};
+
+use super::{COMPONENTS, Owner, Plan, component_filter};
 use crate::catalog_queries::{CatalogRecordCoverage, CatalogRecordSelection};
+use crate::catalog_query_session::checkpoint;
 use crate::entity_selection::{self, Selected};
 use crate::scan::{CRAFTER_FIELD, CRAFTER_STRUCT};
 use crate::{CatalogError, Kind};
 
 impl<'source> Plan<'source> {
+    pub(in crate::build::catalog_queries) fn read_facility_owners(
+        forge: &'source DataForge<'source>,
+        selection: CatalogRecordSelection,
+        cancel: Option<&CancelToken>,
+        observer: Option<Arc<dyn CanonicalReadObserver>>,
+    ) -> Result<Self, CatalogError> {
+        checkpoint(cancel)?;
+        let probe = forge.checked_pointer_probe(
+            COMPONENTS,
+            crate::catalog_v3::catalog_facility::CANDIDATE_TYPES,
+        );
+        let mut regular = entity_candidates(forge, None, component_filter(forge, [probe]));
+        let panels = crate::catalog_v3::catalog_facility::GatewayProbe::new(forge);
+        Self::read_with(
+            forge,
+            selection,
+            cancel,
+            observer,
+            |record, trees, coverage| {
+                let failures = coverage.unreadable_headers.len();
+                if regular(record, trees, coverage)? {
+                    return Ok(true);
+                }
+                if coverage.unreadable_headers.len() != failures {
+                    return Ok(false);
+                }
+                match panels.matches(record, trees) {
+                    Ok(selected) => Ok(selected),
+                    Err(p4kx_extraction::DataForgeError::ObservationStopped) => {
+                        Err(CatalogError::Cancelled)
+                    }
+                    Err(_) => {
+                        coverage.unreadable_bodies.push(record.index());
+                        Ok(false)
+                    }
+                }
+            },
+        )
+    }
+
     pub(in crate::build::catalog_queries) fn visit_entities<E: From<CatalogError>>(
         forge: &'source DataForge<'source>,
         selection: CatalogRecordSelection,

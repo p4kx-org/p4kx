@@ -21,10 +21,12 @@ use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 
 #[path = "../it/catalog_facility_capabilities_fixture.rs"]
 mod capabilities;
+#[path = "../it/catalog_facility_device_fixture.rs"]
+mod devices;
 #[path = "../it/catalog_facility_seat_fixture.rs"]
 mod seat;
 
-fn fixtures() -> [(DataForgeBuilder, u32, &'static [FacilityKind]); 5] {
+fn fixtures() -> [(DataForgeBuilder, u32, &'static [FacilityKind]); 7] {
     [
         (
             cargo_grid_facility_database(),
@@ -42,6 +44,26 @@ fn fixtures() -> [(DataForgeBuilder, u32, &'static [FacilityKind]); 5] {
             &[FacilityKind::Seat],
         ),
         (medical_bed::database(), 0, &[FacilityKind::MedBed]),
+        (
+            devices::schema().record(devices::panel(
+                1,
+                "libs/foundry/records/entities/scitem/fixture/device.xml",
+            )),
+            0,
+            &[
+                FacilityKind::ControlPanel,
+                FacilityKind::TransportGatewayControlPanel,
+                FacilityKind::Crafter,
+            ],
+        ),
+        (
+            devices::schema().record(devices::panel(
+                1,
+                "libs/foundry/records/transportsystem/gatewayperipherals/device.xml",
+            )),
+            0,
+            &[FacilityKind::TransportGatewayControlPanel],
+        ),
         (
             capabilities::database(),
             0,

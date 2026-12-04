@@ -86,9 +86,39 @@ pub(crate) fn results<'t, 'f>(
 }
 
 pub(crate) fn succeeds(result: &StructValue<'_>) -> bool {
-    match items(Some(result), "missionResults").first() {
-        Some(Value::Bool(set)) => *set,
-        Some(Value::Struct(flag)) => boolean(Some(flag), "value").unwrap_or(false),
-        _ => false,
+    success_flag(result) == Some(true)
+}
+
+fn success_flag(result: &StructValue<'_>) -> Option<bool> {
+    match items(Some(result), "missionResults").first()? {
+        Value::Bool(set) => Some(*set),
+        Value::Struct(flag) => boolean(Some(flag), "value"),
+        _ => None,
     }
+}
+
+/// Reports a calculated success payout only when the selected result list decides it.
+pub(crate) fn calculated_on_success(block: Option<&StructValue<'_>>) -> Option<bool> {
+    let Value::Array(entries) = block?.field(RESULT_BLOCK)? else {
+        return None;
+    };
+    let mut found = Some(false);
+    for entry in entries {
+        let result = match entry {
+            Value::Struct(result) if result.type_name() == "ContractResult_CalculatedReward" => {
+                result
+            }
+            Value::Struct(_) | Value::Null => continue,
+            _ => {
+                found = None;
+                continue;
+            }
+        };
+        match success_flag(result) {
+            Some(true) => return Some(true),
+            None => found = None,
+            Some(false) => {}
+        }
+    }
+    found
 }

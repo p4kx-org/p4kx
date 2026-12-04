@@ -102,7 +102,7 @@ fn actual_unreadable_vehicle_inputs_are_not_reported_as_absent_values() -> TestR
         let (_folder, archive) = fixture::open(case)?;
         let catalog = fixture::catalog(&archive)?;
         let row = one(&catalog)?;
-        for field in ["mass", "massBasis", "hullHealth"] {
+        for field in ["mass", "massBasis", "hullHealth", "runningGear"] {
             let cell = proof::cell(row, field, "unreadable")?;
             assert_eq!(
                 cell["sourceSetComplete"], false,

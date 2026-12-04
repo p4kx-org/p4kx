@@ -25,8 +25,16 @@ use crate::json;
 use crate::loc::print_notes;
 use crate::progress::ProgressLine;
 
+#[path = "catalog_board_candidates.rs"]
+pub(crate) mod boards;
+#[path = "catalog_item_storage.rs"]
+mod item_storage;
+#[path = "catalog_query_output.rs"]
+pub(crate) mod query_output;
 #[path = "catalog_refusal_progress.rs"]
 mod refusal_progress;
+#[path = "catalog_ship_facilities.rs"]
+pub(crate) mod ship_facilities;
 
 /// Writes a publishable catalog or an explicitly requested diagnostic catalog and prints its summary.
 /// Returns exit code 1 for incomplete diagnostic output; normal incomplete output is refused.
@@ -36,6 +44,13 @@ pub(crate) fn run(
     provenance_mode: ProvenanceMode,
 ) -> Result<ExitCode> {
     match &args.command {
+        Some(CatalogCommand::BoardCandidates(args)) => boards::run(args, as_json, provenance_mode),
+        Some(CatalogCommand::ItemStorage(args)) => {
+            item_storage::run(args, as_json, provenance_mode)
+        }
+        Some(CatalogCommand::ShipFacilities(args)) => {
+            ship_facilities::run(args, as_json, provenance_mode)
+        }
         Some(CatalogCommand::Basetool(args)) => {
             crate::catalog_basetool::run(args, as_json, provenance_mode)
         }

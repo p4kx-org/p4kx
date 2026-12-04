@@ -10063,6 +10063,16 @@
         "locationType": {
           "$ref": "#/$defs/SourcedValueOfuint32"
         },
+        "navigation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NavigationLink"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "streamingRoot": {
           "$ref": "#/$defs/SourcedValueOfboolean"
         },
@@ -10085,6 +10095,7 @@
         "invalidAttributes",
         "label",
         "locationType",
+        "navigation",
         "streamingRoot",
         "tags",
         "tagsText"
@@ -12822,6 +12833,7 @@
       "type": "object"
     },
     "ContractBoardAvailability": {
+      "description": "The default availability declared by one handler.",
       "properties": {
         "missionBoardAvailability": {
           "$ref": "#/$defs/SourcedValueOfstring"
@@ -12961,6 +12973,33 @@
             "null"
           ]
         },
+        "handlerIndex": {
+          "description": "Zero-based slot in the original Generator array, including preceding null slots.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "handlerNotForRelease": {
+          "description": "The handler's own release exclusion, when stated.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "handlerWorkInProgress": {
+          "description": "The handler's own work-in-progress flag, when stated.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "hasCalculatedRewardOnSuccess": {
+          "description": "Whether the selected result list declares a calculated reward on success.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "hasPersonalCooldown": {
           "$ref": "#/$defs/SourcedValueOfboolean",
           "description": "Whether the contract has a personal cooldown."
@@ -12986,6 +13025,13 @@
             "$ref": "#/$defs/SourcedValueOfSourceValueRef"
           },
           "type": "array"
+        },
+        "localGeneratorScope": {
+          "description": "The handler's declared local generation scope.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "locationPrerequisites": {
           "description": "The `ContractPrerequisite_LocationProperty` prerequisites of handler, contract and sub\ncontract, in that order and as stored: the contract is offered at the location the named\nvariable of `locationQueries` resolves to. On LIVE four contracts (the North Rock PVP\nbounties) name a variable no query states.",
@@ -13026,6 +13072,13 @@
             }
           ],
           "description": "The `minStanding` of the contract: the lowest standing that is offered it, the `guid` of an\nentry of `reputationStandings`; `null` when the contract states none. A sub contract\nshares the contract's value."
+        },
+        "missionBoardAvailability": {
+          "description": "Board availability from the handler's default availability.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "missionType": {
           "anyOf": [
@@ -13135,6 +13188,13 @@
           ],
           "description": "The GUID of the `ContractTemplate` Record the contract names, `null` when it names none."
         },
+        "templatePreShowObjectives": {
+          "description": "The referenced template's objective preview setting, when stated.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "timeToComplete": {
           "$ref": "#/$defs/SourcedValueOffloat",
           "description": "The `timeToComplete` of the contract's `contractResults`, as stored, in floating point;\n`null` when absent. A sub contract shares the contract's value. The Archive states no unit."
@@ -13167,16 +13227,22 @@
         "giverFaction",
         "guid",
         "handler",
+        "handlerIndex",
+        "handlerNotForRelease",
+        "handlerWorkInProgress",
+        "hasCalculatedRewardOnSuccess",
         "hasPersonalCooldown",
         "haulingOrders",
         "hideInMobiGlas",
         "illegal",
         "itemRewardResults",
+        "localGeneratorScope",
         "locationPrerequisites",
         "locationQueries",
         "maxPlayersPerInstance",
         "maxStandingGuid",
         "minStandingGuid",
+        "missionBoardAvailability",
         "missionType",
         "missionTypeGuid",
         "notForRelease",
@@ -13194,6 +13260,7 @@
         "standingRequirements",
         "subContractGuid",
         "templateGuid",
+        "templatePreShowObjectives",
         "timeToComplete",
         "workInProgress"
       ],
@@ -13271,6 +13338,7 @@
       "type": "object"
     },
     "ContractLocationTagTerm": {
+      "description": "One term with separate positive and negative tag references.",
       "properties": {
         "negativeTags": {
           "$ref": "#/$defs/SourcedValueOfArray_of_SourcedValueOfCatalogRecordReference"
@@ -13286,6 +13354,7 @@
       "type": "object"
     },
     "ContractLocationTags": {
+      "description": "The original disjunction of parent location tag terms.",
       "properties": {
         "terms": {
           "$ref": "#/$defs/SourcedValueOfArray_of_SourcedValueOfContractLocationTagTerm"
@@ -18120,6 +18189,46 @@
             "kind"
           ],
           "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "crafter",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "definition": {
+              "$ref": "#/$defs/SourcedValueOfPanelDefinition"
+            },
+            "kind": {
+              "const": "controlPanel",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "definition"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "transportGatewayControlPanel",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
         }
       ],
       "properties": {
@@ -18148,6 +18257,9 @@
       "oneOf": [
         {
           "properties": {
+            "family": {
+              "$ref": "#/$defs/FacilityKind"
+            },
             "kind": {
               "const": "facility",
               "type": "string"
@@ -18158,7 +18270,8 @@
           },
           "required": [
             "kind",
-            "owner"
+            "owner",
+            "family"
           ],
           "type": "object"
         },
@@ -18207,6 +18320,45 @@
         "source"
       ],
       "type": "object"
+    },
+    "FacilityKind": {
+      "description": "The authored family of a facility component.",
+      "type": "string",
+      "x-p4kx-vocabularyClass": "open",
+      "x-values": [
+        {
+          "description": "A seat and its controls.",
+          "value": "seat"
+        },
+        {
+          "description": "A medical bed and its authored services.",
+          "value": "medBed"
+        },
+        {
+          "description": "A Cargo Grid and its capacity operands.",
+          "value": "cargoGrid"
+        },
+        {
+          "description": "An authored logout or respawn interaction.",
+          "value": "logout"
+        },
+        {
+          "description": "An outfit hanger and its interaction settings.",
+          "value": "outfitHanger"
+        },
+        {
+          "description": "A fabrication component, independently of its available recipes.",
+          "value": "crafter"
+        },
+        {
+          "description": "An attachment explicitly classified as a control panel.",
+          "value": "controlPanel"
+        },
+        {
+          "description": "A transport gateway control component.",
+          "value": "transportGatewayControlPanel"
+        }
+      ]
     },
     "FacilityPlacementSource": {
       "oneOf": [
@@ -20228,6 +20380,24 @@
       "required": [
         "gas",
         "mass"
+      ],
+      "type": "object"
+    },
+    "GearRatio": {
+      "description": "A named gear attribute without inferred defaults.",
+      "properties": {
+        "name": {
+          "description": "Original attribute name.",
+          "type": "string"
+        },
+        "ratio": {
+          "$ref": "#/$defs/RunningGearNumber2",
+          "description": "The declared ratio."
+        }
+      },
+      "required": [
+        "name",
+        "ratio"
       ],
       "type": "object"
     },
@@ -24954,21 +25124,26 @@
       "type": "object"
     },
     "InteriorChild": {
+      "description": "A descriptor link to a nested room container.",
       "properties": {
         "attributes": {
+          "description": "Original attributes in source order.",
           "items": {
             "$ref": "#/$defs/SocAttribute"
           },
           "type": "array"
         },
         "localTransform": {
-          "$ref": "#/$defs/SourcedValueOfArray_size_3_of_Array_size_4_of_float"
+          "$ref": "#/$defs/SourcedValueOfArray_size_3_of_Array_size_4_of_float",
+          "description": "Transform relative to the parent."
         },
         "name": {
-          "$ref": "#/$defs/SourcedValueOfstring"
+          "$ref": "#/$defs/SourcedValueOfstring",
+          "description": "Original child name."
         },
         "position": {
-          "$ref": "#/$defs/SourcedValueOfInteriorChildPosition"
+          "$ref": "#/$defs/SourcedValueOfInteriorChildPosition",
+          "description": "Physical position of the declaration."
         }
       },
       "required": [
@@ -24980,11 +25155,14 @@
       "type": "object"
     },
     "InteriorChildPosition": {
+      "description": "Physical position of a child declaration.",
       "properties": {
         "descriptor": {
-          "$ref": "#/$defs/PhysicalEntryRef"
+          "$ref": "#/$defs/PhysicalEntryRef",
+          "description": "Descriptor entry containing this declaration."
         },
         "descriptorNodeIndex": {
+          "description": "Original node index within that descriptor.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -25047,6 +25225,7 @@
       "type": "object"
     },
     "InteriorFinding": {
+      "description": "One incomplete part of a room traversal.",
       "properties": {
         "child": {
           "anyOf": [
@@ -25056,9 +25235,11 @@
             {
               "type": "null"
             }
-          ]
+          ],
+          "description": "Original child declaration, when applicable."
         },
         "containerOrdinal": {
+          "description": "Index of the affected container, when available.",
           "format": "uint32",
           "minimum": 0,
           "type": [
@@ -25067,7 +25248,8 @@
           ]
         },
         "kind": {
-          "$ref": "#/$defs/InteriorFindingKind"
+          "$ref": "#/$defs/InteriorFindingKind",
+          "description": "Reason for incomplete coverage."
         },
         "stream": {
           "anyOf": [
@@ -25077,7 +25259,8 @@
             {
               "type": "null"
             }
-          ]
+          ],
+          "description": "Original stream name, when applicable."
         }
       },
       "required": [
@@ -25089,30 +25272,103 @@
       "type": "object"
     },
     "InteriorFindingKind": {
-      "enum": [
-        "missingContainer",
-        "ambiguousContainer",
-        "unreadableContainer",
-        "missingDescriptor",
-        "ambiguousDescriptor",
-        "unreadableDescriptor",
-        "invalidChildPath",
-        "ambiguousChildName",
-        "childCycle",
-        "invalidChildTransform",
-        "ambiguousStreamName",
-        "missingStream",
-        "ambiguousStream",
-        "unreadableStream",
-        "unreadableEntityChunk",
-        "lossyEntityChunk",
-        "ambiguousClass",
-        "invalidClass"
+      "description": "Cause of an incomplete room traversal.",
+      "oneOf": [
+        {
+          "const": "missingContainer",
+          "description": "No matching container entry exists.",
+          "type": "string"
+        },
+        {
+          "const": "ambiguousContainer",
+          "description": "Several container entries match.",
+          "type": "string"
+        },
+        {
+          "const": "unreadableContainer",
+          "description": "The selected container could not be read.",
+          "type": "string"
+        },
+        {
+          "const": "missingDescriptor",
+          "description": "No matching descriptor exists.",
+          "type": "string"
+        },
+        {
+          "const": "ambiguousDescriptor",
+          "description": "Several descriptors match.",
+          "type": "string"
+        },
+        {
+          "const": "unreadableDescriptor",
+          "description": "The descriptor could not be read.",
+          "type": "string"
+        },
+        {
+          "const": "invalidChildPath",
+          "description": "A child declaration has an invalid path.",
+          "type": "string"
+        },
+        {
+          "const": "ambiguousChildName",
+          "description": "Several child declarations use the same name.",
+          "type": "string"
+        },
+        {
+          "const": "childCycle",
+          "description": "A child leads back to an ancestor.",
+          "type": "string"
+        },
+        {
+          "const": "invalidChildTransform",
+          "description": "The child transform is invalid.",
+          "type": "string"
+        },
+        {
+          "const": "ambiguousStreamName",
+          "description": "Several stream names match.",
+          "type": "string"
+        },
+        {
+          "const": "missingStream",
+          "description": "No matching stream exists.",
+          "type": "string"
+        },
+        {
+          "const": "ambiguousStream",
+          "description": "Several stream entries match.",
+          "type": "string"
+        },
+        {
+          "const": "unreadableStream",
+          "description": "The selected stream could not be read.",
+          "type": "string"
+        },
+        {
+          "const": "unreadableEntityChunk",
+          "description": "The entity chunk could not be read.",
+          "type": "string"
+        },
+        {
+          "const": "lossyEntityChunk",
+          "description": "The entity chunk lost information while decoding.",
+          "type": "string"
+        },
+        {
+          "const": "ambiguousClass",
+          "description": "The class declaration or its physical target is ambiguous.",
+          "type": "string"
+        },
+        {
+          "const": "invalidClass",
+          "description": "The class identifier is malformed.",
+          "type": "string"
+        }
       ],
-      "type": "string",
       "x-p4kx-vocabularyClass": "control"
     },
     "InteriorRoomContainer": {
+      "description": "One opened room container at a specific position in the traversal.",
       "properties": {
         "child": {
           "anyOf": [
@@ -25122,12 +25378,15 @@
             {
               "type": "null"
             }
-          ]
+          ],
+          "description": "Descriptor link from the parent, absent on the root."
         },
         "container": {
-          "$ref": "#/$defs/SourcedValueOfPhysicalEntryRef"
+          "$ref": "#/$defs/SourcedValueOfPhysicalEntryRef",
+          "description": "Physical archive entry of this occurrence."
         },
         "parentOrdinal": {
+          "description": "Index of the parent occurrence within this room.",
           "format": "uint32",
           "minimum": 0,
           "type": [
@@ -28886,6 +29145,74 @@
       ],
       "type": "object"
     },
+    "LegacySuspension": {
+      "description": "Suspension attributes of one `WheeledLegacy` block.",
+      "properties": {
+        "damping": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunningGearNumber2"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Damping of the movement model."
+        },
+        "id": {
+          "description": "The optional target identifier.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "stabilizer": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunningGearNumber2"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Stabilizer setting."
+        },
+        "suspDampingMax": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunningGearNumber2"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Upper suspension damping declaration."
+        },
+        "suspDampingMaxSpeed": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunningGearNumber2"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Speed associated with the maximum suspension damping."
+        },
+        "suspDampingMin": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunningGearNumber2"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Lower suspension damping declaration."
+        }
+      },
+      "type": "object"
+    },
     "LicenseType": {
       "description": "The licence a `LawLicense` modifier asks for. A value the catalog does not know is `null`.",
       "type": "string",
@@ -29402,6 +29729,7 @@
       "type": "object"
     },
     "LocalContractGeneratorParams": {
+      "description": "Local generation criteria declared by one handler.",
       "properties": {
         "factionIdentities": {
           "$ref": "#/$defs/SourcedValueOfArray_of_SourcedValueOfCatalogRecordReference"
@@ -29426,6 +29754,11 @@
         "handler": {
           "$ref": "#/$defs/SourceValueRef"
         },
+        "handlerIndex": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
         "inputRef": {
           "$ref": "#/$defs/PhysicalSourceRef"
         },
@@ -29437,6 +29770,7 @@
       },
       "required": [
         "handler",
+        "handlerIndex",
         "inputRef",
         "recordIndex"
       ],
@@ -34917,6 +35251,329 @@
       ],
       "type": "object"
     },
+    "MovementModel": {
+      "description": "A direct movement model, including one with no recognized settings.",
+      "properties": {
+        "model": {
+          "description": "The authored movement element name.",
+          "type": "string"
+        },
+        "path": {
+          "description": "Zero-based XML child indices from the effective vehicle root.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "settings": {
+          "description": "Recognized blocks in depth-first order.",
+          "items": {
+            "$ref": "#/$defs/MovementSetting"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "path",
+        "model",
+        "settings"
+      ],
+      "type": "object"
+    },
+    "MovementPhysics": {
+      "description": "Effective movement physics coefficients.",
+      "properties": {
+        "brakeTorque": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunningGearNumber2"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Brake torque."
+        },
+        "gravityFreefallStrength": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunningGearNumber2"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Freefall gravity strength."
+        },
+        "gravityStrength": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunningGearNumber2"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Gravity strength."
+        },
+        "id": {
+          "description": "The optional target identifier.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kLateralFriction": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunningGearNumber2"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Lateral friction coefficient."
+        },
+        "kLongitudinalFriction": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunningGearNumber2"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Longitudinal friction coefficient."
+        },
+        "wWheelsMax": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunningGearNumber2"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The authored wheel speed parameter."
+        }
+      },
+      "type": "object"
+    },
+    "MovementSetting": {
+      "description": "A movement declaration addressed relative to its model.",
+      "oneOf": [
+        {
+          "description": "One physics block.",
+          "properties": {
+            "kind": {
+              "const": "physics",
+              "type": "string"
+            },
+            "path": {
+              "description": "Zero-based XML child indices from this model.",
+              "items": {
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "settings": {
+              "$ref": "#/$defs/MovementPhysics",
+              "description": "The selected physics settings."
+            }
+          },
+          "required": [
+            "kind",
+            "path",
+            "settings"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Damping and suspension on a `WheeledLegacy` block.",
+          "properties": {
+            "kind": {
+              "const": "legacy",
+              "type": "string"
+            },
+            "path": {
+              "description": "Zero-based XML child indices from this model.",
+              "items": {
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "settings": {
+              "$ref": "#/$defs/LegacySuspension",
+              "description": "The declared suspension settings."
+            }
+          },
+          "required": [
+            "kind",
+            "path",
+            "settings"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "One gear block, including an empty one.",
+          "properties": {
+            "id": {
+              "description": "The optional target identifier.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "const": "gears",
+              "type": "string"
+            },
+            "path": {
+              "description": "Zero-based XML child indices from this model.",
+              "items": {
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "ratios": {
+              "description": "The declared attributes other than `id`, in document order.",
+              "items": {
+                "$ref": "#/$defs/GearRatio"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "path",
+            "ratios"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "NavigationLink": {
+      "description": "Direct markers and all navigation candidates in physical member and XML order.",
+      "properties": {
+        "candidates": {
+          "$ref": "#/$defs/SourcedValueOfArray_of_NavigationPoint",
+          "description": "Every point whose entity GUID matches this Child in this physical container."
+        },
+        "inventoryComplete": {
+          "description": "Whether the descriptor and selected member inventory were readable.",
+          "type": "boolean"
+        },
+        "markerCount": {
+          "$ref": "#/$defs/SourcedValueOfuint32",
+          "description": "Number of direct marker declarations under the Child's instance metadata."
+        },
+        "status": {
+          "$ref": "#/$defs/SourcedValueOfNavigationStatus",
+          "description": "Result of checking the local identity and declaration cardinality."
+        }
+      },
+      "required": [
+        "candidates",
+        "inventoryComplete",
+        "markerCount",
+        "status"
+      ],
+      "type": "object"
+    },
+    "NavigationPoint": {
+      "description": "One physical `NavPoint` occurrence and its independently authored attributes.",
+      "properties": {
+        "actionAreaId": {
+          "$ref": "#/$defs/SourcedValueOfGuid",
+          "description": "Independently authored action area identifier."
+        },
+        "entityGuid": {
+          "$ref": "#/$defs/SourcedValueOfGuid",
+          "description": "Owning Entity identifier from the companion."
+        },
+        "entry": {
+          "$ref": "#/$defs/SourcedValueOfPhysicalEntryRef",
+          "description": "The physical companion member inside the placement's container."
+        },
+        "nameHashes": {
+          "$ref": "#/$defs/SourcedValueOfArray_of_SourcedValueOfuint32",
+          "description": "Ordered location name hashes, including repeated and invalid declarations."
+        },
+        "nodeIndex": {
+          "$ref": "#/$defs/SourcedValueOfuint32",
+          "description": "Original `NavPoint` node ordinal within this member."
+        },
+        "permanent": {
+          "$ref": "#/$defs/SourcedValueOfboolean",
+          "description": "Authored permanence flag."
+        },
+        "starMapRecordGuid": {
+          "$ref": "#/$defs/SourcedValueOfGuid",
+          "description": "Target Record identifier, which can name a preset or an object."
+        }
+      },
+      "required": [
+        "actionAreaId",
+        "entityGuid",
+        "entry",
+        "nameHashes",
+        "nodeIndex",
+        "permanent",
+        "starMapRecordGuid"
+      ],
+      "type": "object"
+    },
+    "NavigationStatus": {
+      "description": "The local link state, independent of DataForge resolution and live route availability.",
+      "oneOf": [
+        {
+          "const": "undeclared",
+          "description": "No direct marker and no matching companion.",
+          "type": "string"
+        },
+        {
+          "const": "missing",
+          "description": "A direct marker has no companion in a complete inventory.",
+          "type": "string"
+        },
+        {
+          "const": "matched",
+          "description": "One marker and one companion agree on the placement GUID.",
+          "type": "string"
+        },
+        {
+          "const": "ambiguous",
+          "description": "Multiple declarations or candidates share this identity.",
+          "type": "string"
+        },
+        {
+          "const": "conflicting",
+          "description": "The marker or action area disagrees with the companion.",
+          "type": "string"
+        },
+        {
+          "const": "invalid",
+          "description": "A required identity is missing or malformed.",
+          "type": "string"
+        },
+        {
+          "const": "incomplete",
+          "description": "An incomplete read prevents a unique conclusion.",
+          "type": "string"
+        }
+      ],
+      "x-p4kx-vocabularyClass": "control"
+    },
     "NetworkEndpoint": {
       "oneOf": [
         {
@@ -36669,6 +37326,17 @@
       },
       "required": [
         "/itemGuid"
+      ],
+      "type": "object"
+    },
+    "PanelDefinition": {
+      "properties": {
+        "itemType": {
+          "$ref": "#/$defs/SourcedValueOfAuthoredRestrictionOfstring"
+        }
+      },
+      "required": [
+        "itemType"
       ],
       "type": "object"
     },
@@ -45129,6 +45797,116 @@
       ],
       "type": "object"
     },
+    "RunningGear": {
+      "description": "The settings of an effective vehicle with wheel parts.",
+      "properties": {
+        "modification": {
+          "description": "The selected modification name, when present.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "movement": {
+          "description": "Movement declarations in depth-first order.",
+          "items": {
+            "$ref": "#/$defs/MovementModel"
+          },
+          "type": "array"
+        },
+        "wheels": {
+          "description": "Wheel parts in depth-first order.",
+          "items": {
+            "$ref": "#/$defs/RunningWheel"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "wheels",
+        "movement"
+      ],
+      "type": "object"
+    },
+    "RunningGearNumber": {
+      "anyOf": [
+        {
+          "description": "A finite value.",
+          "format": "int32",
+          "type": "integer"
+        },
+        {
+          "description": "A present attribute that did not yield a usable number.",
+          "properties": {
+            "invalid": {
+              "description": "The original spelling.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "invalid"
+          ],
+          "type": "object"
+        }
+      ],
+      "description": "A parsed numeric attribute or the spelling that failed conversion."
+    },
+    "RunningGearNumber2": {
+      "anyOf": [
+        {
+          "description": "A finite value.",
+          "format": "double",
+          "type": "number"
+        },
+        {
+          "description": "A present attribute that did not yield a usable number.",
+          "properties": {
+            "invalid": {
+              "description": "The original spelling.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "invalid"
+          ],
+          "type": "object"
+        }
+      ],
+      "description": "A parsed numeric attribute or the spelling that failed conversion."
+    },
+    "RunningWheel": {
+      "description": "One effective wheel part, even when its settings are missing or repeated.",
+      "properties": {
+        "partName": {
+          "description": "The optional authored part name.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "partPath": {
+          "description": "Zero-based sibling indices from the effective top-level parts.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "settings": {
+          "description": "All direct wheel settings in child order.",
+          "items": {
+            "$ref": "#/$defs/WheelSettings"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "partPath",
+        "settings"
+      ],
+      "type": "object"
+    },
     "SalvageModifier": {
       "description": "The original salvage parameters of a weapon modifier.",
       "properties": {
@@ -47335,6 +48113,10 @@
           "$ref": "#/$defs/SourcedValueOfPublicNameRef",
           "description": "The role, from `vehicleRole`, e.g. `@vehicle_class_lightfreight`."
         },
+        "runningGear": {
+          "$ref": "#/$defs/SourcedValueOfRunningGear",
+          "description": "Effective wheel settings and declared movement blocks of the selected vehicle."
+        },
         "size": {
           "$ref": "#/$defs/SourcedValueOfResourceNumber",
           "description": "The original `Size` of the selected `AttachDef`."
@@ -47379,6 +48161,7 @@
         "recordName",
         "recordPath",
         "role",
+        "runningGear",
         "size",
         "sourceType",
         "variantOf",
@@ -54253,6 +55036,139 @@
               "value": {
                 "items": {
                   "$ref": "#/$defs/MissionLocationTag"
+                },
+                "type": "array"
+              }
+            }
+          }
+        }
+      ],
+      "description": "A typed data value with its immediate, materialized source origin.",
+      "properties": {
+        "containsEncryptedSource": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "sourceSetComplete": {
+          "type": "boolean"
+        },
+        "sourceUsesRefs": {
+          "items": {
+            "$ref": "#/$defs/SourceUseRef"
+          },
+          "type": "array"
+        },
+        "state": {
+          "$ref": "#/$defs/SourceValueState"
+        },
+        "value": true
+      },
+      "required": [
+        "containsEncryptedSource",
+        "sourceSetComplete",
+        "sourceUsesRefs",
+        "state",
+        "value"
+      ],
+      "type": "object"
+    },
+    "SourcedValueOfArray_of_NavigationPoint": {
+      "allOf": [
+        {
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "containsEncryptedSource": {
+                    "const": false
+                  }
+                },
+                "required": [
+                  "containsEncryptedSource"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "sourceSetComplete": {
+                    "const": true
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "sourceUsesRefs": {
+                    "maxItems": 0
+                  }
+                },
+                "required": [
+                  "sourceUsesRefs"
+                ]
+              },
+              "then": {
+                "else": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "type": "null"
+                    }
+                  }
+                },
+                "if": {
+                  "properties": {
+                    "sourceSetComplete": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "sourceSetComplete"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "const": false
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "properties": {
+            "sourceUsesRefs": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "uniqueItems": true
+            }
+          }
+        },
+        {
+          "else": {
+            "properties": {
+              "value": {
+                "type": "null"
+              }
+            }
+          },
+          "if": {
+            "properties": {
+              "state": {
+                "const": "present"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "items": {
+                  "$ref": "#/$defs/NavigationPoint"
                 },
                 "type": "array"
               }
@@ -114218,6 +115134,136 @@
       ],
       "type": "object"
     },
+    "SourcedValueOfNavigationStatus": {
+      "allOf": [
+        {
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "containsEncryptedSource": {
+                    "const": false
+                  }
+                },
+                "required": [
+                  "containsEncryptedSource"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "sourceSetComplete": {
+                    "const": true
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "sourceUsesRefs": {
+                    "maxItems": 0
+                  }
+                },
+                "required": [
+                  "sourceUsesRefs"
+                ]
+              },
+              "then": {
+                "else": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "type": "null"
+                    }
+                  }
+                },
+                "if": {
+                  "properties": {
+                    "sourceSetComplete": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "sourceSetComplete"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "const": false
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "properties": {
+            "sourceUsesRefs": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "uniqueItems": true
+            }
+          }
+        },
+        {
+          "else": {
+            "properties": {
+              "value": {
+                "type": "null"
+              }
+            }
+          },
+          "if": {
+            "properties": {
+              "state": {
+                "const": "present"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/NavigationStatus"
+              }
+            }
+          }
+        }
+      ],
+      "description": "A typed data value with its immediate, materialized source origin.",
+      "properties": {
+        "containsEncryptedSource": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "sourceSetComplete": {
+          "type": "boolean"
+        },
+        "sourceUsesRefs": {
+          "items": {
+            "$ref": "#/$defs/SourceUseRef"
+          },
+          "type": "array"
+        },
+        "state": {
+          "$ref": "#/$defs/SourceValueState"
+        },
+        "value": true
+      },
+      "required": [
+        "containsEncryptedSource",
+        "sourceSetComplete",
+        "sourceUsesRefs",
+        "state",
+        "value"
+      ],
+      "type": "object"
+    },
     "SourcedValueOfNetworkEndpoint": {
       "allOf": [
         {
@@ -117916,6 +118962,136 @@
             "properties": {
               "value": {
                 "$ref": "#/$defs/Override"
+              }
+            }
+          }
+        }
+      ],
+      "description": "A typed data value with its immediate, materialized source origin.",
+      "properties": {
+        "containsEncryptedSource": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "sourceSetComplete": {
+          "type": "boolean"
+        },
+        "sourceUsesRefs": {
+          "items": {
+            "$ref": "#/$defs/SourceUseRef"
+          },
+          "type": "array"
+        },
+        "state": {
+          "$ref": "#/$defs/SourceValueState"
+        },
+        "value": true
+      },
+      "required": [
+        "containsEncryptedSource",
+        "sourceSetComplete",
+        "sourceUsesRefs",
+        "state",
+        "value"
+      ],
+      "type": "object"
+    },
+    "SourcedValueOfPanelDefinition": {
+      "allOf": [
+        {
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "containsEncryptedSource": {
+                    "const": false
+                  }
+                },
+                "required": [
+                  "containsEncryptedSource"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "sourceSetComplete": {
+                    "const": true
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "sourceUsesRefs": {
+                    "maxItems": 0
+                  }
+                },
+                "required": [
+                  "sourceUsesRefs"
+                ]
+              },
+              "then": {
+                "else": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "type": "null"
+                    }
+                  }
+                },
+                "if": {
+                  "properties": {
+                    "sourceSetComplete": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "sourceSetComplete"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "const": false
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "properties": {
+            "sourceUsesRefs": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "uniqueItems": true
+            }
+          }
+        },
+        {
+          "else": {
+            "properties": {
+              "value": {
+                "type": "null"
+              }
+            }
+          },
+          "if": {
+            "properties": {
+              "state": {
+                "const": "present"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/PanelDefinition"
               }
             }
           }
@@ -131472,6 +132648,136 @@
       ],
       "type": "object"
     },
+    "SourcedValueOfRunningGear": {
+      "allOf": [
+        {
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "containsEncryptedSource": {
+                    "const": false
+                  }
+                },
+                "required": [
+                  "containsEncryptedSource"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "sourceSetComplete": {
+                    "const": true
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "sourceUsesRefs": {
+                    "maxItems": 0
+                  }
+                },
+                "required": [
+                  "sourceUsesRefs"
+                ]
+              },
+              "then": {
+                "else": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "type": "null"
+                    }
+                  }
+                },
+                "if": {
+                  "properties": {
+                    "sourceSetComplete": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "sourceSetComplete"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "containsEncryptedSource": {
+                      "const": false
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "properties": {
+            "sourceUsesRefs": {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "uniqueItems": true
+            }
+          }
+        },
+        {
+          "else": {
+            "properties": {
+              "value": {
+                "type": "null"
+              }
+            }
+          },
+          "if": {
+            "properties": {
+              "state": {
+                "const": "present"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/RunningGear"
+              }
+            }
+          }
+        }
+      ],
+      "description": "A typed data value with its immediate, materialized source origin.",
+      "properties": {
+        "containsEncryptedSource": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "sourceSetComplete": {
+          "type": "boolean"
+        },
+        "sourceUsesRefs": {
+          "items": {
+            "$ref": "#/$defs/SourceUseRef"
+          },
+          "type": "array"
+        },
+        "state": {
+          "$ref": "#/$defs/SourceValueState"
+        },
+        "value": true
+      },
+      "required": [
+        "containsEncryptedSource",
+        "sourceSetComplete",
+        "sourceUsesRefs",
+        "state",
+        "value"
+      ],
+      "type": "object"
+    },
     "SourcedValueOfSalvageModifier": {
       "allOf": [
         {
@@ -144081,6 +145387,13 @@
           ],
           "description": "The `factionReputation` the prerequisite is about, `null` when it names none."
         },
+        "includePrerequisiteWhenSharing": {
+          "description": "Whether sharing includes this prerequisite, when stated.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "level": {
           "$ref": "#/$defs/StandingLevel",
           "description": "Where the prerequisite is stated."
@@ -144122,6 +145435,7 @@
       "required": [
         "exclude",
         "factionReputationGuid",
+        "includePrerequisiteWhenSharing",
         "level",
         "maxStandingGuid",
         "minStandingGuid",
@@ -149518,6 +150832,140 @@
         "maxLifetimeHours",
         "useAsTimer"
       ],
+      "type": "object"
+    },
+    "WheelSettings": {
+      "description": "Numeric declarations on one `SubPartWheel` element.",
+      "properties": {
+        "axle": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunningGearNumber"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The stated axle index."
+        },
+        "damping": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunningGearNumber2"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Signed damping, including negative values."
+        },
+        "id": {
+          "description": "The optional target identifier on the settings element.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "lenMax": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunningGearNumber2"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Maximum length."
+        },
+        "maxFriction": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunningGearNumber2"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Maximum friction."
+        },
+        "minFriction": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunningGearNumber2"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Minimum friction."
+        },
+        "rimRadius": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunningGearNumber2"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Rim radius."
+        },
+        "slipFrictionMod": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunningGearNumber2"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Slip friction modifier."
+        },
+        "stiffness": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunningGearNumber2"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Spring stiffness."
+        },
+        "stiffnessWeight": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunningGearNumber2"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Stiffness weight."
+        },
+        "suspLength": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunningGearNumber2"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Suspension length."
+        },
+        "torqueScale": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunningGearNumber2"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Torque scale."
+        }
+      },
       "type": "object"
     }
   },

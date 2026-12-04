@@ -86,7 +86,11 @@ fn build_mode(
     filter: Option<&str>,
     publication_mode: CatalogPublicationMode,
 ) -> Result<Report, Box<dyn Error>> {
-    let builder = scoped_fixture::schema(DataForgeBuilder::new().version(8))
+    build_database(&database(record), filter, publication_mode)
+}
+
+pub(crate) fn database(record: TestRecord) -> DataForgeBuilder {
+    scoped_fixture::schema(DataForgeBuilder::new().version(8))
         .record(record)
         .record(TestRecord::new(
             scoped_fixture::DEFINITION_A,
@@ -114,8 +118,7 @@ fn build_mode(
                 "libs/foundry/records/properties/foreign.xml",
             )
             .value("missionVariableName", TestValue::text("Foreign_BP")),
-        );
-    build_database(&builder, filter, publication_mode)
+        )
 }
 
 fn build_database(

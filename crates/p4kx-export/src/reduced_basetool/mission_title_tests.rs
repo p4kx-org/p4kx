@@ -106,6 +106,24 @@ fn reduced_contracts_share_title_coordinates_and_keep_layered_choices() -> TestR
     Ok(())
 }
 
+fn check_release_flags(contract: &Value) {
+    assert_eq!(
+        contract.get("handlerNotForRelease"),
+        Some(&json!(true)),
+        "a restricted handler keeps its rows"
+    );
+    assert_eq!(
+        contract.get("handlerWorkInProgress"),
+        Some(&json!(false)),
+        "explicit false survives reduction"
+    );
+    assert_eq!(
+        contract.get("notForRelease"),
+        Some(&Value::Null),
+        "the parent has no release declaration"
+    );
+}
+
 fn verify_contracts(
     input: &crate::catalog_queries::ContractSnapshot<'_>,
     scratch: &Path,
@@ -127,6 +145,7 @@ fn verify_contracts(
         "each contract has one title occurrence"
     );
     for (contract, title) in contracts.iter().zip(titles) {
+        check_release_flags(contract);
         assert_eq!(
             contract.get("source"),
             title.get("contract"),

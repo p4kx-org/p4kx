@@ -88,6 +88,10 @@ pub use crate::summary::{
 pub use crate::variant_groups::{VariantGroups, read_variant_groups};
 pub use crate::variant_target::VariantTarget;
 pub use crate::variant_use_sets::{VariantSourceUseSet, VariantSourceUseSets};
+pub use p4kx_assembly::{
+    GearRatio, LegacySuspension, MovementModel, MovementPhysics, MovementSetting, RunningGear,
+    RunningGearNumber, RunningWheel, WheelSettings,
+};
 #[expect(
     deprecated,
     reason = "Public compatibility for the released Tag depth constant"

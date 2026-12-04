@@ -27,7 +27,9 @@ use crate::catalog_v3::facility_loadout_placements::{
     loadout_configuration_links, project_loadout,
 };
 use crate::contract_loadout::Loadout;
-use crate::loadout::alignment::direct::{AlignmentDependencyState, DirectAlignment};
+use crate::loadout::alignment::direct::{
+    AlignmentDependencyState, ConfigurationOwners, DirectAlignment,
+};
 use crate::texts::{TextSources, Texts};
 use crate::{ExportAccountingError, Kind};
 
@@ -41,7 +43,8 @@ pub use visit::{
 };
 
 /// An original Record consulted for Facility or Inventory storage links.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 pub struct FacilityPlacementDependency {
     /// The physical Record index in the queried DataForge.
@@ -84,12 +87,20 @@ impl LoadoutFacilityPlacementSnapshot {
             && self.loadout_coverage.unreadable_bodies.is_empty()
             && self.loadout_coverage.incomplete_fields.is_empty()
             && self.loadout_dependencies.is_complete()
-            && self.configuration_dependencies.iter().all(|dependency| {
-                matches!(
-                    dependency.state,
-                    AlignmentDependencyState::Complete | AlignmentDependencyState::NotAdmitted
-                )
-            })
+            && self
+                .configuration_dependencies
+                .iter()
+                .copied()
+                .all(FacilityPlacementDependency::is_complete)
+    }
+}
+
+impl FacilityPlacementDependency {
+    pub(super) const fn is_complete(self) -> bool {
+        matches!(
+            self.state,
+            AlignmentDependencyState::Complete | AlignmentDependencyState::NotAdmitted
+        )
     }
 }
 
@@ -219,12 +230,12 @@ pub(super) struct ResolvedConfiguration {
 }
 
 #[derive(Default)]
-struct ProjectedPlacements {
-    rows: Vec<FacilityInstance>,
-    dependencies: Vec<FacilityPlacementDependency>,
+pub(super) struct ProjectedPlacements {
+    pub(super) rows: Vec<FacilityInstance>,
+    pub(super) dependencies: Vec<FacilityPlacementDependency>,
 }
 
-fn read_placements(
+pub(super) fn read_placements(
     loadout: &Loadout,
     origins: &CatalogOrigins,
     alignment: &mut DirectAlignment<'_>,
@@ -252,13 +263,17 @@ pub(super) fn read_configuration(
     alignment: &mut DirectAlignment<'_>,
     index: u32,
 ) -> Result<ResolvedConfiguration, CatalogError> {
-    let read = alignment.read_configuration(index, |tree, projection, admission, cancel| {
-        let read = read_loadout_facility_owners(tree, projection, admission, cancel)?;
-        Ok(ResolvedConfiguration {
-            state: AlignmentDependencyState::from_scoped_read(&read),
-            links: loadout_configuration_links(index, &read.value, cancel)?,
-        })
-    })?;
+    let read = alignment.read_configuration(
+        index,
+        ConfigurationOwners::Facilities,
+        |tree, projection, admission, cancel| {
+            let read = read_loadout_facility_owners(tree, projection, admission, cancel)?;
+            Ok(ResolvedConfiguration {
+                state: AlignmentDependencyState::from_scoped_read(&read),
+                links: loadout_configuration_links(index, &read.value, cancel)?,
+            })
+        },
+    )?;
     Ok(read.unwrap_or_else(|state| ResolvedConfiguration {
         state,
         links: Vec::new(),

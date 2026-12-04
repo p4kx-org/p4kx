@@ -13,7 +13,7 @@ use super::{TestResult, wire};
 
 pub(super) struct Wire {
     header: Value,
-    values: [(&'static str, Value); 18],
+    values: [(&'static str, Value); 19],
 }
 
 impl Wire {
@@ -37,6 +37,7 @@ impl Wire {
                 ("mass", wire(&row.mass)?),
                 ("massBasis", wire(&row.mass_basis)?),
                 ("hullHealth", wire(&row.hull_health)?),
+                ("runningGear", wire(&row.running_gear)?),
                 ("insurance", wire(&row.insurance)?),
                 ("playability", wire(&row.playability)?),
                 ("playabilityInputs", wire(&row.playability_inputs)?),

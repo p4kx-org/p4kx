@@ -27,7 +27,10 @@ pub(super) enum Retention {
 
 #[derive(Default)]
 pub(super) struct Projected<'source> {
+    pub(super) local_generators:
+        Vec<crate::catalog_queries::LocalContractGeneratorConfiguration<'source>>,
     pub(super) summaries: Vec<ContractSummary<'source>>,
+    pub(super) location_sets: Vec<super::ContractLocationSet>,
     pub(super) rows: Vec<ContractEntry<'source>>,
     pub(super) titles: Vec<MissionTitles<'source>>,
     pub(super) generators: Vec<GeneratorDefinition<'source>>,
@@ -126,7 +129,12 @@ pub(super) fn take_observed<'source>(
         }
     }
     match observed.piece {
-        Piece::Contracts(piece) => transaction.take(*piece)?,
+        Piece::Contracts(piece) => {
+            transaction.take(*piece)?;
+            if selected {
+                output.local_generators.extend(observed.local_generators);
+            }
+        }
         Piece::Failed(failure) => {
             transaction.grants.incomplete();
             coverage.projection_failures.push(failure);

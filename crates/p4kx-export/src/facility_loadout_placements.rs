@@ -13,6 +13,7 @@ use super::catalog_independent_configurations::flight_configuration_tables::Flig
 use super::catalog_entity_configurations::{
     EntityConfigurationRows, loadout_facility_owner_source_type,
 };
+use super::catalog_facility::FacilityKind;
 use super::facility_instance::{
     FacilityConfiguration, FacilityInstance, FacilityPlacementSource, LoadoutFacilityPlacement,
     ShipContext,
@@ -70,8 +71,10 @@ mod types;
 #[path = "facility_interior_walk.rs"]
 mod walk;
 
+pub use child::{InteriorChild, InteriorChildPosition};
 pub use types::{
-    InteriorFacilityPlacement, InteriorRoomCoverage, InteriorSocPosition, SocAttribute,
+    InteriorFacilityPlacement, InteriorFinding, InteriorFindingKind, InteriorRoomContainer,
+    InteriorRoomCoverage, InteriorSocPosition, SocAttribute,
 };
 
 pub(super) struct LoadoutPlacements {
@@ -207,21 +210,26 @@ pub(crate) fn loadout_configuration_links(
 
 #[derive(Clone, Copy)]
 enum Definition<'rows> {
-    Facility(&'rows ComponentOwner),
+    Facility(&'rows ComponentOwner, FacilityKind),
     Inventory(&'rows ComponentOwner),
 }
 
 impl<'rows> Definition<'rows> {
     const fn owner(self) -> &'rows ComponentOwner {
         match self {
-            Self::Facility(owner) | Self::Inventory(owner) => owner,
+            Self::Facility(owner, _) | Self::Inventory(owner) => owner,
         }
     }
 
     fn link(self) -> FacilityConfiguration {
         match self {
-            Self::Facility(owner) => FacilityConfiguration::Facility(owner.clone()),
-            Self::Inventory(owner) => FacilityConfiguration::Inventory(owner.clone()),
+            Self::Facility(owner, family) => FacilityConfiguration::Facility {
+                owner: owner.clone(),
+                family,
+            },
+            Self::Inventory(owner) => FacilityConfiguration::Inventory {
+                owner: owner.clone(),
+            },
         }
     }
 }
@@ -231,7 +239,7 @@ fn owner_definitions<'rows>(
 ) -> impl Iterator<Item = Definition<'rows>> {
     declarations
         .facility_owners()
-        .map(Definition::Facility)
+        .map(|(owner, family)| Definition::Facility(owner, family))
         .chain(declarations.storage_owners().map(Definition::Inventory))
 }
 

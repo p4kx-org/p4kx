@@ -42,6 +42,12 @@ pub(crate) struct CatalogArgs {
 /// The subcommands of `p4kx catalog`.
 #[derive(Debug, Subcommand)]
 pub(crate) enum CatalogCommand {
+    /// Prints static board candidates and their shared contract summaries as JSON.
+    BoardCandidates(crate::catalog::boards::BoardArgs),
+    /// Prints item mass, occupancy, linked storage and Tag ancestry as JSON.
+    ItemStorage(crate::catalog::query_output::RecordArgs),
+    /// Prints one ship's mounted and interior facility placements and their coverage as JSON.
+    ShipFacilities(crate::catalog::ship_facilities::ShipArgs),
     /// Writes the reduced Basetool catalog as compressed JSON.
     Basetool(crate::catalog_basetool::BasetoolArgs),
     /// Prints the JSON Schema (draft 2020-12) of the selected catalog profile.

@@ -34,6 +34,17 @@ pub(super) enum InteriorRoomDeclaration {
     Item,
 }
 
+impl InteriorRoomRef {
+    const fn object_container_ordinal(&self) -> Option<&SourcedValue<u32>> {
+        match &self.declaration {
+            InteriorRoomDeclaration::Vehicle {
+                object_container_ordinal,
+            } => Some(object_container_ordinal),
+            InteriorRoomDeclaration::Item => None,
+        }
+    }
+}
+
 /// One original SOC Entity located in a Ship room.
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -50,6 +61,12 @@ pub struct InteriorFacilityPlacement {
 }
 
 impl InteriorFacilityPlacement {
+    /// Borrows the original vehicle container slot. Item rooms use their scalar declaration.
+    #[must_use]
+    pub const fn object_container_ordinal(&self) -> Option<&SourcedValue<u32>> {
+        self.room.object_container_ordinal()
+    }
+
     /// Borrows the owner of the original room declaration.
     #[must_use]
     pub const fn room_owner(&self) -> &ComponentOwner {
@@ -96,6 +113,19 @@ impl InteriorFacilityPlacement {
     #[must_use]
     pub const fn ship_frame_transform(&self) -> &SourcedValue<[[f32; 4]; 3]> {
         &self.ship_frame_transform
+    }
+
+    /// Iterates the original `EntityCryGUID` values without substituting a class or parent GUID.
+    pub fn instance_guids(&self) -> impl Iterator<Item = &SourcedValue<String>> {
+        self.entity_attributes
+            .iter()
+            .filter(|attribute| {
+                attribute
+                    .name
+                    .value()
+                    .is_some_and(|name| name == "EntityCryGUID")
+            })
+            .map(|attribute| &attribute.value)
     }
 
     /// Borrows the original Entity attributes in their source order.
@@ -153,23 +183,51 @@ pub struct InteriorRoomCoverage {
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[schemars(transform = every_field_required)]
-pub(super) struct InteriorRoomContainer {
-    pub(super) parent_ordinal: Option<u32>,
-    pub(super) container: SourcedValue<PhysicalEntryRef>,
-    pub(super) child: Option<InteriorChild>,
+/// One opened room container at a specific position in the traversal.
+#[non_exhaustive]
+pub struct InteriorRoomContainer {
+    /// Index of the parent occurrence within this room.
+    pub parent_ordinal: Option<u32>,
+    /// Physical archive entry of this occurrence.
+    pub container: SourcedValue<PhysicalEntryRef>,
+    /// Descriptor link from the parent, absent on the root.
+    pub child: Option<InteriorChild>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[schemars(transform = every_field_required)]
-pub(super) struct InteriorFinding {
-    pub(super) kind: InteriorFindingKind,
-    pub(super) container_ordinal: Option<u32>,
-    pub(super) stream: Option<SourcedValue<String>>,
-    pub(super) child: Option<InteriorChild>,
+/// One incomplete part of a room traversal.
+#[non_exhaustive]
+pub struct InteriorFinding {
+    /// Reason for incomplete coverage.
+    pub kind: InteriorFindingKind,
+    /// Index of the affected container, when available.
+    pub container_ordinal: Option<u32>,
+    /// Original stream name, when applicable.
+    pub stream: Option<SourcedValue<String>>,
+    /// Original child declaration, when applicable.
+    pub child: Option<InteriorChild>,
 }
 
 impl InteriorRoomCoverage {
+    /// Borrows the original vehicle container slot. Item rooms use their scalar declaration.
+    #[must_use]
+    pub const fn object_container_ordinal(&self) -> Option<&SourcedValue<u32>> {
+        self.room.object_container_ordinal()
+    }
+
+    /// Borrows all opened containers in occurrence order, including repeated entries.
+    #[must_use]
+    pub fn containers(&self) -> &[InteriorRoomContainer] {
+        &self.containers
+    }
+
+    /// Borrows unresolved or incomplete parts of the room traversal.
+    #[must_use]
+    pub fn findings(&self) -> &[InteriorFinding] {
+        &self.findings
+    }
     /// Borrows the original filename and its source state.
     #[must_use]
     pub const fn file_name(&self) -> &SourcedValue<String> {
@@ -188,7 +246,9 @@ impl InteriorRoomCoverage {
         self.room.loadout_position.as_ref()
     }
 
-    pub(crate) fn is_complete(&self) -> bool {
+    /// Reports whether this declaration and its opened containers have complete coverage.
+    #[must_use]
+    pub fn is_complete(&self) -> bool {
         use p4kx_extraction::SourceValueState;
         let file = self.file_name.state();
         matches!(
@@ -235,23 +295,43 @@ impl InteriorRoomCoverage {
 #[derive(Debug, Clone, Copy, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[schemars(extend("x-p4kx-vocabularyClass" = "control"))]
-pub(super) enum InteriorFindingKind {
+/// Cause of an incomplete room traversal.
+#[non_exhaustive]
+pub enum InteriorFindingKind {
+    /// No matching container entry exists.
     MissingContainer,
+    /// Several container entries match.
     AmbiguousContainer,
+    /// The selected container could not be read.
     UnreadableContainer,
+    /// No matching descriptor exists.
     MissingDescriptor,
+    /// Several descriptors match.
     AmbiguousDescriptor,
+    /// The descriptor could not be read.
     UnreadableDescriptor,
+    /// A child declaration has an invalid path.
     InvalidChildPath,
+    /// Several child declarations use the same name.
     AmbiguousChildName,
+    /// A child leads back to an ancestor.
     ChildCycle,
+    /// The child transform is invalid.
     InvalidChildTransform,
+    /// Several stream names match.
     AmbiguousStreamName,
+    /// No matching stream exists.
     MissingStream,
+    /// Several stream entries match.
     AmbiguousStream,
+    /// The selected stream could not be read.
     UnreadableStream,
+    /// The entity chunk could not be read.
     UnreadableEntityChunk,
+    /// The entity chunk lost information while decoding.
     LossyEntityChunk,
+    /// The class declaration or its physical target is ambiguous.
     AmbiguousClass,
+    /// The class identifier is malformed.
     InvalidClass,
 }

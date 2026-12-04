@@ -84,6 +84,9 @@ pub(crate) fn is_invalid_input(error: &anyhow::Error) -> bool {
         || error.downcast_ref::<GzipNotSupported>().is_some()
         || error.downcast_ref::<InvalidBasetoolProvenance>().is_some()
         || error
+            .downcast_ref::<crate::catalog::query_output::InvalidProvenance>()
+            .is_some()
+        || error
             .downcast_ref::<ZstdLevelNeedsCompressedOutput>()
             .is_some()
 }

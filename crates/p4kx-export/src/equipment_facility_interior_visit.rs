@@ -5,8 +5,8 @@ use p4kx_extraction::{Archive, Build, CancelToken, DataForgeEntry, PathKeys, Sou
 
 use super::super::read::{LoadoutCoverage, Query, ResolverInputs};
 use super::super::visit;
-use super::FacilityInteriorPlacementSnapshot;
-use super::read_scope::{ResolvedLoadout, finish_scope, read_room_scope};
+use super::read_scope::{ResolvedLoadout, Scope, finish_scope, read_room_scope};
+use super::{FacilityInteriorPlacementSnapshot, ShipFacilityPlacementSnapshot};
 use crate::CatalogError;
 use crate::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordCoverage, DatasetAvailability,
@@ -17,7 +17,7 @@ use crate::catalog_v3::facility_loadout_placements::facility_placement_source_ty
 use crate::loadout::Wanted;
 use crate::texts::Texts;
 
-/// Terminal counts and original Ship admission coverage of an Interior placement visit.
+/// Terminal counts and original Ship admission coverage of a placement visit.
 #[derive(Debug)]
 #[must_use]
 #[non_exhaustive]
@@ -28,7 +28,7 @@ pub struct FacilityInteriorPlacementVisitSummary {
     pub availability: DatasetAvailability,
     /// Number of admitted physical Ship owners visited, including empty or incomplete owners.
     pub owner_count: usize,
-    /// Number of Interior facility placements emitted by all owners.
+    /// Number of selected facility placements emitted by all owners.
     pub placement_count: usize,
     /// Number of original room coverage rows emitted by all owners.
     pub coverage_count: usize,
@@ -39,11 +39,11 @@ pub struct FacilityInteriorPlacementVisitSummary {
 }
 
 impl FacilityInteriorPlacementVisitSummary {
-    fn record(&mut self, snapshot: &FacilityInteriorPlacementSnapshot) {
+    fn record(&mut self, snapshot: &ShipFacilityPlacementSnapshot) {
         self.owner_count += 1;
         self.placement_count += snapshot.rows.len();
         self.coverage_count += snapshot.coverage.rows.len();
-        self.incomplete_owner_count += usize::from(!snapshot.coverage.complete);
+        self.incomplete_owner_count += usize::from(!snapshot.is_complete());
         if !snapshot.rows.is_empty() {
             self.availability = DatasetAvailability::Available;
         }
@@ -109,6 +109,7 @@ impl ParsedCatalogQueries<'_> {
         cancel: Option<&CancelToken>,
         visit: impl FnMut(&FacilityInteriorPlacementSnapshot) -> Result<(), E>,
     ) -> Result<FacilityInteriorPlacementVisitSummary, E> {
+        let mut visit = visit;
         self.project_fallible(cancel, |archive, entry, forge| {
             visit_all(
                 &Query {
@@ -117,15 +118,17 @@ impl ParsedCatalogQueries<'_> {
                     forge,
                     cancel,
                 },
-                visit,
+                Scope::Interior,
+                |snapshot| visit(&snapshot.into_interior()),
             )
         })
     }
 }
 
-fn visit_all<E: From<CatalogError>>(
+pub(super) fn visit_all<E: From<CatalogError>>(
     query: &Query<'_>,
-    mut visit: impl FnMut(&FacilityInteriorPlacementSnapshot) -> Result<(), E>,
+    scope: Scope,
+    mut visit: impl FnMut(ShipFacilityPlacementSnapshot) -> Result<(), E>,
 ) -> Result<FacilityInteriorPlacementVisitSummary, E> {
     let declared =
         DatasetAvailability::from_source_declarations(query.forge, facility_placement_source_type);
@@ -138,24 +141,27 @@ fn visit_all<E: From<CatalogError>>(
         incomplete_owner_count: 0,
         ship_coverage: CatalogRecordCoverage::default(),
     };
-    let archive_complete = crate::export_archive_health::inventory(query.archive).is_none();
-    let mut path_keys = None;
+    let mut traversal = Traversal {
+        scope,
+        declared,
+        archive_complete: crate::export_archive_health::inventory(query.archive).is_none(),
+        path_keys: None,
+    };
     summary.ship_coverage = visit::visit_ship_roots(query, |inputs, texts, want| {
-        let snapshot = read_owner(
-            query,
-            inputs,
-            texts,
-            want,
-            declared,
-            archive_complete,
-            &mut path_keys,
-        )?;
+        let snapshot = read_owner(query, inputs, texts, want, &mut traversal)?;
         checkpoint(query.cancel)?;
-        visit(&snapshot)?;
         summary.record(&snapshot);
+        visit(snapshot)?;
         Ok::<(), E>(())
     })?;
     Ok(summary)
+}
+
+struct Traversal {
+    scope: Scope,
+    declared: DatasetAvailability,
+    archive_complete: bool,
+    path_keys: Option<PathKeys>,
 }
 
 fn read_owner(
@@ -163,10 +169,8 @@ fn read_owner(
     inputs: &ResolverInputs<'_>,
     texts: &Texts<'_>,
     want: Wanted,
-    declared: DatasetAvailability,
-    archive_complete: bool,
-    path_keys: &mut Option<PathKeys>,
-) -> Result<FacilityInteriorPlacementSnapshot, CatalogError> {
+    traversal: &mut Traversal,
+) -> Result<ShipFacilityPlacementSnapshot, CatalogError> {
     let mut coverage = CatalogRecordCoverage::default();
     let ((owner, rooms), source_inventory) = visit::with_resolved_owner(
         query,
@@ -181,29 +185,20 @@ fn read_owner(
                 Some(want),
                 owner.row.as_ref(),
                 alignment,
-                true,
-                path_keys,
+                traversal.scope,
+                &mut traversal.path_keys,
             )?;
             Ok((owner, rooms))
         },
     )?;
     let loadout = ResolvedLoadout::new(Some(want), SourceValueState::Present, owner, coverage);
-    let (coverage, rows) = finish_scope(
+    Ok(finish_scope(
         query,
-        archive_complete,
+        traversal.archive_complete,
+        traversal.declared,
         want.record_index,
         loadout,
         rooms,
         source_inventory,
-    );
-    let availability = if rows.is_empty() {
-        declared
-    } else {
-        DatasetAvailability::Available
-    };
-    Ok(FacilityInteriorPlacementSnapshot {
-        availability,
-        rows,
-        coverage,
-    })
+    ))
 }

@@ -22,7 +22,10 @@ use crate::source_value_catalog;
 use crate::template_field_capture::TemplateFieldCapture;
 
 pub use contract_scenario_requirements::ContractScenarioRequirements;
-pub use local_contract_generator_configuration::LocalContractGeneratorConfiguration;
+pub use local_contract_generator_configuration::{
+    ContractBoardAvailability, ContractGeneratorReferences, ContractLocationTagTerm,
+    ContractLocationTags, LocalContractGeneratorConfiguration, LocalContractGeneratorParams,
+};
 
 /// Selected authored Generator facets and their original source evidence.
 #[derive(Debug)]

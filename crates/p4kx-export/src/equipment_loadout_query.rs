@@ -33,11 +33,15 @@ pub use facility_placements::{
 mod facility_interiors;
 pub use facility_interiors::{
     FacilityInteriorCoverageSnapshot, FacilityInteriorPlacementSnapshot,
-    FacilityInteriorPlacementVisitSummary, InteriorCoverageDependency, InteriorFacilityPlacement,
-    InteriorRoomCoverage, InteriorSocPosition, SocAttribute, read_facility_interior_coverage,
-    read_facility_interior_coverage_from, read_facility_interior_placements,
-    read_facility_interior_placements_from, visit_facility_interior_placements,
-    visit_facility_interior_placements_from,
+    FacilityInteriorPlacementVisitSummary, InteriorChild, InteriorChildPosition,
+    InteriorCoverageDependency, InteriorFacilityPlacement, InteriorFinding, InteriorFindingKind,
+    InteriorRoomContainer, InteriorRoomCoverage, InteriorSocPosition,
+    ShipFacilityPlacementSnapshot, ShipFacilityPlacementVisitSummary, SocAttribute,
+    read_facility_interior_coverage, read_facility_interior_coverage_from,
+    read_facility_interior_placements, read_facility_interior_placements_from,
+    read_ship_facility_placements, read_ship_facility_placements_from,
+    visit_facility_interior_placements, visit_facility_interior_placements_from,
+    visit_ship_facility_placements, visit_ship_facility_placements_from,
 };
 
 #[path = "equipment_installed_configuration_query.rs"]
@@ -86,7 +90,8 @@ pub struct LoadoutSnapshot {
 }
 
 /// The required source operations and alignment roles reached by resolution.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 pub struct LoadoutDependencyCoverage {
     /// Record and Archive Entry operations from the canonical resolver.

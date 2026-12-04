@@ -17,6 +17,8 @@ mod paths;
 mod port_selection;
 mod read;
 mod request;
+mod running_gear;
+mod running_gear_read;
 mod structure;
 mod structure_evidence;
 mod threshold;
@@ -43,6 +45,10 @@ pub use number_diagnostic::{VehicleNumberDiagnostic, VehicleNumberUse};
 pub use origin::ValueOrigin;
 pub use patch::ModificationReport;
 pub use port_selection::VehiclePortSelection;
+pub use running_gear::{
+    GearRatio, LegacySuspension, MovementModel, MovementPhysics, MovementSetting, RunningGear,
+    RunningGearNumber, RunningWheel, WheelSettings,
+};
 pub use structure_evidence::VehicleStructureEvidence;
 pub use threshold::{VehicleThresholdKind, VehicleThresholdUse};
 pub use totals::{OriginTally, PartThreshold, PartialValue, UnreadableValue, VehicleTotals};
@@ -241,6 +247,7 @@ pub struct VehicleImplementation {
     pub(crate) name: String,
     pub(crate) parts: Vec<VehiclePart>,
     rolling_parts: bool,
+    running_gear: Option<Box<RunningGear>>,
     port_paths: HashMap<String, read::IndexedPort>,
     pub(crate) issues: Vec<LoadoutError>,
     pub(crate) structure: [u8; 16],

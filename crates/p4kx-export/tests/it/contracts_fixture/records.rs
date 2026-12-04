@@ -172,7 +172,7 @@ fn delivery_contract() -> TestInstance {
                 overrides(Some("@title_sub"), Some(ESCORT), Vec::new()),
                 vec![
                     location(OBJ_PLANET),
-                    standing_prerequisite(true, Some((RANK_TWO_HUNDRED, RANK_FIFTY))),
+                    standing_prerequisite(true, false, Some((RANK_TWO_HUNDRED, RANK_FIFTY))),
                 ],
             ),
             gaps::sub_two(),
@@ -182,7 +182,7 @@ fn delivery_contract() -> TestInstance {
         "additionalPrerequisites",
         TestValue::Array(vec![
             locality(LOC_A),
-            standing_prerequisite(false, Some((RANK_FIFTY, RANK_TWO_HUNDRED))),
+            standing_prerequisite(false, true, Some((RANK_FIFTY, RANK_TWO_HUNDRED))),
         ]),
     )
     .value("minStanding", reference(RANK_FIFTY))
@@ -293,7 +293,7 @@ fn delivery_handler() -> TestValue {
         ],
         Vec::new(),
         FACTION,
-        vec![standing_prerequisite(false, None)],
+        vec![standing_prerequisite(false, false, None)],
     )
 }
 

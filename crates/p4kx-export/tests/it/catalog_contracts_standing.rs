@@ -14,10 +14,11 @@ fn a_contract_lists_its_standing_range_and_the_requirements_of_every_level() -> 
         "70000000-0000-4000-8000-000000000002",
         "70000000-0000-4000-8000-000000000001",
     );
-    let requirement = |level: &str, exclude: bool, standings: Option<(&str, &str)>| {
+    let requirement = |level: &str, exclude: bool, share: bool, standings: Option<(&str, &str)>| {
         json!({
             "level": level,
             "exclude": exclude,
+            "includePrerequisiteWhenSharing": share,
             "factionReputationGuid": "60000000-0000-4000-8000-000000000001",
             "scopeGuid": "60000000-0000-4000-8000-000000000002",
             "minStandingGuid": standings.map(|(minimum, _)| minimum),
@@ -25,8 +26,8 @@ fn a_contract_lists_its_standing_range_and_the_requirements_of_every_level() -> 
         })
     };
     let inherited = [
-        requirement("handler", false, None),
-        requirement("contract", false, Some((low, high))),
+        requirement("handler", false, false, None),
+        requirement("contract", false, true, Some((low, high))),
     ];
     let contract = entry(&catalog, A, None)?;
     assert_eq!(contract["minStandingGuid"], low);
@@ -42,7 +43,7 @@ fn a_contract_lists_its_standing_range_and_the_requirements_of_every_level() -> 
         json!([
             inherited[0],
             inherited[1],
-            requirement("subContract", true, Some((high, low)))
+            requirement("subContract", true, false, Some((high, low)))
         ]),
         "the sub contract's own requirement comes last"
     );
@@ -51,7 +52,7 @@ fn a_contract_lists_its_standing_range_and_the_requirements_of_every_level() -> 
     assert_eq!(bare["maxStandingGuid"], Value::Null);
     assert_eq!(
         bare["standingRequirements"],
-        json!([requirement("handler", false, None)]),
+        json!([requirement("handler", false, false, None)]),
         "only the handler's"
     );
     Ok(())

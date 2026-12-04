@@ -61,7 +61,7 @@ pub(crate) struct ContainerOccurrence<'route> {
 }
 
 /// A system root and its Child route across inline and external documents.
-#[derive(Debug, PartialEq, Eq, Serialize, JsonSchema)]
+#[derive(Debug, PartialEq, Eq, Hash, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[schemars(transform = every_field_required)]
 pub struct ContainerInstanceKey {

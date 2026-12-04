@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::mem;
 use std::sync::Arc;
 
 use p4kx_assembly::is_external_child_value;
 use p4kx_extraction::{CancelToken, Guid, SourceUses};
 
-use super::entxml::EntXmlIndex;
+use super::entxml::{self, EntXmlIndex};
 use super::{Bounds, CHILD, CHILDREN, Child, Level, Pose, hcd::HcdReader};
 use crate::catalog_read::original::{AuthoredEntryPath, EntryXml, XmlNodeSource};
 use crate::export_ledger::ExportLedger;
@@ -26,7 +26,9 @@ pub(super) struct ChildReader<'a, 'read, 'capture, 'input, 'archive, 'cancel> {
     hcd: &'a mut HcdReader<'archive, 'capture, 'input>,
     index: &'a Index<'archive>,
     companions: &'a mut ExportLedger,
-    pub(super) entity_guids: HashSet<Guid>,
+    pub(super) truncated: bool,
+    entity_guids: HashMap<Guid, usize>,
+    untyped_guids: HashMap<Guid, usize>,
     pub(super) pending_external: bool,
 }
 
@@ -46,9 +48,21 @@ impl<'a, 'read, 'capture, 'input, 'archive, 'cancel>
             hcd,
             index,
             companions,
-            entity_guids: HashSet::new(),
+            truncated: false,
+            entity_guids: HashMap::new(),
+            untyped_guids: HashMap::new(),
             pending_external: false,
         }
+    }
+
+    /// Counts every possible owner while restricting companion reads to requested locations.
+    pub(super) fn into_requested_guids(mut self) -> HashMap<Guid, usize> {
+        for (guid, occurrences) in self.untyped_guids {
+            if let Some(count) = self.entity_guids.get_mut(&guid) {
+                *count += occurrences;
+            }
+        }
+        self.entity_guids
     }
 
     /// Reads direct Child lists in source order, with the legacy wrapped-list fallback.
@@ -75,6 +89,7 @@ impl<'a, 'read, 'capture, 'input, 'archive, 'cancel>
                     });
                     continue;
                 }
+                self.truncated = true;
                 level.output.truncated = true;
             }
             let Some(PendingLevel { mut cursor, child }) = parents.pop() else {
@@ -110,12 +125,15 @@ impl<'a, 'read, 'capture, 'input, 'archive, 'cancel>
         } else {
             None
         };
-        if self.bounds.scope.reads_location_companions()
-            && let Some(location) = &mut location
-        {
-            location.read_context(self.hcd, xml, child, self.companions)?;
-            self.entity_guids
-                .extend(location.request_entity(xml, child)?);
+        if self.bounds.scope.reads_location_companions() {
+            if let Some(location) = &mut location {
+                location.read_context(self.hcd, xml, child, self.companions)?;
+                if let Some(guid) = location.request_entity(xml, child)? {
+                    *self.entity_guids.entry(guid).or_default() += 1;
+                }
+            } else if let Some(guid) = entxml::child_guid(child) {
+                *self.untyped_guids.entry(guid).or_default() += 1;
+            }
         }
         let named = record.is_some()
             || external.is_some()

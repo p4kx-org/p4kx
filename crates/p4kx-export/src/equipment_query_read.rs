@@ -251,13 +251,9 @@ impl<'query> Query<'query> {
             | Family::CargoGrids => {
                 Plan::read_entities(self.forge, self.selection, self.cancel, observer)?
             }
-            Family::Facilities => Plan::read_checked_entity_components(
-                self.forge,
-                crate::catalog_v3::catalog_facility::SOURCE_TYPES,
-                self.selection,
-                self.cancel,
-                observer,
-            )?,
+            Family::Facilities => {
+                Plan::read_facility_owners(self.forge, self.selection, self.cancel, observer)?
+            }
         };
         order(family, &mut plan.owners);
         Ok(plan)

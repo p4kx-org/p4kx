@@ -5,6 +5,7 @@ use p4kx_extraction::{SourceValue, SourcedValue};
 use schemars::JsonSchema;
 use serde::Serialize;
 
+use super::catalog_facility::FacilityKind;
 use super::catalog_item_alignment::PhysicalPort;
 use super::facility_loadout_placements::InteriorFacilityPlacement;
 use super::item_component_owner::ComponentOwner;
@@ -77,13 +78,23 @@ impl FacilityInstance {
         }
     }
 
+    /// Iterates facility families and physical owners, excluding inventory storage links.
+    pub fn facilities(&self) -> impl Iterator<Item = (FacilityKind, &ComponentOwner)> + '_ {
+        self.configurations.iter().filter_map(|link| match link {
+            FacilityConfiguration::Facility { owner, family } => Some((*family, owner)),
+            FacilityConfiguration::Inventory { .. } => None,
+        })
+    }
+
     /// Iterates linked configuration owners in original Components array order.
     pub fn configurations(
         &self,
     ) -> impl ExactSizeIterator<Item = (FacilityConfigurationKind, &ComponentOwner)> + '_ {
         self.configurations.iter().map(|link| match link {
-            FacilityConfiguration::Facility(owner) => (FacilityConfigurationKind::Facility, owner),
-            FacilityConfiguration::Inventory(owner) => {
+            FacilityConfiguration::Facility { owner, .. } => {
+                (FacilityConfigurationKind::Facility, owner)
+            }
+            FacilityConfiguration::Inventory { owner } => {
                 (FacilityConfigurationKind::Inventory, owner)
             }
         })
@@ -140,8 +151,13 @@ pub(super) struct LoadoutFacilityPlacement {
 }
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
-#[serde(tag = "kind", content = "owner", rename_all = "camelCase")]
+#[serde(tag = "kind", rename_all = "camelCase")]
 pub(crate) enum FacilityConfiguration {
-    Facility(ComponentOwner),
-    Inventory(ComponentOwner),
+    Facility {
+        owner: ComponentOwner,
+        family: FacilityKind,
+    },
+    Inventory {
+        owner: ComponentOwner,
+    },
 }

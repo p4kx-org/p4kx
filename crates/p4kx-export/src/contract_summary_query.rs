@@ -9,9 +9,10 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use super::{
-    BlueprintReward, ContractCooldown, ContractKey, ContractQueryCoverage, ContractWithTitles,
-    FixedReward, GiverFaction, LocationQuery, LocationQueryLink, OfferedAt, ProjectedMissionText,
-    QueryOutput, QueryRequest, ReputationGain, StandingRequirement, Stated,
+    BlueprintReward, ContractCooldown, ContractFaction, ContractKey, ContractLocationSet,
+    ContractQueryCoverage, ContractWithTitles, FixedReward, GiverFaction, LocationPrerequisite,
+    LocationQuery, LocationQueryLink, OfferedAt, ProjectedMissionText, QueryOutput, QueryRequest,
+    ReputationGain, StandingRequirement, Stated,
 };
 use super::{plan, read, read_parsed};
 use crate::CatalogError;
@@ -20,6 +21,7 @@ use crate::catalog_query_session::{CatalogQuerySession, ParsedCatalogQueries};
 use crate::catalog_table::DatasetAvailability;
 use crate::catalog_text_contract::{CanonicalText, GameTextRef, PublicNameRef};
 use crate::guid_text::CatalogGuid;
+use crate::source_value_catalog::SourceValueRef;
 
 /// Canonical contract identity, offer, run terms, texts and rewards.
 #[derive(Debug, JsonSchema, Serialize)]
@@ -28,6 +30,28 @@ use crate::guid_text::CatalogGuid;
 pub struct ContractSummary<'source> {
     /// The physical Generator Record position in this Archive.
     pub source_record_index: u32,
+    /// The handler occurrence within this Generator, shared with the detailed row.
+    pub source_handler: SourceValueRef,
+    /// The handler's debug name, when stated.
+    pub handler: Option<&'source str>,
+    /// The referenced template GUID, including an unresolved reference.
+    pub template_guid: Option<CatalogGuid>,
+    /// Resolved visibility setting and the layer that supplied it.
+    pub hide_in_mobi_glas: Stated<bool>,
+    /// Zero-based slot in the original Generator array, including preceding null slots.
+    pub handler_index: usize,
+    /// The referenced template's objective preview setting, when stated.
+    pub template_pre_show_objectives: Option<bool>,
+    /// Whether the selected result list declares a calculated reward on success.
+    pub has_calculated_reward_on_success: Option<bool>,
+    /// The handler's own release exclusion, when stated.
+    pub handler_not_for_release: Option<bool>,
+    /// The handler's own work-in-progress flag, when stated.
+    pub handler_work_in_progress: Option<bool>,
+    /// Board availability from the handler's default availability.
+    pub mission_board_availability: Option<&'source str>,
+    /// The handler's declared local generation scope.
+    pub local_generator_scope: Option<&'source str>,
     /// The original parent contract identity.
     pub guid: SourcedValue<CatalogGuid>,
     /// The original sub-contract identity, absent on a parent row.
@@ -42,6 +66,8 @@ pub struct ContractSummary<'source> {
     pub blueprint_rewards: Vec<BlueprintReward>,
     /// The ordered successful fixed payouts of the parent contract.
     pub fixed_rewards: SourcedValue<Vec<FixedReward<'source>>>,
+    /// The explicit handler faction used for career board matching.
+    pub faction: Option<ContractFaction<'source>>,
     /// The faction of the contract and the source of that selection.
     pub giver_faction: Option<GiverFaction<'source>>,
     /// The authored offer locations, including the canonical broker fallback.
@@ -63,6 +89,11 @@ pub struct ContractSummary<'source> {
     pub max_standing_guid: Option<CatalogGuid>,
     /// Authored faction and scope requirements with standing bounds, in source layer order.
     pub standing_requirements: Vec<StandingRequirement>,
+    /// Original location prerequisites, independent of board and rank conditions.
+    pub location_prerequisites: Vec<LocationPrerequisite>,
+    /// Override arrays in handler, parent and sub-contract order.
+    /// Resolve each link with [`ContractSummaries::location_set`].
+    pub property_set_guids: Vec<CatalogGuid>,
     /// Links to the authored location queries used by the contract.
     pub location_queries: Vec<LocationQueryLink>,
     /// The contract's ordered reputation amounts granted on success.
@@ -82,6 +113,17 @@ impl<'source> ContractSummary<'source> {
         let base = row.base;
         Self {
             source_record_index: base.source.record_index(),
+            source_handler: base.source.handler(),
+            handler: base.handler,
+            handler_index: base.handler_index,
+            template_pre_show_objectives: base.template_pre_show_objectives,
+            has_calculated_reward_on_success: base.has_calculated_reward_on_success,
+            template_guid: base.template_guid,
+            hide_in_mobi_glas: base.facts.layered.hide_in_mobi_glas,
+            handler_not_for_release: base.handler_not_for_release,
+            handler_work_in_progress: base.handler_work_in_progress,
+            mission_board_availability: base.mission_board_availability,
+            local_generator_scope: base.local_generator_scope,
             guid: base.guid,
             sub_contract_guid: base.sub_contract_guid,
             debug_name: base.debug_name,
@@ -89,6 +131,7 @@ impl<'source> ContractSummary<'source> {
             work_in_progress: base.work_in_progress,
             blueprint_rewards: base.blueprint_rewards,
             fixed_rewards: base.fixed_rewards,
+            faction: base.faction,
             giver_faction: base.giver_faction,
             offered_at: base.offered_at,
             can_be_shared: base.facts.layered.can_be_shared,
@@ -99,6 +142,8 @@ impl<'source> ContractSummary<'source> {
             min_standing_guid: base.min_standing_guid,
             max_standing_guid: base.max_standing_guid,
             standing_requirements: base.standing_requirements,
+            location_prerequisites: base.location_prerequisites,
+            property_set_guids: base.property_set_guids,
             location_queries: base.location_queries,
             reputation_gains: base.reputation_gains,
             title: titles.title,
@@ -112,6 +157,8 @@ impl<'source> ContractSummary<'source> {
 #[non_exhaustive]
 #[must_use]
 pub struct ContractSummaries<'source> {
+    /// Original local configuration for referenced handlers, ordered by Record and array slot.
+    pub local_generators: Vec<crate::catalog_queries::LocalContractGeneratorConfiguration<'source>>,
     /// The installed Archive Build, when available.
     pub build: Option<Build>,
     /// Availability of the original Generator source family.
@@ -120,6 +167,8 @@ pub struct ContractSummaries<'source> {
     pub rows: Vec<ContractSummary<'source>>,
     /// Authored location queries projected from admitted source dependencies.
     pub location_queries: Vec<LocationQuery>,
+    /// Shared override slots and scoped filters in canonical property set GUID order.
+    pub location_sets: Vec<ContractLocationSet>,
     /// Public names published during canonical contract projection.
     pub public_names: Vec<CanonicalText<'source, PublicNameRef>>,
     /// Protected texts published during canonical contract projection.
@@ -141,8 +190,10 @@ impl<'source> ContractSummaries<'source> {
         Self {
             build: query.build,
             availability: query.availability,
+            local_generators: query.projected.local_generators,
             rows: query.projected.summaries,
             location_queries: query.projected.locations,
+            location_sets: query.projected.location_sets,
             public_names: query.public_names,
             game_texts: query.game_texts,
             requested_languages: query.requested_languages,

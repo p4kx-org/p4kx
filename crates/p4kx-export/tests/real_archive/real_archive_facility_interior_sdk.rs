@@ -5,7 +5,7 @@ use std::{collections::HashSet, env};
 
 use p4kx_export::catalog_queries::equipment::{
     FacilityInstance, FacilityInteriorCoverageSnapshot, FacilityInteriorPlacementSnapshot,
-    FacilityInteriorPlacementVisitSummary,
+    FacilityInteriorPlacementVisitSummary, FacilityKind,
 };
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, DatasetAvailability,
@@ -97,6 +97,65 @@ fn visit_installed(
         summary.owner_count, summary.coverage_count, summary.placement_count,
     ));
     Ok(summary)
+}
+
+#[test]
+#[ignore = "configure a verified Build and semicolon-separated physical Ship Record paths"]
+fn installed_ship_facility_sources_match_separate_queries() -> TestResult {
+    let paths = env::var("P4KX_SHIP_FACILITY_RECORD_PATHS")?;
+    with_archive(|archive| {
+        let entry = DataForgeEntry::read(archive)?;
+        let mut indices = Vec::new();
+        {
+            let forge = entry.open()?;
+            for path in paths.split(';') {
+                let mut matches = forge.records_at_path(path);
+                let ship = matches.next().ok_or("missing selected Ship")?;
+                if matches.next().is_some() {
+                    return Err("ambiguous selected Ship".into());
+                }
+                indices.push(ship.index());
+            }
+        }
+        let session = CatalogQuerySession::from_entry(
+            archive,
+            &entry,
+            CatalogLanguageSelection::Selected(&[]),
+            None,
+        )?;
+        let parsed = session.parsed(None)?;
+        for (ordinal, index) in indices.into_iter().enumerate() {
+            let combined = parsed.read_ship_facility_placements(index, None)?;
+            require_marker_inventory(&combined.coverage.source_inventory)?;
+            let mut separate = parsed.read_loadout_facility_placements(index, None)?.rows;
+            separate.extend(parsed.read_facility_interior_placements(index, None)?.rows);
+            if combined.coverage.root_state != SourceValueState::Present
+                || serde_json::to_vec(&combined.rows)? != serde_json::to_vec(&separate)?
+            {
+                return Err("selected ship or combined placement markers differ".into());
+            }
+            let count = |kind, room| {
+                combined
+                    .rows
+                    .iter()
+                    .filter(|row| {
+                        row.interior_placement().is_some() == room
+                            && row.facilities().any(|(family, _)| family == kind)
+                    })
+                    .count()
+            };
+            print_line(&format!(
+                "selection={ordinal} complete={} rooms={} mountedCrafters={} roomCrafters={} roomPanels={} roomTransportPanels={}",
+                combined.is_complete(),
+                combined.coverage.rows.len(),
+                count(FacilityKind::Crafter, false),
+                count(FacilityKind::Crafter, true),
+                count(FacilityKind::ControlPanel, true),
+                count(FacilityKind::TransportGatewayControlPanel, true),
+            ));
+        }
+        Ok(())
+    })
 }
 
 #[test]
