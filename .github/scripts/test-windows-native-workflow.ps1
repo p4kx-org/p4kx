@@ -22,7 +22,7 @@ Assert-Ordered $release @(
     '$env:GITHUB_EVENT_NAME -ne ''workflow_dispatch''', '$env:GITHUB_REF_TYPE -ne ''branch''',
     '$env:WINDOWS_ONLY -ne ''true''', '$env:LINUX_ONLY', '$env:OBSERVATION_ONLY',
     '$env:MSI_COMPARISON', '$env:MSI_SOURCE_RUN', '$env:PRELUDE_LAST', '$env:DEFER_MSI_FINISH',
-    'throw ''GUI repetition requires a Windows-only branch dispatch'
+    'throw ''GUI repetition requires an exclusive Windows-only branch dispatch'
 )
 Assert-Ordered $release @(
     '  windows-gui-summary:', 'needs: windows', 'if: always() && !cancelled()', '&& inputs.windows-only && inputs.windows-gui-repeat',
@@ -30,6 +30,40 @@ Assert-Ordered $release @(
     'pattern: windows-gui-repeat-${{ github.run_attempt }}-*', 'merge-multiple: false', 'digest-mismatch: error',
     'if: always() && !cancelled()', 'windows-gui-repeat-summary.ps1 -Directory'
 )
+$scope = [regex]::Match($release, '(?ms)^      - name: Validate manual package scope\r?\n.*?^        run: \|\r?\n(?<script>.*?)(?=^      - )')
+if (!$scope.Success) { throw 'Missing dispatch validation.' }
+$validate = [scriptblock]::Create($scope.Groups['script'].Value)
+$valid = @{
+    GUI_REPEAT='true'; GITHUB_EVENT_NAME='workflow_dispatch'; GITHUB_REF_TYPE='branch'
+    WINDOWS_ONLY='true'; LINUX_ONLY='false'; OBSERVATION_ONLY='false'
+    MSI_COMPARISON='false'; MSI_SOURCE_RUN=''; PRELUDE_LAST='false'; DEFER_MSI_FINISH='false'
+}
+$conflicts = @{
+    GITHUB_EVENT_NAME='pull_request'; GITHUB_REF_TYPE='tag'; WINDOWS_ONLY='false'; LINUX_ONLY='true'
+    OBSERVATION_ONLY='true'; MSI_COMPARISON='true'; MSI_SOURCE_RUN='123'; PRELUDE_LAST='true'; DEFER_MSI_FINISH='true'
+}
+$saved = @{}
+try {
+    foreach ($key in $valid.Keys) {
+        $saved[$key] = [Environment]::GetEnvironmentVariable($key)
+        [Environment]::SetEnvironmentVariable($key, $valid[$key])
+    }
+    & $validate
+    foreach ($key in $conflicts.Keys) {
+        [Environment]::SetEnvironmentVariable($key, $conflicts[$key])
+        try {
+            & $validate
+            throw "Unexpected GUI comparison with conflicting $key."
+        } catch {
+            if ($_.Exception.Message -cne 'GUI repetition requires an exclusive Windows-only branch dispatch.') { throw }
+        } finally {
+            [Environment]::SetEnvironmentVariable($key, $valid[$key])
+        }
+    }
+} finally {
+    foreach ($key in $saved.Keys) { [Environment]::SetEnvironmentVariable($key, $saved[$key]) }
+}
+
 $repeat = [regex]::Match($native, '(?ms)^  gui-repeat:\r?\n.*?(?=^  \S+:)').Value
 Assert-Ordered $repeat @(
     "if: github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && github.event.inputs.windows-only == 'true' && github.event.inputs.windows-gui-repeat == 'true'",
@@ -68,8 +102,8 @@ if ($manual.Contains('name: release-') -or $native -match 'invoke-msi-observer|u
 if ([regex]::Matches($native, 'runs-on: \$\{\{ inputs.runner \}\}').Count -ne 5) { throw 'Each check needs its own native runner.' }
 if ([regex]::Matches($native, 'continue-on-error:').Count -ne 1) { throw 'Only the first bundle download has a retry.' }
 Assert-Ordered $native @(
-    '  controls:', 'windows-package-controls.ps1', 'test-msi-foreground.ps1', 'test-msi-foreground.ps1 -PathHandoff', 'node --test .github/actions/msi-foreground/foreground.test.mjs',
-    '  portable:', 'receipt: ${{ steps.receipt.outputs.artifact-id }}',
+    '  controls:', "if: github.event_name != 'workflow_dispatch' || github.event.inputs.windows-gui-repeat != 'true'", 'windows-package-controls.ps1', 'test-msi-foreground.ps1', 'test-msi-foreground.ps1 -PathHandoff', 'node --test .github/actions/msi-foreground/foreground.test.mjs',
+    '  portable:', "if: github.event_name != 'workflow_dispatch' || github.event.inputs.windows-gui-repeat != 'true'", 'receipt: ${{ steps.receipt.outputs.artifact-id }}',
     '- &download', 'continue-on-error: true', 'pattern: windows-build-*-pc-windows-msvc', 'digest-mismatch: error',
     '- &retry', "steps.windows-input-download.outcome == 'failure'", 'pattern: windows-build-*-pc-windows-msvc', 'digest-mismatch: error',
     '- &select', 'steps.windows-input-download.outputs.download-path || steps.windows-input-retry.outputs.download-path',

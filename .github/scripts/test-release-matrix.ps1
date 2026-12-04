@@ -7,6 +7,40 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'windows-desktop-device-evidence.ps1')
 . (Join-Path $PSScriptRoot 'test-documents-evidence-fixture.ps1')
 . (Join-Path $PSScriptRoot 'linux-package-lifecycle-evidence.ps1')
+. (Join-Path $PSScriptRoot 'msi-state-evidence.ps1')
+
+function New-TestMsiStates($Platform) {
+    $amd64 = 'x86_64-pc-windows-msvc'
+    $acl = if ($Platform.arch -ceq 'amd64') { 'a' * 64 } else { 'b' * 64 }
+    $phases = [ordered]@{}
+    if ($Platform.arch -ceq 'amd64') { $phases['historical-upgrade'] = 'executed' }
+    $phases.installed = 'executed'
+    $phases['feature-noop'] = 'state-only'
+    $phases['rollback-disabled'] = 'state-only'
+    $phases.repaired = 'executed'
+    $phases['rollback-restored'] = 'executed'
+    $phases.upgraded = 'executed'
+    $phases['downgrade-blocked'] = 'state-only'
+    if ($Platform.arch -ceq 'arm64') {
+        $phases['amd64-compatibility-install'] = 'state-only'
+        $phases['native-replacement'] = 'executed'
+        $phases['same-version-amd64-replacement'] = 'state-only'
+    }
+    foreach ($phase in $phases.Keys) {
+        $target = if ($phase.Contains('amd64')) { $amd64 } else { $Platform.target }
+        $files = @(foreach ($name in 'CHANGELOG.md','LICENSE-APACHE','LICENSE-APACHE.md','LICENSE-MIT','LICENSE-MIT.md',
+            'MICROSOFT-REDISTRIBUTABLE-NOTICE.txt','THIRD-PARTY-NOTICES.md','p4kx-distribution.json','p4kx-gui.exe',
+            'p4kx-mcp.exe','p4kx-msi-helper-NOTICE.txt','p4kx-msi-helper.cdx.json','p4kx-msi-helper.json',
+            'p4kx.exe','vcruntime140.dll','windows-runtime.json') {
+            @{name=$name; sha256=('c'*64); acl_sha256=$acl}
+        })
+        @{phase=$phase; runtime=$phases[$phase]; state=@{
+            schema=1; target=$target; folder_acl_sha256=$acl; files=$files
+            shortcut=@{target='p4kx-gui.exe'; working_directory='.'; arguments=''; acl_sha256=$acl}
+        }}
+    }
+}
+
 New-Item -ItemType Directory -Path $Directory -Force | Out-Null
 $contract = Get-P4kxPlatformContract
 $revision = 'a' * 40
@@ -140,6 +174,7 @@ foreach ($row in $contract.targets) {
         }
         $proof | Add-Member -NotePropertyName installer -NotePropertyValue @{profile_preserved=$true;
             lifecycle='success'; repair='success'; rollback='success'; path_contract=$reports[0]
+            installed_states=@(New-TestMsiStates $row)
         }
     }
     $name = "P4KX-$version-$($row.target)-runtime.json"
@@ -319,7 +354,40 @@ $windows = Get-P4kxPlatform -Target 'aarch64-pc-windows-msvc'
 $windowsProofPath = Join-Path $Directory "P4KX-$version-$($windows.target)-runtime.json"
 $originalProof = Get-Content -LiteralPath $windowsProofPath -Raw
 foreach ($mutation in @(
+    { param($proof) $proof.installer.installed_states = $proof.installer.installed_states[0..8] },
+    { param($proof) $proof.installer.installed_states[1].phase = 'installed' },
+    { param($proof) $proof.installer.installed_states[3].runtime = 'state-only' },
+    { param($proof) $proof.installer.installed_states[6].runtime = 'executed' },
+    { param($proof) $proof.installer.installed_states[0].phase = @('installed') },
+    { param($proof) $proof.installer.installed_states[7].state.target = $proof.target },
+    { param($proof) $proof.installer.installed_states[8].state.folder_acl_sha256 = 'f'*64 },
+    { param($proof) $proof.installer.installed_states[4].state.shortcut.acl_sha256 = 'f'*64 },
+    { param($proof) $proof.installer.installed_states[9].state.files[0].acl_sha256 = 'f'*64 },
+    { param($proof) $proof.installer.installed_states[5].state.files[0].sha256 = 'f'*64 },
+    { param($proof) $proof.installer.installed_states[2].state.shortcut.arguments = 'unexpected' },
+    { param($proof) $proof.installer.installed_states[0].state.files[1] = $proof.installer.installed_states[0].state.files[0] },
+    { param($proof)
+        foreach ($entry in $proof.installer.installed_states) {
+            $entry.state.files = @($entry.state.files | Where-Object name -CNE 'CHANGELOG.md')
+        }
+    },
+    { param($proof) $proof.binaries[1].sha256 = 'f'*64 },
+    { param($proof) $proof.binaries[0].machine = 34404 }
+)) {
+    $changed = $originalProof | ConvertFrom-Json
+    & $mutation $changed
+    $rejected = $false
+    try { Assert-P4kxMsiStateEvidence $changed.installer.installed_states $windows $changed.binaries } catch { $rejected = $true }
+    if (!$rejected) { throw "Invalid MSI state evidence accepted by the release gate ($mutation)." }
+}
+foreach ($mutation in @(
     { param($proof) $proof.PSObject.Properties.Remove('installer') },
+    { param($proof) $proof.installer.PSObject.Properties.Remove('installed_states') },
+    { param($proof)
+        foreach ($entry in $proof.installer.installed_states) {
+            if ($entry.phase.Contains('amd64')) { $entry.state.files[0].sha256 = 'e'*64 }
+        }
+    },
     { param($proof) $proof.installer.repair = 'skipped' },
     { param($proof) $proof.installer.profile_preserved = $false },
     { param($proof) $proof.installer.path_contract.path.attempt = '999' },

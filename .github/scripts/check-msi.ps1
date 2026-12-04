@@ -34,6 +34,7 @@ Stop-P4kxMsiPhase $diagnostics $sourcePhase
 $importPhase = Start-P4kxMsiPhase $diagnostics 'preamble/imports'
 . (Join-Path $PSScriptRoot 'msi-path-verification.ps1')
 . (Join-Path $PSScriptRoot 'msi-embedded-helper.ps1')
+. (Join-Path $PSScriptRoot 'msi-transition.ps1')
 Stop-P4kxMsiPhase $diagnostics $importPhase
 $guardPhase = Start-P4kxMsiPhase $diagnostics 'preamble/guards'
 $row=Get-P4kxPlatform -Target $Target
@@ -165,6 +166,16 @@ function Assert-InstalledRaw($Metadata,[string]$Phase='committed') {
 }
 
 function Invoke-ProductChecks {
+    $producer = Read-P4kxMsiProducer $row $Msi $NextMsi
+    $native = @{Folder=$folder; Shortcut=$shortcut; Metadata=$current; Platform=$row; ExpectedBinaries=$producer.binaries}
+    $upgraded = $native.Clone()
+    $upgraded.Metadata = $next
+    if ($row.arch -ceq 'arm64') {
+        $compatibility = Read-P4kxMsiProducer $opposite $OtherArchitectureMsi
+        $amd64 = @{Folder=$folder; Shortcut=$shortcut; Metadata=$other; Platform=$opposite; ExpectedBinaries=$compatibility.binaries}
+    }
+    $records = [Collections.Generic.List[object]]::new()
+    $exercise = ${function:Test-InstalledPayload}
     $legacy=$null
     $lifecycle='failed'
     if($PreviousMsi){
@@ -184,7 +195,7 @@ function Invoke-ProductChecks {
             $oldFolder=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs/P4K-Extractor'
             if((Test-Path -LiteralPath $oldFolder) -or [Environment]::GetEnvironmentVariable('Path','User') -match 'Programs\\P4K-Extractor'){throw 'Historical installation survived migration.'}
             Assert-P4kxInstalledProduct $current $folder $shortcut
-            Test-InstalledPayload 'historical-upgrade'
+            Add-P4kxMsiTransition $diagnostics $records 'historical-upgrade' $native $exercise
             $removed=Invoke-LifecycleMsi @('/x',$current.product) 'historical-uninstall'
             Assert-P4kxInstallationOwnershipAbsent $UpgradeCode $folder $shortcut
             Assert-P4kxRawMsiPathEqual $rest $removed.raw_after
@@ -197,7 +208,7 @@ function Invoke-ProductChecks {
     try{
         Invoke-TrackedLifecycleCheck 'initial-install' { Invoke-LifecycleMsi @('/i',$Msi) 'install' | Out-Null }
         Invoke-TrackedLifecycleCheck 'installed-state' { Assert-InstalledRaw $current }
-        Invoke-TrackedLifecycleCheck 'installed-runtime' { Test-InstalledPayload 'installed' }
+        Invoke-TrackedLifecycleCheck 'installed-runtime' { Add-P4kxMsiTransition $diagnostics $records 'installed' $native $exercise }
         $installed=Invoke-TrackedLifecycleCheck 'installed-registry' { Get-P4kxRawMsiImage $fixture }
         $noop=Invoke-TrackedLifecycleCheck 'feature-noop' { Invoke-LifecycleMsi @('/i',$Msi) 'feature-noop' }
         Invoke-TrackedLifecycleCheck 'feature-noop-reserved' {
@@ -209,6 +220,7 @@ function Invoke-ProductChecks {
                 $noopLog -notmatch 'Action ended [^\r\n]*P4kxPathCancelNoop\. Return value 1\.' -or
                 $noopLog -match 'Action start [^\r\n]*P4kxPath(?:SealEnsure|SealRemove|Prepare)\.') {throw 'Maintenance did not execute the genuine no-component-action cancellation path.'}
         }
+        Add-P4kxMsiTransition $diagnostics $records 'feature-noop' $native
         $disabled=Invoke-TrackedLifecycleCheck 'rollback-disabled' { Invoke-LifecycleMsi @('/i',$Msi,'REINSTALL=ALL','REINSTALLMODE=a','DISABLEROLLBACK=1') 'rollback-disabled' 1603 }
         Invoke-TrackedLifecycleCheck 'rollback-disabled-proof' {
             Assert-P4kxMsiReservedCleanup $disabled.raw_before $disabled.raw_after $current
@@ -217,11 +229,12 @@ function Invoke-ProductChecks {
                 $disabledLog -match 'Action start [^\r\n]*P4kxPath(?:SealEnsure|SealRemove|Prepare)\.') {throw 'Rollback-disabled operation was not refused before sealing and prepare.'}
             Assert-InstalledRaw $current
         }
+        Add-P4kxMsiTransition $diagnostics $records 'rollback-disabled' $native
         Invoke-TrackedLifecycleCheck 'repair' { Invoke-LifecycleMsi @('/fa',$current.product) 'repair' | Out-Null }
         Invoke-TrackedLifecycleCheck 'repair-proof' {
             Assert-InstalledRaw $current
             Assert-P4kxRawMsiPathEqual $installed (Get-P4kxRawMsiImage $fixture)
-            Test-InstalledPayload 'repaired'
+            Add-P4kxMsiTransition $diagnostics $records 'repaired' $native $exercise
         }
         $before = @{}
         $rollbackMsi = Join-Path $logs 'rollback-probe.msi'
@@ -252,26 +265,28 @@ function Invoke-ProductChecks {
             Assert-InstalledRaw $current rolledBack
             Assert-P4kxRawMsiPathEqual $installed (Get-P4kxRawMsiImage $fixture)
             foreach($name in $before.Keys){if((Get-FileHash (Join-Path $folder $name)).Hash -cne $before[$name]){throw 'Rollback changed installed payload bytes.'}}
-            Test-InstalledPayload 'rollback-restored'
+            Add-P4kxMsiTransition $diagnostics $records 'rollback-restored' $native $exercise
         }
         Invoke-TrackedLifecycleCheck 'upgrade' { Invoke-LifecycleMsi @('/i',$NextMsi) 'upgrade' | Out-Null }
         Assert-InstalledRaw $next
-        Test-InstalledPayload 'upgraded'
+        Add-P4kxMsiTransition $diagnostics $records 'upgraded' $upgraded $exercise
         $blocked=Invoke-LifecycleMsi @('/i',$Msi) 'downgrade-blocked' 1603
         Assert-InstalledRaw $next
         Assert-P4kxRawMsiPathEqual $blocked.raw_before $blocked.raw_after
+        Add-P4kxMsiTransition $diagnostics $records 'downgrade-blocked' $upgraded
         Invoke-LifecycleMsi @('/x',$next.product) 'uninstall' | Out-Null
         Assert-P4kxUninstalled $UpgradeCode $folder $shortcut $originalPath
         Assert-P4kxRawMsiPathEqual $originalRaw (Get-P4kxRawMsiImage $fixture)
         if($row.arch -ceq 'arm64'){
             Invoke-LifecycleMsi @('/i',$OtherArchitectureMsi) 'amd64-compatibility-install' | Out-Null
             Assert-InstalledRaw $other
+            Add-P4kxMsiTransition $diagnostics $records 'amd64-compatibility-install' $amd64
             Invoke-LifecycleMsi @('/i',$Msi) 'same-version-native-replacement' | Out-Null
             Assert-InstalledRaw $current
-            Test-InstalledPayload 'native-replacement'
+            Add-P4kxMsiTransition $diagnostics $records 'native-replacement' $native $exercise
             Invoke-LifecycleMsi @('/i',$OtherArchitectureMsi) 'same-version-amd64-replacement' | Out-Null
             Assert-InstalledRaw $other
-            if((Get-ImageMachine (Join-Path $folder 'p4kx.exe') windows) -ne $opposite.pe_machine){throw 'Explicit AMD64 replacement payload differs.'}
+            Add-P4kxMsiTransition $diagnostics $records 'same-version-amd64-replacement' $amd64
             Invoke-LifecycleMsi @('/x',$other.product) 'replacement-uninstall' | Out-Null
         }else{
             $wrong=Invoke-LifecycleMsi @('/i',$OtherArchitectureMsi) 'wrong-cpu-rejected' 1633
@@ -280,6 +295,8 @@ function Invoke-ProductChecks {
         Assert-P4kxUninstalled $UpgradeCode $folder $shortcut $originalPath
         Assert-P4kxRawMsiPathEqual $originalRaw (Get-P4kxRawMsiImage $fixture)
         Assert-ProfilePreserved
+        $installer.installed_states = $records.ToArray()
+        Assert-P4kxMsiStateEvidence $installer.installed_states $row $producer.binaries
         $lifecycle='success'
     }catch{$failures.Add($_.Exception)}
     $restorePhase=Start-P4kxMsiPhase $diagnostics 'restore/baseline' -RequiredCleanup

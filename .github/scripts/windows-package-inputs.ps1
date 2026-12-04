@@ -89,6 +89,28 @@ function Write-P4kxWindowsInputInventory {
 
 <#
 .SYNOPSIS
+Verifies a native bundle and binds its producer binaries to the portable archive and revision.
+#>
+function Read-P4kxWindowsProducer {
+    param([string]$Bundle, [string]$Target, [string]$Version, [string]$ComparisonSource)
+    $manifest = Confirm-P4kxWindowsInputInventory $Bundle $Target $Version $ComparisonSource
+    $spec = Get-P4kxWindowsInputIdentity $Target $Version $env:GITHUB_RUN_ID $ComparisonSource
+    $inventory = Get-Content -Raw -LiteralPath (Join-Path $Bundle $spec.name) | ConvertFrom-Json -AsHashtable
+    $name = Get-P4kxAssetName $Target $Version 'portable-zip'
+    $hash = $inventory.files["package/$name"]
+    $build = Get-Content -Raw -LiteralPath (Join-Path $Bundle 'validation/build.json') | ConvertFrom-Json -AsHashtable
+    if (![object]::Equals($build.version, $Version) -or ![object]::Equals($build.target, $Target) -or
+        ![object]::Equals($build.revision, $env:GITHUB_SHA) -or ![object]::Equals($build.archive_sha256, $hash)) {
+        throw 'The native producer, version, revision or ZIP differs.'
+    }
+    return @{
+        manifest=$manifest; attempt=$inventory.attempt; archive=(Join-Path $Bundle "package/$name")
+        archive_sha256=$hash; binaries=$build.binaries
+    }
+}
+
+<#
+.SYNOPSIS
 Verifies the exact inventory, allowing a successful producer from an earlier attempt of the same run.
 #>
 function Confirm-P4kxWindowsInputInventory {

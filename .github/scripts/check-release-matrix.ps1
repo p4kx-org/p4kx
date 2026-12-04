@@ -29,6 +29,7 @@ $pinLines = & (Join-Path $PSScriptRoot 'check-build-tools.ps1')
 $compiler = ($pinLines | Where-Object { $_.StartsWith('rust-version=') }).Substring('rust-version='.Length)
 $nextest = ($pinLines | Where-Object { $_.StartsWith('nextest-version=') }).Substring('nextest-version='.Length)
 
+$windowsStates = @{}
 foreach ($row in $contract.targets) {
     foreach ($package in $row.packages) {
         $name = Get-P4kxAssetName -Target $row.target -Version $Version -Package $package
@@ -77,6 +78,7 @@ foreach ($row in $contract.targets) {
         }
     }
     Assert-P4kxPackageRuntime $runtime $row $AssetDirectory $Version
+    if ($row.os -ceq 'windows') { $windowsStates[$row.arch] = $runtime.installer.installed_states }
     if ($RequireStableMacosRelease -and $row.os -ceq 'macos') {
         $current = @($runtime.package_smokes)[0].current_hosted_smoke
         Assert-P4kxMacosHostedRole $current.runtime_host $row current -RequireReleaseRunnerVersion
@@ -85,6 +87,7 @@ foreach ($row in $contract.targets) {
         Assert-P4kxWindowsDesktopEvidence -Runtime $runtime -Platform $row -Version $Version -Revision $Revision -ReleaseRunId $ReleaseRunId -Records $desktopReceipts
     }
 }
+Assert-P4kxMsiCompatibilityPayload $windowsStates.amd64 $windowsStates.arm64
 $targetCount = @($contract.targets).Count
 if ($null -ne $desktopReceipts) { Write-Output 'The Windows AMD64 desktop receipt matches the verified release candidate.' }
 $packageCount = @($contract.targets | ForEach-Object packages).Count

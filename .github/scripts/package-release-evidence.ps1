@@ -6,6 +6,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'linux-runtime-host-evidence.ps1')
 . (Join-Path $PSScriptRoot 'documents-portal-evidence.ps1')
 . (Join-Path $PSScriptRoot 'msi-path-verification.ps1')
+. (Join-Path $PSScriptRoot 'msi-state-evidence.ps1')
 . (Join-Path $PSScriptRoot 'macos-release-evidence.ps1')
 . (Join-Path $PSScriptRoot 'macos-hosted-package-evidence.ps1')
 
@@ -34,6 +35,7 @@ function Assert-P4kxPackageRuntime {
         $hash = (Get-FileHash -LiteralPath (Join-Path $AssetDirectory $msi) -Algorithm SHA256).Hash.ToLowerInvariant()
         if ($Runtime.installer.lifecycle -cne 'success' -or $Runtime.installer.repair -cne 'success' -or $Runtime.installer.rollback -cne 'success') { throw 'MSI lifecycle, repair or rollback failed.' }
         Assert-P4kxMsiPathVerification $Runtime.installer.path_contract $Platform $Runtime.revision $hash
+        Assert-P4kxMsiStateEvidence $Runtime.installer.installed_states $Platform $Runtime.binaries
     }
     $packages = @($Runtime.package_smokes)
     if ((($packages.package | Sort-Object) -join ',') -cne (($Platform.packages | Sort-Object) -join ',')) {

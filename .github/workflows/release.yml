@@ -37,7 +37,7 @@ on:
         required: false
 
       windows-gui-repeat:
-        description: Compare five portable GUI starts on fresh default, DX12 and Visual hosts alongside Windows-only checks
+        description: Compare five portable GUI starts on fresh default, DX12 and Visual hosts without installer execution
         type: boolean
         default: false
         required: false
@@ -136,7 +136,7 @@ jobs:
               $env:WINDOWS_ONLY -ne 'true' -or $env:LINUX_ONLY -eq 'true' -or $env:OBSERVATION_ONLY -eq 'true' -or
               $env:MSI_COMPARISON -eq 'true' -or $env:MSI_SOURCE_RUN -or $env:PRELUDE_LAST -eq 'true' -or
               $env:DEFER_MSI_FINISH -eq 'true')) {
-            throw 'GUI repetition requires a Windows-only branch dispatch with ordinary installer checks.'
+            throw 'GUI repetition requires an exclusive Windows-only branch dispatch.'
           }
           if ($env:PRELUDE_LAST -eq 'true' -and !$env:MSI_SOURCE_RUN) {
             throw 'Reordering requires the run ID of a baseline MSI comparison.'
@@ -253,7 +253,7 @@ jobs:
   windows-package-summary:
     name: Summarize native Windows package jobs
     needs: windows
-    if: ${{ always() && !cancelled() && needs.windows.result != 'skipped' && !inputs.windows-msi-comparison && !inputs.windows-msi-deferred-finish }}
+    if: ${{ always() && !cancelled() && needs.windows.result != 'skipped' && !inputs.windows-gui-repeat && !inputs.windows-msi-comparison && !inputs.windows-msi-deferred-finish }}
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     continue-on-error: true

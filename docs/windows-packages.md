@@ -138,6 +138,20 @@ successfully with a closed journal and verified cleanup. The product chain keeps
 repair, rollback, upgrades, downgrade refusal and removal on one machine. Historical
 calibration and migration also share one baseline.
 
+The Product record includes `installed_states` in transition order. Each
+observation checks the MSI file list, the build's native binaries, runtime
+DLLs, distribution identity, Start menu target, working directory and
+arguments. The worker compares file hashes and hashes of owner, group and
+access permissions on the same host. It repeats that check after each runtime
+exercise. Assembly also compares the x64 file contents across the native and
+ARM64 compatibility installations. Host-specific permission hashes remain
+local to each comparison.
+
+The journal brackets these observations with `state/<phase>/check` and,
+when programs run, `state/<phase>/after-runtime`. An unfinished observation
+cannot establish a successful transition. The final receipt distinguishes
+executed runtime checks from state-only checks.
+
 The release record identifies the Product host. Its version 2 `path_contract` preserves
 separate Registry roots, original images, attempts and final resets under `path` and
 `product`. The [handoff verifier](../.github/scripts/msi-path-handoff.ps1) checks the original

@@ -38,17 +38,8 @@ function Get-P4kxGuiPayloadIdentity {
     $target = $Platform.target
     $version = $env:VERSION
     $bundle = Join-Path $env:P4KX_WINDOWS_INPUTS "windows-build-$target"
-    $manifest = Confirm-P4kxWindowsInputInventory $bundle $target $version
-    $inventory = Get-Content -Raw -LiteralPath (Join-Path $bundle 'windows-package-inputs.json') | ConvertFrom-Json -AsHashtable
-    $name = Get-P4kxAssetName $target $version 'portable-zip'
-    $archive = Join-Path $bundle "package/$name"
-    $hash = $inventory.files["package/$name"]
-    $build = Get-Content -Raw -LiteralPath (Join-Path $bundle 'validation/build.json') | ConvertFrom-Json -AsHashtable
-    if (![object]::Equals($build.version, $version) -or ![object]::Equals($build.target, $target) -or
-        ![object]::Equals($build.revision, $env:GITHUB_SHA) -or ![object]::Equals($build.archive_sha256, $hash)) {
-        throw 'The native producer, version, revision or ZIP differs.'
-    }
-    if ($Extract) { Expand-P4kxGuiPayload $archive $Payload }
+    $build = Read-P4kxWindowsProducer $bundle $target $version
+    if ($Extract) { Expand-P4kxGuiPayload $build.archive $Payload }
     $files = Get-P4kxWindowsInputFiles $Payload ''
     $description = Get-Content -Raw -LiteralPath (Join-Path $Payload 'p4kx-distribution.json') | ConvertFrom-Json
     if ($description.package -cne 'portable-zip' -or $description.target -cne $target) {
@@ -59,8 +50,8 @@ function Get-P4kxGuiPayloadIdentity {
     Assert-P4kxMatchingApplicationBinaries $actual $build.binaries $Platform
     $bytes = [Text.Encoding]::UTF8.GetBytes(($files | ConvertTo-Json -Compress))
     return [ordered]@{
-        version=$version; producer_attempt=$inventory.attempt; manifest_sha256=$manifest
-        archive_sha256=$hash; gui_sha256=$files['p4kx-gui.exe']
+        version=$version; producer_attempt=$build.attempt; manifest_sha256=$build.manifest
+        archive_sha256=$build.archive_sha256; gui_sha256=$files['p4kx-gui.exe']
         payload_sha256=[Convert]::ToHexStringLower([Security.Cryptography.SHA256]::HashData($bytes))
     }
 }

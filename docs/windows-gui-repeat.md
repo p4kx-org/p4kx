@@ -45,6 +45,8 @@ loss here can occur without MSI. A clean run leaves intermittent failures open.
 An Ubuntu job collects only this attempt's observations, even when a Windows
 job fails. Its summary shows the last preparation and confirmed return per
 target and mode. Missing observations, changed inputs and failed launches
-fail the comparison. The ordinary installer and portable checks run separately.
+fail the comparison. This manual dispatch skips the ordinary portable and control jobs. Both MSI
+jobs depend on the ordinary portable receipt and stay skipped as well. Pull
+requests and release runs still require all ordinary checks.
 A retry that reuses successful jobs can lack observations for the new attempt.
 Start a new dispatch for a complete six-host comparison.
