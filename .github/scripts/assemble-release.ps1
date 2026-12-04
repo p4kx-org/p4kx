@@ -3,8 +3,8 @@
 Writes SHA256SUMS.txt and SHA3-512SUMS.txt for the assets of a release and assembles its notes.
 
 .DESCRIPTION
-Requires the complete native package, SBOM and runtime evidence matrix. Hashes every file in -AssetDirectory (the release assets: ZIPs, MSI, SBOM and attestation
-bundles) and writes the two hash files next to them in the usual "<hash>  <file>" format. Then
+Checks the exact planned assets for the native matrix and Blender add-on. Tagged releases
+also require attestation bundles. Writes both checksum lists in "<hash>  <file>" format, then
 joins the notes in this order: the CHANGELOG section, the optional VirusTotal section, the
 "Build provenance" section and the "Checksums" section. The optional GitHub body links to the
 complete changelog when the assembled text exceeds the release body limit.
@@ -57,11 +57,18 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$comparison = if ($IsWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+$assetsPath = [IO.Path]::TrimEndingDirectorySeparator((Get-Item -LiteralPath $AssetDirectory).FullName)
+$bodyPath = $null
+$completePath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputNotesPath)
 if ($OutputReleaseBodyPath) {
-    $completePath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputNotesPath)
     $bodyPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputReleaseBodyPath)
-    $comparison = if ($IsWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
     if ($completePath.Equals($bodyPath, $comparison)) { throw 'Complete notes and GitHub body require separate paths.' }
+}
+foreach ($output in $completePath, $bodyPath) {
+    if ($output -and [IO.Path]::GetDirectoryName($output).Equals($assetsPath, $comparison)) {
+        throw 'Release notes must be written outside the asset directory.'
+    }
 }
 if ($TagAttestations -and (-not $WindowsDesktopEvidencePath -or -not $ReleaseRunId)) {
     throw 'Tagged release assembly requires signed Windows AMD64 desktop evidence for its candidate run.'
@@ -101,8 +108,8 @@ Gatekeeper requires approval. Follow [Apple’s instructions](https://support.ap
 "@
 }
 
-$sha256Name = 'SHA256SUMS.txt'
-$sha3Name = 'SHA3-512SUMS.txt'
+. (Join-Path $PSScriptRoot 'release-asset-inventory.ps1')
+$sha256Name, $sha3Name = Get-P4kxReleaseChecksumNames
 
 if (-not [System.Security.Cryptography.SHA3_512]::IsSupported) {
     throw 'This platform does not support SHA3-512.'
@@ -114,15 +121,8 @@ function Get-HashLine([System.IO.FileInfo]$File, [scriptblock]$Hasher) {
     '{0}  {1}' -f [System.Convert]::ToHexStringLower($hash), $File.Name
 }
 
-$checksumNames = @($sha256Name, $sha3Name)
-$files = if ($TagAttestations) {
-    . (Join-Path $PSScriptRoot 'release-asset-inventory.ps1')
-    $plan = @(Get-P4kxTaggedReleaseBundlePlan $Version)
-    Get-P4kxTaggedReleaseFiles $AssetDirectory $plan $checksumNames | Sort-Object Name
-} else {
-    Get-ChildItem -LiteralPath $AssetDirectory -File | Where-Object Name -CNotIn $checksumNames | Sort-Object Name
-}
-if (-not $files) { throw "No assets in '$AssetDirectory'." }
+$plan = @(Get-P4kxTaggedReleaseBundlePlan $Version)
+$files = Get-P4kxReleaseFiles -Directory $AssetDirectory -Plan $plan -TagAttestations:$TagAttestations | Sort-Object Name
 
 $digests = [Collections.Generic.Dictionary[string, string]]::new([StringComparer]::Ordinal)
 foreach ($file in $files) {
@@ -134,8 +134,12 @@ if ($TagAttestations) {
 }
 $sha256Lines = $files | ForEach-Object { '{0}  {1}' -f $digests[$_.Name], $_.Name }
 $sha3Lines = $files | ForEach-Object { Get-HashLine $_ { param($s) [System.Security.Cryptography.SHA3_512]::HashData($s) } }
-Set-Content -LiteralPath (Join-Path $AssetDirectory $sha256Name) -Value $sha256Lines -Encoding utf8NoBOM
-Set-Content -LiteralPath (Join-Path $AssetDirectory $sha3Name) -Value $sha3Lines -Encoding utf8NoBOM
+function Write-P4kxReleaseText([string]$Path, [string[]]$Lines) {
+    Set-Content -LiteralPath $Path -Value (($Lines -join "`n") + "`n") -NoNewline -Encoding utf8NoBOM
+}
+
+Write-P4kxReleaseText (Join-Path $AssetDirectory $sha256Name) $sha256Lines
+Write-P4kxReleaseText (Join-Path $AssetDirectory $sha3Name) $sha3Lines
 
 $provenance = if ($TagAttestations) {
 @"
@@ -194,7 +198,11 @@ openssl dgst -sha3-512 <file>
 The hash printed must equal the line of the file in the hash file.
 "@
 
-$changes = (Get-Content -LiteralPath $NotesPath -Raw -Encoding utf8).TrimEnd()
+function ConvertTo-P4kxReleaseLines([string]$Text) {
+    $Text.Replace("`r`n", "`n").Replace("`r", "`n")
+}
+
+$changes = ConvertTo-P4kxReleaseLines (Get-Content -LiteralPath $NotesPath -Raw -Encoding utf8).TrimEnd()
 $sections = [System.Collections.Generic.List[string]]::new()
 if ($VirusTotalNotePath -and (Test-Path -LiteralPath $VirusTotalNotePath -PathType Leaf)) {
     $sections.Add((Get-Content -LiteralPath $VirusTotalNotePath -Raw -Encoding utf8).TrimEnd())
@@ -202,22 +210,21 @@ if ($VirusTotalNotePath -and (Test-Path -LiteralPath $VirusTotalNotePath -PathTy
 $sections.Add($macosDistribution.TrimEnd())
 $sections.Add($provenance.TrimEnd())
 $sections.Add($checksums.TrimEnd())
-$details = $sections -join "`n`n"
+$details = ConvertTo-P4kxReleaseLines ($sections -join "`n`n")
 $notes = $changes + "`n`n" + $details
 if ($OutputReleaseBodyPath) {
     $githubReleaseBodyLimit = 125000
-    $limit = $githubReleaseBodyLimit - [Environment]::NewLine.Length
+    $limit = $githubReleaseBodyLimit - "`n".Length
     $body = $notes
     if ($body.Length -gt $limit) {
         $separator = "`n`n---`n`n"
-        $normalizedChanges = $changes.Replace("`r`n", "`n")
-        $noticeStart = $normalizedChanges.LastIndexOf($separator, [StringComparison]::Ordinal)
+        $noticeStart = $changes.LastIndexOf($separator, [StringComparison]::Ordinal)
         if ($noticeStart -lt 0) { throw 'The changelog notes have no legal notice separator.' }
         $changelog = "https://github.com/$Repository/blob/$Revision/CHANGELOG.md"
         $link = "## Changes`n`n[Complete changelog for P4KX $Version]($changelog)"
-        $body = $link + $normalizedChanges.Substring($noticeStart) + "`n`n" + $details
+        $body = $link + $changes.Substring($noticeStart) + "`n`n" + $details
         if ($body.Length -gt $limit) { throw 'Required release information exceeds the GitHub release body limit.' }
     }
-    Set-Content -LiteralPath $OutputReleaseBodyPath -Value $body -Encoding utf8NoBOM
+    Write-P4kxReleaseText $OutputReleaseBodyPath $body
 }
-Set-Content -LiteralPath $OutputNotesPath -Value $notes -Encoding utf8NoBOM
+Write-P4kxReleaseText $OutputNotesPath $notes

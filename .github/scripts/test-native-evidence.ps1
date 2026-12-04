@@ -103,6 +103,30 @@ foreach ($row in $contract.targets) {
     try { Assert-P4kxRuntimeEvidence -Metadata $baseline -Platform $row -Version '0.5.0' -Revision $revision } catch { $rejected = $true }
     if (-not $rejected) { throw 'Skipped native runtime check was accepted.' }
 }
+function Test-P4kxPackageObjectReceipt($Recorder, $Target, $Directory, $MetadataPath, $Reference, $Smoke) {
+    $packageDir = Join-Path $Directory 'native-package-receipt'
+    $null = New-Item -ItemType Directory -Path $packageDir -Force
+    $receipt = Join-Path $packageDir 'runtime.json'
+    $expected = (Get-FileHash -LiteralPath $Reference).Hash
+    $record = Get-Content -LiteralPath $MetadataPath -Raw | ConvertFrom-Json
+    $package = @{ Target = $Target; PackageMetadata = $record; SmokeOutcomes = $Smoke; OutputPath = $receipt }
+    & $Recorder @package | Out-Null
+    if ((Get-FileHash -LiteralPath $receipt).Hash -cne $expected -or
+        @(Get-ChildItem -LiteralPath $packageDir -Force).Count -ne 1 -or $record.PSObject.Properties['runtime']) {
+        throw 'In-memory package evidence must produce only the equivalent final receipt and preserve its input.'
+    }
+    $package.SmokeOutcomes = @{} + $Smoke
+    $package.SmokeOutcomes.cli_convert = 'skipped'
+    $rejected = $false
+    try { & $Recorder @package | Out-Null } catch {
+        if ($_.Exception.Message -notlike "*'cli_convert' was missing*") { throw }
+        $rejected = $true
+    }
+    if (!$rejected -or (Get-FileHash -LiteralPath $receipt).Hash -cne $expected) {
+        throw 'Incomplete in-memory package checks must leave the verified receipt untouched.'
+    }
+}
+
 function Test-P4kxNativeAudioReceipt($Platform, $Directory) {
     $metadata = New-P4kxTestEvidence -Platform $Platform -Version '0.5.0' -Revision $revision -Compiler $compiler -Nextest $nextest
     foreach ($field in @('runtime', 'scope', 'device_checks', 'workflow_run', 'workflow_attempt', 'runtime_host')) {
@@ -155,6 +179,7 @@ function Test-P4kxNativeAudioReceipt($Platform, $Directory) {
                 throw 'A package producer recorded a test archive outcome.'
             }
         }
+        Test-P4kxPackageObjectReceipt $recorder $Platform.target $Directory $metadataPath $outputPath $smoke
     } finally {
         foreach ($name in $prior.Keys) { [Environment]::SetEnvironmentVariable($name, $prior[$name]) }
     }

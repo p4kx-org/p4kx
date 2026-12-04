@@ -304,8 +304,12 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: "{release-*-pc-windows-msvc,release-*-unknown-linux-gnu,release-*-apple-darwin}"
-          path: assets
-          merge-multiple: true
+          path: release-inputs
+          digest-mismatch: error
+      - name: Verify separate native scan inputs
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: .github/scripts/join-release-inputs.ps1 -InputDirectory release-inputs -AssetDirectory assets -Version $env:VERSION -NativeOnly
       - name: Scan every required architecture-specific package
         continue-on-error: ${{ github.ref_type != 'tag' }}
         timeout-minutes: 140
@@ -395,18 +399,28 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: "{release-*-pc-windows-msvc,release-*-unknown-linux-gnu,release-*-apple-darwin,attestations-*}"
-          path: assets
-          merge-multiple: true
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          artifact-ids: ${{ needs.prepare.outputs.addon-artifact-id }}
-          path: assets
+          path: release-inputs
           digest-mismatch: error
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: "{changelog-notes,virustotal-note}"
-          path: notes
-          merge-multiple: true
+          artifact-ids: ${{ needs.prepare.outputs.addon-artifact-id }}
+          path: release-inputs/release-addon
+          digest-mismatch: error
+      - name: Verify separate release inputs
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: .github/scripts/join-release-inputs.ps1 -InputDirectory release-inputs -AssetDirectory assets -Version $env:VERSION -TagAttestations:($env:GITHUB_REF_TYPE -ceq 'tag')
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: changelog-notes
+          path: notes/changelog
+          digest-mismatch: error
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.scan.result != 'skipped'
+        with:
+          pattern: virustotal-note
+          path: notes/scan
+          digest-mismatch: error
       - name: Find the signed Windows desktop receipt for this candidate
         if: github.ref_type == 'tag' && github.event_name == 'push'
         id: desktop-intake
@@ -441,15 +455,16 @@ jobs:
             . .github/scripts/windows-desktop-device-evidence-intake.ps1
             $desktopEvidence = Read-P4kxWindowsDesktopDeviceIntake 'notes/desktop-intake' 'assets' $env:VERSION $candidateRunId $env:DESKTOP_INTAKE_RUN_ID
             . .github/scripts/release-scan-evidence.ps1
-            Assert-P4kxReleaseScanEvidence -EvidencePath notes/virustotal-evidence.json -AssetDirectory assets -Version $env:VERSION -Revision $env:GITHUB_SHA -RunId $env:GITHUB_RUN_ID
-            if (-not (Test-Path -LiteralPath notes/virustotal.md -PathType Leaf)) { throw 'The required VirusTotal report note is missing.' }
+            Assert-P4kxReleaseScanEvidence -EvidencePath notes/scan/virustotal-evidence.json -AssetDirectory assets -Version $env:VERSION -Revision $env:GITHUB_SHA -RunId $env:GITHUB_RUN_ID
+            if (-not (Test-Path -LiteralPath notes/scan/virustotal.md -PathType Leaf)) { throw 'The required VirusTotal report note is missing.' }
           }
-          if ($env:SCAN_RESULT -ne 'skipped' -and -not (Test-Path notes/virustotal.md)) {
-            "## Security check`n`nThe VirusTotal scan did not finish for this release." | Set-Content notes/virustotal.md -Encoding utf8NoBOM
+          if ($env:SCAN_RESULT -ne 'skipped' -and -not (Test-Path notes/scan/virustotal.md)) {
+            New-Item -ItemType Directory -Force -Path notes/scan | Out-Null
+            "## Security check`n`nThe VirusTotal scan did not finish for this release." | Set-Content notes/scan/virustotal.md -Encoding utf8NoBOM
           }
-          $scan = if (Test-Path notes/virustotal.md) { 'notes/virustotal.md' }
+          $scan = if (Test-Path notes/scan/virustotal.md) { 'notes/scan/virustotal.md' }
           $tagAttestations = $env:GITHUB_REF_TYPE -ceq 'tag'
-          .github/scripts/assemble-release.ps1 -AssetDirectory assets -NotesPath notes/release-notes.md -OutputNotesPath notes/final-notes.md -OutputReleaseBodyPath notes/release-body.md -VirusTotalNotePath $scan -Repository $env:REPOSITORY -Version $env:VERSION -Revision $env:GITHUB_SHA -TagAttestations:$tagAttestations -WindowsDesktopEvidencePath $desktopEvidence -ReleaseRunId $candidateRunId
+          .github/scripts/assemble-release.ps1 -AssetDirectory assets -NotesPath notes/changelog/release-notes.md -OutputNotesPath notes/final-notes.md -OutputReleaseBodyPath notes/release-body.md -VirusTotalNotePath $scan -Repository $env:REPOSITORY -Version $env:VERSION -Revision $env:GITHUB_SHA -TagAttestations:$tagAttestations -WindowsDesktopEvidencePath $desktopEvidence -ReleaseRunId $candidateRunId
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-assets
@@ -475,14 +490,23 @@ jobs:
       run:
         shell: pwsh
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            .config
+            .github/scripts
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-assets
           path: assets
+          digest-mismatch: error
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-notes
           path: notes
+          digest-mismatch: error
       - name: GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -493,6 +517,8 @@ jobs:
           if ($env:REF_NAME -cne "v$env:VERSION") { throw 'Release tag and prepared version differ.' }
           $arguments = @('release', 'create', $env:REF_NAME, '--verify-tag', '--title', "P4KX $env:VERSION", '--notes-file', 'notes/release-body.md')
           if ($env:VERSION.Contains('-')) { $arguments += '--prerelease' }
-          $arguments += @(Get-ChildItem -LiteralPath assets -File | ForEach-Object FullName)
+          . .github/scripts/release-asset-inventory.ps1
+          $plan = @(Get-P4kxTaggedReleaseBundlePlan $env:VERSION)
+          $arguments += @(Get-P4kxReleaseFiles -Directory assets -Plan $plan -TagAttestations -IncludeChecksums | ForEach-Object FullName)
           & gh @arguments
           if ($LASTEXITCODE -ne 0) { throw 'GitHub release creation failed.' }

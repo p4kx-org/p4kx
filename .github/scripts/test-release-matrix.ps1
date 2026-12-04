@@ -153,6 +153,20 @@ New-Item -ItemType Directory -Path $notesAssets | Out-Null
 foreach ($fixture in Get-ChildItem -LiteralPath $Directory -File) {
     Copy-Item -LiteralPath $fixture.FullName -Destination $notesAssets
 }
+foreach ($row in $contract.targets) {
+    $prefix = "P4KX-$($version)-$($row.target)"
+    if ($row.os -cin @('linux', 'windows')) {
+        Set-Content -LiteralPath (Join-Path $notesAssets "$prefix-package-tools.json") -Value '{"scope":"synthetic"}'
+    }
+    if ($row.os -ceq 'linux') {
+        foreach ($format in $row.packages) {
+            $package = Get-P4kxAssetName -Target $row.target -Version $version -Package $format
+            Set-Content -LiteralPath (Join-Path $notesAssets "$package.producer.json") -Value '{"scope":"synthetic"}'
+        }
+    }
+}
+$addon = Join-Path $notesAssets "p4kx_importer-$($version).zip"
+Set-Content -LiteralPath $addon -Value 'synthetic Blender extension'
 $notesInput = Join-Path $notesFixture 'changes.md'
 $notesOutput = Join-Path $notesFixture 'notes.md'
 $releaseBody = Join-Path $notesFixture 'release-body.md'
@@ -212,6 +226,7 @@ foreach ($required in @($notice, $scanText, '## macOS distribution', '## Build p
         throw "Release bodies lost required information '$required'."
     }
 }
+& (Join-Path $PSScriptRoot 'test-release-text.ps1') -Assembly $assembly -Scan $scan -Changes $changes -ScanText $scanText
 Set-Content -LiteralPath $scan -Value ($scanText + ('b' * $limit)) -Encoding utf8NoBOM
 $failure = try { & $assembler @assembly -VirusTotalNotePath $scan | Out-Null } catch { $_.Exception.Message }
 if ($failure -cne 'Required release information exceeds the GitHub release body limit.') {
@@ -225,6 +240,9 @@ if (-not $releaseWorkflow.Contains("-OutputReleaseBodyPath notes/release-body.md
     -not $releaseWorkflow.Contains("notes/final-notes.md`n            notes/release-body.md") -or
     $releaseWorkflow.Contains('--generate-notes')) {
     throw 'The release workflow must retain complete notes and publish the bounded body directly.'
+}
+if (-not $releaseWorkflow.Contains('$arguments += @(Get-P4kxReleaseFiles -Directory assets -Plan $plan -TagAttestations -IncludeChecksums | ForEach-Object FullName)')) {
+    throw 'Publication must use only the complete checked set of tagged assets.'
 }
 $desktopRow = $contract.targets | Where-Object { Test-P4kxWindowsDesktopTarget $_ }
 $desktopRuntime = Get-Content -LiteralPath (Join-Path $notesAssets "P4KX-$version-$($desktopRow.target)-runtime.json") -Raw | ConvertFrom-Json

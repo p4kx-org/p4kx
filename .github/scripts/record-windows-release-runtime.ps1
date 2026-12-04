@@ -22,8 +22,9 @@ $installer = Get-Content -LiteralPath $InstallerResult -Raw | ConvertFrom-Json
 if ($installer.target -cne $Target -or $installer.lifecycle -cne 'success' -or
     $installer.rollback -cne 'success' -or $installer.repair -cne 'success' -or -not $installer.profile_preserved) { throw 'Installer lifecycle verification did not succeed.' }
 $metadata = Get-Content -LiteralPath $BuildMetadata -Raw | ConvertFrom-Json
+$portable = Get-Content -LiteralPath $PortableResult -Raw | ConvertFrom-Json
 $packages = @(
-    (Get-Content -LiteralPath $PortableResult -Raw | ConvertFrom-Json),
+    $portable,
     (Get-Content -LiteralPath $InstalledResult -Raw | ConvertFrom-Json)
 )
 foreach ($package in $packages) {
@@ -55,9 +56,9 @@ $metadata | Add-Member -NotePropertyName package_smokes -NotePropertyValue $pack
 $metadata | Add-Member -NotePropertyName installer -NotePropertyValue $installer
 $metadata | Add-Member -NotePropertyName os_version -NotePropertyValue ([Environment]::OSVersion.VersionString)
 Assert-P4kxPackageRuntime $metadata $platform $AssetDirectory $Version
-$intermediate = Join-Path ([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($OutputPath))) 'release-metadata.json'
-$metadata | ConvertTo-Json -Depth 32 | Set-Content -LiteralPath $intermediate -Encoding utf8NoBOM
-foreach ($name in @('CLI_LIST_OUTCOME', 'CLI_EXTRACT_OUTCOME', 'CLI_CONVERT_OUTCOME', 'MCP_TOOLS_OUTCOME', 'MCP_READ_OUTCOME', 'GUI_FRAMES_OUTCOME')) {
-    [Environment]::SetEnvironmentVariable($name, 'success')
+$checks = [ordered]@{}
+foreach ($name in Get-P4kxPackagedApplicationChecks) {
+    $checks[$name] = $portable.runtime.$name
 }
-& (Join-Path $PSScriptRoot 'record-native-runtime.ps1') -Target $Target -MetadataPath $intermediate -OutputPath $OutputPath
+$checks.software_adapter = $env:SOFTWARE_ADAPTER_OUTCOME
+& (Join-Path $PSScriptRoot 'record-native-runtime.ps1') -Target $Target -PackageMetadata $metadata -SmokeOutcomes $checks -OutputPath $OutputPath

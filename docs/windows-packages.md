@@ -99,6 +99,11 @@ cannot satisfy installer-preservation evidence by themselves.
 
 ### Normal Windows verification
 
+GitHub supplies Node 24 to run the JavaScript actions that supervise MSI checks and
+report progress. CI also selects Node 24 for the GLB validator. Node 26 appears in
+local comparison results only. Installing or using P4KX and its Rust SDK requires
+neither runtime.
+
 Use the [Release workflow](../.github/workflows/release.yml) with `windows-only=true`
 on a branch to rehearse both CPUs without publishing. Leave the comparison, control-only
 and deferred Finish inputs off. Pull requests and release tags use this same package path.
@@ -209,6 +214,13 @@ the same timeout annotation. That annotation identifies the outer limit. It says
 nothing about time spent in either operation. A missing final upload leaves a gap
 between the last observation and cancellation, even with a shorter worker deadline.
 
+The [x64 Product rehearsal](https://github.com/p4kx-org/p4kx/actions/runs/47320090029/job/145025701267)
+illustrates this limit. The final snapshot recorded entry into a CLI wait 84 ms earlier.
+The job timed out and its log was absent from the run archive. The
+[retry](https://github.com/p4kx-org/p4kx/actions/runs/47320090029/job/145044511050)
+matched all nine input digests and the portable proof. Its foreground check passed in
+58 seconds on a fresh runner with debug logging. These observations leave the cause open.
+
 For a transient runner loss, choose **Re-run failed jobs** on the same run or use
 `gh run rerun $runId --failed` with the affected Release run ID. Keep the
 original revision and inputs. A matching producer, portable receipt or verified Path
@@ -294,6 +306,12 @@ verifies the scan result for each exact package, attests target packages and met
 assembles SHA-256 and SHA3-512 checksums. Windows-only runs validate both native Windows targets
 and upload package evidence. Publication uses the full
 [release preflight](supported-platforms.md#release-preflight-and-evidence).
+
+The Windows recorder checks both the portable and installed applications. It passes their
+metadata in memory and writes one target-specific runtime receipt. The two architectures share
+a flat release directory. The workflow validates each input directory against its producer
+before combining files. It rejects duplicate names, even when the bytes match. Assembly
+checks the complete file set before computing checksums.
 
 MSI transport keeps its single execute AppSearch before CostInitialize. Early Reserve carries only
 ProductCode, actual PackageCode and a fresh nonce; after costing and InstallValidate, Seal binds

@@ -21,6 +21,7 @@ function Get-P4kxTaggedReleaseBundlePlan([string]$Version) {
         }
         $workflow = '.github/workflows/release-attest.yml'
         [pscustomobject]@{
+            producer = $row.target
             name = "$prefix-provenance.sigstore.json"
             workflow = $workflow
             predicate = 'https://slsa.dev/provenance/v1'
@@ -29,6 +30,7 @@ function Get-P4kxTaggedReleaseBundlePlan([string]$Version) {
         }
         foreach ($sbom in $sboms) {
             [pscustomobject]@{
+                producer = $row.target
                 name = "$sbom.sigstore.json"
                 workflow = $workflow
                 predicate = 'https://cyclonedx.org/bom'
@@ -38,6 +40,7 @@ function Get-P4kxTaggedReleaseBundlePlan([string]$Version) {
         }
     }
     [pscustomobject]@{
+        producer = 'addon'
         name = "P4KX-$Version-addon-provenance.sigstore.json"
         workflow = '.github/workflows/release.yml'
         predicate = 'https://slsa.dev/provenance/v1'
@@ -46,25 +49,56 @@ function Get-P4kxTaggedReleaseBundlePlan([string]$Version) {
     }
 }
 
-function Get-P4kxTaggedReleaseFiles([string]$Directory, [object[]]$Plan, [string[]]$ChecksumNames) {
-    $required = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-    foreach ($entry in $Plan) {
-        foreach ($name in @($entry.name) + $entry.subjects) {
-            $null = $required.Add($name)
-        }
+function Get-P4kxReleaseChecksumNames {
+    'SHA256SUMS.txt', 'SHA3-512SUMS.txt'
+}
+
+function Get-P4kxReleaseInputPlan {
+    param([object[]]$Plan, [switch]$TagAttestations, [switch]$NativeOnly)
+    $inputs = [Collections.Generic.Dictionary[string, string[]]]::new([StringComparer]::Ordinal)
+    foreach ($group in $Plan | Group-Object producer -CaseSensitive) {
+        if ($NativeOnly -and $group.Name -ceq 'addon') { continue }
+        $subjects = @($group.Group | Select-Object -ExpandProperty subjects | Sort-Object -Unique -CaseSensitive)
+        $inputs.Add("release-$($group.Name)", $subjects)
+        if ($TagAttestations) { $inputs.Add("attestations-$($group.Name)", $group.Group.name) }
     }
+    $inputs
+}
+
+function Get-P4kxExactAssetFiles {
+    param([string]$Directory, [string[]]$Names, [string[]]$Replaceable = @())
+    $required = [Collections.Generic.HashSet[string]]::new($Names, [StringComparer]::Ordinal)
+    if ($required.Count -ne $Names.Count) { throw 'Multiple release inputs claim the same file.' }
+    $ignored = [Collections.Generic.HashSet[string]]::new($Replaceable, [StringComparer]::Ordinal)
     foreach ($file in Get-ChildItem -LiteralPath $Directory -Force) {
         if ($file -isnot [IO.FileInfo] -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
             throw "Release asset '$($file.Name)' is not a regular file."
         }
-        if ($file.Name -cin $ChecksumNames) { continue }
+        if ($ignored.Contains($file.Name)) { continue }
         if (-not $required.Remove($file.Name)) {
-            throw "Unexpected tagged release asset '$($file.Name)'."
+            throw "Unexpected release asset '$($file.Name)'."
         }
-        if ($file.Length -le 0) { throw "Empty tagged release asset '$($file.Name)'." }
+        if ($file.Length -le 0) { throw "Empty release asset '$($file.Name)'." }
         $file
     }
     if ($required.Count) {
-        throw "Missing tagged release assets: $(($required | Sort-Object) -join ', ')."
+        throw "Missing release assets: $(($required | Sort-Object) -join ', ')."
+    }
+}
+
+function Get-P4kxReleaseFiles {
+    param(
+        [Parameter(Mandatory)][string]$Directory,
+        [Parameter(Mandatory)][object[]]$Plan,
+        [switch]$TagAttestations,
+        [switch]$IncludeChecksums
+    )
+    $inputs = Get-P4kxReleaseInputPlan $Plan -TagAttestations:$TagAttestations
+    $names = @(foreach ($group in $inputs.Values) { $group })
+    $checksums = @(Get-P4kxReleaseChecksumNames)
+    if ($IncludeChecksums) {
+        Get-P4kxExactAssetFiles $Directory ($names + $checksums)
+    } else {
+        Get-P4kxExactAssetFiles $Directory $names -Replaceable $checksums
     }
 }

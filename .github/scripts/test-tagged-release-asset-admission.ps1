@@ -101,27 +101,49 @@ try {
         Get-Content -LiteralPath $bundle -Raw
     }
 
-    Assert-Rejected { & $assembler @Assembly @Desktop } 'Missing tagged release assets:'
-    $plan = @(Get-P4kxTaggedReleaseBundlePlan $Assembly.Version)
-    if ($plan.Count -ne 21) { throw 'The five-target release requires 21 bundles.' }
-    foreach ($row in (Get-P4kxPlatformContract).targets) {
-        $prefix = "P4KX-$($Assembly.Version)-$($row.target)"
-        if ($row.os -cin @('linux', 'windows')) {
-            Set-Content -LiteralPath (Join-Path $assets "$prefix-package-tools.json") -Value '{"scope":"synthetic"}'
-        }
-        if ($row.os -ceq 'linux') {
-            foreach ($format in $row.packages) {
-                $package = Get-P4kxAssetName -Target $row.target -Version $Assembly.Version -Package $format
-                Set-Content -LiteralPath (Join-Path $assets "$package.producer.json") -Value '{"scope":"synthetic"}'
-            }
+    $addon = Join-Path $assets "p4kx_importer-$($Assembly.Version).zip"
+    $held = Join-Path $FixtureDirectory 'held-addon'
+    Move-Item -LiteralPath $addon -Destination $held
+    try {
+        Assert-Rejected { & $assembler @Assembly } "Missing release assets: $([IO.Path]::GetFileName($addon))."
+        [IO.File]::WriteAllBytes($addon, [byte[]]::new(0))
+        Assert-Rejected { & $assembler @Assembly } "Empty release asset '$([IO.Path]::GetFileName($addon))'."
+    } finally { Move-Item -LiteralPath $held -Destination $addon -Force }
+    foreach ($name in 'release-metadata.json', '.hidden', 'unplanned.sigstore.json') {
+        $extra = Join-Path $assets $name
+        Set-Content -LiteralPath $extra -Value 'unplanned'
+        try {
+            if ($IsWindows -and $name -ceq '.hidden') { [IO.File]::SetAttributes($extra, [IO.FileAttributes]::Hidden) }
+            Assert-Rejected { & $assembler @Assembly } "Unexpected release asset '$name'."
+        } finally { Remove-Item -LiteralPath $extra -Force }
+    }
+    foreach ($key in 'OutputNotesPath', 'OutputReleaseBodyPath') {
+        $invalid = $Assembly.Clone()
+        $invalid[$key] = Join-Path $assets 'notes.md'
+        Assert-Rejected { & $assembler @invalid } 'Release notes must be written outside the asset directory.'
+    }
+    $nested = New-Item -ItemType Directory -Path (Join-Path $assets 'nested')
+    try { Assert-Rejected { & $assembler @Assembly } "Release asset 'nested' is not a regular file." }
+    finally { Remove-Item -LiteralPath $nested.FullName }
+    if ((Test-Path -LiteralPath (Join-Path $assets 'SHA256SUMS.txt')) -or (Test-Path -LiteralPath (Join-Path $assets 'SHA3-512SUMS.txt'))) {
+        throw 'An invalid rehearsal emitted checksums.'
+    }
+    & $assembler @Assembly | Out-Null
+    foreach ($checksum in 'SHA256SUMS.txt', 'SHA3-512SUMS.txt') {
+        $lines = @(Get-Content -LiteralPath (Join-Path $assets $checksum))
+        if ($lines.Count -ne 48 -or ($lines -cmatch '  SHA(?:256|3-512)SUMS[.]txt$')) {
+            throw 'Rehearsal checksums must cover exactly the 48 planned subjects.'
         }
     }
-    $addon = Join-Path $assets "p4kx_importer-$($Assembly.Version).zip"
-    Set-Content -LiteralPath $addon -Value 'synthetic Blender extension'
+    Assert-Rejected { & $assembler @Assembly @Desktop } 'Missing release assets:'
+    $plan = @(Get-P4kxTaggedReleaseBundlePlan $Assembly.Version)
+    if ($plan.Count -ne 21) { throw 'The five-target release requires 21 bundles.' }
     foreach ($entry in $plan) {
         Save-TestBundle (Join-Path $assets $entry.name) (New-TestBundle $entry $assets)
     }
     & $assembler @Assembly @Desktop
+
+    & (Join-Path $PSScriptRoot 'test-release-inputs.ps1') -Directory $FixtureDirectory -Version $Assembly.Version -Assets $assets
 
     $receipt = $Desktop.WindowsDesktopEvidencePath
     $originalReceipt = [IO.File]::ReadAllBytes($receipt)
@@ -151,11 +173,21 @@ try {
         }
     }
 
-    Assert-FileRejection $addon 'Missing tagged release assets:'
-    Assert-FileRejection (Join-Path $assets $plan[0].name) 'Missing tagged release assets:'
+    $publish = @{Directory=$assets; Plan=$plan; TagAttestations=$true; IncludeChecksums=$true}
+    if (@(Get-P4kxReleaseFiles @publish).Count -ne 71) { throw 'Publication must include both checksum files.' }
+    foreach ($checksum in $checksums) {
+        $path = Join-Path $assets $checksum
+        $saved = [IO.File]::ReadAllBytes($path)
+        try {
+            Remove-Item -LiteralPath $path
+            Assert-Rejected { Get-P4kxReleaseFiles @publish | Out-Null } "Missing release assets: $checksum."
+        } finally { [IO.File]::WriteAllBytes($path, $saved) }
+    }
+    Assert-FileRejection $addon 'Missing release assets:'
+    Assert-FileRejection (Join-Path $assets $plan[0].name) 'Missing release assets:'
     $extra = Join-Path $assets 'foreign-target-runtime.json'
     Set-Content -LiteralPath $extra -Value 'synthetic unexpected asset'
-    try { Assert-Rejected { & $assembler @Assembly @Desktop } "Unexpected tagged release asset 'foreign-target-runtime.json'." }
+    try { Assert-Rejected { & $assembler @Assembly @Desktop } "Unexpected release asset 'foreign-target-runtime.json'." }
     finally { Remove-Item -LiteralPath $extra }
 
     Assert-BundleRejection $plan[0].name {

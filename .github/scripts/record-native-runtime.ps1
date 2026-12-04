@@ -1,9 +1,15 @@
 [CmdletBinding(DefaultParameterSetName = 'Package')]
 param(
     [Parameter(Mandatory)][string]$Target,
-    [Parameter(Mandatory)][string]$MetadataPath,
+    [Parameter(Mandatory, ParameterSetName = 'Package')]
+    [Parameter(Mandatory, ParameterSetName = 'TestArchive')]
+    [string]$MetadataPath,
+    [Parameter(Mandatory, ParameterSetName = 'PackageObject')]
+    [pscustomobject]$PackageMetadata,
     [Parameter(Mandatory)][string]$OutputPath,
-    [Parameter(ParameterSetName = 'Package')][System.Collections.IDictionary]$SmokeOutcomes,
+    [Parameter(ParameterSetName = 'Package')]
+    [Parameter(Mandatory, ParameterSetName = 'PackageObject')]
+    [System.Collections.IDictionary]$SmokeOutcomes,
     [Parameter(Mandatory, ParameterSetName = 'TestArchive')]
     [ValidateSet('success', IgnoreCase = $false)]
     [string]$NoAudioDeviceOutcome
@@ -14,7 +20,11 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'native-evidence.ps1')
 $row = Get-P4kxPlatform -Target $Target
 Assert-P4kxNativeHost -Platform $row
-$metadata = Get-Content -LiteralPath $MetadataPath -Raw | ConvertFrom-Json
+$metadata = if ($PSCmdlet.ParameterSetName -ceq 'PackageObject') {
+    $PackageMetadata.PSObject.Copy()
+} else {
+    Get-Content -LiteralPath $MetadataPath -Raw | ConvertFrom-Json
+}
 if ($metadata.target -cne $Target) { throw 'Native test archive target changed.' }
 if ($env:GITHUB_SERVER_URL -cne 'https://github.com' -or
     $env:GITHUB_REPOSITORY -cne 'p4kx-org/p4kx' -or $env:GITHUB_RUN_ID -cnotmatch '\A[1-9][0-9]*\z' -or
