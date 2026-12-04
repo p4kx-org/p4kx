@@ -7,9 +7,9 @@ use p4kx_dataforge::DataForge;
 use p4kx_dataforge::query::Query;
 use p4kx_testkit::{DataForgeBuilder, TestRecord, TestStruct, TestType, TestValue};
 
-use crate::{SourceLocation, SourceUseRole};
+use crate::{SourceInput, SourceLocation, SourceUseRole};
 
-use super::FieldStatisticsSelectionProof;
+use super::{FieldStatisticsReport, FieldStatisticsSelectionProof};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -19,6 +19,10 @@ fn complete_header_selection_keeps_a_failed_admitted_body_separate() -> TestResu
     let forge = DataForge::open(&bytes)?;
     let query = Query::parse(r#"from Owner at "synthetic/*""#)?;
     let report = super::full::query(&forge, &query)?;
+    super::mode_tests::compare(
+        &FieldStatisticsReport::query(&forge, SourceInput::Unknown, &query)?,
+        &report,
+    )?;
     assert_eq!(
         report.selection_proof,
         FieldStatisticsSelectionProof::QueryHeaders { record_count: 2 },
@@ -123,6 +127,10 @@ fn excluded_unreadable_filename_does_not_establish_a_complete_query() -> TestRes
     let forge = DataForge::open(&bytes)?;
     let query = Query::parse(r#"at "synthetic/*""#)?;
     let report = super::full::query(&forge, &query)?;
+    super::mode_tests::compare(
+        &FieldStatisticsReport::query(&forge, SourceInput::Unknown, &query)?,
+        &report,
+    )?;
     assert_eq!(
         report.reduction.statistics().records(),
         1,

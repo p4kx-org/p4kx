@@ -9,8 +9,8 @@ use p4kx_dataforge::query::{
     ReferenceCoverage,
 };
 use p4kx_dataforge::{
-    DataForge, FieldStatisticsObservation, FieldStatisticsReduction, LayoutSource,
-    RecordPathObservation,
+    DataForge, FieldStatisticsObservation, FieldStatisticsReduction, FieldStatisticsUse,
+    LayoutSource, RecordPathObservation,
 };
 
 use crate::dataforge_layout_evidence;
@@ -80,7 +80,12 @@ pub(super) trait Observe {
     fn query_layout(&self, scope: &SourceScope, input: &LayoutSource);
     fn query_source(&self, scope: &SourceScope, input: QuerySource);
     fn query_record(&self, scope: &SourceScope, entry: &QueryRecordAdmission, direct_scalar: bool);
-    fn field(&self, scope: &SourceScope, event: &FieldStatisticsObservation<'_>);
+    fn field(
+        &self,
+        scope: &SourceScope,
+        mode: ProvenanceMode,
+        event: &FieldStatisticsObservation<'_>,
+    );
 }
 
 impl Observe for Mutex<Capture> {
@@ -150,11 +155,26 @@ impl Observe for Mutex<Capture> {
         });
     }
 
-    fn field(&self, scope: &SourceScope, event: &FieldStatisticsObservation<'_>) {
+    fn field(
+        &self,
+        scope: &SourceScope,
+        mode: ProvenanceMode,
+        event: &FieldStatisticsObservation<'_>,
+    ) {
+        if mode == ProvenanceMode::MarkersOnly
+            && !matches!(
+                event.usage(),
+                FieldStatisticsUse::Record { .. } | FieldStatisticsUse::Skipped(_)
+            )
+        {
+            return;
+        }
         collect(self, |capture| {
-            let bound = FieldStatisticsSourceUses::bind(scope, event)?;
             capture.accounting.observe(event);
-            capture.rows.observe(event, &bound);
+            if mode == ProvenanceMode::Full {
+                let bound = FieldStatisticsSourceUses::bind(scope, event)?;
+                capture.rows.observe(event, &bound);
+            }
             Ok(())
         });
     }
@@ -284,4 +304,36 @@ impl Capture {
             fields,
         })
     }
+}
+
+#[test]
+fn only_full_mode_retains_field_uses_during_the_scan() -> Result<(), Box<dyn std::error::Error>> {
+    use p4kx_dataforge::FieldStatistics;
+
+    use crate::{InputScope, SourceInput};
+
+    let bytes = super::addresses_tests::fixture();
+    let forge = DataForge::open(&bytes)?;
+    for mode in [ProvenanceMode::MarkersOnly, ProvenanceMode::Full] {
+        let sources = SourceUses::with_field_statistics_coordinates(mode);
+        let scope = sources.observe(SourceInput::Unknown, InputScope::Payload)?;
+        let capture = Mutex::new(Capture::default());
+        FieldStatistics::of_all_with_reduction(
+            &forge,
+            |_| {},
+            |event| capture.field(&scope, mode, &event),
+        )?;
+        let capture = capture
+            .into_inner()
+            .map_err(|_| SourceEvidenceError::PoisonedEvidence)?;
+        if let Some(error) = capture.error {
+            return Err(error.into());
+        }
+        assert_eq!(
+            capture.rows.checked_values().next().is_some(),
+            mode == ProvenanceMode::Full,
+            "retained field coordinates in {mode:?}"
+        );
+    }
+    Ok(())
 }

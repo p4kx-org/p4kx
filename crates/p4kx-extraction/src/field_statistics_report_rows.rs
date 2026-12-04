@@ -209,15 +209,23 @@ impl Rows {
         ordinal: usize,
         selection: &SharedFieldOrigin,
     ) -> Result<Option<FieldStatisticsRowProof>, FieldStatisticsReportError> {
-        let segments: Vec<_> = row.leaf_to_root().collect();
-        let Some(local) = self.get(&segments) else {
-            return Ok(None);
-        };
         let coverage = row.metric_coverage();
         let mode = sources.provenance_mode();
-        let (basis, attempts) = self.enclosing(&segments, mode);
+        let empty = FieldUses::default();
+        let (local, basis, attempts) = match mode {
+            // All metrics share the selection's DataForge input. Only their coverage can differ.
+            ProvenanceMode::MarkersOnly => (&empty, Vec::new(), Vec::new()),
+            ProvenanceMode::Full => {
+                let segments: Vec<_> = row.leaf_to_root().collect();
+                let Some(local) = self.get(&segments) else {
+                    return Ok(None);
+                };
+                let (basis, attempts) = self.enclosing(&segments);
+                (local, basis, attempts)
+            }
+        };
         let distinct_uses = if row.statistic().distinct_capped() {
-            bind_fingerprints(scope, row.distinct())?
+            bind_fingerprints(scope, mode, row.distinct())?
         } else {
             local.distinct.values()
         };
@@ -296,11 +304,7 @@ impl Rows {
             .flat_map(|root| root.attempts.0.values())
     }
 
-    fn enclosing(
-        &self,
-        segments: &[&str],
-        mode: ProvenanceMode,
-    ) -> (Vec<SourceUse>, Vec<SourceUseRef>) {
+    fn enclosing(&self, segments: &[&str]) -> (Vec<SourceUse>, Vec<SourceUseRef>) {
         let mut selectors = Vec::new();
         let mut attempts = BTreeSet::new();
         for start in 0..segments.len() {
@@ -308,9 +312,7 @@ impl Rows {
                 continue;
             };
             selectors.extend(proof.selectors.0.values().cloned());
-            if mode == ProvenanceMode::Full {
-                attempts.extend(proof.attempts.0.keys().cloned());
-            }
+            attempts.extend(proof.attempts.0.keys().cloned());
         }
         (selectors, attempts.into_iter().collect())
     }
@@ -318,6 +320,7 @@ impl Rows {
 
 fn bind_fingerprints(
     scope: &SourceScope,
+    mode: ProvenanceMode,
     fingerprints: &[FieldStatisticsFingerprint],
 ) -> Result<Vec<SourceUse>, FieldStatisticsReportError> {
     let mut retained = Uses::default();
@@ -325,9 +328,11 @@ fn bind_fingerprints(
         let operand = fingerprint
             .operand()
             .ok_or(FieldStatisticsReportError::UnboundField)?;
-        let use_sites = FieldStatisticsSourceUses::bind_operand(scope, operand)?;
-        retained.extend(use_sites.operands());
-        retained.extend(use_sites.decoder_uses());
+        if mode == ProvenanceMode::Full {
+            let use_sites = FieldStatisticsSourceUses::bind_operand(scope, operand)?;
+            retained.extend(use_sites.operands());
+            retained.extend(use_sites.decoder_uses());
+        }
     }
     Ok(retained.values())
 }

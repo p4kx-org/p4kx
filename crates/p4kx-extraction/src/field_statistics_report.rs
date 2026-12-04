@@ -141,7 +141,7 @@ impl<'source> FieldStatisticsReport<'source> {
             let reduction = FieldStatistics::of_all_with_reduction(
                 forge,
                 |entry| capture.path(scope, &entry),
-                |event| capture.field(scope, &event),
+                |event| capture.field(scope, mode, &event),
             )?;
             let selection = match reduction.source_scope() {
                 FieldStatisticsSourceScope::AllRecordPathsObserved {
@@ -207,7 +207,7 @@ impl<'source> FieldStatisticsReport<'source> {
                 .ok_or(FieldStatisticsReportError::UnboundSelection)?;
             let reduction =
                 FieldStatistics::of_records_with_reduction(forge, records.indexes(), |event| {
-                    capture.field(scope, &event);
+                    capture.field(scope, mode, &event);
                 })?;
             let selection = if compiled.has_header_only_selection() {
                 FieldStatisticsSelectionProof::QueryHeaders {

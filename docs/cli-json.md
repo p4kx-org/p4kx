@@ -1552,6 +1552,12 @@ The statistics per field path of the selected Records ([query.md](query.md#field
 `--json` is `--format json`; with `--format table` or `--format csv` it is invalid input (exit
 code 2). The example omits the origin inventory and proof fields.
 
+The default marker mode uses the single DataForge input and the coverage of
+each metric to report encryption status. It skips collecting per-value source
+coordinates for the report. Use `--provenance full` when those coordinates
+are needed. Restrict the selected Records to bound the scan. The `--path`
+filter applies to the resulting statistics after scanning.
+
 ```json
 {"archive": "…", "records": 29693, "unreadable_records": 0, "unreadable_values": 0,
  "max_distinct": 32, "field_count": 87514, "fields": [{"path":
