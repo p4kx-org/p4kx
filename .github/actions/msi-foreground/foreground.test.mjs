@@ -8,6 +8,7 @@ import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promi
 import { join, resolve } from 'node:path';
 import process from 'node:process';
 import test from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
@@ -108,6 +109,41 @@ test('active installer exposes only known engine events', async (t) => {
   assert.doesNotMatch(JSON.stringify(sample), /private installer/u);
 });
 
+const holder = `
+import { existsSync, renameSync, writeFileSync, writeSync } from 'node:fs';
+import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+
+const file = name => join(process.env.P4KX_PACKAGE_TASK, name);
+const deadline = Date.now() + 8000;
+while (!existsSync(file('release')) && Date.now() < deadline) await delay(25);
+const released = existsSync(file('release'));
+const writes = [1, 2].map(fd => {
+  try {
+    writeSync(fd, 'late descendant output\\n');
+    return 'sent';
+  } catch (error) {
+    return error.code;
+  }
+});
+writeFileSync(file('pending'), JSON.stringify({ released, writes }));
+renameSync(file('pending'), file('finished'));
+`;
+
+const holderShell = `
+$ErrorActionPreference='Stop'
+$start=[Diagnostics.ProcessStartInfo]::new($env:TEST_NODE)
+$start.UseShellExecute=$false
+$start.CreateNoWindow=$true
+$start.WorkingDirectory=Split-Path $env:P4KX_PACKAGE_TASK
+$start.ArgumentList.Add((Join-Path $env:P4KX_PACKAGE_TASK 'holder.mjs'))
+[Diagnostics.Process]::Start($start).Dispose()
+[Console]::Out.Write('final shell stdout')
+[Console]::Error.Write('final shell stderr')
+if ($env:TEST_EXIT -ne '0') { exit ([int]$env:TEST_EXIT) }
+'proof_sha256=from-original-process' >> $env:GITHUB_OUTPUT
+`;
+
 const shell = `param([string]$Invocation)
 $ErrorActionPreference='Stop'
 if ($env:ACTIONS_EXAMPLE_SERVICE_SETTING -or $env:GITHUB_ACTIONS -ne 'true') { throw 'Wrong shell environment' }
@@ -138,12 +174,12 @@ if ($env:TEST_EXIT -ne '0') { exit ([int]$env:TEST_EXIT) }
 'proof_sha256=from-original-process' >> $env:GITHUB_OUTPUT
 `;
 
-async function command(t) {
+async function command(t, script = shell) {
   const { task, owner } = await fixture(t);
   const scripts = join(task, '.github', 'scripts');
   const output = join(task, 'step-output');
   await mkdir(scripts, { recursive: true });
-  await writeFile(join(scripts, 'msi-foreground.ps1'), shell);
+  await writeFile(join(scripts, 'msi-foreground.ps1'), script);
   await writeFile(join(task, 'msi-invocation.json'), JSON.stringify({
     Target: identity.target, Scenario: 'Product', OutputDirectory: join(task, 'installer-check'),
   }));
@@ -170,6 +206,60 @@ async function command(t) {
     },
   };
 }
+
+async function waitForHolder(task) {
+  const deadline = Date.now() + 10000;
+  while (Date.now() < deadline) {
+    try {
+      return JSON.parse(await readFile(join(task, 'finished'), 'utf8'));
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+    await delay(25);
+  }
+  throw new Error('The output holder did not report completion.');
+}
+
+for (const code of [0, 17]) {
+  test(`runner output closes while a descendant holds the shell streams (exit ${code})`, async (t) => {
+    const { task, invoke, output } = await command(t, holderShell);
+    await writeFile(join(task, 'holder.mjs'), holder);
+    const result = await invoke({
+      TEST_NODE: process.execPath, TEST_EXIT: String(code),
+    }).then(value => ({ ...value, code: 0 }), error => error);
+    // Release only after execFile observes EOF on both runner streams.
+    await writeFile(join(task, 'release'), '');
+    const child = await waitForHolder(task);
+    assert.equal(child.released, true, `descendant reached its own deadline: ${JSON.stringify(child)}`);
+    assert.equal(result.code, code);
+    assert.ok(result.stdout.includes(`foreground shell exited with code=${code}`));
+    assert.match(result.stderr, /::warning::MSI shell output still open after \d+ ms \(stdout, stderr\)/u);
+    assert.match(result.stdout, /final shell stdout/u);
+    assert.match(result.stderr, /final shell stderr/u);
+    assert.doesNotMatch(result.stdout, /final shell stderr|late descendant/u);
+    assert.doesNotMatch(result.stderr, /final shell stdout|late descendant/u);
+    assert.match(await output(), /progress_observed=false/u);
+    assert.equal((await output()).includes('proof_sha256=from-original-process'), code === 0);
+  });
+}
+
+test('a normal shell exit forwards the final output on each stream without a drain warning', async (t) => {
+  const bytes = 96 * 1024;
+  const { invoke } = await command(t, `
+[Console]::Out.Write(('a' * ${bytes}) + ' stdout end')
+[Console]::Error.Write(('b' * ${bytes}) + ' stderr end')
+`);
+  const { stdout, stderr } = await invoke();
+  assert.ok(stdout.includes('a'.repeat(bytes) + ' stdout end'));
+  assert.ok(stderr.includes('b'.repeat(bytes) + ' stderr end'));
+  assert.doesNotMatch(stderr, /output still open/u);
+});
+
+test('failure to start the shell fails the action without a proof', async (t) => {
+  const { task, invoke, output } = await command(t);
+  await assert.rejects(invoke({ PATH: task, Path: task }), { code: 1, stderr: /Could not prepare or complete/u });
+  await assert.rejects(output(), { code: 'ENOENT' });
+});
 
 test('the original foreground shell owns the proof and its return is mandatory', async (t) => {
   const { invoke, output } = await command(t);

@@ -165,6 +165,21 @@ They confer no release authority. Compare sequence numbers, elapsed time and ope
 phases across samples. A missing terminal result leaves the scenario unverified,
 even when the last sample reports cleanup.
 
+The first sample starts immediately. After each completed or timed-out sample,
+the observer waits three seconds during the first minute and fifteen seconds
+thereafter. At most 64 samples start. Even with instant transfers, the 21st
+starts at 60 seconds and the 64th at 11 minutes 45 seconds. The next sample
+would reach the 12-minute lifecycle step limit. The 22-minute host allowance
+also covers preparation and other work outside that step.
+
+The foreground action forwards the shell's standard output and error separately.
+It logs the original exit code as soon as the shell returns. If either stream
+stays open for another second, the action names the open streams in a warning
+and closes its readers. A descendant can otherwise keep the runner waiting
+after the shell exits. Output written after closure can be lost. The shell exit
+code and required evidence still determine the result. The warning alone cannot
+establish the cause of an earlier runner timeout.
+
 In [a cancelled rehearsal](#regular-lifecycle-cancellation-on-revision-96ede0277),
 the last uploads showed different operations on the two CPUs. Both jobs later received
 the same timeout annotation. That annotation identifies the outer limit. It says
