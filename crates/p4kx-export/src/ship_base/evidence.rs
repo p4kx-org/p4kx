@@ -67,18 +67,10 @@ impl ShipBaseEvidence {
             ("/recordPath", header.record_path().origin()),
             ("/vehicleKind", kind.origin()),
             ("/vehicleKindState", kind.origin()),
-            ("/runningGear", values.vehicle.running_gear.origin()),
-            ("/runningGearState", values.vehicle.running_gear.origin()),
         ] {
             insert(&mut field_origins, path, origin)?;
         }
-        for (path, origin) in values.vehicle.running_gear_origins.iter() {
-            insert(
-                &mut field_origins,
-                &format!("/runningGear{}", path.as_str()),
-                origin,
-            )?;
-        }
+        running_gear_origins(values, &mut field_origins)?;
         match (&ship.size, &size.source) {
             (Some(_), Some(source)) => {
                 insert(&mut field_origins, "/size/value", size.measure.origin())?;
@@ -212,6 +204,19 @@ impl ShipBaseEvidence {
             .flat_map(FieldOrigin::source_uses_refs)
             .chain(self.field_read_attempts.values().flatten())
     }
+}
+
+fn running_gear_origins(
+    values: &ShipAggregateValues,
+    fields: &mut FieldOrigins,
+) -> Result<(), ShipBaseError> {
+    let vehicle = &values.vehicle;
+    insert(fields, "/runningGear", vehicle.running_gear.origin())?;
+    insert(fields, "/runningGearState", vehicle.running_gear.origin())?;
+    for (path, origin) in vehicle.running_gear_origins.iter() {
+        insert(fields, &format!("/runningGear{}", path.as_str()), origin)?;
+    }
+    Ok(())
 }
 
 fn aggregate_origins(

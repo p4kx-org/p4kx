@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::collections::BTreeSet;
 use std::time::UNIX_EPOCH;
 
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
 };
 use p4kx_export::{ShipBaseOptions, build_ship_base};
-use p4kx_extraction::Archive;
+use p4kx_extraction::{Archive, FieldOrigins, FieldPath};
 use p4kx_testkit::{ArchiveBuilder, DataForgeBuilder, TestEntity, TestEntry, entity_schema};
 use serde_json::{Value, json};
 
@@ -328,24 +329,23 @@ fn verify_parity(archive: &Archive, catalog: &Value, kind: &Value) -> TestResult
         "the standalone read state matches the Catalog cell"
     );
     let mut expected_fields = proof::at(super::one(catalog)?, "/runningGearOrigins")?.clone();
-    let fields = expected_fields.as_object().ok_or("running gear origins")?;
-    let mut paths = std::collections::BTreeSet::new();
-    if base.running_gear.is_some() {
-        collect_gear_paths(&expected_gear["value"], "", &mut paths);
-    }
-    assert!(paths.iter().all(|path| fields.contains_key(path)));
-    assert_eq!(paths.len(), fields.len());
-    for (path, origin) in fields {
-        assert!(expected_gear["value"].pointer(path).is_some(), "{path}");
-        let key = p4kx_extraction::FieldPath::parse(&format!("/runningGear{path}"))?;
-        let actual = evidence
-            .field_origins()
-            .get(&key)
-            .ok_or("missing standalone gear field")?;
-        assert_eq!(&serde_json::to_value(actual)?, origin, "{path}");
-    }
+    verify_gear_origins(
+        proof::at(&expected_gear, "/value")?,
+        &expected_fields,
+        evidence.field_origins(),
+    )?;
     project_full_value(&mut expected_fields)?;
     project_full_value(&mut expected_gear)?;
+    verify_sdk_vehicle(archive, &expected, &expected_gear, &expected_fields)?;
+    proof::closure(catalog)
+}
+
+fn verify_sdk_vehicle(
+    archive: &Archive,
+    expected: &Value,
+    expected_gear: &Value,
+    expected_fields: &Value,
+) -> TestResult {
     CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?
         .with_ship_sources(
             CatalogRecordSelection::All,
@@ -357,26 +357,48 @@ fn verify_parity(archive: &Archive, catalog: &Value, kind: &Value) -> TestResult
                     return Err("one selected SDK Ship".into());
                 };
                 assert_eq!(
-                    serde_json::to_value(row.running_gear_origins())?,
-                    expected_fields
+                    &serde_json::to_value(row.running_gear_origins())?,
+                    expected_fields,
+                    "every SDK wheel marker matches its Catalog field"
                 );
                 assert_eq!(
-                    serde_json::to_value(row.running_gear())?,
+                    &serde_json::to_value(row.running_gear())?,
                     expected_gear,
                     "the SDK and Catalog retain the same wheel settings and marker",
                 );
                 assert_eq!(
-                    serde_json::to_value(row.vehicle_kind())?,
+                    &serde_json::to_value(row.vehicle_kind())?,
                     expected,
                     "the SDK and Catalog retain the same vehicle kind and marker",
                 );
                 Ok(())
             },
         )??;
-    proof::closure(catalog)
+    Ok(())
 }
 
-fn collect_gear_paths(value: &Value, path: &str, paths: &mut std::collections::BTreeSet<String>) {
+fn verify_gear_origins(value: &Value, expected: &Value, standalone: &FieldOrigins) -> TestResult {
+    let fields = expected.as_object().ok_or("running gear origins")?;
+    let mut paths = BTreeSet::new();
+    if !value.is_null() {
+        collect_gear_paths(value, "", &mut paths);
+    }
+    assert_eq!(
+        paths,
+        fields.keys().cloned().collect(),
+        "each emitted wheel field has exactly one origin"
+    );
+    for (path, origin) in fields {
+        let key = FieldPath::parse(&format!("/runningGear{path}"))?;
+        let actual = standalone
+            .get(&key)
+            .ok_or("missing standalone gear field")?;
+        assert_eq!(&serde_json::to_value(actual)?, origin, "{path}");
+    }
+    Ok(())
+}
+
+fn collect_gear_paths(value: &Value, path: &str, paths: &mut BTreeSet<String>) {
     match value {
         Value::Object(object) if !object.is_empty() => {
             for (name, child) in object {
