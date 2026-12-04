@@ -8,6 +8,44 @@ of the current checkout. This report contains technical structures and implement
 only. Game values, text dumps, concrete test-build Record identities, build payloads and
 extracted assets are not included. Public technical issue updates were explicitly authorized.
 
+## PTU 13359551
+
+Both this build and `13350365` compare cleanly against the same earlier
+DataForge schema. The two available Archives (`13340069`, second delivery,
+and `13359551`) also have identical binary structure, property and enum
+definition tables. The intervening Archive is unavailable. Its recorded
+counts establish a net increase of 39 Records since that build.
+
+Across the two available Archives, the field census gained two observed
+paths and lost none. Both paths come from an existing interaction trigger
+class used in a successful interaction and its reference. Shared paths
+kept their observed value kinds. The Record comparison reports 177 additions,
+two removals, eleven moves and 2,147 changes, with no unreadable Records.
+Two moves also changed values.
+
+- [Contract queries](catalog-contract-queries.md) follow typed reputation
+  rewards outside the mission reward folder. Refresh cached gains even when
+  the generator itself is unchanged. Retain standing bounds that refer to
+  physical ranks outside a scope's linked ladder. A comparison against
+  the original reward definitions recovered 610 missing amounts in 305
+  board summary rows. The remaining English board output matched. The
+  compact and detailed SDK projections agreed on their shared fields.
+  An unreadable source type can affect both the reward and a path-selected
+  mission template. Both consumers retain that failed read.
+- Use the actual profile and skill references on each actor. The Archive
+  contains a profile template alongside four referenced profiles.
+- Preserve literal equipment tags, optional interaction states and replacement
+  entity references. Static placement cannot confirm how offsets survive a
+  zone transition. Lift markers alone cannot establish access to storage.
+- Both XML difference sets decoded successfully. Two prefab libraries use
+  different root names and keep their respective member counts.
+- [Field statistics](query.md#field-statistics) distinguish observed paths
+  from schema declarations. Use marker mode for a census across all Records.
+  Full source evidence can retain many individual observations. The
+  marker census matched the independent tabular statistics for all
+  88,909 observed paths. The standalone and Archive reads agreed on the
+  statistics and distinguished unknown encryption from a known plain input.
+
 ## PTU 13350365
 
 Compared with the second delivery of `13340069`, the DataForge schema
