@@ -22,6 +22,8 @@ mod manufacturer;
 mod metadata;
 #[path = "legacy_v2_mining.rs"]
 mod mining;
+#[path = "legacy_v2_reputation.rs"]
+mod reputation;
 #[path = "legacy_v2_text_routes.rs"]
 mod text_routes;
 

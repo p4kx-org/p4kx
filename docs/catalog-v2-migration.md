@@ -11,11 +11,12 @@ to an active schema node. This finite inventory works for every root even when d
 shared. A schema keyword outside the supported vocabulary fails the inventory.
 
 The [migration tests](../crates/p4kx-export/tests/catalog_schema/legacy_v2_migration.rs)
-cover all released fields in seven data families. These are Blueprint Categories, Blueprint
-Pools, Gameplay Properties, Manufacturers, Commodities, Refining Processes and Mining Globals.
+cover all released paths in eleven data families. These are Blueprint Categories, Blueprint
+Pools, Gameplay Properties, Manufacturers, Commodities, Refining Processes, Mining Globals
+and the [four reputation families](#reputation).
 The [metadata tests](../crates/p4kx-export/tests/catalog_schema/legacy_v2_metadata.rs)
-cover `schemaVersion`, `source` and `completeness` in both v3 formats. This gives ten
-fully mapped roots. The sections on other families describe individual routes. Their
+cover `schemaVersion`, `source` and `completeness` in both v3 formats. This gives fourteen
+roots with verified field paths. The sections on other families describe individual routes. Their
 remaining fields still need verified destinations or explicit removal decisions.
 [Crafting station issue codes](#crafting-station-issue-codes) are one such open question.
 
@@ -90,6 +91,29 @@ for original number formats and units.
   Read their children inside each block's `value`. The instability fields `curveFactor`,
   `wavePeriod` and `waveVariance` become `instabilityCurveFactor`, `instabilityWavePeriod`
   and `instabilityWaveVariance`. Other released child names stay the same.
+
+## Reputation
+
+The [reputation migration test](../crates/p4kx-export/tests/catalog_schema/legacy_v2_reputation.rs)
+checks the released paths in the four tables under `definitions`. Read each table's
+`rows`, keep cell states and slot positions, and check Reference resolution alongside
+`value.guid.value`. Resolve display names through `texts.gameTexts`.
+
+- In `factionReputations`, read `isNpc`, the UI context in `reputationContextPropertiesUi`,
+  and the `allies` and `enemies` lists. Read scope and standing References within
+  `alliedParams.value` and `hostilityParams.value`. For the released `lawful` field,
+  find `entityLawful` by `name.value` in `propertiesBb.value[].value`. When
+  `dynamicProperty.value.kind` is `boolean`, read `dynamicProperty.value.value.value`.
+  Keep a missing or unreadable property unknown.
+- In `reputationContexts`, follow the scope in `primaryScopeContext.value` and in
+  each `scopeContextList.value[].value` slot.
+- In `reputationScopes`, read `scopeName` and the initial reputation, ceiling and ordered
+  standing links under `standingMap.value`. Each scope can link a subset of the ranks.
+- In `reputationStandings`, read `minReputation` and `driftReputation` as tagged
+  numbers like the scope bounds. Keep `gated.value`. Use `driftTimeHours.value.finite`
+  for display and `rawBits` for the original floating-point representation.
+
+See [SDK reputation queries](catalog-sdk.md#reputation) for contract bounds.
 
 ## Shop registry fields
 

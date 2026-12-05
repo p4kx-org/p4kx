@@ -1516,9 +1516,20 @@ Each `ReputationMatch` distinguishes `Unspecified`, `NotRequested`, `NoMatch`,
 family availability and coverage before treating a missing match as absence.
 Follow the scope's own standing links with `snapshot.standing(link)` when exact
 physical membership matters. Resolve protected labels with `snapshot.game_text`.
-A GUID match alone establishes neither membership nor player eligibility.
 The index borrows the snapshot, preserves physical aliases and performs no
 additional Archive reads.
+
+When displaying contract bounds, keep three facts separate.
+
+1. Resolve the referenced standing and retain the original GUID even if resolution fails.
+2. Check whether the selected scope links that physical standing. A maximum can still
+   resolve after the scope drops the rank. Incomplete links leave membership uncertain.
+3. Compare a resolved minimum's authored threshold with the scope's reputation ceiling
+   when both numbers are readable and comparable. Report a threshold above the ceiling
+   alongside the original condition. Keep exclusions and their layer intact.
+
+These checks describe the stored prerequisites. The server decides player eligibility.
+Refresh the scope and standing data even when the contract GUIDs and bounds stay identical.
 
 For a reputation gain, reuse `ranks.faction(gain.faction_reputation_guid.value().copied())`
 and `ranks.scope(gain.scope_guid.value().copied())`. Keep the original gain cells
