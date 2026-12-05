@@ -69,7 +69,12 @@ Four additional tests at that revision compared mining replacements, carryable i
 and headwear against LIVE 13220821 and PTU 13359551. They reproduced the results at
 `8e140f74c`. The rebuilt model library also matched all 978 attachment and placement
 observations in five saved PTU freight elevator samples, including absent fields.
-These fields describe placement. Player access to storage requires separate evidence.
+The [installed SOC comparison](nyx-asset-queries.md#check-installed-soc-attachments)
+reproduced all 978 observations directly from PTU 13359551. Four of those
+containers also exist on LIVE 13220821. All 888 observations there matched
+the rendered XML. The fifth container is absent on LIVE and was excluded
+from that count. These fields describe placement. Player access to storage
+requires separate evidence.
 
 - Run the ignored checks against installed LIVE and current PTU. Bind each comparison to its Build
   and available capabilities. Check [reference manifests](differential-verification.md), nonempty

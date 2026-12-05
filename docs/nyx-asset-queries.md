@@ -39,6 +39,28 @@ moving platform requires separate evidence for its parent and pose. Neither
 the radius nor a cargo grid attachment establishes scanning range, player
 storage access or a shared inventory.
 
+### Check installed SOC attachments
+
+Set `P4KX_DATA_P4K` to the installed Archive and configure the usual test key
+(for example, through `P4KX_KEY_FILE`). Set `P4KX_SOC_CONTAINERS` to one or more
+full Archive Entry paths to freight elevator containers, one `.socpak` per line.
+Keep those paths private. Run the following command from the workspace root.
+
+```text
+cargo test --frozen -p p4kx-assembly --test real_archive real_soc_attachments::installed_soc_attachments_match_entity_xml -- --ignored --exact --nocapture
+```
+
+The check verifies each selected container and its direct `.soc` members. It
+renders the entity chunks to XML, matches direct entities by physical slot and
+compares all six getters, including absent attributes. Each container must
+contribute entities and each field needs a readable example somewhere in the
+selection. Malformed comparison inputs fail the check. The report gives the
+installed Build change number, totals and present counts. Subtract each present
+count from the entity total to obtain its absent count.
+
+Read the offsets even when an attachment label is absent. On LIVE 13220821,
+each offset was present on 128 of 148 sampled entities. Only 104 had a target.
+
 ## Harvestable child containers
 
 Call `p4kx_export::catalog_queries::loot::read_harvest_placements` with a
