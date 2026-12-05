@@ -22,6 +22,15 @@ mod checks;
 #[path = "real_archive_complete_placements.rs"]
 mod complete;
 
+#[path = "real_archive_empty_location.rs"]
+mod empty_location;
+
+#[path = "real_archive_location_claim.rs"]
+mod location_claim;
+
+#[path = "real_archive_location_expectation.rs"]
+mod expectation;
+
 const PRODUCER: &str = "P4KX_PLACEMENT_CATALOG_PRODUCER_REVISION";
 
 impl BoundMeasurement {
@@ -92,7 +101,7 @@ fn topology_table<T: Serialize>(
     )
 }
 
-#[derive(Deserialize, PartialEq, Eq)]
+#[derive(Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Occurrence {
     root_entry_index: u32,
@@ -148,6 +157,18 @@ pub(super) fn matches_occurrence(row: &Value, expected: &[Value]) -> TestResult<
 
 fn location(archive: &Archive, expected_missing: usize) -> TestResult<Table> {
     let key = Occurrence::configured("P4KX_LOCATION_OCCURRENCE")?;
+    let snapshot = read_location(archive, &key, expected_missing)?;
+    let [row] = snapshot.location_instances.as_slice() else {
+        return Err("select exactly one positive location occurrence".into());
+    };
+    key.table(row)
+}
+
+fn read_location(
+    archive: &Archive,
+    key: &Occurrence,
+    expected_missing: usize,
+) -> TestResult<starmap::LocationPlacementSnapshot> {
     let snapshot = starmap::read_location_instances(
         archive,
         key.selection(),
@@ -157,19 +178,29 @@ fn location(archive: &Archive, expected_missing: usize) -> TestResult<Table> {
     .map_err(|_| "read one exact location occurrence")?;
     require_marker_inventory(&snapshot.source_inventory)?;
     checks::require_coverage(&snapshot.coverage, expected_missing)?;
-    if snapshot.build.as_ref() != archive.build()
+    if archive.build().is_none()
+        || snapshot.build.as_ref() != archive.build()
         || snapshot.root_entry_index != key.root_entry_index
+        || snapshot.child_node_indices.as_deref() != Some(key.child_node_indices.as_slice())
+        || snapshot.external_child_step_indices.as_deref()
+            != Some(key.external_child_step_indices.as_slice())
+        || snapshot.coverage.attempted_descriptors == 0
     {
-        return Err("location Build or selected root is unverified".into());
+        return Err("location Build, physical route or traversal is unverified".into());
     }
-    let [row] = snapshot.location_instances.as_slice() else {
-        return Err("select exactly one positive location occurrence".into());
-    };
-    key.table(row)
+    Ok(snapshot)
 }
 
 fn grid(archive: &Archive, expected_missing: usize) -> TestResult<[Table; 2]> {
     let key = Occurrence::configured("P4KX_GRID_OCCURRENCE")?;
+    read_grid(archive, &key, expected_missing)
+}
+
+fn read_grid(
+    archive: &Archive,
+    key: &Occurrence,
+    expected_missing: usize,
+) -> TestResult<[Table; 2]> {
     let snapshot = starmap::read_container_placements(
         archive,
         key.selection(),

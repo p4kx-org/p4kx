@@ -7,10 +7,11 @@ use p4kx_export::catalog_queries::{CatalogRecordSelection, DatasetAvailability, 
 use p4kx_export::{CatalogError, StarmapTraversalBudget};
 use p4kx_extraction::Archive;
 
+use super::expectation::ExpectedLocations;
 use super::{TestResult, cold, compare, print_line, require_marker_inventory};
 use crate::real_archive_catalog_table_parity::OrderedPlacementEvidence;
 
-const LOCATIONS: [&str; 2] = [
+pub(super) const LOCATIONS: [&str; 2] = [
     "/placements/locationInstances",
     "/placements/locationPhysicsGrids",
 ];
@@ -49,6 +50,13 @@ fn installed_all_starmap_placements_cold_query() -> TestResult {
 }
 
 fn locations(archive: &Archive) -> TestResult<OrderedPlacementEvidence<2>> {
+    read_locations(archive, &ExpectedLocations::Positive)
+}
+
+pub(super) fn read_locations(
+    archive: &Archive,
+    expected: &ExpectedLocations,
+) -> TestResult<OrderedPlacementEvidence<2>> {
     let mut evidence = OrderedPlacementEvidence::new()?;
     let mut visited = 0_usize;
     let summary = starmap::visit_location_placements(archive, None, |row| {
@@ -58,7 +66,7 @@ fn locations(archive: &Archive) -> TestResult<OrderedPlacementEvidence<2>> {
         visited += 1;
         Ok(())
     })?;
-    require_location_coverage(archive, &summary, visited)?;
+    require_location_coverage(archive, &summary, visited, expected)?;
     let mut previous = None;
     for grid in &summary.location_physics_grids {
         let owner = grid.container.value().ok_or("missing grid container")?;
@@ -80,6 +88,7 @@ fn require_location_coverage(
     archive: &Archive,
     summary: &starmap::LocationPlacementVisitSummary,
     visited: usize,
+    expected: &ExpectedLocations,
 ) -> TestResult {
     let inventory = &summary.root_inventory;
     require_marker_inventory(&inventory.source_inventory)?;
@@ -88,7 +97,7 @@ fn require_location_coverage(
         || !inventory.is_complete()
         || inventory.roots.is_empty()
         || inventory.roots.len() != summary.roots.len()
-        || visited == 0
+        || !expected.matches(visited)
         || summary.instances != visited
         || !matches!(summary.availability, DatasetAvailability::Available)
         || !matches!(
@@ -102,6 +111,19 @@ fn require_location_coverage(
     for (selected, root) in inventory.roots.iter().zip(&summary.roots) {
         require_marker_inventory(&root.source_inventory)?;
         let coverage = &root.coverage;
+        if matches!(expected, ExpectedLocations::Empty(_)) {
+            print_line(&format!(
+                "Location coverage root={} attempted={} complete={} gridsComplete={} verifiedMissing={} unverifiedMissing={} unreadable={} malformed={}",
+                root.root_entry_index,
+                coverage.attempted_descriptors,
+                coverage.is_complete(),
+                root.grids_complete,
+                coverage.verified_missing_containers,
+                coverage.unverified_missing_containers,
+                coverage.unreadable_containers,
+                coverage.malformed_children,
+            ));
+        }
         if selected
             .selected_entry()
             .map(starmap::PhysicalEntryRef::entry_index)
@@ -120,7 +142,12 @@ fn require_location_coverage(
     if !summary.is_complete() {
         return Err("incomplete location visit".into());
     }
-    Ok(())
+    expected.require_roots(summary.roots.iter().map(|root| {
+        (
+            root.root_entry_index,
+            root.coverage.verified_missing_containers,
+        )
+    }))
 }
 
 fn objects(archive: &Archive) -> TestResult<OrderedPlacementEvidence<1>> {

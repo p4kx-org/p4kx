@@ -213,6 +213,44 @@ checks the strict coverage result against each count. Keep the unresolved
 links and the source count with the evidence. A positive match cannot
 establish the absence of additional rows under a missing target.
 
+### Available location table with zero typed rows
+
+Use these cases only when the complete Catalog has an available, empty
+`locationInstances` table and positive physical grids. Keep the positive
+location comparisons for Builds with typed rows. Use the same producer,
+Build and separate processes as above.
+
+1. Inspect every root and all unresolved links independently. Reject
+   unexplained gaps. Set `P4KX_LOCATION_ROOT_MISSING` to a JSON array of
+   `[rootEntryIndex, verifiedMissingOccurrenceCount]` pairs. Include every
+   physical root exactly once, even roots with zero missing occurrences.
+2. Run `installed_empty_locations_match_complete_catalog`. It compares
+   both complete ordered tables and checks visitor coverage against the
+   counts. Keep the counts configured and pass `emptyLocationAllExpected`
+   as `P4KX_EMPTY_LOCATION_ALL_EXPECTED` to
+   `installed_empty_locations_cold_query`.
+3. Choose a positive `P4KX_GRID_OCCURRENCE` in a root without missing
+   siblings. Run `installed_empty_location_and_positive_grid_match_complete_catalog`.
+   This checks the empty location query on that route and independently
+   matches the exact container, grid and physical descriptor.
+4. Keep the route configured. Pass `emptyLocationOccurrenceExpected` as
+   `P4KX_EMPTY_LOCATION_OCCURRENCE_EXPECTED` to
+   `installed_empty_location_occurrence_cold_query` and
+   `gridOccurrenceExpected` as `P4KX_GRID_OCCURRENCE_EXPECTED` to
+   `installed_grid_occurrence_cold_query`.
+
+Both empty location digests bind the branch, version, change number and
+Build ID from the manifest. The complete digest covers the expected root
+counts and ordered tables. The exact digest covers the selected route and
+measured traversal coverage. An empty query echoes the requested route even
+when it has no matching location. Require the positive grid comparison and
+its cold replay on that same route before accepting the exact result.
+
+Report both comparisons together. Zero typed rows describes the reachable
+Archive data. A missing descriptor can hide further children. This case
+cannot demonstrate a positive typed occurrence or replace a positive
+comparison on a Build with such rows.
+
 ## Two individual Starmap objects
 
 Choose two physical Records placed in different systems. Set
