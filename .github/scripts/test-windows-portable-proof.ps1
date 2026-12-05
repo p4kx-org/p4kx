@@ -5,10 +5,47 @@ $ErrorActionPreference = 'Stop'
 function Assert-Rejected([scriptblock]$Operation, [string]$Reason) {
     try { & $Operation }
     catch {
-        if ($_.Exception.Message -notlike "*$Reason*") { throw }
+        if (!$_.Exception.Message.Contains($Reason, [StringComparison]::OrdinalIgnoreCase)) { throw }
         return
     }
     throw "Invalid portable proof accepted, expected '$Reason'."
+}
+
+function Assert-AssemblyObjects([string]$Root, [string]$Target, [string]$Portable, [string]$Proof) {
+    $stage = (New-Item -ItemType Directory -Path (Join-Path $Root 'assembly')).FullName
+    $inputs = @{
+        Target=$Target; Version='0.5.0'; AssetDirectory=$stage; OutputPath=(Join-Path $stage 'combined.json')
+        PortableResult=(Join-Path $stage 'portable.json'); InstalledResult=(Join-Path $stage 'installed.json')
+        InstallerResult=(Join-Path $stage 'installer.json'); BuildMetadata=(Join-Path $stage 'build.json')
+        InstallerProofSha256=('d' * 64); PathProofSha256=('e' * 64); PathArtifactId='12'; ProductArtifactId='13'
+    }
+    $portableProof = Join-Path $stage 'portable-proof.json'
+    Copy-Item -LiteralPath $Portable -Destination $inputs.PortableResult
+    Copy-Item -LiteralPath $Proof -Destination $portableProof
+    $installer = @{
+        target=$Target; lifecycle='success'; rollback='success'; repair='success'; profile_preserved=$true
+        scenario='Product'; path_contract=@{attempt='2';run='123'}
+    }
+    $installer | ConvertTo-Json | Set-Content -LiteralPath $inputs.InstallerResult
+    '{"package":"msi"}' | Set-Content -LiteralPath $inputs.InstalledResult
+    '{}' | Set-Content -LiteralPath $inputs.BuildMetadata
+    $record = Join-Path $PSScriptRoot 'record-windows-release-runtime.ps1'
+    foreach ($path in $inputs.InstallerResult,$inputs.BuildMetadata,$inputs.PortableResult,$inputs.InstalledResult,$portableProof) {
+        $original = Get-Content -LiteralPath $path -Raw
+        Set-Content -LiteralPath $path -Value "[$original]"
+        Assert-Rejected { & $record @inputs } "Expected an evidence object in $path."
+        Set-Content -LiteralPath $path -Value $original
+    }
+    foreach ($field in 'target','lifecycle','rollback','repair','scenario','path_contract','profile_preserved') {
+        $changed = $installer.Clone()
+        $changed[$field] = @($installer[$field])
+        $changed | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $inputs.InstallerResult
+        Assert-Rejected { & $record @inputs } 'Installer lifecycle verification did not succeed'
+    }
+    $installer.profile_preserved = 'false'
+    $installer | ConvertTo-Json | Set-Content -LiteralPath $inputs.InstallerResult
+    Assert-Rejected { & $record @inputs } 'Installer lifecycle verification did not succeed'
+    if (Test-Path -LiteralPath $inputs.OutputPath) { throw 'Malformed Windows evidence produced a runtime record.' }
 }
 
 $platform = Get-P4kxCurrentPlatform
@@ -16,7 +53,7 @@ if ($platform.os -cne 'windows') { throw 'Run the portable proof fixture on nati
 $null = New-Item -ItemType Directory -Path $Directory -ErrorAction Stop
 $environment = @{
     GITHUB_REPOSITORY='p4kx-org/p4kx'; GITHUB_SHA=('a' * 40); GITHUB_RUN_ID='123'; GITHUB_RUN_ATTEMPT='2'
-    ImageOS='fixture'; ImageVersion='1.0'
+    ImageOS='fixture'; ImageVersion='2026-11-01T00:00:00.0000000+00:00'
 }
 $saved = @{}
 foreach ($name in $environment.Keys) { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
@@ -49,10 +86,16 @@ try {
     $null = Confirm-P4kxWindowsPortableProof @params
     $file = Join-Path $params.Directory 'portable-proof.json'
     $original = Get-Content -LiteralPath $file -Raw
-    $embedded = $original | ConvertFrom-Json -DateKind String
+    Assert-AssemblyObjects $Directory $platform.target $path $file
+    $embedded = Read-P4kxWindowsPortableEnvelope $file
+    if (![object]::Equals($embedded.image_version, $environment.ImageVersion)) {
+        throw 'The portable host image version must retain its exact timestamp spelling.'
+    }
     if ((Get-P4kxPortableJsonDigest ($embedded | ConvertTo-Json -Depth 6 -Compress)) -cne (Get-FileHash -LiteralPath $file).Hash.ToLowerInvariant()) {
         throw 'The embedded receipt cannot reproduce the admitted portable file digest.'
     }
+    Set-Content -LiteralPath $file -Value "[$original]"
+    Assert-Rejected { Confirm-P4kxWindowsPortableProof @params } 'Expected an evidence object'
     foreach ($mutation in @(
         {param($p) $p.schema = 1},
         {param($p) $p.Remove('existing_folder')},
@@ -69,7 +112,7 @@ try {
         {param($p) $p.existing_folder.stages[2] = @('rollback-permissions')},
         {param($p) [array]::Reverse($p.existing_folder.stages)}
     )) {
-        $changed = $original | ConvertFrom-Json -AsHashtable
+        $changed = $original | ConvertFrom-Json -AsHashtable -DateKind String
         & $mutation $changed
         $changed | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $file
         try { $null = Confirm-P4kxWindowsPortableProof @params }
@@ -81,7 +124,7 @@ try {
         image_version=''; os_version=''; outcome=$true; attempt='11'
     }
     foreach ($field in $changes.Keys) {
-        $proof = $original | ConvertFrom-Json -AsHashtable
+        $proof = $original | ConvertFrom-Json -AsHashtable -DateKind String
         $proof[$field]=$changes[$field]
         $proof | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $file
         Assert-Rejected { Confirm-P4kxWindowsPortableProof @params } $field
@@ -93,7 +136,7 @@ try {
         Assert-Rejected { Confirm-P4kxWindowsPortableProof @params } $name
         $digests[$name]=$digest
     }
-    $proof = $original | ConvertFrom-Json -AsHashtable
+    $proof = $original | ConvertFrom-Json -AsHashtable -DateKind String
     $proof.manifests.Remove($platform.target)
     $proof | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $file
     Assert-Rejected { Confirm-P4kxWindowsPortableProof @params } 'two Windows input manifests'
@@ -106,6 +149,20 @@ try {
         throw 'A stale folder result left a success receipt.'
     }
     $env:GITHUB_RUN_ATTEMPT=$folder.attempt
+    $params.Directory=Join-Path $Directory 'wrapped-smoke'
+    ConvertTo-Json -InputObject @($smoke) -Depth 6 | Set-Content -LiteralPath $result
+    Assert-Rejected { New-P4kxWindowsPortableProof @params -ExistingFolder $folder -Result $result } 'Expected an evidence object'
+    if (Test-Path -LiteralPath (Join-Path $params.Directory 'portable-proof.json')) {
+        throw 'A wrapped smoke result left a success receipt.'
+    }
+    $params.Directory=Join-Path $Directory 'wrapped-checks'
+    $wrapped = $smoke.Clone()
+    $wrapped.runtime = @($smoke.runtime)
+    $wrapped | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $result
+    Assert-Rejected { New-P4kxWindowsPortableProof @params -ExistingFolder $folder -Result $result } 'runtime checks must be an object'
+    if (Test-Path -LiteralPath (Join-Path $params.Directory 'portable-proof.json')) {
+        throw 'Wrapped runtime checks left a success receipt.'
+    }
     $smoke.runtime.gui_frames='failed'
     $smoke | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $result
     $params.Directory=Join-Path $Directory 'failed'

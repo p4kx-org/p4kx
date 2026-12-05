@@ -17,26 +17,30 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'package-release-evidence.ps1')
 . (Join-Path $PSScriptRoot 'msi-path-handoff.ps1')
 . (Join-Path $PSScriptRoot 'msi-runtime-evidence.ps1')
+. (Join-Path $PSScriptRoot 'windows-portable-proof.ps1')
 $platform = Get-P4kxPlatform -Target $Target
 Assert-P4kxNativeHost -Platform $platform
-$installer = Get-Content -LiteralPath $InstallerResult -Raw | ConvertFrom-Json
-if ($installer.target -cne $Target -or $installer.lifecycle -cne 'success' -or
-    $installer.rollback -cne 'success' -or $installer.repair -cne 'success' -or -not $installer.profile_preserved) { throw 'Installer lifecycle verification did not succeed.' }
-$metadata = Get-Content -LiteralPath $BuildMetadata -Raw | ConvertFrom-Json
-$portable = Get-Content -LiteralPath $PortableResult -Raw | ConvertFrom-Json
-$packages = @(
-    $portable,
-    (Get-Content -LiteralPath $InstalledResult -Raw | ConvertFrom-Json)
-)
+$installer = Read-P4kxEvidenceObject $InstallerResult
+if (![object]::Equals($installer.target, $Target) -or ![object]::Equals($installer.scenario, 'Product') -or
+    ![object]::Equals($installer.lifecycle, 'success') -or ![object]::Equals($installer.rollback, 'success') -or
+    ![object]::Equals($installer.repair, 'success') -or ![object]::Equals($installer.profile_preserved, $true) -or
+    !(Test-P4kxEvidenceObject $installer.path_contract)) {
+    throw 'Installer lifecycle verification did not succeed.'
+}
+$metadata = Read-P4kxEvidenceObject $BuildMetadata
+$portable = Read-P4kxEvidenceObject $PortableResult
+$packages = @($portable, (Read-P4kxEvidenceObject $InstalledResult))
+$portableProof = Join-Path (Split-Path -Parent $PortableResult) 'portable-proof.json'
+$envelope = Read-P4kxWindowsPortableEnvelope $portableProof
 foreach ($package in $packages) {
     $name = Get-P4kxAssetName -Target $Target -Version $Version -Package $package.package
     $package | Add-Member -NotePropertyName archive_sha256 -NotePropertyValue (Get-FileHash -LiteralPath (Join-Path $AssetDirectory $name) -Algorithm SHA256).Hash.ToLowerInvariant()
 }
-$portableProof = Join-Path (Split-Path -Parent $PortableResult) 'portable-proof.json'
 $invocation = Join-Path $env:P4KX_PACKAGE_TASK 'msi-invocation.json'
 $product = & (Join-Path $PSScriptRoot 'msi-foreground.ps1') -Invocation $invocation -ExpectedProofSha256 $InstallerProofSha256
-if ($product.scenario -cne 'Product' -or $installer.scenario -cne 'Product' -or
-    $installer.path_contract.attempt -cne $product.attempt -or $installer.path_contract.run -cne $product.run -or
+if (![object]::Equals($product.scenario, 'Product') -or
+    ![object]::Equals($installer.path_contract.attempt, $product.attempt) -or
+    ![object]::Equals($installer.path_contract.run, $product.run) -or
     (Get-P4kxForegroundDigest $InstalledResult) -cne $product.sha256['installed/runtime.json'] -or
     (Get-P4kxForegroundDigest $InstallerResult) -cne $product.sha256['installer.json']) {
     throw 'Installed package evidence differs from the verified product return.'
@@ -48,7 +52,7 @@ Assert-P4kxMsiRuntimeResults (Split-Path -Parent $InstallerResult) $installer.in
 $packages[1].PSObject.Properties.Remove('msi_phase')
 $installer.PSObject.Properties.Remove('scenario')
 $metadata | Add-Member -NotePropertyName windows_verification -NotePropertyValue ([ordered]@{
-    portable = Get-Content -LiteralPath $portableProof -Raw | ConvertFrom-Json -DateKind String
+    portable = $envelope
     portable_proof_sha256 = (Get-FileHash -LiteralPath $portableProof -Algorithm SHA256).Hash.ToLowerInvariant()
     installer_proof_sha256 = $InstallerProofSha256
     path_proof_sha256 = $PathProofSha256

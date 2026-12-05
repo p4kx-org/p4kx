@@ -46,7 +46,8 @@ foreach ($row in $contract.targets) {
         Assert-P4kxTargetSbom $sbom $binary $row.target $Version 'application'
     }
     $name = "P4KX-$Version-$($row.target)-runtime.json"
-    $runtime = Get-Content -LiteralPath (Join-Path $AssetDirectory $name) -Raw | ConvertFrom-Json -NoEnumerate
+    # The portable receipt digest covers the exact spelling of timestamp-shaped strings.
+    $runtime = Get-Content -LiteralPath (Join-Path $AssetDirectory $name) -Raw | ConvertFrom-Json -NoEnumerate -DateKind String
     if (!(Test-P4kxEvidenceObject $runtime)) { throw "Expected a native runtime object in '$name'." }
     Assert-P4kxArchiveEvidence -Metadata $runtime -Platform $row -Revision $Revision -Compiler $compiler -Nextest $nextest
     Assert-P4kxRuntimeEvidence -Metadata $runtime -Platform $row -Version $Version -Revision $Revision -ExpectedRunId $ReleaseRunId

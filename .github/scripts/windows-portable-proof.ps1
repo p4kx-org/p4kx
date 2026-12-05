@@ -22,6 +22,12 @@ function Get-P4kxPortableJsonDigest([string]$Json) {
     [Convert]::ToHexStringLower([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($Json)))
 }
 
+function Read-P4kxWindowsPortableEnvelope([string]$Path) {
+    $proof = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json -AsHashtable -DateKind String -NoEnumerate
+    if ($proof -isnot [Collections.IDictionary]) { throw "Expected an evidence object in $Path." }
+    return $proof
+}
+
 function Assert-P4kxWindowsPortableEnvelope {
     param($Proof, $Expected, $Digests, $LastAttempt)
     if ($LastAttempt -isnot [string] -or $LastAttempt -cnotmatch '\A[1-9][0-9]*\z') {
@@ -88,11 +94,12 @@ function Assert-P4kxWindowsPortableProof {
     if (![object]::Equals($Proof.runtime_sha256, $digest)) {
         throw 'The portable smoke result digest differs.'
     }
-    $smoke = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json
+    $smoke = Read-P4kxEvidenceObject $Path
     if (![object]::Equals($smoke.package, 'portable-zip') -or ![object]::Equals($smoke.target, $Target)) {
         throw 'The portable smoke package or target differs.'
     }
     Assert-P4kxBinaryEvidence $smoke (Get-P4kxPlatform -Target $Target)
+    if (!(Test-P4kxEvidenceObject $smoke.runtime)) { throw 'Portable runtime checks must be an object.' }
     foreach ($check in Get-P4kxPackagedApplicationChecks) {
         if (![object]::Equals($smoke.runtime.$check, 'success')) {
             throw "Portable runtime check '$check' did not succeed."
@@ -111,7 +118,7 @@ function Confirm-P4kxWindowsPortableProof {
         [Parameter(Mandatory)][string]$Target,
         [Parameter(Mandatory)][string]$Version
     )
-    $proof = Get-Content -LiteralPath (Join-Path $Directory 'portable-proof.json') -Raw | ConvertFrom-Json -AsHashtable -DateKind String
+    $proof = Read-P4kxWindowsPortableEnvelope (Join-Path $Directory 'portable-proof.json')
     $path = (Resolve-Path -LiteralPath (Join-Path $Directory 'runtime.json')).ProviderPath
     Assert-P4kxWindowsPortableProof $proof $Digests $Target $Version $path
     return $path

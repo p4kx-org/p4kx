@@ -65,7 +65,7 @@ foreach ($row in $contract.targets) {
                 }
             }
             if ($row.os -eq 'linux') {
-                $elf = @($proof.binaries | ConvertTo-Json -Depth 6 | ConvertFrom-Json)
+                $elf = @($proof.binaries | ConvertTo-Json -Depth 6 | ConvertFrom-Json -DateKind String)
                 foreach ($image in $elf) { $image | Add-Member -NotePropertyName text_sha256 -NotePropertyValue ('e' * 64) }
                 $smoke.producer = [ordered]@{
                     schema=1; target=$row.target; package=$package; version=$version; revision=$revision
@@ -100,7 +100,7 @@ foreach ($row in $contract.targets) {
         $proof.archive_sha256 = ($smokes | Where-Object package -CEQ $sourcePackage).archive_sha256
         if ($row.os -ceq 'macos') {
             $proof | Add-Member -NotePropertyName signing_sha256 -NotePropertyValue $smokes[0].signing_sha256
-            $current = $proof | ConvertTo-Json -Depth 16 | ConvertFrom-Json
+            $current = $proof | ConvertTo-Json -Depth 16 | ConvertFrom-Json -DateKind String
             $current.workflow_attempt = '2'
             $current.runtime_host = @{ os_version=(Get-P4kxMacosReleaseRunnerVersion); os_build='26A434'; architecture='arm64' }
             $smokes[0].current_hosted_smoke = New-P4kxMacosCurrentHostedSmoke $current
@@ -160,7 +160,7 @@ foreach ($row in $contract.targets) {
         $portable.attempt = '1'
         $portable.os_version = 'fixture'
         $portable.image_os = 'windows'
-        $portable.image_version = '1.0'
+        $portable.image_version = '2026-11-01T00:00:00.0000000+00:00'
         $portable.runtime_sha256 = 'c' * 64
         $portable.manifests = [ordered]@{'x86_64-pc-windows-msvc'=('1'*64); 'aarch64-pc-windows-msvc'=('2'*64)}
         $portable.existing_folder = [ordered]@{
@@ -283,7 +283,7 @@ if (-not $releaseWorkflow.Contains('$arguments += @(Get-P4kxReleaseFiles -Direct
     throw 'Publication must use only the complete checked set of tagged assets.'
 }
 $desktopRow = $contract.targets | Where-Object { Test-P4kxWindowsDesktopTarget $_ }
-$desktopRuntime = Get-Content -LiteralPath (Join-Path $notesAssets "P4KX-$version-$($desktopRow.target)-runtime.json") -Raw | ConvertFrom-Json
+$desktopRuntime = Get-Content -LiteralPath (Join-Path $notesAssets "P4KX-$version-$($desktopRow.target)-runtime.json") -Raw | ConvertFrom-Json -DateKind String
 $portable = $desktopRuntime.package_smokes | Where-Object package -CEQ 'portable-zip'
 $checks = @{}
 foreach ($name in (Get-P4kxWindowsDesktopRequiredChecks)) {
@@ -307,7 +307,7 @@ ConvertTo-Json -InputObject @($record) -Depth 15 | Set-Content -LiteralPath $rec
 Remove-Item -LiteralPath (Join-Path $notesAssets 'SHA256SUMS.txt'),(Join-Path $notesAssets 'SHA3-512SUMS.txt')
 & (Join-Path $PSScriptRoot 'test-tagged-release-asset-admission.ps1') -Assembly $assembly -Desktop $desktop -FixtureDirectory $notesFixture
 $macosProofPath = Join-Path $notesAssets "P4KX-$version-aarch64-apple-darwin-runtime.json"
-$macosRuntime = Get-Content -LiteralPath $macosProofPath -Raw | ConvertFrom-Json
+$macosRuntime = Get-Content -LiteralPath $macosProofPath -Raw | ConvertFrom-Json -DateKind String
 $macosRuntime.package_smokes[0].current_hosted_smoke.runtime_host.os_version = '27.2.1'
 $macosRuntime | ConvertTo-Json -Depth 24 | Set-Content -LiteralPath $macosProofPath -Encoding utf8NoBOM
 & $validator -AssetDirectory $notesAssets -Version $version -Revision $revision
@@ -326,7 +326,7 @@ if ($failure -cnotmatch 'A dry-run DMG cannot be published') {
 foreach ($row in $contract.targets) {
     $proofPath = Join-Path $Directory "P4KX-$version-$($row.target)-runtime.json"
     $original = Get-Content -LiteralPath $proofPath -Raw
-    $changed = $original | ConvertFrom-Json
+    $changed = $original | ConvertFrom-Json -DateKind String
     $otherPackage = if ($row.os -ceq 'windows') { 'msi' } else { 'app-image' }
     $otherDigest = if ($row.os -ceq 'macos') { 'f' * 64 } else {
         ($changed.package_smokes | Where-Object package -CEQ $otherPackage).archive_sha256
@@ -340,7 +340,7 @@ foreach ($row in $contract.targets) {
     finally { Set-Content -LiteralPath $proofPath -Value $original -Encoding utf8NoBOM }
     if (-not $rejected) { throw "Release accepted the $otherPackage digest as the source archive for $($row.target)." }
 
-    $foreign = $original | ConvertFrom-Json
+    $foreign = $original | ConvertFrom-Json -DateKind String
     $foreign.workflow_run = 'https://github.com/p4kx-org/p4kx/actions/runs/2'
     $foreign | ConvertTo-Json -Depth 24 | Set-Content -LiteralPath $proofPath -Encoding utf8NoBOM
     try {
@@ -386,7 +386,7 @@ foreach ($mutation in @(
     { param($proof) $proof.binaries[1].sha256 = 'f'*64 },
     { param($proof) $proof.binaries[0].machine = 34404 }
 )) {
-    $changed = $originalProof | ConvertFrom-Json
+    $changed = $originalProof | ConvertFrom-Json -DateKind String
     & $mutation $changed
     $rejected = $false
     try { Assert-P4kxMsiStateEvidence $changed.installer.installed_states $windows $changed.binaries } catch { $rejected = $true }
@@ -448,7 +448,7 @@ foreach ($mutation in @(
     { param($proof) $proof.package_smokes[0].runtime.gui_frames = @() },
     { param($proof) $proof.package_smokes[0].runtime.gui_frames = 'skipped' }
 )) {
-    $changed = $originalProof | ConvertFrom-Json
+    $changed = $originalProof | ConvertFrom-Json -DateKind String
     & $mutation $changed
     $changed | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $windowsProofPath -Encoding utf8NoBOM
     $rejected = $false
@@ -459,7 +459,7 @@ $originalProof | Set-Content -LiteralPath $windowsProofPath -Encoding utf8NoBOM
 $linux = @($contract.targets | Where-Object os -EQ linux)[0]
 $linuxProofPath = Join-Path $Directory "P4KX-$version-$($linux.target)-runtime.json"
 $linuxOriginal = Get-Content -LiteralPath $linuxProofPath -Raw
-$transformed = $linuxOriginal | ConvertFrom-Json
+$transformed = $linuxOriginal | ConvertFrom-Json -DateKind String
 $appImage = @($transformed.package_smokes | Where-Object package -CEQ 'app-image')[0]
 $appImage.binaries[0].sha256 = 'f' * 64
 $appImage.producer.binaries[0].sha256 = 'f' * 64
@@ -526,7 +526,7 @@ foreach ($mutation in @(
     { param($proof) $proof.linux_lifecycle[0].candidate_launch = 'skipped' },
     { param($proof) $proof.linux_lifecycle[1].uninstalled = 'failed' }
 )) {
-    $changed = $linuxOriginal | ConvertFrom-Json
+    $changed = $linuxOriginal | ConvertFrom-Json -DateKind String
     & $mutation $changed
     $changed | ConvertTo-Json -Depth 16 | Set-Content -LiteralPath $linuxProofPath -Encoding utf8NoBOM
     $rejected = $false
@@ -545,7 +545,7 @@ if (-not $rejected) { throw 'An empty ARM64 package was accepted.' }
 [IO.File]::WriteAllBytes($packagePath, $originalBytes)
 
 $proofPath = Join-Path $Directory "P4KX-$version-$($row.target)-runtime.json"
-$proof = Get-Content -LiteralPath $proofPath -Raw | ConvertFrom-Json
+$proof = Get-Content -LiteralPath $proofPath -Raw | ConvertFrom-Json -DateKind String
 $proof.runtime.gui_frames = 'skipped'
 $windowsFinal = Get-Content -LiteralPath $proofPath -Raw
 $proof | ConvertTo-Json -Depth 24 | Set-Content -LiteralPath $proofPath -Encoding utf8NoBOM
