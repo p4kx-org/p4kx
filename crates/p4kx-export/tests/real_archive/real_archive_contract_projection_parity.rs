@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::env;
 
 use p4kx_export::Kind;
@@ -11,18 +11,19 @@ use p4kx_export::catalog_queries::{
     GameTextRef, SourceValueRef,
 };
 use p4kx_extraction::{Archive, DataForgeEntry, SourcedValue};
-use serde::Serialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::super::super::RowDigest;
 use super::super::{
     OrderedRows, RetainedMarkerEvidence, ScopedTextProof, StreamedRowPaths, TestResult,
     fingerprint, wire_row, with_bound_measurement_from_producer,
 };
-use super::{OwnerScope, TextRows};
+use super::{OwnerScope, Route, TextRows};
 use crate::real_archive_catalog_table_parity::{RetainedOriginClosure, require_marker_inventory};
 use crate::real_archive_verification::print_line;
 
+#[path = "real_archive_contract_markers.rs"]
+pub(super) mod markers;
 #[path = "real_archive_contract_projection_pools.rs"]
 mod pools;
 #[path = "real_archive_contract_selection.rs"]
@@ -30,12 +31,14 @@ mod selection;
 #[path = "real_archive_contract_projection_tests.rs"]
 mod tests;
 
+use markers::Markers;
 use selection::{Evidence, Selection};
 
 const PATHS: [&str; 2] = ["/projections/contracts", "/projections/missionTitles"];
 const PRODUCER: &str = "P4KX_CONTRACT_PROJECTION_CATALOG_PRODUCER_REVISION";
 
 struct Proof {
+    markers: BTreeMap<&'static str, Markers>,
     rows: [RowDigest; 2],
     availability: DatasetAvailability,
     texts: ScopedTextProof,
@@ -55,7 +58,7 @@ fn installed_contract_projections_match_one_complete_catalog() -> TestResult {
 
 fn compare(selection: Option<Selection>) -> TestResult {
     let producer = env::var(PRODUCER)?;
-    let (report, receipt) = with_bound_measurement_from_producer(
+    let (report, receipt, markers) = with_bound_measurement_from_producer(
         &producer,
         |archive, measurement| {
             let selected = selection.map(|request| request.read(archive)).transpose()?;
@@ -87,12 +90,17 @@ fn compare(selection: Option<Selection>) -> TestResult {
                 counts.source_uses,
                 counts.physical_sources,
             );
-            Ok((report, receipt))
+            Ok((report, receipt, proof.markers))
         },
     )?;
     print_line(&report);
     if let Some(receipt) = receipt {
         print_line(&receipt);
+    } else {
+        for (dataset, markers) in markers {
+            let claim = json!({"dataset": dataset, "contractMarkers": markers});
+            print_line(&format!("contractProjectionMarkerExpected={claim}"));
+        }
     }
     Ok(())
 }
@@ -118,17 +126,11 @@ fn query(archive: &Archive, selected: Option<Evidence>) -> TestResult<Proof> {
     let parsed = session.parsed(None)?;
     let all = CatalogRecordSelection::All;
     let mut proof = parsed.with_contracts(all, None, |snapshot| {
-        if snapshot.build.as_ref() != archive.build() {
-            return Err("the contract query identifies a different Archive Build".into());
-        }
-        match selected {
-            Some(evidence) => evidence.retain(&original, snapshot),
-            None => retain(&original, snapshot, ScopedTextProof::default()),
-        }
+        retain_selection(archive, &original, selected, snapshot)
     })??;
     // Contract queries include reached dependencies. Unlinked Templates and Brokers
     // can contribute additional content to the global arrays.
-    parsed.with_contract_template_context(all, None, |snapshot| {
+    parsed.with_contract_template_context(all, None, |snapshot| -> TestResult {
         super::Probe::check_templates(Some(&templates), &snapshot)?;
         proof.context_owners[0] = snapshot.owners.len();
         pools::check_context(
@@ -139,16 +141,18 @@ fn query(archive: &Archive, selected: Option<Evidence>) -> TestResult<Proof> {
             &snapshot.coverage,
             &snapshot.source_inventory,
         )?;
-        proof.pools.merge(
+        let markers = proof.pools.merge(
             &snapshot.entity_spawns,
             &snapshot.npc_spawns,
             &snapshot.ship_spawns,
             &snapshot.location_queries,
             &snapshot.game_texts,
             &mut proof.texts,
-        )
+        )?;
+        proof.markers.insert(Route::Templates.dataset(), markers);
+        Ok(())
     })??;
-    parsed.with_mission_broker_context(all, None, |snapshot| {
+    parsed.with_mission_broker_context(all, None, |snapshot| -> TestResult {
         super::Probe::check_brokers(Some(&brokers), &snapshot)?;
         proof.context_owners[1] = snapshot.owners.len();
         pools::check_context(
@@ -159,16 +163,33 @@ fn query(archive: &Archive, selected: Option<Evidence>) -> TestResult<Proof> {
             &snapshot.coverage,
             &snapshot.source_inventory,
         )?;
-        proof.pools.merge(
+        let markers = proof.pools.merge(
             &snapshot.entity_spawns,
             &snapshot.npc_spawns,
             &snapshot.ship_spawns,
             &snapshot.location_queries,
             &snapshot.game_texts,
             &mut proof.texts,
-        )
+        )?;
+        proof.markers.insert(Route::Brokers.dataset(), markers);
+        Ok(())
     })??;
     Ok(proof)
+}
+
+fn retain_selection(
+    archive: &Archive,
+    scope: &OwnerScope,
+    selected: Option<Evidence>,
+    snapshot: ContractSnapshot<'_>,
+) -> TestResult<Proof> {
+    if snapshot.build.as_ref() != archive.build() {
+        return Err("the contract query identifies a different Archive Build".into());
+    }
+    match selected {
+        Some(evidence) => evidence.retain(scope, snapshot),
+        None => retain(scope, snapshot, ScopedTextProof::default()),
+    }
 }
 
 fn retain(
@@ -184,11 +205,12 @@ fn retain(
     let selected =
         TextRows::localized(&snapshot.game_texts, &snapshot.available_languages, wanted)?;
     drop(snapshot.generators);
-    let rows = [digest(&snapshot.rows)?, digest(&snapshot.mission_titles)?];
+    let (contracts, contract_markers) = markers::digest(&snapshot.rows)?;
+    let (titles, title_markers) = markers::digest(&snapshot.mission_titles)?;
     drop((snapshot.rows, snapshot.mission_titles));
     texts.retain_markers(&[] as &[Value], &selected.protected)?;
     let mut pools = pools::Pools::default();
-    pools.merge(
+    let mut markers = pools.merge(
         &snapshot.entity_spawns,
         &snapshot.npc_spawns,
         &snapshot.ship_spawns,
@@ -196,10 +218,12 @@ fn retain(
         &snapshot.game_texts,
         &mut texts,
     )?;
+    markers.add_projections([contract_markers, title_markers]);
     Ok(Proof {
+        markers: BTreeMap::from([(Route::PropertySets.dataset(), markers)]),
         pools,
         context_owners: [0; 2],
-        rows,
+        rows: [contracts, titles],
         availability: snapshot.availability,
         texts,
         owners,
@@ -207,15 +231,6 @@ fn retain(
         incomplete: snapshot.coverage.selected.incomplete_fields.len(),
         text_count: selected.protected.len(),
     })
-}
-
-fn digest(rows: &[impl Serialize]) -> TestResult<RowDigest> {
-    let mut ordered = OrderedRows::in_wire_order();
-    ordered.use_marker_projection()?;
-    for row in rows {
-        ordered.append_row(fingerprint(wire_row(row)?)?)?;
-    }
-    Ok(ordered.finish())
 }
 
 fn check_coverage(scope: &OwnerScope, snapshot: &ContractSnapshot<'_>) -> TestResult {

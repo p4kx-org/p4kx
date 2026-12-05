@@ -26,6 +26,7 @@ mod contract_projections;
 #[path = "real_archive_mission_context_owner_scope.rs"]
 mod owner_scope;
 
+use contract_projections::markers;
 use owner_scope::OwnerScope;
 pub(super) use owner_scope::OwnerScopes;
 
@@ -79,6 +80,23 @@ struct Snapshot<'data, 'source, Row> {
     rows: &'data [Row],
     texts: TextRows<'data, 'source>,
     inventory: &'data SourceInventory,
+    contract_markers: Option<markers::Markers>,
+}
+
+fn with_contract_markers(
+    mut claim: Value,
+    contract_markers: Option<markers::Markers>,
+) -> TestResult<Value> {
+    if let Some(sequences) = contract_markers {
+        claim
+            .as_object_mut()
+            .ok_or("mission route claim object")?
+            .insert(
+                "contractMarkers".to_owned(),
+                serde_json::to_value(sequences)?,
+            );
+    }
+    Ok(claim)
 }
 
 struct Probe<'archive, 'proof> {
@@ -97,6 +115,7 @@ impl Probe<'_, '_> {
             rows,
             texts,
             inventory,
+            contract_markers,
         } = snapshot;
         let complete = coverage.unreadable_headers.is_empty()
             && coverage.unreadable_bodies.is_empty()
@@ -139,12 +158,13 @@ impl Probe<'_, '_> {
         });
         let evidence = markers.finish(&scope)?;
         let [values, markers, scope_coverage] = evidence.value_marker_digests();
-        Ok(json!({
+        let claim = json!({
             "scope": scope,
             "valuesSha256": values,
             "triStateSha256": markers,
             "scopeCoverageSha256": scope_coverage,
-        }))
+        });
+        with_contract_markers(claim, contract_markers)
     }
 
     fn check_templates(
@@ -194,6 +214,7 @@ impl Probe<'_, '_> {
                 ),
             )?,
             inventory: &snapshot.source_inventory,
+            contract_markers: Some(markers::templates(snapshot)?),
         })
     }
 
@@ -251,6 +272,7 @@ impl Probe<'_, '_> {
                 ),
             )?,
             inventory: &snapshot.source_inventory,
+            contract_markers: Some(markers::brokers(snapshot)?),
         })
     }
 
@@ -294,6 +316,7 @@ impl Probe<'_, '_> {
                 mission_texts::property_sets(&snapshot.mission_property_sets)?,
             )?,
             inventory: &snapshot.source_inventory,
+            contract_markers: Some(markers::contracts(snapshot)?),
         })
     }
 }
@@ -334,6 +357,7 @@ pub(super) fn observe<'proof>(
                 rows: &snapshot.rows,
                 texts: TextRows::default(),
                 inventory: &snapshot.source_inventory,
+                contract_markers: None,
             })
         })?,
         Route::Scenarios => parsed.with_contract_scenarios(all, None, |snapshot| {
@@ -347,6 +371,7 @@ pub(super) fn observe<'proof>(
                 rows: &snapshot.rows,
                 texts: TextRows::default(),
                 inventory: &snapshot.source_inventory,
+                contract_markers: None,
             })
         })?,
         Route::Templates => parsed

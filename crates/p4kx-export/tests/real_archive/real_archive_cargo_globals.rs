@@ -22,6 +22,7 @@ use crate::catalog_v3_consumer;
 use crate::real_archive_catalog_pipe::{self as pipe, CountingReader};
 use crate::real_archive_catalog_table_parity::collect_references;
 use crate::real_archive_item_durability::Trace;
+use crate::real_archive_resource_supply_sdk::claim::Claim;
 use crate::real_archive_shop_inventory_v3::verify_build;
 
 #[path = "real_archive_cargo_globals_sdk.rs"]
@@ -91,7 +92,13 @@ fn installed_cargo_globals_match_original_timings_prices_and_scu_selectors() -> 
     Ok(())
 }
 
-fn verify_archive(archive: &Archive) -> TestResult<(Value, CatalogSummary)> {
+struct VerifiedCargo {
+    catalog: Value,
+    summary: CatalogSummary,
+    claims: [Claim; 2],
+}
+
+fn verify_archive(archive: &Archive) -> TestResult<VerifiedCargo> {
     let watch = ArchiveWatch::new(archive);
     let entry = DataForgeEntry::read(archive).map_err(|_| "read the original DataForge")?;
     let forge = entry.open().map_err(|_| "open the original DataForge")?;
@@ -126,11 +133,15 @@ fn verify_archive(archive: &Archive) -> TestResult<(Value, CatalogSummary)> {
     verify_build(archive, &catalog)?;
     verify_selected_health(&summary)?;
     compare_rows(&entry, &owners, &catalog, &summary)?;
-    sdk::verify(archive, &entry, &catalog)?;
+    let claims = sdk::verify(archive, &entry, &catalog)?;
     watch
         .check()
         .map_err(|_| "Archive changed during the cargo comparison")?;
-    Ok((catalog, summary))
+    Ok(VerifiedCargo {
+        catalog,
+        summary,
+        claims,
+    })
 }
 
 fn scoped_originals<'source>(

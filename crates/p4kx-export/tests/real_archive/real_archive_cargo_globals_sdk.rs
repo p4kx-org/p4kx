@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use p4kx_export::Kind;
 use p4kx_export::catalog_queries::equipment::EquipmentSnapshot;
 use p4kx_export::catalog_queries::{
-    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, ParsedCatalogQueries,
 };
 use p4kx_extraction::{Archive, Build, DataForgeEntry};
 use serde::Serialize;
@@ -14,14 +14,17 @@ use serde_json::Value;
 
 use super::TestResult;
 use crate::catalog_v3_consumer;
-use crate::real_archive_catalog_table_parity::{
-    first_difference, project_full_value, require_marker_inventory, wire_row,
-};
+use crate::real_archive_catalog_table_parity::{first_difference, project_full_value, wire_row};
+use crate::real_archive_resource_supply_sdk::claim::{self, Claim};
 
 #[path = "real_archive_cargo_globals_complete_catalog.rs"]
 pub(crate) mod complete_catalog;
 
-pub(super) fn verify(archive: &Archive, entry: &DataForgeEntry, catalog: &Value) -> TestResult {
+pub(super) fn verify(
+    archive: &Archive,
+    entry: &DataForgeEntry,
+    catalog: &Value,
+) -> TestResult<[Claim; 2]> {
     let loading = catalog_v3_consumer::rows(catalog, Kind::CargoLoadingGlobals)?;
     let prices = catalog_v3_consumer::rows(catalog, Kind::ShopCommodityGlobals)?;
     let session = CatalogQuerySession::from_entry(
@@ -32,35 +35,60 @@ pub(super) fn verify(archive: &Archive, entry: &DataForgeEntry, catalog: &Value)
     )?;
     let parsed = session.parsed(None)?;
     let build = archive.build();
-    parsed.with_cargo_loading_globals(CatalogRecordSelection::All, None, |sdk| {
-        verify_sdk_rows(&sdk, build, loading)
-    })??;
-    parsed.with_shop_commodity_globals(CatalogRecordSelection::All, None, |sdk| {
-        verify_sdk_rows(&sdk, build, prices)
-    })??;
-    Ok(())
+    let [loading_path, price_path] = complete_catalog::TABLE_PATHS;
+    Ok([
+        query(&parsed, build, loading_path, Some(loading))?,
+        query(&parsed, build, price_path, Some(prices))?,
+    ])
+}
+
+#[test]
+#[ignore = "standalone SDK peak: configure one cargo global dataset and its verified marker claim"]
+fn installed_cargo_global_cold_query() -> TestResult {
+    claim::cold(cold_query)
+}
+
+fn cold_query(archive: &Archive, dataset: &str) -> TestResult<Claim> {
+    let session =
+        CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    query(&session.parsed(None)?, archive.build(), dataset, None)
+}
+
+fn query(
+    parsed: &ParsedCatalogQueries<'_>,
+    build: Option<&Build>,
+    dataset: &str,
+    expected: Option<&[Value]>,
+) -> TestResult<Claim> {
+    let [loading, prices] = complete_catalog::TABLE_PATHS;
+    let all = CatalogRecordSelection::All;
+    if dataset == loading {
+        parsed.with_cargo_loading_globals(all, None, |sdk| {
+            verify_sdk_rows(&sdk, build, dataset, expected)
+        })?
+    } else if dataset == prices {
+        parsed.with_shop_commodity_globals(all, None, |sdk| {
+            verify_sdk_rows(&sdk, build, dataset, expected)
+        })?
+    } else {
+        Err("configure one exact cargo global dataset".into())
+    }
 }
 
 fn verify_sdk_rows<Row: Serialize>(
     sdk: &EquipmentSnapshot<'_, Row>,
     build: Option<&Build>,
-    expected: &[Value],
-) -> TestResult {
-    require_marker_inventory(sdk.source_inventory())?;
-    let coverage = sdk.coverage();
-    if sdk.build() != build
-        || !matches!(sdk.availability(), DatasetAvailability::Available)
-        || !coverage.unreadable_headers.is_empty()
-        || !coverage.unreadable_bodies.is_empty()
-        || !coverage.incomplete_fields.is_empty()
-        || coverage.skipped_leftovers != 0
-        || sdk.rows().len() != expected.len()
-    {
-        return Err(
-            "the selective cargo query differs in Build or complete physical coverage".into(),
-        );
+    dataset: &str,
+    expected: Option<&[Value]>,
+) -> TestResult<Claim> {
+    if sdk.coverage().skipped_leftovers != 0 {
+        return Err("the cargo query must cover every physical owner".into());
     }
-    compare_marker_rows(sdk.rows().iter().map(wire_row), expected)
+    let claim = Claim::observe(dataset, build, sdk)?;
+    if let Some(expected) = expected {
+        compare_marker_rows(sdk.rows().iter().map(wire_row), expected)?;
+    }
+    Ok(claim)
 }
 
 fn compare_marker_rows(
@@ -93,10 +121,60 @@ fn compare_marker_rows(
     }
     Ok(())
 }
+
 fn record_index(row: &Value) -> TestResult<u64> {
     row.pointer("/recordIndex/value")
         .and_then(Value::as_u64)
         .ok_or_else(|| "a cargo row needs a physical Record position".into())
+}
+
+#[test]
+fn supply_marker_claim_matches_each_cargo_global_against_full() -> TestResult {
+    use std::time::UNIX_EPOCH;
+
+    use p4kx_export::{CatalogOptions, CatalogPublicationMode, build_catalog};
+    use p4kx_testkit::{DataForgeBuilder, TestRecord, TestStruct, TestType, TestValue};
+
+    let loading = "autoLoadingBaseLoadingTime";
+    let price = "autoLoadingBasePrice";
+    let database = DataForgeBuilder::new()
+        .version(8)
+        .structure(TestStruct::new(super::CARGO).field(loading, TestType::Single))
+        .structure(TestStruct::new(super::SHOP).field(price, TestType::Int32))
+        .record(
+            TestRecord::new(
+                1,
+                super::CARGO,
+                "GlobalCargoLoadingParams.fixture",
+                "fixture/loading.xml",
+            )
+            .value(loading, TestValue::Single(-0.0)),
+        )
+        .record(
+            TestRecord::new(
+                2,
+                super::SHOP,
+                "GlobalShopCommodityParams.fixture",
+                "fixture/prices.xml",
+            )
+            .value(price, TestValue::Int32(42)),
+        );
+    let (_directory, archive) = claim::fixture(&database)?;
+    let options = CatalogOptions {
+        publication_mode: CatalogPublicationMode::DiagnosticPartial,
+        ..CatalogOptions::new(UNIX_EPOCH)
+    };
+    let catalog = build_catalog(&archive, options.with_full_provenance())?;
+    let full = serde_json::from_slice(catalog.json())?;
+    let claims = verify(&archive, &DataForgeEntry::read(&archive)?, &full)?;
+    for (dataset, expected) in complete_catalog::TABLE_PATHS.into_iter().zip(claims) {
+        assert_eq!(cold_query(&archive, dataset)?, expected, "{dataset}");
+    }
+    assert!(
+        cold_query(&archive, "cargoLoadingGlobals").is_err(),
+        "the dataset needs its exact path"
+    );
+    Ok(())
 }
 
 #[test]

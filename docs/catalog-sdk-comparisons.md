@@ -39,8 +39,37 @@ the producer measurement, which can be a CI merge.
 | Locations and grids | `installed_all_location_placements_match_complete_catalog` | `P4KX_PLACEMENT_CATALOG_PRODUCER_REVISION` | `installed_all_location_placements_cold_query` |
 | Starmap objects | `installed_all_starmap_placements_match_complete_catalog` | `P4KX_PLACEMENT_CATALOG_PRODUCER_REVISION` | `installed_all_starmap_placements_cold_query` |
 | Resource topology | `installed_all_topology_placements_match_complete_catalog` | `P4KX_PLACEMENT_CATALOG_PRODUCER_REVISION` | `installed_all_topology_placements_cold_query` |
+| Cargo globals | `installed_cargo_sdk_matches_the_same_complete_catalog` | `P4KX_CARGO_CATALOG_PRODUCER_REVISION` | `installed_cargo_global_cold_query` |
+| Resource supply | `installed_resource_supply_sdk_matches_one_complete_catalog` | `P4KX_RESOURCE_SUPPLY_PRODUCER_REVISION` | `installed_resource_supply_cold_query` |
 
-For each contract comparison, set `P4KX_CONTRACT_PROJECTION_SELECTION` to a
+For cargo globals and resource supply, keep each `supplyMarkerExpected=` line
+from a successful comparison. Run one fresh process per dataset. Give
+`P4KX_SUPPLY_MARKER_EXPECTED` the entire JSON value after the first `=` and
+`P4KX_SUPPLY_COLD_DATASET` its exact `dataset` path, including `/configurations/`.
+Cargo covers `cargoLoadingGlobals` and `shopCommodityGlobals`. Supply covers
+`fuelTanks`, `fuelIntakes`, `resourceContainers`, `resourceComponents` and
+`resourceConnections`. Require a successful exit and a matching
+`supplyMarkerVerified=` value. It binds the Build, table, availability, counts
+and ordered marker rows, including physical identities and encryption states.
+
+For the unfiltered contract comparison, retain all three
+`contractProjectionMarkerExpected=` lines from
+`installed_contract_projections_match_one_complete_catalog`. Each identifies the
+owner dataset and records the ordered row count and SHA-256 digest for each of
+the four pools that owner contributes to. The Generator route also covers
+contracts and paired mission titles. Keep separate contributions even when
+two owners reference the same pool.
+
+Run `installed_mission_context_routes_match_one_complete_catalog` on the same Build.
+For each `missionContextRouteMarkerExpected=` line, pass the complete JSON to
+`P4KX_MISSION_CONTEXT_ROUTE_MARKER_EXPECTED` and its `scope.dataset` to
+`P4KX_MISSION_CONTEXT_ROUTE_COLD_DATASET`. Run
+`installed_mission_context_route_marker_cold_query` in a fresh process.
+Require success and the matching `missionContextRouteMarkerVerified=` result.
+For each of the three contract owners, match its entire `contractMarkers` map
+against the independent contract comparison by dataset, including empty pools.
+
+For each selected contract comparison, set `P4KX_CONTRACT_PROJECTION_SELECTION` to a
 nonempty selection from the same Build. Exercise all three forms.
 
 | Selector | Expected result |

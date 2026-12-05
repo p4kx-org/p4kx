@@ -12,8 +12,8 @@ use p4kx_testkit::{ArchiveBuilder, TestEntry};
 use serde_json::Value;
 
 use super::{
-    Kind, OwnerScope, PATHS, Proof, RetainedOriginClosure, ScopedTextProof, Selection,
-    StreamedRowPaths, TestResult, query, retain,
+    Kind, OwnerScope, PATHS, Proof, RetainedOriginClosure, Route, ScopedTextProof, Selection,
+    StreamedRowPaths, TestResult, markers, query, retain,
 };
 use crate::catalog_capture::CatalogCapture;
 use crate::real_archive_catalog_table_parity::{
@@ -125,6 +125,49 @@ fn contract_projections_check_both_ordered_tables_and_text_joins() -> TestResult
         replay(&proof, &changed).is_err(),
         "the Full registry must contain every joined text"
     );
+    Ok(())
+}
+
+#[test]
+fn cold_contract_sequences_match_the_checked_owner_slices() -> TestResult {
+    let directory = tempfile::tempdir()?;
+    let archive = open(&directory)?;
+    let proof = query(&archive, None)?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::AllAvailable, None)?;
+    let parsed = session.parsed(None)?;
+    let all = CatalogRecordSelection::All;
+    let contracts = parsed.with_contracts(all, None, |mut snapshot| -> TestResult<_> {
+        let markers = markers::contracts(&snapshot)?;
+        snapshot.mission_titles.reverse();
+        assert_ne!(
+            markers,
+            markers::contracts(&snapshot)?,
+            "the title sequence includes physical order"
+        );
+        Ok(markers)
+    })??;
+    let templates = parsed
+        .with_contract_template_context(all, None, |snapshot| markers::templates(&snapshot))??;
+    let brokers =
+        parsed.with_mission_broker_context(all, None, |snapshot| markers::brokers(&snapshot))??;
+    for (route, markers, paths) in [
+        (Route::PropertySets, contracts, 6),
+        (Route::Templates, templates, 4),
+        (Route::Brokers, brokers, 4),
+    ] {
+        assert_eq!(
+            proof.markers.get(route.dataset()),
+            Some(&markers),
+            "the cold owner slice must reproduce the retained evidence"
+        );
+        let wire = serde_json::to_value(markers)?;
+        assert_eq!(
+            wire.as_object().map(serde_json::Map::len),
+            Some(paths),
+            "each owner reports every applicable path including empty pools"
+        );
+    }
     Ok(())
 }
 

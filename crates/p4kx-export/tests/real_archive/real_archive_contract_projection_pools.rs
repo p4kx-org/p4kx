@@ -11,6 +11,7 @@ use p4kx_extraction::{Archive, Build, SourceInventory};
 use serde::Serialize;
 use serde_json::Value;
 
+use super::markers::{Markers, Sequence};
 use super::{
     OrderedRows, OwnerScope, RowDigest, ScopedTextProof, TestResult, fingerprint,
     require_marker_inventory, wire_row,
@@ -20,7 +21,7 @@ use crate::real_archive_catalog_table_parity::{
     Projection, RetainedOriginClosure, digest_parity::WireDigest,
 };
 
-const PATHS: [&str; 4] = [
+pub(super) const PATHS: [&str; 4] = [
     "/contractEntitySpawns",
     "/contractNpcSpawns",
     "/contractShipSpawns",
@@ -32,7 +33,8 @@ struct Content(BTreeMap<ContentId, WireDigest>);
 type ContentId = [u8; "00000000-0000-0000-0000-000000000000".len()];
 
 impl Content {
-    fn merge(&mut self, rows: &[impl Serialize]) -> TestResult {
+    fn merge(&mut self, rows: &[impl Serialize]) -> TestResult<Sequence> {
+        let mut ordered = OrderedRows::in_wire_order();
         let mut previous = None;
         for row in rows {
             let wire = wire_row(row)?;
@@ -46,6 +48,7 @@ impl Content {
                 return Err("a mission context returned duplicate or unordered content IDs".into());
             }
             let digest = fingerprint(wire)?;
+            ordered.append_row(digest)?;
             if *self.0.entry(id).or_insert(digest) != digest {
                 return Err(format!(
                     "mission owner families disagree on the marker payload for {}",
@@ -55,7 +58,7 @@ impl Content {
             }
             previous = Some(id);
         }
-        Ok(())
+        Sequence::read(&ordered, rows.len())
     }
 
     fn digest(&self, markers: bool) -> TestResult<RowDigest> {
@@ -107,11 +110,13 @@ impl Pools {
         locations: &[LocationQuery],
         registry: &[CanonicalText<'_, GameTextRef>],
         texts: &mut ScopedTextProof,
-    ) -> TestResult {
-        self.entities.merge(entities)?;
-        self.npcs.merge(npcs)?;
-        self.ships.merge(ships)?;
-        self.locations.merge(locations)?;
+    ) -> TestResult<Markers> {
+        let markers = Markers::from_pools([
+            self.entities.merge(entities)?,
+            self.npcs.merge(npcs)?,
+            self.ships.merge(ships)?,
+            self.locations.merge(locations)?,
+        ]);
         let names = npcs
             .iter()
             .flat_map(|pool| &pool.groups)
@@ -129,7 +134,8 @@ impl Pools {
             .map(GameTextRef::as_str)
             .collect();
         let selected = super::TextRows::select(registry, wanted)?;
-        texts.retain_markers(&[] as &[Value], &selected)
+        texts.retain_markers(&[] as &[Value], &selected)?;
+        Ok(markers)
     }
 
     pub(super) fn finish(&self) -> TestResult<PoolRows> {
@@ -206,8 +212,14 @@ fn content_union_rejects_disagreement_and_duplicates_within_one_owner_family() -
     let a = json!({"guid":"00000000-0000-0000-0000-00000000000a", "weight":3});
     let b = json!({"guid":"00000000-0000-0000-0000-00000000000b", "weight":1});
     let mut content = Content::default();
-    content.merge(std::slice::from_ref(&b))?;
-    content.merge(&[&a, &b])?;
+    let first = content.merge(std::slice::from_ref(&b))?;
+    let second = content.merge(&[&a, &b])?;
+    assert_eq!(
+        first,
+        content.merge(std::slice::from_ref(&b))?,
+        "the per-owner receipt excludes rows contributed only by other owners"
+    );
+    assert_ne!(first, second, "overlapping owner slices remain distinct");
     assert!(
         content.merge(&[&a, &a]).is_err(),
         "a family publishes each ID once"
@@ -252,7 +264,16 @@ fn npc_pools_require_original_uses_for_embedded_names_only() -> TestResult {
     let mut marker = named.clone();
     project_full_value(&mut marker)?;
     let mut content = Content::default();
-    content.merge(&[&plain, &marker])?;
+    let original = content.merge(&[&plain, &marker])?;
+    let mut changed = marker.clone();
+    *changed
+        .pointer_mut("/groups/0/options/0/embeddedName/givenName/containsEncryptedSource")
+        .ok_or("embedded name marker")? = Value::Bool(false);
+    assert_ne!(
+        original,
+        Content::default().merge(&[&plain, &changed])?,
+        "a changed encryption marker changes the owner receipt"
+    );
     let digest = content.digest(true)?;
     let read = |uses: Value| -> TestResult<(usize, usize)> {
         let origins = RetainedOriginClosure::default();
