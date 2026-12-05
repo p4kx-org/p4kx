@@ -27,9 +27,13 @@ Windows and Linux, so the window shows its non-blocking warning rather than stay
 three-outcome API, Windows fallback and partial-read handling. The write guard remains independent
 (ADR-0036); reading continues while the warning shows and `game_watch` polls every 20 seconds.
 
-macOS and the BSDs stay `false` without `/proc`: Star Citizen does not run there, so there is no
-game to notice. Inside Flatpak or another PID namespace only the processes of that namespace are
-visible; a game outside it is not seen.
+Inside Flatpak or another PID namespace, the Linux check sees only processes in that namespace.
+
+The original Linux decision left macOS and the BSDs on the `false` fallback. The
+[macOS implementation](../../crates/p4kx-guard/src/process_macos.rs) reads `/bin/ps` to detect
+the game under Wine or CrossOver. The [parser tests](../../crates/p4kx-guard/src/process_macos/tests.rs)
+cover matching processes, unrelated programs and incomplete listings. See
+[macOS process and write protection](../channel-discovery.md#macos-process-and-write-protection).
 
 ## Write guard on Linux
 

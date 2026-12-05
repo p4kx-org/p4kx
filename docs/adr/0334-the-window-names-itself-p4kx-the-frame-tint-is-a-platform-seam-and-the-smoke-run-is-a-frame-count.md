@@ -51,8 +51,11 @@ on exit. An absolute `P4KX_FOLDERS_ROOT` isolates those production folder lookup
 `#[ignore]`d; native CI selects it explicitly
 on Windows and under `xvfb-run` on Linux with software rendering.
 
-## Not verified here
+## Linux verification
 
-The Linux window itself (X11 and Wayland sessions, HiDPI factors, drag and drop, the portal
-dialogs, the clipboard between programs) was written without a Linux machine; CI covers the
-build, the smoke run under Xvfb and the render tests on lavapipe, not a Wayland compositor.
+The original checks covered X11 under Xvfb and rendering with lavapipe. The
+[Linux CI script](../../.github/scripts/check-linux-window-smoke.ps1) also runs the
+[window tests](../../crates/p4kx-gui/tests/smoke_window.rs) with an isolated Weston compositor.
+The Wayland test removes `DISPLAY`, draws frames and checks that the window reports 2× scaling.
+Drag and drop, interactive portal dialogs and clipboard transfers between programs need
+separate observations. See the [native test contract](../supported-platforms.md#build-and-test-contract).
