@@ -42,7 +42,21 @@ foreach ($row in $contract.targets) {
     $baseline = New-P4kxTestEvidence -Platform $row -Version '0.5.0' -Revision $revision -Compiler $compiler -Nextest $nextest
     Assert-P4kxArchiveEvidence -Metadata $baseline -Platform $row -Revision $revision -Compiler $compiler -Nextest $nextest -ArchiveHash ('b' * 64)
     Assert-P4kxRuntimeEvidence -Metadata $baseline -Platform $row -Version '0.5.0' -Revision $revision -ExpectedRunId '1'
+    $decoded = $baseline | ConvertTo-Json -Depth 8 | ConvertFrom-Json
+    Assert-P4kxArchiveEvidence $decoded $row $revision $compiler $nextest ('b' * 64)
+    Assert-P4kxRuntimeEvidence $decoded $row '0.5.0' $revision '1'
     foreach ($mutation in @(
+        { param($m) $m.version = @('0.5.0') },
+        { param($m) $m.scope = $true },
+        { param($m) $m.revision = @() },
+        { param($m) $m.runtime = @($m.runtime) },
+        { param($m) $m.runtime.gui_frames = @() },
+        { param($m) $m.runtime.cli_list = @('success') },
+        { param($m) $m.runtime.mcp_read = $true },
+        { param($m) $m.runtime.mcp_tools = 'suc' + [char]0 + 'cess' },
+        { param($m) $m.runtime | Add-Member -NotePropertyName no_audio_device -NotePropertyValue @('success') },
+        { param($m) $m.device_checks = @($m.device_checks) },
+        { param($m) $m.device_checks.file_dialogs = @('not_checked') },
         { param($m) $m.PSObject.Properties.Remove('workflow_attempt') },
         { param($m) $m.workflow_attempt = 1 },
         { param($m) $m.workflow_attempt = '0' },
@@ -51,10 +65,15 @@ foreach ($row in $contract.targets) {
         $changed = $baseline | ConvertTo-Json -Depth 8 | ConvertFrom-Json
         & $mutation $changed
         $rejected = $false
-        try { Assert-P4kxRuntimeEvidence -Metadata $changed -Platform $row -Version '0.5.0' -Revision $revision } catch { $rejected = $true }
-        if (-not $rejected) { throw 'Missing or invalid native workflow attempt was accepted.' }
+        $decoded = $changed | ConvertTo-Json -Depth 8 | ConvertFrom-Json
+        try { Assert-P4kxRuntimeEvidence $decoded $row '0.5.0' $revision } catch { $rejected = $true }
+        if (-not $rejected) { throw "Invalid native runtime evidence was accepted ($mutation)." }
     }
     foreach ($mutation in @(
+        { param($m) $m.schema = $true },
+        { param($m) $m.schema = '1' },
+        { param($m) $m.schema = 1.0 },
+        { param($m) $m.target = @($m.target) },
         { param($m) $m.target = 'wrong-architecture' },
         { param($m) $m.os = if ($m.os -ceq 'windows') { 'linux' } else { 'windows' } },
         { param($m) $m.arch = if ($m.arch -ceq 'amd64') { 'arm64' } else { 'amd64' } },
@@ -63,14 +82,24 @@ foreach ($row in $contract.targets) {
         { param($m) $m.compiler_host = 'wrong-host' },
         { param($m) $m.archive_sha256 = 'd' * 64 },
         { param($m) $m.revision = 'd' * 40 },
+        { param($m) $m.compiler = @() },
+        { param($m) $m.archive_sha256 = @($m.archive_sha256) },
+        { param($m) $m.binaries[0].sha256 = @() },
+        { param($m) $m.binaries[0].sha256 += [char]10 },
+        { param($m) $m.binaries[0].machine = [string]$m.binaries[0].machine },
+        { param($m) $m.binaries[0].machine = $true },
         { param($m) $m.binaries[0].machine = 0 },
+        { param($m) $m.binaries[0].name = @('p4kx') },
+        { param($m) $m.binaries[0] = @($m.binaries[0]) },
+        { param($m) $m.binaries[0].name = 'p4kx,p4kx-gui'; $m.binaries = @($m.binaries[0,2]) },
         { param($m) $m.binaries[0].name = 'p4kx-mcp' }
     )) {
         $changed = $baseline | ConvertTo-Json -Depth 8 | ConvertFrom-Json
         & $mutation $changed
         $rejected = $false
-        try { Assert-P4kxArchiveEvidence -Metadata $changed -Platform $row -Revision $revision -Compiler $compiler -Nextest $nextest -ArchiveHash ('b' * 64) } catch { $rejected = $true }
-        if (-not $rejected) { throw 'Mismatched native archive evidence was accepted.' }
+        $decoded = $changed | ConvertTo-Json -Depth 8 | ConvertFrom-Json
+        try { Assert-P4kxArchiveEvidence $decoded $row $revision $compiler $nextest ('b' * 64) } catch { $rejected = $true }
+        if (-not $rejected) { throw "Mismatched native archive evidence was accepted ($mutation)." }
     }
     if ($row.os -ceq 'macos') {
         foreach ($mutation in @(
@@ -116,14 +145,16 @@ function Test-P4kxPackageObjectReceipt($Recorder, $Target, $Directory, $Metadata
         throw 'In-memory package evidence must produce only the equivalent final receipt and preserve its input.'
     }
     $package.SmokeOutcomes = @{} + $Smoke
-    $package.SmokeOutcomes.cli_convert = 'skipped'
-    $rejected = $false
-    try { & $Recorder @package | Out-Null } catch {
-        if ($_.Exception.Message -notlike "*'cli_convert' was missing*") { throw }
-        $rejected = $true
-    }
-    if (!$rejected -or (Get-FileHash -LiteralPath $receipt).Hash -cne $expected) {
-        throw 'Incomplete in-memory package checks must leave the verified receipt untouched.'
+    foreach ($outcome in 'skipped', @(), @('success'), $true) {
+        $package.SmokeOutcomes.cli_convert = $outcome
+        $rejected = $false
+        try { & $Recorder @package | Out-Null } catch {
+            if ($_.Exception.Message -notlike "*'cli_convert' was missing*") { throw }
+            $rejected = $true
+        }
+        if (!$rejected -or (Get-FileHash -LiteralPath $receipt).Hash -cne $expected) {
+            throw 'Incomplete in-memory package checks must leave the verified receipt untouched.'
+        }
     }
 }
 

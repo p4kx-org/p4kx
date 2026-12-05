@@ -20,15 +20,17 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'native-evidence.ps1')
 $row = Get-P4kxPlatform -Target $Target
 Assert-P4kxNativeHost -Platform $row
-$metadata = if ($PSCmdlet.ParameterSetName -ceq 'PackageObject') {
-    $PackageMetadata.PSObject.Copy()
+if ($PSCmdlet.ParameterSetName -ceq 'PackageObject') {
+    $metadata = $PackageMetadata.PSObject.Copy()
 } else {
-    Get-Content -LiteralPath $MetadataPath -Raw | ConvertFrom-Json
+    $metadata = Get-Content -LiteralPath $MetadataPath -Raw | ConvertFrom-Json -NoEnumerate
 }
-if ($metadata.target -cne $Target) { throw 'Native test archive target changed.' }
+if (!(Test-P4kxEvidenceObject $metadata) -or ![object]::Equals($metadata.target, $Target)) {
+    throw 'Native test archive target changed.'
+}
 if ($env:GITHUB_SERVER_URL -cne 'https://github.com' -or
     $env:GITHUB_REPOSITORY -cne 'p4kx-org/p4kx' -or $env:GITHUB_RUN_ID -cnotmatch '\A[1-9][0-9]*\z' -or
-    $env:GITHUB_RUN_ATTEMPT -cnotmatch '\A[1-9][0-9]*\z' -or $metadata.revision -cne $env:GITHUB_SHA) {
+    $env:GITHUB_RUN_ATTEMPT -cnotmatch '\A[1-9][0-9]*\z' -or ![object]::Equals($metadata.revision, $env:GITHUB_SHA)) {
     throw 'Runtime evidence requires the matching repository CI run and source commit.'
 }
 $runtime = if ($null -ne $SmokeOutcomes) {
@@ -56,7 +58,7 @@ if ($row.os -ceq 'macos') {
     $metadata | Add-Member -NotePropertyName runtime_host -NotePropertyValue (Get-P4kxMacosHostEvidence -Platform $row)
 }
 foreach ($name in (Get-P4kxRuntimeChecks -Platform $row)) {
-    if ($runtime[$name] -cne 'success') { throw "Required native smoke step '$name' was missing, skipped or unsuccessful." }
+    if (![object]::Equals($runtime[$name], 'success')) { throw "Required native smoke step '$name' was missing, skipped or unsuccessful." }
 }
 $metadata | Add-Member -NotePropertyName scope -NotePropertyValue 'native-synthetic'
 $metadata | Add-Member -NotePropertyName runtime -NotePropertyValue $runtime

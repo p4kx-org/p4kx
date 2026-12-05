@@ -25,10 +25,10 @@ if ($platform.os -cne 'macos' -or
 }
 $Dmg = (Resolve-Path -LiteralPath $Dmg).Path
 & (Join-Path $PSScriptRoot 'check-native-platform.ps1') -Target $Target -ArchivePath $Dmg -MetadataPath $BuildMetadata -ValidateArchive
-$build = Get-Content -LiteralPath $BuildMetadata -Raw | ConvertFrom-Json
-if ($build.version -cne $Version) { throw 'The macOS package version differs from its build.' }
+$build = Get-Content -LiteralPath $BuildMetadata -Raw | ConvertFrom-Json -NoEnumerate
+if (!(Test-P4kxEvidenceObject $build) -or ![object]::Equals($build.version, $Version)) { throw 'The macOS package version differs from its build.' }
 $signing = Read-P4kxMacSigningReceipt -Path $SigningReceipt -Build $build -DryRun:$DryRun
-$metal = Get-Content -LiteralPath $MetalEvidence -Raw | ConvertFrom-Json
+$metal = Get-Content -LiteralPath $MetalEvidence -Raw | ConvertFrom-Json -NoEnumerate
 Assert-P4kxMacMetalEvidence -Evidence $metal -Build $build
 
 $plan = @{ mode = $signing.mode }

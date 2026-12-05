@@ -38,7 +38,7 @@ foreach ($row in $contract.targets) {
             components = @(@{ type = 'library'; name = 'synthetic'; version = '1' })
             metadata = @{
                 component = @{ type = 'application'; name = $binary; version = $version }
-                properties = @(@{ name = 'p4kx:target'; value = $row.target }, @{ name = 'p4kx:binary'; value = $binary })
+                properties = @(@{ name = 'p4kx:target'; value = $row.target }, @{ name = 'p4kx:binary'; value = $binary }, @{ name = 'p4kx:role'; value = 'application' })
             }
         }
         $name = "P4KX-$version-$($row.target)-$binary.cdx.json"
@@ -390,9 +390,20 @@ foreach ($mutation in @(
             if ($entry.phase.Contains('amd64')) { $entry.state.files[0].sha256 = 'e'*64 }
         }
     },
+    { param($proof) $proof.installer = @($proof.installer) },
+    { param($proof) $proof.installer.lifecycle = @() },
+    { param($proof) $proof.installer.repair = @('success') },
+    { param($proof) $proof.installer.rollback = $true },
     { param($proof) $proof.installer.repair = 'skipped' },
     { param($proof) $proof.installer.profile_preserved = $false },
     { param($proof) $proof.installer.path_contract.path.attempt = '999' },
+    { param($proof) $proof.windows_verification = @($proof.windows_verification) },
+    { param($proof) $proof.installer.path_contract.product = @($proof.installer.path_contract.product) },
+    { param($proof)
+        $v = $proof.windows_verification
+        $v.portable = @($v.portable)
+        $v.portable_proof_sha256 = Get-P4kxPortableJsonDigest (ConvertTo-Json -InputObject $v.portable -Depth 6 -Compress)
+    },
     { param($proof) $proof.windows_verification.PSObject.Properties.Remove('portable') },
     { param($proof) $proof.windows_verification.portable_proof_sha256 = 'f'*64 },
     { param($proof)
@@ -420,6 +431,11 @@ foreach ($mutation in @(
     { param($proof) $proof.package_smokes = @($proof.package_smokes | Select-Object -First 1) },
     { param($proof) $proof.package_smokes[0].archive_sha256 = 'f' * 64 },
     { param($proof) $proof.package_smokes[0].binaries[0].sha256 = 'f' * 64 },
+    { param($proof) $proof.package_smokes[0].package = @($proof.package_smokes[0].package) },
+    { param($proof) $proof.package_smokes[0].target = @() },
+    { param($proof) $proof.package_smokes[0].archive_sha256 = @($proof.package_smokes[0].archive_sha256) },
+    { param($proof) $proof.package_smokes[0].runtime = @($proof.package_smokes[0].runtime) },
+    { param($proof) $proof.package_smokes[0].runtime.gui_frames = @() },
     { param($proof) $proof.package_smokes[0].runtime.gui_frames = 'skipped' }
 )) {
     $changed = $originalProof | ConvertFrom-Json
@@ -427,7 +443,7 @@ foreach ($mutation in @(
     $changed | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $windowsProofPath -Encoding utf8NoBOM
     $rejected = $false
     try { & $validator -AssetDirectory $Directory -Version $version -Revision $revision | Out-Null } catch { $rejected = $true }
-    if (-not $rejected) { throw 'Incomplete or mismatched executed package evidence was accepted.' }
+    if (-not $rejected) { throw "Incomplete or mismatched executed package evidence was accepted ($mutation)." }
 }
 $originalProof | Set-Content -LiteralPath $windowsProofPath -Encoding utf8NoBOM
 $linux = @($contract.targets | Where-Object os -EQ linux)[0]
@@ -445,6 +461,7 @@ foreach ($mutation in @(
     { param($proof) $proof.package_smokes[0].producer.package = 'app-image' },
     { param($proof) ($proof.package_smokes | Where-Object package -CEQ 'app-image').producer.corresponding_source.sha256 = 'f' * 64 },
     { param($proof) ($proof.package_smokes | Where-Object package -CEQ 'app-image').PSObject.Properties.Remove('appimage_fuse_launch') },
+    { param($proof) ($proof.package_smokes | Where-Object package -CEQ 'app-image').appimage_fuse_launch = @('success') },
     { param($proof) ($proof.package_smokes | Where-Object package -CEQ 'app-image').appimage_fuse_launch = 'skipped' },
     { param($proof) ($proof.package_smokes | Where-Object package -CEQ 'flatpak').documents.game_alias_refusal = 'skipped' },
     { param($proof) ($proof.package_smokes | Where-Object package -CEQ 'flatpak').documents.revision = 'f' * 40 },
@@ -476,7 +493,7 @@ foreach ($mutation in @(
     $changed | ConvertTo-Json -Depth 16 | Set-Content -LiteralPath $linuxProofPath -Encoding utf8NoBOM
     $rejected = $false
     try { & $validator -AssetDirectory $Directory -Version $version -Revision $revision | Out-Null } catch { $rejected = $true }
-    if (-not $rejected) { throw 'Changed Linux identity or incomplete portal/lifecycle evidence was accepted.' }
+    if (-not $rejected) { throw "Changed Linux identity or incomplete portal/lifecycle evidence was accepted ($mutation)." }
 }
 $linuxOriginal | Set-Content -LiteralPath $linuxProofPath -Encoding utf8NoBOM
 $row = $contract.targets[1]
@@ -498,5 +515,6 @@ $rejected = $false
 try { & $validator -AssetDirectory $Directory -Version $version -Revision $revision | Out-Null } catch { $rejected = $true }
 if (-not $rejected) { throw 'A skipped ARM64 GUI runtime check was accepted.' }
 $windowsFinal | Set-Content -LiteralPath $proofPath -Encoding utf8NoBOM
+& (Join-Path $PSScriptRoot 'test-release-metadata.ps1') -Directory $Directory -Version $version -Revision $revision -Target $contract.targets[0].target
 & (Join-Path $PSScriptRoot 'test-macos-release-evidence.ps1') -AssetDirectory $Directory -Version $version -Revision $revision
 Write-Output 'PASS: complete release matrix; missing/changed/skipped package evidence, empty ARM64 package and skipped GUI proof rejected.'

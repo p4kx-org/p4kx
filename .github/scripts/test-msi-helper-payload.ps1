@@ -32,12 +32,38 @@ try {
         $sbom = @{bomFormat='CycloneDX';metadata=@{component=@{name='p4kx-msi-path';version='0.5.0';hashes=@(@{alg='SHA-256';content=$hash})};properties=@(@{name='p4kx:binary';value='p4kx-msi-path'},@{name='p4kx:role';value='embedded-msi-helper'},@{name='p4kx:target';value=$row[0]})};components=@(@{name='synthetic-dependency'})}
         $sbom | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $folder 'p4kx-msi-helper.cdx.json') -Encoding utf8NoBOM
         $notices = Join-Path $folder 'THIRD-PARTY-NOTICES.md'
-        $inventory = @{schema_version=1;role='embedded-msi-helper';target=$row[0];version='0.5.0';revision=$revision;machine=$row[1];sha256=$hash;crt='static-msvc';rustflags='-Ctarget-feature=+crt-static';imports=@('kernel32.dll');compiler='rustc synthetic-contract';cargo_lock_sha256=$lockHash}
+        $inventory = @{schema_version=1;role='embedded-msi-helper';binary='p4kx-msi-path.exe';binary_table='P4kxPathHelper';notices='THIRD-PARTY-NOTICES.md';target=$row[0];version='0.5.0';revision=$revision;machine=$row[1];sha256=$hash;crt='static-msvc';rustflags='-Ctarget-feature=+crt-static';imports=@('kernel32.dll');compiler='rustc synthetic-contract';cargo_lock_sha256=$lockHash}
         foreach ($pair in @(@('sbom_sha256','p4kx-msi-helper.cdx.json'),@('helper_notice_sha256','p4kx-msi-helper-NOTICE.txt'),@('notices_sha256','THIRD-PARTY-NOTICES.md'))) { $inventory[$pair[0]]=(Get-FileHash -LiteralPath (Join-Path $folder $pair[1]) -Algorithm SHA256).Hash.ToLowerInvariant() }
         $baseline = $inventory | ConvertTo-Json -Depth 8
         $path = Join-Path $folder 'p4kx-msi-helper.json'
         $baseline | Set-Content -LiteralPath $path -Encoding utf8NoBOM
         Assert-P4kxMsiHelperPayload $folder $platform '0.5.0' $revision $notices $lockHash
+        $billPath = Join-Path $folder 'p4kx-msi-helper.cdx.json'
+        $originalBill = [IO.File]::ReadAllBytes($billPath)
+        try {
+            foreach ($edit in @(
+                { param($doc) $doc.metadata.component.hashes[0].content = @($hash) },
+                { param($doc) $doc.metadata.properties[1].value = @() }
+            )) {
+                $doc = [Text.Encoding]::UTF8.GetString($originalBill) | ConvertFrom-Json
+                & $edit $doc
+                $doc | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $billPath -Encoding utf8NoBOM
+                $changed = $baseline | ConvertFrom-Json
+                $changed.sbom_sha256 = (Get-FileHash -LiteralPath $billPath).Hash.ToLowerInvariant()
+                $changed | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $path -Encoding utf8NoBOM
+                try {
+                    Assert-P4kxMsiHelperPayload $folder $platform '0.5.0' $revision $notices $lockHash
+                } catch {
+                    if ($_.Exception.Message -cnotmatch 'SBOM') { throw }
+                    $count++
+                    continue
+                }
+                throw 'A malformed helper SBOM passed with a matching file digest.'
+            }
+        } finally {
+            [IO.File]::WriteAllBytes($billPath, $originalBill)
+            $baseline | Set-Content -LiteralPath $path -Encoding utf8NoBOM
+        }
         $lockCases = @(
             @{name='missing';mutate={param($v) $v.PSObject.Properties.Remove('cargo_lock_sha256')};expected=$lockHash},
             @{name='null';mutate={param($v) $v.cargo_lock_sha256=$null};expected=$lockHash},
@@ -68,6 +94,10 @@ try {
             $count++
         }
         foreach ($mutation in @(
+            {param($v) $v.binary='other.exe'},{param($v) $v.PSObject.Properties.Remove('binary_table')},
+            {param($v) $v.binary_table=@('P4kxPathHelper')},{param($v) $v.notices='other.md'},
+            {param($v) $v.machine=@()},{param($v) $v.target=@($v.target)},{param($v) $v.imports='kernel32.dll'},
+            {param($v) $v.sha256=@($v.sha256)},{param($v) $v.compiler=$true},
             {param($v) $v.machine=0},{param($v) $v.target='foreign-target'},{param($v) $v.role='application'},
             {param($v) $v.revision='b'*40},{param($v) $v.version='0.6.0'},{param($v) $v.sha256='f'*64},
             {param($v) $v.sbom_sha256='f'*64},{param($v) $v.notices_sha256='f'*64},{param($v) $v.helper_notice_sha256='f'*64},

@@ -1,8 +1,11 @@
+. (Join-Path $PSScriptRoot 'evidence-scalars.ps1')
+
 function Assert-P4kxMacosHostEvidence {
     param([Parameter(Mandatory)]$HostEvidence, [Parameter(Mandatory)]$Platform)
-    if ($Platform.os -cne 'macos' -or $HostEvidence.architecture -cne 'arm64' -or
-        $HostEvidence.os_version -cnotmatch '^\d+\.\d+(?:\.\d+)?$' -or
-        $HostEvidence.os_build -cnotmatch '^[0-9]+[A-Z][0-9]+[A-Za-z]*$' -or
+    if (!(Test-P4kxEvidenceObject $HostEvidence) -or $Platform.os -cne 'macos' -or
+        ![object]::Equals($HostEvidence.architecture, 'arm64') -or
+        $HostEvidence.os_version -isnot [string] -or $HostEvidence.os_version -cnotmatch '\A[0-9]+\.[0-9]+(?:\.[0-9]+)?\z' -or
+        $HostEvidence.os_build -isnot [string] -or $HostEvidence.os_build -cnotmatch '\A[0-9]+[A-Z][0-9]+[A-Za-z]*\z' -or
         [version]$HostEvidence.os_version -lt [version]$Platform.deployment_target) {
         throw 'Missing or incompatible native macOS host evidence.'
     }

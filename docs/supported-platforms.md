@@ -164,6 +164,12 @@ package, and `Release::link()` returns the selected link or page. The GUI, CLI a
 
 ## Release preflight and evidence
 
+Keep the JSON types when copying native receipts. A successful runtime check is the
+string `"success"`. An empty array, a list containing that string or a boolean fails
+validation. Each receipt is a single object. Collections such as `binaries` and
+`package_smokes` stay arrays even for a single entry. Both macOS hosts must identify
+the same signing receipt and pass the isolated GUI profile check.
+
 A new push to a pull request supersedes its earlier CI, release-validation, MSI probe and
 workflow-lint runs. Main-branch, merge-queue, manual and tag-triggered runs retain independent
 groups.
@@ -205,7 +211,9 @@ Before checksums and release notes are assembled, `check-release-matrix.ps1` req
 
 - Thirteen non-empty native packages, comprising four for Windows, eight for Linux and one DMG for macOS.
 - Fifteen CycloneDX SBOMs, one per target/application, with the actual version and explicit
-  `p4kx:target` and `p4kx:binary` metadata properties.
+  `p4kx:target`, `p4kx:binary` and `p4kx:role` metadata properties. Each must occur
+  exactly once. The component name must match the application. The embedded MSI helper
+  has its own SBOM with role `embedded-msi-helper` and its executable digest.
 - Five native runtime artifacts identifying the same source commit and pinned tools, all three
   native application machine identities, and successful required smoke steps.
 

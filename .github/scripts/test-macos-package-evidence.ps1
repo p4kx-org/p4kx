@@ -61,7 +61,23 @@ $record.signing_sha256 = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Has
 $null = Read-P4kxMacSigningReceipt -Path $path -Build $record
 Assert-P4kxMacFixtureRefusal { Read-P4kxMacSigningReceipt -Path $path -Build $record -DryRun }
 
+$valid = Get-Content -LiteralPath $path -Raw
+foreach ($change in @(
+    { param($value) ,@($value) },
+    { param($value) $value.signature = @('verified'); $value },
+    { param($value) $value.reason = $false; $value },
+    { param($value) $value.notarization = @(); $value }
+)) {
+    $invalid = & $change ($valid | ConvertFrom-Json)
+    ConvertTo-Json -InputObject $invalid | Set-Content -LiteralPath $path -Encoding utf8NoBOM
+    $record.signing_sha256 = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+    Assert-P4kxMacFixtureRefusal { Read-P4kxMacSigningReceipt -Path $path -Build $record }
+}
+
 $metal = @{ target = $record.target; revision = $record.revision; archive_sha256 = $record.archive_sha256; outcome = 'success' }
+$metal.outcome = @()
+Assert-P4kxMacFixtureRefusal { Assert-P4kxMacMetalEvidence -Evidence $metal -Build $record }
+$metal.outcome = 'success'
 Assert-P4kxMacMetalEvidence -Evidence $metal -Build $record
 $metal.outcome = 'skipped'
 Assert-P4kxMacFixtureRefusal { Assert-P4kxMacMetalEvidence -Evidence $metal -Build $record }

@@ -9,6 +9,7 @@ $ErrorActionPreference = 'Stop'
 $current = '27.2.1'
 $target = 'aarch64-apple-darwin'
 $platform = Get-P4kxPlatform -Target $target
+& (Join-Path $PSScriptRoot 'test-macos-hosted-merge.ps1') -Directory $AssetDirectory -Version $Version -Target $target
 $proofPath = Join-Path $AssetDirectory "P4KX-$Version-$target-runtime.json"
 $validator = Join-Path $PSScriptRoot 'check-release-matrix.ps1'
 $devicePath = Join-Path $AssetDirectory 'native-device-fixture.json'
@@ -91,9 +92,42 @@ try {
         }
     )
     $complete = $proof | ConvertTo-Json -Depth 24
+    $signed = $complete | ConvertFrom-Json
+    $dmg = $signed.package_smokes[0]
+    foreach ($guest in $dmg, $dmg.current_hosted_smoke) {
+        $guest.signing.mode = 'developer-id'
+        $guest.signing.reason = $null
+        $guest.signing.notarization = 'stapled-and-validated'
+    }
+    foreach ($device in $signed.macos_devices) { $device.signing_mode = 'developer-id' }
+    Write-MacosFixture ($signed | ConvertTo-Json -Depth 24)
+    Invoke-MacosEvidenceFixture $nativeValidation
+    $dmg.current_hosted_smoke.signing.notarization = @()
+    Write-MacosFixture ($signed | ConvertTo-Json -Depth 24)
+    Assert-RejectedMacosEvidence $nativeValidation 'stapled notarization'
+
     Write-MacosFixture $complete
     Invoke-MacosEvidenceFixture $nativeValidation
     foreach ($case in @(
+        @{ edit={ param($p) $p.package_smokes[0].mount=@() }; error='DMG mount' },
+        @{ edit={ param($p) $p.package_smokes[0].signing=@($p.package_smokes[0].signing) }; error='signature evidence object' },
+        @{ edit={ param($p) $p.build_host=@($p.build_host) }; error='incompatible native macOS host' },
+        @{ edit={ param($p) $p.macos_devices[1].blender=@($p.macos_devices[1].blender) }; error='current macOS device' },
+        @{ edit={ param($p) $p.macos_devices[0].device_checks=@($p.macos_devices[0].device_checks) }; error='device checks' },
+        @{ edit={ param($p) $p.package_smokes[0].current_hosted_smoke.relocation=@('success') }; error='DMG mount' },
+        @{ edit={ param($p) $p.package_smokes[0].cli_symlink=@() }; error='DMG mount' },
+        @{ edit={ param($p) $p.signing_sha256=@($p.signing_sha256) }; error='signing digest' },
+        @{ edit={ param($p) $p.package_smokes[0].current_hosted_smoke.signing_sha256=@() }; error='signing digest' },
+        @{ edit={ param($p) $p.package_smokes[0].signing.signature=@() }; error='signature evidence' },
+        @{ edit={ param($p) $p.package_smokes[0].current_hosted_smoke.signing.mode=@('ad-hoc') }; error='signing mode' },
+        @{ edit={ param($p) $p.package_smokes[0].current_hosted_smoke.workflow_attempt=@() }; error='different release or workflow run' },
+        @{ edit={ param($p) $p.package_smokes[0].current_hosted_smoke.revision=@($p.revision) }; error='different release or workflow run' },
+        @{ edit={ param($p) $p.build_host.os_build=@() }; error='incompatible native macOS host' },
+        @{ edit={ param($p) $p.package_smokes[0].binaries[0].cpu_subtype=@(0) }; error='Mach-O CPU' },
+        @{ edit={ param($p) $p.macos_devices[0].lifecycle.finder_install=@() }; error='finder_install' },
+        @{ edit={ param($p) $p.macos_devices[0].device_checks.clipboard=@('success') }; error='clipboard' },
+        @{ edit={ param($p) $p.macos_devices[1].blender.installed_import=@() }; error='current macOS device' },
+        @{ edit={ param($p) $p.macos_devices[1].role=@('current') }; error='distinct minimum and current' },
         @{ edit={ param($p) $p.package_smokes[0].signing.signature='skipped' }; error='signature evidence' },
         @{ edit={ param($p) $p.package_smokes[0].signing.mode='developer-id' }; error='stapled notarization' },
         @{ edit={

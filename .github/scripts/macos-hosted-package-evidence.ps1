@@ -1,14 +1,16 @@
-function Assert-P4kxMacosDmgSmoke {
-    param($Package, [string]$ArchiveHash, [string]$SigningHash)
+. (Join-Path $PSScriptRoot 'macos-package-evidence.ps1')
 
-    if ($Package.package -cne 'dmg' -or $Package.mount -cne 'read-only' -or
-        $Package.relocation -cne 'success' -or $Package.cli_symlink -cne 'success') {
+function Assert-P4kxMacosDmgSmoke {
+    param($Package, $ArchiveHash, $SigningHash)
+
+    if (![object]::Equals($Package.package, 'dmg') -or ![object]::Equals($Package.mount, 'read-only') -or
+        ![object]::Equals($Package.relocation, 'success') -or ![object]::Equals($Package.cli_symlink, 'success')) {
         throw 'The macOS package smoke lacks DMG mount, relocation or symlink verification.'
     }
-    if ($Package.profile_roundtrip -isnot [string] -or $Package.profile_roundtrip -cne 'success') {
+    if (![object]::Equals($Package.profile_roundtrip, 'success')) {
         throw 'The macOS package smoke lacks a successful isolated GUI profile round trip.'
     }
-    if ($SigningHash -cnotmatch '^[0-9a-f]{64}$' -or $Package.signing_sha256 -cne $SigningHash) {
+    if (!(Test-P4kxEvidenceSha256 $SigningHash) -or ![object]::Equals($Package.signing_sha256, $SigningHash)) {
         throw 'The macOS package smoke signing digest differs from the release build.'
     }
     Assert-P4kxMacosPackageSigning $Package.signing $ArchiveHash
@@ -21,10 +23,10 @@ function Assert-P4kxMacosHostedPackageRuntime {
     Assert-P4kxMacosHostedRole $Runtime.runtime_host $Platform minimum
     Assert-P4kxMacosDmgSmoke $Minimum $ArchiveHash $Runtime.signing_sha256
     $current = $Minimum.current_hosted_smoke
-    if ($null -eq $current) { throw 'The current macOS hosted package smoke is required.' }
-    if ($current.scope -cne $Runtime.scope -or $current.version -cne $Runtime.version -or
-        $current.revision -cne $Runtime.revision -or $current.workflow_run -cne $Runtime.workflow_run -or
-        $current.workflow_attempt -cnotmatch '^[1-9][0-9]*$') {
+    if (!(Test-P4kxEvidenceObject $current)) { throw 'The current macOS hosted package smoke is required.' }
+    if (![object]::Equals($current.scope, $Runtime.scope) -or ![object]::Equals($current.version, $Runtime.version) -or
+        ![object]::Equals($current.revision, $Runtime.revision) -or ![object]::Equals($current.workflow_run, $Runtime.workflow_run) -or
+        $current.workflow_attempt -isnot [string] -or $current.workflow_attempt -cnotmatch '\A[1-9][0-9]*\z') {
         throw 'The current macOS package smoke belongs to a different release or workflow run.'
     }
     Assert-P4kxMacosHostedRole $current.runtime_host $Platform current

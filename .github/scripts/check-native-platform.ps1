@@ -32,7 +32,7 @@ $revision = $head[0]
 . (Join-Path $PSScriptRoot 'native-application-binaries.ps1')
 
 if ($ValidateArchive) {
-    $metadata = Get-Content -LiteralPath $MetadataPath -Raw | ConvertFrom-Json
+    $metadata = Get-Content -LiteralPath $MetadataPath -Raw | ConvertFrom-Json -NoEnumerate
     Assert-P4kxArchiveEvidence -Metadata $metadata -Platform $row -Revision $revision -Compiler $compilerVersion -Nextest $runnerVersion -ArchiveHash $archiveHash
     Write-Output "Validated native test archive for $Target at $revision."
     return

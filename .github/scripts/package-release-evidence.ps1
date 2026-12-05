@@ -13,32 +13,38 @@ $ErrorActionPreference = 'Stop'
 function Assert-P4kxExecutedPackageRuntime {
     param($Package, $Runtime, $Platform, [string]$ArchiveHash, [string[]]$Checks)
 
-    if ($Package.target -cne $Platform.target -or $Package.archive_sha256 -cne $ArchiveHash) {
+    if (!(Test-P4kxEvidenceObject $Package) -or ![object]::Equals($Package.target, $Platform.target) -or
+        !(Test-P4kxEvidenceSha256 $Package.archive_sha256) -or ![object]::Equals($Package.archive_sha256, $ArchiveHash)) {
         throw 'Executed package source/target/digest differs.'
     }
     Assert-P4kxBinaryEvidence -Metadata $Package -Platform $Platform
     foreach ($binary in $Package.binaries) {
         $built = @($Runtime.binaries | Where-Object name -CEQ $binary.name)
-        if ($built.Count -ne 1 -or ($Platform.os -cne 'linux' -and $built[0].sha256 -cne $binary.sha256)) {
+        if ($built.Count -ne 1 -or ($Platform.os -cne 'linux' -and ![object]::Equals($built[0].sha256, $binary.sha256))) {
             throw 'Executed package binary differs from release build.'
         }
     }
+    if (!(Test-P4kxEvidenceObject $Package.runtime)) { throw 'Packaged runtime checks must be an object.' }
     foreach ($check in $Checks) {
-        if ($Package.runtime.$check -cne 'success') { throw "Packaged runtime check '$check' did not succeed." }
+        if (![object]::Equals($Package.runtime.$check, 'success')) { throw "Packaged runtime check '$check' did not succeed." }
     }
 }
 
 function Assert-P4kxPackageRuntime {
     param($Runtime, $Platform, [string]$AssetDirectory, [string]$Version)
+    if (!(Test-P4kxEvidenceObject $Runtime)) { throw 'Package runtime must be an object.' }
     if ($Platform.os -ceq 'windows') {
+        if (!(Test-P4kxEvidenceObject $Runtime.installer)) { throw 'MSI installer evidence must be an object.' }
         $msi = Get-P4kxAssetName -Target $Platform.target -Version $Version -Package msi
         $hash = (Get-FileHash -LiteralPath (Join-Path $AssetDirectory $msi) -Algorithm SHA256).Hash.ToLowerInvariant()
-        if ($Runtime.installer.lifecycle -cne 'success' -or $Runtime.installer.repair -cne 'success' -or $Runtime.installer.rollback -cne 'success') { throw 'MSI lifecycle, repair or rollback failed.' }
+        foreach ($check in 'lifecycle', 'repair', 'rollback') {
+            if (![object]::Equals($Runtime.installer.$check, 'success')) { throw 'MSI lifecycle, repair or rollback failed.' }
+        }
         Assert-P4kxMsiPathVerification $Runtime.installer.path_contract $Platform $Runtime.revision $hash
         Assert-P4kxMsiStateEvidence $Runtime.installer.installed_states $Platform $Runtime.binaries
     }
-    $packages = @($Runtime.package_smokes)
-    if ((($packages.package | Sort-Object) -join ',') -cne (($Platform.packages | Sort-Object) -join ',')) {
+    $packages = $Runtime.package_smokes
+    if (!(Test-P4kxEvidenceNames $packages package $Platform.packages)) {
         throw 'Release evidence does not cover every target package exactly once.'
     }
     $sourcePackage = switch -CaseSensitive ($Platform.os) {
@@ -50,7 +56,7 @@ function Assert-P4kxPackageRuntime {
     foreach ($package in $packages) {
         $name = Get-P4kxAssetName -Target $Platform.target -Version $Version -Package $package.package
         $hash = (Get-FileHash -LiteralPath (Join-Path $AssetDirectory $name) -Algorithm SHA256).Hash.ToLowerInvariant()
-        if ($package.package -ceq $sourcePackage -and $Runtime.archive_sha256 -cne $hash) {
+        if ($package.package -ceq $sourcePackage -and ![object]::Equals($Runtime.archive_sha256, $hash)) {
             throw "Native release archive digest differs from the executed $sourcePackage."
         }
         $checks = if ($Platform.os -ceq 'macos') {
@@ -65,7 +71,7 @@ function Assert-P4kxPackageRuntime {
         if ($Platform.os -eq 'linux') {
             Assert-P4kxLinuxPackageProducer $package.producer $Platform $Runtime $AssetDirectory $Version
             Assert-P4kxLinuxPackageExecution $package $package.producer $Platform
-            if ($package.package -ceq 'app-image' -and $package.appimage_fuse_launch -cne 'success') {
+            if ($package.package -ceq 'app-image' -and ![object]::Equals($package.appimage_fuse_launch, 'success')) {
                 throw 'AppImage FUSE launch evidence is required.'
             }
             if ($package.package -eq 'flatpak') {

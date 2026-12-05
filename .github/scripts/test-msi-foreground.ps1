@@ -79,7 +79,7 @@ Copy-Item -LiteralPath (Join-Path $PSScriptRoot '../../.config/platforms.json') 
 foreach ($source in @(Get-P4kxMsiDiagnosticSources $PSScriptRoot)) {
     if ($source.name -cne 'check-msi.ps1') { Copy-Item -LiteralPath (Join-Path $PSScriptRoot $source.name) -Destination $scripts }
 }
-foreach ($name in @('platform-contract.ps1','msi-foreground.ps1','msi-foreground-evidence.ps1','msi-path-handoff.ps1','msi-path.ps1','binary-machine.ps1','macho-image.ps1')) {
+foreach ($name in @('platform-contract.ps1','msi-foreground.ps1','msi-foreground-evidence.ps1','msi-path-handoff.ps1','msi-path.ps1','binary-machine.ps1','macho-image.ps1','evidence-scalars.ps1')) {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $scripts
 }
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'test-msi-foreground-worker.ps1') -Destination (Join-Path $scripts 'check-msi.ps1')

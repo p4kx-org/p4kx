@@ -11,6 +11,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'platform-contract.ps1')
 . (Join-Path $PSScriptRoot 'native-evidence.ps1')
 . (Join-Path $PSScriptRoot 'package-release-evidence.ps1')
+. (Join-Path $PSScriptRoot 'target-sbom-document.ps1')
 . (Join-Path $PSScriptRoot 'windows-portable-proof.ps1')
 $contract = Get-P4kxPlatformContract
 if ($ReleaseRunId -and $ReleaseRunId -cnotmatch '\A[1-9][0-9]*\z') {
@@ -41,25 +42,26 @@ foreach ($row in $contract.targets) {
     }
     foreach ($binary in @('p4kx', 'p4kx-gui', 'p4kx-mcp')) {
         $name = "P4KX-$Version-$($row.target)-$binary.cdx.json"
-        $sbom = Get-Content -LiteralPath (Join-Path $AssetDirectory $name) -Raw | ConvertFrom-Json
-        $targetProperties = @($sbom.metadata.properties | Where-Object name -CEQ 'p4kx:target')
-        $binaryProperties = @($sbom.metadata.properties | Where-Object name -CEQ 'p4kx:binary')
-        if ($sbom.bomFormat -cne 'CycloneDX' -or -not $sbom.components -or
-            $sbom.metadata.component.version -cne $Version -or
-            $targetProperties.Count -ne 1 -or $targetProperties[0].value -cne $row.target -or
-            $binaryProperties.Count -ne 1 -or $binaryProperties[0].value -cne $binary) {
-            throw "SBOM '$name' does not identify the actual native target and binary."
-        }
+        $sbom = Get-Content -LiteralPath (Join-Path $AssetDirectory $name) -Raw | ConvertFrom-Json -NoEnumerate
+        Assert-P4kxTargetSbom $sbom $binary $row.target $Version 'application'
     }
     $name = "P4KX-$Version-$($row.target)-runtime.json"
-    $runtime = Get-Content -LiteralPath (Join-Path $AssetDirectory $name) -Raw | ConvertFrom-Json
+    $runtime = Get-Content -LiteralPath (Join-Path $AssetDirectory $name) -Raw | ConvertFrom-Json -NoEnumerate
+    if (!(Test-P4kxEvidenceObject $runtime)) { throw "Expected a native runtime object in '$name'." }
     Assert-P4kxArchiveEvidence -Metadata $runtime -Platform $row -Revision $Revision -Compiler $compiler -Nextest $nextest
     Assert-P4kxRuntimeEvidence -Metadata $runtime -Platform $row -Version $Version -Revision $Revision -ExpectedRunId $ReleaseRunId
     if ($row.os -ceq 'windows') {
         $installer = $runtime.installer.path_contract
         $verification = $runtime.windows_verification
-        if ($installer.schema -ne 2 -or $installer.run -cne $runtime.workflow_run.Split('/')[-1] -or
-            $installer.product.attempt -cne $runtime.workflow_attempt -or
+        if (!(Test-P4kxEvidenceObject $verification) -or !(Test-P4kxEvidenceObject $verification.portable)) {
+            throw 'Expected Windows verification and portable receipt objects.'
+        }
+        if (!(Test-P4kxEvidenceObject $runtime.installer) -or !(Test-P4kxEvidenceObject $installer) -or
+            !(Test-P4kxEvidenceObject $installer.product) -or !(Test-P4kxEvidenceObject $installer.path) -or
+            !(Test-P4kxEvidenceInteger $installer.schema) -or $installer.schema -ne 2 -or
+            ![object]::Equals($installer.run, $runtime.workflow_run.Split('/')[-1]) -or
+            ![object]::Equals($installer.product.attempt, $runtime.workflow_attempt) -or
+            $installer.path.attempt -isnot [string] -or $installer.path.attempt -cnotmatch '\A[1-9][0-9]*\z' -or
             [long]$installer.path.attempt -gt [long]$runtime.workflow_attempt -or
             $runtime.installer.profile_preserved -isnot [bool] -or !$runtime.installer.profile_preserved) {
             throw 'Both native MSI scenarios must belong to the package run and admitted attempts.'
@@ -69,7 +71,7 @@ foreach ($row in $contract.targets) {
         if (![object]::Equals($verification.portable_proof_sha256, $digest)) {
             throw 'The embedded portable receipt differs from the admitted file.'
         }
-        $portable = $json | ConvertFrom-Json -AsHashtable -DateKind String
+        $portable = $json | ConvertFrom-Json -AsHashtable -DateKind String -NoEnumerate
         if ($null -eq $windowsManifests) { $windowsManifests = $portable.manifests }
         $expected = Get-P4kxWindowsPortableIdentity $row.target $Version $Revision $installer.run 'p4kx-org/p4kx'
         Assert-P4kxWindowsPortableEnvelope $portable $expected $windowsManifests $installer.path.attempt

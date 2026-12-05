@@ -1,3 +1,5 @@
+. (Join-Path $PSScriptRoot 'evidence-scalars.ps1')
+
 function ConvertFrom-P4kxMachOVersion {
     param([Parameter(Mandatory)][uint32]$Word)
     return '{0}.{1}.{2}' -f ($Word -shr 16), (($Word -shr 8) -band 255), ($Word -band 255)
@@ -83,10 +85,14 @@ function Assert-P4kxMachOIdentity {
         [ValidateSet('Executable', 'Dylib', 'Bundle')][string]$Kind = 'Executable'
     )
     $fileType = switch ($Kind) { Executable { 2 }; Dylib { 6 }; Bundle { 8 } }
-    if ($Platform.os -cne 'macos' -or $Image.machine -ne $Platform.mach_cpu_type -or
-        $null -eq $Image.cpu_subtype -or $Image.cpu_subtype -notin @(0, 1) -or
-        $Image.file_type -ne $fileType -or $Image.platform -ne 1 -or
-        $Image.min_os -cnotmatch '^\d+\.\d+\.\d+$' -or $Image.sdk -cnotmatch '^\d+\.\d+\.\d+$') {
+    $versionPattern = '\A[0-9]+\.[0-9]+\.[0-9]+\z'
+    if (!(Test-P4kxEvidenceObject $Image) -or $Platform.os -cne 'macos' -or
+        !(Test-P4kxEvidenceInteger $Image.machine) -or $Image.machine -ne $Platform.mach_cpu_type -or
+        !(Test-P4kxEvidenceInteger $Image.cpu_subtype) -or $Image.cpu_subtype -notin @(0, 1) -or
+        !(Test-P4kxEvidenceInteger $Image.file_type) -or $Image.file_type -ne $fileType -or
+        !(Test-P4kxEvidenceInteger $Image.platform) -or $Image.platform -ne 1 -or
+        $Image.min_os -isnot [string] -or $Image.min_os -cnotmatch $versionPattern -or
+        $Image.sdk -isnot [string] -or $Image.sdk -cnotmatch $versionPattern) {
         throw 'Mach-O CPU, file kind, platform or deployment identity differs.'
     }
     $minimum = [version]$Image.min_os
