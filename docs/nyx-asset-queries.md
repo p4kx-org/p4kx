@@ -15,6 +15,30 @@ retains its physical sibling ordinal and original XML element. Inspect
 authored frame. An entity can declare a navigation volume independently of
 an area component. The flag alone cannot establish which agents use it.
 
+## SOC entity attachments
+
+For each `SocEntity` in the same iterator, read these attributes independently.
+
+| Method | Direct Entity attribute | Present value |
+| --- | --- | --- |
+| `radius()` | `Radius` | Finite scalar, including zero |
+| `attachment_type()` | `AttachmentType` | Borrowed text with its original spelling |
+| `attachment_target()` | `AttachmentTarget` | Borrowed target name, including any spaces |
+| `parent_offset_position()` | `ParentOffsetPos` | Three finite components in source order |
+| `parent_offset_rotation()` | `ParentOffsetRot` | Four finite components in source order, without normalization |
+| `parent_offset_scale()` | `ParentOffsetScale` | One finite scalar |
+
+Each method returns `SocSourceValue`. A missing unqualified attribute gives
+`Absent`. Repeated attributes, blank labels and malformed numbers or vectors
+give `Invalid`. Use `element().attributes()` for the original values, order
+and source positions. A caller can keep an unfamiliar attachment type even
+when the parent pose is unavailable.
+
+`local_transform()` still uses only `Pos`, `Rotate` and `Scale`. Resolving a
+moving platform requires separate evidence for its parent and pose. Neither
+the radius nor a cargo grid attachment establishes scanning range, player
+storage access or a shared inventory.
+
 ## Harvestable child containers
 
 Call `p4kx_export::catalog_queries::loot::read_harvest_placements` with a

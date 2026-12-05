@@ -15,7 +15,7 @@ use crate::soc_entity_component::SocEntityComponent;
 use crate::soc_entity_links::SocEntityLinks;
 use crate::soc_light_source::{SocLightGroupSource, SocLightSource};
 use crate::soc_navigation_volume::SocNavigationVolume;
-use crate::soc_source_node::SocSourceNode;
+use crate::soc_source_node::{self, SocSourceNode, SocSourceValue};
 use crate::soc_tile_port::SocTileAttachment;
 
 /// A failure to open or interpret an authored SOC entity chunk.
@@ -180,6 +180,10 @@ pub struct SocEntity<'document> {
 }
 
 impl<'document> SocEntity<'document> {
+    const fn node(self) -> SocSourceNode<'document> {
+        SocSourceNode::new(self.ordinal, self.element)
+    }
+
     /// Returns the element's zero-based slot among the root's direct elements.
     #[must_use]
     pub const fn ordinal(self) -> usize {
@@ -194,17 +198,56 @@ impl<'document> SocEntity<'document> {
 
     /// Returns original instance `EntityCryGUID` attributes in order.
     pub fn guid_attributes(self) -> impl Iterator<Item = SourceAttribute<'document>> {
-        SocSourceNode::new(self.ordinal, self.element).attributes("EntityCryGUID")
+        self.node().attributes("EntityCryGUID")
     }
 
     /// Returns original class `EntityClassGUID` attributes in order.
     pub fn class_guid_attributes(self) -> impl Iterator<Item = SourceAttribute<'document>> {
-        SocSourceNode::new(self.ordinal, self.element).attributes("EntityClassGUID")
+        self.node().attributes("EntityClassGUID")
     }
 
     /// Returns original class `EntityClass` attributes in order.
     pub fn class_name_attributes(self) -> impl Iterator<Item = SourceAttribute<'document>> {
-        SocSourceNode::new(self.ordinal, self.element).attributes("EntityClass")
+        self.node().attributes("EntityClass")
+    }
+
+    /// Reads the finite authored `Radius`, including zero.
+    #[must_use]
+    pub fn radius(self) -> SocSourceValue<f64> {
+        self.node().read("Radius", soc_source_node::finite)
+    }
+
+    /// Reads the nonblank `AttachmentType` with its original spelling.
+    #[must_use]
+    pub fn attachment_type(self) -> SocSourceValue<&'document str> {
+        self.node()
+            .read("AttachmentType", soc_source_node::nonblank)
+    }
+
+    /// Reads the nonblank `AttachmentTarget` without resolving a parent or bone.
+    #[must_use]
+    pub fn attachment_target(self) -> SocSourceValue<&'document str> {
+        self.node()
+            .read("AttachmentTarget", soc_source_node::nonblank)
+    }
+
+    /// Reads the three finite `ParentOffsetPos` components in source order.
+    #[must_use]
+    pub fn parent_offset_position(self) -> SocSourceValue<[f64; 3]> {
+        self.node().read("ParentOffsetPos", soc_source_node::vector)
+    }
+
+    /// Reads the four finite `ParentOffsetRot` components in source order without normalization.
+    #[must_use]
+    pub fn parent_offset_rotation(self) -> SocSourceValue<[f64; 4]> {
+        self.node().read("ParentOffsetRot", soc_source_node::vector)
+    }
+
+    /// Reads the finite scalar `ParentOffsetScale`.
+    #[must_use]
+    pub fn parent_offset_scale(self) -> SocSourceValue<f64> {
+        self.node()
+            .read("ParentOffsetScale", soc_source_node::finite)
     }
 
     /// Visits original `EntityLinks` groups.

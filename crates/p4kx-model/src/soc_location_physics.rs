@@ -29,7 +29,7 @@ impl<'document> SocLocationPhysics<'document> {
     /// Reads the descriptor-wide grid radius, including absence and invalid values.
     #[must_use]
     pub fn grid_radius(self) -> SocPhysicsField<'document, f64> {
-        SocPhysicsField::read(self.root, "gridRadius", real)
+        SocPhysicsField::read(self.root, "gridRadius", soc_source_node::finite)
     }
 
     /// Visits original root-level grid and part declarations in source order.
@@ -100,7 +100,7 @@ impl<'document> SocPhysicsDeclaration<'document> {
     #[must_use]
     pub fn shape(self) -> Option<SocPhysicsField<'document, &'document str>> {
         matches!(self.kind, SocPhysicsKind::Part)
-            .then(|| SocPhysicsField::read(self.node, "shape", nonempty))
+            .then(|| SocPhysicsField::read(self.node, "shape", soc_source_node::nonblank))
     }
 
     /// Reads a voxel's authored file selector, including an explicit empty string.
@@ -135,13 +135,13 @@ impl<'document> SocPhysicsGrid<'document> {
     /// Reads the authored grid-type label.
     #[must_use]
     pub fn grid_type(self) -> SocPhysicsField<'document, &'document str> {
-        SocPhysicsField::read(self.node, "gridType", nonempty)
+        SocPhysicsField::read(self.node, "gridType", soc_source_node::nonblank)
     }
 
     /// Reads the authored cell size.
     #[must_use]
     pub fn cell_size(self) -> SocPhysicsField<'document, f64> {
-        SocPhysicsField::read(self.node, "cellSize", real)
+        SocPhysicsField::read(self.node, "cellSize", soc_source_node::finite)
     }
 
     /// Reads the authored part-presence switch.
@@ -237,16 +237,4 @@ fn declarations(
         };
         Some(SocPhysicsDeclaration { owner, node, kind })
     })
-}
-
-fn real(value: &str) -> Option<f64> {
-    value
-        .trim()
-        .parse::<f64>()
-        .ok()
-        .filter(|value| value.is_finite())
-}
-
-fn nonempty(value: &str) -> Option<&str> {
-    (!value.trim().is_empty()).then_some(value)
 }

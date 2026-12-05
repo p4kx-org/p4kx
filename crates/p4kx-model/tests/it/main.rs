@@ -47,6 +47,7 @@ mod skin_levels;
 mod soc_container_descriptor;
 mod soc_door_source;
 mod soc_entities;
+mod soc_entity_attributes;
 mod soc_entity_source;
 mod soc_light_source;
 mod soc_location_physics;

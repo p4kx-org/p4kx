@@ -115,6 +115,10 @@ pub(crate) fn vector<const N: usize>(text: &str) -> Option<[f64; N]> {
     crate::soc_entities::numbers(Some(text))
 }
 
+pub(crate) fn nonblank(text: &str) -> Option<&str> {
+    (!text.trim().is_empty()).then_some(text)
+}
+
 pub(crate) fn finite(text: &str) -> Option<f64> {
     let value: f64 = text.trim().parse().ok()?;
     value.is_finite().then_some(value)
