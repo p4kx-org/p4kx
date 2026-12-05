@@ -365,6 +365,8 @@ impl<'run, 'inputs> CatalogRun<'run, 'inputs> {
     }
 
     pub(crate) fn begin(self, stage: CatalogStage) {
+        #[cfg(test)]
+        crate::catalog_queries::sdk_scope::Activity::Stage(stage).record();
         if let Some(report) = self.report {
             report(stage);
         }

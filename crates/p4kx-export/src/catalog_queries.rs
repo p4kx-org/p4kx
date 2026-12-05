@@ -5,6 +5,10 @@
 //!
 //! Reuse [`ParsedCatalogQueries`] for calls on the same Archive.
 
+#[cfg(test)]
+#[path = "sdk_scope.rs"]
+pub(crate) mod sdk_scope;
+
 #[path = "asset_query.rs"]
 mod asset_query;
 pub use asset_query::AssetReadError;

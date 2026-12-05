@@ -5,6 +5,16 @@ each comparison. Keep the producer revision, executable identity, measurement
 directory and frame hash together. Record the SDK verifier revision separately.
 An installed comparison proves only the selected Build and the rows it checks.
 
+## Check what a narrow query reads
+
+Run `cargo test -p p4kx-export --lib exact_library_query_skips_other_inputs_and_catalog_output`
+without a game installation. The [scope test](../crates/p4kx-export/src/sdk_scope.rs)
+traces Entry reads, producer stages and the Catalog JSON writer on the calling thread.
+Selecting one particle library by Entry index reads only that payload. A diagnostic
+Catalog export of the same fixture also reads the sibling library, reports a failed
+checksum for a flare library and invokes the JSON writer. This test covers the synchronous
+library query. Measure other routes separately.
+
 ## Comparison and process peaks
 
 Run the ignored cases in the `p4kx-export` target `real_archive`. Resolve each

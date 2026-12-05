@@ -227,6 +227,8 @@ fn write_json(
     out: &mut impl Write,
     cancel: Option<&CancelToken>,
 ) -> Result<(), CatalogError> {
+    #[cfg(test)]
+    crate::catalog_queries::sdk_scope::Activity::SerializeCatalog.record();
     let mut buffered = BufWriter::with_capacity(BUFFER, out);
     let written = serde_json::to_writer(&mut buffered, document)
         .map_err(|error| {

@@ -148,6 +148,8 @@ impl EntryRead {
             return Ok(Err(EntryReadError::Limit { limit }));
         }
         receipt.attempted_payload()?;
+        #[cfg(test)]
+        crate::catalog_queries::sdk_scope::Activity::ReadEntry(entry.index()).record();
         let opened = match integrity {
             Integrity::Archive => archive.open_entry(entry),
             Integrity::Verified => archive.open_entry_verified(entry),
