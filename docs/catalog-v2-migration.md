@@ -10,14 +10,33 @@ each tagged or nullable branch. A recursive reference is recorded at the point w
 to an active schema node. This finite inventory works for every root even when definitions are
 shared. A schema keyword outside the supported vocabulary fails the inventory.
 
-Verified migration dispositions below cover Blueprint Categories, Blueprint Pools, Gameplay
-Properties, Manufacturers and Commodities.
-The rest of the released occurrences still need verified destinations or removal decisions.
+The [migration tests](../crates/p4kx-export/tests/catalog_schema/legacy_v2_migration.rs)
+cover all released fields in seven data families. These are Blueprint Categories, Blueprint
+Pools, Gameplay Properties, Manufacturers, Commodities, Refining Processes and Mining Globals.
+The [metadata tests](../crates/p4kx-export/tests/catalog_schema/legacy_v2_metadata.rs)
+cover `schemaVersion`, `source` and `completeness` in both v3 formats. This gives ten
+fully mapped roots. The sections on other families describe individual routes. Their
+remaining fields still need verified destinations or explicit removal decisions.
+[Crafting station issue codes](#crafting-station-issue-codes) are one such open question.
+
 P4KX 0.5.0 writes catalog schema v3. Re-export the original inputs to obtain v3 physical identities.
 In the default `p4kx-catalog-markers` document, read the datasets under `catalog`. In a Full
 provenance document, read the datasets from the root. Both formats carry the same `state`, `value`
 and `containsEncryptedSource` for a sourced field. Full provenance also provides `sourceUsesRefs`
 and `sourceSetComplete`. See the [catalog formats](catalog.md).
+
+## Document metadata
+
+Read these fields relative to the catalog object in the chosen format.
+
+- `schemaVersion` changes from 2 to 3. The outer marker `formatVersion` versions the envelope.
+- `source` keeps all released paths, including the nullable Build and its nested fields.
+  Read `archiveKey` and `encryptedEntriesUnread` for the added encryption information.
+- `completeness` keeps each released kind's key, including keys whose data moved into
+  separate tables. Read `status` and, for a partial selection, `filter`. Check
+  [export health](catalog-export-health.md) separately for problems reading the selection.
+
+## Blueprint categories, pools, gameplay properties, manufacturers and commodities
 
 | Released field | Catalog v3 |
 | --- | --- |
@@ -53,6 +72,24 @@ and the [shared Record header](catalog-record-headers.md).
 
 For the Commodity GUID join, resource fallbacks and exact presentation rules, see the
 [Commodity contract](catalog-commodity-types.md).
+
+## Refining processes and mining globals
+
+The [mining migration tests](../crates/p4kx-export/tests/catalog_schema/legacy_v2_mining.rs)
+check the individual paths. See [Mining globals and refining processes](catalog-mining-refining.md)
+for original number formats and units.
+
+- `refiningProcesses[]` moves to `definitions.refiningProcesses.rows[]`. Read the header,
+  speed and quality from the corresponding sourced values. Resolve `processName.value`
+  in `texts.gameTexts` for the original key and each language's display text.
+- `miningGlobalParams[]` moves to `configurations.miningGlobal.rows[]`. Read each
+  corresponding sourced value. Use `cSCUPerVolume` for `cScuPerVolume` and
+  `wasteResourceType.value.guid.value` for `wasteResourceTypeGuid`.
+- The nested blocks `hitConsistency`, `instability` and `explosion` become
+  `hitConsistencyParams`, `mineableInstabilityParams` and `mineableExplosionParams`.
+  Read their children inside each block's `value`. The instability fields `curveFactor`,
+  `wavePeriod` and `waveVariance` become `instabilityCurveFactor`, `instabilityWavePeriod`
+  and `instabilityWaveVariance`. Other released child names stay the same.
 
 ## Shop registry fields
 
@@ -181,10 +218,44 @@ and the original Physics operand when it supplies fallback mass. Coordinate loss
 
 ## Crafting stations
 
-`crafters` moves to `definitions.crafters.rows`. Read sourced station values under
-`component.value` and attachment restrictions under `attachment.value.attachDef`.
-`projections.crafterHosts.rows` replaces `hostGuids` with resolved physical ship and
-crafter identities plus each original mount position.
+The [station migration test](../crates/p4kx-export/tests/catalog_schema/legacy_v2_crafter.rs)
+checks routes for every released station field except the aggregate `issues` list.
+Read `definitions.crafters.rows[]` for the sourced header, `component.value` for station
+settings and `attachment.value.attachDef.value` for `itemType`, `itemSubtype` and `size`
+(formerly `type`, `subType` and `size`). For `hostGuids`, join the station's physical
+`recordIndex.value` to `projections.crafterHosts.rows[].crafter.targetRecordIndex.value`
+within the same input. Read `shipGuid.value` on each match. Keep the ship Record index
+and mount positions when distinguishing physical hosts.
+
+Read `queues` and `modifiers` as sourced arrays with a sourced cell per slot. Queue limits,
+names and process flags retain their field names. Read the modifier's `modifierType.value`
+for its `kind`, concrete `sourceType.value` and, for `time`, `timeMultiplier`. Both
+queue category availability and modifier conditions carry `kind` and `sourceType.value`
+on present rule objects. The latter replaces `structName`. Resolve the former
+`blueprintCategoryGuids` through `categories.value[].value.guid.value` when available.
+Check the enclosing cell state before interpreting a missing object or slot.
+
+### Crafting station issue codes
+
+The v2 writer collected distinct codes in a sorted `crafters[].issues` list. v3 has
+no equivalent aggregate. The following fields help diagnose the original problems.
+An exact translation back to the old code set remains unverified. Consumers that
+depend on those codes should keep that distinction explicit.
+
+| Released codes | Where to inspect the v3 station |
+| --- | --- |
+| `unreadable_attach_def` | Inspect the attachment, its `attachDef` and each type and size cell. |
+| `unreadable_base_crafting_time` | Check the state and numeric representation of `component.value.baseCraftingTime`. |
+| `unreadable_queues`, `unreadable_queue`, `unreadable_modifiers`, `unreadable_modifier` | Check the array and individual slots separately. A modifier can also have an unreadable type. |
+| `unreadable_process_types` | Inspect the queue's `processTypeAvailability` and each Boolean slot. Keep the original positions. |
+| `missing_modifier_type`, `unknown_modifier_type` | Check `modifierType.state`. For a present type, inspect `kind`, `sourceType` and `additionalFields`. |
+| `unreadable_time_multiplier` | For `kind = time`, inspect the multiplier state and numeric representation. A stored nonfinite value can retain its original bits. |
+| `unknown_modifier_condition`, `unknown_category_availability` | Inspect the rule state. A readable unclassified rule has `kind = original`, its concrete type and additional fields. |
+| `unreadable_category` | Inspect the category array, each original slot and its Reference. A readable GUID can point to a missing Record. |
+
+The [station fixtures](../crates/p4kx-export/tests/it/catalog_crafters.rs) cover
+unclassified structures, null modifier types, nonfinite numbers and dangling category
+References. These cases require different handling even when a consumer displays one warning.
 
 ## Contract scenario progressions
 

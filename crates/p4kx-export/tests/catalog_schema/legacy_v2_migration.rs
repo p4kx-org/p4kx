@@ -14,8 +14,12 @@ use super::schema_navigation::{present_value, resolve, schema_at};
 mod blueprint_pool;
 #[path = "legacy_v2_commodity.rs"]
 mod commodity;
+#[path = "legacy_v2_crafter.rs"]
+mod crafter;
 #[path = "legacy_v2_manufacturer.rs"]
 mod manufacturer;
+#[path = "legacy_v2_metadata.rs"]
+mod metadata;
 #[path = "legacy_v2_mining.rs"]
 mod mining;
 #[path = "legacy_v2_text_routes.rs"]
