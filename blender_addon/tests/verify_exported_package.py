@@ -18,8 +18,14 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
 
-import verify_character_skin as skin  # noqa: E402
-from verify_character_skin import require  # noqa: E402
+from verify_character_skin import (  # noqa: E402
+    PARENTS,
+    check_geometry,
+    check_head_turn,
+    check_rest,
+    read_skin,
+    require,
+)
 
 from p4kx_importer import importer, package  # noqa: E402
 from p4kx_importer.package_digests import RECEIPT_NAME, file_sha256  # noqa: E402
@@ -219,7 +225,7 @@ def verify_character(folder: Path) -> dict[str, object]:
     character = scene_node(result.root, "hero")
     require(armature.parent is character, "the armature must belong to the Character node")
     bones = {bone.name: bone.parent.name if bone.parent else None for bone in armature.data.bones}
-    require(bones == skin.PARENTS, f"character bone hierarchy differs: {bones}")
+    require(bones == PARENTS, f"character bone hierarchy differs: {bones}")
     shapes = [
         key.name
         for mesh in bpy.data.meshes
@@ -235,8 +241,8 @@ def verify_character(folder: Path) -> dict[str, object]:
     receipt_path = folder / RECEIPT_NAME
     receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
     (rig_mesh,) = (mesh for mesh in loaded.meshes.values() if mesh.rig is not None)
-    meshes = skin.read_skin(folder / rig_mesh.file)
-    rest_error = skin.check_rest(armature, meshes)
+    meshes = read_skin(folder / rig_mesh.file)
+    rest_error = check_rest(armature, meshes)
     samples, turn_error = verify_character_pose(scene, armature, meshes)
     return {
         "case": "character",
@@ -280,9 +286,9 @@ def verify_character_pose(
         evaluated = armature.evaluated_get(bpy.context.evaluated_depsgraph_get())
         position = evaluated.matrix_world @ evaluated.pose.bones["pelvis"].head
         require(close_vector(position, expected), f"pelvis at {frame}: {tuple(position)}, expected {expected}")
-        error = skin.check_geometry(armature, meshes, Vector(expected))
+        error = check_geometry(armature, meshes, Vector(expected))
         samples.append({"frame": frame, "pelvis": list(position), "skin_max_error_metres": error})
-    return samples, skin.check_head_turn(armature, meshes, Vector(keys_and_samples[-1][1]))
+    return samples, check_head_turn(armature, meshes, Vector(keys_and_samples[-1][1]))
 
 
 def main() -> None:
