@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-//! Trace Item presentation and selected statistics through their physical component owners.
+//! Trace released Item fields through their physical owners and typed wire paths.
 
 use std::collections::BTreeSet;
 
@@ -12,8 +12,14 @@ use super::text_routes::{self, TextDomain, TextPresence};
 use super::{Inventory, Result};
 use crate::schema_navigation;
 
+#[path = "legacy_v2_items_actions.rs"]
+mod actions;
 #[path = "legacy_v2_items_mining.rs"]
 mod mining;
+#[path = "legacy_v2_items_nested.rs"]
+mod nested;
+#[path = "legacy_v2_items_protection.rs"]
+mod protection;
 #[path = "legacy_v2_items_resources.rs"]
 mod resources;
 
@@ -58,6 +64,24 @@ impl<'a> Routes<'a> {
         Ok(())
     }
 
+    fn floats(&mut self, old: &str, node: &Value, fields: &[&str]) -> Result {
+        for name in fields {
+            self.typed(
+                &format!("{old}/{name}"),
+                node,
+                &format!("{name}/value"),
+                "ResourceFloat32",
+            )?;
+        }
+        Ok(())
+    }
+
+    fn branch(&self, node: &'a Value, path: &str, tag: &str) -> Result<&'a Value> {
+        let union = schema_navigation::schema_from(self.schema, node, path)?;
+        let branch = source::variant(union, "type", tag)?;
+        schema_navigation::schema_from(self.schema, branch, "value")
+    }
+
     fn text(&mut self, node: &Value, name: &str, domain: TextDomain) -> Result {
         for suffix in ["", "/key", "/en", "/de"] {
             self.take(&format!("/{name}{suffix}"))?;
@@ -83,17 +107,36 @@ fn check_type(schema: &Value, node: &Value, target: &str, definition: &str) -> R
 }
 
 #[test]
-fn item_presentation_and_selected_statistics_have_physical_routes() -> Result {
+fn item_presentation_and_statistics_have_physical_routes() -> Result {
     let old = super::released_schema()?;
     let inventory = Inventory::collect(&old)?;
+    check_items(&old, &inventory)
+}
+
+#[test]
+fn item_migration_rejects_a_rename_with_an_unchanged_field_count() -> Result {
+    let mut old = super::released_schema()?;
+    let fields = old
+        .pointer_mut("/$defs/RadarStats/properties")
+        .and_then(Value::as_object_mut)
+        .ok_or("released fields")?;
+    let field = fields.remove("pingCooldownTime").ok_or("released field")?;
+    fields.insert("renamed".into(), field);
+    let inventory = Inventory::collect(&old)?;
+    let error = check_items(&old, &inventory).expect_err("renamed field has no route");
+    assert!(error.to_string().contains("pingCooldownTime"), "{error}");
+    Ok(())
+}
+
+fn check_items(old: &Value, inventory: &Inventory) -> Result {
     let schema = p4kx_export::catalog_schema();
-    super::check_shape(&old, "/items", &schema, "/items")?;
-    super::check_shape(&old, ROOT, &schema, ROOT)?;
+    super::check_shape(old, "/items", &schema, "/items")?;
+    super::check_shape(old, ROOT, &schema, ROOT)?;
     let mut routes = Routes {
         schema: &schema,
-        remaining: super::family_fields(&inventory, "items")?,
+        remaining: super::family_fields(inventory, "items")?,
     };
-    identity(&old, &mut routes)?;
+    identity(old, &mut routes)?;
     presentation(&mut routes)?;
     routes.take("/stats")?;
     assert!(
@@ -104,18 +147,35 @@ fn item_presentation_and_selected_statistics_have_physical_routes() -> Result {
     );
     resources::check(&mut routes)?;
     mining::check(&mut routes)?;
+    protection::check(&mut routes)?;
+    nested::check(&mut routes)?;
+    actions::check(&mut routes)?;
     assert!(
-        routes
-            .remaining
-            .iter()
-            .all(|field| field.starts_with("/stats/")),
-        "all released Item presentation fields have a route"
+        routes.remaining.is_empty(),
+        "unmapped Item paths {:?}",
+        routes.remaining
     );
-    assert_eq!(
-        routes.remaining.len(),
-        136,
-        "unclassified Item statistic fields"
-    );
+    Ok(())
+}
+
+#[test]
+fn suit_resistance_requires_the_physical_macro_join() -> Result {
+    let old = super::released_schema()?;
+    let inventory = Inventory::collect(&old)?;
+    let mut schema = p4kx_export::catalog_schema();
+    let reference = schema
+        .pointer_mut("/$defs/CatalogRecordReference/properties")
+        .and_then(Value::as_object_mut)
+        .ok_or("record reference properties")?;
+    reference
+        .remove("targetRecordIndex")
+        .ok_or("physical reference target")?;
+    let mut routes = Routes {
+        schema: &schema,
+        remaining: super::family_fields(&inventory, "items")?,
+    };
+    let error = protection::check(&mut routes).expect_err("a GUID alone cannot identify the macro");
+    assert!(error.to_string().contains("targetRecordIndex"), "{error}");
     Ok(())
 }
 

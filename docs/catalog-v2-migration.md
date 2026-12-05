@@ -12,9 +12,8 @@ shared. A schema keyword outside the supported vocabulary fails the inventory.
 
 The [migration tests](../crates/p4kx-export/tests/catalog_schema/legacy_v2_migration.rs)
 check the destinations of released fields in the generated schemas. They currently
-cover 51 of the 53 roots at the level of field paths and documented reading rules.
-Partial mappings remain for [Item statistics](#item-identity-source-selection-and-classifications)
-and [crafting station issue codes](#crafting-station-issue-codes). The
+cover 52 of the 53 roots at the level of field paths and documented reading rules.
+The remaining decision concerns [crafting station issue codes](#crafting-station-issue-codes). The
 [retained path tests](../crates/p4kx-export/tests/catalog_schema/legacy_v2_metadata.rs)
 also compare the unchanged branches in both v3 document formats.
 
@@ -392,11 +391,45 @@ In Full mode inspect source-set completeness on selections and derived cells.
 
 The released `stats` object spans several configuration tables. Match the physical owner
 and component ordinal. The [Item migration checks](../crates/p4kx-export/tests/catalog_schema/legacy_v2_items.rs)
-cover the presentation, health, clothing, standard quantum settings, selected mining effects
-and resource flows. Of 238 descendant paths, 136 statistics still lack a checked mapping.
+account for each released Item path exactly once. The checks include direct cells, typed
+alternatives, joins and original field arenas. Nullable flattened summaries can lose distinctions
+between alternatives. Keep the v3 state, discriminator and array position when importing.
+
+For `stats.shield`, read the five same-named sourced numbers in
+[`configurations.shieldGenerators`](catalog-shield-generators.md). For `stats.armor`, read
+`integrityMilestoneToBreak` from [`configurations.suitArmor`](catalog-worn-gear.md).
+Follow a resolved `damageResistance.value.targetRecordIndex.value` to
+`definitions.damageResistanceMacros.rows[].source.recordIndex.value`. The macro's
+`damageResistance.value` holds the boolean and the six channel objects. Read each channel's
+four same-named numeric cells through its `value`. Preserve absent and unresolved states.
+
 For cooler and power values follow ordered generation sides in the
 [resource rules](catalog-resource-components.md). Where several numeric members compete,
 marker mode can lack the original order required to reconstruct the released scalar.
+Within each resource state, read `signatureParams.value` and preserve the uppercase
+`EMSignature` and `IRSignature` member names. The old `nominal` maps to
+`nominalSignature`. The `decayRate` name is unchanged.
+
+The [nested mappings](../crates/p4kx-export/tests/catalog_schema/legacy_v2_items_nested.rs)
+spell out renamed fields, discriminators and payload paths. The four flat radar fields split
+between `itemRadars.aimAssist` and `pingProperties`. The two configuration rows described in
+[the split configuration contract](catalog-missiles.md) share the physical owner and ordinal.
+In `attachableModifiers`, keep the ordered slots and their tags. The old
+`miningModifier.fireActionModifiers` array selected a subset of those slots.
+The two optional groups under `weaponModifier` came from nested modifier statistics.
+A single released summary could collapse several occurrences.
+
+The [graph mappings](../crates/p4kx-export/tests/catalog_schema/legacy_v2_items_actions.rs)
+check the indexed nodes, tagged payloads and separate definition tables in the
+[action and reference contract](catalog-ammo-definitions.md). Preserve the original root
+order. The released flat list expanded sequence and parallel children in order and
+could combine an outer declaration with a nested one. Read `kind` from the original
+`sourceType`. For `name`, inspect the original `authored` arena, including the nested
+declaration when the outer name is absent. A schema test can check the arena shape only.
+Preserve missing names. The old `tractorBeam` summary also came from a nested node.
+Retain integer cells as integers even where the old summary widened them. A six-channel
+object requires the corresponding concrete union branch. Other branches can carry
+different data and do not imply six zero values.
 
 
 ## Ship DCB/static source fields
