@@ -2,20 +2,34 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
-use p4kx_media::{Index, MediaKind, MediaRecord};
+use jsonschema::Validator;
+use p4kx_extraction::OriginDigestWriter;
+use p4kx_media::{Algorithm, Digest, Identity, Index, MediaKind, MediaRecord};
 use p4kx_testkit::{ArchiveBuilder, TestContainer, TestEntry};
 use serde_json::Value;
 
-type TestResult = Result<(), Box<dyn std::error::Error>>;
+type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
-fn source(directory: &Path) -> Result<PathBuf, Box<dyn std::error::Error>> {
-    let nested = TestContainer::new()
-        .entry(TestEntry::stored(
-            "Shaders/Synthetic.EXT",
-            b"Version(1)\nProperty { Name=%SYNTHETIC; Mask(0x20000000000001); Hidden; }",
-        ))
+const DEFINITIONS: [(&str, &[u8]); 2] = [
+    (
+        "Shaders/Synthetic.EXT",
+        b"Version(1)\nProperty { Name=%SYNTHETIC; Mask(0x20000000000001); Hidden; }",
+    ),
+    (
+        "Shaders/Other.ext",
+        b"Version(1)\nProperty { Name=%SYNTHETIC; Mask(0); Hidden; }",
+    ),
+];
+
+fn source(directory: &Path) -> TestResult<PathBuf> {
+    let mut nested = TestContainer::new();
+    for (path, bytes) in DEFINITIONS {
+        nested = nested.entry(TestEntry::stored(path, bytes));
+    }
+    let nested = nested
         .entry(TestEntry::stored("Shaders/include.CFIB", b"opaque include"))
         .entry(TestEntry::stored("Shaders/effect.cfxb", b"opaque effect"))
         .entry(TestEntry::stored("Shaders/cache.shcb", b"opaque shader"));
@@ -26,11 +40,37 @@ fn source(directory: &Path) -> Result<PathBuf, Box<dyn std::error::Error>> {
     Ok(source)
 }
 
-fn records(output: &Path, index: &Index) -> Result<Vec<MediaRecord>, Box<dyn std::error::Error>> {
-    fs::read_to_string(output.join(&index.artifact_base).join("shader.jsonl"))?
-        .lines()
-        .map(|line| serde_json::from_str(line).map_err(Into::into))
-        .collect()
+fn verify_digest(bytes: &[u8], expected: &Digest) -> TestResult {
+    use std::io::Write as _;
+
+    let mut writer = OriginDigestWriter::new(io::sink());
+    writer.write_all(bytes)?;
+    assert_eq!(
+        expected.algorithm,
+        Algorithm::Sha256,
+        "media artifact digest"
+    );
+    assert_eq!(
+        writer.finish()?.sha256(),
+        expected.hex,
+        "published byte digest"
+    );
+    Ok(())
+}
+
+fn records(output: &Path, index: &Index, validator: &Validator) -> TestResult<Vec<MediaRecord>> {
+    let artifact = &index.kinds.first().ok_or("shader summary")?.artifact;
+    let stream = fs::read_to_string(output.join(&index.artifact_base).join(&artifact.path))?;
+    verify_digest(stream.as_bytes(), &artifact.digest)?;
+    let mut rows = Vec::new();
+    for line in stream.lines() {
+        let value: Value = serde_json::from_str(line)?;
+        validator
+            .validate(&value)
+            .map_err(|error| error.to_string())?;
+        rows.push(serde_json::from_value(value)?);
+    }
+    Ok(rows)
 }
 
 fn record_schema() -> Result<Value, Box<dyn std::error::Error>> {
@@ -48,16 +88,31 @@ fn record_schema() -> Result<Value, Box<dyn std::error::Error>> {
 fn shader_cli_exports_nested_extension_and_all_three_opaque_cache_families() -> TestResult {
     let folder = tempfile::tempdir()?;
     let source = source(folder.path())?;
-    let output = folder.path().join("export");
+    let validator = jsonschema::validator_for(&record_schema()?)?;
+    let first = export_shaders(&source, &folder.path().join("first"), &validator)?;
+    let second = export_shaders(&source, &folder.path().join("second"), &validator)?;
+    assert_eq!(
+        first, second,
+        "fresh exports retain identical index bytes and artifact digests"
+    );
+    Ok(())
+}
+
+fn export_shaders(source: &Path, output: &Path, validator: &Validator) -> TestResult<Vec<u8>> {
     p4kx_testkit::p4kx()?
         .args(["media", "export"])
-        .arg(&source)
+        .arg(source)
         .arg("--out")
-        .arg(&output)
+        .arg(output)
         .args(["--kind", "shader", "--json"])
         .assert()
         .code(0);
-    let index: Index = serde_json::from_slice(&fs::read(output.join("media-index.json"))?)?;
+    let bytes = fs::read(output.join("media-index.json"))?;
+    let value: Value = serde_json::from_slice(&bytes)?;
+    jsonschema::validator_for(&p4kx_media::index_schema())?
+        .validate(&value)
+        .map_err(|error| error.to_string())?;
+    let index: Index = serde_json::from_value(value)?;
     assert_eq!(
         index.kinds.len(),
         1,
@@ -68,37 +123,71 @@ fn shader_cli_exports_nested_extension_and_all_three_opaque_cache_families() -> 
         MediaKind::Shader,
         "the built-in shader provider is available"
     );
-    let rows = records(&output, &index)?;
+    let rows = records(output, &index, validator)?;
     assert_eq!(
         rows.len(),
-        9,
-        "one definition header plus five declarations and three cache inventories"
+        15,
+        "two definition headers, ten declarations and three cache inventories"
     );
-    let schema = record_schema()?;
-    let validator = jsonschema::validator_for(&schema)?;
-    for row in &rows {
-        validator
-            .validate(&serde_json::to_value(row)?)
-            .map_err(|error| error.to_string())?;
-    }
+    verify_identities(&output.join(&index.artifact_base), &rows)?;
     verify_payloads(&rows);
+    Ok(bytes)
+}
+
+fn verify_identities(directory: &Path, rows: &[MediaRecord]) -> TestResult {
+    let mut identities = Vec::new();
+    for row in rows {
+        let namespace = row.subresource.namespace.as_str();
+        if !matches!(namespace, "shader-definition" | "shader-property") {
+            continue;
+        }
+        let Identity::Entry { containers, entry } = &row.source.identity else {
+            return Err("expected nested shader entry".into());
+        };
+        let [container] = containers.as_slice() else {
+            return Err("expected one enclosing shader container".into());
+        };
+        assert_eq!(container.entry_index, 0, "physical root entry");
+        assert_eq!(container.path, "synthetic.pak", "original container name");
+        let (path, bytes) = DEFINITIONS
+            .get(entry.entry_index)
+            .ok_or("unexpected shader ordinal")?;
+        assert_eq!(
+            entry.path,
+            path.replace('/', "\\"),
+            "container path with Archive separators at its physical ordinal"
+        );
+        let raw = row
+            .source
+            .raw
+            .as_ref()
+            .ok_or("missing retained shader bytes")?;
+        let retained = fs::read(directory.join(&raw.path))?;
+        assert_eq!(
+            retained, *bytes,
+            "retained bytes belong to the selected definition"
+        );
+        verify_digest(&retained, &raw.digest)?;
+        identities.push((
+            entry.entry_index,
+            namespace,
+            row.subresource.indices.as_slice(),
+        ));
+    }
+    let expected: [(usize, &str, &[u64]); 4] = [
+        (0, "shader-definition", &[]),
+        (0, "shader-property", &[1]),
+        (1, "shader-definition", &[]),
+        (1, "shader-property", &[1]),
+    ];
+    assert_eq!(
+        identities, expected,
+        "equal property names keep separate physical identities"
+    );
     Ok(())
 }
 
 fn verify_payloads(rows: &[MediaRecord]) {
-    let definitions = rows
-        .iter()
-        .filter(|row| row.subresource.namespace == "shader-definition")
-        .count();
-    let properties = rows
-        .iter()
-        .filter(|row| row.subresource.namespace == "shader-property")
-        .count();
-    assert_eq!(
-        (definitions, properties),
-        (1, 1),
-        "source definition and Property counting units remain separate"
-    );
     let caches: Vec<_> = rows
         .iter()
         .filter_map(|row| row.data.pointer("/payload/family").and_then(Value::as_str))
@@ -251,7 +340,7 @@ fn cli_record_schema_uses_precise_builtins_while_generic_library_schema_stays_co
         .assert()
         .code(0);
     let index: Index = serde_json::from_slice(&fs::read(output.join("media-index.json"))?)?;
-    let rows = records(&output, &index)?;
+    let rows = records(&output, &index, &strict)?;
     let first = rows.first().ok_or("definition fixture")?;
     let mut mutation = serde_json::to_value(first)?;
     *mutation
