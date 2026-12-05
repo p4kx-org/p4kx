@@ -7,8 +7,9 @@ outcome, revision and inputs before counting it as evidence.
 
 ## Plan coverage
 
-On 4 December 2026 the [milestone](https://github.com/p4kx-org/p4kx/milestone/17) contained
-175 issues. The plan named all 174 other issues. The map includes the plan’s completed work. The two declined
+The 5 December 2026 [milestone inventory](https://github.com/p4kx-org/p4kx/milestone/17)
+contains 175 issues. The plan names all 174 other issues. Of the 175 issues, 168 are complete.
+The plan, the release gate and the three prerequisites below remain open. The two declined
 Record dialects, [#269](https://github.com/p4kx-org/p4kx/issues/269) and
 [#284](https://github.com/p4kx-org/p4kx/issues/284), remain outside delivery.
 
@@ -35,14 +36,13 @@ The [field verification report](catalog-field-verification.md) records reader an
 
 | Prerequisite | Remaining evidence to reconcile |
 | --- | --- |
-| [#1114](https://github.com/p4kx-org/p4kx/issues/1114) | Match the final packages to MSI lifecycle and portable runtime receipts on both CPUs. [Both integration runs passed](https://github.com/p4kx-org/p4kx/issues/1114#issuecomment-7395919800). |
-| [#1166](https://github.com/p4kx-org/p4kx/issues/1166) | Compare selective SDK datasets, stable lookups and joins with the same Build's marker projection. Measure each query. |
-| [#1177](https://github.com/p4kx-org/p4kx/issues/1177) | Use the verified Full exports and [SDK checks](https://github.com/p4kx-org/p4kx/issues/1166) to reconcile the reduced export with the selected fields, links, diagnostics and size limits. |
+| [#1114](https://github.com/p4kx-org/p4kx/issues/1114) | Both Windows architectures passed the [package rehearsal](#native-packages-and-physical-desktop). Bind the tagged packages to their own checksums, scans and attestations. |
+| [#1166](https://github.com/p4kx-org/p4kx/issues/1166) | Run the [selective comparisons](catalog-sdk-comparisons.md) and memory checks against the same candidate as the complete export. Reconcile stable lookups, joins and the [v2 crafting station issue codes](catalog-v2-migration.md#crafting-station-issue-codes). |
+| [#1177](https://github.com/p4kx-org/p4kx/issues/1177) | Check every [selected collection](catalog-basetool-scope.md), dependency and diagnosis against the complete export and the SDK. The consumer verifies its importer after release. |
 
 This table tracks evidence independently of issue closure. The plan and release gate remain open.
 The [SDK timing comparison](https://github.com/p4kx-org/p4kx/issues/1185) is complete.
 The [P4KX refresh harness](catalog-resource-optimization.md#live-13220821-and-ptu-13350365-at-48d26ceaf) passed the cache checks. External application timings are optional.
-The consuming application owns its separate importer migration.
 
 To refresh this snapshot, page through the milestone's issues in all states, excluding pull requests.
 Compare their numbers with the plan and map, including both declined decisions and the two coordination
@@ -58,7 +58,18 @@ for each check. Give a reason for omissions. A skipped or failed required check 
 Publish synthetic or structural results only. Keep installed fixtures, capability manifests, private
 paths, assets and keys local.
 
+At [`1f7afe765`](https://github.com/p4kx-org/p4kx/commit/1f7afe76524c7a4884dc4556cf9ff3a02dfdc199),
+the local Rust 1.100.1 workspace run passed 13,386 tests across 109 test binaries.
+It used `cargo test --frozen --workspace --all-targets --no-fail-fast` and skipped 894
+ignored tests. Record separate installed checks below.
+
 ### Installed Archives and exports
+
+Four additional tests at that revision compared mining replacements, carryable interactions
+and headwear against LIVE 13220821 and PTU 13359551. They reproduced the results at
+`8e140f74c`. The rebuilt model library also matched all 978 attachment and placement
+observations in five saved PTU freight elevator samples, including absent fields.
+These fields describe placement. Player access to storage requires separate evidence.
 
 - Run the ignored checks against installed LIVE and current PTU. Bind each comparison to its Build
   and available capabilities. Check [reference manifests](differential-verification.md), nonempty
@@ -80,11 +91,36 @@ paths, assets and keys local.
 - Record elapsed time, process and helper peaks, minimum free RAM, paging and scratch writes.
   Estimate desktop headroom on 64 GiB for generation and 16 GiB for queries. GB limits below are decimal.
 
-| Workload | Required result |
-| --- | --- |
-| Complete packaged export | The [Full exports, replays and marker comparisons](catalog-partitioning.md#field-coverage-and-profile-parity-on-ptu-13350365) passed on LIVE 13220821 and PTU 13350365. Full generation peaked at 36.05 GB and 37.36 GB private respectively. Recheck the 40 GB limit and output identity on the final candidate. |
-| Individual marker API and SDK queries | Peak below 2 GB. Check cold, changed-Build and warm caches, cancellation and failure recovery. Time the expensive calls separately. |
-| Reduced catalog | Peak at most 40 GB. Verify same-Build parity, retained diagnosed rows and import separately. Check LIVE against 64,000,000 compressed and 1,000,000,000 decoded bytes. The [paired LIVE comparison](catalog-basetool-scope.md#paired-live-readback-at-48d26ceaf) matched all 67 selected collections. SDK parity remains separate. The consumer owns import verification after this release. |
+The [Windows AMD64 producer at `78b8e6651`](https://github.com/p4kx-org/p4kx/actions/runs/47437772575)
+produced both Full documents. Independent replay and the ordered comparison of retained
+values and markers passed on each Build.
+These peaks measure private memory of the producer. Repeat the measurements for the release
+candidate and check the 40 GB generation limit.
+
+| Build | Full peak | Marker peak | Full compressed | Marker compressed |
+| --- | ---: | ---: | ---: | ---: |
+| LIVE 13220821 | 36.04 GB | 8.13 GB | 1,599.12 MB | 84.13 MB |
+| PTU 13359551 | 37.42 GB | 8.45 GB | 1,727.64 MB | 93.25 MB |
+
+For the [reduced LIVE export](https://github.com/p4kx-org/p4kx/issues/1177), the same producer
+matched all 67 selected collections against Full, including referenced texts. The separate
+pledge header matched. Peak memory including helpers was 1.59 GB. The document used
+5,919,819 compressed and 548,976,674 decoded bytes. Recheck the respective limits of
+64,000,000 and 1,000,000,000 bytes. The SDK comparison must also verify the joins.
+For each mapped query, compare values and markers as well as row identity.
+
+Keep each marker API and SDK query below 2 GB including helpers. Time expensive calls
+separately. Check cold, changed-Build and warm caches, cancellation and failure recovery.
+Two [installed SDK comparisons](https://github.com/p4kx-org/p4kx/issues/1166) used the Full
+documents above with later readers. Repeat them with the producer and reader at one revision.
+
+- At `4d033c061`, the cold `with_facilities(All)` query peaked at 1.093 GB on LIVE and
+  1.117 GB on PTU. The ordered results matched and fresh processes reproduced the marker digests.
+- At `20528f0fd`, the [location checks](catalog-sdk-comparisons.md#available-location-table-with-zero-typed-rows)
+  matched both ordered tables and a physical grid on each Build. LIVE had an available table
+  with zero typed locations and 517 grids. PTU had 3,211 typed locations and 536 grids.
+  All six cold queries stayed below 1 GB. Three missing container references on LIVE and
+  six on PTU limit those conclusions to reachable rows.
 
 ### Selective game data
 
@@ -113,6 +149,13 @@ outputs and recovery after conflict, cancellation or I/O failure. Count opaque c
 decoded fields. Exercise synthetic audio routing, selection, curves, transitions and unknown objects.
 Record any limits on playback equivalence.
 
+The rehearsed Windows x64 executable at merge `b2412319f` produced three synthetic
+packages that passed local import with two renders in Blender 5.3.0. On copies of these
+packages, the [Character check](../blender_addon/tests/verify_character_skin.py) verified
+three joints and 72 vertices at rest, at seven animation times and during an independent
+head turn. All position errors stayed below 0.00001 m. This local check covers rigid
+weights with a neutral expression. Repeat it in the native package exchange.
+
 Run the repository [import checks](../blender_addon/tests/verify_exported_package.py) in a disposable
 Blender process. Record versions, settings, level of detail and fixture identity. Compare hierarchy,
 helpers, topology, bounds, bind poses, textures, material channels and animation samples with source
@@ -123,16 +166,27 @@ when reporting agreement between GLB and Blender.
 
 ### Native packages and physical desktop
 
-The [five-target rehearsal](https://github.com/p4kx-org/p4kx/actions/runs/47449352261)
-tested merge `c9d6106c4` of `c267094a1`. Independent readback verified the
-[assembled files](https://github.com/p4kx-org/p4kx/actions/runs/47449352261/artifacts/15903759762)
-against the signed revision's inventory. The 48 subjects include 13 native packages,
-15 binary SBOMs and five native runtime receipts. Reassembly reproduced the SHA-256
-and SHA3-512 lists and [both release texts](https://github.com/p4kx-org/p4kx/actions/runs/47449352261/artifacts/15904623553)
-byte for byte. The local Blender build also reproduced the 44-member ZIP.
+[CI](https://github.com/p4kx-org/p4kx/actions/runs/47481736852) and the
+[five-target rehearsal](https://github.com/p4kx-org/p4kx/actions/runs/47481736793)
+passed at `1f7afe765`. The tested merge `b2412319f` has the same tree.
+Independent verification matched the [assembled files](https://github.com/p4kx-org/p4kx/actions/runs/47481736793/artifacts/15918826530)
+to the signed revision. The 48 subjects include 13 native packages, 15 binary SBOMs
+and five runtime receipts. Reassembly reproduced the SHA-256 and SHA3-512 lists and
+[both release texts](https://github.com/p4kx-org/p4kx/actions/runs/47481736793/artifacts/15918751932)
+byte for byte. The local Blender build reproduced the 44-member ZIP.
+
 Both [Windows package checks](windows-packages.md#native-verification-and-supported-windows-evidence)
-passed with separate hosts for the portable and installed applications. The final
-tag needs its own artifacts, physical desktop evidence, scans and attestations.
+passed on the first attempt. Both Product journals matched their runtime records.
+The four MSI jobs produced 46 progress samples and four successful returns. The local
+blocked-transfer test exercised the standby helper. None of the four hosted logs
+reported a switch to it. The [intermittent loss of contact](https://github.com/p4kx-org/p4kx/issues/1114)
+remains unexplained.
+
+The [minimum](https://github.com/p4kx-org/p4kx/actions/runs/47481736793/job/145564790007)
+and [current](https://github.com/p4kx-org/p4kx/actions/runs/47481736793/job/145564790005)
+Apple Silicon guests ran macOS 26.7.2 (25G332) and 27.0.1 (26A434). Both verified relocation,
+symlink execution and Blender 5.2.4. The rehearsal used ad-hoc signatures. Check the
+tag's actual distribution mode and bytes separately.
 
 1. Follow [CI](../.github/workflows/ci.yml) with the pinned compiler and test runner. Record synthetic
    tests, doctests, Clippy, layers and native no-device audio coverage. Exercise the packaged CLI, GUI
@@ -156,6 +210,13 @@ tag needs its own artifacts, physical desktop evidence, scans and attestations.
    checksums, signing policy, scan results and attestations to the exact bytes. Verify the Blender
    extension separately. Reconcile installation, schema, export and reference docs and the
    [changelog](../CHANGELOG.md) before closing the gate.
+
+Before tagging, [fold the pending fragments](../CONTRIBUTING.md#preparing-the-changelog)
+using the intended release date and check the generated notes. The original tag run supplies
+the exact package and runtime receipt for the Windows desktop check. Once that run finishes,
+[submit the receipt](supported-platforms.md#submit-the-windows-desktop-receipt) on the same tag.
+After validation, rerun the failed jobs of the original run. Keep the gate open until the
+tagged assembly verifies the receipt, scans and attestations.
 
 ## Issue map
 

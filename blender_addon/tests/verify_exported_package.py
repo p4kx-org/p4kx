@@ -16,15 +16,13 @@ from mathutils import Vector
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
+sys.path.insert(0, str(HERE))
+
+import verify_character_skin as skin  # noqa: E402
+from verify_character_skin import require  # noqa: E402
 
 from p4kx_importer import importer, package  # noqa: E402
 from p4kx_importer.package_digests import RECEIPT_NAME, file_sha256  # noqa: E402
-
-
-def require(condition: bool, message: str) -> None:
-    """Stops verification when a required consumer invariant fails."""
-    if not condition:
-        raise RuntimeError(message)
 
 
 def close_vector(actual: Vector, expected: tuple[float, float, float]) -> bool:
@@ -221,7 +219,7 @@ def verify_character(folder: Path) -> dict[str, object]:
     character = scene_node(result.root, "hero")
     require(armature.parent is character, "the armature must belong to the Character node")
     bones = {bone.name: bone.parent.name if bone.parent else None for bone in armature.data.bones}
-    require(bones == {"pelvis": None, "spine": "pelvis", "head": "spine"}, f"character bone hierarchy differs: {bones}")
+    require(bones == skin.PARENTS, f"character bone hierarchy differs: {bones}")
     shapes = [
         key.name
         for mesh in bpy.data.meshes
@@ -234,10 +232,12 @@ def verify_character(folder: Path) -> dict[str, object]:
     require(action is not None and action.name == "absolute_stride", "the authored CAF must be an active armature action")
     start, end = action.frame_range
     require(abs(start) < 1e-4 and abs(end - 30.0) < 1e-4, f"character action range differs: {start}..{end}")
-    samples = verify_character_pose(scene, armature)
     receipt_path = folder / RECEIPT_NAME
     receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
     (rig_mesh,) = (mesh for mesh in loaded.meshes.values() if mesh.rig is not None)
+    meshes = skin.read_skin(folder / rig_mesh.file)
+    rest_error = skin.check_rest(armature, meshes)
+    samples, turn_error = verify_character_pose(scene, armature, meshes)
     return {
         "case": "character",
         "bones": bones,
@@ -247,6 +247,9 @@ def verify_character(folder: Path) -> dict[str, object]:
         "action": action.name,
         "action_frames": [start, end],
         "samples_metres": samples,
+        "skin_vertices": sum(map(len, meshes.values())),
+        "rest_max_error_metres": rest_error,
+        "turn_max_error_metres": turn_error,
         "warnings": list(result.warnings),
         "source_revision": receipt["generator"].get("source_revision"),
         "scene_sha256": file_sha256(scene_file),
@@ -257,10 +260,11 @@ def verify_character(folder: Path) -> dict[str, object]:
     }
 
 
-def verify_character_pose(scene: bpy.types.Scene, armature: bpy.types.Object) -> list[dict[str, object]]:
+def verify_character_pose(
+    scene: bpy.types.Scene, armature: bpy.types.Object, meshes: dict[str, list[Vector]]
+) -> tuple[list[dict[str, object]], float]:
     """Checks the CAF keys and linear samples within each segment in source Z-up metres."""
-    samples = []
-    for frame, expected in (
+    keys_and_samples = (
         (0, (0.0, 0.0, 0.0)),
         (3, (0.5, -1.0 / 12.0, 0.25)),
         (4.5, (0.75, -0.125, 0.375)),
@@ -268,14 +272,17 @@ def verify_character_pose(scene: bpy.types.Scene, armature: bpy.types.Object) ->
         (19.5, (0.5, 0.125, 0.375)),
         (23, (1.0 / 6.0, 0.25, 0.25)),
         (30, (-0.5, 0.5, 0.0)),
-    ):
+    )
+    samples = []
+    for frame, expected in keys_and_samples:
         whole_frame = math.floor(frame)
         scene.frame_set(whole_frame, subframe=frame - whole_frame)
         evaluated = armature.evaluated_get(bpy.context.evaluated_depsgraph_get())
         position = evaluated.matrix_world @ evaluated.pose.bones["pelvis"].head
         require(close_vector(position, expected), f"pelvis at {frame}: {tuple(position)}, expected {expected}")
-        samples.append({"frame": frame, "pelvis": list(position)})
-    return samples
+        error = skin.check_geometry(armature, meshes, Vector(expected))
+        samples.append({"frame": frame, "pelvis": list(position), "skin_max_error_metres": error})
+    return samples, skin.check_head_turn(armature, meshes, Vector(keys_and_samples[-1][1]))
 
 
 def main() -> None:

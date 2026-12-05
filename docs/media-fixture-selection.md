@@ -136,6 +136,15 @@ positions come from linear interpolation in source Z-up metres with a tolerance 
 The off-centre samples distinguish linear translation from a symmetric easing curve that also
 passes through both segment midpoints.
 
+The [skin check](../blender_addon/tests/verify_character_skin.py) compares all three GLB
+rest transforms and inverse bind matrices with the authored skeleton. It checks rigid weights
+and the neutral head displacement against the source fixture. In Blender it checks the joint
+origins without assuming bone roll and compares all 72 evaluated world positions at rest
+and at each CAF sample. Coincident seam vertices retain their multiplicity. At the last
+sample it turns the head a quarter turn about world X and restores the pose. This extra
+motion distinguishes head deformation from root translation. The report records maximum
+errors in metres. The fixture exercises one joint per vertex with the expression at zero.
+
 The Windows AMD64 Release CLI from `7188e6605` freshly exported the synthetic Character package
 with all animations, the selected expression and Colours materials. Its GLB contained one linear
 pelvis translation channel with three keys. Native Blender 5.2.5 LTS (`5f2fd03c4701`) and 5.3.0
