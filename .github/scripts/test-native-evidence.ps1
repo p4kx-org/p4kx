@@ -218,6 +218,39 @@ function Test-P4kxNativeAudioReceipt($Platform, $Directory) {
 
 Test-P4kxNativeAudioReceipt (Get-P4kxCurrentPlatform) $Directory
 
+$adapterPath = Join-Path $Directory 'adapter.json'
+$adapterTarget = 'x86_64-unknown-linux-gnu'
+$adapter = @{target=$adapterTarget; revision=$revision; outcome='success'}
+$valid = $adapter | ConvertTo-Json -Compress
+Set-Content -LiteralPath $adapterPath -Value $valid -Encoding utf8NoBOM
+if (![object]::Equals((Read-P4kxSoftwareAdapterOutcome $adapterPath $adapterTarget $revision), 'success')) {
+    throw 'Expected the verified software adapter result.'
+}
+Set-Content -LiteralPath $adapterPath -Value "[$valid]" -Encoding utf8NoBOM
+$rejected = $false
+try { Read-P4kxSoftwareAdapterOutcome $adapterPath $adapterTarget $revision | Out-Null }
+catch {
+    if ($_.Exception.Message -cne "Expected an evidence object in $adapterPath.") { throw }
+    $rejected = $true
+}
+if (!$rejected) { throw 'A singleton array was unwrapped as an adapter receipt.' }
+
+foreach ($invalid in @(
+    (@{target=@(); revision=$revision; outcome='success'} | ConvertTo-Json)
+    (@{target=$adapterTarget; revision=@($revision); outcome='success'} | ConvertTo-Json)
+    (@{target=$adapterTarget; revision=$revision; outcome=@('success')} | ConvertTo-Json)
+    (@{target=$adapterTarget; revision=$revision; outcome='skipped'} | ConvertTo-Json)
+    (@{target=$adapterTarget; revision=('b' * 40); outcome='success'} | ConvertTo-Json)
+)) {
+    Set-Content -LiteralPath $adapterPath -Value $invalid -Encoding utf8NoBOM
+    try { Read-P4kxSoftwareAdapterOutcome $adapterPath $adapterTarget $revision | Out-Null }
+    catch {
+        if ($_.Exception.Message -cne 'Native software adapter evidence source, target or outcome differs.') { throw }
+        continue
+    }
+    throw 'Malformed or mismatched software adapter evidence was accepted.'
+}
+
 $testNames = @(Get-P4kxLinuxWindowSmokeCases)
 $completeCases = ($testNames | ForEach-Object { "<testcase name='$_'/>" }) -join ''
 $completeReport = [xml]"<testsuites><testsuite>$completeCases</testsuite></testsuites>"

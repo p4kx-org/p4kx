@@ -3,6 +3,20 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'macho-image.ps1')
 . (Join-Path $PSScriptRoot 'macos-host-evidence.ps1')
 
+function Read-P4kxSoftwareAdapterOutcome {
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [Parameter(Mandatory)][string]$Target,
+        [Parameter(Mandatory)][string]$Revision
+    )
+    $adapter = Read-P4kxEvidenceObject $Path
+    if (![object]::Equals($adapter.target, $Target) -or
+        ![object]::Equals($adapter.revision, $Revision) -or ![object]::Equals($adapter.outcome, 'success')) {
+        throw 'Native software adapter evidence source, target or outcome differs.'
+    }
+    return $adapter.outcome
+}
+
 function Assert-P4kxBinaryEvidence {
     param([Parameter(Mandatory)]$Metadata, [Parameter(Mandatory)]$Platform)
     $required = @('p4kx', 'p4kx-gui', 'p4kx-mcp')

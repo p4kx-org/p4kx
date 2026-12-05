@@ -12,6 +12,39 @@ $hash = 'b' * 64
 $original = (New-P4kxDocumentsEvidenceFixture $platform $revision $hash) | ConvertTo-Json -Depth 24
 Assert-P4kxFlatpakDocumentsEvidence ($original | ConvertFrom-Json) $platform $revision $hash
 foreach ($mutation in @(
+    { param($value) $value.source_unchanged = @() },
+    { param($value) $value.schema = "2" },
+    { param($value) $value.revision = @($revision) },
+    { param($value) $value.service_build = @($value.service_build) },
+    { param($value) $value.service_build.binaries[0].sha256 = @() },
+    { param($value) $value.service_build.binaries[0].machine = [string]$value.service_build.binaries[0].machine },
+    { param($value) $value.service_build.binaries[0].path = @() },
+    { param($value) $value.service_build.source = @($value.service_build.source) },
+    { param($value) $value.service_build.source.url = @() },
+    { param($value) $value.service_build.source.wraps.gvdb = @() },
+    { param($value) $value.service_build.source.options = @($value.service_build.source.options -join "|") },
+    { param($value) $value.service_build.licenses[0].sha256 += "`n" },
+    { param($value) $value.service_build.licenses[0].path = $value.service_build.licenses[1].path },
+    { param($value) $value.service_build.apt_packages = @("synthetic") },
+    { param($value) $value.service_build.tools[0].name = @("cc") },
+    { param($value) $value.hardlink.command.report.failed[0].path = @() },
+    { param($value) $value.hardlink.command.report = @($value.hardlink.command.report) },
+    { param($value) $value.hardlink.separate_documents = 1 },
+    { param($value) $value.forged_underlying_xattr.product_visible_forgery_proven = 0 },
+    { param($value) $value.api4_prerequisite.prerequisite.applications[0].help = @() },
+    { param($value) $value.stock_session.initial_services = $value.stock_session.initial_services[0] },
+    { param($value) $value.stock_session.final_services[0].owner = @() },
+    { param($value) $value.stock_session.controller.worker.started = 1 },
+    { param($value) $value.api5_interface.get_host_paths = "true" },
+    { param($value) $value.api5_session.initial_services[0].uid = "1000" },
+    {
+        param($value)
+        $services = $value.api5_session.initial_services
+        $services[1].executable = $services[0].executable
+        $services[1].sha256 = $services[0].sha256
+    },
+    { param($value) $value.api5_session.teardown.mount_gone = @() },
+    { param($value) $value.api5_session.configuration_sha256 = @() },
     { param($value) $value.schema = 1 }, { param($value) $value.target = 'aarch64-unknown-linux-gnu' },
     { param($value) $value.package_sha256 = 'f' * 64 }, { param($value) $value.service_build.source.sha256 = 'f' * 64 },
     { param($value) $value.service_build.binaries[0].machine = 0 }, { param($value) $value.api4_prerequisite.prerequisite.runtime_pass = $true },
@@ -65,7 +98,7 @@ foreach ($mutation in @(
     & $mutation $changed
     $rejected = $false
     try { Assert-P4kxFlatpakDocumentsEvidence $changed $platform $revision $hash } catch { $rejected = $true }
-    if (-not $rejected) { throw 'Fabricated, skipped or rebound Documents evidence was accepted.' }
+    if (-not $rejected) { throw "Fabricated, skipped or rebound Documents evidence was accepted after $mutation." }
 }
 $membership = @{exit_code=2; stdout=''; stderr='[p4kx.write.source-membership] synthetic refusal'}
 if ((Assert-P4kxFlatpakDocumentOutcome $membership 'SourceMembership') -cne 'source-membership') { throw 'Typed neutral membership was lost.' }

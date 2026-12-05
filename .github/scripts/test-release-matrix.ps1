@@ -69,7 +69,12 @@ foreach ($row in $contract.targets) {
                 foreach ($image in $elf) { $image | Add-Member -NotePropertyName text_sha256 -NotePropertyValue ('e' * 64) }
                 $smoke.producer = [ordered]@{
                     schema=1; target=$row.target; package=$package; version=$version; revision=$revision
-                    compiler=$compiler; nextest=$nextest; binaries=$elf; source_binaries=$elf; transformations=@()
+                    compiler=$compiler; nextest=$nextest; binaries=$elf; source_binaries=$elf
+                    transformations=@(switch ($package) {
+                        deb { 'strip-unneeded' }
+                        flatpak { 'flatpak-sdk-install' }
+                        'app-image' { 'linuxdeploy-rpath-and-strip', 'bundle-shared-libraries', 'native-static-appimage-runtime' }
+                    })
                     minimum_distribution='Ubuntu 24.04'; archive_sha256=$smoke.archive_sha256
                 }
                 if ($package -eq 'app-image') {
@@ -114,7 +119,12 @@ foreach ($row in $contract.targets) {
                 $identity = "app/$($settings.application_id)/$($row.unix_arch)/$($settings.flatpak.application_branch)"
                 $baseline = 'e' * 64
                 $candidate = 'd' * 64
-                $executed.producer.flatpak = @{app_ref=$identity; app_commit=$candidate}
+                $executed.producer.flatpak = @{
+                    app_ref=$identity; app_commit=$candidate
+                    runtime_ref="runtime/$($settings.flatpak.runtime)/$($row.unix_arch)/$($settings.flatpak.runtime_branch)"
+                    sdk_ref="runtime/$($settings.flatpak.sdk)/$($row.unix_arch)/$($settings.flatpak.runtime_branch)"
+                    runtime_commit='c' * 64; sdk_commit='b' * 64; permissions=$settings.flatpak.finish_args
+                }
             }
             @{
                 schema=1; target=$row.target; revision=$revision; package=$format
@@ -456,6 +466,16 @@ $appImage.producer.binaries[0].sha256 = 'f' * 64
 $transformed | ConvertTo-Json -Depth 16 | Set-Content -LiteralPath $linuxProofPath -Encoding utf8NoBOM
 & $validator -AssetDirectory $Directory -Version $version -Revision $revision | Out-Null
 foreach ($mutation in @(
+    { param($proof) ($proof.package_smokes | Where-Object package -CEQ 'deb').producer.transformations = @() },
+    { param($proof) ($proof.package_smokes | Where-Object package -CEQ 'flatpak').producer.flatpak.runtime_ref = 'foreign' },
+    { param($proof) ($proof.package_smokes | Where-Object package -CEQ 'flatpak').producer.flatpak.sdk_commit = @() },
+    { param($proof) ($proof.package_smokes | Where-Object package -CEQ 'flatpak').producer.flatpak.permissions[0] = 'extra' },
+    { param($proof) $proof.package_smokes[0].producer.schema = '1' },
+    { param($proof) $proof.package_smokes[0].producer.revision = @() },
+    { param($proof) $proof.package_smokes[0].producer.archive_sha256 = @() },
+    { param($proof) $proof.package_smokes[0].producer.transformations = 'strip-unneeded' },
+    { param($proof) $proof.package_smokes[0].producer.binaries[0].text_sha256 = @() },
+    { param($proof) ($proof.package_smokes | Where-Object package -CEQ 'app-image').producer.corresponding_source.sha256 = @() },
     { param($proof) $proof.package_smokes[0].producer.binaries[0].text_sha256 = 'f' * 64 },
     { param($proof) $proof.package_smokes[0].producer.source_binaries[0].sha256 = 'f' * 64 },
     { param($proof) $proof.package_smokes[0].producer.package = 'app-image' },
@@ -466,6 +486,7 @@ foreach ($mutation in @(
     { param($proof) ($proof.package_smokes | Where-Object package -CEQ 'flatpak').documents.game_alias_refusal = 'skipped' },
     { param($proof) ($proof.package_smokes | Where-Object package -CEQ 'flatpak').documents.revision = 'f' * 40 },
     { param($proof) $proof.PSObject.Properties.Remove('runtime_host') },
+    { param($proof) $proof.runtime_host = @($proof.runtime_host) },
     { param($proof) $proof.runtime_host.distribution_id = 'debian' },
     { param($proof) $proof.runtime_host.distribution_id = @('ubuntu') },
     { param($proof) $proof.runtime_host.os_version_id = '26.04' },
@@ -479,6 +500,23 @@ foreach ($mutation in @(
     { param($proof) $proof.observed_glibc = 'glibc 2.40' },
     { param($proof) $proof.PSObject.Properties.Remove('linux_lifecycle') },
     { param($proof) $proof.linux_lifecycle = @($proof.linux_lifecycle[0], $proof.linux_lifecycle[0]) },
+    { param($proof) $proof.linux_lifecycle[0].schema = 1.0 },
+    { param($proof) $proof.linux_lifecycle[0].candidate = @($proof.linux_lifecycle[0].candidate) },
+    { param($proof) $proof.linux_lifecycle[0].baseline.archive_sha256 = @() },
+    { param($proof) $proof.linux_lifecycle[0].candidate.installed = @() },
+    { param($proof) $proof.linux_lifecycle[0].uninstalled = @() },
+    { param($proof) $proof.linux_lifecycle[1].profile_preserved = @('success') },
+    { param($proof) $proof.linux_lifecycle[1].baseline.installed = @() },
+    {
+        param($proof)
+        $flatpak = ($proof.package_smokes | Where-Object package -CEQ 'flatpak').producer.flatpak
+        $flatpak.app_commit = $proof.linux_lifecycle[1].candidate.installed = 'invalid'
+    },
+    {
+        param($proof)
+        $flatpak = ($proof.package_smokes | Where-Object package -CEQ 'flatpak').producer.flatpak
+        $flatpak.app_ref = $proof.linux_lifecycle[1].baseline.identity = $proof.linux_lifecycle[1].candidate.identity = 'foreign'
+    },
     { param($proof) $proof.linux_lifecycle[0].baseline.installed = $proof.linux_lifecycle[0].candidate.installed },
     { param($proof) $proof.linux_lifecycle[1].baseline.installed = $proof.linux_lifecycle[1].candidate.installed },
     { param($proof) $proof.linux_lifecycle[1].candidate.identity = 'app/io.github.foreign/x86_64/stable' },

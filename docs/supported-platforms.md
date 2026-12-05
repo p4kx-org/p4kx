@@ -170,6 +170,13 @@ validation. Each receipt is a single object. Collections such as `binaries` and
 `package_smokes` stay arrays even for a single entry. Both macOS hosts must identify
 the same signing receipt and pass the isolated GUI profile check.
 
+Windows and Linux read the software adapter result from an object bound to the
+target and revision. On Linux, the package check also compares the declared ELF
+transformations with the format, verifies the Flatpak refs and permissions, and
+checks the portal session evidence. The Debian and Flatpak lifecycle records
+must each identify their baseline and the exact candidate that ran. The validator
+checks these records before writing the Linux runtime receipt.
+
 A new push to a pull request supersedes its earlier CI, release-validation, MSI probe and
 workflow-lint runs. Main-branch, merge-queue, manual and tag-triggered runs retain independent
 groups.

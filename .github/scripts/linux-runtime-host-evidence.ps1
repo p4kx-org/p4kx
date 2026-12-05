@@ -3,11 +3,13 @@
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'linux-package-contract.ps1')
+. (Join-Path $PSScriptRoot 'evidence-scalars.ps1')
 
 function Assert-P4kxLinuxDistribution($Identity) {
     $revision = '24.04'
     $prefix = [regex]::Escape($revision)
-    if ($Identity.distribution_id -isnot [string] -or $Identity.distribution_id -cne 'ubuntu' -or
+    if (!(Test-P4kxEvidenceObject $Identity) -or
+        $Identity.distribution_id -isnot [string] -or $Identity.distribution_id -cne 'ubuntu' -or
         $Identity.os_version_id -isnot [string] -or $Identity.os_version_id -cne $revision -or
         $Identity.os_version -isnot [string] -or
         $Identity.os_version -cnotmatch "\A$prefix(?:\.[0-9]+)?(?: [A-Za-z0-9()._-]+)*\z") {

@@ -1,5 +1,6 @@
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'linux-package-tools.ps1')
+. (Join-Path $PSScriptRoot 'evidence-scalars.ps1')
 
 function ConvertFrom-P4kxDocumentsPortalRecipe {
     <#
@@ -7,23 +8,25 @@ function ConvertFrom-P4kxDocumentsPortalRecipe {
     Validates the immutable official Documents-service build inputs.
     #>
     param([Parameter(Mandatory)][string]$Json)
-    $recipe = $Json | ConvertFrom-Json -Depth 8
-    if ($recipe.schema -ne 1 -or $recipe.version -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+$' -or
-        $recipe.source_commit -cnotmatch '^[0-9a-f]{40}$' -or $recipe.sha256 -cnotmatch '^[0-9a-f]{64}$' -or
-        ($recipe.bytes -isnot [int] -and $recipe.bytes -isnot [long]) -or $recipe.bytes -le 0 -or $recipe.bytes -gt 16MB) { throw 'Documents source identity is invalid.' }
+    $recipe = $Json | ConvertFrom-Json -Depth 8 -NoEnumerate
+    if (!(Test-P4kxEvidenceObject $recipe) -or !(Test-P4kxEvidenceInteger $recipe.schema) -or $recipe.schema -ne 1 -or
+        $recipe.version -isnot [string] -or $recipe.version -cnotmatch '\A[0-9]+\.[0-9]+\.[0-9]+\z' -or
+        $recipe.source_commit -isnot [string] -or $recipe.source_commit -cnotmatch '\A[0-9a-f]{40}\z' -or
+        !(Test-P4kxEvidenceSha256 $recipe.sha256) -or !(Test-P4kxEvidenceInteger $recipe.bytes) -or
+        $recipe.bytes -le 0 -or $recipe.bytes -gt 16MB) { throw 'Documents source identity is invalid.' }
     $url = "https://github.com/flatpak/xdg-desktop-portal/releases/download/$($recipe.version)/xdg-desktop-portal-$($recipe.version).tar.xz"
-    if ($recipe.url -cne $url) { throw 'Documents source must be the exact official release asset.' }
-    if ((@($recipe.wraps.PSObject.Properties.Name | Sort-Object) -join ',') -cne 'gvdb,libglnx') { throw 'Documents source closure differs.' }
+    if (![object]::Equals($recipe.url, $url)) { throw 'Documents source must be the exact official release asset.' }
+    if (!(Test-P4kxEvidenceObject $recipe.wraps) -or !(Test-P4kxEvidenceStringSet @($recipe.wraps.PSObject.Properties.Name) @('gvdb', 'libglnx'))) { throw 'Documents source closure differs.' }
     foreach ($wrap in $recipe.wraps.PSObject.Properties) {
-        if ($wrap.Value -cnotmatch '^[0-9a-f]{40}$') { throw 'Documents vendored revision is not immutable.' }
+        if ($wrap.Value -isnot [string] -or $wrap.Value -cnotmatch '\A[0-9a-f]{40}\z') { throw 'Documents vendored revision is not immutable.' }
     }
     $required = @('--wrap-mode=nodownload', '--buildtype=release', '-Dflatpak-interfaces=disabled',
         '-Dgeoclue=disabled', '-Dgudev=disabled', '-Dsystemd=disabled', '-Ddocumentation=disabled',
         '-Dtests=disabled', '-Dman-pages=disabled', '-Dsandboxed-image-validation=enabled', '-Dsandboxed-sound-validation=enabled')
-    if ((@($recipe.options | Sort-Object) -join '|') -cne (($required | Sort-Object) -join '|')) { throw 'Documents build options exceed the reviewed service-only recipe.' }
+    if (!(Test-P4kxEvidenceStringSet $recipe.options $required)) { throw 'Documents build options exceed the reviewed service-only recipe.' }
     foreach ($list in @($recipe.apt_packages, $recipe.pkg_config)) {
-        if (@($list).Count -eq 0 -or @($list | Sort-Object -Unique).Count -ne @($list).Count) { throw 'Documents build dependency list is empty or duplicated.' }
-        foreach ($name in $list) { if ($name -cnotmatch '^[a-z0-9][a-z0-9+_.-]+$') { throw 'Documents build dependency name is invalid.' } }
+        if ($list -isnot [array] -or @($list).Count -eq 0 -or @($list | Sort-Object -Unique).Count -ne @($list).Count) { throw 'Documents build dependency list is empty or duplicated.' }
+        foreach ($name in $list) { if ($name -isnot [string] -or $name -cnotmatch '\A[a-z0-9][a-z0-9+_.-]+\z') { throw 'Documents build dependency name is invalid.' } }
     }
     return $recipe
 }

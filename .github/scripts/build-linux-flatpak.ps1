@@ -8,6 +8,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'linux-payload.ps1')
+. (Join-Path $PSScriptRoot 'linux-package-evidence.ps1')
 . (Join-Path $PSScriptRoot 'flatpak-runtime-remote.ps1')
 $platform = Get-P4kxLinuxPlatform -Target $Target
 $settings = Get-P4kxLinuxPackaging
@@ -47,20 +48,17 @@ Invoke-P4kxLinuxTool flatpak @(
 ) | Out-Null
 $producerPath = Join-Path $OutputDirectory "$name.producer.json"
 Write-P4kxLinuxPackageProducer -Target $Target -Version $Version -Package flatpak -Asset $asset -BinaryDirectory (Join-Path $build 'files/bin') -OriginalImages $original -Transformations @('flatpak-sdk-install') -Output $producerPath
-$producer = Get-Content -LiteralPath $producerPath -Raw | ConvertFrom-Json
+$producer = Read-P4kxEvidenceObject $producerPath
 $runtimeRef = (Invoke-P4kxLinuxTool flatpak @('info', '--user', "--arch=$($platform.unix_arch)", '--show-ref', $runtime) | Out-String).Trim()
 $runtimeCommit = (Invoke-P4kxLinuxTool flatpak @('info', '--user', "--arch=$($platform.unix_arch)", '--show-commit', $runtime) | Out-String).Trim()
 $sdkRef = (Invoke-P4kxLinuxTool flatpak @('info', '--user', "--arch=$($platform.unix_arch)", '--show-ref', $sdk) | Out-String).Trim()
 $sdkCommit = (Invoke-P4kxLinuxTool flatpak @('info', '--user', "--arch=$($platform.unix_arch)", '--show-commit', $sdk) | Out-String).Trim()
 $appRef = "app/$($settings.application_id)/$($platform.unix_arch)/$($settings.flatpak.application_branch)"
 $appCommit = (Invoke-P4kxLinuxTool ostree @("--repo=$repository", 'rev-parse', $appRef) | Out-String).Trim()
-if ($runtimeRef -cne "runtime/$($settings.flatpak.runtime)/$($platform.unix_arch)/$($settings.flatpak.runtime_branch)" -or
-    $sdkRef -cne "runtime/$($settings.flatpak.sdk)/$($platform.unix_arch)/$($settings.flatpak.runtime_branch)" -or
-    $runtimeCommit -cnotmatch '^[0-9a-f]{64}$' -or $sdkCommit -cnotmatch '^[0-9a-f]{64}$' -or
-    $appCommit -cnotmatch '^[0-9a-f]{64}$') { throw 'Flatpak application/runtime/SDK CPU or OSTree identity differs.' }
 $producer | Add-Member -NotePropertyName flatpak -NotePropertyValue ([ordered]@{
     app_ref=$appRef; app_commit=$appCommit
     runtime_ref=$runtimeRef; runtime_commit=$runtimeCommit; sdk_ref=$sdkRef; sdk_commit=$sdkCommit
     permissions=@($settings.flatpak.finish_args)
 })
+Assert-P4kxFlatpakProducer $producer.flatpak $platform $settings
 $producer | ConvertTo-Json -Depth 16 | Set-Content -LiteralPath $producerPath -Encoding utf8NoBOM

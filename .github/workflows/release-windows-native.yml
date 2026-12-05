@@ -339,9 +339,8 @@ jobs:
         run: |
           $portable = .github/scripts/read-windows-portable.ps1
           $base = Join-Path $env:P4KX_WINDOWS_INPUTS "windows-build-$env:P4KX_TARGET"
-          $adapter = Get-Content "$base/validation/adapter.json" -Raw | ConvertFrom-Json
-          if ($adapter.target -cne $env:P4KX_TARGET -or $adapter.revision -cne $env:GITHUB_SHA -or $adapter.outcome -cne 'success') { throw 'Native adapter evidence source/CPU/outcome mismatch.' }
-          $env:SOFTWARE_ADAPTER_OUTCOME = $adapter.outcome
+          . .github/scripts/native-evidence.ps1
+          $env:SOFTWARE_ADAPTER_OUTCOME = Read-P4kxSoftwareAdapterOutcome -Path "$base/validation/adapter.json" -Target $env:P4KX_TARGET -Revision $env:GITHUB_SHA
           $output = "$base/package/P4KX-$env:VERSION-$env:P4KX_TARGET-runtime.json"
           .github/scripts/record-windows-release-runtime.ps1 -Target $env:P4KX_TARGET -Version $env:VERSION -AssetDirectory "$base/package" -PortableResult $portable -InstallerProofSha256 $env:MSI_PROOF_SHA256 -PathProofSha256 $env:PATH_PROOF_SHA256 -PathArtifactId $env:PATH_ARTIFACT_ID -ProductArtifactId $env:PRODUCT_ARTIFACT_ID -InstalledResult (Join-Path $env:P4KX_PACKAGE_TASK 'installer-check/installed/runtime.json') -InstallerResult (Join-Path $env:P4KX_PACKAGE_TASK 'installer-check/installer.json') -BuildMetadata "$base/validation/build.json" -OutputPath $output
           Copy-Item "$base/validation/package-tools.json" "$base/package/P4KX-$env:VERSION-$env:P4KX_TARGET-package-tools.json"

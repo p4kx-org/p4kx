@@ -7,7 +7,7 @@ $ErrorActionPreference = 'Stop'
 function Get-P4kxLinuxConsumerProducer {
     param([string]$Package, [string]$Assets, [string]$Version, $Platform, $Base)
     $name = Get-P4kxAssetName -Target $Platform.target -Version $Version -Package $Package
-    $producer = Get-Content -LiteralPath (Join-Path $Assets "$name.producer.json") -Raw | ConvertFrom-Json
+    $producer = Read-P4kxEvidenceObject (Join-Path $Assets "$name.producer.json")
     Assert-P4kxLinuxPackageProducer $producer $Platform $Base $Assets $Version
     return @{name=$name; asset=(Join-Path $Assets $name); proof=$producer}
 }
