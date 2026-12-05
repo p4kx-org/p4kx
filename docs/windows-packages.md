@@ -328,15 +328,27 @@ also covers preparation and other work outside that step. GitHub enforces
 a separate 30-minute job limit. A job can remain visible while cancellation
 is being processed.
 
-Product requests an early sample immediately after journalling the start of
-rollback, upgrade and each same-version CPU replacement. At that boundary
-the next installer invocation has yet to start. The worker waits up to
-5.5 seconds for the observer to acknowledge an upload containing that exact
-begin event. The observer uses the same serial transfer channel and the same
-sanitized progress format. A fresh local signal directory and distinct journal
-numbers keep late replies separate. Missing diagnostics leave the transaction
-and its verdict unchanged. The worker skips this wait when it would reduce
-the full installer and cleanup allowance. Cleanup never requests a sample.
+For rollback, upgrade and each same-version CPU replacement, Product finishes
+the Registry snapshot and journals `msiexec/start` before computing the client
+budget. The worker can wait up to 5.5 seconds here for an upload of that exact
+event. The event alone cannot establish that the installer launched. The worker
+recomputes the actual budget against the original deadline after the wait.
+Cleanup never requests a sample.
+
+Progress and return artifacts can include `journal.boundaries`. Each entry
+preserves the validated journal sequence, event time in UTC milliseconds,
+active phases and recent transitions. A busy uploader can recover this history
+from the journal on its next pass, even after the worker advances. The enclosing
+`observed_utc` records the later sample time. The 8 KiB limit still applies.
+Older boundary entries can be omitted to fit.
+
+The worker records its decision time before launch. Only `confirmed` identifies
+the sample whose acknowledgement it saw in time. `expired` means the wait
+ended, `skipped-budget` protects the full client, post-capture and cleanup
+allowances, and `unavailable` means signalling was unavailable. A late upload
+cannot change this decision. A missing decision leaves the outcome unknown.
+If the runner disappears before another upload, the last decision may be
+unavailable remotely. These diagnostics have no authority over MSI acceptance.
 
 The foreground action drains both shell streams independently of the runner
 console. A separate writer forwards the streams in order. It keeps one write

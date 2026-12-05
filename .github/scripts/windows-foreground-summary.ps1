@@ -57,6 +57,40 @@ function Format-P4kxForegroundEngine {
 
 <#
 .SYNOPSIS
+Shows the latest validated pre-launch event and the worker's own upload decision.
+#>
+function Format-P4kxForegroundBoundary {
+    param($Journal, [long]$Observed, [int]$Sequence)
+    if ($Journal -isnot [Collections.IDictionary] -or $Journal.status -cne 'observed' -or
+        !(Test-P4kxMsiSummaryNumber $Journal.events 2048 1) -or
+        $Journal.boundaries -isnot [array] -or $Journal.boundaries.Count -notin 1..4) { return }
+    $item = $Journal.boundaries[-1]
+    if ($item -isnot [Collections.IDictionary] -or
+        !(Test-P4kxMsiSummaryNumber $item.sequence $Journal.events 1) -or
+        !(Test-P4kxMsiSummaryNumber $item.utc_ms $Observed 1) -or
+        $item.active -isnot [array] -or $item.active.Count -ne 3 -or
+        $item.active[0] -isnot [string] -or $item.active[0] -cne 'worker' -or
+        $item.active[2] -isnot [string] -or $item.active[2] -cne 'msiexec/start' -or
+        $item.active[1] -isnot [string] -or
+        $item.active[1] -cnotmatch '^lifecycle/(rollback|upgrade|same-version-(native|amd64)-replacement)\z') { return }
+    $time = [DateTimeOffset]::FromUnixTimeMilliseconds($item.utc_ms).UtcDateTime.ToString('O')
+    $text = ", pre-launch $($Matches[1]) event $($item.sequence) at $time"
+    $worker = $item.worker
+    if ($null -eq $worker) { return "$text, worker decision unknown" }
+    if ($worker -isnot [Collections.IDictionary] -or $worker.status -isnot [string] -or
+        !(Test-P4kxMsiSummaryNumber $worker.utc_ms $Observed $item.utc_ms)) { return }
+    $decision = $worker.status
+    if ($decision -ceq 'confirmed') {
+        $maximum = if ($Sequence) { $Sequence - 1 } else { 64 }
+        if (!(Test-P4kxMsiSummaryNumber $worker.sample $maximum 1)) { return }
+        $decision += " sample $($worker.sample)"
+    } elseif ($decision -cnotin 'expired','skipped-budget','unavailable' -or $null -ne $worker.sample) { return }
+    $at = [DateTimeOffset]::FromUnixTimeMilliseconds($worker.utc_ms).UtcDateTime.ToString('O')
+    return "$text, worker $decision at $at"
+}
+
+<#
+.SYNOPSIS
 Formats the last complete journal transition and its age when sampled.
 #>
 function Format-P4kxForegroundJournal {
@@ -176,7 +210,10 @@ function Format-P4kxForegroundSample {
             $detail = "$result, $($detail ?? 'journal details unavailable')"
         }
         $sampling = Format-P4kxForegroundSampling $record.sampling $Sequence
-        return "<br>$utc · $detail$sampling"
+        $boundary = if ($record.scenario -ceq 'Product') {
+            Format-P4kxForegroundBoundary $record.journal $at.ToUnixTimeMilliseconds() $Sequence
+        }
+        return "<br>$utc · $detail$boundary$sampling"
     } catch {
         return $unavailable
     } finally {

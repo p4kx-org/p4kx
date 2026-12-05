@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { writeFileSync } from 'node:fs';
-import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import process from 'node:process';
 import test from 'node:test';
@@ -24,7 +24,7 @@ const action = fileURLToPath(new URL('./run.mjs', import.meta.url));
 const client = `
 import { execFileSync } from 'node:child_process';
 import { existsSync, writeFileSync } from 'node:fs';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { threadId } from 'node:worker_threads';
 const trackWorkers = ['retry', 'native-timeout'].includes(process.env.TEST_UPLOAD);
 export class DefaultArtifactClient {
@@ -54,6 +54,12 @@ export class DefaultArtifactClient {
       return { id: 456 };
     }
     if (process.env.TEST_UPLOAD === 'crash') process.kill(process.pid, 'SIGKILL');
+    if ((process.env.TEST_UPLOAD === 'busy' && name.endsWith('-001')) ||
+        (process.env.TEST_UPLOAD === 'late' && JSON.parse(await readFile(files[0], 'utf8')).journal.events === 5)) {
+      while (!existsSync(process.env.P4KX_PACKAGE_TASK + '/advanced')) {
+        await new Promise(resolve => setTimeout(resolve, 25));
+      }
+    }
     if (process.env.TEST_UPLOAD === 'retry' && name.endsWith('-001')) {
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30000);
     }
@@ -283,7 +289,7 @@ if ($env:TEST_EXIT -ne '0') { exit ([int]$env:TEST_EXIT) }
 'proof_sha256=from-original-process' >> $env:GITHUB_OUTPUT
 `;
 
-const shellSetup = `param([string]$Invocation)
+const shellHeader = `param([string]$Invocation)
 $ErrorActionPreference='Stop'
 if ($env:ACTIONS_EXAMPLE_SERVICE_SETTING -or $env:GITHUB_ACTIONS -ne 'true') { throw 'Wrong shell environment' }
 if ($Invocation -ne (Join-Path $env:P4KX_PACKAGE_TASK 'msi-invocation.json')) { throw 'Wrong invocation' }
@@ -291,11 +297,14 @@ New-Item -ItemType File -Path 'started' -ErrorAction Stop | Out-Null
 $dir=New-Item -ItemType Directory -Path 'installer-check/diagnostics' -Force
 $now=[DateTimeOffset]::UtcNow
 @{schema=1;role='native-msi-diagnostic-start';revision=$env:GITHUB_SHA;run=$env:GITHUB_RUN_ID;
-  attempt=$env:GITHUB_RUN_ATTEMPT;target=$env:P4KX_TARGET;process_arch='Arm64';parent_pid=$PID;
+  attempt=$env:GITHUB_RUN_ATTEMPT;target=$env:P4KX_TARGET;process_arch=$(if ($env:P4KX_TARGET.StartsWith('x86')) {'X64'} else {'Arm64'});parent_pid=$PID;
   worker_script='check-msi.ps1';worker_sha256=('b'*64);completed_success=$false;native_completion_unproven=$true;
   mutation_authority=$false;deadline_utc=$env:P4KX_MSI_DIAGNOSTIC_DEADLINE_UTC;
   worker_deadline_utc=$now.AddSeconds(60).ToString('o');budget_ms=60000} |
   ConvertTo-Json -Compress | Set-Content (Join-Path $dir 'diagnostic-start.json')
+`;
+
+const shellSetup = shellHeader + `
 @{schema=1;sequence=1;id=1;parent=0;phase='worker';status='begin';utc_ms=$now.ToUnixTimeMilliseconds();
   elapsed_ms=0;target=$env:P4KX_TARGET;process_arch='Arm64'} |
   ConvertTo-Json -Compress | Set-Content (Join-Path $dir 'phase-journal.jsonl')
@@ -321,20 +330,20 @@ if ($env:TEST_EXIT -ne '0') { exit ([int]$env:TEST_EXIT) }
 'proof_sha256=from-original-process' >> $env:GITHUB_OUTPUT
 `;
 
-async function command(t, script = shell) {
+async function command(t, script = shell, target = identity.target) {
   const { task, owner } = await fixture(t);
   const scripts = join(task, '.github', 'scripts');
   const output = join(task, 'step-output');
   await mkdir(scripts, { recursive: true });
   await writeFile(join(scripts, 'msi-foreground.ps1'), script);
   await writeFile(join(task, 'msi-invocation.json'), JSON.stringify({
-    Target: identity.target, Scenario: 'Product', OutputDirectory: join(task, 'installer-check'),
+    Target: target, Scenario: 'Product', OutputDirectory: join(task, 'installer-check'),
   }));
   const env = {
     ...process.env, GITHUB_ACTIONS: 'true', RUNNER_ENVIRONMENT: 'github-hosted', GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: join(task, 'step-summary'),
     GITHUB_SHA: identity.revision, GITHUB_RUN_ID: identity.run, GITHUB_RUN_ATTEMPT: identity.attempt,
     [process.platform === 'win32' ? 'Actions_Example_Service_Setting' : 'ACTIONS_EXAMPLE_SERVICE_SETTING']: 'test-only',
-    P4KX_PACKAGE_TASK: task, P4KX_TARGET: identity.target,
+    P4KX_PACKAGE_TASK: task, P4KX_TARGET: target,
     P4KX_MSI_SCENARIO: 'Product', P4KX_MSI_DIAGNOSTIC_DEADLINE_UTC: owner.deadline,
     TEST_EXIT: '0', TEST_UPLOAD: 'ok',
   };
@@ -356,68 +365,98 @@ async function command(t, script = shell) {
   };
 }
 
-function sampleDirectory(task, sequence) {
+function sampleDirectory(task, sequence, target = identity.target) {
   const kind = sequence ? 'progress' : 'return';
   const suffix = sequence ? '-' + String(sequence).padStart(3, '0') : '';
-  const name = `windows-msi-${kind}-2-${identity.target}-Product${suffix}`;
+  const name = `windows-msi-${kind}-2-${target}-Product${suffix}`;
   return join(task, 'finish-relay', name);
 }
 
-const budgetScript = fileURLToPath(new URL('../../scripts/msi-diagnostic-budget.ps1', import.meta.url));
-
-test('Product advances through all four exact uploaded boundaries and preserves the shell return', async (t) => {
-  const { task, invoke, output } = await command(t, shellSetup + `
-if ($env:P4KX_MSI_BOUNDARIES -cne '1') { throw 'Missing Product signals' }
-. $env:TEST_BUDGET_SCRIPT
-$journal = Join-Path $dir 'phase-journal.jsonl'
-$limit = $now.AddMinutes(10).ToString('o')
-$sequence = 1
-$id = 1
-foreach ($name in 'rollback','upgrade','same-version-native-replacement','same-version-amd64-replacement') {
-  $id++
-  foreach ($status in 'begin','end') {
-    $sequence++
-    $at = [DateTimeOffset]::UtcNow
-    @{schema=1;sequence=$sequence;id=$id;parent=1;phase="lifecycle/$name";status=$status;
-      utc_ms=$at.ToUnixTimeMilliseconds();elapsed_ms=[long]($at-$now).TotalMilliseconds;
-      target=$env:P4KX_TARGET;process_arch='Arm64'} | ConvertTo-Json -Compress | Add-Content $journal
-    if ($status -eq 'begin') {
-      Wait-P4kxMsiBoundary $name $sequence $env:P4KX_PACKAGE_TASK $limit
-      if (!(Test-Path "finish-relay/product-signals/$sequence.sent")) { throw 'Missing exact upload' }
-    }
+test('only a bounded worker decision inside the exact pre-launch interval survives projection', async t => {
+  const { task, owner } = await fixture(t);
+  await journal({ task, owner }, ['worker', 'lifecycle/upgrade', 'msiexec/pre-capture']);
+  const root = join(task, 'installer-check', 'diagnostics');
+  const path = join(root, 'phase-journal.jsonl');
+  const lines = (await readFile(path, 'utf8')).trim().split('\n');
+  const previous = JSON.parse(lines.at(-1));
+  for (const [sequence, id, phase, status] of [
+    [4, 3, 'msiexec/pre-capture', 'end'], [5, 4, 'msiexec/start', 'begin'], [6, 4, 'msiexec/start', 'end'],
+  ]) {
+    lines.push(JSON.stringify({ ...previous, sequence, id, phase, status,
+      utc_ms: owner.began + sequence, elapsed_ms: sequence }));
   }
-}
-'proof_sha256=from-original-process' >> $env:GITHUB_OUTPUT
-`);
-  await invoke({ TEST_BUDGET_SCRIPT: budgetScript });
-  assert.match(await output(), /proof_sha256=from-original-process/u);
-  const root = join(task, 'finish-relay');
-  const events = new Set();
-  for (const name of await readdir(root)) {
-    if (!name.startsWith('windows-msi-progress-')) continue;
-    const record = JSON.parse(await readFile(join(root, name, 'progress.json'), 'utf8'));
-    assert.equal(record.boundary, undefined);
-    const last = record.journal.recent?.at(-1);
-    if (last?.status === 'begin' && last.phase.startsWith('lifecycle/')) events.add(last.sequence);
-  }
-  assert.deepEqual([...events].sort(), [2, 4, 6, 8]);
-  await readFile(join(sampleDirectory(task), 'return.json'));
+  await writeFile(path, lines.join('\n') + '\n');
+  const valid = { sequence: 5, utc_ms: owner.began + 5, status: 'confirmed', sample: 2 };
+  const read = async fields => {
+    await writeFile(join(root, 'product-boundary-5.json'), JSON.stringify({ ...valid, ...fields }));
+    const observed = await readForegroundJournal(task, identity, owner, 3);
+    assert.equal(observed.status, 'observed');
+    assert.doesNotMatch(JSON.stringify(observed), /private/u);
+    return observed.boundaries[0].worker;
+  };
+  const { sequence, ...worker } = valid;
+  assert.deepEqual(await read({}), worker);
+  for (const invalid of [
+    { sequence: sequence + 1 }, { utc_ms: owner.began + 4 }, { utc_ms: owner.began + 7 },
+    { utc_ms: 'private' }, { status: 'private' }, { status: 'expired' }, { sample: 0 }, { sample: 3 },
+    { sample: null }, { private: 'private' }, { private: 'private'.repeat(100) },
+  ]) assert.equal(await read(invalid), null);
 });
 
-test('loss of Product progress cannot block cleanup or change a failing shell return', async (t) => {
-  const { task, invoke } = await command(t, shellSetup + `
-. $env:TEST_BUDGET_SCRIPT
-$limit = $now.AddMinutes(10).ToString('o')
-Wait-P4kxMsiBoundary rollback 2 $env:P4KX_PACKAGE_TASK $limit
-Wait-P4kxMsiBoundary upgrade 3 $env:P4KX_PACKAGE_TASK ($now.AddSeconds(318).ToString('o'))
-Wait-P4kxMsiBoundary uninstall 4 $env:P4KX_PACKAGE_TASK $limit
-'done' | Set-Content cleanup
-exit 17
-`);
-  await assert.rejects(invoke({ TEST_UPLOAD: 'crash', TEST_BUDGET_SCRIPT: budgetScript }), { code: 17 });
+const boundaryScript = fileURLToPath(new URL('./test-product-boundaries.ps1', import.meta.url));
+
+async function runTransitions(t, mode = 'ok', exit = 0) {
+  const { stdout } = await run('pwsh', ['-NoProfile', '-NonInteractive', '-Command',
+    '[Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString()'], { windowsHide: true });
+  const nativeTarget = stdout.trim() === 'Arm64' ? identity.target : 'x86_64-pc-windows-msvc';
+  const { task, invoke, output } = await command(t, shellHeader + '& $env:TEST_SCRIPT $dir.FullName\nexit $LASTEXITCODE', nativeTarget);
+  const result = invoke({ TEST_SCRIPT: boundaryScript, TEST_UPLOAD: mode, TEST_EXIT: String(exit) });
+  if (exit) await assert.rejects(result, { code: exit });
+  else {
+    await result;
+    assert.match(await output(), /proof_sha256=from-original-process/u);
+  }
   assert.equal((await readFile(join(task, 'cleanup'), 'utf8')).trim(), 'done');
-  assert.deepEqual(await readdir(join(task, 'finish-relay', 'product-signals')), ['2.wait']);
+  const read = async sequence => JSON.parse(await readFile(join(sampleDirectory(task, sequence, nativeTarget),
+    sequence ? 'progress.json' : 'return.json'), 'utf8'));
+  const returned = await read();
+  assert.equal(returned.journal.status, 'observed');
+  return { read, boundaries: returned.journal.boundaries };
+}
+
+test('Product confirms all four pre-launch observations after Registry capture', async t => {
+  const { read, boundaries } = await runTransitions(t);
+  assert.equal(boundaries.length, 4);
+  for (const { sequence, utc_ms, active, worker } of boundaries) {
+    assert.equal(worker.status, 'confirmed');
+    const sample = await read(worker.sample);
+    assert.equal(sample.journal.events, sequence);
+    assert.deepEqual(sample.journal.active, active);
+    assert.deepEqual(sample.journal.recent.slice(-2).map(e => [e.phase, e.status]),
+      [['msiexec/pre-capture', 'end'], ['msiexec/start', 'begin']]);
+    assert.ok(utc_ms <= Date.parse(sample.observed_utc) && Date.parse(sample.observed_utc) <= worker.utc_ms);
+    assert.equal(sample.journal.boundaries.at(-1).worker, null);
+  }
 });
+
+test('a busy upload preserves the original boundary after the worker advances', async t => {
+  const { read, boundaries } = await runTransitions(t, 'busy');
+  const sample = await read(2);
+  assert.ok(sample.journal.events > boundaries[0].sequence);
+  assert.deepEqual(sample.journal.boundaries, boundaries);
+  assert.equal(boundaries[0].worker.status, 'expired');
+  assert.ok(boundaries[0].utc_ms <= boundaries[0].worker.utc_ms);
+  assert.ok(boundaries[0].worker.utc_ms <= Date.parse(sample.observed_utc));
+});
+
+for (const [mode, status] of [['late', 'expired'], ['limited', 'skipped-budget'], ['offline', 'unavailable']]) {
+  test(`Product records ${status} and preserves cleanup and shell failure for ${mode}`, async t => {
+    const { boundaries } = await runTransitions(t, mode, 17);
+    assert.equal(boundaries.length, 1);
+    assert.equal(boundaries[0].worker.status, status);
+    assert.equal(boundaries[0].worker.sample, null);
+  });
+}
 
 async function sampling(task, sequence) {
   const file = sequence ? 'progress.json' : 'return.json';
@@ -434,6 +473,9 @@ test('optional sampling preserves the journal and omits unavailable memory', () 
   }
   const nearLimit = { journal: 'x'.repeat(8170) };
   assert.deepEqual(encode(nearLimit, () => 123), nearLimit);
+  const journal = { recent: 'x'.repeat(8100), boundaries: [{ sequence: 1, recent: 'y'.repeat(100) }, { sequence: 2 }] };
+  assert.deepEqual(encode({ journal }, () => 123).journal, { recent: journal.recent, boundaries: [{ sequence: 2 }] });
+  assert.equal(journal.boundaries.length, 2);
   assert.throws(() => encode({ journal: 'x'.repeat(8192) }, () => 123), /size limit/u);
 });
 

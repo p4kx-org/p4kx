@@ -157,10 +157,8 @@ function Test-InstalledPayload([string]$Name) {
 function Invoke-LifecycleMsi([string[]]$Arguments,[string]$Name,[int]$Code=0) {
     $lifecyclePhase=Start-P4kxMsiPhase $diagnostics ('lifecycle/'+$Name)
     try {
-    if ($Scenario -ceq 'Product' -and $env:P4KX_MSI_BOUNDARIES -ceq '1') {
-        Wait-P4kxMsiBoundary $Name $diagnostics.sequence $env:P4KX_PACKAGE_TASK $env:P4KX_MSI_WORKER_DEADLINE_UTC
-    }
-    $result=Invoke-P4kxMsiexec $Arguments (Join-Path $logs ($Name+'.log')) $Code -RawFixture $fixture -Diagnostics $diagnostics
+    $boundary = if ($Scenario -ceq 'Product' -and $env:P4KX_MSI_BOUNDARIES -cin '0','1') { $Name }
+    $result=Invoke-P4kxMsiexec $Arguments (Join-Path $logs ($Name+'.log')) $Code -RawFixture $fixture -Diagnostics $diagnostics -ProductBoundary $boundary
     $steps.Add(@{name=$Name;exit_code=$result.exit_code;before=$result.raw_before;after=$result.raw_after})
     Stop-P4kxMsiPhase $diagnostics $lifecyclePhase
     return $result

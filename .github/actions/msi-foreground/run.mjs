@@ -76,7 +76,7 @@ async function verify(env, output, { identity, task, scenario, deadline, invocat
   // A JavaScript action receives extra service variables that a normal shell step does not need.
   const shellEnv = Object.fromEntries(Object.keys(env).filter((key) => !/^(?:ACTIONS_|P4KX_MSI_BOUNDARIES$)/iu.test(key)).map((key) => [key, env[key]]));
   const signals = scenario === 'Product' ? await prepareSignals(task, output.warn) : undefined;
-  if (signals) shellEnv.P4KX_MSI_BOUNDARIES = '1';
+  if (scenario === 'Product') shellEnv.P4KX_MSI_BOUNDARIES = signals ? '1' : '0';
   const began = Date.now();
   const child = spawn('pwsh', [
     '-NoProfile', '-NonInteractive', '-File', '.github/scripts/msi-foreground.ps1',

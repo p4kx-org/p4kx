@@ -107,6 +107,37 @@ function Test-ForegroundSampling($Artifact, $Identity) {
     Assert-Summary ((& $render).Contains('observer +100 ms')) 'A partial observation must remain readable.'
 }
 
+function Test-ForegroundBoundary($Artifact, $Identity) {
+    $sample = New-ForegroundSample '2' 10
+    $time = (ConvertFrom-P4kxMsiSummaryUtc $sample.observed_utc).ToUnixTimeMilliseconds()
+    $render = {
+        Set-ForegroundArchive $Artifact (New-ForegroundZip 'progress.json' ($sample | ConvertTo-Json -Depth 8))
+        Format-P4kxForegroundSample $Artifact $Identity 10
+    }
+    $item = @{sequence=398;utc_ms=$time-1200;active=@('worker','lifecycle/rollback','msiexec/start');worker=$null}
+    $sample.journal.boundaries = @($item)
+    Assert-Summary ((& $render).Contains('worker decision unknown')) 'Missing decision inferred confirmation.'
+    foreach ($status in 'expired','skipped-budget','unavailable') {
+        $item.worker = @{status=$status;utc_ms=$time-20;sample=$null}
+        Assert-Summary ((& $render).Contains("worker $status at ")) 'Worker decision was lost.'
+    }
+    foreach ($edit in @(
+        {$item.sequence=402}, {$item.utc_ms=$time+1}, {$item.active[1]='lifecycle/private'},
+        {$item.worker.status='private'}, {$item.worker.utc_ms=$time+1}, {$item.worker.utc_ms=$time-1300},
+        {$item.worker.sample=10}, {$item.worker.sample='private'}, {$item.worker.status='expired'}
+    )) {
+        $item = @{sequence=398;utc_ms=$time-1200;active=@('worker','lifecycle/rollback','msiexec/start')
+            worker=@{status='confirmed';utc_ms=$time-20;sample=9}}
+        $sample.journal.boundaries = @($item)
+        $text = & $render
+        Assert-Summary ($text.Contains('pre-launch rollback event 398 at 2026-12-04T14:30:38.003') -and
+            $text.Contains('worker confirmed sample 9 at 2026-12-04T14:30:39.183')) 'Missing valid worker decision.'
+        & $edit
+        $text = & $render
+        Assert-Summary ($text.Contains('401 events') -and $text -cnotmatch 'pre-launch|private') "Unsafe decision for $edit."
+    }
+}
+
 function Test-ForegroundEngine($Artifact, $Identity) {
     $sample = New-ForegroundSample '2' 10
     $journal = $sample.journal
@@ -171,6 +202,7 @@ function Test-ForegroundRejections {
     $artifact = @{id=80L; name="windows-msi-progress-2-$target-Product-010"}
     Test-ForegroundEngine $artifact $identity
     Test-ForegroundSampling $artifact $identity
+    Test-ForegroundBoundary $artifact $identity
     $invalid = ' (details unavailable)'
     $valid = New-ForegroundSample '2' 10 | ConvertTo-Json -Depth 8 -Compress
     foreach ($bytes in @(

@@ -49,32 +49,50 @@ function Get-P4kxMsiClientBudget {
     return @{wait_ms=$waitMilliseconds;cleanup_ms=$cleanupMilliseconds}
 }
 
-<#
-.SYNOPSIS
-Gives an acknowledged progress sample a bounded head start before a Product transaction.
-#>
-function Wait-P4kxMsiBoundary {
-    param([string]$Name, [int]$EventNumber, [string]$TaskDirectory, [string]$WorkerDeadline)
-    if ($Name -cnotin @('rollback','upgrade','same-version-native-replacement','same-version-amd64-replacement')) { return }
+function Get-P4kxMsiBoundaryDecision {
+    param([int]$EventNumber, [string]$WorkerDeadline)
+    if ($env:P4KX_MSI_BOUNDARIES -cne '1' -or !$WorkerDeadline) { return @{status='unavailable';sample=$null} }
     $limit = 5500
     $timer = [Diagnostics.Stopwatch]::StartNew()
-    try {
-        # Preserve the full client wait, post-capture, cleanup and evidence allowance.
-        $now = [DateTimeOffset]::UtcNow
-        $budget = Get-P4kxMsiClientBudget $WorkerDeadline ($now.AddMilliseconds($limit))
-        if ($budget.wait_ms -lt (Get-P4kxMsiClientBudget '').wait_ms) { return }
-        $prefix = [IO.Path]::Combine($TaskDirectory, 'finish-relay', 'product-signals', [string]$EventNumber)
-        $request = [IO.File]::Open("$prefix.wait", [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::Delete)
-        $request.Dispose()
-        while ($timer.ElapsedMilliseconds -lt $limit) {
-            if ([IO.File]::Exists("$prefix.sent")) { return }
-            [Threading.Thread]::Sleep(50)
+    # Only spend spare time above the full client, post-capture and cleanup allowances.
+    try { $budget = Get-P4kxMsiClientBudget $WorkerDeadline ([DateTimeOffset]::UtcNow.AddMilliseconds($limit)) }
+    catch { return @{status='skipped-budget';sample=$null} }
+    if ($budget.wait_ms -lt (Get-P4kxMsiClientBudget '').wait_ms) { return @{status='skipped-budget';sample=$null} }
+    $directory = [IO.Path]::Combine($env:P4KX_PACKAGE_TASK, 'finish-relay', 'product-signals')
+    $request = [IO.File]::Open([IO.Path]::Combine($directory,"$EventNumber.wait"), [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::Delete)
+    $request.Dispose()
+    while ($timer.ElapsedMilliseconds -lt $limit) {
+        foreach ($file in [IO.Directory]::EnumerateFiles($directory, "$EventNumber.sent-*")) {
+            if ([IO.Path]::GetFileName($file) -cmatch "^$EventNumber\.sent-([1-9]|[1-5][0-9]|6[0-4])\z" -and
+                $timer.ElapsedMilliseconds -lt $limit) {
+                return @{status='confirmed';sample=[int]$Matches[1]}
+            }
         }
-    } catch {
-        Write-Warning "MSI progress signal unavailable at $Name. Continuing the original transaction." -WarningAction Continue
-        return
+        [Threading.Thread]::Sleep(50)
     }
-    Write-Warning "MSI progress upload unconfirmed at $Name. Continuing the original transaction." -WarningAction Continue
+    return @{status='expired';sample=$null}
+}
+
+<#
+.SYNOPSIS
+Records the worker's decision before computing the actual installer budget.
+#>
+function Wait-P4kxMsiBoundary {
+    param([string]$Name, [hashtable]$Diagnostics, [string]$WorkerDeadline)
+    if ($Name -cnotin @('rollback','upgrade','same-version-native-replacement','same-version-amd64-replacement')) { return }
+    $number = $Diagnostics.sequence
+    try { $decision = Get-P4kxMsiBoundaryDecision $number $WorkerDeadline }
+    catch { $decision = @{status='unavailable';sample=$null} }
+    try {
+        $decision.utc_ms = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+        $decision.sequence = $number
+        $path = [IO.Path]::Combine([IO.Path]::GetDirectoryName($Diagnostics.journal), "product-boundary-$number.json")
+        $bytes = [Text.Encoding]::UTF8.GetBytes(($decision | ConvertTo-Json -Compress))
+        $stream = [IO.File]::Open($path, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+        try { $stream.Write($bytes) } finally { $stream.Dispose() }
+    } catch {
+        Write-Warning "MSI progress decision unavailable at $Name. Continuing the original transaction." -WarningAction Continue
+    }
 }
 
 function New-P4kxMsiStepBudget {

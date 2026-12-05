@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { readForegroundJournal } from '../msi-finish-relay/lifecycle-activity.mjs';
-import { sampleContext } from './sampling.mjs';
+import { MAX_SAMPLES, sampleContext } from './sampling.mjs';
 
 const MAX_SAMPLE_BYTES = 8192;
 
@@ -23,7 +23,12 @@ export function encodeSample(record, timing, readBytes) {
     const enriched = JSON.stringify({ ...record, sampling });
     if (Buffer.byteLength(enriched) <= MAX_SAMPLE_BYTES) return enriched;
   }
-  const data = JSON.stringify(record);
+  let data = JSON.stringify(record);
+  let boundaries = record.journal?.boundaries;
+  while (Buffer.byteLength(data) > MAX_SAMPLE_BYTES && boundaries?.length > 1) {
+    boundaries = boundaries.slice(1);
+    data = JSON.stringify({ ...record, journal: { ...record.journal, boundaries } });
+  }
   if (Buffer.byteLength(data) > MAX_SAMPLE_BYTES) throw new Error('Diagnostic sample exceeds the size limit.');
   return data;
 }
@@ -47,13 +52,12 @@ async function upload({ task, identity, scenario, timing }, kind, fields, journa
 /** Only an acknowledged immutable upload counts as an external observation. */
 export async function publish(data) {
   const { task, identity, owner, sequence } = data;
-  const journal = await readForegroundJournal(task, identity, owner);
+  const journal = await readForegroundJournal(task, identity, owner, sequence);
   await upload(data, 'progress', { sequence }, journal, '-' + String(sequence).padStart(3, '0'));
   const result = { status: journal.status, events: journal.events ?? 0, acknowledged: true };
-  const last = journal.recent?.at(-1);
+  const last = journal.boundaries?.at(-1);
   if (data.scenario === 'Product' && journal.status === 'observed' && !journal.trailing_incomplete &&
-      last?.status === 'begin' && last.sequence === journal.events &&
-      last.phase.startsWith('lifecycle/') && journal.active.at(-1) === last.phase) {
+      last?.sequence === journal.events && last.worker === null) {
     result.boundary = last.sequence;
   }
   return result;
@@ -72,7 +76,7 @@ async function proofFile(task) {
 export async function publishReturn(data) {
   const { task, identity, owner, code, signal } = data;
   const proof = await proofFile(task);
-  const journal = await readForegroundJournal(task, identity, owner).catch(() => ({ status: 'unreadable' }));
+  const journal = await readForegroundJournal(task, identity, owner, MAX_SAMPLES + 1).catch(() => ({ status: 'unreadable' }));
   await upload(data, 'return', {
     shell_exit_code: code, shell_signal: signal, proof_file: proof,
   }, journal);

@@ -56,8 +56,8 @@ export function watchSignals(directory, warn, request) {
 }
 
 /** Only release the waiter for the exact journal event included in an acknowledged upload. */
-export function confirmSignal(directory, event, warn) {
-  void rename(join(directory, `${event}.wait`), join(directory, `${event}.sent`)).catch(error => {
+export function confirmSignal(directory, event, sample, warn) {
+  void rename(join(directory, `${event}.wait`), join(directory, `${event}.sent-${sample}`)).catch(error => {
     if (error.code !== 'ENOENT') warn('::warning::Could not acknowledge a Product progress signal.');
   });
 }

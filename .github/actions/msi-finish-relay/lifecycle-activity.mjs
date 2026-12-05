@@ -224,7 +224,7 @@ function workerObservation(worker) {
   };
 }
 
-function summarizeJournal(original, start, identity, prepared, now, { preserveStack = false } = {}) {
+function summarizeJournal(original, start, identity, prepared, now, { preserveStack = false, visit } = {}) {
   const empty = {
     events: 0, active: [], recent: [], last_event: null, terminal: null, trailing_incomplete: false, process_arch: null,
   };
@@ -274,6 +274,7 @@ function summarizeJournal(original, start, identity, prepared, now, { preserveSt
     last = event;
     recent.push(projectEvent(event));
     if (recent.length > MAX_RECENT_EVENTS) recent.shift();
+    visit?.(event, active, recent);
     offset = end + 1;
   }
 
@@ -397,8 +398,44 @@ async function directInputs(base, identity, expected) {
     matches('RegistryFixture', expected.registry_fixture_sha256) ? 'observed' : 'unbound';
 }
 
+function recentPhases(recent) {
+  return recent.slice(-4).map(({ sequence, phase, status, elapsed_ms }) => ({ sequence, phase, status, elapsed_ms }));
+}
+
+const PRODUCT_TRANSITIONS = new Set([
+  'lifecycle/rollback', 'lifecycle/upgrade', 'lifecycle/same-version-native-replacement',
+  'lifecycle/same-version-amd64-replacement',
+]);
+
+/** Preserve the validated journal prefix even when the transfer channel is busy. */
+function captureBoundary(history, event, active, recent) {
+  const previous = history.at(-1);
+  if (previous && previous.until === undefined) previous.until = event.utc_ms;
+  if (history.length >= PRODUCT_TRANSITIONS.size || event.phase !== 'msiexec/start' || event.status !== 'begin' ||
+      active.length !== 3 || !PRODUCT_TRANSITIONS.has(active[1].phase) ||
+      recent.at(-2)?.phase !== 'msiexec/pre-capture' || recent.at(-2).status !== 'end' ||
+      recent.at(-2).parent !== event.parent) return;
+  history.push({ state: {
+    sequence: event.sequence, utc_ms: event.utc_ms, active: active.map(item => item.phase), recent: recentPhases(recent),
+  } });
+}
+
+async function workerDecision(base, { state, until }, now, beforeSample) {
+  const path = join(base, 'diagnostics', `product-boundary-${state.sequence}.json`);
+  const file = await boundedFile(path, 256);
+  if (file.status !== 'read') return null;
+  const value = parseJson(file.bytes);
+  if (!value || Object.keys(value).length !== 4 || value.sequence !== state.sequence ||
+      !integer(value.utc_ms, state.utc_ms, until ?? now)) return null;
+  const { status, utc_ms, sample } = value;
+  if (status === 'confirmed') {
+    if (!integer(sample, 1, beforeSample - 1)) return null;
+  } else if (!['skipped-budget', 'expired', 'unavailable'].includes(status) || sample !== null) return null;
+  return { status, utc_ms, sample };
+}
+
 /** Returns only allowlisted observations from the journal of this foreground process. */
-export async function readForegroundJournal(task, identity, { pid, began, deadline }) {
+export async function readForegroundJournal(task, identity, { pid, began, deadline }, beforeSample = 1) {
   const base = join(await realpath(task), 'installer-check');
   const start = await readReceipt(base, FILES.diagnostic_start);
   if (start.status !== 'read') return { status: start.status };
@@ -409,14 +446,21 @@ export async function readForegroundJournal(task, identity, { pid, began, deadli
 
   const bytes = await boundedFile(join(base, 'diagnostics', 'phase-journal.jsonl'), MAX_JOURNAL_BYTES, true);
   const now = Date.now();
+  const history = [];
   const { status, events, active, last_event, recent, trailing_incomplete } =
-    summarizeJournal(bytes, value, identity, began, now, { preserveStack: true });
+    summarizeJournal(bytes, value, identity, began, now, {
+      preserveStack: true, visit: (event, stack, tail) => captureBoundary(history, event, stack, tail),
+    });
   if (status !== 'observed' || !last_event) return { status: status === 'observed' ? 'waiting' : status };
   if (active.length > 16) return { status: 'bounded' };
   const engine = await readForegroundEngine(task, active);
+  const boundaries = await Promise.all(history.map(async item => ({
+    ...item.state, worker: await workerDecision(base, item, now, beforeSample),
+  })));
   return {
     status, events, active, trailing_incomplete, last_progress_age_ms: now - last_event.utc_ms,
-    recent: recent.slice(-4).map(({ sequence, phase, status, elapsed_ms }) => ({ sequence, phase, status, elapsed_ms })),
+    recent: recentPhases(recent),
+    ...(boundaries.length ? { boundaries } : {}),
     engine: engine && {
       operation: engine.operation, status: engine.status, log_bytes: engine.log_bytes ?? null,
       recent: engine.events.slice(-3),

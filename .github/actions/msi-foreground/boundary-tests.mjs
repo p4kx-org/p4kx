@@ -58,10 +58,10 @@ test('a queued boundary wakes a fresh serial sample, never accepting an earlier 
   await writeFile(join(directory, '4.wait'), '');
   requests[1].reply({ status: 'observed', acknowledged: true, events: 2, boundary: 2 });
   await until(() => requests.length === 3);
-  await until(async () => (await readdir(directory)).includes('2.sent'));
-  assert.deepEqual((await readdir(directory)).sort(), ['2.sent', '4.wait']);
+  await until(async () => (await readdir(directory)).includes('2.sent-2'));
+  assert.deepEqual((await readdir(directory)).sort(), ['2.sent-2', '4.wait']);
   requests[2].reply({ status: 'observed', acknowledged: true, events: 4, boundary: 4 });
-  await until(async () => (await readdir(directory)).includes('4.sent'));
+  await until(async () => (await readdir(directory)).includes('4.sent-3'));
   assert.deepEqual(requests.map(request => request.sequence), [1, 2, 3]);
 });
 

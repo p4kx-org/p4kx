@@ -21,7 +21,7 @@ function Start-P4kxMsiInvocationPhase {
 }
 
 function Invoke-P4kxMsiexec {
-    param([string[]]$Arguments, [string]$Log, [int]$ExpectedCode = 0, $RawFixture = $null, [hashtable]$Diagnostics)
+    param([string[]]$Arguments, [string]$Log, [int]$ExpectedCode = 0, $RawFixture = $null, [hashtable]$Diagnostics, [string]$ProductBoundary)
     $phase = Start-P4kxMsiInvocationPhase $Diagnostics 'pre-capture'
     try {
         if ($null -ne $RawFixture) { Assert-P4kxMsiMutationReady $RawFixture }
@@ -47,8 +47,11 @@ function Invoke-P4kxMsiexec {
     $failure = $null
     try {
         $phase = Start-P4kxMsiInvocationPhase $Diagnostics 'start'
-        $clientClock = [Diagnostics.Stopwatch]::StartNew()
         $workerDeadline = if ($null -ne $RawFixture) { $RawFixture.worker_deadline_utc }
+        if ($ProductBoundary -and $phase) {
+            Wait-P4kxMsiBoundary $ProductBoundary $Diagnostics $workerDeadline
+        }
+        $clientClock = [Diagnostics.Stopwatch]::StartNew()
         $budget = Get-P4kxMsiClientBudget $workerDeadline
         $launchAttempted = $true
         $process = Start-P4kxMsiProcess $start

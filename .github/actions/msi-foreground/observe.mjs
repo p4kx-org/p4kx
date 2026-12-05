@@ -41,7 +41,7 @@ export function observe(data, output, progress, signals) {
     });
     if (stopped) return;
     if (signals && acknowledged && status === 'observed' && boundary === events && events > 0) {
-      confirmSignal(signals, boundary, output.warn);
+      confirmSignal(signals, boundary, sequence, output.warn);
       if (requested === boundary) requested = 0;
     }
     // A delivered snapshot can legitimately report a missing or invalid journal.
