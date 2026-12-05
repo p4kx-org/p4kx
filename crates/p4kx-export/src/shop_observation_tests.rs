@@ -104,7 +104,10 @@ fn shop_placements_share_their_item_list_and_emit_the_same_guids() -> TestResult
         TestEntry::stored("Data/Prefabs/Shops/shared.xml", prefab),
         TestEntry::stored(
             "Data/Scripts/ShopInventories/shared.json",
-            format!(r#"{{"Inventory":[{{"ID":{{"ID":["{item}"]}}}}]}}"#),
+            format!(
+                r#"{{"Inventory":[{{"ID":{{"ID":["{upper}","{item}"]}}}}]}}"#,
+                upper = item.to_ascii_uppercase(),
+            ),
         ),
     ])?;
     let read = crate::catalog_read::original::with_entry_capture(&archive, |capture| {
@@ -118,6 +121,11 @@ fn shop_placements_share_their_item_list_and_emit_the_same_guids() -> TestResult
     else {
         return Err("both shops have a resolved inventory".into());
     };
+    assert_eq!(
+        first_guids.as_slice().len(),
+        1,
+        "case variants share one GUID"
+    );
     assert!(
         Arc::ptr_eq(&first_guids.0, &second_guids.0),
         "placements sharing an inventory reuse its in-memory list"
@@ -127,7 +135,7 @@ fn shop_placements_share_their_item_list_and_emit_the_same_guids() -> TestResult
         assert_eq!(
             wire.pointer("/itemGuids/value/0/value"),
             Some(&serde_json::json!(item)),
-            "both placements retain the original inventory item",
+            "both placements retain the normalized GUID without a DataForge lookup",
         );
     }
     Ok(())

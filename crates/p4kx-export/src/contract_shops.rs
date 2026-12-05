@@ -29,8 +29,8 @@ pub struct Shop {
     pub brand: SourcedValue<String>,
     /// The lower-case stem of the original selected offline inventory file (ADR-0071).
     pub inventory: SourcedValue<String>,
-    /// The `EntityClassDefinition` GUIDs of the items in that inventory file, lower case, ordered
-    /// and without repeats. Each GUID carries the exact contributing JSON alternatives.
+    /// Distinct GUIDs from the selected inventory, sorted in lowercase with their JSON sources.
+    /// Resolve each GUID separately to determine its Record type and whether a target exists.
     pub item_guids: SourcedValue<ShopItemGuids>,
 }
 

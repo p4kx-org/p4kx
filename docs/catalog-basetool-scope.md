@@ -5,8 +5,10 @@ Five selected rows are containers for selected child tables. All 60,512 field
 rows inherit the dataset choice. The dataset notes narrow the retained fields
 below. Omission applies to the delivered payload. Canonical readers still use
 the inputs that selected projections require.
-This selection was made against Catalog v3 at `6f3cda47`. Validate the source path
-for each field against the release candidate before fixing the reduced schema.
+The workbook uses Catalog v3 at `6f3cda47`. For the version 1 export, use the
+published paths below and the scope recorded in each document. The 76 scope
+paths include containers and metadata, so they do not correspond one to one
+to the 65 entries in `catalog.completeness`.
 
 ## Export and import
 
@@ -239,6 +241,10 @@ over the available canonical results before checking reduced size.
   included fields by canonical public-name or game-text domain and key before
   materializing English and German. A key can occur in both domains. Preserve
   absent translations and the marker derived from the selected contributions.
+- Treat `shops[].itemGuids` as identifiers from the selected inventory file.
+  A resolved Shop inventory establishes the file link. Match each GUID
+  separately against the selected target tables and preserve unmatched IDs.
+  An absent match in the reduced output leaves the original Record type open.
 - Resolve Shop inventory value addresses within each original file before
   discarding its raw value arena. Preserve inventory order, physical candidates,
   cell states and price/stock values. A verified zero-byte inventory retains

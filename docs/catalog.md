@@ -2835,8 +2835,11 @@ the `shopcomm` and `shopfood` folders below `PU\loc` and reads `metadata\entityc
 (CryXml or text). A container that cannot be read is counted, not an error
 (`containers_unreadable`).
 
-**Items** (ADR-0071). The inventory files `Data\Scripts\ShopInventories\*.json` list item GUIDs of
-`EntityClassDefinition` Records. The `ShopID` chain inside a file is no link to a shop (ADR-0069).
+**Items** (ADR-0071). The inventory files `Data\Scripts\ShopInventories\*.json` supply the
+ID alternatives. `shops[].itemGuids` checks GUID syntax and combines equal IDs after conversion
+to lowercase. Resolve each ID against the same Build before assuming a Record type. Keep unmatched
+IDs and distinguish multiple physical candidates. The `ShopID` chain inside a file does not
+identify the Shop (ADR-0069).
 The link is set on the shop side: the `.soc` of a container holds the `SCShop` component of the
 Entity (`EntityComponentShop`, `SShopComponentParams`) with the parameter `offlineInventoryJSON` or
 `offlineInventoryXMLName`, whose value is a path of an inventory file. The file stores each string

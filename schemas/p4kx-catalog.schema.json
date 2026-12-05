@@ -48914,7 +48914,7 @@
         },
         "itemGuids": {
           "$ref": "#/$defs/SourcedValueOfShopItemGuids",
-          "description": "The `EntityClassDefinition` GUIDs of the items in that inventory file, lower case, ordered\nand without repeats. Each GUID carries the exact contributing JSON alternatives."
+          "description": "Distinct GUIDs from the selected inventory, sorted in lowercase with their JSON sources.\nResolve each GUID separately to determine its Record type and whether a target exists."
         },
         "key": {
           "$ref": "#/$defs/SourcedValueOfstring",
