@@ -139,6 +139,29 @@ limit to the standalone reads. Report verifier and producer costs separately.
 A passing synthetic fixture, a matching row count or a successful comparison
 alone cannot establish the installed memory result.
 
+## One physical Loot container and one Shop inventory path
+
+The complete Loot and Shop comparisons above also select a physical example.
+Keep the comparison output private. After exactly one successful test, pass the
+entire JSON value following each named output to its own fresh SDK process.
+Use the same Archive, Build and verifier. Measure each process separately.
+
+| Comparison output | Cold process variable | Installed test |
+| --- | --- | --- |
+| `lootContainerExpected` | `P4KX_LOOT_CONTAINER_EXPECTED` | `installed_loot_container_cold_exact` |
+| `shopPathExpected` | `P4KX_SHOP_PATH_EXPECTED` | `installed_shop_inventory_path_cold_query` |
+
+The Loot comparison searches for a unique admitted parent. A duplicate GUID
+outside that scope does not disqualify it. If no suitable row exists,
+`lootContainerNotSelected` leaves the exact lookup open while retaining the
+table result. For a selected row, the comparison checks the marker projection
+against the complete list and excludes an absent key. The cold process repeats
+the four physical occurrence indices. The synthetic fixture checks their
+independent expected positions. The Shop comparison checks the ordered
+physical members of one path under a case and separator alias, replays one
+Entry and excludes a missing path. Both cold reads check the Build and marker
+digest. A missing positive example leaves its proof open.
+
 ## Items with default mounts
 
 The [installed Item test](../crates/p4kx-export/tests/real_archive/canonical_item_visit.rs)

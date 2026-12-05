@@ -24,6 +24,8 @@ use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
 #[path = "loot_container_list_tests.rs"]
 mod list_tests;
+#[path = "loot_container_selection_tests.rs"]
+mod selection_tests;
 
 const PLANET: u128 = 0x4101;
 const MARKER: u128 = 0x4102;
@@ -37,13 +39,8 @@ const FALLBACK: &str = "Data/ObjectContainers/PU/system/FallBack/fallback.socpak
 fn physical_loot_query_matches_the_published_row_and_its_author() -> TestResult {
     let fixture = with_parent(&branch(PLANET, MARKER, "1", true))?;
     let catalog = normal_catalog(&fixture)?;
-    let index = |path| -> TestResult<u32> {
-        let entry = find_entry(&fixture.archive, path).ok_or("the physical fixture Entry")?;
-        Ok(u32::try_from(entry.index())?)
-    };
-    let system = index(ROOT)?;
     let requested = LootContainerQuery::new(
-        system,
+        entry_index(&fixture, ROOT)?,
         CONFIG.parse()?,
         ALIAS_TARGET,
         LootAncestorSelection::RecordIndex(0),
@@ -76,15 +73,7 @@ fn physical_loot_query_matches_the_published_row_and_its_author() -> TestResult 
         "the complete list reaches the same unique row"
     );
     let occurrence = selected.occurrence.ok_or("the physical author")?;
-    assert_eq!(
-        occurrence.system_entry_index, system,
-        "the original system seed"
-    );
-    assert_eq!(
-        occurrence.containing_entry_index,
-        index(REACHED)?,
-        "the linked container owns the document"
-    );
+    assert_occurrence(&fixture, occurrence, REACHED, 1)?;
     let row = selected.row.ok_or("one exact canonical row")?;
     proof::closure(&catalog)?;
     let mut expected = only_row(&catalog)?.clone();
@@ -94,6 +83,36 @@ fn physical_loot_query_matches_the_published_row_and_its_author() -> TestResult 
         expected,
         "the scoped row keeps the published physical owner's values and markers"
     );
+    Ok(())
+}
+
+#[test]
+fn absent_loot_path_excludes_a_row_in_the_same_physical_scope() -> TestResult {
+    let fixture = with_parent(&branch(PLANET, MARKER, "1", true))?;
+    let query = LootContainerQuery::new(
+        entry_index(&fixture, ROOT)?,
+        CONFIG.parse()?,
+        "missing.socpak",
+        LootAncestorSelection::RecordIndex(0),
+    );
+    let selected = loot::read_loot_container(&fixture.archive, query, None)?;
+    assert_marker_inventory(&selected.source_inventory);
+    assert_eq!(
+        selected.status,
+        LootContainerStatus::NotFound,
+        "the complete search excludes this key"
+    );
+    assert!(
+        selected.row.is_none() && selected.occurrence.is_none(),
+        "a missing key cannot borrow a neighboring occurrence"
+    );
+    assert_eq!(selected.requested_aliases, [0], "the selected parent");
+    for survey in [selected.placement_survey, selected.entity_link_survey] {
+        assert!(
+            survey.ok_or("missing search survey")?.source_set_complete(),
+            "the negative lookup covers the complete search scope"
+        );
+    }
     Ok(())
 }
 
@@ -258,6 +277,39 @@ fn branch(outer: u128, marker: u128, position: &str, add_target: bool) -> String
     )
 }
 
+fn assert_occurrence(
+    fixture: &Fixture,
+    occurrence: loot::LootContainerOccurrence,
+    author: &str,
+    document_index: u32,
+) -> TestResult {
+    assert_eq!(
+        occurrence.system_entry_index,
+        entry_index(fixture, ROOT)?,
+        "the system descriptor starts the walk"
+    );
+    assert_eq!(
+        occurrence.seed_entry_index,
+        entry_index(fixture, REACHED)?,
+        "the descriptor opens the linked child as a seed"
+    );
+    assert_eq!(
+        occurrence.containing_entry_index,
+        entry_index(fixture, author)?,
+        "the author contains the original entity document"
+    );
+    assert_eq!(
+        occurrence.document_entry_index, document_index,
+        "the document keeps its slot in the nested directory"
+    );
+    Ok(())
+}
+
+fn entry_index(fixture: &Fixture, path: &str) -> TestResult<u32> {
+    let entry = find_entry(&fixture.archive, path).ok_or("the physical fixture Entry")?;
+    Ok(u32::try_from(entry.index())?)
+}
+
 fn with_parent(children: &str) -> TestResult<Fixture> {
     with_parent_entries(children, [])
 }
@@ -266,10 +318,18 @@ fn with_parent_entries(
     children: &str,
     extra_entries: impl IntoIterator<Item = TestEntry>,
 ) -> TestResult<Fixture> {
+    with_parent_records(children, &parent_records(), extra_entries)
+}
+
+fn root_entry(children: &str) -> TestEntry {
     let xml = format!(
         r#"<ObjectContainer version="14"><ChildObjectContainers>{children}</ChildObjectContainers></ObjectContainer>"#
     );
     let root = ArchiveBuilder::v2().entry(TestEntry::stored("syntheticsystem.xml", xml));
+    TestEntry::stored(ROOT, root.build())
+}
+
+fn parent_records() -> DataForgeBuilder {
     let mut database = DataForgeBuilder::new()
         .version(8)
         .structure(TestStruct::new("StarMapObject").field("description", TestType::Locale));
@@ -288,9 +348,17 @@ fn with_parent_entries(
             .value("description", TestValue::text(description)),
         );
     }
+    database
+}
+
+fn with_parent_records(
+    children: &str,
+    database: &DataForgeBuilder,
+    extra_entries: impl IntoIterator<Item = TestEntry>,
+) -> TestResult<Fixture> {
     let mut entries = vec![
         TestEntry::stored(fixture::REGISTRY, b"<LayerBackups/>"),
-        TestEntry::stored(ROOT, root.build()),
+        root_entry(children),
         system(REACHED, "reached.xml", LITERAL),
         target(),
     ];

@@ -15,6 +15,9 @@ use crate::real_archive_catalog_table_parity::{
 use crate::real_archive_scoped_equipment_sdk::equipment_input;
 use crate::real_archive_verification::print_line;
 
+#[path = "real_archive_loot_container_key.rs"]
+mod exact;
+
 #[test]
 #[ignore = "installed Archive: configure the exact Build"]
 fn installed_all_loot_containers_cold_query() -> TestResult {
@@ -26,14 +29,12 @@ fn installed_all_loot_containers_cold_query() -> TestResult {
 fn installed_all_loot_containers_match_retained_complete_catalog() -> TestResult {
     let producer = std::env::var("P4KX_LOOT_CONTAINER_CATALOG_PRODUCER_REVISION")?;
     with_bound_measurement_from_producer(&producer, |archive, measurement| {
-        let rows = read_rows(archive)?
-            .into_iter()
-            .map(|row| wire_row(&row))
-            .collect::<TestResult<Vec<_>>>()?;
+        let rows = read_rows(archive)?;
+        let wire_rows = rows.iter().map(wire_row).collect::<TestResult<Vec<_>>>()?;
         let report = measurement.verify_table_scope_with_retained_marker_origins(
             [],
             &[],
-            &[("/lootContainers", &rows)],
+            &[("/lootContainers", &wire_rows)],
             None,
         )?;
         if report.source_uses == 0 || report.physical_sources == 0 {
@@ -45,6 +46,10 @@ fn installed_all_loot_containers_match_retained_complete_catalog() -> TestResult
             report.source_uses,
             report.physical_sources
         ));
+        match exact::compare(archive, &rows)? {
+            Some(claim) => print_line(&format!("lootContainerExpected={claim}")),
+            None => print_line("lootContainerNotSelected=no unique physical parent and system"),
+        }
         Ok(())
     })
 }

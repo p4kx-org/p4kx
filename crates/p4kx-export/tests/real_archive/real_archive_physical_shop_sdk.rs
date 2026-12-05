@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::array;
 use std::env;
 
 use p4kx_export::catalog_queries::DatasetAvailability;
@@ -91,10 +92,10 @@ fn installed_all_shops_match_retained_complete_catalog() -> TestResult {
             Ok(())
         })?;
         let mut origins = Origins::default();
-        let (inventories, inventory_claim) = inventory::capture(archive, &mut origins)?;
+        let inventories = inventory::capture(archive, &mut origins)?;
         let counts = measurement.verify_tables_and_marker_arrays(
             [inventory::TABLE],
-            &[inventories],
+            array::from_ref(&inventories.table),
             &[(SHOPS, &rows)],
             &origins,
         )?;
@@ -106,7 +107,8 @@ fn installed_all_shops_match_retained_complete_catalog() -> TestResult {
             counts.source_uses,
             counts.physical_sources,
         ));
-        Ok([shops, inventory_claim])
+        inventories.report_path()?;
+        Ok([shops, inventories.entries])
     })?;
     for claim in claims {
         claim.report();

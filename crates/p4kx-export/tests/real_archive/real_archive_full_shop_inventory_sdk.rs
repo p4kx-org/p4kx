@@ -16,6 +16,9 @@ use crate::real_archive_catalog_table_parity::{
 use crate::real_archive_marker_sequence::EntryClaim;
 use crate::real_archive_verification::print_line;
 
+#[path = "real_archive_shop_inventory_path.rs"]
+mod by_path;
+
 pub(super) const TABLE: &str = "/definitions/shopInventories";
 
 #[test]
@@ -31,7 +34,21 @@ fn installed_all_shop_inventories_cold_query() -> TestResult {
     })
 }
 
-pub(super) fn capture(archive: &Archive, origins: &mut Origins) -> TestResult<(Table, EntryClaim)> {
+pub(super) struct InventoryComparison {
+    pub(super) table: Table,
+    pub(super) entries: EntryClaim,
+    path: by_path::PathClaim,
+}
+
+impl InventoryComparison {
+    pub(super) fn report_path(&self) -> TestResult {
+        let claim = serde_json::to_string(&self.path)?;
+        print_line(&format!("shopPathExpected={claim}"));
+        Ok(())
+    }
+}
+
+pub(super) fn capture(archive: &Archive, origins: &mut Origins) -> TestResult<InventoryComparison> {
     let snapshot = read_all_inventories(archive)?;
     let table = capture_rows(
         snapshot.availability,
@@ -44,7 +61,11 @@ pub(super) fn capture(archive: &Archive, origins: &mut Origins) -> TestResult<(T
                 .ok_or_else(|| "the Shop inventory row lacks a physical Entry index".into())
         },
     )?;
-    Ok((table, claim(&snapshot)?))
+    Ok(InventoryComparison {
+        table,
+        entries: claim(&snapshot)?,
+        path: by_path::compare(archive, &snapshot.rows)?,
+    })
 }
 
 pub(super) fn cold_claim(archive: &Archive) -> TestResult<EntryClaim> {
@@ -62,7 +83,18 @@ fn claim(snapshot: &ShopInventorySnapshot) -> TestResult<EntryClaim> {
 }
 
 fn read_all_inventories(archive: &Archive) -> TestResult<ShopInventorySnapshot> {
-    let snapshot = read_shop_inventories(archive, ShopInventorySelection::All, None)?;
+    let snapshot = read_inventories(archive, ShopInventorySelection::All)?;
+    if snapshot.rows.is_empty() {
+        return Err("expected physical Shop inventories".into());
+    }
+    Ok(snapshot)
+}
+
+fn read_inventories(
+    archive: &Archive,
+    selection: ShopInventorySelection<'_>,
+) -> TestResult<ShopInventorySnapshot> {
+    let snapshot = read_shop_inventories(archive, selection, None)?;
     require_marker_inventory(&snapshot.source_inventory)?;
     let coverage = &snapshot.coverage;
     let rows = snapshot.rows.len();
@@ -74,8 +106,10 @@ fn read_all_inventories(archive: &Archive) -> TestResult<ShopInventorySnapshot> 
     };
     if archive.build().is_none()
         || snapshot.build.as_ref() != archive.build()
-        || !matches!(snapshot.availability, DatasetAvailability::Available)
-        || rows == 0
+        || !matches!(
+            (rows, snapshot.availability),
+            (0, DatasetAvailability::Absent) | (1.., DatasetAvailability::Available)
+        )
         || !coverage.directory.source_set_complete()
         || coverage.entries != expected
         || !coverage.failures.is_empty()
@@ -105,6 +139,7 @@ fn inventory_claim_covers_duplicate_paths_and_encryption() -> TestResult {
     let archive = Archive::open_with_key(&path, Some(p4kx_testkit::test_key()))?;
     let snapshot = read_all_inventories(&archive)?;
     assert_eq!(snapshot.rows.len(), 2, "both physical Entries contribute");
+    by_path::check_fixture(&archive, &snapshot.rows)?;
     let expected = claim(&snapshot)?;
     assert_eq!(
         cold_claim(&archive)?,
@@ -112,6 +147,10 @@ fn inventory_claim_covers_duplicate_paths_and_encryption() -> TestResult {
         "the cold read retains the same ordered rows"
     );
     let locked = Archive::open(&path)?;
+    assert!(
+        by_path::compare(&locked, &snapshot.rows).is_err(),
+        "an unreadable path member cannot certify the ordered selection"
+    );
     assert!(
         cold_claim(&locked).is_err(),
         "an unreadable encrypted Entry prevents verification"

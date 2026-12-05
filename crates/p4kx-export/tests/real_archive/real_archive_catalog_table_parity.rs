@@ -244,6 +244,11 @@ pub(crate) fn require_marker_inventory(inventory: &SourceInventory) -> TestResul
     Ok(())
 }
 
+/// Hashes the canonical JSON wire value with object keys sorted and array order intact.
+pub(crate) fn marker_digest(value: &impl Serialize) -> TestResult<String> {
+    Ok(hex_digest(fingerprint(wire_row(value)?)?)?)
+}
+
 pub(crate) fn wire_row(row: &impl Serialize) -> TestResult<Value> {
     Ok(serde_json::from_slice(&serde_json::to_vec(row)?)?)
 }
