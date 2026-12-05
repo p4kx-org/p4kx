@@ -12,18 +12,46 @@ use super::schema_navigation::{present_value, resolve, schema_at};
 
 #[path = "legacy_v2_blueprint_pool.rs"]
 mod blueprint_pool;
+#[path = "legacy_v2_blueprints.rs"]
+mod blueprints;
+#[path = "legacy_v2_broker.rs"]
+mod broker;
 #[path = "legacy_v2_commodity.rs"]
 mod commodity;
+#[path = "legacy_v2_contracts.rs"]
+mod contracts;
 #[path = "legacy_v2_crafter.rs"]
 mod crafter;
+#[path = "legacy_v2_freight.rs"]
+mod freight;
+#[path = "legacy_v2_harvest.rs"]
+mod harvest;
+#[path = "legacy_v2_items.rs"]
+mod items;
+#[path = "legacy_v2_loadouts.rs"]
+mod loadouts;
+#[path = "legacy_v2_locations.rs"]
+mod locations;
+#[path = "legacy_v2_loot.rs"]
+mod loot;
 #[path = "legacy_v2_manufacturer.rs"]
 mod manufacturer;
 #[path = "legacy_v2_metadata.rs"]
 mod metadata;
 #[path = "legacy_v2_mining.rs"]
 mod mining;
+#[path = "legacy_v2_places.rs"]
+mod places;
+#[path = "legacy_v2_pools.rs"]
+mod pools;
 #[path = "legacy_v2_reputation.rs"]
 mod reputation;
+#[path = "legacy_v2_resources.rs"]
+mod resources;
+#[path = "legacy_v2_ships.rs"]
+mod ships;
+#[path = "legacy_v2_source.rs"]
+mod source;
 #[path = "legacy_v2_text_routes.rs"]
 mod text_routes;
 
@@ -183,4 +211,37 @@ fn family_fields<'inventory>(
         }
     }
     Ok(declared)
+}
+
+fn check_shape(old: &Value, from: &str, current: &Value, to: &str) -> Result {
+    let source = schema_at(old, from)?;
+    let target = schema_at(current, to)?;
+    assert_eq!(
+        payload_kind(source)?,
+        payload_kind(target)?,
+        "{from} -> {to}"
+    );
+    for keyword in ["format", "pattern", "minItems", "maxItems", "minimum"] {
+        assert_eq!(
+            source.get(keyword),
+            target.get(keyword),
+            "{from} -> {to} ({keyword})"
+        );
+    }
+    Ok(())
+}
+
+fn payload_kind(schema: &Value) -> Result<&str> {
+    let kind = schema.get("type").ok_or("expected typed payload")?;
+    if let Some(name) = kind.as_str() {
+        return Ok(name);
+    }
+    let alternatives = kind.as_array().ok_or("expected nullable payload")?;
+    let [left, right] = alternatives.as_slice() else {
+        return Err("expected exactly one payload type and null".into());
+    };
+    match (left.as_str(), right.as_str()) {
+        (Some("null"), Some(name)) | (Some(name), Some("null")) if name != "null" => Ok(name),
+        _ => Err("expected exactly one payload type and null".into()),
+    }
 }

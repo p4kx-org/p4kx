@@ -15,10 +15,29 @@ pub(super) enum TextDomain {
 pub(super) enum TextPresence {
     Direct,
     Nullable,
+    OptionalCell,
 }
 
 pub(super) fn check_text_route(
     schema: &Value,
+    owner: &str,
+    field: &str,
+    domain: TextDomain,
+    presence: TextPresence,
+) -> Result {
+    check_text_node(
+        schema,
+        schema_at(schema, owner)?,
+        owner,
+        field,
+        domain,
+        presence,
+    )
+}
+
+pub(super) fn check_text_node(
+    schema: &Value,
+    node: &Value,
     owner: &str,
     field: &str,
     domain: TextDomain,
@@ -29,14 +48,28 @@ pub(super) fn check_text_route(
         TextDomain::GameText => ("gameTexts", "GameTextRef", Some(true)),
     };
     let prefix = match presence {
-        TextPresence::Direct => "",
+        TextPresence::Direct | TextPresence::OptionalCell => "",
         TextPresence::Nullable => "Nullable_",
     };
-    let cell = schema_at(schema, owner)?
+    let cell = node
         .pointer(&format!("/properties/{field}"))
         .ok_or("canonical text field")?;
+    let reference_cell = if matches!(presence, TextPresence::OptionalCell) {
+        let branches = cell["anyOf"].as_array().ok_or("optional sourced cell")?;
+        assert_eq!(branches.len(), 2, "nullable cell at {owner}/{field}");
+        assert!(
+            branches.iter().any(|branch| branch["type"] == "null"),
+            "missing null cell at {owner}/{field}"
+        );
+        branches
+            .iter()
+            .find(|branch| branch.get("$ref").is_some())
+            .ok_or("cell reference")?
+    } else {
+        cell
+    };
     assert_eq!(
-        cell["$ref"],
+        reference_cell["$ref"],
         format!("#/$defs/SourcedValueOf{prefix}{reference}"),
         "sourced reference for {owner}/{field}"
     );

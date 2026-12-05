@@ -11,14 +11,18 @@ to an active schema node. This finite inventory works for every root even when d
 shared. A schema keyword outside the supported vocabulary fails the inventory.
 
 The [migration tests](../crates/p4kx-export/tests/catalog_schema/legacy_v2_migration.rs)
-cover all released paths in eleven data families. These are Blueprint Categories, Blueprint
-Pools, Gameplay Properties, Manufacturers, Commodities, Refining Processes, Mining Globals
-and the [four reputation families](#reputation).
-The [metadata tests](../crates/p4kx-export/tests/catalog_schema/legacy_v2_metadata.rs)
-cover `schemaVersion`, `source` and `completeness` in both v3 formats. This gives fourteen
-roots with verified field paths. The sections on other families describe individual routes. Their
-remaining fields still need verified destinations or explicit removal decisions.
-[Crafting station issue codes](#crafting-station-issue-codes) are one such open question.
+check the destinations of released fields in the generated schemas. They currently
+cover 51 of the 53 roots at the level of field paths and documented reading rules.
+Partial mappings remain for [Item statistics](#item-identity-source-selection-and-classifications)
+and [crafting station issue codes](#crafting-station-issue-codes). The
+[retained path tests](../crates/p4kx-export/tests/catalog_schema/legacy_v2_metadata.rs)
+also compare the unchanged branches in both v3 document formats.
+
+A path check establishes where to read a field. Same-Build comparisons are needed to
+verify values, joins and selection rules. For templates and brokers the tests check
+coverage of the released branches and the existence of their documented entry points.
+The [mission field guide](catalog-v2-mission-migration.md) explains how to follow
+those entries to the original declarations and contextual values.
 
 P4KX 0.5.0 writes catalog schema v3. Re-export the original inputs to obtain v3 physical identities.
 In the default `p4kx-catalog-markers` document, read the datasets under `catalog`. In a Full
@@ -115,19 +119,121 @@ checks the released paths in the four tables under `definitions`. Read each tabl
 
 See [SDK reputation queries](catalog-sdk.md#reputation) for contract bounds.
 
+## Blueprints
+
+Join `definitions.blueprints.rows` to `configurations.blueprintTiers.rows` and
+`projections.blueprintPresentation.rows` by matching `inputRef` and `recordIndex.value`
+to `blueprint.inputRef` and `blueprint.recordIndex`. The released `key` duplicated
+`className.value`. Resolve `name` in `texts.gameTexts`. Read `category`, `producedItem`,
+`defaultAvailable` and `dismantle` on the presentation. Keep `dismantle.value.processGuid`.
+Match `dismantle.value.tier` to the tier source for `tierIndex.value`. Match `firstTier`
+to the tier source for `craftTimeSeconds.value`.
+
+Within that owner, resolve `mandatory`, `optional[]` and recursive `select.options[]`
+against `costs[].source`. Preserve order and gaps via `position.value`. Branch on
+`meaning.type` for a selection count and options, a resource and SCU, or an item and
+units. Keep minimum quality for both ingredient types. Parse signed decimal text exactly.
+
+Follow presentation `ingredients[].cost` to the cost and `slot` to the nearest named
+selection. Its `meaning.debugName` references original text in `source.values`.
+Resolve `meaning.displayName` in `texts.gameTexts` for `slotKey`. Check placeholders
+and absent states. Read `context.quantityMultiplier`, the original option at
+`context.compositionInclusion` and ordered `context.modifiers[].ranges` including
+kind, qualities and endpoints. See the [Blueprint contract](catalog-blueprints.md).
+
+## Loot
+
+`lootTables` and `lootArchetypes` retain their projected fields. Within one input,
+join `recordIndex` to the corresponding definition's `recordIndex.value` for authored
+values. `legacyLootTables` and `legacyLootArchetypes` keep their names with sourced
+fields and array slots. Read exact numbers by storage type. In `lootContainers` read
+`entityCount` and the `tagGuid` and `entities` of each `tagCounts.value[]` entry.
+A present zero differs from absent and unreadable.
+
+In `definitions.lootPoolFilters.rows` follow the `filter` field's decimal `valueIndex`
+into that row's `values`. The struct's `sourceType` supplies the old `nodeType`.
+Walk `filters` in order, retaining each `name`, `mode` and nested `filter`.
+Read `filterRecord` for the linked GUID and `tagFilter.positiveTags` or
+`tagFilter.negativeTags` for tag references. Preserve repeated fields and null
+slots. See [Loot source](catalog-loot-source.md).
+
+## Resources, deposits and quality
+
+`mineableCompositions` and `mineableElements` retain their root paths. Resolve
+`depositName` in `texts.gameTexts`. Follow `parts.value[].value.mineableElement`
+and each element's `resourceType`. Preserve tagged quantities and raw Single bits.
+
+In `definitions.mineableEntities.rows`, read `composition` and `globalParams` on the
+mining components. Radar components carry `properties.value.contactType` and
+`baseSignatureParams.value` with `signatures` and `scanSignature`. Unwrap each
+sourced slot. The released projection selected the first matching component in source
+order and substituted zero for invalid signature slots. Keep `sourcePosition`, state
+and bits to distinguish those slots from real zeros.
+
+Join `definitions.resourceGroups` to `projections.resourceGroupParents` and
+`definitions.qualityQuantizations` to `projections.qualityQuantizationResources`
+by GUID and physical Record index in the same input. Follow the selected `parent`.
+Resolve group names in `texts.publicNames`. Read `eligibility` with `resourceTypeGuids`.
+
+For [quality](catalog-quality.md), follow the sourced `qualityDistribution`,
+`locationOverride` and `qualityQuantization` links. Read `sourceType.value` for
+the distribution kind. Branch on `payload.value.type` before extracting inline
+curve parameters, `locationOverrideList` or `bands`. Keep override positions,
+`entry` payloads, References and empty bases distinct.
+
+## Harvesting and dismantling
+
+`harvestableLocations` and `subHarvestableMultiConfigs` retain their released paths.
+The latter projects slot presets. Read `definitions.subHarvestableMultiConfigs.rows`
+for the physical configurations.
+
+In `harvestableProviderPresets`, unwrap sourced arrays and slots in order, preserving
+gaps. Follow `areaType.value.objectPresetPaths`, geometry tags, `harvestableSetup` and
+`clustering`. Keep the preset `harvestable` separate from `spawn.presetClassName` and
+the selected `spawn.entity`. Inspect `harvestableEntityClass`, `spawn.entitySelection`
+and any consulted `spawn.presetEntityClass` for unresolved links. Read `composition`
+and `globalParams` under `spawn.entity.value.miningParams.value`. A modifier identifies
+group and element indices only for an exact instance within this provider. Check the
+pointer type and slot state at `harvestableElement.value.reference.providerSlot`.
+
+To rebuild the two `craftingGlobal` exclusion lists, collect readable original Record
+GUIDs across `configurations.craftingGlobal.rows`, deduplicating each list separately.
+`dismantleBlacklistEntityClasses` supplies `dismantleExcludedItemGuids` and
+`dismantleBlacklistResources` supplies `dismantleExcludedResourceGuids`. Physical rows
+retain slot states, duplicates and unresolved links. Read
+`definitions.dismantleProcesses.rows[].blueprint.value.processSpecificData.value`
+for tagged `efficiency` and derived `timeSeconds` as signed decimal text.
+`dismantleTime` retains days, hours, minutes and seconds.
+
+## Store identities, paints and map objects
+
+`paints` and `shipStoreSlugs` retain their released paths. Consult `shipStorePledges`
+separately for store identities without assuming that every pledge has a Ship Record.
+
+Start at `definitions.starmapObjects.rows`. Join `guid.value` and `recordIndex.value`
+to `objectGuid.value` and `objectRecordIndex.value` on `placements.starmapPlacements.rows`
+in the same input. Read the system, entity name, placement parent `placedUnderGuid`
+and three position coordinates in metres there. Keep the authored `parent.value.guid.value`
+on the definition even when placement is unavailable. Resolve the object's name in
+`texts.gameTexts`. Join the type Reference's GUID and target Record index to
+`definitions.starmapTypes.rows`. For the released type label read `name.value` with
+`className.value` as fallback.
+
 ## Shop registry fields
 
 The `shops[]` registry fields `key`, `entityGuid`, `system`, `entityName`,
 `registryName`, `defaultValue`, `containers`, `body`, `location` and
 `commodityExchange` carry their values in `.value`. Each name in
-`containers.value[]` has its own `value` and origin. Check the sourced state and
-encryption marker before importing these fields. The first valid normalized registry
+`containers.value[]` has its own sourced value, as does each `itemGuids.value[]` slot.
+Check `state` and `containsEncryptedSource` before importing. Full mode also records
+source references. The first valid normalized registry
 key determines the original source occurrence.
 
 Read shop classification from `shops[].kind.value` and `shops[].brand.value`.
 An audited absence is `absent`, disagreeing classifications are `invalid`, and
 undetermined classifications after incomplete reads are `unreadable`. These
-cells retain the exact registry ID, matching container paths and nested GUID selectors.
+cells expose the exact registry ID, matching container paths and nested GUID selectors
+through their Full provenance. Module availability and selection still apply in marker mode.
 
 Read the Shop's linked Starmap GUID from `shops[].starmapObjectGuid.value`.
 A missing registry location is `absent`. Distinct candidate GUIDs are `invalid`.
@@ -144,7 +250,12 @@ Read the original owner GUID and category from `loadouts[].entityGuid.value` and
 `loadouts[].entityKind.value`. The first value joins to the owner and the second
 identifies its family. Use `sourceRecordIndex.value` to distinguish physical rows
 with equal GUIDs in one Build. Port names are under `ports[].name.value`.
-Each of these values carries its own original source references and encryption marker.
+Each sourced value carries its encryption marker. Full mode adds original source references.
+Recurse through `ports[]` in order. Within a physical owner the sequence of zero-based
+ordinals identifies a port occurrence. Read `issues[]`, `source`, nullable `unresolved`
+and `dockedVehicle` directly. Check the docking marker in `fieldOrigins["/dockedVehicle"]`.
+Within `types.value[]` read `type.value` and `subTypes.value[].value`. Follow the two
+nullable links inside `sourceConstraints` when present.
 Read the minimum and maximum accepted sizes from `ports[].minSize.value` and
 `ports[].maxSize.value`. Their separate state and origin distinguish missing, null, unreadable
 and invalid source values.
@@ -172,6 +283,70 @@ selector, sourced lookup status and physical candidate set. This exposes configl
 original occurrences without inventing Loot placements or changing normal-publication Health.
 See [the original Loot document contract](catalog-loot-source.md#original-container-link-documents-reached-by-the-loot-walk).
 
+
+## Cargo manifests and recovery
+
+In [cargo manifests](catalog.md#cargo-manifests), start at `definitions.cargoManifests.rows`.
+Read `cargoFillCapacity.value.sourceType.value`. The released `even`, `random` and `custom`
+labels correspond to `CargoFillCapacityValue_Even`, `CargoFillCapacityValue_Random`
+and `CargoFillCapacityValue_Custom`. Read `resource` and `probability` directly on fill
+slots or under `resources.value` for allocations. Keep the enclosing percentage bounds.
+For each `cargoSpawnRules` slot inspect `sourceType`, its ordered References and
+`quantityAlgorithmType` with the concrete quantity or proportion. Preserve unknown types.
+
+For [item recovery](catalog.md#item-recovery-rules), select the policy source in
+`configurations.itemRecoveryEconomy.rows`. No qualifying policy yields no row.
+Read direct rates under `economyParams.value.legacy`. Keep cooldown, delivery, repair
+and escalating groups separate. Join `source.recordIndex` and `source.guid` by value to
+the owner in `configurations.itemRecoveryOverrides`. Preserve the order of overrides
+and class References, including null and unresolved slots.
+
+## Contracts and projected text
+
+Read `projections.contracts.rows`. Join `source.inputRef` and `source.recordIndex` to
+`definitions.contractGenerators.rows` for the released `recordGuid` and `recordPath`.
+Join the **entire** `source` occurrence to `projections.missionTitles.rows[].contract`,
+including handler, contract and sub-contract. A generator can contribute many rows.
+
+For title and description, resolve `key.value` in `texts.gameTexts` for the original key.
+Read `translations[language].value` on the projection for the rendered text with mission
+substitutions. For contractor, mission type, faction display names and place names, follow
+the corresponding game-text cell to the registry. A missing target can leave the entire
+cell null. Preserve that distinction from a present cell with an unavailable value.
+
+Inspect both `layer` and `value` cells on layered fields. Unwrap sourced cooldowns,
+`guid` and `subContractGuid`. For `fixedRewards`, `reputationGains` and `requiredIntros`
+read the outer `value` array and each member's cells. Parse amounts and maximum rewards
+as signed decimal integers. Each `introContracts` slot has its own sourced GUID.
+See [Contract generators](catalog-contract-generators.md).
+
+## Mission selection and templates
+
+`contractEntitySpawns` and `contractShipSpawns` retain their released paths.
+In `contractNpcSpawns` follow `groups[].options[].embeddedName` when present.
+Resolve each of `givenName`, `givenLastName` and `givenNickName` through its sourced
+reference to `texts.gameTexts` for the key and translated display values.
+
+Read `definitions.missionLocalities.rows[].availableLocations.value[].value` in slot
+order. Check `status` before joining by GUID. Resolve `definitions.missionTypes.rows[].typeName.value`
+in `texts.gameTexts`. For mission location tags and positive or negative producer and
+consumer terms, keep `path.value` separate from `danglingGuid.value`.
+
+`contractLocationQueries` retains its root array. Resolve content IDs within the same
+export. Both distance exclusions allow fractional `rangeKm`. Keep required nullable
+condition members, including the nullable `factionIdentity` Reference. The deprecated
+`other` branch remains in the schema. Unknown source conditions fail interpretation.
+
+Join `definitions.contractTemplates.rows` by input and physical Record index to
+`configurations.contractTemplates.rows[].template`. A definition can survive a failed
+interpretation. Follow each input declaration into the owner's source arena. Read
+`displayInfo` for display flags, title and mission type, `contractClass` for class
+settings, `localizations` for text and `objectiveTokens` for objectives. For properties
+and flows keep the owner and declaration index, including `ownerObjective` for properties.
+See [template sources](catalog-template-source.md) and the
+[template and broker field guide](catalog-v2-mission-migration.md) for the nested routes.
+In broker reputation results, derive the released index from zero-based row order and
+parse the amount as signed decimal text. Preserve unrecognized original condition types.
 
 ## Mission Location source cells
 
@@ -206,15 +381,22 @@ Re-export original inputs to obtain physical indices and immediate origins.
 | `manufacturerGuid` | The selected Attachment's original `manufacturer` retains Reference GUID/target state or authored storage. Do not replace an authored pointer or unresolved Reference with an invented GUID. |
 | `tags` | The selected Attachment's sourced raw `tags` preserves whitespace, repeats and case; consumers may split whitespace. Original requiredTags is available independently. |
 | `mass` | Follow `selection.physicsComponentOrdinal.value` to the physics component's exact `value.value.mass`. |
-| Name, short name, description and purchase display type | Follow the selected Attachment Localization or Purchasable source fields to the existing canonical text registries. The attachment supplies a separate `localization.value.shortName` reference to `texts.publicNames`. Source text and display text remain separate. |
+| Name, short name, description and purchase display type | Follow the selected attachment or purchase field. Resolve the name in `texts.publicNames`, description and purchase display type in `texts.gameTexts`. The attachment supplies a separate `localization.value.shortName` reference to `texts.publicNames`. Source text and display text remain separate. |
 | `itemClass` | Sourced English ClassLine result; the original Description selector and actual English lookup/display evidence contribute even when requested output locales differ. |
 | `playability` | Sourced result from actual key-only rule inputs and Record path; unrelated localized text does not contribute. |
-| `variantOf` | Existing nominal GUID/null is unchanged in this bounded slice. Immediate source-backed physical target/status and unfiltered candidate evidence remain the explicit ADR-0410 variant scope. |
+| `variantOf` | Check the decision state. For a present base use `value.guid.value` and `value.targetRecordIndex.value` to distinguish physical owners. |
 
-A selected null/unreadable first component is not replaced with a later one. Foreign original
-AttachDef data remains in Item definitions even when the separate constraints family excludes it.
-Respect the source-set completeness on selection and derived cells. These changes do not establish
-complete root-Item/Ship/Loadout provenance or another output compatibility mode.
+Keep the selected component ordinal even for a null or unreadable first component.
+Item definitions retain foreign AttachDef data even when the constraints family excludes it.
+In Full mode inspect source-set completeness on selections and derived cells.
+
+The released `stats` object spans several configuration tables. Match the physical owner
+and component ordinal. The [Item migration checks](../crates/p4kx-export/tests/catalog_schema/legacy_v2_items.rs)
+cover the presentation, health, clothing, standard quantum settings, selected mining effects
+and resource flows. Of 238 descendant paths, 136 statistics still lack a checked mapping.
+For cooler and power values follow ordered generation sides in the
+[resource rules](catalog-resource-components.md). Where several numeric members compete,
+marker mode can lack the original order required to reconstruct the released scalar.
 
 
 ## Ship DCB/static source fields
@@ -229,6 +411,13 @@ Re-export original inputs to obtain canonical `ships` rows in schema v3.
 | `insurance` | Sourced first static declaration. Read value.staticElementOrdinal, value.restoreOnClaim and the independent value.shipInsuranceParams state. |
 | Insurance class name, wait times and expedite fee | Sourced fields under `insurance.value.shipInsuranceParams.value`. Empty class names stay present and numbers retain their original widths and bits. `expediteFee` reads `baseExpeditingFee` in aUEC. |
 | Crew-manifest input | `playabilityInputs.crewManifestComponentOrdinal` and `crewManifest` retain physical selection, the original reference and target header state. |
+
+Read the released `manufacturerGuid` from `vehicleManufacturer.manufacturer.value.guid.value`
+for a Record Reference. Preserve other storage in `authored`. The attachment manufacturer
+is independent. Resolve `name`, `career` and `role` through `texts.publicNames` and
+`description` through `texts.gameTexts`. A present `variantOf` identifies the base via
+`value.guid.value` and `value.targetRecordIndex.value`. For cargo, use the physical
+join above. The grid count is an unsigned 64-bit integer.
 
 Each typed insurance leaf retains the parent choice uncertainty. A known absent declaration,
 a null parameter pointer, an unreadable earlier static slot and a present zero/false/empty value

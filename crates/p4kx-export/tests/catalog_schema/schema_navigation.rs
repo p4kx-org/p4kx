@@ -41,7 +41,14 @@ fn nullable_inner(node: &Value) -> Option<&Value> {
 }
 
 pub(super) fn schema_at<'schema>(schema: &'schema Value, path: &str) -> TestResult<&'schema Value> {
-    let mut node = schema;
+    schema_from(schema, schema, path)
+}
+
+pub(super) fn schema_from<'schema>(
+    schema: &'schema Value,
+    mut node: &'schema Value,
+    path: &str,
+) -> TestResult<&'schema Value> {
     for segment in path.trim_start_matches('/').split('/') {
         node = resolve(schema, node)?;
         let child = match segment {
