@@ -10,6 +10,7 @@ use p4kx_export::catalog_queries::{
 use p4kx_extraction::Archive;
 
 use crate::real_archive_catalog_table_parity::{self as parity, Table, TestResult};
+use crate::real_archive_marker_sequence::{self as markers, MarkerSequence, RecordClaim};
 use crate::real_archive_resource_configurations_sdk as resources;
 use crate::real_archive_scoped_equipment_sdk::equipment_input;
 use crate::real_archive_verification as report;
@@ -38,8 +39,10 @@ fn installed_facilities_cold_query() -> TestResult {
 #[ignore = "same Build: configure the completed Normal Full producer"]
 fn installed_facilities_match_retained_complete_catalog() -> TestResult {
     let revision = env::var(PRODUCER)?;
-    parity::with_bound_measurement_from_producer(&revision, |archive, measurement| {
-        let table = read(archive, capture)?;
+    let claim = parity::with_bound_measurement_from_producer(&revision, |archive, measurement| {
+        let (table, claim) = read(archive, |snapshot| {
+            Ok((capture(snapshot)?, marker_claim(snapshot)?))
+        })?;
         let counts = measurement.verify_tables_with_retained_marker_origins([TABLE], &[table])?;
         if counts.source_uses == 0 || counts.physical_sources == 0 {
             return Err("the Full facility rows must resolve to original sources".into());
@@ -48,8 +51,31 @@ fn installed_facilities_match_retained_complete_catalog() -> TestResult {
             "Facility SDK parity: rows={} sourceUses={} physicalSources={}",
             counts.rows[0], counts.source_uses, counts.physical_sources,
         ));
-        Ok(())
-    })
+        Ok(claim)
+    })?;
+    claim.report();
+    Ok(())
+}
+
+#[test]
+#[ignore = "installed Archive: verify all Facility marker rows in a separate SDK process"]
+fn installed_facility_marker_cold_query() -> TestResult {
+    markers::cold_records(TABLE, |archive| read(archive, marker_claim))
+}
+
+fn marker_claim(snapshot: &FacilitySnapshot<'_>) -> TestResult<RecordClaim> {
+    let mut sequence = MarkerSequence::default();
+    for owner in snapshot.rows() {
+        for facility in &owner.facilities {
+            sequence.observe(facility)?;
+        }
+    }
+    RecordClaim::new(
+        TABLE,
+        snapshot.build(),
+        snapshot.coverage().skipped_leftovers,
+        sequence,
+    )
 }
 
 fn read<T>(

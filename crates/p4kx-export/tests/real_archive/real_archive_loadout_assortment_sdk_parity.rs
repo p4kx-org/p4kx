@@ -12,6 +12,7 @@ use p4kx_extraction::Archive;
 use serde_json::Value;
 
 use crate::real_archive_catalog_table_parity::{self, Origins, TestResult};
+use crate::real_archive_marker_sequence::{self as markers, MarkerSequence, RecordClaim};
 use crate::real_archive_scoped_equipment_sdk::equipment_input;
 use crate::real_archive_verification;
 
@@ -22,18 +23,19 @@ const PRODUCER: &str = "P4KX_LOADOUT_ASSORTMENT_CATALOG_PRODUCER_REVISION";
 #[ignore = "same Build: configure the exact complete Normal Catalog producer"]
 fn installed_loadout_assortments_match_one_complete_catalog() -> TestResult {
     let revision = env::var(PRODUCER)?;
-    real_archive_catalog_table_parity::with_bound_measurement_from_producer(
+    let claim = real_archive_catalog_table_parity::with_bound_measurement_from_producer(
         &revision,
         |archive, measurement| {
             let mut origins = Origins::default();
-            let table = read(archive, |snapshot| {
-                real_archive_catalog_table_parity::capture_rows(
+            let (table, claim) = read(archive, |snapshot| {
+                let table = real_archive_catalog_table_parity::capture_rows(
                     snapshot.availability,
                     &snapshot.rows,
                     &snapshot.source_inventory,
                     &mut origins,
                     physical_record,
-                )
+                )?;
+                Ok((table, marker_claim(snapshot)?))
             })?;
             let counts =
                 measurement.verify_tables_with_retained_marker_origins([DATASET], &[table])?;
@@ -41,8 +43,30 @@ fn installed_loadout_assortments_match_one_complete_catalog() -> TestResult {
                 "complete loadout assortment SDK parity: rows={} sourceUses={} physicalSources={}",
                 counts.rows[0], counts.source_uses, counts.physical_sources,
             ));
-            Ok(())
+            Ok(claim)
         },
+    )?;
+    claim.report();
+    Ok(())
+}
+
+#[test]
+#[ignore = "installed Archive: verify all assortment marker rows in a separate SDK process"]
+fn installed_loadout_assortment_marker_cold_query() -> TestResult {
+    markers::cold_records(DATASET, |archive| {
+        read(archive, |snapshot| {
+            verify_physical_rows(snapshot)?;
+            marker_claim(snapshot)
+        })
+    })
+}
+
+fn marker_claim(snapshot: &LoadoutAssortmentSnapshot<'_>) -> TestResult<RecordClaim> {
+    RecordClaim::new(
+        DATASET,
+        snapshot.build.as_ref(),
+        snapshot.coverage.skipped_leftovers,
+        MarkerSequence::from_rows(&snapshot.rows)?,
     )
 }
 

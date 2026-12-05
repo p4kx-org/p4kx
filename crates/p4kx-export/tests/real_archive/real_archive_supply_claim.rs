@@ -10,9 +10,9 @@ use p4kx_export::catalog_queries::equipment::EquipmentSnapshot;
 use p4kx_extraction::{Archive, Build};
 use serde::Serialize;
 use serde_json::{Value, json};
-use sha2::{Digest as _, Sha256};
 
 use crate::real_archive_catalog_table_parity::{self as parity, TestResult};
+use crate::real_archive_marker_sequence::{self as markers, MarkerSequence};
 use crate::real_archive_scoped_equipment_sdk::equipment_input;
 use crate::real_archive_verification;
 
@@ -40,12 +40,7 @@ impl Claim {
         }
         Self::ordered(
             dataset,
-            [
-                build.change_number(),
-                build.version(),
-                build.branch(),
-                build.build_id(),
-            ],
+            markers::identity(build),
             coverage.skipped_leftovers,
             snapshot.rows(),
         )
@@ -57,21 +52,9 @@ impl Claim {
         skipped: usize,
         rows: &[impl Serialize],
     ) -> TestResult<Self> {
-        if rows.is_empty() || build.iter().any(|part| part.trim().is_empty()) {
-            return Err(format!("{dataset}: expected rows and a complete Build identity").into());
-        }
-        let mut digest = Sha256::new();
-        for row in rows {
-            digest.update(parity::fingerprint(parity::wire_row(row)?)?);
-        }
-        Ok(Self(json!({
-            "dataset": dataset,
-            "build": build,
-            "availability": DatasetAvailability::Available,
-            "rows": rows.len(),
-            "skippedLeftovers": skipped,
-            "markerSha256": parity::hex_digest(digest.finalize().into())?,
-        })))
+        Ok(Self(
+            MarkerSequence::from_rows(rows)?.record_value(dataset, build, skipped)?,
+        ))
     }
 
     pub(crate) fn report(&self) {
@@ -79,10 +62,7 @@ impl Claim {
     }
 
     fn verify(&self, path: &str, expected: &Value) -> TestResult {
-        if self.0.get("dataset").and_then(Value::as_str) != Some(path) || self.0 != *expected {
-            return Err(format!("{path}: cold supply scope or ordered marker rows differ").into());
-        }
-        Ok(())
+        markers::verify(path, &self.0, expected)
     }
 }
 

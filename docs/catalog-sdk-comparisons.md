@@ -39,8 +39,27 @@ the producer measurement, which can be a CI merge.
 | Locations and grids | `installed_all_location_placements_match_complete_catalog` | `P4KX_PLACEMENT_CATALOG_PRODUCER_REVISION` | `installed_all_location_placements_cold_query` |
 | Starmap objects | `installed_all_starmap_placements_match_complete_catalog` | `P4KX_PLACEMENT_CATALOG_PRODUCER_REVISION` | `installed_all_starmap_placements_cold_query` |
 | Resource topology | `installed_all_topology_placements_match_complete_catalog` | `P4KX_PLACEMENT_CATALOG_PRODUCER_REVISION` | `installed_all_topology_placements_cold_query` |
+| Facilities | `installed_facilities_match_retained_complete_catalog` | `P4KX_FACILITY_CATALOG_PRODUCER_REVISION` | `installed_facility_marker_cold_query` |
+| Loadout assortments | `installed_loadout_assortments_match_one_complete_catalog` | `P4KX_LOADOUT_ASSORTMENT_CATALOG_PRODUCER_REVISION` | `installed_loadout_assortment_marker_cold_query` |
+| Paints | `installed_paint_visitor_matches_complete_catalog` | `P4KX_PAINT_VISITOR_CATALOG_PRODUCER_REVISION` | `installed_paint_marker_cold_query` |
+| Shops and inventories | `installed_all_shops_match_retained_complete_catalog` | `P4KX_SHOP_CATALOG_PRODUCER_REVISION` | `installed_shop_marker_cold_query` for `/shops` and `/definitions/shopInventories` |
+| XML definitions | `installed_archive_xml_definitions_match_one_complete_catalog` | `P4KX_XML_DEFINITION_CATALOG_PRODUCER_REVISION` | `installed_xml_marker_cold_query` for `/definitions/particleLibraries` and `/definitions/subsumptionEvents` |
 | Cargo globals | `installed_cargo_sdk_matches_the_same_complete_catalog` | `P4KX_CARGO_CATALOG_PRODUCER_REVISION` | `installed_cargo_global_cold_query` |
 | Resource supply | `installed_resource_supply_sdk_matches_one_complete_catalog` | `P4KX_RESOURCE_SUPPLY_PRODUCER_REVISION` | `installed_resource_supply_cold_query` |
+
+For `/configurations/facilities`, `/definitions/loadoutAssortments` and `/paints`,
+keep the `recordMarkerExpected=` JSON value from the matching comparison. Set
+`P4KX_RECORD_COLD_DATASET` to the exact path and `P4KX_RECORD_MARKER_EXPECTED`
+to the complete value. In a fresh process require success and a matching
+`recordMarkerVerified=` result, including the ordered digest.
+
+For Shops and XML definitions, retain both `entryMarkerExpected=` lines from each
+successful comparison. Run the corresponding cold query once per path in a fresh
+process. Set `P4KX_ENTRY_COLD_DATASET` to the exact path and
+`P4KX_ENTRY_MARKER_EXPECTED` to its complete JSON value. Require a successful exit
+and matching `entryMarkerVerified=` output. The comparison binds the Build,
+availability, Entry counts and ordered marker rows. Keep physical Entry indices.
+An absent XML dataset can have zero rows. Record event lookup counts separately.
 
 For cargo globals and resource supply, keep each `supplyMarkerExpected=` line
 from a successful comparison. Run one fresh process per dataset. Give

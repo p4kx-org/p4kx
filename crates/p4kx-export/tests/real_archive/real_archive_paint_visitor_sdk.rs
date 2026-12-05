@@ -11,9 +11,11 @@ use p4kx_export::catalog_queries::equipment::paints::{
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
 };
-use p4kx_extraction::{Build, FieldOrigin, FieldPath};
+use p4kx_extraction::{Archive, Build, DataForgeEntry, FieldOrigin, FieldPath};
+use serde::Serialize;
 
 use crate::real_archive_catalog_table_parity::{TestResult, require_marker_inventory};
+use crate::real_archive_marker_sequence::{self as markers, MarkerSequence, RecordClaim};
 use crate::real_archive_scoped_equipment_sdk::{component_family_parity, equipment_input};
 use crate::real_archive_verification::print_line;
 
@@ -54,6 +56,81 @@ fn installed_paint_visitor_cold_all() -> TestResult {
     })
 }
 
+pub(super) const PATH: &str = "/paints";
+
+#[test]
+#[ignore = "installed Archive: verify the complete Paint visitor in a separate SDK process"]
+fn installed_paint_marker_cold_query() -> TestResult {
+    markers::cold_records(PATH, |archive| {
+        let entry = DataForgeEntry::read(archive)?;
+        let (_, claim) = marked_visit(archive, &entry, |_| Ok(()))?;
+        Ok(claim)
+    })
+}
+
+pub(super) fn marked_visit(
+    archive: &Archive,
+    entry: &DataForgeEntry,
+    mut retain: impl FnMut(&PaintCompatibilityRow<'_>) -> TestResult,
+) -> TestResult<(PaintCompatibilityVisitSummary, RecordClaim)> {
+    let build = archive
+        .build()
+        .ok_or("the installed Archive has no Build")?;
+    let session = CatalogQuerySession::from_entry(
+        archive,
+        entry,
+        CatalogLanguageSelection::Selected(&[]),
+        None,
+    )?;
+    let mut census = PaintCensus::default();
+    let mut sequence = MarkerSequence::default();
+    let summary = session.parsed(None)?.visit_paint_compatibility(
+        CatalogRecordSelection::All,
+        None,
+        |row| {
+            census.observe(&row)?;
+            observe_addressed(
+                &mut sequence,
+                row.record_index(),
+                row.ship_record_indices(),
+                row.paint(),
+            )?;
+            retain(&row)
+        },
+    )?;
+    census.check_complete(&summary, build)?;
+    require_marker_inventory(&summary.source_inventory)?;
+    let claim = RecordClaim::new(
+        PATH,
+        Some(build),
+        summary.paint_records.skipped_leftovers,
+        sequence,
+    )?;
+    Ok((summary, claim))
+}
+
+fn observe_addressed(
+    sequence: &mut MarkerSequence,
+    owner: u32,
+    links: impl Iterator<Item = u32>,
+    paint: &impl Serialize,
+) -> TestResult {
+    sequence.observe(&(owner, links.collect::<Vec<_>>(), paint))
+}
+
+#[test]
+fn paint_claim_distinguishes_physical_owners_and_ordered_ship_links() -> TestResult {
+    let claim = |owner, links: [u32; 2]| {
+        let mut sequence = MarkerSequence::default();
+        observe_addressed(&mut sequence, owner, links.into_iter(), &"same paint")?;
+        sequence.record_value(PATH, ["123", "1.0", "fixture", "id"], 0)
+    };
+    let expected = claim(1, [2, 3])?;
+    assert_ne!(claim(4, [2, 3])?, expected, "different physical owner");
+    assert_ne!(claim(1, [3, 2])?, expected, "different physical link order");
+    Ok(())
+}
+
 #[derive(Default)]
 pub(super) struct PaintCensus {
     owners: HashSet<u32>,
@@ -69,7 +146,7 @@ impl PaintCensus {
         build: &Build,
     ) -> TestResult {
         component_family_parity::require_complete(
-            "/paints",
+            PATH,
             summary.availability,
             summary.row_count,
             &summary.paint_records,

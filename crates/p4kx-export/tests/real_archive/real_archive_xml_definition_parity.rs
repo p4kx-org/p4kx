@@ -21,6 +21,7 @@ use crate::real_archive_catalog_table_parity::{
     DefinitionOwner, StreamedDefinitionDigests, TestResult, require_marker_inventory,
     with_bound_measurement_from_producer,
 };
+use crate::real_archive_marker_sequence::{self as markers, EntryClaim};
 use crate::real_archive_scoped_equipment_sdk::equipment_input;
 use crate::real_archive_verification::print_line;
 
@@ -31,13 +32,13 @@ const EVENTS: &str = "/definitions/subsumptionEvents";
 #[ignore = "same Build: configure the installed Archive and sealed Normal Full producer"]
 fn installed_archive_xml_definitions_match_one_complete_catalog() -> TestResult {
     let producer = env::var("P4KX_XML_DEFINITION_CATALOG_PRODUCER_REVISION")?;
-    with_bound_measurement_from_producer(&producer, |archive, measurement| {
+    let claims = with_bound_measurement_from_producer(&producer, |archive, measurement| {
         let scratch = tempfile::tempdir()?;
         let mut proof = StreamedDefinitionDigests::new(
             scratch.path(),
             [DefinitionOwner::Entry, DefinitionOwner::Entry],
         );
-        let particle_lookups = {
+        let (particles, particle_lookups) = {
             let snapshot = read_particles(archive, ParticleLibrarySelection::All)?;
             proof.retain(
                 0,
@@ -45,9 +46,12 @@ fn installed_archive_xml_definitions_match_one_complete_catalog() -> TestResult 
                 &snapshot.rows,
                 &snapshot.source_inventory,
             )?;
-            verify_particle_lookup(archive, &snapshot.rows)?
+            (
+                particle_claim(&snapshot)?,
+                verify_particle_lookup(archive, &snapshot.rows)?,
+            )
         };
-        let event_lookups = {
+        let (events, event_lookups) = {
             let snapshot = read_events(archive, SubsumptionEventSelection::All)?;
             proof.retain(
                 1,
@@ -55,7 +59,10 @@ fn installed_archive_xml_definitions_match_one_complete_catalog() -> TestResult 
                 &snapshot.rows,
                 &snapshot.source_inventory,
             )?;
-            verify_event_lookups(archive, &snapshot.rows)?
+            (
+                event_claim(&snapshot)?,
+                verify_event_lookups(archive, &snapshot.rows)?,
+            )
         };
         let counts =
             proof.compare_tables_with_retained_origins(measurement, [PARTICLES, EVENTS])?;
@@ -63,8 +70,12 @@ fn installed_archive_xml_definitions_match_one_complete_catalog() -> TestResult 
             "Archive XML definition parity: rows={:?} particleLookups={particle_lookups} eventIdLookups={event_lookups} sourceUses={} physicalSources={}",
             counts.rows, counts.source_uses, counts.physical_sources,
         ));
-        Ok(())
-    })
+        Ok([particles, events])
+    })?;
+    for claim in claims {
+        claim.report();
+    }
+    Ok(())
 }
 
 #[test]
@@ -88,6 +99,40 @@ fn installed_archive_xml_definition_cold_query() -> TestResult {
         ));
         Ok(())
     })
+}
+
+#[test]
+#[ignore = "installed Archive: verify one complete XML route against its retained marker claim"]
+fn installed_xml_marker_cold_query() -> TestResult {
+    markers::cold(cold_claim)
+}
+
+fn cold_claim(archive: &Archive, dataset: &str) -> TestResult<EntryClaim> {
+    match dataset {
+        PARTICLES => particle_claim(&read_particles(archive, ParticleLibrarySelection::All)?),
+        EVENTS => event_claim(&read_events(archive, SubsumptionEventSelection::All)?),
+        _ => Err("expected one exact XML definition dataset path".into()),
+    }
+}
+
+fn particle_claim(snapshot: &ParticleLibrarySnapshot) -> TestResult<EntryClaim> {
+    EntryClaim::for_rows(
+        PARTICLES,
+        snapshot.build.as_ref(),
+        snapshot.availability,
+        snapshot.entries,
+        &snapshot.rows,
+    )
+}
+
+fn event_claim(snapshot: &SubsumptionEventSnapshot) -> TestResult<EntryClaim> {
+    EntryClaim::for_rows(
+        EVENTS,
+        snapshot.build.as_ref(),
+        snapshot.availability,
+        snapshot.entries,
+        &snapshot.rows,
+    )
 }
 
 fn read_particles(
@@ -266,11 +311,25 @@ fn archive_xml_sdk_witness_checks_exact_entry_and_event_id_lookups() -> TestResu
     let archive = Archive::open_with_key(archive_path, Some(p4kx_testkit::test_key()))?;
     let particles = read_particles(&archive, ParticleLibrarySelection::All)?;
     assert_eq!(
+        cold_claim(&archive, PARTICLES)?,
+        particle_claim(&particles)?,
+        "the cold query retains skipped Entry counts and the selected particle markers",
+    );
+    assert_eq!(
         verify_particle_lookup(&archive, &particles.rows)?,
         1,
         "an exact particle Entry matches its All row despite an intentional XML skip",
     );
     let events = read_events(&archive, SubsumptionEventSelection::All)?;
+    assert_eq!(
+        cold_claim(&archive, EVENTS)?,
+        event_claim(&events)?,
+        "the cold query retains both physical documents and their encryption markers",
+    );
+    assert!(
+        cold_claim(&archive, "/shops").is_err(),
+        "an unrelated dataset must fail"
+    );
     assert_eq!(
         verify_event_lookups(&archive, &events.rows)?,
         2,

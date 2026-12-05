@@ -13,6 +13,7 @@ use super::with_archive;
 use crate::real_archive_catalog_table_parity::{
     Origins, Table, TestResult, capture_rows, require_marker_inventory,
 };
+use crate::real_archive_marker_sequence::EntryClaim;
 use crate::real_archive_verification::print_line;
 
 pub(super) const TABLE: &str = "/definitions/shopInventories";
@@ -30,9 +31,9 @@ fn installed_all_shop_inventories_cold_query() -> TestResult {
     })
 }
 
-pub(super) fn capture(archive: &Archive, origins: &mut Origins) -> TestResult<Table> {
+pub(super) fn capture(archive: &Archive, origins: &mut Origins) -> TestResult<(Table, EntryClaim)> {
     let snapshot = read_all_inventories(archive)?;
-    capture_rows(
+    let table = capture_rows(
         snapshot.availability,
         &snapshot.rows,
         &snapshot.source_inventory,
@@ -42,6 +43,21 @@ pub(super) fn capture(archive: &Archive, origins: &mut Origins) -> TestResult<Ta
                 .and_then(Value::as_u64)
                 .ok_or_else(|| "the Shop inventory row lacks a physical Entry index".into())
         },
+    )?;
+    Ok((table, claim(&snapshot)?))
+}
+
+pub(super) fn cold_claim(archive: &Archive) -> TestResult<EntryClaim> {
+    claim(&read_all_inventories(archive)?)
+}
+
+fn claim(snapshot: &ShopInventorySnapshot) -> TestResult<EntryClaim> {
+    EntryClaim::for_rows(
+        TABLE,
+        snapshot.build.as_ref(),
+        snapshot.availability,
+        snapshot.coverage.entries,
+        &snapshot.rows,
     )
 }
 
@@ -67,4 +83,38 @@ fn read_all_inventories(archive: &Archive) -> TestResult<ShopInventorySnapshot> 
         return Err("expected complete physical Shop inventories from the exact Build".into());
     }
     Ok(snapshot)
+}
+
+#[test]
+fn inventory_claim_covers_duplicate_paths_and_encryption() -> TestResult {
+    use p4kx_testkit::{ArchiveBuilder, TestEntry, write_build_manifest};
+
+    let directory = tempfile::tempdir()?;
+    write_build_manifest(directory.path(), "fixture", "1.2.3", "456", "shops")?;
+    let path = directory.path().join("Data.p4k");
+    let source = r#"{"Inventory":[]}"#;
+    ArchiveBuilder::new()
+        .entry(TestEntry::stored(
+            r"Data\Scripts\ShopInventories\Inv_Sample.json",
+            source,
+        ))
+        .entry(
+            TestEntry::stored("data/scripts/shopinventories/inv_sample.JSON", source).encrypted(),
+        )
+        .write_to(&path)?;
+    let archive = Archive::open_with_key(&path, Some(p4kx_testkit::test_key()))?;
+    let snapshot = read_all_inventories(&archive)?;
+    assert_eq!(snapshot.rows.len(), 2, "both physical Entries contribute");
+    let expected = claim(&snapshot)?;
+    assert_eq!(
+        cold_claim(&archive)?,
+        expected,
+        "the cold read retains the same ordered rows"
+    );
+    let locked = Archive::open(&path)?;
+    assert!(
+        cold_claim(&locked).is_err(),
+        "an unreadable encrypted Entry prevents verification"
+    );
+    Ok(())
 }

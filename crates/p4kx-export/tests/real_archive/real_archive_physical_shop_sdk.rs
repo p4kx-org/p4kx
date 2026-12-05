@@ -18,6 +18,7 @@ use crate::real_archive_catalog_table_parity::{
     Origins, TestResult, check_selected_marker_row, require_marker_inventory, wire_row,
     with_bound_measurement_from_producer,
 };
+use crate::real_archive_marker_sequence::{self as markers, EntryClaim, MarkerSequence};
 use crate::real_archive_verification::print_line;
 use crate::real_archive_weapon_combat::ammo_container_replay;
 
@@ -27,6 +28,7 @@ mod original_nomination;
 #[path = "real_archive_full_shop_inventory_sdk.rs"]
 mod inventory;
 
+const SHOPS: &str = "/shops";
 const REGISTRY: &str = r"Data\Libs\CosmoTools\LayerRecovery\LayerBackups.xml";
 const ENTRY: &str = "P4KX_SHOP_SDK_REGISTRY_ENTRY";
 const NODE: &str = "P4KX_SHOP_SDK_REGISTRY_NODE";
@@ -82,28 +84,18 @@ fn installed_all_shops_cold_query() -> TestResult {
 fn installed_all_shops_match_retained_complete_catalog() -> TestResult {
     let revision = env::var("P4KX_SHOP_CATALOG_PRODUCER_REVISION")
         .map_err(|_| "configure the exact Shop Catalog producer revision")?;
-    with_bound_measurement_from_producer(&revision, |archive, measurement| {
+    let claims = with_bound_measurement_from_producer(&revision, |archive, measurement| {
         let mut rows = Vec::new();
-        let summary = visit_shops::<CatalogError>(
-            archive,
-            StarmapTraversalBudget::default(),
-            None,
-            |shop| {
-                rows.push(serde_json::to_value(shop).map_err(CatalogError::Json)?);
-                Ok(())
-            },
-        )?;
-        validate_all_shop_summary(archive, &summary)?;
-        if rows.len() != summary.row_count {
-            return Err("the complete Shop visit count differs from its output".into());
-        }
+        let shops = shop_claim(archive, |shop| {
+            rows.push(serde_json::to_value(shop)?);
+            Ok(())
+        })?;
         let mut origins = Origins::default();
-        drop(summary);
-        let inventories = inventory::capture(archive, &mut origins)?;
+        let (inventories, inventory_claim) = inventory::capture(archive, &mut origins)?;
         let counts = measurement.verify_tables_and_marker_arrays(
             [inventory::TABLE],
             &[inventories],
-            &[("/shops", &rows)],
+            &[(SHOPS, &rows)],
             &origins,
         )?;
         report_scoped_rows("Physical Shop", "all-retained-parity", &rows)?;
@@ -114,8 +106,42 @@ fn installed_all_shops_match_retained_complete_catalog() -> TestResult {
             counts.source_uses,
             counts.physical_sources,
         ));
-        Ok(())
+        Ok([shops, inventory_claim])
+    })?;
+    for claim in claims {
+        claim.report();
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "installed Archive: verify one complete Shop route against its retained marker claim"]
+fn installed_shop_marker_cold_query() -> TestResult {
+    markers::cold(|archive, dataset| match dataset {
+        SHOPS => shop_claim(archive, |_| Ok(())),
+        inventory::TABLE => inventory::cold_claim(archive),
+        _ => Err("expected one exact Shop dataset path".into()),
     })
+}
+
+fn shop_claim(
+    archive: &Archive,
+    mut retain: impl FnMut(&Shop) -> TestResult,
+) -> TestResult<EntryClaim> {
+    let mut sequence = MarkerSequence::default();
+    let summary = visit_shops(archive, StarmapTraversalBudget::default(), None, |shop| {
+        sequence.observe(shop)?;
+        retain(shop)
+    })?;
+    validate_all_shop_summary(archive, &summary)?;
+    EntryClaim::new(
+        SHOPS,
+        archive.build(),
+        summary.availability,
+        summary.coverage.entries,
+        sequence,
+        summary.row_count,
+    )
 }
 
 fn validate_all_shop_summary(archive: &Archive, summary: &ShopRowVisitSummary) -> TestResult {
