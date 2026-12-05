@@ -1,12 +1,24 @@
 # Scoped mission-location values
 
-Catalog schema version 3 exports `MissionPropertyValue_ScopedLocation` as a
-`PropertyValue` with `"type": "scopedLocation"`. It is available in template
-`contractProperties`, objective property values, broker `missionProperties` and the authored
-Generator overrides in [`missionPropertySets`](mission-property-sets.md). Contract rows reference
-the Generator sets through ordered `propertySetGuids` without duplicating their payloads.
-Derived contract texts use the established LOCATION placeholder; the exporter does not choose
-a final location or evaluate the game rules.
+Catalog schema 3 exposes the authored `MissionPropertyValue_ScopedLocation` filters.
+The game chooses the actual location. Derived contract texts use the `[LOCATION]` placeholder.
+
+**Generator overrides.** Follow `projections.contracts.rows[].propertySetGuids` in order to
+[`missionPropertySets`](mission-property-sets.md). A scoped `properties[].value` has
+`type` equal to `scopedLocation`. The filter keys and reference shapes below describe this
+tagged Generator value.
+
+**Templates, broker entries and objectives.** Read the original `contractProperties` on a
+template or `properties` on a broker entry or objective in the
+[physical mission source](catalog.md#reading-a-mission-source). Join the matching
+`configurations.contractTemplates.rows` or `configurations.missionBrokerEntries.rows`
+by physical input and Record index. For a scoped property, match its `properties[].value`
+reference to `valueMeanings[].source` within that owner. Check `status`. Each
+`scopedFilters[]` entry links a concrete filter occurrence to its interpreted `kind`.
+Follow `source` into the definition's `source.values` for the payload. Inspect the original
+declarations and cell states to distinguish an absent field, a null pointer and an unreadable
+value. A diagnostic export can preserve the original filter when interpretation fails.
+See [objectives and properties](catalog.md#objectives-and-properties) for the declaration links.
 
 ## Compact lookup
 
@@ -50,9 +62,10 @@ that a location is currently available.
 
 ## Filter families
 
-All six keys are always present. A missing or null source StrongPointer produces null. A present
-filter preserves its concrete variant and payload. Unknown concrete variants fail the owning
-Record rather than silently removing the filter.
+The Generator value always has all six keys. A missing or null source StrongPointer produces
+null. A present filter preserves its concrete variant and payload. An unknown variant fails
+the required interpretation. Template and broker `scopedFilters` list only concrete structs,
+so join each reference to its original field instead of indexing that list by filter family.
 
 | Catalog key | Source concrete type after LocationCondition_ | Catalog type tag | Payload |
 | --- | --- | --- | --- |
@@ -93,7 +106,7 @@ Each `locationClass`, `locationSize` and `locationFunction` target is null or an
 | targetRecordIndex | Actual target position in this Build; null for a dangling or unknown target |
 | recordPath | The known source Record path without .xml; null for a missing Record |
 | targetType | The known source target struct name; null for a missing Record |
-| status | present when the DataForge identifies the Record; dangling when only its GUID is known |
+| status | `present` for an identified target, `dangling` for a missing target or `unexpectedTargetType` for a target outside the declared type |
 
 The plural fields contain the same objects. `present` is source availability, not a guarantee that
 another catalog kind includes the target. Unsupported/malformed source values remain explicit
@@ -139,9 +152,9 @@ location is invented for unresolved targets.
 The synthetic Archive tests cover all 19 concrete variants, the six independently nullable
 families, declared schema alternatives, raw future enum names, singular/plural links, empty and
 ordered/repeated/null list members, dangling definition GUIDs, owner-scoped weak links and
-unreadable source payloads. Template, broker, objective and Generator source-set entrypoints are
-exercised with the same source mapper. Generator tests assert actual filter values at handler,
-contract and sub-contract levels, the canonical joins and bounded fanout.
+unreadable source payloads. Template, broker and objective tests follow physical source
+references and check the interpreted filters. Generator tests assert actual filter values at
+handler, contract and sub-contract levels, the canonical joins and bounded fanout.
 
 `cargo test -p p4kx-export --test it --locked scoped_location` runs these cases. They compare
 the emitted JSON and runtime-generated catalog schema, rather than merely proving that generic

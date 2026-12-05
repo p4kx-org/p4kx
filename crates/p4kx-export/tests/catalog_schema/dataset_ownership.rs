@@ -11,6 +11,8 @@ type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 #[path = "dataset_owners.rs"]
 mod dataset_owners;
+#[path = "dataset_documentation.rs"]
+mod documentation;
 #[path = "family_map.rs"]
 mod family_map;
 #[path = "sdk_dataset_coverage.rs"]

@@ -1,10 +1,14 @@
 # Mission source and context
 
-Catalog schema v3 uses definitions.contractTemplates as the physical owner table.
-Each row has the common independently sourced Record header, plain inputRef navigation,
-one source inventory, and typed missionFlows/missionProperties links. There is no root
-contractTemplates dataset or second raw C inventory. These are the target contract and
-implementation boundaries; generated-schema and runtime acceptance are separate checks.
+Catalog schema 3 stores [contract templates](catalog.md#contract-templates) in
+`definitions.contractTemplates.rows` and [mission broker entries](catalog.md#mission-broker-entries)
+in `definitions.missionBrokerEntries.rows`. Each physical row has an independently sourced
+Record header, `inputRef`, one `source` inventory and links to flow and property declarations.
+
+In this document **D** denotes those physical definitions and **C** denotes the corresponding
+`configurations` tables. Join the template or broker configuration by physical input and
+Record index. Interpret each source reference within that one definition. Both marker and
+full provenance exports use these coordinates.
 
 ## One original inventory
 

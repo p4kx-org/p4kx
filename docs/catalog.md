@@ -230,9 +230,11 @@ and `decompressed_warning`. Each importer determines its own transport and resou
 
 ## Shape
 
-The file is UTF-8 JSON in one line, ending in a newline. Field names are camelCase and mean the
-same in every kind. Listed fields are always present. Existing family shapes use nullable values;
-ResourceType source fields instead have the explicit state/value/origin carrier described below.
+Read these paths inside `catalog` in the default marker document or at the root in Full mode.
+The writer emits one UTF-8 JSON line with a final newline. Field names use camelCase.
+For tables, check availability before reading `rows`. For sourced values, inspect `state`
+before using `value`. Marker mode keeps the encryption marker. Only Full mode includes
+the shared provenance tables and references into them.
 
 | Field | Meaning |
 |-------|---------|
@@ -246,7 +248,7 @@ ResourceType source fields instead have the explicit state/value/origin carrier 
 | `source.encryptedEntriesUnread` | How many distinct encrypted Entries the export asked for and could not read because the key was missing or wrong; `0` when none was needed ([ADR-0353](adr/0353-exports-state-whether-the-archive-key-was-there.md)) |
 | `source.toolVersion` | The version of P4KX that wrote the catalog |
 | `source.exportedAt` | When the catalog was written, UTC in RFC 3339 form |
-| `completeness.<kind>` | `{"status": "complete"}`, or `{"status": "partial", "filter": "Ã¢â‚¬Â¦"}` for a Record-filtered kind. The global `tags` and physical `shopInventories` selections stay complete independently of the Record Filter |
+| `completeness.<kind>` | `{"status": "complete"}`, or `{"status": "partial", "filter": "example"}` for a Record-filtered kind. The global `tags` and physical `shopInventories` selections stay complete independently of the Record Filter |
 | `exportHealth` | Measured source-read and projection health, directly sourced failed-Record and diagnostic-subject identities with shared text storage, separate Record/Archive Entry counters and bounded diagnostics; independent of Filter completeness ([contract](catalog-export-health.md)) |
 | `definitions.tags`, `declarations.tagRoots`, `declarations.entityTags`, `projections.tagPaths` | Global physical Tag definitions, original root/child/Entity GUID arrays, and separately named first-selected tree paths with exact per-value origin; the taxonomy stays complete under an Entity Filter ([contract](catalog-tags.md)) |
 | `definitions.missionItems` | Physical authored item definitions, ordered tags and localized variants, original weight and Entity reference ([contract](catalog-mission-items.md)) |
@@ -260,7 +262,7 @@ ResourceType source fields instead have the explicit state/value/origin carrier 
 | `definitions.commodities`, `projections.commodityPresentation` | Commodity source identities/authored bindings and explicit derived choices, paired in existing GUID order; see [Commodity contract](catalog-commodity-types.md) |
 | `definitions.resourceTypes` | Closed source-family `availability` and canonical `rows`, independently selected and ordered by GUID; every source-backed field uses the typed value carrier ([contract](catalog-resource-types.md)) |
 | `texts.publicNames`, `texts.gameTexts` | Canonical sourced-definition short-name and protected-description rows, each with sourced `id`, `key` and per-language `translations` containing separate source and display forms |
-| `provenance.sources`, `provenance.uses` | Physical source/ancestry declarations and observed source uses referenced by the sourced definition carriers |
+| `provenance.sources`, `provenance.uses`, `provenance.variantSourceUseSets` | Full mode only. Shared sources, observed uses and sets of uses for variants |
 | `definitions.climateAssets` | Original ordered PlanetTech climate assets, sub-assets, growth buckets and declared GUID links ([contract](catalog-planet-assets.md)) |
 | `definitions.creatures` | Original PlanetTech fauna definitions with exact Entity GUID links and authored spawn tolerance fields ([contract](catalog-planet-creatures.md)) |
 | `definitions.geologyAssets` | Original PlanetTech geology assets with placement, substrate and mineable paths ([contract](catalog-planet-assets.md)) |
@@ -347,12 +349,12 @@ ResourceType source fields instead have the explicit state/value/origin carrier 
 | `definitions.missionTypes` | Physical mission-type definitions, linked by `contracts[].missionTypeGuid`, in GUID order |
 | `definitions.missionLocalities` | Physical locality Records with ordered original location references and per-field origins |
 | `contractScenarios` | The contract scenarios with the reward tiers of each faction, ordered by GUID |
-| `cargoManifests` | `definitions.cargoManifests`, the physical cargo manifests with their fill and spawn rules |
+| `definitions.cargoManifests` | The physical cargo manifests with their fill and spawn rules |
 | `missionLocationTemplates` | The mission location templates with the tags a location query matches, ordered by GUID |
 | `contractShipSpawns` | The distinct ship spawn descriptions of the contracts, ordered by identifier |
 | `contractLocationQueries` | The distinct location queries of the contracts, ordered by identifier |
-| `contractTemplates` | The contract templates (`ContractTemplate`), the targets of `contracts[].templateGuid`, ordered by GUID |
-| `missionBrokerEntries` | The mission broker entries (`MissionBrokerEntry`), the targets of `contracts[].brokerEntryGuid`, ordered by GUID |
+| `definitions.contractTemplates` | Physical contract templates referenced by `projections.contracts.rows[].templateGuid` |
+| `definitions.missionBrokerEntries` | Physical mission broker entries referenced by `projections.contracts.rows[].brokerEntryGuid` |
 | `contractNpcSpawns` | The distinct NPC spawn descriptions of the contracts, templates and broker entries, ordered by identifier |
 | `contractEntitySpawns` | The distinct entity spawn descriptions of the contracts, templates and broker entries, ordered by identifier |
 | `missionPropertySets` | The authored Generator property arrays, ordered by stable source identifier; contract rows join them through `propertySetGuids` |
@@ -371,6 +373,32 @@ ResourceType source fields instead have the explicit state/value/origin carrier 
 | `shipStorePledges` | Reviewed non-flight-ready Store pledges in ascending RSI ship ID order with their shared source and scope (ADR-0117, ADR-0245) |
 | `configurations.craftingGlobal` | Not a kind: original physical crafting-global configurations |
 | `configurations.itemRecoveryEconomy`, `configurations.itemRecoveryOverrides` and `configurations.itemRecoveryPolicy` | The selected recovery policy's economy parameters and original override declarations. See [Item recovery rules](#item-recovery-rules). |
+| `texts.languagePolicy`, `texts.languageSources` | Language selection policy and the sources consulted for translations |
+| `definitions.factionIdentities`, `definitions.factions` | Faction identities and faction definitions |
+| `definitions.inventoryContainers`, `definitions.loadoutAssortments` | Inventory container definitions and authored loadout assortments |
+| `definitions.lootArchetypes`, `definitions.lootTables` | Physical loot definitions underlying the corresponding root projections |
+| `definitions.medicalItemTierConfigs` | Medical item tier settings |
+| `definitions.radarSystemSharedParams`, `definitions.securityNetworkManifests` | Shared radar settings and security network manifests |
+| `definitions.shopInventories` | Physical inventory declarations for shop resolution |
+| `definitions.starmapAmenities`, `definitions.starmapPresets`, `definitions.starmapTypes` | Map amenities, presets and object types |
+| `definitions.actorProceduralRecoilConfigs`, `definitions.actorProceduralRecoilModifiers`, `definitions.explosionDefinitions`, `definitions.weaponActionRecoilDefinitions`, `definitions.weaponProceduralAnimations`, `definitions.weaponProceduralClips` | Additional physical effect and animation definitions |
+| `declarations.itemRoomAssociations`, `declarations.roomAssociations` | Authored room association declarations |
+| `declarations.lootEntityContainerDocuments` | Loot container source documents |
+| `declarations.resourceNetworkLinks` | Authored resource network links |
+| `declarations.shopInventoryResolution` | Shop inventory lookup declarations |
+| `configurations.clientProfileSettings`, `configurations.entityAnimationControllers`, `configurations.interactions` | Client settings, entity animation controllers and interactions |
+| `configurations.contractTemplates`, `configurations.missionBrokerEntries` | Interpreted template and broker data keyed to physical definitions |
+| `configurations.missionFlows`, `configurations.missionProperties` | Flow and property declarations within their mission owner |
+| `configurations.facilities`, `configurations.inventoryConfigurations` | Facility and inventory settings |
+| `configurations.fuelIntakes`, `configurations.fuelTanks` | Intake and tank settings |
+| `configurations.itemAttachmentConstraints`, `configurations.itemBounds`, `configurations.itemPorts` | Item attachment rules, bounds and ports |
+| `configurations.radarOptions`, `configurations.reputationTriggers`, `configurations.vehicleArmor` | Radar options, reputation triggers and vehicle armor settings |
+| `configurations.resourceComponents`, `configurations.resourceConnections`, `configurations.resourceContainers`, `configurations.resourceNetworkParameters` | Resource components, connections, storage and network settings |
+| `placements.containerInstances`, `placements.unresolvedContainerLinks` | Placed container instances and unresolved links |
+| `placements.facilityInstances`, `placements.facilityInteriorCoverage` | Facility placements and coverage of their interiors |
+| `placements.locationInstances`, `placements.locationPhysicsGrids` | Location instances and their physics grids |
+| `placements.resourceNetworkLinkBindings`, `placements.resourceNetworkNodes`, `placements.roomAssociationBindings` | Placed network links, nodes and room bindings |
+| `projections.shipBaseFacts` | Derived facts keyed by physical Ship, including cargo capacity |
 
 An unfiltered kind with complete catalog-wide `exportHealth` lists its successfully read sources,
 so an import can use absence as removal evidence within that kind's selection policy. A partial
@@ -1429,8 +1457,8 @@ that the rule on equal `guid` and `subContractGuid` above drops.
 | `missionBoardAvailability`, `localGeneratorScope` | Original nonempty names from the handler's `defaultAvailability.missionBoardAvailability` and `localGeneratorParams.scope`, otherwise null |
 | `templatePreShowObjectives` | Original `contractDisplayInfo.preShowObjectives` on the referenced template, null when unavailable |
 | `hasCalculatedRewardOnSuccess` | A calculated reward declares success in the selected entry result list. False means no such successful result was found in a known list. Null preserves an unknown decision. See [contract summaries](catalog-contract-queries.md#contract-summaries) |
-| `templateGuid` | The `ContractTemplate` Record the contract names, an entry of `contractTemplates` |
-| `brokerEntryGuid` | The `MissionBrokerEntry` Record the contract names in `missionBrokerEntry`, an entry of `missionBrokerEntries`; `null` when it names none (on LIVE the 419 contracts that name one all resolve) |
+| `templateGuid` | Nullable template GUID. Look up `guid.value` in `definitions.contractTemplates.rows` and follow the [template configuration](#contract-templates) for interpreted fields. |
+| `brokerEntryGuid` | Nullable `missionBrokerEntry` GUID. Look up `guid.value` in `definitions.missionBrokerEntries.rows` and follow the [broker configuration](#mission-broker-entries) for interpreted fields. |
 | `notForRelease`, `workInProgress` | The flags as stored, `null` when absent; the catalog does not filter on them |
 | `missionTypeGuid`, `missionType` | The selected `MissionType` Record GUID and its sourced `GameTextRef` into `texts.gameTexts`. The reference keeps the exact original type name even when the definition is outside the Filter. It is `null` if the selected Record is unavailable. |
 | `contractor` | The sourced protected text reference for the `Contractor` parameter |
@@ -1494,15 +1522,14 @@ value and exact origin. An allocation or cancellation failure stops publication.
 
 **Description (ADR-0264).** The `Description` string parameter of the first layer (sub contract,
 contract, handler), else the `description` of the broker entry; the template states none, its
-`displayString` slots carry no label. `~mission(Ã¢â‚¬Â¦)` expansion and trimming follow the rules for the
+`displayString` slots carry no label. `~mission(Token)` expansion and trimming follow the rules for the
 title. It is a game text (`x-gameText`) like the title, and like every game text it must not be
 passed on to third parties.
 
-**Broker entry.** A contract that names a `missionBrokerEntry` and has no template (on LIVE the 419
-`Covalex_HaulCargo_Career` contracts and their two sub contracts) takes what the layers and the
-template leave open from that `MissionBrokerEntry` Record: its `title`, its `type` and, when no
-pickup place is left from the prerequisites (none named, or only stars or objects that are not in
-`starmapObjects`), its `locationMissionAvailable` as the pickup place.
+**Broker entry.** A referenced [broker entry](#mission-broker-entries) can supply a missing
+`title` or mission `type`. When no eligible pickup place resolves from the prerequisites,
+the reader can use the broker's `locationMissionAvailable` as the pickup place. See
+`definitions.starmapObjects.rows` for the physical places.
 
 **Mission type.** `missionTypeOverride` of the first layer that states one, else the `type` of the
 template's `contractDisplayInfo`, else of the broker entry; `missionType` is the
@@ -1960,125 +1987,110 @@ location and level remain available, along with ordered nullable declarations co
 variable/token strings and the shared `PropertyValue` union. Empty strings stay empty in this
 source kind. Stable identifiers depend on the owner GUID and authored array position, so a value
 edit does not change identity. See [the full field and identity contract](mission-property-sets.md)
-and ADR-0345. Template and broker property fields keep their existing meanings.
+and ADR-0345. For template and broker declarations, see [objectives and properties](#objectives-and-properties).
 
 ### Contract templates
 
-`contractTemplates` lists the `ContractTemplate` Records (#812, ADR-0313) in Catalog schema 3,
-ordered by GUID. `contracts[].templateGuid` is the `guid` of an entry; every one
-resolves. A template is the structure a contract lays the overrides of its handler, itself and its
-sub contract over. The Records are selected by the struct, in any folder: on LIVE (2026-10-31)
-496 Records, 488 of them under `contracts/contracttemplates`, 335 named by a contract, none left
-out. A development leftover is told by the words of the usual rule except `template`, which live
-templates such as `handyman_template` carry. An entry states the fields of the Record as stored:
-identifiers, flags and numbers, links, and the texts the Archive keeps with them as game texts
-(`x-gameText`). Where a field holds one of several structs, the entry names the struct in a
-discriminator: `type` for the value of a property, a flow condition and a flow action, `modifier`
-for a modifier and `structName` for a handler; the other fields depend on it. A condition, an action
-or a modifier of a struct the catalog does not know fails the Record (ADR-0320), and so does the
-value of an objective property (ADR-0324). The unions lost their `other` variants before the kind
-`contractTemplates` was first released (in 0.4.2), so no consumer has seen them and the
-additive rule of ADR-0054 is not touched.
+A `ContractTemplate` supplies the objectives, properties and settings on which a Generator
+layers its overrides. Use `projections.contracts.rows` for the resulting [contracts](#contracts).
+For the authored template, look up `templateGuid` against `definitions.contractTemplates.rows[].guid.value`.
+A null GUID, an unresolved reference and a definition outside the selection can all leave
+a contract without a matching row. Check the original Generator reference and `exportHealth`
+before interpreting a missing match.
 
-| Field | Meaning |
-|-------|---------|
-| `guid`, `className`, `recordPath` | The Record |
-| `notForRelease`, `workInProgress` | The flags as stored, `null` when absent |
-| `title` | The first display string (game text); `null` texts for the placeholder most templates have |
-| `missionTypeGuid` | The `MissionType` of the display info, an entry of `definitions.missionTypes.rows` |
-| `illegal`, `showLifeTimeInMobiGlas`, `preShowObjectives` | The flags of the display info |
-| `classType`, `settings` | The struct of the contract class (`ContractClass_Contract`, one template is a `ContractClass_PVPBounty`) and its `ActiveContractSettings`: `canBeShared`, `hasCompleteButton`, `handlesAbandonRequest`, `displayAlliedMarkers`, `onlyOwnerCanComplete`; `null` when absent |
-| `autoFinish` | The `ContractAutoFinishSettings`: `failIfSentToPrison`, `failIfBecameCriminal`, `failIfLeavePrison` and the deadline as stored: `completionTime`, `autoEnd`, `resultAfterTimerEnd` (an objective state), `remainingTimeToShowTimer`; the Archive does not state the unit of the times; `null` without the block |
-| `contractProperties` | The mission properties in stored order: `variable`, `token` (`null` when empty), `valueType`, the struct of the value without `MissionPropertyValue_` (`StringHash`, `Location`, `ShipSpawnDescriptions`, `HaulingOrders`, ...), and `value`, the union of the objective properties (see "Objective properties"); `null` when the property has no value |
-| `shipSpawns`, `npcSpawns`, `entitySpawns`, `locationQueries` | The links of ADR-0266 and ADR-0324, one per variable the template states, with `level` always `template`, into `contractShipSpawns`, `contractNpcSpawns`, `contractEntitySpawns` and `contractLocationQueries` |
-| `haulingOrders` | The hauling orders of the template as in "Hauling orders": the properties (`source` `template`) and the orders of its hauling objectives (`templateObjective`) |
-| `objectives` | The objective tokens depth first, each phase after its parent (see "Objectives") |
-| `partialPayout` | The `PartialContractRewards`: `thresholds`, each `minPercentage`, `maxPercentage`, `currencyRewardMultiplier` and `reputationMultipliers` (`scopeGuid`, a row of `definitions.reputationScopes`, and `reputationRewardMultiplier`); `null` without one |
-| `modifiers` | The modifiers in stored order, tagged by `modifier`: `securityClearance` (`clearanceTokenGuid`), `requestRentShip` (`itemGuid`, `durationSeconds`, `clearRentalOnFail`), `shipKioskFilter` (`terms`, each `positiveTags` and `negativeTags`), `factionHostility` (`factionGuid`, a `Faction` Record no kind lists, `myReaction` and `theirReaction` as `friendly`, `neutral` or `hostile`, `ignoreCriminalHostility`), `hostileMission` and `ignoreMissionPlayerCriminality` (`brokerEntryGuid`, an entry of `missionBrokerEntries`; `legalToAttack` for the first) and `lawLicense` (`licenseType`: `illegalGoodsLicenseClassA`, `B` or `C`); each with the shared `modifierName`, `enabled` and `locationProperty`, the variable of the property the weak pointer names |
-| `owner` | The `DevOwner` Record: `guid` and `className` (e.g. `MDT`); `null` without one |
-| `missionFlow` | The triggers in stored order (see "Mission flow") |
-| `startComms`, `endComms` | The `contractStartCommsNotification` (`delay`, `communicationTag` as a tag path; `null` without one) and the `contractEndCommsNotifications` (`reason` `complete`, `fail` or `abandon`, `delay`, `communicationTag`) |
+Join `configurations.contractTemplates.rows[].template` to the physical definition using
+`inputRef` and `recordIndex` (the definition stores the index in `recordIndex.value`).
+Use the original Generator reference to disambiguate physical matches. The optional `owner` in the configuration describes
+the referenced development owner and its class name.
 
-**Objectives.** Each entry has `id`, `parentId` (`null` at the top level), `debugName`,
-`startsActive`, `variableName` and `weight` (set on a child phase the flow may pick at random),
-`phaseTag` (a tag path), `display` (`category` `primary`, `hideOnHud`, `markerLabel`,
-`shortDescription`, `longDescription`; the three texts are game texts), `overrideDisplay`
-(`titleOverride` and `descriptionOverride`, game texts), `rewardContribution` (`structName`,
-`percentContribution`, `doPartialRewardPayout`; `null` without one), `comms` (`trigger` an objective
-state, `timing` `simultaneous`, `commsNotificationFirst` or `hudNotificationFirst`, `delay`,
-`communicationTag`), `objectiveProperties` (see "Objective properties") and the `handler`. Most
-texts of a template are the placeholder `@LOC_UNINITIALIZED`; such a text has a `null` key and no
-texts.
+#### Reading a mission source
 
-The `handler` has `structName` (`ObjectiveHandler_Hauling`, `_Local`, `_NearLocation`,
-`_PlayerAttached`, `_TransitToInstance` or `_EntityAttached`) and the fields of the struct; a field
-the struct does not have is `null`: `module` (a mission scripting file), `moduleHierarchyGuid`,
-`disableTravelObjectives`, `disableReturnObjectives`, `travelRadiusKm`, `allPlayersLeftGracePeriod`,
-`locationProperty`, `organizationProperty`, `haulingLimitProperty` and `targetProperty` (the
-`missionVariableName` of the property the weak pointer names), `minDistance`, `maxDistance`,
-`hideMarkers`, `navPoint` (`entityClassGuid`, `displayName`, a game text,
-and `extendedTextTokens`), `travelObjective` and `returnObjective` (displays as above), `hauling`
-(the `Hauling_ObjectiveSettings`: five extended text tokens and seven displays) and `instance`
-(`completePhaseOnPlayerEnter`, `enterTravelRadiusKm`, `hudObjectiveText`, a game text,
-`tagIdentifier`, `searchTags`, `objectiveMarker`). The orders of a hauling handler are
-`haulingOrders` of the template. The local handler's original `securityManifestToOverride`
-Reference joins the [canonical security network manifest](catalog-security-network-manifests.md#joining-an-objective-override).
+Templates and [broker entries](#mission-broker-entries) share this representation.
+A definition keeps the original declarations in `source.roots` and their values in one
+ordered `source.values` array. A template retains the selected mission subtrees and their
+required targets. A broker retains all its root fields.
 
-**Objective properties.** An entry of `objectiveProperties` has `kind` (`referenced`, `output`,
-`embedded` or `input`, the struct `ObjectiveProperty_*`), `variable` and `token` (the
-`missionVariableName` and `extendedTextToken`, `null` when empty), `contractProperty` (for a
-referenced property the `missionVariableName` of the property of the template it points to),
-`value` (for an output, embedded or input property) and `linkedOutput` (for an input: the
-`objectiveId` of the objective that holds the output and its `variable`). The `value` is tagged by
-`type`: `object` and `deliveryOrder` (no fields), `boolean` (`value`), `stringHash` (`options`, each
-`displayName`, a game text, `value`, fractional `weighting`, `debugForceChooseThisOption` and
-structured `dependentProperties` with the property and selected option links), `integer` and
-`float` (`options`, each with the same metadata and `value`/`variation`; integer fields retain
-exact `Int32` values), `tags` (`tags`, `negativeTags`, raw `sourceTags`/`sourceNegativeTags` and
-complete `options`),
-`shipSpawnDescriptions` (`poolGuid`, an entry of `contractShipSpawns`, `null` for a description
-without a group), `location` (`queryGuid`, an entry of `contractLocationQueries`),
-`npcSpawnDescriptions` and `entitySpawnDescriptions` (`poolGuid`, an entry of `contractNpcSpawns` or
-`contractEntitySpawns`, `null` for a description without a group) and `organization` (`conditions`,
-the `matchConditions` as for a location query, and `forcedOrganizationGuid`, the
-`debugForceChosenOrganization`, a `MissionOrganization` Record no kind lists). The contract-level
-properties add `missionItem` (`conditions`, the `matchConditions` as for a location query,
-`forcedItemGuid`, the original debug-only `debugForceChosenItem` reference to a `definitions.missionItems` row when selected, `minItemsToFind`
-and `maxItemsToFind`), `aiName` (`randomName`, `randomLastName`, `randomNickName`,
-`givenName`, `givenLastName`, `givenNickName`, `chanceOfNickName` and `nameDataGuid`),
-`combinedDataSetEntries` (`entryProperties`, the variables
-of the `dataSetEntryProperties`), `haulingOrders` (`requirements` as in "Hauling orders"), `reward`
-(`reward`, the `rewardDef` as the `reward` of a broker entry, `null` without one), `timeTrialRace`
-(`targetSplits`, ordered structures with `targetSplit`) and `starMapLocation` (no fields).
-`autoSpawns` retains its definition Reference and concrete closet-search options; `investigation`
-retains journal entries, suspects, locations and every clue/item subtype. Their complete fields,
-null conventions and owner-local weak references are described in
-[Typed mission property values](mission-property-values.md). The spawn descriptions and location
-queries are read as for contracts and added to their kinds. An unsupported value or data-set
-condition fails its owning Record instead of being represented as absent data.
+1. For a root declaration, match `name.value` or follow a `SourceFieldRef` of type `root`
+   by `rootFieldIndex`. For a `field` reference, resolve `parent` and take `fieldIndex`
+   in the struct's `fields`.
+2. Follow the declaration's `value.valueIndex` into this definition's `source.values`.
+   Parse these zero-based decimal indices exactly. `sourceOrdinal` counts original occurrences
+   in the full Record and can have gaps.
+3. Check the node's `value.state` and `originalError`. For a present value,
+   `value.value.type` selects the payload. Follow `fields` on a `struct` or `elements`
+   on an `array` in order, retaining null and unreadable slots. A `recordReference`
+   carries its target and resolution status in the payload's `value`.
 
-**Scoped location properties (schema 3).** `scopedLocation` retains all six optional source
-filters: `factionFilter`, `locationClassFilter`, `locationSizeFilter`, `locationFunctionFilter`,
-`otherLocationFilter` and `relativeLocationFilter`. Their concrete required/excluded/same/different
-variants, raw enum names, ordered definition References and owner-scoped weak links are described
-in [Scoped mission-location values](scoped-locations.md), including null/empty states, source
-identity and unresolved/error statuses. No runtime-selected location is calculated. These values
-use the same reader in objective, template, broker and Generator source-set mission properties.
+For example, to read sharing on a template, start at the configuration's
+`inputs.contractClass.selectedStruct` when available. Follow `additionalParams` and then
+`canBeShared` by name. An explicit false is meaningful. Keep an absent declaration,
+a null slot and a failed read distinct. See [mission source and context](catalog-template-source.md)
+for the complete reference and failure rules.
 
-**Contract-level properties.** The `value` of an entry of `contractProperties` of a template and of
-`missionProperties` of a broker entry is read by the reader of the objective values and states the
-same union; `valueType` stays. On LIVE every property that has a value struct states one, and the
-values grow the catalog from 208.5 MB to 214.1 MB decompressed and from 3.82 MB to 3.89 MB as
-`.json.zst`.
+| Template configuration | How to read it |
+| --- | --- |
+| `inputs` | Each entry binds a declaration and any selected struct. Follow `notForRelease` and `workInProgress` for the original flags. `displayInfo` links `contractDisplayInfo` with its mission `type`, `illegal`, `showLifeTimeInMobiGlas` and `preShowObjectives`. |
+| `inputs.contractClass` | The concrete `sourceType` identifies the class. `additionalParams` carries active settings. `autoFinishSettings` holds the failure flags and `contractDeadline` with the completion time, automatic end, result state and timer display threshold. Preserve the stored time values. |
+| `title`, `localizations` | Match the first `displayString` entry's selected value reference to `localizations[].source`. Check `interpretation` before following `text` into `texts.gameTexts`. Empty, placeholder, non-key, null, wrong-shape and unreadable inputs stay distinct. Read `projections.missionTitles.rows` for the title with contract overrides. |
+| `inputs.partialRewardPayout` | Follow the original thresholds, percentage bounds, currency multiplier and per-scope reputation multipliers. |
+| `inputs.startComms`, `inputs.endComms` | Follow `contractStartCommsNotification` and `contractEndCommsNotifications` for delays, communication tags and end reasons. |
+| `modifiers` | Each entry links its `source` and interpreted `kind`. The source holds the name, enabled flag, location link and variant fields for clearance, rentals, kiosk filters, faction hostility, hostile missions, criminality or licences. `kioskTerms` preserves term links. |
+| `tagPaths`, `vocabularies` | Match by `source`. Check the Tag interpretation before using a path or GUID fallback. Recognized enum meanings, including reactions, objective states and communication timing, accompany the original labels. |
 
-**Mission flow.** Each `configurations.missionFlows` row points to the original Template or Broker
-owner and its flow declaration. The trigger, condition and action meanings are stored on nodes
-of that owner's `source.values` arena. References identify those owner-local nodes. Triggers retain
-the source description and the selected condition and action. Conditions and actions are tagged
-by `type`. A leaf action can be a `stateChange`, `tokenStateChange` or
-`pickRandomMissionPhase`. The last stores ordered phase references. Weak objective links carry
-the original resolution state and owner binding.
+#### Objectives and properties
 
+`objectives` lists selected tokens in preorder. Each `source` identifies an occurrence in the
+definition, `id` references the authored field and `parent` links the enclosing phase or is null
+at the top level. Use the occurrence to distinguish repeated IDs. Follow `childMissionPhases`,
+`displayInfo`, `overrideMissionDetailsDisplayInfo`, `rewardContribution` and `commsNotifications`
+on the original token for the phase hierarchy, texts, payout and triggers.
+
+The concrete `objectiveHandler` struct determines which module, travel and return settings,
+distances, navigation point, instance options and hauling fields exist. For local handlers,
+follow `securityManifestToOverride` to the
+[security network manifest](catalog-security-network-manifests.md#joining-an-objective-override).
+
+Follow each definition's `missionProperties` links to `configurations.missionProperties.rows`.
+Match the tagged physical `owner`, nullable `declarationIndex` and `ownerObjective`.
+A null objective denotes a declaration on the Record. Otherwise it identifies the objective
+occurrence. Inspect `selection` for shadowed, absent or unusable declarations. The original
+arrays are `contractProperties` on templates and `properties` on broker entries and objectives.
+
+- In the template or broker configuration, `properties` links each selected occurrence to
+  its naming fields, objective and value. Read `kind` for the objective property role
+  (referenced, output, embedded or input), `valueKind` for the value type and
+  `propertyBindings`, `objectiveBindings` and `linkedOutputs` for target choices.
+- Match `valueMeanings[].source` to the value occurrence. Its `status` distinguishes recognized,
+  unsupported, malformed and unreadable values. Read original options, weights, dependencies,
+  numeric variations, tags, investigation clues and spawn settings from the definition.
+  [Typed mission property values](mission-property-values.md) describes the variants.
+  [Generator overrides](#authored-mission-property-sets) use a separate tagged union.
+- For a scoped location, `scopedFilters` links the interpreted filters to their original
+  occurrences. Preserve `factionFilter`, `locationClassFilter`, `locationSizeFilter`,
+  `locationFunctionFilter`, `otherLocationFilter` and `relativeLocationFilter`, including
+  ordered References and owner-local weak links. See [scoped locations](scoped-locations.md)
+  for the required, excluded, same and different variants. The game chooses the location.
+- `poolBindings` connects a property and its variable to a registration in `spawnPools`.
+  Inspect `result.type`, including `unavailable`, before joining a pool or query identifier to
+  [ship spawns and location queries](#ship-spawns-and-location-queries) or
+  [NPC and entity spawns](#npc-and-entity-spawns). Preserve explicit empty results.
+- `haulingOrders` distinguishes property declarations from grouped objective orders.
+  Keep repeated variable names and follow `haulingTargetBindings` for pickup and drop-off
+  target types.
+
+#### Mission flow
+
+Follow each definition's `missionFlows` links to `configurations.missionFlows.rows` by the
+tagged physical `owner` and nullable `declarationIndex`. Check `declaration` and `selection`
+before following the ordered `triggers` into the owner's `source.values`. `referencedFields`
+links the additional original declarations used by the flow. Each trigger retains links to
+its description, condition and action. Follow `condition`, `action` and `randomPhase` meanings
+on the referenced nodes. Dispatch on `type` for conditions and actions. Compound conditions
+point to their children. Weak objective links carry the original resolution state and owner
+binding.
+
+- `stateChange` and `tokenStateChange` select a state. `pickRandomMissionPhase` also stores
+  ordered phase references.
 - `multipleActions` stores the original `actionsField` and its ordered `actions` references.
 - `pickRandomAction` stores the original `actionsField` and its ordered `entries`. A declared
   entry links its original `value`, `actionField`, optional child `action` and
@@ -2092,53 +2104,40 @@ publication retains readable owner data and the original error in `exportHealth`
 
 ### Mission broker entries
 
-`missionBrokerEntries` lists the `MissionBrokerEntry` Records (#813, ADR-0320) in Catalog schema 3,
-ordered by GUID: the offers of the mission board. `contracts[].brokerEntryGuid`
-is the `guid` of an entry. The Records are selected by the struct, in any folder (on LIVE
-2026-10-31 all 2,584 lie under `missionbroker`); the 156 whose path or name holds a word of the
-usual leftover rule are left out, so 2,428 entries remain, 419 of them named by a contract, every
-link resolves. An entry states every field of the Record as stored, and the texts as game texts
-(`x-gameText`); a Record of a struct the catalog does not know in a modifier, a flow condition or
-action, or the reputation requirements fails (none on LIVE). The objectives, handlers, hauling
-orders, partial payout, modifiers, mission flow, owner and the `settings` have the shapes of the
-contract templates (see there).
+A `MissionBrokerEntry` describes an authored offer. Runtime availability depends on game state.
+Use `projections.contracts.rows[].brokerEntryGuid` to find candidate rows by `guid.value` in
+`definitions.missionBrokerEntries.rows`. Join `configurations.missionBrokerEntries.rows[].broker`
+(type `missionBrokerEntry`) by `inputRef` and `recordIndex` and check `recordGuid` against the
+definition. Each physical row has its own [mission source](#reading-a-mission-source).
 
-| Field | Meaning |
-|-------|---------|
-| `guid`, `className`, `recordPath`, `notForRelease` | The Record and its flag as stored |
-| `debugName`, `title`, `hudTitle`, `description`, `missionGiver`, `commsChannelName`, `giverFragmentTags` | The `playerFacingDebugName`, the five game texts and the `missionGiverFragmentTags` |
-| `missionTypeGuid`, `locationGuid`, `localityGuid` | Links to `definitions.missionTypes.rows`, `starmapObjects` (the `locationMissionAvailable`) and `definitions.missionLocalities.rows` |
-| `giverGuid` | The `missionGiverRecord`; no kind lists these Records |
-| `invitationMissionGuid`, `linkedMissionGuid`, `associatedMissionGuids`, `requiredMissionGuids`, `unlessAvailableMissionGuids` | Links to entries of this kind (`invitationMission`, `linkedMission`, `associatedMissions`, `requiredMissions`, `onlyAvailableIfAllMissionsNotAvailable`); a GUID the Archive lacks is kept |
-| `journalEntriesOnComplete`, `journalEntriesOnRemove` | GUIDs of journal Records; no kind lists these |
-| `module`, `modulePerPlayer`, `moduleHandlesOwnShutdown` | The mission scripting file and its two flags |
-| `completionTags`, `missionTags`, `requiredAreaTags`, `excludedAreaTags`, `requiredCompletedTags` | Tag paths; the last is a list of terms with `positiveTags` and `negativeTags` |
-| `owner` | The `DevOwner` Record: `guid` and `className`; `null` without one |
-| `difficulty`, `preShowObjectives`, `showLifeTimeInMobiGlas`, `buyInAmount`, `refundBuyInOnWithdraw` | The values as stored |
-| `settings` | The `canBeShared`, `hasCompleteButton`, `handlesAbandonRequest`, `displayAlliedMarkers` and `onlyOwnerCanComplete` flags |
-| `availability` | The flags `initiallyActive`, `showAsOffer`, `requestOnly`, `onceOnly`, `notifyOnAvailable`, `availableInPrison`, `lawfulMission`, `tutorial`, `canReacceptAfterAbandoning`, `canReacceptAfterFailing`, `applyCompletionTagsOnAbandoned` and `applyCompletionTagsOnFailed`, and the `wantedLevelMin` and `wantedLevelMax` the player may have |
-| `schedule` | The `availableDateSchedule` windows: `start` and `end` (`year`, `month`, `day`, `hour`, `minute`, `second`), `repeatEnd` (the same without a time of day) and `repeatType` (`repeatYearly`); a month is `january` to `december` |
-| `cooldowns` | `hasPersonalCooldown`, the personal and abandoned cooldown times with their variations and the respawn time with its variation; the Archive does not state the unit |
-| `instances` | `maxInstances`, `maxInstancesPerPlayer`, `maxPlayersPerInstance`, `hasLifeTime`, `lifeTime` and `lifeTimeVariation` |
-| `reward` | The `missionReward`: `currency` as stored (`UEC`, `MER` or `INVALID`), `reward`, `max`, `plusBonuses` and `reputationBonusGuid`; `null` without one |
-| `finish` | `failIfSentToPrison`, `failIfBecameCriminal`, `failIfLeavePrison` and the deadline: `autoEnd`, `completionTime`, `endReason` (game text), `resultAfterTimerEnd` (an objective state) and `remainingTimeToShowTimer` |
-| `standingRequirements` | The reputation requirement expression in stored order, tagged by `type`: `requirement` (`comparison`, `factionReputationGuid`, `scopeGuid`, `standingGuid`), `and`, `leftParenthesis` and `rightParenthesis`; the elements form an infix expression and the catalog does not evaluate it |
-| `reputationResults` | The `missionResultReputationRewards`: one element per stored position (`index`, the Archive names no result) with its `amounts` (`factionReputationGuid`, `scopeGuid`, `rewardGuid` and the `amount` of that reward Record) |
-| `missionProperties` | The mission properties in stored order: `variable`, `token`, `valueType` and `value`, as for the contract templates |
-| `shipSpawns`, `npcSpawns`, `entitySpawns`, `locationQueries` | The links of ADR-0266 and ADR-0324 with `level` `broker`, into `contractShipSpawns`, `contractNpcSpawns`, `contractEntitySpawns` and `contractLocationQueries`, which hold the descriptions of the entries too |
-| `haulingOrders` | The orders of the hauling objectives (`source` `brokerObjective`) as in "Hauling orders" |
-| `objectives`, `partialPayout`, `modifiers`, `missionFlow` | As for the contract templates; `comms` of an objective is empty, an entry has no start or end comms |
+Read the following original field names in `source.roots`. Preserve ordered References,
+including any unresolved entries.
 
-A comparison is `equalTo`, `greaterThan`, `greaterThanOrEqualTo` or `lessThanOrEqualTo`. A stored
-name the catalog does not know (a comparison, a month, a repeat type, a reaction, a licence type)
-is `null` and counted in the warning `unknown_template_values`, like those of the templates. The
-tokens of the objective values are the same as there. The values of the `properties` are read like
-those of the contract-level properties of a template.
+| Data | Original declarations |
+| --- | --- |
+| Names and text | `playerFacingDebugName`, `title`, `titleHUD`, `description`, `missionGiver`, `commsChannelName` and `missionGiverFragmentTags`. Match text occurrences to the configuration's `localizations`. |
+| Mission and place | `type`, `locationMissionAvailable` and `localityAvailable` reference `definitions.missionTypes.rows`, `definitions.starmapObjects.rows` and `definitions.missionLocalities.rows` respectively. Keep `missionGiverRecord` and the development `owner` separate. |
+| Related offers and journal | `invitationMission`, `linkedMission`, `associatedMissions`, `requiredMissions`, `onlyAvailableIfAllMissionsNotAvailable`, `journalEntriesToAddOnComplete` and `journalEntriesToRemoveOnComplete`. |
+| Script and presentation | `missionModule`, `missionModulePerPlayer`, `moduleHandlesOwnShutdown`, `notForRelease`, `missionDifficulty`, `preShowObjectives` and `showLifeTimeInMobiGlas`. |
+| Eligibility and tags | Read individual flags such as `initiallyActive`, `showAsOffer`, `requestOnly`, `onceOnly`, `lawfulMission` and `canBeShared` alongside `reputationPrerequisites`, `completionTags`, `missionTags`, `requiredAreaTags`, `excludedAreaTags` and `requiredCompletedMissionTags`. |
+| Schedule and limits | `availableDateSchedule` keeps each window and repeat rule. Match month and repeat meanings through `vocabularies`. Read `hasPersonalCooldown`, personal and abandoned cooldowns, respawn times and their variations directly. Keep `maxInstances`, `maxInstancesPerPlayer`, `maxPlayersPerInstance`, `instanceHasLifeTime`, `instanceLifeTime` and `instanceLifeTimeVariation` distinct. |
+| Costs, rewards and failure | `missionBuyInAmount`, `refundBuyInOnWithdraw`, `missionReward`, `partialRewardPayout`, failure flags and `missionDeadline`. The reward keeps `currencyType`, `reward`, `max`, `plusBonuses` and `reputationBonus`. |
 
-On LIVE (2026-10-31) the kind holds 2,428 entries with 703 objective tokens, 26,741 properties,
-949 modifiers, 2,097 flow triggers and 1,666 requirement terms, 16.9 MB of JSON. The catalog grows
-from 187.2 MB to 205.9 MB decompressed and from 3.44 MB to 3.78 MB as `.json.zst`; the upload
-limit is 64,000,000 bytes.
+Use the same [objective and property](#objectives-and-properties) and [flow](#mission-flow)
+links as for templates. The broker configuration also interprets two reputation declarations.
+
+- `standingRequirements` follows `reputationRequirements.expression` in order. Read each
+  `operator` (`requirement`, `and`, `leftParenthesis` or `rightParenthesis`), its optional
+  `comparison` and the faction, scope and standing References at `source`. Preserve the infix
+  expression for the consumer to evaluate.
+- `reputationResults` links the selected entries of `missionResultReputationRewards` to their
+  source positions. For each `amounts` entry, follow `source` for the original References and
+  `reward` for the reward declaration. A resolved `amount` carries the selected reward's
+  signed 64-bit integer as decimal text. Keep unavailable amounts distinct from zero.
+
+A required interpretation can fail while the physical definition remains readable. In a
+diagnostic export, check `exportHealth` before treating a missing configuration as an empty
+offer.
 
 ### NPC and entity spawns
 
@@ -3219,9 +3218,11 @@ for the wire structure, state rules and per-form source evidence.
 
 ## Selection
 
-The mining selectors `refiningProcesses` and `miningGlobalParams` below are Kind names, not v3
-root-array paths. They emit `definitions.refiningProcesses.rows` and
-`configurations.miningGlobal.rows` respectively.
+The `contractTemplates` and `missionBrokerEntries` selectors each populate rows under
+`definitions` and `configurations`. Their shared declaration tables are
+`configurations.missionFlows.rows` and `configurations.missionProperties.rows`.
+The mining selectors `refiningProcesses` and `miningGlobalParams` emit
+`definitions.refiningProcesses.rows` and `configurations.miningGlobal.rows` respectively.
 
 | Kind | Record-path prefix | Type |
 |------|--------------------|------|
@@ -3285,8 +3286,8 @@ root-array paths. They emit `definitions.refiningProcesses.rows` and
 | `contractNpcSpawns` | None: derived from the properties of the contracts, templates and broker entries, no Records | |
 | `contractEntitySpawns` | None: derived from the properties of the contracts, templates and broker entries, no Records | |
 | `missionPropertySets` | None: derived from the authored property overrides of selected Generator Records | |
-| `contractTemplates` | `libs/foundry/records/` (every folder; see "Contract templates") | `ContractTemplate` |
-| `missionBrokerEntries` | `libs/foundry/records/` (every folder; see "Mission broker entries") | `MissionBrokerEntry` |
+| `contractTemplates` | `libs/foundry/records/` (all folders, permits the word `template`) | [`ContractTemplate`](#contract-templates) |
+| `missionBrokerEntries` | `libs/foundry/records/` (all folders, ordinary development exclusions) | [`MissionBrokerEntry`](#mission-broker-entries) |
 | `lootTables` | `libs/foundry/records/lootgeneration/loottables/` | `LootTableV3Record` |
 | `lootArchetypes` | `libs/foundry/records/lootgeneration/lootarchetypes/` | `LootArchetypeV3Record` |
 | `lootPoolFilters` | `libs/foundry/records/lootgeneration/filters/` | `PoolFilterRecord` |
