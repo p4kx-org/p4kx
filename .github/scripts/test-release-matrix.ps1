@@ -58,6 +58,7 @@ foreach ($row in $contract.targets) {
                 $smoke.mount = 'read-only'
                 $smoke.relocation = 'success'
                 $smoke.cli_symlink = 'success'
+                $smoke.profile_roundtrip = 'success'
                 $smoke.signing = @{
                     package='dmg'; mode='ad-hoc'; reason='developer-id-unavailable'
                     signature='verified'; notarization='not-requested'; archive_sha256=$smoke.archive_sha256

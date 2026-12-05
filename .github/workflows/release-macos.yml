@@ -208,6 +208,11 @@ jobs:
           artifact-ids: ${{ needs.build.outputs.package-artifact-id }}
           path: ${{ env.P4KX_PACKAGE_TASK }}/download
           digest-mismatch: error
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Test the isolated GUI profile check
+        run: python3 -B .github/scripts/test-macos-profile.py
       - name: Verify, mount read-only and run the relocated app bundle
         run: |
           . .github/scripts/platform-contract.ps1
@@ -233,9 +238,6 @@ jobs:
           artifact-ids: ${{ inputs.addon-artifact-id }}
           path: ${{ env.P4KX_PACKAGE_TASK }}/addon
           digest-mismatch: error
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.13"
       - name: Install and exercise the exact release add-on in native Blender 5.2 LTS
         timeout-minutes: 20
         env:

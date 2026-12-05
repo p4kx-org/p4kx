@@ -71,13 +71,25 @@ function Complete-P4kxPackageRuntime([string]$Directory) {
         $window = $commands['p4kx-gui']
         $recordGuiLaunch = if ($null -ne $MsiPhaseContext) { ${function:Write-P4kxPackageGuiLaunch} }
         $recordGuiWait = if ($null -ne $MsiPhaseContext) { ${function:Move-P4kxPackageGuiWait} }
-        Invoke-P4kxPackageGuiSmoke $window.executable $window.prefix $directory $row.os -OnLaunched $recordGuiLaunch -OnWaitPhase $recordGuiWait
+        $guiDirectory = $directory
+        if ($row.os -ceq 'macos') {
+            $guiDirectory = Join-Path $directory 'gui-profile'
+            $profileCheck = Join-Path $PSScriptRoot 'macos_profile.py'
+            & python3 -I -B $profileCheck prepare $guiDirectory
+            if ($LASTEXITCODE) { throw 'Could not prepare a fresh macOS GUI profile.' }
+        }
+        Invoke-P4kxPackageGuiSmoke $window.executable $window.prefix $guiDirectory $row.os -OnLaunched $recordGuiLaunch -OnWaitPhase $recordGuiWait
         $gui = 'success'
     } elseif ($runtimeScope -cne 'cli-mcp') { throw 'Unknown package runtime scope.' }
     Move-P4kxPackageRuntimePhase 'receipt'
     $receipt = [ordered]@{
         target=$Target; package=$Package; binaries=$binaries
         runtime=@{cli_list='success'; cli_extract='success'; cli_convert='success'; mcp_tools='success'; mcp_read='success'; gui_frames=$gui}
+    }
+    if ($row.os -ceq 'macos') {
+        & python3 -I -B $profileCheck verify $guiDirectory
+        if ($LASTEXITCODE) { throw 'The relocated macOS GUI did not round-trip its isolated settings.' }
+        $receipt.profile_roundtrip = 'success'
     }
     if ($null -ne $MsiPhaseContext) { $receipt.msi_phase = $MsiPhaseScope }
     $receipt | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $directory 'runtime.json') -Encoding utf8NoBOM

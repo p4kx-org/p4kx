@@ -99,6 +99,7 @@ Assert-P4kxMacMetalEvidence -Evidence $metal -Build $record
 
 $smoke = [ordered]@{
     target = $platform.target
+    profile_roundtrip = 'success'
     package = 'dmg'
     binaries = $actual
     runtime = [ordered]@{

@@ -90,6 +90,7 @@ function New-P4kxMacosCurrentHostedSmoke {
         mount = $package.mount
         relocation = $package.relocation
         cli_symlink = $package.cli_symlink
+        profile_roundtrip = $package.profile_roundtrip
         runtime = $checks
     }
 }

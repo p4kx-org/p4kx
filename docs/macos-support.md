@@ -96,7 +96,15 @@ consumer jobs each verify the fixture artifacts from all five target producers.
 
 Hosted verification mounts and executes the same DMG on the macOS 26 runner and the native
 macOS 27 runner selected by the xcode-27 label. One target runtime record binds both
-executions to the same DMG and application digests. Both hosted consumers install the exact
+executions to the same DMG and application digests. Each guest starts the relocated GUI with
+a fresh `P4KX_FOLDERS_ROOT` and extraction conversion enabled. The
+[profile check](../.github/scripts/macos_profile.py) reads the saved TOML after the window closes.
+It requires the nondefault choice to survive and the omitted update preference to appear with its
+default value. Assembly requires `profile_roundtrip` on both package records. This check covers
+the isolated profile. Finder installation and profile retention across an upgrade remain optional
+desktop observations.
+
+Both hosted consumers install the exact
 add-on ZIP in pinned native Blender 5.2 LTS and pass the synthetic import on tagged releases,
 release pull requests and full dry runs. The macOS release record retains the actual host and
 Blender versions, Blender distribution and executable digests, add-on artifact identity and

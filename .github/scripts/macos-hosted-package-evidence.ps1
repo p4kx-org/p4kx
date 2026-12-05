@@ -5,6 +5,9 @@ function Assert-P4kxMacosDmgSmoke {
         $Package.relocation -cne 'success' -or $Package.cli_symlink -cne 'success') {
         throw 'The macOS package smoke lacks DMG mount, relocation or symlink verification.'
     }
+    if ($Package.profile_roundtrip -isnot [string] -or $Package.profile_roundtrip -cne 'success') {
+        throw 'The macOS package smoke lacks a successful isolated GUI profile round trip.'
+    }
     if ($SigningHash -cnotmatch '^[0-9a-f]{64}$' -or $Package.signing_sha256 -cne $SigningHash) {
         throw 'The macOS package smoke signing digest differs from the release build.'
     }
