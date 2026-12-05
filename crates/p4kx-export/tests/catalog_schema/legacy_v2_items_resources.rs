@@ -90,25 +90,7 @@ fn flows(routes: &mut Routes<'_>) -> Result {
         "string",
     )?;
     source::check_paths(schema, state, &["sourcePosition/value"])?;
-    for (name, target) in [
-        ("emSignature", "EMSignature"),
-        ("irSignature", "IRSignature"),
-    ] {
-        let old = format!("/stats/resourceStates/[]/{name}");
-        routes.take(&old)?;
-        let values = schema_navigation::schema_from(
-            schema,
-            state,
-            &format!("signatureParams/value/{target}/value"),
-        )?;
-        routes.typed(
-            &format!("{old}/nominal"),
-            values,
-            "nominalSignature/value",
-            "ResourceFloat32",
-        )?;
-        routes.floats(&old, values, &["decayRate"])?;
-    }
+    signatures(routes, state)?;
     let deltas = schema_navigation::schema_from(schema, state, "deltas/value/[]/value")?;
     for direction in ["generation", "consumption"] {
         for kind in [direction, "conversion", "storage"] {
@@ -156,6 +138,30 @@ fn check_units(schema: &Value, unit: &Value) -> Result {
     for kind in ["base", "unknownUnit"] {
         let branch = source::variant(unit, "kind", kind)?;
         source::check_paths(schema, branch, &["sourceType/value", "additionalFields"])?;
+    }
+    Ok(())
+}
+
+fn signatures(routes: &mut Routes<'_>, state: &Value) -> Result {
+    let schema = routes.schema;
+    for (name, target) in [
+        ("emSignature", "EMSignature"),
+        ("irSignature", "IRSignature"),
+    ] {
+        let old = format!("/stats/resourceStates/[]/{name}");
+        routes.take(&old)?;
+        let values = schema_navigation::schema_from(
+            schema,
+            state,
+            &format!("signatureParams/value/{target}/value"),
+        )?;
+        routes.typed(
+            &format!("{old}/nominal"),
+            values,
+            "nominalSignature/value",
+            "ResourceFloat32",
+        )?;
+        routes.floats(&old, values, &["decayRate"])?;
     }
     Ok(())
 }

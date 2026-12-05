@@ -75,7 +75,8 @@ fn shots(routes: &mut Routes<'_>, old: &str, node: &Value) -> Result {
         source::check_paths(schema, sibling, &["fireRate/value", "heatPerShot/value"])?;
         assert_eq!(
             schema_navigation::schema_from(schema, sibling, "launchParams/value")?,
-            union
+            union,
+            "{tag} shares the tagged declaration schema"
         );
     }
     let branch = source::variant(union, "type", "projectile")?;
@@ -150,7 +151,11 @@ fn linked(routes: &mut Routes<'_>) -> Result {
     let bullet = routes.branch(params, "kind", "bullet")?;
     let tachyon = routes.branch(params, "kind", "tachyon")?;
     let channels = routes.branch(bullet, "damage/value", "info")?;
-    assert_eq!(routes.branch(tachyon, "damage/value", "info")?, channels);
+    assert_eq!(
+        routes.branch(tachyon, "damage/value", "info")?,
+        channels,
+        "both alternatives preserve the same channel schema"
+    );
     nested::channels(routes, &format!("{old}/damage"), channels)?;
     let detonation = schema_navigation::schema_from(schema, params, "detonationParams/value")?;
     nested::explosion(routes, old, detonation, "detonation", "detonationDamage")
