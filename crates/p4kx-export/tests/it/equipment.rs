@@ -5,6 +5,8 @@
 mod catalog_ammo_presentation;
 #[path = "catalog_ammo_radar.rs"]
 mod catalog_ammo_radar;
+#[path = "catalog_borrowed_equipment.rs"]
+mod catalog_borrowed_equipment;
 #[path = "catalog_emp.rs"]
 mod catalog_emp;
 #[path = "catalog_gear_stats.rs"]

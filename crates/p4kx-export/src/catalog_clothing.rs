@@ -13,6 +13,10 @@ use crate::resource_float::ResourceFloat32;
 use crate::schema_fields::every_field_required;
 use crate::source_fields::FieldError;
 
+#[path = "head_wear.rs"]
+mod head_wear;
+pub use head_wear::HeadWear;
+
 pub(super) const COMPONENT: &str = "SCItemClothingParams";
 
 /// One original clothing component with its temperature, radiation and flight fields.

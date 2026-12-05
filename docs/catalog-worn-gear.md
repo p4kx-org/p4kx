@@ -40,6 +40,24 @@ typed value and source-arena atom has its own provenance and
 `containsEncryptedSource` marker. For a resolved macro, consult the Reference
 and the macro cells when carrying provenance along a consumer-side join.
 
+## Headwear in the SDK
+
+For a row from `with_clothing`, inspect `head_wear()` before reading the two settings.
+It borrows the original `Type` occurrence from `additionalFields`. The serialized row
+keeps the same shape.
+
+- `AuthoredField::Present` with `Some(view)` identifies the concrete
+  `ClothingTypeHeadWear` class. `view.hair_tag()` reads the exact `HairTag` enum
+  option. `view.mask_facial_hair()` reads the `maskFacialHair` boolean, including
+  an explicit false. The tag alone cannot select a unique hair model.
+- `Present` with `None` identifies another concrete class.
+- `Missing` means the member is absent. For `Unavailable`, inspect `source_state()`
+  to distinguish explicit null and unreadable input. Each setting has its own state
+  and `contains_encrypted_source()` marker. Extracting only the value drops those distinctions.
+
+See [the equipment comparison](catalog-inventory-interactions.md#carryable-equip-links-in-the-sdk)
+for the installed test and the other `AuthoredField` cases.
+
 ## Shared device radar settings
 
 `definitions.radarSystemSharedParams` holds one row per physical

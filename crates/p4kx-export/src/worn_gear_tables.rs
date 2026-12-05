@@ -18,7 +18,7 @@ mod clothing;
 mod suit_armor;
 
 pub use clothing::{
-    Clothing, Flight as ClothingFlight, RadiationResistance, TemperatureResistance,
+    Clothing, Flight as ClothingFlight, HeadWear, RadiationResistance, TemperatureResistance,
 };
 pub(crate) use suit_armor::MACRO;
 pub use suit_armor::{DamageResistanceMacro, MacroBody, SuitArmor};

@@ -21,6 +21,8 @@ const MALFORMED_BASE: &str = "FixtureMalformedBaseSignature";
 const MODIFIER: &str = "SCSignatureTaggedEmissionModifier";
 const MODIFIER_PRIORITY: &str = "fixturePriority";
 
+#[path = "catalog_mineable_sdk_breakables.rs"]
+mod breakables;
 #[path = "catalog_mineable_sdk_components.rs"]
 mod components;
 #[path = "catalog_mineable_sdk_tagged.rs"]

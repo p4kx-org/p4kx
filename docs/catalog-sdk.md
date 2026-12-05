@@ -216,6 +216,13 @@ source.
 | LIVE `13220821` | `23addc5e164f65a28a6f258302b30453b331edce` | 4,126.206 | 1,091,653,632 | 1,023,537,152 |
 | PTU `13260598` | `93d92ca20bef8a8c3731339214a3301124ade7ba` | 4,107.900 | 1,114,607,616 | 1,033,596,928 |
 
+## Freight elevator placements
+
+Read [SOC entity attachments](nyx-asset-queries.md#soc-entity-attachments) on
+`p4kx_model::SocEntity` for the radius, attachment type, target and local parent
+offsets. Keep these attributes separate from location inventory declarations.
+A placement alone cannot establish player access or shared storage.
+
 ## Location entity declarations
 
 Use `with_location_entity_declarations` or `with_location_entity_declarations_from` for the
@@ -1853,6 +1860,56 @@ Set `P4KX_DATA_P4K` to an installed Build and run
 to verify original mining links, physical component positions, and both sources of the scan
 signature without building a Catalog.
 
+### Breakable components and replacement classes
+
+Use `catalog_queries::with_mineable_breakables` for the raw declarations behind
+crystal replacements. The decoded Entry form ends in `_from`. The session and
+parsed view provide the same query. Select all mineable owners, a GUID or a physical
+Record index. Join to `with_mineable_entities` by Record index within the same Build
+and Archive. This SDK query opens no placements, localization or global radar inputs.
+
+All selections apply the same mineable owner policy, including an explicit
+Record index. Inspect `coverage().skipped_leftovers` for excluded development
+Records. Use the raw DataForge reader when auditing those declarations or
+breakable components outside the mineable family. For example, this DataForge
+query includes test and template Records under the mineable path.
+
+```text
+from EntityClassDefinition at "*/entities/mineable/*"
+select Components[BreakableComponentParams].numPiecesOverride,
+       Components[BreakableComponentParams].entityClassOverride.entityClass->Category
+```
+
+On PTU 13359551 the raw query returns 286 Records. The SDK admits 247 and
+counts 39 exclusions. One excluded template declares a positive override,
+which explains the difference between 28 positive raw counts and 27 SDK counts.
+A null traversed category alone cannot distinguish an absent replacement
+from a failed reference. Use the typed states for admitted owners.
+
+Each owner retains its original header and component slot count. An empty
+`breakables` list can mean no matching component. Check `coverage()` for unreadable
+owners and incomplete fields first. For every occurrence keep `source_position`,
+including gaps. Read the signed `num_pieces_override` as stored. Preserve zero and the
+field state. Check the following levels separately.
+
+1. `entity_class_override.state()` describes the enclosing pointer.
+2. When present, `entity_class.state()` describes the inner Reference.
+3. A readable Reference exposes its original `guid()` and resolution `status()`.
+   Use `target_record_index()`, `record_path()` and `target_type()` when available.
+   A dangling GUID can have no target index.
+
+Each sourced cell retains its immediate encryption marker. The override describes
+authored input. Actual yield, spawn timing and the presence of a deposit at a given
+location require separate evidence. The existing mineable catalog rows and
+`read_mining_locations` output keep their shapes.
+
+The [installed comparison](../crates/p4kx-export/tests/real_archive/real_archive_mineable_breakables.rs)
+checks original component slots and References directly. Run
+`installed_mineable_breakables_match_physical_components` with the Archive inputs
+and `P4KX_NEW_SDK_BUILD`. Pass its `mineableBreakablesExpected=` JSON value as
+`P4KX_MINEABLE_BREAKABLES_EXPECTED` to
+`installed_mineable_breakables_marker_cold_query` in a fresh process.
+
 ## Mineable and full resource definitions
 
 Use `with_mineable_elements`, `with_mineable_compositions` and `with_resource_types` for
@@ -2207,6 +2264,13 @@ The retained Normal producer revisions were
 `93d92ca20bef8a8c3731339214a3301124ade7ba` for PTU.
 
 ## Worn gear and item radar
+
+For a clothing row, `head_wear()` reads the concrete type. A present `None`
+means a different clothing class. On headwear, `hair_tag()` and
+`mask_facial_hair()` preserve the individual authored states. Match
+`AuthoredField` before calling `into_value()` when missing, null and unreadable
+values matter. Use `contains_encrypted_source()` for the marker. See
+[the worn gear fields](catalog-worn-gear.md).
 
 Use `catalog_queries::equipment::worn_gear` for `configurations.suitArmor` with
 `with_suit_armor`, `configurations.clothing` with `with_clothing`, and
@@ -3981,6 +4045,12 @@ Both retained runs bound the original Archive and Build stamps and the sealed No
 producers `23addc5e` (LIVE) and `93d92ca2` (PTU).
 
 ## Authored interactions
+
+For a carryable configuration, `carryable_equip()` exposes both item-port
+interaction links. Its `states()` view also exposes `equipped_to_suit_state()`.
+Read each `AuthoredField` separately. A null action and an unresolved target
+have different meanings. No single flag establishes that a player can equip
+the object. See [the interaction fields](catalog-inventory-interactions.md).
 
 Use `equipment::interactions::with_interactions`, its decoded-Entry form or the
 equivalent session methods for the canonical `configurations.interactions` table.

@@ -18,7 +18,7 @@ pub use crate::catalog_v3::catalog_independent_configurations::item_radar::{
     AimAssist as ItemRadarAimAssist, ItemRadar, PingProperties as ItemRadarPingProperties,
 };
 pub use crate::catalog_v3::catalog_independent_configurations::worn_gear::{
-    Clothing, ClothingFlight, RadiationResistance, SuitArmor, TemperatureResistance,
+    Clothing, ClothingFlight, HeadWear, RadiationResistance, SuitArmor, TemperatureResistance,
 };
 
 equipment_component_query!(

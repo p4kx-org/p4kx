@@ -5,6 +5,7 @@ use p4kx_extraction::{CancelToken, RecordTree};
 
 use super::dependencies::Dependencies;
 use crate::catalog_projection::CatalogProjection;
+use crate::catalog_v3::industry_modules::mineable_breakables;
 use crate::catalog_v3::{
     mineable_composition_definition, mineable_element_definition, mineable_entity_definition,
 };
@@ -54,6 +55,24 @@ impl Projector for Entities {
         mineable_entity_definition::read(tree, projection, admission, slot, cancel)
     }
 }
+pub(super) struct Breakables;
+
+impl Projector for Breakables {
+    type Row<'source> = mineable_breakables::MineableBreakables<'source>;
+    const KIND: Kind = Kind::MineableEntities;
+    const LOCALIZED: bool = false;
+
+    fn read<'source>(
+        tree: &RecordTree<'source>,
+        projection: &CatalogProjection<'_, 'source>,
+        admission: &RecordObservation<'_, 'source>,
+        _dependencies: &mut Dependencies,
+        cancel: Option<&CancelToken>,
+    ) -> Result<(Self::Row<'source>, Vec<FieldError>), CatalogError> {
+        mineable_breakables::read(tree, projection, admission, cancel)
+    }
+}
+
 pub(super) struct Resources;
 
 impl Projector for Elements {

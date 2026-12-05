@@ -271,7 +271,7 @@ pub use crate::manufacturer::{
 pub use crate::mission_location_tag::{MissionLocationTag, MissionLocationTagTerm};
 pub use crate::resource_number::ResourceNumber;
 pub use crate::source_value_catalog::{
-    CatalogGuid, OriginalErrorPool, OriginalErrorTable, OriginalInstanceLocation,
+    AuthoredField, CatalogGuid, OriginalErrorPool, OriginalErrorTable, OriginalInstanceLocation,
     OriginalValueErrorFacts, SourceArenaOutput, SourceDataType, SourceDeclaration, SourceField,
     SourceNode, SourcePayload, SourceRecordReference, SourceText, SourceValueRef,
     SourceWeakReference, SourceWeakTarget,
@@ -352,12 +352,13 @@ pub use contract_generators::{
 };
 
 pub use mining_definitions::{
-    MineableBaseSignature, MineableCompositionSnapshot, MineableElementSnapshot, MineableEntity,
-    MineableEntitySnapshot, MineableParameters, MineableRadarProperties, MineableSignature,
-    MiningDefinitionSnapshot, ResourceTypeSnapshot, with_mineable_compositions,
-    with_mineable_compositions_from, with_mineable_elements, with_mineable_elements_from,
-    with_mineable_entities, with_mineable_entities_from, with_resource_types,
-    with_resource_types_from,
+    BreakableEntityClass, MineableBaseSignature, MineableBreakable, MineableBreakables,
+    MineableBreakablesSnapshot, MineableCompositionSnapshot, MineableElementSnapshot,
+    MineableEntity, MineableEntitySnapshot, MineableParameters, MineableRadarProperties,
+    MineableSignature, MiningDefinitionSnapshot, ResourceTypeSnapshot, with_mineable_breakables,
+    with_mineable_breakables_from, with_mineable_compositions, with_mineable_compositions_from,
+    with_mineable_elements, with_mineable_elements_from, with_mineable_entities,
+    with_mineable_entities_from, with_resource_types, with_resource_types_from,
 };
 
 pub use crate::quality_source::{

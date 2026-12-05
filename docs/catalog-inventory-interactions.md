@@ -55,6 +55,60 @@ presentation and unmodeled source extensions. The inventory configuration's inte
 can join to the same physical owned instance as a point or state link. These declarations
 describe authoring data and carry the per-value encryption marker.
 
+## Carryable equip links in the SDK
+
+On rows from `with_interactions`, `carryable_equip()` returns a borrowed view for a
+carryable component even when its grip data is absent. These getters read the original
+`additionalFields` arena in place. The serialized rows keep the same shape.
+
+| Getter on the view | Original member |
+| --- | --- |
+| `states()`, then `equipped_to_suit_state()` on the present container | `carryableStatesParams.equippedToSuitState` |
+| `equip_to_item_port_interaction()` | `equipToItemportInteraction` |
+| `off_hand_equip_to_item_port_interaction()` | `offHandEquipToItemportInteraction` |
+
+Match `catalog_queries::AuthoredField` before extracting a value. Check the state
+container separately. `Missing` means the member is absent. `Ambiguous` indicates
+duplicate names and `MissingNode` a broken arena link. In all three cases
+`source_state()` returns `None` because no unique node is available. An `Unexpected`
+payload can still have a present original value of another type.
+
+For `Unavailable`, inspect `source_state()`, which returns
+`Option<p4kx_extraction::SourceValueState>`. An explicit null gives
+`Some(SourceValueState::Null)`. For `Some(SourceValueState::Unreadable)`, inspect
+`original_error()` on the node returned by `node()`. An explicit null can retain
+its encryption marker. An attempted read alone leaves `contains_encrypted_source()`
+unknown.
+
+For a present `SourceWeakReference`, match `target()` first. Use
+`target_record_index()` to locate the owning Record. A `SourceWeakTarget::Record`
+points to its header. For `SourceWeakTarget::Instance`, inspect the location and
+use `instance_steps()` when available. These steps contain field names and
+zero-based array positions. Equal field names alone cannot distinguish duplicate
+members. Both a Record target and an unavailable instance location yield `None`
+from `instance_steps()`. Read the marker on each target fact separately. These
+declarations alone cannot determine whether the player can equip an object.
+
+The ignored `optional_equipment_matches_physical_owners` test compares these links
+and [headwear settings](catalog-worn-gear.md#headwear-in-the-sdk) with independently
+decoded component slots. Set `P4KX_DATA_P4K`, configure the usual test key and
+set `P4KX_NEW_SDK_BUILD` to the installed decimal change number. Supply exact Record
+paths without `.xml`. The following paths are relative to
+`libs/foundry/records/entities/scitem/`. Include that prefix in every input.
+
+| Variable | Comparison Record |
+| --- | --- |
+| `P4KX_CARRYABLE_RESOLVED_RECORD` | `consumables/orbgn_none_consumable_keycard` |
+| `P4KX_CARRYABLE_RECORD` | `consumables/fps_consumable_keycard_dcd_access` |
+| `P4KX_HEAD_WEAR_RECORD` | Any headwear owner with both settings, e.g. `characters/human/starwear/helmet/heavy/qrt_utility_heavy_helmet_01_02_01` |
+
+LIVE 13220821 and PTU 13359551 require the two listed cards. The first resolves
+all three links on both Builds. The second resolves all three on LIVE and explicitly
+stores three nulls on PTU. Other Builds accept two distinct carryables with three
+resolved links on the first and resolved or null links on the second.
+`optionalEquipmentVerified` reports totals. `optionalEquipmentOwners` records the
+physical indices, component ordinals and individual field states for the same Build.
+
 ## Installed interaction source check
 
 On LIVE 13220821 and PTU 13329268, the [scoped source check](../crates/p4kx-export/tests/real_archive/real_archive_inventory_interactions.rs)

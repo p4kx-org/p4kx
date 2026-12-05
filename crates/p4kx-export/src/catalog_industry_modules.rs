@@ -22,6 +22,8 @@ pub(crate) mod crafter_host_projection;
 pub(crate) mod crafting_global;
 #[path = "dismantle_process_definition.rs"]
 pub(crate) mod dismantle_process_definition;
+#[path = "mineable_breakables.rs"]
+pub(crate) mod mineable_breakables;
 #[path = "mineable_composition_definition.rs"]
 pub(crate) mod mineable_composition_definition;
 #[path = "mineable_element_definition.rs"]

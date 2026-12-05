@@ -5,6 +5,8 @@
 
 #[path = "source_arena.rs"]
 mod arena;
+#[path = "authored_field.rs"]
+pub(crate) mod authored_field;
 #[path = "source_container.rs"]
 mod container;
 #[path = "source_data_type.rs"]
@@ -42,6 +44,7 @@ pub use arena::SourceArenaOutput;
 pub(crate) use arena::{
     read as read_arena, read_indexed as read_indexed_arena, read_members, read_subtree,
 };
+pub use authored_field::AuthoredField;
 pub use data_type::SourceDataType;
 pub use error::{OriginalErrorPool, OriginalErrorTable, OriginalValueErrorFacts};
 pub use field::{SourceDeclaration, SourceField};

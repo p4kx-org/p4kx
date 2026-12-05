@@ -34,9 +34,15 @@ Two moves also changed values.
   mission template. Both consumers retain that failed read.
 - Use the actual profile and skill references on each actor. The Archive
   contains a profile template alongside four referenced profiles.
-- Preserve literal equipment tags, optional interaction states and replacement
-  entity references. Static placement cannot confirm how offsets survive a
-  zone transition. Lift markers alone cannot establish access to storage.
+- Preserve literal equipment tags. Read [carryable links](catalog-inventory-interactions.md)
+  through `carryable_equip()` and [headwear fields](catalog-worn-gear.md) through
+  `head_wear()`. Keep explicit null links separate from unreadable targets.
+- Use [mineable breakables](catalog-sdk.md#breakable-components-and-replacement-classes)
+  for ordered piece overrides and replacement references. The declarations
+  alone cannot predict the number of crystals a player will recover.
+- Read [SOC attachment attributes](nyx-asset-queries.md#soc-entity-attachments)
+  for lift radii and local offsets. Static placement cannot confirm how
+  offsets survive a zone transition or whether players can access storage.
 - Both XML difference sets decoded successfully. Two prefab libraries use
   different root names and keep their respective member counts.
 - [Field statistics](query.md#field-statistics) distinguish observed paths

@@ -18,8 +18,11 @@ use crate::catalog_table::DatasetAvailability;
 use crate::schema_fields::every_field_required;
 use crate::source_fields::FieldError;
 
+#[path = "carryable_equip.rs"]
+mod carryable_equip;
 #[path = "carryable_grip.rs"]
 mod carryable_grip;
+pub use carryable_equip::{CarryableEquip, CarryableStates};
 pub use carryable_grip::{
     CarryableGrip, CarryableGripContainer, CarryableGripOffset, CarryableHandGrip,
     CarryableParameters,

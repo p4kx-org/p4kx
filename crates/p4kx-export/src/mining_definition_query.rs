@@ -10,10 +10,13 @@ mod elements;
 #[path = "mineable_entity_query.rs"]
 mod entities;
 use super::unlocalized_record_query::plan;
+pub use crate::catalog_v3::industry_modules::mineable_breakables::{
+    BreakableEntityClass, MineableBreakable, MineableBreakables,
+};
 pub use entities::{
-    MineableBaseSignature, MineableEntity, MineableEntitySnapshot, MineableParameters,
-    MineableRadarProperties, MineableSignature, with_mineable_entities,
-    with_mineable_entities_from,
+    MineableBaseSignature, MineableBreakablesSnapshot, MineableEntity, MineableEntitySnapshot,
+    MineableParameters, MineableRadarProperties, MineableSignature, with_mineable_breakables,
+    with_mineable_breakables_from, with_mineable_entities, with_mineable_entities_from,
 };
 #[path = "mining_process_query.rs"]
 pub mod process_api;
