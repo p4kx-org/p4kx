@@ -74,6 +74,52 @@ fn basetool_writes_a_deterministic_v1_frame_and_one_json_summary() -> TestResult
 }
 
 #[test]
+fn basetool_public_patch_depends_on_the_selected_launcher_logs() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let channel = dir.path().join("LIVE");
+    fs::create_dir(&channel)?;
+    p4kx_testkit::write_build_manifest(
+        &channel,
+        "sc-alpha-4.4.0",
+        "4.4.162.12345",
+        "10012345",
+        "0123456789abcdef",
+    )?;
+    let archive = channel.join("Data.p4k");
+    write_dataforge_archive(&archive)?;
+    let logs = dir.path().join("logs");
+    fs::create_dir(&logs)?;
+    for (name, line, expected) in [
+        ("empty", None, Value::Null),
+        ("other", Some("(SC LIVE 4.4.2-live.10012346)"), Value::Null),
+        (
+            "exact",
+            Some("(SC LIVE 4.4.1-live.10012345)"),
+            json!("4.4.1"),
+        ),
+    ] {
+        if let Some(entry) = line {
+            fs::write(
+                logs.join("log.log"),
+                format!("Delta update applied {entry} in C:\\SC\\LIVE\n"),
+            )?;
+        }
+        let out = dir.path().join(format!("{name}.json.zst"));
+        let output = command(&archive, &out)?
+            .env("P4KX_LAUNCHER_LOGS", &logs)
+            .output()?;
+        assert!(output.status.success(), "{name} export: {output:?}");
+        let catalog: Value = serde_json::from_slice(&check_frame(&fs::read(out)?)?)?;
+        assert_eq!(
+            catalog.pointer("/catalog/source/build/publicPatch"),
+            Some(&expected),
+            "launcher input {name}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn basetool_rejects_plain_outputs_and_full_provenance_before_archive_open() -> TestResult {
     let dir = tempfile::tempdir()?;
     let archive = dir.path().join("missing.p4k");

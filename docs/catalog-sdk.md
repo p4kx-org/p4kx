@@ -146,12 +146,28 @@ entry for either exact change number. Both catalogs carried `publicPatch: null`.
 Synthetic tests cover a matching Launcher entry and an entry for a different
 change number.
 
-To repeat the installed Launcher comparison, set `P4KX_DATA_P4K`,
-`P4KX_CATALOG_MEASUREMENT_DIR` and `P4KX_LAUNCHER_LOGS`.
+For a reproducible comparison, copy the available `log.log` and `log.old.log`
+to a private directory before generating the Catalog. Set `P4KX_LAUNCHER_LOGS`
+to that directory for **both** the producer and the comparison. Keep the
+snapshot unchanged and record its checksums privately. Set `P4KX_DATA_P4K`
+to the same Archive and `P4KX_CATALOG_MEASUREMENT_DIR` to the completed
+measurement directory for the comparison below.
+
+The test requires at least one log file. An isolated producer profile with
+no logs can legitimately yield `publicPatch: null` even when a separate
+desktop profile knows the exact patch. A later lookup against that desktop
+profile cannot verify the isolated export. The reduced Catalog uses the
+same rule at `catalog.source.build.publicPatch`.
 
 ```text
 cargo test --locked -p p4kx-export --test real_archive real_archive_catalog_table_parity::installed_public_patch_matches_the_same_catalog_build -- --ignored --exact --test-threads=1
 ```
+
+For a producer known to have had no Launcher logs, point `P4KX_LAUNCHER_LOGS`
+at an existing empty directory and run
+`real_archive_catalog_table_parity::installed_public_patch_is_null_without_launcher_logs`
+instead. Record how the producer was isolated. This checks the explicit null
+case only. A positive comparison still requires a matching log entry.
 
 The catalog's writer version, timestamp and Archive-key usage describe its export.
 Use immediate field markers in a selective result. A Full Catalog carries the

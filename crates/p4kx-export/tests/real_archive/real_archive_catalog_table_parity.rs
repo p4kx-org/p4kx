@@ -110,15 +110,39 @@ pub(crate) struct BoundMeasurement {
 #[test]
 #[ignore = "same Build: set P4KX_DATA_P4K, P4KX_CATALOG_MEASUREMENT_DIR and P4KX_LAUNCHER_LOGS"]
 fn installed_public_patch_matches_the_same_catalog_build() -> TestResult {
-    let logs = std::env::var_os("P4KX_LAUNCHER_LOGS")
-        .map(PathBuf::from)
-        .ok_or("configure the launcher log directory")?;
+    let logs = launcher_logs()?;
     if !["log.log", "log.old.log"]
         .iter()
         .any(|name| logs.join(name).is_file())
     {
         return Err("the snapshot contains no launcher log".into());
     }
+    compare_public_patch()?;
+    Ok(())
+}
+
+#[test]
+#[ignore = "same Build produced without launcher logs, with P4KX_LAUNCHER_LOGS set to an empty directory"]
+fn installed_public_patch_is_null_without_launcher_logs() -> TestResult {
+    let logs = launcher_logs()?;
+    if std::fs::read_dir(logs)?.next().transpose()?.is_some() {
+        return Err("the no-log comparison requires an empty directory".into());
+    }
+    assert_eq!(
+        compare_public_patch()?,
+        Value::Null,
+        "an explicit null without logs"
+    );
+    Ok(())
+}
+
+fn launcher_logs() -> TestResult<PathBuf> {
+    std::env::var_os("P4KX_LAUNCHER_LOGS")
+        .map(PathBuf::from)
+        .ok_or_else(|| "configure the launcher log directory".into())
+}
+
+fn compare_public_patch() -> TestResult<Value> {
     with_bound_measurement(|archive, measurement| {
         let build = archive.build().ok_or("missing installed Build identity")?;
         let patches = PublicPatches::standard_report();
@@ -129,9 +153,9 @@ fn installed_public_patch_matches_the_same_catalog_build() -> TestResult {
         measurement.binding.check_source_value(&source)?;
         let expected = serde_json::to_value(patches.value().of(build))?;
         if source.pointer("/build/publicPatch") != Some(&expected) {
-            return Err("the Catalog public patch differs from the exact launcher lookup".into());
+            return Err("public patch mismatch: verify that producer and comparison used the same launcher logs".into());
         }
-        Ok(())
+        Ok(expected)
     })
 }
 
