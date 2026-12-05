@@ -40,8 +40,7 @@ function Get-P4kxIntakeDmg([string]$Assets, [string]$Version, $Platform) {
 }
 
 function Save-P4kxIntakeReceipt([string]$Directory, $Runtime, $Platform, [string]$CurrentVersion, [string]$ExtensionHash) {
-    $dispatch = Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw | ConvertFrom-Json
-    $json = $dispatch.inputs.'macos-device-evidence'
+    $json = (Read-P4kxIntakeDispatchInputs).'macos-device-evidence'
     if ($json -isnot [string] -or -not $json.TrimStart().StartsWith('[')) {
         throw 'Supply the native macOS device receipt as a JSON array.'
     }
@@ -114,7 +113,7 @@ function Read-P4kxMacosDeviceIntake([string]$Directory, [string]$Assets, [string
     $trust = Join-Path $env:RUNNER_TEMP 'p4kx-device-intake-reader-trusted-root.json'
     Save-P4kxIntakeTrustedRoot $trust
     Assert-P4kxIntakeAttestation $path $bundle '.github/workflows/macos-device-evidence.yml' $trust $IntakeRunId 'workflow_dispatch'
-    $binding = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
+    $binding = Read-P4kxEvidenceObject $path
     $current = $binding.macos_current_version
     Assert-P4kxIntakeCurrentVersion $current $platform
     if ($ExpectedCurrentVersion -and $current -cne $ExpectedCurrentVersion) {

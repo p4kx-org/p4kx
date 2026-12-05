@@ -42,8 +42,7 @@ function New-P4kxWindowsDesktopIntakeBinding([string]$CandidateRunId, [string]$I
 }
 
 function Read-P4kxWindowsDesktopIntakeRecords {
-    $dispatch = Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw | ConvertFrom-Json
-    $json = $dispatch.inputs.'windows-desktop-device-evidence'
+    $json = (Read-P4kxIntakeDispatchInputs).'windows-desktop-device-evidence'
     if ($json -isnot [string] -or -not $json.TrimStart().StartsWith('[')) {
         throw 'Supply the Windows AMD64 desktop device receipts as a JSON array.'
     }
@@ -87,7 +86,7 @@ function Read-P4kxWindowsDesktopDeviceIntake([string]$Directory, [string]$Assets
     $platform = Get-P4kxWindowsDesktopIntakeTarget
     $runtimePath = Get-P4kxWindowsDesktopIntakeRuntimeFile $Assets $Version $platform
     $expected = New-P4kxWindowsDesktopIntakeBinding $CandidateRunId $IntakeRunId (Get-P4kxIntakeHash $receipt) (Get-P4kxIntakeHash $runtimePath)
-    $binding = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
+    $binding = Read-P4kxEvidenceObject $path
     Assert-P4kxIntakeBinding $binding $expected
     return $receipt
 }

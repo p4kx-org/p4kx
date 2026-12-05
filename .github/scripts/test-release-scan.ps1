@@ -154,11 +154,18 @@ $original = Get-Content -LiteralPath $complete -Raw
 $mutant = Join-Path $Directory 'mutant.json'
 foreach ($mutate in @(
     { param($proof) $proof.rows = @($proof.rows | Select-Object -Skip 1) },
+    { param($proof) $proof.rows[0] = @($proof.rows[0]) },
     { param($proof) $proof.rows[-1].name = $proof.rows[0].name },
     { param($proof) $proof.rows[-1].name = 'architecture-neutral-addon.zip' },
     { param($proof) $proof.rows[0].sha256 = 'f' * 64 },
     { param($proof) $proof.rows[0].engines = 0 },
     { param($proof) $proof.rows[0].engines = '14' },
+    { param($proof) $proof.rows[0].flagged = $true },
+    { param($proof) $proof.rows[0].flagged = 1.0 },
+    { param($proof) $proof.rows[0].flagged = -1 },
+    { param($proof) $proof.rows[0].flagged = $proof.rows[0].engines + 1 },
+    { param($proof) $proof.version += [char]0 },
+    { param($proof) $proof.run_id = [long]$proof.run_id },
     { param($proof) $proof.revision = 'b' * 40 },
     { param($proof) $proof.run_id = '123457' },
     { param($proof) $proof.version = '0.5.1' }
@@ -166,6 +173,17 @@ foreach ($mutate in @(
     $proof = $original | ConvertFrom-Json
     & $mutate $proof
     $proof | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $mutant -Encoding utf8NoBOM
+    Assert-Rejected { Assert-P4kxReleaseScanEvidence $mutant $assets $version $revision $runId } 'VirusTotal evidence*'
+}
+foreach ($json in @(
+    "[$original]",
+    ($original.Replace('"schema":', '"SCHEMA":')),
+    ($original.Replace('"name":', '"Name":')),
+    ($original.Replace('"schema":', '"schema": 2, "schema":')),
+    ($original.Replace('"sha256":', '"sha256": "wrong", "sha\u003256":'))
+)) {
+    if ($json -ceq $original) { throw 'Expected a changed JSON scan fixture.' }
+    Set-Content -LiteralPath $mutant -Value $json -Encoding utf8NoBOM
     Assert-Rejected { Assert-P4kxReleaseScanEvidence $mutant $assets $version $revision $runId } 'VirusTotal evidence*'
 }
 Assert-Rejected { Assert-P4kxReleaseScanEvidence (Join-Path $Directory 'missing.json') $assets $version $revision $runId } '*missing.json*'

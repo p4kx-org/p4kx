@@ -1,5 +1,6 @@
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'platform-contract.ps1')
+. (Join-Path $PSScriptRoot 'evidence-scalars.ps1')
 
 function Get-P4kxReleaseScanAssets([string]$AssetDirectory, [string]$Version) {
     $contract = Get-P4kxPlatformContract
@@ -7,7 +8,7 @@ function Get-P4kxReleaseScanAssets([string]$AssetDirectory, [string]$Version) {
         foreach ($package in $row.packages) {
             $name = Get-P4kxAssetName -Target $row.target -Version $Version -Package $package
             $file = Get-Item -LiteralPath (Join-Path $AssetDirectory $name) -ErrorAction Stop
-            if ($file.PSIsContainer -or $file.Length -le 0 -or $file.Name -cne $name) {
+            if ($file.PSIsContainer -or $file.Length -le 0 -or ![StringComparer]::Ordinal.Equals($file.Name, $name)) {
                 throw "The required native scan asset '$name' is not an exact non-empty file."
             }
             $file
@@ -19,6 +20,16 @@ function Test-P4kxScanInteger($Value) {
     return ($Value -is [int] -or $Value -is [long]) -and $Value -ge 0
 }
 
+function Assert-P4kxScanFields([Text.Json.JsonElement]$Element, [string[]]$Expected) {
+    if ($Element.ValueKind -ne [Text.Json.JsonValueKind]::Object) {
+        throw 'VirusTotal evidence requires a JSON object for the receipt and each package report.'
+    }
+    $names = @($Element.EnumerateObject() | ForEach-Object { $_.Name })
+    if (!(Test-P4kxEvidenceStringSet $names $Expected)) {
+        throw 'VirusTotal evidence has missing, duplicate or unexpected fields.'
+    }
+}
+
 function Assert-P4kxReleaseScanEvidence(
     [string]$EvidencePath,
     [string]$AssetDirectory,
@@ -27,33 +38,49 @@ function Assert-P4kxReleaseScanEvidence(
     [string]$RunId
 ) {
     $assets = @(Get-P4kxReleaseScanAssets $AssetDirectory $Version)
-    if ($Revision -cnotmatch '^(?:[0-9a-f]{40}|[0-9a-f]{64})$' -or $RunId -cnotmatch '^[1-9][0-9]*$') {
+    if ($Revision -cnotmatch '\A(?:[0-9a-f]{40}|[0-9a-f]{64})\z' -or $RunId -cnotmatch '\A[1-9][0-9]*\z') {
         throw 'Release scan verification requires the exact source revision and workflow run.'
     }
-    $evidence = Get-Content -LiteralPath $EvidencePath -Raw -Encoding utf8 | ConvertFrom-Json
-    if (-not (Test-P4kxScanInteger $evidence.schema) -or $evidence.schema -ne 1 -or
-        $evidence.version -isnot [string] -or $evidence.version -cne $Version -or
-        $evidence.revision -isnot [string] -or $evidence.revision -cne $Revision -or
-        $evidence.run_id -isnot [string] -or $evidence.run_id -cne $RunId -or $evidence.rows -isnot [array] -or
-        $evidence.rows.Count -ne $assets.Count) {
-        throw 'VirusTotal evidence does not cover the exact release version, source, run and native package set.'
-    }
-    $rows = [Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
-    foreach ($row in $evidence.rows) {
-        if ($row.name -isnot [string] -or -not $row.name -or
-            $row.sha256 -isnot [string] -or $row.sha256 -cnotmatch '^[0-9a-f]{64}$' -or
-            -not (Test-P4kxScanInteger $row.engines) -or $row.engines -eq 0 -or
-            -not (Test-P4kxScanInteger $row.flagged) -or $row.flagged -gt $row.engines -or
-            -not $rows.TryAdd($row.name, $row)) {
-            throw 'VirusTotal evidence contains an invalid or duplicate package report.'
+    $file = Get-Item -LiteralPath $EvidencePath -ErrorAction Stop
+    $json = [IO.File]::ReadAllText($file.FullName, [Text.UTF8Encoding]::new($false, $true))
+    $ordinal = [StringComparer]::Ordinal
+    $rows = [Collections.Generic.Dictionary[string, string]]::new($ordinal)
+    $document = $null
+    try {
+        $document = [Text.Json.JsonDocument]::Parse($json, [Text.Json.JsonDocumentOptions]::new())
+        $evidence = $document.RootElement
+        Assert-P4kxScanFields $evidence @('schema', 'version', 'revision', 'run_id', 'rows')
+        $reports = $evidence.GetProperty('rows')
+        if ($evidence.GetProperty('schema').GetInt32() -ne 1 -or
+            !$ordinal.Equals($evidence.GetProperty('version').GetString(), $Version) -or
+            !$ordinal.Equals($evidence.GetProperty('revision').GetString(), $Revision) -or
+            !$ordinal.Equals($evidence.GetProperty('run_id').GetString(), $RunId) -or
+            $reports.GetArrayLength() -ne $assets.Count) {
+            throw 'VirusTotal evidence does not cover the exact release version, source, run and native package set.'
         }
+        foreach ($row in $reports.EnumerateArray()) {
+            Assert-P4kxScanFields $row @('name', 'sha256', 'engines', 'flagged')
+            $name = $row.GetProperty('name').GetString()
+            $sha256 = $row.GetProperty('sha256').GetString()
+            $engines = $row.GetProperty('engines').GetInt64()
+            $flagged = $row.GetProperty('flagged').GetInt64()
+            if (!$name -or !(Test-P4kxEvidenceSha256 $sha256) -or
+                $engines -le 0 -or $flagged -lt 0 -or $flagged -gt $engines -or
+                !$rows.TryAdd($name, $sha256)) {
+                throw 'VirusTotal evidence contains an invalid or duplicate package report.'
+            }
+        }
+    } catch [Text.Json.JsonException], [InvalidOperationException], [FormatException] {
+        throw "VirusTotal evidence contains invalid JSON or field types. $($_.Exception.Message)"
+    } finally {
+        if ($null -ne $document) { $document.Dispose() }
     }
     foreach ($asset in $assets) {
         if (-not $rows.ContainsKey($asset.Name)) {
             throw "VirusTotal evidence is missing the exact package '$($asset.Name)'."
         }
         $digest = (Get-FileHash -LiteralPath $asset.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-        if ($rows[$asset.Name].sha256 -cne $digest) {
+        if (!$ordinal.Equals($rows[$asset.Name], $digest)) {
             throw "VirusTotal evidence does not identify the exact bytes of '$($asset.Name)'."
         }
     }

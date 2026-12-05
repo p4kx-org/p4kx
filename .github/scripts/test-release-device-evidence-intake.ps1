@@ -2,10 +2,14 @@ param([Parameter(Mandatory)][string]$Directory)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'macos-device-evidence-intake.ps1')
 . (Join-Path $PSScriptRoot 'windows-desktop-device-evidence-intake.ps1')
+. (Join-Path $PSScriptRoot 'native-test-fixtures.ps1')
 
 function Assert-Rejected([scriptblock]$Action, [string]$Message) {
-    $failure = try { & $Action } catch { $_.Exception.Message }
-    if ($failure -cnotlike "*$Message*") { throw "Expected rejection containing '$Message'." }
+    try { & $Action | Out-Null } catch {
+        if ($_.Exception.Message.Contains($Message, [StringComparison]::Ordinal)) { return }
+        throw
+    }
+    throw "Expected rejection containing '$Message'."
 }
 
 $env:GITHUB_REPOSITORY = 'p4kx-org/p4kx'
@@ -148,15 +152,26 @@ $assets = Join-Path $Directory 'assets'
 $intake = Join-Path $Directory 'intake'
 New-Item -ItemType Directory -Path $assets, $intake | Out-Null
 $env:RUNNER_TEMP = $Directory
+$originalEventPath = $env:GITHUB_EVENT_PATH
+try {
+    & (Join-Path $PSScriptRoot 'test-device-intake-shapes.ps1') $Directory $platform $current
+} finally {
+    $env:GITHUB_EVENT_PATH = $originalEventPath
+}
 function Save-P4kxIntakeTrustedRoot([string]$Path) {
     Set-Content -LiteralPath $Path -Value 'synthetic trusted root'
 }
 function Assert-P4kxIntakeAttestation([string]$Subject, [string]$Bundle, [string]$Workflow, [string]$TrustedRoot,
     [string]$RunId, [string]$Event) {
+    $expectedWorkflow = switch ($RunId) {
+        '46' { '.github/workflows/macos-device-evidence.yml' }
+        '50' { '.github/workflows/windows-desktop-device-evidence.yml' }
+        default { throw 'Wrong device binding attestation policy.' }
+    }
     if ((Split-Path -Leaf $Subject) -cne 'binding.json' -or (Split-Path -Leaf $Bundle) -cne 'binding.sigstore.json' -or
-        $Workflow -cne '.github/workflows/windows-desktop-device-evidence.yml' -or $RunId -cne '50' -or
+        $Workflow -cne $expectedWorkflow -or
         $Event -cne 'workflow_dispatch' -or -not (Test-Path -LiteralPath $TrustedRoot -PathType Leaf)) {
-        throw 'Wrong Windows desktop binding attestation policy.'
+        throw 'Wrong device binding attestation policy.'
     }
 }
 $target = Get-P4kxWindowsDesktopIntakeTarget
@@ -174,6 +189,8 @@ $expected | ConvertTo-Json | Set-Content -LiteralPath $bindingPath
 if ((Read-P4kxWindowsDesktopDeviceIntake $intake $assets '0.5.0' '456' '50') -cne $receipt) {
     throw 'The reader must return the exact signed Windows desktop receipt path.'
 }
+ConvertTo-Json -InputObject @($expected) | Set-Content -LiteralPath $bindingPath
+Assert-Rejected { Read-P4kxWindowsDesktopDeviceIntake $intake $assets '0.5.0' '456' '50' } 'Expected an evidence object'
 foreach ($field in @('candidate_run_id', 'intake_run_id', 'ref', 'revision', 'windows_runtime_sha256', 'receipt_sha256')) {
     $changed = $expected | ConvertTo-Json | ConvertFrom-Json
     $changed.$field = 'different'
@@ -181,6 +198,20 @@ foreach ($field in @('candidate_run_id', 'intake_run_id', 'ref', 'revision', 'wi
     Assert-Rejected { Read-P4kxWindowsDesktopDeviceIntake $intake $assets '0.5.0' '456' '50' } $field
 }
 Assert-Rejected { Read-P4kxWindowsDesktopDeviceIntake $intake $assets '0.5.0' '457' '50' } 'active tagged candidate'
-Assert-Rejected { Read-P4kxWindowsDesktopDeviceIntake $intake $assets '0.5.0' '456' '49' } 'Wrong Windows desktop binding attestation policy.'
+Assert-Rejected { Read-P4kxWindowsDesktopDeviceIntake $intake $assets '0.5.0' '456' '49' } 'Wrong device binding attestation policy.'
 
 'Offline Windows desktop intake checks passed: exact Windows AMD64 runtime artifact, tag/run ownership, signer policy and signed runtime/receipt digests.'
+
+$dmg = Join-Path $assets (Get-P4kxAssetName -Target $platform.target -Version '0.5.0' -Package dmg)
+$extension = Join-Path $assets 'p4kx_importer-0.5.0.zip'
+Set-Content -LiteralPath $dmg, $extension -Value 'synthetic package'
+$expected = New-P4kxIntakeBinding '456' '46' $current (Get-P4kxIntakeHash $dmg) (Get-P4kxIntakeHash $extension) (Get-P4kxIntakeHash $receipt) $platform
+$expected | ConvertTo-Json | Set-Content -LiteralPath $bindingPath
+$verified = Read-P4kxMacosDeviceIntake $intake $assets '0.5.0' '456' '46' $current
+if ($verified.Path -cne $receipt -or $verified.CurrentVersion -cne $current) {
+    throw 'The macOS reader must return the signed receipt and the matching version.'
+}
+ConvertTo-Json -InputObject @($expected) | Set-Content -LiteralPath $bindingPath
+Assert-Rejected { Read-P4kxMacosDeviceIntake $intake $assets '0.5.0' '456' '46' $current } 'Expected an evidence object'
+
+'Offline device intake shape checks passed for Windows and macOS runtime, binding and dispatch objects.'

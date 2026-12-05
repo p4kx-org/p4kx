@@ -1,4 +1,5 @@
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'evidence-scalars.ps1')
 
 function Invoke-P4kxIntakeApi([string]$Resource, [switch]$Paginate) {
     $arguments = @('api', '--method', 'GET', $Resource)
@@ -196,16 +197,19 @@ function Assert-P4kxIntakeBinding($Binding, $Expected) {
     }
 }
 
+function Read-P4kxIntakeDispatchInputs {
+    $dispatch = Read-P4kxEvidenceObject $env:GITHUB_EVENT_PATH
+    if (!(Test-P4kxEvidenceObject $dispatch.inputs)) { throw 'Device dispatch inputs must be an object.' }
+    return $dispatch.inputs
+}
+
 function Read-P4kxIntakeRuntime([string]$Path, [string]$Version, [string]$RunId, $Platform) {
-    $runtime = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json
-    if ($runtime.workflow_run -cne "https://github.com/$env:GITHUB_REPOSITORY/actions/runs/$RunId") {
-        throw 'Native runtime evidence belongs to another workflow run.'
-    }
+    $runtime = Read-P4kxEvidenceObject $Path
     $pins = & (Join-Path $PSScriptRoot 'check-build-tools.ps1')
     $compiler = ($pins | Where-Object { $_.StartsWith('rust-version=') }).Substring('rust-version='.Length)
     $nextest = ($pins | Where-Object { $_.StartsWith('nextest-version=') }).Substring('nextest-version='.Length)
     Assert-P4kxArchiveEvidence $runtime $Platform $env:GITHUB_SHA $compiler $nextest
-    Assert-P4kxRuntimeEvidence $runtime $Platform $Version $env:GITHUB_SHA
+    Assert-P4kxRuntimeEvidence $runtime $Platform $Version $env:GITHUB_SHA -ExpectedRunId $RunId
     return $runtime
 }
 
