@@ -17,7 +17,25 @@ an area component. The flag alone cannot establish which agents use it.
 
 ## SOC entity attachments
 
-For each `SocEntity` in the same iterator, read these attributes independently.
+To inspect a freight elevator in a `.socpak`, start with its physical Archive Entry.
+The [installed comparison](../crates/p4kx-assembly/tests/real_archive/real_soc_attachments.rs)
+uses this sequence.
+
+1. For a verified outer container, consume
+   `archive.open_entry_verified(entry)?.reject_overlong()` to EOF and check the result.
+   Use a sink to avoid retaining a second copy.
+2. Call `archive.open_container(entry)?`. Iterate the returned Archive's direct
+   `.soc` Entries. Keep the outer and inner Entry indices to distinguish repeated paths.
+3. Read each member through the **inner** Archive's `open_entry_verified` reader.
+   Apply `reject_overlong()` and read to EOF, as in the
+   [member reader](../crates/p4kx-assembly/tests/real_archive/real_soc_rooms.rs).
+   Pass that member's bytes to `p4kx_model::SocEntityFile::parse`.
+4. Check each result from `entity_chunks()` before iterating `chunk.entities()`.
+   Treat a failed chunk or `chunk.document().is_lossy()` as incomplete coverage.
+   Keep `chunk.chunk_index()` and `entity.ordinal()` with each observation. The
+   ordinal counts the original siblings, including those skipped by the iterator.
+
+For each `SocEntity`, read these attributes independently.
 
 | Method | Direct Entity attribute | Present value |
 | --- | --- | --- |

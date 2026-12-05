@@ -230,7 +230,10 @@ missing external references by placement occurrence. Those references were autho
 exhaustive directory lookup found no target. Call `has_complete_placement_inventory()` before
 using missing placements to remove entries from a consumer cache. Check harvest and definition
 coverage separately before replacing those results. `with_mineable_entities` reads physical
-scanner definitions and their original scan selectors. The
+scanner definitions and their original scan selectors.
+[`with_mineable_breakables`](catalog-sdk.md#breakable-components-and-replacement-classes)
+reads piece counts and replacement references separately, without traversing placements.
+Join the two results by physical Record index within one Archive. The
 standalone `read_planet_resources` query reads terrain resource definitions by
 physical Entry, path or GUID. The selected records carry immediate origin markers.
 Compare the local projection with the same Build's complete Catalog.

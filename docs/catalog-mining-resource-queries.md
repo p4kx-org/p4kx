@@ -18,6 +18,12 @@ resolution/status policy, including unresolved and unexpected-type targets.
 | `with_mineable_compositions` | `mineableCompositions` | Selected composition owners and requested locales |
 | `with_resource_types` | `definitions.resourceTypes.rows` | Selected resource owners, requested locales and the required ResourceTypeGroup family |
 
+For crystal replacements, use the separate
+[`with_mineable_breakables` query](catalog-sdk.md#breakable-components-and-replacement-classes).
+It returns ordered component overrides outside the three Catalog datasets above.
+Join to `with_mineable_entities` by physical Record index within the same Archive.
+A piece override alone cannot establish the recovered yield.
+
 A GUID/reference lookup can consult the shared Record-header index without opening the target body.
 No endpoint reads world/container payloads, placements or a complete Catalog. Full ResourceType
 membership requires all eligible ResourceTypeGroup bodies, even when querying one resource. The

@@ -154,6 +154,50 @@ fn head_wear_requires_the_concrete_class_and_retains_false() -> TestResult {
     })
 }
 
+#[test]
+fn head_wear_distinguishes_a_missing_tag_from_an_unreadable_parent() -> TestResult {
+    let head = TestInstance::new(HEAD).value("maskFacialHair", TestValue::Bool(false));
+    let database = clothing_schema(TestStruct::new(KIND)).record(entity(vec![
+        TestInstance::new(CLOTHING).value("Type", TestValue::Struct(head)),
+        TestInstance::new(CLOTHING).value("Type", TestValue::Raw(vec![0x7f; 8])),
+    ]));
+    with_session(&database, DcbOrigin::Plain, |session| {
+        session.with_clothing(SELECT, None, |snapshot| -> TestResult {
+            let [partial, broken] = snapshot.rows() else {
+                return Err("two clothing components in source order".into());
+            };
+            let view = partial
+                .head_wear()
+                .into_value()
+                .flatten()
+                .ok_or("headwear")?;
+            assert!(
+                matches!(view.hair_tag(), AuthoredField::Missing),
+                "the concrete class has no hair tag"
+            );
+            assert_eq!(
+                view.mask_facial_hair().into_value(),
+                Some(false),
+                "a missing sibling leaves the explicit mask readable"
+            );
+
+            let AuthoredField::Unavailable(node) = broken.head_wear() else {
+                return Err("the invalid Type pointer must retain its source node".into());
+            };
+            assert_eq!(
+                node.value().state(),
+                SourceValueState::Unreadable,
+                "the broken parent is distinguishable from a null Type"
+            );
+            assert!(
+                node.original_error().is_some(),
+                "the decoder failure remains available"
+            );
+            Ok(())
+        })?
+    })
+}
+
 fn with_session(
     database: &DataForgeBuilder,
     origin: DcbOrigin,
@@ -235,23 +279,28 @@ fn check_target(target: &SourceWeakReference<'_>) -> TestResult {
     Ok(())
 }
 
-fn clothing_database() -> DataForgeBuilder {
-    let head = TestInstance::new(HEAD)
-        .value("HairTag", TestValue::text("FixtureTag"))
-        .value("maskFacialHair", TestValue::Bool(false));
+fn clothing_schema(kind: TestStruct) -> DataForgeBuilder {
     schema()
-        .enumeration("FixtureHair", ["FixtureTag"])
         .structure(
             TestStruct::new(CLOTHING)
                 .parent(BASE)
                 .field("Type", TestType::StrongPointer(KIND.into())),
         )
-        .structure(TestStruct::new(KIND).field("HairTag", TestType::Enum("FixtureHair".into())))
+        .structure(kind)
         .structure(
             TestStruct::new(HEAD)
                 .parent(KIND)
                 .field("maskFacialHair", TestType::Bool),
         )
+}
+
+fn clothing_database() -> DataForgeBuilder {
+    let head = TestInstance::new(HEAD)
+        .value("HairTag", TestValue::text("FixtureTag"))
+        .value("maskFacialHair", TestValue::Bool(false));
+    let kind = TestStruct::new(KIND).field("HairTag", TestType::Enum("FixtureHair".into()));
+    clothing_schema(kind)
+        .enumeration("FixtureHair", ["FixtureTag"])
         .record(entity(vec![
             TestInstance::new(CLOTHING).value("Type", TestValue::Struct(head)),
             TestInstance::new(CLOTHING).value(
