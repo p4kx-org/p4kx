@@ -236,6 +236,33 @@ checks the strict coverage result against each count. Keep the unresolved
 links and the source count with the evidence. A positive match cannot
 establish the absence of additional rows under a missing target.
 
+### Installed location results
+
+On Windows x64 the SDK at `1f7afe765` and the
+[Full Catalog producer](https://github.com/p4kx-org/p4kx/actions/runs/47481736793)
+used the same source tree. Both ordered tables matched on each Build.
+A separate comparison checked a physical grid on each Build and a positive
+location occurrence on PTU. LIVE used the empty-table procedure below.
+
+| Build | Typed locations | Physics grids | Missing container references |
+| --- | ---: | ---: | ---: |
+| LIVE 13220821 | 0 | 517 | 3 |
+| PTU 13359551 | 3,211 | 536 | 6 |
+
+Three fresh SDK processes per Build reproduced the ordered digests. Times
+include process startup. The memory bound includes helpers and is rounded up
+to the next MB. The four comparisons that also read Full are timed separately
+from these SDK calls.
+
+| Build | All rows | Location selection | Grid selection | Highest bound |
+| --- | ---: | ---: | ---: | ---: |
+| LIVE 13220821 | 4.589 s | 1.679 s | 1.421 s | 963 MB |
+| PTU 13359551 | 6.530 s | 1.927 s | 1.479 s | 983 MB |
+
+These results cover reachable rows under all three roots per Build.
+Missing containers may have further children. A placement alone cannot
+establish whether a player can access local storage.
+
 ### Available location table with zero typed rows
 
 Use these cases only when the complete Catalog has an available, empty

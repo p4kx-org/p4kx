@@ -96,16 +96,17 @@ requires separate evidence.
 - Record elapsed time, process and helper peaks, minimum free RAM, paging and scratch writes.
   Estimate desktop headroom on 64 GiB for generation and 16 GiB for queries. GB limits below are decimal.
 
-The [Windows AMD64 producer at `78b8e6651`](https://github.com/p4kx-org/p4kx/actions/runs/47437772575)
-produced both Full documents. Independent replay and the ordered comparison of retained
-values and markers passed on each Build.
-These peaks measure private memory of the producer. Repeat the measurements for the release
-candidate and check the 40 GB generation limit.
+The [Windows AMD64 package](https://github.com/p4kx-org/p4kx/actions/runs/47481736793)
+at merge `b2412319f` has the tree of `1f7afe765`. Independent replay and the ordered
+comparison of retained values, encryption states and schema markers passed on both
+Builds. The producer stayed below 40 GB of private memory in each run.
 
-| Build | Full peak | Marker peak | Full compressed | Marker compressed |
-| --- | ---: | ---: | ---: | ---: |
-| LIVE 13220821 | 36.04 GB | 8.13 GB | 1,599.12 MB | 84.13 MB |
-| PTU 13359551 | 37.42 GB | 8.45 GB | 1,727.64 MB | 93.25 MB |
+| Build | Mode | Seconds | Private peak | Compressed |
+| --- | --- | ---: | ---: | ---: |
+| LIVE 13220821 | Full | 1,621.48 | 36.03 GB | 1,599.12 MB |
+| LIVE 13220821 | Markers | 441.41 | 8.13 GB | 84.13 MB |
+| PTU 13359551 | Full | 1,840.06 | 37.45 GB | 1,727.64 MB |
+| PTU 13359551 | Markers | 450.46 | 8.45 GB | 93.25 MB |
 
 For the [reduced LIVE export](https://github.com/p4kx-org/p4kx/issues/1177), the same producer
 matched all 67 selected collections against Full, including referenced texts. The separate
@@ -116,12 +117,16 @@ For each mapped query, compare values and markers as well as row identity.
 
 Keep each marker API and SDK query below 2 GB including helpers. Time expensive calls
 separately. Check cold, changed-Build and warm caches, cancellation and failure recovery.
-Two [installed SDK comparisons](https://github.com/p4kx-org/p4kx/issues/1166) used the Full
-documents above with later readers. Repeat them with the producer and reader at one revision.
+The [installed SDK comparisons](https://github.com/p4kx-org/p4kx/issues/1166) distinguish
+the producer revision from the verifier. Keep that distinction when repeating a check.
 
 - At `4d033c061`, the cold `with_facilities(All)` query peaked at 1.093 GB on LIVE and
-  1.117 GB on PTU. The ordered results matched and fresh processes reproduced the marker digests.
-- At `20528f0fd`, the [location checks](catalog-sdk-comparisons.md#available-location-table-with-zero-typed-rows)
+  1.117 GB on PTU. The ordered results matched the earlier Full documents and fresh processes
+  reproduced the marker digests. Repeat the facility comparison with a common tree.
+- At `489c93e62`, the Loot container and Shop comparisons matched the Full documents above.
+  Fresh lookups reproduced one physical container and one inventory path per Build.
+  The four individual calls stayed below 1.19 GB including helpers.
+- At `1f7afe765`, the [location checks](catalog-sdk-comparisons.md#installed-location-results)
   matched both ordered tables and a physical grid on each Build. LIVE had an available table
   with zero typed locations and 517 grids. PTU had 3,211 typed locations and 536 grids.
   All six cold queries stayed below 1 GB. Three missing container references on LIVE and
@@ -257,7 +262,7 @@ When a reader or test moves, update its link here. Keep detailed procedures in t
 | Scope | Issues | Source | Checks | Contract |
 | --- | --- | --- | --- | --- |
 | Schema, health and safe publication | [#1048](https://github.com/p4kx-org/p4kx/issues/1048), [#1049](https://github.com/p4kx-org/p4kx/issues/1049) | [Catalog build](../crates/p4kx-export/src/build.rs), [Export health](../crates/p4kx-export/src/export_health.rs) | [Export health](../crates/p4kx-export/tests/it/export_health.rs), [File publication](../crates/p4kx-export/tests/it/catalog_file.rs) | [Export health](catalog-export-health.md), [ADR 0356](adr/0356-catalog-v3-uses-canonical-source-typed-tables.md) |
-| Field coverage and installed Build deltas | [#1050](https://github.com/p4kx-org/p4kx/issues/1050), [#1145](https://github.com/p4kx-org/p4kx/issues/1145) | [Field inventory](../crates/p4kx-export/tests/field_verification/main.rs) | [Dataset owners](../crates/p4kx-export/tests/catalog_schema/dataset_owners.rs) | [Field verification](catalog-field-verification.md), [PTU export compatibility audit](ptu-export-compatibility-audit.md) |
+| Field coverage and installed Build deltas | [#1050](https://github.com/p4kx-org/p4kx/issues/1050), [#1145](https://github.com/p4kx-org/p4kx/issues/1145) | [Field inventory](../crates/p4kx-export/tests/field_verification/main.rs) | [Dataset owners](../crates/p4kx-export/tests/catalog_schema/dataset_owners.rs), [Ownership tests](../crates/p4kx-export/tests/catalog_schema/dataset_ownership.rs) | [Field verification](catalog-field-verification.md), [PTU export compatibility audit](ptu-export-compatibility-audit.md) |
 | Complete packaged exports | [#1151](https://github.com/p4kx-org/p4kx/issues/1151) | [File writer](../crates/p4kx-export/src/catalog_file_write.rs) | [Installed preflight](../crates/p4kx-export/tests/real_archive/real_archive_catalog_preflight.rs), [Stream parity](../crates/p4kx-export/tests/real_archive/real_archive_catalog_stream_parity.rs) | [Partitioning](catalog-partitioning.md) |
 | Selective SDK access and refresh | [#1165](https://github.com/p4kx-org/p4kx/issues/1165), [#1166](https://github.com/p4kx-org/p4kx/issues/1166) | [Queries](../crates/p4kx-export/src/catalog_queries.rs) | [SDK dataset coverage](../crates/p4kx-export/tests/catalog_schema/sdk_dataset_coverage.rs), [Refresh cache](../crates/p4kx-export/tests/it/catalog_consumer_refresh_cache.rs), [Installed refresh](../crates/p4kx-export/tests/real_archive/consumer_refresh_routes.rs) | [Catalog SDK](catalog-sdk.md), [VerseKit integration](versekit-integration.md) |
 | Contract and loadout timing | [#1185](https://github.com/p4kx-org/p4kx/issues/1185) | [Summaries](../crates/p4kx-export/src/contract_summary_query.rs), [Loadout visitor](../crates/p4kx-export/src/equipment_loadout_visit.rs) | [Summary parity](../crates/p4kx-export/tests/it/catalog_contract_query_summaries.rs), [Installed visitor](../crates/p4kx-export/tests/real_archive/real_archive_loadout_visitor_sdk.rs) | [ADR 0401](adr/0401-contract-sdk-selection-retains-global-join-dependencies.md), [ADR 0410](adr/0410-equipment-sdk-shares-original-family-readers-and-canonical-variant-choices.md) |

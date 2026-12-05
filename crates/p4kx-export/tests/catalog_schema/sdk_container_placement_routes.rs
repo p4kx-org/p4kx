@@ -49,16 +49,8 @@ pub(super) fn read(archive: &Archive, root_path: &str) -> TestResult<[Route; 5]>
     verify_shared_visit(archive, &locations.location_instances, grid.as_ref())?;
     Ok([
         Route::queried_rows(CONTAINERS, &starmap.container_instances, None)?,
-        Route::queried_rows(
-            LOCATION_INSTANCES,
-            &locations.location_instances,
-            "location visitor and exact occurrences have synthetic parity, installed parity open",
-        )?,
-        Route::queried_value(
-            LOCATION_PHYSICS_GRIDS,
-            grid.as_ref(),
-            "physical grid visitor and direct descriptor have synthetic parity, installed parity open",
-        )?,
+        Route::queried_rows(LOCATION_INSTANCES, &locations.location_instances, None)?,
+        Route::queried_value(LOCATION_PHYSICS_GRIDS, grid.as_ref(), None)?,
         Route::queried_rows(
             LOOT_DOCUMENTS,
             &documents.rows,

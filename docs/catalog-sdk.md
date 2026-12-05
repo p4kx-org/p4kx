@@ -5549,6 +5549,13 @@ The ordinary schema suite rejects any canonical dataset without a typed query wi
 any unclassified schema boundary and any incompatible row shape. The explicit release
 audit also requires complete selection and same-Build parity evidence.
 
+The [installed location checks](catalog-sdk-comparisons.md#installed-location-results)
+cover both `/placements/locationInstances` and `/placements/locationPhysicsGrids`.
+The strict audit still reports 36 pending routes. These include four placement
+routes. Run the command above to identify the outstanding paths for a given tree.
+
+### Earlier coverage measurements
+
 The Windows AMD64 audit used Rust 1.100.0 and passed all 123 ordinary schema
 tests. The strict test identified 66 routes with outstanding acceptance. The
 paired comparison removed exactly `/placements/jumpEndpoints`,
@@ -5571,7 +5578,7 @@ A separate regression matched the facts, paths and container events of the
 current common index traversal against its observed form. Its log SHA-256
 was `0db18dd7c697b0de053b172579bb30611f66810a3e718c18f8df2bd2e8e4acfb`.
 
-| Catalog boundary | Routes with pending acceptance |
+| Catalog boundary | Pending routes in the 43-route audit |
 | --- | ---: |
 | Definitions | 10 |
 | Configurations | 4 |
