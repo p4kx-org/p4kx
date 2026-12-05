@@ -29,9 +29,11 @@ fn a_missing_device_is_reported_to_the_player_and_does_not_panic() {
         std::thread::sleep(Duration::from_millis(10));
     }
 
-    assert!(
-        player.failure().is_some_and(|reason| !reason.is_empty()),
-        "the failure carries a reason"
+    let expected = DeviceSinkError::NoDevice.to_string();
+    assert_eq!(
+        player.failure().filter(|reason| !reason.is_empty()),
+        Some(expected.as_str()),
+        "the player reports the missing device"
     );
     assert!(!player.is_playing(), "a failed output does not play");
 }
