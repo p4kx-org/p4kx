@@ -151,9 +151,10 @@ observation checks the MSI file list, the build's native binaries, runtime
 DLLs, distribution identity, Start menu target, working directory and
 arguments. The worker compares file hashes and hashes of owner, group and
 access permissions on the same host. It repeats that check after each runtime
-exercise. Assembly also compares the x64 file contents across the native and
-ARM64 compatibility installations. Host-specific permission hashes remain
-local to each comparison.
+exercise. On the ARM64 host, both CPU replacements must preserve the installation
+directory permissions of the immediately preceding installation. Assembly also
+compares x64 file contents across the native and ARM64 compatibility hosts.
+Permission hashes are specific to each host.
 
 The journal brackets these observations with `state/<phase>/check` and,
 when programs run, `state/<phase>/after-runtime`. An unfinished observation
@@ -237,7 +238,12 @@ the last runner contact. Compare the final independent snapshot below.
 When the small uploads are available and match
 the run, revision, attempt, architecture and scenario, its summary shows the
 observation time, last journal transition and the age of that event **when
-sampled**. The return diagnostic records whether the original shell exited.
+sampled**. When the active phases identify the sampled MSI log, the summary
+also shows its byte count and the recognized events from its last three
+event records, in order. These can include folder creation and removal,
+cleanup property assignments, action returns and engine exits. An action
+start alone leaves its outcome unknown. An action return belongs to that
+action. The return diagnostic records whether the original shell exited.
 If a download fails or the time budget expires, follow the surviving artifact
 links. Missing observations leave the outcome unknown.
 
@@ -264,16 +270,21 @@ details. A sudden loss still requires the provider's host records.
 The scenario is `Path` or `Product`. Ready and final uploads are required.
 The [observer](../.github/actions/msi-foreground/observe.mjs) samples the local
 journal during execution and sends bounded diagnostic records to separate artifacts.
-Before launching the installer, the action starts two helper processes and
-checks the staged artifact client in each. A failed check or a ten-second timeout
-stops preparation. One helper sends progress samples. The other stays available
-for the shell return. Neither path starts a new helper process during installation.
+Before launching the installer, the action starts a progress helper, one standby
+and a separate shell return helper. Each must prepare the staged artifact client
+within ten seconds. The action starts no further helper processes during installation.
 
 Each transfer runs in a worker thread with private output streams. After ten
-seconds the observer requests cancellation. If a native call prevents the worker
-from stopping, that helper cannot accept another sample until the worker exits.
-Sequence numbers can therefore have gaps. When the shell exits the action can
-stop the entire progress helper and report the return independently.
+seconds the observer requests cancellation and counts the sample as unconfirmed.
+If the helper confirms worker exit before the next sample, it stays in service.
+Otherwise the observer retires it and sends the next sequence through the standby.
+A disconnected helper also consumes its slot. The observer never retries an
+uncertain upload. Sequence numbers can have gaps and a late artifact can exist
+even when the observer timed out.
+
+If both progress helpers become unavailable, the action warns that sampling
+cannot deliver more records. Shell return reporting remains independent. At
+shell exit the action closes both progress helpers.
 
 Compare sequence numbers, elapsed time and open phases across samples. A missing
 terminal result leaves the scenario unverified, even when the last sample reports

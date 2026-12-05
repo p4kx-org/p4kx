@@ -107,12 +107,69 @@ function Test-ForegroundSampling($Artifact, $Identity) {
     Assert-Summary ((& $render).Contains('observer +100 ms')) 'A partial observation must remain readable.'
 }
 
+function Test-ForegroundEngine($Artifact, $Identity) {
+    $sample = New-ForegroundSample '2' 10
+    $journal = $sample.journal
+    $journal.active[1] = 'lifecycle/same-version-amd64-replacement'
+    $journal.engine = @{
+        status='observed'; operation='same-version-amd64-replacement'; log_bytes=48802
+        recent=@(
+            @{event='action_end'; action='InstallValidate'; return_value=1},
+            @{event='action_start'; action='P4kxPathSealEnsure'; private='RAW-LOG-CONTENT'}
+        )
+    }
+    Set-ForegroundArchive $Artifact (New-ForegroundZip 'progress.json' ($sample | ConvertTo-Json -Depth 8))
+    $text = Format-P4kxForegroundSample $Artifact $Identity 10
+    Assert-Summary ($text.Contains('MSI log same-version-amd64-replacement (48802 bytes)') -and
+        $text.Contains('InstallValidate return 1 → P4kxPathSealEnsure sequence start') -and
+        !$text.Contains('RAW-LOG-CONTENT')) 'The last engine actions must retain sample order.'
+
+    foreach ($edit in @(
+        {$j.engine.operation='install'}, {$j.active+=@('msiexec/start')},
+        {$j.active[0]='private'}, {$j.active[1]='lifecycle/private'; $j.engine.operation='private'},
+        {$j.recent[0].phase='msiexec/start'}, {$j.engine.status='ambiguous'},
+        {$j.engine.log_bytes='48802'}, {$j.engine.log_bytes=-1}, {$j.engine.log_bytes=9007199254740992},
+        {$j.engine.log_bytes=0}, {$j.engine.recent*=2}, {$j.engine.recent='private'}
+    )) {
+        $j = $journal | ConvertTo-Json -Depth 8 | ConvertFrom-Json -AsHashtable
+        & $edit
+        $text = Format-P4kxForegroundJournal $j Product
+        Assert-Summary ($text.Contains('401 events') -and $text -cnotmatch 'MSI log|InstallValidate|private') "Unbound engine for $edit."
+    }
+
+    $journal.active = @('worker','raw-path-cases','raw/expand-leading','path-client/uninstall','msiexec/wait')
+    $journal.engine.operation = 'expand_leading-uninstall'
+    Assert-Summary (!(Format-P4kxForegroundEngine $journal Product)) 'A raw PATH log cannot belong to Product.'
+    foreach ($name in 'CreateFolders','RemoveFolders','SetP4kxCleanupApplication','SetP4kxCleanupPrograms') {
+        $journal.engine.recent = @(
+            @{event='action_end';action=$name;return_value=1},
+            @{event='action_start';action=($name + [char]0x200B)},
+            @{event='action_end';action=$name;return_value=9}
+        )
+        $text = Format-P4kxForegroundEngine $journal Path
+        Assert-Summary ($text -ceq ", MSI log expand_leading-uninstall (48802 bytes), recent $name return 1") 'Unexpected action or return.'
+        Assert-Summary (!$text.Contains([char]0x200B)) 'Unverified action text escaped.'
+    }
+    $journal.active += 'msiexec/terminate'
+    $journal.recent[0].phase = 'msiexec/terminate'
+    $journal.engine.recent = @(@{event='engine_exit';engine='service';exit_code=1603})
+    Assert-Summary ((Format-P4kxForegroundEngine $journal Path).EndsWith('service exit 1603')) 'Missing engine exit.'
+    $journal.active = $journal.active[0..4]
+    $journal.recent[0].status = 'end'
+    $journal.engine.recent = @()
+    $journal.engine.log_bytes = 0
+    Assert-Summary ((Format-P4kxForegroundEngine $journal Path) -ceq ', MSI log expand_leading-uninstall (0 bytes)') 'Empty log lost.'
+    $journal.active[3] = 'path-client/install'
+    Assert-Summary (!(Format-P4kxForegroundEngine $journal Path)) 'A different client cannot claim this log.'
+}
+
 function Test-ForegroundRejections {
     $identity = @{
         run='42'; attempt='2'; target=$target; scenario='Product'; revision=$env:GITHUB_SHA
         suffix="2-$target-Product"; clock=[Diagnostics.Stopwatch]::StartNew()
     }
     $artifact = @{id=80L; name="windows-msi-progress-2-$target-Product-010"}
+    Test-ForegroundEngine $artifact $identity
     Test-ForegroundSampling $artifact $identity
     $invalid = ' (details unavailable)'
     $valid = New-ForegroundSample '2' 10 | ConvertTo-Json -Depth 8 -Compress

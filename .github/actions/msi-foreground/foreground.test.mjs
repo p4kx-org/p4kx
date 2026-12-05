@@ -15,6 +15,7 @@ import { promisify } from 'node:util';
 
 import { readForegroundJournal } from '../msi-finish-relay/lifecycle-activity.mjs';
 import { encodeSample, publish, publishReturn } from './publish.mjs';
+import './request-tests.mjs';
 
 const run = promisify(execFile);
 const identity = { revision: 'a'.repeat(40), run: '42', attempt: '2', target: 'aarch64-pc-windows-msvc' };
@@ -24,10 +25,11 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, writeFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { threadId } from 'node:worker_threads';
+const trackWorkers = ['retry', 'native-timeout'].includes(process.env.TEST_UPLOAD);
 export class DefaultArtifactClient {
   constructor() {
     this.started = Date.now();
-    if (process.env.TEST_UPLOAD === 'retry') {
+    if (trackWorkers) {
       const path = process.env.P4KX_PACKAGE_TASK + '/prepared-' + process.pid;
       if (!existsSync(path) && !existsSync(process.env.P4KX_PACKAGE_TASK + '/started')) {
         writeFileSync(path, String(threadId), { flag: 'wx' });
@@ -40,7 +42,7 @@ export class DefaultArtifactClient {
     if (files.length !== 1 || !files[0].endsWith(name.startsWith('windows-msi-return-') ? 'return.json' : 'progress.json')) throw new Error('Invalid upload');
     if (process.env.TEST_UPLOAD) console.log('private-service-output');
     await writeFile(directory + '/client-start-ms', String(this.started));
-    if (process.env.TEST_UPLOAD === 'retry') {
+    if (trackWorkers) {
       if (process.env.ACTIONS_EXAMPLE_SERVICE_SETTING !== 'test-only') throw new Error('Missing service environment');
       await writeFile(directory + '/worker', JSON.stringify({ pid: process.pid, threadId }));
     }
@@ -54,7 +56,7 @@ export class DefaultArtifactClient {
     if (process.env.TEST_UPLOAD === 'retry' && name.endsWith('-001')) {
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30000);
     }
-    if (['blocking', 'native-timeout'].includes(process.env.TEST_UPLOAD)) {
+    if (process.env.TEST_UPLOAD === 'blocking' || (process.env.TEST_UPLOAD === 'native-timeout' && name.endsWith('-001'))) {
       await writeFile(process.env.P4KX_PACKAGE_TASK + '/transfer-pid', String(process.pid));
       execFileSync(process.execPath, [process.env.P4KX_PACKAGE_TASK + '/holder.mjs'], {
         cwd: process.env.P4KX_MSI_RELAY_TEST_ROOT, stdio: 'ignore', windowsHide: true,
@@ -338,7 +340,7 @@ async function command(t, script = shell) {
       const result = run(process.execPath, [action], {
         cwd: task, env: { ...env, ...overrides }, timeout: 60000, windowsHide: true,
       });
-      const expected = ['fail', 'crash', 'native-timeout'].includes(overrides.TEST_UPLOAD)
+      const expected = ['fail', 'crash'].includes(overrides.TEST_UPLOAD)
         ? 'journal=failed' : 'journal=observed';
       let output = '';
       result.child.stdout.on('data', (chunk) => {
@@ -423,6 +425,20 @@ for (const code of [0, 17]) {
   });
 }
 
+async function assertStopped(pid) {
+  const deadline = Date.now() + 2000;
+  for (;;) {
+    try {
+      process.kill(pid, 0);
+    } catch (error) {
+      assert.equal(error.code, 'ESRCH');
+      break;
+    }
+    assert.ok(Date.now() < deadline, 'A transfer helper survived the foreground action');
+    await delay(25);
+  }
+}
+
 test('a synchronous diagnostic transfer cannot hold the action open after the verifier exits', async (t) => {
   const { task, invoke, output } = await command(t);
   await writeFile(join(task, 'holder.mjs'), holder);
@@ -432,34 +448,31 @@ test('a synchronous diagnostic transfer cannot hold the action open after the ve
   // The mock can be terminated along with its parent. Only expiry proves a wait.
   await readFile(join(task, 'holding'));
   const pid = Number(await readFile(join(task, 'transfer-pid'), 'utf8'));
-  const deadline = Date.now() + 2000;
-  for (;;) {
-    try {
-      process.kill(pid, 0);
-    } catch (error) {
-      assert.equal(error.code, 'ESRCH');
-      break;
-    }
-    assert.ok(Date.now() < deadline, 'The blocked upload process survived the foreground action');
-    await new Promise(resolve => setTimeout(resolve, 25));
-  }
+  await assertStopped(pid);
   await assert.rejects(readFile(join(task, 'finished')), { code: 'ENOENT' });
   assert.match(await output(), /proof_sha256=from-original-process/u);
   assert.match(await output(), /progress_observed=false/u);
 });
 
-test('a native timeout cannot accumulate workers or block the separate return report', async (t) => {
-  const { task, invoke } = await command(t);
+test('a blocked native transfer leaves a prepared helper for the next sample and a separate return', async (t) => {
+  const { task, invoke, output } = await command(t);
   await writeFile(join(task, 'holder.mjs'), holder);
   const result = await invoke({ TEST_UPLOAD: 'native-timeout' });
   assert.match(result.stdout, /snapshot=1 journal=timeout/u);
-  assert.match(result.stdout, /snapshot=2 journal=failed/u);
-  assert.doesNotMatch(result.stderr, /No acknowledged MSI shell return/u);
-  await assert.rejects(readFile(join(sampleDirectory(task, 2), 'progress.json')), { code: 'ENOENT' });
+  assert.match(result.stdout, /snapshot=2 journal=observed/u);
+  assert.doesNotMatch(result.stderr, /No acknowledged MSI shell return|private-service/u);
+  const [one, two, report] = await preparedWorkers(task);
+  const pids = new Set([one.pid, two.pid, report.pid]);
+  assert.equal(pids.size, 3);
+  await Promise.all([...pids].map(assertStopped));
   await assert.rejects(readFile(join(task, 'finished')), { code: 'ENOENT' });
+  const second = await sampling(task, 2);
+  assert.equal(second.previous.sequence, 1);
+  assert.equal(second.previous.status, 'timeout');
   const { previous } = await sampling(task);
-  assert.equal(previous.status, 'failed');
-  assert.equal(previous.unconfirmed, 2);
+  assert.equal(previous.status, 'acknowledged');
+  assert.equal(previous.unconfirmed, 1);
+  assert.match(await output(), /progress_observed=true/u);
 });
 
 test('a normal shell exit forwards the final output on each stream without a drain warning', async (t) => {
@@ -512,16 +525,20 @@ test('a failed progress helper leaves the independent return channel and proof i
   assert.match(await output(), /proof_sha256=from-original-process/u);
 });
 
-test('a timed-out transfer releases its slot for the next immutable sample', async (t) => {
-  const { task, invoke, output } = await command(t);
-  const result = await invoke({ TEST_UPLOAD: 'retry' });
-  const [one, two, report] = await Promise.all([1, 2, undefined].map(async sequence => {
+async function preparedWorkers(task) {
+  return Promise.all([1, 2, undefined].map(async sequence => {
     const worker = JSON.parse(await readFile(join(sampleDirectory(task, sequence), 'worker'), 'utf8'));
     const prepared = Number(await readFile(join(task, `prepared-${worker.pid}`), 'utf8'));
     assert.ok(prepared > 0 && worker.threadId > 0);
     assert.notEqual(worker.threadId, prepared);
     return worker;
   }));
+}
+
+test('a timed-out transfer releases its slot for the next immutable sample', async (t) => {
+  const { task, invoke, output } = await command(t);
+  const result = await invoke({ TEST_UPLOAD: 'retry' });
+  const [one, two, report] = await preparedWorkers(task);
   assert.equal(one.pid, two.pid);
   assert.notEqual(one.threadId, two.threadId);
   assert.notEqual(one.pid, report.pid);

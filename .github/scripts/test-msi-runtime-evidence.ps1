@@ -37,6 +37,17 @@ foreach ($platform in (Get-P4kxPlatformContract).targets | Where-Object os -CEQ 
     }
     $replay = { Assert-P4kxMsiRuntimeResults $root $history $platform $binaries }
     & $replay
+    if ($platform.arch -ceq 'arm64') {
+        $changed = @(New-TestMsiStates $platform)
+        $check = { Assert-P4kxMsiStateEvidence $changed $platform $binaries }
+        $compatibility = $changed | Where-Object phase -CEQ 'amd64-compatibility-install'
+        $reverse = $changed | Where-Object phase -CEQ 'same-version-amd64-replacement'
+        $original = $compatibility.state.folder_acl_sha256
+        $compatibility.state.folder_acl_sha256 = $reverse.state.folder_acl_sha256 = 'd' * 64
+        Assert-Rejected $check 'directory permissions changed at native-replacement'
+        $compatibility.state.folder_acl_sha256 = $original
+        Assert-Rejected $check 'directory permissions changed at same-version-amd64-replacement'
+    }
     foreach ($case in @(
         @('installed', {param($r) $r.runtime.gui_frames='not-run'}, 'gui_frames'),
         @('repaired', {param($r) $r.runtime.gui_frames='success'}, 'gui_frames'),

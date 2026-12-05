@@ -48,6 +48,25 @@ test('retains only allowlisted actions and safe numeric returns', async (t) => {
   });
 });
 
+test('keeps folder actions and property setters separate from similarly named entries', async (t) => {
+  const { task, log } = await fixture(t);
+  const actions = ['CreateFolders', 'RemoveFolders', 'SetP4kxCleanupApplication', 'SetP4kxCleanupPrograms'];
+  const lines = actions.flatMap((action) => [
+    `Action start 10:11:25: ${action}.`,
+    `Action ended 10:11:26: ${action}. Return value 1.`,
+  ]);
+  lines.push('Action start 10:11:27: SetP4kxCleanupProgramsPrivate.', '');
+  await writeFile(log, lines.join('\r\n'));
+  const sample = await readMsiEngineActivity(task, 'lifecycle/install');
+  assert.deepEqual(sample.events, [
+    ...actions.flatMap((action) => [
+      { event: 'action_start', action, clock: '10:11:25' },
+      { event: 'action_end', action, clock: '10:11:26', return_value: 1 },
+    ]),
+    { event: 'action_start', action: null, clock: '10:11:27' },
+  ]);
+});
+
 test('allows only original operation paths', async (t) => {
   const { task } = await fixture(t);
   assert.equal(await readMsiEngineActivity(task, 'lifecycle/../install'), null);

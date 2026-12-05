@@ -145,6 +145,10 @@ function Assert-P4kxMsiStateEvidence($Evidence, $Platform, $Binaries) {
         } else {
             Assert-P4kxMsiStateDigest $entry.runtime_sha256 "runtime for MSI transition $phase"
         }
+        if ($phase -cin @('native-replacement','same-version-amd64-replacement') -and
+            ![object]::Equals($entry.state.folder_acl_sha256, $Evidence[$index - 1].state.folder_acl_sha256)) {
+            throw "MSI directory permissions changed at $phase."
+        }
         if ($references.ContainsKey($target)) {
             Assert-P4kxMatchingMsiInstalledState $entry.state $references[$target]
         } else {

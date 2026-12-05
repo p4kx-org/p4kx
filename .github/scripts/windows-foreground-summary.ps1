@@ -3,10 +3,64 @@
 
 <#
 .SYNOPSIS
+Binds the engine log to the active installer or raw PATH fixture.
+#>
+function Get-P4kxForegroundOperation {
+    param($Journal, [string]$Scenario)
+
+    $active = $Journal.active
+    if ($active.Count -lt 2 -or $active[0] -cne 'worker') { return }
+    foreach ($phase in $active) {
+        if ($phase -isnot [string] -or $phase -cnotmatch '^[a-z0-9/-]+\z' -or
+            !(Format-P4kxMsiSummaryJournalEvent @{phase=$phase;status='begin'})) { return }
+    }
+    if ($Scenario -ceq 'Product' -and $active[1].StartsWith('lifecycle/', [StringComparison]::Ordinal)) {
+        $operation = $active[1].Split('/')[1]
+        $depth = 2
+    } elseif ($Scenario -ceq 'Path' -and $active.Count -ge 4 -and $active[1] -ceq 'raw-path-cases' -and
+        $active[2] -cmatch '^raw/[a-z-]+\z' -and $active[3] -cmatch '^path-client/(install|uninstall)\z') {
+        $operation = $active[2].Split('/')[1].Replace('-', '_') + '-' + $active[3].Split('/')[1]
+        $depth = 4
+    } else { return }
+
+    $last = $Journal.recent[-1]
+    if ($last.status -ceq 'begin') {
+        if ($last.phase -cne $active[-1]) { return }
+    } else {
+        $active = $active + $last.phase
+    }
+    $nested = ($active | Select-Object -Skip $depth) -join ' '
+    if ($nested -cnotmatch '^(msiexec/(pre-capture|start|wait( msiexec/terminate)?|post-capture))?\z') { return }
+    return $operation
+}
+
+<#
+.SYNOPSIS
+Shows the observed log size and recognized engine events in sample order.
+#>
+function Format-P4kxForegroundEngine {
+    param($Journal, [string]$Scenario)
+
+    $engine = $Journal.engine
+    if ($engine -isnot [Collections.IDictionary] -or $engine.status -isnot [string] -or
+        !$engine.status.Equals('observed') -or $engine.operation -isnot [string] -or
+        !(Test-P4kxMsiSummaryNumber $engine.log_bytes 9007199254740991) -or
+        $engine.recent -isnot [array] -or $engine.recent.Count -gt 3 -or
+        (!$engine.log_bytes -and $engine.recent.Count)) { return }
+    $operation = Get-P4kxForegroundOperation $Journal $Scenario
+    if (!$operation -or !$engine.operation.Equals($operation)) { return }
+    $text = ", MSI log $operation ($($engine.log_bytes) bytes)"
+    $events = @(Format-P4kxMsiSummaryEvents $engine.recent -InOrder)
+    if ($events.Count) { $text += ", recent " + ($events -join ' → ') }
+    return $text
+}
+
+<#
+.SYNOPSIS
 Formats the last complete journal transition and its age when sampled.
 #>
 function Format-P4kxForegroundJournal {
-    param($Journal)
+    param($Journal, [string]$Scenario)
     if ($Journal -isnot [Collections.IDictionary] -or $Journal.status -isnot [string]) { return }
     if ($Journal.status -cne 'observed') {
         if ($Journal.status -cmatch '^(missing|unreadable|waiting|invalid|bounded|unbound|empty)\z') {
@@ -31,7 +85,8 @@ function Format-P4kxForegroundJournal {
             break
         }
     }
-    return "$($Journal.events) events, last $scope$event, age $($Journal.last_progress_age_ms) ms at sample"
+    $engine = Format-P4kxForegroundEngine $Journal $Scenario
+    return "$($Journal.events) events, last $scope$event, age $($Journal.last_progress_age_ms) ms at sample$engine"
 }
 
 <#
@@ -111,7 +166,7 @@ function Format-P4kxForegroundSample {
         $at = ConvertFrom-P4kxMsiSummaryUtc $record.observed_utc
         if (!$at) { return $unavailable }
         $utc = $at.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss.fff 'UTC'", [Globalization.CultureInfo]::InvariantCulture)
-        $detail = Format-P4kxForegroundJournal $record.journal
+        $detail = Format-P4kxForegroundJournal $record.journal $record.scenario
         if ($Sequence) {
             if (!(Test-P4kxMsiSummaryNumber $record.sequence $Sequence $Sequence) -or !$detail) { return $unavailable }
         } else {

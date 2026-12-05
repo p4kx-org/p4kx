@@ -20,7 +20,7 @@ function Test-P4kxMsiSummaryNumber {
 function Format-P4kxMsiSummaryAction {
     param($Event, [string[]]$Actions, [string[]]$Helpers)
 
-    if ($Event.action -isnot [string] -or $Event.action -cnotin $Actions) { return }
+    if ($Event.action -isnot [string] -or !$Actions.Contains($Event.action)) { return }
     $action = $Event.action
     switch -CaseSensitive ($Event.event) {
         'action_start' {
@@ -69,6 +69,12 @@ function Format-P4kxMsiSummaryEngine {
     if ($Engine.status -isnot [string] -or $Engine.status -cne 'observed' -or
         $Engine.events -isnot [array] -or $Engine.events.Length -gt 16) { return }
 
+    Format-P4kxMsiSummaryEvents $Engine.events
+}
+
+function Format-P4kxMsiSummaryEvents {
+    param([array]$Events, [switch]$InOrder)
+
     $helpers = @(
         'P4kxPathReserve', 'P4kxPathSealEnsure', 'P4kxPathSealRemove', 'P4kxPathCancelNoop', 'P4kxPathErrorCleanup',
         'P4kxPathCancelCleanup', 'P4kxPathPrepare', 'P4kxPathApply', 'P4kxPathRollback', 'P4kxPathCommit', 'P4kxRollbackProbe'
@@ -76,6 +82,7 @@ function Format-P4kxMsiSummaryEngine {
     $actions = $helpers + @(
         'INSTALL', 'FindRelatedProducts', 'AppSearch', 'LaunchConditions', 'CostInitialize', 'FileCost', 'CostFinalize',
         'InstallValidate', 'InstallInitialize', 'InstallExecute', 'InstallExecuteAgain', 'InstallFinalize',
+        'CreateFolders', 'RemoveFolders', 'SetP4kxCleanupApplication', 'SetP4kxCleanupPrograms',
         'ProcessComponents', 'InstallFiles', 'RemoveFiles', 'RemoveExistingProducts', 'PublishProduct', 'RegisterProduct',
         'UnpublishFeatures', 'WriteRegistryValues', 'RemoveRegistryValues', 'CreateShortcuts', 'RemoveShortcuts',
         'ScheduleReboot', 'Rollback', 'P4kxRequireRollback', 'P4kxPathRequireBinding', 'P4kxClearCapturedBinding',
@@ -86,16 +93,24 @@ function Format-P4kxMsiSummaryEngine {
     $helperAction = $null
     $failure = $null
     $engineExit = $null
-    foreach ($event in $Engine.events) {
-        if ($event -isnot [Collections.IDictionary] -or $event.event -isnot [string]) { continue }
+    foreach ($event in $Events) {
+        if ($event -isnot [Collections.IDictionary] -or $event.event -isnot [string] -or
+            $event.event -cnotmatch '^[a-z_]+\z') { continue }
         if ($event.event -ceq 'engine_exit') {
-            if ($event.engine -is [string] -and $event.engine -cin @('client', 'service') -and
-                (Test-P4kxMsiSummaryNumber $event.exit_code)) { $engineExit = "$($event.engine) exit $($event.exit_code)" }
+            if ($event.engine -is [string] -and @('client', 'service').Contains($event.engine) -and
+                (Test-P4kxMsiSummaryNumber $event.exit_code)) {
+                $engineExit = "$($event.engine) exit $($event.exit_code)"
+                if ($InOrder) { $engineExit }
+            }
         } elseif ($event.event -ceq 'rollback_reported_error') {
-            if (Test-P4kxMsiSummaryNumber $event.reported_error_code) { $failure = "rollback error $($event.reported_error_code)" }
+            if (Test-P4kxMsiSummaryNumber $event.reported_error_code) {
+                $failure = "rollback error $($event.reported_error_code)"
+                if ($InOrder) { $failure }
+            }
         } else {
             $description = Format-P4kxMsiSummaryAction $event $actions $helpers
             if ($description) {
+                if ($InOrder) { $description; continue }
                 if ($event.event -ceq 'script_action_start') { $scriptAction = $description }
                 elseif ($event.action -cin $helpers) { $helperAction = $description }
                 else { $action = $description }
@@ -103,6 +118,7 @@ function Format-P4kxMsiSummaryEngine {
             }
         }
     }
+    if ($InOrder) { return }
     if ($action) { $action }
     if ($scriptAction) { $scriptAction }
     if ($helperAction) { $helperAction }

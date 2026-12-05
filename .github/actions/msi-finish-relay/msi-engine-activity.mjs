@@ -34,6 +34,7 @@ const PATH_HELPER_TYPES = new Map([
 const ACTIONS = new Set([
   'INSTALL', 'FindRelatedProducts', 'AppSearch', 'LaunchConditions', 'CostInitialize', 'FileCost', 'CostFinalize',
   'InstallValidate', 'InstallInitialize', 'InstallExecute', 'InstallExecuteAgain', 'InstallFinalize',
+  'CreateFolders', 'RemoveFolders', 'SetP4kxCleanupApplication', 'SetP4kxCleanupPrograms',
   'ProcessComponents', 'InstallFiles', 'RemoveFiles', 'RemoveExistingProducts', 'PublishProduct',
   'RegisterProduct', 'UnpublishFeatures', 'WriteRegistryValues', 'RemoveRegistryValues',
   'CreateShortcuts', 'RemoveShortcuts', 'ScheduleReboot', 'Rollback', 'P4kxRequireRollback',
