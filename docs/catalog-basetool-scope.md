@@ -535,6 +535,31 @@ wire format with the sealed LIVE artifact. The import tests cover
 successful LIVE ingestion and refusal for an ineligible Channel or
 incomplete selected data.
 
+### Paired LIVE readback at 1f7afe765
+
+The [Windows AMD64 producer](https://github.com/p4kx-org/p4kx/actions/runs/47481736793)
+matched all 67 selected collections against Full on LIVE 13220821. The reduced
+document used 5,919,819 compressed bytes and 548,976,674 decoded bytes. Generation
+took 236.382 s and stayed below 1.59 GB of private commit including helpers.
+All 352 schema batches passed. A negative control failed as expected.
+
+Two checks clarify how to import references.
+
+- Preserve repeated blueprint pool references in order. Across 5,188 contract
+  rows, 3,445 success summaries contained no pool. The remaining summaries
+  matched 1,053 direct and 1,254 inherited occurrences. All 1,056 declarations
+  had the expected physical targets. Three applied only to the second outcome
+  and correctly contributed no success reward. This comparison covers the
+  retained declarations in both directions. Actual payouts depend on the game.
+- Preserve inventory identifiers even when a Shop resolves its document.
+  None of the 118 outstanding identifiers, including the 31 in selected Shops,
+  matched any of the 118,499 DataForge Record headers. The same scan confirmed
+  26,742 known pairs of physical index and GUID. A missing local Record leaves
+  server identity and availability unknown.
+
+The [SDK comparisons](catalog-sdk-comparisons.md) have their own coverage.
+Matching the two exported documents alone cannot verify every SDK join.
+
 ### Paired LIVE readback at 48d26ceaf
 
 The [Windows AMD64 package](https://github.com/p4kx-org/p4kx/actions/runs/47320090029/artifacts/15838790278)

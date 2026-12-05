@@ -114,6 +114,14 @@ pledge header matched. Peak memory including helpers was 1.59 GB. The document u
 5,919,819 compressed and 548,976,674 decoded bytes. Recheck the respective limits of
 64,000,000 and 1,000,000,000 bytes. The SDK comparison must also verify the joins.
 For each mapped query, compare values and markers as well as row identity.
+The [LIVE relationship checks](catalog-basetool-scope.md#paired-live-readback-at-1f7afe765)
+cover both directions of the contract reward links and the outstanding Shop identifiers.
+
+The original isolated launcher profile gave a null public patch on LIVE.
+A second Full run with matching logs and a separate SDK lookup both returned
+`4.10.3` for Build 13220821. That Full run took 1,662.078 s and peaked at 36.061 GB
+of private memory. The SDK check took 0.852 s and stayed below 0.964 GB including
+helpers. This additional comparison covers the public patch field only.
 
 Keep each marker API and SDK query below 2 GB including helpers. Time expensive calls
 separately. Check cold, changed-Build and warm caches, cancellation and failure recovery.
@@ -164,7 +172,14 @@ packages that passed local import with two renders in Blender 5.3.0. On copies o
 packages, the [Character check](../blender_addon/tests/verify_character_skin.py) verified
 three joints and 72 vertices at rest, at seven animation times and during an independent
 head turn. All position errors stayed below 0.00001 m. This local check covers rigid
-weights with a neutral expression. Repeat it in the native package exchange.
+weights with a neutral expression.
+
+The [native exchange](https://github.com/p4kx-org/p4kx/actions/runs/47509246389)
+at merge `50754a40d` imported Assembly, Livery and Character packages from each of
+five producers. Linux ARM64 used Blender 5.2.2. The other four targets each used
+5.2.3 and 5.3.0. All 135 imports passed without rendering. The 45 Character
+reports agreed on scene, mesh, receipt and importer hashes. The largest measured
+position error was below 0.00000763 m. Repeat the exchange for the release build.
 
 Run the repository [import checks](../blender_addon/tests/verify_exported_package.py) in a disposable
 Blender process. Record versions, settings, level of detail and fixture identity. Compare hierarchy,
@@ -175,6 +190,19 @@ Ursa observation establishes red over blue. It leaves green overlap unresolved. 
 when reporting agreement between GLB and Blender.
 
 ### Native packages and physical desktop
+
+At `75e35978e`, the [package rehearsal](https://github.com/p4kx-org/p4kx/actions/runs/47517333678)
+passed on the first attempt. All 54 Windows progress samples and four returns matched
+their jobs. The complete Product journals confirmed all four x64 and five ARM64
+observations requested before process launch. A pre-launch observation establishes
+which operation was about to run. Only its result proves completion.
+
+The [native CI receipts](https://github.com/p4kx-org/p4kx/actions/runs/47517333528)
+at merge `433175a12` report a successful no-device test on Windows and Linux
+for both architectures and on Apple Silicon. All five leave physical audio unchecked.
+The Windows desktop check below still requires the actual tag package.
+
+#### Earlier package comparison
 
 [CI](https://github.com/p4kx-org/p4kx/actions/runs/47481736852) and the
 [five-target rehearsal](https://github.com/p4kx-org/p4kx/actions/runs/47481736793)
@@ -197,6 +225,8 @@ and [current](https://github.com/p4kx-org/p4kx/actions/runs/47481736793/job/1455
 Apple Silicon guests ran macOS 26.7.2 (25G332) and 27.0.1 (26A434). Both verified relocation,
 symlink execution and Blender 5.2.4. The rehearsal used ad-hoc signatures. Check the
 tag's actual distribution mode and bytes separately.
+
+#### Release procedure
 
 1. Follow [CI](../.github/workflows/ci.yml) with the pinned compiler and test runner. Record synthetic
    tests, doctests, Clippy, layers and native no-device audio coverage. Exercise the packaged CLI, GUI
