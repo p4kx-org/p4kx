@@ -5551,7 +5551,9 @@ audit also requires complete selection and same-Build parity evidence.
 
 The [installed location checks](catalog-sdk-comparisons.md#installed-location-results)
 cover both `/placements/locationInstances` and `/placements/locationPhysicsGrids`.
-The strict audit still reports 36 pending routes. These include four placement
+The [facility comparison](catalog-sdk-comparisons.md#installed-facility-results)
+covers `/configurations/facilities` on the same two Builds.
+The strict audit still reports 35 pending routes. These include four placement
 routes. Run the command above to identify the outstanding paths for a given tree.
 
 ### Earlier coverage measurements

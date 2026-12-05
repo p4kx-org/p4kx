@@ -128,9 +128,10 @@ separately. Check cold, changed-Build and warm caches, cancellation and failure 
 The [installed SDK comparisons](https://github.com/p4kx-org/p4kx/issues/1166) distinguish
 the producer revision from the verifier. Keep that distinction when repeating a check.
 
-- At `4d033c061`, the cold `with_facilities(All)` query peaked at 1.093 GB on LIVE and
-  1.117 GB on PTU. The ordered results matched the earlier Full documents and fresh processes
-  reproduced the marker digests. Repeat the facility comparison with a common tree.
+- At `1f7afe765`, the [facility checks](catalog-sdk-comparisons.md#installed-facility-results)
+  used the same tree for the producer and SDK. Both ordered comparisons passed.
+  Fresh processes reproduced the marker digests with bounds of 1.093 GB on LIVE
+  and 1.117 GB on PTU, including helpers.
 - At `489c93e62`, the Loot container and Shop comparisons matched the Full documents above.
   Fresh lookups reproduced one physical container and one inventory path per Build.
   The four individual calls stayed below 1.19 GB including helpers.
@@ -161,6 +162,12 @@ outcomes.
 | [Screen bindings](cli-json.md) | Check [physical canvas selection and output](../crates/p4kx/tests/it/ui_bindings.rs). Preserve the underlying value when a widget changes its presentation. |
 
 ### Media and conversion
+
+The XML reference check at `1f7afe765` compared one CDF and one CHRPARAMS
+tree on each installed Build. Both matched on LIVE 13220821 and PTU 13359551,
+with seven verified artifacts per Build and no allowances. The selected
+inputs had identical bytes across Builds. These are two distinct examples
+among 5,985 LIVE and 6,041 PTU candidates.
 
 Check deterministic provider selection, missing targets, retained bytes and hashes, expected texture
 outputs and recovery after conflict, cancellation or I/O failure. Count opaque chunks separately from
@@ -196,6 +203,10 @@ passed on the first attempt. All 54 Windows progress samples and four returns ma
 their jobs. The complete Product journals confirmed all four x64 and five ARM64
 observations requested before process launch. A pre-launch observation establishes
 which operation was about to run. Only its result proves completion.
+
+An independent check matched all 48 [assembled subjects](https://github.com/p4kx-org/p4kx/actions/runs/47517333678/artifacts/15932944258)
+to the tree of `75e35978e`. They include 13 native packages, 15 binary SBOMs
+and five runtime receipts. Repeat signature and scan checks on the tag artifacts.
 
 The [native CI receipts](https://github.com/p4kx-org/p4kx/actions/runs/47517333528)
 at merge `433175a12` report a successful no-device test on Windows and Linux

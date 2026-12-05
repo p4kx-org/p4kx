@@ -214,6 +214,26 @@ fingerprints retained for that slice. Use the corresponding standalone
 domain checks for the other contributors. Keys can occur in several
 slices, so adding the counts cannot establish complete coverage.
 
+## Installed facility results
+
+The [Full producer](https://github.com/p4kx-org/p4kx/actions/runs/47481736793)
+and Windows x64 SDK share the tree of `1f7afe765`. Each Build used three
+processes. The complete comparison checked ordered rows against Full and
+resolved their original source references. Separate SDK calls enumerated
+the owners and reproduced the ordered marker digest without opening Full.
+
+| Build | Owners | Rows | Full comparison | SDK enumeration | SDK digest | SDK memory bound |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| LIVE 13220821 | 1,175 | 1,215 | 530.81 s | 5.19 s | 5.16 s | 1,093 MB |
+| PTU 13359551 | 1,190 | 1,230 | 546.34 s | 4.95 s | 5.16 s | 1,117 MB |
+
+Times include process startup. The last column takes the larger of the two
+SDK bounds including helpers, rounded up to the next decimal MB.
+For a repeat, pass the comparison's `recordMarkerExpected` JSON as
+`P4KX_RECORD_MARKER_EXPECTED` and set `P4KX_RECORD_COLD_DATASET` to
+`/configurations/facilities` for `installed_facility_marker_cold_query`.
+Use `installed_facilities_cold_query` for the separate enumeration.
+
 ## Exact locations and physical grids
 
 Use `P4KX_PLACEMENT_CATALOG_PRODUCER_REVISION` and select one positive

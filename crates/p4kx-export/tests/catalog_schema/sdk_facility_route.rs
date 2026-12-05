@@ -107,11 +107,7 @@ pub(super) fn read() -> TestResult<Route> {
                     let [owner] = snapshot.rows() else {
                         return Err("the selected fixture facility owner must project".into());
                     };
-                    route = Some(Route::queried_rows(
-                        FACILITIES,
-                        &owner.facilities,
-                        "all authored Facility variants have synthetic producer parity; installed producer parity open",
-                    )?);
+                    route = Some(Route::queried_rows(FACILITIES, &owner.facilities, None)?);
                 }
                 Ok(())
             },
