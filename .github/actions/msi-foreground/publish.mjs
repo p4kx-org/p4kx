@@ -49,7 +49,14 @@ export async function publish(data) {
   const { task, identity, owner, sequence } = data;
   const journal = await readForegroundJournal(task, identity, owner);
   await upload(data, 'progress', { sequence }, journal, '-' + String(sequence).padStart(3, '0'));
-  return { status: journal.status, events: journal.events ?? 0, acknowledged: true };
+  const result = { status: journal.status, events: journal.events ?? 0, acknowledged: true };
+  const last = journal.recent?.at(-1);
+  if (data.scenario === 'Product' && journal.status === 'observed' && !journal.trailing_incomplete &&
+      last?.status === 'begin' && last.sequence === journal.events &&
+      last.phase.startsWith('lifecycle/') && journal.active.at(-1) === last.phase) {
+    result.boundary = last.sequence;
+  }
+  return result;
 }
 
 async function proofFile(task) {

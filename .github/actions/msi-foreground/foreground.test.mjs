@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { writeFileSync } from 'node:fs';
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import process from 'node:process';
 import test from 'node:test';
@@ -16,6 +16,7 @@ import { promisify } from 'node:util';
 import { readForegroundJournal } from '../msi-finish-relay/lifecycle-activity.mjs';
 import { encodeSample, publish, publishReturn } from './publish.mjs';
 import './request-tests.mjs';
+import './boundary-tests.mjs';
 
 const run = promisify(execFile);
 const identity = { revision: 'a'.repeat(40), run: '42', attempt: '2', target: 'aarch64-pc-windows-msvc' };
@@ -282,7 +283,7 @@ if ($env:TEST_EXIT -ne '0') { exit ([int]$env:TEST_EXIT) }
 'proof_sha256=from-original-process' >> $env:GITHUB_OUTPUT
 `;
 
-const shell = `param([string]$Invocation)
+const shellSetup = `param([string]$Invocation)
 $ErrorActionPreference='Stop'
 if ($env:ACTIONS_EXAMPLE_SERVICE_SETTING -or $env:GITHUB_ACTIONS -ne 'true') { throw 'Wrong shell environment' }
 if ($Invocation -ne (Join-Path $env:P4KX_PACKAGE_TASK 'msi-invocation.json')) { throw 'Wrong invocation' }
@@ -298,6 +299,9 @@ $now=[DateTimeOffset]::UtcNow
 @{schema=1;sequence=1;id=1;parent=0;phase='worker';status='begin';utc_ms=$now.ToUnixTimeMilliseconds();
   elapsed_ms=0;target=$env:P4KX_TARGET;process_arch='Arm64'} |
   ConvertTo-Json -Compress | Set-Content (Join-Path $dir 'phase-journal.jsonl')
+`;
+
+const shell = shellSetup + `
 if ($env:TEST_UPLOAD -eq 'pressure') { [Console]::Error.Write(('z' * 4194304)) }
 $end=$now.AddSeconds(45)
 do {
@@ -358,6 +362,62 @@ function sampleDirectory(task, sequence) {
   const name = `windows-msi-${kind}-2-${identity.target}-Product${suffix}`;
   return join(task, 'finish-relay', name);
 }
+
+const budgetScript = fileURLToPath(new URL('../../scripts/msi-diagnostic-budget.ps1', import.meta.url));
+
+test('Product advances through all four exact uploaded boundaries and preserves the shell return', async (t) => {
+  const { task, invoke, output } = await command(t, shellSetup + `
+if ($env:P4KX_MSI_BOUNDARIES -cne '1') { throw 'Missing Product signals' }
+. $env:TEST_BUDGET_SCRIPT
+$journal = Join-Path $dir 'phase-journal.jsonl'
+$limit = $now.AddMinutes(10).ToString('o')
+$sequence = 1
+$id = 1
+foreach ($name in 'rollback','upgrade','same-version-native-replacement','same-version-amd64-replacement') {
+  $id++
+  foreach ($status in 'begin','end') {
+    $sequence++
+    $at = [DateTimeOffset]::UtcNow
+    @{schema=1;sequence=$sequence;id=$id;parent=1;phase="lifecycle/$name";status=$status;
+      utc_ms=$at.ToUnixTimeMilliseconds();elapsed_ms=[long]($at-$now).TotalMilliseconds;
+      target=$env:P4KX_TARGET;process_arch='Arm64'} | ConvertTo-Json -Compress | Add-Content $journal
+    if ($status -eq 'begin') {
+      Wait-P4kxMsiBoundary $name $sequence $env:P4KX_PACKAGE_TASK $limit
+      if (!(Test-Path "finish-relay/product-signals/$sequence.sent")) { throw 'Missing exact upload' }
+    }
+  }
+}
+'proof_sha256=from-original-process' >> $env:GITHUB_OUTPUT
+`);
+  await invoke({ TEST_BUDGET_SCRIPT: budgetScript });
+  assert.match(await output(), /proof_sha256=from-original-process/u);
+  const root = join(task, 'finish-relay');
+  const events = new Set();
+  for (const name of await readdir(root)) {
+    if (!name.startsWith('windows-msi-progress-')) continue;
+    const record = JSON.parse(await readFile(join(root, name, 'progress.json'), 'utf8'));
+    assert.equal(record.boundary, undefined);
+    const last = record.journal.recent?.at(-1);
+    if (last?.status === 'begin' && last.phase.startsWith('lifecycle/')) events.add(last.sequence);
+  }
+  assert.deepEqual([...events].sort(), [2, 4, 6, 8]);
+  await readFile(join(sampleDirectory(task), 'return.json'));
+});
+
+test('loss of Product progress cannot block cleanup or change a failing shell return', async (t) => {
+  const { task, invoke } = await command(t, shellSetup + `
+. $env:TEST_BUDGET_SCRIPT
+$limit = $now.AddMinutes(10).ToString('o')
+Wait-P4kxMsiBoundary rollback 2 $env:P4KX_PACKAGE_TASK $limit
+Wait-P4kxMsiBoundary upgrade 3 $env:P4KX_PACKAGE_TASK ($now.AddSeconds(318).ToString('o'))
+Wait-P4kxMsiBoundary uninstall 4 $env:P4KX_PACKAGE_TASK $limit
+'done' | Set-Content cleanup
+exit 17
+`);
+  await assert.rejects(invoke({ TEST_UPLOAD: 'crash', TEST_BUDGET_SCRIPT: budgetScript }), { code: 17 });
+  assert.equal((await readFile(join(task, 'cleanup'), 'utf8')).trim(), 'done');
+  assert.deepEqual(await readdir(join(task, 'finish-relay', 'product-signals')), ['2.wait']);
+});
 
 async function sampling(task, sequence) {
   const file = sequence ? 'progress.json' : 'return.json';

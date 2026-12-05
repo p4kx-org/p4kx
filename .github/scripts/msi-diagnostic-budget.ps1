@@ -49,6 +49,34 @@ function Get-P4kxMsiClientBudget {
     return @{wait_ms=$waitMilliseconds;cleanup_ms=$cleanupMilliseconds}
 }
 
+<#
+.SYNOPSIS
+Gives an acknowledged progress sample a bounded head start before a Product transaction.
+#>
+function Wait-P4kxMsiBoundary {
+    param([string]$Name, [int]$EventNumber, [string]$TaskDirectory, [string]$WorkerDeadline)
+    if ($Name -cnotin @('rollback','upgrade','same-version-native-replacement','same-version-amd64-replacement')) { return }
+    $limit = 5500
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    try {
+        # Preserve the full client wait, post-capture, cleanup and evidence allowance.
+        $now = [DateTimeOffset]::UtcNow
+        $budget = Get-P4kxMsiClientBudget $WorkerDeadline ($now.AddMilliseconds($limit))
+        if ($budget.wait_ms -lt (Get-P4kxMsiClientBudget '').wait_ms) { return }
+        $prefix = [IO.Path]::Combine($TaskDirectory, 'finish-relay', 'product-signals', [string]$EventNumber)
+        $request = [IO.File]::Open("$prefix.wait", [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::Delete)
+        $request.Dispose()
+        while ($timer.ElapsedMilliseconds -lt $limit) {
+            if ([IO.File]::Exists("$prefix.sent")) { return }
+            [Threading.Thread]::Sleep(50)
+        }
+    } catch {
+        Write-Warning "MSI progress signal unavailable at $Name. Continuing the original transaction." -WarningAction Continue
+        return
+    }
+    Write-Warning "MSI progress upload unconfirmed at $Name. Continuing the original transaction." -WarningAction Continue
+}
+
 function New-P4kxMsiStepBudget {
     param([string]$Deadline,[DateTimeOffset]$Now=[DateTimeOffset]::UtcNow)
     $remaining=Get-P4kxMsiRemainingBudget $Deadline $Now

@@ -7,6 +7,7 @@ import { isAbsolute, join, relative } from 'node:path';
 import process from 'node:process';
 
 import { relayIdentity } from '../msi-finish-relay/activity-relay.mjs';
+import { prepareSignals } from './boundaries.mjs';
 import { openConsole } from './console.mjs';
 import { observe } from './observe.mjs';
 import { openTransfers } from './request.mjs';
@@ -73,7 +74,9 @@ async function run(env, output) {
 
 async function verify(env, output, { identity, task, scenario, deadline, invocation }, transfers) {
   // A JavaScript action receives extra service variables that a normal shell step does not need.
-  const shellEnv = Object.fromEntries(Object.keys(env).filter((key) => !/^ACTIONS_/iu.test(key)).map((key) => [key, env[key]]));
+  const shellEnv = Object.fromEntries(Object.keys(env).filter((key) => !/^(?:ACTIONS_|P4KX_MSI_BOUNDARIES$)/iu.test(key)).map((key) => [key, env[key]]));
+  const signals = scenario === 'Product' ? await prepareSignals(task, output.warn) : undefined;
+  if (signals) shellEnv.P4KX_MSI_BOUNDARIES = '1';
   const began = Date.now();
   const child = spawn('pwsh', [
     '-NoProfile', '-NonInteractive', '-File', '.github/scripts/msi-foreground.ps1',
@@ -85,7 +88,7 @@ async function verify(env, output, { identity, task, scenario, deadline, invocat
   });
   const drainOutput = forwardOutput(child, output);
   const data = { identity, task, scenario, owner: { pid: child.pid, began, deadline } };
-  const stop = observe(data, output, transfers.progress);
+  const stop = observe(data, output, transfers.progress, signals);
   let result;
   let outcome;
   try {

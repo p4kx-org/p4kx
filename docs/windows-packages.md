@@ -321,13 +321,22 @@ A stationary size or a final `InstallValidate` event alone cannot establish
 a hang, Restart Manager intervention or successful completion.
 
 The first sample starts immediately. After each completed or timed-out sample,
-the observer waits three seconds during the first minute and fifteen seconds
-thereafter. At most 64 samples start. Even with instant transfers, the 21st
-starts at 60 seconds and the 64th at 11 minutes 45 seconds. The next sample
-would reach the 12-minute lifecycle step limit. The internal 22-minute deadline
+the observer normally waits three seconds during the first minute and fifteen
+seconds thereafter. At most 64 samples start, including up to four early
+Product samples. The lifecycle step has a 12-minute limit. The internal 22-minute deadline
 also covers preparation and other work outside that step. GitHub enforces
 a separate 30-minute job limit. A job can remain visible while cancellation
 is being processed.
+
+Product requests an early sample immediately after journalling the start of
+rollback, upgrade and each same-version CPU replacement. At that boundary
+the next installer invocation has yet to start. The worker waits up to
+5.5 seconds for the observer to acknowledge an upload containing that exact
+begin event. The observer uses the same serial transfer channel and the same
+sanitized progress format. A fresh local signal directory and distinct journal
+numbers keep late replies separate. Missing diagnostics leave the transaction
+and its verdict unchanged. The worker skips this wait when it would reduce
+the full installer and cleanup allowance. Cleanup never requests a sample.
 
 The foreground action drains both shell streams independently of the runner
 console. A separate writer forwards the streams in order. It keeps one write
@@ -386,6 +395,17 @@ The job timed out and its log was absent from the run archive. The
 [retry](https://github.com/p4kx-org/p4kx/actions/runs/47320090029/job/145044511050)
 matched all nine input digests and the portable proof. Its foreground check passed in
 58 seconds on a fresh runner with debug logging. These observations leave the cause open.
+
+The [ARM64 Product job](https://github.com/p4kx-org/p4kx/actions/runs/47495403789/job/145612331123)
+last reported event 284, 23 ms into the restored-state check after rollback.
+The service reported the 30-minute job limit. The job log returned HTTP 404
+and the first attempt archive omitted that job. The
+[debug retry](https://github.com/p4kx-org/p4kx/actions/runs/47495403789/job/145621867521)
+matched all eight input digests, the diagnostic sources, portable proof and
+runner image version. Its worker completed 642 events in 61.35 seconds.
+The same check took 332 ms and the upgrade began 2.311 seconds after the
+check started. Both transitions can therefore fit between periodic samples.
+The last visible phase alone cannot identify where the first job stopped.
 
 For a transient runner loss, choose **Re-run failed jobs** on the same run or use
 `gh run rerun $runId --failed` with the affected Release run ID. Keep the
