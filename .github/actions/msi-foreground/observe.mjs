@@ -22,7 +22,7 @@ export function observe(data, output, progress, signals) {
   let requested = 0;
   let timer;
 
-  const closeSignals = watchSignals(signals, output.warn, (event) => {
+  const closeSignals = watchSignals(signals, data.identity.target, output.warn, (event) => {
     if (stopped || sequence >= MAX_SAMPLES) return;
     requested = event;
     if (!busy) {

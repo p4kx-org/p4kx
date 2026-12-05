@@ -49,6 +49,19 @@ function Get-P4kxMsiClientBudget {
     return @{wait_ms=$waitMilliseconds;cleanup_ms=$cleanupMilliseconds}
 }
 
+<#
+.SYNOPSIS
+Lists Product operations eligible for a pre-launch observation on this host.
+#>
+function Get-P4kxMsiBoundaryNames([string]$Target) {
+    if ($Target -cnotin 'x86_64-pc-windows-msvc','aarch64-pc-windows-msvc') { return }
+    if ($Target -ceq 'x86_64-pc-windows-msvc') { 'historical-uninstall' }
+    'install','rollback','upgrade'
+    if ($Target -ceq 'aarch64-pc-windows-msvc') {
+        'same-version-native-replacement','same-version-amd64-replacement'
+    }
+}
+
 function Get-P4kxMsiBoundaryDecision {
     param([int]$EventNumber, [string]$WorkerDeadline)
     if ($env:P4KX_MSI_BOUNDARIES -cne '1' -or !$WorkerDeadline) { return @{status='unavailable';sample=$null} }
@@ -79,7 +92,7 @@ Records the worker's decision before computing the actual installer budget.
 #>
 function Wait-P4kxMsiBoundary {
     param([string]$Name, [hashtable]$Diagnostics, [string]$WorkerDeadline)
-    if ($Name -cnotin @('rollback','upgrade','same-version-native-replacement','same-version-amd64-replacement')) { return }
+    if ($Name -cnotin @(Get-P4kxMsiBoundaryNames $Diagnostics.target)) { return }
     $number = $Diagnostics.sequence
     try { $decision = Get-P4kxMsiBoundaryDecision $number $WorkerDeadline }
     catch { $decision = @{status='unavailable';sample=$null} }

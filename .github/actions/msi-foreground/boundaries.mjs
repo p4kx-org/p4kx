@@ -4,8 +4,9 @@
 import { mkdir, readdir, rename } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { productTransitions } from '../msi-finish-relay/lifecycle-activity.mjs';
+
 const POLL_MS = 150;
-const MAX_REQUESTS = 4;
 
 /** A fresh directory scopes acknowledgements to this invocation. */
 export async function prepareSignals(task, warn) {
@@ -20,8 +21,9 @@ export async function prepareSignals(task, warn) {
 }
 
 /** Wake the serial observer once per increasing worker journal number. */
-export function watchSignals(directory, warn, request) {
-  if (!directory) return () => {};
+export function watchSignals(directory, target, warn, request) {
+  const limit = productTransitions(target).size;
+  if (!directory || !limit) return () => {};
   let highest = 0;
   let requests = 0;
   let reading = false;
@@ -38,7 +40,7 @@ export function watchSignals(directory, warn, request) {
       }
       if (latest > highest) {
         highest = latest;
-        if (++requests === MAX_REQUESTS) clearInterval(timer);
+        if (++requests === limit) clearInterval(timer);
         request(latest);
       }
     } catch {

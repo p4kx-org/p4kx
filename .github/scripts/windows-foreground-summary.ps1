@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 # SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+. (Join-Path $PSScriptRoot 'msi-diagnostic-budget.ps1')
+
 <#
 .SYNOPSIS
 Binds the engine log to the active installer or raw PATH fixture.
@@ -60,10 +62,12 @@ function Format-P4kxForegroundEngine {
 Shows the latest validated pre-launch event and the worker's own upload decision.
 #>
 function Format-P4kxForegroundBoundary {
-    param($Journal, [long]$Observed, [int]$Sequence)
+    param($Journal, [long]$Observed, [int]$Sequence, [string]$Target)
+    $names = @(Get-P4kxMsiBoundaryNames $Target)
     if ($Journal -isnot [Collections.IDictionary] -or $Journal.status -cne 'observed' -or
         !(Test-P4kxMsiSummaryNumber $Journal.events 2048 1) -or
-        $Journal.boundaries -isnot [array] -or $Journal.boundaries.Count -notin 1..4) { return }
+        $Journal.boundaries -isnot [array] -or $Journal.boundaries.Count -lt 1 -or
+        $Journal.boundaries.Count -gt $names.Count) { return }
     $item = $Journal.boundaries[-1]
     if ($item -isnot [Collections.IDictionary] -or
         !(Test-P4kxMsiSummaryNumber $item.sequence $Journal.events 1) -or
@@ -72,7 +76,7 @@ function Format-P4kxForegroundBoundary {
         $item.active[0] -isnot [string] -or $item.active[0] -cne 'worker' -or
         $item.active[2] -isnot [string] -or $item.active[2] -cne 'msiexec/start' -or
         $item.active[1] -isnot [string] -or
-        $item.active[1] -cnotmatch '^lifecycle/(rollback|upgrade|same-version-(native|amd64)-replacement)\z') { return }
+        $item.active[1] -cnotmatch '^lifecycle/([a-z0-9-]+)\z' -or $Matches[1] -cnotin $names) { return }
     $time = [DateTimeOffset]::FromUnixTimeMilliseconds($item.utc_ms).UtcDateTime.ToString('O')
     $text = ", pre-launch $($Matches[1]) event $($item.sequence) at $time"
     $worker = $item.worker
@@ -211,7 +215,7 @@ function Format-P4kxForegroundSample {
         }
         $sampling = Format-P4kxForegroundSampling $record.sampling $Sequence
         $boundary = if ($record.scenario -ceq 'Product') {
-            Format-P4kxForegroundBoundary $record.journal $at.ToUnixTimeMilliseconds() $Sequence
+            Format-P4kxForegroundBoundary $record.journal $at.ToUnixTimeMilliseconds() $Sequence $record.target
         }
         return "<br>$utc · $detail$boundary$sampling"
     } catch {

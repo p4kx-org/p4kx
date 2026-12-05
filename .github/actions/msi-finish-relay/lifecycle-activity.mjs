@@ -402,19 +402,27 @@ function recentPhases(recent) {
   return recent.slice(-4).map(({ sequence, phase, status, elapsed_ms }) => ({ sequence, phase, status, elapsed_ms }));
 }
 
-const PRODUCT_TRANSITIONS = new Set([
-  'lifecycle/rollback', 'lifecycle/upgrade', 'lifecycle/same-version-native-replacement',
-  'lifecycle/same-version-amd64-replacement',
+const COMMON_BOUNDARIES = ['lifecycle/install', 'lifecycle/rollback', 'lifecycle/upgrade'];
+const PRODUCT_TRANSITIONS = new Map([
+  ['X64', ['lifecycle/historical-uninstall', ...COMMON_BOUNDARIES]],
+  ['Arm64', [...COMMON_BOUNDARIES, 'lifecycle/same-version-native-replacement',
+    'lifecycle/same-version-amd64-replacement']],
 ]);
 
+/** Return the operations that can request an early upload on this Product host. */
+export function productTransitions(target) {
+  return new Set(PRODUCT_TRANSITIONS.get(TARGET_ARCH.get(target)));
+}
+
 /** Preserve the validated journal prefix even when the transfer channel is busy. */
-function captureBoundary(history, event, active, recent) {
+function captureBoundary(remaining, history, event, active, recent) {
   const previous = history.at(-1);
   if (previous && previous.until === undefined) previous.until = event.utc_ms;
-  if (history.length >= PRODUCT_TRANSITIONS.size || event.phase !== 'msiexec/start' || event.status !== 'begin' ||
-      active.length !== 3 || !PRODUCT_TRANSITIONS.has(active[1].phase) ||
+  if (event.phase !== 'msiexec/start' || event.status !== 'begin' ||
+      active.length !== 3 || !remaining.has(active[1].phase) ||
       recent.at(-2)?.phase !== 'msiexec/pre-capture' || recent.at(-2).status !== 'end' ||
       recent.at(-2).parent !== event.parent) return;
+  remaining.delete(active[1].phase);
   history.push({ state: {
     sequence: event.sequence, utc_ms: event.utc_ms, active: active.map(item => item.phase), recent: recentPhases(recent),
   } });
@@ -447,9 +455,10 @@ export async function readForegroundJournal(task, identity, { pid, began, deadli
   const bytes = await boundedFile(join(base, 'diagnostics', 'phase-journal.jsonl'), MAX_JOURNAL_BYTES, true);
   const now = Date.now();
   const history = [];
+  const remaining = productTransitions(identity.target);
   const { status, events, active, last_event, recent, trailing_incomplete } =
     summarizeJournal(bytes, value, identity, began, now, {
-      preserveStack: true, visit: (event, stack, tail) => captureBoundary(history, event, stack, tail),
+      preserveStack: true, visit: (event, stack, tail) => captureBoundary(remaining, history, event, stack, tail),
     });
   if (status !== 'observed' || !last_event) return { status: status === 'observed' ? 'waiting' : status };
   if (active.length > 16) return { status: 'bounded' };

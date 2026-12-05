@@ -40,7 +40,7 @@ $worker = Start-P4kxMsiPhase $context worker
 if ($env:TEST_UPLOAD -eq 'busy') { Wait-TestFile 'finish-relay/windows-msi-progress-*-001/ack' }
 if ($env:TEST_UPLOAD -eq 'offline') { $env:P4KX_MSI_BOUNDARIES = '0' }
 $names = if ($env:TEST_UPLOAD -eq 'ok') {
-    'rollback','upgrade','same-version-native-replacement','same-version-amd64-replacement'
+    Get-P4kxMsiBoundaryNames $context.target
 } else { 'rollback' }
 foreach ($name in (@($names) + 'uninstall')) {
     $phase = Start-P4kxMsiPhase $context "lifecycle/$name"

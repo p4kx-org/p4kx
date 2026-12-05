@@ -8,7 +8,7 @@ import process from 'node:process';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 
-import { prepareSignals } from './boundaries.mjs';
+import { prepareSignals, watchSignals } from './boundaries.mjs';
 import { observe } from './observe.mjs';
 
 async function signals(t) {
@@ -33,7 +33,8 @@ async function until(check) {
 function serialObserver(t, directory) {
   const requests = [];
   let active;
-  const stop = observe({ owner: { began: Date.now() } }, { log() {}, warn: assert.fail }, {
+  const identity = { target: 'x86_64-pc-windows-msvc' };
+  const stop = observe({ identity, owner: { began: Date.now() } }, { log() {}, warn: assert.fail }, {
     send(data) {
       assert.equal(active, undefined, 'only one upload may be active');
       return new Promise(resolve => {
@@ -46,6 +47,21 @@ function serialObserver(t, directory) {
   t.after(stop);
   return { requests, stop };
 }
+
+test('the watcher wakes for every native operation and stops at the host limit', async t => {
+  for (const [target, count] of [['x86_64-pc-windows-msvc', 4], ['aarch64-pc-windows-msvc', 5]]) {
+    const directory = await signals(t);
+    const requests = [];
+    t.after(watchSignals(directory, target, assert.fail, event => requests.push(event)));
+    for (let event = 1; event <= count; event++) {
+      await writeFile(join(directory, `${event}.wait`), '');
+      await until(() => requests.length === event);
+    }
+    await writeFile(join(directory, `${count + 1}.wait`), '');
+    await delay(500);
+    assert.deepEqual(requests, Array.from({ length: count }, (_, i) => i + 1));
+  }
+});
 
 test('a queued boundary wakes a fresh serial sample, never accepting an earlier or timed-out upload', async t => {
   const directory = await signals(t);

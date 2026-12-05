@@ -323,14 +323,19 @@ a hang, Restart Manager intervention or successful completion.
 The first sample starts immediately. After each completed or timed-out sample,
 the observer normally waits three seconds during the first minute and fifteen
 seconds thereafter. At most 64 samples start, including up to four early
-Product samples. The lifecycle step has a 12-minute limit. The internal 22-minute deadline
+Product samples on x64 or five on ARM64. The lifecycle step has a 12-minute limit. The internal 22-minute deadline
 also covers preparation and other work outside that step. GitHub enforces
 a separate 30-minute job limit. A job can remain visible while cancellation
 is being processed.
 
-For rollback, upgrade and each same-version CPU replacement, Product finishes
-the Registry snapshot and journals `msiexec/start` before computing the client
-budget. The worker can wait up to 5.5 seconds here for an upload of that exact
+Both targets request an early sample before the clean installation
+(`lifecycle/install`), rollback and upgrade. On x64, the first request precedes
+`historical-uninstall` after the migrated CLI and MCP checks. ARM64 also samples
+both same-version CPU replacements.
+
+For each request, Product finishes the Registry snapshot and journals
+`msiexec/start` before computing the client budget. The worker can wait
+up to 5.5 seconds here for an upload of that exact
 event. The event alone cannot establish that the installer launched. The worker
 recomputes the actual budget against the original deadline after the wait.
 Cleanup never requests a sample.

@@ -115,6 +115,31 @@ function Test-ForegroundBoundary($Artifact, $Identity) {
         Format-P4kxForegroundSample $Artifact $Identity 10
     }
     $item = @{sequence=398;utc_ms=$time-1200;active=@('worker','lifecycle/rollback','msiexec/start');worker=$null}
+    foreach ($cpu in 'x86_64-pc-windows-msvc','aarch64-pc-windows-msvc') {
+        $expected = if ($cpu -ceq 'x86_64-pc-windows-msvc') {
+            'historical-uninstall','install','rollback','upgrade'
+        } else {
+            'install','rollback','upgrade','same-version-native-replacement','same-version-amd64-replacement'
+        }
+        $actual = @(Get-P4kxMsiBoundaryNames $cpu)
+        Assert-Summary (($actual -join '|') -ceq ($expected -join '|')) "Wrong Product operations for $cpu."
+        $sample.journal.boundaries = @()
+        foreach ($operation in $expected) {
+            $entry = $item.Clone()
+            $entry.sequence = 370 + $sample.journal.boundaries.Count
+            $entry.active = @('worker',"lifecycle/$operation",'msiexec/start')
+            $sample.journal.boundaries += $entry
+            $text = Format-P4kxForegroundBoundary $sample.journal $time 10 $cpu
+            Assert-Summary ($text.Contains("pre-launch $operation event")) "Lost $cpu boundary $operation."
+        }
+        $sample.journal.boundaries += $entry
+        Assert-Summary (!(Format-P4kxForegroundBoundary $sample.journal $time 10 $cpu)) 'Oversized history accepted.'
+        $entry.active[1] = if ($cpu -ceq 'x86_64-pc-windows-msvc') {
+            'lifecycle/same-version-native-replacement'
+        } else { 'lifecycle/historical-uninstall' }
+        $sample.journal.boundaries = @($entry)
+        Assert-Summary (!(Format-P4kxForegroundBoundary $sample.journal $time 10 $cpu)) 'Wrong CPU accepted.'
+    }
     $sample.journal.boundaries = @($item)
     Assert-Summary ((& $render).Contains('worker decision unknown')) 'Missing decision inferred confirmation.'
     foreach ($status in 'expired','skipped-budget','unavailable') {

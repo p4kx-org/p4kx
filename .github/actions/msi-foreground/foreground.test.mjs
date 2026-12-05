@@ -372,9 +372,8 @@ function sampleDirectory(task, sequence, target = identity.target) {
   return join(task, 'finish-relay', name);
 }
 
-test('only a bounded worker decision inside the exact pre-launch interval survives projection', async t => {
-  const { task, owner } = await fixture(t);
-  await journal({ task, owner }, ['worker', 'lifecycle/upgrade', 'msiexec/pre-capture']);
+async function capturedBoundary({ task, owner, identity: source }, operation) {
+  await journal({ task, owner, identity: source }, ['worker', `lifecycle/${operation}`, 'msiexec/pre-capture']);
   const root = join(task, 'installer-check', 'diagnostics');
   const path = join(root, 'phase-journal.jsonl');
   const lines = (await readFile(path, 'utf8')).trim().split('\n');
@@ -386,6 +385,32 @@ test('only a bounded worker decision inside the exact pre-launch interval surviv
       utc_ms: owner.began + sequence, elapsed_ms: sequence }));
   }
   await writeFile(path, lines.join('\n') + '\n');
+  return root;
+}
+
+const productOperations = new Map([
+  ['x86_64-pc-windows-msvc', ['historical-uninstall', 'install', 'rollback', 'upgrade']],
+  ['aarch64-pc-windows-msvc', ['install', 'rollback', 'upgrade', 'same-version-native-replacement',
+    'same-version-amd64-replacement']],
+]);
+
+test('each Product host projects its own pre-launch operations and excludes cleanup', async t => {
+  const operations = new Set([...Array.from(productOperations.values()).flat(), 'uninstall']);
+  for (const [target, expected] of productOperations) {
+    const data = { ...await fixture(t), identity: { ...identity, target } };
+    for (const operation of operations) {
+      await capturedBoundary(data, operation);
+      const observed = await readForegroundJournal(data.task, data.identity, data.owner);
+      assert.equal(observed.status, 'observed');
+      assert.deepEqual((observed.boundaries ?? []).map(item => item.active[1]),
+        expected.includes(operation) ? [`lifecycle/${operation}`] : [], `${target}: ${operation}`);
+    }
+  }
+});
+
+test('only a bounded worker decision inside the exact pre-launch interval survives projection', async t => {
+  const { task, owner } = await fixture(t);
+  const root = await capturedBoundary({ task, owner, identity }, 'upgrade');
   const valid = { sequence: 5, utc_ms: owner.began + 5, status: 'confirmed', sample: 2 };
   const read = async fields => {
     await writeFile(join(root, 'product-boundary-5.json'), JSON.stringify({ ...valid, ...fields }));
@@ -421,13 +446,14 @@ async function runTransitions(t, mode = 'ok', exit = 0) {
     sequence ? 'progress.json' : 'return.json'), 'utf8'));
   const returned = await read();
   assert.equal(returned.journal.status, 'observed');
-  return { read, boundaries: returned.journal.boundaries };
+  return { read, nativeTarget, boundaries: returned.journal.boundaries };
 }
 
-test('Product confirms all four pre-launch observations after Registry capture', async t => {
-  const { read, boundaries } = await runTransitions(t);
-  assert.equal(boundaries.length, 4);
-  for (const { sequence, utc_ms, active, worker } of boundaries) {
+test('Product retains every native pre-launch confirmation after Registry capture', async t => {
+  const { read, nativeTarget, boundaries } = await runTransitions(t);
+  assert.deepEqual(boundaries.map(item => item.active[1]),
+    productOperations.get(nativeTarget).map(operation => `lifecycle/${operation}`));
+  for (const [index, { sequence, utc_ms, active, worker }] of boundaries.entries()) {
     assert.equal(worker.status, 'confirmed');
     const sample = await read(worker.sample);
     assert.equal(sample.journal.events, sequence);
@@ -435,6 +461,7 @@ test('Product confirms all four pre-launch observations after Registry capture',
     assert.deepEqual(sample.journal.recent.slice(-2).map(e => [e.phase, e.status]),
       [['msiexec/pre-capture', 'end'], ['msiexec/start', 'begin']]);
     assert.ok(utc_ms <= Date.parse(sample.observed_utc) && Date.parse(sample.observed_utc) <= worker.utc_ms);
+    assert.deepEqual(sample.journal.boundaries.slice(0, -1), boundaries.slice(0, index));
     assert.equal(sample.journal.boundaries.at(-1).worker, null);
   }
 });
@@ -473,10 +500,20 @@ test('optional sampling preserves the journal and omits unavailable memory', () 
   }
   const nearLimit = { journal: 'x'.repeat(8170) };
   assert.deepEqual(encode(nearLimit, () => 123), nearLimit);
-  const journal = { recent: 'x'.repeat(8100), boundaries: [{ sequence: 1, recent: 'y'.repeat(100) }, { sequence: 2 }] };
-  assert.deepEqual(encode({ journal }, () => 123).journal, { recent: journal.recent, boundaries: [{ sequence: 2 }] });
-  assert.equal(journal.boundaries.length, 2);
   assert.throws(() => encode({ journal: 'x'.repeat(8192) }, () => 123), /size limit/u);
+});
+
+test('the sample limit preserves the newest ARM64 transitions when earlier history cannot fit', () => {
+  const boundaries = productOperations.get('aarch64-pc-windows-msvc').map((name, i) => ({
+    sequence: i + 1, active: ['worker', `lifecycle/${name}`, 'msiexec/start'],
+  }));
+  const newest = boundaries.slice(-2);
+  const bytes = Buffer.byteLength(JSON.stringify({ journal: { recent: '', boundaries: newest } }));
+  const recent = 'x'.repeat(8192 - bytes);
+  const encoded = encodeSample({ journal: { recent, boundaries } }, { elapsed_ms: 12 });
+  assert.equal(Buffer.byteLength(encoded), 8192);
+  assert.deepEqual(JSON.parse(encoded), { journal: { recent, boundaries: newest } });
+  assert.equal(boundaries.length, 5);
 });
 
 test('sampling admits only bounded measurements from the preceding progress request', () => {
