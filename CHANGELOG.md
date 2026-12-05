@@ -490,6 +490,9 @@ the entries under `## [Unreleased]`.
   explicit target identities, per-target SBOMs and runtime dependency inventories. Native package
   checks exercise the shipped CLI, MCP server and window, transactional installer rollback and
   deliberate CPU replacement while preserving settings and the stored Archive key.
+  The [Windows package rehearsal](docs/windows-packages.md#native-verification-and-supported-windows-evidence)
+  passed on Windows Server 2025 build 26100 (AMD64) and Windows 11 build 26200 (ARM64).
+  The hosted GUI checks use software rendering. Physical desktop checks are separate.
 - CryXML element views expose their original node position and actual borrowed document identity
   so source attribution can distinguish equal-looking nodes from separate parses.
 - Loadout SDK: class-name targets retain their original Record or XML getter and the actual

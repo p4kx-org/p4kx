@@ -60,11 +60,18 @@ falls back to the Release page. It never downloads, installs or switches CPU aut
 
 ## Native verification and supported Windows evidence
 
-The native matrix selects `windows-2025` (Windows Server 2025, AMD64) and `windows-11-arm`
-(Windows 11, ARM64). Release runtime JSON records the actual OS version/build, source SHA and
-native tool identities. These are the intended CI verification systems; workflow definitions
-and synthetic MSI construction alone do not establish a successfully executed release.
-No untested Windows 10 minimum or ARM64 device result is claimed by this document.
+[Package rehearsal 47449352261](https://github.com/p4kx-org/p4kx/actions/runs/47449352261)
+passed on both hosted systems in attempt 1. The runtime records identify the tested merge
+as `c9d6106c4faa5badfcef69a5e6b41b357f844f2d`.
+
+| Native CPU | Hosted Windows system | Recorded OS version | Packages exercised |
+| --- | --- | --- | --- |
+| AMD64 | Windows Server 2025 (`windows-2025`) | `10.0.26100.0` | MSI and portable ZIP |
+| ARM64 | Windows 11 (`windows-11-arm`) | `10.0.26200.0` | MSI and portable ZIP |
+
+These builds identify the tested environments. Compatibility with Windows 10 remains
+unverified. Check the runtime JSON distributed with a release for that package's actual
+OS build, source revision, executable hashes and native tool identities.
 
 Each release run must execute the packaged release EXEs from both the portable ZIP and the MSI:
 
@@ -87,9 +94,10 @@ for both CPUs and checks database/rollback-probe authoring without installing ei
 
 The target runtime artifact includes both package hashes and executed binary hashes. Final
 assembly rejects missing, skipped or mismatched package evidence and requires the complete
-[five-target release matrix](supported-platforms.md). The release audit records hosted native
-execution on both Windows CPUs and physical GPU, dialogs, clipboard and WASAPI playback on the
-owner's Windows AMD64 desktop. [Windows AMD64 desktop verification](supported-platforms.md#windows-amd64-desktop-verification)
+[five-target release matrix](supported-platforms.md). Both hosted records above mark hardware GPU,
+dialogs, clipboard and physical audio as `not_checked`. ARM64 device behavior remains unverified.
+The release candidate separately requires [Windows AMD64 desktop verification](supported-platforms.md#windows-amd64-desktop-verification)
+of those four functions, including WASAPI playback.
 
 ## Release integration
 
