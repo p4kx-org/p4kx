@@ -1,5 +1,8 @@
 # Layer blend masks take channels by precedence, and a palette entry with a bright specular colour is a metal
 
+Amended by ADR-0400: explicitly selected HardSurface palette finish multiplies sampled
+smoothness before its linear inverse; GLB layer roughness uses the same finish controls.
+
 Decided for issues #730 and #733. It amends ADR-0147 (the share of the blend mask), ADR-0100 (the
 add-on's surface mapping) and ADR-0195 (painted materials). Evidence: the LIVE Archive, imported
 into Blender 5.2 with the add-on and compared against in-game screenshots and the in-game item
@@ -78,3 +81,56 @@ The base colour images of `LayerBlend_V2` materials change, also in the viewer, 
 bake. Clothing whose masks are pure red, green and blue now takes the layers one place earlier
 than before: red the first (it took the second), green the second, blue the third, and the
 texels with no channel the fourth (they took the first).
+
+## Corbel worn geometry reference
+
+A bounded LIVE 13220821 check followed the original worn geometry root and its level-0 companion.
+The directory and payload checks bound both entries independently. The stock model reader
+consumed each entry once through the verified end of the stream. Together they held 545,441
+stored bytes and 1,036,960 decoded bytes.
+
+The normal geometry-only GLB writer emitted one mesh, three primitives and 23,399 triangles.
+One nondegenerate triangle was traced from its original IVO index and UV streams to the emitted
+accessors. It retained all three indices in order and all six UV0 components exactly after
+half-float expansion. The check establishes a source-to-GLB geometry reference.
+
+A follow-up on the same Build bound all three emitted draws to their original material
+slots. It used two verified geometry payloads and six verified material payloads,
+totalling 1,048,292 decoded bytes. The three draws retained eight, eight and one ordered
+material-layer occurrences. Two occurrences contain explicitly blank paths. The probe
+took 9.4 seconds and peaked at 960,950,272 bytes of working set.
+
+A private colour-ID replay of the same GLB checked frontal and opposing elevated
+35-degree views. Slot 0 contains the upper exterior shell and the circular side-mount
+centres. Slot 1 contains their surrounds and the lower front panel and neck skirt.
+Both slots contribute to the front. Slot 2 forms a separate angular insert in isolation
+and is occluded in all three combined views with opaque ID materials.
+
+These landmarks identify physical regions of the worn model. All fifteen resolved
+wrapper occurrences omit `TintMode`. In physical slot 0, zero-based layers 2 and 3
+both select `PaletteTint=1`. Layer 2 resolves to child submaterial 0 of
+`steel_worn_01.mtl` with `TintMode=2`. Layer 3 resolves to child submaterial 0 of
+`painted_metal_11.mtl` with `TintMode=1`.
+
+For #1163, release 0.5.0 accepts the existing Corbel rendering as an approximation.
+When `PaletteTint` resolves an entry, the GLB bake and Blender importer use its tint
+and specular colour for both child modes. Neither path uses the authored `TintMode`
+number to switch those contributions independently. The Blender package retains
+the original child parameter names, spelling and occurrence order, including
+repeated or unrecognized tokens. The [paired fixtures](../media-fixture-selection.md#layerblend-palette-tint-modes)
+check this projection and show where masked blends can differ. A matched renderer
+capture is unnecessary for this release.
+
+The shader decodes the low two bits of `LayerDefinition.Padding_TintIdx` as the
+palette slot. Bit `0x04` selects diffuse tint and bit `0x08` independently selects specular tint.
+How the engine maps the authored modes to these bits remains unknown. In particular,
+shifting `TintMode` into those positions would be speculative. The older native
+trace ends before the upload.
+
+A direct test of the mapping needs the matching Build and shader permutation,
+both complete uploaded words from one draw and their original layer ordinals.
+Keeping the full words distinguishes either flag, both or neither and preserves
+the higher bits.
+
+The captured successor fragments derive their local bits 4 and 8 from pointer checks.
+Their connection to the uploaded word remains unverified.

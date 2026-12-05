@@ -3,27 +3,36 @@
 
 use std::path::PathBuf;
 
-use clap::{Args, Subcommand};
+use clap::{Args, Subcommand, ValueEnum};
 
 /// Arguments of `p4kx catalog`.
 #[derive(Debug, Args)]
 pub(crate) struct CatalogArgs {
-    /// Prints the schema instead of writing a catalog.
+    /// Selects a named catalog export or prints the catalog schema.
     #[command(subcommand)]
     pub(crate) command: Option<CatalogCommand>,
     /// Path of the Data.p4k Archive.
     #[arg(required = true)]
     pub(crate) archive: Option<PathBuf>,
-    /// The catalog file to write; an existing file is replaced. A name ending in `.zst`, e.g.
-    /// `basetool-catalog.json.zst`, writes one zstd frame (level 19, content size declared, so a
-    /// plain `zstd -d` decodes it); a name ending in `.gz` is refused, any other name writes plain
-    /// JSON. The Basetool takes both.
+    /// The catalog file to replace. A `.zst` name writes one zstd frame with the content size.
+    /// A `.gz` name is refused. Other names write plain JSON.
     #[arg(long, value_name = "FILE", required = true)]
     pub(crate) out: Option<PathBuf>,
-    /// Selects only the Records whose record path matches, with the rules of `p4kx search`; every
-    /// kind is then marked partial with this Filter.
+    /// Sets the compression level from 1 to 22 for a `.zst` output. Defaults to 19.
+    #[arg(long, value_name = "LEVEL", value_parser = clap::value_parser!(i32).range(1..=22))]
+    pub(crate) zstd_level: Option<i32>,
+    /// Selects Records by record path using the Filter rules of `p4kx search`. Filtered kinds are
+    /// marked partial. The global `tags` and `shopInventories` kinds remain complete.
     #[arg(long, value_name = "FILTER")]
     pub(crate) filter: Option<String>,
+    /// Writes an explicitly marked diagnostic catalog even when selected source data could not
+    /// be read or projected; an incomplete result still exits with status 1.
+    #[arg(long)]
+    pub(crate) diagnostic_partial: bool,
+
+    /// Prints each export phase on its own stderr line, including when redirected.
+    #[arg(long)]
+    pub(crate) progress_phases: bool,
     /// The export time the catalog states, in seconds since 1970-01-01 UTC; defaults to the
     /// current time.
     #[arg(long, env = "SOURCE_DATE_EPOCH", value_name = "SECONDS")]
@@ -33,6 +42,27 @@ pub(crate) struct CatalogArgs {
 /// The subcommands of `p4kx catalog`.
 #[derive(Debug, Subcommand)]
 pub(crate) enum CatalogCommand {
-    /// Prints the JSON Schema (draft 2020-12) of the Basetool catalog.
-    Schema,
+    /// Prints static board candidates and their shared contract summaries as JSON.
+    BoardCandidates(crate::catalog::boards::BoardArgs),
+    /// Prints item mass, occupancy, linked storage and Tag ancestry as JSON.
+    ItemStorage(crate::catalog::query_output::RecordArgs),
+    /// Prints one ship's mounted and interior facility placements and their coverage as JSON.
+    ShipFacilities(crate::catalog::ship_facilities::ShipArgs),
+    /// Writes the reduced Basetool catalog as compressed JSON.
+    Basetool(crate::catalog_basetool::BasetoolArgs),
+    /// Prints the JSON Schema (draft 2020-12) of the selected catalog profile.
+    Schema(CatalogSchemaArgs),
+}
+
+#[derive(Debug, Args)]
+pub(crate) struct CatalogSchemaArgs {
+    /// Selects the standard or reduced Basetool wire format.
+    #[arg(long, value_enum, default_value_t = CatalogSchemaProfile::Standard)]
+    pub(crate) profile: CatalogSchemaProfile,
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub(crate) enum CatalogSchemaProfile {
+    Standard,
+    Basetool,
 }

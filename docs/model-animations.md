@@ -18,6 +18,33 @@ animation holds 425,242 keys, the largest database 6,751,431. 1,475 `.caf` files
 animations of databases are additive (see below). The five channels of the Archive hold the same
 numbers within a few hundred files.
 
+## Entity rig input discovery
+
+Assembly's `discover_entity_rigs` visits a resolved Loadout's root, attached entities and landing
+gear in declaration order. It retains original geometry selectors, CDF model references, the
+selected physical skeleton and its primary chunk, and ordered animation parameter rows with
+original positions. Repeated placements remain distinct even when they share one Archive Entry.
+Each requested input distinguishes missing, ambiguous, key-required, wrong-key and other read
+failure. Encryption is unknown for a request whose bytes could not be read, and follows the
+observed input and its Archive ancestry after a successful read. Unread or invalid root inputs
+leave child and gear discovery available.
+
+The Rust `discover_entity_clips` API inventories CAF and DBA header declarations under the
+resolved rig positions. Tracks-database links preserve the actual source read or why it could
+not be selected. A folder directive links the physical CAF and DBA candidates in its subtree.
+Candidates shared by different placements refer to the same inventoried Entry. A concrete CAF
+alias resolves by its rooted path or its preceding folder in the same AnimationList. A relative
+alias records the folder as a separate selector. Wildcards remain in the authored parameters.
+Each folder orders candidates by their physical Archive Entry position. All requested folders
+share a single directory scan.
+
+The header inventory preserves the physical clip ordinal, original 48-byte metadata and DBA name,
+independent timing, and each observed controller descriptor and encoding word. A malformed block
+does not discard a separately readable metadata record. The inventory reads one Archive Entry at
+a time without decoding animation key samples or generating a pose. The
+`discover_entity_clips_with` variant polls a caller checkpoint during discovery, file streaming
+and header interpretation. An interrupted inventory returns the checkpoint failure.
+
 ## Where the keys are
 
 | Chunk | ID | Version | In |
@@ -59,9 +86,10 @@ path (or of the `.caf` file).
 The flag bit 0 marks the additive animations: the 18 of the 11 databases of `male_v7\weapons\no_weapon` in the first sample
 (`..._add.caf`, `..._additive.caf`) have first rotations that lie a median 0.00 to 0.21 rad from the identity and 0.4 to 3.1 rad
 from the bind pose, while the 489 others lie 0.2 to 0.3 rad from the bind pose and 0.4 to 1.2 rad from the identity. The keys are
-offsets to be added to another animation; glTF cannot say that, and written as local poses they collapse the skeleton in a
-viewer. The export therefore skips them unless they are named and lists them as skipped with the reason "additive animation
-— needs a base animation"; a named one is written as it is with a note that its pose needs a base (ADR-0046).
+additive deltas. The engine's runtime base and composition remain unresolved. Treating the keys as local poses
+distorts the skeleton in a viewer. The export skips these clips unless they are named and reports the reason
+"additive animation — needs a base animation". A named clip exports its stored keys with the diagnostic
+that playback requires a base. [ADR-0157](adr/0157-model-info-lists-animations-from-their-headers-and-additive-ones-stay-uncomposed.md)
 
 ### Blocks and controllers
 

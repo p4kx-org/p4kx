@@ -1,126 +1,99 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{RecordTree, StructValue, Value};
+use p4kx_extraction::{RecordTree, SourcedValue};
 
+use crate::build::original_input::OriginalCatalogInput;
+use crate::catalog_projections::ship_base_facts::ShipBaseFacts;
+use crate::catalog_v3::authored_fields::ship_source_read::ShipSourceRead;
 use crate::contract::Ship;
-use crate::contract_insurance::ShipInsurance;
 use crate::guid_text::CatalogGuid;
-use crate::paint_port::{PaintPort, VehicleFacts};
-use crate::playability_rules::{self, Evidence};
-use crate::record_fields::{
-    boolean, class_name, component, element, elements, integer, locale_key, number, reference,
-    structure, text,
-};
+use crate::loadout::ledger::ShipVehicleValues;
+use crate::paint_port::{RecordPaintInputs, VehicleFacts};
+use crate::playability_rules::Evidence;
 use crate::ship_base::ShipRead;
-use crate::texts::Texts;
-use crate::variants::ShipKey;
+use crate::{CatalogError, ExportAccountingError, Playability};
 
-const PAINTS: &str = "Paints";
+#[path = "ship_source_identity.rs"]
+mod identity;
+pub(crate) use identity::ShipIdentity;
+#[path = "ship_source_projection.rs"]
+pub(crate) mod source_projection;
+#[path = "ship_source_row.rs"]
+mod source_row;
+pub use source_row::ShipSource;
 
-/// Returns the item ports of the Record tree `tree` that take paints: the `SItemPortDef` entries
-/// of its `SItemPortContainerComponentParams` with a type `Paints`.
-fn paint_ports(tree: &RecordTree<'_>) -> Vec<PaintPort> {
-    let container = component(tree, "SItemPortContainerComponentParams");
-    elements(container, "Ports")
-        .iter()
-        .filter_map(|port| match port {
-            Value::Struct(port) if takes_paints(port) => Some(PaintPort::new(
-                text(Some(port), "PortTags"),
-                text(Some(port), "RequiredPortTags"),
-            )),
-            _ => None,
-        })
-        .collect()
-}
+pub(crate) const VEHICLE_COMPONENT: &str = "VehicleComponentParams";
 
-/// Returns the words of the ship Record's `AttachDef.Tags` in lower case.
-fn lowered_tags(tree: &RecordTree<'_>) -> Vec<String> {
-    let definition = structure(component(tree, "SAttachableComponentParams"), "AttachDef");
-    text(definition, "Tags")
-        .unwrap_or_default()
-        .split_whitespace()
-        .map(str::to_ascii_lowercase)
-        .collect()
-}
-
-fn takes_paints(port: &StructValue<'_>) -> bool {
-    elements(Some(port), "Types").iter().any(|kind| match kind {
-        Value::Struct(kind) => {
-            text(Some(kind), "Type").is_some_and(|name| name.eq_ignore_ascii_case(PAINTS))
-        }
-        _ => false,
-    })
-}
-
-/// Returns the ship the Record tree `tree` describes, its texts resolved by `texts` and its
-/// playability decided by `evidence` and its mass, hull, cargo, size and kind taken from `read`,
-/// with the vehicle facts its paints and variant group are derived from.
+/// Projects original Ship fields together with the existing base, playability and paint results.
 pub(crate) fn ship<'f>(
     tree: &RecordTree<'f>,
-    texts: &Texts<'f>,
+    source: ShipSourceRead<'_, 'f>,
     evidence: &Evidence,
-    read: &ShipRead,
-) -> (Ship<'f>, VehicleFacts) {
-    let base = &read.base;
-    let vehicle = component(tree, "VehicleComponentParams");
+    input: &OriginalCatalogInput<'_, '_>,
+    read: ShipRead,
+    aggregates: crate::loadout::ledger::ShipAggregateValues,
+    record_paint: RecordPaintInputs,
+) -> Result<(Ship<'f>, VehicleFacts, ShipBaseFacts), CatalogError> {
+    let playability = source
+        .playability_proof
+        .decide(tree, source.vehicle, evidence, input)?;
+    let base_facts = ShipBaseFacts::new(&source.header, aggregates.cargo);
+    let guid_origin = source.header.guid.origin().clone();
+    let ship = Ship::from_read(source, aggregates.vehicle, playability)?;
     let guid = CatalogGuid(tree.guid());
-    let ship = Ship {
-        guid,
-        class_name: class_name(tree),
-        record_path: tree.record_path(),
-        name: texts.localised(locale_key(vehicle, "vehicleName")),
-        description: texts.localised(locale_key(vehicle, "vehicleDescription")),
-        role: texts.localised(locale_key(vehicle, "vehicleRole")),
-        career: texts.localised(locale_key(vehicle, "vehicleCareer")),
-        crew_size: integer(vehicle, "crewSize"),
-        manufacturer_guid: reference(vehicle, "manufacturer"),
-        vehicle_definition: text(vehicle, "vehicleDefinition"),
-        playability: playability_rules::ship(tree, vehicle, evidence),
-        vehicle_kind: base.vehicle_kind,
-        size: base.size.as_ref().map(|size| size.value),
-        mass: base.mass.as_ref().map(|mass| mass.kg),
-        mass_basis: base.mass.as_ref().map(|mass| mass.basis),
-        hull_health: base.hull.as_ref().map(|hull| hull.health),
-        cargo_scu: base.cargo.scu,
-        cargo_grids_with_issue: base.cargo.grids_with_issue,
-        variant_of: None,
-        insurance: insurance(tree),
-    };
     let facts = VehicleFacts {
+        source_record_index: Some(tree.record_index()),
         ship: guid,
-        tags: lowered_tags(tree),
-        paint_ports: paint_ports(tree),
-        implementation: read.paint_ports.clone(),
-        variant_key: variant_key(tree, read),
+        guid_origin,
+        record: record_paint,
+        implementation: read.paint_ports,
     };
-    (ship, facts)
+    Ok((ship, facts, base_facts))
 }
 
-/// Returns the insurance data of the ship `tree`: its `SEntityInsuranceProperties`, `None` when
-/// the Record has none.
-fn insurance<'f>(tree: &RecordTree<'f>) -> Option<ShipInsurance<'f>> {
-    let properties = element(
-        Some(tree.root()),
-        "StaticEntityClassData",
-        "SEntityInsuranceProperties",
-    )?;
-    let params = structure(Some(properties), "shipInsuranceParams");
-    Some(ShipInsurance {
-        restore_on_claim: boolean(Some(properties), "restoreOnClaim"),
-        ship_entity_class_name: text(params, "shipEntityClassName"),
-        base_wait_time_minutes: number(params, "baseWaitTimeMinutes"),
-        mandatory_wait_time_minutes: number(params, "mandatoryWaitTimeMinutes"),
-        expedite_fee: integer(params, "baseExpeditingFee"),
-    })
-}
-
-/// Returns what the ship `tree` shares with the ships of its variant group: its vehicle
-/// definition and the digest of its vehicle implementation, `None` when either is missing.
-pub(crate) fn variant_key(tree: &RecordTree<'_>, read: &ShipRead) -> Option<ShipKey> {
-    let definition = text(
-        component(tree, "VehicleComponentParams"),
-        "vehicleDefinition",
-    )?;
-    Some(ShipKey::new(definition, read.implementation?))
+impl<'source> Ship<'source> {
+    pub(crate) fn from_read(
+        source: ShipSourceRead<'_, 'source>,
+        vehicle: ShipVehicleValues,
+        playability: SourcedValue<Playability>,
+    ) -> Result<Self, CatalogError> {
+        let header = source.header;
+        let identity = ShipIdentity::read(&header)?;
+        let source_record_index = header
+            .record_index()
+            .value()
+            .copied()
+            .ok_or(ExportAccountingError::MissingFieldInspection)?;
+        let presentation = source.presentation;
+        let vehicle_kind = source
+            .playability_proof
+            .exosuit_kind()
+            .unwrap_or(vehicle.vehicle_kind);
+        Ok(Self {
+            source_record_index,
+            header,
+            identity,
+            source_numbers: source.numbers,
+            name: presentation.name,
+            description: presentation.description,
+            role: presentation.role,
+            career: presentation.career,
+            crew_size: source.crew_size,
+            vehicle_manufacturer: presentation.vehicle_manufacturer,
+            attachment_manufacturer: presentation.attachment_manufacturer,
+            vehicle_definition: source.vehicle_definition,
+            playability,
+            vehicle_kind,
+            size: presentation.size,
+            mass: vehicle.mass,
+            mass_basis: vehicle.mass_basis,
+            hull_health: vehicle.hull_health,
+            running_gear: vehicle.running_gear,
+            running_gear_origins: vehicle.running_gear_origins,
+            variant_of: source.unchecked_variant,
+            insurance: source.insurance,
+            playability_inputs: source.playability_inputs,
+        })
+    }
 }

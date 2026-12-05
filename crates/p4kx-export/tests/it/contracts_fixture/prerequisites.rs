@@ -24,9 +24,14 @@ pub(super) fn location(guid: u128) -> TestValue {
 
 /// A reputation prerequisite about the fixture faction and scope, with the standing range when
 /// `standings` gives one.
-pub(super) fn standing_prerequisite(exclude: bool, standings: Option<(u128, u128)>) -> TestValue {
+pub(super) fn standing_prerequisite(
+    exclude: bool,
+    share: bool,
+    standings: Option<(u128, u128)>,
+) -> TestValue {
     let mut prerequisite = TestInstance::new("ContractPrerequisite_Reputation")
         .value("exclude", TestValue::Bool(exclude))
+        .value("includePrerequisiteWhenSharing", TestValue::Bool(share))
         .value("factionReputation", reference(FACTION))
         .value("scope", reference(FACTION_SCOPE));
     if let Some((minimum, maximum)) = standings {

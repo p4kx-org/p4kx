@@ -1,0 +1,22 @@
+name: Check native Rust
+description: Verify formatting, strict Clippy and repository invariants
+
+runs:
+  using: composite
+  steps:
+    - name: Formatting, one package at a time to keep the Windows command line short
+      shell: pwsh
+      run: |
+        $metadata = cargo metadata --no-deps --format-version 1 --locked | ConvertFrom-Json
+        if ($LASTEXITCODE -ne 0) { throw 'Workspace metadata failed.' }
+        foreach ($package in $metadata.packages) {
+          cargo fmt -p $package.name --check
+          if ($LASTEXITCODE -ne 0) { throw "Formatting failed for $($package.name)." }
+        }
+    - shell: pwsh
+      run: cargo clippy --workspace --all-targets --target $env:P4KX_TARGET --locked -- -D warnings
+    - name: Check the opt-in MSI fixture on the native target
+      shell: pwsh
+      run: cargo clippy -p p4kx-msi-path --all-targets --features native-fixtures --target $env:P4KX_TARGET --locked -- -D warnings
+    - shell: pwsh
+      run: cargo xtask

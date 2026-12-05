@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-/// How a [`TestModel`] stores its vertex positions.
+/// How a [`crate::TestModel`] stores its vertex positions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TestPositions {
     /// 16-byte vertices with positions as signed 16-bit values scaled to the mesh's bounding box.
@@ -10,7 +10,7 @@ pub enum TestPositions {
     Float,
 }
 
-/// How a [`TestModel`] stores its vertex normals.
+/// How a [`crate::TestModel`] stores its vertex normals.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TestNormals {
     /// An `IVONORMALS2` stream of three 32-bit floats per vertex.

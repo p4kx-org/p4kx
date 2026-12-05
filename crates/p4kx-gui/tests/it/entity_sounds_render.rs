@@ -18,10 +18,10 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use egui_kittest::wgpu::{WgpuTestRenderer, create_render_state};
 use p4kx_gui::theme::window_metrics::{SIDEBAR_RAIL_WIDTH, WORK_MIN_WIDTH};
-use p4kx_gui::{Language, ListStatus, Model, SoundsListStatus};
+use p4kx_gui::{Language, Model};
 use tempfile::TempDir;
 
-use crate::entity_sounds::{TestResult, opened_with, wait_until};
+use crate::entity_sounds::{TestResult, opened_with, select_playable, select_trigger};
 use crate::sounding::FakeOutput;
 
 const PRIMARY: [u8; 3] = [0xE7, 0x7E, 0x23];
@@ -67,20 +67,8 @@ pub(crate) fn rendered(
         .sounds_mut()
         .set_entity_text("TEST_Ship");
     harness.state_mut().sounds_mut().show_entity_text();
-    wait_until(&mut harness, |model| {
-        matches!(model.sounds().list_status(), ListStatus::Ready(_))
-    })?;
-    harness.state_mut().sounds_mut().select(1);
-    wait_until(&mut harness, |model| {
-        matches!(model.sounds().sounds_status(), SoundsListStatus::Ready(_))
-    })?;
-    harness.state_mut().select_sound_variant(1, || {});
-    wait_until(&mut harness, |model| {
-        model
-            .sounds()
-            .audio()
-            .is_some_and(|audio| audio.player().is_some())
-    })?;
+    select_trigger(&mut harness, 1)?;
+    select_playable(&mut harness, 1)?;
     harness.run_steps(3);
     Ok((dir, harness))
 }

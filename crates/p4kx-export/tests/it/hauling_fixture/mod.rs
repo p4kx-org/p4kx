@@ -4,21 +4,21 @@
 //! A synthetic Archive with contracts that haul, a template and a broker entry with hauling
 //! objectives, and cargo manifests.
 
+mod alternatives;
+mod archive;
 mod manifests;
 mod structures;
 
-use std::error::Error;
-use std::path::{Path, PathBuf};
+use p4kx_testkit::{DataForgeBuilder, TestInstance, TestRecord, TestValue};
 
-use p4kx_testkit::{
-    ArchiveBuilder, DataForgeBuilder, GlobalIniBuilder, TestEntry, TestInstance, TestRecord,
-    TestValue,
-};
-
-use manifests::{manifest_custom, manifest_even};
+pub(crate) use archive::{write_archive, write_encrypted_title};
+use manifests::{manifest_custom, manifest_even, manifest_random};
 use structures::structures;
 
 pub(crate) const GENERATOR: u128 = 0xf000_0000_0000_4000_8000_0000_0000_0001;
+pub(crate) const ALTERNATIVES: u128 = 0xf100_0000_0000_4000_8000_0000_0000_0007;
+pub(crate) const ALTERNATIVE_TEMPLATE: u128 = 0xf300_0000_0000_4000_8000_0000_0000_0003;
+
 pub(crate) const NEAR: u128 = 0xf100_0000_0000_4000_8000_0000_0000_0001;
 pub(crate) const FAR: u128 = 0xf100_0000_0000_4000_8000_0000_0000_0002;
 pub(crate) const PLAIN: u128 = 0xf100_0000_0000_4000_8000_0000_0000_0003;
@@ -35,6 +35,7 @@ pub(crate) const CRATE: u128 = 0xf600_0000_0000_4000_8000_0000_0000_0001;
 pub(crate) const CRATES: u128 = 0xf600_0000_0000_4000_8000_0000_0000_0002;
 pub(crate) const MANIFEST_EVEN: u128 = 0xf700_0000_0000_4000_8000_0000_0000_0001;
 pub(crate) const MANIFEST_CUSTOM: u128 = 0xf700_0000_0000_4000_8000_0000_0000_0002;
+pub(crate) const MANIFEST_RANDOM: u128 = 0xf700_0000_0000_4000_8000_0000_0000_0003;
 
 const RECORDS: &str = "libs/foundry/records/";
 
@@ -114,10 +115,10 @@ fn orders_property(name: &str, content: Vec<TestValue>) -> TestValue {
     )
 }
 
-fn flag_property() -> TestValue {
+fn flag_property(name: &str) -> TestValue {
     structure(
         TestInstance::new("MissionProperty")
-            .value("missionVariableName", TestValue::text("Flag"))
+            .value("missionVariableName", TestValue::text(name))
             .value("extendedTextToken", TestValue::text("Flag"))
             .value(
                 "value",
@@ -247,7 +248,7 @@ fn generator() -> TestRecord {
             FAR,
             "Haul_Far",
             Some(TEMPLATE),
-            overrides(vec![flag_property()]),
+            overrides(vec![flag_property("Flag")]),
         )),
         structure(contract(
             PLAIN,
@@ -282,6 +283,7 @@ fn generator() -> TestRecord {
             structure(handler),
             structure(empty_handler()),
             structure(unnamed_handler()),
+            structure(alternatives::handler()),
         ]),
     )
 }
@@ -315,6 +317,7 @@ fn database() -> DataForgeBuilder {
     let property = orders_property("HaulingOverride", vec![resource_content(GOLD, 7, 9, 8)]);
     [
         generator(),
+        alternatives::template(),
         record(
             TEMPLATE,
             "ContractTemplate",
@@ -350,6 +353,8 @@ fn database() -> DataForgeBuilder {
         ),
         manifest_even(),
         manifest_custom(),
+        manifest_random(),
+        manifest_random(),
         record(SCRAP, "ResourceType", "Scrap", "resourcetypedatabase/scrap"),
         record(GOLD, "ResourceType", "Gold", "resourcetypedatabase/gold"),
         record(CRATE, "Placeholder", "crate", "entities/crate"),
@@ -370,17 +375,4 @@ fn resource_content_order() -> TestValue {
             .value("maxSCU", int(6))
             .value("maxContainerSize", int(32)),
     )
-}
-
-/// Writes the fixture Archive into `dir` and returns its path.
-pub(crate) fn write_archive(dir: &Path) -> Result<PathBuf, Box<dyn Error>> {
-    let path = dir.join("Data.p4k");
-    ArchiveBuilder::new()
-        .entry(TestEntry::zstd("Data\\Game2.dcb", database().build()).encrypted())
-        .entry(TestEntry::zstd(
-            "Data\\Localization\\english\\global.ini",
-            GlobalIniBuilder::new().text("title", "Haul").build(),
-        ))
-        .write_to(&path)?;
-    Ok(path)
 }

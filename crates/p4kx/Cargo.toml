@@ -18,16 +18,19 @@ p4kx-channels.workspace = true
 p4kx-comparison.workspace = true
 p4kx-export.workspace = true
 p4kx-extraction.workspace = true
+p4kx-media.workspace = true
 p4kx-render.workspace = true
 p4kx-screens.workspace = true
 p4kx-search.workspace = true
 p4kx-settings.workspace = true
+p4kx-update.workspace = true
 anyhow.workspace = true
 clap = { workspace = true, features = ["env"] }
 ctrlc.workspace = true
 rpassword.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+tempfile.workspace = true
 thiserror.workspace = true
 unicode-width.workspace = true
 
@@ -37,6 +40,7 @@ winresource.workspace = true
 [dev-dependencies]
 p4kx-testkit.workspace = true
 assert_cmd.workspace = true
+base64.workspace = true
 crc32fast.workspace = true
 exr.workspace = true
 insta.workspace = true
@@ -46,7 +50,6 @@ opus-pure.workspace = true
 png.workspace = true
 predicates.workspace = true
 roxmltree.workspace = true
-tempfile.workspace = true
 toml.workspace = true
 zstd.workspace = true
 

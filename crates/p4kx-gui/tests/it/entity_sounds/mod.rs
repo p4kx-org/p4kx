@@ -8,7 +8,7 @@ use std::error::Error;
 
 use egui_kittest::Harness;
 use egui_kittest::wgpu::WgpuTestRenderer;
-use p4kx_gui::{Language, Model, WorkTab, ui};
+use p4kx_gui::{AudioPreview, Language, ListStatus, Model, SoundsListStatus, WorkTab, ui};
 use p4kx_testkit::{
     ArchiveBuilder, DataForgeBuilder, TestAtl, TestBank, TestCodec, TestEntity, TestEntry,
     TestHircObject, TestWem, audio_schema, entity_schema, test_signal, wwise_short_id,
@@ -16,7 +16,7 @@ use p4kx_testkit::{
 use tempfile::TempDir;
 
 use crate::sounding::FakeOutput;
-use crate::waiting::wait_for_model;
+use crate::waiting::wait_for_model_described;
 
 pub(crate) type TestResult = Result<(), Box<dyn Error>>;
 
@@ -131,19 +131,100 @@ pub(crate) fn opened_with(
         model,
     );
     harness.state_mut().open(path, || {});
-    wait_until(&mut harness, |model| model.browser().is_some())?;
-    harness.state_mut().set_work_tab(WorkTab::Sounds);
-    wait_until(&mut harness, |model| {
-        matches!(model.sounds().status(), p4kx_gui::SoundsStatus::Ready(_))
-    })?;
+    open_sounds(&mut harness)?;
     Ok((dir, harness))
 }
 
+fn open_sounds(harness: &mut Harness<'_, Model>) -> TestResult {
+    wait_until(harness, "the Archive to open", |model| {
+        model.browser().is_some()
+    })?;
+    harness.state_mut().set_work_tab(WorkTab::Sounds);
+    wait_until(harness, "the audio index", |model| {
+        matches!(model.sounds().status(), p4kx_gui::SoundsStatus::Ready(_))
+    })
+}
+
+/// Steps the Sounds window until the named condition holds and renders the result.
 pub(crate) fn wait_until(
     harness: &mut Harness<'_, Model>,
+    what: &str,
     done: impl Fn(&Model) -> bool,
 ) -> TestResult {
-    wait_for_model(harness, "the window to settle", done)?;
+    wait_for_model_described(harness, what, done, |model| {
+        let sounds = model.sounds();
+        format!(
+            "index={:?}, query={:?}, listing={}, list={:?}, selected={:?}, sounds={:?}, variant={:?}, audio={:?}",
+            sounds.status(),
+            sounds.query(),
+            sounds.is_listing(),
+            sounds.list_status(),
+            sounds.selected(),
+            sounds.sounds_status(),
+            sounds.selected_variant(),
+            sounds.audio().map(AudioPreview::status),
+        )
+    })?;
     harness.step();
+    Ok(())
+}
+
+fn current_list_ready(model: &Model) -> bool {
+    let sounds = model.sounds();
+    !sounds.is_listing() && matches!(sounds.list_status(), ListStatus::Ready(_))
+}
+
+/// Waits for the requested trigger list before selecting a row.
+pub(crate) fn listed(harness: &mut Harness<'_, Model>) -> TestResult {
+    wait_until(harness, "the current trigger list", current_list_ready)
+}
+
+/// Resolves a row only after the current trigger list has arrived.
+pub(crate) fn select_trigger(harness: &mut Harness<'_, Model>, position: usize) -> TestResult {
+    listed(harness)?;
+    harness.state_mut().sounds_mut().select(position);
+    wait_until(harness, "the selected trigger's variants", |model| {
+        matches!(model.sounds().sounds_status(), SoundsListStatus::Ready(_))
+    })
+}
+
+/// Selects a playable variant and waits for decoding.
+pub(crate) fn select_playable(harness: &mut Harness<'_, Model>, position: usize) -> TestResult {
+    harness.state_mut().select_sound_variant(position, || {});
+    wait_until(harness, "the selected variant's player", |model| {
+        model
+            .sounds()
+            .audio()
+            .is_some_and(|audio| audio.player().is_some())
+    })
+}
+
+#[test]
+fn a_visible_list_is_stale_while_its_replacement_is_pending() -> TestResult {
+    let (_dir, mut harness) = opened(
+        Language::BritishEnglish,
+        [1400.0, 800.0],
+        &FakeOutput::default(),
+    )?;
+    harness.state_mut().sounds_mut().set_query("play_multi");
+    select_trigger(&mut harness, 0)?;
+    harness.state_mut().sounds_mut().set_query("play_single");
+
+    // Only a UI poll can apply the replacement, even if the worker has finished.
+    assert!(matches!(
+        harness.state().sounds().list_status(),
+        ListStatus::Ready(list) if list.rows.first().is_some_and(|row| row.name == "Play_Multi")
+    ));
+    assert!(harness.state().sounds().is_listing());
+    assert!(!current_list_ready(harness.state()));
+    harness.state_mut().sounds_mut().select(0);
+    assert_eq!(harness.state().sounds().selected(), Some(0));
+
+    listed(&mut harness)?;
+    assert_eq!(harness.state().sounds().selected(), None);
+    assert!(matches!(
+        harness.state().sounds().list_status(),
+        ListStatus::Ready(list) if list.rows.first().is_some_and(|row| row.name == "Play_Single")
+    ));
     Ok(())
 }

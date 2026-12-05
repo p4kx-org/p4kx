@@ -68,6 +68,8 @@ pub struct InteriorFacts {
 #[derive(Debug, Clone, PartialEq)]
 pub struct AssemblyExportSummary {
     file: PathBuf,
+    origin_receipt: Option<PathBuf>,
+    glb_contains_encrypted_source: Option<bool>,
     name: String,
     lod: u32,
     parts: usize,
@@ -103,6 +105,8 @@ impl AssemblyExportSummary {
     ) -> Self {
         Self {
             file,
+            origin_receipt: None,
+            glb_contains_encrypted_source: None,
             name,
             lod: assembly.lod(),
             parts: assembly.parts().len(),
@@ -132,6 +136,8 @@ impl AssemblyExportSummary {
     ) -> Self {
         Self {
             file,
+            origin_receipt: None,
+            glb_contains_encrypted_source: None,
             name,
             lod: interior.lod(),
             parts: interior.parts().len(),
@@ -167,6 +173,16 @@ impl AssemblyExportSummary {
         }
     }
 
+    pub(crate) fn with_glb_origin(
+        mut self,
+        path: PathBuf,
+        contains_encrypted_source: Option<bool>,
+    ) -> Self {
+        self.origin_receipt = Some(path);
+        self.glb_contains_encrypted_source = contains_encrypted_source;
+        self
+    }
+
     pub(crate) fn with_mismatches(mut self, mismatches: Vec<PortMismatch>) -> Self {
         self.mismatches = mismatches;
         self
@@ -194,6 +210,19 @@ impl AssemblyExportSummary {
     #[must_use]
     pub fn file(&self) -> &Path {
         &self.file
+    }
+
+    /// Returns the published origin receipt for a single-file GLB export.
+    #[must_use]
+    pub fn origin_receipt(&self) -> Option<&Path> {
+        self.origin_receipt.as_deref()
+    }
+
+    /// Returns the original-source encryption marker of the published GLB payload.
+    /// Use the receipt to distinguish an unknown GLB origin from a package result.
+    #[must_use]
+    pub const fn glb_contains_encrypted_source(&self) -> Option<bool> {
+        self.glb_contains_encrypted_source
     }
 
     /// Returns the class name of the Entity.

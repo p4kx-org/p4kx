@@ -1,0 +1,353 @@
+name: Native Windows release checks
+
+on:
+  workflow_call:
+    inputs:
+      version: {required: true, type: string}
+      msi-version: {required: true, type: string}
+      next-msi-version: {required: true, type: string}
+      target: {required: true, type: string}
+      runner: {required: true, type: string}
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: pwsh
+
+env:
+  P4KX_TARGET: ${{ inputs.target }}
+  VERSION: ${{ inputs.version }}
+  MSI_VERSION: ${{ inputs.msi-version }}
+  NEXT_MSI_VERSION: ${{ inputs.next-msi-version }}
+
+jobs:
+  controls:
+    if: github.event_name != 'workflow_dispatch' || github.event.inputs.windows-gui-repeat != 'true'
+    name: Controls (${{ inputs.target }})
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 15
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &task
+        name: Create fresh native package verification folders
+        run: |
+          . .github/scripts/native-package-task.ps1
+          $task = New-P4kxNativePackageTask -Directory $env:RUNNER_TEMP -RunId $env:GITHUB_RUN_ID -Attempt $env:GITHUB_RUN_ATTEMPT -Target $env:P4KX_TARGET -Role consumer
+          "P4KX_PACKAGE_TASK=$task" >> $env:GITHUB_ENV
+      - name: Check packaged process collection
+        timeout-minutes: 1
+        run: .github/scripts/windows-process-controls.ps1
+      - name: Check installer supervision on synthetic inputs
+        run: .github/scripts/windows-package-controls.ps1
+      - name: Exercise receipt rejection and replay
+        run: |
+          .github/scripts/test-windows-native-workflow.ps1
+          .github/scripts/test-msi-installed-state.ps1 -Directory (Join-Path $env:P4KX_PACKAGE_TASK 'contracts/msi-installed-state')
+          .github/scripts/test-msi-existing-folder.ps1 -Directory (Join-Path $env:P4KX_PACKAGE_TASK 'contracts/msi-existing-folder')
+          .github/scripts/test-msi-transition.ps1 -Directory (Join-Path $env:P4KX_PACKAGE_TASK 'contracts/msi-transition')
+          .github/scripts/test-msi-runtime-evidence.ps1 -Directory (Join-Path $env:P4KX_PACKAGE_TASK 'contracts/msi-runtime')
+          .github/scripts/test-windows-portable-proof.ps1 -Directory (Join-Path $env:P4KX_PACKAGE_TASK 'contracts/portable')
+          .github/scripts/test-msi-foreground.ps1 -Directory (Join-Path $env:P4KX_PACKAGE_TASK 'contracts/foreground')
+          .github/scripts/test-msi-foreground.ps1 -PathHandoff -Directory (Join-Path $env:P4KX_PACKAGE_TASK 'contracts/path-handoff')
+      - name: Test independent MSI progress and original process exit
+        timeout-minutes: 3
+        run: |
+          $env:P4KX_MSI_RELAY_TEST_ROOT = $env:P4KX_PACKAGE_TASK
+          node --test .github/actions/msi-foreground/foreground.test.mjs .github/actions/msi-finish-relay/lifecycle-activity.test.mjs .github/actions/msi-finish-relay/activity-relay.test.mjs .github/actions/msi-finish-relay/msi-engine-activity.test.mjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        timeout-minutes: 2
+        with:
+          name: windows-controls-${{ github.run_attempt }}-${{ inputs.target }}
+          path: |
+            ${{ env.P4KX_PACKAGE_TASK }}/contracts/msi-feedback-parent/**/*.json
+            ${{ env.P4KX_PACKAGE_TASK }}/contracts/msi-feedback-parent/**/*.jsonl
+            ${{ env.P4KX_PACKAGE_TASK }}/contracts/msi-feedback-parent/**/*.log
+          if-no-files-found: ignore
+
+  portable:
+    if: github.event_name != 'workflow_dispatch' || github.event.inputs.windows-gui-repeat != 'true'
+    name: Portable (${{ inputs.target }})
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 20
+    outputs:
+      receipt: ${{ steps.receipt.outputs.artifact-id }}
+    steps:
+      - *checkout
+      - *task
+      - &download
+        name: Download native Windows package inputs
+        id: windows-input-download
+        timeout-minutes: 3
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: windows-build-*-pc-windows-msvc
+          path: ${{ env.P4KX_PACKAGE_TASK }}/windows-inputs/first
+          digest-mismatch: error
+      - &retry
+        name: Retry native Windows package input download
+        id: windows-input-retry
+        if: ${{ steps.windows-input-download.outcome == 'failure' }}
+        timeout-minutes: 3
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: windows-build-*-pc-windows-msvc
+          path: ${{ env.P4KX_PACKAGE_TASK }}/windows-inputs/retry
+          digest-mismatch: error
+      - &select
+        name: Select the successful native Windows package inputs
+        env:
+          P4KX_WINDOWS_INPUTS: ${{ steps.windows-input-download.outcome == 'success' && steps.windows-input-download.outputs.download-path || steps.windows-input-retry.outputs.download-path }}
+        run: |
+          if (-not $env:P4KX_WINDOWS_INPUTS -or -not (Test-Path -LiteralPath $env:P4KX_WINDOWS_INPUTS -PathType Container)) {
+            throw 'The verified native package input directory is missing.'
+          }
+          "P4KX_WINDOWS_INPUTS=$env:P4KX_WINDOWS_INPUTS" >> $env:GITHUB_ENV
+      - &admit
+        name: Check both sealed bundles and native producer metadata
+        run: |
+          . .github/scripts/windows-package-inputs.ps1
+          . .github/scripts/platform-contract.ps1
+          $null = Confirm-P4kxWindowsPackageInputs -Directory $env:P4KX_WINDOWS_INPUTS -Version $env:VERSION
+          $base = Join-Path $env:P4KX_WINDOWS_INPUTS "windows-build-$env:P4KX_TARGET"
+          $zip = Get-P4kxAssetName -Target $env:P4KX_TARGET -Version $env:VERSION -Package portable-zip
+          .github/scripts/check-native-platform.ps1 -Target $env:P4KX_TARGET -ArchivePath "$base/package/$zip" -MetadataPath "$base/validation/build.json" -ValidateArchive -PackagedRuntime
+      - name: Execute portable CLI, MCP and bounded GUI
+        run: .github/scripts/windows-portable-smoke.ps1
+      - name: Verify MSI rollback and uninstall in existing profile folders
+        timeout-minutes: 6
+        run: .github/scripts/check-msi-existing-folder.ps1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        timeout-minutes: 2
+        with:
+          name: windows-portable-logs-${{ github.run_attempt }}-${{ inputs.target }}
+          path: |
+            ${{ env.P4KX_PACKAGE_TASK }}/portable-check/**/*.log
+            ${{ env.P4KX_PACKAGE_TASK }}/portable-check/smoke/*.json
+          if-no-files-found: ignore
+      - id: receipt
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        timeout-minutes: 2
+        with:
+          name: windows-portable-${{ github.run_attempt }}-${{ inputs.target }}
+          path: ${{ env.P4KX_PACKAGE_TASK }}/receipt/
+          if-no-files-found: error
+
+  path:
+    name: MSI Path (${{ inputs.target }})
+    needs: portable
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 30
+    env:
+      P4KX_MSI_SCENARIO: Path
+    outputs:
+      proof_sha256: ${{ steps.verified.outputs.proof_sha256 }}
+      artifact_id: ${{ steps.verified.outputs.artifact_id }}
+    steps:
+      - &reserve
+        name: Reserve time for evidence and release assembly
+        run: '"P4KX_MSI_DIAGNOSTIC_DEADLINE_UTC=$([DateTimeOffset]::UtcNow.AddMinutes(22).ToString(''o''))" >> $env:GITHUB_ENV'
+      - *checkout
+      - *task
+      - *download
+      - *retry
+      - *select
+      - *admit
+      - &require-portable
+        name: Require the exact successful portable artifact
+        env:
+          RECEIPT_ID: ${{ needs.portable.outputs.receipt }}
+        run: |
+          if ($env:RECEIPT_ID -cnotmatch '\A[1-9][0-9]*\z') { throw 'Missing portable artifact ID.' }
+      - &fetch-portable
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        timeout-minutes: 2
+        with:
+          artifact-ids: ${{ needs.portable.outputs.receipt }}
+          merge-multiple: true
+          path: ${{ env.P4KX_PACKAGE_TASK }}/receipt
+          digest-mismatch: error
+      - &prepare-msi
+        name: Verify portable admission and prepare native inputs
+        run: |
+          $null = .github/scripts/read-windows-portable.ps1
+          .github/scripts/prepare-windows-installer.ps1 -Scenario $env:P4KX_MSI_SCENARIO
+          .github/scripts/write-msi-runner-host.ps1 -Directory (Join-Path $env:P4KX_PACKAGE_TASK 'installer-check/feedback')
+      - &stage-client
+        name: Prepare the pinned diagnostic artifact client
+        timeout-minutes: 3
+        run: .github/scripts/stage-msi-finish-relay.ps1 -TaskDirectory $env:P4KX_PACKAGE_TASK
+      - &ready
+        name: Preserve admission before modifying the installer host
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        timeout-minutes: 1
+        with:
+          name: windows-msi-ready-${{ github.run_attempt }}-${{ inputs.target }}-${{ env.P4KX_MSI_SCENARIO }}
+          path: |
+            ${{ env.P4KX_PACKAGE_TASK }}/receipt/portable-proof.json
+            ${{ env.P4KX_PACKAGE_TASK }}/installer-check/feedback/*.json
+            ${{ env.P4KX_PACKAGE_TASK }}/msi-invocation.json
+          if-no-files-found: error
+      - &budget
+        name: Compute remaining installer allowance
+        id: budget
+        run: .github/scripts/prepare-msi-feedback.ps1 -Directory (Join-Path $env:P4KX_PACKAGE_TASK 'installer-check/lifecycle-feedback')
+      - &lifecycle
+        name: Run the native MSI lifecycle in the foreground
+        id: lifecycle
+        timeout-minutes: ${{ fromJSON(steps.budget.outputs.minutes) }}
+        uses: ./.github/actions/msi-foreground
+      - &evidence
+        name: Preserve the native journal and cleanup evidence
+        id: evidence
+        if: always() && env.P4KX_PACKAGE_TASK != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        timeout-minutes: 3
+        with:
+          name: windows-msi-foreground-${{ github.run_attempt }}-${{ inputs.target }}-${{ env.P4KX_MSI_SCENARIO }}
+          path: |
+            ${{ env.P4KX_PACKAGE_TASK }}/msi-invocation.json
+            ${{ env.P4KX_PACKAGE_TASK }}/installer-check/**/*.log
+            ${{ env.P4KX_PACKAGE_TASK }}/installer-check/**/*.json
+            ${{ env.P4KX_PACKAGE_TASK }}/installer-check/**/*.jsonl
+            ${{ env.P4KX_PACKAGE_TASK }}/receipt/portable-proof.json
+          if-no-files-found: error
+      - &verify-msi
+        name: Verify the original scenario after cleanup
+        if: success() && steps.lifecycle.outcome == 'success' && steps.evidence.outcome == 'success'
+        id: verified
+        env:
+          MSI_PROOF_SHA256: ${{ steps.lifecycle.outputs.proof_sha256 }}
+          MSI_ARTIFACT_ID: ${{ steps.evidence.outputs.artifact-id }}
+        run: |
+          if ($env:MSI_PROOF_SHA256 -cnotmatch '\A[0-9a-f]{64}\z' -or $env:MSI_ARTIFACT_ID -cnotmatch '\A[1-9][0-9]*\z') {
+            throw 'Missing MSI proof digest or evidence artifact ID.'
+          }
+          $proof = .github/scripts/msi-foreground.ps1 -Invocation (Join-Path $env:P4KX_PACKAGE_TASK 'msi-invocation.json') -ExpectedProofSha256 $env:MSI_PROOF_SHA256
+          if ($proof.completed_success -ne $true -or $proof.scenario -cne $env:P4KX_MSI_SCENARIO) { throw 'Missing terminal MSI scenario proof.' }
+          "proof_sha256=$env:MSI_PROOF_SHA256" >> $env:GITHUB_OUTPUT
+          "artifact_id=$env:MSI_ARTIFACT_ID" >> $env:GITHUB_OUTPUT
+
+  gui-repeat:
+    name: Portable GUI repetition (${{ inputs.target }}, ${{ matrix.mode }})
+    if: github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && github.event.inputs.windows-only == 'true' && github.event.inputs.windows-gui-repeat == 'true'
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [default, dx12, visual]
+    steps:
+      - *checkout
+      - *task
+      - *download
+      - *retry
+      - *select
+      - *admit
+      - name: Observe portable launch 1
+        uses: ./.github/actions/windows-gui-repeat
+        timeout-minutes: 5
+        with:
+          mode: ${{ matrix.mode }}
+          index: '1'
+      - name: Observe portable launch 2
+        uses: ./.github/actions/windows-gui-repeat
+        timeout-minutes: 5
+        with:
+          mode: ${{ matrix.mode }}
+          index: '2'
+      - name: Observe portable launch 3
+        uses: ./.github/actions/windows-gui-repeat
+        timeout-minutes: 5
+        with:
+          mode: ${{ matrix.mode }}
+          index: '3'
+      - name: Observe portable launch 4
+        uses: ./.github/actions/windows-gui-repeat
+        timeout-minutes: 5
+        with:
+          mode: ${{ matrix.mode }}
+          index: '4'
+      - name: Observe portable launch 5
+        uses: ./.github/actions/windows-gui-repeat
+        timeout-minutes: 5
+        with:
+          mode: ${{ matrix.mode }}
+          index: '5'
+
+  product:
+    name: MSI Product (${{ inputs.target }})
+    needs: [portable, path]
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 30
+    env:
+      P4KX_MSI_SCENARIO: Product
+    steps:
+      - *reserve
+      - *checkout
+      - *task
+      - *download
+      - *retry
+      - *select
+      - *admit
+      - *require-portable
+      - *fetch-portable
+      - *prepare-msi
+      - name: Require the verified Path artifact ID and proof digest
+        env:
+          PATH_ARTIFACT_ID: ${{ needs.path.outputs.artifact_id }}
+          PATH_PROOF_SHA256: ${{ needs.path.outputs.proof_sha256 }}
+        run: |
+          if ($env:PATH_ARTIFACT_ID -cnotmatch '\A[1-9][0-9]*\z' -or $env:PATH_PROOF_SHA256 -cnotmatch '\A[0-9a-f]{64}\z') {
+            throw 'Missing verified Path artifact ID or proof digest.'
+          }
+      - name: Download the exact verified Path evidence
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        timeout-minutes: 2
+        with:
+          artifact-ids: ${{ needs.path.outputs.artifact_id }}
+          merge-multiple: true
+          path: ${{ env.P4KX_PACKAGE_TASK }}/path-handoff
+          digest-mismatch: error
+      - name: Bind Path to this package before the Product installation
+        env:
+          PATH_PROOF_SHA256: ${{ needs.path.outputs.proof_sha256 }}
+        run: |
+          . .github/scripts/msi-path-handoff.ps1
+          $null = Read-P4kxPathHandoff -Directory (Join-Path $env:P4KX_PACKAGE_TASK 'path-handoff') -ExpectedDigest $env:PATH_PROOF_SHA256 -CurrentInvocation (Join-Path $env:P4KX_PACKAGE_TASK 'msi-invocation.json') -PortableProof (Join-Path $env:P4KX_PACKAGE_TASK 'receipt/portable-proof.json')
+      - *stage-client
+      - *ready
+      - *budget
+      - *lifecycle
+      - *evidence
+      - *verify-msi
+      - name: Verify both receipts and record the native release
+        if: success() && steps.verified.outcome == 'success'
+        id: record
+        env:
+          MSI_PROOF_SHA256: ${{ steps.verified.outputs.proof_sha256 }}
+          PRODUCT_ARTIFACT_ID: ${{ steps.verified.outputs.artifact_id }}
+          PATH_PROOF_SHA256: ${{ needs.path.outputs.proof_sha256 }}
+          PATH_ARTIFACT_ID: ${{ needs.path.outputs.artifact_id }}
+        run: |
+          $portable = .github/scripts/read-windows-portable.ps1
+          $base = Join-Path $env:P4KX_WINDOWS_INPUTS "windows-build-$env:P4KX_TARGET"
+          . .github/scripts/native-evidence.ps1
+          $env:SOFTWARE_ADAPTER_OUTCOME = Read-P4kxSoftwareAdapterOutcome -Path "$base/validation/adapter.json" -Target $env:P4KX_TARGET -Revision $env:GITHUB_SHA
+          $output = "$base/package/P4KX-$env:VERSION-$env:P4KX_TARGET-runtime.json"
+          .github/scripts/record-windows-release-runtime.ps1 -Target $env:P4KX_TARGET -Version $env:VERSION -AssetDirectory "$base/package" -PortableResult $portable -InstallerProofSha256 $env:MSI_PROOF_SHA256 -PathProofSha256 $env:PATH_PROOF_SHA256 -PathArtifactId $env:PATH_ARTIFACT_ID -ProductArtifactId $env:PRODUCT_ARTIFACT_ID -InstalledResult (Join-Path $env:P4KX_PACKAGE_TASK 'installer-check/installed/runtime.json') -InstallerResult (Join-Path $env:P4KX_PACKAGE_TASK 'installer-check/installer.json') -BuildMetadata "$base/validation/build.json" -OutputPath $output
+          Copy-Item "$base/validation/package-tools.json" "$base/package/P4KX-$env:VERSION-$env:P4KX_TARGET-package-tools.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: success() && steps.record.outcome == 'success'
+        timeout-minutes: 3
+        with:
+          name: release-${{ inputs.target }}
+          path: ${{ env.P4KX_WINDOWS_INPUTS }}/windows-build-${{ inputs.target }}/package/*
+          if-no-files-found: error

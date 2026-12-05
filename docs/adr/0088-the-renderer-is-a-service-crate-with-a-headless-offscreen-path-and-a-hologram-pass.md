@@ -19,7 +19,7 @@ and blitted, the slots, the error scopes), ADR-0078 and ADR-0085 stand and now d
   theme palette, so the renderer knows no egui. `Playback`, the loading thread of a model and the
   viewer support stay in the GUI.
 - **One wgpu, the version eframe brings.** `wgpu` 30.0.1 is a direct dependency of `p4kx-render`
-  with the `std`, `wgsl`, `vulkan`, `dx12` and `metal` features; `egui-wgpu` 0.37 asks for 30.0, so
+  with the `std`, `wgsl`, `vulkan`, `dx12` and `metal` features. `egui-wgpu` 0.38 requires 30.0, so
   `Cargo.lock` holds one wgpu. The crate forbids `unsafe`; the DWM module of `p4kx-gui` stays the
   only place that has some (ADR-0006).
 - **The offscreen path is the same renderer on a device without a surface.** `Offscreen::new`

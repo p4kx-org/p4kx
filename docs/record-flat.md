@@ -20,9 +20,12 @@ The same Records always give the same bytes.
 The rows follow the order of `records.ndjson`: the Records by record path ignoring ASCII case with
 `/` and `\` alike, then by Record name, then in definition order; within a Record the rows follow
 the fields in declaration order, the fields of the root ancestor first, and the elements of an array
-in stored order. The Records are built in parallel batches and streamed into a temporary file that
-replaces the file only when complete, so memory does not grow with the number of Records; a
-cancelled run leaves no file. `--conflict` applies to the file as it does to `records.ndjson`.
+in stored order. The writer stages each observed Record and its field addresses before
+advancing. CSV byte offsets include the header and all earlier Records. The
+[Record NDJSON storage rules](record-json.md#files) also apply to flat output,
+including source-use grouping and the memory needed for one large Record.
+The temporary file replaces the destination only when complete. Cancellation
+discards pending output. `--conflict` applies as it does to `records.ndjson`.
 `--filter`, `--lang`, `--out` work as for the other forms; `--combined` and `--tags` are refused
 with `--flat`, and so is `--format xml|json`.
 
@@ -85,8 +88,8 @@ value.
 
 ## CSV
 
-- UTF-8 with a byte order mark, a header row with the column names, CRLF after every row, as in RFC
-  4180. A cell is quoted with `"` when it holds a comma, a quote, a carriage return or a line feed,
+- UTF-8 with a byte order mark, a header row with the column names and CRLF after every row.
+  A cell is quoted with `"` when it holds a comma, a quote, a carriage return or a line feed,
   and a quote inside it is doubled.
 - A `string`, `locale` or `enum` value, a `text` and a `record_tag` that starts with `=`, `+`, `-`,
   `@`, a tab or a carriage return would be run as a formula by a spreadsheet. It is written with a
@@ -95,6 +98,11 @@ value.
   number.
 - `--csv-raw` writes the exact values: no byte order mark and no leading `'`. Use it for scripts
   and databases, and never open such a file in a spreadsheet that trusts it.
+- `p4kx dcb export --flat --format csv-strict` writes ASCII CSV without a byte order mark
+  and validates every field against [RFC 4180 §2](https://www.rfc-editor.org/rfc/rfc4180#section-2).
+  Empty fields are quoted. An invalid field stops file publication and leaves an existing
+  export intact. Use ordinary CSV or NDJSON to preserve values containing characters
+  outside that grammar.
 - Excel shows a `-INF` value as `#NAME?`, because the text is no number to it; `NaN` and `INF` show
   as text.
 
@@ -111,3 +119,12 @@ Record JSON. Values are never changed for spreadsheets.
 ## Not offered
 
 SQLite is not an output of the export ([ADR-0112](adr/0112-the-flat-value-export-is-csv-and-ndjson-and-offers-no-sqlite-output.md)).
+
+## Field origins
+
+The CLI and GUI flat exports write a `.p4kx-origin.jsonl` sibling bound to the
+complete CSV or NDJSON file. CSV addresses retain the emitted cell's byte
+range and the logical field path `/rows/<row>/<column>`. The row ordinal
+starts at zero and excludes the column header. NDJSON addresses use a
+zero-based physical line and a JSON Pointer relative to it. Localized
+cells retain the selected language lookup as well as the DataForge key.
