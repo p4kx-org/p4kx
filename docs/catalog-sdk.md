@@ -3976,6 +3976,9 @@ inventory.
 ## Authored facilities
 
 Use `equipment::with_facilities`, its decoded-Entry form or the equivalent session methods.
+The reader selects candidate Records before decoding their bodies in groups of at most
+32. Each group releases its decoded trees after projection. The callback still receives
+all selected rows together, so the result size also contributes to peak memory.
 Select by physical Entity Record index, GUID or the entire facility dataset. A GUID retains
 all admitted physical owners carrying that identifier. The result preserves the canonical
 `configurations.facilities` row for each Seat, Medical Bed, Cargo Grid, Logout and Outfit Hanger

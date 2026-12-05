@@ -5,14 +5,14 @@ use std::sync::Arc;
 
 use p4kx_extraction::{CancelToken, CanonicalReadObserver, DataForge, Record, TreeBuilder};
 
-use super::{COMPONENTS, Owner, Plan, component_filter};
+use super::{BatchedOwners, COMPONENTS, Owner, Plan, component_filter};
 use crate::catalog_queries::{CatalogRecordCoverage, CatalogRecordSelection};
 use crate::catalog_query_session::checkpoint;
 use crate::entity_selection::{self, Selected};
 use crate::scan::{CRAFTER_FIELD, CRAFTER_STRUCT};
 use crate::{CatalogError, Kind};
 
-impl<'source> Plan<'source> {
+impl<'source> BatchedOwners<'source> {
     pub(in crate::build::catalog_queries) fn read_facility_owners(
         forge: &'source DataForge<'source>,
         selection: CatalogRecordSelection,
@@ -26,7 +26,7 @@ impl<'source> Plan<'source> {
         );
         let mut regular = entity_candidates(forge, None, component_filter(forge, [probe]));
         let panels = crate::catalog_v3::catalog_facility::GatewayProbe::new(forge);
-        Self::read_with(
+        Self::select(
             forge,
             selection,
             cancel,
@@ -52,7 +52,9 @@ impl<'source> Plan<'source> {
             },
         )
     }
+}
 
+impl<'source> Plan<'source> {
     pub(in crate::build::catalog_queries) fn visit_entities<E: From<CatalogError>>(
         forge: &'source DataForge<'source>,
         selection: CatalogRecordSelection,

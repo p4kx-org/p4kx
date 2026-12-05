@@ -11,9 +11,9 @@ use crate::catalog_query_session::checkpoint;
 use crate::guid_text::CatalogGuid;
 use crate::{CatalogError, Kind};
 
-use plan::{OrderedOwnerPlan, Owner, Plan};
+use plan::{BatchedOwners, OrderedOwnerPlan, Owner, Plan};
 
-const OWNER_GROUP_SIZE: usize = 32;
+pub(super) const OWNER_GROUP_SIZE: usize = 32;
 
 pub(super) struct OwnerGroups<'source> {
     pending: PendingOwners<'source>,
@@ -39,11 +39,19 @@ impl<'source> OwnerGroups<'source> {
             |record, coverage| unlocalized_record_query::selected(record, kind, coverage),
         )?
         .into_parts();
-        Ok(Self {
-            pending: PendingOwners::Records(records.into_iter()),
+        Ok(Self::batched(BatchedOwners {
+            records,
             trees: TreeBuilder::new(),
             coverage,
-        })
+        }))
+    }
+
+    pub(super) fn batched(plan: BatchedOwners<'source>) -> Self {
+        Self {
+            pending: PendingOwners::Records(plan.records.into_iter()),
+            trees: plan.trees,
+            coverage: plan.coverage,
+        }
     }
 
     pub(super) fn prepared(mut plan: Plan<'source>) -> Self {
@@ -56,7 +64,13 @@ impl<'source> OwnerGroups<'source> {
         Self::in_order(plan)
     }
 
-    pub(super) fn in_order(plan: Plan<'source>) -> Self {
+    pub(super) fn by_index(mut plan: Plan<'source>) -> Self {
+        plan.owners
+            .sort_unstable_by_key(|owner| owner.record.index());
+        Self::in_order(plan)
+    }
+
+    fn in_order(plan: Plan<'source>) -> Self {
         Self {
             pending: PendingOwners::Prepared(plan.owners),
             trees: TreeBuilder::new(),
@@ -64,7 +78,7 @@ impl<'source> OwnerGroups<'source> {
         }
     }
 
-    pub(super) const fn is_all(&self) -> bool {
+    pub(super) const fn is_batched(&self) -> bool {
         matches!(&self.pending, PendingOwners::Records(_))
     }
 

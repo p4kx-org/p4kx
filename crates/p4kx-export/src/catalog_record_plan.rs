@@ -17,11 +17,14 @@ use crate::entity_selection::{self, Selected};
 use crate::scan::{CRAFTER_FIELD, CRAFTER_STRUCT};
 use crate::{CatalogError, Kind};
 
+#[path = "catalog_record_batches.rs"]
+mod batches;
 #[path = "catalog_record_entity_candidates.rs"]
 mod entity_candidates;
 #[path = "catalog_record_owner.rs"]
 mod record_owner;
 
+pub(in crate::build::catalog_queries) use batches::BatchedOwners;
 pub(in crate::build::catalog_queries) use record_owner::{
     OrderedOwnerPlan, read_owner, rule_allows,
 };
@@ -51,26 +54,6 @@ impl<'source> Plan<'source> {
         })
     }
 
-    pub(in crate::build::catalog_queries) fn read_entities(
-        forge: &'source DataForge<'source>,
-        selection: CatalogRecordSelection,
-        cancel: Option<&CancelToken>,
-        observer: Option<Arc<dyn CanonicalReadObserver>>,
-    ) -> Result<Self, CatalogError> {
-        Self::read_entities_matching(forge, selection, cancel, observer, |_, _| true)
-    }
-
-    pub(in crate::build::catalog_queries) fn read_entity_components(
-        forge: &'source DataForge<'source>,
-        component_types: &[&str],
-        selection: CatalogRecordSelection,
-        cancel: Option<&CancelToken>,
-        observer: Option<Arc<dyn CanonicalReadObserver>>,
-    ) -> Result<Self, CatalogError> {
-        let may_match = component_candidate(forge, component_types, cancel)?;
-        Self::read_entities_matching(forge, selection, cancel, observer, may_match)
-    }
-
     pub(in crate::build::catalog_queries) fn visit_entity_components<E: From<CatalogError>>(
         forge: &'source DataForge<'source>,
         component_types: &[&str],
@@ -98,17 +81,6 @@ impl<'source> Plan<'source> {
         Self::read_with(forge, selection, cancel, None, admits)
     }
 
-    pub(in crate::build::catalog_queries) fn read_item_components(
-        forge: &'source DataForge<'source>,
-        component_types: &[&str],
-        selection: CatalogRecordSelection,
-        cancel: Option<&CancelToken>,
-        observer: Option<Arc<dyn CanonicalReadObserver>>,
-    ) -> Result<Self, CatalogError> {
-        let selected = item_selection(forge, Some(component_types), cancel)?;
-        Self::read_with(forge, selection, cancel, observer, selected)
-    }
-
     pub(in crate::build::catalog_queries) fn visit_items<'selection, E: From<CatalogError>>(
         forge: &'source DataForge<'source>,
         component_types: Option<&[&str]>,
@@ -119,22 +91,6 @@ impl<'source> Plan<'source> {
     ) -> Result<CatalogRecordCoverage, E> {
         let selected = item_selection(forge, component_types, cancel)?;
         Self::visit_with(forge, selection, cancel, observer, selected, visit)
-    }
-
-    fn read_entities_matching(
-        forge: &'source DataForge<'source>,
-        selection: CatalogRecordSelection,
-        cancel: Option<&CancelToken>,
-        observer: Option<Arc<dyn CanonicalReadObserver>>,
-        may_match: impl FnMut(&Record<'source>, &mut TreeBuilder<'source>) -> bool,
-    ) -> Result<Self, CatalogError> {
-        Self::read_with(
-            forge,
-            selection,
-            cancel,
-            observer,
-            entity_candidates(forge, None, may_match),
-        )
     }
 
     pub(in crate::build::catalog_queries) fn read_type(

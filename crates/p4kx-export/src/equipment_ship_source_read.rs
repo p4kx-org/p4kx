@@ -206,7 +206,7 @@ fn project<'source>(
     checkpoint(cancel)?;
     let entities = Arc::new(Entities::new(input.forge()));
     checkpoint(cancel)?;
-    let pool = if groups.is_all() {
+    let pool = if groups.is_batched() {
         ShipPool::for_sdk_fleet(entities, files)
     } else {
         ShipPool::new(entities, files)

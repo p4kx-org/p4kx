@@ -10,7 +10,7 @@ use p4kx_extraction::{
 use super::owner_groups::OwnerGroups;
 use super::rows::{Family, Projector, ReadOptions};
 use super::snapshot::EquipmentSnapshot;
-use crate::build::catalog_queries::unlocalized_record_query::plan::{Owner, Plan};
+use crate::build::catalog_queries::unlocalized_record_query::plan::{BatchedOwners, Owner, Plan};
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_projection::{CatalogProjection, CatalogTextRegistry};
 use crate::catalog_queries::{
@@ -19,7 +19,6 @@ use crate::catalog_queries::{
 use crate::catalog_query_session::{CatalogQuerySource, checkpoint};
 use crate::catalog_v3::catalog_item_alignment::AlignmentOptions;
 use crate::entity_selection::{self, Selected};
-use crate::guid_text::CatalogGuid;
 use crate::record_observation::RecordObservation;
 use crate::texts::{TextSources, Texts};
 use crate::{CatalogError, Kind};
@@ -194,21 +193,15 @@ impl<'query> Query<'query> {
         {
             return OwnerGroups::all(self.forge, Kind::Items, self.cancel);
         }
-        self.plan(family, observer, item_filter)
-            .map(OwnerGroups::in_order)
-    }
-
-    fn plan(
-        &self,
-        family: Family,
-        observer: Option<Arc<dyn CanonicalReadObserver>>,
-        item_filter: Option<&Filter>,
-    ) -> Result<Plan<'query>, CatalogError> {
         checkpoint(self.cancel)?;
-        let mut plan = match family {
-            Family::MagazineResolutions if item_filter.is_some() => {
-                self.plan_filtered_magazines(item_filter, observer)?
-            }
+        let forge = self.forge;
+        let selection = self.selection;
+        let cancel = self.cancel;
+        let read = |observer| Plan::read(forge, family.kind(), selection, cancel, observer);
+        match family {
+            Family::MagazineResolutions if item_filter.is_some() => self
+                .plan_filtered_magazines(item_filter, observer)
+                .map(OwnerGroups::by_index),
             Family::Definitions
             | Family::Items
             | Family::ItemSources
@@ -220,43 +213,39 @@ impl<'query> Query<'query> {
             | Family::ResourceNetworkGlobals
             | Family::ProceduralPlanetAudio
             | Family::Factions
-            | Family::ContractScopes
-            | Family::WeaponSources
-            | Family::ProjectileAmmo
-            | Family::MagazineResolutions => Plan::read(
-                self.forge,
-                family.kind(),
-                self.selection,
-                self.cancel,
-                observer,
-            )?,
-            Family::Configuration(family) => Plan::read_entity_components(
-                self.forge,
+            | Family::ContractScopes => read(observer).map(OwnerGroups::prepared),
+            Family::WeaponSources | Family::ProjectileAmmo | Family::MagazineResolutions => {
+                read(observer).map(OwnerGroups::by_index)
+            }
+            Family::Configuration(family) => BatchedOwners::read_entity_components(
+                forge,
                 family.source_types(),
-                self.selection,
-                self.cancel,
+                selection,
+                cancel,
                 observer,
-            )?,
-            Family::ItemEquipment(family) => Plan::read_item_components(
-                self.forge,
+            )
+            .map(OwnerGroups::batched),
+            Family::ItemEquipment(family) => BatchedOwners::read_item_components(
+                forge,
                 family.source_types(),
-                self.selection,
-                self.cancel,
+                selection,
+                cancel,
                 observer,
-            )?,
+            )
+            .map(OwnerGroups::batched),
             Family::Attachments
             | Family::ItemPorts
             | Family::DeclaredEquipment
             | Family::Bounds
             | Family::CargoGrids => {
-                Plan::read_entities(self.forge, self.selection, self.cancel, observer)?
+                BatchedOwners::read_entities(forge, selection, cancel, observer)
+                    .map(OwnerGroups::batched)
             }
             Family::Facilities => {
-                Plan::read_facility_owners(self.forge, self.selection, self.cancel, observer)?
+                BatchedOwners::read_facility_owners(forge, selection, cancel, observer)
+                    .map(OwnerGroups::batched)
             }
-        };
-        order(family, &mut plan.owners);
-        Ok(plan)
+        }
     }
 
     fn plan_filtered_magazines(
@@ -307,39 +296,6 @@ impl<'query> Query<'query> {
         } else {
             &[]
         }
-    }
-}
-
-fn order(family: Family, owners: &mut [Owner<'_>]) {
-    match family {
-        Family::Definitions
-        | Family::Items
-        | Family::ItemSources
-        | Family::AmmoDefinitions
-        | Family::ExplosionDefinitions
-        | Family::ResourceNetworkGlobals
-        | Family::ProceduralPlanetAudio
-        | Family::Factions
-        | Family::ContractScopes
-        | Family::InventoryContainers
-        | Family::CargoLoadingGlobals
-        | Family::ShopCommodityGlobals => owners.sort_by_cached_key(|owner| {
-            (
-                CatalogGuid(owner.record.guid()).text(),
-                owner.record.index(),
-            )
-        }),
-        Family::Attachments
-        | Family::ItemPorts
-        | Family::DeclaredEquipment
-        | Family::Bounds
-        | Family::CargoGrids
-        | Family::Facilities
-        | Family::Configuration(_)
-        | Family::ItemEquipment(_)
-        | Family::WeaponSources
-        | Family::ProjectileAmmo
-        | Family::MagazineResolutions => owners.sort_by_key(|owner| owner.record.index()),
     }
 }
 
