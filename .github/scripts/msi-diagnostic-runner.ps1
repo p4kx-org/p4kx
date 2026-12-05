@@ -110,8 +110,12 @@ function Assert-P4kxMsiClosedJournal {
     $events = [Collections.Generic.List[hashtable]]::new()
     $journal = Read-P4kxMsiPhaseJournal (Join-Path $Snapshot 'phase-journal.jsonl') -ObservedEvents $events
     if (-not $journal.present -or -not $journal.complete -or $journal.active.Count -ne 0 -or $journal.terminal -cne 'end') { throw 'Original worker journal is not closed and successful.' }
-    if ($Result.journal.present -ne $true -or $Result.journal.complete -ne $true -or $Result.journal.events -ne $journal.events -or
-        $Result.journal.active.Count -ne 0 -or $Result.journal.terminal -cne $journal.terminal) { throw 'Original worker result and original journal disagree.' }
+    if (![object]::Equals($Result.journal.present, $true) -or ![object]::Equals($Result.journal.complete, $true) -or
+        ($Result.journal.events -isnot [int] -and $Result.journal.events -isnot [long]) -or
+        $Result.journal.events -ne $journal.events -or $Result.journal.active -isnot [array] -or
+        $Result.journal.active.Count -ne 0 -or ![object]::Equals($Result.journal.terminal, $journal.terminal)) {
+        throw 'Original worker result and original journal disagree.'
+    }
     $row = Get-P4kxPlatform -Target $Request.target
     if (@($events | Where-Object { $_.target -cne $Request.target -or $_.process_arch -ine $row.runner_arch }).Count -ne 0) { throw 'Original worker phase CPU or target differs.' }
     if ($Request.mode -ceq 'Lifecycle') {
@@ -124,18 +128,41 @@ function Assert-P4kxMsiClosedJournal {
     }
 }
 
+function Assert-P4kxMsiWorkerFields($Record, [hashtable]$Expected, [string]$Section) {
+    if ($Record -isnot [Collections.IDictionary]) { throw "Expected an object in the original worker result at $Section." }
+    foreach ($field in $Expected.Keys) {
+        if (![object]::Equals($Record[$field], $Expected[$field])) {
+            throw "Original worker result differs at $Section.$field."
+        }
+    }
+}
+
 function Assert-P4kxMsiWorkerResult {
     param($Request, [int]$ParentPid, [string]$Snapshot, $diagnosticStart, $result)
-    foreach ($proof in @($diagnosticStart,$result)) {
-        if ($proof.revision -cne $Request.revision -or $proof.run -cne $Request.run -or $proof.attempt -cne $Request.attempt -or
-            $proof.target -cne $Request.target -or $proof.deadline_utc -cne $Request.deadline_utc -or $proof.mutation_authority -ne $false) { throw 'Original diagnostic source, run, CPU or deadline differs.' }
+    $identity = @{mutation_authority=$false}
+    foreach ($field in 'revision','run','attempt','target','deadline_utc') {
+        if ($Request.$field -isnot [string]) { throw "Missing original request field $field." }
+        $identity[$field] = $Request.$field
     }
-    if ($diagnosticStart.schema -ne 1 -or $result.schema -ne 1 -or $diagnosticStart.completed_success -ne $false -or $diagnosticStart.native_completion_unproven -ne $true -or
-        $diagnosticStart.role -cne 'native-msi-diagnostic-start' -or $diagnosticStart.parent_pid -ne $ParentPid -or
-        $diagnosticStart.worker_script -cne $Request.script -or $diagnosticStart.worker_sha256 -cne $Request.script_sha256 -or
-        $result.role -cne 'native-msi-diagnostic-result' -or $result.completed_success -ne $true -or $result.native_completion_unproven -ne $false -or
-        $result.journal_invalid -ne $false -or $result.worker_result_returned -ne $true -or $result.worker.started -ne $true -or
-        $result.worker.pid -le 0 -or $result.worker.pid -eq $ParentPid -or $result.worker.exited -ne $true -or $result.worker.exit_code -ne 0 -or $result.worker.signal_contract -cne 'direct-process-only' -or
-        $diagnosticStart.budget_ms -ne $result.budget_ms -or $result.budget_ms -le 0 -or $result.budget_ms -gt 600000) { throw 'Original worker result is incomplete, failed or outside its existing allowance.' }
+    Assert-P4kxMsiWorkerFields $diagnosticStart ($identity + @{
+        role='native-msi-diagnostic-start'; completed_success=$false; native_completion_unproven=$true
+        worker_script=$Request.script; worker_sha256=$Request.script_sha256
+    }) 'start'
+    Assert-P4kxMsiWorkerFields $result ($identity + @{
+        role='native-msi-diagnostic-result'; completed_success=$true; native_completion_unproven=$false
+        journal_invalid=$false; worker_result_returned=$true
+    }) 'result'
+    Assert-P4kxMsiWorkerFields $result.worker @{
+        started=$true; exited=$true; timed_out=$false; signal_contract='direct-process-only'
+    } 'worker'
+    foreach ($number in ($diagnosticStart.schema, $result.schema, $diagnosticStart.parent_pid,
+        $result.worker.pid, $result.worker.exit_code, $diagnosticStart.budget_ms, $result.budget_ms, $result.elapsed_ms)) {
+        if ($number -isnot [int] -and $number -isnot [long]) { throw 'Original worker result requires integer counters.' }
+    }
+    if ($diagnosticStart.schema -ne 1 -or $result.schema -ne 1 -or $diagnosticStart.parent_pid -ne $ParentPid -or
+        $result.worker.pid -le 0 -or $result.worker.pid -eq $ParentPid -or $result.worker.exit_code -ne 0 -or
+        $diagnosticStart.budget_ms -ne $result.budget_ms -or $result.budget_ms -le 0 -or $result.budget_ms -gt 600000) {
+        throw 'Original worker result is incomplete, failed or outside its existing allowance.'
+    }
     Assert-P4kxMsiClosedJournal $Request $result $Snapshot
 }

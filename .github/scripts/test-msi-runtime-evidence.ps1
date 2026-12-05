@@ -65,6 +65,14 @@ foreach ($platform in (Get-P4kxPlatformContract).targets | Where-Object os -CEQ 
         [IO.File]::WriteAllBytes($path, $original)
     }
     $path = Join-Path $root 'repaired/runtime.json'
+    $original = [IO.File]::ReadAllBytes($path)
+    try {
+        $text = Get-Content -LiteralPath $path -Raw
+        "[$text]" | Set-Content -LiteralPath $path
+        Assert-Rejected { Read-P4kxMsiRuntimeResult $root 'repaired' $platform $binaries } 'MSI evidence object'
+    } finally {
+        [IO.File]::WriteAllBytes($path, $original)
+    }
     Add-Content -LiteralPath $path -Value ' '
     Assert-Rejected $replay 'receipt changed'
     Move-Item -LiteralPath $path -Destination (Join-Path $root 'removed.json')

@@ -19,7 +19,7 @@ function Read-P4kxMsiRuntimeResult {
         throw 'Invalid MSI runtime record.'
     }
     $bytes = [IO.File]::ReadAllBytes($file.FullName)
-    $record = [Text.UTF8Encoding]::new($false,$true).GetString($bytes) | ConvertFrom-Json -AsHashtable -Depth 8
+    $record = [Text.UTF8Encoding]::new($false,$true).GetString($bytes) | ConvertFrom-Json -NoEnumerate -AsHashtable -Depth 8
     Assert-P4kxMsiFields $record @('target','package','msi_phase','binaries','runtime')
     if (![object]::Equals($record.target,$Platform.target) -or ![object]::Equals($record.package,'msi') -or
         ![object]::Equals($record.msi_phase,$Phase)) { throw 'MSI runtime identity differs.' }

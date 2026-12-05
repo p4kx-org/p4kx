@@ -74,11 +74,12 @@ function Get-P4kxMsiDiagnosticFailure {
 }
 
 function Assert-P4kxMsiPhaseEvent {
-    param([hashtable]$phaseEvent)
+    param($phaseEvent)
+    if ($phaseEvent -isnot [Collections.IDictionary]) { throw 'Expected an MSI phase object.' }
     $fields = @('schema','sequence','id','parent','phase','status','utc_ms','elapsed_ms','target','process_arch')
     $commandWait = $phaseEvent.phase -cmatch '\Aruntime/(historical-upgrade|installed|repaired|rollback-restored|upgraded|native-replacement)/(cli/(version|help|list|extract|convert)|mcp/help)/process-wait\z'
-    if ($commandWait -and -not $phaseEvent.ContainsKey('native_client')) { throw 'Missing package command process identity.' }
-    if ($phaseEvent.ContainsKey('native_client')) {
+    if ($commandWait -and -not $phaseEvent.Contains('native_client')) { throw 'Missing package command process identity.' }
+    if ($phaseEvent.Contains('native_client')) {
         $fields += 'native_client'
         $client = $phaseEvent.native_client
         if ((-not $commandWait -and $phaseEvent.phase -cne 'msiexec/wait') -or $client -isnot [System.Collections.IDictionary] -or
@@ -93,14 +94,19 @@ function Assert-P4kxMsiPhaseEvent {
             throw 'Invalid bounded native client observation.'
         }
     }
+    foreach ($field in 'schema','sequence','id','parent','elapsed_ms','utc_ms') {
+        if ($phaseEvent[$field] -isnot [int] -and $phaseEvent[$field] -isnot [long]) {
+            throw "Invalid MSI phase event integer at $field."
+        }
+    }
     if ($phaseEvent.Count -ne $fields.Count -or @($phaseEvent.Keys | Where-Object { $_ -cnotin $fields }).Count -ne 0 -or
-        $phaseEvent.schema -ne 1 -or ($phaseEvent.sequence -isnot [long] -and $phaseEvent.sequence -isnot [int]) -or
-        ($phaseEvent.id -isnot [long] -and $phaseEvent.id -isnot [int]) -or ($phaseEvent.parent -isnot [long] -and $phaseEvent.parent -isnot [int]) -or ($phaseEvent.elapsed_ms -isnot [long] -and $phaseEvent.elapsed_ms -isnot [int]) -or $phaseEvent.sequence -le 0 -or $phaseEvent.id -le 0 -or $phaseEvent.parent -lt 0 -or $phaseEvent.elapsed_ms -lt 0 -or
+        $phaseEvent.schema -ne 1 -or $phaseEvent.sequence -le 0 -or $phaseEvent.id -le 0 -or
+        $phaseEvent.parent -lt 0 -or $phaseEvent.elapsed_ms -lt 0 -or
         $phaseEvent.phase -isnot [string] -or $phaseEvent.phase -cnotmatch '\A[a-z0-9]+(?:[/-][a-z0-9]+)*\z' -or
         $phaseEvent.status -isnot [string] -or $phaseEvent.status -cnotin @('begin','end','error') -or
-        $phaseEvent.target -cnotin @('x86_64-pc-windows-msvc','aarch64-pc-windows-msvc') -or
-        $phaseEvent.process_arch -cnotin @('X64','Arm64')) { throw 'Invalid bounded MSI phase event.' }
-    if (($phaseEvent.utc_ms -isnot [long] -and $phaseEvent.utc_ms -isnot [int]) -or $phaseEvent.utc_ms -le 0) { throw 'Invalid MSI phase UTC timestamp.' }
+        $phaseEvent.target -isnot [string] -or $phaseEvent.target -cnotin @('x86_64-pc-windows-msvc','aarch64-pc-windows-msvc') -or
+        $phaseEvent.process_arch -isnot [string] -or $phaseEvent.process_arch -cnotin @('X64','Arm64')) { throw 'Invalid bounded MSI phase event.' }
+    if ($phaseEvent.utc_ms -le 0) { throw 'Invalid MSI phase UTC timestamp.' }
 }
 
 function Read-P4kxMsiPhaseJournal {
@@ -112,7 +118,7 @@ function Read-P4kxMsiPhaseJournal {
     $count = 0; $active = @{}; $terminal = $null; $last = $null
     for ($index=0; $index -lt $lines.Length-1; $index++) {
         if ($count -ge 2048 -or [Text.Encoding]::UTF8.GetByteCount($lines[$index])+1 -gt 1024) { throw 'MSI phase event bound exceeded.' }
-        $phaseEvent = $lines[$index] | ConvertFrom-Json -AsHashtable -Depth 4
+        $phaseEvent = $lines[$index] | ConvertFrom-Json -NoEnumerate -AsHashtable -Depth 4
         Assert-P4kxMsiPhaseEvent $phaseEvent
         $count++
         if ($phaseEvent.sequence -ne $count) { throw 'MSI phase sequence is discontinuous.' }
@@ -157,7 +163,7 @@ function New-P4kxMsiPhaseForwarder {
             if ($state.discard) { $state.discard=$false; continue }
             if (-not $line.StartsWith('[P4KX-MSI-PHASE]', [StringComparison]::Ordinal)) { continue }
             if ([Text.Encoding]::UTF8.GetByteCount($line) -gt 1040) { throw 'Streamed MSI phase exceeds its bound.' }
-            $phaseEvent=$line.Substring('[P4KX-MSI-PHASE]'.Length) | ConvertFrom-Json -AsHashtable -Depth 4
+            $phaseEvent=$line.Substring('[P4KX-MSI-PHASE]'.Length) | ConvertFrom-Json -NoEnumerate -AsHashtable -Depth 4
             & $validate $phaseEvent
             if ($phaseEvent.sequence -ne $state.sequence+1) { throw 'Streamed MSI phase sequence differs.' }
             $state.sequence++

@@ -85,6 +85,25 @@ $partial=Read-P4kxMsiPhaseJournal $context.journal
 Assert-DiagnosticTest (-not $partial.complete -and $partial.events -eq 4) 'Partial trailing event was promoted to a completed journal.'
 [IO.File]::WriteAllBytes($context.journal,$bytes)
 $firstLine=([IO.File]::ReadAllLines($context.journal))[0]
+$wrongSchema = $firstLine | ConvertFrom-Json -AsHashtable
+$wrongSchema.schema = '1'
+foreach ($invalid in @("[$firstLine]", ($wrongSchema | ConvertTo-Json -Compress))) {
+    $path = Join-Path $root 'invalid-phase.jsonl'
+    [IO.File]::WriteAllText($path, $invalid + [char]10)
+    $rejected = $false
+    try { Read-P4kxMsiPhaseJournal $path | Out-Null } catch {
+        if ($_.Exception.Message -notmatch 'MSI phase (object|event)') { throw }
+        $rejected = $true
+    }
+    Assert-DiagnosticTest $rejected 'Journal accepted an invalid phase shape.'
+    $rejected = $false
+    $forwardInvalid = New-P4kxMsiPhaseForwarder -OnEvent { throw 'Forwarded invalid phase.' }
+    try { & $forwardInvalid stdout ('[P4KX-MSI-PHASE]' + $invalid + [char]10) } catch {
+        if ($_.Exception.Message -notmatch 'MSI phase (object|event)') { throw }
+        $rejected = $true
+    }
+    Assert-DiagnosticTest $rejected 'Stream accepted an invalid phase shape.'
+}
 $malformed=$firstLine | ConvertFrom-Json -AsHashtable
 $malformed['argv']='synthetic forbidden diagnostic field'
 $rejected=$false

@@ -8,24 +8,25 @@ function Get-P4kxForegroundDigest([string]$Path) {
 
 function Read-P4kxForegroundRecord([string]$Path) {
     $text = Read-P4kxMsiDiagnosticUtf8 $Path 256KB 'Foreground MSI receipt exceeds its byte bound.'
-    $record = ConvertFrom-Json -InputObject $text -AsHashtable -Depth 12 -DateKind String
+    $record = ConvertFrom-Json -InputObject $text -NoEnumerate -AsHashtable -Depth 12 -DateKind String
     if ($record -isnot [Collections.IDictionary]) { throw 'Expected a foreground MSI record.' }
     return $record
 }
 
 function Assert-P4kxForegroundIdentity($Record, [string]$Role, [string]$Attempt) {
-    if ($Record.schema -ne 1 -or $Record.role -cne $Role) { throw "Expected a version 1 $Role receipt." }
+    if (($Record.schema -isnot [int] -and $Record.schema -isnot [long]) -or
+        $Record.schema -ne 1 -or ![object]::Equals($Record.role, $Role)) { throw "Expected a version 1 $Role receipt." }
     $expected = @{revision=$env:GITHUB_SHA; run=$env:GITHUB_RUN_ID; attempt=$Attempt; target=$env:P4KX_TARGET}
     foreach ($key in $expected.Keys) {
-        if (-not $expected[$key] -or $Record[$key] -cne $expected[$key]) { throw "$Role differs at $key." }
+        if (-not $expected[$key] -or ![object]::Equals($Record[$key], $expected[$key])) { throw "$Role differs at $key." }
     }
 }
 
 function Assert-P4kxForegroundInventory($Actual, $Expected, [string]$Kind) {
-    if ($Actual.Count -ne $Expected.Count) { throw "Incomplete MSI $Kind inventory." }
+    if ($Actual -isnot [array] -or $Actual.Count -ne $Expected.Count) { throw "Incomplete MSI $Kind inventory." }
     foreach ($entry in $Expected) {
-        $matches = @($Actual | Where-Object { $_.role -ceq $entry.role -and $_.name -ceq $entry.name })
-        if ($matches.Count -ne 1 -or $matches[0].sha256 -cne $entry.sha256) {
+        $matches = @($Actual | Where-Object { [object]::Equals($_.role, $entry.role) -and [object]::Equals($_.name, $entry.name) })
+        if ($matches.Count -ne 1 -or ![object]::Equals($matches[0].sha256, $entry.sha256)) {
             throw "Changed, missing or duplicate MSI $Kind digest for $($entry.role) $($entry.name)."
         }
     }
@@ -56,7 +57,7 @@ function Get-P4kxForegroundAdmission(
             $record = Read-P4kxForegroundRecord $path
             Assert-P4kxForegroundIdentity $record "native-msi-diagnostic-$kind" $Attempt
             if ($kind -ceq 'sources') {
-                if ($record.process_arch -ine $row.runner_arch) { throw 'MSI source CPU differs.' }
+                if ($record.process_arch -isnot [string] -or $record.process_arch -ine $row.runner_arch) { throw 'MSI source CPU differs.' }
                 Assert-P4kxForegroundInventory $record.sources $sources $kind
             } else { Assert-P4kxForegroundInventory $record.inputs $inputs $kind }
             $digests["$directory-$kind"] = Get-P4kxForegroundDigest $path
@@ -87,8 +88,8 @@ function Get-P4kxForegroundProof(
     $deadline = ConvertFrom-P4kxMsiBudgetTimestamp $start.worker_deadline_utc
     $begin = ConvertFrom-P4kxMsiBudgetTimestamp $Began
     $end = ConvertFrom-P4kxMsiBudgetTimestamp $Returned
-    if ($ParentPid -le 0 -or $start.process_arch -ine $row.runner_arch -or $result.worker.timed_out -or
-        $start.worker_deadline_utc -cne $result.worker_deadline_utc -or
+    if ($ParentPid -le 0 -or $start.process_arch -isnot [string] -or $start.process_arch -ine $row.runner_arch -or
+        ![object]::Equals($start.worker_deadline_utc, $result.worker_deadline_utc) -or
         $deadline -gt (ConvertFrom-P4kxMsiBudgetTimestamp $request.deadline_utc) -or
         $deadline.AddMilliseconds(-$start.budget_ms) -lt $begin -or $end -lt $begin -or $end -gt $deadline -or
         $result.elapsed_ms -lt 0 -or $result.elapsed_ms -gt $start.budget_ms) {

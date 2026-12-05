@@ -39,10 +39,11 @@ function Read-P4kxPathHandoff {
     if (($actual | ConvertTo-Json -Compress -Depth 5) -cne ($proof | ConvertTo-Json -Compress -Depth 5)) {
         throw 'Downloaded PATH evidence differs from its verified return.'
     }
-    $installer = Get-Content -LiteralPath (Join-Path $root 'installer.json') -Raw | ConvertFrom-Json -DateKind String
-    if ($installer.target -cne $proof.target -or $installer.scenario -cne 'Path' -or
+    $installer = Get-Content -LiteralPath (Join-Path $root 'installer.json') -Raw | ConvertFrom-Json -NoEnumerate -DateKind String
+    if ($installer -isnot [System.Management.Automation.PSCustomObject] -or
+        ![object]::Equals($installer.target, $proof.target) -or ![object]::Equals($installer.scenario, 'Path') -or
         $installer.profile_preserved -isnot [bool] -or !$installer.profile_preserved -or
-        $installer.path_contract.attempt -cne $proof.attempt -or $installer.path_contract.run -cne $proof.run) {
+        ![object]::Equals($installer.path_contract.attempt, $proof.attempt) -or ![object]::Equals($installer.path_contract.run, $proof.run)) {
         throw 'PATH report has a different host attempt or incomplete profile evidence.'
     }
     if ($installer.path_contract.helper_sha256 -cne (Get-P4kxForegroundDigest $staged.HelperExecutable) -or

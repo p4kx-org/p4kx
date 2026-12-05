@@ -219,6 +219,14 @@ the portable receipt. Assembly requires all four jobs on each CPU.
 
 ### Reading failures and retrying
 
+The verifier checks the JSON types before accepting a worker return. For
+example, `worker.exited` must be the Boolean `true`, `worker.timed_out` must be
+the Boolean `false` and `worker.exit_code` must be the integer zero. A missing
+timeout field leaves completion unproven. An error naming `result.completed_success`
+or `worker.exited` points into `installer-check/diagnostics/diagnostic-result.json`.
+Keep the original file, the matching start record and the phase journal together.
+A digest match alone cannot establish that a result has the required fields.
+
 If observations stop during a GUI launch, use the
 [portable GUI comparison](windows-gui-repeat.md) to repeat the starts on
 separate native hosts without an installer. Keep the original run and attempt

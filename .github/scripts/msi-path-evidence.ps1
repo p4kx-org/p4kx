@@ -2,7 +2,7 @@ $ErrorActionPreference='Stop'
 
 function Assert-P4kxMsiFields($Record,[string[]]$Expected) {
     if($Record -is [Collections.IDictionary]){$names=@($Record.Keys)}
-    elseif($Record -is [pscustomobject]){$names=@($Record.PSObject.Properties.Name)}
+    elseif($Record -is [System.Management.Automation.PSCustomObject]){$names=@($Record.PSObject.Properties.Name)}
     else{throw 'Expected an MSI evidence object.'}
     if($names.Count -ne $Expected.Count -or @($Expected | Where-Object { $_ -cnotin $names }).Count){
         throw 'Missing or unexpected MSI evidence field.'
