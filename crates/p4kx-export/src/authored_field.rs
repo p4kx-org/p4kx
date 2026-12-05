@@ -113,3 +113,81 @@ pub(crate) fn read_node<'row, 'source, T>(
         AuthoredField::Present { node, value }
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use p4kx_extraction::{DecimalU64, SourceUses, SourceValue};
+
+    use super::{AuthoredField, AuthoredMembers};
+    use crate::source_value_catalog::{
+        SourceArenaOutput, SourceDataType, SourceDeclaration, SourceField, SourceNode,
+        SourcePayload, SourceValueRef,
+    };
+
+    fn arena(indices: &[u64]) -> SourceArenaOutput<'static> {
+        let sources = SourceUses::new();
+        SourceArenaOutput {
+            fields: indices
+                .iter()
+                .map(|&index| SourceField {
+                    name: sources.value(SourceValue::Present("enabled"), &[], true),
+                    declaration: SourceDeclaration {
+                        data_type: sources.value(
+                            SourceValue::Present(SourceDataType::Bool),
+                            &[],
+                            true,
+                        ),
+                        is_array: sources.value(SourceValue::Present(false), &[], true),
+                        target: sources.value(SourceValue::Present(0), &[], true),
+                    },
+                    value: SourceValueRef {
+                        value_index: DecimalU64::new(index),
+                    },
+                })
+                .collect(),
+            values: vec![SourceNode {
+                value: sources.value(
+                    SourceValue::Present(SourcePayload::Boolean { value: true }),
+                    &[],
+                    true,
+                ),
+                original_error: None,
+            }],
+        }
+    }
+
+    fn enabled<'a>(arena: &'a SourceArenaOutput<'static>) -> AuthoredField<'a, 'static, bool> {
+        AuthoredMembers::roots(arena).read("enabled", |payload| match payload {
+            SourcePayload::Boolean { value } => Some(*value),
+            _ => None,
+        })
+    }
+
+    fn assert_no_evidence(field: AuthoredField<'_, '_, bool>) {
+        assert!(field.node().is_none());
+        assert!(field.source_state().is_none());
+        assert!(field.contains_encrypted_source().is_none());
+        assert!(field.into_value().is_none());
+    }
+
+    #[test]
+    fn duplicate_names_are_ambiguous_even_when_they_reference_the_same_node() {
+        let single = arena(&[0]);
+        let unique = enabled(&single);
+        assert_eq!(unique.into_value(), Some(true));
+        assert_eq!(unique.contains_encrypted_source(), Some(false));
+
+        let duplicate = arena(&[0, 0]);
+        let field = enabled(&duplicate);
+        assert!(matches!(field, AuthoredField::Ambiguous));
+        assert_no_evidence(field);
+    }
+
+    #[test]
+    fn out_of_bounds_reference_preserves_the_missing_node_state() {
+        let dangling = arena(&[1]);
+        let field = enabled(&dangling);
+        assert!(matches!(field, AuthoredField::MissingNode));
+        assert_no_evidence(field);
+    }
+}
