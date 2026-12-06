@@ -41,19 +41,20 @@ if ($env:TEST_UPLOAD -eq 'busy') { Wait-TestFile 'finish-relay/windows-msi-progr
 if ($env:TEST_UPLOAD -eq 'offline') { $env:P4KX_MSI_BOUNDARIES = '0' }
 $names = if ($env:TEST_UPLOAD -eq 'ok') {
     Get-P4kxMsiBoundaryNames $context.target
-} else { 'rollback' }
+} elseif ($env:TEST_UPLOAD -in 'limited','offline','late-exit') { 'upgrade' } else { 'rollback' }
 foreach ($name in (@($names) + 'uninstall')) {
     $phase = Start-P4kxMsiPhase $context "lifecycle/$name"
     $fixture = @{worker_deadline_utc = [DateTimeOffset]::UtcNow.AddMinutes(10).ToString('o')}
     $result = Invoke-P4kxMsiexec @() 'mock.log' -RawFixture $fixture -Diagnostics $context -ProductBoundary $name
     if ($result.exit_code -ne 0) { throw 'Unexpected MSI result' }
     Stop-P4kxMsiPhase $context $phase
-    if ($name -eq 'rollback') { 'done' | Set-Content advanced }
+    if ($name -in 'rollback','upgrade') { 'done' | Set-Content advanced }
 }
 Stop-P4kxMsiPhase $context $worker
 if ($context.failures.Count) { throw $context.failures[0] }
 if ($env:TEST_UPLOAD -eq 'busy') { Wait-TestFile 'finish-relay/windows-msi-progress-*-002/ack' }
 if ($env:TEST_UPLOAD -eq 'late') { Wait-TestFile 'finish-relay/product-signals/5.sent-*' }
+if ($env:TEST_UPLOAD -eq 'late-exit') { Wait-TestFile 'finish-relay/product-signals/8.sent-*' }
 'done' | Set-Content cleanup
 if ($env:TEST_EXIT -ne '0') { exit ([int]$env:TEST_EXIT) }
 'proof_sha256=from-original-process' >> $env:GITHUB_OUTPUT

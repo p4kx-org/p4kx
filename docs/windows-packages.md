@@ -336,24 +336,34 @@ A stationary size or a final `InstallValidate` event alone cannot establish
 a hang, Restart Manager intervention or successful completion.
 
 The first sample starts immediately. After each completed or timed-out sample,
-the observer normally waits three seconds during the first minute and fifteen
-seconds thereafter. At most 64 samples start, including up to four early
-Product samples on x64 or five on ARM64. The lifecycle step has a 12-minute limit. The internal 22-minute deadline
+Product waits three seconds for the first two minutes. It then spreads the
+remaining periodic samples across the ten-minute worker window, with at least
+fifteen seconds between transfers. Upload time adds to these gaps. Path waits
+three seconds in the first minute and fifteen thereafter. The limit remains
+64 samples including early requests. Product reserves room for pending
+signals, up to six on x64 or seven on ARM64. Early requests can interrupt a
+periodic delay. The lifecycle step has a 12-minute limit. The internal 22-minute deadline
 also covers preparation and other work outside that step. GitHub enforces
 a separate 30-minute job limit. A job can remain visible while cancellation
 is being processed.
 
 Both targets request an early sample before the clean installation
-(`lifecycle/install`), rollback and upgrade. On x64, the first request precedes
+(`lifecycle/install`), rollback, upgrade and blocked downgrade attempt.
+On x64, the first request precedes
 `historical-uninstall` after the migrated CLI and MCP checks. ARM64 also samples
 both same-version CPU replacements.
 
-For each request, Product finishes the Registry snapshot and journals
-`msiexec/start` before computing the client budget. The worker can wait
-up to 5.5 seconds here for an upload of that exact
-event. The event alone cannot establish that the installer launched. The worker
-recomputes the actual budget against the original deadline after the wait.
-Cleanup never requests a sample.
+Before launch, Product finishes the Registry snapshot and journals
+`msiexec/start`. The event alone cannot establish that the installer launched.
+After the upgrade client returns zero, both targets request another sample at
+the end of `msiexec/wait`, before the Registry and installed-state checks.
+A boundary with `client_exit_code: 0` records that exit. The later downgrade
+request shows the worker advanced past the upgrade checks. Only the complete
+lifecycle receipt establishes acceptance.
+
+Each request can wait up to 5.5 seconds for acknowledgement of the exact
+event when the original deadline leaves room. Product computes each client
+budget after its pre-launch wait. Cleanup never requests a sample.
 
 Progress and return artifacts can include `journal.boundaries`. Each entry
 preserves the validated journal sequence, event time in UTC milliseconds,
@@ -362,7 +372,7 @@ from the journal on its next pass, even after the worker advances. The enclosing
 `observed_utc` records the later sample time. The 8 KiB limit still applies.
 Older boundary entries can be omitted to fit.
 
-The worker records its decision time before launch. Only `confirmed` identifies
+The worker records its decision time for each request. Only `confirmed` identifies
 the sample whose acknowledgement it saw in time. `expired` means the wait
 ended, `skipped-budget` protects the full client, post-capture and cleanup
 allowances, and `unavailable` means signalling was unavailable. A late upload

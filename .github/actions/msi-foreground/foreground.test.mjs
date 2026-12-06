@@ -55,7 +55,9 @@ export class DefaultArtifactClient {
     }
     if (process.env.TEST_UPLOAD === 'crash') process.kill(process.pid, 'SIGKILL');
     if ((process.env.TEST_UPLOAD === 'busy' && name.endsWith('-001')) ||
-        (process.env.TEST_UPLOAD === 'late' && JSON.parse(await readFile(files[0], 'utf8')).journal.events === 5)) {
+        (process.env.TEST_UPLOAD === 'late' && JSON.parse(await readFile(files[0], 'utf8')).journal.events === 5) ||
+        (process.env.TEST_UPLOAD === 'late-exit' &&
+          JSON.parse(await readFile(files[0], 'utf8')).journal.boundaries?.at(-1)?.client_exit_code === 0)) {
       while (!existsSync(process.env.P4KX_PACKAGE_TASK + '/advanced')) {
         await new Promise(resolve => setTimeout(resolve, 25));
       }
@@ -389,10 +391,41 @@ async function capturedBoundary({ task, owner, identity: source }, operation) {
 }
 
 const productOperations = new Map([
-  ['x86_64-pc-windows-msvc', ['historical-uninstall', 'install', 'rollback', 'upgrade']],
-  ['aarch64-pc-windows-msvc', ['install', 'rollback', 'upgrade', 'same-version-native-replacement',
+  ['x86_64-pc-windows-msvc', ['historical-uninstall', 'install', 'rollback', 'upgrade', 'downgrade-blocked']],
+  ['aarch64-pc-windows-msvc', ['install', 'rollback', 'upgrade', 'downgrade-blocked', 'same-version-native-replacement',
     'same-version-amd64-replacement']],
 ]);
+
+test('only a matching zero upgrade exit yields a second boundary on either host', async t => {
+  for (const target of productOperations.keys()) {
+    const data = { ...await fixture(t), identity: { ...identity, target } };
+    for (const [operation, code, expected] of [
+      ['upgrade', 0, 2], ['upgrade', 1603, 1], ['upgrade', null, 1], ['rollback', 0, 1],
+    ]) {
+      const root = await capturedBoundary(data, operation);
+      const path = join(root, 'phase-journal.jsonl');
+      const prefix = await readFile(path, 'utf8');
+      const launch = JSON.parse(prefix.trim().split('\n').at(-1));
+      const wait = ['begin', 'end'].map((status, index) => JSON.stringify({
+        ...launch, id: 5, phase: 'msiexec/wait', status, sequence: 7 + index,
+        utc_ms: data.owner.began + 7 + index, elapsed_ms: 7 + index,
+        native_client: { pid: 42, started_utc_ms: null, exit_code: index ? code : null },
+      }));
+      await writeFile(path, prefix + wait.join('\n') + '\n');
+      const observed = await readForegroundJournal(data.task, data.identity, data.owner);
+      assert.equal(observed.status, 'observed');
+      assert.equal(observed.boundaries.length, expected);
+      if (expected === 2) {
+        const exit = observed.boundaries.at(-1);
+        assert.equal(exit.client_exit_code, 0);
+        assert.equal(exit.worker, null);
+        assert.equal(exit.sequence, 8);
+        assert.deepEqual(exit.active, ['worker', 'lifecycle/upgrade']);
+        assert.ok(!JSON.stringify(exit).includes('native_client'));
+      }
+    }
+  }
+});
 
 test('each Product host projects its own pre-launch operations and excludes cleanup', async t => {
   const operations = new Set([...Array.from(productOperations.values()).flat(), 'uninstall']);
@@ -449,17 +482,21 @@ async function runTransitions(t, mode = 'ok', exit = 0) {
   return { read, nativeTarget, boundaries: returned.journal.boundaries };
 }
 
-test('Product retains every native pre-launch confirmation after Registry capture', async t => {
+test('Product confirms native launches and upgrade exit before the next check', async t => {
   const { read, nativeTarget, boundaries } = await runTransitions(t);
   assert.deepEqual(boundaries.map(item => item.active[1]),
-    productOperations.get(nativeTarget).map(operation => `lifecycle/${operation}`));
+    productOperations.get(nativeTarget).flatMap(name => name === 'upgrade' ? [name, name] : [name])
+      .map(operation => `lifecycle/${operation}`));
   for (const [index, { sequence, utc_ms, active, worker }] of boundaries.entries()) {
     assert.equal(worker.status, 'confirmed');
     const sample = await read(worker.sample);
     assert.equal(sample.journal.events, sequence);
     assert.deepEqual(sample.journal.active, active);
-    assert.deepEqual(sample.journal.recent.slice(-2).map(e => [e.phase, e.status]),
-      [['msiexec/pre-capture', 'end'], ['msiexec/start', 'begin']]);
+    const exit = active.length === 2;
+    assert.equal(boundaries[index].client_exit_code, exit ? 0 : undefined);
+    assert.deepEqual(sample.journal.recent.slice(-2).map(e => [e.phase, e.status]), exit
+      ? [['msiexec/wait', 'begin'], ['msiexec/wait', 'end']]
+      : [['msiexec/pre-capture', 'end'], ['msiexec/start', 'begin']]);
     assert.ok(utc_ms <= Date.parse(sample.observed_utc) && Date.parse(sample.observed_utc) <= worker.utc_ms);
     assert.deepEqual(sample.journal.boundaries.slice(0, -1), boundaries.slice(0, index));
     assert.equal(sample.journal.boundaries.at(-1).worker, null);
@@ -476,12 +513,23 @@ test('a busy upload preserves the original boundary after the worker advances', 
   assert.ok(boundaries[0].worker.utc_ms <= Date.parse(sample.observed_utc));
 });
 
+test('a late upgrade exit upload cannot confirm the worker or mask a later failure', async t => {
+  const { boundaries } = await runTransitions(t, 'late-exit', 17);
+  assert.equal(boundaries.length, 2);
+  assert.equal(boundaries[0].worker.status, 'confirmed');
+  assert.equal(boundaries[1].client_exit_code, 0);
+  assert.equal(boundaries[1].worker.status, 'expired');
+  assert.equal(boundaries[1].worker.sample, null);
+});
+
 for (const [mode, status] of [['late', 'expired'], ['limited', 'skipped-budget'], ['offline', 'unavailable']]) {
   test(`Product records ${status} and preserves cleanup and shell failure for ${mode}`, async t => {
     const { boundaries } = await runTransitions(t, mode, 17);
-    assert.equal(boundaries.length, 1);
-    assert.equal(boundaries[0].worker.status, status);
-    assert.equal(boundaries[0].worker.sample, null);
+    assert.equal(boundaries.length, mode === 'late' ? 1 : 2);
+    for (const boundary of boundaries) {
+      assert.equal(boundary.worker.status, status);
+      assert.equal(boundary.worker.sample, null);
+    }
   });
 }
 
@@ -513,7 +561,7 @@ test('the sample limit preserves the newest ARM64 transitions when earlier histo
   const encoded = encodeSample({ journal: { recent, boundaries } }, { elapsed_ms: 12 });
   assert.equal(Buffer.byteLength(encoded), 8192);
   assert.deepEqual(JSON.parse(encoded), { journal: { recent, boundaries: newest } });
-  assert.equal(boundaries.length, 5);
+  assert.equal(boundaries.length, 6);
 });
 
 test('sampling admits only bounded measurements from the preceding progress request', () => {

@@ -402,7 +402,7 @@ function recentPhases(recent) {
   return recent.slice(-4).map(({ sequence, phase, status, elapsed_ms }) => ({ sequence, phase, status, elapsed_ms }));
 }
 
-const COMMON_BOUNDARIES = ['lifecycle/install', 'lifecycle/rollback', 'lifecycle/upgrade'];
+const COMMON_BOUNDARIES = ['lifecycle/install', 'lifecycle/rollback', 'lifecycle/upgrade', 'lifecycle/downgrade-blocked'];
 const PRODUCT_TRANSITIONS = new Map([
   ['X64', ['lifecycle/historical-uninstall', ...COMMON_BOUNDARIES]],
   ['Arm64', [...COMMON_BOUNDARIES, 'lifecycle/same-version-native-replacement',
@@ -414,16 +414,35 @@ export function productTransitions(target) {
   return new Set(PRODUCT_TRANSITIONS.get(TARGET_ARCH.get(target)));
 }
 
+/** Reserve one signal per launch and one for successful upgrade client exit. */
+export function productBoundaryLimit(target) {
+  const operations = productTransitions(target);
+  return operations.size + Number(operations.has('lifecycle/upgrade'));
+}
+
+function upgradeExit(previous, event, active, recent) {
+  if (active.length !== 2 || active[1].phase !== 'lifecycle/upgrade' ||
+      previous?.owner !== active[1].id || previous.state.active.length !== 3 ||
+      event.phase !== 'msiexec/wait' || event.status !== 'end' || event.native_client?.exit_code !== 0) return false;
+  const [start, launched, waiting] = recent.slice(-4);
+  return start.sequence === previous.state.sequence && launched.phase === start.phase && launched.status === 'end' &&
+    waiting.phase === event.phase && waiting.status === 'begin' && waiting.parent === active[1].id;
+}
+
 /** Preserve the validated journal prefix even when the transfer channel is busy. */
 function captureBoundary(remaining, history, event, active, recent) {
   const previous = history.at(-1);
   if (previous && previous.until === undefined) previous.until = event.utc_ms;
-  if (event.phase !== 'msiexec/start' || event.status !== 'begin' ||
-      active.length !== 3 || !remaining.has(active[1].phase) ||
-      recent.at(-2)?.phase !== 'msiexec/pre-capture' || recent.at(-2).status !== 'end' ||
-      recent.at(-2).parent !== event.parent) return;
-  remaining.delete(active[1].phase);
-  history.push({ state: {
+  const exited = upgradeExit(previous, event, active, recent);
+  if (!exited) {
+    if (event.phase !== 'msiexec/start' || event.status !== 'begin' ||
+        active.length !== 3 || !remaining.has(active[1].phase) ||
+        recent.at(-2)?.phase !== 'msiexec/pre-capture' || recent.at(-2).status !== 'end' ||
+        recent.at(-2).parent !== event.parent) return;
+    remaining.delete(active[1].phase);
+  }
+  history.push({ owner: active[1].id, state: {
+    ...(exited ? { client_exit_code: 0 } : {}),
     sequence: event.sequence, utc_ms: event.utc_ms, active: active.map(item => item.phase), recent: recentPhases(recent),
   } });
 }

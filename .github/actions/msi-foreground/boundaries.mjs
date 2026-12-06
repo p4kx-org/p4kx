@@ -4,7 +4,7 @@
 import { mkdir, readdir, rename } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { productTransitions } from '../msi-finish-relay/lifecycle-activity.mjs';
+import { productBoundaryLimit } from '../msi-finish-relay/lifecycle-activity.mjs';
 
 const POLL_MS = 150;
 
@@ -22,7 +22,7 @@ export async function prepareSignals(task, warn) {
 
 /** Wake the serial observer once per increasing worker journal number. */
 export function watchSignals(directory, target, warn, request) {
-  const limit = productTransitions(target).size;
+  const limit = productBoundaryLimit(target);
   if (!directory || !limit) return () => {};
   let highest = 0;
   let requests = 0;

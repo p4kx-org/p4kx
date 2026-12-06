@@ -117,20 +117,82 @@ function Test-ForegroundBoundary($Artifact, $Identity) {
     $item = @{sequence=398;utc_ms=$time-1200;active=@('worker','lifecycle/rollback','msiexec/start');worker=$null}
     foreach ($cpu in 'x86_64-pc-windows-msvc','aarch64-pc-windows-msvc') {
         $expected = if ($cpu -ceq 'x86_64-pc-windows-msvc') {
-            'historical-uninstall','install','rollback','upgrade'
+            'historical-uninstall','install','rollback','upgrade','downgrade-blocked'
         } else {
-            'install','rollback','upgrade','same-version-native-replacement','same-version-amd64-replacement'
+            'install','rollback','upgrade','downgrade-blocked','same-version-native-replacement','same-version-amd64-replacement'
         }
         $actual = @(Get-P4kxMsiBoundaryNames $cpu)
         Assert-Summary (($actual -join '|') -ceq ($expected -join '|')) "Wrong Product operations for $cpu."
         $sample.journal.boundaries = @()
         foreach ($operation in $expected) {
             $entry = $item.Clone()
-            $entry.sequence = 370 + $sample.journal.boundaries.Count
+            $entry.sequence = 370 + 4 * $sample.journal.boundaries.Count
             $entry.active = @('worker',"lifecycle/$operation",'msiexec/start')
             $sample.journal.boundaries += $entry
             $text = Format-P4kxForegroundBoundary $sample.journal $time 10 $cpu
             Assert-Summary ($text.Contains("pre-launch $operation event")) "Lost $cpu boundary $operation."
+            if ($operation -ceq 'upgrade') {
+                $exit = $entry.Clone()
+                $exit.active = @('worker','lifecycle/upgrade')
+                $exit.client_exit_code = 0
+                $exit.sequence += 3
+                $exit.recent = @(
+                    @{sequence=$exit.sequence-3;phase='msiexec/start';status='begin';elapsed_ms=1}
+                    @{sequence=$exit.sequence-2;phase='msiexec/start';status='end';elapsed_ms=2}
+                    @{sequence=$exit.sequence-1;phase='msiexec/wait';status='begin';elapsed_ms=3}
+                    @{sequence=$exit.sequence;phase='msiexec/wait';status='end';elapsed_ms=4}
+                )
+                $sample.journal.boundaries += $exit
+                $text = Format-P4kxForegroundBoundary $sample.journal $time 10 $cpu
+                Assert-Summary ($text.Contains('upgrade client exited 0') -and
+                    $text.Contains('worker decision unknown')) "Wrong upgrade observation for $cpu."
+                if ($cpu -ceq $sample.target) {
+                    $original = $sample.journal
+                    try {
+                        $sample.journal = $original.Clone()
+                        $sample.journal.events = $exit.sequence
+                        $sample.journal.boundaries = @($exit)
+                        $sample.journal.active = $exit.active.Clone()
+                        $sample.journal.recent = @($exit.recent | ForEach-Object { $_.Clone() })
+                        $label = 'upgrade client exited 0'
+                        Assert-Summary ((& $render).Contains($label)) 'Matching upgrade exit lost.'
+                        foreach ($edit in @(
+                            { $sample.journal.recent[-1].status = 'begin' },
+                            { $sample.journal.recent[0].elapsed_ms++ },
+                            { $sample.journal.active[1] = 'lifecycle/install' }
+                        )) {
+                            & $edit
+                            $text = & $render
+                            Assert-Summary ($text.Contains("$($exit.sequence) events") -and !$text.Contains($label)) 'Contradictory current exit.'
+                            $sample.journal.active = $exit.active.Clone()
+                            $sample.journal.recent = @($exit.recent | ForEach-Object { $_.Clone() })
+                        }
+                        $sample.journal.events++
+                        $sample.journal.active += 'msiexec/post-capture'
+                        $sample.journal.recent = @($exit.recent[1..3]) + @(@{
+                            sequence=$sample.journal.events;phase='msiexec/post-capture';status='begin';elapsed_ms=5
+                        })
+                        Assert-Summary ((& $render).Contains($label)) 'Historical upgrade exit lost.'
+                    } finally { $sample.journal = $original }
+                }
+                foreach ($invalid in 1603,'0',$null) {
+                    $exit.client_exit_code = $invalid
+                    Assert-Summary (!(Format-P4kxForegroundBoundary $sample.journal $time 10 $cpu)) 'Invalid client exit accepted.'
+                }
+                $exit.client_exit_code = 0
+                $exit.recent[-1].status = 'begin'
+                Assert-Summary (!(Format-P4kxForegroundBoundary $sample.journal $time 10 $cpu)) 'Unfinished wait accepted.'
+                $exit.recent[-1].status = 'end'
+                $exit.recent[0].sequence++
+                Assert-Summary (!(Format-P4kxForegroundBoundary $sample.journal $time 10 $cpu)) 'Noncontiguous exit accepted.'
+                $exit.recent[0].sequence--
+                $exit.active[1] = 'lifecycle/install'
+                Assert-Summary (!(Format-P4kxForegroundBoundary $sample.journal $time 10 $cpu)) 'Wrong exit owner accepted.'
+                $exit.active[1] = 'lifecycle/upgrade'
+                $exit.worker = @{status='confirmed';utc_ms=$time-20;sample=9}
+                $text = Format-P4kxForegroundBoundary $sample.journal $time 10 $cpu
+                Assert-Summary ($text.Contains('worker confirmed sample 9')) "Missing upgrade confirmation for $cpu."
+            }
         }
         $sample.journal.boundaries += $entry
         Assert-Summary (!(Format-P4kxForegroundBoundary $sample.journal $time 10 $cpu)) 'Oversized history accepted.'

@@ -92,6 +92,9 @@ function Invoke-P4kxMsiexec {
                                 catch [InvalidOperationException], [ComponentModel.Win32Exception] { $null }
         }
         Stop-P4kxMsiPhase $Diagnostics $phase -RequiredCleanup
+        if ($ProductBoundary -ceq 'upgrade' -and $phase -and $client.exit_code -eq 0) {
+            Wait-P4kxMsiBoundary $ProductBoundary $Diagnostics $workerDeadline
+        }
 
         if ($tracePhase) {
             $phase = $null

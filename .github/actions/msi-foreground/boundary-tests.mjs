@@ -9,7 +9,8 @@ import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 
 import { prepareSignals, watchSignals } from './boundaries.mjs';
-import { observe } from './observe.mjs';
+import { nextInterval, observe } from './observe.mjs';
+import { MAX_SAMPLES } from './sampling.mjs';
 
 async function signals(t) {
   const root = process.env.P4KX_MSI_RELAY_TEST_ROOT;
@@ -48,8 +49,29 @@ function serialObserver(t, directory) {
   return { requests, stop };
 }
 
+test('Product keeps three-second gaps across upgrade and reserves late signals under the shared cap', () => {
+  assert.equal(nextInterval('Path', 59_999, 10, 0), 3000);
+  assert.equal(nextInterval('Path', 60_000, 10, 0), 15000);
+  for (const signals of [0, 6, 7]) {
+    let elapsed = 0;
+    let samples = 1;
+    while (samples <= MAX_SAMPLES) {
+      const interval = nextInterval('Product', elapsed, samples, signals);
+      if (interval === null) break;
+      if (elapsed < 120_000) assert.equal(interval, 3000);
+      else assert.ok(interval >= 15000);
+      elapsed += interval;
+      samples++;
+    }
+    assert.equal(samples + signals, MAX_SAMPLES);
+    assert.ok(elapsed >= 600_000 && elapsed < 601_000);
+  }
+  assert.equal(nextInterval('Product', 600_000, 63, 1), null);
+  assert.equal(nextInterval('Product', 600_000, 63, 0), 15000);
+});
+
 test('the watcher wakes for every native operation and stops at the host limit', async t => {
-  for (const [target, count] of [['x86_64-pc-windows-msvc', 4], ['aarch64-pc-windows-msvc', 5]]) {
+  for (const [target, count] of [['x86_64-pc-windows-msvc', 6], ['aarch64-pc-windows-msvc', 7]]) {
     const directory = await signals(t);
     const requests = [];
     t.after(watchSignals(directory, target, assert.fail, event => requests.push(event)));

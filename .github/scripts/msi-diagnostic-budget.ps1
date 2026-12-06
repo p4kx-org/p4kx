@@ -56,7 +56,7 @@ Lists Product operations eligible for a pre-launch observation on this host.
 function Get-P4kxMsiBoundaryNames([string]$Target) {
     if ($Target -cnotin 'x86_64-pc-windows-msvc','aarch64-pc-windows-msvc') { return }
     if ($Target -ceq 'x86_64-pc-windows-msvc') { 'historical-uninstall' }
-    'install','rollback','upgrade'
+    'install','rollback','upgrade','downgrade-blocked'
     if ($Target -ceq 'aarch64-pc-windows-msvc') {
         'same-version-native-replacement','same-version-amd64-replacement'
     }
@@ -88,7 +88,7 @@ function Get-P4kxMsiBoundaryDecision {
 
 <#
 .SYNOPSIS
-Records the worker's decision before computing the actual installer budget.
+Records whether the observer acknowledged this exact journal event within the spare budget.
 #>
 function Wait-P4kxMsiBoundary {
     param([string]$Name, [hashtable]$Diagnostics, [string]$WorkerDeadline)

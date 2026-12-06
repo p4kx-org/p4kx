@@ -57,9 +57,37 @@ function Format-P4kxForegroundEngine {
     return $text
 }
 
+function Test-P4kxUpgradeExitEvents($Snapshot, [long]$Sequence) {
+    if ($Snapshot.active -isnot [array] -or $Snapshot.active.Count -ne 2 -or
+        !'worker'.Equals($Snapshot.active[0]) -or !'lifecycle/upgrade'.Equals($Snapshot.active[1]) -or
+        $Snapshot.recent -isnot [array] -or $Snapshot.recent.Count -ne 4) { return $false }
+    for ($i = 0; $i -lt 4; $i++) {
+        $event = $Snapshot.recent[$i]
+        $phase = if ($i -lt 2) { 'msiexec/start' } else { 'msiexec/wait' }
+        $status = if ($i % 2) { 'end' } else { 'begin' }
+        if ($event -isnot [Collections.IDictionary] -or
+            !(Test-P4kxMsiSummaryNumber $event.sequence $Sequence 1) -or
+            $event.sequence -ne ($Sequence - 3 + $i) -or
+            !(Test-P4kxMsiSummaryNumber $event.elapsed_ms 9007199254740991) -or
+            !$phase.Equals($event.phase) -or !$status.Equals($event.status)) { return $false }
+    }
+    return $true
+}
+
+function Test-P4kxUpgradeExitBoundary($Item, $Journal) {
+    if (!(Test-P4kxMsiSummaryNumber $Item.client_exit_code 0) -or
+        !(Test-P4kxUpgradeExitEvents $Item $Item.sequence)) { return $false }
+    if ($Item.sequence -lt $Journal.events) { return $true }
+    if (!(Test-P4kxUpgradeExitEvents $Journal $Item.sequence)) { return $false }
+    for ($i = 0; $i -lt $Item.recent.Count; $i++) {
+        if ($Item.recent[$i].elapsed_ms -ne $Journal.recent[$i].elapsed_ms) { return $false }
+    }
+    return $true
+}
+
 <#
 .SYNOPSIS
-Shows the latest validated pre-launch event and the worker's own upload decision.
+Shows the latest validated Product observation and the worker's own upload decision.
 #>
 function Format-P4kxForegroundBoundary {
     param($Journal, [long]$Observed, [int]$Sequence, [string]$Target)
@@ -67,18 +95,25 @@ function Format-P4kxForegroundBoundary {
     if ($Journal -isnot [Collections.IDictionary] -or $Journal.status -cne 'observed' -or
         !(Test-P4kxMsiSummaryNumber $Journal.events 2048 1) -or
         $Journal.boundaries -isnot [array] -or $Journal.boundaries.Count -lt 1 -or
-        $Journal.boundaries.Count -gt $names.Count) { return }
+        $Journal.boundaries.Count -gt ($names.Count + 1)) { return }
     $item = $Journal.boundaries[-1]
     if ($item -isnot [Collections.IDictionary] -or
         !(Test-P4kxMsiSummaryNumber $item.sequence $Journal.events 1) -or
         !(Test-P4kxMsiSummaryNumber $item.utc_ms $Observed 1) -or
-        $item.active -isnot [array] -or $item.active.Count -ne 3 -or
+        $item.active -isnot [array] -or $item.active.Count -notin 2,3 -or
         $item.active[0] -isnot [string] -or $item.active[0] -cne 'worker' -or
-        $item.active[2] -isnot [string] -or $item.active[2] -cne 'msiexec/start' -or
         $item.active[1] -isnot [string] -or
         $item.active[1] -cnotmatch '^lifecycle/([a-z0-9-]+)\z' -or $Matches[1] -cnotin $names) { return }
     $time = [DateTimeOffset]::FromUnixTimeMilliseconds($item.utc_ms).UtcDateTime.ToString('O')
-    $text = ", pre-launch $($Matches[1]) event $($item.sequence) at $time"
+    if ($item.active.Count -eq 2) {
+        if (!(Test-P4kxUpgradeExitBoundary $item $Journal)) { return }
+        $label = 'upgrade client exited 0'
+    } else {
+        if ($item.Contains('client_exit_code') -or $item.active[2] -isnot [string] -or
+            $item.active[2] -cne 'msiexec/start') { return }
+        $label = "pre-launch $($Matches[1])"
+    }
+    $text = ", $label event $($item.sequence) at $time"
     $worker = $item.worker
     if ($null -eq $worker) { return "$text, worker decision unknown" }
     if ($worker -isnot [Collections.IDictionary] -or $worker.status -isnot [string] -or
