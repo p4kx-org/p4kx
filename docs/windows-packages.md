@@ -227,6 +227,13 @@ or `worker.exited` points into `installer-check/diagnostics/diagnostic-result.js
 Keep the original file, the matching start record and the phase journal together.
 A digest match alone cannot establish that a result has the required fields.
 
+A repeated JSON property makes a receipt or phase ambiguous, even when the
+second spelling uses a Unicode escape. Check the original bytes before opening
+the file in a viewer that keeps only the last value. A nonzero CLI or MCP exit
+in a completed runtime phase also rules out success. Check installer exit codes
+against the individual MSI scenario, since rollback tests deliberately induce
+installation failures.
+
 If observations stop during a GUI launch, use the
 [portable GUI comparison](windows-gui-repeat.md) to repeat the starts on
 separate native hosts without an installer. Keep the original run and attempt

@@ -39,7 +39,7 @@ function Write-P4kxMsiDiagnosticInputs {
 function Get-P4kxMsiDiagnosticSources {
     param([string]$ScriptDirectory)
     $sources = @()
-    foreach ($name in @('check-msi.ps1','msi-diagnostic-runner.ps1','msi-diagnostic-budget.ps1','msi-diagnostic-phase.ps1','msi-diagnostic-utf8.ps1','portal-process.ps1','package-process.ps1','package-command-observation.ps1','msi-path-verification.ps1','msi-path-evidence.ps1','msi-path-fixture.ps1','msi-raw-fixture.ps1','msi-installation.ps1','msi-invocation.ps1','msi-database.ps1','msi-package-code.ps1','msi-transport-contract.ps1','msi-embedded-helper.ps1','msi-transition.ps1','msi-installed-state.ps1','msi-acl-diagnostics.ps1','msi-state-evidence.ps1','msi-runtime-evidence.ps1','windows-package-inputs.ps1','native-application-binaries.ps1','windows-runtime.ps1','check-package-runtime.ps1')) {
+    foreach ($name in @('check-msi.ps1','msi-diagnostic-runner.ps1','msi-diagnostic-budget.ps1','msi-diagnostic-phase.ps1','msi-diagnostic-utf8.ps1','evidence-scalars.ps1','portal-process.ps1','package-process.ps1','package-command-observation.ps1','msi-path-verification.ps1','msi-path-evidence.ps1','msi-path-fixture.ps1','msi-raw-fixture.ps1','msi-installation.ps1','msi-invocation.ps1','msi-database.ps1','msi-package-code.ps1','msi-transport-contract.ps1','msi-embedded-helper.ps1','msi-transition.ps1','msi-installed-state.ps1','msi-acl-diagnostics.ps1','msi-state-evidence.ps1','msi-runtime-evidence.ps1','windows-package-inputs.ps1','native-application-binaries.ps1','windows-runtime.ps1','check-package-runtime.ps1')) {
         $sources += @{name=$name; sha256=(Get-FileHash -LiteralPath (Join-Path $ScriptDirectory $name) -Algorithm SHA256).Hash.ToLowerInvariant()}
     }
     return $sources
@@ -119,6 +119,12 @@ function Assert-P4kxMsiClosedJournal {
     $row = Get-P4kxPlatform -Target $Request.target
     if (@($events | Where-Object { $_.target -cne $Request.target -or $_.process_arch -ine $row.runner_arch }).Count -ne 0) { throw 'Original worker phase CPU or target differs.' }
     if ($Request.mode -ceq 'Lifecycle') {
+        foreach ($event in $events) {
+            if ($event.status -ceq 'end' -and $event.phase -clike 'runtime/*' -and
+                $event.Contains('native_client') -and $event.native_client.exit_code -ne 0) {
+                throw "Package command $($event.phase) exited with $($event.native_client.exit_code)."
+            }
+        }
         $workers = @($events | Where-Object phase -CEQ 'worker')
         $cleanup = @($events | Where-Object phase -CEQ 'final-cleanup')
         if ($workers.Count -ne 2 -or $events[0].phase -cne 'worker' -or $events[0].parent -ne 0 -or

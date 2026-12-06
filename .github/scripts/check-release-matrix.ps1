@@ -23,7 +23,7 @@ if ($WindowsDesktopEvidencePath) {
         throw 'Windows AMD64 desktop validation requires the original release run ID.'
     }
     . (Join-Path $PSScriptRoot 'windows-desktop-device-evidence.ps1')
-    $desktopReceipts = Get-Content -LiteralPath $WindowsDesktopEvidencePath -Raw | ConvertFrom-Json -NoEnumerate
+    $desktopReceipts = ConvertFrom-P4kxEvidenceJson (Get-Content -LiteralPath $WindowsDesktopEvidencePath -Raw)
     Assert-P4kxWindowsDesktopReceiptRows $desktopReceipts $contract
 }
 if ($Revision -cnotmatch '^(?:[0-9a-f]{40}|[0-9a-f]{64})$') { throw 'Release revision must be a full Git commit digest.' }
@@ -42,12 +42,12 @@ foreach ($row in $contract.targets) {
     }
     foreach ($binary in @('p4kx', 'p4kx-gui', 'p4kx-mcp')) {
         $name = "P4KX-$Version-$($row.target)-$binary.cdx.json"
-        $sbom = Get-Content -LiteralPath (Join-Path $AssetDirectory $name) -Raw | ConvertFrom-Json -NoEnumerate
+        $sbom = ConvertFrom-P4kxEvidenceJson (Get-Content -LiteralPath (Join-Path $AssetDirectory $name) -Raw)
         Assert-P4kxTargetSbom $sbom $binary $row.target $Version 'application'
     }
     $name = "P4KX-$Version-$($row.target)-runtime.json"
     # The portable receipt digest covers the exact spelling of timestamp-shaped strings.
-    $runtime = Get-Content -LiteralPath (Join-Path $AssetDirectory $name) -Raw | ConvertFrom-Json -NoEnumerate -DateKind String
+    $runtime = ConvertFrom-P4kxEvidenceJson (Get-Content -LiteralPath (Join-Path $AssetDirectory $name) -Raw) -PreserveDates
     if (!(Test-P4kxEvidenceObject $runtime)) { throw "Expected a native runtime object in '$name'." }
     Assert-P4kxArchiveEvidence -Metadata $runtime -Platform $row -Revision $Revision -Compiler $compiler -Nextest $nextest
     Assert-P4kxRuntimeEvidence -Metadata $runtime -Platform $row -Version $Version -Revision $Revision -ExpectedRunId $ReleaseRunId

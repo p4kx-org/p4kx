@@ -23,7 +23,7 @@ function Get-P4kxPortableJsonDigest([string]$Json) {
 }
 
 function Read-P4kxWindowsPortableEnvelope([string]$Path) {
-    $proof = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json -AsHashtable -DateKind String -NoEnumerate
+    $proof = ConvertFrom-P4kxEvidenceJson (Get-Content -LiteralPath $Path -Raw) -AsHashtable -PreserveDates
     if ($proof -isnot [Collections.IDictionary]) { throw "Expected an evidence object in $Path." }
     return $proof
 }

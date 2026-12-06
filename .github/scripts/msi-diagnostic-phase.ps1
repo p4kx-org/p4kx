@@ -1,5 +1,6 @@
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'msi-diagnostic-utf8.ps1')
+. (Join-Path $PSScriptRoot 'evidence-scalars.ps1')
 
 function New-P4kxMsiPhaseContext {
     param([string]$Directory, [string]$Target)
@@ -118,7 +119,7 @@ function Read-P4kxMsiPhaseJournal {
     $count = 0; $active = @{}; $terminal = $null; $last = $null
     for ($index=0; $index -lt $lines.Length-1; $index++) {
         if ($count -ge 2048 -or [Text.Encoding]::UTF8.GetByteCount($lines[$index])+1 -gt 1024) { throw 'MSI phase event bound exceeded.' }
-        $phaseEvent = $lines[$index] | ConvertFrom-Json -NoEnumerate -AsHashtable -Depth 4
+        $phaseEvent = ConvertFrom-P4kxEvidenceJson $lines[$index] -AsHashtable -Depth 4
         Assert-P4kxMsiPhaseEvent $phaseEvent
         $count++
         if ($phaseEvent.sequence -ne $count) { throw 'MSI phase sequence is discontinuous.' }
@@ -151,6 +152,7 @@ function Read-P4kxMsiPhaseJournal {
 
 function New-P4kxMsiPhaseForwarder {
     param([scriptblock]$OnEvent)
+    $decode = (Get-Item 'Function:ConvertFrom-P4kxEvidenceJson').ScriptBlock
     $validate = (Get-Item 'Function:Assert-P4kxMsiPhaseEvent').ScriptBlock
     $state = @{pending=''; sequence=0; discard=$false}
     return {
@@ -163,7 +165,7 @@ function New-P4kxMsiPhaseForwarder {
             if ($state.discard) { $state.discard=$false; continue }
             if (-not $line.StartsWith('[P4KX-MSI-PHASE]', [StringComparison]::Ordinal)) { continue }
             if ([Text.Encoding]::UTF8.GetByteCount($line) -gt 1040) { throw 'Streamed MSI phase exceeds its bound.' }
-            $phaseEvent=$line.Substring('[P4KX-MSI-PHASE]'.Length) | ConvertFrom-Json -NoEnumerate -AsHashtable -Depth 4
+            $phaseEvent = & $decode $line.Substring('[P4KX-MSI-PHASE]'.Length) -AsHashtable -Depth 4
             & $validate $phaseEvent
             if ($phaseEvent.sequence -ne $state.sequence+1) { throw 'Streamed MSI phase sequence differs.' }
             $state.sequence++

@@ -43,6 +43,22 @@ $baseline=Read-P4kxMsiPhaseJournal $original
 Assert-JournalEncoding ($baseline.present -and $baseline.complete -and $baseline.events -eq 4 -and $baseline.active.Count -eq 0 -and $baseline.terminal -ceq 'end') 'Actual original writer did not produce its four closed UTF8 events.'
 $failures=[Collections.Generic.List[Exception]]::new()
 $cases=@(
+    @{name='duplicate-phase-status';action={
+        $path=Join-Path $Directory 'duplicate.jsonl'
+        $invalid=$text.Replace('"status":','"stat\u0075s":"error","status":')
+        Assert-JournalEncoding ($invalid -cne $text) 'Expected a status in the journal.'
+        [IO.File]::WriteAllText($path,$invalid,$utf8)
+        $first=$invalid.Split([char]10)[0]
+        $forward=New-P4kxMsiPhaseForwarder
+        foreach($read in @(
+            {Read-P4kxMsiPhaseJournal $path},
+            {& $forward stdout ('[P4KX-MSI-PHASE]'+$first+[char]10)}
+        )){
+            $message=$null
+            try{& $read | Out-Null}catch{$message=$_.Exception.Message}
+            Assert-JournalEncoding ($message -match 'Invalid or duplicate JSON') 'Conflicting phase status must fail decoding.'
+        }
+    }},
     @{name='utf8-and-utf8-bom';action={
         $path=Join-Path $Directory 'utf8-bom.jsonl'
         [IO.File]::WriteAllBytes($path,([byte[]]@(0xEF,0xBB,0xBF)+$bytes))

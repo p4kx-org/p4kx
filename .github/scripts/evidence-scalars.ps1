@@ -5,9 +5,21 @@ function Test-P4kxEvidenceObject($Value) {
     return $Value -is [Collections.IDictionary] -or $Value -is [System.Management.Automation.PSCustomObject]
 }
 
+function ConvertFrom-P4kxEvidenceJson {
+    param([Parameter(Mandatory)][string]$Text, [switch]$AsHashtable, [int]$Depth=1024, [switch]$PreserveDates)
+    # ConvertFrom-Json discards earlier occurrences of a repeated property.
+    $settings = [Newtonsoft.Json.Linq.JsonLoadSettings]::new()
+    $settings.DuplicatePropertyNameHandling = [Newtonsoft.Json.Linq.DuplicatePropertyNameHandling]::Error
+    try { $null = [Newtonsoft.Json.Linq.JToken]::Parse($Text, $settings) }
+    catch [Newtonsoft.Json.JsonException] { throw 'Invalid or duplicate JSON properties in evidence.' }
+    $options = @{AsHashtable=$AsHashtable; Depth=$Depth; NoEnumerate=$true}
+    if ($PreserveDates) { $options.DateKind = 'String' }
+    ConvertFrom-Json -InputObject $Text @options
+}
+
 function Read-P4kxEvidenceObject {
     param([Parameter(Mandatory)][string]$Path)
-    $receipt = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json -NoEnumerate
+    $receipt = ConvertFrom-P4kxEvidenceJson (Get-Content -LiteralPath $Path -Raw)
     if (!(Test-P4kxEvidenceObject $receipt)) { throw "Expected an evidence object in $Path." }
     return $receipt
 }

@@ -22,6 +22,35 @@ function Test-ChangedRecord([string]$Name,[scriptblock]$Change,[string]$Reason) 
     } finally { [IO.File]::WriteAllBytes($path,$saved) }
 }
 
+function Test-CommandExitEvidence([string]$Directory) {
+    $request = @{mode='Lifecycle'; target=$env:P4KX_TARGET}
+    foreach ($failed in 'none','cli/version','mcp/help') {
+        $snapshot = Join-Path $Directory $failed
+        $null = New-Item -ItemType Directory -Path $snapshot -Force
+        $context = New-P4kxMsiPhaseContext $snapshot $request.target
+        $worker = Start-P4kxMsiPhase $context 'worker'
+        $exits = @{'msiexec/wait'=1603}
+        foreach ($command in 'cli/version','mcp/help') {
+            $exits["runtime/installed/$command/process-wait"] = if ($failed -ceq $command) { 1 } else { 0 }
+        }
+        foreach ($phase in $exits.Keys) {
+            $client = @{pid=$PID; started_utc_ms=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds(); exit_code=$null}
+            $wait = Start-P4kxMsiPhase $context $phase -NativeClient $client
+            $client.exit_code = $exits[$phase]
+            Stop-P4kxMsiPhase $context $wait
+        }
+        $cleanup = Start-P4kxMsiPhase $context 'final-cleanup'
+        Stop-P4kxMsiPhase $context $cleanup
+        Stop-P4kxMsiPhase $context $worker
+        $result = @{journal=Read-P4kxMsiPhaseJournal $context.journal}
+        if ($failed -ceq 'none') {
+            Assert-P4kxMsiClosedJournal $request $result $snapshot
+        } else {
+            Assert-Refused { Assert-P4kxMsiClosedJournal $request $result $snapshot } "$failed/process-wait exited with 1"
+        }
+    }
+}
+
 function Test-ConsoleBackpressure {
     $original = [Console]::Out
     $capture = [IO.StringWriter]::new()
@@ -79,11 +108,21 @@ Copy-Item -LiteralPath (Join-Path $PSScriptRoot '../../.config/platforms.json') 
 foreach ($source in @(Get-P4kxMsiDiagnosticSources $PSScriptRoot)) {
     if ($source.name -cne 'check-msi.ps1') { Copy-Item -LiteralPath (Join-Path $PSScriptRoot $source.name) -Destination $scripts }
 }
-foreach ($name in @('platform-contract.ps1','msi-foreground.ps1','msi-foreground-evidence.ps1','msi-path-handoff.ps1','msi-path.ps1','binary-machine.ps1','macho-image.ps1','evidence-scalars.ps1')) {
+foreach ($name in @('platform-contract.ps1','msi-foreground.ps1','msi-foreground-evidence.ps1','msi-path-handoff.ps1','msi-path.ps1','binary-machine.ps1','macho-image.ps1')) {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $scripts
 }
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'test-msi-foreground-worker.ps1') -Destination (Join-Path $scripts 'check-msi.ps1')
 . (Join-Path $scripts 'msi-foreground-evidence.ps1')
+$ambiguous = Join-Path $root 'ambiguous.json'
+foreach ($json in @(
+    '{"completed_success":false,"completed_success":true}',
+    '{"worker":{"exit_code":1,"exit\u005fcode":0}}',
+    '{"events":[{"status":"error","status":"end"}]}'
+)) {
+    [IO.File]::WriteAllText($ambiguous, $json)
+    Assert-Refused { Read-P4kxForegroundRecord $ambiguous } 'Invalid or duplicate JSON'
+    Assert-Refused { Read-P4kxEvidenceObject $ambiguous } 'Invalid or duplicate JSON'
+}
 $row = Get-P4kxCurrentPlatform
 $entry = Join-Path $scripts 'msi-foreground.ps1'
 $invocation = Join-Path $root 'msi-invocation.json'
@@ -203,6 +242,7 @@ try {
         [IO.File]::WriteAllText($journal,$saved.TrimEnd())
         Assert-Refused { & $entry -Invocation $invocation -ExpectedProofSha256 $digest } 'journal'
     } finally { [IO.File]::WriteAllText($journal,$saved) }
+    Test-CommandExitEvidence (Join-Path $root 'commands')
     Test-ConsoleBackpressure
     Test-LatePortalReturn (Join-Path $root 'late')
     'changed' | Set-Content -LiteralPath $parameters.Msi

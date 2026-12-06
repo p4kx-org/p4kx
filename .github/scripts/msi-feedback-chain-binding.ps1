@@ -10,7 +10,8 @@ function Get-P4kxMsiChainSources {
         '.github/scripts/msi-feedback-probe-artifact.ps1', '.github/scripts/msi-diagnostic-runner.ps1',
         '.github/scripts/msi-diagnostic-budget.ps1', '.github/scripts/portal-process.ps1',
         '.github/scripts/package-process.ps1', '.github/scripts/msi-feedback-worker-fixture.ps1',
-        '.github/scripts/msi-diagnostic-phase.ps1', '.github/scripts/msi-diagnostic-utf8.ps1'
+        '.github/scripts/msi-diagnostic-phase.ps1', '.github/scripts/msi-diagnostic-utf8.ps1',
+        '.github/scripts/evidence-scalars.ps1'
     )
 }
 function Assert-P4kxMsiChainBinding {

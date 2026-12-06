@@ -8,7 +8,7 @@ function Get-P4kxForegroundDigest([string]$Path) {
 
 function Read-P4kxForegroundRecord([string]$Path) {
     $text = Read-P4kxMsiDiagnosticUtf8 $Path 256KB 'Foreground MSI receipt exceeds its byte bound.'
-    $record = ConvertFrom-Json -InputObject $text -NoEnumerate -AsHashtable -Depth 12 -DateKind String
+    $record = ConvertFrom-P4kxEvidenceJson $text -AsHashtable -Depth 12 -PreserveDates
     if ($record -isnot [Collections.IDictionary]) { throw 'Expected a foreground MSI record.' }
     return $record
 }

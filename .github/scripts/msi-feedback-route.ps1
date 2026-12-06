@@ -58,6 +58,7 @@ function Get-P4kxLiteralMsiProbeSources {
     Get-P4kxMsiProbeSources literal @(
         '.github/scripts/invoke-msi-feedback-probe.ps1', '.github/scripts/msi-feedback-probe-artifact.ps1',
         '.github/scripts/msi-diagnostic-phase.ps1', '.github/scripts/msi-diagnostic-utf8.ps1',
+        '.github/scripts/evidence-scalars.ps1',
         '.github/scripts/msi-observer-progress.ps1'
     )
 }

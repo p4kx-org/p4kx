@@ -49,7 +49,7 @@ function Read-P4kxDetachedReceipt([string]$Path) {
 }
 
 function Get-P4kxDetachedControlSources {
-    foreach ($name in @('msi-detached-control.ps1','msi-detached-control-worker.ps1','invoke-msi-detached-control.ps1','platform-contract.ps1','msi-diagnostic-budget.ps1','msi-diagnostic-phase.ps1','msi-diagnostic-utf8.ps1')) {
+    foreach ($name in @('msi-detached-control.ps1','msi-detached-control-worker.ps1','invoke-msi-detached-control.ps1','platform-contract.ps1','msi-diagnostic-budget.ps1','msi-diagnostic-phase.ps1','msi-diagnostic-utf8.ps1','evidence-scalars.ps1')) {
         @{name=$name;sha256=(Get-P4kxDetachedDigest (Join-Path $PSScriptRoot $name))}
     }
 }
