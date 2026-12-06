@@ -22,10 +22,10 @@ const MEAN: &str = concat!(
 );
 
 struct Written {
-    _folder: tempfile::TempDir,
     archive: Archive,
     entry: DataForgeEntry,
     catalog: Value,
+    _folder: tempfile::TempDir,
 }
 
 impl Written {
@@ -68,10 +68,10 @@ impl Written {
         let catalog = serde_json::from_slice(&bytes)
             .map_err(|error| Failure::source("synthetic-producer-json", error))?;
         Ok(Self {
-            _folder: folder,
             archive,
             entry,
             catalog,
+            _folder: folder,
         })
     }
 

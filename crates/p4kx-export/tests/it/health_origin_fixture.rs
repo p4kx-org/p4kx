@@ -33,9 +33,10 @@ impl Input {
 }
 
 pub(crate) struct Fixture {
-    pub(crate) folder: tempfile::TempDir,
     pub(crate) archive: Archive,
     pub(crate) entry: DataForgeEntry,
+    // Fields drop in declaration order. Windows requires closed handles for deletion.
+    pub(crate) folder: tempfile::TempDir,
 }
 impl Fixture {
     pub(crate) fn open(data: &[u8], input: Input, entries: Vec<TestEntry>) -> TestResult<Self> {
@@ -61,9 +62,9 @@ impl Fixture {
             DataForgeEntry::read(&archive)?
         };
         Ok(Self {
-            folder,
             archive,
             entry,
+            folder,
         })
     }
 
@@ -130,4 +131,21 @@ pub(crate) fn empty_database() -> Vec<u8> {
 
 pub(crate) fn guid(value: u128) -> String {
     crate::commodity_v3_fixture::guid(value)
+}
+
+#[test]
+fn dropping_the_fixture_removes_its_directory() -> TestResult {
+    let database = empty_database();
+    for input in [Input::Plain, Input::Encrypted, Input::Standalone] {
+        let directory = {
+            let fixture = Fixture::open(&database, input, Vec::new())?;
+            fixture.folder.path().to_owned()
+        };
+        assert!(
+            !directory.try_exists()?,
+            "the fixture must release its files before removing {}",
+            directory.display()
+        );
+    }
+    Ok(())
 }

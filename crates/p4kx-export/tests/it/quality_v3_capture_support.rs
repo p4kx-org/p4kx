@@ -11,9 +11,9 @@ use crate::quality_v3_capture_fixture::{NAN_BITS, NAN_HEX};
 use crate::quality_v3_support as support;
 
 pub(crate) struct CapturedFixture {
-    _folder: tempfile::TempDir,
     archive: Archive,
     input: DataForgeEntry,
+    _folder: tempfile::TempDir,
 }
 
 impl CapturedFixture {
@@ -21,9 +21,9 @@ impl CapturedFixture {
         let (folder, archive) = common::open(database, DcbOrigin::Plain)?;
         let input = DataForgeEntry::read(&archive)?;
         Ok(Self {
-            _folder: folder,
             archive,
             input,
+            _folder: folder,
         })
     }
 

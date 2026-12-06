@@ -13,8 +13,8 @@ use crate::{CatalogError, ExportAccountingError, HealthMetadata};
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 struct Fixture {
-    _folder: tempfile::TempDir,
     archive: Archive,
+    _folder: tempfile::TempDir,
 }
 
 fn fixture() -> TestResult<Fixture> {
@@ -26,8 +26,8 @@ fn fixture() -> TestResult<Fixture> {
         .write_to(&path)?;
     let archive = Archive::open_with_key(path, Some(p4kx_testkit::test_key()))?;
     Ok(Fixture {
-        _folder: folder,
         archive,
+        _folder: folder,
     })
 }
 

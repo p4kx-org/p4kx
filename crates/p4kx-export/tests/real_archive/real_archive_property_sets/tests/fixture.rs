@@ -16,9 +16,9 @@ use super::super::TestResult;
 const FIRST: u128 = 0x6c00_0000_0000_4000_8000_0000_0000_0001;
 
 pub(super) struct Fixture {
-    _directory: tempfile::TempDir,
     pub(super) archive: Archive,
     pub(super) entry: DataForgeEntry,
+    _directory: tempfile::TempDir,
 }
 
 impl Fixture {
@@ -32,9 +32,9 @@ impl Fixture {
         let archive = Archive::open(&path)?;
         let entry = DataForgeEntry::read(&archive)?;
         Ok(Self {
-            _directory: directory,
             archive,
             entry,
+            _directory: directory,
         })
     }
 
