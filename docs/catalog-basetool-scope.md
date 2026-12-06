@@ -567,7 +567,7 @@ evidence, including a lost encrypted key and an invented encrypted contributor.
 All 45 unscanned Shops among 1,184 retained an unknown status marker. The
 timings above refer to the original export.
 
-Two checks clarify how to import references.
+Three checks clarify how to import references.
 
 - Preserve repeated blueprint pool references in order. Across 5,188 contract
   rows, 3,445 success summaries contained no pool. The remaining summaries
@@ -575,8 +575,15 @@ Two checks clarify how to import references.
   had the expected physical targets. Three applied only to the second outcome
   and correctly contributed no success reward. This comparison covers the
   retained declarations in both directions. Actual payouts depend on the game.
+- Match Paints by physical Record index and preserve the order of compatible
+  Ships. All 1,098 Paint owners and 10,740 ordered Ship links resolved to the
+  expected GUID. Keep indices local to the catalog generation.
 - Preserve inventory identifiers even when a Shop resolves its document.
-  None of the 118 outstanding identifiers, including the 31 in selected Shops,
+  Of 14,838 Shop references, 14,807 matched exactly one physical Record across
+  Items, Ships and Commodities. Repeated references account for the difference
+  between those 14,807 matches and 1,277 distinct matched GUIDs. The remaining
+  31 GUIDs each occurred once and had no target in these tables.
+  None of the 118 outstanding inventory identifiers, including those 31,
   matched any of the 118,499 DataForge Record headers. The same scan confirmed
   26,742 known pairs of physical index and GUID. A missing local Record leaves
   server identity and availability unknown.

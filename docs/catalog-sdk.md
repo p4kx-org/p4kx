@@ -4980,7 +4980,7 @@ used by those Builds. The current row shape includes `allowVehiclePilot`. Indepe
 cold queries passed on LIVE `13220821` and PTU `13320575`, and the complete current
 Turret Health table matched the same-Build PTU Catalog. The current-shape comparison
 against a complete LIVE Catalog remains open.
-[Turret Health verification](catalog-turret-health.md#installed-full-sdk-cold-measurements)
+[Turret Health verification](catalog-turret-health.md#historical-full-sdk-cold-measurements)
 
 Each run used one worker. The timing and peaks cover the combined verifier and Catalog replay.
 For the separate 2 GB SDK acceptance, measure each nominated query in its own cold process.

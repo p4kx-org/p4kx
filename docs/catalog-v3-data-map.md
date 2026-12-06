@@ -1,9 +1,17 @@
 # Catalog v3 data-family map
 
-Use the **Catalog paths** column to locate a family in the
-[serialized catalog](../schemas/p4kx-catalog.schema.json). Each entry is a JSON
-Pointer from the document root. For example, `/shops` is a root array.
-`/definitions/shopInventories` is a table with availability and rows.
+Each **Catalog paths** entry is a JSON Pointer relative to the v3 catalog object.
+Choose the [publication profile](catalog.md) before resolving it.
+
+- The default marker document wraps that object in `catalog`. Prefix each data
+  path with `/catalog`. For example, read the Shop array at `/catalog/shops` and
+  the inventory table at `/catalog/definitions/shopInventories`. Generate this
+  schema with `p4kx catalog schema`. The detailed `/provenance` inventory is absent.
+- In the [standalone Full document](../schemas/p4kx-catalog.schema.json), use the
+  paths as written. The same array and table are at `/shops` and
+  `/definitions/shopInventories`. Generate this schema with
+  `p4kx catalog schema --provenance full`.
+
 A location can appear in several rows when multiple features share it.
 
 The map covers root members and the immediate members of `definitions`,

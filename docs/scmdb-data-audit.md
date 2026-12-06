@@ -146,7 +146,7 @@ authored results independently of that projection.
    rounding-cell comparison; an existing implementation/test already provides that policy.
    Sources: [tolerance](../crates/p4kx-extraction/tests/real_archive/scmdb_compare/findings.rs),
    [buy-in reader](../crates/p4kx-export/src/mission_results.rs),
-   [standing reader](../crates/p4kx-export/src/reputation.rs),
+   [standing reader at the audited revision](https://github.com/p4kx-org/p4kx/blob/3fded4b92f7d1781950d1989ee1d9057637a789b/crates/p4kx-export/src/reputation.rs),
    [rounding-cell implementation](../crates/p4kx-export/tests/field_verification/compare.rs),
    [precision regression test](../crates/p4kx-export/tests/field_verification/mutations_compare.rs).
 
@@ -186,7 +186,7 @@ authored results independently of that projection.
    Sources: [range flattening](../crates/p4kx-extraction/tests/real_archive/scmdb_compare/blueprints.rs),
    [typed costs](../crates/p4kx-export/src/crafting_tier.rs),
    [typed property/ranges](../crates/p4kx-export/src/crafting_tier.rs),
-   [catalog cost contract](../crates/p4kx-export/src/contract_recipe.rs).
+   [catalog cost contract at the audited revision](https://github.com/p4kx-org/p4kx/blob/3fded4b92f7d1781950d1989ee1d9057637a789b/crates/p4kx-export/src/contract_recipe.rs).
 
 8. **Input bytes and identity are not frozen by the current runner.** `read_dump` reads an entire
    file and parses it without size/fingerprint/path-integrity checks; versions are selected from
@@ -256,7 +256,7 @@ Sources: [reward selection and References](../crates/p4kx-export/src/mission_res
 [sub-contract result inheritance](../crates/p4kx-export/src/mission_results.rs),
 [actual reward caller](../crates/p4kx-export/src/mission_shared.rs),
 [fixed money](../crates/p4kx-export/src/contract_reward.rs),
-[scope/standing projection](../crates/p4kx-export/src/reputation.rs),
+[scope/standing projection at the audited revision](https://github.com/p4kx-org/p4kx/blob/3fded4b92f7d1781950d1989ee1d9057637a789b/crates/p4kx-export/src/reputation.rs),
 [mining projection](../crates/p4kx-export/src/mining.rs),
 [crafting projection](../crates/p4kx-export/src/crafting_tier.rs).
 These establish P4KX owners. They do not attest the unpublished SCMDB generator or authorize
