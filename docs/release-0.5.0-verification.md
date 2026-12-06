@@ -67,6 +67,28 @@ binaries account for 1,137 passes and 32 ignored cases. The latter comprise
 tasks, one Opus vector check and a subprocess invoked by its passing lock test.
 Keep installed results and physical playback evidence separate.
 
+### Opus reference decoding
+
+Verify the 36 input files against the checksums in RFC 8251 and set
+`P4KX_OPUS_VECTORS` to their directory. Run the explicit comparison and
+retain all twelve numbered reports with the candidate evidence.
+
+```text
+cargo test --frozen -p p4kx-audio --test it -- --ignored --exact rfc8251_vectors::wav_decoding_matches_the_rfc_8251_test_vectors --nocapture
+```
+
+Each case wraps the encoded packets in a synthetic WEM and compares the WAV
+samples with both reference streams. Both streams must contain the complete
+stereo frames. At least one must meet the project tolerance of one sample
+unit maximum error or a signal-to-noise ratio of at least 90 dB. The explicit
+test fails if the input directory is missing.
+
+On Windows x64 with Rust 1.100.1, all twelve cases passed. Three matched
+the `.dec` samples exactly. The other nine differed by at most one unit and
+measured at least 99.42 dB. The negative check rejected a missing input
+directory. This comparison covers decoding. Verify physical playback on
+the candidate desktop separately.
+
 ### Installed Archives and exports
 
 Four additional tests at that revision compared mining replacements, carryable interactions
