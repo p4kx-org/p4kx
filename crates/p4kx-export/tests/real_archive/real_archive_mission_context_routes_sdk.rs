@@ -53,7 +53,7 @@ impl Route {
             Self::Scenarios => "/contractScenarios",
             Self::Templates => "/configurations/contractTemplates",
             Self::Brokers => "/configurations/missionBrokerEntries",
-            Self::PropertySets => "/missionPropertySets",
+            Self::PropertySets => super::MISSION_PROPERTY_SETS,
         }
     }
 

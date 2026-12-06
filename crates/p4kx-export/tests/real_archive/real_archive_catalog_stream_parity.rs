@@ -120,7 +120,9 @@ impl BoundMeasurement {
             return Err("the streamed component scope has incomplete original evidence".into());
         }
         let mut capture = measurement::normal_capture();
-        paths.project(&mut capture, &availability, &rows, Projection::StreamRows)?;
+        paths.project(&mut capture, &availability, &rows, |_, rows| {
+            Projection::StreamRows(rows)
+        })?;
         capture.project(USES, Projection::StreamOrigins(StreamOrigins(&uses)));
         capture.project(SOURCES, Projection::StreamOrigins(StreamOrigins(&sources)));
         if let Some(texts) = texts {
@@ -147,6 +149,8 @@ impl BoundMeasurement {
     }
 }
 
+const MISSION_PROPERTY_SETS: &str = "/missionPropertySets";
+
 #[derive(Clone, Copy)]
 enum StreamedRowPaths<'scope, const TABLES: usize> {
     Tables([&'scope str; TABLES]),
@@ -159,14 +163,14 @@ impl<const TABLES: usize> StreamedRowPaths<'_, TABLES> {
         capture: &mut CatalogCapture<Projection<'scope>>,
         availability: &[DatasetAvailability; TABLES],
         rows: &[RowDigest; TABLES],
-        mut projection: impl FnMut(RowDigest) -> Projection<'scope>,
+        mut projection: impl FnMut(&str, RowDigest) -> Projection<'scope>,
     ) -> TestResult {
         match self {
             Self::Tables(paths) => project_tables(capture, paths, availability, rows, projection),
             Self::Arrays(paths) => {
                 for ((path, row), state) in paths.iter().zip(rows).zip(availability) {
                     require_availability(path, *state, row.count)?;
-                    capture.project(path, projection(*row));
+                    capture.project(path, projection(path, *row));
                 }
                 Ok(())
             }
@@ -200,12 +204,13 @@ fn project_tables<'scope, const TABLES: usize>(
     paths: &[&str; TABLES],
     availability: &[DatasetAvailability; TABLES],
     rows: &[RowDigest; TABLES],
-    mut projection: impl FnMut(RowDigest) -> Projection<'scope>,
+    mut projection: impl FnMut(&str, RowDigest) -> Projection<'scope>,
 ) -> TestResult {
     for ((path, row), state) in paths.iter().zip(rows).zip(availability) {
         require_availability(path, *state, row.count)?;
         capture.keep(&format!("{path}/availability"));
-        capture.project(&format!("{path}/rows"), projection(*row));
+        let rows_path = format!("{path}/rows");
+        capture.project(&rows_path, projection(&rows_path, *row));
     }
     Ok(())
 }

@@ -16,9 +16,6 @@ use super::{
     StreamedRowPaths, TestResult, markers, query, retain,
 };
 use crate::catalog_capture::CatalogCapture;
-use crate::real_archive_catalog_table_parity::{
-    Projection, retained_origins::RetainedOriginProjection,
-};
 
 #[path = "../it/catalog_contract_query_probe_fixture.rs"]
 mod fixture;
@@ -40,9 +37,7 @@ fn replay(proof: &Proof, catalog: &Value) -> TestResult {
     let states = [proof.availability; 2];
     let origins = RetainedOriginClosure::with_inputs();
     let mut capture = CatalogCapture::default();
-    paths.project(&mut capture, &states, &proof.rows, |rows| {
-        Projection::RetainedOrigins(RetainedOriginProjection::Rows(rows, &origins))
-    })?;
+    paths.project_retained(&mut capture, &states, &proof.rows, &origins)?;
     let pools = proof.pools.finish()?;
     pools.project(&mut capture, &origins);
     proof.texts.project_retained_markers(&mut capture, &origins);

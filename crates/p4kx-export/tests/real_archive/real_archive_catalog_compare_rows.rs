@@ -41,6 +41,7 @@ pub(super) enum Projection<'scope> {
     LoadoutOwners(OwnerRows<'scope>),
     LoadoutCensus(LoadoutRows<'scope>),
     StreamOrigins(StreamOrigins<'scope>),
+    MissionPropertySets(RowDigest, &'scope RetainedOriginClosure),
     MissionDispositions(MissionDispositionRows),
     MissionRows(MissionRows<'scope>),
     MissionUses(MissionUses<'scope>),
@@ -85,6 +86,22 @@ impl<'de> DeserializeSeed<'de> for Projection<'_> {
             Self::LoadoutOwners(rows) => rows.deserialize(deserializer),
             Self::LoadoutCensus(rows) => rows.deserialize(deserializer),
             Self::StreamOrigins(origins) => origins.deserialize(deserializer),
+            Self::MissionPropertySets(rows, origins) => {
+                rows.read_with_witness(deserializer, |row| {
+                    let properties = row
+                        .get("properties")
+                        .and_then(Value::as_array)
+                        .ok_or("mission property set lacks its declaration array")?;
+                    for (index, property) in properties.iter().enumerate() {
+                        if !property.is_null() {
+                            origins.record_row(property).map_err(|error| {
+                                format!("mission property set declaration {index}: {error}")
+                            })?;
+                        }
+                    }
+                    Ok(())
+                })
+            }
             Self::MissionDispositions(kinds) => kinds.deserialize(deserializer),
             Self::MissionRows(rows) => rows.deserialize(deserializer),
             Self::MissionUses(uses) => uses.deserialize(deserializer),

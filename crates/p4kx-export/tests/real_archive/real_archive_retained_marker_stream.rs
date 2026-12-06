@@ -17,6 +17,24 @@ use super::{
 };
 use crate::catalog_capture::CatalogCapture;
 
+#[path = "real_archive_retained_mission_sets_tests.rs"]
+mod mission_set_tests;
+
+impl<const TABLES: usize> StreamedRowPaths<'_, TABLES> {
+    pub(in super::super) fn project_retained<'scope>(
+        &self,
+        capture: &mut CatalogCapture<Projection<'scope>>,
+        availability: &[DatasetAvailability; TABLES],
+        rows: &[RowDigest; TABLES],
+        origins: &'scope RetainedOriginClosure,
+    ) -> TestResult {
+        self.project(capture, availability, rows, |path, rows| match path {
+            super::MISSION_PROPERTY_SETS => Projection::MissionPropertySets(rows, origins),
+            _ => Projection::RetainedOrigins(RetainedOriginProjection::Rows(rows, origins)),
+        })
+    }
+}
+
 pub(crate) struct StreamedMarkerComponents<const TABLES: usize> {
     rows: [OrderedRows; TABLES],
 }
@@ -208,9 +226,7 @@ impl BoundMeasurement {
             return Err("retained marker verification requires SDK marker rows".into());
         }
         let mut capture = measurement::normal_capture();
-        paths.project(&mut capture, &availability, &rows, |row| {
-            Projection::RetainedOrigins(RetainedOriginProjection::Rows(row, origins))
-        })?;
+        paths.project_retained(&mut capture, &availability, &rows, origins)?;
         for &(path, _) in members {
             origins.project_member(&mut capture, path);
         }

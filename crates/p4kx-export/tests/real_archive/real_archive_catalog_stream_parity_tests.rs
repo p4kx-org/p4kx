@@ -17,13 +17,9 @@ fn streamed_component_tables_keep_physical_slots_scoped_to_each_path() -> TestRe
     let paths = ["/configurations/ports", "/configurations/bounds"];
     let available = [DatasetAvailability::Available; 2];
     let mut capture = measurement::normal_capture();
-    project_tables(
-        &mut capture,
-        &paths,
-        &available,
-        &rows,
-        Projection::StreamRows,
-    )?;
+    project_tables(&mut capture, &paths, &available, &rows, |_, rows| {
+        Projection::StreamRows(rows)
+    })?;
     let document = |port: &Value| {
         serde_json::json!({"configurations": {
             "ports": {"availability": "available", "rows": [port]},
@@ -93,7 +89,9 @@ fn streamed_loadout_array_checks_canonical_physical_owners() -> TestResult {
     let paths = StreamedRowPaths::Arrays(["/loadouts"]);
     let available = [DatasetAvailability::Available];
     let mut capture = measurement::normal_capture();
-    paths.project(&mut capture, &available, &rows, Projection::StreamRows)?;
+    paths.project(&mut capture, &available, &rows, |_, rows| {
+        Projection::StreamRows(rows)
+    })?;
 
     let complete = serde_json::to_vec(&json!({"loadouts":[first, second]}))?;
     let decoded = capture.read(complete.as_slice())?;
