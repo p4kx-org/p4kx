@@ -273,16 +273,21 @@ written count. Files kept from an earlier run do not contribute to this count.
 
 ### Creating the P4KX catalog
 
-**Export › P4KX catalog…** writes the P4KX catalog of the open Archive (see
-[catalog.md](catalog.md)), the same file as `p4kx catalog`. It is offered while
-the open Archive holds DataForge that did not fail to load, and while no other catalog is being
-created. Choose the file in the save dialog, `p4kx-catalog.json.zst` by default; an existing
-file is replaced. The open Archive itself is refused as the target. The file name decides the form,
-not the file type selected in the dialog, which no system reports back: a name ending in `.zst`
-writes the catalog as one zstd frame. A name ending in `.json` writes plain JSON. The name is corrected after
-the dialog: `foo.zst` becomes `foo.json.zst`, and a doubled `.json` that a dialog appended is
-collapsed. A name ending in `.gz` is refused with a message, because gzip is not written. The summary
-shows the compressed and the uncompressed size, so it tells which form was written.
+Choose a [catalog format](catalog.md) under **Export** when the open Archive contains
+readable DataForge data and no other catalog export is running.
+
+| Menu command | Suggested file name | Where to read the data |
+| --- | --- | --- |
+| **P4KX catalog…** | `p4kx-catalog.markers.json.zst` | Under `catalog`, with source states and encryption markers |
+| **P4KX catalog with full provenance…** | `p4kx-catalog.json.zst` | At the document root, with the source inventory and references |
+
+The first command matches the default `p4kx catalog` export. The second matches
+`p4kx catalog --provenance full`. Renaming a file leaves its provenance mode unchanged.
+
+The file extension controls compression. Choose `.json.zst` for one zstd frame or `.json`
+for plain JSON. The dialog normalizes `foo.zst` to `foo.json.zst` and removes a doubled
+`.json` suffix. It rejects `.gz` and the open Archive as a destination. A successful
+export replaces an existing destination file. The summary reports stored and decoded sizes.
 
 The catalog is created in the background with a progress window; DataForge already read for the
 Record tree, a Query or a Record export is reused, and the other way round. **Cancel** stops it at once and writes no file; an
@@ -297,9 +302,9 @@ Both outcomes report failed Archive Entry operations by dataset, reason and coun
 incomplete data. Its save dialog proposes `p4kx-catalog.diagnostic.json.zst`. The progress and
 outcome windows identify the diagnostic job, and the file carries its publication mode and health.
 Unreadable selected Records are listed with their record path, GUID and reason. This permission
-applies only to that job. Check the file's `exportHealth` before importing it; incomplete source
-data must not become deletions of previously stored entities. A healthy Filter-scoped export is
-publishable normally, while its selection scope remains partial.
+applies only to that job. Check `catalog.exportHealth` in this marker document before import.
+Keep previously stored entities when incomplete input leaves them out. A healthy filtered
+export can be published normally and covers only its selection.
 
 ## Searching the contents
 

@@ -322,12 +322,18 @@ nach 64 MiB an einer Zeilengrenze gekürzt und trägt dann den Kürzungshinweis 
 wie der Tab „Text". Schlägt die Umwandlung fehl, steht der Grund in `color-danger-text` im Tab;
 „Text" und „Hex" zeigen die Daten weiter. „Kopieren" kopiert im Tab „XML" das umgewandelte XML.
 
-**D.20 P4KX-Katalog im Export-Menü ohne eigenen Dialog.** „P4KX-Katalog …" und
-„P4KX-Diagnosekatalog …" stehen im Menü „Export" unter „Record-Export …". Beide sind gesperrt,
-solange das Archiv kein DataForge hat oder DataForge nicht geladen werden konnte, und während ein
-Katalog erstellt wird. Jeder Eintrag öffnet direkt den Speichern-Dialog des Systems (D.3), mit
-`p4kx-catalog.json.zst` bzw. `p4kx-catalog.diagnostic.json.zst`; erst die gewählte Datei
-startet den Katalog. Die Diagnosefreigabe gilt nur für diesen Auftrag und wird nicht gespeichert.
+**D.20 P4KX-Katalog im Export-Menü ohne eigenen Dialog.** Unter „Record-Export …“ stehen
+drei Einträge. Sie sind gesperrt, solange DataForge fehlt, das Laden fehlgeschlagen ist oder
+bereits ein Katalog erstellt wird. Jeder Eintrag öffnet den Speichern-Dialog des Systems (D.3).
+
+| Menüeintrag | Dateivorschlag | Format |
+| --- | --- | --- |
+| P4KX-Katalog … | `p4kx-catalog.markers.json.zst` | Marker |
+| P4KX-Katalog mit vollständigen Herkunftsbelegen … | `p4kx-catalog.json.zst` | Vollständige Herkunft |
+| P4KX-Diagnosekatalog … | `p4kx-catalog.diagnostic.json.zst` | Marker |
+
+Der Export beginnt nach der Dateiauswahl. Die Diagnosefreigabe gilt nur für diesen Auftrag.
+
 Normale Exporte verweigern bei unvollständigen Quellen oder Projektionen das Erstellen oder Ersetzen
 der Datei; das Gefahrenfenster erläutert die separate Diagnoseaktion. Fortschritts- und Ergebnistitel
 benennen einen Diagnosekatalog ausdrücklich. Dessen Ergebnis zeigt zusätzlich einen Hinweis in

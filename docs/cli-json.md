@@ -1688,9 +1688,16 @@ Plain table output retains its existing fields and formatting.
 
 ## `p4kx catalog <archive> --out <file> --json`
 
-The marker-only example shows one failed Record and the text entries it references. Other
-summary and health fields are omitted. The complete `export_health` object matches the
-catalog's `exportHealth`. Its nested keys retain camelCase inside the CLI's snake_case summary.
+Normal publication refuses incomplete data. To inspect a failed Record and its text entries,
+request a diagnostic export explicitly.
+
+```powershell
+p4kx catalog Data.p4k --out diagnostic.json.zst --diagnostic-partial --json
+```
+
+The example below abbreviates the CLI summary. Its complete `export_health` object matches
+`catalog.exportHealth` in the default marker file or `exportHealth` at the root of a Full file.
+Nested health keys retain camelCase inside the CLI's snake_case summary.
 With `--provenance full`, the summary includes a `provenance` inventory, and each sourced cell
 also carries `sourceUsesRefs` and `sourceSetComplete`.
 

@@ -10,8 +10,12 @@ join so clusters without mission locations and locations without points survive.
 p4kx catalog Data.p4k --out catalog.json.zst
 ```
 
-In the standard catalog, start at `placements.locationInstances.rows`. Follow
-`parentLocationId.value` to `instanceId.value` in that same array, including
+The command writes the default marker document. Start at
+`catalog.placements.locationInstances.rows`. With `--provenance full`, start at
+`placements.locationInstances.rows` instead. All paths below are relative to the
+catalog object in the chosen format.
+
+Follow `parentLocationId.value` to `instanceId.value` in that same array, including
 the system root, ordered child indices and external steps. An absent parent
 ends the chain. A missing row or multiple matches leave it unresolved.
 Read each ancestor's `declaration.class` and `locationType`. Nyx examples

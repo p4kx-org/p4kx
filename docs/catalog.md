@@ -3369,7 +3369,12 @@ reference-safe selective imports.
 
 The following measurements describe earlier catalog revisions. Use the size investigation for
 measurements of Catalog v3. The LIVE capture from 2026-10-26 included all kinds and English
-and German texts. Bytes is the whole decoded catalog. Reproduce the Full-profile CLI summary with `p4kx catalog --provenance full --json`.
+and German texts. Bytes measures the entire decoded catalog. To get a summary for your
+current Archive and exporter, run the following Full export.
+
+```powershell
+p4kx catalog Data.p4k --out p4kx-catalog.json.zst --provenance full --json
+```
 
 | Channel | Bytes | Manufacturers | Items | Ships | Commodities | Blueprints | Resource groups | Blueprint categories | Properties | Distributions | Pools | Dismantle | Paints | Loadouts |
 |---------|------:|--------------:|------:|------:|------------:|-----------:|----------------:|---------------------:|-----------:|--------------:|------:|----------:|-------:|---------:|

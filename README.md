@@ -9,8 +9,8 @@ turns their internal formats into readable or importable data: XML, JSON, PNG, O
 glTF and Blender packages. It includes a desktop application (`p4kx-gui`), a command line (`p4kx`), a
 read-only [MCP server](#mcp-server) (`p4kx-mcp`) and a [Blender add-on](#blender-add-on).
 
-The current version is **[0.4.2](https://github.com/p4kx-org/p4kx/releases/tag/v0.4.2)**. P4KX is
-written in Rust and licensed under either of the
+Download the **[latest release](https://github.com/p4kx-org/p4kx/releases/latest)**.
+P4KX is written in Rust and licensed under either of the
 [Apache License, Version 2.0](LICENSE-APACHE) or the [MIT licence](LICENSE-MIT) at your option.
 The source lives at [github.com/p4kx-org/p4kx](https://github.com/p4kx-org/p4kx).
 
@@ -133,26 +133,19 @@ Import > P4KX Package (scene.json)). See [blender_addon/README.md](blender_addon
 
 ## Install
 
-### v0.4.2 packages
-
-The [v0.4.2 Release](https://github.com/p4kx-org/p4kx/releases/tag/v0.4.2) provides Windows AMD64 packages.
-
-- `P4KX-0.4.2-x86_64.msi` installs for the current user, without administrator rights, into
-  `%LOCALAPPDATA%\Programs\P4KX`. It adds the Start menu entry and puts the folder on your `PATH`.
-- `P4KX-0.4.2-x86_64-portable.zip` contains `p4kx-gui.exe`, `p4kx.exe` and `p4kx-mcp.exe`.
-- `p4kx_importer-0.4.2.zip` is the Blender add-on (Edit > Preferences > Get Extensions >
-  Install from Disk).
-- `SHA256SUMS.txt` and `SHA3-512SUMS.txt` verify downloads (see [CONTRIBUTING.md](CONTRIBUTING.md)).
-
-Settings live in `%APPDATA%\P4KX`. The window can check GitHub once at start for a newer Release
-if you switch that on in the Help menu. It is off by default.
+Choose your version, operating system and CPU on the [Releases page](https://github.com/p4kx-org/p4kx/releases).
+The files attached to each release list the platforms available for that version.
+Use `SHA256SUMS.txt` or `SHA3-512SUMS.txt` to [verify a download](CONTRIBUTING.md#verifying-a-download).
+For Blender, install `p4kx_importer-<version>.zip` from disk under **Edit > Preferences > Get Extensions**.
 
 ### v0.5.0 package names and requirements
 
-Check the [Release listing](https://github.com/p4kx-org/p4kx/releases) for available downloads and select the package for your operating system and CPU.
-
 Windows targets AMD64 (`x86_64-pc-windows-msvc`) and ARM64 (`aarch64-pc-windows-msvc`). Choose the
 matching `P4KX-<version>-<target>.msi` or `P4KX-<version>-<target>-portable.zip`.
+The MSI installs the GUI, CLI and MCP server for the current user, adds a Start menu entry
+and updates the user `PATH`. The default folder is `%LOCALAPPDATA%\Programs\P4KX`.
+The portable ZIP contains the same three applications. Windows settings live in
+`%APPDATA%\P4KX`. In the Help menu you can enable the optional startup update check.
 Both CPUs share one per-user MSI installation. An explicitly chosen same-version package replaces
 it, and settings and the stored Archive key survive uninstall. The CLI and MCP also offer explicit
 update checks. [Windows packages](docs/windows-packages.md) defines supported-system evidence,

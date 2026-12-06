@@ -14,6 +14,10 @@ the entries under `## [Unreleased]`.
 
 ### Added
 
+- [Migrating a catalog importer from v2](docs/catalog-v2-migration.md) covers the v3 field
+  paths and intentional removals. In the default marker document, start each catalog path
+  below at `catalog`. For detailed source references, export with `--provenance full` and
+  start at the document root. Regenerate caches against the [matching schema](docs/catalog.md).
 - Add a verification-only, source-owned standalone facial rotation comparison with per-controller
   CAF byte evidence for modeled neutral defaults. Preserve strict comparison and normal character
   animation behavior; runtime initialization and convention selection remain separate checks.
@@ -24,8 +28,6 @@ the entries under `## [Unreleased]`.
 - Catalog: export authored location Child instances with local and world transforms, tags and original component declarations.
 - Catalog: resolve uniquely declared location context companions within their physical container and retain their authored Context Preset references.
 - Catalog: export original EntXML harvestable configurations and separate area entity declarations for typed locations.
-- P4KX catalog: each `miningGlobalParams` entry carries `compositionMassMultiplier` as stored,
-  `null` for a Record without it. The change is additive (schema version 2).
 - Export authored loot constraints, ordered themes and secondary choices from every selected physical Entity loot component in catalog schema v3.
 - Export physical Loot V3 secondary choice layers and loot themes as canonical catalog v3 definitions with field-level source provenance and independent health.
 - Export complete physical loot-generation parameters, contextual presets and single- and multi-harvestable configurations in catalog v3.
@@ -1261,7 +1263,8 @@ the entries under `## [Unreleased]`.
 - Replace the legacy mining-global and refining root arrays with canonical v3 tables under
   `configurations.miningGlobal` and `definitions.refiningProcesses`, preserving complete original
   owner arenas, every existing numeric field, exact numeric widths/bits, text domains and per-datum
-  provenance. Missing, null and unsupported values keep distinct states.
+  provenance. Missing, null and unsupported values keep distinct states. For example, check
+  `state` before reading `value` in `configurations.miningGlobal.rows[].compositionMassMultiplier`.
 - Add direct typed SDK queries for selected mining globals and refining processes, including GUID
   aliases and physical Record selection, without building a Catalog or reading Resource/world
   bodies. Refining retains requested protected text translations and per-value encryption markers.
@@ -1361,7 +1364,9 @@ the entries under `## [Unreleased]`.
   Public format templates stay inert; text domains, IDs and display-based summary counts stay intact.
 - Wwise Events JSON exposes original ATL trigger names, definition paths, event names and localisation origins.
 - Require Rust 1.100.1 and use that exact version for development, CI and release builds.
-- Name the game-data export P4KX catalog in the desktop interface, command help and Schema v3. The desktop proposes `p4kx-catalog.json.zst` and `p4kx-catalog.diagnostic.json.zst`.
+- Name the game-data export P4KX catalog in the desktop interface, command help and schema v3.
+  The desktop suggests `p4kx-catalog.markers.json.zst` by default, `p4kx-catalog.json.zst` for
+  full provenance and `p4kx-catalog.diagnostic.json.zst` for a diagnostic marker export.
 - Shorten opaque Catalog provenance references for common XML fields in text XML and CryXml.
   Every reference still resolves to the exact source location and contributor role.
 - Retain compact original reference proofs for catalog health until their targets are reconciled.
