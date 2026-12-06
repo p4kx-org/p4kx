@@ -37,7 +37,7 @@ The [field verification report](catalog-field-verification.md) records reader an
 | Prerequisite | Remaining evidence to reconcile |
 | --- | --- |
 | [#1114](https://github.com/p4kx-org/p4kx/issues/1114) | Both Windows architectures passed the [package rehearsal](#native-packages-and-physical-desktop). Bind the tagged packages to their own checksums, scans and attestations. |
-| [#1166](https://github.com/p4kx-org/p4kx/issues/1166) | Run the [selective comparisons](catalog-sdk-comparisons.md) and memory checks against the same candidate as the complete export. Reconcile stable lookups, joins and the [v2 crafting station issue codes](catalog-v2-migration.md#crafting-station-issue-codes). |
+| [#1166](https://github.com/p4kx-org/p4kx/issues/1166) | Run the [selective comparisons](catalog-sdk-comparisons.md) and memory checks against the same candidate as the complete export. Reconcile stable lookups and joins. Both schemas intentionally omit the [v2 crafting station issue codes](catalog-v2-migration.md#crafting-station-issue-codes). Check the per-field diagnostics. |
 | [#1177](https://github.com/p4kx-org/p4kx/issues/1177) | Check every [selected collection](catalog-basetool-scope.md), dependency and diagnosis against the complete export and the SDK. The consumer verifies its importer after release. |
 
 This table tracks evidence independently of issue closure. The plan and release gate remain open.

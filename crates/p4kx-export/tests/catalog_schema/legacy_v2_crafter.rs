@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-//! Verify crafting station routes separately from the released aggregate issue codes.
+//! Check station field routes and the single retired aggregate in both catalog schemas.
 
 use std::collections::BTreeSet;
 
@@ -15,28 +15,55 @@ const STATION: &str = "/definitions/crafters/rows/[]";
 const HOST: &str = "/projections/crafterHosts/rows/[]";
 
 #[test]
-fn station_fields_have_routes_except_the_aggregate_issue_list() -> Result {
+fn both_profiles_account_for_every_station_field_and_retire_only_issues() -> Result {
     let released = legacy_v2_inventory::released_schema()?;
     let inventory = Inventory::collect(&released)?;
-    let mut remaining = super::family_fields(&inventory, "crafters")?;
-    let current = p4kx_export::catalog_schema();
+    check_station(&inventory, &p4kx_export::catalog_schema(), "")?;
+    check_station(
+        &inventory,
+        &p4kx_export::catalog_marker_schema(),
+        "/catalog",
+    )
+}
+
+fn check_station(inventory: &Inventory, schema: &Value, root: &str) -> Result {
+    let mut remaining = super::family_fields(inventory, "crafters")?;
+    let at = |path: &str| schema_navigation::schema_at(schema, &format!("{root}{path}"));
     for (old, new) in station_routes() {
         assert!(
             remaining.remove(old.as_str()),
             "unexpected or duplicate station field {old}"
         );
-        schema_navigation::schema_at(&current, &new)
-            .map_err(|error| format!("{old} -> {new}: {error}"))?;
+        at(&new).map_err(|error| format!("{old} -> {new}: {error}"))?;
     }
-    schema_navigation::schema_at(&current, &format!("{STATION}/recordIndex/value"))?;
+    let station = at(STATION)?;
+    let properties = station["properties"]
+        .as_object()
+        .ok_or("station properties")?;
+    assert!(
+        !properties.contains_key("issues"),
+        "retired station aggregate"
+    );
+    for path in [
+        "recordIndex/value",
+        "attachment/state",
+        "component/value/baseCraftingTime/state",
+        "component/value/queues/state",
+        "component/value/queues/value/[]/state",
+        "component/value/modifiers/state",
+        "component/value/modifiers/value/[]/state",
+        "component/value/additionalFields",
+    ] {
+        at(&format!("{STATION}/{path}"))?;
+    }
     for path in [
         "shipRecordIndex/value",
         "crafter/targetRecordIndex/value",
         "mountPositions/[]/value",
     ] {
-        schema_navigation::schema_at(&current, &format!("{HOST}/{path}"))?;
+        at(&format!("{HOST}/{path}"))?;
     }
-    check_modifier_variants(&current)?;
+    check_modifier_variants(schema, root)?;
     for field in ["/modifiers/[]/type", "/modifiers/[]/timeMultiplier"] {
         assert!(
             remaining.remove(field),
@@ -46,7 +73,7 @@ fn station_fields_have_routes_except_the_aggregate_issue_list() -> Result {
     assert_eq!(
         remaining,
         BTreeSet::from(["/issues"]),
-        "only the station-wide code list lacks an equivalent route"
+        "only the station-wide code list is retired"
     );
     Ok(())
 }
@@ -121,8 +148,8 @@ fn condition_routes(queue: &str, modifier: &str) -> Vec<(String, String)> {
     routes
 }
 
-fn check_modifier_variants(schema: &Value) -> Result {
-    let path = format!("{STATION}/component/value/modifiers/value/[]/value/modifierType");
+fn check_modifier_variants(schema: &Value, root: &str) -> Result {
+    let path = format!("{root}{STATION}/component/value/modifiers/value/[]/value/modifierType");
     schema_navigation::schema_at(schema, &format!("{path}/state"))?;
     schema_navigation::schema_at(schema, &format!("{path}/value/additionalFields"))?;
     let modifier = schema_navigation::schema_at(schema, &format!("{path}/value"))?;

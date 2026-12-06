@@ -11,9 +11,9 @@ to an active schema node. This finite inventory works for every root even when d
 shared. A schema keyword outside the supported vocabulary fails the inventory.
 
 The [migration tests](../crates/p4kx-export/tests/catalog_schema/legacy_v2_migration.rs)
-check the destinations of released fields in the generated schemas. They currently
-cover 52 of the 53 roots at the level of field paths and documented reading rules.
-The remaining decision concerns [crafting station issue codes](#crafting-station-issue-codes). The
+account for all 53 released roots through field paths and documented migration rules.
+These rules include intentional removals such as the
+[crafting station issue codes](#crafting-station-issue-codes). The
 [retained path tests](../crates/p4kx-export/tests/catalog_schema/legacy_v2_metadata.rs)
 also compare the unchanged branches in both v3 document formats.
 
@@ -465,7 +465,8 @@ and the original Physics operand when it supplies fallback mass. Coordinate loss
 ## Crafting stations
 
 The [station migration test](../crates/p4kx-export/tests/catalog_schema/legacy_v2_crafter.rs)
-checks routes for every released station field except the aggregate `issues` list.
+checks both Full and Markers. Every released station field must have a route except
+the retired `issues` list. Neither schema declares that list on station rows.
 Read `definitions.crafters.rows[]` for the sourced header, `component.value` for station
 settings and `attachment.value.attachDef.value` for `itemType`, `itemSubtype` and `size`
 (formerly `type`, `subType` and `size`). For `hostGuids`, join the station's physical
@@ -489,10 +490,12 @@ Check the enclosing cell state before interpreting a missing object or slot.
 
 ### Crafting station issue codes
 
-The v2 writer collected distinct codes in a sorted `crafters[].issues` list. v3 has
-no equivalent aggregate. The following fields help diagnose the original problems.
-An exact translation back to the old code set remains unverified. Consumers that
-depend on those codes should keep that distinction explicit.
+Catalog v3 retires `crafters[].issues` in both profiles. The v2 reader derived a
+sorted list of distinct warnings from 13 possible codes. The Archive stores the
+underlying fields. Read their states and retained values to diagnose individual
+problems. A missing list does not mean the station has no warnings. If an importer
+needs the exact historical codes, keep the v2 result with its build identity.
+The table gives inspection paths. It cannot reproduce every code from state alone.
 
 | Released codes | Where to inspect the v3 station |
 | --- | --- |
