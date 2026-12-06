@@ -87,7 +87,7 @@ pub(super) fn read() -> TestResult<Route> {
     Route::queried_value(
         PAINTS,
         row,
-        "fleet cold verified on LIVE 13220821 and PTU 13284307; PTU 13320575 cold and complete paired Normal parity open",
+        "fleet cold verified on LIVE 13220821 and PTU 13284307. Complete Normal parity and isolated peaks on the paired release Builds remain open",
     )
 }
 

@@ -466,8 +466,9 @@ physical sources and source uses in their result inventories.
 
 The verifier SHA-256 was
 `fc011a15db1d40eca82c6603d4938c453efc7bc3f4adb012f6f211b31c41c0aa`.
-The paired complete Catalog comparison covers both tables in one stream
-and checks Event ID lookup. The installed comparison remains pending.
+The [paired comparison](catalog-sdk-comparisons.md#xml-lookup-evidence)
+streams both tables and reports unique, ambiguous and absent Event ID lookups
+separately. The installed comparison remains pending.
 
 ## Radar audio configuration
 
@@ -5577,6 +5578,9 @@ The report names every dataset with an absent witness or outstanding acceptance 
 The ordinary schema suite rejects any canonical dataset without a typed query witness,
 any unclassified schema boundary and any incompatible row shape. The explicit release
 audit also requires complete selection and same-Build parity evidence.
+It reports outstanding checks registered for each route. Reproduce the
+[installed comparisons](catalog-sdk-comparisons.md) separately to verify
+the underlying receipts and memory limits.
 
 The [installed location checks](catalog-sdk-comparisons.md#installed-location-results)
 cover both `/placements/locationInstances` and `/placements/locationPhysicsGrids`.
@@ -5584,6 +5588,8 @@ The [facility comparison](catalog-sdk-comparisons.md#installed-facility-results)
 covers `/configurations/facilities` on the same two Builds.
 The [mission comparisons](catalog-sdk-comparisons.md#installed-mission-definitions-and-inputs)
 also cover `/definitions/missionLocalities` and `/definitions/missionTypes`.
+The [batch and individual reads](catalog-sdk-comparisons.md#batch-and-individual-mission-location-reads)
+cover `/contractLocationQueries` in physical owner order.
 Run the strict audit above to identify the outstanding paths for a given tree.
 
 ### Earlier coverage measurements

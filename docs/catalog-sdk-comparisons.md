@@ -59,7 +59,8 @@ process. Set `P4KX_ENTRY_COLD_DATASET` to the exact path and
 `P4KX_ENTRY_MARKER_EXPECTED` to its complete JSON value. Require a successful exit
 and matching `entryMarkerVerified=` output. The comparison binds the Build,
 availability, Entry counts and ordered marker rows. Keep physical Entry indices.
-An absent XML dataset can have zero rows. Record event lookup counts separately.
+An absent XML dataset can have zero rows. Retain the
+[XML lookup evidence](#xml-lookup-evidence) with the comparison.
 
 For cargo globals and resource supply, keep each `supplyMarkerExpected=` line
 from a successful comparison. Run one fresh process per dataset. Give
@@ -213,6 +214,25 @@ distinct public and protected key counts. Its peak includes the keys and
 fingerprints retained for that slice. Use the corresponding standalone
 domain checks for the other contributors. Keys can occur in several
 slices, so adding the counts cannot establish complete coverage.
+
+## XML lookup evidence
+
+Keep the `xmlLookupCoverage=` JSON line from a successful XML comparison
+alongside its two Entry claims. The verifier checks the selected documents
+against the complete query in physical order and requires the same candidate
+count for every Event ID search.
+
+| Field | Evidence |
+| --- | --- |
+| `unique` | One declaration of this ID in the complete query, or null if no such example exists. |
+| `ambiguous` | Multiple declarations of this ID, possibly in one document, or null if no such example exists. |
+| `notFound` | A nonzero ID absent from the complete query. Its lookup returned no documents and an explicit `NotFound`. |
+
+The `eventIdLookups` count includes only the two possible positive examples.
+A count of one alone cannot distinguish them. A zero count leaves positive
+lookup coverage open even if table parity passes. Likewise, require
+`particleLookups=1` to claim a matching physical particle Entry. Keep missing
+examples visible when reporting installed coverage.
 
 ## Installed location and travel comparisons
 

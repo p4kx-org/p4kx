@@ -10,8 +10,8 @@ use p4kx_export::catalog_queries::particle_libraries::{
     ParticleLibrary, ParticleLibrarySelection, ParticleLibrarySnapshot, read_particle_libraries,
 };
 use p4kx_export::catalog_queries::subsumption_events::{
-    SubsumptionEventDocument, SubsumptionEventLookup, SubsumptionEventSelection,
-    SubsumptionEventSnapshot, read_subsumption_events,
+    SubsumptionEventLookup, SubsumptionEventSelection, SubsumptionEventSnapshot,
+    read_subsumption_events,
 };
 use p4kx_extraction::{Archive, Build, FieldOrigin, Guid};
 use serde::Serialize;
@@ -61,13 +61,15 @@ fn installed_archive_xml_definitions_match_one_complete_catalog() -> TestResult 
             )?;
             (
                 event_claim(&snapshot)?,
-                verify_event_lookups(archive, &snapshot.rows)?,
+                verify_event_lookups(archive, &snapshot)?,
             )
         };
         let counts =
             proof.compare_tables_with_retained_origins(measurement, [PARTICLES, EVENTS])?;
+        let matched = event_lookups.matched();
+        print_line(&format!("xmlLookupCoverage={}", event_lookups.report()));
         print_line(&format!(
-            "Archive XML definition parity: rows={:?} particleLookups={particle_lookups} eventIdLookups={event_lookups} sourceUses={} physicalSources={}",
+            "Archive XML definition parity: rows={:?} particleLookups={particle_lookups} eventIdLookups={matched} sourceUses={} physicalSources={}",
             counts.rows, counts.source_uses, counts.physical_sources,
         ));
         Ok([particles, events])
@@ -221,40 +223,71 @@ fn verify_particle_lookup(archive: &Archive, rows: &[ParticleLibrary]) -> TestRe
     Ok(1)
 }
 
-fn verify_event_lookups(archive: &Archive, rows: &[SubsumptionEventDocument]) -> TestResult<usize> {
+#[derive(Debug, PartialEq, Eq)]
+struct EventLookups {
+    unique: Option<Guid>,
+    ambiguous: Option<Guid>,
+    not_found: Guid,
+}
+
+impl EventLookups {
+    fn matched(&self) -> usize {
+        usize::from(self.unique.is_some()) + usize::from(self.ambiguous.is_some())
+    }
+
+    fn report(&self) -> serde_json::Value {
+        serde_json::json!({
+            "unique": self.unique.map(|id| id.to_string()),
+            "ambiguous": self.ambiguous.map(|id| id.to_string()),
+            "notFound": self.not_found.to_string(),
+        })
+    }
+}
+
+fn verify_event_lookups(
+    archive: &Archive,
+    all: &SubsumptionEventSnapshot,
+) -> TestResult<EventLookups> {
     let mut ids = BTreeMap::new();
-    for row in rows {
+    for row in &all.rows {
         for event in row.events() {
             if let Some(id) = event.id().value() {
                 *ids.entry(id.get()).or_insert(0_usize) += 1;
             }
         }
     }
-    let examples = [
-        ids.iter().find(|(_, count)| **count == 1),
-        ids.iter().find(|(_, count)| **count > 1),
-    ];
-    let mut verified = 0;
-    for (&id, &occurrences) in examples.into_iter().flatten() {
-        let lookup = if occurrences == 1 {
-            SubsumptionEventLookup::Unique
-        } else {
-            SubsumptionEventLookup::Ambiguous
-        };
-        verify_event_lookup(archive, rows, id, lookup)?;
-        verified += 1;
+    let unique = ids
+        .iter()
+        .find_map(|(&id, &count)| (count == 1).then_some(id));
+    let ambiguous = ids
+        .iter()
+        .find_map(|(&id, &count)| (count > 1).then_some(id));
+    let not_found = (1..=u128::MAX)
+        .map(|candidate| Guid::from_stored(candidate.to_le_bytes()))
+        .find(|id| !ids.contains_key(id))
+        .ok_or("no absent EventId available")?;
+    if let Some(id) = unique {
+        verify_event_lookup(archive, all, id, SubsumptionEventLookup::Unique)?;
     }
-    Ok(verified)
+    if let Some(id) = ambiguous {
+        verify_event_lookup(archive, all, id, SubsumptionEventLookup::Ambiguous)?;
+    }
+    verify_event_lookup(archive, all, not_found, SubsumptionEventLookup::NotFound)?;
+    Ok(EventLookups {
+        unique,
+        ambiguous,
+        not_found,
+    })
 }
 
 fn verify_event_lookup(
     archive: &Archive,
-    rows: &[SubsumptionEventDocument],
+    all: &SubsumptionEventSnapshot,
     id: Guid,
     expected: SubsumptionEventLookup,
 ) -> TestResult {
     let mut matching_documents = Vec::new();
-    for row in rows {
+    for row in &all.rows {
         if row
             .events()
             .iter()
@@ -264,6 +297,9 @@ fn verify_event_lookup(
         }
     }
     let snapshot = read_events(archive, SubsumptionEventSelection::EventId(id))?;
+    if snapshot.entries.selected != all.entries.selected {
+        return Err("EventId lookup must account for every candidate in All".into());
+    }
     let actual = snapshot
         .rows
         .iter()
@@ -330,10 +366,60 @@ fn archive_xml_sdk_witness_checks_exact_entry_and_event_id_lookups() -> TestResu
         cold_claim(&archive, "/shops").is_err(),
         "an unrelated dataset must fail"
     );
+    let lookups = verify_event_lookups(&archive, &events)?;
+    assert_eq!(lookups.matched(), 2, "both positive cases were checked");
     assert_eq!(
-        verify_event_lookups(&archive, &events.rows)?,
-        2,
-        "the exact EventId query covers unique and repeated authored identifiers",
+        lookups.report(),
+        serde_json::json!({
+            "unique": UNIQUE,
+            "ambiguous": SHARED,
+            "notFound": lookups.not_found.to_string(),
+        }),
+        "the receipt identifies each verified lookup separately",
     );
+    Ok(())
+}
+
+#[test]
+fn event_lookup_evidence_distinguishes_single_document_cases() -> TestResult {
+    use p4kx_testkit::{ArchiveBuilder, TestEntry, write_build_manifest};
+
+    let first = Guid::from_stored(1_u128.to_le_bytes());
+    let second = Guid::from_stored(2_u128.to_le_bytes());
+    let declaration = format!("<Event ID='{first}' Name='Example'/>");
+    for (count, unique, ambiguous, not_found) in [
+        (0, None, None, first),
+        (1, Some(first), None, second),
+        (2, None, Some(first), second),
+    ] {
+        let scratch = tempfile::tempdir()?;
+        write_build_manifest(scratch.path(), "sc-fixture", "1.0.0", "10000001", "fixture")?;
+        let path = scratch.path().join("Data.p4k");
+        ArchiveBuilder::new()
+            .entry(TestEntry::stored(
+                "Data/Libs/Subsumption/Events/only.xml",
+                format!("<Subsumption>{}</Subsumption>", declaration.repeat(count)),
+            ))
+            .write_to(&path)?;
+        let archive = Archive::open_with_key(path, Some(p4kx_testkit::test_key()))?;
+        let mut all = read_events(&archive, SubsumptionEventSelection::All)?;
+        let proof = verify_event_lookups(&archive, &all)?;
+        assert_eq!(
+            proof,
+            EventLookups {
+                unique,
+                ambiguous,
+                not_found
+            },
+            "count declarations within the document and probe a genuinely absent ID",
+        );
+        assert_eq!(proof.matched(), count.min(1), "absence is a separate check");
+        all.entries.selected += 1;
+        assert!(
+            verify_event_lookup(&archive, &all, not_found, SubsumptionEventLookup::NotFound)
+                .is_err(),
+            "an incomplete search cannot establish absence",
+        );
+    }
     Ok(())
 }
