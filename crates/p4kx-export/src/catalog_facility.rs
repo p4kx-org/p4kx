@@ -10,6 +10,7 @@ use super::catalog_item_alignment::{ATTACHABLE, DEFINITION};
 use super::catalog_seat::{self, Seat};
 use super::item_component_owner::ComponentOwner;
 use super::medical::med_bed::{self, MedBed};
+use super::medical::med_bed_surgery_names::MedBedSurgeryNames;
 use crate::CatalogError;
 use crate::catalog_projection::CatalogProjection;
 use crate::scan::CRAFTER_STRUCT;
@@ -57,6 +58,8 @@ impl<'source> GatewayProbe<'source> {
 pub(crate) fn declares_facility(name: &str) -> bool {
     FacilityKind::of(name).is_some()
 }
+
+pub(crate) const LOCALIZED_TYPES: &[&str] = &[med_bed::COMPONENT];
 
 pub(crate) const CANDIDATE_TYPES: &[&str] = &[
     catalog_seat::COMPONENT,
@@ -168,6 +171,15 @@ impl<'source> Facility<'source> {
     #[must_use]
     pub const fn source_type(&self) -> &SourcedValue<&'source str> {
         &self.source_type
+    }
+
+    /// Borrows the original surgery name field for a Medical Bed, including its read state.
+    #[must_use]
+    pub fn surgery_names(&self) -> Option<&SourcedValue<MedBedSurgeryNames<'source>>> {
+        match &self.fields {
+            FacilityFields::MedBed(bed) => Some(bed.surgery_names()),
+            _ => None,
+        }
     }
 
     /// Borrows the authored Cargo Grid configuration when this facility represents a Grid.

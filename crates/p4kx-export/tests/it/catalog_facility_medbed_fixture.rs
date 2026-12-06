@@ -17,8 +17,8 @@ const TIER_TYPE: &str = "MedBedTier";
 const CONSUMPTION: &str = "MedBedResourceConsumptionParams";
 const INTERACTION: &str = "SSharedInteractionParams";
 const RANGE: &str = "MedBedRespawnRangeOverride";
-const SURGERY_NAMES: &str = "MedBedSurgeryNames";
-const INJURY_NAMES: &str = "MedBedSurgeryNamesInjurySeverity";
+pub(super) const SURGERY_NAMES: &str = "MedBedSurgeryNames";
+pub(super) const INJURY_NAMES: &str = "MedBedSurgeryNamesInjurySeverity";
 const STANDARD: &str = "SStandardCargoUnit";
 const CENTI: &str = "SCentiCargoUnit";
 const MICRO: &str = "SMicroCargoUnit";
@@ -27,8 +27,15 @@ const CAPACITY: &str = "SBaseCargoUnit";
 const STAT: &str = "ActorStatType";
 
 pub(super) fn database() -> DataForgeBuilder {
+    with_medical_bed(schema())
+}
+
+pub(super) fn schema() -> DataForgeBuilder {
     let builder = p4kx_testkit::entity_schema(DataForgeBuilder::new().version(8));
-    let builder = units(config_schema(component_schema(builder)));
+    units(config_schema(component_schema(builder)))
+}
+
+pub(super) fn with_medical_bed(builder: DataForgeBuilder) -> DataForgeBuilder {
     builder
         .record(
             TestEntity::new(

@@ -3,6 +3,7 @@
 
 //! Bind an isolated marker query to the ordered SDK rows checked against a complete Catalog.
 
+use std::collections::HashSet;
 use std::env;
 
 use p4kx_export::ExportEntryCounts;
@@ -15,6 +16,13 @@ use sha2::{Digest as _, Sha256};
 use crate::real_archive_catalog_table_parity::{self as parity, TestResult};
 use crate::real_archive_scoped_equipment_sdk::equipment_input;
 use crate::real_archive_verification;
+
+pub(crate) fn matches_text_ids<'text>(
+    mut expected: HashSet<&'text str>,
+    mut actual: impl Iterator<Item = Option<&'text str>>,
+) -> bool {
+    actual.all(|id| id.is_some_and(|id| expected.remove(id))) && expected.is_empty()
+}
 
 pub(crate) fn identity(build: &Build) -> [&str; 4] {
     [

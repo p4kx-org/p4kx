@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use p4kx_export::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession};
+use p4kx_export::{CatalogOptions, CatalogPublicationMode};
 use serde::de::DeserializeSeed as _;
 use serde_json::{Value, json};
 
-use super::{TestResult, Texts};
+use super::{TestResult, Texts, owners};
+use crate::commodity_v3_fixture::{self as source, DcbOrigin};
+use crate::consumable_fixture;
 
 fn cell(value: &Value) -> Value {
     json!({"state": "present", "value": value, "containsEncryptedSource": false})
@@ -40,6 +44,30 @@ fn full(mut row: Value) -> Value {
     }
     attach(&mut row);
     row
+}
+
+#[test]
+fn component_texts_match_full_subtype_names_and_effect_descriptions() -> TestResult {
+    let (_folder, archive) = source::open(&consumable_fixture::database(), DcbOrigin::Encrypted)?;
+    let options = CatalogOptions {
+        publication_mode: CatalogPublicationMode::DiagnosticPartial,
+        ..source::options()
+    };
+    let built = p4kx_export::build_catalog(&archive, options.with_full_provenance())?;
+    let mut catalog: Value = serde_json::from_slice(built.json())?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::AllAvailable, None)?;
+    let mut texts = Texts::new();
+    owners::component_texts(&session.parsed(None)?, &mut texts)?;
+    for (rows, key) in [
+        (&texts.public, "@resource_name"),
+        (&texts.game, "@own_description"),
+    ] {
+        assert!(rows.by_key.contains_key(key), "missing subtype key {key}");
+        let full = catalog.pointer_mut(rows.path).ok_or("Full text array")?;
+        rows.deserialize(full.take())?;
+    }
+    Ok(())
 }
 
 #[test]

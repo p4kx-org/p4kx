@@ -1,5 +1,67 @@
 # Catalog domain partitioning
 
+## Paired producer measurements on LIVE 13220821 and PTU 13359551
+
+Use the default marker export for values and game markers. Select Full when
+you need to trace individual observations to their sources. On these Builds
+the marker export saved 19.7 and 23.2 minutes respectively. It reduced peak
+private commit by 27.90 and 29.00 GB. Both marker exports still exceeded the
+2 GB budget for individual SDK calls. Use [selective queries](catalog-sdk.md)
+for an embedded refresh.
+
+The [packaged Windows AMD64 CLI](https://github.com/p4kx-org/p4kx/actions/runs/47481736793)
+came from merge `b2412319f`, with the source tree of `1f7afe765`. Its SHA-256
+was `e23119e641c23ff3039d71126e831efca724ffa2e8e1046aca402f0986047bfd`.
+Each Normal export used one Rayon worker and Zstandard level 3. Each pair
+used the same installed Build. These are single runs with the operating
+system file cache retained. See the [release checks](release-0.5.0-verification.md#installed-archives-and-exports)
+for the separate launcher patch lookup, reduced export and SDK comparisons.
+
+| Export | Seconds | Compressed bytes | Decoded bytes | Peak private commit (B) | Peak working set (B) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| LIVE Full | 1621.484 | 1,599,124,265 | 102,455,391,113 | 36,028,624,896 | 34,872,623,104 |
+| LIVE Markers | 441.412 | 84,132,101 | 10,212,614,525 | 8,125,857,792 | 7,714,488,320 |
+| PTU Full | 1840.062 | 1,727,640,500 | 105,454,564,967 | 37,447,274,496 | 36,247,826,432 |
+| PTU Markers | 450.456 | 93,249,912 | 10,757,149,868 | 8,452,182,016 | 8,059,654,144 |
+
+The desktop estimate subtracts peak private commit from 64 GiB. It is a
+budget for everything else on a hypothetical host. The two minima and the
+page operation counts describe the entire measured host. Temporary storage
+counts the sealed row files and temporary publication together. Logical
+process writes can include additional files.
+
+| Export | Estimated 64 GiB remainder (B) | Minimum free RAM (B) | Minimum commit headroom (B) | Page reads / writes | Temporary bytes | Logical write bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| LIVE Full | 32,690,851,840 | 29,307,478,016 | 53,687,336,960 | 2,854,225 / 39 | 2,398,890,369 | 2,398,900,419 |
+| LIVE Markers | 60,593,618,944 | 52,998,012,928 | 79,659,048,960 | 2,405,373 / 0 | 239,696,760 | 239,706,828 |
+| PTU Full | 31,272,202,240 | 27,983,921,152 | 52,278,792,192 | 3,282,014 / 30 | 2,586,067,157 | 2,586,077,518 |
+| PTU Markers | 60,267,294,720 | 55,694,905,344 | 81,246,527,488 | 883,306 / 0 | 268,767,514 | 268,777,893 |
+
+Independent replay checked each Full frame. The paired comparison removed
+the Full proof fields and compared the remaining ordered Catalog tokens.
+The retained digests matched on each Build, including all three values of
+`containsEncryptedSource`. The default schema matched the explicit marker
+schema. Both schemas agreed on the positions of 118 `x-gameText` and 57
+`x-gameMedia` annotations. Marker counts below count occurrences in the
+document. One physical source can contribute to many values.
+
+| Build | Full physical sources | Full source uses | Encrypted | Plain | Unknown |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| LIVE 13220821 | 95,261 | 129,712,556 | 1,498,690 | 89,576,735 | 4,981,345 |
+| PTU 13359551 | 117,883 | 135,663,303 | 1,503,799 | 93,510,936 | 6,157,720 |
+
+| Export | Frame SHA-256 | Producer receipt SHA-256 |
+| --- | --- | --- |
+| LIVE Full | `d595e250bf908fcbae1987e1671db79f404775696c6b5700bbc11cabd3f46b6c` | `81ba27aa00dbdfbdea40121e80ba5ad356774ec51945aeeacadec26e76904f85` |
+| LIVE Markers | `274ea08916be2b6af07b9747faea51ffaabdca436271f95bc722368bbdb2cc9d` | `8d4d78ac1f0ea0c67a67650a388ee86cd494c8f1b8ddbbb6d3535d7c1f882652` |
+| PTU Full | `4cb64501e5f7a197af14a5f84332f5b6206515da62ae06a9e533602d9a31ef76` | `4c746e497adebb135d392ede698da1b760b1c3b25aeb138c263ea3cca6ce855b` |
+| PTU Markers | `20191a90465859127e545ca78e42f0364591bb5788a44ce770c71d442c079c48` | `d4db320014ec03c79206a5d467a2c0c099791a8fe2187e024d52e508968b7e45` |
+
+| Build | Full replay receipt SHA-256 | Paired comparison receipt SHA-256 |
+| --- | --- | --- |
+| LIVE | `bba0169887d7dcb2b56c03776bb02e8d751ddf7991a37195c2532ddb66d1e635` | `f707ccdc7f6f13ab58b8b1bb7754cb606128d17c0d3509739666dd33c4f001a6` |
+| PTU | `c3a793fd90e2a9db16747dc079153288cb7a8d9f4624265938f306f86a2933f4` | `6c683bd90a0bd90ce7fcdf0b58db6528355eff26d5c7f7c8f3afaca1e2c76be0` |
+
 ## Complete LIVE and PTU measurements
 
 The packaged Windows AMD64 producer at `37605ecae` completed a normal, unfiltered export for
@@ -1566,7 +1628,9 @@ for the OS and background workloads. Page counters cover the whole host.
 | PTU 13284307 | `f55caa12e7ca934cfe32ca305d6368c345850a1cf6f320c34ec5027c0e6bdaf9` | `ab389465dcd24663904a64df453d1a4f9077bf07d068ba203c8678cf1cdd18de` |
 
 The decoded byte counts come from the producer receipts.
-Independent replay of these two specific frames is pending.
+These two historical receipts do not establish independent replay. The
+[paired producer measurements](#paired-producer-measurements-on-live-13220821-and-ptu-13359551)
+include replay of the identified Full frames.
 
 ### Packaged Normal Full attempt on PTU 13320575
 
@@ -1625,7 +1689,7 @@ The observed process peaks were 35,911,827,456 B private commit and
 33,046,192,128 B working set. The process working set stayed near 32.8 GB
 during the last samples while available host memory fell. Host counters
 cover the whole desktop. These peaks describe the sampled interval.
-The paired LIVE production and independent readback remain pending.
+This stopped attempt produced no LIVE frame for independent readback.
 
 The stopped attempt receipt SHA-256 is
 `917e93b1f907081ade4772c55cd0ed0ab46b3a31d30d6a6295b4f5d15913dfc7`.

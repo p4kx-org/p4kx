@@ -273,7 +273,8 @@ pub use definition_visit::{
 };
 pub use definitions::{with_item_definitions, with_item_definitions_from};
 pub use facilities::{
-    FacilityKind, FacilityOwner, FacilitySnapshot, with_facilities, with_facilities_from,
+    FacilityKind, FacilityOwner, FacilitySnapshot, MedBedInjuryNames, MedBedSurgeryNames,
+    with_facilities, with_facilities_from,
 };
 pub use inventory::{
     InventoryConfigurationSnapshot, InventoryContainerSnapshot, with_inventory_configurations,

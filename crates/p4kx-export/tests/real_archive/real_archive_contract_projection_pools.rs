@@ -21,19 +21,21 @@ use crate::real_archive_catalog_table_parity::{
     Projection, RetainedOriginClosure, digest_parity::WireDigest,
 };
 
+pub(super) const LOCATIONS: &str = "/contractLocationQueries";
+
 pub(super) const PATHS: [&str; 4] = [
     "/contractEntitySpawns",
     "/contractNpcSpawns",
     "/contractShipSpawns",
-    "/contractLocationQueries",
+    LOCATIONS,
 ];
 
 #[derive(Default)]
-struct Content(BTreeMap<ContentId, WireDigest>);
+pub(super) struct Content(BTreeMap<ContentId, WireDigest>);
 type ContentId = [u8; "00000000-0000-0000-0000-000000000000".len()];
 
 impl Content {
-    fn merge(&mut self, rows: &[impl Serialize]) -> TestResult<Sequence> {
+    pub(super) fn merge(&mut self, rows: &[impl Serialize]) -> TestResult<Sequence> {
         let mut ordered = OrderedRows::in_wire_order();
         let mut previous = None;
         for row in rows {
@@ -61,7 +63,7 @@ impl Content {
         Sequence::read(&ordered, rows.len())
     }
 
-    fn digest(&self, markers: bool) -> TestResult<RowDigest> {
+    pub(super) fn digest(&self, markers: bool) -> TestResult<RowDigest> {
         let mut ordered = OrderedRows::in_wire_order();
         if markers {
             ordered.use_marker_projection()?;

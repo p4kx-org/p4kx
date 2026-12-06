@@ -14,7 +14,7 @@ macro_rules! unlocalized {
     };
     (@functions $projector:ty, $snapshot:ident, $with:ident, $from:ident) => {
 
-        /// Reads canonical rows by physical owner.
+        /// Reads canonical rows by physical owner without translations.
         ///
         /// # Errors
         /// Returns input, source-evidence, Archive-change or cancellation errors.
@@ -34,7 +34,7 @@ macro_rules! unlocalized {
             )
         }
 
-        /// Supplies the same rows from an already decoded Entry of this Archive.
+        /// Reads rows without translations from an already decoded Entry of this Archive.
         ///
         /// # Errors
         /// Returns query errors or a source-origin mismatch for a foreign Entry.
@@ -56,7 +56,7 @@ macro_rules! unlocalized {
         }
 
         impl crate::catalog_queries::CatalogQuerySession<'_> {
-            /// Reads canonical rows through this Archive session.
+            /// Reads canonical rows using the session languages for localized families.
             ///
             /// # Errors
             /// Returns canonical query, Archive-change or cancellation errors.
@@ -71,7 +71,7 @@ macro_rules! unlocalized {
         }
 
         impl crate::catalog_queries::ParsedCatalogQueries<'_> {
-            /// Reads canonical rows from this parsed DataForge.
+            /// Reads parsed rows using the session languages for localized families.
             ///
             /// # Errors
             /// Returns canonical query, Archive-change or cancellation errors.
@@ -83,7 +83,7 @@ macro_rules! unlocalized {
             ) -> Result<T, crate::CatalogError> {
                 self.project(cancel, |archive, entry, forge| {
                     super::read::with_parsed::<$projector, T>(
-                        archive, entry, forge, selection, &[], cancel, inspect,
+                        archive, entry, forge, selection, self.languages(), cancel, inspect,
                     )
                 })
             }

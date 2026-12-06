@@ -69,11 +69,7 @@ pub(super) fn read() -> TestResult<Route> {
             "the protected-text link resolves to the same localized source values",
         );
         verify_selected_name(&snapshot, &catalog)?;
-        Route::queried_rows(
-            MISSION_TYPES,
-            &snapshot.rows,
-            "encrypted synthetic producer parity available; installed producer parity open",
-        )
+        Route::queried_rows(MISSION_TYPES, &snapshot.rows, None)
     })?
 }
 

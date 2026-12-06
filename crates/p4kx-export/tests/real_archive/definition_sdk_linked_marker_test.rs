@@ -17,9 +17,7 @@ use super::{
     CONSUMABLE, DefinitionEvidence, SUBTYPE as SUBTYPE_TABLE, TestResult, selection, values,
     verify_linked_tool_definitions,
 };
-
-#[path = "../it/catalog_consumable_fixture.rs"]
-mod consumable_fixture;
+use crate::consumable_fixture;
 
 const GLOBAL: &str = "libs/foundry/records/fixtures/mining_global.xml";
 const SUBTYPE: &str = "libs/foundry/records/fixtures/consumable_subtype.xml";

@@ -214,6 +214,118 @@ fingerprints retained for that slice. Use the corresponding standalone
 domain checks for the other contributors. Keys can occur in several
 slices, so adding the counts cannot establish complete coverage.
 
+## Installed location and travel comparisons
+
+The [Windows x64 producer](https://github.com/p4kx-org/p4kx/actions/runs/47481736793)
+at `b2412319f` and the verifier at `1f7afe765` share the same source tree.
+The verifier SHA-256 was
+`b33f41a0daa1e5990fa5b997faab63144d3328dc70458ee4505a209701ed33f3`.
+The ordered tables and their availability matched each Build's Normal Full
+export. Separate SDK processes each read one complete family with one worker.
+The times include process startup and exclude the Full comparison. The memory
+column gives the largest measured process group bound across those calls.
+
+| Build | Query group | Calls | Seconds per call | Upper bound in bytes |
+| --- | --- | ---: | ---: | ---: |
+| LIVE 13220821 | Location vocabulary | 7 | 1.016–1.073 | 1,092,849,664 |
+| PTU 13359551 | Location vocabulary | 7 | 0.857–1.035 | 1,116,901,376 |
+| LIVE 13220821 | Jump configuration | 5 | 0.996–1.332 | 1,092,808,704 |
+| PTU 13359551 | Jump configuration | 5 | 1.045–1.297 | 1,116,913,664 |
+
+LIVE supplied three location resource slots. The other six location families
+were absent. PTU supplied nine classes, fifteen functions, five sizes, 68 slots
+and one registry each for classes, functions and sizes. Both Builds supplied
+one jump point configuration, two global configurations, eight drives, five
+flight tuning rows and seven tunnel force rows.
+
+Separate comparisons checked the following distinctions on the same inputs.
+
+- Jump inventory retained seven endpoints on LIVE and eight on PTU. Both
+  endpoint inventories were incomplete. Both connection tables were
+  unavailable with zero rows. A consumer cannot infer that no connections exist.
+- Inventory container definitions matched 597 rows on LIVE and 595 on PTU.
+  The independent location inventory check found 782 entries across three
+  owners, 776 distinct locations and eight redirects on each Build. A declared
+  location alone cannot establish access to storage at a particular elevator.
+- The language source query matched all eleven original language entries and
+  the complete Catalog on each Build.
+
+## Installed mission definitions and inputs
+
+The two Builds and Windows verifier are the same as in the
+[location comparison](#installed-location-and-travel-comparisons).
+On each Build, four independent comparisons read the corresponding Normal
+Full export. They covered mission definitions, Template and Broker definitions,
+mission configuration, and location templates with Generator requirements.
+The definition check matched ordered marker rows and the referenced protected
+texts. The five counts below follow the order of scenarios, module declarations,
+items, localities and types.
+
+| Build | Definition counts | Template rows | Broker rows | Location templates | Local generators | Scenario requirements |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| LIVE 13220821 | 15 / 8 / 228 / 20 / 42 | 497 | 2,428 | 2,093 | Absent | 3,400 |
+| PTU 13359551 | 15 / 52 / 289 / 20 / 42 | 612 | 2,428 | 2,101 | 339 | 3,863 |
+
+The Broker and location template readers reported 156 and 12 excluded leftovers
+respectively on both Builds. Each Build also ran ten SDK calls in fresh processes
+without the Full decoder. Times include process startup. Each query used one
+worker. The process group bound includes the console host. The scratch sampler
+observed zero bytes.
+Subtracting the largest process bound from 16 GiB gives the desktop estimate.
+
+| Build | Seconds per call | Largest group bound (B) | Minimum free RAM (B) | Minimum commit headroom (B) | Estimated 16 GiB remainder (B) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| LIVE 13220821 | 1.002–4.430 | 1,123,495,936 | 61,633,753,088 | 87,152,271,360 | 16,056,373,248 |
+| PTU 13359551 | 1.060–4.614 | 1,146,028,032 | 61,664,952,320 | 87,685,648,384 | 16,033,841,152 |
+
+| Build | Largest verifier private peak (B) | Largest verifier working set (B) | Largest console host private peak (B) |
+| --- | ---: | ---: | ---: |
+| LIVE 13220821 | 1,114,591,232 | 1,114,603,520 | 1,490,944 |
+| PTU 13359551 | 1,137,283,072 | 1,137,131,520 | 1,490,944 |
+
+The individual peaks can occur at different times or in different calls.
+
+For a locality or type check, run `installed_mission_definitions_match_one_complete_catalog`
+with `P4KX_MISSION_DEFINITION_CATALOG_PRODUCER_REVISION`. Then run
+`installed_mission_definition_cold_query` once per exact
+`P4KX_MISSION_DEFINITION_SDK_COLD_DATASET` path. The additional Full decoder
+and comparison tables belong to the first process only.
+
+| Build | Locality call (s) | Type call (s) | Full definition comparison receipt SHA-256 |
+| --- | ---: | ---: | --- |
+| LIVE 13220821 | 1.059 | 1.236 | `6d539c7417a76d3dbe8738262ee61543efde5571d9d2810084276c99bde61fb6` |
+| PTU 13359551 | 1.075 | 1.255 | `f5b05c8e04bb84aadb80f26f7b501e4333dc98fa94f98b6721402a58b42a3523` |
+
+## Contract location queries by physical owner
+
+Run `installed_contract_location_queries_match_complete_catalog` with
+`P4KX_CONTRACT_PROJECTION_CATALOG_PRODUCER_REVISION`. It visits each physical
+Generator, Template and Broker separately, including owners with no locations.
+It checks the original property positions and the ordered occurrences that
+refer to each normalized query. Repeated occurrences may share a content GUID.
+The comparison pools admitted content by GUID for the complete Catalog check.
+Directly selectable Template and Broker leftovers remain in the owner digest.
+
+Pass the full JSON value printed as `contractLocationMarkerExpected` to
+`P4KX_CONTRACT_LOCATION_MARKER_EXPECTED` in a fresh process on the same Build.
+Run `installed_contract_location_queries_match_verified_markers`. This measures
+the SDK traversal and digest without reading the Full export. Both tests also
+check a missing owner and distinguish absent source families from an empty result.
+
+## Localized facility checks
+
+The facility comparison checks the Medical Bed injury references against the
+session's protected text IDs. It compares the selected translation cells with the
+matching Full rows. Keep both `recordMarkerExpected` and `facilityLabelsExpected`
+from a successful comparison on the same Build.
+
+Run `installed_facility_marker_cold_query` for the standalone query. For the
+session with all available languages, run `installed_localized_facility_marker_cold_query`
+in another fresh process. Use the same Record marker inputs and set
+`P4KX_FACILITY_LABELS_EXPECTED` to the complete second JSON value. Require both
+the Record result and `facilityLabelsVerified` to match. This second digest covers
+only the protected texts referenced by the selected facilities.
+
 ## Installed facility results
 
 The [Full producer](https://github.com/p4kx-org/p4kx/actions/runs/47481736793)

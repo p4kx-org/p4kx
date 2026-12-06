@@ -4,6 +4,8 @@
 use std::collections::HashSet;
 use std::env;
 
+use crate::real_archive_marker_sequence::matches_text_ids;
+
 use p4kx_export::catalog_queries::equipment::component_definitions::{
     ComponentDefinitionSnapshot, ConsumableSubtype, RadarSystemSharedParams,
 };
@@ -284,7 +286,7 @@ fn verify_language_scope<Row>(
     Ok(())
 }
 
-fn verify_subtype_text_ids(
+pub(crate) fn verify_subtype_text_ids(
     sdk: &ComponentDefinitionSnapshot<'_, ConsumableSubtype<'_>>,
 ) -> TestResult {
     let mut names = HashSet::new();
@@ -316,13 +318,6 @@ fn verify_subtype_text_ids(
         return Err("consumable subtype text rows do not match the exact referenced public and protected IDs".into());
     }
     Ok(())
-}
-
-fn matches_text_ids<'text>(
-    mut expected: HashSet<&'text str>,
-    mut actual: impl Iterator<Item = Option<&'text str>>,
-) -> bool {
-    actual.all(|id| id.is_some_and(|id| expected.remove(id))) && expected.is_empty()
 }
 
 const fn known_population(availability: DatasetAvailability, rows: usize) -> bool {

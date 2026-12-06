@@ -37,6 +37,12 @@ pub(in crate::catalog_v3) struct MedBed<'source> {
 }
 
 impl<'source> MedBed<'source> {
+    pub(in crate::catalog_v3) const fn surgery_names(
+        &self,
+    ) -> &SourcedValue<MedBedSurgeryNames<'source>> {
+        &self.fields.surgery_names
+    }
+
     pub(in crate::catalog_v3) fn read(
         source: Observed<'_, '_, '_, 'source>,
         projection: &CatalogProjection<'_, 'source>,

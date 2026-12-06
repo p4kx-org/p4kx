@@ -100,10 +100,22 @@ impl<'query> Query<'query> {
         inspect: impl for<'source> FnOnce(EquipmentSnapshot<'source, P::Row<'source>>) -> T,
     ) -> Result<T, CatalogError> {
         let mut groups = self.owner_groups(P::FAMILY, observer, item_filter)?;
+        let requested = self.requested(P::FAMILY);
+        // A Medical Bed may first occur after several groups of unrelated facilities.
+        let needs_languages = !requested.is_empty()
+            && (!matches!(P::FAMILY, Family::Facilities)
+                || groups.may_contain_component(
+                    self.forge,
+                    crate::catalog_v3::catalog_facility::LOCALIZED_TYPES,
+                    self.cancel,
+                )?);
         let mut owners = Vec::new();
         groups.fill(&mut owners, self.cancel)?;
-        let requested = self.requested(P::FAMILY);
-        let selected_languages = if owners.is_empty() { &[] } else { requested };
+        let selected_languages = if needs_languages && !owners.is_empty() {
+            requested
+        } else {
+            &[]
+        };
         let item_projection = matches!(P::FAMILY, Family::Items | Family::ItemSources);
         let sources = self.text_sources(P::FAMILY, !owners.is_empty(), selected_languages)?;
         checkpoint(self.cancel)?;

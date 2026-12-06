@@ -11,6 +11,7 @@ use p4kx_export::catalog_queries::{
 };
 
 use super::{TestResult, Texts};
+use crate::real_archive_component_definition_sdk_parity as components;
 
 #[path = "real_archive_text_query_memory.rs"]
 mod memory;
@@ -69,7 +70,19 @@ fn missions(parsed: &ParsedCatalogQueries<'_>, texts: &mut Texts) -> TestResult 
     Ok(())
 }
 
+pub(super) fn component_texts(parsed: &ParsedCatalogQueries<'_>, texts: &mut Texts) -> TestResult {
+    parsed.with_facilities(ALL, None, |s| {
+        crate::real_archive_facility_sdk::verify_injury_text_ids(&s)?;
+        texts.game.add(s.game_texts())
+    })??;
+    parsed.with_consumable_subtypes(ALL, None, |s| {
+        components::verify_subtype_text_ids(&s)?;
+        texts.add(s.public_names(), s.game_texts())
+    })?
+}
+
 fn equipment(parsed: &ParsedCatalogQueries<'_>, texts: &mut Texts) -> TestResult {
+    component_texts(parsed, texts)?;
     texts
         .public
         .add(&parsed.read_gameplay_properties(ALL, None)?.public_names)?;

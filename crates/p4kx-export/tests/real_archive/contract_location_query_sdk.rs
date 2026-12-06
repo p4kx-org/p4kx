@@ -37,11 +37,7 @@ fn contract_location_queries_match_installed_physical_values() -> TestResult {
         .ok()
         .map(|value| value.parse::<u32>())
         .transpose()?;
-    let encrypted = match entry.origin().encryption() {
-        SourceEncryption::Encrypted => Some(true),
-        SourceEncryption::Unencrypted => Some(false),
-        _ => None,
-    };
+    let encrypted = encryption(&entry);
     let mut families = BTreeSet::from([
         "ContractGenerator",
         "ContractTemplate",
@@ -75,6 +71,14 @@ fn contract_location_queries_match_installed_physical_values() -> TestResult {
     watch.check()?;
     assert_eq!(checked, if index.is_some() { 1 } else { 3 });
     Ok(())
+}
+
+pub(crate) fn encryption(entry: &DataForgeEntry) -> Option<bool> {
+    match entry.origin().encryption() {
+        SourceEncryption::Encrypted => Some(true),
+        SourceEncryption::Unencrypted => Some(false),
+        _ => None,
+    }
 }
 
 fn check_owner(
@@ -123,7 +127,7 @@ fn check_owner(
     Ok(Some(guid))
 }
 
-fn original_values<'tree, 'source>(
+pub(crate) fn original_values<'tree, 'source>(
     tree: &'tree RecordTree<'source>,
 ) -> BTreeMap<u64, &'tree StructValue<'source>> {
     let mut result = BTreeMap::new();
@@ -148,7 +152,7 @@ fn original_values<'tree, 'source>(
     result
 }
 
-fn compare(
+pub(crate) fn compare(
     tree: &RecordTree<'_>,
     originals: &BTreeMap<u64, &StructValue<'_>>,
     result: &ContractLocationSnapshot<'_>,
@@ -163,10 +167,6 @@ fn compare(
         result.owner_guid.map(CatalogGuid::get),
         Some(tree.guid()),
         "same original owner GUID"
-    );
-    assert!(
-        !result.occurrences.is_empty(),
-        "the witnessed owner has an original location property"
     );
     assert_eq!(result.source_inventory.use_count(), 0, "marker uses");
     assert_eq!(result.source_inventory.source_count(), 0, "marker sources");

@@ -98,6 +98,106 @@ fn check_markers(result: &ContractLocationSnapshot<'_>) {
     }
 }
 
+fn repeated_locations_and_empty_broker() -> TestResult<(DataForgeBuilder, u32)> {
+    let tags = tag_records();
+    let index = u32::try_from(tags.len())?;
+    let template = TestRecord::new(
+        TEMPLATE,
+        "ContractTemplate",
+        "ContractTemplate.Delivery",
+        "libs/foundry/records/contracts/contracttemplates/delivery.xml",
+    )
+    .value(
+        "contractProperties",
+        array(vec![
+            location("First", "", None),
+            location("Second", "", None),
+        ]),
+    );
+    let empty = broker::entry(
+        BROKER,
+        "empty",
+        "libs/foundry/records/missionbroker/empty.xml",
+    )
+    .value("properties", array(Vec::new()));
+    let forge = tags.into_iter().chain([template, empty]).fold(
+        structures::structures(DataForgeBuilder::new().version(8)),
+        DataForgeBuilder::record,
+    );
+    Ok((forge, index))
+}
+
+#[test]
+fn contract_location_content_retains_repeated_slots_and_empty_physical_owners() -> TestResult {
+    let (forge, index) = repeated_locations_and_empty_broker()?;
+    let (_folder, archive) = open(&forge)?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    let parsed = session.parsed(None)?;
+    let (guid, ordinals) = parsed.with_contract_location_queries(
+        ContractLocationSelection::owner(index),
+        None,
+        |result| -> TestResult<_> {
+            check_markers(&result);
+            let [only] = result.rows.as_slice() else {
+                return Err("one normalized location".into());
+            };
+            let [first, second] = result.occurrences.as_slice() else {
+                return Err("two original occurrences".into());
+            };
+            assert!(first.value_ordinal < second.value_ordinal, "source order");
+            Ok((only.guid.get(), [first.value_ordinal, second.value_ordinal]))
+        },
+    )??;
+    parsed.with_contract_location_queries(
+        ContractLocationSelection::content(index, guid),
+        None,
+        |result| {
+            check_markers(&result);
+            assert!(
+                matches!(result.rows.as_slice(), [only] if only.guid.get() == guid),
+                "selected content"
+            );
+            assert!(
+                result
+                    .occurrences
+                    .iter()
+                    .map(|row| row.value_ordinal)
+                    .eq(ordinals),
+                "content selection keeps both physical occurrences"
+            );
+        },
+    )?;
+    parsed.with_contract_location_queries(
+        ContractLocationSelection::owner(index + 1),
+        None,
+        |result| check_empty_owner(&result),
+    )?;
+    Ok(())
+}
+
+fn check_empty_owner(result: &ContractLocationSnapshot<'_>) {
+    use p4kx_export::catalog_queries::DatasetAvailability;
+
+    check_markers(result);
+    assert!(
+        matches!(result.availability, DatasetAvailability::Available),
+        "empty declared owner"
+    );
+    assert!(
+        result.owner_guid.is_some(),
+        "the empty owner remains identifiable"
+    );
+    assert!(
+        result.rows.is_empty() && result.occurrences.is_empty(),
+        "empty content and occurrences"
+    );
+    assert!(
+        result.coverage.incomplete_fields.is_empty(),
+        "readable empty owner"
+    );
+}
+
 #[test]
 fn contract_location_queries_keep_aliases_and_report_unreadable_properties() -> TestResult {
     let tags = tag_records();

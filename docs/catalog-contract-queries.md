@@ -34,6 +34,9 @@ declaration. Global Catalog admission, shadowing between Broker Records, and
 inherited template declarations on a resolved contract are separate queries.
 Use `with_contract` for the effective locations of a contract or sub-contract.
 
+For a comparison across all physical owners, follow the
+[installed comparison and separate SDK run](catalog-sdk-comparisons.md#contract-location-queries-by-physical-owner).
+
 The ignored `contract_location_queries_match_installed_physical_values` test reads
 one positive owner per family from `P4KX_DATA_P4K`. Set `P4KX_CONTRACT_LOCATION_OWNER`
 to repeat one physical case. An optional `P4KX_CONTRACT_LOCATION_EXPECTED_ROWS`

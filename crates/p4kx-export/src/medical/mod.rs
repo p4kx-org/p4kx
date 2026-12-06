@@ -4,6 +4,6 @@
 pub(super) mod med_bed;
 mod med_bed_links;
 pub(crate) mod med_bed_resource_consumption;
-mod med_bed_surgery_names;
+pub(crate) mod med_bed_surgery_names;
 pub(crate) mod medical_tier;
 pub(crate) mod medical_tier_config;

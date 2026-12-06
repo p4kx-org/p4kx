@@ -88,6 +88,7 @@ impl Family {
             Self::Definitions
                 | Self::ItemPorts
                 | Self::DeclaredEquipment
+                | Self::Facilities
                 | Self::AmmoDefinitions
                 | Self::Factions
                 | Self::ContractScopes

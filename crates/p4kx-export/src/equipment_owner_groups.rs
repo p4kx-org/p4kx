@@ -78,6 +78,29 @@ impl<'source> OwnerGroups<'source> {
         }
     }
 
+    pub(super) fn may_contain_component(
+        &mut self,
+        forge: &'source DataForge<'source>,
+        types: &[&str],
+        cancel: Option<&CancelToken>,
+    ) -> Result<bool, CatalogError> {
+        let (records, owners): (&[_], &[_]) = match &self.pending {
+            PendingOwners::Records(records) => (records.as_slice(), &[]),
+            PendingOwners::Prepared(owners) => (&[], owners.as_slice()),
+        };
+        let mut candidate = plan::component_candidate(forge, types, cancel)?;
+        for record in records
+            .iter()
+            .chain(owners.iter().map(|owner| &owner.record))
+        {
+            checkpoint(cancel)?;
+            if candidate(record, &mut self.trees) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     pub(super) const fn is_batched(&self) -> bool {
         matches!(&self.pending, PendingOwners::Records(_))
     }

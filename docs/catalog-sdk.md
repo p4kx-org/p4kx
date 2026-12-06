@@ -175,6 +175,8 @@ physical source inventory for resolving its contributor references.
 
 ## Original location vocabulary
 
+See the [paired LIVE and PTU comparison](catalog-sdk-comparisons.md#installed-location-and-travel-comparisons).
+
 Use `catalog_queries::location_vocabulary::with_location_vocabulary` or its `_from` form
 for the canonical `definitions.locationClasses`, `locationFunctions`, `locationSizes`,
 `locationResourceSlots` and `locationRegistries` rows. Query sessions and parsed views
@@ -3991,14 +3993,28 @@ inventory.
 
 ## Authored facilities
 
-Use `equipment::with_facilities`, its decoded-Entry form or the equivalent session methods.
+Use `equipment::with_facilities` or `with_facilities_from` for facility rows with
+localization keys. To resolve Medical Bed injury labels, pass the desired languages to
+`CatalogQuerySession::open` or `CatalogQuerySession::from_entry` and call
+`with_facilities` on the session or its parsed view. Call `facility.surgery_names()`
+on each returned facility. It returns `None` for other facility kinds. On a Medical
+Bed, inspect the field state before reading a region such as `head()` or `left_arm()`.
+Each region retains separate `injury()`, `major()` and `deadly()` references.
+Resolve each present reference with `snapshot.game_text(reference)`.
+The translation cells retain their encryption markers.
+The two standalone functions request no translations. A session keeps its requested
+languages even when it skips the language files. It skips them for empty selections
+and when the selected component declarations rule out Medical Beds. An uncertain
+declaration keeps the language lookup enabled.
+
 The reader selects candidate Records before decoding their bodies in groups of at most
 32. Each group releases its decoded trees after projection. The callback still receives
 all selected rows together, so the result size also contributes to peak memory.
 Select by physical Entity Record index, GUID or the entire facility dataset. A GUID retains
 all admitted physical owners carrying that identifier. The result preserves the canonical
-`configurations.facilities` row for each Seat, Medical Bed, Cargo Grid, Logout and Outfit Hanger
-component in its original order. It resolves the same authored Cargo Grid capacities as the
+`configurations.facilities` rows in component order. The eight kinds are Seat, Medical Bed,
+Cargo Grid, Logout, Outfit Hanger, Crafter, Control Panel and Transport Gateway Control Panel.
+The query resolves the same authored Cargo Grid capacities as the
 Catalog. When a Grid is present, the owner supplies the co-owned storage rows and any inventory
 definition admitted to the capacity calculation. Check owner and dependency coverage before
 caching the result. Use the typed kind to distinguish facility families. A serialized Facility
@@ -4019,6 +4035,8 @@ process. For complete ordered row and marker comparison, also set
 to identify the same Build's completed Normal Full export. Run
 `real_archive_facility_sdk::installed_facilities_match_retained_complete_catalog`
 separately so the comparison's memory stays outside the SDK measurement.
+See [localized facility checks](catalog-sdk-comparisons.md#localized-facility-checks)
+for the separate measurement with translations.
 
 ## Authored inventory configurations
 
@@ -4882,6 +4900,8 @@ encryption markers and coverage. [Jump-drive definitions](catalog-jump-drives.md
 
 ## Authored jump-travel configurations
 
+See the [paired LIVE and PTU comparison](catalog-sdk-comparisons.md#installed-location-and-travel-comparisons).
+
 Use `equipment::jump_points::with_jump_point_configurations` for the
 `configurations.jumpPointConfigurations` table. It selects original Entity
 Records and returns each authored `SJumpPointParams` component with its
@@ -5098,7 +5118,8 @@ marker profile and retained zero physical source and source-use records.
 
 The verifier SHA-256 was
 `2c53e14aad678dfb1d8cf5e601e180ec3daddb83382cfb802cb45f58378a1f08`.
-The matching current complete Normal Catalog comparisons are pending.
+The [paired mission checks](catalog-sdk-comparisons.md#installed-mission-definitions-and-inputs)
+compare both families with complete Normal Catalogs on LIVE 13220821 and PTU 13359551.
 
 ### World definitions
 
@@ -5464,7 +5485,7 @@ measurement summary SHA-256 is
 `6577ba894d7cd3bf9e58daf150b5087c3e5dd17c0af867af540b7f891337b395`.
 This evidence covers both SDK routes on LIVE and PTU. The current paired producer
 measurement remains tracked in
-[Catalog partitioning](catalog-partitioning.md#packaged-normal-full-attempt-on-live-13220821).
+[Catalog partitioning](catalog-partitioning.md#paired-producer-measurements-on-live-13220821-and-ptu-13359551).
 
 ### Mission inputs on PTU 13320575
 
@@ -5532,7 +5553,7 @@ The retained comparison receipt SHA-256 is
 `d6114e352106c57ef496e89ae08c14f55583dc358106c6df04ba2876991c07e4`.
 The SDK coverage registry accepts the three mission input routes from this
 paired evidence. The current paired producer measurement remains tracked
-in [Catalog partitioning](catalog-partitioning.md#packaged-normal-full-attempt-on-live-13220821).
+in [Catalog partitioning](catalog-partitioning.md#paired-producer-measurements-on-live-13220821-and-ptu-13359551).
 
 ## Verify dataset coverage
 
@@ -5553,8 +5574,9 @@ The [installed location checks](catalog-sdk-comparisons.md#installed-location-re
 cover both `/placements/locationInstances` and `/placements/locationPhysicsGrids`.
 The [facility comparison](catalog-sdk-comparisons.md#installed-facility-results)
 covers `/configurations/facilities` on the same two Builds.
-The strict audit still reports 35 pending routes. These include four placement
-routes. Run the command above to identify the outstanding paths for a given tree.
+The [mission comparisons](catalog-sdk-comparisons.md#installed-mission-definitions-and-inputs)
+also cover `/definitions/missionLocalities` and `/definitions/missionTypes`.
+Run the strict audit above to identify the outstanding paths for a given tree.
 
 ### Earlier coverage measurements
 

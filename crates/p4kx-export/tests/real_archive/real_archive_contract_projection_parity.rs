@@ -22,6 +22,8 @@ use super::{OwnerScope, Route, TextRows};
 use crate::real_archive_catalog_table_parity::{RetainedOriginClosure, require_marker_inventory};
 use crate::real_archive_verification::print_line;
 
+#[path = "real_archive_contract_location_parity.rs"]
+mod locations;
 #[path = "real_archive_contract_markers.rs"]
 pub(super) mod markers;
 #[path = "real_archive_contract_projection_pools.rs"]

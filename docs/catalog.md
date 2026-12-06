@@ -207,7 +207,7 @@ uses long-distance matching, carries a content checksum and declares its exact d
 (`Frame_Content_Size`). The default compression level is 19. Use `--zstd-level <level>` with a
 `.zst` filename to select a level from 1 to 22. Lower levels can encode faster and produce larger
 files. Use `--zstd-level 3` to reproduce the full export profiles in the
-[catalog size investigation](catalog-partitioning.md#complete-live-and-ptu-measurements).
+[catalog size investigation](catalog-partitioning.md#paired-producer-measurements-on-live-13220821-and-ptu-13359551).
 An explicit level with plain JSON output is invalid. The encoding caps the compression
 window at 2^27 bytes. Plain
 `zstd -d p4kx-catalog.json.zst` decodes the frame. The decoded
@@ -3399,7 +3399,7 @@ plain build then took 2.1 s):
 | 19 | 1,700,181 | 15.6 | about 12.7 s |
 
 On that historical sample, level 19 took about 12.7 seconds and used 15 % fewer bytes than
-level 15. See the [full export measurements](catalog-partitioning.md#complete-live-and-ptu-measurements)
+level 15. See the [full export measurements](catalog-partitioning.md#paired-producer-measurements-on-live-13220821-and-ptu-13359551)
 for current runtime and storage costs.
 
 Of the 26.5 MB of LIVE, the paints take 0.5 MB (the ship lists), the blueprints take 5.5 MB (4.4 MB more than before: the `tiers` repeat

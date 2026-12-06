@@ -91,10 +91,10 @@ fn ship_facilities_include_gateway_components_outside_item_families() -> TestRes
                 .rows()
                 .iter()
                 .flat_map(|owner| {
-                    owner
-                        .facilities
-                        .iter()
-                        .map(p4kx_export::catalog_queries::equipment::Facility::kind)
+                    owner.facilities.iter().map(|facility| {
+                        assert!(facility.surgery_names().is_none());
+                        facility.kind()
+                    })
                 })
                 .collect::<Vec<_>>()
         })?;

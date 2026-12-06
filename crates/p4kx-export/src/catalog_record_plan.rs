@@ -208,7 +208,7 @@ fn item_selection<'source>(
 
 const COMPONENTS: &str = "Components";
 
-fn component_candidate<'source>(
+pub(in crate::build::catalog_queries) fn component_candidate<'source>(
     forge: &'source DataForge<'source>,
     component_types: &[&str],
     cancel: Option<&CancelToken>,

@@ -52,12 +52,9 @@ pub(super) fn read() -> TestResult<Route> {
                 expected,
                 "the selected physical locality matches the canonical Catalog table"
             );
-            Route::queried_rows(
-                DATASET,
-                &snapshot.rows,
-                "encrypted synthetic producer and source parity available; installed producer parity open",
-            )
-        })?
+            Route::queried_rows(DATASET, &snapshot.rows, None)
+        },
+    )?
 }
 
 fn verify_slots(

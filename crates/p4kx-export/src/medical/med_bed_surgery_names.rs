@@ -16,10 +16,11 @@ use crate::source_fields::FieldError;
 pub(super) const SOURCE_TYPE: &str = "MedBedSurgeryNames";
 const INJURY_SOURCE: &str = "MedBedSurgeryNamesInjurySeverity";
 
+/// Injury labels grouped by the affected body region.
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
-#[schemars(transform = every_field_required)]
-pub(super) struct MedBedSurgeryNames<'source> {
+#[schemars(description = "", transform = every_field_required)]
+pub struct MedBedSurgeryNames<'source> {
     #[serde(flatten)]
     source: UnitSource<'source>,
     #[serde(rename = "headInjuries")]
@@ -37,6 +38,42 @@ pub(super) struct MedBedSurgeryNames<'source> {
 }
 
 impl<'source> MedBedSurgeryNames<'source> {
+    /// Borrows the injury labels for the head.
+    #[must_use]
+    pub const fn head(&self) -> &SourcedValue<MedBedInjuryNames<'source>> {
+        &self.head
+    }
+
+    /// Borrows the injury labels for the torso.
+    #[must_use]
+    pub const fn torso(&self) -> &SourcedValue<MedBedInjuryNames<'source>> {
+        &self.torso
+    }
+
+    /// Borrows the injury labels for the left arm.
+    #[must_use]
+    pub const fn left_arm(&self) -> &SourcedValue<MedBedInjuryNames<'source>> {
+        &self.left_arm
+    }
+
+    /// Borrows the injury labels for the right arm.
+    #[must_use]
+    pub const fn right_arm(&self) -> &SourcedValue<MedBedInjuryNames<'source>> {
+        &self.right_arm
+    }
+
+    /// Borrows the injury labels for the left leg.
+    #[must_use]
+    pub const fn left_leg(&self) -> &SourcedValue<MedBedInjuryNames<'source>> {
+        &self.left_leg
+    }
+
+    /// Borrows the injury labels for the right leg.
+    #[must_use]
+    pub const fn right_leg(&self) -> &SourcedValue<MedBedInjuryNames<'source>> {
+        &self.right_leg
+    }
+
     pub(super) fn read(
         source: Observed<'_, '_, '_, 'source>,
         projection: &CatalogProjection<'_, 'source>,
@@ -76,10 +113,11 @@ impl<'source> MedBedSurgeryNames<'source> {
     }
 }
 
+/// Protected injury labels for one body region.
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
-#[schemars(transform = every_field_required)]
-struct MedBedInjuryNames<'source> {
+#[schemars(description = "", transform = every_field_required)]
+pub struct MedBedInjuryNames<'source> {
     #[serde(flatten)]
     source: UnitSource<'source>,
     #[schemars(extend("x-gameText" = true))]
@@ -94,6 +132,24 @@ struct MedBedInjuryNames<'source> {
 }
 
 impl<'source> MedBedInjuryNames<'source> {
+    /// Borrows the label for ordinary injuries.
+    #[must_use]
+    pub const fn injury(&self) -> &SourcedValue<GameTextRef> {
+        &self.injury
+    }
+
+    /// Borrows the label for major injuries.
+    #[must_use]
+    pub const fn major(&self) -> &SourcedValue<GameTextRef> {
+        &self.major
+    }
+
+    /// Borrows the label for deadly injuries.
+    #[must_use]
+    pub const fn deadly(&self) -> &SourcedValue<GameTextRef> {
+        &self.deadly
+    }
+
     fn read(
         source: Observed<'_, '_, '_, 'source>,
         projection: &CatalogProjection<'_, 'source>,
