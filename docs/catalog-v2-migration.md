@@ -470,8 +470,14 @@ Read `definitions.crafters.rows[]` for the sourced header, `component.value` for
 settings and `attachment.value.attachDef.value` for `itemType`, `itemSubtype` and `size`
 (formerly `type`, `subType` and `size`). For `hostGuids`, join the station's physical
 `recordIndex.value` to `projections.crafterHosts.rows[].crafter.targetRecordIndex.value`
-within the same input. Read `shipGuid.value` on each match. Keep the ship Record index
-and mount positions when distinguishing physical hosts.
+within the same input. Keep `shipRecordIndex.value` and `mountPositions` for each match.
+The projection orders hosts by physical Record index. Several ships can share a GUID.
+
+For the [v2 host list](../crates/p4kx-export/tests/catalog_schema/sdk_crafter_host_route.rs),
+collect the matched `shipGuid.value` strings per physical station, sort by canonical GUID
+text and remove duplicates. Check coverage before treating an empty list as complete.
+If stations share a GUID, keep their lists separate. The v2 join used the station GUID
+alone, so the physical lists can differ from the released output in that case.
 
 Read `queues` and `modifiers` as sourced arrays with a sourced cell per slot. Queue limits,
 names and process flags retain their field names. Read the modifier's `modifierType.value`
@@ -492,12 +498,20 @@ depend on those codes should keep that distinction explicit.
 | --- | --- |
 | `unreadable_attach_def` | Inspect the attachment, its `attachDef` and each type and size cell. |
 | `unreadable_base_crafting_time` | Check the state and numeric representation of `component.value.baseCraftingTime`. |
-| `unreadable_queues`, `unreadable_queue`, `unreadable_modifiers`, `unreadable_modifier` | Check the array and individual slots separately. A modifier can also have an unreadable type. |
+| `unreadable_queues`, `unreadable_queue` | Check the array and individual slots separately. |
+| `unreadable_modifiers`, `unreadable_modifier` | The plural code covers a stored, non-null field outside the array shape. The singular code covers a non-struct slot (including null) or a stored, non-null `modifierType` outside the struct shape. |
 | `unreadable_process_types` | Inspect the queue's `processTypeAvailability` and each Boolean slot. Keep the original positions. |
 | `missing_modifier_type`, `unknown_modifier_type` | Check `modifierType.state`. For a present type, inspect `kind`, `sourceType` and `additionalFields`. |
 | `unreadable_time_multiplier` | For `kind = time`, inspect the multiplier state and numeric representation. A stored nonfinite value can retain its original bits. |
 | `unknown_modifier_condition`, `unknown_category_availability` | Inspect the rule state. A readable unclassified rule has `kind = original`, its concrete type and additional fields. |
 | `unreadable_category` | Inspect the category array, each original slot and its Reference. A readable GUID can point to a missing Record. |
+
+When `component.value.modifiers.state` is `invalid`, find the first `modifiers` root in
+`component.value.additionalFields.roots`. Follow its `value.valueIndex` into the same
+object's `values` and inspect the node's `value.value`. For an array, resolve each
+`elements[].valueIndex` there too. The [modifier fixtures](../crates/p4kx-export/tests/it/catalog_crafters_types.rs)
+use integer arrays in both catalog modes. Both declarations are invalid. The empty
+array yields no v2 code, while `[1, 2]` yields `unreadable_modifier` once.
 
 The [station fixtures](../crates/p4kx-export/tests/it/catalog_crafters.rs) cover
 unclassified structures, null modifier types, nonfinite numbers and dangling category

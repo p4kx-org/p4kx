@@ -26,15 +26,16 @@ const MOUNTED: u32 = 1;
 const OTHER_HOST: u32 = 3;
 const EMPTY_SHIP: u32 = 4;
 const BROKEN_SHIP: u32 = 5;
+const EARLIER_HOST: u64 = 6;
+const ALIAS_HOST: u64 = 7;
 const ALIAS_GUID: u128 = 0x77;
+const SHARED_SHIP_GUID: u128 = 0x100;
 const COMPONENT: &str = "CrafterComponentParams";
 
 pub(super) fn read() -> TestResult<Route> {
     let (_directory, archive) = open()?;
     let entry = DataForgeEntry::read(&archive)?;
-    let mut options = CatalogOptions::new(UNIX_EPOCH);
-    options.publication_mode = CatalogPublicationMode::DiagnosticPartial;
-    let catalog = FixtureCatalogs::build(&archive, &entry, options)?;
+    let catalog = catalogs(&archive, &entry)?;
     let table = catalog
         .markers
         .pointer(DATASET)
@@ -42,8 +43,8 @@ pub(super) fn read() -> TestResult<Route> {
     let rows = table["rows"].as_array().ok_or("host rows")?;
     assert_eq!(
         rows.len(),
-        2,
-        "the Catalog has two different physical ship hosts"
+        4,
+        "the Catalog retains all four physical ship hosts"
     );
     assert!(
         rows.iter()
@@ -81,6 +82,71 @@ pub(super) fn read() -> TestResult<Route> {
         &snapshot.rows,
         "exact synthetic single-host producer parity available; installed producer parity open",
     )
+}
+
+fn catalogs(archive: &Archive, entry: &DataForgeEntry) -> TestResult<FixtureCatalogs> {
+    let mut options = CatalogOptions::new(UNIX_EPOCH);
+    options.publication_mode = CatalogPublicationMode::DiagnosticPartial;
+    FixtureCatalogs::build(archive, entry, options)
+}
+
+#[test]
+fn host_guids_are_sorted_and_deduplicated_after_the_physical_station_join() -> TestResult<()> {
+    const FIRST: &str = "00000000-0000-0000-0000-0000000000ff";
+    const SECOND: &str = "00000000-0000-0000-0000-000000000100";
+
+    let (_directory, archive) = open()?;
+    let entry = DataForgeEntry::read(&archive)?;
+    let catalog = catalogs(&archive, &entry)?;
+    for document in [&catalog.markers, &catalog.full] {
+        let stations = document["definitions"]["crafters"]["rows"]
+            .as_array()
+            .ok_or("station rows")?;
+        let [station, alias] = stations.as_slice() else {
+            return Err("expected two physical stations".into());
+        };
+        let guid = station["guid"]["value"].as_str().ok_or("station GUID")?;
+        assert_eq!(alias["guid"]["value"], guid, "stations share a GUID");
+        let target = station["recordIndex"]["value"]
+            .as_u64()
+            .ok_or("station index")?;
+        assert_eq!(target, u64::from(MOUNTED));
+        let rows = document["projections"]["crafterHosts"]["rows"]
+            .as_array()
+            .ok_or("host rows")?;
+        let mut physical = Vec::new();
+        for row in rows {
+            let mounted = row["crafter"]["targetRecordIndex"]["value"]
+                .as_u64()
+                .ok_or("mounted station index")?;
+            if mounted == target {
+                physical.push((
+                    row["shipRecordIndex"]["value"]
+                        .as_u64()
+                        .ok_or("ship index")?,
+                    row["shipGuid"]["value"].as_str().ok_or("ship GUID")?,
+                ));
+            }
+        }
+        assert_eq!(
+            physical,
+            [
+                (u64::from(HOST), SECOND),
+                (EARLIER_HOST, FIRST),
+                (ALIAS_HOST, SECOND)
+            ],
+            "the other station's ship stays separate and both physical aliases survive"
+        );
+        let mut guids: Vec<_> = physical.iter().map(|(_, guid)| *guid).collect();
+        guids.sort_unstable();
+        guids.dedup();
+        assert_eq!(
+            guids,
+            [FIRST, SECOND],
+            "distinct hosts in canonical GUID order"
+        );
+    }
+    Ok(())
 }
 
 #[test]
@@ -249,18 +315,36 @@ fn open() -> TestResult<(tempfile::TempDir, Archive)> {
             TestLoadoutEntry::class("second_slot", "mount_station"),
         ]),
     )]);
-    let other = TestLoadout::Manual(vec![TestLoadoutEntry::class("slot", "other_station")]);
+    let single = |class| TestLoadout::Manual(vec![TestLoadoutEntry::class("slot", class)]);
     let database = entity_schema(DataForgeBuilder::new().version(8))
         .structure(TestStruct::new(COMPONENT).parent("DataForgeComponentParams"))
-        .record(ship(0x41, "source_host").loadout(nested).record())
+        .record(
+            ship(SHARED_SHIP_GUID, "source_host")
+                .loadout(nested)
+                .record(),
+        )
         .record(station("mount_station").record())
         .record(station("other_station").record())
-        .record(ship(0x42, "other_host").loadout(other).record())
+        .record(
+            ship(0x42, "other_host")
+                .loadout(single("other_station"))
+                .record(),
+        )
         .record(ship(0x43, "empty_host").record())
         .record(
             ship(0x44, "broken_host")
                 .record()
                 .with_instance_index(u16::MAX),
+        )
+        .record(
+            ship(0xff, "earlier_host")
+                .loadout(single("mount_station"))
+                .record(),
+        )
+        .record(
+            ship(SHARED_SHIP_GUID, "alias_host")
+                .loadout(single("mount_station"))
+                .record(),
         );
     ArchiveBuilder::new()
         .entry(TestEntry::stored("Data/Game2.dcb", database.build()).encrypted())
