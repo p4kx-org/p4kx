@@ -140,6 +140,49 @@ fn unknown_versions_and_metadata_crossing_the_chunk_boundary_are_rejected() -> T
 }
 
 #[test]
+fn empty_database_requires_a_complete_data_prefix() -> TestResult {
+    let name = "empty.dba";
+    for (version, header_len) in [(0x901, 4), (0x902, 8)] {
+        for length in 1..=4 {
+            // The last chunk ends at EOF without inter-chunk alignment padding.
+            let bytes = TestChunkFile::ivo()
+                .chunk(METADATA, version, vec![0; header_len])
+                .chunk(DATA, 0x900, vec![0; length])
+                .bytes();
+            let file = ChunkFile::parse(bytes.as_slice())?;
+            assert!(DbaMetadataRecords::read(name, &file)?.next().is_none());
+            for result in [
+                Dba::read(name, &file).map(|db| db.animations.is_empty() && db.skipped.is_empty()),
+                DbaHeaders::read(name, &file)
+                    .map(|db| db.animations.is_empty() && db.skipped.is_empty()),
+                DbaHeaderDeclarations::read(name, &file).map(|db| db.clips == 0),
+                DbaAnimationSources::read(name, &file).map(|mut clips| clips.next().is_none()),
+            ] {
+                if length == 4 {
+                    assert!(
+                        result?,
+                        "empty database with complete prefix at {version:#x}"
+                    );
+                } else {
+                    assert!(
+                        matches!(
+                            result,
+                            Err(AnimationError::Corrupt {
+                                chunk: "DbaData",
+                                source: CorruptAnimation::Truncated(_),
+                                ..
+                            })
+                        ),
+                        "expected truncation for {version:#x} with {length} data bytes"
+                    );
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn adjacent_bytes_cannot_complete_a_truncated_controller_block() -> TestResult {
     let original = TestDba::new()
         .animation(

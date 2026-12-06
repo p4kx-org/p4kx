@@ -196,15 +196,52 @@ fn node_layout_keeps_the_padded_default_when_both_extents_fit()
 #[test]
 fn clipped_properties_and_ambiguous_names_keep_padded_offsets()
 -> Result<(), Box<dyn std::error::Error>> {
-    let mut bytes = named_fixture(true)?;
-    bytes.copy_within(692..709, 660);
-    bytes.truncate(bytes.len() - 12);
+    for terminator in [0, b'x'] {
+        let mut bytes = named_fixture(true)?;
+        bytes.copy_within(692..709, 660);
+        *bytes.get_mut(708).ok_or("last name byte")? = terminator;
+        bytes.truncate(bytes.len() - 12);
+        let tables = NmcNodeTables::read(&bytes)?;
+        assert_eq!(tables.names_range().start, 692, "padded name table");
+        assert_eq!(
+            tables.frames().frame(0).ok_or("first")?.stored_id(),
+            1024,
+            "padded frame"
+        );
+        let name = tables
+            .nodes()
+            .last()
+            .and_then(|node| node.name())
+            .ok_or("last name")?;
+        assert_eq!(name.terminated(), terminator == 0, "name boundary");
+        assert_eq!(
+            tables.properties_range().end - tables.properties_range().start + 12,
+            u64::from(tables.declared_property_bytes()),
+            "property shortfall"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn unseparated_property_text_is_not_a_second_name_table() -> Result<(), Box<dyn std::error::Error>>
+{
+    let name = b"root\0";
+    let properties = b"class=AnimatedJoint\r\nlong=abcdefghijklmnopqrstuvwxyz\0";
+    let mut bytes = vec![0; HEADER + STRIDE];
+    for (at, value) in [(4, 1), (20, name.len()), (24, properties.len())] {
+        bytes
+            .get_mut(at..at + 4)
+            .ok_or("length")?
+            .copy_from_slice(&u32::try_from(value)?.to_le_bytes());
+    }
+    bytes.extend_from_slice(name);
+    bytes.extend_from_slice(properties);
     let tables = NmcNodeTables::read(&bytes)?;
-    assert_eq!(tables.names_range().start, 692, "padded name table");
     assert_eq!(
-        tables.frames().frame(0).ok_or("first")?.stored_id(),
-        1024,
-        "padded frame"
+        tables.names_range().start,
+        u64::try_from(HEADER + STRIDE)?,
+        "compact name table"
     );
     Ok(())
 }

@@ -51,37 +51,43 @@ pub(crate) fn table_padding(
     if bytes.len() < extent || bytes.len() >= extent.saturating_add(PAD) {
         return PAD;
     }
-    let names_fit = |start, end| {
+    let names_at_offset = |offset| {
         bytes
-            .get(start..end)
-            .is_some_and(|names| named_slots(names, count))
+            .get(names_at.saturating_add(offset)..end.saturating_add(offset))
+            .and_then(|names| named_slots(names, count))
     };
-    if !names_fit(names_at, end) {
+    if !matches!(names_at_offset(0), Some(NameSlots::Terminated)) {
         return PAD;
     }
     // Only a clippable tail can leave a valid padded table at this extent.
-    if matches!(tail, TableTail::MayClip(_))
-        && names_fit(names_at.saturating_add(PAD), end.saturating_add(PAD))
-    {
+    if matches!(tail, TableTail::MayClip(_)) && names_at_offset(PAD).is_some() {
         return PAD;
     }
     0
 }
 
-fn named_slots(names: &[u8], count: usize) -> bool {
+enum NameSlots {
+    Terminated,
+    OpenLast,
+}
+
+fn named_slots(names: &[u8], count: usize) -> Option<NameSlots> {
     let mut slots = names.split_inclusive(|&byte| byte == 0);
     let mut has_text = false;
-    for _ in 0..count {
-        let Some((&0, name)) = slots.next().and_then(<[u8]>::split_last) else {
-            return false;
-        };
+    for index in 0..count {
+        let slot = slots.next()?;
+        let name = slot.strip_suffix(&[0]).unwrap_or(slot);
         if name
             .iter()
             .any(|byte| byte.is_ascii_control() && !byte.is_ascii_whitespace())
         {
-            return false;
+            return None;
+        }
+        if name.len() == slot.len() {
+            // Without a separator, ordinary property text also looks like one open name.
+            return (index > 0 && index + 1 == count).then_some(NameSlots::OpenLast);
         }
         has_text |= !name.is_empty();
     }
-    has_text && slots.flatten().all(|&byte| byte == 0)
+    (has_text && slots.flatten().all(|&byte| byte == 0)).then_some(NameSlots::Terminated)
 }

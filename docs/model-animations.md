@@ -212,13 +212,17 @@ same database, props).
 ## Beyond the chunk span (#273)
 
 The `#ivo` chunk table has no sizes, so `ChunkFile::chunk_data` stops at the next chunk's offset.
-StarBreaker found `.dba` key data behind that span. In the 548 databases of LIVE (the same on the
+A shared `.dba` key pool can follow that span. In the 548 databases of LIVE (the same on the
 other four channels) **no** controller's time or key offset lies behind the end of the span of
 `DbaData` (the keys are in the chunk, `DbaData` before `DbaMetadata`), and none lies behind the end of the file.
-The reader nevertheless reads from the start of the chunk to the end of the file
-(`ChunkFile::chunk_data_to_end`), as the layout allows the pool anywhere after the blocks and the
-testkit's `TestDba::pool_after_metadata` writes it behind the metadata chunk, and bounds every
-offset against that slice.
+
+Metadata and controller tables must fit inside their own chunks. Even a database with
+zero clips requires the four-byte `DbaData` prefix when reading controller data. The
+metadata-only iterator can still read `DbaMetadata` independently.
+
+Only key and time offsets can reach beyond the data chunk. The reader bounds these
+offsets against the remaining file bytes (`ChunkFile::chunk_data_to_end`).
+The test fixture `TestDba::pool_after_metadata` places the pool after the metadata chunk.
 
 ## What the reader refuses
 

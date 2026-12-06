@@ -269,7 +269,9 @@ Non-whitespace ASCII controls disqualify a name.
 CompiledBones requires both pose arrays. If the longer layout cannot hold them,
 bytes inside a pose that resemble a second name table do not affect selection.
 NodeMeshCombo permits a clipped property table, so plausible names at both offsets
-keep the longer layout. Short tables with truncated properties or at least 32 trailing
+keep the longer layout. At the longer offset the last name may lack its final NUL
+if a separator precedes it. A single run of property text gives no such evidence.
+Short tables with truncated properties or at least 32 trailing
 bytes cannot be identified reliably. Damage that itself forms a valid shorter layout
 is indistinguishable from that layout. Invalid parents do not trigger a second
 interpretation. Synthetic fixtures cover both starts and their physical field ranges.

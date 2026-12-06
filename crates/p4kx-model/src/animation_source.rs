@@ -6,6 +6,7 @@ use std::ops::Range;
 use p4kx_chunks::{ChunkFile, ChunkType, ivo};
 use p4kx_foundation::{ByteReader, ParseError};
 
+use crate::animation_dba::PREFIX_LEN;
 use crate::animation_read::{
     ANIM_INFO_VERSION, AnimationChunk, AnimationTimingCoordinates, Block, CAF_DATA_VERSION,
     CAF_SIGNATURE, RECORD_LEN, RecordLayout, animation_chunk, controllers, corrupt, read_block,
@@ -90,18 +91,9 @@ impl<'a> AnimationMetadata<'a> {
             &[ANIM_INFO_VERSION],
             "AnimInfo",
         )?;
-        let record = metadata.bytes.first_chunk::<RECORD_LEN>().ok_or_else(|| {
-            corrupt(
-                file_name,
-                "AnimInfo",
-                ParseError::UnexpectedEnd {
-                    offset: metadata.at,
-                    needed: RECORD_LEN as u64,
-                    available: metadata.bytes.len() as u64,
-                }
-                .into(),
-            )
-        })?;
+        let record = metadata
+            .prefix::<RECORD_LEN>()
+            .map_err(|source| corrupt(file_name, "AnimInfo", source))?;
         Self::of(
             metadata.index,
             RecordLayout::CafOrDba902.at(metadata.at),
@@ -299,7 +291,21 @@ impl<'a> SourceChunk<'a> {
         file_name: &str,
         file: &'a ChunkFile<B>,
     ) -> Result<Self, AnimationError> {
-        Self::read(file_name, file, ivo::DBA_DATA, &[0x900], "DbaData")
+        let data = Self::read(file_name, file, ivo::DBA_DATA, &[0x900], "DbaData")?;
+        data.prefix::<PREFIX_LEN>()
+            .map_err(|source| corrupt(file_name, "DbaData", source))?;
+        Ok(data)
+    }
+
+    fn prefix<const N: usize>(&self) -> Result<&'a [u8; N], CorruptAnimation> {
+        self.bytes.first_chunk().ok_or_else(|| {
+            ParseError::UnexpectedEnd {
+                offset: self.at,
+                needed: N as u64,
+                available: self.bytes.len() as u64,
+            }
+            .into()
+        })
     }
 
     // Controller offsets can address a shared key pool beyond the physical block table.
