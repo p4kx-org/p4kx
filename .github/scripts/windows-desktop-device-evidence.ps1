@@ -19,6 +19,22 @@ function Get-P4kxWindowsDesktopRequiredChecks {
     return @('file_dialogs', 'clipboard', 'viewer', 'audio_start', 'audio_pause', 'audio_seek', 'audio_stop', 'no_audio_device')
 }
 
+function Get-P4kxWindowsMissingAudioTest {
+    return 'a_missing_device_is_reported_to_the_player_and_does_not_panic'
+}
+
+function Assert-P4kxWindowsDesktopCandidate($Runtime, $Platform, [string]$Version, [string]$Revision, [string]$ReleaseRunId) {
+    if (-not (Test-P4kxWindowsDesktopTarget $Platform)) { throw 'Expected a native Windows AMD64 target.' }
+    $workflow = "https://github.com/p4kx-org/p4kx/actions/runs/$ReleaseRunId"
+    if ($ReleaseRunId -cnotmatch '\A[1-9][0-9]*\z' -or $Runtime.workflow_run -cne $workflow -or
+        $Runtime.workflow_attempt -isnot [string] -or $Runtime.workflow_attempt -cnotmatch '\A[1-9][0-9]*\z' -or
+        $Runtime.scope -cne 'native-synthetic' -or $Runtime.target -cne $Platform.target -or
+        $Runtime.version -cne $Version -or $Runtime.revision -cne $Revision -or
+        $Revision -cnotmatch '\A(?:[0-9a-f]{40}|[0-9a-f]{64})\z') {
+        throw 'The verified package receipt does not identify the required release revision, target, run and attempt.'
+    }
+}
+
 function Assert-P4kxWindowsDesktopEvidence {
     param(
         [Parameter(Mandatory)]$Runtime,
@@ -29,15 +45,7 @@ function Assert-P4kxWindowsDesktopEvidence {
         [Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Records
     )
 
-    if (-not (Test-P4kxWindowsDesktopTarget $Platform)) { throw 'Expected a native Windows AMD64 target.' }
-    $workflow = "https://github.com/p4kx-org/p4kx/actions/runs/$ReleaseRunId"
-    if ($ReleaseRunId -cnotmatch '\A[1-9][0-9]*\z' -or $Runtime.workflow_run -cne $workflow -or
-        $Runtime.workflow_attempt -isnot [string] -or $Runtime.workflow_attempt -cnotmatch '\A[1-9][0-9]*\z' -or
-        $Runtime.scope -cne 'native-synthetic' -or $Runtime.target -cne $Platform.target -or
-        $Runtime.version -cne $Version -or $Runtime.revision -cne $Revision -or
-        $Revision -cnotmatch '\A(?:[0-9a-f]{40}|[0-9a-f]{64})\z') {
-        throw 'The verified package receipt does not identify the required release revision, target, run and attempt.'
-    }
+    Assert-P4kxWindowsDesktopCandidate $Runtime $Platform $Version $Revision $ReleaseRunId
     if ($Records.Count -eq 0) { throw "Missing Windows AMD64 desktop evidence for $($Platform.target)." }
     $required = @(Get-P4kxWindowsDesktopRequiredChecks)
     $passed = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
@@ -122,7 +130,7 @@ function Assert-P4kxWindowsDesktopChecks($Record, [string[]]$Required, [Collecti
             }
         }
         if ($name -ceq 'no_audio_device' -and ($check.test -isnot [string] -or
-            $check.test -cne 'a_missing_device_is_reported_to_the_player_and_does_not_panic')) {
+            $check.test -cne (Get-P4kxWindowsMissingAudioTest))) {
             throw 'Successful Windows AMD64 no_audio_device evidence names the required native test.'
         }
         [void]$Passed.Add($name)

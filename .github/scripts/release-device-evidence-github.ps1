@@ -197,14 +197,24 @@ function Assert-P4kxIntakeBinding($Binding, $Expected) {
     }
 }
 
-function Read-P4kxIntakeDispatchInputs {
+function Read-P4kxIntakeReceiptArray([string]$Name) {
     $dispatch = Read-P4kxEvidenceObject $env:GITHUB_EVENT_PATH
     if (!(Test-P4kxEvidenceObject $dispatch.inputs)) { throw 'Device dispatch inputs must be an object.' }
-    return $dispatch.inputs
+    $json = $dispatch.inputs.$Name
+    if ($json -isnot [string] -or -not $json.TrimStart().StartsWith('[')) {
+        throw "Supply $Name as a JSON array."
+    }
+    try {
+        $records = ConvertFrom-P4kxEvidenceJson $json -PreserveDates
+    } catch {
+        throw "Invalid or duplicate JSON properties in $Name."
+    }
+    if ($records -isnot [array]) { throw "Supply $Name as a JSON array." }
+    return @{ Json = $json; Records = $records }
 }
 
 function Read-P4kxIntakeRuntime([string]$Path, [string]$Version, [string]$RunId, $Platform) {
-    $runtime = Read-P4kxEvidenceObject $Path
+    $runtime = Read-P4kxEvidenceObject $Path -PreserveDates
     $pins = & (Join-Path $PSScriptRoot 'check-build-tools.ps1')
     $compiler = ($pins | Where-Object { $_.StartsWith('rust-version=') }).Substring('rust-version='.Length)
     $nextest = ($pins | Where-Object { $_.StartsWith('nextest-version=') }).Substring('nextest-version='.Length)

@@ -298,6 +298,7 @@ $checks = @{}
 foreach ($name in (Get-P4kxWindowsDesktopRequiredChecks)) {
     $checks[$name] = @{outcome='success'; observation='Synthetic desktop check'}
 }
+$checks.viewer.observation = '2026-11-01T00:00:00.0000000+00:00'
 $checks.file_dialogs.expected_sha256 = 'c' * 64
 $checks.file_dialogs.observed_sha256 = 'c' * 64
 $checks.no_audio_device.test = 'a_missing_device_is_reported_to_the_player_and_does_not_panic'

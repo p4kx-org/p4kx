@@ -18,8 +18,8 @@ function ConvertFrom-P4kxEvidenceJson {
 }
 
 function Read-P4kxEvidenceObject {
-    param([Parameter(Mandatory)][string]$Path)
-    $receipt = ConvertFrom-P4kxEvidenceJson (Get-Content -LiteralPath $Path -Raw)
+    param([Parameter(Mandatory)][string]$Path, [switch]$PreserveDates)
+    $receipt = ConvertFrom-P4kxEvidenceJson (Get-Content -LiteralPath $Path -Raw) -PreserveDates:$PreserveDates
     if (!(Test-P4kxEvidenceObject $receipt)) { throw "Expected an evidence object in $Path." }
     return $receipt
 }

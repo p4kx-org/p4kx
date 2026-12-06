@@ -40,19 +40,10 @@ function Get-P4kxIntakeDmg([string]$Assets, [string]$Version, $Platform) {
 }
 
 function Save-P4kxIntakeReceipt([string]$Directory, $Runtime, $Platform, [string]$CurrentVersion, [string]$ExtensionHash) {
-    $json = (Read-P4kxIntakeDispatchInputs).'macos-device-evidence'
-    if ($json -isnot [string] -or -not $json.TrimStart().StartsWith('[')) {
-        throw 'Supply the native macOS device receipt as a JSON array.'
-    }
-    try {
-        $records = ConvertFrom-Json -InputObject $json -NoEnumerate
-    } catch {
-        throw 'The native macOS device receipt is invalid JSON.'
-    }
-    if ($records -isnot [array]) { throw 'The native macOS device receipt must contain the two device checks.' }
-    Assert-P4kxMacosReleaseDevices $Runtime $Platform $CurrentVersion $records $ExtensionHash
+    $intake = Read-P4kxIntakeReceiptArray 'macos-device-evidence'
+    Assert-P4kxMacosReleaseDevices $Runtime $Platform $CurrentVersion $intake.Records $ExtensionHash
     $path = Join-Path $Directory 'device-evidence.json'
-    Set-Content -LiteralPath $path -Value $json -Encoding utf8NoBOM -NoNewline
+    Set-Content -LiteralPath $path -Value $intake.Json -Encoding utf8NoBOM -NoNewline
     return $path
 }
 

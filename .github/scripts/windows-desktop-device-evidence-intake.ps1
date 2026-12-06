@@ -42,17 +42,9 @@ function New-P4kxWindowsDesktopIntakeBinding([string]$CandidateRunId, [string]$I
 }
 
 function Read-P4kxWindowsDesktopIntakeRecords {
-    $json = (Read-P4kxIntakeDispatchInputs).'windows-desktop-device-evidence'
-    if ($json -isnot [string] -or -not $json.TrimStart().StartsWith('[')) {
-        throw 'Supply the Windows AMD64 desktop device receipts as a JSON array.'
-    }
-    try {
-        $records = ConvertFrom-Json -InputObject $json -NoEnumerate
-    } catch {
-        throw 'The Windows desktop device receipts are invalid JSON.'
-    }
-    Assert-P4kxWindowsDesktopReceiptRows $records (Get-P4kxPlatformContract)
-    return @{ Json = $json; Records = $records }
+    $intake = Read-P4kxIntakeReceiptArray 'windows-desktop-device-evidence'
+    Assert-P4kxWindowsDesktopReceiptRows $intake.Records (Get-P4kxPlatformContract)
+    return $intake
 }
 
 function Save-P4kxWindowsDesktopDeviceIntake([string]$Assets, [string]$Directory, [string]$Version, [string]$CandidateRunId) {

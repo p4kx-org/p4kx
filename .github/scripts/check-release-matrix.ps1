@@ -23,7 +23,7 @@ if ($WindowsDesktopEvidencePath) {
         throw 'Windows AMD64 desktop validation requires the original release run ID.'
     }
     . (Join-Path $PSScriptRoot 'windows-desktop-device-evidence.ps1')
-    $desktopReceipts = ConvertFrom-P4kxEvidenceJson (Get-Content -LiteralPath $WindowsDesktopEvidencePath -Raw)
+    $desktopReceipts = ConvertFrom-P4kxEvidenceJson (Get-Content -LiteralPath $WindowsDesktopEvidencePath -Raw) -PreserveDates
     Assert-P4kxWindowsDesktopReceiptRows $desktopReceipts $contract
 }
 if ($Revision -cnotmatch '^(?:[0-9a-f]{40}|[0-9a-f]{64})$') { throw 'Release revision must be a full Git commit digest.' }

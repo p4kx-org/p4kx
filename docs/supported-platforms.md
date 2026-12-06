@@ -345,10 +345,29 @@ each outcome and observation in the checks object. The
 [receipt validator](../.github/scripts/windows-desktop-device-evidence.ps1)
 defines the exact fields and required checks.
 
+Use PowerShell 7.5 or later to prepare a draft. Set `$runtime` to the Windows AMD64
+runtime JSON from the original tag run, `$package` to its MSI or portable ZIP and
+`$gui` to the executable you will launch. Supply the release version without the
+leading `v`, the full commit and the original run ID. Choose a new private output path.
+
+```powershell
+$draft = & ./.github/scripts/new-windows-desktop-receipt.ps1 -RuntimePath $runtime -PackagePath $package -GuiPath $gui -Version $version -Revision $revision -ReleaseRunId $runId
+$draft | Out-File -LiteralPath $output -Encoding utf8NoBOM -NoClobber
+```
+
+The script checks the two local file hashes against the supplied runtime receipt.
+The intake workflow independently checks the runtime attestation. Keep the outer
+array and fill in the host, test date (`yyyy-MM-dd`) and observations. Use fixtures
+from the recorded revision. Supply both text file hashes for a successful dialog
+check. Every outcome starts as `not_checked`. Record a reason for any unavailable
+GPU observation. Review the file for private data before submission. Duplicate
+JSON properties, including escaped spellings of the same name, invalidate a receipt.
+
 Run **Validate Windows AMD64 desktop device evidence** on the same release tag after the original
 tag-triggered Release run has finished. The intake workflow must be present on the default branch.
 Supply the original Release run ID and the receipt JSON array. Use the attempt from the selected
-runtime receipt in your observations. After intake succeeds, re-run the failed jobs of the original
+runtime receipt in your observations. A successful retry can publish the release automatically.
+Once publication is authorized and intake succeeds, re-run the failed jobs of the original
 Release run. The assembly job validates the signed receipt against the candidate runtime record
 and package. [Desktop evidence intake](../.github/workflows/windows-desktop-device-evidence.yml)
 
