@@ -185,7 +185,14 @@ links or Unix symlinks to exercise the same traversal guards. The
 The Linux profile fixtures exercise XDG and stored-key lookup. Both native Linux rows use the
 common synthetic Nextest suite and
 execute X11 and HiDPI Wayland software-rendered GUI checks. The hosted native checks determine
-Linux release acceptance. [Native test workflow](.github/workflows/tests.yml)
+Linux release acceptance.
+
+The [native test workflow](.github/workflows/tests.yml) builds each target once.
+If archive upload fails, the same runner waits 30 seconds and retries the same
+files once under a distinct name. A second failure stops the job. Each partition
+downloads only the successful upload by ID and verifies its digest. When rerunning
+a partition, retain the producer's ID even if the workflow attempt changes. Once
+the archive expires, rerun the producer and its dependent partitions.
 
 ### Real-Archive suite
 

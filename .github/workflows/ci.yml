@@ -38,6 +38,9 @@ jobs:
       - name: Platform contract regression cases
         shell: pwsh
         run: .github/scripts/test-platform-contract.ps1
+      - name: Native test archive selection regression cases
+        shell: pwsh
+        run: .github/scripts/test-native-test-artifact.ps1
       - name: Ubuntu package refresh regression cases
         shell: pwsh
         run: .github/scripts/test-ubuntu-ci-package-installation.ps1

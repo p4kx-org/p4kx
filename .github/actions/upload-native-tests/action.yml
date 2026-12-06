@@ -1,0 +1,23 @@
+name: Upload native tests
+description: Publish the built archive and its verification record together.
+inputs:
+  slot:
+    description: Unique upload slot within this build attempt
+    required: true
+outputs:
+  artifact-id:
+    description: ID returned by artifact storage
+    value: ${{ steps.upload.outputs.artifact-id }}
+runs:
+  using: composite
+  steps:
+    - id: upload
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: nextest-archive-${{ env.P4KX_TARGET }}-${{ github.sha }}-${{ github.run_attempt }}-${{ inputs.slot }}
+        path: |
+          nextest-archive.tar.zst
+          nextest-archive.json
+        compression-level: 0
+        retention-days: 1
+        if-no-files-found: error
