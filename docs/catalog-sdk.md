@@ -1698,6 +1698,12 @@ reference with a missing target keeps its authored identity and resolution
 state. Blocking decoder or projection errors are reported in the selected
 Record coverage.
 
+For authored mission locations use `with_contract_location_queries` for one
+physical owner or `visit_contract_location_queries` for several. The latter
+shares tag ancestry across the batch. See the
+[selectors and callback contract](catalog-contract-queries.md#location-queries-of-a-known-physical-owner)
+and [paired measurements](catalog-sdk-comparisons.md#batch-and-individual-mission-location-reads).
+
 See [Contract queries](catalog-contract-queries.md) for callback lifetimes, parsed-session reuse,
 global duplicate and intro semantics, complete original views and field markers.
 

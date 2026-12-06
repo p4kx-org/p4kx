@@ -99,10 +99,9 @@ pub(super) fn read() -> TestResult<[Route; 15]> {
 
 fn read_spawn_rows() -> TestResult<[Route; 4]> {
     const REMAINING: &str = "synthetic Generator, Template and Broker owner parity verified; installed cross-owner parity and memory acceptance open";
-    const LOCATION_REMAINING: &str = "synthetic and three installed physical owners match the producer within the measured budget; broader installed coverage remains open";
     let locations = spawns_fixture::contract_location_queries::with_direct_parity(
         spawns::generator(),
-        |rows| Route::queried_rows(spawns::LOCATIONS, rows, LOCATION_REMAINING),
+        |rows| Route::queried_rows(spawns::LOCATIONS, rows, None),
     )?;
     spawns::with_catalog_parity(|_, snapshot| {
         Ok([

@@ -349,6 +349,28 @@ protected keys and 1,145 public keys occurred in multiple snapshots. On PTU
 the counts were 2,308 and 1,114. These peaks include the reference comparison.
 [Measure individual contributors](#measuring-text-contributors) separately.
 
+## Batch and individual mission location reads
+
+Use `visit_contract_location_queries` for a list of owners or an entire Build.
+A batch reads tag ancestry once if needed. A single-owner call reads only
+the selected owner and its dependencies but repeats the survey across calls.
+
+| Build | Owners needing ancestry | Individual reads | Batch | Time ratio | Individual / batch memory bound |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| LIVE 13220821 | 2,568 of 3,193 | 437.02 s | 2.55 s | 171.4× | 1,093 / 1,093 MB |
+| PTU 13359551 | 2,575 of 3,326 | 436.11 s | 2.62 s | 166.3× | 1,117 / 1,117 MB |
+
+Both reads reproduced the ordered owner and occurrence digest from the
+[Full comparison](#installed-sdk-comparisons-for-facilities-mission-locations-and-texts).
+The number and digest of physical indices requesting ancestry also matched.
+Each pair used the same optimized Windows x64 verifier from tree `84d4bd813`.
+The individual traversal ran first. Each timing covers one fresh process,
+including Archive opening and verification with one worker. The OS file cache
+was retained. Neither timed path read the Full export. The batch increased
+the helper-inclusive bound by 57,344 bytes on LIVE and 114,688 bytes on PTU.
+The ratios apply to these traversals. See the
+[reproduction steps](catalog-contract-queries.md#location-queries-of-a-known-physical-owner).
+
 ## Localized facility checks
 
 The facility comparison checks the Medical Bed injury references against the
