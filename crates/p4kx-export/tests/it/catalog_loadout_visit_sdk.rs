@@ -11,7 +11,8 @@ use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 use crate::sdk_fixture_languages::NO_LANGUAGES;
 use p4kx_export::CatalogError;
 use p4kx_export::catalog_queries::equipment::{
-    AlignmentDependencyState, AlignmentRole, Loadout, LoadoutOwnerSelection, visit_loadouts_from,
+    AlignmentDependencyState, AlignmentRole, Loadout, LoadoutOwnerKind, LoadoutOwnerSelection,
+    visit_loadouts_from,
 };
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
@@ -218,6 +219,85 @@ fn shared_xml_fixture() -> TestResult<(tempfile::TempDir, Archive)> {
         folder,
         Archive::open_with_key(path, Some(p4kx_testkit::test_key()))?,
     ))
+}
+
+#[test]
+fn narrow_visits_preserve_complete_rows_and_empty_owners() -> TestResult {
+    let (_directory, archive) = fixture()?;
+    check_narrow_visits(&archive)?;
+    let (_directory, archive, _) = shared_guid_fixture()?;
+    check_narrow_visits(&archive)
+}
+
+#[derive(Debug, PartialEq)]
+struct SelectedOwner {
+    record_index: u32,
+    entity_guid: Guid,
+    entity_kind: LoadoutOwnerKind,
+    row: Option<serde_json::Value>,
+}
+
+fn selected_owners(
+    archive: &Archive,
+    entry: &DataForgeEntry,
+    selection: CatalogRecordSelection,
+) -> TestResult<Vec<SelectedOwner>> {
+    let mut owners = Vec::new();
+    let summary =
+        visit_loadouts_from::<Box<dyn Error>>(archive, entry, selection, None, |owner| {
+            assert_marker_inventory(&owner.source_inventory);
+            owners.push(SelectedOwner {
+                record_index: owner.record_index,
+                entity_guid: owner.entity_guid,
+                entity_kind: owner.entity_kind,
+                row: owner.row.as_ref().map(serde_json::to_value).transpose()?,
+            });
+            Ok(())
+        })?;
+    assert_eq!(
+        summary.owner_count,
+        owners.len(),
+        "each selected owner must be visited once"
+    );
+    assert_eq!(
+        summary.row_count,
+        owners.iter().filter(|owner| owner.row.is_some()).count(),
+        "only owners with a loadout contribute rows"
+    );
+    Ok(owners)
+}
+
+fn check_narrow_visits(archive: &Archive) -> TestResult {
+    let entry = DataForgeEntry::read(archive)?;
+    let owners = selected_owners(archive, &entry, CatalogRecordSelection::All)?;
+    assert!(
+        !owners.is_empty(),
+        "the selection comparison needs physical owners"
+    );
+    for group in owners.chunk_by(|left, right| left.entity_guid == right.entity_guid) {
+        let first = group.first().ok_or("empty GUID group")?;
+        assert_eq!(
+            selected_owners(
+                archive,
+                &entry,
+                CatalogRecordSelection::Guid(first.entity_guid)
+            )?,
+            group,
+            "all physical occurrences of the selected GUID",
+        );
+        for owner in group {
+            assert_eq!(
+                selected_owners(
+                    archive,
+                    &entry,
+                    CatalogRecordSelection::RecordIndex(owner.record_index)
+                )?,
+                std::slice::from_ref(owner),
+                "the exact physical owner and its complete optional marker row",
+            );
+        }
+    }
+    Ok(())
 }
 
 #[test]
