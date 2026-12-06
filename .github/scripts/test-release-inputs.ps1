@@ -55,7 +55,8 @@ $workflow = (Get-Content -LiteralPath (Join-Path $PSScriptRoot '../workflows/rel
 $stages = [regex]::Match($workflow, '(?ms)^  scan:.*?(?=^  publish:)').Value
 if ($stages.Contains('merge-multiple: true') -or
     !$stages.Contains('artifact-ids: ${{ needs.prepare.outputs.addon-artifact-id }}' + "`n          path: release-inputs/release-addon") -or
-    !$stages.Contains('path: notes/changelog') -or !$stages.Contains('path: notes/scan') -or
+    !$stages.Contains('artifact-ids: ${{ needs.scan.outputs.report-id }}' + "`n          path: notes/scan") -or
+    !$stages.Contains('path: notes/changelog') -or
     $stages -cnotmatch '(?s)join-release-inputs\.ps1 [^\n]+ -NativeOnly.*?Get-P4kxReleaseScanAssets' -or
     $stages -cnotmatch '(?s)  assemble:.*?join-release-inputs\.ps1 [^\n]+ -TagAttestations:.*?assemble-release\.ps1') {
     throw 'Release workflows must validate isolated inputs before scanning and assembly.'

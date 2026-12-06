@@ -30,12 +30,34 @@ function Assert-P4kxScanFields([Text.Json.JsonElement]$Element, [string[]]$Expec
     }
 }
 
+function Write-P4kxScanNote($Rows, [string]$NotePath) {
+    $lines = foreach ($row in $Rows) {
+        $result = if ($row.pending) { "not scanned ($($row.pending))" } else { "$($row.flagged) of $($row.engines) engines" }
+        $link = "https://www.virustotal.com/gui/file/$($row.sha256)"
+        "| ``$($row.name)`` | $result | [report]($link) |"
+    }
+    $note = @"
+## Security check
+
+Reports identify the exact packaged file by SHA-256.
+
+| File | Detections | Report |
+|:-----|:-----------|:-------|
+$($lines -join "`n")
+
+A detection can be a false positive. Follow the report for individual engine results.
+"@
+    Set-Content -LiteralPath "$NotePath.pending" -Value $note -Encoding utf8NoBOM
+    Move-Item -LiteralPath "$NotePath.pending" -Destination $NotePath -Force
+}
+
 function Assert-P4kxReleaseScanEvidence(
     [string]$EvidencePath,
     [string]$AssetDirectory,
     [string]$Version,
     [string]$Revision,
-    [string]$RunId
+    [string]$RunId,
+    [string]$NotePath
 ) {
     $assets = @(Get-P4kxReleaseScanAssets $AssetDirectory $Version)
     if ($Revision -cnotmatch '\A(?:[0-9a-f]{40}|[0-9a-f]{64})\z' -or $RunId -cnotmatch '\A[1-9][0-9]*\z') {
@@ -45,6 +67,7 @@ function Assert-P4kxReleaseScanEvidence(
     $json = [IO.File]::ReadAllText($file.FullName, [Text.UTF8Encoding]::new($false, $true))
     $ordinal = [StringComparer]::Ordinal
     $rows = [Collections.Generic.Dictionary[string, string]]::new($ordinal)
+    $notes = [Collections.Generic.List[object]]::new()
     $document = $null
     try {
         $document = [Text.Json.JsonDocument]::Parse($json, [Text.Json.JsonDocumentOptions]::new())
@@ -69,6 +92,7 @@ function Assert-P4kxReleaseScanEvidence(
                 !$rows.TryAdd($name, $sha256)) {
                 throw 'VirusTotal evidence contains an invalid or duplicate package report.'
             }
+            $notes.Add(@{ name = $name; sha256 = $sha256; flagged = $flagged; engines = $engines })
         }
     } catch [Text.Json.JsonException], [InvalidOperationException], [FormatException] {
         throw "VirusTotal evidence contains invalid JSON or field types. $($_.Exception.Message)"
@@ -84,4 +108,5 @@ function Assert-P4kxReleaseScanEvidence(
             throw "VirusTotal evidence does not identify the exact bytes of '$($asset.Name)'."
         }
     }
+    if ($NotePath) { Write-P4kxScanNote $notes $NotePath }
 }

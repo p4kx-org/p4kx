@@ -51,3 +51,8 @@ report receipt from the same version, revision and workflow run. An incomplete s
 publication. Pull requests and operating-system-specific dry runs skip the external scan.
 Full manual branch runs retain best-effort diagnostics. The architecture-neutral add-on
 keeps its separate provenance attestation.
+
+One worker shares the request budget across the complete native package set.
+The [scan procedure](../supported-platforms.md#release-preflight-and-evidence)
+reserves time to retain partial diagnostics. Tag assembly selects the scan
+job's artifact by ID and derives the public table from its validated receipt.

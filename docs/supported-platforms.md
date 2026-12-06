@@ -271,6 +271,25 @@ assembled assets and are excluded from their own input lists.
 Pull requests and operating-system-specific dry runs do not contact VirusTotal.
 A full manual branch run records scan availability in its notes.
 
+The scan job reserves 130 of its 150 minutes for preparation and requests.
+A single worker looks up each package by digest, submits unknown files once and
+checks pending analyses while other files are being processed. A known file
+with absent, empty or all-zero statistics stays pending. Incomplete or malformed
+counts fail validation. The worker defers requests that could exhaust an earlier
+pending report's deadline. Uploads need the full five-minute request allowance.
+After an upload the worker requires the matching completed analysis and the
+digest report. The ten-minute polling
+window for each pending package shares the overall deadline. Rate limits can
+still prevent completion. The worker honors server delays, retries transient
+reads up to three times and leaves an uncertain upload for the next run.
+
+For an incomplete run, inspect the attempt's `virustotal-note-<attempt>`
+artifact and the scan log for the affected package, phase and remaining time.
+Resolve credential or quota errors before retrying failed jobs. Assembly uses
+the producing job's exact artifact ID. On a tag it regenerates the public table
+from validated evidence. A partial note can explain a failure but cannot
+authorize publication.
+
 All hosted checks use synthetic data. Real Archive tests stay ignored/local or explicitly
 private, and no game assets, keys or confidential values enter CI artifacts or releases.
 

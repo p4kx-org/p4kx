@@ -333,12 +333,19 @@ jobs:
     if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && !inputs.linux-only && !inputs.windows-only)
     runs-on: ubuntu-24.04
     timeout-minutes: 150
+    outputs:
+      report-id: ${{ steps.report.outputs.artifact-id }}
     permissions:
       contents: read
     defaults:
       run:
         shell: pwsh
     steps:
+      - name: Reserve time for reporting and artifact upload
+        id: budget
+        run: |
+          $deadline = [DateTimeOffset]::UtcNow.AddMinutes(130).ToUnixTimeSeconds()
+          "deadline=$deadline" >> $env:GITHUB_OUTPUT
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -355,17 +362,20 @@ jobs:
         continue-on-error: ${{ github.ref_type != 'tag' }}
         timeout-minutes: 140
         env:
+          SCAN_DEADLINE: ${{ steps.budget.outputs.deadline }}
           VIRUSTOTAL_API_KEY: ${{ secrets.VIRUSTOTAL_API_KEY }}
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           . .github/scripts/release-scan-evidence.ps1
           $files = @(Get-P4kxReleaseScanAssets -AssetDirectory assets -Version $env:VERSION | Select-Object -ExpandProperty FullName)
           $required = $env:GITHUB_REF_TYPE -ceq 'tag'
-          .github/scripts/virustotal-scan.ps1 -Path $files -NotePath virustotal.md -RequireComplete:$required -EvidencePath virustotal-evidence.json -Version $env:VERSION -Revision $env:GITHUB_SHA -RunId $env:GITHUB_RUN_ID
+          $remaining = [Math]::Clamp(([long]$env:SCAN_DEADLINE - [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()), 0L, 7800L)
+          .github/scripts/virustotal-scan.ps1 -BudgetSeconds $remaining -Path $files -NotePath virustotal.md -RequireComplete:$required -EvidencePath virustotal-evidence.json -Version $env:VERSION -Revision $env:GITHUB_SHA -RunId $env:GITHUB_RUN_ID
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: report
         if: ${{ !cancelled() }}
         with:
-          name: virustotal-note
+          name: virustotal-note-${{ github.run_attempt }}
           path: |
             virustotal.md
             virustotal-evidence.json
@@ -457,9 +467,9 @@ jobs:
           path: notes/changelog
           digest-mismatch: error
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: needs.scan.result != 'skipped'
+        if: needs.scan.outputs.report-id != ''
         with:
-          pattern: virustotal-note
+          artifact-ids: ${{ needs.scan.outputs.report-id }}
           path: notes/scan
           digest-mismatch: error
       - name: Find the signed Windows desktop receipt for this candidate
@@ -496,8 +506,8 @@ jobs:
             . .github/scripts/windows-desktop-device-evidence-intake.ps1
             $desktopEvidence = Read-P4kxWindowsDesktopDeviceIntake 'notes/desktop-intake' 'assets' $env:VERSION $candidateRunId $env:DESKTOP_INTAKE_RUN_ID
             . .github/scripts/release-scan-evidence.ps1
-            Assert-P4kxReleaseScanEvidence -EvidencePath notes/scan/virustotal-evidence.json -AssetDirectory assets -Version $env:VERSION -Revision $env:GITHUB_SHA -RunId $env:GITHUB_RUN_ID
             if (-not (Test-Path -LiteralPath notes/scan/virustotal.md -PathType Leaf)) { throw 'The required VirusTotal report note is missing.' }
+            Assert-P4kxReleaseScanEvidence -EvidencePath notes/scan/virustotal-evidence.json -AssetDirectory assets -Version $env:VERSION -Revision $env:GITHUB_SHA -RunId $env:GITHUB_RUN_ID -NotePath notes/scan/virustotal.md
           }
           if ($env:SCAN_RESULT -ne 'skipped' -and -not (Test-Path notes/scan/virustotal.md)) {
             New-Item -ItemType Directory -Force -Path notes/scan | Out-Null

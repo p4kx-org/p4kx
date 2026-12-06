@@ -27,73 +27,8 @@ $digests = @($files | ForEach-Object {
     (Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash.ToLowerInvariant()
 })
 $state = @{ mode = 'complete'; requests = 0; uploads = 0; polls = 0; confirmed = 0 }
-$analysisId = 'offline-analysis-id'
-function Invoke-RestMethod {
-    param([string]$Uri, [string]$Method, [int]$TimeoutSec, [hashtable]$Headers)
-    if ($Method -cne 'Get' -or $TimeoutSec -le 0 -or $Headers['x-apikey'] -cne 'offline-fixture') {
-        throw 'Unexpected HTTP request settings in the offline release scan fixture.'
-    }
-    if ($Uri -ceq "https://www.virustotal.com/api/v3/analyses/$analysisId") {
-        if ($state.mode -cnotin @('uploaded', 'wrong-analysis') -or $state.uploads -ne 1 -or $state.polls -ne 0) {
-            throw 'Unexpected analysis poll in the offline release scan fixture.'
-        }
-        $state.polls++
-        $id = if ($state.mode -ceq 'wrong-analysis') { 'foreign-analysis-id' } else { $analysisId }
-        return [pscustomobject]@{ data = [pscustomobject]@{
-            type = 'analysis'; id = $id; attributes = [pscustomobject]@{ status = 'completed' }
-        } }
-    }
-    if ($Uri -cnotmatch '^https://www\.virustotal\.com/api/v3/files/([0-9a-f]{64})$' -or
-        $Matches[1] -cnotin $digests) {
-        throw 'Unexpected HTTP call in the offline release scan fixture.'
-    }
-    $state.requests++
-    $digest = $Matches[1]
-    $stats = @{ malicious = 1; suspicious = 0; undetected = 12; harmless = 1 }
-    if ($digest -ceq $digests[-1]) {
-        if ($state.mode -cin @('uploaded', 'wrong-analysis')) {
-            if ($state.uploads -eq 0) {
-                $response = [Net.Http.HttpResponseMessage]::new([Net.HttpStatusCode]::NotFound)
-                throw [Microsoft.PowerShell.Commands.HttpResponseException]::new('offline missing report', $response)
-            }
-            if ($state.polls -ne 1) { throw 'The final file report must follow analysis completion.' }
-            $state.confirmed++
-        }
-        switch ($state.mode) {
-            'wrong-hash' { $digest = 'f' * 64 }
-            'pending' { $stats = @{ malicious = 0; suspicious = 0; undetected = 0; harmless = 0 } }
-            'transport' { throw 'offline-fixture transport failure' }
-            'invalid' { $stats.malicious = '1' }
-        }
-    }
-    return [pscustomobject]@{ data = [pscustomobject]@{
-        type = 'file'; id = $digest; attributes = [pscustomobject]@{
-            last_analysis_stats = [pscustomobject]$stats
-        }
-    } }
-}
-function curl {
-    process {
-        $KeyConfig = $_
-        if ($state.mode -cnotin @('uploaded', 'wrong-analysis') -or $state.uploads -ne 0 -or
-            $KeyConfig -cne 'header = "x-apikey: offline-fixture"' -or
-            $args -cnotcontains "file=@$($files[-1])" -or
-            $args[-1] -cne 'https://www.virustotal.com/api/v3/files') {
-            throw 'Unexpected upload in the offline release scan fixture.'
-        }
-        $state.uploads++
-        $global:LASTEXITCODE = 0
-        '{"data":{"type":"analysis","id":"' + $analysisId + '"}}'
-        '200'
-    }
-}
-
-function Invoke-Scan([string]$Case, [string]$Key, [bool]$Required) {
-    $note = Join-Path $Directory "$Case.md"
-    $receipt = Join-Path $Directory "$Case.json"
-    & $scanner -Path $files -NotePath $note -ApiKey $Key -RequireComplete:$Required `
-        -EvidencePath $receipt -Version $version -Revision $revision -RunId $runId -PollSeconds 0
-}
+. (Join-Path $PSScriptRoot 'release-scan-queue.ps1')
+. (Join-Path $PSScriptRoot 'test-release-scan-http.ps1')
 
 function Assert-Rejected([scriptblock]$Action, [string]$Message) {
     try { & $Action | Out-Null }
@@ -124,22 +59,24 @@ foreach ($uploadMode in @('uploaded', 'wrong-analysis')) {
         Assert-Rejected { Invoke-Scan $uploadMode 'offline-fixture' $true } 'Required VirusTotal reports are missing or pending*'
         $note = Get-Content -LiteralPath (Join-Path $Directory "$uploadMode.md") -Raw
         if ($state.confirmed -ne 0 -or (Test-Path -LiteralPath (Join-Path $Directory "$uploadMode.json")) -or
-            $note -notmatch 'VirusTotal returned a different analysis') {
+            $note -notmatch 'invalid poll response') {
             throw 'A foreign analysis cannot authorize a final file report.'
         }
     }
     if ($state.uploads -ne 1 -or $state.polls -ne 1) { throw 'The offline upload must complete the actual analysis request path.' }
 }
 
-foreach ($mode in @('pending', 'transport', 'wrong-hash', 'invalid')) {
+foreach ($mode in @('pending', 'transport', 'wrong-hash', 'invalid', 'wrapped-attributes', 'partial-stats')) {
     $state.mode = $mode
     Assert-Rejected { Invoke-Scan $mode 'offline-fixture' $true } 'Required VirusTotal reports are missing or pending*'
+    if ($mode -eq 'transport' -and $state.lookups[$digests[-1]] -ne 4) { throw 'Bound transport retries.' }
     $note = Get-Content -LiteralPath (Join-Path $Directory "$mode.md") -Raw
     if ((Test-Path -LiteralPath (Join-Path $Directory "$mode.json")) -or
         $note -notmatch 'analysis pending|not scanned' -or $note.Contains('offline-fixture')) {
         throw "Required scan case '$mode' lost its diagnostic or admitted incomplete evidence."
     }
 }
+& $scanner -Path $files -NotePath (Join-Path $Directory 'no-key-entry.md') -ApiKey ''
 Assert-Rejected { Invoke-Scan 'no-secret' '' $true } 'Required VirusTotal scan is unavailable*'
 if (Test-Path -LiteralPath (Join-Path $Directory 'no-secret.json')) {
     throw 'A missing secret cannot produce scan evidence.'
@@ -148,6 +85,80 @@ Invoke-Scan 'manual' 'offline-fixture' $false
 $manual = Get-Content -LiteralPath (Join-Path $Directory 'manual.md') -Raw
 if ($manual -notmatch 'not scanned' -or (Test-Path -LiteralPath (Join-Path $Directory 'manual.json'))) {
     throw 'The manual dry-run diagnostic cannot masquerade as a complete tag scan.'
+}
+
+$known = Get-Content -LiteralPath (Join-Path $Directory 'complete.md') -Raw
+Set-Content -LiteralPath (Join-Path $Directory 'complete.md') -Value 'stale note'
+Assert-P4kxReleaseScanEvidence $complete $assets $version $revision $runId -NotePath (Join-Path $Directory 'complete.md')
+if ((Get-Content -LiteralPath (Join-Path $Directory 'complete.md') -Raw) -cne $known) {
+    throw 'Tag assembly must derive every public row from the validated reports.'
+}
+foreach ($mode in 'known-pending','late-report','queued','transient','rate','all-cold') {
+    $state.mode = $mode
+    Invoke-Scan $mode 'offline-fixture' $true
+    Assert-P4kxReleaseScanEvidence (Join-Path $Directory "$mode.json") $assets $version $revision $runId
+    switch ($mode) {
+        'known-pending' { if ($state.uploads -or $state.now -ne 30) { throw 'Retry a known pending digest without uploading it.' } }
+        'late-report' { if ($state.polls -ne 1 -or $state.confirmed -ne 1 -or $state.now -ne 60) { throw 'Wait for the digest after analysis.' } }
+        'queued' { if ($state.polls -ne 2 -or $state.confirmed -ne 1) { throw 'Wait for completion.' } }
+        'transient' { if ($state.now -ne 30) { throw 'Retry transient errors after backoff.' } }
+        'rate' { if ($state.times[1] -lt 75) { throw 'Honor Retry-After across packages.' } }
+        'all-cold' { if ($state.uploads -ne 13 -or $state.confirmed -ne 13 -or $state.now -ne 30) { throw 'Overlap server analyses in one worker.' } }
+    }
+}
+$state.mode = 'queued-slow'
+Invoke-Scan 'queued-slow' 'offline-fixture' $true 4800
+if ($state.uploads -ne 13 -or $state.confirmed -ne 13 -or
+    ($state.firstPolls -join ',') -cne '500,750,780') {
+    throw 'Poll the first queued analysis before a fourth long upload consumes its deadline.'
+}
+Assert-P4kxReleaseScanEvidence (Join-Path $Directory 'queued-slow.json') $assets $version $revision $runId
+$state.mode = 'empty-pending'
+Invoke-Scan 'empty-pending' 'offline-fixture' $true
+if ($state.uploads -or $state.lookups[$digests[-1]] -ne 2 -or $state.now -ne 30) {
+    throw 'An empty statistics object must wait for the digest without uploading the known file.'
+}
+Assert-P4kxReleaseScanEvidence (Join-Path $Directory 'empty-pending.json') $assets $version $revision $runId
+$state.mode = 'slow-uploads'
+Invoke-Scan 'slow-uploads' 'offline-fixture' $true 4800
+if ($state.uploads -ne 13 -or $state.confirmed -ne 13) { throw 'Long uploads starved earlier pending analyses.' }
+Assert-P4kxReleaseScanEvidence (Join-Path $Directory 'slow-uploads.json') $assets $version $revision $runId
+$future = [DateTimeOffset]::UtcNow.AddMinutes(2)
+$dateHeader = [Net.Http.Headers.RetryConditionHeaderValue]::new($future)
+if ((Get-P4kxRetryDelay $dateHeader) -lt 110) { throw 'Honor an HTTP date as well as delta seconds.' }
+foreach ($mode in 'clock-get','clock-upload','pending','denied','quota','ambiguous') {
+    $state.mode = $mode
+    $case = "bounded-$mode"
+    $budget = if ($mode -eq 'ambiguous') { 500 } else { 50 }
+    Assert-Rejected { Invoke-Scan $case 'offline-fixture' $true $budget } 'Required VirusTotal reports are missing or pending*'
+    $note = Get-Content -LiteralPath (Join-Path $Directory "$case.md") -Raw
+    if ((Test-Path -LiteralPath (Join-Path $Directory "$case.json")) -or
+        $note -match 'private-|offline-fixture' -or $note -notmatch 'not scanned') {
+        throw 'A partial run must retain only sanitized diagnostics.'
+    }
+    if ($mode -ne 'denied' -and $note -notmatch '1 of 14 engines') { throw 'Preserve completed rows.' }
+    switch ($mode) {
+        'pending' { if ($state.now -ne 50) { throw 'Clip waits to the remaining budget.' } }
+        'denied' { if ($state.requests -ne 1) { throw 'Stop after rejected credentials.' } }
+        'quota' { if ($state.now -ne 0) { throw 'Do not sleep beyond the global budget.' } }
+        'clock-upload' { if ($state.uploads) { throw 'Do not start a shortened POST.' } }
+        'ambiguous' { if ($state.uploads -ne 1) { throw 'Do not repeat uncertain uploads.' } }
+    }
+}
+$plain = [IO.File]::ReadAllBytes($files[-1])
+try {
+    $stream = [IO.File]::OpenWrite($files[-1])
+    try { $stream.SetLength(32MB + 1) } finally { $stream.Dispose() }
+    $digests[-1] = (Get-FileHash $files[-1]).Hash.ToLowerInvariant()
+    $state.mode = 'uploaded'
+    Invoke-Scan 'large' 'offline-fixture' $true
+    if ($state.tickets -ne 1 -or $state.uploads -ne 1) { throw 'Large packages require an upload endpoint.' }
+    $state.mode = 'foreign-url'
+    Assert-Rejected { Invoke-Scan 'foreign' 'offline-fixture' $true } 'Required VirusTotal reports are missing or pending*'
+    if ($state.uploads) { throw 'Do not transmit credentials to a foreign endpoint.' }
+} finally {
+    [IO.File]::WriteAllBytes($files[-1], $plain)
+    $digests[-1] = (Get-FileHash $files[-1]).Hash.ToLowerInvariant()
 }
 
 $original = Get-Content -LiteralPath $complete -Raw
@@ -194,6 +205,9 @@ $workflow = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../workflows/rele
 $assemble = [regex]::Match($workflow, '(?ms)^  assemble:\s*\r?\n(.*?)^  publish:')
 if (-not $assemble.Success -or
     $assemble.Value -notmatch "needs\.scan\.result == 'success'" -or
+    $assemble.Value -notmatch 'artifact-ids: \$\{\{ needs\.scan\.outputs\.report-id \}\}' -or
+    $workflow -notmatch 'name: virustotal-note-\$\{\{ github\.run_attempt \}\}' -or
+    $workflow -notmatch 'report-id: \$\{\{ steps\.report\.outputs\.artifact-id \}\}' -or
     $assemble.Value -notmatch '(?s)Assert-P4kxReleaseScanEvidence.*assemble-release\.ps1' -or
     $workflow -notmatch 'continue-on-error: \$\{\{ github\.ref_type != ''tag''' -or
     $workflow -notmatch '(?m)^    needs: \[prepare, assemble\]\r?$') {
