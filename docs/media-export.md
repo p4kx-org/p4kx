@@ -256,6 +256,24 @@ ordinals. Those ordinals identify source vertices before any renderer grouping o
 deduplication. Missing, ambiguous or invalid inputs have their own mapping dispositions.
 All records use the original model's raw artifact and each field carries its source evidence.
 
+<a id="ivo-table-offsets"></a>
+
+IVO NodeMeshCombo v0x900 stores the first companion matrix at byte 32 or 64 and
+the local matrix 48 bytes later. Both layouts advance 208 bytes per node. CompiledBones
+v0x901 has the same optional 32-byte block before its records. Neither version number
+alone distinguishes the two starts. The shorter layout requires all declared tables
+to fit with fewer than 32 bytes left over. Each name slot needs a NUL terminator,
+at least one name must be nonempty, and remaining name bytes must be zero.
+Non-whitespace ASCII controls disqualify a name.
+
+CompiledBones requires both pose arrays. If the longer layout cannot hold them,
+bytes inside a pose that resemble a second name table do not affect selection.
+NodeMeshCombo permits a clipped property table, so plausible names at both offsets
+keep the longer layout. Short tables with truncated properties or at least 32 trailing
+bytes cannot be identified reliably. Damage that itself forms a valid shorter layout
+is indistinguishable from that layout. Invalid parents do not trigger a second
+interpretation. Synthetic fixtures cover both starts and their physical field ranges.
+
 Measured IVO NodeMeshCombo v0x900 chunks emit a `model-node-table` row and use the chunk
 and physical node ordinals for `model-node` rows. Nodes retain the stored identifier,
 packed parent and geometry type words, both 3×4 matrix bit patterns, and the three scale

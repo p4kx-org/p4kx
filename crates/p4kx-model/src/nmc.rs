@@ -4,23 +4,16 @@
 use std::ops::Range;
 
 use p4kx_chunks::{ChunkFile, ivo};
-use p4kx_foundation::ByteReader;
 
 use crate::hierarchy::find_cycle;
 use crate::model_node_coordinates::MatrixRead;
-use crate::nmc_layout::{HEADER_BYTES, NmcLayout, name_line};
+use crate::nmc_frames::{NmcFrame, NmcFrameField, NmcFrames};
+use crate::nmc_layout::{NmcLayout, name_line};
 use crate::nmc_properties;
-use crate::reader::ReadValues;
 use crate::{
     CorruptChunk, ModelFile, ModelNodePropertySource, ModelNodeSelection, ModelNodeSource,
     ModelNodeSources, Node, Transform,
 };
-
-pub(crate) const NODE_LEN: usize = 208;
-pub(crate) const LOCAL_TRANSFORM_AT: usize = 80;
-pub(crate) const SCALE_AT: usize = LOCAL_TRANSFORM_AT + 48;
-pub(crate) const PARENT_AT: usize = 148;
-pub(crate) const GEOMETRY_TYPE_AT: usize = PARENT_AT + size_of::<u16>();
 
 const ROOT: u16 = 0xFFFF;
 const EPSILON: f32 = 1e-5;
@@ -59,13 +52,7 @@ pub(crate) fn read_file_nodes<B: AsRef<[u8]>>(
     Ok((!nodes.nodes.is_empty()).then_some(nodes))
 }
 
-/// Reads a `NodeMeshCombo` chunk: a header of eight words, one 208-byte record per node, a
-/// footer, two index lists, the table of node names and the table of node properties. Both
-/// tables hold one NUL-terminated entry per node; an entry of the second is `key = value` lines
-/// ending in CR LF, e.g. `class=AnimatedJoint`.
-///
-/// A node's transform and scale that are zero on every axis (within [`EPSILON`]) are the
-/// identity and 1: records that store none.
+/// Reads the NMC node hierarchy and its material, name and property tables.
 fn read_nodes(data: &[u8], mut sources: Option<NodeMeshSources<'_>>) -> Result<Nmc, CorruptChunk> {
     let layout = NmcLayout::read(data)?;
     let material_indices = layout
@@ -78,7 +65,7 @@ fn read_nodes(data: &[u8], mut sources: Option<NodeMeshSources<'_>>) -> Result<N
     if let Some(sources) = sources.as_mut() {
         sources.start(&layout);
     }
-    let nodes = read_rows(layout.records, layout.names, layout.properties, sources)?;
+    let nodes = read_rows(layout.frames, layout.names, layout.properties, sources)?;
     let parents: Vec<Option<usize>> = nodes.iter().map(|node| node.parent).collect();
     if let Some(node) = find_cycle(&parents) {
         return Err(CorruptChunk::ParentCycle(node));
@@ -90,18 +77,18 @@ fn read_nodes(data: &[u8], mut sources: Option<NodeMeshSources<'_>>) -> Result<N
 }
 
 fn read_rows(
-    records: &[u8],
+    frames: NmcFrames<'_>,
     name_bytes: &[u8],
     property_bytes: &[u8],
     mut sources: Option<NodeMeshSources<'_>>,
 ) -> Result<Vec<Node>, CorruptChunk> {
-    let count = records.len() / NODE_LEN;
+    let count = frames.len();
     let mut names = name_bytes.split(|&byte| byte == 0);
     let mut properties = property_bytes.split(|&byte| byte == 0);
 
     let mut nodes = Vec::with_capacity(count);
-    for (index, record) in records.as_chunks::<NODE_LEN>().0.iter().enumerate() {
-        let mut record = read_record(index, record, count)?;
+    for frame in frames.frames() {
+        let mut record = read_record(frame, count)?;
         let name = names.next();
         let line = name.map(name_line);
         let entry = properties.next();
@@ -112,7 +99,7 @@ fn read_rows(
         record.node.properties = props.values;
         if let Some(sources) = sources.as_mut() {
             sources.record(
-                index,
+                frame,
                 &record,
                 NodeStrings {
                     name: name.map(<[u8]>::len),
@@ -133,18 +120,12 @@ struct Record {
     scale_read: bool,
 }
 
-fn read_record(
-    index: usize,
-    record: &[u8; NODE_LEN],
-    count: usize,
-) -> Result<Record, CorruptChunk> {
-    let mut fields = ByteReader::new(record.as_slice());
-    fields.skip(LOCAL_TRANSFORM_AT)?;
-    let rows = fields.read_rows()?;
-    let scale = [fields.read_f32()?, fields.read_f32()?, fields.read_f32()?];
-    fields.skip(PARENT_AT - SCALE_AT - 12)?;
-    let parent = fields.read_u16()?;
-    let geometry_type = fields.read_u16()?;
+fn read_record(frame: NmcFrame<'_>, count: usize) -> Result<Record, CorruptChunk> {
+    let index = frame.ordinal();
+    let rows = frame.local_matrix_bits().map(|row| row.map(f32::from_bits));
+    let scale = frame.scale_bits().map(f32::from_bits);
+    let parent = frame.parent_word();
+    let geometry_type = frame.geometry_type();
     if rows.iter().flatten().any(|value| !value.is_finite()) {
         return Err(CorruptChunk::NonFinite("node transform"));
     }
@@ -191,7 +172,6 @@ struct NodeMeshSources<'a> {
     nodes: &'a mut ModelNodeSources,
     chunk: usize,
     base: u64,
-    records: u64,
     names: Range<u64>,
     properties: Range<u64>,
 }
@@ -202,19 +182,17 @@ impl<'a> NodeMeshSources<'a> {
             nodes,
             chunk,
             base,
-            records: 0,
             names: 0..0,
             properties: 0..0,
         }
     }
 
     const fn start(&mut self, layout: &NmcLayout<'_>) {
-        self.records = self.base + HEADER_BYTES as u64;
         let names = layout.names_range();
         self.names = self.base + names.start..self.base + names.end;
         let properties = layout.properties_range();
         self.properties = self.base + properties.start..self.base + properties.end;
-        if !layout.records.is_empty() {
+        if !layout.frames.is_empty() {
             let material = layout.material_range();
             self.nodes
                 .set_material_indices(self.base + material.start..self.base + material.end);
@@ -223,12 +201,15 @@ impl<'a> NodeMeshSources<'a> {
 
     fn record(
         &mut self,
-        index: usize,
+        frame: NmcFrame<'_>,
         record: &Record,
         strings: NodeStrings,
         property_rows: Vec<ModelNodePropertySource>,
     ) {
-        let start = self.records + index as u64 * NODE_LEN as u64;
+        let range = |field| {
+            let span = frame.range(field);
+            self.base + span.start..self.base + span.end
+        };
         let name = text_extent(&self.names, strings.line);
         if let Some(extent) = text_extent(&self.names, strings.name) {
             self.names.start = extent.end;
@@ -240,15 +221,13 @@ impl<'a> NodeMeshSources<'a> {
         self.nodes.push(ModelNodeSource {
             chunk: self.chunk,
             name,
-            parent: start + PARENT_AT as u64..start + PARENT_AT as u64 + 2,
-            matrix: start + LOCAL_TRANSFORM_AT as u64..start + SCALE_AT as u64,
+            parent: range(NmcFrameField::Parent),
+            matrix: range(NmcFrameField::LocalMatrix),
             table: None,
             matrix_read: record.matrix_read,
-            scale: Some(start + SCALE_AT as u64..start + SCALE_AT as u64 + 12),
+            scale: Some(range(NmcFrameField::Scale)),
             scale_read: record.scale_read,
-            geometry_type: Some(
-                start + GEOMETRY_TYPE_AT as u64..start + GEOMETRY_TYPE_AT as u64 + 2,
-            ),
+            geometry_type: Some(range(NmcFrameField::GeometryType)),
             properties,
             property_rows,
         });

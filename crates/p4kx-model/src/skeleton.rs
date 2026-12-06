@@ -4,23 +4,29 @@
 use p4kx_foundation::ByteReader;
 
 use crate::hierarchy::find_cycle;
-use crate::reader::{ReadValues, to_usize};
+use crate::reader::{ReadValues, TableTail, table_padding, to_usize};
 use crate::{Bone, BoneTransform, CorruptChunk, ModelBoneSource, ModelBoneSources};
 
-pub(crate) const ENTRY_LEN: usize = 68;
-pub(crate) const COMPACT_HEADER_LEN: usize = 48;
+const ENTRY_LEN: usize = 68;
+const COMPACT_HEADER_LEN: usize = 16;
 const COMPACT_HEADER_USED: usize = 8;
-pub(crate) const COMPACT_RECORD_LEN: usize = 16;
+const COMPACT_RECORD_LEN: usize = 16;
 const POSE_LEN: usize = 28;
 const NODE_AT: usize = 14;
 const PARENT_AT: usize = 8;
+
+pub(crate) struct DecodedBones {
+    pub(crate) bones: Vec<Bone>,
+    pub(crate) record_start: u64,
+    pub(crate) stride: usize,
+}
 
 /// Reads a `CompiledBones2` chunk: a bone count, one 68-byte entry per bone (controller ID,
 /// limb ID, parent, relative and world pose) and the NUL-terminated bone names.
 pub(crate) fn read_bones(
     data: &[u8],
     sources: Option<&mut ModelBoneSources>,
-) -> Result<Vec<Bone>, CorruptChunk> {
+) -> Result<DecodedBones, CorruptChunk> {
     let mut reader = ByteReader::new(data);
     let count = to_usize(reader.read_u32()?);
     let record_start = reader.offset();
@@ -60,7 +66,11 @@ pub(crate) fn read_bones(
         });
     }
     check_acyclic(&bones)?;
-    Ok(bones)
+    Ok(DecodedBones {
+        bones,
+        record_start,
+        stride: ENTRY_LEN,
+    })
 }
 
 /// Reads a `CompiledBones` chunk: a header with the bone count and the size of the name table,
@@ -69,13 +79,21 @@ pub(crate) fn read_bones(
 pub(crate) fn read_compact_bones(
     data: &[u8],
     sources: Option<&mut ModelBoneSources>,
-) -> Result<Vec<Bone>, CorruptChunk> {
+) -> Result<DecodedBones, CorruptChunk> {
     let mut reader = ByteReader::new(data);
     let count = to_usize(reader.read_u32()?);
     let names_len = to_usize(reader.read_u32()?);
-    reader.skip(COMPACT_HEADER_LEN - COMPACT_HEADER_USED)?;
+    let records_len = count.saturating_mul(COMPACT_RECORD_LEN);
+    let padding = table_padding(
+        data,
+        COMPACT_HEADER_LEN.saturating_add(records_len),
+        names_len,
+        count,
+        TableTail::Required(count.saturating_mul(2 * POSE_LEN)),
+    );
+    reader.skip(COMPACT_HEADER_LEN - COMPACT_HEADER_USED + padding)?;
     let record_start = reader.offset();
-    let records = reader.read_bytes(count.saturating_mul(COMPACT_RECORD_LEN))?;
+    let records = reader.read_bytes(records_len)?;
     let names_start = reader.offset();
     let name_bytes = reader.read_bytes(names_len)?;
     let relative_start = reader.offset();
@@ -101,28 +119,41 @@ pub(crate) fn read_compact_bones(
         .0
         .iter()
         .zip(world.as_chunks::<POSE_LEN>().0);
-    for ((record, name), (relative, world)) in records
+    for ((record, name), poses) in records
         .as_chunks::<COMPACT_RECORD_LEN>()
         .0
         .iter()
         .zip(names)
         .zip(poses)
     {
-        let mut fields = ByteReader::new(record);
-        let controller_id = fields.read_u32()?;
-        let parent = i16_at(record, PARENT_AT);
-        let node = i16_at(record, NODE_AT);
-        bones.push(Bone {
-            name,
-            parent: parent_index(i32::from(parent), count, bones.len())?,
-            controller_id,
-            node: usize::try_from(node).ok(),
-            relative: read_pose(&mut ByteReader::new(relative))?,
-            world: read_pose(&mut ByteReader::new(world))?,
-        });
+        bones.push(compact_bone(record, name, poses, count, bones.len())?);
     }
     check_acyclic(&bones)?;
-    Ok(bones)
+    Ok(DecodedBones {
+        bones,
+        record_start,
+        stride: COMPACT_RECORD_LEN,
+    })
+}
+
+fn compact_bone(
+    record: &[u8; COMPACT_RECORD_LEN],
+    name: String,
+    (relative, world): (&[u8; POSE_LEN], &[u8; POSE_LEN]),
+    count: usize,
+    index: usize,
+) -> Result<Bone, CorruptChunk> {
+    let controller_id = ByteReader::new(record).read_u32()?;
+    let parent = i16_at(record, PARENT_AT);
+    let node = i16_at(record, NODE_AT);
+    Ok(Bone {
+        name,
+        parent: parent_index(i32::from(parent), count, index)?,
+        controller_id,
+        node: usize::try_from(node).ok(),
+        relative: read_pose(&mut ByteReader::new(relative))?,
+        world: read_pose(&mut ByteReader::new(world))?,
+    })
 }
 
 fn i16_at(bytes: &[u8], at: usize) -> i16 {

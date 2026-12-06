@@ -10,9 +10,6 @@ pub(crate) trait ReadValues {
 
     /// Reads three little-endian `f32`s.
     fn read_vec3(&mut self) -> Result<[f32; 3], ParseError>;
-
-    /// Reads a 3×4 row-major matrix of little-endian `f32`s.
-    fn read_rows(&mut self) -> Result<[[f32; 4]; 3], ParseError>;
 }
 
 impl ReadValues for ByteReader<'_> {
@@ -23,17 +20,68 @@ impl ReadValues for ByteReader<'_> {
     fn read_vec3(&mut self) -> Result<[f32; 3], ParseError> {
         Ok([self.read_f32()?, self.read_f32()?, self.read_f32()?])
     }
-
-    fn read_rows(&mut self) -> Result<[[f32; 4]; 3], ParseError> {
-        let mut rows = [[0.0; 4]; 3];
-        for value in rows.iter_mut().flatten() {
-            *value = self.read_f32()?;
-        }
-        Ok(rows)
-    }
 }
 
 /// Converts a count read from a file to `usize`, saturating where `usize` is narrower.
 pub(crate) fn to_usize(count: u32) -> usize {
     usize::try_from(count).unwrap_or(usize::MAX)
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum TableTail {
+    Required(usize),
+    MayClip(usize),
+}
+
+/// Selects the optional IVO block from table extents and original name slots.
+pub(crate) fn table_padding(
+    bytes: &[u8],
+    names_at: usize,
+    names_len: usize,
+    count: usize,
+    tail: TableTail,
+) -> usize {
+    const PAD: usize = 32;
+    let end = names_at.saturating_add(names_len);
+    let trailing = match tail {
+        TableTail::Required(len) | TableTail::MayClip(len) => len,
+    };
+    let extent = end.saturating_add(trailing);
+    // Ambiguous or incomplete tables retain the padded interpretation.
+    if bytes.len() < extent || bytes.len() >= extent.saturating_add(PAD) {
+        return PAD;
+    }
+    let names_fit = |start, end| {
+        bytes
+            .get(start..end)
+            .is_some_and(|names| named_slots(names, count))
+    };
+    if !names_fit(names_at, end) {
+        return PAD;
+    }
+    // Only a clippable tail can leave a valid padded table at this extent.
+    if matches!(tail, TableTail::MayClip(_))
+        && names_fit(names_at.saturating_add(PAD), end.saturating_add(PAD))
+    {
+        return PAD;
+    }
+    0
+}
+
+fn named_slots(names: &[u8], count: usize) -> bool {
+    let mut slots = names.split_inclusive(|&byte| byte == 0);
+    let mut has_text = false;
+    for _ in 0..count {
+        let Some((&0, name)) = slots.next().and_then(<[u8]>::split_last) else {
+            return false;
+        };
+        if name
+            .iter()
+            .any(|byte| byte.is_ascii_control() && !byte.is_ascii_whitespace())
+        {
+            return false;
+        }
+        has_text |= !name.is_empty();
+    }
+    has_text && slots.flatten().all(|&byte| byte == 0)
 }

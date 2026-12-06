@@ -7,9 +7,7 @@ use p4kx_chunks::{Chunk, ChunkFile, ivo};
 
 use crate::build::corrupt;
 use crate::controller_binding::{BoneControllers, ControllerBinder};
-use crate::skeleton::{
-    COMPACT_HEADER_LEN, COMPACT_RECORD_LEN, ENTRY_LEN, read_bones, read_compact_bones,
-};
+use crate::skeleton::{DecodedBones, read_bones, read_compact_bones};
 use crate::{
     Bone, CorruptChunk, ModelBoneSources, ModelError, ModelFile, PrimarySkeletonSelection,
 };
@@ -21,7 +19,8 @@ pub struct SkeletonSource {
     count: usize,
     chunk: usize,
     start: u64,
-    layout: Layout,
+    first_controller: u64,
+    stride: usize,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -50,17 +49,10 @@ impl Layout {
         self,
         bytes: &[u8],
         sources: Option<&mut ModelBoneSources>,
-    ) -> Result<Vec<Bone>, CorruptChunk> {
+    ) -> Result<DecodedBones, CorruptChunk> {
         match self {
             Self::Compiled2 => read_bones(bytes, sources),
             Self::Compiled => read_compact_bones(bytes, sources),
-        }
-    }
-
-    const fn controller_table(self) -> (usize, usize) {
-        match self {
-            Self::Compiled => (COMPACT_HEADER_LEN, COMPACT_RECORD_LEN),
-            Self::Compiled2 => (size_of::<u32>(), ENTRY_LEN),
         }
     }
 }
@@ -93,7 +85,7 @@ impl<'file> SkeletonChunk<'file> {
         &self,
         name: &str,
         sources: Option<&mut ModelBoneSources>,
-    ) -> Result<Vec<Bone>, ModelError> {
+    ) -> Result<DecodedBones, ModelError> {
         self.layout
             .read(self.bytes, sources)
             .map_err(corrupt(name, self.index, self.layout.name()))
@@ -123,11 +115,11 @@ pub(crate) fn read_model_skeleton<B: AsRef<[u8]>>(
     if let Some(sources) = sources {
         let mut skeleton =
             ModelBoneSources::new(which, chunk.index, chunk.start, file.table_row(chunk.index));
-        let bones = chunk.bones(name, Some(&mut skeleton))?;
+        let bones = chunk.bones(name, Some(&mut skeleton))?.bones;
         sources.push(skeleton);
         Ok(bones)
     } else {
-        chunk.bones(name, None)
+        Ok(chunk.bones(name, None)?.bones)
     }
 }
 
@@ -143,13 +135,14 @@ impl SkeletonSource {
         let Some(chunk) = SkeletonChunk::primary(file) else {
             return Ok(None);
         };
-        let bones = chunk.bones(name, None)?;
+        let decoded = chunk.bones(name, None)?;
         Ok(Some(Self {
-            controllers: BoneControllers::new(&bones),
-            count: bones.len(),
+            controllers: BoneControllers::new(&decoded.bones),
+            count: decoded.bones.len(),
             chunk: chunk.index,
             start: chunk.start,
-            layout: chunk.layout,
+            first_controller: chunk.start + decoded.record_start,
+            stride: decoded.stride,
         }))
     }
 
@@ -177,8 +170,7 @@ impl SkeletonSource {
         if bone >= self.count {
             return None;
         }
-        let (head, stride) = self.layout.controller_table();
-        let at = self.start + (head + bone * stride) as u64;
+        let at = self.first_controller + (bone * self.stride) as u64;
         Some(at..at + size_of::<u32>() as u64)
     }
 
@@ -231,7 +223,7 @@ impl PositionedSkeleton {
                 available: bytes.len() as u64,
             })?;
         let mut sources = ModelBoneSources::new(ModelFile::Model, index, chunk.offset(), None);
-        let bones = layout.read(span, Some(&mut sources))?;
+        let bones = layout.read(span, Some(&mut sources))?.bones;
         Ok(Some(Self { bones, sources }))
     }
 

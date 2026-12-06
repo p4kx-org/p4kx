@@ -5,14 +5,59 @@ use std::ops::Range;
 
 use p4kx_foundation::{ByteReader, ParseError};
 
-use crate::nmc::NODE_LEN;
-use crate::reader::to_usize;
+use crate::nmc_frames::{NODE_LEN, NmcFrames};
+use crate::reader::{TableTail, table_padding, to_usize};
 
 pub(crate) const HEADER_BYTES: usize = 32;
-const FOOTER_BYTES: usize = 32;
+
+struct Header<'a> {
+    frames: NmcFrames<'a>,
+    padding: usize,
+    other_bytes: usize,
+    material_len: usize,
+    names_len: usize,
+    declared_property_bytes: u32,
+}
+
+pub(crate) fn read_frames(bytes: &[u8]) -> Result<NmcFrames<'_>, ParseError> {
+    Ok(Header::read(bytes, &mut ByteReader::new(bytes))?.frames)
+}
+
+impl<'a> Header<'a> {
+    fn read(bytes: &'a [u8], reader: &mut ByteReader<'a>) -> Result<Self, ParseError> {
+        reader.skip(4)?;
+        let count = to_usize(reader.read_u32()?);
+        reader.skip(4)?;
+        let other_bytes = to_usize(reader.read_u32()?).saturating_mul(2);
+        let material_len = to_usize(reader.read_u32()?).saturating_mul(2);
+        let names_len = to_usize(reader.read_u32()?);
+        let declared_property_bytes = reader.read_u32()?;
+        reader.skip(4)?;
+        let records = reader.read_bytes(count.saturating_mul(NODE_LEN))?;
+        let names_at = HEADER_BYTES
+            .saturating_add(records.len())
+            .saturating_add(other_bytes)
+            .saturating_add(material_len);
+        let padding = table_padding(
+            bytes,
+            names_at,
+            names_len,
+            count,
+            TableTail::MayClip(to_usize(declared_property_bytes)),
+        );
+        Ok(Self {
+            frames: NmcFrames::from_records(records, padding),
+            padding,
+            other_bytes,
+            material_len,
+            names_len,
+            declared_property_bytes,
+        })
+    }
+}
 
 pub(crate) struct NmcLayout<'a> {
-    pub(crate) records: &'a [u8],
+    pub(crate) frames: NmcFrames<'a>,
     pub(crate) material_bytes: &'a [u8],
     pub(crate) material_start: u64,
     pub(crate) names: &'a [u8],
@@ -25,26 +70,25 @@ pub(crate) struct NmcLayout<'a> {
 impl<'a> NmcLayout<'a> {
     pub(crate) fn read(bytes: &'a [u8]) -> Result<Self, ParseError> {
         let mut reader = ByteReader::new(bytes);
-        reader.skip(4)?;
-        let count = to_usize(reader.read_u32()?);
-        reader.skip(4)?;
-        let other_indices = to_usize(reader.read_u32()?);
-        let material_indices = to_usize(reader.read_u32()?);
-        let names_len = to_usize(reader.read_u32()?);
-        let declared_property_bytes = reader.read_u32()?;
-        reader.skip(4)?;
-        let records = reader.read_bytes(count.saturating_mul(NODE_LEN))?;
-        reader.skip(FOOTER_BYTES)?;
-        reader.skip(other_indices.saturating_mul(2))?;
+        let Header {
+            frames,
+            padding,
+            other_bytes,
+            material_len,
+            names_len,
+            declared_property_bytes,
+        } = Header::read(bytes, &mut reader)?;
+        reader.skip(padding)?;
+        reader.skip(other_bytes)?;
         let material_start = reader.offset();
-        let material_bytes = reader.read_bytes(material_indices.saturating_mul(2))?;
+        let material_bytes = reader.read_bytes(material_len)?;
         let names_start = reader.offset();
         let names = reader.read_bytes(names_len)?;
         let properties_start = reader.offset();
         let n = to_usize(declared_property_bytes).min(reader.remaining());
         let properties = reader.read_bytes(n)?;
         Ok(Self {
-            records,
+            frames,
             material_bytes,
             material_start,
             names,

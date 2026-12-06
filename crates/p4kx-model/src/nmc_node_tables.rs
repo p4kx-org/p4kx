@@ -28,7 +28,7 @@ impl<'source> NmcNodeTables<'source> {
     /// Returns the complete physical NMC records.
     #[must_use]
     pub const fn frames(&self) -> NmcFrames<'source> {
-        NmcFrames::from_records(self.layout.records)
+        self.layout.frames
     }
 
     /// Returns the byte extent of the names table within this chunk.
