@@ -59,10 +59,7 @@ pub(super) fn metadata(
         })
     });
     for (field, expected) in [
-        (
-            "/payload/metadata_bytes",
-            json!(metadata.bytes().as_slice()),
-        ),
+        ("/payload/metadata_bytes", json!(metadata.bytes())),
         ("/payload/flags", json!(metadata.flags())),
         ("/payload/metadata_chunk_version", json!(metadata.version())),
         ("/payload/metadata_range", range(&metadata.range())),

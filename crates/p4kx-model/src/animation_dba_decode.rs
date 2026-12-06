@@ -5,8 +5,8 @@ use rayon::prelude::*;
 
 use super::Layout;
 use crate::animation_read::{
-    AnimationChunk, MAX_ANIMATION_KEYS, PositionCapture, RECORD_LEN, TrackPositions, check_budget,
-    declared_keys, decode_tracks, read_record,
+    AnimationChunk, MAX_ANIMATION_KEYS, PositionCapture, TrackPositions, check_budget,
+    declared_keys, decode_tracks,
 };
 use crate::{AnimationTiming, CorruptAnimation, Track};
 
@@ -24,9 +24,9 @@ pub(super) fn decode_clips(
     layout
         .blocks
         .par_iter()
-        .zip(layout.records.par_chunks_exact(RECORD_LEN))
+        .zip(&layout.records)
         .map(|(block, record)| {
-            let timing = read_record(record)?;
+            let timing = record.metadata.timing()?;
             check_budget(declared_keys(data.bytes, block)?, MAX_ANIMATION_KEYS)?;
             let mut positions = capture.track_positions();
             let tracks = decode_tracks(data, block, &mut positions)?;

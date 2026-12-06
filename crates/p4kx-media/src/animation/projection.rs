@@ -182,7 +182,6 @@ pub(super) fn clip_metadata(
     prepared: &mut PreparedRecordOrigins,
     writer: &MediaWriter<'_>,
 ) -> Result<(Option<Timing>, Vec<MediaIssue>), MediaError> {
-    let header = metadata.range();
     let metadata_row = file
         .table_row(metadata.chunk_index())
         .ok_or_else(missing_row)?;
@@ -197,7 +196,7 @@ pub(super) fn clip_metadata(
     }
     for (field, range) in [
         ("metadata_chunk_version", metadata_row.version),
-        ("flags", header.start..header.start + 4),
+        ("flags", metadata.timing_coordinates().flags()),
     ] {
         let evidence = origins.payload(range, field, SourceUseRole::Payload, writer)?;
         put(prepared, field, evidence, writer)?;
@@ -211,18 +210,12 @@ pub(super) fn clip_metadata(
     put(prepared, "database_name", name, writer)?;
     match metadata.timing() {
         Ok(timing) => Ok((
-            Some(timing_value(
-                timing,
-                header.start,
-                origins,
-                prepared,
-                writer,
-            )?),
+            Some(timing_value(timing, metadata, origins, prepared, writer)?),
             Vec::new(),
         )),
         Err(error) => {
             let evidence = origins.payload(
-                header.start + 4..header.start + 6,
+                metadata.timing_coordinates().frame_rate(),
                 "frameRate",
                 SourceUseRole::Selector,
                 writer,
@@ -283,22 +276,18 @@ fn metadata_bytes(
 
 fn timing_value(
     timing: AnimationTiming,
-    start: u64,
+    metadata: AnimationMetadata<'_>,
     origins: &AnimationOrigins<'_>,
     prepared: &mut PreparedRecordOrigins,
     writer: &MediaWriter<'_>,
 ) -> Result<Timing, MediaError> {
-    for (field, start_offset, end_offset) in [
-        ("timing/additive", 0, 4),
-        ("timing/frames_per_second", 4, 6),
-        ("timing/end_frame", 16, 20),
+    let coordinates = metadata.timing_coordinates();
+    for (field, range) in [
+        ("timing/additive", coordinates.flags()),
+        ("timing/frames_per_second", coordinates.frame_rate()),
+        ("timing/end_frame", coordinates.end_frame()),
     ] {
-        let evidence = origins.payload(
-            start + start_offset..start + end_offset,
-            field,
-            SourceUseRole::Payload,
-            writer,
-        )?;
+        let evidence = origins.payload(range, field, SourceUseRole::Payload, writer)?;
         put(prepared, field, evidence, writer)?;
     }
     Ok(Timing {

@@ -2,14 +2,18 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use std::iter::{Enumerate, FusedIterator};
-use std::slice::Iter;
+use std::slice::ChunksExact;
 
 use p4kx_chunks::{ChunkFile, ivo};
+use p4kx_foundation::ByteReader;
 
-use crate::animation_dba::{DBA_METADATA_VERSION, METADATA_HEADER_LEN, metadata_parts, next_name};
-use crate::animation_read::{RECORD_LEN, corrupt};
+use crate::animation_read::{RecordLayout, corrupt};
 use crate::animation_source::SourceChunk;
-use crate::{AnimationError, AnimationMetadata, DbaAnimationName};
+use crate::reader::to_usize;
+use crate::{AnimationError, AnimationMetadata, CorruptAnimation, DbaAnimationName};
+
+const COMPACT: u32 = 0x901;
+const STANDARD: u32 = 0x902;
 
 /// One declared DBA clip name and metadata record in physical order.
 #[derive(Debug, Clone, Copy)]
@@ -27,7 +31,9 @@ pub struct DbaMetadataRecord<'a> {
 pub struct DbaMetadataRecords<'a> {
     file_name: &'a str,
     metadata: SourceChunk<'a>,
-    records: Enumerate<Iter<'a, [u8; RECORD_LEN]>>,
+    layout: RecordLayout,
+    record_at: u64,
+    records: Enumerate<ChunksExact<'a, u8>>,
     count: usize,
     names: &'a [u8],
     name_at: u64,
@@ -55,7 +61,7 @@ impl<'a> DbaMetadataRecords<'a> {
             file_name,
             file,
             ivo::DBA_METADATA,
-            DBA_METADATA_VERSION,
+            &[COMPACT, STANDARD],
             "DbaMetadata",
         )
     }
@@ -64,15 +70,28 @@ impl<'a> DbaMetadataRecords<'a> {
         file_name: &'a str,
         metadata: SourceChunk<'a>,
     ) -> Result<Self, AnimationError> {
-        let (records, names) = metadata_parts(metadata.bytes)
-            .map_err(|source| corrupt(file_name, "DbaMetadata", source))?;
-        let name_at = metadata.at + METADATA_HEADER_LEN as u64 + records.len() as u64;
-        let records = records.as_chunks::<RECORD_LEN>().0;
+        let (layout, prefix) = if metadata.version == COMPACT {
+            (RecordLayout::Dba901, 4)
+        } else {
+            (RecordLayout::CafOrDba902, 8)
+        };
+        let fail = |error| corrupt(file_name, "DbaMetadata", CorruptAnimation::from(error));
+        let mut reader = ByteReader::new(metadata.bytes);
+        let count = to_usize(reader.read_u32().map_err(fail)?);
+        reader.skip(prefix - size_of::<u32>()).map_err(fail)?;
+        let records = reader
+            .read_bytes(count.saturating_mul(layout.len()))
+            .map_err(fail)?;
+        let names = reader.read_bytes(reader.remaining()).map_err(fail)?;
+        let record_at = metadata.at + prefix as u64;
+        let name_at = record_at + records.len() as u64;
         Ok(Self {
             file_name,
             metadata,
-            records: records.iter().enumerate(),
-            count: records.len(),
+            layout,
+            record_at,
+            records: records.chunks_exact(layout.len()).enumerate(),
+            count,
             names,
             name_at,
             failed: false,
@@ -82,23 +101,29 @@ impl<'a> DbaMetadataRecords<'a> {
     fn record(
         &mut self,
         ordinal: usize,
-        record: &'a [u8; RECORD_LEN],
+        record: &'a [u8],
     ) -> Result<DbaMetadataRecord<'a>, AnimationError> {
-        let (name, remaining) = next_name(self.names, self.count)
-            .map_err(|source| corrupt(self.file_name, "DbaMetadata", source))?;
-        let record_at =
-            self.metadata.at + METADATA_HEADER_LEN as u64 + ordinal as u64 * RECORD_LEN as u64;
+        let fail = |source| corrupt(self.file_name, "DbaMetadata", source);
+        let mut parts = self.names.splitn(2, |&byte| byte == 0);
+        let (Some(name), Some(remaining)) = (parts.next(), parts.next()) else {
+            return Err(fail(CorruptAnimation::Names {
+                animations: self.count,
+            }));
+        };
+        let metadata = AnimationMetadata::of(
+            self.metadata.index,
+            self.layout.at(self.record_at),
+            self.metadata.version,
+            record,
+        )
+        .map_err(fail)?;
+        self.record_at = metadata.range().end;
         let name = DbaAnimationName::of(self.name_at, name);
         self.names = remaining;
         self.name_at = name.range().end;
         Ok(DbaMetadataRecord {
             ordinal,
-            metadata: AnimationMetadata::of(
-                self.metadata.index,
-                record_at,
-                self.metadata.version,
-                record,
-            ),
+            metadata,
             name,
         })
     }

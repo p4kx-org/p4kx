@@ -174,10 +174,10 @@ fn clip_proof(
         entry: clip.metadata_chunk,
     };
     for (member, bytes) in [
-        ("metadata_range", range.clone()),
-        ("flags", range.start..range.start + 4),
-        ("frames_per_second", range.start + 4..range.start + 6),
-        ("end_frame", range.start + 16..range.start + 20),
+        ("metadata_range", range),
+        ("flags", clip.timing_coordinates.flags()),
+        ("frames_per_second", clip.timing_coordinates.frame_rate()),
+        ("end_frame", clip.timing_coordinates.end_frame()),
     ] {
         let proof = origins.payload(bytes, member, SourceUseRole::Payload, writer)?;
         scope.at(member, proof, writer)?;

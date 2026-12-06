@@ -177,7 +177,7 @@ pub use animation_controller::{
 pub use animation_dba::{Dba, DbaHeaders, PositionedDbaHeaders, SkippedAnimation};
 pub use animation_error::{AnimationError, CorruptAnimation};
 pub use animation_header::{AnimationHeader, PositionedAnimationHeader};
-pub use animation_read::{MAX_ANIMATION_KEYS, MAX_DATABASE_KEYS};
+pub use animation_read::{AnimationTimingCoordinates, MAX_ANIMATION_KEYS, MAX_DATABASE_KEYS};
 pub use animation_source::{AnimationMetadata, AnimationSource, AnimationTiming, DbaAnimationName};
 pub use attachment_bone_binding::{
     AttachmentBoneBinding, attachment_offset, resolve_attachment_bone,

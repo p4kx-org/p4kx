@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+#[path = "animation_source_assertions.rs"]
+mod assertions;
 #[path = "animation_rotation_identity.rs"]
 mod rotation_identity;
 
@@ -8,12 +10,14 @@ use std::error::Error;
 
 use p4kx_chunks::{ChunkFile, ivo};
 use p4kx_model::{
-    Animation, AnimationController, AnimationError, AnimationSource, CorruptAnimation, Dba,
+    Animation, AnimationError, AnimationHeader, AnimationSource, CorruptAnimation, Dba,
     DbaAnimationSources, MAX_ANIMATION_KEYS,
 };
 use p4kx_testkit::{
     TestAnimation, TestChunkFile, TestDba, TestPositionFormat, TestTimes, TestTrack,
 };
+
+use assertions::{assert_bitmap_keys, assert_independent_channels};
 
 type TestResult<T = ()> = Result<T, Box<dyn Error>>;
 
@@ -66,7 +70,7 @@ fn caf_reports_original_words_and_all_controller_rows() -> TestResult {
     assert!(clip.database_name().is_none());
     assert_eq!(clip.metadata().version(), 0x901);
     assert_eq!(clip.metadata().range(), metadata_at..metadata_at + 48);
-    assert_eq!(clip.metadata().bytes().as_slice(), metadata.as_slice());
+    assert_eq!(clip.metadata().bytes(), metadata.as_slice());
     assert_eq!(clip.metadata().flags(), flags);
     assert_eq!(clip.metadata().timing()?.end_frame, 39);
     assert!(clip.metadata().timing()?.additive);
@@ -84,54 +88,6 @@ fn caf_reports_original_words_and_all_controller_rows() -> TestResult {
     assert_eq!(keyed.rotation().packed_format, 0x8242);
     assert_eq!(keyed.translation().packed_format, 0xc242);
     assert_bitmap_keys(&keyed)
-}
-
-fn assert_bitmap_keys(keyed: &AnimationController<'_>) -> TestResult {
-    let rotation = keyed.decode_rotation()?.ok_or("rotation ranges")?;
-    let translation = keyed.decode_translation()?.ok_or("translation ranges")?;
-    let at = keyed.table_range().start;
-    let rotation_source = keyed.rotation();
-    let translation_source = keyed.translation();
-    assert_range(
-        &rotation.frame_range,
-        at + u64::from(rotation_source.time_offset),
-        9,
-    );
-    assert_range(
-        &rotation.value_range,
-        at + u64::from(rotation_source.value_offset),
-        18,
-    );
-    assert_range(
-        &translation.frame_range,
-        at + u64::from(translation_source.time_offset),
-        8,
-    );
-    assert_range(
-        &translation.value_range,
-        at + u64::from(translation_source.value_offset),
-        36,
-    );
-    let decoded = keyed.decode()?.ok_or("decoded controller")?;
-    assert_eq!(
-        decoded.rotations.ok_or("rotations")?.frames,
-        [2, 15, 39],
-        "rotation frames"
-    );
-    let positions = decoded.translations.ok_or("translations")?;
-    assert_eq!(positions.frames, [3, 29], "translation frames");
-    for (actual, expected) in positions
-        .values
-        .iter()
-        .flatten()
-        .zip([0.0, 2.0, 3.0, 1.0, 5.0, 9.0])
-    {
-        assert!(
-            (actual - expected).abs() < 1e-3,
-            "decoded axis {actual} differs from {expected}"
-        );
-    }
-    Ok(())
 }
 
 #[test]
@@ -163,14 +119,8 @@ fn dba_keeps_ordinals_and_bad_metadata_without_losing_other_clips() -> TestResul
     assert_eq!(first.ordinal(), 0);
     assert_eq!(second.ordinal(), 1);
     assert_eq!(first.metadata().version(), 0x902);
-    assert_eq!(
-        first.metadata().bytes().as_slice(),
-        skipped.anim_info().as_slice()
-    );
-    assert_eq!(
-        second.metadata().bytes().as_slice(),
-        good.anim_info().as_slice()
-    );
+    assert_eq!(first.metadata().bytes(), skipped.anim_info().as_slice());
+    assert_eq!(second.metadata().bytes(), good.anim_info().as_slice());
     assert_eq!(first.metadata().range(), metadata_at + 8..metadata_at + 56);
     assert_eq!(
         second.metadata().range(),
@@ -254,33 +204,6 @@ fn fixture_range(bytes: &[u8], range: std::ops::Range<u64>) -> TestResult<&[u8]>
         .ok_or_else(|| "fixture byte range".into())
 }
 
-fn assert_independent_channels(controller: &AnimationController<'_>) -> TestResult {
-    assert_eq!(
-        controller.rotation().packed_format,
-        0x8540,
-        "original rotation word"
-    );
-    let translations = controller
-        .decode_translation()?
-        .ok_or("usable translation")?;
-    assert_eq!(
-        translations.keys.frames,
-        [1, 7],
-        "independent translation frames"
-    );
-    assert!(
-        matches!(
-            controller.decode(),
-            Err(CorruptAnimation::UnknownFormat {
-                kind: "rotation",
-                code: 0x85
-            })
-        ),
-        "the combined decoder reports the unsupported rotation"
-    );
-    Ok(())
-}
-
 #[test]
 fn short_caf_metadata_cannot_borrow_bytes_from_the_next_chunk() -> TestResult {
     let animation = TestAnimation::new("short.caf", 30);
@@ -298,14 +221,63 @@ fn short_caf_metadata_cannot_borrow_bytes_from_the_next_chunk() -> TestResult {
         .bytes();
     let file = ChunkFile::parse(bytes)?;
 
-    assert!(matches!(
-        AnimationSource::read_caf("short.caf", &file),
-        Err(AnimationError::Corrupt {
-            chunk: "AnimInfo",
-            source: CorruptAnimation::Truncated(_),
-            ..
-        })
-    ));
+    for error in [
+        AnimationSource::read_caf("short.caf", &file).err(),
+        Animation::read_caf("short.caf", &file).err(),
+        AnimationHeader::read_caf("short.caf", &file).err(),
+    ] {
+        assert!(
+            matches!(
+                error,
+                Some(AnimationError::Corrupt {
+                    chunk: "AnimInfo",
+                    source: CorruptAnimation::Truncated(_),
+                    ..
+                })
+            ),
+            "all CAF readers require a complete metadata record"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn only_caf_keys_may_extend_into_the_next_chunk() -> TestResult {
+    let animation = TestAnimation::new("split.caf", 30)
+        .track(TestTrack::new(7).positions(&[(0, [1.0; 3]), (12, [2.0; 3])]));
+    let data = animation.caf_data();
+    let table_end = 40;
+    for at in [8, 16, 24, table_end] {
+        let (prefix, suffix) = data.split_at_checked(at).ok_or("controller split")?;
+        let bytes = TestChunkFile::ivo()
+            .chunk(ANIM_INFO, 0x901, animation.anim_info())
+            .chunk(CAF_DATA, 0x900, prefix)
+            .chunk(0x1234, 0, suffix)
+            .bytes();
+        let file = ChunkFile::parse(bytes)?;
+        let source = AnimationSource::read_caf("split.caf", &file);
+        let animation = Animation::read_caf("split.caf", &file);
+        let header = AnimationHeader::read_caf("split.caf", &file);
+        if at == table_end {
+            assert_eq!(source?.controllers()?.count(), 1);
+            let decoded = animation?;
+            assert_eq!(decoded.tracks.len(), 1);
+            assert_eq!(header?, AnimationHeader::of_animation(&decoded));
+        } else {
+            for error in [source.err(), animation.err(), header.err()] {
+                assert!(
+                    matches!(
+                        error,
+                        Some(AnimationError::Corrupt {
+                            chunk: "CafData",
+                            ..
+                        })
+                    ),
+                    "the controller table ends prematurely at byte {at} of CafData"
+                );
+            }
+        }
+    }
     Ok(())
 }
 
@@ -386,8 +358,4 @@ fn the_source_inventory_can_visit_counts_above_the_eager_decoder_limit() -> Test
         })
     ));
     Ok(())
-}
-
-fn assert_range(range: &std::ops::Range<u64>, start: u64, len: u64) {
-    assert_eq!(*range, start..start + len, "exact encoded interval");
 }

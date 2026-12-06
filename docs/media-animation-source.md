@@ -9,16 +9,21 @@ nested Archive traversal and atomic publication follow the [media export contrac
 | --- | --- | --- |
 | `animation-entry` | none | Filename family, disposition and chunk count |
 | `animation-chunk` | original chunk table ordinal | Numeric type, known type name, layout version, byte order, nullable chunk ID and Entry-relative extent |
-| `animation-clip` | original clip ordinal, zero for CAF | Original 48 metadata bytes, full flag word, interpreted timing, physical ranges and DBA name |
+| `animation-clip` | original clip ordinal, zero for CAF | Original 44 or 48 metadata bytes, full flag word, interpreted timing, physical ranges and DBA name |
 | `animation-controller` | clip ordinal, controller ordinal | Original ID and both 12-byte channel declarations, with independent sample outcomes |
 | `animation-dba-metadata` | original clip ordinal | Uncovered DBA metadata and name with explicitly unavailable controller data |
 | `animation-image-index` | original chunk table ordinal | Global image extent and layout disposition with the CAF prefix, record count and trailer when proved |
 | `animation-image-record` | original chunk table ordinal, original record ordinal | Physical CAF record and path field ranges, original path text or lexical error, and the independent loose Entry lookup |
 | `animation-image-directional-path` | original chunk table ordinal, observed path ordinal | Count-reconciled fixed-width AIM path field with the exact source span and independent loose Entry lookup |
 
+Both clip and uncovered metadata rows keep the exact record length. DBA metadata
+version 0x901 uses 44 bytes. DBA 0x902 and loose CAF 0x901 use 48. See the
+[record offsets](model-animations.md#clip-metadata) for the location of the end frame.
+
 All ranges are half-open and relative to the original retained Entry. IVO chunk extents come
-from the validated directory and may include padding. DBA controller keys can refer to a
-shared pool beyond the data chunk's computed extent. The name interval includes the original
+from the validated directory and may include padding. Metadata and controller tables
+must fit in their own chunks. CAF and DBA key offsets may reach a shared pool beyond
+the data chunk. The name interval includes the original
 NUL byte. Invalid UTF-8 leaves its text view null while the raw name remains recoverable.
 Duplicate or empty controller rows retain their own physical ordinals.
 

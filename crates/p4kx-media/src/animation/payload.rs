@@ -3,8 +3,9 @@
 
 use std::ops::Range;
 
-use schemars::JsonSchema;
+use schemars::{JsonSchema, Schema};
 use serde::Serialize;
+use serde_json::{Value, json};
 
 use super::binding_payload::{Binding, Skeleton};
 use super::image_payload::{
@@ -131,12 +132,11 @@ pub(crate) struct AnimationChunk {
 
 #[derive(Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-#[schemars(rename = "AnimationClip")]
+#[schemars(rename = "AnimationClip", transform = clip_layout)]
 pub(crate) struct Clip<'a> {
     pub(crate) metadata_chunk_version: u32,
     pub(crate) data_chunk_version: u32,
     pub(crate) metadata_range: SourceRange,
-    #[schemars(length(min = 48, max = 48))]
     pub(crate) metadata_bytes: &'a [u8],
     pub(crate) controller_block_range: SourceRange,
     pub(crate) flags: u32,
@@ -146,16 +146,45 @@ pub(crate) struct Clip<'a> {
 
 #[derive(Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-#[schemars(rename = "AnimationDbaMetadata")]
+#[schemars(rename = "AnimationDbaMetadata", transform = database_layout)]
 pub(crate) struct DbaMetadata<'a> {
     pub(crate) metadata_chunk_version: u32,
     pub(crate) metadata_range: SourceRange,
-    #[schemars(length(min = 48, max = 48))]
     pub(crate) metadata_bytes: &'a [u8],
     pub(crate) flags: u32,
     pub(crate) timing: Option<Timing>,
     pub(crate) database_name: DatabaseName<'a>,
     pub(crate) controller_disposition: ControllerDisposition,
+}
+
+fn database_variants() -> [Value; 2] {
+    [(0x901, 44), (0x902, 48)].map(|(version, length)| {
+        json!({
+            "required": ["database_name"],
+            "properties": {
+                "metadata_chunk_version": {"const": version},
+                "database_name": {"type": "object"},
+                "metadata_bytes": {"minItems": length, "maxItems": length}
+            }
+        })
+    })
+}
+
+fn database_layout(schema: &mut Schema) {
+    schema.insert("oneOf".into(), json!(database_variants()));
+}
+
+fn clip_layout(schema: &mut Schema) {
+    // CAF shares version 0x901 with the shorter DBA layout and has no database name.
+    let caf = json!({
+        "properties": {
+            "metadata_chunk_version": {"const": 0x901},
+            "database_name": {"type": "null"},
+            "metadata_bytes": {"minItems": 48, "maxItems": 48}
+        }
+    });
+    let [compact, standard] = database_variants();
+    schema.insert("oneOf".into(), json!([caf, compact, standard]));
 }
 
 #[derive(Serialize, JsonSchema)]

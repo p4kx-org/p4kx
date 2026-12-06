@@ -7,7 +7,8 @@ use std::ops::Range;
 use p4kx_chunks::{ChunkError, ChunkFile, ivo};
 use p4kx_model::{
     AnimationChannel, AnimationError, AnimationMetadata, AnimationSource, AnimationTiming,
-    CorruptAnimation, DbaAnimationName, DbaAnimationSources, DbaMetadataRecords,
+    AnimationTimingCoordinates, CorruptAnimation, DbaAnimationName, DbaAnimationSources,
+    DbaMetadataRecords,
 };
 
 use crate::animation_load::{Kind, kind};
@@ -68,12 +69,14 @@ pub struct AnimationSourceHeader {
     pub metadata_version: u32,
     /// Half-open interval of the metadata record in the decoded Entry.
     pub metadata_range: Range<u64>,
-    /// Exact original fixed-width metadata record.
-    pub metadata_bytes: [u8; 48],
+    /// Exact original metadata record, 44 bytes for DBA 0x901 and 48 otherwise.
+    pub metadata_bytes: Box<[u8]>,
     /// Original flags, including reserved bits.
     pub flags: u32,
     /// Interpreted timing or its source diagnostic.
     pub timing: Result<AnimationTiming, CorruptAnimation>,
+    /// Source intervals of the flags, frame rate and end frame.
+    pub timing_coordinates: AnimationTimingCoordinates,
     /// Original DBA path bytes and range, absent for the filename-derived CAF name.
     pub database_name: Option<AnimationHeaderName>,
     /// Controller header evidence when the original block is readable.
@@ -294,9 +297,10 @@ impl AnimationSourceHeader {
             metadata_chunk: metadata.chunk_index(),
             metadata_version: metadata.version(),
             metadata_range: metadata.range(),
-            metadata_bytes: *metadata.bytes(),
+            metadata_bytes: metadata.bytes().into(),
             flags: metadata.flags(),
             timing: metadata.timing(),
+            timing_coordinates: metadata.timing_coordinates(),
             database_name: name.map(|name| AnimationHeaderName {
                 bytes: name.bytes().to_owned(),
                 range: name.range(),

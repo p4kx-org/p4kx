@@ -3,9 +3,9 @@
 
 use std::iter::FusedIterator;
 
-use p4kx_chunks::{ChunkFile, ivo};
+use p4kx_chunks::ChunkFile;
 
-use crate::animation_dba::{DBA_DATA_VERSION, DBA_SIGNATURE, PREFIX_LEN};
+use crate::animation_dba::{DBA_SIGNATURE, PREFIX_LEN};
 use crate::animation_read::{corrupt, read_block};
 use crate::animation_source::SourceChunk;
 use crate::{AnimationError, AnimationSource, DbaMetadataRecord, DbaMetadataRecords};
@@ -30,7 +30,7 @@ impl<'a> DbaAnimationSources<'a> {
         file: &'a ChunkFile<B>,
     ) -> Result<Self, AnimationError> {
         let metadata = DbaMetadataRecords::chunk(file_name, file)?;
-        let data = SourceChunk::read(file_name, file, ivo::DBA_DATA, DBA_DATA_VERSION, "DbaData")?;
+        let data = SourceChunk::dba_data(file_name, file)?;
         Ok(Self {
             file_name,
             metadata: DbaMetadataRecords::from_chunk(file_name, metadata)?,

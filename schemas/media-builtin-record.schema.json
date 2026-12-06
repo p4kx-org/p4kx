@@ -639,6 +639,56 @@
     },
     "AnimationClip": {
       "additionalProperties": false,
+      "oneOf": [
+        {
+          "properties": {
+            "database_name": {
+              "type": "null"
+            },
+            "metadata_bytes": {
+              "maxItems": 48,
+              "minItems": 48
+            },
+            "metadata_chunk_version": {
+              "const": 2305
+            }
+          }
+        },
+        {
+          "properties": {
+            "database_name": {
+              "type": "object"
+            },
+            "metadata_bytes": {
+              "maxItems": 44,
+              "minItems": 44
+            },
+            "metadata_chunk_version": {
+              "const": 2305
+            }
+          },
+          "required": [
+            "database_name"
+          ]
+        },
+        {
+          "properties": {
+            "database_name": {
+              "type": "object"
+            },
+            "metadata_bytes": {
+              "maxItems": 48,
+              "minItems": 48
+            },
+            "metadata_chunk_version": {
+              "const": 2306
+            }
+          },
+          "required": [
+            "database_name"
+          ]
+        }
+      ],
       "properties": {
         "controller_block_range": {
           "$ref": "#/$defs/SourceRange"
@@ -670,8 +720,6 @@
             "minimum": 0,
             "type": "integer"
           },
-          "maxItems": 48,
-          "minItems": 48,
           "type": "array"
         },
         "metadata_chunk_version": {
@@ -867,6 +915,42 @@
     },
     "AnimationDbaMetadata": {
       "additionalProperties": false,
+      "oneOf": [
+        {
+          "properties": {
+            "database_name": {
+              "type": "object"
+            },
+            "metadata_bytes": {
+              "maxItems": 44,
+              "minItems": 44
+            },
+            "metadata_chunk_version": {
+              "const": 2305
+            }
+          },
+          "required": [
+            "database_name"
+          ]
+        },
+        {
+          "properties": {
+            "database_name": {
+              "type": "object"
+            },
+            "metadata_bytes": {
+              "maxItems": 48,
+              "minItems": 48
+            },
+            "metadata_chunk_version": {
+              "const": 2306
+            }
+          },
+          "required": [
+            "database_name"
+          ]
+        }
+      ],
       "properties": {
         "controller_disposition": {
           "$ref": "#/$defs/AnimationControllerDisposition"
@@ -886,8 +970,6 @@
             "minimum": 0,
             "type": "integer"
           },
-          "maxItems": 48,
-          "minItems": 48,
           "type": "array"
         },
         "metadata_chunk_version": {

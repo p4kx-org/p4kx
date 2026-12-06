@@ -38,7 +38,7 @@ alias records the folder as a separate selector. Wildcards remain in the authore
 Each folder orders candidates by their physical Archive Entry position. All requested folders
 share a single directory scan.
 
-The header inventory preserves the physical clip ordinal, original 48-byte metadata and DBA name,
+The header inventory preserves the physical clip ordinal, original metadata bytes and DBA name,
 independent timing, and each observed controller descriptor and encoding word. A malformed block
 does not discard a separately readable metadata record. The inventory reads one Archive Entry at
 a time without decoding animation key samples or generating a pose. The
@@ -52,36 +52,43 @@ and header interpretation. An interrupted inventory returns the checkpoint failu
 | `AnimInfo` | `0x4733C6ED` | `0x901` | every `.caf` |
 | `CafData` | `0xA9496CB5` | `0x900` | every `.caf` |
 | `DbaData` | `0x194FBC50` | `0x900` | every `.dba` |
-| `DbaMetadata` | `0xF7351608` | `0x902` | every `.dba` |
+| `DbaMetadata` | `0xF7351608` | `0x901`, `0x902` | every `.dba` |
 
-The reader refuses other versions of these chunks (`AnimationError::UnsupportedVersion`); no file
-of the Archives has one. Animations in the older `CrCh` container (controller chunk 905 with
-in-place streaming and negative offsets) are not read (`UnsupportedContainer`).
+The reader reports `AnimationError::UnsupportedVersion` for other versions of these chunks.
+Animations in the older `CrCh` container remain unsupported.
 
-### The 48-byte record
+### Clip metadata
 
-`AnimInfo` is one record; `DbaMetadata` holds one per animation after its header (a `u32` count and
-a `u32` that is 0, then `count` records, then the animations' names).
+Select the layout by **chunk type and version**. A loose CAF has a single record.
+A DBA starts with a little-endian `u32` count. The following offsets are relative to
+the chunk payload. Each NUL-terminated name belongs to the record at the same ordinal.
 
-| Offset | Size | Field |
-|---|---|---|
-| 0 | 4 | flags: bit 0 set for an additive animation, bit 1 set in most files (meaning unknown) |
-| 4 | 2 | frames per second |
-| 6 | 2 | number of controllers |
-| 8 | 2 | 0 |
-| 10 | 2 | 9 |
-| 12 | 4 | 0 |
-| 16 | 4 | end frame |
-| 20 | 16 | rotation `x, y, z, w` (`f32`) of the start pose |
-| 36 | 12 | translation (`f32`) of the start pose |
+| Chunk | First record | Bytes per record | First name |
+|---|---:|---:|---|
+| CAF `AnimInfo` 0x901 | 0 | 48 | Use the file path |
+| DBA `DbaMetadata` 0x901 | 4 | 44 | `4 + 44 × count` |
+| DBA `DbaMetadata` 0x902 | 8 | 48 | `8 + 48 × count` |
 
-The end frame equals the frame of the last key in all 592 animations of the first sample and the
-number of controllers equals that of the block header; the reader takes the end frame and the frame
-rate from the record and ignores the start pose. A frame rate of zero is corrupt. The names of a
-database are NUL-terminated paths like `animations/characters/human/male_v7/weapons/no_weapon/getup/nw_neutral_stand_getupback.caf`
-in database order, directly behind the records (8 plus 48 times the count is a multiple of 8, so
-the alignment Cryengine-Converter describes is automatic). An animation's name is the stem of its
-path (or of the `.caf` file).
+The short layout has no alignment gap before the names. The following offsets are
+relative to each record. The reader rejects a zero frame rate. It retains the pose bytes
+without applying a start pose to the keys.
+
+| Field | Bytes | DBA 0x901 | CAF 0x901 or DBA 0x902 |
+|---|---:|---:|---:|
+| Flags, bit 0 additive | 4 | 0 | 0 |
+| Frames per second | 2 | 4 | 4 |
+| Controller count | 2 | 6 | 6 |
+| Retained intermediate words | variable | 8–11 | 8–15 |
+| End frame | 4 | 12 | 16 |
+| Start rotation, XYZW | 16 | 16 | 20 |
+| Start translation, XYZ | 12 | 32 | 36 |
+
+`AnimationMetadata::bytes()` borrows the exact record as `&[u8]`.
+`AnimationSourceHeader::metadata_bytes` owns a `Box<[u8]>`. Callers that require a fixed
+array must check the length. Use `AnimationSourceHeader::timing_coordinates` for the
+original flags, frame rate and end frame intervals in the decoded Entry. The short
+layout has synthetic coverage. The measurements below refer to the longer layout. In the first sample all 592 end frames matched the
+last key and controller counts matched the block headers. Clip names use the path stem.
 
 The flag bit 0 marks the additive animations: the 18 of the 11 databases of `male_v7\weapons\no_weapon` in the first sample
 (`..._add.caf`, `..._additive.caf`) have first rotations that lie a median 0.00 to 0.21 rad from the identity and 0.4 to 3.1 rad

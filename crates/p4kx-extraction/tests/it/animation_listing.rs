@@ -3,73 +3,45 @@
 
 //! Listing the animations next to a model from their headers.
 
+#[path = "animation_listing_fixture.rs"]
+mod fixture;
+
 use std::error::Error;
 
+use p4kx_extraction::animation_headers::AnimationSourceHeaders;
 use p4kx_extraction::model_info;
 use p4kx_extraction::{
     AnimationChoice, AnimationListing, AnimationSet, Archive, ArchiveAnimationRead,
     ArchivePositionedAnimation, ConversionError, FieldOrigin, FieldOrigins, PathIndex,
     SourceInventory, SourceLocation, SourceUses,
 };
-use p4kx_testkit::{ArchiveBuilder, TestAnimation, TestDba, TestEntry, TestSkeleton, TestTrack};
+use p4kx_testkit::{ArchiveBuilder, TestAnimation, TestDba, TestEntry, TestTrack};
+
+use fixture::{MODEL, animation, archive, unknown_format};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
-const MODEL: &str = "Data\\Objects\\door.cga";
-const IDENTITY: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
-
-fn animation(name: &str) -> TestAnimation {
-    TestAnimation::new(name, 30).track(
-        TestTrack::new(TestSkeleton::controller_id(1))
-            .rotations(&[(0, IDENTITY), (30, IDENTITY)])
-            .positions(&[(0, [0.0; 3]), (30, [1.0; 3])]),
-    )
-}
-
-fn unknown_format() -> TestAnimation {
-    TestAnimation::new("bad.caf", 30).track(
-        TestTrack::new(1)
-            .rotation_code(0x99)
-            .rotations(&[(0, IDENTITY)]),
-    )
-}
-
-fn archive(dir: &tempfile::TempDir) -> Result<Archive, Box<dyn Error>> {
-    let path = dir.path().join("Data.p4k");
-    let pack = TestDba::new()
-        .animation(animation("pack/open.caf"))
-        .animation(animation("pack/close.caf").additive());
-    ArchiveBuilder::new()
-        .entry(TestEntry::stored(
-            "Data\\Objects\\open.caf",
-            animation("open.caf").caf(),
-        ))
-        .entry(TestEntry::stored(
-            "Data\\Objects\\lift_add.caf",
-            animation("lift_add.caf").additive().caf(),
-        ))
-        .entry(TestEntry::stored("Data\\Objects\\pack.dba", pack.bytes()))
-        .entry(TestEntry::stored(
-            "Data\\Objects\\broken.caf",
-            vec![1, 2, 3],
-        ))
-        .entry(TestEntry::stored(
-            "Data\\Other\\badkeys.caf",
-            unknown_format().caf(),
-        ))
-        .entry(TestEntry::stored(
-            "Data\\Other\\badpack.dba",
-            TestDba::new()
-                .animation(unknown_format())
-                .animation(animation("good.caf"))
-                .bytes(),
-        ))
-        .entry(TestEntry::stored(MODEL, vec![0; 4]))
-        .write_to(&path)?;
-    Ok(Archive::open_with_key(
-        &path,
-        Some(p4kx_testkit::test_key()),
-    )?)
+#[test]
+fn owned_headers_preserve_the_record_and_its_versioned_timing_intervals() -> TestResult {
+    let database = TestDba::new().animation(animation("door.caf"));
+    for (path, bytes, length, end_offset) in [
+        ("door.caf", animation("door.caf").caf(), 48, 16),
+        ("door.dba", database.bytes(), 48, 16),
+        ("door.dba", database.compact_metadata().bytes(), 44, 12),
+    ] {
+        let headers = AnimationSourceHeaders::read(path, &bytes)?;
+        let clip = headers.clips.first().ok_or("clip")?;
+        let start = clip.metadata_range.start;
+        assert_eq!(clip.metadata_range.end, start + length);
+        let range = usize::try_from(start)?..usize::try_from(start + length)?;
+        assert_eq!(bytes.get(range), Some(clip.metadata_bytes.as_ref()));
+        assert_eq!(clip.timing_coordinates.flags(), start..start + 4);
+        assert_eq!(clip.timing_coordinates.frame_rate(), start + 4..start + 6);
+        let end = start + end_offset;
+        assert_eq!(clip.timing_coordinates.end_frame(), end..end + 4);
+        assert_eq!(clip.timing.as_ref().map(|timing| timing.end_frame), Ok(30));
+    }
+    Ok(())
 }
 
 #[test]

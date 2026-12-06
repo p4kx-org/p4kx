@@ -15,8 +15,13 @@ use super::support::TestResult;
 
 #[test]
 fn malformed_dba_block_keeps_only_the_uncovered_physical_metadata_rows() -> TestResult {
+    check_partial_database(TestDba::new())?;
+    check_partial_database(TestDba::new().compact_metadata())
+}
+
+fn check_partial_database(database: TestDba) -> TestResult {
     let files = tempfile::tempdir()?;
-    let dba = malformed_database()?;
+    let dba = malformed_database(database)?;
     let archive_path = files.path().join("Data.p4k");
     ArchiveBuilder::new()
         .entry(TestEntry::stored("source.dba", dba.as_slice()).encrypted())
@@ -51,8 +56,8 @@ fn malformed_dba_block_keeps_only_the_uncovered_physical_metadata_rows() -> Test
     verify_origins(base, index)
 }
 
-fn malformed_database() -> Result<Vec<u8>, Box<dyn Error>> {
-    let bytes = TestDba::new()
+fn malformed_database(database: TestDba) -> Result<Vec<u8>, Box<dyn Error>> {
+    let bytes = database
         .animation(TestAnimation::new("first.caf", 30))
         .animation(TestAnimation::new("second.caf", 60))
         .animation(TestAnimation::new("second.caf", 0))
@@ -91,6 +96,19 @@ fn verify_rows(rows: &[MediaRecord], input: &[u8]) -> TestResult {
         let projection = row.subresource.namespace.as_str();
         if matches!(projection, "animation-clip" | "animation-dba-metadata") {
             physical.push((projection, *ordinal));
+            let mut wrong = serde_json::to_value(row)?;
+            let version = wrong
+                .pointer_mut("/data/payload/metadata_chunk_version")
+                .ok_or("version")?;
+            *version = Value::from(if version.as_u64() == Some(0x901) {
+                0x902
+            } else {
+                0x901
+            });
+            assert!(
+                !validator.is_valid(&wrong),
+                "DBA record width belongs to its version"
+            );
         }
         if projection == "animation-dba-metadata" {
             verify_metadata(row, *ordinal, input)?;

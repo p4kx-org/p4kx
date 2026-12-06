@@ -4,11 +4,11 @@
 use std::ops::Range;
 
 use p4kx_chunks::{ChunkFile, ChunkType, ivo};
-use p4kx_foundation::ParseError;
+use p4kx_foundation::{ByteReader, ParseError};
 
 use crate::animation_read::{
-    ANIM_INFO_VERSION, Block, CAF_DATA_VERSION, CAF_SIGNATURE, RECORD_LEN, animation_chunk,
-    controllers, corrupt, read_block, read_record,
+    ANIM_INFO_VERSION, AnimationChunk, AnimationTimingCoordinates, Block, CAF_DATA_VERSION,
+    CAF_SIGNATURE, RECORD_LEN, RecordLayout, animation_chunk, controllers, corrupt, read_block,
 };
 use crate::{AnimationController, AnimationError, CorruptAnimation};
 
@@ -49,28 +49,30 @@ impl<'a> DbaAnimationName<'a> {
     }
 }
 
-/// The original 48-byte animation metadata and its enclosing chunk version.
+/// The original animation metadata and its enclosing chunk version.
 #[derive(Debug, Clone, Copy)]
 pub struct AnimationMetadata<'a> {
     chunk_index: usize,
-    at: u64,
+    pub(crate) position: AnimationTimingCoordinates,
     version: u32,
-    bytes: &'a [u8; RECORD_LEN],
+    bytes: &'a [u8],
+    flags: u32,
 }
 
 impl<'a> AnimationMetadata<'a> {
-    pub(crate) const fn of(
+    pub(crate) fn of(
         chunk_index: usize,
-        at: u64,
+        position: AnimationTimingCoordinates,
         version: u32,
-        bytes: &'a [u8; RECORD_LEN],
-    ) -> Self {
-        Self {
+        bytes: &'a [u8],
+    ) -> Result<Self, CorruptAnimation> {
+        Ok(Self {
             chunk_index,
-            at,
+            position,
             version,
             bytes,
-        }
+            flags: ByteReader::new(bytes).read_u32()?,
+        })
     }
 
     /// Reads the CAF's original metadata record independently of controller data.
@@ -85,10 +87,10 @@ impl<'a> AnimationMetadata<'a> {
             file_name,
             file,
             ivo::ANIM_INFO,
-            ANIM_INFO_VERSION,
+            &[ANIM_INFO_VERSION],
             "AnimInfo",
         )?;
-        let record = metadata.bytes.first_chunk().ok_or_else(|| {
+        let record = metadata.bytes.first_chunk::<RECORD_LEN>().ok_or_else(|| {
             corrupt(
                 file_name,
                 "AnimInfo",
@@ -100,24 +102,32 @@ impl<'a> AnimationMetadata<'a> {
                 .into(),
             )
         })?;
-        Ok(Self::of(
+        Self::of(
             metadata.index,
-            metadata.at,
+            RecordLayout::CafOrDba902.at(metadata.at),
             metadata.version,
             record,
-        ))
+        )
+        .map_err(|source| corrupt(file_name, "AnimInfo", source))
     }
 
-    /// Returns the original metadata bytes.
+    /// Returns 44 bytes for DBA 0x901 or 48 bytes for CAF 0x901 and DBA 0x902.
     #[must_use]
-    pub const fn bytes(&self) -> &'a [u8; RECORD_LEN] {
+    pub const fn bytes(&self) -> &'a [u8] {
         self.bytes
     }
 
     /// Returns the end-exclusive metadata interval in the source file.
     #[must_use]
     pub const fn range(&self) -> Range<u64> {
-        self.at..self.at + RECORD_LEN as u64
+        let start = self.position.flags().start;
+        start..start + self.bytes.len() as u64
+    }
+
+    /// Returns the source intervals even if a zero frame rate invalidates the timing.
+    #[must_use]
+    pub const fn timing_coordinates(&self) -> AnimationTimingCoordinates {
+        self.position
     }
 
     /// Returns the original chunk table ordinal.
@@ -135,8 +145,7 @@ impl<'a> AnimationMetadata<'a> {
     /// Returns all original flag bits.
     #[must_use]
     pub const fn flags(&self) -> u32 {
-        let &[a, b, c, d, ..] = self.bytes;
-        u32::from_le_bytes([a, b, c, d])
+        self.flags
     }
 
     /// Reads the frame rate, end frame and additive flag.
@@ -145,7 +154,7 @@ impl<'a> AnimationMetadata<'a> {
     ///
     /// Returns an error if the record declares a zero frame rate.
     pub fn timing(&self) -> Result<AnimationTiming, CorruptAnimation> {
-        read_record(self.bytes)
+        self.position.layout.read(self.bytes)
     }
 }
 
@@ -156,7 +165,7 @@ pub struct AnimationSource<'a> {
     metadata: AnimationMetadata<'a>,
     database_name: Option<DbaAnimationName<'a>>,
     data: SourceChunk<'a>,
-    block: Block,
+    pub(crate) block: Block,
 }
 
 impl<'a> AnimationSource<'a> {
@@ -186,7 +195,36 @@ impl<'a> AnimationSource<'a> {
         file: &'a ChunkFile<B>,
     ) -> Result<Self, AnimationError> {
         let metadata = AnimationMetadata::read_caf(file_name, file)?;
-        let data = SourceChunk::read(file_name, file, ivo::CAF_DATA, CAF_DATA_VERSION, "CafData")?;
+        Self::read_caf_data(file_name, file, metadata)
+    }
+
+    pub(crate) fn timed_caf<B: AsRef<[u8]>>(
+        file_name: &str,
+        file: &'a ChunkFile<B>,
+    ) -> Result<(Self, AnimationTiming), AnimationError> {
+        let metadata = AnimationMetadata::read_caf(file_name, file)?;
+        let timing = metadata
+            .timing()
+            .map_err(|source| corrupt(file_name, "AnimInfo", source))?;
+        Ok((Self::read_caf_data(file_name, file, metadata)?, timing))
+    }
+
+    pub(crate) const fn key_pool(&self) -> AnimationChunk<'a> {
+        self.data.key_pool()
+    }
+
+    fn read_caf_data<B: AsRef<[u8]>>(
+        file_name: &str,
+        file: &'a ChunkFile<B>,
+        metadata: AnimationMetadata<'a>,
+    ) -> Result<Self, AnimationError> {
+        let data = SourceChunk::read(
+            file_name,
+            file,
+            ivo::CAF_DATA,
+            &[CAF_DATA_VERSION],
+            "CafData",
+        )?;
         let block = read_block(data.bytes, 0, CAF_SIGNATURE)
             .map_err(|err| corrupt(file_name, "CafData", err))?;
         Ok(Self::of(0, metadata, None, data, block))
@@ -198,7 +236,7 @@ impl<'a> AnimationSource<'a> {
         self.ordinal
     }
 
-    /// Returns the original 48-byte metadata record.
+    /// Returns the original metadata record.
     #[must_use]
     pub const fn metadata(&self) -> AnimationMetadata<'a> {
         self.metadata
@@ -257,14 +295,30 @@ pub(crate) struct SourceChunk<'a> {
 }
 
 impl<'a> SourceChunk<'a> {
+    pub(crate) fn dba_data<B: AsRef<[u8]>>(
+        file_name: &str,
+        file: &'a ChunkFile<B>,
+    ) -> Result<Self, AnimationError> {
+        Self::read(file_name, file, ivo::DBA_DATA, &[0x900], "DbaData")
+    }
+
+    // Controller offsets can address a shared key pool beyond the physical block table.
+    pub(crate) const fn key_pool(self) -> AnimationChunk<'a> {
+        AnimationChunk {
+            bytes: self.to_end,
+            offset: self.at,
+            index: self.index,
+        }
+    }
+
     pub(crate) fn read<B: AsRef<[u8]>>(
         file_name: &str,
         file: &'a ChunkFile<B>,
         kind: ChunkType,
-        version: u32,
+        versions: &[u32],
         name: &'static str,
     ) -> Result<Self, AnimationError> {
-        let (index, chunk) = animation_chunk(file_name, file, kind, version, name)?;
+        let (index, chunk) = animation_chunk(file_name, file, kind, versions, name)?;
         let missing = || AnimationError::MissingChunk {
             file: file_name.to_owned(),
             chunk: name,
@@ -272,7 +326,7 @@ impl<'a> SourceChunk<'a> {
         Ok(Self {
             index,
             at: chunk.offset(),
-            version,
+            version: chunk.version(),
             bytes: file.chunk_data(index).ok_or_else(missing)?,
             to_end: file.chunk_data_to_end(index).ok_or_else(missing)?,
         })

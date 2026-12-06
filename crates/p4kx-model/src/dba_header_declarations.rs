@@ -26,7 +26,7 @@ impl DbaHeaderDeclarations {
         file_name: &str,
         file: &ChunkFile<B>,
     ) -> Result<Self, AnimationError> {
-        animation_dba::read_header_projection(file_name, file, animation_dba::read_declarations)
+        animation_dba::read_declarations(file_name, file)
     }
 
     /// Returns the number of budget refusals the preview header reader would report.

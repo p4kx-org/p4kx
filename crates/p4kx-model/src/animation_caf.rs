@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_chunks::{ChunkFile, ivo};
+use p4kx_chunks::ChunkFile;
 
 use super::{
-    ANIM_INFO_VERSION, AnimationChunk, CAF_DATA_VERSION, CAF_SIGNATURE, MAX_ANIMATION_KEYS,
-    PositionCapture, RECORD_LEN, build, check_budget, corrupt, declared_keys, decode_tracks,
-    read_block, read_record, stem,
+    AnimationChunk, MAX_ANIMATION_KEYS, PositionCapture, build, check_budget, corrupt,
+    declared_keys, decode_tracks, stem,
 };
-use crate::{Animation, AnimationClipCoordinates, AnimationError, PositionedAnimation};
+use crate::{
+    Animation, AnimationClipCoordinates, AnimationError, AnimationSource, PositionedAnimation,
+};
 
 impl Animation {
     /// Reads the animation of the `.caf` file `file` named `file_name`: its `AnimInfo` chunk
@@ -71,19 +72,10 @@ impl Animation {
         capture: PositionCapture,
         project: impl FnOnce(Self, usize, Vec<usize>, Option<AnimationClipCoordinates>) -> T,
     ) -> Result<T, AnimationError> {
-        let info = AnimationChunk::read(
-            file_name,
-            file,
-            ivo::ANIM_INFO,
-            ANIM_INFO_VERSION,
-            "AnimInfo",
-        )?;
-        let record = read_record(info.bytes.get(..RECORD_LEN).unwrap_or(info.bytes))
-            .map_err(|source| corrupt(file_name, "AnimInfo", source))?;
-        let data =
-            AnimationChunk::read(file_name, file, ivo::CAF_DATA, CAF_DATA_VERSION, "CafData")?;
-        let block = read_block(data.bytes, 0, CAF_SIGNATURE)
-            .map_err(|source| corrupt(file_name, "CafData", source))?;
+        let (source, record) = AnimationSource::timed_caf(file_name, file)?;
+        let info = source.metadata();
+        let data = source.key_pool();
+        let block = source.block;
         let mut positions = capture.track_positions();
         let tracks = declared_keys(data.bytes, &block)
             .and_then(|keys| {
@@ -98,11 +90,14 @@ impl Animation {
             tracks,
         );
         let (ordinals, coordinates) = if capture.includes_metadata() {
-            let chunks = AnimationChunk::observe(file, info, data);
-            let (ordinals, coordinates) =
-                positions
-                    .unwrap_or_default()
-                    .project(chunks, info.offset, None, data, &block);
+            let chunks = AnimationChunk::observe(file, info.chunk_index(), data);
+            let (ordinals, coordinates) = positions.unwrap_or_default().project(
+                chunks,
+                info.timing_coordinates(),
+                None,
+                data,
+                &block,
+            );
             (ordinals, Some(coordinates))
         } else {
             (Vec::new(), None)

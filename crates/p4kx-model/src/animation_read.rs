@@ -27,26 +27,14 @@ pub const MAX_DATABASE_KEYS: u64 = 1 << 24;
 
 pub(crate) const ANIM_INFO_VERSION: u32 = 0x901;
 pub(crate) const CAF_DATA_VERSION: u32 = 0x900;
-pub(crate) const RECORD_LEN: usize = 48;
+pub(crate) const RECORD_LEN: usize = RecordLayout::CafOrDba902.len();
 const BLOCK_HEADER_LEN: usize = 12;
-const ADDITIVE: u32 = 1;
 pub(crate) const CAF_SIGNATURE: [u8; 4] = *b"#caf";
 
-pub(crate) fn read_record(bytes: &[u8]) -> Result<AnimationTiming, CorruptAnimation> {
-    let mut reader = ByteReader::new(bytes);
-    let flags = reader.read_u32()?;
-    let frames_per_second = reader.read_u16()?;
-    reader.skip(2 + 2 + 2 + 4)?;
-    let end_frame = reader.read_u32()?;
-    if frames_per_second == 0 {
-        return Err(CorruptAnimation::FrameRate);
-    }
-    Ok(AnimationTiming {
-        additive: flags & ADDITIVE != 0,
-        frames_per_second,
-        end_frame,
-    })
-}
+#[path = "animation_timing.rs"]
+mod timing;
+pub use timing::AnimationTimingCoordinates;
+pub(crate) use timing::RecordLayout;
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Block {
@@ -165,7 +153,7 @@ impl TrackPositions {
     pub(crate) fn project(
         self,
         chunks: Arc<ClipChunks>,
-        timing: u64,
+        timing: AnimationTimingCoordinates,
         name: Option<Range<u64>>,
         data: AnimationChunk<'_>,
         block: &Block,
@@ -251,59 +239,27 @@ pub(crate) fn corrupt(file: &str, chunk: &'static str, source: CorruptAnimation)
     }
 }
 
-/// Returns the data of the first chunk of `chunk_type` from its start to the end of the file.
-pub(crate) fn chunk_bytes<'f, B: AsRef<[u8]>>(
-    file_name: &str,
-    file: &'f ChunkFile<B>,
-    chunk_type: ChunkType,
-    version: u32,
-    name: &'static str,
-) -> Result<&'f [u8], AnimationError> {
-    AnimationChunk::read(file_name, file, chunk_type, version, name).map(|chunk| chunk.bytes)
-}
-
 #[derive(Clone, Copy)]
 pub(crate) struct AnimationChunk<'a> {
     pub(crate) bytes: &'a [u8],
     pub(crate) offset: u64,
-    index: usize,
+    pub(crate) index: usize,
 }
 
-impl<'a> AnimationChunk<'a> {
-    pub(crate) fn read<B: AsRef<[u8]>>(
-        file_name: &str,
-        file: &'a ChunkFile<B>,
-        chunk_type: ChunkType,
-        version: u32,
-        name: &'static str,
-    ) -> Result<Self, AnimationError> {
-        let (index, chunk) = animation_chunk(file_name, file, chunk_type, version, name)?;
-        let bytes = file
-            .chunk_data_to_end(index)
-            .ok_or_else(|| AnimationError::MissingChunk {
-                file: file_name.to_owned(),
-                chunk: name,
-            })?;
-        Ok(Self {
-            bytes,
-            index,
-            offset: chunk.offset(),
-        })
-    }
-
+impl AnimationChunk<'_> {
     pub(crate) fn observe<B: AsRef<[u8]>>(
         file: &ChunkFile<B>,
-        metadata: Self,
+        metadata: usize,
         data: Self,
     ) -> Arc<ClipChunks> {
         Arc::new(ClipChunks {
-            metadata: AnimationChunkCoordinates::of(file, metadata.index),
+            metadata: AnimationChunkCoordinates::of(file, metadata),
             data: AnimationChunkCoordinates::of(file, data.index),
             database_count: file
                 .chunks()
-                .get(metadata.index)
+                .get(metadata)
                 .filter(|chunk| chunk.chunk_type() == p4kx_chunks::ivo::DBA_METADATA)
-                .map(|_| metadata.offset..metadata.offset + size_of::<u32>() as u64),
+                .map(|chunk| chunk.offset()..chunk.offset() + size_of::<u32>() as u64),
         })
     }
 }
@@ -312,7 +268,7 @@ pub(crate) fn animation_chunk<'a, B: AsRef<[u8]>>(
     file_name: &str,
     file: &'a ChunkFile<B>,
     chunk_type: ChunkType,
-    version: u32,
+    versions: &[u32],
     name: &'static str,
 ) -> Result<(usize, &'a Chunk), AnimationError> {
     if file.container() != Container::Ivo {
@@ -328,7 +284,7 @@ pub(crate) fn animation_chunk<'a, B: AsRef<[u8]>>(
                 file: file_name.to_owned(),
                 chunk: name,
             })?;
-    if chunk.version() != version {
+    if !versions.contains(&chunk.version()) {
         return Err(AnimationError::UnsupportedVersion {
             file: file_name.to_owned(),
             chunk: name,

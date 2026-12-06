@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use p4kx_chunks::{ChunkFile, ChunkTableRow};
 
+use crate::AnimationTimingCoordinates;
 use crate::ModelChunkWords;
 use crate::model_chunk_words::Words;
 
@@ -108,7 +109,7 @@ pub enum AnimationFrameChannel {
 #[derive(Debug, Clone)]
 pub struct AnimationClipCoordinates {
     pub(crate) chunks: Arc<ClipChunks>,
-    pub(crate) timing: u64,
+    pub(crate) timing: AnimationTimingCoordinates,
     pub(crate) name: Option<Range<u64>>,
     pub(crate) block: Range<u64>,
     pub(crate) ids: Range<u64>,
@@ -131,19 +132,19 @@ impl AnimationClipCoordinates {
     /// Returns the original flag word.
     #[must_use]
     pub const fn flags(&self) -> Range<u64> {
-        self.timing..self.timing + 4
+        self.timing.flags()
     }
 
     /// Returns the original frame-rate word.
     #[must_use]
     pub const fn frame_rate(&self) -> Range<u64> {
-        self.timing + 4..self.timing + 6
+        self.timing.frame_rate()
     }
 
     /// Returns the original last-frame word.
     #[must_use]
     pub const fn end_frame(&self) -> Range<u64> {
-        self.timing + 16..self.timing + 20
+        self.timing.end_frame()
     }
 
     /// Returns the original database path and terminator, if authored.

@@ -1,16 +1,15 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_chunks::{ChunkFile, ivo};
+use p4kx_chunks::ChunkFile;
 
 use crate::animation::bind_controllers;
 use crate::animation_read::{
-    ANIM_INFO_VERSION, AnimationChunk, CAF_DATA_VERSION, CAF_SIGNATURE, MAX_ANIMATION_KEYS,
-    RECORD_LEN, TrackPositions, check_budget, corrupt, declared_keys, listed_tracks, read_block,
-    read_record, stem,
+    AnimationChunk, MAX_ANIMATION_KEYS, TrackPositions, check_budget, corrupt, declared_keys,
+    listed_tracks, stem,
 };
 use crate::{
-    Animation, AnimationClipCoordinates, AnimationError, AnimationTiming, Bone,
+    Animation, AnimationClipCoordinates, AnimationError, AnimationSource, AnimationTiming, Bone,
     PositionedAnimation, UnreadClipCoordinates,
 };
 
@@ -118,22 +117,14 @@ impl AnimationHeader {
         file: &ChunkFile<B>,
         positions: bool,
     ) -> Result<PositionedAnimationHeader, AnimationError> {
-        let info = AnimationChunk::read(
-            file_name,
-            file,
-            ivo::ANIM_INFO,
-            ANIM_INFO_VERSION,
-            "AnimInfo",
-        )?;
-        let record = read_record(info.bytes.get(..RECORD_LEN).unwrap_or(info.bytes))
-            .map_err(|source| corrupt(file_name, "AnimInfo", source))?;
-        let data =
-            AnimationChunk::read(file_name, file, ivo::CAF_DATA, CAF_DATA_VERSION, "CafData")?;
-        let (block, ids, keys) = read_block(data.bytes, 0, CAF_SIGNATURE)
-            .and_then(|block| {
-                check_budget(declared_keys(data.bytes, &block)?, MAX_ANIMATION_KEYS)?;
-                let (ids, keys) = listed_tracks(data.bytes, &block)?;
-                Ok((block, ids, keys))
+        let (source, record) = AnimationSource::timed_caf(file_name, file)?;
+        let info = source.metadata();
+        let data = source.key_pool();
+        let block = source.block;
+        let (ids, keys) = declared_keys(data.bytes, &block)
+            .and_then(|count| {
+                check_budget(count, MAX_ANIMATION_KEYS)?;
+                listed_tracks(data.bytes, &block)
             })
             .map_err(|source| corrupt(file_name, "CafData", source))?;
         let mut header = Self::of(stem(file_name).to_owned(), file_name.to_owned(), record);
@@ -142,8 +133,8 @@ impl AnimationHeader {
         let coordinates = positions.then(|| {
             TrackPositions::default()
                 .project(
-                    AnimationChunk::observe(file, info, data),
-                    info.offset,
+                    AnimationChunk::observe(file, info.chunk_index(), data),
+                    info.timing_coordinates(),
                     None,
                     data,
                     &block,
