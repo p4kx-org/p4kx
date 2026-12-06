@@ -4,7 +4,7 @@
 use std::error::Error;
 
 use super::{fixture, record_index};
-use crate::commodity_v3_fixture::{self as common, DcbOrigin, TestResult};
+use crate::commodity_v3_fixture::TestResult;
 use crate::loadouts_fixture::{ALPHA, BROKEN, EMPTY_LOADOUT, SNUB};
 use crate::loadouts_support;
 use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
@@ -18,15 +18,13 @@ use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
 };
 use p4kx_extraction::{Archive, CancelToken, DataForgeEntry, Guid, PhysicalSourceKind};
-use p4kx_testkit::{
-    ArchiveBuilder, DataForgeBuilder, TestEntity, TestEntry, TestLoadout, TestPort, entity_schema,
-};
 
 #[path = "catalog_loadout_consumer_slots.rs"]
 mod consumer_slots;
+#[path = "catalog_loadout_visit_fixtures.rs"]
+mod shared;
 
-const UNMOUNTED_PART: &str = "ACME_Unmounted";
-const UNMOUNTED_PORT: &str = "spare_slot";
+use shared::{UNMOUNTED_PART, UNMOUNTED_PORT, shared_guid_fixture, shared_xml_fixture};
 
 #[test]
 fn owned_loadout_visits_match_catalog_rows_and_original_sources() -> TestResult {
@@ -166,61 +164,6 @@ fn shared_loadout_inputs_preserve_nested_rows_and_owner_evidence() -> TestResult
     Ok(())
 }
 
-fn shared_xml_fixture() -> TestResult<(tempfile::TempDir, Archive)> {
-    let mut database = entity_schema(DataForgeBuilder::new().version(8));
-    for (id, name) in [(0x31, "ACME_First"), (0x32, "ACME_Second")] {
-        database = database.record(
-            TestEntity::new(
-                id,
-                name,
-                format!("libs/foundry/records/entities/spaceships/{name}.xml"),
-            )
-            .loadout(TestLoadout::Xml("synthetic/shared.xml".to_owned()))
-            .record(),
-        );
-    }
-    database = database.record(
-        TestEntity::new(
-            0x33,
-            "ACME_Rack",
-            "libs/foundry/records/entities/scitem/ships/rack.xml",
-        )
-        .attach_type("WeaponGun")
-        .port(TestPort::new("nested"))
-        .record(),
-    );
-    database = database.record(
-        TestEntity::new(
-            0x34,
-            UNMOUNTED_PART,
-            "libs/foundry/records/entities/scitem/ships/unmounted.xml",
-        )
-        .attach_type("WeaponGun")
-        .port(TestPort::new(UNMOUNTED_PORT).sizes(1, 2))
-        .record(),
-    );
-    let folder = tempfile::tempdir()?;
-    let path = folder.path().join("Data.p4k");
-    ArchiveBuilder::new()
-        .entry(TestEntry::stored("Data/Game2.dcb", database.build()).encrypted())
-        .entry(TestEntry::stored(
-            "Data/synthetic/shared.xml",
-            r#"<Loadout><Loadouts><Include loadout="synthetic/child.xml"/></Loadouts></Loadout>"#,
-        ))
-        .entry(
-            TestEntry::stored(
-                "Data/synthetic/child.xml",
-                r#"<Loadout><Items><Item portName="rack" itemName="ACME_Rack"/></Items></Loadout>"#,
-            )
-            .encrypted(),
-        )
-        .write_to(&path)?;
-    Ok((
-        folder,
-        Archive::open_with_key(path, Some(p4kx_testkit::test_key()))?,
-    ))
-}
-
 #[test]
 fn narrow_visits_preserve_complete_rows_and_empty_owners() -> TestResult {
     let (_directory, archive) = fixture()?;
@@ -326,32 +269,6 @@ fn owned_loadout_visits_keep_guid_ties_and_exact_record_selection() -> TestResul
         assert!(summary.dependencies_complete, "empty valid Ships resolve");
     }
     Ok(())
-}
-
-fn shared_guid_fixture() -> TestResult<(tempfile::TempDir, Archive, Guid)> {
-    const SHARED: u128 = 0xa1;
-    let guid = loadouts_support::guid(SHARED).parse()?;
-    let forge = [
-        (SHARED, "ACME_First"),
-        (0x10, "ACME_Early"),
-        (SHARED, "ACME_Second"),
-    ]
-    .into_iter()
-    .fold(
-        entity_schema(DataForgeBuilder::new()),
-        |builder, (key, name)| {
-            builder.record(
-                TestEntity::new(
-                    key,
-                    name,
-                    format!("libs/foundry/records/entities/spaceships/{name}.xml"),
-                )
-                .record(),
-            )
-        },
-    );
-    let (folder, archive) = common::open(&forge, DcbOrigin::Encrypted)?;
-    Ok((folder, archive, guid))
 }
 
 #[derive(Debug)]
