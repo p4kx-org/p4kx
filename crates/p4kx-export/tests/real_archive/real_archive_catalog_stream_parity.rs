@@ -15,6 +15,8 @@ use crate::catalog_capture::CatalogCapture;
 mod definitions;
 #[path = "real_archive_catalog_digest_runs.rs"]
 mod digest_runs;
+#[path = "real_archive_equipment_markers.rs"]
+mod equipment_markers;
 #[path = "real_archive_installed_flight_digests.rs"]
 mod flight;
 #[path = "real_archive_facility_interior_digests.rs"]

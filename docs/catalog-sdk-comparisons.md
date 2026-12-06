@@ -527,3 +527,21 @@ each index run `installed_starmap_placement_cold_query` in a fresh process.
 Set `P4KX_STARMAP_PLACEMENT_RECORD` to that index and
 `P4KX_STARMAP_PLACEMENT_EXPECTED` to the full `index,sha256` pair.
 Both values must match the retained comparison.
+
+## Seven related equipment tables
+
+Run `installed_equipment_markers_match_retained_catalog` against the retained
+Normal Full catalog for the same Build. Set
+`P4KX_EQUIPMENT_MARKER_PRODUCER_REVISION` to the revision that wrote that
+catalog. The five query groups share a parsed session and release it before
+the Full comparison. One group supplies three tables. Direct definitions
+must arrive in GUID order with physical Record index as the tie breaker.
+Dependencies may repeat a physical Record only with consistent values.
+
+Read the JSON after `equipmentMarkerExpected=`. For each entry in `queries`,
+start a fresh process for `installed_equipment_marker_cold_query`. Set
+`P4KX_EQUIPMENT_MARKER_QUERY` to the entry key and
+`P4KX_EQUIPMENT_MARKER_EXPECTED` to its complete JSON value. Require a
+successful test and one matching `equipmentMarkerVerified=` result.
+Record all five private memory peaks, including child processes, separately
+for each Build. The two-billion-byte SDK limit applies to each cold process.
