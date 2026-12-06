@@ -28,7 +28,7 @@ const SECURITY: &str = "/definitions/securityNetworkManifests";
 const PUBLIC_NAMES: &str = "/texts/publicNames";
 const GAME_TEXTS: &str = "/texts/gameTexts";
 const TEXTS_REMAINING: &str =
-    "owner-scoped synthetic producer parity witnessed; installed and full cross-owner parity open";
+    "combined owner texts match Full on both Builds, isolated contributor measurements remain open";
 
 pub(super) fn read() -> TestResult<[Route; 6]> {
     let (_dir, archive) = archive(FixtureMode::Canonical)?;

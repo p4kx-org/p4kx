@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use std::cell::{OnceCell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
 
 use p4kx_extraction::{CancelToken, DataForge};
@@ -76,6 +76,37 @@ impl<'source> DemandTagContext<'source> for DeferredTemplateTags<'_, 'source> {
             .get()
             .map(|read| &read.context)
             .ok_or_else(|| ExportAccountingError::ConflictingTagTrace.into())
+    }
+}
+
+/// Tracks demand within one owner even after another owner populated the survey.
+pub(crate) struct OwnerTags<'batch, 'context, 'source> {
+    shared: &'batch DeferredTemplateTags<'context, 'source>,
+    requested: Cell<bool>,
+}
+
+impl<'batch, 'context, 'source> OwnerTags<'batch, 'context, 'source> {
+    pub(crate) const fn new(shared: &'batch DeferredTemplateTags<'context, 'source>) -> Self {
+        Self {
+            shared,
+            requested: Cell::new(false),
+        }
+    }
+
+    pub(crate) fn failures(&self) -> Option<&[crate::CatalogReadFailure<'source>]> {
+        self.shared
+            .read
+            .get()
+            .filter(|_| self.requested.get())
+            .map(|read| read.failures.as_slice())
+    }
+}
+
+impl<'source> DemandTagContext<'source> for OwnerTags<'_, '_, 'source> {
+    fn capture(&self) -> Result<&CapturedTags<'_, 'source>, CatalogError> {
+        let tags = self.shared.capture()?;
+        self.requested.set(true);
+        Ok(tags)
     }
 }
 

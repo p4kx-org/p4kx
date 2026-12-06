@@ -549,6 +549,8 @@ or `catalog_queries::law::with_law` for the original infraction records and thei
 Follow a `PublicNameRef` or `GameTextRef` to the corresponding row's `id().value()` in
 that query. The original owner field sets the text domain.
 The encryption marker describes the contributing inputs independently of that domain.
+See the [installed text comparison](catalog-sdk-comparisons.md#installed-sdk-comparisons-for-facilities-mission-locations-and-texts)
+for complete table counts and overlapping keys on LIVE and PTU.
 
 Each row's marker reflects the contributing key lookups and inputs in the selected scope.
 The same identifier in a Full Catalog can cite additional occurrences from other owners. Use

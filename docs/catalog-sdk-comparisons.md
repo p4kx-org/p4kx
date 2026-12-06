@@ -312,6 +312,43 @@ Run `installed_contract_location_queries_match_verified_markers`. This measures
 the SDK traversal and digest without reading the Full export. Both tests also
 check a missing owner and distinguish absent source families from an empty result.
 
+## Installed SDK comparisons for facilities, mission locations and texts
+
+The Windows x64 verifier used source tree `df65d49c8`. It read the
+[retained Full exports](https://github.com/p4kx-org/p4kx/actions/runs/47481736793)
+from the tree of `1f7afe765` for the same game Builds. Each of the seven
+checks per Build ran in a separate process. Times include startup and
+verification. Memory bounds include helpers and round up to decimal MB.
+
+| Build | Facility rows | Injury labels | Localized SDK | Bound |
+| --- | ---: | ---: | ---: | ---: |
+| LIVE 13220821 | 1,215 | 18 | 5.26 s | 1,093 MB |
+| PTU 13359551 | 1,230 | 18 | 5.46 s | 1,117 MB |
+
+The localized query reproduced the ordered facility and protected label
+digests with all available languages. Separate enumeration and marker
+queries also matched on each Build.
+
+| Build | Physical mission owners | Published location queries | Direct SDK replay | Bound |
+| --- | ---: | ---: | ---: | ---: |
+| LIVE 13220821 | 3,193 | 4,009 | 436.36 s | 1,093 MB |
+| PTU 13359551 | 3,326 | 4,013 | 456.57 s | 1,117 MB |
+
+The complete comparison matched published content and original occurrences.
+The direct replay reproduced the ordered owner digest without reading Full.
+It includes 156 development Broker Records per Build. Multiple owners can
+contribute to one published query.
+
+| Build | Protected texts | Public names | Comparison | Bound |
+| --- | ---: | ---: | ---: | ---: |
+| LIVE 13220821 | 14,724 | 9,796 | 629.00 s | 1,576 MB |
+| PTU 13359551 | 15,795 | 10,159 | 649.86 s | 1,652 MB |
+
+The combined keys and values matched both complete tables. On LIVE, 2,327
+protected keys and 1,145 public keys occurred in multiple snapshots. On PTU
+the counts were 2,308 and 1,114. These peaks include the reference comparison.
+[Measure individual contributors](#measuring-text-contributors) separately.
+
 ## Localized facility checks
 
 The facility comparison checks the Medical Bed injury references against the

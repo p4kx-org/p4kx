@@ -3,15 +3,18 @@
 
 use std::collections::BTreeMap;
 
-use p4kx_extraction::{Archive, CancelToken, DataForge, Record, TreeBuilder};
+use p4kx_extraction::{Archive, CancelToken, DataForge, ProvenanceMode, Record, TreeBuilder};
 
-use super::{ContractLocationOccurrence, ContractLocationSelection, ContractLocationSnapshot};
+use super::{
+    ContractLocationBatch, ContractLocationOccurrence, ContractLocationSelection,
+    ContractLocationSnapshot, ContractLocationVisitSummary,
+};
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_queries::unlocalized_record_query::plan::{read_owner, rule_allows};
 use crate::catalog_queries::{CatalogRecordCoverage, DatasetAvailability, LocationQuery};
 use crate::catalog_query_session::{CatalogQuerySource, checkpoint};
 use crate::guid_text::{CatalogGuid, GuidText};
-use crate::template_tag_cache::DeferredTemplateTags;
+use crate::template_tag_cache::{DeferredTemplateTags, OwnerTags};
 use crate::{CatalogError, CatalogReadFailure, Kind};
 
 #[path = "contract_location_query_values.rs"]
@@ -32,50 +35,164 @@ pub(super) fn selected<'source>(
 ) -> Result<ContractLocationSnapshot<'source>, CatalogError> {
     let origins = entry.records(archive)?;
     let input = OriginalCatalogInput::new(forge, &origins);
-    let tags = DeferredTemplateTags::new(forge, &input, cancel);
-    let mut coverage = CatalogRecordCoverage::default();
-    let mut result = Content::default();
-    let mut owner_guid = None;
-    if let Some(record) = forge.record(selection.owner)
-        && let Some(kind) = selected_kind(&record, &mut coverage)
-    {
-        owner_guid = Some(CatalogGuid(record.guid()));
-        if let Some(owner) = read_owner(&mut TreeBuilder::new(), &record, &mut coverage)? {
-            values::read(
-                &owner,
-                kind,
-                &input,
-                &tags,
-                selection.content,
-                &mut result,
-                cancel,
-            )?;
-            if !result.failures.is_empty() {
-                coverage.incomplete_fields.push(record.index());
+    let mut reader = Reader::new(archive, forge, &input, cancel);
+    reader.read(Admission::new(forge.record(selection.owner)), selection)
+}
+
+struct Admission<'source> {
+    owner: Option<(Record<'source>, Kind)>,
+    coverage: CatalogRecordCoverage,
+}
+
+impl<'source> Admission<'source> {
+    fn new(record: Option<Record<'source>>) -> Self {
+        let mut coverage = CatalogRecordCoverage::default();
+        let owner = record
+            .and_then(|record| selected_kind(&record, &mut coverage).map(|kind| (record, kind)));
+        Self { owner, coverage }
+    }
+}
+
+struct Reader<'context, 'source> {
+    archive: &'context Archive,
+    input: &'context OriginalCatalogInput<'context, 'source>,
+    tags: DeferredTemplateTags<'context, 'source>,
+    availability: DatasetAvailability,
+    trees: TreeBuilder<'source>,
+    cancel: Option<&'context CancelToken>,
+}
+
+impl<'context, 'source> Reader<'context, 'source> {
+    fn new(
+        archive: &'context Archive,
+        forge: &'source DataForge<'source>,
+        input: &'context OriginalCatalogInput<'context, 'source>,
+        cancel: Option<&'context CancelToken>,
+    ) -> Self {
+        Self {
+            archive,
+            input,
+            tags: DeferredTemplateTags::new(forge, input, cancel),
+            availability: DatasetAvailability::from_source_declarations(forge, |name| {
+                FAMILIES.iter().any(|kind| kind.records().type_name == name)
+            }),
+            trees: TreeBuilder::new(),
+            cancel,
+        }
+    }
+
+    fn read(
+        &mut self,
+        admission: Admission<'source>,
+        selection: ContractLocationSelection,
+    ) -> Result<ContractLocationSnapshot<'source>, CatalogError> {
+        let Admission {
+            owner,
+            mut coverage,
+        } = admission;
+        let tags = OwnerTags::new(&self.tags);
+        let mut result = Content::default();
+        let mut owner_guid = None;
+        if let Some((record, kind)) = owner {
+            owner_guid = Some(CatalogGuid(record.guid()));
+            if let Some(owner) = read_owner(&mut self.trees, &record, &mut coverage)? {
+                values::read(
+                    &owner,
+                    kind,
+                    self.input,
+                    &tags,
+                    selection.content,
+                    &mut result,
+                    self.cancel,
+                )?;
+                if !result.failures.is_empty() {
+                    coverage.incomplete_fields.push(record.index());
+                }
+            }
+        }
+        let surveyed = tags.failures();
+        if let Some(failures) = surveyed {
+            result.failures.extend_from_slice(failures);
+        }
+        result
+            .occurrences
+            .sort_unstable_by_key(|row| row.value_ordinal);
+        let uses = &self.input.origins().uses;
+        // Finishing a shared registry seals it against later owners.
+        let source_inventory = if uses.provenance_mode() == ProvenanceMode::MarkersOnly {
+            uses.freeze()?
+        } else {
+            uses.finish_with(|| checkpoint(self.cancel))?
+        };
+        checkpoint(self.cancel)?;
+        Ok(ContractLocationSnapshot {
+            build: self.archive.build().cloned(),
+            availability: self.availability,
+            record_index: selection.owner,
+            owner_guid,
+            rows: result.rows.into_values().collect(),
+            occurrences: result.occurrences,
+            coverage,
+            failures: result.failures,
+            tag_ancestry_surveyed: surveyed.is_some(),
+            source_inventory,
+        })
+    }
+}
+
+pub(super) fn visit<'source, E: From<CatalogError>>(
+    archive: &Archive,
+    entry: CatalogQuerySource<'_>,
+    forge: &'source DataForge<'source>,
+    batch: ContractLocationBatch<'_>,
+    cancel: Option<&CancelToken>,
+    mut visit: impl FnMut(&ContractLocationSnapshot<'_>) -> Result<(), E>,
+) -> Result<ContractLocationVisitSummary, E> {
+    let origins = entry.records(archive)?;
+    let input = OriginalCatalogInput::new(forge, &origins);
+    let mut reader = Reader::new(archive, forge, &input, cancel);
+    let mut summary = ContractLocationVisitSummary {
+        build: archive.build().cloned(),
+        availability: reader.availability,
+        owner_count: 0,
+        row_count: 0,
+        occurrence_count: 0,
+        tag_demand_count: 0,
+    };
+    let mut deliver =
+        |selection: ContractLocationSelection, admission: Admission<'source>| -> Result<(), E> {
+            // A full evidence inventory belongs exclusively to its original owner.
+            let row = if entry.provenance_mode() == ProvenanceMode::MarkersOnly {
+                reader.read(admission, selection)?
+            } else {
+                selected(archive, entry, forge, selection, cancel)?
+            };
+            visit(&row)?;
+            checkpoint(cancel)?;
+            summary.owner_count += 1;
+            summary.row_count += row.rows.len();
+            summary.occurrence_count += row.occurrences.len();
+            summary.tag_demand_count += usize::from(row.tag_ancestry_surveyed);
+            Ok(())
+        };
+    match batch {
+        ContractLocationBatch::All => {
+            for record in forge.records() {
+                checkpoint(cancel)?;
+                let admission = Admission::new(Some(record));
+                if admission.owner.is_some() || !admission.coverage.unreadable_headers.is_empty() {
+                    deliver(ContractLocationSelection::owner(record.index()), admission)?;
+                }
+            }
+        }
+        ContractLocationBatch::Selected(selections) => {
+            for &selection in selections {
+                checkpoint(cancel)?;
+                deliver(selection, Admission::new(forge.record(selection.owner)))?;
             }
         }
     }
-    let tag_ancestry_surveyed = tags.was_read();
-    result.failures.extend(tags.into_failures());
-    result
-        .occurrences
-        .sort_unstable_by_key(|row| row.value_ordinal);
-    let source_inventory = origins.uses.finish_with(|| checkpoint(cancel))?;
-    checkpoint(cancel)?;
-    Ok(ContractLocationSnapshot {
-        build: archive.build().cloned(),
-        availability: DatasetAvailability::from_source_declarations(forge, |name| {
-            FAMILIES.iter().any(|kind| kind.records().type_name == name)
-        }),
-        record_index: selection.owner,
-        owner_guid,
-        rows: result.rows.into_values().collect(),
-        occurrences: result.occurrences,
-        coverage,
-        failures: result.failures,
-        tag_ancestry_surveyed,
-        source_inventory,
-    })
+    Ok(summary)
 }
 
 fn selected_kind(record: &Record<'_>, coverage: &mut CatalogRecordCoverage) -> Option<Kind> {

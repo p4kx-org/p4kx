@@ -3,6 +3,7 @@
 
 //! Bind direct owner queries to the complete location array and replay them without a Catalog.
 
+use std::collections::BTreeSet;
 use std::env;
 
 use p4kx_export::catalog_queries::contract_locations::{
@@ -24,13 +25,17 @@ use super::pools::{self, Content};
 use super::{
     OrderedRows, PRODUCER, RowDigest, TestResult, fingerprint, with_bound_measurement_from_producer,
 };
-use crate::real_archive_catalog_table_parity::{self as parity, Projection};
+use crate::real_archive_catalog_table_parity::{
+    self as parity, Projection, digest_parity::WireDigest,
+};
 use crate::real_archive_marker_sequence;
 use crate::real_archive_scoped_equipment_sdk::equipment_input;
 use crate::real_archive_verification::print_line;
 
 #[path = "real_archive_contract_location_positions.rs"]
 mod positions;
+#[path = "real_archive_contract_location_visit.rs"]
+mod visit;
 
 #[test]
 #[ignore = "same Build: configure the installed Archive and sealed Normal Full producer"]
@@ -98,6 +103,18 @@ fn query(archive: &Archive, check: Check) -> TestResult<(RowDigest, Value)> {
     compare_owners(&forge, &parsed, build, &watch, check, encrypted)
 }
 
+fn count_declarations(forge: &DataForge<'_>, name: &str) -> TestResult<Counts> {
+    for declaration in forge.structs() {
+        if declaration.name()? == name {
+            return Ok(Counts {
+                declared: true,
+                ..Counts::default()
+            });
+        }
+    }
+    Ok(Counts::default())
+}
+
 fn compare_owners(
     forge: &DataForge<'_>,
     parsed: &ParsedCatalogQueries<'_>,
@@ -110,6 +127,7 @@ fn compare_owners(
     let mut leftovers = Content::default();
     let mut owners = OrderedRows::in_wire_order();
     let mut domains = serde_json::Map::new();
+    let mut demand = BTreeSet::new();
     let mut total = 0;
     let mut declared = false;
     for kind in [
@@ -118,14 +136,8 @@ fn compare_owners(
         Kind::MissionBrokerEntries,
     ] {
         let rule = kind.rule().ok_or("physical mission family")?;
-        let mut counts = Counts::default();
-        for declaration in forge.structs() {
-            if declaration.name()? == rule.type_name {
-                counts.declared = true;
-                declared = true;
-                break;
-            }
-        }
+        let mut counts = count_declarations(forge, rule.type_name)?;
+        declared |= counts.declared;
         for record in forge.records() {
             if record.type_name()? != rule.type_name || !rule.matches_path(record.record_path()?) {
                 continue;
@@ -146,12 +158,13 @@ fn compare_owners(
             let selection = ContractLocationSelection::owner(record.index());
             parsed.with_contract_location_queries(selection, None, |result| -> TestResult {
                 verify_owner(&result, &record, kind, build, check, encrypted)?;
-                observe(&result, content, &mut owners, &mut counts)
+                owners.append_row(observe(&result, content, &mut counts, &mut demand)?)
             })??;
         }
         total += counts.owners;
         domains.insert(rule.type_name.to_owned(), serde_json::to_value(counts)?);
     }
+    report_demand(&demand)?;
     verify_missing(parsed, build, declared)?;
     watch.check()?;
     let locations = canonical.digest(false)?;
@@ -228,13 +241,25 @@ fn require_complete(result: &ContractLocationSnapshot<'_>) -> TestResult {
     Ok(())
 }
 
+fn report_demand(indices: &BTreeSet<u32>) -> TestResult {
+    let digest = fingerprint(serde_json::to_value(indices)?)?;
+    print_line(&format!(
+        "contractLocationTagDemand={}",
+        json!({"count": indices.len(), "digest": digest})
+    ));
+    Ok(())
+}
+
 fn observe(
     result: &ContractLocationSnapshot<'_>,
     content: &mut Content,
-    owners: &mut OrderedRows,
     counts: &mut Counts,
-) -> TestResult {
+    demand: &mut BTreeSet<u32>,
+) -> TestResult<WireDigest> {
     require_complete(result)?;
+    if result.tag_ancestry_surveyed {
+        demand.insert(result.record_index);
+    }
     let rows = content.merge(&result.rows)?;
     let mut occurrences = OrderedRows::in_wire_order();
     for occurrence in &result.occurrences {
@@ -254,7 +279,7 @@ fn observe(
         ]))?)?;
     }
     let count = result.occurrences.len();
-    owners.append_row(fingerprint(json!([
+    let digest = fingerprint(json!([
         result.record_index,
         result
             .owner_guid
@@ -263,12 +288,12 @@ fn observe(
             .to_string(),
         rows,
         Sequence::read(&occurrences, count)?,
-    ]))?)?;
+    ]))?;
     counts.owners += 1;
     counts.empty += usize::from(count == 0);
     counts.occurrences += count;
     counts.repeated += count
         .checked_sub(result.rows.len())
         .ok_or("unreached location content")?;
-    Ok(())
+    Ok(digest)
 }

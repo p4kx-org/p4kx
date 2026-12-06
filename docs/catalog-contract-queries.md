@@ -34,8 +34,40 @@ declaration. Global Catalog admission, shadowing between Broker Records, and
 inherited template declarations on a resolved contract are separate queries.
 Use `with_contract` for the effective locations of a contract or sub-contract.
 
+For many owners use `visit_contract_location_queries(batch, cancel, visit)` on
+the session or parsed view. The free functions take the Archive first and the
+`_from` variant also takes its decoded Entry. Import the batch selector, visit summary and the
+free functions from `catalog_queries::contract_locations`.
+
+- `ContractLocationBatch::All` visits physical Record order. It includes
+  directly selectable development leftovers, empty owners and unreadable
+  headers that might belong to a mission family. It skips unrelated Records.
+- `ContractLocationBatch::Selected(&requests)` delivers one snapshot per
+  `ContractLocationSelection`, preserving request order, duplicates, missing
+  indices and per-owner content filters.
+- The callback borrows one `ContractLocationSnapshot` at a time. Check its
+  coverage and failures before interpreting missing content. The visit shares
+  one lazily built tag ancestry survey. Only owners that request it report
+  `tag_ancestry_surveyed` and any failures from that survey.
+- The terminal `ContractLocationVisitSummary` counts callbacks, rows, physical
+  occurrences and callbacks needing ancestry. Counts include repeated
+  selections. Distinct query GUIDs can recur across owners. Commit staged
+  consumer output only after success, including the final Archive check.
+
 For a comparison across all physical owners, follow the
 [installed comparison and separate SDK run](catalog-sdk-comparisons.md#contract-location-queries-by-physical-owner).
+
+For the batched comparison, run
+`installed_contract_location_visit_matches_verified_markers` on the same Build
+in a separate fresh process with the same
+`P4KX_CONTRACT_LOCATION_MARKER_EXPECTED`. The verifier checks physical order
+and reconstructs the sealed direct digest by family using per-owner hashes.
+It checks summary counts, original slots, marker values and omissions against
+that proof. Compare the separate `contractLocationTagDemand` count and digest
+from both current runs to verify the same requesting indices. This supplemental
+observation leaves the sealed digest unchanged. Measure elapsed time and private
+peak for both processes including the harness. The verifier also reads source
+headers and hashes the results, so these timings include comparison work.
 
 The ignored `contract_location_queries_match_installed_physical_values` test reads
 one positive owner per family from `P4KX_DATA_P4K`. Set `P4KX_CONTRACT_LOCATION_OWNER`
@@ -49,7 +81,9 @@ query flags and encryption markers. Every emitted row matched its content GUID
 in the retained 4,009-row MarkersOnly Catalog produced at `149878f5`. The
 Windows debug test used 1,091,473,408 bytes peak private commit in 8.55 seconds,
 including Archive opening, independent source reads and the reference comparison.
-Wider sets of owners and other Builds require their own measurements.
+
+The [complete owner comparison](catalog-sdk-comparisons.md#installed-sdk-comparisons-for-facilities-mission-locations-and-texts)
+checks all three families on LIVE and PTU, including directly selectable leftovers.
 
 ## Root selection and dependency scope
 

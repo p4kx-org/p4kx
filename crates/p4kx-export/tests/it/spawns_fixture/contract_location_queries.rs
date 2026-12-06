@@ -19,6 +19,9 @@ use super::{
     template_query,
 };
 
+#[path = "contract_location_visit.rs"]
+mod visit;
+
 type TestResult<T = ()> = Result<T, Box<dyn Error>>;
 
 #[test]
@@ -239,6 +242,7 @@ fn contract_location_queries_keep_aliases_and_report_unreadable_properties() -> 
             assert_eq!(result.coverage.incomplete_fields, [owner]);
         },
     )?;
+    visit::check_partial(&archive, owner)?;
     parsed.with_contract_location_queries(
         ContractLocationSelection::content(owner, Guid::default()),
         None,

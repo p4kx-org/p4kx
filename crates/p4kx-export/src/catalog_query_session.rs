@@ -211,6 +211,10 @@ impl<'archive> CatalogQuerySession<'archive> {
 }
 
 impl ParsedCatalogQueries<'_> {
+    pub(crate) fn check_archive(&self) -> Result<(), CatalogError> {
+        self.session.watch.check().map_err(CatalogError::from)
+    }
+
     pub(crate) fn languages(&self) -> &[Language] {
         self.session.languages()
     }

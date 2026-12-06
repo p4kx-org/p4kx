@@ -20,14 +20,14 @@ use crate::template_property_kind::PropertyValueKind;
 use crate::template_reference_index::TemplateReferences;
 use crate::template_spawn_context::TemplateSpawnContext;
 use crate::template_spawn_plan::TemplateSpawnPlan;
-use crate::template_tag_cache::{DeferredTemplateTags, TemplateTagCache, TemplateTagInput};
+use crate::template_tag_cache::{DemandTagContext, TemplateTagCache, TemplateTagInput};
 use crate::{CatalogError, CatalogReadFailure, ExportAccountingError, Kind};
 
 pub(super) fn read<'source>(
     owner: &Owner<'source>,
     kind: Kind,
     input: &OriginalCatalogInput<'_, 'source>,
-    tags: &DeferredTemplateTags<'_, 'source>,
+    tags: &dyn DemandTagContext<'source>,
     selected: Option<Guid>,
     output: &mut Content<'source>,
     cancel: Option<&CancelToken>,

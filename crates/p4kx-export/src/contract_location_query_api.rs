@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-//! Direct access to the authored location-query content of one physical mission Record.
+//! Direct access to the authored location-query content of physical mission Records.
 
 use p4kx_extraction::{
     Archive, Build, CancelToken, DataForgeEntry, Guid, SourceInventory, SourcedValue,
@@ -17,6 +17,12 @@ use crate::{CatalogError, CatalogReadFailure};
 
 #[path = "contract_location_query_read.rs"]
 mod read;
+#[path = "contract_location_query_visit.rs"]
+mod visit;
+pub use visit::{
+    ContractLocationBatch, ContractLocationVisitSummary, visit_contract_location_queries,
+    visit_contract_location_queries_from,
+};
 
 /// A physical mission Record and optional normalized location-query content GUID.
 #[derive(Clone, Copy, Debug)]

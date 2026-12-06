@@ -23,6 +23,7 @@ mod catalog_commodity;
 mod catalog_compression;
 mod catalog_consumables;
 mod catalog_contract_completion_tag_results;
+mod catalog_contract_location_coverage;
 mod catalog_contract_property_values;
 mod catalog_contract_template_parts;
 mod catalog_contract_template_properties;
