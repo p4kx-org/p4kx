@@ -149,6 +149,10 @@ buffer ranges, and references used by geometry, materials, rigs and animations. 
 the JSON chunk to 16 MiB and seeks over the geometry payload. A GLB that refers to an external
 buffer or image is refused.
 
+A node may keep its transform and children when filtering removes all of its geometry.
+Such a node needs no mesh or skin. The preflight rejects a skin without a mesh, a mesh
+without primitives and a primitive without any attributes. It accepts custom attributes.
+
 If a mesh is missing or fails validation, Blender reports the mesh ID and the reason. The
 remaining valid meshes and scene nodes still import. The add-on checks any recorded nonzero
 file size and requires manifest material indices to be unique and within the GLB material

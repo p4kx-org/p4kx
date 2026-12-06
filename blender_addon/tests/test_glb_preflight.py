@@ -86,7 +86,15 @@ def test_glb_json_budget_checks_padded_size_before_reading(
         ({"meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "material": 2}]}]}, "primitive material index"),
         ({"meshes": [{"primitives": []}]}, "GLB mesh 0 must have at least one primitive"),
         ({"meshes": [{}]}, "GLB mesh 0 must have at least one primitive"),
+        (
+            {"meshes": [{"primitives": [{"attributes": {"POSITION": 0}}, {"attributes": {}}]}]},
+            "GLB mesh 0 primitive 1 must have at least one attribute",
+        ),
         ({"nodes": [{"mesh": 3}]}, "node mesh index"),
+        (
+            {"nodes": [{"children": [1, 2]}, {"skin": 0}, {}], "skins": [{"joints": [2]}]},
+            "GLB node 1 with a skin must reference a mesh",
+        ),
         ({"images": [{"bufferView": 2}]}, "image bufferView index"),
         ({"images": [{"uri": "data:image/png;base64,AAAA"}]}, "external file"),
     ],
@@ -129,6 +137,16 @@ def test_glb_ignores_unknown_chunks_after_bin_and_rejects_repeated_bin(tmp_path:
     path.write_bytes(with_chunks(content, pack("<I4s", 0, b"BIN\x00")))
     with pytest.raises(package.PackageError, match="duplicated or out of order"):
         package.check_glb(path)
+
+
+def test_glb_accepts_empty_parent_and_custom_attribute_without_position(tmp_path: Path) -> None:
+    path = tmp_path / "mesh.glb"
+    overrides = {
+        "nodes": [{"translation": [1, 2, 3], "children": [1]}, {"mesh": 0}],
+        "meshes": [{"primitives": [{"attributes": {"_CUSTOM": 0}}]}],
+    }
+    path.write_bytes(glb("mesh", ["mat"], external=overrides))
+    assert package.check_glb(path).geometry is None
 
 
 def test_glb_accepts_json_only_empty_scene(tmp_path: Path) -> None:

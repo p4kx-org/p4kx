@@ -207,19 +207,25 @@ def _scene_references(document: dict[str, Any], accessors: int, materials: int) 
     for scene in scenes:
         for node in _array(scene, "nodes"):
             _reference(node, len(nodes), "scene node")
-    for node in nodes:
+    for node_index, node in enumerate(nodes):
         _optional_reference(node, "mesh", len(meshes), "node mesh")
         _optional_reference(node, "skin", len(skins), "node skin")
+        if "skin" in node and "mesh" not in node:
+            raise PackageError(f"GLB node {node_index} with a skin must reference a mesh.")
         for child in _array(node, "children"):
             _reference(child, len(nodes), "child node")
     for index, mesh in enumerate(meshes):
         primitives = _objects(mesh, "primitives")
         if not primitives:
             raise PackageError(f"GLB mesh {index} must have at least one primitive.")
-        for primitive in primitives:
+        for primitive_index, primitive in enumerate(primitives):
             _optional_reference(primitive, "material", materials, "primitive material")
             _optional_reference(primitive, "indices", accessors, "primitive indices accessor")
             attributes = read_object(primitive.get("attributes"), "GLB primitive attributes")
+            if not attributes:
+                raise PackageError(
+                    f"GLB mesh {index} primitive {primitive_index} must have at least one attribute."
+                )
             for value in attributes.values():
                 _reference(value, accessors, "primitive attribute accessor")
             for target in _objects(primitive, "targets"):

@@ -6,11 +6,82 @@ use std::error::Error;
 use p4kx_gltf::{GlbOptions, Scene, SceneNode, ScenePart};
 use p4kx_model::{MaterialStatus, Transform};
 use p4kx_testkit::gltf::scene::Node;
-use p4kx_testkit::{TestModel, TestMtl, TestMtlMaterial, TestNode, TestSubmesh};
+use p4kx_testkit::{CheckedGlb, TestModel, TestMtl, TestMtlMaterial, TestNode, TestSubmesh};
 
 use super::{LIBRARY, TestResult, companions, node_named, read, translation, write};
+use crate::{rig, scene_support};
 
 const NO_DRAW: u32 = 0x0400;
+
+#[test]
+fn hidden_skinned_parent_keeps_its_placement_and_drawable_child() -> TestResult {
+    let skeleton = rig::skeleton_model(&rig::body())?;
+    let parent = rig::piece_model(&TestModel::two_bone_skin())?;
+    let child = scene_support::read_cube()?;
+    let file = TestMtl::single(&TestMtlMaterial::new("proxy").shader("NoDraw")).cryxml();
+    let hidden = MaterialStatus::load(
+        Some(LIBRARY),
+        &mut companions(&TestModel::cube(), Some(file)),
+    );
+    let visible = MaterialStatus::Unnamed;
+    let mut scene = Scene::new().with_skeleton(&skeleton.bones);
+    let lift = scene.push(
+        SceneNode::new("lift", None, translation(1.0, 2.0, 3.0))
+            .with_part(ScenePart::new(&parent, &hidden)),
+    )?;
+    scene.push(
+        SceneNode::new("platform", Some(lift), translation(0.0, 0.0, 4.0))
+            .with_part(ScenePart::new(&child, &visible)),
+    )?;
+
+    let (glb, summary) = write(&scene, GlbOptions::default())?;
+    assert!(
+        summary.hidden_primitives > 0,
+        "the parent had geometry before filtering"
+    );
+    assert_eq!(glb.document.skins().len(), 0, "no skin survives the filter");
+    check_lift_hierarchy(&glb)
+}
+
+fn check_lift_hierarchy(glb: &CheckedGlb) -> TestResult {
+    let lift = node_named(glb, "lift")?;
+    assert_eq!(
+        lift.transform().decomposed().0,
+        [1.0, 3.0, -2.0],
+        "lift placement"
+    );
+    let platform = node_named(glb, "platform")?;
+    assert_eq!(
+        platform.transform().decomposed().0,
+        [0.0, 4.0, 0.0],
+        "child placement"
+    );
+    assert!(
+        lift.children().any(|node| node.index() == platform.index()),
+        "the platform still follows the lift",
+    );
+    let mesh = platform
+        .children()
+        .flat_map(|root| root.children())
+        .find_map(|node| node.mesh())
+        .ok_or("drawable platform mesh below the child placement")?;
+    assert_eq!(
+        glb.document.meshes().len(),
+        1,
+        "only the platform has a mesh"
+    );
+    assert!(
+        mesh.primitives().next().is_some(),
+        "the mesh has drawable primitives"
+    );
+    assert!(
+        lift.children().any(|node| node.index() != platform.index()
+            && node.mesh().is_none()
+            && node.skin().is_none()),
+        "the filtered model remains a plain transform node",
+    );
+    Ok(())
+}
 
 #[test]
 fn repeated_multipart_mounts_keep_their_own_meshes_and_drop_empty_primitives() -> TestResult {
