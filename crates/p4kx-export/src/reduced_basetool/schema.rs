@@ -22,6 +22,10 @@ use crate::guid_text::CatalogGuid;
 use crate::loadout::ledger::MissingVehicleSource;
 use crate::ship_store_pledge::ShipStorePledges;
 
+#[path = "schema_jumps.rs"]
+mod jumps;
+#[path = "schema_shops.rs"]
+mod shop_diagnostics;
 #[path = "schema_mission_titles.rs"]
 mod template_diagnostics;
 #[path = "schema_texts.rs"]
@@ -38,7 +42,6 @@ mod mission_title_tests;
 const DRAFT: &str = "https://json-schema.org/draft/2020-12/schema";
 const TABLE: &str = "#/$defs/BasetoolDatasetTable";
 const MOUNT_EDITABILITY: &str = "BasetoolDefaultMountEditability";
-const JUMP_DIAGNOSTIC: &str = "BasetoolJumpSourceDiagnostic";
 const BLUEPRINT_PRODUCT_DIAGNOSTIC: &str = "BasetoolBlueprintProductDiagnostic";
 const MISSION_TITLE_DIAGNOSTIC: &str = "BasetoolMissionTitleDiagnostic";
 
@@ -62,7 +65,7 @@ pub fn basetool_catalog_schema() -> Value {
         mount_editability(&counts, &vehicle),
     );
     definitions.insert("BasetoolDatasetTable".to_owned(), dataset_table());
-    definitions.insert(JUMP_DIAGNOSTIC.to_owned(), jump_source_diagnostic());
+    definitions.insert(jumps::DIAGNOSTIC.to_owned(), jumps::diagnostic());
     definitions.insert(
         BLUEPRINT_PRODUCT_DIAGNOSTIC.to_owned(),
         guid_target_diagnostic("verifiedMissingProducedItemTarget", &guid),
@@ -94,7 +97,7 @@ pub fn basetool_catalog_schema() -> Value {
         "$schema": DRAFT,
         "$defs": definitions,
         "title": "P4KX reduced Basetool Catalog structure",
-        "description": "Validates the versioned envelope, source metadata, required selected datasets, coverage shape, selected text containers, observed default mount counts and specified source diagnostics for Ships, Loadouts, Jump tables, Blueprint presentations, mission titles and their template-dependent contract fields. Other dataset row interiors follow the selected-field contract.",
+        "description": "Validates the versioned envelope, source metadata, required selected datasets, coverage shape, selected text containers, observed default mount counts and specified source diagnostics for Ships, Loadouts, Jump tables, Shop resolutions, Blueprint presentations, mission titles and their template-dependent contract fields. Other dataset row interiors follow the selected-field contract.",
         "type": "object",
         "additionalProperties": false,
         "required": ["format", "formatVersion", "catalog"],
@@ -141,7 +144,9 @@ fn catalog(
     for (section, datasets) in sections {
         properties.insert(section, closed_object(datasets));
     }
-    closed_object(properties)
+    let mut catalog = closed_object(properties);
+    jumps::require_paired_diagnostics(&mut catalog);
+    catalog
 }
 
 fn health() -> Value {
@@ -157,9 +162,14 @@ fn completeness() -> Value {
         .filter(|path| is_staged_dataset(path));
     let coverage: Vec<_> = entries
         .map(|path| {
+            let count = if path == CONNECTIONS {
+                json!({"const": 0})
+            } else {
+                json!({"type": "integer", "minimum": 0})
+            };
             closed_object([
                 ("path", json!({"const": path})),
-                ("rows", json!({"type": "integer", "minimum": 0})),
+                ("rows", count),
                 ("selection", json!({"const": Selection::for_path(path)})),
             ])
         })
@@ -174,32 +184,14 @@ fn completeness() -> Value {
 
 fn table_for(path: &str) -> Value {
     match path {
-        ENDPOINTS => jump_unavailable_table(rows()),
-        CONNECTIONS => jump_unavailable_table(json!({"type": "array", "maxItems": 0})),
+        ENDPOINTS => jumps::endpoints(),
+        CONNECTIONS => jumps::connections(),
         PRESENTATIONS => blueprint_presentation_table(),
+        super::shops::RESOLUTIONS => shop_diagnostics::resolutions(),
         mission_titles::PATH => template_diagnostics::projected_titles(),
         contracts::PATH => template_diagnostics::contracts(),
         _ => json!({"$ref": TABLE}),
     }
-}
-
-fn jump_unavailable_table(unavailable_rows: Value) -> Value {
-    let unavailable = closed_object([
-        ("availability", json!({"const": "unavailable"})),
-        ("rows", unavailable_rows),
-        (
-            "diagnostic",
-            json!({"$ref": format!("#/$defs/{JUMP_DIAGNOSTIC}")}),
-        ),
-    ]);
-    json!({"oneOf": [{"$ref": TABLE}, unavailable]})
-}
-
-fn jump_source_diagnostic() -> Value {
-    closed_object([
-        ("kind", json!({"const": "verifiedMissingContainerTargets"})),
-        ("occurrences", json!({"type": "integer", "minimum": 1})),
-    ])
 }
 
 fn blueprint_presentation_table() -> Value {

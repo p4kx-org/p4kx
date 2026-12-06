@@ -27,7 +27,7 @@ select the wire contract by the outer format and version. Generate the
 structural schema with `p4kx catalog schema --profile basetool` or Rust's
 `p4kx_export::basetool_catalog_schema()`. It validates the envelope, source
 metadata, required selected datasets, coverage entries, text containers and
-specified source diagnostics for ships, loadouts, jump tables, blueprint
+specified source diagnostics for ships, loadouts, jump tables, shops, blueprint
 presentations, mission titles and template-dependent contract fields. The
 projection tests exercise the selected field shapes and reference joins below.
 
@@ -186,7 +186,7 @@ selected data.
 | `projections.blueprintPresentation` | Blueprint identity, name, category, product, default availability, dismantle process and tier, first tier, ingredients and the class name used as the v2 Wiki key. Resolve tier and ingredient links without publishing raw arenas. |
 | `projections.commodityPresentation` | Commodity GUID, name, description, display type, density, type, subtype and refined-subtype GUIDs. |
 | `projections.contracts` | Parent and sub-contract GUIDs, debug name, handler, independent handler and parent release flags, per-prerequisite sharing flags, title/giver/type references, faction and giver faction, standing and reputation data, cooldowns, fixed and Blueprint rewards, layered values, offer locations and pickup points. Keep additional domain pointers as opaque GUIDs only when their target tables are outside the published scope. |
-| `projections.jumpConnections` | Preserve the table and its availability, including an empty surveyed table while no connection is established. |
+| `projections.jumpConnections` | Empty in format version 1. A completed survey reports `absent`. An incomplete survey can report `unavailable` with the same diagnostic as the endpoints. |
 | `projections.missionTitles` | Title and description per contract, with English and German text closure. |
 | `projections.resourceGroupParents` | Parent per group. |
 | `projections.shipBaseFacts` | Ship GUID, cargo SCU, counts of grids with issues, unresolved Loadout state and capacity per mount. Preserve the inputs needed for freight capacity excluding mining grids. |
@@ -252,11 +252,21 @@ over the available canonical results before checking reduced size.
   linked to that file retains its canonical `emptySource` resolution. An
   unreadable selected inventory blocks Normal export. Shop resolution
   coverage and inventory coverage are checked separately.
-- A format version 1 Shop resolution row can carry the
-  `noObservedDeclaration` diagnostic alongside its canonical `unscanned` status.
-  The complete registry, declaration and inventory-directory surveys must
-  establish its original Shop key and yield neither a matching component,
-  a rejected declaration, nor a physical inventory target. The Shop row
+- In format version 1, the schema requires the `noObservedDeclaration`
+  diagnostic exactly when `status.value` is `unscanned`. For that status,
+  the Shop key is the only known contributor. The status marker is `true`
+  for an encrypted key and `null` otherwise. The incomplete contributor set
+  rules out `false`, even when the directory survey is complete. All other
+  published statuses omit `diagnostic`, including `emptySource` and
+  `noDeclaredFile`. Every status includes the key among its sources. An
+  encrypted key therefore requires an encrypted status. A status marked
+  `false` requires a key also marked `false`.
+  Both `shopKey` and `status` must be present cells. An `unreadable`
+  resolution blocks publication.
+  For `unscanned`, the producer checks that the complete registry, declaration
+  and inventory-directory surveys establish the original Shop key and
+  yield no matching component, rejected declaration or physical inventory
+  target. The Shop row
   keeps the canonical states and encryption markers for its inventory and
   item GUIDs. Required read, projection, dependency and selection failures
   prevent publication.
@@ -366,14 +376,19 @@ Original authoring bodies and proof inventories are outside this selection.
 The jump placement table retains system, physical Starmap Record and
 container-instance identities, world positions, target paths, ordered
 Archive Entry candidates and the original partner state. Repeated physical
-occurrences remain distinct. The connection table preserves the canonical
-survey availability and row count.
+occurrences remain distinct. A declared partner is endpoint data. Version 1
+publishes no connection rows. The schema requires an empty connection array
+and zero connections in the coverage entry. A complete survey reports
+`absent` for connections, even when it finds endpoints.
 
 A complete lookup can establish that referenced container targets are
 absent from the Archive. When these proven gaps alone leave the jump
 inventory unavailable, both reduced tables retain their canonical
 `unavailable` availability and carry `diagnostic.kind = "verifiedMissingContainerTargets"`
 with the positive number of affected occurrences in `diagnostic.occurrences`.
+The schema requires both diagnoses together. The writer uses one count for
+both tables. Importers should compare the counts when validating links,
+since Draft 2020-12 cannot express equality between two arbitrary counts.
 The endpoint table retains every observed row, sourced state and three-state
 encryption marker. The connection table keeps its empty row array and
 unavailable status. Proof requires complete directory and Record
@@ -542,6 +557,15 @@ matched all 67 selected collections against Full on LIVE 13220821. The reduced
 document used 5,919,819 compressed bytes and 548,976,674 decoded bytes. Generation
 took 236.382 s and stayed below 1.59 GB of private commit including helpers.
 All 352 schema batches passed. A negative control failed as expected.
+
+A second validation used the retained frame and the stricter reduced schema
+(SHA-256 `54e79cc361b948e77813cda99505404520a6224c9bde005df5dfae2db2022485`).
+All 352 batches still passed. Nine altered examples passed the original schema
+and failed the stricter one. Three broke jump diagnostics or counts. Two added
+or removed a Shop diagnostic incorrectly. Four contradicted the encryption
+evidence, including a lost encrypted key and an invented encrypted contributor.
+All 45 unscanned Shops among 1,184 retained an unknown status marker. The
+timings above refer to the original export.
 
 Two checks clarify how to import references.
 

@@ -3,79 +3,97 @@
 
 use serde_json::{Value, json};
 
-use super::{TestResult, basetool_catalog_schema, fixture, table};
+use super::TestResult;
 
-#[test]
-fn accepts_diagnosed_unavailable_jump_tables() -> TestResult {
-    let validator = jsonschema::validator_for(&basetool_catalog_schema())?;
-    let mut document = fixture()?;
-    let diagnostic = json!({"kind": "verifiedMissingContainerTargets", "occurrences": 2});
-    *document
-        .pointer_mut("/catalog/placements/jumpEndpoints")
-        .ok_or("fixture jump endpoints")? = json!({"availability": "unavailable", "rows": [{"instanceId": 1}, {"instanceId": 2}], "diagnostic": diagnostic});
-    *document
-        .pointer_mut("/catalog/projections/jumpConnections")
-        .ok_or("fixture jump connections")? =
-        json!({"availability": "unavailable", "rows": [], "diagnostic": diagnostic});
-    assert!(
-        validator.is_valid(&document),
-        "observed endpoint rows are allowed"
-    );
-    *document
-        .pointer_mut("/catalog/placements/jumpEndpoints/rows")
-        .ok_or("fixture jump endpoint rows")? = json!([]);
-    assert!(
-        validator.is_valid(&document),
-        "an unavailable inventory can have no observed endpoints"
-    );
-    Ok(())
+fn unavailable(rows: Value) -> Value {
+    let mut table = json!({
+        "availability": "unavailable",
+        "diagnostic": {"kind": "verifiedMissingContainerTargets", "occurrences": 2}
+    });
+    table["rows"] = rows;
+    table
 }
 
 #[test]
-fn limits_jump_unavailability_to_diagnosed_endpoint_and_empty_connection_tables() -> TestResult {
-    let validator = jsonschema::validator_for(&basetool_catalog_schema())?;
-    let document = fixture()?;
-    let endpoints = "/catalog/placements/jumpEndpoints";
-    let connections = "/catalog/projections/jumpConnections";
-    let placements = "/catalog/placements/starmapPlacements";
-    let diagnostic = json!({"kind": "verifiedMissingContainerTargets", "occurrences": 2});
-    for (pointer, invalid) in [
-        (endpoints, table("unavailable")),
-        (connections, table("unavailable")),
-        (placements, table("unavailable")),
-        (
-            placements,
-            json!({"availability": "unavailable", "rows": [], "diagnostic": diagnostic}),
-        ),
-        (
-            endpoints,
-            json!({"availability": "available", "rows": [], "diagnostic": diagnostic}),
-        ),
-        (
-            connections,
-            json!({"availability": "absent", "rows": [], "diagnostic": diagnostic}),
-        ),
-        (
-            connections,
-            json!({"availability": "unavailable", "rows": [{}], "diagnostic": diagnostic}),
-        ),
+fn accepts_surveyed_and_diagnosed_jump_inventories() -> TestResult {
+    let validator = jsonschema::validator_for(&super::basetool_catalog_schema())?;
+    let mut document = super::fixture()?;
+    for endpoints in [
+        super::table("absent"),
+        super::table("available"),
+        json!({"availability": "available", "rows": [{"instanceId": 1}]}),
+        unavailable(json!([])),
+        unavailable(json!([{"instanceId": 1}, {"instanceId": 2}])),
     ] {
-        let mut malformed = document.clone();
-        *malformed
-            .pointer_mut(pointer)
-            .ok_or("fixture placement table")? = invalid;
-        assert!(
-            !validator.is_valid(&malformed),
-            "invalid availability and diagnostic combination at {pointer}"
-        );
+        let connections = if endpoints["availability"] == "unavailable" {
+            unavailable(json!([]))
+        } else {
+            super::table("absent")
+        };
+        document["catalog"]["placements"]["jumpEndpoints"] = endpoints;
+        document["catalog"]["projections"]["jumpConnections"] = connections;
+        assert!(validator.is_valid(&document), "valid jump inventory");
     }
     Ok(())
 }
 
 #[test]
+fn rejects_invented_connections_and_nonzero_connection_coverage() -> TestResult {
+    let validator = jsonschema::validator_for(&super::basetool_catalog_schema())?;
+    let mut document = super::fixture()?;
+    for rows in [json!([]), json!([{}])] {
+        document["catalog"]["projections"]["jumpConnections"] =
+            json!({"availability": "available", "rows": rows});
+        assert!(
+            !validator.is_valid(&document),
+            "invented connections {rows}"
+        );
+    }
+    let mut document = super::fixture()?;
+    let pointer = super::coverage_field("projections.jumpConnections", "rows")?;
+    *document
+        .pointer_mut(&pointer)
+        .ok_or("connection coverage")? = json!(1);
+    assert!(!validator.is_valid(&document), "positive connection count");
+    Ok(())
+}
+
+#[test]
+fn requires_matching_jump_availability_and_diagnostics() -> TestResult {
+    let validator = jsonschema::validator_for(&super::basetool_catalog_schema())?;
+    let empty = || unavailable(json!([]));
+    let mut diagnosed_available = empty();
+    diagnosed_available["availability"] = json!("available");
+    let mut diagnosed_absent = empty();
+    diagnosed_absent["availability"] = json!("absent");
+    let mut document = super::fixture()?;
+    for (endpoints, connections) in [
+        (diagnosed_available, empty()),
+        (empty(), diagnosed_absent),
+        (empty(), super::table("absent")),
+        (super::table("available"), empty()),
+        (super::table("absent"), empty()),
+        (super::table("unavailable"), empty()),
+        (empty(), super::table("unavailable")),
+        (empty(), unavailable(json!([{}]))),
+    ] {
+        document["catalog"]["placements"]["jumpEndpoints"] = endpoints;
+        document["catalog"]["projections"]["jumpConnections"] = connections;
+        assert!(!validator.is_valid(&document), "invalid jump pair");
+    }
+    let mut document = super::fixture()?;
+    document["catalog"]["placements"]["starmapPlacements"] = empty();
+    assert!(!validator.is_valid(&document), "unrelated placement table");
+    Ok(())
+}
+
+#[test]
 fn requires_a_positive_count_and_known_jump_diagnostic_kind() -> TestResult {
-    let validator = jsonschema::validator_for(&basetool_catalog_schema())?;
-    let mut document = fixture()?;
+    let validator = jsonschema::validator_for(&super::basetool_catalog_schema())?;
+    let mut document = super::fixture()?;
+    document["catalog"]["placements"]["jumpEndpoints"] = unavailable(json!([]));
+    document["catalog"]["projections"]["jumpConnections"] = unavailable(json!([]));
+    assert!(validator.is_valid(&document), "valid diagnostic pair");
     for invalid in [
         Value::Null,
         json!({"kind": "verifiedMissingContainerTargets"}),
@@ -87,14 +105,20 @@ fn requires_a_positive_count_and_known_jump_diagnostic_kind() -> TestResult {
         json!({"kind": "unreadableContainers", "occurrences": 1}),
         json!({"kind": "verifiedMissingContainerTargets", "occurrences": 1, "extra": null}),
     ] {
-        *document
-            .pointer_mut("/catalog/placements/jumpEndpoints")
-            .ok_or("fixture jump endpoints")? =
-            json!({"availability": "unavailable", "rows": [], "diagnostic": invalid});
-        assert!(
-            !validator.is_valid(&document),
-            "invalid jump diagnostic {invalid}"
-        );
+        for (section, dataset) in [
+            ("placements", "jumpEndpoints"),
+            ("projections", "jumpConnections"),
+        ] {
+            let valid = std::mem::replace(
+                &mut document["catalog"][section][dataset]["diagnostic"],
+                invalid.clone(),
+            );
+            assert!(
+                !validator.is_valid(&document),
+                "invalid {dataset} diagnostic {invalid}"
+            );
+            document["catalog"][section][dataset]["diagnostic"] = valid;
+        }
     }
     Ok(())
 }

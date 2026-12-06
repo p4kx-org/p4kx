@@ -21,6 +21,8 @@ use crate::guid_text::CatalogGuid;
 use crate::shop_inventories::inventory_path;
 use crate::{CatalogError, ExportAccountingError, StarmapTraversalBudget};
 
+pub(super) const RESOLUTIONS: &str = "declarations.shopInventoryResolution";
+
 #[derive(Serialize)]
 pub(super) struct ShopSlice {
     shops: StagedCatalogSequence,
@@ -92,7 +94,7 @@ struct Resolution<'source> {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-enum ResolutionDiagnostic {
+pub(super) enum ResolutionDiagnostic {
     NoObservedDeclaration,
 }
 
@@ -122,10 +124,7 @@ impl ShopSlice {
             "definitions.shopInventories",
             self.definitions.shop_inventories,
         )?;
-        tables.table(
-            "declarations.shopInventoryResolution",
-            self.declarations.shop_inventory_resolution,
-        )
+        tables.table(RESOLUTIONS, self.declarations.shop_inventory_resolution)
     }
 
     #[cfg(test)]
@@ -221,7 +220,6 @@ fn read_resolutions(
     cancel: Option<&CancelToken>,
     keys: &[String],
 ) -> Result<StagedCatalogTable, ReducedError> {
-    const PATH: &str = "declarations.shopInventoryResolution";
     let snapshot = read_shop_inventory_resolutions(archive, ShopResolutionSelection::All, cancel)?;
     let directory_complete = snapshot
         .coverage
@@ -234,7 +232,7 @@ fn read_resolutions(
         || !directory_complete
         || snapshot.rows.len() != keys.len()
     {
-        return Err(ReducedError::IncompleteScope(PATH));
+        return Err(ReducedError::IncompleteScope(RESOLUTIONS));
     }
     let entries = snapshot.coverage.entries;
     let survey_complete = snapshot.coverage.discovery.is_some()
@@ -246,7 +244,7 @@ fn read_resolutions(
     for (row, key) in snapshot.rows.iter().zip(keys) {
         checkpoint(cancel)?;
         if row.shop_key().value() != Some(key) {
-            return Err(ReducedError::IncompleteScope(PATH));
+            return Err(ReducedError::IncompleteScope(RESOLUTIONS));
         }
         let status = row.status();
         let diagnostic = match status.value() {
@@ -265,7 +263,7 @@ fn read_resolutions(
                 ResolutionStatus::Unreadable
                 | ResolutionStatus::Unscanned
                 | ResolutionStatus::EmptySource,
-            ) => return Err(ReducedError::IncompleteScope(PATH)),
+            ) => return Err(ReducedError::IncompleteScope(RESOLUTIONS)),
             Some(_) => None,
         };
         staged.append(&Resolution {

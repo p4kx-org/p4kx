@@ -13,6 +13,8 @@ use crate::ship_store_pledge::ship_store_pledges;
 
 #[path = "schema_jump_tests.rs"]
 mod jump_tests;
+#[path = "schema_shop_tests.rs"]
+mod shop_tests;
 
 type TestResult<T = ()> = Result<T, Box<dyn Error>>;
 
@@ -58,7 +60,7 @@ fn rejects_wrong_profile_metadata_scope_and_unavailable_tables() -> TestResult {
     let schema = basetool_catalog_schema();
     let validator = jsonschema::validator_for(&schema)?;
     let document = fixture()?;
-    let loadouts_path = coverage_selection("loadouts")?;
+    let loadouts_path = coverage_field("loadouts", "selection")?;
     for (pointer, invalid) in [
         ("/format", json!("p4kx-catalog-markers")),
         ("/formatVersion", json!(2)),
@@ -242,13 +244,13 @@ fn missing_product(target_encryption: Option<bool>) -> Value {
     })
 }
 
-fn coverage_selection(path: &str) -> TestResult<String> {
+fn coverage_field(path: &str, field: &str) -> TestResult<String> {
     let position = plan::SELECTION
         .into_iter()
         .filter(|path| is_staged_dataset(path))
         .position(|selected| selected == path)
         .ok_or("dataset coverage position")?;
-    Ok(format!("/catalog/completeness/{position}/selection"))
+    Ok(format!("/catalog/completeness/{position}/{field}"))
 }
 
 pub(super) fn fixture() -> TestResult<Value> {
@@ -262,7 +264,12 @@ pub(super) fn fixture() -> TestResult<Value> {
         if let Some((section, dataset)) = path.split_once('.') {
             let section = content.entry(section).or_insert_with(|| json!({}));
             let items = section.as_object_mut().ok_or("fixture catalog section")?;
-            items.insert(dataset.to_owned(), table("available"));
+            let availability = if path == super::CONNECTIONS {
+                "absent"
+            } else {
+                "available"
+            };
+            items.insert(dataset.to_owned(), table(availability));
         } else {
             content.insert(path.to_owned(), json!([]));
         }
