@@ -72,7 +72,7 @@ jobs:
           .github/scripts/test-macos-bundle.ps1 -Directory (Join-Path $env:P4KX_PACKAGE_TASK 'bundle-contract')
           .github/scripts/test-macos-dmg-mount.ps1 -Directory (Join-Path $env:P4KX_PACKAGE_TASK 'dmg-mount-contract')
           .github/scripts/test-macos-dmg-create.ps1 -Directory (Join-Path $env:P4KX_PACKAGE_TASK 'dmg-create-contract')
-          .github/scripts/test-macos-dmg-verify.ps1
+          .github/scripts/test-macos-dmg-verify.ps1 -Directory (Join-Path $env:P4KX_PACKAGE_TASK 'dmg-verify-contract')
           .github/scripts/test-macos-signing-plan.ps1
           .github/scripts/test-macos-package-evidence.ps1 -Directory (Join-Path $env:P4KX_PACKAGE_TASK 'evidence-contract')
       - name: Build the three native release applications
@@ -89,7 +89,7 @@ jobs:
         env:
           P4KX_REQUIRE_RENDER_ADAPTER: "1"
         run: cargo nextest run --release --locked --target $env:P4KX_TARGET -p p4kx-render --lib --no-capture --no-tests fail -E 'test(the_metal_adapter_draws_and_reads_back_a_frame)'
-      - name: Prepare, sign and verify the native DMG
+      - name: Sign the native DMG candidate for both verification hosts
         env:
           MACOS_CERTIFICATE_P12_BASE64: ${{ !inputs.dry-run && github.event_name == 'push' && github.ref_type == 'tag' && github.repository == 'p4kx-org/p4kx' && secrets.macos-certificate-p12-base64 || '' }}
           MACOS_CERTIFICATE_PASSWORD: ${{ !inputs.dry-run && github.event_name == 'push' && github.ref_type == 'tag' && github.repository == 'p4kx-org/p4kx' && secrets.macos-certificate-password || '' }}
@@ -102,6 +102,7 @@ jobs:
             Target = $env:P4KX_TARGET
             Version = $env:VERSION
             BinaryDirectory = "target/$env:P4KX_TARGET/release"
+            HostedCandidate = $true
             TaskDirectory = Join-Path $env:P4KX_PACKAGE_TASK 'dmg'
             OutputDirectory = Join-Path $env:P4KX_PACKAGE_TASK 'package'
           }
@@ -133,7 +134,7 @@ jobs:
           $build | ConvertTo-Json -Depth 16 | Set-Content -LiteralPath $metadata -Encoding utf8NoBOM
           @{target=$build.target; revision=$build.revision; archive_sha256=$build.archive_sha256; outcome=$env:METAL_OUTCOME} |
             ConvertTo-Json | Set-Content -LiteralPath (Join-Path $validation 'metal.json') -Encoding utf8NoBOM
-      - name: Upload the verified macOS build inputs
+      - name: Upload the signed macOS candidate and build evidence
         id: upload-package
         timeout-minutes: 8
         continue-on-error: true
@@ -287,9 +288,14 @@ jobs:
           digest-mismatch: error
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: macos-package-runtime-${{ env.P4KX_TARGET }}-*
-          path: receipts
-          merge-multiple: true
+          name: macos-package-runtime-${{ env.P4KX_TARGET }}-minimum
+          path: receipts/minimum
+          digest-mismatch: error
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: macos-package-runtime-${{ env.P4KX_TARGET }}-current
+          path: receipts/current
+          digest-mismatch: error
       - name: Verify native Blender receipt acceptance controls
         run: .github/scripts/test-macos-blender-addon-evidence.ps1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

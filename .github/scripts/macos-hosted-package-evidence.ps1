@@ -13,6 +13,7 @@ function Assert-P4kxMacosDmgSmoke {
     if (!(Test-P4kxEvidenceSha256 $SigningHash) -or ![object]::Equals($Package.signing_sha256, $SigningHash)) {
         throw 'The macOS package smoke signing digest differs from the release build.'
     }
+    Assert-P4kxMacVerifiedImage $Package.verified_image_sha256 $ArchiveHash
     Assert-P4kxMacosPackageSigning $Package.signing $ArchiveHash
 }
 

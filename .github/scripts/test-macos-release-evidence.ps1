@@ -108,6 +108,20 @@ try {
 
     Write-MacosFixture $complete
     Invoke-MacosEvidenceFixture $nativeValidation
+    foreach ($role in 'minimum', 'current') {
+        foreach ($edit in @(
+            { param($guest) $guest.PSObject.Properties.Remove('verified_image_sha256') },
+            { param($guest) $guest.verified_image_sha256 = @($guest.archive_sha256) },
+            { param($guest) $guest.verified_image_sha256 = 'f' * 64 }
+        )) {
+            $changed = $complete | ConvertFrom-Json
+            $guest = $changed.package_smokes[0]
+            if ($role -ceq 'current') { $guest = $guest.current_hosted_smoke }
+            & $edit $guest
+            Write-MacosFixture ($changed | ConvertTo-Json -Depth 24)
+            Assert-RejectedMacosEvidence $nativeValidation 'verified macOS disk image digest'
+        }
+    }
     foreach ($case in @(
         @{ edit={ param($p) $p.package_smokes[0].mount=@() }; error='DMG mount' },
         @{ edit={ param($p) $p.package_smokes[0].signing=@($p.package_smokes[0].signing) }; error='signature evidence object' },

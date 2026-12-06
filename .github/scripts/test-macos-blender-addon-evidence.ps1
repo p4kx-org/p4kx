@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 $ErrorActionPreference = 'Stop'
-. (Join-Path $PSScriptRoot 'macos-blender-addon-evidence.ps1')
+. (Join-Path $PSScriptRoot 'macos-blender-test-fixture.ps1')
 
 function Assert-BlenderReceiptRefused {
     param($Runtime, [string]$Role, [string]$ArtifactId, [string]$Digest, [string]$Case)
@@ -19,7 +19,6 @@ function Assert-BlenderReceiptRefused {
 
 $artifactId = '52'
 $addonHash = 'a' * 64
-$pin = Get-P4kxMacosBlenderPin
 $releaseRunnerVersion = Get-P4kxMacosReleaseRunnerVersion
 $platform = Get-P4kxPlatform -Target 'aarch64-apple-darwin'
 foreach ($case in @(
@@ -35,24 +34,25 @@ foreach ($case in @(
         workflow_attempt = '2'
         runtime_host = @{ architecture = 'arm64'; os_version = $case.version; os_build = $case.build }
     }
-    $runtime.blender = @{
-        scope = 'native-blender-synthetic'
-        role = $role
-        revision = $runtime.revision
-        workflow_run = $runtime.workflow_run
-        workflow_attempt = $runtime.workflow_attempt
-        extension_artifact_id = $case.artifact
-        extension_sha256 = $addonHash
-        cpu = 'arm64'
-        os_version = $runtime.runtime_host.os_version
-        os_build = $runtime.runtime_host.os_build
-        blender_version = $pin.version
-        blender_distribution_sha256 = $pin.sha256
-        blender_sha256 = 'b' * 64
-        extension_install = 'success'
-        installed_import = 'success'
-    }
+    $runtime.blender = New-P4kxTestBlenderReceipt $runtime $role $case.artifact $addonHash
     Assert-P4kxMacosBlenderAddonEvidence $runtime $role $case.artifact $addonHash
+    $wrapped = $runtime.Clone()
+    $wrapped.blender = @($runtime.blender)
+    Assert-BlenderReceiptRefused $wrapped $role $case.artifact $addonHash "$($case.name) wrapped receipt"
+    foreach ($field in $runtime.blender.Keys) {
+        foreach ($invalid in @(@(), @($runtime.blender[$field]), $true, $null)) {
+            $changed = $runtime.Clone()
+            $changed.blender = $runtime.blender.Clone()
+            $changed.blender[$field] = $invalid
+            Assert-BlenderReceiptRefused $changed $role $case.artifact $addonHash "$($case.name) malformed $field"
+        }
+    }
+    foreach ($field in 'revision', 'workflow_run', 'workflow_attempt') {
+        $changed = $runtime.Clone()
+        $changed.blender = $runtime.blender.Clone()
+        $changed[$field] = $changed.blender[$field] = 1
+        Assert-BlenderReceiptRefused $changed $role $case.artifact $addonHash "$($case.name) numeric $field in both records"
+    }
     $missing = $runtime.Clone()
     $missing.Remove('blender')
     Assert-BlenderReceiptRefused $missing $role $case.artifact $addonHash "$($case.name) missing receipt"

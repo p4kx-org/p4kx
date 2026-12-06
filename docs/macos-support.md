@@ -57,11 +57,23 @@ acceptance. Delivery requires the evidence below.
   `hdiutil: create failed - Resource busy`. It waits 500 ms before the first
   retry and 1 s before the second, clearing only its unsigned staging file
   before retrying. Successful creation moves the image to the package path
-  without overwriting an existing file. Signing and verification follow.
-  Signed-image verification retries after waits of 0.5, 1, 2, 4 and 8 seconds for exit 1 with
+  without overwriting an existing file.
+- A standalone build verifies its signed image locally. In the release workflow
+  the producer verifies the signature and any stapled ticket and uploads a
+  signed candidate. Two fresh runners download that exact artifact. Each runs
+  `hdiutil verify`, checks signing, mounts the image read-only and tests the
+  relocated applications. The minimum and current macOS receipts must each
+  include `verified_image_sha256`. Assembly downloads each named receipt into
+  its own directory and rejects artifact digest mismatches. The image digest
+  must match before and after
+  verification, after copying the mounted bundle, and at release assembly.
+  A missing receipt or a different digest blocks the package.
+- Signed-image verification retries after waits of 0.5, 1, 2, 4 and 8 seconds for exit 1 with
   the exact final stderr line `hdiutil: verify failed - Resource temporarily unavailable`.
-  Verification checks the same signed DMG on every attempt. A checksum failure, unrelated
-  stderr or exhaustion of the retry schedule fails the package.
+  Each retry samples visible open handles for that image with `lsof`. A sample
+  can help diagnose contention. It cannot establish who held a lock earlier.
+  A checksum failure, unrelated stderr or exhaustion of the retry schedule
+  fails the package.
 - Store the bounded distribution identity in `Contents/Resources/p4kx-distribution.json`. All
   three binaries use the shared update selector with their running target and package identity.
   Cover a compatible DMG, a missing or incompatible asset, malformed identity, and Release-page
@@ -108,7 +120,9 @@ Both hosted consumers install the exact
 add-on ZIP in pinned native Blender 5.2 LTS and pass the synthetic import on tagged releases,
 release pull requests and full dry runs. The macOS release record retains the actual host and
 Blender versions, Blender distribution and executable digests, add-on artifact identity and
-ZIP digest. Tagged release assembly requires the exact approved macOS 27 runner version
+ZIP digest. During assembly, P4KX hashes the add-on ZIP again and checks that both
+hosts recorded that digest and the same artifact ID. Tagged release assembly
+requires the exact approved macOS 27 runner version
 and publishes the same add-on artifact used for the smoke and attestation.
 
 ### Hosted package evidence
@@ -371,10 +385,12 @@ returned `Resource temporarily unavailable` on all three attempts between 12:17:
 and 12:17:03 UTC. Verification stopped before the producer uploaded a DMG. Both native
 consumers skipped this attempt.
 
-The longer verification schedule is covered by synthetic tests for recovery after the
-three observed responses and persistent failure. Recovery on a hosted producer remains
-unverified.
-[Producer failure](https://github.com/p4kx-org/p4kx/actions/runs/46870500137/job/143423531139#step:8:1)
+The [three-attempt failure](https://github.com/p4kx-org/p4kx/actions/runs/46870500137/job/143423531139#step:8:1)
+also occurred with six attempts in [run 47538934254](https://github.com/p4kx-org/p4kx/actions/runs/47538934254/job/145732749842).
+The producer created the image at 16:47:05 UTC. Verification failed through
+16:47:21 UTC. The log does not establish which process held the image or
+whether its checksum was valid. The two-host verification path requires a
+fresh rehearsal.
 
 Release run `47052466579` built the v0.5.0 branch package from merge
 `b485647384281cb9ccd7237f5a085741e07bf8b3`, with Rust 1.100.0 and Nextest

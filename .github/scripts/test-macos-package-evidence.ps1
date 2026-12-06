@@ -62,6 +62,11 @@ $null = Read-P4kxMacSigningReceipt -Path $path -Build $record
 Assert-P4kxMacFixtureRefusal { Read-P4kxMacSigningReceipt -Path $path -Build $record -DryRun }
 
 $valid = Get-Content -LiteralPath $path -Raw
+$valid.Replace('"signature":', '"signat\u0075re":"failed","signature":') |
+    Set-Content -LiteralPath $path -Encoding utf8NoBOM
+$record.signing_sha256 = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+Assert-P4kxMacFixtureRefusal { Read-P4kxMacSigningReceipt -Path $path -Build $record }
+
 foreach ($change in @(
     { param($value) ,@($value) },
     { param($value) $value.signature = @('verified'); $value },
@@ -127,7 +132,15 @@ $smoke = [ordered]@{
         gui_frames = 'success'
     }
 }
-$smoke = Complete-P4kxMacHostedPackageSmoke -Smoke $smoke -Build $record -Signing $signing -Metal $metal
+$arguments = @{ Smoke=$smoke; Build=$record; Signing=$signing; Metal=$metal }
+foreach ($invalid in @(@($record.archive_sha256), ('f' * 64), $record.archive_sha256.ToUpperInvariant())) {
+    Assert-P4kxMacFixtureRefusal { Complete-P4kxMacHostedPackageSmoke @arguments -VerifiedImageSha256 $invalid }
+}
+if ($smoke.Contains('verified_image_sha256')) { throw 'Rejected verification mutated the package smoke.' }
+$smoke = Complete-P4kxMacHostedPackageSmoke @arguments -VerifiedImageSha256 $record.archive_sha256
+if (![object]::Equals($smoke.verified_image_sha256, $record.archive_sha256)) {
+    throw 'The consumer did not retain the exact verified image digest.'
+}
 $runtime = @{ binaries = $actual }
 $checks = Get-P4kxRuntimeChecks -Platform $platform
 Assert-P4kxExecutedPackageRuntime $smoke $runtime $platform $record.archive_sha256 $checks

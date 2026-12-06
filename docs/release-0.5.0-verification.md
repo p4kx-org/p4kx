@@ -61,7 +61,11 @@ paths, assets and keys local.
 At [`1f7afe765`](https://github.com/p4kx-org/p4kx/commit/1f7afe76524c7a4884dc4556cf9ff3a02dfdc199),
 the local Rust 1.100.1 workspace run passed 13,386 tests across 109 test binaries.
 It used `cargo test --frozen --workspace --all-targets --no-fail-fast` and skipped 894
-ignored tests. Record separate installed checks below.
+ignored tests. Of these totals, six audio, media and extraction reference test
+binaries account for 1,137 passes and 32 ignored cases. The latter comprise
+25 installed media checks, three reference comparisons, two manual preparation
+tasks, one Opus vector check and a subprocess invoked by its passing lock test.
+Keep installed results and physical playback evidence separate.
 
 ### Installed Archives and exports
 
@@ -197,6 +201,27 @@ Ursa observation establishes red over blue. It leaves green overlap unresolved. 
 when reporting agreement between GLB and Blender.
 
 ### Native packages and physical desktop
+
+[Workspace CI](https://github.com/p4kx-org/p4kx/actions/runs/47538934184)
+passed at `0b9fc79e7` (merge `c89eb12a9`). The five native receipts matched
+their jobs and recorded successful execution without an audio device. All
+five leave physical playback unchecked.
+
+At `0b9fc79e7`, both Windows architectures passed the
+[package jobs](https://github.com/p4kx-org/p4kx/actions/runs/47538934254)
+on the first attempt. All 56 progress samples, four returns and nine pre-launch
+confirmations matched. A separate replay checked 1,744 worker events in that run
+and another 1,744 in the [previous rehearsal](https://github.com/p4kx-org/p4kx/actions/runs/47533405838).
+The [macOS producer](https://github.com/p4kx-org/p4kx/actions/runs/47538934254/job/145732749842)
+failed to open its signed image for verification. No combined package resulted.
+Repeat the [two-host image checks](macos-support.md#dmg-signing-and-updates)
+and require both verified image digests at assembly.
+
+The previous rehearsal at `64ecded83` passed. Its
+[assembled files](https://github.com/p4kx-org/p4kx/actions/runs/47533405838/artifacts/15940321946)
+matched all 48 checksum subjects, 13 packages, 15 binary SBOMs and five runtime
+receipts under the checks at `0b9fc79e7`. Those receipts predate the separate
+verified image digests.
 
 At `75e35978e`, the [package rehearsal](https://github.com/p4kx-org/p4kx/actions/runs/47517333678)
 passed on the first attempt. All 54 Windows progress samples and four returns matched

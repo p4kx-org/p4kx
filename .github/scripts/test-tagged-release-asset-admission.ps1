@@ -102,6 +102,29 @@ try {
     }
 
     $addon = Join-Path $assets "p4kx_importer-$($Assembly.Version).zip"
+    $originalAddon = [IO.File]::ReadAllBytes($addon)
+    try {
+        Set-Content -LiteralPath $addon -Value 'different extension'
+        Assert-Rejected { & $assembler @Assembly } 'minimum macOS smoke lacks matching native Blender'
+    } finally { [IO.File]::WriteAllBytes($addon, $originalAddon) }
+
+    $macPath = Join-Path $assets "P4KX-$($Assembly.Version)-aarch64-apple-darwin-runtime.json"
+    $originalMac = [IO.File]::ReadAllBytes($macPath)
+    try {
+        foreach ($case in 'missing minimum', 'missing current', 'different artifact') {
+            $runtime = ConvertFrom-Json -InputObject ([Text.Encoding]::UTF8.GetString($originalMac)) -AsHashtable -DateKind String
+            $current = $runtime.package_smokes[0].current_hosted_smoke
+            $role = 'current'
+            switch ($case) {
+                'missing minimum' { $runtime.Remove('blender'); $role = 'minimum' }
+                'missing current' { $current.Remove('blender') }
+                'different artifact' { $current.blender.extension_artifact_id = '53' }
+            }
+            $runtime | ConvertTo-Json -Depth 24 | Set-Content -LiteralPath $macPath -Encoding utf8NoBOM
+            Assert-Rejected { & $assembler @Assembly } "$role macOS smoke lacks matching native Blender"
+        }
+    } finally { [IO.File]::WriteAllBytes($macPath, $originalMac) }
+
     $held = Join-Path $FixtureDirectory 'held-addon'
     Move-Item -LiteralPath $addon -Destination $held
     try {

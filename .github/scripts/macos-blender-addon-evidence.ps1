@@ -2,6 +2,7 @@
 # SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 . (Join-Path $PSScriptRoot 'platform-contract.ps1')
+. (Join-Path $PSScriptRoot 'evidence-scalars.ps1')
 . (Join-Path $PSScriptRoot 'pinned-download.ps1')
 . (Join-Path $PSScriptRoot 'macos-dmg-mount.ps1')
 . (Join-Path $PSScriptRoot 'macos-host-evidence.ps1')
@@ -23,30 +24,43 @@ function Assert-P4kxMacosBlenderAddonEvidence {
     Assert-P4kxMacosHostedRole $Runtime.runtime_host $platform $Role
     $pin = Get-P4kxMacosBlenderPin
     $evidence = $Runtime.blender
-    if ($AddonArtifactId -cnotmatch '\A[1-9][0-9]*\z' -or $AddonHash -cnotmatch '\A[0-9a-f]{64}\z' -or
-        $null -eq $evidence -or $evidence.scope -cne 'native-blender-synthetic' -or
-        $evidence.role -cne $Role -or $evidence.revision -cne $Runtime.revision -or
-        $evidence.workflow_run -cne $Runtime.workflow_run -or
-        $evidence.workflow_attempt -cne $Runtime.workflow_attempt -or
-        $evidence.workflow_attempt -cnotmatch '\A[1-9][0-9]*\z' -or
-        $evidence.extension_artifact_id -cne $AddonArtifactId -or $evidence.extension_sha256 -cne $AddonHash -or
-        $evidence.cpu -cne 'arm64' -or $evidence.os_version -cne $Runtime.runtime_host.os_version -or
-        $evidence.os_build -cne $Runtime.runtime_host.os_build -or
-        $evidence.blender_version -cne $pin.version -or
-        $evidence.blender_distribution_sha256 -cne $pin.sha256 -or
-        $evidence.blender_sha256 -cnotmatch '\A[0-9a-f]{64}\z' -or
-        $evidence.extension_install -cne 'success' -or $evidence.installed_import -cne 'success') {
-        throw "The $Role macOS smoke lacks matching native Blender 5.2 LTS acceptance for the exact add-on ZIP."
+    $failure = "The $Role macOS smoke lacks matching native Blender 5.2 LTS acceptance for the exact add-on ZIP."
+    if (!(Test-P4kxEvidenceObject $Runtime) -or !(Test-P4kxEvidenceObject $evidence) -or
+        $AddonArtifactId -cnotmatch '\A[1-9][0-9]*\z' -or !(Test-P4kxEvidenceSha256 $AddonHash) -or
+        $Runtime.workflow_attempt -isnot [string] -or $Runtime.workflow_attempt -cnotmatch '\A[1-9][0-9]*\z' -or
+        !(Test-P4kxEvidenceSha256 $evidence.blender_sha256)) {
+        throw $failure
+    }
+    $expected = @{
+        scope = 'native-blender-synthetic'
+        role = $Role
+        revision = $Runtime.revision
+        workflow_run = $Runtime.workflow_run
+        workflow_attempt = $Runtime.workflow_attempt
+        extension_artifact_id = $AddonArtifactId
+        extension_sha256 = $AddonHash
+        cpu = 'arm64'
+        os_version = $Runtime.runtime_host.os_version
+        os_build = $Runtime.runtime_host.os_build
+        blender_version = $pin.version
+        blender_distribution_sha256 = $pin.sha256
+        extension_install = 'success'
+        installed_import = 'success'
+    }
+    foreach ($entry in $expected.GetEnumerator()) {
+        $value = $evidence.($entry.Key)
+        if ($value -isnot [string] -or !$value -or ![object]::Equals($value, $entry.Value)) { throw $failure }
     }
 }
 
 function Read-P4kxMacosBlenderPackageRuntime {
     param([string]$Path, [string]$Version)
 
-    $runtime = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json -AsHashtable
-    if ($runtime.scope -cne 'native-synthetic' -or $runtime.revision -cne $env:GITHUB_SHA -or
-        $runtime.version -cne $Version -or
-        $runtime.workflow_run -cne "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID") {
+    $runtime = ConvertFrom-P4kxEvidenceJson (Get-Content -LiteralPath $Path -Raw) -AsHashtable -PreserveDates
+    $run = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID"
+    if (!(Test-P4kxEvidenceObject $runtime) -or ![object]::Equals($runtime.scope, 'native-synthetic') -or
+        ![object]::Equals($runtime.revision, $env:GITHUB_SHA) -or ![object]::Equals($runtime.version, $Version) -or
+        ![object]::Equals($runtime.workflow_run, $run)) {
         throw 'The macOS Blender check requires the matching native package receipt.'
     }
     return $runtime
@@ -65,9 +79,9 @@ function Invoke-P4kxMacosBlenderAddon {
     $platform = Get-P4kxPlatform -Target 'aarch64-apple-darwin'
     $actualHost = Get-P4kxMacosHostEvidence -Platform $platform
     $runtime = Read-P4kxMacosBlenderPackageRuntime $RuntimePath $Version
-    if ($actualHost.os_version -cne $runtime.runtime_host.os_version -or
-        $actualHost.os_build -cne $runtime.runtime_host.os_build -or
-        $runtime.workflow_attempt -cne $env:GITHUB_RUN_ATTEMPT) {
+    if (![object]::Equals($actualHost.os_version, $runtime.runtime_host.os_version) -or
+        ![object]::Equals($actualHost.os_build, $runtime.runtime_host.os_build) -or
+        ![object]::Equals($runtime.workflow_attempt, $env:GITHUB_RUN_ATTEMPT)) {
         throw 'The Blender check must run on the same native host and attempt as the DMG smoke.'
     }
 
@@ -92,7 +106,8 @@ function Invoke-P4kxMacosBlenderAddon {
     & python3 $script --blender $blender.FullName --zip $extension --work-root $smoke --revision $env:GITHUB_SHA
     if ($LASTEXITCODE -ne 0) { throw 'Native Blender extension acceptance failed.' }
 
-    $receipt = Get-Content -LiteralPath (Join-Path $smoke 'result.json') -Raw | ConvertFrom-Json -AsHashtable
+    $receipt = ConvertFrom-P4kxEvidenceJson (Get-Content -LiteralPath (Join-Path $smoke 'result.json') -Raw) -AsHashtable -PreserveDates
+    if (!(Test-P4kxEvidenceObject $receipt)) { throw 'Expected one native Blender result object.' }
     $receipt.role = $Role
     $receipt.os_build = $actualHost.os_build
     $receipt.workflow_run = $runtime.workflow_run
@@ -111,7 +126,7 @@ function Assert-P4kxMacosBlenderAddonSet {
     $extension = Get-P4kxReleaseBlenderExtension $AddonDirectory $Version
     $hash = (Get-FileHash -LiteralPath $extension -Algorithm SHA256).Hash.ToLowerInvariant()
     foreach ($role in @('minimum', 'current')) {
-        $runtime = Read-P4kxMacosBlenderPackageRuntime (Join-Path $EvidenceDirectory "$role.json") $Version
+        $runtime = Read-P4kxMacosBlenderPackageRuntime (Join-Path $EvidenceDirectory "$role/$role.json") $Version
         Assert-P4kxMacosBlenderAddonEvidence $runtime $role $AddonArtifactId $hash
     }
 }

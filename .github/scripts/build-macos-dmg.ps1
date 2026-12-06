@@ -7,6 +7,7 @@ param(
     [string]$SigningIdentity,
     [string]$NotaryProfile,
     [string]$NotaryKeychain,
+    [switch]$HostedCandidate,
     [switch]$DryRun
 )
 
@@ -53,13 +54,18 @@ New-P4kxMacDmgImage -ImageRoot $imageRoot -TaskDirectory $work -Dmg $dmg
 Set-P4kxMacSignature -Path $dmg -Plan $plan -Identifier 'io.github.p4kx-org.p4kx.dmg'
 $notarization = Complete-P4kxMacNotarization -Dmg $dmg -Plan $plan -Keychain $NotaryKeychain
 Assert-P4kxMacSignature -Path $dmg -Plan $plan
-Assert-P4kxMacDmgImage -Dmg $dmg
+$digest = if ($HostedCandidate) {
+    Write-Host 'Signed candidate requires disk image verification on both macOS hosts.'
+    (Get-FileHash -LiteralPath $dmg -Algorithm SHA256).Hash.ToLowerInvariant()
+} else {
+    Get-P4kxVerifiedMacDmgHash -Dmg $dmg
+}
 [ordered]@{
     package = 'dmg'
     mode = $plan.mode
     reason = $plan.reason
     signature = 'verified'
     notarization = $notarization
-    archive_sha256 = (Get-FileHash -LiteralPath $dmg -Algorithm SHA256).Hash.ToLowerInvariant()
+    archive_sha256 = $digest
 } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $work 'signing.json') -Encoding utf8NoBOM
 $dmg

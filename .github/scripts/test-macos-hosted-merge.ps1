@@ -9,6 +9,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'platform-contract.ps1')
+. (Join-Path $PSScriptRoot 'macos-blender-addon-evidence.ps1')
 $work = Join-Path $Directory 'macos-merge'
 $null = New-Item -ItemType Directory -Path $work
 $name = "P4KX-$Version-$Target-runtime.json"
@@ -31,24 +32,38 @@ try {
     $env:GITHUB_REPOSITORY = 'p4kx-org/p4kx'
     $env:GITHUB_RUN_ID = $minimum.workflow_run.Split('/')[-1]
     foreach ($role in $inputs.Keys) {
+        $null = New-Item -ItemType Directory -Path (Join-Path $work $role)
         ConvertTo-Json -InputObject $inputs[$role] -Depth 32 |
-            Set-Content -LiteralPath (Join-Path $work "$role.json") -Encoding utf8NoBOM
+            Set-Content -LiteralPath (Join-Path $work "$role/$role.json") -Encoding utf8NoBOM
     }
     & $merge @arguments
     $output = Join-Path $work $name
     $digest = (Get-FileHash -LiteralPath $output).Hash
     foreach ($role in $inputs.Keys) {
-        $path = Join-Path $work "$role.json"
+        $path = Join-Path $work "$role/$role.json"
         $original = Get-Content -LiteralPath $path -Raw
-        "[$original]" | Set-Content -LiteralPath $path -Encoding utf8NoBOM
-        $expected = if ($role -ceq 'minimum') { 'version or scope' } else { 'current macOS hosted package smoke is required' }
+        $arrayError = if ($role -ceq 'minimum') { 'version or scope' } else { 'current macOS hosted package smoke is required' }
+        $duplicate = $original.Replace('"verified_image_sha256":', '"verified_imag\u0065_sha256":false,"verified_image_sha256":')
+        $duplicate | Set-Content -LiteralPath $path -Encoding utf8NoBOM
         $rejected = $false
-        try { & $merge @arguments } catch {
-            if ($_.Exception.Message -cnotmatch $expected) { throw }
+        try { $null = Read-P4kxMacosBlenderPackageRuntime $path $Version } catch {
+            if ($_.Exception.Message -cnotmatch 'duplicate JSON properties') { throw }
             $rejected = $true
         }
-        if (!$rejected -or (Get-FileHash -LiteralPath $output).Hash -cne $digest) {
-            throw "An array around the $role receipt must fail before replacing the merged file."
+        if (!$rejected) { throw "The Blender receipt update accepted duplicate $role evidence." }
+        foreach ($case in @(
+            @{ json="[$original]"; error=$arrayError }
+            @{ json=$duplicate; error='duplicate JSON properties' }
+        )) {
+            $case.json | Set-Content -LiteralPath $path -Encoding utf8NoBOM
+            $rejected = $false
+            try { & $merge @arguments } catch {
+                if ($_.Exception.Message -cnotmatch $case.error) { throw }
+                $rejected = $true
+            }
+            if (!$rejected -or (Get-FileHash -LiteralPath $output).Hash -cne $digest) {
+                throw "Invalid $role evidence must fail before replacing the merged file. Expected $($case.error)."
+            }
         }
         $original | Set-Content -LiteralPath $path -Encoding utf8NoBOM -NoNewline
     }

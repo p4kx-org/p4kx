@@ -53,7 +53,7 @@ function Read-P4kxMacSigningReceipt {
     )
     $digest = (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
     if (![object]::Equals($Build.signing_sha256, $digest)) { throw 'The macOS signing receipt digest differs from the producer.' }
-    $receipt = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json -NoEnumerate
+    $receipt = Read-P4kxEvidenceObject $Path
     Assert-P4kxMacosPackageSigning $receipt $Build.archive_sha256
     if ($DryRun.IsPresent -ne ($receipt.reason -ceq 'package-dry-run')) {
         throw 'The selected macOS signing mode does not match the requested release or dry run.'
@@ -71,14 +71,25 @@ function Assert-P4kxMacMetalEvidence {
     }
 }
 
+function Assert-P4kxMacVerifiedImage {
+    param($VerifiedImageSha256, $ArchiveHash)
+
+    if (!(Test-P4kxEvidenceSha256 $ArchiveHash) -or ![object]::Equals($VerifiedImageSha256, $ArchiveHash)) {
+        throw 'The verified macOS disk image digest differs from the release archive.'
+    }
+}
+
 function Complete-P4kxMacHostedPackageSmoke {
     param(
         [Parameter(Mandatory)][System.Collections.IDictionary]$Smoke,
         [Parameter(Mandatory)]$Build,
         [Parameter(Mandatory)]$Signing,
-        [Parameter(Mandatory)]$Metal
+        [Parameter(Mandatory)]$Metal,
+        [Parameter(Mandatory)]$VerifiedImageSha256
     )
+    Assert-P4kxMacVerifiedImage $VerifiedImageSha256 $Build.archive_sha256
     $Smoke.archive_sha256 = $Build.archive_sha256
+    $Smoke.verified_image_sha256 = $VerifiedImageSha256
     $Smoke.signing = $Signing
     $Smoke.signing_sha256 = $Build.signing_sha256
     $Smoke.mount = 'read-only'
@@ -105,6 +116,7 @@ function New-P4kxMacosCurrentHostedSmoke {
         package = $package.package
         target = $package.target
         archive_sha256 = $package.archive_sha256
+        verified_image_sha256 = $package.verified_image_sha256
         binaries = $package.binaries
         signing = $package.signing
         signing_sha256 = $package.signing_sha256

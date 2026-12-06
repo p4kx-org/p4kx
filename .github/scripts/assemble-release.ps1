@@ -84,7 +84,8 @@ if (-not $Revision) {
 & (Join-Path $PSScriptRoot 'check-release-matrix.ps1') -AssetDirectory $AssetDirectory -Version $Version -Revision $Revision -WindowsDesktopEvidencePath $WindowsDesktopEvidencePath -ReleaseRunId $ReleaseRunId -RequireStableMacosRelease:$TagAttestations
 
 $macosRuntimePath = Join-Path $AssetDirectory "P4KX-$Version-aarch64-apple-darwin-runtime.json"
-$macosRuntime = Get-Content -LiteralPath $macosRuntimePath -Raw | ConvertFrom-Json
+. (Join-Path $PSScriptRoot 'macos-blender-addon-evidence.ps1')
+$macosRuntime = ConvertFrom-P4kxEvidenceJson (Get-Content -LiteralPath $macosRuntimePath -Raw) -PreserveDates
 $signing = @($macosRuntime.package_smokes)[0].signing
 if ($TagAttestations -and $signing.reason -ceq 'package-dry-run') {
     throw 'A dry-run DMG cannot be published.'
@@ -128,6 +129,11 @@ $digests = [Collections.Generic.Dictionary[string, string]]::new([StringComparer
 foreach ($file in $files) {
     $digests.Add($file.Name, (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant())
 }
+$extension = Get-P4kxReleaseBlenderExtension $AssetDirectory $Version
+$extensionHash = $digests[[IO.Path]::GetFileName($extension)]
+$artifactId = $macosRuntime.blender.extension_artifact_id
+Assert-P4kxMacosBlenderAddonEvidence $macosRuntime minimum $artifactId $extensionHash
+Assert-P4kxMacosBlenderAddonEvidence $macosRuntime.package_smokes[0].current_hosted_smoke current $artifactId $extensionHash
 if ($TagAttestations) {
     . (Join-Path $PSScriptRoot 'release-attestation-evidence.ps1')
     Assert-P4kxTaggedReleaseAttestations $AssetDirectory $plan $digests $Repository $Version $Revision $ReleaseRunId

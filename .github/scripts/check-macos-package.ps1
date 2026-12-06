@@ -15,6 +15,7 @@ param(
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'platform-contract.ps1')
 . (Join-Path $PSScriptRoot 'macos-dmg-mount.ps1')
+. (Join-Path $PSScriptRoot 'macos-dmg-image.ps1')
 . (Join-Path $PSScriptRoot 'macos-package-evidence.ps1')
 . (Join-Path $PSScriptRoot 'native-evidence.ps1')
 $platform = Get-P4kxPlatform -Target $Target
@@ -25,14 +26,15 @@ if ($platform.os -cne 'macos' -or
 }
 $Dmg = (Resolve-Path -LiteralPath $Dmg).Path
 & (Join-Path $PSScriptRoot 'check-native-platform.ps1') -Target $Target -ArchivePath $Dmg -MetadataPath $BuildMetadata -ValidateArchive
-$build = Get-Content -LiteralPath $BuildMetadata -Raw | ConvertFrom-Json -NoEnumerate
-if (!(Test-P4kxEvidenceObject $build) -or ![object]::Equals($build.version, $Version)) { throw 'The macOS package version differs from its build.' }
+$build = Read-P4kxEvidenceObject -Path $BuildMetadata
+if (![object]::Equals($build.version, $Version)) { throw 'The macOS package version differs from its build.' }
 $signing = Read-P4kxMacSigningReceipt -Path $SigningReceipt -Build $build -DryRun:$DryRun
-$metal = Get-Content -LiteralPath $MetalEvidence -Raw | ConvertFrom-Json -NoEnumerate
+$metal = Read-P4kxEvidenceObject -Path $MetalEvidence
 Assert-P4kxMacMetalEvidence -Evidence $metal -Build $build
 
 $plan = @{ mode = $signing.mode }
-Invoke-P4kxMacTool /usr/bin/hdiutil @('verify', $Dmg) | Out-Host
+$verified = Get-P4kxVerifiedMacDmgHash -Dmg $Dmg
+Assert-P4kxMacVerifiedImage $verified $build.archive_sha256
 Assert-P4kxMacSignature -Path $Dmg -Plan $plan
 if ($plan.mode -ceq 'developer-id') {
     Invoke-P4kxMacTool /usr/bin/xcrun @('stapler', 'validate', $Dmg) | Out-Host
@@ -41,6 +43,7 @@ if ($plan.mode -ceq 'developer-id') {
 $task = [IO.Path]::GetFullPath($TaskDirectory)
 $null = New-Item -ItemType Directory -Path $task
 $bundle = Copy-P4kxMacMountedBundle -Dmg $Dmg -TaskDirectory $task
+Assert-P4kxMacVerifiedImage $verified (Get-FileHash -LiteralPath $Dmg -Algorithm SHA256).Hash.ToLowerInvariant()
 $paths = Assert-P4kxMacRelocatedBundle -Bundle $bundle -Platform $platform -Version $Version -Plan $plan
 $launchers = @{ }
 foreach ($name in @('p4kx', 'p4kx-gui', 'p4kx-mcp')) {
@@ -63,11 +66,11 @@ $arguments = @{
 }
 & (Join-Path $PSScriptRoot 'check-package-runtime.ps1') @arguments
 
-$smoke = Get-Content -LiteralPath (Join-Path $checks 'runtime.json') -Raw | ConvertFrom-Json -AsHashtable
-$smoke = Complete-P4kxMacHostedPackageSmoke -Smoke $smoke -Build $build -Signing $signing -Metal $metal
+$smoke = ConvertFrom-P4kxEvidenceJson (Get-Content -LiteralPath (Join-Path $checks 'runtime.json') -Raw) -AsHashtable -PreserveDates
+$smoke = Complete-P4kxMacHostedPackageSmoke -Smoke $smoke -Build $build -Signing $signing -Metal $metal -VerifiedImageSha256 $verified
 $native = Join-Path $task 'native-runtime.json'
-& (Join-Path $PSScriptRoot 'record-native-runtime.ps1') -Target $Target -MetadataPath $BuildMetadata -OutputPath $native -SmokeOutcomes $smoke.runtime
-$runtime = Get-Content -LiteralPath $native -Raw | ConvertFrom-Json -AsHashtable
+& (Join-Path $PSScriptRoot 'record-native-runtime.ps1') -Target $Target -PackageMetadata $build -OutputPath $native -SmokeOutcomes $smoke.runtime
+$runtime = ConvertFrom-P4kxEvidenceJson (Get-Content -LiteralPath $native -Raw) -AsHashtable -PreserveDates
 $runtime.package_smokes = @($smoke)
 $evidence = if ($HostedRole -ceq 'current') { New-P4kxMacosCurrentHostedSmoke $runtime } else { $runtime }
 $evidence | ConvertTo-Json -Depth 32 | Set-Content -LiteralPath $OutputPath -Encoding utf8NoBOM

@@ -8,8 +8,8 @@ param(
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'package-release-evidence.ps1')
 $platform = Get-P4kxPlatform -Target $Target
-$minimum = Get-Content -LiteralPath (Join-Path $EvidenceDirectory 'minimum.json') -Raw | ConvertFrom-Json -NoEnumerate -AsHashtable
-$current = Get-Content -LiteralPath (Join-Path $EvidenceDirectory 'current.json') -Raw | ConvertFrom-Json -NoEnumerate
+$minimum = ConvertFrom-P4kxEvidenceJson (Get-Content -LiteralPath (Join-Path $EvidenceDirectory 'minimum/minimum.json') -Raw) -AsHashtable -PreserveDates
+$current = ConvertFrom-P4kxEvidenceJson (Get-Content -LiteralPath (Join-Path $EvidenceDirectory 'current/current.json') -Raw) -PreserveDates
 Assert-P4kxRuntimeEvidence $minimum $platform $Version $env:GITHUB_SHA
 if ($minimum.workflow_run -cne "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID") {
     throw 'macOS package smoke evidence belongs to a different workflow run.'

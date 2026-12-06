@@ -54,6 +54,7 @@ foreach ($row in $contract.targets) {
                 archive_sha256=(Get-FileHash (Join-Path $Directory $asset) -Algorithm SHA256).Hash.ToLowerInvariant()
             }
             if ($row.os -ceq 'macos') {
+                $smoke.verified_image_sha256 = $smoke.archive_sha256
                 $smoke.signing_sha256 = 'd' * 64
                 $smoke.mount = 'read-only'
                 $smoke.relocation = 'success'
@@ -205,6 +206,14 @@ foreach ($row in $contract.targets) {
 }
 $addon = Join-Path $notesAssets "p4kx_importer-$($version).zip"
 Set-Content -LiteralPath $addon -Value 'synthetic Blender extension'
+. (Join-Path $PSScriptRoot 'macos-blender-test-fixture.ps1')
+$addonHash = (Get-FileHash -LiteralPath $addon -Algorithm SHA256).Hash.ToLowerInvariant()
+$macosProofPath = Join-Path $notesAssets "P4KX-$version-aarch64-apple-darwin-runtime.json"
+$macosRuntime = ConvertFrom-P4kxEvidenceJson (Get-Content -LiteralPath $macosProofPath -Raw) -AsHashtable -PreserveDates
+$current = $macosRuntime.package_smokes[0].current_hosted_smoke
+$macosRuntime.blender = New-P4kxTestBlenderReceipt $macosRuntime minimum '52' $addonHash
+$current.blender = New-P4kxTestBlenderReceipt $current current '52' $addonHash
+$macosRuntime | ConvertTo-Json -Depth 24 | Set-Content -LiteralPath $macosProofPath -Encoding utf8NoBOM
 $notesInput = Join-Path $notesFixture 'changes.md'
 $notesOutput = Join-Path $notesFixture 'notes.md'
 $releaseBody = Join-Path $notesFixture 'release-body.md'
@@ -306,7 +315,6 @@ $record = @{
 ConvertTo-Json -InputObject @($record) -Depth 15 | Set-Content -LiteralPath $receipt -Encoding utf8NoBOM
 Remove-Item -LiteralPath (Join-Path $notesAssets 'SHA256SUMS.txt'),(Join-Path $notesAssets 'SHA3-512SUMS.txt')
 & (Join-Path $PSScriptRoot 'test-tagged-release-asset-admission.ps1') -Assembly $assembly -Desktop $desktop -FixtureDirectory $notesFixture
-$macosProofPath = Join-Path $notesAssets "P4KX-$version-aarch64-apple-darwin-runtime.json"
 $macosRuntime = Get-Content -LiteralPath $macosProofPath -Raw | ConvertFrom-Json -DateKind String
 $macosRuntime.package_smokes[0].current_hosted_smoke.runtime_host.os_version = '27.2.1'
 $macosRuntime | ConvertTo-Json -Depth 24 | Set-Content -LiteralPath $macosProofPath -Encoding utf8NoBOM

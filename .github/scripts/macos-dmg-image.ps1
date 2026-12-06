@@ -53,12 +53,33 @@ function New-P4kxMacDmgImage {
     [IO.File]::Move($unsigned, $Dmg, $false)
 }
 
-function Assert-P4kxMacDmgImage {
+function Write-P4kxMacDmgOpenFiles {
     param([Parameter(Mandatory)][string]$Dmg)
 
+    if (!$IsMacOS) { return }
+    $PSNativeCommandUseErrorActionPreference = $false
+    try {
+        $records = @(& /usr/sbin/lsof -nP -Fpc -- $Dmg 2>&1)
+        $status = $LASTEXITCODE
+        $holders = @($records | Where-Object { $_ -is [string] -and $_ -cmatch '\A(p[0-9]+|c[\w. -]+)\z' })
+        Write-Host "DMG open-file sample (lsof exit $status, PID and command): $($holders -join ' ')"
+    } catch {
+        Write-Warning "Could not sample open DMG handles: $($_.Exception.Message)"
+    }
+}
+
+function Get-P4kxVerifiedMacDmgHash {
+    param([Parameter(Mandatory)][string]$Dmg)
+
+    $before = (Get-FileHash -LiteralPath $Dmg -Algorithm SHA256).Hash.ToLowerInvariant()
     $prelude = 'hdiutil: verify: unable to recognize "{0}" as a disk image. (Resource temporarily unavailable)' -f $Dmg
     $retryDelays = @(0, 500, 1000, 2000, 4000, 8000)
     Invoke-P4kxMacDmgTool -Arguments @('verify', $Dmg) `
         -RetryError 'hdiutil: verify failed - Resource temporarily unavailable' `
-        -RetryPrelude $prelude -RetryDelays $retryDelays
+        -RetryPrelude $prelude -RetryDelays $retryDelays `
+        -BeforeRetry { Write-P4kxMacDmgOpenFiles -Dmg $Dmg }
+    $after = (Get-FileHash -LiteralPath $Dmg -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($after -cne $before) { throw 'DMG bytes changed during verification.' }
+    Write-Host "hdiutil verified DMG SHA-256 $after"
+    return $after
 }
