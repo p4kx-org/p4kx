@@ -78,22 +78,94 @@ fn reject_a_foreign_ecosystem_entry(mut input: Value) -> TestResult<()> {
     Ok(())
 }
 
+const GUID: &str = "00000000-0000-0000-0000-000000000001";
+
+fn record_header(source_type: &str, index: u32) -> Value {
+    json!({
+        "guid": sourced("present", GUID),
+        "recordName": sourced("present", format!("{source_type}.Fixture")),
+        "className": sourced("present", "fixture"),
+        "recordPath": sourced("present", "libs/foundry/records/fixture.xml"),
+        "recordIndex": sourced("present", index),
+        "sourceType": sourced("present", source_type),
+        "fileName": sourced("present", "libs/foundry/records/fixture.xml"),
+        "metadataTag": sourced("absent", Value::Null)
+    })
+}
+
+fn station_catalog(table: &Value) -> TestResult<Value> {
+    project(&json!({
+        "schemaVersion": SCHEMA_VERSION,
+        "definitions": {"crafters": table},
+        "projections": {"crafterHosts": {"availability": "available", "rows": []}}
+    }))
+}
+
+#[test]
+fn text_census_checks_the_sourced_crafter_header() -> TestResult<()> {
+    let rows = [
+        record_header("EntityClassDefinition", 3),
+        record_header("EntityClassDefinition", 7),
+    ];
+    let catalog = station_catalog(&json!({"availability": "available", "rows": rows}))?;
+    assert_eq!(
+        catalog_v3_consumer::rows(&catalog, Kind::Crafters)?.as_slice(),
+        rows.as_slice(),
+        "distinct station Records survive equal GUIDs and an empty host projection",
+    );
+
+    for (field, invalid) in [
+        ("/guid", json!(GUID)),
+        ("/guid/value", json!("invalid")),
+        ("/recordIndex/value", json!(u64::from(u32::MAX) + 1)),
+        ("/recordPath/containsEncryptedSource", json!("invalid")),
+    ] {
+        let mut row = record_header("EntityClassDefinition", 3);
+        *row.pointer_mut(field).ok_or("station header field")? = invalid;
+        let malformed = station_catalog(&json!({"availability": "available", "rows": [row]}))?;
+        assert!(
+            catalog_v3_consumer::rows(&malformed, Kind::Crafters).is_err(),
+            "reject a malformed station header at {field}",
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn text_census_distinguishes_empty_crafters_from_missing_or_incomplete_tables() -> TestResult<()> {
+    let empty = station_catalog(&json!({"availability": "available", "rows": []}))?;
+    assert!(
+        catalog_v3_consumer::rows(&empty, Kind::Crafters)?.is_empty(),
+        "an explicitly available empty station table has no rows",
+    );
+    let missing = project(&json!({
+        "crafters": [],
+        "projections": {"crafterHosts": {"availability": "available", "rows": []}}
+    }))?;
+    assert!(
+        catalog_v3_consumer::rows(&missing, Kind::Crafters).is_err(),
+        "neither a root array nor a host projection supplies station definitions",
+    );
+    for invalid in [
+        json!({"availability": "available"}),
+        json!({"availability": "unavailable", "rows": []}),
+        json!({"availability": "absent", "rows": [record_header("EntityClassDefinition", 3)]}),
+    ] {
+        assert!(
+            catalog_v3_consumer::rows(&station_catalog(&invalid)?, Kind::Crafters).is_err(),
+            "reject inconsistent or incomplete station tables",
+        );
+    }
+    Ok(())
+}
+
 #[test]
 fn text_census_checks_the_sourced_mission_scenario_header() -> TestResult<()> {
-    const GUID: &str = "00000000-0000-0000-0000-000000000001";
+    let mut scenario = record_header("MissionScenario", 3);
+    scenario["authoredFields"] = json!({"roots": [], "values": []});
     let input = json!({
         "schemaVersion": SCHEMA_VERSION,
-        "definitions": {"missionScenarios": {"availability": "available", "rows": [{
-            "guid": sourced("present", GUID),
-            "recordName": sourced("present", "MissionScenario.Fixture"),
-            "className": sourced("present", "fixture"),
-            "recordPath": sourced("present", "libs/foundry/records/fixture.xml"),
-            "recordIndex": sourced("present", 3),
-            "sourceType": sourced("present", "MissionScenario"),
-            "fileName": sourced("present", "libs/foundry/records/fixture.xml"),
-            "metadataTag": sourced("absent", Value::Null),
-            "authoredFields": {"roots": [], "values": []}
-        }]}}
+        "definitions": {"missionScenarios": {"availability": "available", "rows": [scenario]}}
     });
     let catalog = project(&input)?;
     let rows = catalog_v3_consumer::rows(&catalog, Kind::MissionScenarios)?;
