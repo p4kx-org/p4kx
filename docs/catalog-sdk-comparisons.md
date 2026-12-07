@@ -47,6 +47,22 @@ the producer measurement, which can be a CI merge.
 | Cargo globals | `installed_cargo_sdk_matches_the_same_complete_catalog` | `P4KX_CARGO_CATALOG_PRODUCER_REVISION` | `installed_cargo_global_cold_query` |
 | Resource supply | `installed_resource_supply_sdk_matches_one_complete_catalog` | `P4KX_RESOURCE_SUPPLY_PRODUCER_REVISION` | `installed_resource_supply_cold_query` |
 
+For crafting hosts, both processes normally require mounted stations and at least
+one verified route. If the same Build explicitly declares an available, empty
+`/projections/crafterHosts` table in Normal Full, set
+`P4KX_CRAFTER_EXPECT_EMPTY_HOSTS=1` in **both** processes. Leave it unset for
+a populated fleet. Any other value fails. Both cases require station definitions
+and a complete traversal of the admitted Ship Loadouts, including their nested
+ports and the exact list of owners with reported issues.
+
+The empty case rejects any mounted station. It queries the lowest Ship Record
+index without reported Loadout issues and requires a present host, complete
+coverage and zero groups. Retain matching `Crafter SDK unmountedShipRecord=`
+lines for that case. In both cases compare the fleet counts and the entire
+`Crafter SDK stations=` line, including `markerSha256`, between processes.
+The comparison checks the ordered station and host tables against Normal Full.
+A missing or unavailable table cannot establish an empty result.
+
 For `/configurations/facilities`, `/definitions/loadoutAssortments` and `/paints`,
 keep the `recordMarkerExpected=` JSON value from the matching comparison. Set
 `P4KX_RECORD_COLD_DATASET` to the exact path and `P4KX_RECORD_MARKER_EXPECTED`

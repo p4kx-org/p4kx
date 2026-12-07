@@ -22,6 +22,43 @@ const TURRET: &str = "/configurations/turretHealth";
 const PROFILES: &str = "/configurations/clientProfileSettings/documents";
 
 #[test]
+fn empty_marker_table_requires_available_explicit_empty_full_rows() -> TestResult {
+    let path = "/projections/crafterHosts";
+    let tables = [Table::complete_marker_rows(
+        DatasetAvailability::Available,
+        Vec::new(),
+    )?];
+    let compare = |input: &str| -> TestResult {
+        let retained = RetainedOriginClosure::default();
+        let mut capture = CatalogCapture::default();
+        project_rows(
+            &mut capture,
+            [path],
+            &tables,
+            &[],
+            ProvenanceMode::MarkersOnly,
+            Some(&retained),
+        );
+        let selected = capture.read(input.as_bytes())?;
+        check_table(&selected, path, &tables[0])
+    };
+    compare(r#"{"projections":{"crafterHosts":{"availability":"available","rows":[]}}}"#)?;
+    for invalid in [
+        r#"{"projections":{}}"#,
+        r#"{"projections":{"crafterHosts":{"rows":[]}}}"#,
+        r#"{"projections":{"crafterHosts":{"availability":"absent","rows":[]}}}"#,
+        r#"{"projections":{"crafterHosts":{"availability":"unavailable","rows":[]}}}"#,
+        r#"{"projections":{"crafterHosts":{"availability":"available"}}}"#,
+        r#"{"projections":{"crafterHosts":{"availability":"available","rows":null}}}"#,
+        r#"{"projections":{"crafterHosts":{"availability":"available","rows":0}}}"#,
+        r#"{"projections":{"crafterHosts":{"availability":"available","rows":[{}]}}}"#,
+    ] {
+        assert!(compare(invalid).is_err(), "accepted {invalid}");
+    }
+    Ok(())
+}
+
+#[test]
 fn marker_table_and_independent_full_table_verify_both_origin_inventories() -> TestResult {
     let mut full = mixed_full_catalog();
     full["independent"] = json!({"availability":"available","rows":[full["array"][0]]});
