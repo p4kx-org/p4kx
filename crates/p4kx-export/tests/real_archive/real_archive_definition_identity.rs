@@ -32,7 +32,7 @@ pub(super) fn check_rows(rows: &[Value], kind: Kind) -> TestResult {
                 source_type,
                 "CraftingQualityDistributionRecord" | "CraftingQualityLocationOverrideRecord"
             ),
-            Kind::Items => source_type == "EntityClassDefinition",
+            Kind::Items | Kind::Crafters => source_type == "EntityClassDefinition",
             Kind::BlueprintCategories => source_type == "BlueprintCategoryRecord",
             Kind::BlueprintPools => source_type == "BlueprintPoolRecord",
             Kind::BlueprintCategoryLists => source_type == "BlueprintCategoryDatabaseRecord",
@@ -110,9 +110,14 @@ pub(super) fn check_original_items(catalog: &Value, forge: &DataForge<'_>) -> Te
     check_original(catalog, forge, Kind::Items)
 }
 
+/// Checks each Crafter header against its original physical Record.
+pub(super) fn check_original_crafters(catalog: &Value, forge: &DataForge<'_>) -> TestResult {
+    check_original(catalog, forge, Kind::Crafters)
+}
+
 fn check_original(catalog: &Value, forge: &DataForge<'_>, kind: Kind) -> TestResult {
     let expected_type = match kind {
-        Kind::Items => "EntityClassDefinition",
+        Kind::Items | Kind::Crafters => "EntityClassDefinition",
         Kind::BlueprintCategoryLists => "BlueprintCategoryDatabaseRecord",
         Kind::GameplayProperties => "CraftingGameplayPropertyDef",
         Kind::ExplosionDefinitions => "ExplosionRecord",

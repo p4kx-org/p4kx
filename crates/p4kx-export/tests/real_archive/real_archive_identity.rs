@@ -23,6 +23,7 @@ pub(crate) fn check_unique_guids(catalog: &Value) -> TestResult {
     check_family_aliases(catalog, Kind::FactionReputations)?;
     check_family_aliases(catalog, Kind::ReputationScopes)?;
     check_family_aliases(catalog, Kind::ReputationStandings)?;
+    definition_identity::check(catalog, Kind::Crafters)?;
     items::check(catalog)?;
     let mut seen: HashMap<&str, (Kind, &Value)> = HashMap::new();
     check_contract_order(catalog)?;

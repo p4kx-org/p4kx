@@ -133,10 +133,6 @@ fn has_excluded_token(kind: Kind, text: &str) -> Option<&'static str> {
         })
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "the checks of one Archive follow each other"
-)]
 fn verify_catalog(path: &Path, baselined: bool) -> Result<Value, Box<dyn Error>> {
     let archive = Archive::open_with_key(path, Some(p4kx_testkit::real_archive_key()?))?;
     let (summary, catalog) = built(&archive)?;
@@ -154,24 +150,52 @@ fn verify_catalog(path: &Path, baselined: bool) -> Result<Value, Box<dyn Error>>
         summary.warnings()
     );
 
-    for (kind, minimum) in MINIMUM {
+    check_catalog_identities(&catalog, summary, &MINIMUM)?;
+    if !list(&catalog, Kind::Items)?.is_empty()
+        || !list(&catalog, Kind::Crafters)?.is_empty()
+        || !list(&catalog, Kind::BlueprintCategoryLists)?.is_empty()
+        || !list(&catalog, Kind::GameplayProperties)?.is_empty()
+        || !list(&catalog, Kind::ExplosionDefinitions)?.is_empty()
+        || !list(&catalog, Kind::AmmoDefinitions)?.is_empty()
+        || !list(&catalog, Kind::MissionLocalities)?.is_empty()
+    {
+        let entry = DataForgeEntry::read(&archive)?;
+        let forge = entry.open()?;
+        definition_identity::check_original_items(&catalog, &forge)?;
+        definition_identity::check_original_crafters(&catalog, &forge)?;
+        definition_identity::check_original_lists(&catalog, &forge)?;
+        definition_identity::check_original_properties(&catalog, &forge)?;
+        definition_identity::check_original_explosions(&catalog, &forge)?;
+        definition_identity::check_original_ammo(&catalog, &forge)?;
+        definition_identity::check_original_localities(&catalog, &forge)?;
+    }
+    check_leftovers(&catalog)?;
+    check_texts(&archive, &catalog, baselined)?;
+    Ok(catalog)
+}
+
+fn check_catalog_identities(
+    catalog: &Value,
+    summary: &CatalogSummary,
+    minimums: &[(Kind, usize)],
+) -> TestResult {
+    for &(kind, minimum) in minimums {
         let counts = summary.kind(kind).ok_or("the kind")?;
         assert!(
             counts.count >= minimum,
             "plausible {kind} count: {counts:?}"
         );
         assert!(counts.complete, "{kind} complete without a Filter");
-        let entities = list(&catalog, kind)?;
+        let entities = list(catalog, kind)?;
         assert_eq!(entities.len(), counts.count, "{kind} written");
-        if matches!(kind, Kind::HarvestableLocations | Kind::LootContainers) {
+        // Crafter order includes the physical index and is checked within the family below.
+        if matches!(
+            kind,
+            Kind::HarvestableLocations | Kind::LootContainers | Kind::Crafters
+        ) {
             continue;
         }
-        let own = match kind {
-            Kind::Paints => "itemGuid",
-            Kind::Loadouts => "entityGuid",
-            Kind::Shops => "key",
-            _ => "guid",
-        };
+        let own = identity_label(kind);
         let guids: Vec<&str> = entities
             .iter()
             .map(|entry| catalog_v3_consumer::identity(entry, kind))
@@ -202,7 +226,7 @@ fn verify_catalog(path: &Path, baselined: bool) -> Result<Value, Box<dyn Error>>
                 guids.is_sorted(),
                 "{kind} orders nominal GUIDs while retaining physical alternatives"
             );
-            definition_identity::check(&catalog, kind)?;
+            definition_identity::check(catalog, kind)?;
         } else {
             assert!(
                 guids.is_sorted_by(|a, b| a < b),
@@ -210,26 +234,16 @@ fn verify_catalog(path: &Path, baselined: bool) -> Result<Value, Box<dyn Error>>
             );
         }
     }
-    check_unique_guids(&catalog)?;
-    if !list(&catalog, Kind::Items)?.is_empty()
-        || !list(&catalog, Kind::BlueprintCategoryLists)?.is_empty()
-        || !list(&catalog, Kind::GameplayProperties)?.is_empty()
-        || !list(&catalog, Kind::ExplosionDefinitions)?.is_empty()
-        || !list(&catalog, Kind::AmmoDefinitions)?.is_empty()
-        || !list(&catalog, Kind::MissionLocalities)?.is_empty()
-    {
-        let entry = DataForgeEntry::read(&archive)?;
-        let forge = entry.open()?;
-        definition_identity::check_original_items(&catalog, &forge)?;
-        definition_identity::check_original_lists(&catalog, &forge)?;
-        definition_identity::check_original_properties(&catalog, &forge)?;
-        definition_identity::check_original_explosions(&catalog, &forge)?;
-        definition_identity::check_original_ammo(&catalog, &forge)?;
-        definition_identity::check_original_localities(&catalog, &forge)?;
+    check_unique_guids(catalog)
+}
+
+const fn identity_label(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Paints => "itemGuid",
+        Kind::Loadouts => "entityGuid",
+        Kind::Shops => "key",
+        _ => "guid",
     }
-    check_leftovers(&catalog)?;
-    check_texts(&archive, &catalog, baselined)?;
-    Ok(catalog)
 }
 
 fn check_loadout_order(rows: &[Value], guids: &[&str]) -> TestResult {
@@ -268,6 +282,7 @@ fn check_leftovers(catalog: &Value) -> TestResult {
                         | Kind::BlueprintCategoryLists
                         | Kind::Manufacturers
                         | Kind::Commodities
+                        | Kind::Crafters
                         | Kind::ResourceTypes
                         | Kind::QualityDistributions
                         | Kind::QualityQuantizations
@@ -327,3 +342,7 @@ fn the_catalog_of_a_second_real_archive_is_complete_and_plausible() -> TestResul
     };
     real_archive_catalog_links::check(&verify_catalog(&path, false)?)
 }
+
+#[cfg(test)]
+#[path = "catalog_v3_crafter_identity_tests.rs"]
+mod crafter_identity_tests;
