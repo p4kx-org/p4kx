@@ -19,6 +19,8 @@ use crate::catalog_capture::CatalogCapture;
 
 #[path = "real_archive_retained_mission_sets_tests.rs"]
 mod mission_set_tests;
+#[path = "real_archive_retained_topology_tests.rs"]
+mod topology_tests;
 
 impl<const TABLES: usize> StreamedRowPaths<'_, TABLES> {
     pub(in super::super) fn project_retained<'scope>(
@@ -30,7 +32,9 @@ impl<const TABLES: usize> StreamedRowPaths<'_, TABLES> {
     ) -> TestResult {
         self.project(capture, availability, rows, |path, rows| match path {
             super::MISSION_PROPERTY_SETS => Projection::MissionPropertySets(rows, origins),
-            _ => Projection::RetainedOrigins(RetainedOriginProjection::Rows(rows, origins)),
+            _ => {
+                Projection::RetainedOrigins(RetainedOriginProjection::for_rows(path, rows, origins))
+            }
         })
     }
 }

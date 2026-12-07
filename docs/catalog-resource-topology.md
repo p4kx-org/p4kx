@@ -80,6 +80,13 @@ direct port in that context.
   resolved attachment carries its physical target identity. The
   `resourceComponents` array joins the canonical resource configuration
   rows and carries each component's stored `isRelay` flag.
+  A port referenced by a binding can have no attached item, vehicle boundary
+  or resource components. Such a node has only coordinates and the fuse
+  control value. Its source uses belong to the matching link or room endpoint.
+  Match the same loadout root, append the candidate's port ordinal to the
+  declaring context path and compare the optional physical port coordinates.
+  The Full comparison checks this join and the endpoint's source inventory
+  while retaining the node in the ordered marker comparison.
 - `resourceNetworkLinkBindings` joins each contextual edge to the original
   link family, declaring component and slot. Named endpoints are compared in
   their declaring Entity's direct ports with the Loadout resolver's ASCII

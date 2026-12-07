@@ -292,9 +292,15 @@ impl<'de> Visitor<'de> for ComparedRows<'_> {
                 A::Error::custom(format!("missing compared row at {}/{index}", self.address))
             })?;
             if let Some(origins) = self.retained_origins {
-                origins
-                    .record_scoped_row(&row, self.nonlocalized_origins)
-                    .map_err(A::Error::custom)?;
+                match self.address {
+                    RowAddress::Table(path) => {
+                        origins.record_table_row(path, &row, self.nonlocalized_origins)
+                    }
+                    RowAddress::BareArray(_) => {
+                        origins.record_scoped_row(&row, self.nonlocalized_origins)
+                    }
+                }
+                .map_err(A::Error::custom)?;
             }
             if self.provenance_mode == ProvenanceMode::MarkersOnly {
                 super::project_full_value(&mut row).map_err(|error| {

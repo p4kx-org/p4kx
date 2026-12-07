@@ -22,6 +22,16 @@ use crate::catalog_capture::CatalogCapture;
 mod constraints;
 use constraints::{ContributorCounts, NonlocalizedOrigins};
 
+#[path = "real_archive_topology_origins.rs"]
+mod topology;
+
+#[derive(Clone, Copy)]
+pub(super) enum PlacementTable {
+    Nodes,
+    Links,
+    Rooms,
+}
+
 #[derive(Default)]
 pub(crate) struct RetainedOriginClosure {
     references: RefCell<HashSet<String>>,
@@ -31,6 +41,7 @@ pub(crate) struct RetainedOriginClosure {
     expected: Origins,
     addressed: AddressedOrigins,
     nonlocalized: NonlocalizedOrigins,
+    topology: RefCell<topology::TopologyOrigins>,
 }
 
 pub(super) type AddressedOrigins = HashMap<String, Vec<(String, String)>>;
@@ -145,6 +156,7 @@ impl RetainedOriginClosure {
     }
 
     pub(super) fn counts(&self, catalog: &Value) -> TestResult<(usize, usize)> {
+        self.topology.borrow().verify()?;
         let evidence = catalog
             .pointer(USES)
             .ok_or("missing retained Full source usage")?;
@@ -194,6 +206,7 @@ impl BoundMeasurement {
 #[derive(Clone, Copy)]
 pub(super) enum RetainedOriginProjection<'scope> {
     Rows(RowDigest, &'scope RetainedOriginClosure),
+    Placements(RowDigest, &'scope RetainedOriginClosure, PlacementTable),
     Member(&'scope RetainedOriginClosure),
     Sources(&'scope RetainedOriginClosure),
     Uses(&'scope RetainedOriginClosure),
@@ -207,6 +220,9 @@ impl<'de> DeserializeSeed<'de> for RetainedOriginProjection<'_> {
             Self::Rows(rows, origins) => {
                 rows.read_with_witness(deserializer, |row| origins.record_row(row))
             }
+            Self::Placements(rows, origins, table) => rows.read_with_witness(deserializer, |row| {
+                origins.record_placement(table, row, false)
+            }),
             Self::Member(origins) => {
                 let mut row = Value::deserialize(deserializer)?;
                 origins.record_row(&row).map_err(D::Error::custom)?;
