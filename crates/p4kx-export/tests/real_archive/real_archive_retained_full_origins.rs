@@ -22,6 +22,9 @@ use crate::catalog_capture::CatalogCapture;
 mod constraints;
 use constraints::{ContributorCounts, NonlocalizedOrigins};
 
+#[path = "real_archive_retained_physical_inputs.rs"]
+mod physical_inputs;
+
 #[path = "real_archive_topology_origins.rs"]
 mod topology;
 
@@ -78,7 +81,7 @@ impl RetainedOriginClosure {
             return Err("a retained Full row lacks contributing source uses".into());
         }
         if let Some(inputs) = &self.inputs {
-            collect_input_refs(row, &mut inputs.borrow_mut())?;
+            physical_inputs::collect_input_refs(row, &mut inputs.borrow_mut())?;
         }
         if nonlocalized {
             self.nonlocalized.record(&references);
@@ -311,7 +314,8 @@ impl<'de> Visitor<'de> for UseRows<'_> {
         let mut physical = HashSet::new();
         if let Some(inputs) = &self.0.inputs {
             for id in inputs.borrow().iter() {
-                collect_lineage(&sources, &mut physical, id).map_err(A::Error::custom)?;
+                physical_inputs::collect_lineage(&sources, &mut physical, id)
+                    .map_err(A::Error::custom)?;
             }
         }
         while let Some(selected) = sequence.next_element_seed(SelectOrigin(&mut includes))? {
@@ -338,7 +342,8 @@ impl<'de> Visitor<'de> for UseRows<'_> {
                 .get("source")
                 .and_then(Value::as_str)
                 .ok_or_else(|| A::Error::custom("missing retained Full source ID"))?;
-            collect_lineage(&sources, &mut physical, source).map_err(A::Error::custom)?;
+            physical_inputs::collect_lineage(&sources, &mut physical, source)
+                .map_err(A::Error::custom)?;
         }
         if seen.len() != references.len() {
             return Err(A::Error::custom(
@@ -348,53 +353,6 @@ impl<'de> Visitor<'de> for UseRows<'_> {
         self.0.checked_scope.set(Some(self.0.contributors()));
         Ok(json!({"uses": seen.len(), "sources": physical.len()}))
     }
-}
-
-fn collect_input_refs(value: &Value, sources: &mut HashSet<String>) -> TestResult {
-    match value {
-        Value::Array(values) => {
-            for value in values {
-                collect_input_refs(value, sources)?;
-            }
-        }
-        Value::Object(fields) => {
-            for (name, field) in fields {
-                if name == "inputRef" {
-                    let reference = field.as_str().ok_or("a physical inputRef is not an ID")?;
-                    if !sources.contains(reference) {
-                        sources.insert(reference.to_owned());
-                    }
-                } else {
-                    collect_input_refs(field, sources)?;
-                }
-            }
-        }
-        _ => {}
-    }
-    Ok(())
-}
-
-fn collect_lineage<'sources>(
-    sources: &'sources HashMap<String, Vec<String>>,
-    physical: &mut HashSet<&'sources str>,
-    source: &str,
-) -> TestResult {
-    if physical.contains(source) {
-        return Ok(());
-    }
-    let (source, _) = sources
-        .get_key_value(source)
-        .ok_or("a retained Full use has no physical source")?;
-    let mut pending = vec![source.as_str()];
-    while let Some(id) = pending.pop() {
-        if physical.insert(id) {
-            let parents = sources
-                .get(id)
-                .ok_or("a retained Full physical ancestor is absent")?;
-            pending.extend(parents.iter().map(String::as_str));
-        }
-    }
-    Ok(())
 }
 
 pub(super) fn verify_members(catalog: &Value, members: &[(&str, &Value)]) -> TestResult {
