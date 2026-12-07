@@ -22,10 +22,12 @@ source is encrypted, `false` when all contributors are known to be unencrypted, 
 when that cannot be established. Query values, typed states, and physical record identities use
 the same contract in both profiles.
 
-Pass `--provenance full` before or after the subcommand to include the detailed evidence for a
-query. For example, `p4kx info Data.p4k --json --provenance full` includes the shared
+On commands that support Full, pass `--provenance full` before or after the subcommand.
+For example, `p4kx info Data.p4k --json --provenance full` includes the shared
 `provenance` inventory. Resolve each `sourceUsesRefs` against its own inventory.
 Sections that show source references and inventories describe the Full representation.
+The `catalog ship-facilities`, `catalog item-storage` and `catalog board-candidates`
+queries accept only the marker profile.
 
 The raw `dcb query` formats preserve the selected columns and row format. Request a
 query origin sidecar or reference stream with the corresponding `--origin-*` option.

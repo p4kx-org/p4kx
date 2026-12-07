@@ -385,13 +385,6 @@ returned `Resource temporarily unavailable` on all three attempts between 12:17:
 and 12:17:03 UTC. Verification stopped before the producer uploaded a DMG. Both native
 consumers skipped this attempt.
 
-The [three-attempt failure](https://github.com/p4kx-org/p4kx/actions/runs/46870500137/job/143423531139#step:8:1)
-also occurred with six attempts in [run 47538934254](https://github.com/p4kx-org/p4kx/actions/runs/47538934254/job/145732749842).
-The producer created the image at 16:47:05 UTC. Verification failed through
-16:47:21 UTC. The log does not establish which process held the image or
-whether its checksum was valid. The two-host verification path requires a
-fresh rehearsal.
-
 Release run `47052466579` built the v0.5.0 branch package from merge
 `b485647384281cb9ccd7237f5a085741e07bf8b3`, with Rust 1.100.0 and Nextest
 0.9.151. All three native ARM64 binaries declare macOS 26.0.0 as their
@@ -407,6 +400,23 @@ Both jobs verified the ad-hoc signature in branch package rehearsal mode.
 [Minimum runtime receipt](https://github.com/p4kx-org/p4kx/actions/runs/47052466579/artifacts/15697595304) ·
 [Current runtime receipt](https://github.com/p4kx-org/p4kx/actions/runs/47052466579/artifacts/15695943216) ·
 [Executed package](https://github.com/p4kx-org/p4kx/actions/runs/47052466579/artifacts/15697423247)
+
+The [three-attempt failure](https://github.com/p4kx-org/p4kx/actions/runs/46870500137/job/143423531139#step:8:1)
+also occurred with six attempts in [run 47538934254](https://github.com/p4kx-org/p4kx/actions/runs/47538934254/job/145732749842).
+The producer created the image at 16:47:05 UTC. Verification failed through
+16:47:21 UTC. The log does not establish which process held the image or
+whether its checksum was valid.
+
+The [v0.5.0 branch rehearsal](https://github.com/p4kx-org/p4kx/actions/runs/47699300984)
+passed on the first attempt for merge `9b2bee38eda57581f409f7aa3c72f4db8a6628b2`
+with Rust 1.100.1 and Nextest 0.9.151. The Apple Silicon runners on
+[macOS 26.7.2 (25G332)](https://github.com/p4kx-org/p4kx/actions/runs/47699300984/artifacts/16011270288)
+and [macOS 27.0.1 (26A434)](https://github.com/p4kx-org/p4kx/actions/runs/47699300984/artifacts/16010522378)
+mounted the same DMG read-only and verified its ad-hoc signature. Both ran
+the relocated CLI, MCP server and GUI, exercised the CLI symlink, and installed
+and imported the packaged add-on in Blender 5.2.4.
+
+Verify the tagged image on both hosts and record its SHA-256 and actual signing mode.
 
 ## References
 

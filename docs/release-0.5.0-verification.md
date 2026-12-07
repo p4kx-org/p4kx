@@ -149,15 +149,19 @@ A second Full run with matching logs and a separate SDK lookup both returned
 of private memory. The SDK check took 0.852 s and stayed below 0.964 GB including
 helpers. This additional comparison covers the public patch field only.
 
+Run complete-catalog text verification against each same-Build Full catalog with the
+selected localization inputs. Compare the canonical tables with their text sources.
+Record the verifier revision and measure its processes separately from SDK cold queries.
+
 Keep each marker API and SDK query below 2 GB including helpers. Time expensive calls
 separately. Check cold, changed-Build and warm caches, cancellation and failure recovery.
 The [installed SDK comparisons](https://github.com/p4kx-org/p4kx/issues/1166) distinguish
 the producer revision from the verifier. Keep that distinction when repeating a check.
 
-- At `1f7afe765`, the [facility checks](catalog-sdk-comparisons.md#installed-facility-results)
-  used the same tree for the producer and SDK. Both ordered comparisons passed.
-  Fresh processes reproduced the marker digests with bounds of 1.093 GB on LIVE
-  and 1.117 GB on PTU, including helpers.
+- Compare the selected SDK datasets against ordered rows from the same-Build Normal Full
+  catalog. Repeat the marker queries in fresh processes and include helpers in the memory
+  bound. Cover facilities, inventory exclusions, resource topology, crafting stations and
+  equipment. [Installed SDK comparison procedure](catalog-sdk-comparisons.md#comparison-and-process-peaks)
 - At `489c93e62`, the Loot container and Shop comparisons matched the Full documents above.
   Fresh lookups reproduced one physical container and one inventory path per Build.
   The four individual calls stayed below 1.19 GB including helpers.
@@ -230,6 +234,13 @@ Ursa observation establishes red over blue. It leaves green overlap unresolved. 
 when reporting agreement between GLB and Blender.
 
 ### Native packages and physical desktop
+
+[Workspace CI](https://github.com/p4kx-org/p4kx/actions/runs/47776342364) and the
+[native package rehearsal](https://github.com/p4kx-org/p4kx/actions/runs/47776342482)
+passed at `8978ee941`. Both Windows CPU variants ran the package lifecycle tests.
+Check the package, installer and runtime receipts again for the exact release artifacts.
+
+#### Earlier rehearsals
 
 At `942b0f0ef`, the [package rehearsal](https://github.com/p4kx-org/p4kx/actions/runs/47675996292)
 passed on retry. The first Windows x64 Product job stopped reporting during the
@@ -328,11 +339,17 @@ tag's actual distribution mode and bytes separately.
    [changelog](../CHANGELOG.md) before closing the gate.
 
 Before tagging, [fold the pending fragments](../CONTRIBUTING.md#preparing-the-changelog)
-using the intended release date and check the generated notes. The original tag run supplies
-the exact package and runtime receipt for the Windows desktop check. Once that run finishes,
+using the intended release date and check the generated notes. After the approved merge,
+verify that the [desktop receipt workflow](../.github/workflows/windows-desktop-device-evidence.yml)
+offers **Run workflow** on the default branch `main`. Confirm approval for the production
+tag on that merge commit, including possible package uploads to VirusTotal.
+
+The original tag run supplies the exact package and runtime receipt for the Windows desktop
+check. Once that run finishes,
 [submit the receipt](supported-platforms.md#submit-the-windows-desktop-receipt) on the same tag.
-After validation, rerun the failed jobs of the original run. Keep the gate open until the
-tagged assembly verifies the receipt, scans and attestations.
+Wait for both successful validation and approval to publish before rerunning the failed jobs
+of the original run. The workflow publishes automatically after successful assembly. Keep
+the gate open until the tagged assembly verifies the receipt, scans and attestations.
 
 ## Issue map
 

@@ -77,11 +77,7 @@ pub(super) fn read() -> TestResult<Route> {
     for mount in 0..2 {
         catalog.assert_payload(&format!("{DATASET}/rows/{index}/mountPositions/{mount}"))?;
     }
-    Route::queried_rows(
-        DATASET,
-        &snapshot.rows,
-        "exact synthetic single-host producer parity available; installed producer parity open",
-    )
+    Route::queried_rows(DATASET, &snapshot.rows, None)
 }
 
 fn catalogs(archive: &Archive, entry: &DataForgeEntry) -> TestResult<FixtureCatalogs> {

@@ -106,11 +106,7 @@ pub(super) fn read_flare_library(archive: &Archive) -> TestResult<Route> {
 
 pub(super) fn read_particle_library(archive: &Archive) -> TestResult<Route> {
     let snapshot = read_particle_libraries(archive, ParticleLibrarySelection::All, None)?;
-    Route::queried_rows(
-        PARTICLE_LIBRARIES,
-        &snapshot.rows,
-        "synthetic producer parity available; installed producer parity and memory evidence open",
-    )
+    Route::queried_rows(PARTICLE_LIBRARIES, &snapshot.rows, None)
 }
 
 pub(super) fn read_subsumption_event(archive: &Archive) -> TestResult<Route> {
@@ -119,21 +115,13 @@ pub(super) fn read_subsumption_event(archive: &Archive) -> TestResult<Route> {
         SubsumptionEventSelection::ArchivePath(fixtures::SUBSUMPTION_FIXTURE),
         None,
     )?;
-    Route::queried_rows(
-        SUBSUMPTION_EVENTS,
-        &snapshot.rows,
-        "synthetic producer parity available; installed Event-ID and producer parity open",
-    )
+    Route::queried_rows(SUBSUMPTION_EVENTS, &snapshot.rows, None)
 }
 
 pub(super) fn read_shop_inventory(archive: &Archive) -> TestResult<Route> {
     let selection = ShopInventorySelection::ArchivePath(fixtures::OFFLINE_SHOP);
     let snapshot = read_shop_inventories(archive, selection, None)?;
-    Route::queried_rows(
-        SHOP_INVENTORIES,
-        &snapshot.rows,
-        "physical Entry and path query available; installed producer parity open",
-    )
+    Route::queried_rows(SHOP_INVENTORIES, &snapshot.rows, None)
 }
 
 pub(super) fn read_shop_resolution() -> TestResult<Route> {
@@ -203,11 +191,7 @@ pub(super) fn read_physical_shop() -> TestResult<Route> {
         "the independently called physical route retains the normal Shop values and markers"
     );
     assert_complete_shop_rows(&archive, std::slice::from_ref(&expected))?;
-    Route::queried_rows(
-        SHOPS,
-        std::slice::from_ref(&row),
-        "synthetic Normal array parity available; installed complete producer parity open",
-    )
+    Route::queried_rows(SHOPS, std::slice::from_ref(&row), None)
 }
 
 fn assert_shop_field_sources(row: &Shop) -> TestResult<()> {

@@ -46,8 +46,6 @@ pub(super) fn append_item_routes(routes: &mut Vec<Route>, archive: &Archive) -> 
 }
 
 fn read_item_rows_and_definitions(archive: &Archive) -> TestResult<[Route; 3]> {
-    const REMAINING: &str =
-        "typed definitions and synthetic producer parity available; installed producer parity open";
     let entry = DataForgeEntry::read(archive)?;
     let catalog = catalog(archive, &entry, CatalogPublicationMode::DiagnosticPartial)?;
     let session = CatalogQuerySession::from_entry(
@@ -93,7 +91,7 @@ fn read_item_rows_and_definitions(archive: &Archive) -> TestResult<[Route; 3]> {
                     "{ITEM_DEFINITIONS}/rows/{position}/recordIndex"
                 ))?;
             }
-            Route::queried_rows(ITEM_DEFINITIONS, snapshot.rows(), REMAINING)
+            Route::queried_rows(ITEM_DEFINITIONS, snapshot.rows(), None)
         })??,
         parsed.with_manufacturers(selection, None, |snapshot| {
             Route::queried_rows(MANUFACTURERS, &snapshot.rows, None)

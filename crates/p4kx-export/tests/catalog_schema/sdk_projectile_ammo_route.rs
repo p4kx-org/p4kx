@@ -71,11 +71,7 @@ fn magazine(archive: &Archive, weapon: u32) -> TestResult<Route> {
             {
                 return Err("one original linked primary magazine route".into());
             }
-            let route = Route::queried_rows(
-                MAGAZINE_RESOLUTION,
-                snapshot.rows(),
-                "physical Item and owner visitor queries available; installed parity and peak acceptance open",
-            )?;
+            let route = Route::queried_rows(MAGAZINE_RESOLUTION, snapshot.rows(), None)?;
             if output.replace(route).is_some() {
                 return Err("the physical weapon must occur once in the magazine visit".into());
             }
@@ -136,11 +132,7 @@ fn combat(archive: &Archive, weapon: u32) -> TestResult<Route> {
                     "the SDK combat rows must retain both original slots and their contract".into(),
                 );
             }
-            let route = Route::queried_rows(
-                WEAPON_COMBAT,
-                &owner.combat_bases,
-                "physical Item and owner visitor queries available; installed parity and peak acceptance open",
-            )?;
+            let route = Route::queried_rows(WEAPON_COMBAT, &owner.combat_bases, None)?;
             if output.replace(route).is_some() {
                 return Err("the physical weapon must occur only once in the combat visit".into());
             }
@@ -187,15 +179,7 @@ fn reached(snapshot: &ProjectileAmmoSnapshot<'_>, weapon: u32) -> TestResult<[Ro
         return Err("the known readable fixture must cover all admitted bodies".into());
     }
     Ok([
-        Route::queried_rows(
-            PROJECTILE_AMMUNITION,
-            &owner.selections,
-            "physical Item and owner visitor queries available; installed parity and peak acceptance open",
-        )?,
-        Route::queried_rows(
-            AMMUNITION,
-            &owner.ammo_definitions,
-            "independent and projectile-reached queries available; complete dependency enumeration and installed parity open",
-        )?,
+        Route::queried_rows(PROJECTILE_AMMUNITION, &owner.selections, None)?,
+        Route::queried_rows(AMMUNITION, &owner.ammo_definitions, None)?,
     ])
 }

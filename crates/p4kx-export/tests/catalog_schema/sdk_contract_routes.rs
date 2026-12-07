@@ -38,8 +38,6 @@ const CONTRACTS: &str = "/projections/contracts";
 const TITLES: &str = "/projections/missionTitles";
 const PROPERTY_SETS: &str = "/missionPropertySets";
 const GENERATORS: &str = "/definitions/contractGenerators";
-const REMAINING: &str =
-    "typed query and synthetic producer parity verified; complete installed producer parity open";
 
 pub(super) fn read() -> TestResult<[Route; 15]> {
     let directory = tempfile::tempdir()?;
@@ -61,8 +59,8 @@ pub(super) fn read() -> TestResult<[Route; 15]> {
         None,
         |snapshot| -> TestResult<[Route; 3]> {
             Ok([
-                compare(&catalog, CONTRACTS, &snapshot.rows, Some(REMAINING))?,
-                compare(&catalog, TITLES, &snapshot.mission_titles, Some(REMAINING))?,
+                compare(&catalog, CONTRACTS, &snapshot.rows, None)?,
+                compare(&catalog, TITLES, &snapshot.mission_titles, None)?,
                 compare(
                     &catalog,
                     PROPERTY_SETS,
@@ -98,17 +96,16 @@ pub(super) fn read() -> TestResult<[Route; 15]> {
 }
 
 fn read_spawn_rows() -> TestResult<[Route; 4]> {
-    const REMAINING: &str = "synthetic Generator, Template and Broker owner parity verified; installed cross-owner parity and memory acceptance open";
     let locations = spawns_fixture::contract_location_queries::with_direct_parity(
         spawns::generator(),
         |rows| Route::queried_rows(spawns::LOCATIONS, rows, None),
     )?;
     spawns::with_catalog_parity(|_, snapshot| {
         Ok([
-            Route::queried_rows(spawns::SHIPS, &snapshot.ship_spawns, REMAINING)?,
-            Route::queried_rows(spawns::ENTITIES, &snapshot.entity_spawns, REMAINING)?,
+            Route::queried_rows(spawns::SHIPS, &snapshot.ship_spawns, None)?,
+            Route::queried_rows(spawns::ENTITIES, &snapshot.entity_spawns, None)?,
             locations,
-            Route::queried_rows(spawns::NPCS, &snapshot.npc_spawns, REMAINING)?,
+            Route::queried_rows(spawns::NPCS, &snapshot.npc_spawns, None)?,
         ])
     })
 }

@@ -47,7 +47,7 @@ pub(super) fn read() -> TestResult<Route> {
         Route::queried_rows(
             COUNTERMEASURE_EMITTERS,
             &owner.countermeasure_emitters,
-            "physical Item owner visit and encrypted synthetic producer parity witnessed; installed parity and peak acceptance open",
+            None,
         )
     })?;
 

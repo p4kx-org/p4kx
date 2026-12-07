@@ -51,11 +51,7 @@ pub(super) fn read(archive: &Archive, root_path: &str) -> TestResult<[Route; 5]>
         Route::queried_rows(CONTAINERS, &starmap.container_instances, None)?,
         Route::queried_rows(LOCATION_INSTANCES, &locations.location_instances, None)?,
         Route::queried_value(LOCATION_PHYSICS_GRIDS, grid.as_ref(), None)?,
-        Route::queried_rows(
-            LOOT_DOCUMENTS,
-            &documents.rows,
-            "physical document selection and synthetic Catalog parity; installed normal-Catalog parity open",
-        )?,
+        Route::queried_rows(LOOT_DOCUMENTS, &documents.rows, None)?,
         Route::queried_rows(UNRESOLVED, &starmap.unresolved_container_links, None)?,
     ])
 }

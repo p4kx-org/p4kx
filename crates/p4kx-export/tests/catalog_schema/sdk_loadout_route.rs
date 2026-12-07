@@ -63,11 +63,7 @@ pub(super) fn read() -> TestResult<Route> {
     catalogs.assert_row_sources(&format!("{LOADOUTS}/{position}/ports/0/ports/1/name"))?;
     check_visitor(&parsed, selection, expected)?;
     check_ship_ports(&parsed, &catalogs)?;
-    Route::queried_rows(
-        LOADOUTS,
-        &result.rows,
-        "typed selected Loadout and synthetic producer parity witnessed; complete installed producer parity open",
-    )
+    Route::queried_rows(LOADOUTS, &result.rows, None)
 }
 
 fn check_ship_ports(parsed: &ParsedCatalogQueries<'_>, catalogs: &FixtureCatalogs) -> TestResult {

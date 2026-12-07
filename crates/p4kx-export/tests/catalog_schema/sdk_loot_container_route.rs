@@ -42,11 +42,7 @@ pub(super) fn read() -> TestResult<Route> {
         serde_json::to_value([row])?,
         "the exact lookup and enumeration agree on the only row and its markers"
     );
-    Route::queried_rows(
-        LOOT_CONTAINERS,
-        &all.rows,
-        "one installed row matches the focused Normal producer on LIVE and PTU. Complete enumeration, peak memory and final package verification remain open",
-    )
+    Route::queried_rows(LOOT_CONTAINERS, &all.rows, None)
 }
 
 fn fixture() -> TestResult<(tempfile::TempDir, Archive)> {

@@ -214,7 +214,6 @@ fn a_public_query_cannot_discharge_a_different_dataset_or_value_shape() -> TestR
 }
 
 #[test]
-#[ignore = "strict SDK dataset gate: run explicitly to list outstanding routes"]
 fn every_catalog_v3_dataset_has_a_verified_sdk_query() -> TestResult {
     let owners = dataset_owners::entries();
     let routes = routes::read()?;

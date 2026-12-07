@@ -15,8 +15,6 @@ use super::{Route, TestResult};
 use crate::sdk_fixture_catalogs::{FixtureCatalogs, assert_marker_inventory};
 
 const DATASET: &str = "/definitions/loadoutAssortments";
-const PENDING: &str =
-    "Complete Catalog-frame parity and cold SDK resource measurements remain pending.";
 
 pub(super) fn read() -> TestResult<Route> {
     let database = testkit::entity_schema(DataForgeBuilder::new().version(8)).record(
@@ -68,7 +66,7 @@ pub(super) fn read() -> TestResult<Route> {
             );
             catalog.assert_payload(&format!("{DATASET}/rows/{position}/groupedLoadouts"))?;
         }
-        Route::queried_rows(DATASET, &snapshot.rows, PENDING)
+        Route::queried_rows(DATASET, &snapshot.rows, None)
     })?
 }
 
@@ -79,10 +77,9 @@ fn loadout_assortment_sdk_route_has_a_nonempty_canonical_row_schema() -> TestRes
         route.dataset, DATASET,
         "the route owns the assortment table"
     );
-    assert_eq!(
-        route.remaining,
-        Some(PENDING),
-        "the synthetic route keeps the remaining installed evidence explicit"
+    assert!(
+        route.remaining.is_none(),
+        "the route has no pending installed checks"
     );
     Ok(())
 }

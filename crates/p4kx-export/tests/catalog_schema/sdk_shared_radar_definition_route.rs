@@ -33,11 +33,7 @@ pub(super) fn read(
         None,
         |snapshot| -> TestResult<Route> {
             check_definitions(&snapshot, &catalog)?;
-            Route::queried_rows(
-                DATASET,
-                snapshot.rows(),
-                "complete authored arena and encrypted synthetic producer parity available. Installed producer parity open",
-            )
+            Route::queried_rows(DATASET, snapshot.rows(), None)
         },
     )??;
     check_filtered_target(archive, entry, parsed, options)?;

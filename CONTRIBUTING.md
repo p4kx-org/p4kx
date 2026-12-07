@@ -360,9 +360,13 @@ working directory. Relative output paths use the working directory in both cases
 1. Set `workspace.package.version` in `Cargo.toml` to the Release version. Synchronise the
    workspace entries in `Cargo.lock` and `blender_addon/p4kx_importer/blender_manifest.toml`.
    [Prepare the changelog](#preparing-the-changelog), including any late fragments.
-   Merge these changes together after the checks pass.
-2. Push the tag `v<version>` on the merge commit. The tag must match the version shared by
-   all three shipped applications.
+   Once the checks pass and the maintainer approves the merge, merge these changes together.
+2. Before tagging, open the [Windows desktop receipt workflow](.github/workflows/windows-desktop-device-evidence.yml)
+   in Actions. Check that it is active on the default branch `main` and offers **Run workflow**.
+   Leave it ready for the receipt from the tag run.
+   Confirm approval to push the production tag. The tag starts release checks and can upload
+   packages with unknown digests to VirusTotal. Push `v<version>` on the approved merge commit.
+   The tag must match the version shared by all three shipped applications.
 3. The workflow builds and tests packages for the [five native targets](docs/supported-platforms.md).
    Windows AMD64 and ARM64 ship MSI and portable ZIP packages. Native consumers exercise the
    release EXEs, upgrades, blocked downgrades, rollback, explicit CPU replacement and profile
@@ -376,7 +380,9 @@ working directory. Relative output paths use the working directory in both cases
    On the [owner's Windows AMD64 desktop](docs/supported-platforms.md#windows-amd64-desktop-verification),
    test the package from the original tag run. After that run finishes,
    [submit the desktop receipt](docs/supported-platforms.md#submit-the-windows-desktop-receipt)
-   on the same tag. Once validation succeeds, rerun the failed jobs of the original run.
+   on the same tag. Once validation succeeds, confirm approval to publish this release
+   before rerunning the failed jobs of the original run. Successful assembly triggers
+   public release creation automatically, with no draft or further confirmation.
 4. Tag publication requires a completed VirusTotal report for every native package digest.
    The release gate verifies the package bytes, source revision, version and workflow run against
    the report receipt. Pending, missing or failed reports stop publication. The release notes link
@@ -437,7 +443,9 @@ Replace `<file>` with the name of the downloaded asset.
   path>")))`, which prints upper-case hex. Compare the output with the line of the file in
   `SHA256SUMS.txt` or `SHA3-512SUMS.txt`, ignoring case.
 - Attestation: `gh attestation verify <file> --repo p4kx-org/p4kx`.
-- Offline attestation uses `gh attestation verify <file> --bundle <bundle> --repo p4kx-org/p4kx`.
+- For offline attestation, first save the trusted roots on an online machine with
+  `gh attestation trusted-root > trusted-root.jsonl`. Verify with
+  `gh attestation verify <file> --repo p4kx-org/p4kx --bundle <bundle> --custom-trusted-root trusted-root.jsonl`.
   Select `P4KX-<version>-<target>-provenance.sigstore.json` for a native package, or
   `P4KX-<version>-addon-provenance.sigstore.json` for the Blender add-on.
 - For an SBOM, use `P4KX-<version>-<target>-<binary>.cdx.json.sigstore.json` with

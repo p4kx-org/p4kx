@@ -724,10 +724,11 @@ in the [item recovery configuration tables](#item-recovery-rules).
 
 #### Wheel settings
 
-Read `ships[].runningGear` in the full Catalog or call `ShipSource::running_gear()` in the
+Read `ships[].runningGear` in the Catalog or call `ShipSource::running_gear()` in the
 [SDK](catalog-sdk.md). This sourced cell is absent for a complete selection with no active
-wheel parts. A failed lookup can leave it unreadable. Check `sourceSetComplete` before
-comparing variants. The reduced selection omits both the cell and its field markers.
+wheel parts. A failed lookup can leave it unreadable. Before comparing variants, check
+`sourceSetComplete` in Full JSON or call `running_gear().origin().source_set_complete()` in
+Rust. The reduced selection omits both the cell and its field markers.
 
 Use `runningGearOrigins` to inspect one setting. For example, an encrypted override of
 `/wheels/0/settings/0/damping` can mark the whole cell while the adjacent `axle` stays

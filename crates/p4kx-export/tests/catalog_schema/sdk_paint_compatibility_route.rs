@@ -84,11 +84,7 @@ pub(super) fn read() -> TestResult<Route> {
     );
     verify_visitor(&session, rows)?;
 
-    Route::queried_value(
-        PAINTS,
-        row,
-        "fleet cold verified on LIVE 13220821 and PTU 13284307. Complete Normal parity and isolated peaks on the paired release Builds remain open",
-    )
+    Route::queried_value(PAINTS, row, None)
 }
 
 fn verify_scope(snapshot: &PaintCompatibilitySnapshot) {

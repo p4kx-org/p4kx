@@ -87,10 +87,6 @@ fn read_candidates(archive: &Archive) -> TestResult<Route> {
                 "the query witness must retain both physical options of the selected weapon".into(),
             );
         }
-        Route::queried_rows(
-            WEAPON_ANIMATION,
-            &result.rows,
-            "physical Item query available; installed producer parity and owner enumeration open",
-        )
+        Route::queried_rows(WEAPON_ANIMATION, &result.rows, None)
     })?
 }

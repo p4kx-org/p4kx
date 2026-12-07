@@ -657,9 +657,10 @@ link and one nonempty inventory for one located row per Build.
 | PTU 13260598 | Located | 1 | 1,165,918,208 | 1,091,411,968 | 67.627 |
 
 The absent LIVE node completed without inventory or Starmap name traversal. The
-PTU row matched a fresh nomination from its original registry. An installed
-comparison with a Normal producer that emits the same sourced Shop representation
-remains open.
+PTU row matched a fresh nomination from its original registry. The
+[installed Shop comparison](catalog-sdk-comparisons.md#comparison-and-process-peaks)
+checks the ordered Shop rows and inventory definitions against Normal Full.
+Separate cold queries reproduce their ordered marker digests.
 
 ## Resolve field origins
 
@@ -714,8 +715,8 @@ The language policy selects possible localization payloads for the session. Cate
 list requests open none. Gameplay property requests use the configured languages. Mining
 requests use their requested language when it is in the session policy, and still return
 untranslated keys when it is excluded. Each query reads its own source and dependency
-scope and retains the source detail selected for the session. The session retains the decoded
-DataForge bytes. Session methods open a parsed view for one request. For consecutive requests,
+scope and returns field markers. The session retains the decoded DataForge bytes.
+Session methods open a parsed view for one request. For consecutive requests,
 call `parsed` once and use that borrowed view to retain the DataForge's layout and lookup indexes.
 Other input payloads use the Archive's configured key when the query reads them.
 
@@ -1835,8 +1836,14 @@ row, the original EntXML coordinates and the resolved source-use closure.
 | LIVE 13220821 | 1 | 1,095,925,760 | 1,084,387,328 | 18.812 |
 | PTU 13260598 | 1 | 1,479,503,872 | 1,463,521,280 | 27.827 |
 
-The timings and peaks are from isolated Windows debug SDK processes.
-Full installed scope enumeration and final package verification remain open.
+The focused timings and peaks are from isolated Windows debug SDK processes.
+
+Compare the complete Loot container rows with a Normal Full catalog from the same Build.
+Run the independent marker query to compare ordered rows and markers.
+[Installed comparisons](catalog-sdk-comparisons.md#comparison-and-process-peaks)
+
+The package verification for the final candidate is tracked separately.
+[Release verification](release-0.5.0-verification.md)
 
 ## Loot container-document source scope
 
@@ -4976,11 +4983,10 @@ The SDK coverage registry accepts installed parity for the two cargo globals, th
 definitions, `qualityQuantizationResources`, `quantumDrives`, `shieldGenerators`,
 `radarOptions`, `resourceNetworkParameters`, and `resourceNetworkGlobals` through these
 same-Build comparisons. The historical `turretHealth` comparison covers the row shape
-used by those Builds. The current row shape includes `allowVehiclePilot`. Independent
-cold queries passed on LIVE `13220821` and PTU `13320575`, and the complete current
-Turret Health table matched the same-Build PTU Catalog. The current-shape comparison
-against a complete LIVE Catalog remains open.
-[Turret Health verification](catalog-turret-health.md#historical-full-sdk-cold-measurements)
+used by those Builds. The current row shape includes `allowVehiclePilot`. Compare the
+complete table against Normal Full from the same Build and repeat the marker query in
+a fresh process. [Turret configuration](catalog-sdk-comparisons.md#turret-configuration)
+[Historical Turret Health measurements](catalog-turret-health.md#historical-full-sdk-cold-measurements)
 
 Each run used one worker. The timing and peaks cover the combined verifier and Catalog replay.
 For the separate 2 GB SDK acceptance, measure each nominated query in its own cold process.
@@ -5568,17 +5574,19 @@ in [Catalog partitioning](catalog-partitioning.md#paired-producer-measurements-o
 
 The SDK coverage audit checks canonical dataset boundaries against calls to the public typed
 queries. It compares the generated row schemas with the corresponding Catalog schemas. A route
-with partial selection or missing parity evidence remains open in the audit.
+with partial selection or missing parity evidence fails the audit.
+
+The strict audit runs in the schema suite. Run it on its own with the following command.
 
 ```text
-cargo test --locked -p p4kx-export --test catalog_schema dataset_ownership::sdk_dataset_coverage::every_catalog_v3_dataset_has_a_verified_sdk_query -- --ignored --exact
+cargo test --locked -p p4kx-export --test catalog_schema dataset_ownership::sdk_dataset_coverage::every_catalog_v3_dataset_has_a_verified_sdk_query -- --exact
 ```
 
-The report names every dataset with an absent witness or outstanding acceptance evidence.
-The ordinary schema suite rejects any canonical dataset without a typed query witness,
-any unclassified schema boundary and any incompatible row shape. The explicit release
-audit also requires complete selection and same-Build parity evidence.
-It reports outstanding checks registered for each route. Reproduce the
+The audit names any dataset with an absent witness or outstanding evidence.
+It checks schema boundaries, typed row shapes and whether each route has recorded acceptance.
+The [installed comparisons](catalog-sdk-comparisons.md) independently verify complete selection,
+same-Build parity and process memory.
+Reproduce the
 [installed comparisons](catalog-sdk-comparisons.md) separately to verify
 the underlying receipts and memory limits.
 

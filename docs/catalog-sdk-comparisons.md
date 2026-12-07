@@ -561,3 +561,56 @@ start a fresh process for `installed_equipment_marker_cold_query`. Set
 successful test and one matching `equipmentMarkerVerified=` result.
 Record all five private memory peaks, including child processes, separately
 for each Build. The two-billion-byte SDK limit applies to each cold process.
+
+
+### Installed equipment results
+
+Compare the equipment tables in order with the Normal Full Catalog from the same Build.
+Run the cold selections above in fresh processes and confirm the same marker digests.
+
+## Installed resource topology and crafting stations
+
+Compare `resourceNetworkNodes`, `resourceNetworkLinkBindings` and
+`roomAssociationBindings` with the complete Catalog. Compare the station definitions
+and `crafterHosts` separately. Include a Ship with no authored host and check coverage
+before interpreting an empty result.
+[Topology test](../crates/p4kx-export/tests/real_archive/real_archive_topology_sdk_fleet.rs)
+[Crafting station test](../crates/p4kx-export/tests/real_archive/real_archive_crafter_fleet.rs)
+
+### Selected weapon sources
+
+Compare the ordered weapon actions, ammunition containers and bindings against Normal
+Full for the same Build. Repeat the marker-only visitor in a fresh process.
+[Selected weapon source tests](../crates/p4kx-export/tests/real_archive/real_archive_selected_weapon_sdk.rs)
+
+### Turret configuration
+
+Compare `turretHealth` rows in order. Verify that `allowVehiclePilot` preserves explicit
+booleans, null pointers and absent values. Repeat the marker query in a fresh process.
+[Turret schema](catalog-turret-health.md)
+[Turret configuration tests](../crates/p4kx-export/tests/real_archive/real_archive_turret_health_sdk.rs)
+
+### Selected collections on LIVE and PTU
+
+Compare ordered Loadout assortments and Paints with each same-Build Full catalog.
+Reproduce the marker digests in independent cold processes.
+
+### Second Starmap placement selection
+
+Select a second physical Record per Build and compare its scoped query against the
+ordered Full projection. Retain the Record identity and its matching input frame.
+
+### Facility Interior comparison
+
+Compare ordered Interior coverage, placements and source references against same-Build Full.
+Retain scopes with unresolved placements and measure cold SDK calls separately.
+
+### Public-name and game-text contributors
+
+Compare each contributor against the same-Build Normal Full public-name and game-text
+tables. Include helper processes in the isolated memory measurements.
+
+### Contract summaries and boards on PTU
+
+Compare summary rows, selected board rows and career groups. Retain the selected scope
+and measure its cold query separately.

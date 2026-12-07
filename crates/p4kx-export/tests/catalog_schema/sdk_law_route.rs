@@ -27,8 +27,6 @@ const JURISDICTIONS: &str = "/definitions/jurisdictions";
 const SECURITY: &str = "/definitions/securityNetworkManifests";
 const PUBLIC_NAMES: &str = "/texts/publicNames";
 const GAME_TEXTS: &str = "/texts/gameTexts";
-const TEXTS_REMAINING: &str =
-    "combined owner texts match Full on both Builds, isolated contributor measurements remain open";
 
 pub(super) fn read() -> TestResult<[Route; 6]> {
     let (_dir, archive) = archive(FixtureMode::Canonical)?;
@@ -52,8 +50,8 @@ pub(super) fn read() -> TestResult<[Route; 6]> {
                 witness(INFRACTION_SETS, snapshot.infraction_sets, &catalogs)?,
                 witness(JURISDICTIONS, snapshot.jurisdictions, &catalogs)?,
                 witness(SECURITY, snapshot.security_network_manifests, &catalogs)?,
-                Route::queried_rows(PUBLIC_NAMES, &snapshot.public_names, TEXTS_REMAINING)?,
-                Route::queried_rows(GAME_TEXTS, &snapshot.game_texts, TEXTS_REMAINING)?,
+                Route::queried_rows(PUBLIC_NAMES, &snapshot.public_names, None)?,
+                Route::queried_rows(GAME_TEXTS, &snapshot.game_texts, None)?,
             ])
         },
     )?

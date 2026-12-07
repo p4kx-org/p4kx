@@ -13,7 +13,6 @@ use super::{Route, TestResult};
 mod fixture;
 
 pub(super) fn read() -> TestResult<[Route; 6]> {
-    const REMAINING: &str = "synthetic producer parity witnessed; installed producer parity open";
     let directory = tempfile::tempdir()?;
     let path = directory.path().join("resource_topology.p4k");
     ArchiveBuilder::new()
@@ -42,17 +41,17 @@ pub(super) fn read() -> TestResult<[Route; 6]> {
         Route::queried_rows(
             "/placements/resourceNetworkNodes",
             placements.resource_network_nodes().rows,
-            REMAINING,
+            None,
         )?,
         Route::queried_rows(
             "/placements/resourceNetworkLinkBindings",
             placements.resource_network_link_bindings().rows,
-            REMAINING,
+            None,
         )?,
         Route::queried_rows(
             "/placements/roomAssociationBindings",
             placements.room_association_bindings().rows,
-            REMAINING,
+            None,
         )?,
     ])
 }

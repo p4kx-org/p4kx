@@ -570,9 +570,8 @@ the entries under `## [Unreleased]`.
 - Add per-field source origins to CryXml conversion, with a digest-bound companion for file or stdout output.
 - Reference JSON includes field origins and a shared source inventory for links, file edges and counts. File edges retain every supporting reference occurrence.
 - CLI Channel and key JSON and MCP Channel discovery report when Archive payload origin does not apply.
-- Archive source metadata retains ordered CIG/v2 encryption declarations, including malformed and
-  short fields, separately from decoder policy and bounded issue samples. This is the source-evidence
-  foundation for the required per-data-value origin markers; those markers are not yet complete.
+- Archive metadata keeps CIG/v2 encryption declarations in source order, including malformed
+  and short fields. Decoder policy and bounded issue samples remain separate.
 - Retain original Entity trigger fields, ATL declarations and HIRC Event coordinates in the Assembly audio API.
 - CLI entity GLB exports without a paint receipt publish the observed geometry origins.
 - Report the original DataForge Record and encryption marker for the entity identity in `p4kx entity glb --json`.
@@ -1229,9 +1228,8 @@ the entries under `## [Unreleased]`.
 - Catalog: mission brokers retain all original fields in one physical source arena. Flow,
   property and contextual rows use typed links, and diagnostic output keeps readable Broker
   facts when a required interpretation fails.
-- Define the canonical catalog-v3 design and complete data-family routing, including independent
-  component facts, exact numbers, language-complete public/protected text registers and required
-  per-data-value encryption provenance. These decisions specify work still being implemented.
+- Catalog v3 separates component facts, preserves exact numbers and records encryption
+  markers per value. Public names and protected texts have separate translation tables.
 - Catalog v3 uses one shared typed original-value contract and dataforgeValue coordinates for
   physical owned occurrences. Field names retain their own payload provenance.
 - Catalog exports default to the versioned marker document. Public Catalog SDK queries return
@@ -1352,8 +1350,7 @@ the entries under `## [Unreleased]`.
 - Move ResourceType catalog data to schema-v3 `definitions.resourceTypes.rows`, with explicit value
   states and per-value encryption origin through shared physical sources and actual source uses.
   Preserve exact numeric widths and IEEE bits, and resolve all available supported languages through
-  separate public-name and protected-description tables. Other catalog and tool-output families
-  remain pending migration; global key status alone does not provide per-field origin.
+  separate public-name and protected-description tables.
 - Generated v3 schema references name the payload, dataset row or text-reference domain so
   unrelated data families do not renumber existing definitions; exported values stay unchanged.
 - Include the ship playability encryption marker in Catalog v3 and the selective SDK. Full Catalogs include its original source uses.
@@ -1727,15 +1724,20 @@ the entries under `## [Unreleased]`.
 - Extraction reports an Archive case collision when an earlier Entry occupies a required folder
   name on a case-insensitive volume.
 - Linux release packaging retries temporary gateway, connection and request-timeout failures for pinned tools and sources without relaxing digest verification or retrying permanent failures.
-- Native Windows MSI checkpoint capture and upload have separate visible runner steps, with bounded progress markers identifying request validation, process observation and file preservation. Their observations remain unproven until the original lifecycle result and cleanup pass.
-- The Finish supervisor launch marks request binding, process creation and receipt persistence.
-- Mark the passive Finish probes across source binding, waiting, process checks and receipt writes. Exercise Probe 4 while an isolated harmless worker remains active.
-- Log the native Finish watchdog's liveness and cleanup in Actions. Retain the first receipt lookup, bounded MSI helper actions and errors, and retry a failed phase upload once.
+- Manual Windows MSI diagnostics report checkpoint capture and upload in separate runner
+  steps. Progress records cover request validation, process observation and file storage.
+- The optional Finish supervisor records request binding, process creation and receipt storage.
+- The optional Finish probes track source checks, waits and receipt writes. A synthetic
+  check exercises the fourth probe while its worker is active.
+- The Finish diagnostic logs watchdog activity, cleanup, the first receipt lookup, helper actions
+  and errors. It retries a failed phase upload once.
 - Preserve original timestamp strings when reading native MSI diagnostic feedback so strict deadline admission keeps their precision and timezone offsets on every culture.
-- Upload the bound Windows MSI waiter readiness before the long Finish wait and retain its exit evidence under the original deadline.
+- The manual Windows MSI diagnostic records waiter readiness before the Finish wait and
+  captures the exit result under the original deadline.
 - MSI environment notifications exclude proven windows of their own short-lived helper process,
   avoiding a same-thread installation failure while retaining strict handling of other failures.
-- Native Windows package verification preserves bounded checkpoints from the original MSI worker file journal before lifecycle completion. A tracked hidden-console parent retains the original installer, timeout and cleanup logic; admission, diagnostic observations, expired supervision and synthetic controls cannot attest successful installation.
+- Windows package checks record progress from the MSI worker journal. A release requires
+  the foreground worker to return successfully, close every phase and verify cleanup.
 - Windows MSI: order PATH ownership checks around directory resolution and preserve the
   invocation binding through install, repair and rollback. Maintenance noops and disabled
   rollback refusals preserve the existing PATH.

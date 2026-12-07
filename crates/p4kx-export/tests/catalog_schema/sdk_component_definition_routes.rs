@@ -43,11 +43,7 @@ pub(super) fn read() -> TestResult<Vec<Route>> {
             witness("/definitions/miningLaserGlobals", &rows)
         })??,
         with_turret_health(&archive, all, None, |snapshot| {
-            Route::queried_rows(
-                "/configurations/turretHealth",
-                snapshot.rows(),
-                "paired cold and PTU 13320575 parity verified; current-shape complete LIVE producer parity open",
-            )
+            Route::queried_rows("/configurations/turretHealth", snapshot.rows(), None)
         })??,
         with_turret_health_modifiers(&archive, all, None, |rows| {
             witness("/definitions/turretHealthModifiers", &rows)

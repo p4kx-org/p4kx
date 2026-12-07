@@ -146,9 +146,10 @@ The MSI installs the GUI, CLI and MCP server for the current user, adds a Start 
 and updates the user `PATH`. The default folder is `%LOCALAPPDATA%\Programs\P4KX`.
 The portable ZIP contains the same three applications. Windows settings live in
 `%APPDATA%\P4KX`. In the Help menu you can enable the optional startup update check.
-Both CPUs share one per-user MSI installation. An explicitly chosen same-version package replaces
-it, and settings and the stored Archive key survive uninstall. The CLI and MCP also offer explicit
-update checks. [Windows packages](docs/windows-packages.md) defines supported-system evidence,
+Both CPUs share one per-user MSI installation. On Windows ARM64, explicitly installing the
+other CPU's MSI at the same version replaces that installation. Settings and the stored Archive
+key survive uninstall. The CLI and MCP also offer explicit update checks.
+[Windows packages](docs/windows-packages.md) defines supported-system evidence,
 runtime DLLs and installer verification.
 
 For Linux, choose `x86_64-unknown-linux-gnu` on AMD64 or `aarch64-unknown-linux-gnu` on ARM64.

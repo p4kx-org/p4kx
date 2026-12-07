@@ -19,14 +19,11 @@ mod ammo_binding_witness;
 mod ammo_container_witness;
 
 pub(super) fn read_recoil(archive: &Archive) -> TestResult<Route> {
-    CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?.with_weapon_recoil_definitions(CatalogRecordSelection::All, None, |snapshot| {
-        assert_marker_inventory(snapshot.source_inventory());
-        Route::queried_rows(
-            WEAPON_RECOIL,
-            snapshot.rows(),
-            "physical definition selection available; installed and complete producer parity open",
-        )
-    })?
+    CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?
+        .with_weapon_recoil_definitions(CatalogRecordSelection::All, None, |snapshot| {
+            assert_marker_inventory(snapshot.source_inventory());
+            Route::queried_rows(WEAPON_RECOIL, snapshot.rows(), None)
+        })?
 }
 
 pub(super) fn read() -> TestResult<[Route; 3]> {

@@ -42,11 +42,7 @@ pub(super) fn read() -> TestResult<Route> {
     verify_outside_pu(&archive)?;
     verify_refused(&archive)?;
 
-    Route::queried_rows(
-        DATASET,
-        &verify_batch(&archive, &catalog)?,
-        "multi-root synthetic parity and refusal available; installed producer parity and SDK-only memory open",
-    )
+    Route::queried_rows(DATASET, &verify_batch(&archive, &catalog)?, None)
 }
 
 fn verify_batch(archive: &Archive, catalog: &Value) -> TestResult<Vec<StarmapPlacement>> {

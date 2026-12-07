@@ -1006,3 +1006,10 @@ comparison took 303.087 s with 1,374,760,960 B peak job commit.
 | Reduced frame | `7e0118ee2d4e1eae87c65caef60a2843e9c6efd63da34e3f1b30f9ddd7e69283` |
 | Producer receipt | `2c31f58fa15e11b9580fedc1535bc564db6d35cd3f0804614ad447be01525d1f` |
 | Comparison receipt | `fa2a13decda5227c42079a71ab467f9a4848dca82cd003a7c2052e6a59961796` |
+
+#### Launcher patch in the catalog header
+
+Verify `catalog.source.build.publicPatch` with empty launcher input and with a snapshot
+whose change number matches the Archive. Compare each export with the corresponding SDK
+Build lookup. Normalize the header field before comparing the decoded reduced documents.
+[Launcher input and SDK lookup](catalog-sdk.md#archive-source-metadata)

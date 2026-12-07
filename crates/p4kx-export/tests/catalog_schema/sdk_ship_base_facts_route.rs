@@ -66,11 +66,7 @@ fn compare_ship(snapshot: &ShipSnapshot<'_>, catalog: &FixtureCatalogs) -> TestR
         "marker-only Ships keep zero detailed variant use sets"
     );
     catalog.assert_row_sources("/ships/0")?;
-    Route::queried_value(
-        SHIPS,
-        row,
-        "canonical Ship projection and synthetic producer parity witnessed; installed parity and peak memory open",
-    )
+    Route::queried_value(SHIPS, row, None)
 }
 
 fn compare(snapshot: &ShipSourceSnapshot<'_>, catalog: &FixtureCatalogs) -> TestResult<Route> {
