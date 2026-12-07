@@ -117,8 +117,8 @@ fn text_census_streams_loadout_rows_without_losing_legacy_candidates() -> TestRe
         "unrelated loadout payload is discarded"
     );
     assert_eq!(
-        projected.get("items"),
-        input.get("items"),
+        projected.get("paints"),
+        input.get("paints"),
         "the capture behavior of the other rows is unchanged"
     );
     assert!(
@@ -132,7 +132,7 @@ fn text_census_streams_loadout_rows_without_losing_legacy_candidates() -> TestRe
 fn loadout_text_fixture() -> Value {
     json!({
         "texts": {"publicNames": [], "gameTexts": []},
-        "items": [{"unchanged": "outside the loadout projection"}],
+        "paints": [{"unchanged": "outside the loadout projection"}],
         "loadouts": [
             {
                 "entityGuid": "fixture-loadout",

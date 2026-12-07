@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::io::BufReader;
 use std::path::Path;
 
 use p4kx_export::{CatalogOptions, CatalogSummary, Compression, Kind, SCHEMA_VERSION};
@@ -51,7 +52,12 @@ pub(super) fn write_catalog(
 
 pub(super) fn read_completed_catalog(directory: &Path) -> TestResult<Value> {
     let paths = catalog_paths();
-    let projection = artifact::read_completed(directory, |decoded| Ok(paths.read(decoded)?))?;
+    // Batch reads across the dynamic reader boundary used by the byte-wise JSON decoder.
+    let projection =
+        artifact::read_completed(
+            directory,
+            |decoded| Ok(paths.read(BufReader::new(decoded))?),
+        )?;
     schema_v3(projection)
 }
 
@@ -88,6 +94,14 @@ fn catalog_paths() -> TextPaths {
         paths.keep(path);
     }
     paths.project("/definitions/items", item_capture::ITEM_DEFINITIONS);
+    paths.project(
+        &catalog_v3_consumer::row_location(Kind::Items),
+        item_capture::ITEM_ROWS,
+    );
+    paths.project(
+        &catalog_v3_consumer::row_location(Kind::Ships),
+        item_capture::SHIP_ROWS,
+    );
     paths.project(
         &catalog_v3_consumer::row_location(Kind::Loadouts),
         item_capture::Projection::LoadoutTextRows,

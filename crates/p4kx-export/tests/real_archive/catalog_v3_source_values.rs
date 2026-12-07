@@ -97,17 +97,19 @@ pub(crate) fn nullable_guid(carrier: &Value) -> TestResult<Option<&str>> {
     }
 }
 
+pub(crate) const RECORD_HEADER_FIELDS: [&str; 8] = [
+    "guid",
+    "recordName",
+    "className",
+    "recordPath",
+    "recordIndex",
+    "sourceType",
+    "fileName",
+    "metadataTag",
+];
+
 pub(super) fn record_header(row: &Value) -> TestResult<()> {
-    for name in [
-        "guid",
-        "recordName",
-        "className",
-        "recordPath",
-        "recordIndex",
-        "sourceType",
-        "fileName",
-        "metadataTag",
-    ] {
+    for name in RECORD_HEADER_FIELDS {
         let value = source_value(row.get(name).ok_or("required category header carrier")?)?;
         if let Some(value) = value {
             let valid = if name == "recordIndex" {

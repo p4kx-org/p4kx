@@ -8,12 +8,15 @@ use serde::de::value::{MapAccessDeserializer, SeqAccessDeserializer};
 use serde::de::{DeserializeSeed, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Value};
 
+use crate::catalog_v3_consumer::source_values::RECORD_HEADER_FIELDS;
+
 #[path = "real_archive_loadout_text_capture.rs"]
 mod loadouts;
 
 #[derive(Clone, Copy)]
 pub(super) enum Projection {
     Whole,
+    Record(&'static [&'static str]),
     Fields(&'static [(&'static str, Self)]),
     Array(&'static Self),
     ArchiveEntrySources,
@@ -25,6 +28,14 @@ pub(super) enum Projection {
 }
 
 use Projection::{Array, Carrier, Fields, Whole};
+
+pub(super) const ITEM_ROWS: Projection = Array(&Projection::Record(&[]));
+pub(super) const SHIP_ROWS: Projection = Array(&Projection::Record(&[
+    "name",
+    "description",
+    "role",
+    "career",
+]));
 
 const ENTRY_SOURCE: Projection = Fields(&[
     ("id", Whole),
@@ -84,7 +95,11 @@ impl Projection {
                 "value" => return Some(*value),
                 _ => additional,
             },
-            Self::Whole | Self::Array(_) | Self::ArchiveEntrySources | Self::LoadoutTextRows => {
+            Self::Whole
+            | Self::Record(_)
+            | Self::Array(_)
+            | Self::ArchiveEntrySources
+            | Self::LoadoutTextRows => {
                 return None;
             }
         };
@@ -100,6 +115,17 @@ impl<'de> DeserializeSeed<'de> for Projection {
     fn deserialize<D: serde::Deserializer<'de>>(self, deserializer: D) -> Result<Value, D::Error> {
         match self {
             Self::Whole => Value::deserialize(deserializer),
+            Self::Record(extra) => {
+                // Decode one complete row so discarded fields still undergo JSON validation.
+                let mut row = Value::deserialize(deserializer)?;
+                if let Some(fields) = row.as_object_mut() {
+                    fields.retain(|key, _| {
+                        RECORD_HEADER_FIELDS.contains(&key.as_str())
+                            || extra.contains(&key.as_str())
+                    });
+                }
+                Ok(row)
+            }
             Self::LoadoutTextRows => loadouts::read(deserializer),
             _ => deserializer.deserialize_any(self),
         }
@@ -110,7 +136,7 @@ impl<'de> Visitor<'de> for Projection {
     type Value = Value;
 
     fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("a catalog Item text projection")
+        formatter.write_str("a catalog text projection")
     }
 
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Value, A::Error> {

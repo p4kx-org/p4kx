@@ -165,11 +165,14 @@ fn item_text_census_keeps_positions_and_checked_carriers_without_the_nontext_bod
         let expected = full.pointer(path).ok_or("original text-census data")?;
         assert_eq!(projected.pointer(path), Some(expected), "retained {path}");
     }
-    assert_eq!(
-        catalog_v3_consumer::rows(&projected, Kind::Items)?,
-        catalog_v3_consumer::rows(&full, Kind::Items)?,
-        "flat Item rows and their counts remain intact"
-    );
+    let original = catalog_v3_consumer::rows(&full, Kind::Items)?;
+    let retained = catalog_v3_consumer::rows(&projected, Kind::Items)?;
+    assert_eq!(retained.len(), original.len());
+    for (row, header) in original.iter().zip(retained) {
+        for field in catalog_v3_consumer::source_values::RECORD_HEADER_FIELDS {
+            assert_eq!(header.get(field), row.get(field), "complete Item {field}");
+        }
+    }
     assert_eq!(
         fixture.coverage(&projected, Kind::Items)?,
         fixture.coverage(&full, Kind::Items)?
@@ -202,6 +205,11 @@ fn check_pipe_coverage(
 
 fn check_corrupt_item_carriers(fixture: &Fixture) -> TestResult {
     for (path, replacement) in [
+        (
+            "/items/0/fileName/containsEncryptedSource",
+            json!("invalid"),
+        ),
+        ("/items/0/recordIndex/value", json!(7)),
         ("/definitions/items/rows/0/recordIndex/value", json!(7)),
         (
             "/definitions/items/rows/0/components/value/0/value/containsEncryptedSource",

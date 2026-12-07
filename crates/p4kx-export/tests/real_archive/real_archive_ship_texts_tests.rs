@@ -6,6 +6,7 @@ use p4kx_testkit::{DataForgeBuilder, TestInstance, TestRecord, TestStruct, TestT
 use serde_json::json;
 
 use super::{Fixture, TestResult, replace_value};
+use crate::real_archive_texts::live::census::read_fixture_through_pipe;
 
 #[test]
 fn the_ship_baseline_counts_name_and_description_and_checks_role_and_career() -> TestResult {
@@ -47,6 +48,12 @@ fn the_ship_baseline_counts_name_and_description_and_checks_role_and_career() ->
             german.supplemental_contradictions
         ),
         (1, 1)
+    );
+    let projected = read_fixture_through_pipe(&serde_json::to_vec(&wrong)?)?;
+    assert_eq!(
+        fixture.coverage(&projected, Kind::Ships)?,
+        (english, german),
+        "the census preserves both baseline counts and incorrect Ship labels"
     );
     Ok(())
 }

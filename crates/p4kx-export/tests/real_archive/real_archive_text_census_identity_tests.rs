@@ -93,6 +93,50 @@ fn record_header(source_type: &str, index: u32) -> Value {
     })
 }
 
+#[test]
+fn flat_text_rows_keep_order_and_complete_headers_even_for_equal_guids() -> TestResult<()> {
+    let items = [
+        record_header("EntityClassDefinition", 7),
+        record_header("EntityClassDefinition", 3),
+    ];
+    let mut ship = record_header("EntityClassDefinition", 12);
+    for field in ["name", "description", "role", "career"] {
+        ship[field] = sourced("present", field);
+    }
+    let expected = json!({"items": items, "ships": [ship]});
+    let mut input = expected.clone();
+    for pointer in ["/items/0", "/items/1", "/ships/0"] {
+        let row = input.pointer_mut(pointer).ok_or("flat record")?;
+        row["unrelated"] = json!({"payload": ["unused".repeat(16_384)]});
+    }
+    let projected = project(&input)?;
+    assert_eq!(projected, expected);
+    for kind in [Kind::Items, Kind::Ships] {
+        catalog_v3_consumer::rows(&projected, kind)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn flat_text_rows_reject_malformed_headers_and_invalid_discarded_json() -> TestResult<()> {
+    for kind in [Kind::Items, Kind::Ships] {
+        for rows in [Value::Null, json!({}), json!([null]), json!([{}])] {
+            let input = json!({(kind.name()): rows});
+            let projected = project(&input)?;
+            assert_eq!(projected, input);
+            assert!(catalog_v3_consumer::rows(&projected, kind).is_err());
+        }
+    }
+    let paths = super::catalog_paths();
+    for invalid in [
+        br#"{"items":[{"unused":"\uD800"}]}"#.as_slice(),
+        br#"{"ships":[{"unused":1e9999}]}"#.as_slice(),
+    ] {
+        assert!(paths.read(invalid).is_err());
+    }
+    Ok(())
+}
+
 fn station_catalog(table: &Value) -> TestResult<Value> {
     project(&json!({
         "schemaVersion": SCHEMA_VERSION,
