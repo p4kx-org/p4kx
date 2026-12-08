@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use std::fs::File;
+use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::Path;
 
@@ -80,26 +80,20 @@ impl<'a> TemporaryFile<'a> {
             .token
             .ensure_writable(temporary.path(), self.checkpoint.cancel.flag())?;
         publication.check(target, &self.checkpoint)?;
+        // Staged artifact paths can exceed the non-verbatim Win32 path limit.
+        fs::rename(temporary.path(), target).map_err(|source| error::io(target, source))?;
         let file = self
             .file
             .take()
             .ok_or_else(|| MediaError::Contract("temporary file already placed".into()))?;
-        match file.persist(target) {
-            Ok(mut state) => {
-                state
-                    .token
-                    .rebind_after_rename(target, self.checkpoint.cancel.flag())
-                    .map_err(|cause| MediaError::RetainedOutput {
-                        path: target.to_path_buf(),
-                        cause: Box::new(cause.into()),
-                    })?;
-                Ok(())
-            }
-            Err(failure) => {
-                self.file = Some(failure.file);
-                Err(error::io(target, failure.error))
-            }
-        }
+        let (mut state, _) = file.into_parts();
+        state
+            .token
+            .rebind_after_rename(target, self.checkpoint.cancel.flag())
+            .map_err(|cause| MediaError::RetainedOutput {
+                path: target.to_path_buf(),
+                cause: Box::new(cause.into()),
+            })
     }
 
     pub(crate) fn finish<T>(mut self, result: Result<T, MediaError>) -> Result<T, MediaError> {

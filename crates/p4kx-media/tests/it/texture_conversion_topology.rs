@@ -49,6 +49,43 @@ fn texture_conversion_writes_each_cube_layer_and_volume_slice_with_exact_geometr
     check_cube_volume(&base, &images)
 }
 
+#[cfg(windows)]
+#[test]
+fn texture_conversion_publishes_to_a_long_windows_path() -> TestResult {
+    use std::os::windows::ffi::OsStrExt as _;
+
+    const WIN32_MAX_PATH_UNITS: usize = 260;
+    let folder = tempfile::tempdir()?;
+    let staged_chunk = Path::new(".media-stage-000000")
+        .join("chunks")
+        .join(format!("{:064x}.png", 0));
+    let path_units = |path: &Path| path.as_os_str().encode_wide().count() + 1;
+    let padding =
+        (WIN32_MAX_PATH_UNITS + 1).saturating_sub(path_units(&folder.path().join(&staged_chunk)));
+    let output = folder.path().join("x".repeat(padding.max(1)));
+    assert!(
+        path_units(&output.join(staged_chunk)) > WIN32_MAX_PATH_UNITS,
+        "staged PNG path exceeds the legacy limit"
+    );
+
+    let fixture = SplitDds::new(TestTextureFormat::R8, 2, 2).mips(1);
+    let archive = support::archive_with(
+        folder.path(),
+        [TestEntry::stored("image.dds", fixture.header_bytes())],
+    )?;
+    let options = ExportOptions {
+        kinds: vec![MediaKind::Texture],
+        texture_mip: Some(0),
+        ..ExportOptions::default()
+    };
+    let index = support::published(p4kx_media::export(&archive, &output, &options)?)?;
+    let rows = support::records(&output, &index, "texture.jsonl")?;
+    let mut images = rows.iter().filter_map(image);
+    let payload = images.next().ok_or("published texture image")?;
+    assert!(images.next().is_none(), "one converted texture");
+    png(&output.join(&index.artifact_base), payload, 2, 2)
+}
+
 fn check_cube_volume(base: &Path, images: &[&Value]) -> TestResult {
     assert_eq!(
         images.len(),
@@ -207,6 +244,11 @@ fn image(row: &MediaRecord) -> Option<&Value> {
 
 fn png(base: &Path, image: &Value, width: u32, height: u32) -> TestResult {
     let bytes = artifact(base, image)?;
+    assert_eq!(
+        bytes.get(..8),
+        Some(b"\x89PNG\r\n\x1a\n".as_slice()),
+        "PNG signature"
+    );
     assert_eq!(
         bytes.get(16..20),
         Some(width.to_be_bytes().as_slice()),
