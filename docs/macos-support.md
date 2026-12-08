@@ -416,6 +416,12 @@ mounted the same DMG read-only and verified its ad-hoc signature. Both ran
 the relocated CLI, MCP server and GUI, exercised the CLI symlink, and installed
 and imported the packaged add-on in Blender 5.2.4.
 
+The [rehearsal at `a40a214fb`](https://github.com/p4kx-org/p4kx/actions/runs/47901478606)
+passed on attempt 3. The [minimum guest](https://github.com/p4kx-org/p4kx/actions/runs/47901478606/job/146973548997)
+ran macOS 26.7.2 (25G332) after the first two attempts ended before it started.
+The minimum and current Apple Silicon guests verified the same ad-hoc-signed DMG,
+relocated CLI, MCP server and GUI, and native Blender 5.2.4 add-on import.
+
 Verify the tagged image on both hosts and record its SHA-256 and actual signing mode.
 
 ## References

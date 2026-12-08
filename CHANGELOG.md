@@ -10,7 +10,7 @@ the entries under `## [Unreleased]`.
 
 ## [Unreleased]
 
-## [0.5.0] - 2026-12-03
+## [0.5.0] - 2026-12-08
 
 ### Added
 
@@ -1137,6 +1137,58 @@ the entries under `## [Unreleased]`.
   Both v3 exports use the public-name registry for the key and available translations.
 - Both v3 item exports report default mount editability, including missing flags,
   swap-only conditions and counts for each physical vehicle.
+- Read required and excluded completion tags together in detailed and compact
+  contracts. Follow hauling alternatives and their localized display names.
+- Inspect ordered power pools, navigation volumes, harvest placements,
+  material surfaces and particle textures through selective readers.
+- Read shared screen rules with `ui style` and see which broken brand
+  references affect a rendered screen.
+- Rust callers can reuse a localization index across keys and inspect the requested
+  language, fallback and source markers with the same lookup rules as `loc get`.
+- Query potential contracts for each mission board. Inspect the handler's release flags,
+  rank and sharing conditions, template preview, calculated rewards and location overrides.
+- Follow placed locations to navigation points. Read item mass, capacity, storage
+  constraints and tag ancestry together. Find installed and room-mounted ship facilities.
+- Inspect vehicle suspension, damping and gears by variant. Read screen bindings and
+  styles without applying display thresholds to the underlying values.
+- Read ordered mineable break overrides and replacement references with
+  `with_mineable_breakables`. Inspect carryable state and interaction links,
+  headwear hair tags and facial hair masks through the existing equipment rows.
+- Read SOC radius, attachment type and target, and local parent offsets on
+  `SocEntity`. These attributes preserve the source placement.
+- Catalog queries expose Arena Commander spawn loadout rules and ordered presets through the SDK
+  and `p4kx catalog spawn-loadout-presets`, including localized labels and icon references.
+- The VerseKit integration guide in `docs/versekit-integration.md` maps companion features to
+  selective SDK queries, explains shared storage evidence and lists cache migration checks.
+- The Starmap SDK reads location inventory registrations, their flags, container settings
+  references and explicit inventory redirects without building a catalog. Ordered slots retain
+  duplicate places, reference resolution and encryption markers.
+- The SDK exposes `LoadoutPort::mount_flags()` for per-slot editability and the separate
+  swap-only condition. It uses the catalog counting rules and preserves the original flag
+  state and encryption marker. Use `visit_items_with_default_mounts` to include counts,
+  vehicle breakdowns and individual placements from a fleet survey. The ordinary
+  `visit_items` query keeps its narrower scope.
+- The SDK can visit all physical mission location queries or a sequence of
+  selected owners, sharing tag ancestry while retaining each owner's original
+  occurrences, markers, coverage and failures.
+- Use `read_loot_containers` on an Archive, Catalog session or parsed view to
+  list the complete Loot container scope in one traversal. Check
+  `coverage.is_complete()` before treating a missing key as absent. The
+  existing single-container lookup remains available.
+- Read placements for several Starmap objects in one traversal with
+  `read_starmap_object_placements`. Use `visit_location_placements` to process
+  repeated location occurrences in order and collect their distinct physics
+  grids. Both queries expose coverage and preserve physical identities.
+- Single-root location and container queries count verified missing targets.
+  The `traversal` status distinguishes complete coverage, proven absences
+  and uncertain outcomes. Use `is_complete()` for the strict absence check.
+- The Rust SDK reports `LoadoutVisitSummary::owners_with_incomplete_dependencies`
+  after serial and parallel visits. It counts each affected physical owner once,
+  including owners without a Loadout row.
+- The Rust SDK can match contract prerequisites against one reusable reputation index.
+  The lookup preserves every selected physical match and the original layer and exclusion.
+- The Rust SDK can prepare Loadouts in parallel with `visit_loadout_owners_parallel`.
+  Callers bound the number of owners in flight and receive ordered callbacks on their own thread.
 
 ### Changed
 
@@ -1507,6 +1559,35 @@ the entries under `## [Unreleased]`.
   sources and reads beyond the retention budget.
 - Vehicle XML readers release temporary selector deduplication tables before caching the
   parsed result. Cached results retain the original selector order and file evidence.
+- Windows package verification runs PATH and product scenarios on separate native runners.
+  Progress reports identify the last observed installer action. Release assembly requires
+  completed evidence for both scenarios on each architecture.
+- The Rust field statistics shortcuts return markers by default, matching the CLI.
+  Request full provenance explicitly for detailed source references. Both profiles
+  preserve the statistics, encryption markers and selection diagnostics.
+- Catalog generation releases Item comparison data as each variant group is resolved.
+  Full exports retain only the distinct entries in each completed source reference list.
+  The exported fields, markers and source order stay the same.
+- The SDK checks component types before decoding facility owners. It skips unrelated bodies
+  when their pointer slots are readable and retains the ordinary checks for uncertain owners.
+  The reader releases decoded trees between groups of owners while preserving physical
+  row order and reporting unreadable records.
+- Contract summaries and detailed queries reuse inspected generator fields and authored
+  property sets while resolving dependencies. Loadout XML selectors combine compact markers
+  directly. The serial visitor keeps its single-owner read behavior.
+- Contract and mission location queries skip building unused Tag tables. Tag path queries
+  create rows only for the selected paths while checking the entire graph.
+- The standalone Rust `read_crafting` query skips Catalog field accounting during reward
+  discovery. It still searches all Records for selected pools and reports unreadable inputs.
+- Speed up complete Catalog field indexing by reusing the number of values in each DataForge
+  Record tree. Rust callers can read this count with `RecordTree::materialized_value_count()`.
+- Ship queries in marker mode reuse the selected vehicle XML file's source information
+  across fields. Each field keeps its own role and encryption marker.
+
+### Removed
+
+- Catalog v3 retires `crafters[].issues` in both profiles. Read the state of the
+  affected station field or array slot. Keep v2 results if exact warning codes matter.
 
 ### Fixed
 
@@ -2071,6 +2152,82 @@ the entries under `## [Unreleased]`.
   reflectance through an optional specular texture.
 - All-owner SDK Loadout snapshots resolve small groups in canonical order and release each
   group's resolver evidence while preserving field markers and dependency coverage.
+- Windows installer verification can finish when a descendant keeps its output
+  open or the runner stops reading the console. The package summary shows the
+  last available phase and any separate shell return for interrupted jobs.
+  Release checks still require the original verifier result and complete evidence.
+- Windows package verification rejects malformed MSI phase events, ambiguous
+  worker results and array-wrapped receipts. Repeated JSON properties and
+  failed CLI or MCP commands in the journal invalidate a success report.
+- Windows package uploads omit the temporary copy of the runtime receipt.
+  Release assembly rejects unexpected files and writes checksums and release
+  notes with consistent line endings on every platform.
+- Limit the number of Records and field contributions held together when
+  writing NDJSON with a source companion.
+- Preserve encryption markers when deriving storage measurements.
+- Respect nearer property overrides when resolving hauling orders and retain
+  multiple declarations at the same level.
+- Building the Blender extension on Windows now preserves the same ZIP
+  member order and permission metadata as the release builder. Identical
+  inputs and compression produce matching checksums across platforms.
+- Reject empty primitive attributes and skin references without a mesh during Blender preflight.
+  Transform-only parents can still carry visible children.
+- Read DBA 0x901 clip timing and names. Metadata byte slices can contain 44 or 48 bytes.
+  The owned animation header uses a boxed slice.
+- Reject truncated CAF and DBA headers and controller tables at the chunk boundary.
+  Animation keys can still use a shared pool beyond the chunk.
+- Device intake rejects repeated JSON properties before signing and preserves
+  timestamp-shaped text through release validation. Maintainers can prepare
+  an unchecked Windows desktop receipt from the package and GUI hashes.
+- Read finite fractional SCU amounts and container limits in catalog and SDK hauling orders.
+  Preserve integer amounts and the stored values for unlimited quantities.
+- Both macOS test hosts verify the signed disk image on fresh runners. Release
+  assembly requires their checksums to match the distributed image. Standalone
+  builds still verify locally. Temporary access failures report visible open
+  handles for the affected file.
+- Media exports on Windows can publish artifacts whose staging paths exceed the legacy
+  Windows path length limit.
+- Read shorter IVO node and bone tables when the declared sizes and names identify their offsets.
+  Preserve physical ranges for both layouts.
+- Release verification checks the exact structure of package scan reports and
+  device submissions. It rejects duplicate scan fields and arrays in place of
+  individual records while preserving lists of desktop observations.
+- Release scans share a deadline across packages and retain progress when a
+  report is delayed. Tag assembly checks every package against the report
+  from the selected scan attempt before writing the release notes.
+- Contract rows, compact SDK summaries and mission board candidates expose
+  `fieldOrigins` for handler settings, template previews, calculated success
+  rewards and standing requirements. Existing values keep their original
+  types. The SDK includes encryption markers. Full catalogs also identify
+  the inputs used for each decision. Local generator sources expose the
+  origin of their handler slot as `handlerIndexOrigin`. Reduced contracts
+  retain the selected markers. Regenerate cached preview exports before
+  validating them against the release schemas.
+- Expose encryption markers for individual harvest placement matches and configuration references, including empty matches and unresolved inputs.
+- Catalog and contract summaries expose individual encryption markers for
+  mission string options' linked properties and values. Full catalogs retain
+  the inputs used for each target field and unresolved pointer diagnostic.
+  Mission links follow stored positions even when distinct fields share the
+  same display path or a field name contains dots or brackets.
+- Report encryption separately for each wheel and movement setting in Ship exports and SDK queries. An encrypted adjustment to one setting can leave adjacent values unchanged.
+- The marker catalog schema rejects a plain-source claim for an unreadable Item or Ship
+  variant decision. Its encryption marker can be true or unknown.
+- Facility queries on an SDK session honor its language selection for Medical Bed
+  injury labels. Standalone queries keep the same keys without loading translations.
+- When the Archive directory is incomplete and no system root is visible,
+  the Catalog and SDK report the affected placement tables as unavailable.
+  A complete search with no roots still establishes absence.
+- The reduced Basetool schema rejects invented jump connections, inconsistent jump
+  availability, contradictory Shop encryption markers and diagnostics that
+  disagree with the inventory resolution.
+  Valid version 1 exports keep the same format.
+- Contract exports, SDK summaries and board candidates resolve reputation amounts
+  by reward type across folders. Refresh cached contracts to pick up missing gains.
+- JSON output from `dcb fields` and the SDK field statistics report skip per-value
+  source tracking in marker mode. This reduces memory and lock contention on large inputs
+  while preserving encryption markers and incomplete-read diagnostics.
+- Contract bounds and reputation prerequisites retain a referenced GUID when the target
+  Record is missing. Consumers can distinguish that case from an unset requirement.
 
 ## [0.4.2] - 2026-11-01
 

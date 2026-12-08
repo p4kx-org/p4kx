@@ -7,10 +7,12 @@ outcome, revision and inputs before counting it as evidence.
 
 ## Plan coverage
 
-The 5 December 2026 [milestone inventory](https://github.com/p4kx-org/p4kx/milestone/17)
-contains 175 issues. The plan names all 174 other issues. Of the 175 issues, 168 are complete.
-The plan, the release gate and the three prerequisites below remain open. The two declined
-Record dialects, [#269](https://github.com/p4kx-org/p4kx/issues/269) and
+The 8 December 2026 [milestone inventory](https://github.com/p4kx-org/p4kx/milestone/17)
+contains 175 issues and 19 pull requests. The plan names all 174 other issues. Of the 175
+issues, 170 are closed. The plan, the release gate, the three
+prerequisites below and the [draft integration PR](https://github.com/p4kx-org/p4kx/pull/1117)
+remain open. The two declined Record dialects,
+[#269](https://github.com/p4kx-org/p4kx/issues/269) and
 [#284](https://github.com/p4kx-org/p4kx/issues/284), remain outside delivery.
 
 The 76 prerequisite links formed an acyclic graph. The only prerequisite outside the milestone
@@ -36,7 +38,7 @@ The [field verification report](catalog-field-verification.md) records reader an
 
 | Prerequisite | Remaining evidence to reconcile |
 | --- | --- |
-| [#1114](https://github.com/p4kx-org/p4kx/issues/1114) | Both Windows architectures passed the [package rehearsal](#native-packages-and-physical-desktop). Bind the tagged packages to their own checksums, scans and attestations. |
+| [#1114](https://github.com/p4kx-org/p4kx/issues/1114) | Both Windows architectures passed the [package rehearsal](#native-packages-and-physical-desktop) at `a40a214fb`. Verify the new candidate rehearsal and bind the tagged packages to their own checksums, scans and attestations. |
 | [#1166](https://github.com/p4kx-org/p4kx/issues/1166) | Run the [selective comparisons](catalog-sdk-comparisons.md) and memory checks against the same candidate as the complete export. Reconcile stable lookups and joins. Both schemas intentionally omit the [v2 crafting station issue codes](catalog-v2-migration.md#crafting-station-issue-codes). Check the per-field diagnostics. |
 | [#1177](https://github.com/p4kx-org/p4kx/issues/1177) | Check every [selected collection](catalog-basetool-scope.md), dependency and diagnosis against the complete export and the SDK. The consumer verifies its importer after release. |
 
@@ -188,6 +190,7 @@ outcomes.
 | --- | --- |
 | [Board candidates](catalog-contract-queries.md) | Run the [summary and board link comparisons](../crates/p4kx-export/tests/real_archive/real_archive_contract_summary_projection.rs) on both Builds. Preserve independent release flags, prerequisite sharing and missing slots even when the Build has no boards. |
 | [Contract conditions](catalog-contract-queries.md) | Compare mixed and exclusion-only groups, dangling tag GUIDs and linked hauling options in the summary and detail projections. |
+| [Arena Commander presets](catalog-sdk.md#arena-commander-spawn-loadout-presets) | Verify the physical mode and layer join, ordered preset slots, localized labels, media references and the `absent` state for fields missing in older Builds. [SDK regression](../crates/p4kx-export/tests/it/arena_loadout_presets.rs) |
 | [Placed assets](nyx-asset-queries.md) | Check independent navigation polygons, local child and entity coordinates, multiple targets, material slots and texture candidates. |
 | [Shared styles](cli-json.md#shared-style-declarations) | Compare declarations and markers in both provenance modes. Check the effect of selected and unselected broken brands on completeness. |
 | [Record streams](record-json.md) | Check ordered bytes and companion addresses across flushes, cancellation and peak private memory with a large multi-Record selection. |
@@ -235,12 +238,21 @@ when reporting agreement between GLB and Blender.
 
 ### Native packages and physical desktop
 
-[Workspace CI](https://github.com/p4kx-org/p4kx/actions/runs/47776342364) and the
-[native package rehearsal](https://github.com/p4kx-org/p4kx/actions/runs/47776342482)
-passed at `8978ee941`. Both Windows CPU variants ran the package lifecycle tests.
+[Workspace CI](https://github.com/p4kx-org/p4kx/actions/runs/47901477883) passed 36 jobs
+at signed head `a40a214fb`. The [package rehearsal](https://github.com/p4kx-org/p4kx/actions/runs/47901478606)
+passed on attempt 3 with the same source tree. The independent replay matched 48
+checksum subjects over both digest lists, 13 packages, 15 binary SBOMs and five native
+runtime receipts. The Windows installer results cover 1,744 journal events and all
+13 Product transitions. The [minimum Apple Silicon guest](https://github.com/p4kx-org/p4kx/actions/runs/47901478606/job/146973548997)
+ran macOS 26.7.2 (25G332) and verified the producer DMG and Blender add-on.
+
 Check the package, installer and runtime receipts again for the exact release artifacts.
 
 #### Earlier rehearsals
+
+[Workspace CI](https://github.com/p4kx-org/p4kx/actions/runs/47776342364) and the
+[native package rehearsal](https://github.com/p4kx-org/p4kx/actions/runs/47776342482)
+passed at `8978ee941`. Both Windows CPU variants ran the package lifecycle tests.
 
 At `942b0f0ef`, the [package rehearsal](https://github.com/p4kx-org/p4kx/actions/runs/47675996292)
 passed on retry. The first Windows x64 Product job stopped reporting during the
