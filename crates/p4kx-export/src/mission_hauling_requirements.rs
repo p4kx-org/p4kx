@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::StructValue;
+use p4kx_extraction::{StructValue, Value};
+use serde_json::Number;
 
 use super::HaulingProperty;
 use super::origin::{Capture, Inputs};
 use crate::CatalogError;
 use crate::contract_hauling::{HaulingItem, HaulingItemKind, HaulingRequirement};
-use crate::record_fields::{integer_value, record_reference, structs};
+use crate::record_fields;
 
 /// Assigns output indices only to retained requirements and items.
 pub(super) fn append<'f>(
@@ -27,14 +28,14 @@ pub(super) fn append<'f>(
         selected.include(&capture.selector(content, "options")?);
         let mut options = Vec::new();
         let mut members = selected.clone();
-        for option in structs(Some(content), "options") {
+        for option in record_fields::structs(Some(content), "options") {
             let mut inputs = selected.clone();
             inputs.include(&capture.kind(option)?);
             inputs.include(&capture.selector(option, "orders")?);
             let option_path = format!("{path}/options/{}", options.len());
             let mut items = Vec::new();
             let mut item_members = inputs.clone();
-            for raw in structs(Some(option), "orders") {
+            for raw in record_fields::structs(Some(option), "orders") {
                 let kind = capture.kind(raw)?;
                 item_members.include(&kind);
                 if let Some(item_kind) = item_kind(raw, objective) {
@@ -87,6 +88,15 @@ fn item_kind(order: &StructValue<'_>, objective: bool) -> Option<HaulingItemKind
     }
 }
 
+fn scu_value(value: &Value<'_>) -> Option<Number> {
+    match *value {
+        Value::Single(value) => Number::from_f64(f64::from(value)),
+        Value::Double(value) => Number::from_f64(value),
+        Value::UInt64(value) => Some(Number::from(value)),
+        _ => record_fields::integer_value(value).map(Number::from),
+    }
+}
+
 impl<'f> Capture<'_, '_, '_, 'f> {
     fn item(
         self,
@@ -115,17 +125,62 @@ impl<'f> Capture<'_, '_, '_, 'f> {
         let pieces = kind != HaulingItemKind::Resource;
         Ok(HaulingItem {
             kind,
-            resource_guid: value("resourceGuid", "resource", true)?.and_then(record_reference),
+            resource_guid: value("resourceGuid", "resource", true)?
+                .and_then(record_fields::record_reference),
             entity_class_guid: value("entityClassGuid", "entityClass", true)?
-                .and_then(record_reference),
+                .and_then(record_fields::record_reference),
             entity_classes_guid: value("entityClassesGuid", "haulingEntityClasses", true)?
-                .and_then(record_reference),
-            min_scu: value("minScu", "minSCU", true)?.and_then(integer_value),
-            max_scu: value("maxScu", "maxSCU", true)?.and_then(integer_value),
+                .and_then(record_fields::record_reference),
+            min_scu: value("minScu", "minSCU", true)?.and_then(scu_value),
+            max_scu: value("maxScu", "maxSCU", true)?.and_then(scu_value),
             max_container_size: value("maxContainerSize", "maxContainerSize", true)?
-                .and_then(integer_value),
-            min_amount: value("minAmount", "minAmount", pieces)?.and_then(integer_value),
-            max_amount: value("maxAmount", "maxAmount", pieces)?.and_then(integer_value),
+                .and_then(scu_value),
+            min_amount: value("minAmount", "minAmount", pieces)?
+                .and_then(record_fields::integer_value),
+            max_amount: value("maxAmount", "maxAmount", pieces)?
+                .and_then(record_fields::integer_value),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use p4kx_extraction::Value;
+    use serde_json::Number;
+
+    use super::scu_value;
+
+    #[test]
+    fn scu_keeps_exact_integers_and_finite_fractions() {
+        assert_eq!(
+            scu_value(&Value::Int64(i64::MIN)),
+            Some(Number::from(i64::MIN)),
+            "signed integer precision"
+        );
+        assert_eq!(
+            scu_value(&Value::UInt64(u64::MAX)),
+            Some(Number::from(u64::MAX)),
+            "unsigned integer precision"
+        );
+        assert_eq!(
+            scu_value(&Value::Double(4.0625)),
+            Number::from_f64(4.0625),
+            "fractional SCU precision"
+        );
+    }
+
+    #[test]
+    fn scu_omits_non_finite_values() {
+        assert_eq!(scu_value(&Value::Single(f32::NAN)), None, "NaN");
+        assert_eq!(
+            scu_value(&Value::Single(f32::INFINITY)),
+            None,
+            "positive infinity"
+        );
+        assert_eq!(
+            scu_value(&Value::Double(f64::NEG_INFINITY)),
+            None,
+            "negative infinity"
+        );
     }
 }

@@ -26,8 +26,8 @@ On commands that support Full, pass `--provenance full` before or after the subc
 For example, `p4kx info Data.p4k --json --provenance full` includes the shared
 `provenance` inventory. Resolve each `sourceUsesRefs` against its own inventory.
 Sections that show source references and inventories describe the Full representation.
-The `catalog ship-facilities`, `catalog item-storage` and `catalog board-candidates`
-queries accept only the marker profile.
+The `catalog ship-facilities`, `catalog item-storage`, `catalog board-candidates`
+and `catalog spawn-loadout-presets` queries accept only the marker profile.
 
 The raw `dcb query` formats preserve the selected columns and row format. Request a
 query origin sidecar or reference stream with the corresponding `--origin-*` option.
@@ -104,6 +104,22 @@ A dangling faction with a readable GUID still gets a group. Its original
 reference status remains on the board. An empty list means no matching
 summary was read. Check coverage before treating this as absence. The command
 does not evaluate rank, location, event, release or live server conditions.
+
+## Spawn loadout presets
+
+`p4kx catalog spawn-loadout-presets <archive> --json` emits the SDK's
+`SpawnLoadoutPresetsSnapshot` as compact JSON. Omit `--json` for indentation.
+`--record-index` and `--guid` restrict the physical Records returned. Choose
+localization with repeatable `--language` options. The response has `version = 1`.
+
+Rows with `kind = mode` carry the setup under
+`spawning.value.playerSpawnProperties.value.loadoutSetup.value`. Join the setup's
+`forcedLoadout.value.targetRecordIndex.value` to a layer's `source.recordIndex.value`
+within the same Build. Rows with `kind = layer` carry `sharedLoadouts` and
+`teamLoadouts` with ordered item slots and attachments. Display-name values refer
+to `gameTexts`. Icons are authored game-media references. The field states and
+`coverage` distinguish absent declarations from read or projection errors.
+[SDK entry points](catalog-sdk.md#arena-commander-spawn-loadout-presets)
 
 ## `p4kx media export <archive> --out <directory> --json`
 

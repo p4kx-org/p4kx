@@ -33,6 +33,7 @@ output creation. The CLI and GUI select no Child-count allowance.
 | Which point belongs to a placed location? | [Location navigation](catalog-location-navigation.md) | Original placement, possible targets and visibility flags. Keep placements without a match. |
 | Can a container hold a set of items? | [Item storage](catalog-inventory-storage.md#joined-item-storage) | Mass, volume, size limits, restrictions and tag ancestry. A numerical fit can still fail a rule. |
 | Where is equipment installed inside a ship? | [Ship facilities](catalog-sdk.md#combined-ship-facilities) | Mounted devices and physical room occurrences, including repeated instances. |
+| Which spawn loadouts does an Arena Commander mode declare? | [Spawn loadout presets](catalog-sdk.md#arena-commander-spawn-loadout-presets) | Selection rules, localized labels, icon references and ordered standard equipment. |
 | Which vehicles share a paint? | [Paint compatibility](catalog-sdk.md#paint-compatibility) | Compatible pairs. Check editability separately. |
 | Which suspension applies to a variant? | [Wheel settings](#wheel-settings) | Effective wheel declarations, signed damping and gears. |
 | How does a display format a value? | [Canvas bindings](cli-json.md#canvas-bindings) | Authored presentation rules. Keep the underlying value when the display hides it. |
@@ -1755,11 +1756,14 @@ fields of that kind, the others `null`:
 | `entityClasses` | `entityClassesGuid` (a `Hauling_EntityClasses` Record, a list of entity classes of which any counts; no kind lists these Records), `minAmount`, `maxAmount` |
 | `missionItem` | `minAmount`, `maxAmount`; the item itself is a mission property the game fills in |
 
-The numbers are as stored: `maxSCU` and `maxAmount` of 0 and a `maxContainerSize` of -1 mean no
-limit. The pickup and drop-off of an objective order are references to template properties that
-the game fills in when the mission starts, so they are not exported; where a contract is offered
-stays in `pickupPlaces`. Objective orders that only name a drop-off, point at a property or name a
-mission item are left out. On LIVE 4.10 (2026-10-30) 1,966 of the 5,175 entries haul: the
+`minScu`, `maxScu` and `maxContainerSize` are nullable JSON numbers. They carry finite SCU values,
+including fractions, and values stored as integers remain exact integers. Missing or non-finite
+volumes are `null`. `minAmount` and `maxAmount` count whole items. A `maxScu` or `maxAmount` of
+0 and a `maxContainerSize` of -1 mean no limit. The pickup and drop-off of an objective order are
+references to template properties that the game fills in when the mission starts, so they are not
+exported. Where a contract is offered stays in `pickupPlaces`. Objective orders that only name a
+drop-off, point at a property or name a mission item are left out. On LIVE 4.10 (2026-10-30)
+1,966 of the 5,175 entries haul: the
 orders come from the contract (1,440), the template objective (369), the broker objective (419),
 the template (53) and the sub contract (18); the items are 2,587 resources, 647 entity classes,
 109 entity class lists and 988 mission items; 5 of the `entityClassGuid`s name an entity class that no kind of the catalog lists (items, ships, commodities). 11 of the resources are no commodity of the catalog

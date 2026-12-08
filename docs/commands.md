@@ -575,6 +575,10 @@ for the detailed evidence, including source-use references, when the report supp
   links. The selector restricts board providers. Repeat `--language` to choose
   locales. The default reads all available languages. Output uses markers only.
   See the [response fields](cli-json.md#board-candidates).
+- `p4kx catalog spawn-loadout-presets <archive> [--record-index N | --guid GUID] [--language CODE] [--json]`
+  lists Arena Commander spawn rules and authored loadout layers, including ordered
+  item slots. Repeat `--language` to choose locales. The default reads all available
+  languages. Output uses markers only. See the [response fields](cli-json.md#spawn-loadout-presets).
 - `p4kx catalog basetool <archive> --out <file.json.zst> [--exported-at <seconds>]`
   writes the fixed Basetool selection as `p4kx-basetool-catalog` format v1. It retains
   English and German text references and per-value encryption markers. The export requires

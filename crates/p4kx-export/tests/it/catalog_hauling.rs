@@ -23,6 +23,8 @@ use crate::template_canonical_graph::Template;
 mod manifests;
 #[path = "catalog_hauling_origins.rs"]
 mod origins;
+#[path = "catalog_hauling_volume_tests.rs"]
+mod volume_tests;
 
 type TestResult = Result<(), Box<dyn Error>>;
 

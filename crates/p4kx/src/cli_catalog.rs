@@ -43,11 +43,13 @@ pub(crate) struct CatalogArgs {
 #[derive(Debug, Subcommand)]
 pub(crate) enum CatalogCommand {
     /// Prints static board candidates and their shared contract summaries as JSON.
-    BoardCandidates(crate::catalog::boards::BoardArgs),
+    BoardCandidates(crate::catalog::query_output::LocalizedRecordArgs),
     /// Prints item mass, occupancy, linked storage and Tag ancestry as JSON.
     ItemStorage(crate::catalog::query_output::RecordArgs),
     /// Prints one ship's mounted and interior facility placements and their coverage as JSON.
     ShipFacilities(crate::catalog::ship_facilities::ShipArgs),
+    /// Prints Arena Commander spawn rules and ordered loadout presets as JSON.
+    SpawnLoadoutPresets(crate::catalog::query_output::LocalizedRecordArgs),
     /// Writes the reduced Basetool catalog as compressed JSON.
     Basetool(crate::catalog_basetool::BasetoolArgs),
     /// Prints the JSON Schema (draft 2020-12) of the selected catalog profile.

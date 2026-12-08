@@ -5,7 +5,7 @@
 
 use std::collections::BTreeSet;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::text_routes::{TextDomain, TextPresence, check_string, check_text_route};
 use super::{Inventory, Result, check_shape, family_fields, released_schema, schema_at};
@@ -32,6 +32,21 @@ fn released_contract_fields_have_joins_or_matching_projection_payloads() -> Resu
         ) {
             assert_eq!(schema_at(&old, &from)?["format"], "int64", "{from}");
             super::source::typed(&schema, &to, "ResourceInt64")?;
+        } else if matches!(
+            field,
+            "/haulingOrders/[]/requirements/[]/options/[]/[]/minScu"
+                | "/haulingOrders/[]/requirements/[]/options/[]/[]/maxScu"
+                | "/haulingOrders/[]/requirements/[]/options/[]/[]/maxContainerSize"
+        ) {
+            let source = schema_at(&old, &from)?;
+            let target = schema_at(&schema, &to)?;
+            assert_eq!(source["type"], json!(["integer", "null"]), "{from}");
+            assert_eq!(source["format"], "int64", "{from}");
+            assert_eq!(target["type"], json!(["number", "null"]), "{to}");
+            assert!(
+                target.get("format").is_none(),
+                "{to} accepts fractional SCU"
+            );
         } else {
             check_shape(&old, &from, &schema, &to)?;
         }

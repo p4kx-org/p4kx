@@ -8,12 +8,14 @@ use std::process::ExitCode;
 
 use anyhow::Result;
 use clap::Args;
-use p4kx_export::catalog_queries::CatalogRecordSelection;
-use p4kx_extraction::{Guid, ProvenanceMode};
+use p4kx_export::catalog_queries::{
+    CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
+};
+use p4kx_extraction::{CancelToken, Guid, Language, ProvenanceMode};
 use serde::Serialize;
 use thiserror::Error;
 
-use crate::exit;
+use crate::{catalog_input, exit, extract, key};
 
 #[derive(Debug, Args)]
 pub(crate) struct RecordArgs {
@@ -34,6 +36,46 @@ impl RecordArgs {
             .or_else(|| self.guid.map(CatalogRecordSelection::Guid))
             .unwrap_or(CatalogRecordSelection::All)
     }
+}
+
+#[derive(Debug, Args)]
+pub(crate) struct LocalizedRecordArgs {
+    #[command(flatten)]
+    records: RecordArgs,
+    /// Select a language by code or archive folder. Repeat for multiple languages. Defaults to all available languages.
+    #[arg(long, alias = "lang", value_name = "LANGUAGE")]
+    language: Vec<Language>,
+}
+
+impl LocalizedRecordArgs {
+    fn languages(&self) -> CatalogLanguageSelection<'_> {
+        if self.language.is_empty() {
+            CatalogLanguageSelection::AllAvailable
+        } else {
+            CatalogLanguageSelection::Selected(&self.language)
+        }
+    }
+}
+
+pub(super) fn run_localized(
+    args: &LocalizedRecordArgs,
+    compact: bool,
+    mode: ProvenanceMode,
+    stage: impl FnOnce(
+        &CatalogQuerySession<'_>,
+        CatalogRecordSelection,
+        &CancelToken,
+        &mut StagedJson,
+    ) -> Result<()>,
+) -> Result<ExitCode> {
+    require_markers(mode)?;
+    let archive = key::open(&args.records.archive)?;
+    let cancel = extract::cancel_on_interrupt()?;
+    let session = CatalogQuerySession::open(&archive, args.languages(), Some(&cancel))
+        .map_err(catalog_input::into_anyhow)?;
+    let mut output = StagedJson::new(compact)?;
+    stage(&session, args.records.selection(), &cancel, &mut output)?;
+    output.publish()
 }
 
 #[derive(Debug, Error)]

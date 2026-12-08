@@ -12,8 +12,9 @@ use crate::guid_text::CatalogGuid;
 use crate::schema_fields::every_field_required;
 
 /// A stored Reference whose retained target text borrows the original admitted input.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
+#[schemars(transform = every_field_required)]
 pub struct SourceRecordReference<'source> {
     pub(crate) target_record_index: SourcedValue<u32>,
     pub(crate) guid: SourcedValue<CatalogGuid>,

@@ -58,14 +58,14 @@ fn contract_structs() -> Vec<TestStruct> {
     ]
 }
 
-fn content_structs() -> Vec<TestStruct> {
+fn content_structs(volume_type: TestType) -> Vec<TestStruct> {
     vec![
         TestStruct::new("HaulingOrderContent"),
         content("HaulingOrderContent_Resource")
             .field("resource", TestType::Reference)
-            .field("minSCU", TestType::Int32)
-            .field("maxSCU", TestType::Int32)
-            .field("maxContainerSize", TestType::Int32),
+            .field("minSCU", volume_type.clone())
+            .field("maxSCU", volume_type.clone())
+            .field("maxContainerSize", volume_type),
         content("HaulingOrderContent_EntityClass")
             .field("entityClass", TestType::Reference)
             .field("minAmount", TestType::Int32)
@@ -169,10 +169,10 @@ fn manifest_structs() -> Vec<TestStruct> {
 }
 
 /// Adds the structs of the fixture to `builder`.
-pub(super) fn structures(builder: DataForgeBuilder) -> DataForgeBuilder {
+pub(super) fn structures(builder: DataForgeBuilder, volume_type: TestType) -> DataForgeBuilder {
     [
         contract_structs(),
-        content_structs(),
+        content_structs(volume_type),
         objective_structs(),
         manifest_structs(),
     ]

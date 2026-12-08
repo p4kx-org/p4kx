@@ -4,6 +4,7 @@
 use p4kx_extraction::FieldOrigins;
 use schemars::JsonSchema;
 use serde::Serialize;
+use serde_json::Number;
 
 use crate::contract::every_field_required;
 use crate::guid_text::CatalogGuid;
@@ -76,12 +77,12 @@ pub struct HaulingItem {
     /// The GUID of the `Hauling_EntityClasses` Record of an `entityClasses` item: a list of
     /// entity classes of which any one counts. No kind lists these Records.
     pub entity_classes_guid: Option<CatalogGuid>,
-    /// The `minSCU` of a `resource` item, as stored.
-    pub min_scu: Option<i64>,
-    /// The `maxSCU` of a `resource` item, as stored; 0 when the order states no upper bound.
-    pub max_scu: Option<i64>,
-    /// The `maxContainerSize` of a `resource` item, as stored; -1 when it states no limit.
-    pub max_container_size: Option<i64>,
+    /// The finite `minSCU` of a `resource` item, in SCU.
+    pub min_scu: Option<Number>,
+    /// The finite `maxSCU` of a `resource` item, in SCU. Zero states no upper bound.
+    pub max_scu: Option<Number>,
+    /// The finite `maxContainerSize` of a `resource` item, in SCU. A value of -1 states no limit.
+    pub max_container_size: Option<Number>,
     /// The `minAmount` of an item that counts pieces, as stored.
     pub min_amount: Option<i64>,
     /// The `maxAmount` of an item that counts pieces, as stored; 0 when it states no upper bound.

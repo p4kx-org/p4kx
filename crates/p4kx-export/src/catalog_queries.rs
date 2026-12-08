@@ -185,12 +185,15 @@ pub mod climate;
 /// Selective access to original game-mode configurations.
 pub mod game_modes {
     pub use super::equipment::component_definitions::game_modes::{
-        RadarModeParameters, RadarOptionParameters, RadarOptionsConfiguration,
-        RadarOptionsSnapshot, ResourceModeFlags, ResourceNetworkConfiguration,
-        ResourceNetworkModeParameters, ResourceNetworkParameters,
-        ResourceNetworkParametersSnapshot, ShipDestructionRules, with_radar_options,
-        with_radar_options_from, with_resource_network_parameters,
-        with_resource_network_parameters_from,
+        ArenaLoadoutAttachment, ArenaLoadoutExplicitItem, ArenaLoadoutItemSlot, ArenaLoadoutLayer,
+        ArenaLoadoutPreset, ArenaLoadoutSetup, ArenaLoadoutTeam, ArenaPlayerSpawnProperties,
+        ArenaSpawnLoadout, ArenaSpawning, RadarModeParameters, RadarOptionParameters,
+        RadarOptionsConfiguration, RadarOptionsSnapshot, ResourceModeFlags,
+        ResourceNetworkConfiguration, ResourceNetworkModeParameters, ResourceNetworkParameters,
+        ResourceNetworkParametersSnapshot, ShipDestructionRules, SpawnLoadoutPreset,
+        SpawnLoadoutPresetsSnapshot, with_radar_options, with_radar_options_from,
+        with_resource_network_parameters, with_resource_network_parameters_from,
+        with_spawn_loadout_presets, with_spawn_loadout_presets_from,
     };
 }
 

@@ -23,6 +23,8 @@ pub enum TextOwner {
     ConsumableSubtypes,
     /// Localized display names of physical item port definitions.
     ItemPorts,
+    /// Localized game-mode and loadout preset labels.
+    SpawnLoadoutPresets,
 }
 
 impl TextOwner {
@@ -34,6 +36,7 @@ impl TextOwner {
             Self::ItemRecoveryPolicy => "configurations.itemRecoveryPolicy",
             Self::ConsumableSubtypes => "definitions.consumableSubtypes",
             Self::ItemPorts => "configurations.itemPorts",
+            Self::SpawnLoadoutPresets => "queries.spawnLoadoutPresets",
         }
     }
 }
@@ -188,6 +191,7 @@ impl KindTextCoverage {
             TextOwner::ItemRecoveryPolicy,
             TextOwner::ConsumableSubtypes,
             TextOwner::ItemPorts,
+            TextOwner::SpawnLoadoutPresets,
         ]);
         for owner in owners {
             if let Some(counts) = self.by_owner.remove(&owner) {

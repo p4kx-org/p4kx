@@ -8,12 +8,12 @@ mod alternatives;
 mod archive;
 mod manifests;
 mod structures;
+mod volumes;
 
-use p4kx_testkit::{DataForgeBuilder, TestInstance, TestRecord, TestValue};
+use p4kx_testkit::{DataForgeBuilder, TestInstance, TestRecord, TestType, TestValue};
 
-pub(crate) use archive::{write_archive, write_encrypted_title};
+pub(crate) use archive::{write_archive, write_encrypted_title, write_volume_archive};
 use manifests::{manifest_custom, manifest_even, manifest_random};
-use structures::structures;
 
 pub(crate) const GENERATOR: u128 = 0xf000_0000_0000_4000_8000_0000_0000_0001;
 pub(crate) const ALTERNATIVES: u128 = 0xf100_0000_0000_4000_8000_0000_0000_0007;
@@ -362,7 +362,7 @@ fn database() -> DataForgeBuilder {
     ]
     .into_iter()
     .fold(
-        structures(DataForgeBuilder::new().version(8)),
+        structures::structures(DataForgeBuilder::new().version(8), TestType::Int32),
         DataForgeBuilder::record,
     )
 }

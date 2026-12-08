@@ -25,8 +25,6 @@ use crate::json;
 use crate::loc::print_notes;
 use crate::progress::ProgressLine;
 
-#[path = "catalog_board_candidates.rs"]
-pub(crate) mod boards;
 #[path = "catalog_item_storage.rs"]
 mod item_storage;
 #[path = "catalog_query_output.rs"]
@@ -44,13 +42,36 @@ pub(crate) fn run(
     provenance_mode: ProvenanceMode,
 ) -> Result<ExitCode> {
     match &args.command {
-        Some(CatalogCommand::BoardCandidates(args)) => boards::run(args, as_json, provenance_mode),
+        Some(CatalogCommand::BoardCandidates(args)) => query_output::run_localized(
+            args,
+            as_json,
+            provenance_mode,
+            |session, selection, cancel, output| {
+                session
+                    .with_board_candidates(selection, Some(cancel), |snapshot| {
+                        output.write(&snapshot)
+                    })
+                    .map_err(catalog_input::into_anyhow)?
+            },
+        ),
         Some(CatalogCommand::ItemStorage(args)) => {
             item_storage::run(args, as_json, provenance_mode)
         }
         Some(CatalogCommand::ShipFacilities(args)) => {
             ship_facilities::run(args, as_json, provenance_mode)
         }
+        Some(CatalogCommand::SpawnLoadoutPresets(args)) => query_output::run_localized(
+            args,
+            as_json,
+            provenance_mode,
+            |session, selection, cancel, output| {
+                session
+                    .with_spawn_loadout_presets(selection, Some(cancel), |snapshot| {
+                        output.write(&snapshot)
+                    })
+                    .map_err(catalog_input::into_anyhow)?
+            },
+        ),
         Some(CatalogCommand::Basetool(args)) => {
             crate::catalog_basetool::run(args, as_json, provenance_mode)
         }

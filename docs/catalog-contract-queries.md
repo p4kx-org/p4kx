@@ -204,8 +204,11 @@ is empty. Keep the handler, contract and sub-contract conditions separate.
 The board snapshot borrows the same summary rows.
 
 `hauling_orders` retains the detailed projection's ordered alternatives and
-source layers. Follow `property_set_guids` to the shared `location_sets` for
-Generator overrides. A string-hash slot exposes `string_options`, including
+source layers. In Rust, the three SCU quantities are `Option<serde_json::Number>`.
+Read fractions with `as_f64()` and exact integers with `as_i64()` or `as_u64()`.
+`None` represents an absent or non-finite quantity. A `max_scu` of 0 and a
+`max_container_size` of -1 mean no limit. Follow `property_set_guids` to the shared `location_sets`
+for Generator overrides. A string-hash slot exposes `string_options`, including
 weights, dependencies and protected display-name references. Match the authored
 token even when the variable name is empty. A localized ship-size hint, the
 quantity to transport and the maximum container size answer separate questions.

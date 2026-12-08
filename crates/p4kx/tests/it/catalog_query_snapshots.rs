@@ -3,6 +3,7 @@
 
 use std::error::Error;
 
+use p4kx_export::catalog_queries::game_modes;
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogRecordSelection, with_board_candidates,
 };
@@ -90,5 +91,35 @@ fn board_candidates_reject_full_provenance_before_opening_an_archive() -> TestRe
     assert_eq!(output.status.code(), Some(2), "{output:?}");
     assert_eq!(output.stdout, [] as [u8; 0]);
     assert!(std::str::from_utf8(&output.stderr)?.contains("markers-only"));
+    Ok(())
+}
+
+#[test]
+fn spawn_loadout_presets_cli_matches_the_sdk_response() -> TestResult {
+    let (_dir, path) = fixture()?;
+    let archive = Archive::open(&path)?;
+    let expected = game_modes::with_spawn_loadout_presets(
+        &archive,
+        CatalogRecordSelection::RecordIndex(0),
+        CatalogLanguageSelection::Selected(&[Language::English]),
+        None,
+        |snapshot| serde_json::to_value(snapshot),
+    )??;
+    let output = p4kx_testkit::p4kx()?
+        .args(["catalog", "spawn-loadout-presets"])
+        .arg(&path)
+        .args(["--record-index", "0", "--language", "en", "--json"])
+        .output()?;
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        std::str::from_utf8(&output.stdout)?.lines().count(),
+        1,
+        "compact spawn preset response"
+    );
+    assert_eq!(
+        serde_json::from_slice::<Value>(&output.stdout)?,
+        expected,
+        "CLI and SDK share the spawn preset wire contract"
+    );
     Ok(())
 }

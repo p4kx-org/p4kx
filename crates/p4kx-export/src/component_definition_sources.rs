@@ -24,6 +24,9 @@ use crate::export_field_inspection::ConfigurationInspection;
 use crate::export_ledger::ExportLedger;
 use crate::record_observation::RecordObservation;
 
+#[path = "arena_loadouts.rs"]
+pub(crate) mod arena_loadouts;
+
 pub(crate) trait Definition {
     type Row<'source>;
     const SOURCE_TYPES: &'static [&'static str];

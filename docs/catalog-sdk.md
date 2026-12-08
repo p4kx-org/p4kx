@@ -425,6 +425,22 @@ one installed scope with an empty source-use and physical-source inventory.
 These process measurements included Archive opening and sampled private memory
 every 50 ms. The Windows file cache was retained.
 
+## Arena Commander spawn loadout presets
+
+Use `catalog_queries::game_modes::with_spawn_loadout_presets` to read authored spawn
+rules and loadout layers with one DataForge parse. Select all matching Records, one
+physical Record index, or the matches for one GUID. Choose the languages for
+localized labels. Use `with_spawn_loadout_presets_from` with an already decoded
+DataForge Entry, or call the query on a shared `CatalogQuerySession` or
+`ParsedCatalogQueries` for repeated lookups.
+
+The marker response includes the original loadout selection, label and icon
+reference when the Archive declares them. Earlier Archives can omit these fields.
+Use the mode's forced-loadout reference to find its layer. Layers retain the
+order of shared and team presets, item slots and attachments. Saved player
+selection and the game's resolved player loadout are runtime state.
+[CLI response](cli-json.md#spawn-loadout-presets)
+
 ## Weather configurations
 
 Use `catalog_queries::weather::with_electrical_behaviors` for the canonical

@@ -3,6 +3,7 @@
 
 //! Integration tests of `p4kx-export`, built as one test binary.
 #![recursion_limit = "256"]
+mod arena_loadout_presets;
 mod blueprint_category_v3_contract;
 mod blueprint_category_v3_failures;
 mod blueprint_category_v3_fixture;

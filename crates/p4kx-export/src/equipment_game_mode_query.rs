@@ -23,6 +23,15 @@ pub use crate::catalog_v3::catalog_radar_options::{
     RadarModeParameters, RadarOptionParameters, RadarOptionsConfiguration,
 };
 
+#[path = "arena_loadout_query.rs"]
+mod arena;
+pub use arena::{
+    ArenaLoadoutAttachment, ArenaLoadoutExplicitItem, ArenaLoadoutItemSlot, ArenaLoadoutLayer,
+    ArenaLoadoutPreset, ArenaLoadoutSetup, ArenaLoadoutTeam, ArenaPlayerSpawnProperties,
+    ArenaSpawnLoadout, ArenaSpawning, SpawnLoadoutPreset, SpawnLoadoutPresetsSnapshot,
+    with_spawn_loadout_presets, with_spawn_loadout_presets_from,
+};
+
 struct RadarOptions;
 
 impl Definition for RadarOptions {

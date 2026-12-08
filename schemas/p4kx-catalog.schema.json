@@ -22456,18 +22456,16 @@
           ]
         },
         "maxContainerSize": {
-          "description": "The `maxContainerSize` of a `resource` item, as stored; -1 when it states no limit.",
-          "format": "int64",
+          "description": "The finite `maxContainerSize` of a `resource` item, in SCU. A value of -1 states no limit.",
           "type": [
-            "integer",
+            "number",
             "null"
           ]
         },
         "maxScu": {
-          "description": "The `maxSCU` of a `resource` item, as stored; 0 when the order states no upper bound.",
-          "format": "int64",
+          "description": "The finite `maxSCU` of a `resource` item, in SCU. Zero states no upper bound.",
           "type": [
-            "integer",
+            "number",
             "null"
           ]
         },
@@ -22480,10 +22478,9 @@
           ]
         },
         "minScu": {
-          "description": "The `minSCU` of a `resource` item, as stored.",
-          "format": "int64",
+          "description": "The finite `minSCU` of a `resource` item, in SCU.",
           "type": [
-            "integer",
+            "number",
             "null"
           ]
         },

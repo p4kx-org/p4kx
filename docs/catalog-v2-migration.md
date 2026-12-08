@@ -317,6 +317,8 @@ Inspect both `layer` and `value` cells on layered fields. Unwrap sourced cooldow
 `guid` and `subContractGuid`. For `fixedRewards`, `reputationGains` and `requiredIntros`
 read the outer `value` array and each member's cells. Parse amounts and maximum rewards
 as signed decimal integers. Each `introContracts` slot has its own sourced GUID.
+In `haulingOrders`, `minScu`, `maxScu` and `maxContainerSize` accept fractional SCU
+as nullable JSON numbers. Piece counts retain their nullable integer contract.
 See [Contract generators](catalog-contract-generators.md).
 
 ## Mission selection and templates
