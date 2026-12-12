@@ -2756,22 +2756,26 @@ cargo test --locked -p p4kx-export --test real_archive -- `
     --ignored --exact --nocapture --test-threads=1
 ```
 
-Cold direct-query checks on LIVE `13220821` and PTU `13260598` each
-read all 205 physical occurrences with complete typed origins, 16,824
-source uses and two physical sources. Both finish in a fresh process
-without temporary output. All rows also matched the complete LIVE
-Normal Catalog in the [combined replay](#installed-flight-configurations).
+The Full-profile measurements below covered all 205 physical occurrences on
+LIVE `13220821` and PTU `13260598`, with 16,824 source uses and two physical
+sources per Build. Each process finished without temporary output. All rows
+also matched the complete LIVE Normal Catalog in the
+[combined replay](#installed-flight-configurations).
 
 | Build | Wall time (s) | Peak private commit (B) | Peak working set (B) |
 | --- | ---: | ---: | ---: |
 | LIVE `13220821` | 8.356 | 1,091,776,512 | 1,022,832,640 |
 | PTU `13260598` | 8.274 | 1,114,603,520 | 1,032,642,560 |
 
-Set `P4KX_DATA_P4K` and `P4KX_NEW_SDK_BUILD` for the installed Build
-and measure the ignored test in its own optimized process.
+The selective SDK returns markers. Configure the local Archive key, set
+`P4KX_DATA_P4K` and `P4KX_NEW_SDK_BUILD` for the same installation, and run
+the following check in a fresh process. It verifies all physical owner and
+slot pairs, field coverage and encryption markers. Require one passing test.
 
-```text
-cargo test --locked -p p4kx-export --test real_archive real_archive_scoped_equipment_sdk::vehicle_armor_cold::installed_vehicle_armor_full_cold_query -- --ignored --exact --test-threads=1
+```powershell
+cargo test --locked --release -p p4kx-export --test real_archive -- `
+    real_archive_scoped_equipment_sdk::vehicle_armor_cold::installed_vehicle_armor_marker_cold_query `
+    --ignored --exact --nocapture --test-threads=1
 ```
 
 The installed resource-network test compares original resource-state order, power and heat fields,
