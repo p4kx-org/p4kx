@@ -20,7 +20,10 @@ fn mission_board_owners_outside_items_preserve_original_component_slots() -> Tes
         5,
         "every authored provider at the selected owner"
     );
-    for (row, ordinal) in rows.iter().zip([1, 2, 4, 5, 6]) {
+    for (row, (ordinal, capacity)) in rows
+        .iter()
+        .zip([(1, 25), (2, 40), (4, 0), (5, 60), (6, 10)])
+    {
         assert_eq!(
             at(row, "/owner/ownerGuid/value")?,
             &json!(guid(fixture::OWNER))
@@ -30,6 +33,12 @@ fn mission_board_owners_outside_items_preserve_original_component_slots() -> Tes
             at(row, "/owner/componentOrdinal/containsEncryptedSource")?,
             true
         );
+        crate::health_origin_assertions::present(
+            row,
+            "visibleContracts",
+            &json!(capacity),
+            Some(true),
+        )?;
     }
     let career = at(&catalog, &format!("{BOARDS}/0/boardType/value/details"))?;
     assert_eq!(at(career, "/type")?, "career");
@@ -112,6 +121,9 @@ fn a_board_provider_can_share_its_physical_owner_with_a_selected_item() -> TestR
         5,
         "the same entity's board components all survive"
     );
+    for board in boards {
+        assert_eq!(at(board, "/visibleContracts/state")?, "absent");
+    }
     assert!(
         at(
             boards.first().ok_or("first board")?,
@@ -196,6 +208,10 @@ fn combined_board_candidates_preserve_markers_and_share_summary_indices() -> Tes
         owner.get("sourceUsesRefs").is_none(),
         "the combined response retains only markers"
     );
+    let capacity = at(&payload, "/boards/1/board/visibleContracts")?;
+    assert_eq!(at(capacity, "/value")?, 40);
+    assert_eq!(at(capacity, "/containsEncryptedSource")?, true);
+    assert!(capacity.get("sourceUsesRefs").is_none());
     check_local_links(&payload)?;
     let missing = CatalogRecordSelection::RecordIndex(u32::MAX);
     parsed.with_board_candidates(missing, None, |snapshot| {

@@ -130,6 +130,7 @@ pub(crate) fn row_location(kind: Kind) -> Cow<'static, str> {
         Kind::StarmapTypes => "/definitions/starmapTypes",
         Kind::StarmapPresets => "/definitions/starmapPresets",
         Kind::StarmapAmenities => "/definitions/starmapAmenities",
+        Kind::ArMarkerConfigurations => "/definitions/arMarkerConfigurations",
         Kind::StarmapObjects => "/definitions/starmapObjects",
         Kind::Commodities => "/definitions/commodities",
         Kind::CargoLoadingGlobals => "/configurations/cargoLoadingGlobals",
@@ -281,6 +282,7 @@ const fn all_fields_sourced(kind: Kind) -> bool {
                 | Kind::StarmapTypes
                 | Kind::StarmapPresets
                 | Kind::StarmapAmenities
+                | Kind::ArMarkerConfigurations
                 | Kind::Commodities
                 | Kind::ResourceTypes
                 | Kind::ResourceGroups
@@ -388,6 +390,7 @@ const fn has_record_header(kind: Kind) -> bool {
                 | Kind::StarmapTypes
                 | Kind::StarmapPresets
                 | Kind::StarmapAmenities
+                | Kind::ArMarkerConfigurations
                 | Kind::CargoLoadingGlobals
                 | Kind::ShopCommodityGlobals
         )

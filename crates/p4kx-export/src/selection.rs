@@ -256,6 +256,8 @@ pub enum Kind {
     StarmapPresets,
     /// Physical starmap amenity definitions.
     StarmapAmenities,
+    /// Physical authored augmented-reality marker configuration Records.
+    ArMarkerConfigurations,
     /// Physical `MissionScenario` Records selected by their exact type.
     MissionScenarios,
     /// Physical module declarations linked by objective handlers and other modules.
@@ -278,7 +280,7 @@ pub enum Kind {
 
 impl Kind {
     /// Every kind, in the order of the catalog.
-    pub const ALL: [Self; 111] = [
+    pub const ALL: [Self; 112] = [
         Self::Manufacturers,
         Self::Items,
         Self::Ships,
@@ -381,6 +383,7 @@ impl Kind {
         Self::StarmapTypes,
         Self::StarmapPresets,
         Self::StarmapAmenities,
+        Self::ArMarkerConfigurations,
         Self::MissionScenarios,
         Self::MissionModuleDeclarations,
         Self::MissionItems,

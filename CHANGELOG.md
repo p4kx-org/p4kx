@@ -1189,6 +1189,11 @@ the entries under `## [Unreleased]`.
   The lookup preserves every selected physical match and the original layer and exclusion.
 - The Rust SDK can prepare Loadouts in parallel with `visit_loadout_owners_parallel`.
   Callers bound the number of owners in flight and receive ordered callbacks on their own thread.
+- Catalog and SDK expose authored augmented-reality marker grouping and the mission
+  board display limit. Compact contract summaries resolve authored item rewards
+  in their own snapshot.
+- Blueprint pools expose authored name keys and the name-selection flag. SDK callers
+  can request translations in the session's configured languages.
 
 ### Changed
 
@@ -2228,6 +2233,8 @@ the entries under `## [Unreleased]`.
   while preserving encryption markers and incomplete-read diagnostics.
 - Contract bounds and reputation prerequisites retain a referenced GUID when the target
   Record is missing. Consumers can distinguish that case from an unset requirement.
+- Read Arena Commander custom spawn presets from the inline loadout declaration,
+  including the title, icon and ordered default item slots.
 
 ## [0.4.2] - 2026-11-01
 

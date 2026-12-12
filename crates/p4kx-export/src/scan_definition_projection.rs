@@ -44,9 +44,10 @@ impl<'f> SelectedProjection<'_, '_, '_, 'f> {
             )?,
             Kind::Factions => self.faction_definition(admission, tree)?,
             Kind::LoadoutAssortments => self.loadout_assortment(admission, tree)?,
-            Kind::StarmapTypes | Kind::StarmapPresets | Kind::StarmapAmenities => {
-                self.starmap_definition(kind, admission, tree)?
-            }
+            Kind::StarmapTypes
+            | Kind::StarmapPresets
+            | Kind::StarmapAmenities
+            | Kind::ArMarkerConfigurations => self.starmap_definition(kind, admission, tree)?,
             Kind::NpcArchetypes
             | Kind::NpcClassPools
             | Kind::AutoSpawns

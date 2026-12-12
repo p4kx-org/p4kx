@@ -79,13 +79,14 @@ pub use crate::starmap_containers::unresolved::{
 pub use crate::starmap_parse::entxml::{NavigationLink, NavigationPoint, NavigationStatus};
 pub use coverage::{ContainerPlacementCoverage, ContainerRootStatus, ContainerTraversalStatus};
 pub use definitions::{
-    DisplayFields, NavigationData, NavigationRecord, NavigationSettings, NavigationTargets,
-    NavigationType, ObjectNavigation, ObjectText, RadarProperties, RadarRoomParams,
-    StarmapAmenityDefinition, StarmapAssetManager, StarmapAsteroidRing, StarmapDefinitionFamily,
-    StarmapDefinitionRows, StarmapDefinitionSelection, StarmapDefinitionSnapshot, StarmapLocation,
-    StarmapObjectDefinition, StarmapObjectLinks, StarmapObjectOwned, StarmapPresetDefinition,
-    StarmapQuantumTravel, StarmapTypeDefinition, VisibilityFields, read_navigation_targets,
-    read_navigation_targets_from, with_starmap_definitions, with_starmap_definitions_from,
+    ArMarkerConfiguration, DisplayFields, NavigationData, NavigationRecord, NavigationSettings,
+    NavigationTargets, NavigationType, ObjectNavigation, ObjectText, RadarProperties,
+    RadarRoomParams, StarmapAmenityDefinition, StarmapAssetManager, StarmapAsteroidRing,
+    StarmapDefinitionFamily, StarmapDefinitionRows, StarmapDefinitionSelection,
+    StarmapDefinitionSnapshot, StarmapLocation, StarmapObjectDefinition, StarmapObjectLinks,
+    StarmapObjectOwned, StarmapPresetDefinition, StarmapQuantumTravel, StarmapTypeDefinition,
+    VisibilityFields, read_navigation_targets, read_navigation_targets_from,
+    with_starmap_definitions, with_starmap_definitions_from,
 };
 
 pub use crate::catalog_v3::location_inventory_definition::{

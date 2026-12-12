@@ -34,6 +34,7 @@ physical_component!(MissionBoardComponents, MissionBoard, KIND);
 pub struct MissionBoard<'source> {
     pub(super) owner: ComponentOwner,
     board_type: SourcedValue<BoardType<'source>>,
+    visible_contracts: SourcedValue<i32>,
     authored_fields: SourceArenaOutput<'source>,
 }
 
@@ -50,7 +51,13 @@ impl<'source> MissionBoard<'source> {
         &self.board_type
     }
 
-    /// Borrows the provider's remaining authored fields.
+    /// Borrows the authored number of contracts the provider can display.
+    #[must_use]
+    pub const fn visible_contracts(&self) -> &SourcedValue<i32> {
+        &self.visible_contracts
+    }
+
+    /// Borrows the provider's original fields outside the typed board variant.
     #[must_use]
     pub const fn authored_fields(&self) -> &SourceArenaOutput<'source> {
         &self.authored_fields
@@ -63,11 +70,13 @@ impl<'source> MissionBoard<'source> {
     ) -> Result<Self, CatalogError> {
         let board_type =
             fields.strong_pointer_family_to("boardType", BOARD_BASE, notes, BoardType::read)?;
+        let visible_contracts = fields.int32("visibleContracts", notes)?;
         let authored_fields =
             fields.authored_members_except([("boardType", board_type.state())])?;
         Ok(Self {
             owner,
             board_type,
+            visible_contracts,
             authored_fields,
         })
     }

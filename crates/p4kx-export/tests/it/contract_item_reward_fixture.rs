@@ -7,7 +7,7 @@ pub(super) const PARENT: u128 = 0x5210;
 pub(super) const SUB: u128 = 0x5211;
 pub(super) const FALLBACK: u128 = 0x5212;
 
-const ENTITY_ID: u128 = 0x5213;
+pub(super) const ENTITY_ID: u128 = 0x5213;
 const POOL_ID: u128 = 0x5214;
 const GENERATOR: &str = "ContractGenerator";
 const HANDLER: &str = "FixtureItemHandler";

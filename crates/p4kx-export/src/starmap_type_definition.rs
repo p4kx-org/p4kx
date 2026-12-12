@@ -6,6 +6,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use super::authored_fields::Observed;
+use super::starmap_definition_kinds::ar_marker_configuration;
 use crate::CatalogError;
 use crate::canonical_record_header::CanonicalRecordHeader;
 use crate::catalog_projection::CatalogProjection;
@@ -182,7 +183,8 @@ impl<'source> StarmapTypeDefinition<'source> {
         let minimum_display_size = fields.single("minimumDisplaySize", notes)?;
         let rotation_speed = fields.single("rotationSpeed", notes)?;
         let flags = TypeFlags::read(fields, notes)?;
-        let marker_config = fields.record_link_to("markerConfig", "Marker_Configuration", notes)?;
+        let marker_config =
+            fields.record_link_to("markerConfig", ar_marker_configuration::SOURCE_TYPE, notes)?;
         let sub_nav_point_class =
             fields.record_link_to("subNavPointClass", "EntityClassDefinition", notes)?;
         let geometry = fields.declared_class_to(

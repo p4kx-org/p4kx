@@ -260,6 +260,7 @@ const fn uses_physical_row_identity(kind: Kind) -> bool {
                 | Kind::StarmapTypes
                 | Kind::StarmapPresets
                 | Kind::StarmapAmenities
+                | Kind::ArMarkerConfigurations
         )
 }
 

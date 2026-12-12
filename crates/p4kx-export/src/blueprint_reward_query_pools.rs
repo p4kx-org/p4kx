@@ -124,13 +124,12 @@ impl<'read, 'source> PoolAdmission<'read, 'source> {
         };
         checkpoint(self.cancel)?;
         let admission = RecordObservation::capture(self.input, record)?;
-        let read = blueprint_pool_definition::read(&tree, self.input, &admission, self.cancel)?;
-        if !read.complete
-            || read
-                .notes
-                .iter()
-                .any(|note| note.description().issue.blocks_projection())
-        {
+        if !blueprint_pool_definition::reward_fields_complete(
+            &tree,
+            self.input,
+            &admission,
+            self.cancel,
+        )? {
             self.coverage.incomplete_fields.push(record.index());
         }
         self.wanted.insert(record.guid());

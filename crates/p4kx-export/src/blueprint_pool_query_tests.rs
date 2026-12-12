@@ -217,6 +217,7 @@ fn observe_database(
         entry: CatalogQuerySource::full_for_test(&entry),
         forge: &forge,
         selection,
+        languages: &[],
         cancel: None,
     };
     let (rows, coverage) = query.run(Some(capture.clone()), |snapshot| {

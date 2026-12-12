@@ -52,6 +52,7 @@ const GROUPS: &[Group] = &[
             "actorProceduralRecoilConfigs",
             "actorProceduralRecoilModifiers",
             "ammoDefinitions",
+            "arMarkerConfigurations",
             "autoSpawnSets",
             "autoSpawns",
             "blueprintPools",

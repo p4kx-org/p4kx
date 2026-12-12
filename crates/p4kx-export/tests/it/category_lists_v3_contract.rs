@@ -321,6 +321,7 @@ const EXPECTED_KINDS: &[&str] = &[
     "starmapTypes",
     "starmapPresets",
     "starmapAmenities",
+    "arMarkerConfigurations",
     "missionScenarios",
     "missionModuleDeclarations",
     "missionItems",

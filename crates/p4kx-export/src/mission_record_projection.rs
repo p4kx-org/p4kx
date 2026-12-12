@@ -17,6 +17,7 @@ use crate::export_diagnostic::ExportSourceRole;
 use crate::export_ledger::{ExportLedger, SourceDisposition};
 use crate::mission_entry_source::MissionEntryContext;
 use crate::mission_generator::GeneratorDefinition;
+use crate::mission_generator::item_reward_results;
 use crate::mission_index::demand::DependencyRequired;
 use crate::mission_property_set_registry::MissionPropertySetRegistry;
 use crate::record_observation::RecordObservation;
@@ -182,11 +183,24 @@ fn resolve_generator<'source>(
         MissionPropertySetRegistry::new_observed(admission, tree, options.tags, capture)?;
     let mut projected =
         resolve(&|context| project(admission, tree, context, fields, capture, &registry, local))?;
+    let item_rewards = if matches!(options.facets, GeneratorFacets::Summaries)
+        && options.role == ExportSourceRole::Selected
+    {
+        let links = projected
+            .contracts
+            .iter()
+            .flat_map(|row| row.base.item_reward_results.iter())
+            .filter_map(|link| link.value().copied());
+        item_reward_results::read_linked(fields, links)?
+    } else {
+        Vec::new()
+    };
     let (property_sets, descriptions) = registry.finish();
     projected.pools.merge(descriptions);
     Ok(ContractPiece {
         projected,
         property_sets,
+        item_rewards,
     })
 }
 

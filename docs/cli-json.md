@@ -84,10 +84,11 @@ available through `with_contract_generators`.
 
 | Field | Meaning |
 | --- | --- |
-| `boards[].board` | Original provider, component slot, board type and faction reference states. |
+| `boards[].board` | Original provider, component slot, board type, authored `visibleContracts` limit and faction reference states. |
 | `boards[].selection` | Null for unknown or unsupported declarations. A `notice` selection uses the shared `notice` list. A `career` selection contains `tabs` in original slot order. |
 | `career[]` | One faction GUID and its `rows` of summary indices. A non-null tab indexes this array. Repeated tabs can address the same group. A null tab has no usable GUID. |
 | `summaries`, `notice`, `unassignedCareer` | Canonical rows once, Notice indices and Career indices lacking an explicit handler faction. |
+| `itemRewards` | Typed item rewards referenced by the summaries. Match the summary's `sourceRecordIndex` and each `itemRewardResults[].value.valueIndex` to `sourceRecordIndex` and `result.source.valueIndex` on these rows. |
 | `locationQueries`, `locationSets`, `publicNames`, `gameTexts` | Shared lookup tables for the summaries. |
 | `localGenerators` | Original local generator conditions and faction identities. Match `sourceRecordIndex` and `handlerIndex` on each summary to `source.recordIndex` and `source.handlerIndex` here. |
 | `build`, `requestedLanguages`, `availableLanguages`, `localizationNotes`, `coverage` | Input identity, language availability and independent read coverage. |
@@ -113,8 +114,10 @@ does not evaluate rank, location, event, release or live server conditions.
 localization with repeatable `--language` options. The response has `version = 1`.
 
 Rows with `kind = mode` carry the setup under
-`spawning.value.playerSpawnProperties.value.loadoutSetup.value`. Join the setup's
-`forcedLoadout.value.targetRecordIndex.value` to a layer's `source.recordIndex.value`
+`spawning.value.playerSpawnProperties.value.loadoutSetup.value`. A declared
+`customLoadout.value` has the same localized label, icon and ordered item slots
+as a layer preset. Join the setup's `forcedLoadout.value.targetRecordIndex.value`
+to a layer's `source.recordIndex.value`
 within the same Build. Rows with `kind = layer` carry `sharedLoadouts` and
 `teamLoadouts` with ordered item slots and attachments. Display-name values refer
 to `gameTexts`. Icons are authored game-media references. The field states and

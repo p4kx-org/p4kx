@@ -186,6 +186,14 @@ and protected localized title and description. The result includes the shared au
 location-query rows, protected text lookups and coverage. Blueprint rewards link to their
 original pool IDs. Runtime results of location rules are outside this Archive query.
 
+`item_reward_results` preserves the ordered links in the selected result block.
+Use `snapshot.item_reward(row, link)` to read each resolved link's entity reference,
+amount, outcome flags and delivery settings. The compact snapshot and the board
+snapshot each include one typed row per referenced physical occurrence in
+`item_rewards`. The table retains separate occurrences even if their settings match.
+Use `with_contract_generators` when you need the original value arena for a linked
+notification or another raw source field.
+
 Read `field_origins` on the summary or the detailed contract base for plain
 fields. In JSON, look up the relative pointer in `fieldOrigins`. For example,
 `/notForRelease` and `/handlerNotForRelease` describe separate flags.

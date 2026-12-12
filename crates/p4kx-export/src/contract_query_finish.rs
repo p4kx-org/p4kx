@@ -85,6 +85,7 @@ pub(super) fn finish<'source>(
                 .into_iter()
                 .map(ContractSummary::from_row)
                 .collect();
+            retain_linked_item_rewards(output)?;
             let linked = output
                 .summaries
                 .iter()
@@ -116,6 +117,28 @@ pub(super) fn finish<'source>(
             .into_iter()
             .map(ContractQueryDiagnostic::new),
     );
+    Ok(())
+}
+
+fn retain_linked_item_rewards(output: &mut Projected<'_>) -> Result<(), CatalogError> {
+    let mut linked: BTreeSet<_> = output
+        .summaries
+        .iter()
+        .flat_map(|row| {
+            row.item_reward_results
+                .iter()
+                .filter_map(|link| Some((row.source_record_index, link.value()?.value_index())))
+        })
+        .collect();
+    output
+        .item_rewards
+        .retain(|reward| linked.remove(&reward.key()));
+    if !linked.is_empty() {
+        return Err(crate::ExportAccountingError::ConflictingSourceDatum.into());
+    }
+    output
+        .item_rewards
+        .sort_unstable_by_key(|reward| reward.key());
     Ok(())
 }
 

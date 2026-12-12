@@ -138,6 +138,7 @@ pub(crate) fn minimal_catalog() -> Value {
             "starmapTypes": absent_table(),
             "starmapPresets": absent_table(),
             "starmapAmenities": absent_table(),
+            "arMarkerConfigurations": absent_table(),
             "ammoDefinitions": absent_table(),
             "cargoManifests": contracts::manifests(),
             "weaponAnimationSources": {

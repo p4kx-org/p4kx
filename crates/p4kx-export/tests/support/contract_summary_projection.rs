@@ -65,6 +65,7 @@ const PROJECTED_BASE_FIELDS: &[&str] = &[
     "notForRelease",
     "workInProgress",
     "blueprintRewards",
+    "itemRewardResults",
     "fixedRewards",
     "giverFaction",
     "offeredAt",

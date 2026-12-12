@@ -25,6 +25,14 @@ pub(super) fn pools() -> Value {
         "BP_REWARDS_Haul",
     );
     row.insert(
+        "blueprintPoolDisplayName".to_owned(),
+        source(SourceValue::Absent),
+    );
+    row.insert(
+        "useFirstElementAsDisplayName".to_owned(),
+        source(SourceValue::Absent),
+    );
+    row.insert(
         "blueprintRewards".to_owned(),
         present(json!([present(json!({
             "sourceType": present(json!("BlueprintReward")),

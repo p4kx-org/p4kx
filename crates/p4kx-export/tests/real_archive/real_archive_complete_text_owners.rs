@@ -114,6 +114,7 @@ fn require_owners(summary: &EquipmentVisitSummary) -> TestResult {
 fn resources(parsed: &ParsedCatalogQueries<'_>, texts: &mut Texts) -> TestResult {
     parsed.with_commodities(ALL, None, |s| texts.add(&s.public_names, &s.game_texts))??;
     memory::blueprints(parsed, texts)?;
+    parsed.with_localized_blueprint_pools(ALL, None, |s| texts.game.add(s.game_texts()))??;
     memory::resource_groups(parsed, texts)?;
     parsed.with_resource_types(ALL, None, |s| texts.add(s.public_names(), s.game_texts()))??;
     parsed.with_mineable_elements(ALL, None, |s| texts.add(s.public_names(), s.game_texts()))??;

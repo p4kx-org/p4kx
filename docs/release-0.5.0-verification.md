@@ -38,7 +38,7 @@ The [field verification report](catalog-field-verification.md) records reader an
 
 | Prerequisite | Remaining evidence to reconcile |
 | --- | --- |
-| [#1114](https://github.com/p4kx-org/p4kx/issues/1114) | Both Windows architectures passed the [package rehearsal](#native-packages-and-physical-desktop) at `a40a214fb`. Verify the new candidate rehearsal and bind the tagged packages to their own checksums, scans and attestations. |
+| [#1114](https://github.com/p4kx-org/p4kx/issues/1114) | Both Windows architectures passed the [package rehearsal](#native-packages-and-physical-desktop) at `2e8301f5d`. Repeat the native checks for the final candidate and bind the tagged packages to their checksums, scans and attestations. |
 | [#1166](https://github.com/p4kx-org/p4kx/issues/1166) | Run the [selective comparisons](catalog-sdk-comparisons.md) and memory checks against the same candidate as the complete export. Reconcile stable lookups and joins. Both schemas intentionally omit the [v2 crafting station issue codes](catalog-v2-migration.md#crafting-station-issue-codes). Check the per-field diagnostics. |
 | [#1177](https://github.com/p4kx-org/p4kx/issues/1177) | Check every [selected collection](catalog-basetool-scope.md), dependency and diagnosis against the complete export and the SDK. The consumer verifies its importer after release. |
 
@@ -201,6 +201,12 @@ outcomes.
 | [Vehicle data](ship-base-data.md) | Check [variant running gear](../crates/p4kx-assembly/src/vehicle/running_gear_tests.rs) and [shared paints](../crates/p4kx-export/tests/it/catalog_paints_shared_family.rs). |
 | [Screen bindings](cli-json.md) | Check [physical canvas selection and output](../crates/p4kx/tests/it/ui_bindings.rs). Preserve the underlying value when a widget changes its presentation. |
 
+Run the selected PTU board and item reward probe with
+`P4KX_PTU_CONTRACT_WITNESSES` and the localized pool census with
+`P4KX_BLUEPRINT_POOL_WITNESS_GUID`. Bind both to the matching installed Build through
+`P4KX_NEW_SDK_BUILD`. Keep the nominated physical Records and expected values in
+the private test inputs. Measure each SDK probe in a separate process.
+
 ### Media and conversion
 
 The XML reference check at `1f7afe765` compared one CDF and one CHRPARAMS
@@ -238,6 +244,29 @@ when reporting agreement between GLB and Blender.
 
 ### Native packages and physical desktop
 
+Workspace CI and the five-target package rehearsal passed at signed PR head
+`2e8301f5d` and package merge `5d0e392e`. The Apple Silicon job ran the native test
+suite, doctests and schema tests.
+[Workspace CI](https://github.com/p4kx-org/p4kx/actions/runs/48014950819) ·
+[Package rehearsal](https://github.com/p4kx-org/p4kx/actions/runs/48014950862) ·
+[Apple Silicon test steps](https://github.com/p4kx-org/p4kx/actions/runs/48014950819/job/147302337098)
+
+Both Windows architectures passed the portable checks. The four MSI PATH and Product
+workers returned successfully after cleanup and validated the admitted input digests
+across 1,744 journal events.
+[Windows package jobs](https://github.com/p4kx-org/p4kx/actions/runs/48014950862)
+
+The minimum guest ran macOS 26.7.2 (25G332), and the current guest ran macOS 27.0.1
+(26A434). Both verified the same DMG and imported the packaged add-on with native
+Blender 5.2.4.
+[macOS 26 guest](https://github.com/p4kx-org/p4kx/actions/runs/48014950862/job/147332682801) ·
+[macOS 27 guest](https://github.com/p4kx-org/p4kx/actions/runs/48014950862/job/147332682785)
+
+The final candidate needs its own native rehearsal, and the tagged packages need
+their own scans, attestations and physical Windows AMD64 acceptance.
+
+#### Earlier rehearsals
+
 [Workspace CI](https://github.com/p4kx-org/p4kx/actions/runs/47901477883) passed 36 jobs
 at signed head `a40a214fb`. The [package rehearsal](https://github.com/p4kx-org/p4kx/actions/runs/47901478606)
 passed on attempt 3 with the same source tree. The independent replay matched 48
@@ -245,10 +274,6 @@ checksum subjects over both digest lists, 13 packages, 15 binary SBOMs and five 
 runtime receipts. The Windows installer results cover 1,744 journal events and all
 13 Product transitions. The [minimum Apple Silicon guest](https://github.com/p4kx-org/p4kx/actions/runs/47901478606/job/146973548997)
 ran macOS 26.7.2 (25G332) and verified the producer DMG and Blender add-on.
-
-Check the package, installer and runtime receipts again for the exact release artifacts.
-
-#### Earlier rehearsals
 
 [Workspace CI](https://github.com/p4kx-org/p4kx/actions/runs/47776342364) and the
 [native package rehearsal](https://github.com/p4kx-org/p4kx/actions/runs/47776342482)

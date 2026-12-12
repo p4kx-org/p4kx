@@ -1496,6 +1496,54 @@
       ],
       "type": "object"
     },
+    "ArMarkerConfiguration": {
+      "description": "One physical authored augmented-reality marker configuration.",
+      "properties": {
+        "allowScreenSpaceGrouping": {
+          "$ref": "#/$defs/SourcedValueOfboolean"
+        },
+        "authoredFields": {
+          "$ref": "#/$defs/SourceArenaOutput"
+        },
+        "className": {
+          "$ref": "#/$defs/SourcedValueOfstring"
+        },
+        "fileName": {
+          "$ref": "#/$defs/SourcedValueOfstring"
+        },
+        "guid": {
+          "$ref": "#/$defs/SourcedValueOfGuid"
+        },
+        "metadataTag": {
+          "$ref": "#/$defs/SourcedValueOfstring"
+        },
+        "recordIndex": {
+          "$ref": "#/$defs/SourcedValueOfuint32"
+        },
+        "recordName": {
+          "$ref": "#/$defs/SourcedValueOfstring"
+        },
+        "recordPath": {
+          "$ref": "#/$defs/SourcedValueOfstring"
+        },
+        "sourceType": {
+          "$ref": "#/$defs/SourcedValueOfstring"
+        }
+      },
+      "required": [
+        "allowScreenSpaceGrouping",
+        "authoredFields",
+        "className",
+        "fileName",
+        "guid",
+        "metadataTag",
+        "recordIndex",
+        "recordName",
+        "recordPath",
+        "sourceType"
+      ],
+      "type": "object"
+    },
     "ArchiveDirectorySource": {
       "description": "Admitted Entry positions from the original root Archive directory.",
       "properties": {
@@ -3590,6 +3638,10 @@
         "additionalFields": {
           "$ref": "#/$defs/SourceArenaOutput"
         },
+        "blueprintPoolDisplayName": {
+          "$ref": "#/$defs/SourcedValueOfGameTextRef",
+          "x-gameText": true
+        },
         "blueprintRewards": {
           "$ref": "#/$defs/SourcedValueOfArray_of_SourcedValueOfBlueprintPoolEntry"
         },
@@ -3616,10 +3668,14 @@
         },
         "sourceType": {
           "$ref": "#/$defs/SourcedValueOfstring"
+        },
+        "useFirstElementAsDisplayName": {
+          "$ref": "#/$defs/SourcedValueOfboolean"
         }
       },
       "required": [
         "additionalFields",
+        "blueprintPoolDisplayName",
         "blueprintRewards",
         "className",
         "fileName",
@@ -3628,7 +3684,8 @@
         "recordIndex",
         "recordName",
         "recordPath",
-        "sourceType"
+        "sourceType",
+        "useFirstElementAsDisplayName"
       ],
       "type": "object"
     },
@@ -5769,6 +5826,9 @@
         "ammoDefinitions": {
           "$ref": "#/$defs/CatalogTableOfAmmoDefinition"
         },
+        "arMarkerConfigurations": {
+          "$ref": "#/$defs/CatalogTableOfArMarkerConfiguration"
+        },
         "autoSpawnSets": {
           "$ref": "#/$defs/CatalogTableOfAutoSpawnSet"
         },
@@ -6056,6 +6116,7 @@
         "actorProceduralRecoilConfigs",
         "actorProceduralRecoilModifiers",
         "ammoDefinitions",
+        "arMarkerConfigurations",
         "autoSpawnSets",
         "autoSpawns",
         "blueprintCategories",
@@ -6496,6 +6557,25 @@
         "rows": {
           "items": {
             "$ref": "#/$defs/AmmoDefinition"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "availability",
+        "rows"
+      ],
+      "type": "object"
+    },
+    "CatalogTableOfArMarkerConfiguration": {
+      "description": "One named typed dataset with its measured source-family availability.",
+      "properties": {
+        "availability": {
+          "$ref": "#/$defs/DatasetAvailability"
+        },
+        "rows": {
+          "items": {
+            "$ref": "#/$defs/ArMarkerConfiguration"
           },
           "type": "array"
         }
@@ -11348,6 +11428,10 @@
           "$ref": "#/$defs/KindCompleteness",
           "description": "The filtered physical `AmmoParams` selection."
         },
+        "arMarkerConfigurations": {
+          "$ref": "#/$defs/KindCompleteness",
+          "description": "The physical `arMarkerConfigurations` selection."
+        },
         "autoSpawnSets": {
           "$ref": "#/$defs/KindCompleteness"
         },
@@ -11769,6 +11853,7 @@
       },
       "required": [
         "ammoDefinitions",
+        "arMarkerConfigurations",
         "autoSpawnSets",
         "autoSpawns",
         "blueprintCategories",
@@ -28617,6 +28702,10 @@
           "value": "starmapAmenities"
         },
         {
+          "description": "Physical authored augmented-reality marker configuration Records.",
+          "value": "arMarkerConfigurations"
+        },
+        {
           "description": "Physical `MissionScenario` Records selected by their exact type.",
           "value": "missionScenarios"
         },
@@ -33732,12 +33821,16 @@
         },
         "owner": {
           "$ref": "#/$defs/ComponentOwner"
+        },
+        "visibleContracts": {
+          "$ref": "#/$defs/SourcedValueOfint32"
         }
       },
       "required": [
         "authoredFields",
         "boardType",
-        "owner"
+        "owner",
+        "visibleContracts"
       ],
       "type": "object"
     },

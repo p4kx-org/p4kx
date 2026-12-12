@@ -150,6 +150,14 @@ fn compare_owner(
             "$value",
         )?;
         verify_board(forge, original, row)?;
+        if let Some(capacity @ Original::Int32(_)) = original.field("visibleContracts") {
+            origins.occurrence(
+                field(row, "visibleContracts")?,
+                tree.record_index(),
+                locations.ordinal(capacity)?,
+                "$value",
+            )?;
+        }
         if let Some(source @ Original::Struct(_)) = original.field("boardType") {
             for cell in [
                 field(row, "boardType")?,
@@ -172,6 +180,17 @@ fn compare_owner(
 }
 
 fn verify_board(forge: &DataForge<'_>, component: &StructValue<'_>, row: &Value) -> TestResult {
+    let capacity = component.field("visibleContracts");
+    let output = field(row, "visibleContracts")?;
+    if let Some(Original::Int32(expected)) = capacity {
+        assert_eq!(
+            consumer::present(output)?.as_i64(),
+            Some(i64::from(*expected)),
+            "original provider capacity"
+        );
+    } else {
+        verify_state(capacity, output)?;
+    }
     let original = component.field("boardType");
     let board = field(row, "boardType")?;
     let Some(Original::Struct(original)) = original else {

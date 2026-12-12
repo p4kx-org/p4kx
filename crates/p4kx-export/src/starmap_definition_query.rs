@@ -22,6 +22,7 @@ use crate::texts::{TextSources, Texts};
 use crate::{CatalogError, Kind};
 
 pub use crate::catalog_v3::starmap_amenity_definition::StarmapAmenityDefinition;
+pub use crate::catalog_v3::starmap_definition_kinds::ar_marker_configuration::ArMarkerConfiguration;
 pub use crate::catalog_v3::starmap_object_definition::{
     DisplayFields, ObjectNavigation, ObjectText, RadarProperties, RadarRoomParams,
     StarmapAssetManager, StarmapAsteroidRing, StarmapLocation, StarmapObjectDefinition,
@@ -49,6 +50,8 @@ pub enum StarmapDefinitionFamily {
     Presets,
     /// Physical starmap amenity definitions.
     Amenities,
+    /// Physical augmented-reality marker configurations.
+    ArMarkerConfigurations,
 }
 
 impl StarmapDefinitionFamily {
@@ -58,6 +61,7 @@ impl StarmapDefinitionFamily {
             Self::Types => Kind::StarmapTypes,
             Self::Presets => Kind::StarmapPresets,
             Self::Amenities => Kind::StarmapAmenities,
+            Self::ArMarkerConfigurations => Kind::ArMarkerConfigurations,
         }
     }
 
@@ -81,6 +85,10 @@ impl StarmapDefinitionFamily {
             Self::Amenities => (
                 tables.amenities.availability,
                 StarmapDefinitionRows::Amenities(tables.amenities.rows),
+            ),
+            Self::ArMarkerConfigurations => (
+                tables.ar_marker_configurations.availability,
+                StarmapDefinitionRows::ArMarkerConfigurations(tables.ar_marker_configurations.rows),
             ),
         }
     }
@@ -116,6 +124,8 @@ pub enum StarmapDefinitionRows<'source> {
     Presets(Vec<StarmapPresetDefinition<'source>>),
     /// Canonical amenity definitions.
     Amenities(Vec<StarmapAmenityDefinition<'source>>),
+    /// Canonical augmented-reality marker configurations.
+    ArMarkerConfigurations(Vec<ArMarkerConfiguration<'source>>),
 }
 
 /// One selected starmap definition dataset and its referenced source evidence.
@@ -235,7 +245,7 @@ impl Query<'_> {
             owners,
             mut coverage,
         } = Plan::read(forge, kind, records, self.cancel, None)?;
-        let languages = if owners.is_empty() {
+        let languages = if owners.is_empty() || kind == Kind::ArMarkerConfigurations {
             &[]
         } else {
             self.requested_languages

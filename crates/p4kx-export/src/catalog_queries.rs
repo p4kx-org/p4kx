@@ -336,7 +336,7 @@ pub use crate::mission_generator::GeneratorDefinition as ContractGeneratorDefini
 pub use crate::mission_generator::completion_tag_results::ContractCompletionTagResult;
 pub use crate::mission_generator::item_properties::GeneratorMissionItemProperty;
 pub use crate::mission_generator::item_reward_results::{
-    ContractItemRewardResult, ItemRewardTarget,
+    ContractItemRewardResult, ContractSummaryItemReward, ItemRewardTarget,
 };
 pub use crate::mission_property_set::MissionPropertyLevel;
 pub use crate::resource_float::{ResourceFloat32, ResourceFloat64};

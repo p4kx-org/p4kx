@@ -140,6 +140,8 @@ pub(crate) struct Completeness<'a> {
     pub(crate) starmap_presets: KindCompleteness<'a>,
     /// The physical `starmapAmenities` selection.
     pub(crate) starmap_amenities: KindCompleteness<'a>,
+    /// The physical `arMarkerConfigurations` selection.
+    pub(crate) ar_marker_configurations: KindCompleteness<'a>,
     /// The completeness of `factionReputations`.
     pub(crate) faction_reputations: KindCompleteness<'a>,
     /// The completeness of `reputationScopes`.
@@ -294,6 +296,7 @@ impl<'a> Completeness<'a> {
             starmap_types: completeness,
             starmap_presets: completeness,
             starmap_amenities: completeness,
+            ar_marker_configurations: completeness,
             faction_reputations: completeness,
             reputation_scopes: completeness,
             reputation_standings: completeness,

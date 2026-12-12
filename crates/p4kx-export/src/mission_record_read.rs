@@ -11,6 +11,7 @@ use crate::catalog_v3::mission_sources::local_contract_generator_configuration::
 use crate::export_diagnostic::ExportSourceRole;
 use crate::export_ledger::{ExportLedger, SourceDisposition};
 use crate::mission_entry_source::{MissionEntryContext, MissionEntrySource};
+use crate::mission_generator::item_reward_results::ContractSummaryItemReward;
 use crate::mission_generator::{ContractOwner, GeneratorDefinition};
 use crate::mission_intros::{Grants, PendingContract};
 use crate::mission_layers::{Layer, one};
@@ -31,6 +32,7 @@ type PieceError = Box<dyn std::error::Error + Send + Sync>;
 pub(crate) struct ContractPiece<'f> {
     pub(crate) projected: ProjectedContracts<'f>,
     pub(crate) property_sets: MissionPropertySets<'f>,
+    pub(crate) item_rewards: Vec<ContractSummaryItemReward<'f>>,
 }
 
 pub(crate) struct ProjectedContracts<'f> {

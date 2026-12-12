@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::collections::BTreeSet;
+
 use p4kx_extraction::{DataType, SourceUseRole, SourceValue, SourcedValue, Value};
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use crate::CatalogError;
 use crate::catalog_read::original::{OriginalFlowFields, OriginalValueFact, OriginalValuePart};
 use crate::catalog_record_reference::CatalogRecordReference;
 use crate::resource_integer::ResourceInt64;
@@ -14,6 +15,7 @@ use crate::source_value_catalog;
 use crate::source_value_catalog::{
     SourcePayload, SourceRecordReference, SourceValueRef, SourceWeakReference,
 };
+use crate::{CatalogError, ExportAccountingError};
 
 use super::value_ref;
 
@@ -36,6 +38,23 @@ pub struct ContractItemRewardResult<'source> {
     send_to_player_home_location: SourcedValue<bool>,
     target_location: SourcedValue<ItemRewardTarget<'source>>,
     notification: SourcedValue<SourceValueRef>,
+}
+
+/// A physical item reward referenced by a compact contract summary.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct ContractSummaryItemReward<'source> {
+    /// The physical Generator Record that owns the reward.
+    pub source_record_index: u32,
+    /// The original typed reward.
+    pub result: ContractItemRewardResult<'source>,
+}
+
+impl ContractSummaryItemReward<'_> {
+    pub(crate) const fn key(&self) -> (u32, u64) {
+        (self.source_record_index, self.result.source().value_index())
+    }
 }
 
 /// An authored location selector and its exact joined value when it targets an owned instance.
@@ -66,6 +85,30 @@ pub(crate) fn read<'source>(
         }
     }
     Ok(rows)
+}
+
+pub(crate) fn read_linked<'source>(
+    fields: &OriginalFlowFields<'_, '_, 'source>,
+    links: impl Iterator<Item = SourceValueRef>,
+) -> Result<Vec<ContractSummaryItemReward<'source>>, CatalogError> {
+    let indices: BTreeSet<_> = links.map(SourceValueRef::value_index).collect();
+    indices
+        .into_iter()
+        .map(|index| {
+            fields.check_cancel()?;
+            let index =
+                usize::try_from(index).map_err(|_| ExportAccountingError::CounterOverflow)?;
+            let owner = fields
+                .facts()
+                .get(index)
+                .filter(|fact| fact.field().name() == "contractResults" && is_item(fact.value()))
+                .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
+            Ok(ContractSummaryItemReward {
+                source_record_index: fields.record_index(),
+                result: Reader { fields, owner }.read()?,
+            })
+        })
+        .collect()
 }
 
 fn is_item(value: &Value<'_>) -> bool {

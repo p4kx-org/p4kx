@@ -15,16 +15,31 @@ const CAREER: &str = "MissionBoardType_Career";
 const NOTICE: &str = "MissionBoardType_Notice";
 const FUTURE: &str = "FixtureFutureMissionBoardType";
 const REPUTATION: &str = "FactionReputation";
+const CAPACITY: &str = "visibleContracts";
 
 pub(super) fn database() -> DataForgeBuilder {
-    database_at("libs/foundry/records/fixture_board/owner.xml")
+    database_at(
+        "libs/foundry/records/fixture_board/owner.xml",
+        Some([25, 40, 0, 60, 10]),
+    )
 }
 
 pub(super) fn shared_item_database() -> DataForgeBuilder {
-    database_at("libs/foundry/records/entities/scitem/fixture_board/owner.xml")
+    database_at(
+        "libs/foundry/records/entities/scitem/fixture_board/owner.xml",
+        None,
+    )
 }
 
-fn database_at(path: &str) -> DataForgeBuilder {
+fn database_at(path: &str, capacities: Option<[i32; 5]>) -> DataForgeBuilder {
+    let provider = TestStruct::new(COMPONENT)
+        .parent(COMPONENT_BASE)
+        .field("boardType", TestType::StrongPointer(BOARD_BASE.to_owned()));
+    let provider = if capacities.is_some() {
+        provider.field(CAPACITY, TestType::Int32)
+    } else {
+        provider
+    };
     DataForgeBuilder::new()
         .version(8)
         .structure(TestStruct::new(REPUTATION))
@@ -33,12 +48,12 @@ fn database_at(path: &str) -> DataForgeBuilder {
             TestType::StrongPointer(COMPONENT_BASE.to_owned()),
         ))
         .structure(TestStruct::new(COMPONENT_BASE))
-        .structure(TestStruct::new(UNRELATED).parent(COMPONENT_BASE))
         .structure(
-            TestStruct::new(COMPONENT)
+            TestStruct::new(UNRELATED)
                 .parent(COMPONENT_BASE)
-                .field("boardType", TestType::StrongPointer(BOARD_BASE.to_owned())),
+                .field(CAPACITY, TestType::Int32),
         )
+        .structure(provider)
         .structure(TestStruct::new(BOARD_BASE))
         .structure(
             TestStruct::new(CAREER)
@@ -57,7 +72,7 @@ fn database_at(path: &str) -> DataForgeBuilder {
         )
         .record(faction(FIRST, "first"))
         .record(faction(SECOND, "second"))
-        .record(owner(path))
+        .record(owner(path, capacities))
 }
 
 fn faction(guid: u128, name: &str) -> TestRecord {
@@ -69,7 +84,7 @@ fn faction(guid: u128, name: &str) -> TestRecord {
     )
 }
 
-fn owner(path: &str) -> TestRecord {
+fn owner(path: &str, capacities: Option<[i32; 5]>) -> TestRecord {
     let career = TestInstance::new(CAREER)
         .value("guildFactionReputation", TestValue::Reference(SECOND))
         .value(
@@ -85,15 +100,25 @@ fn owner(path: &str) -> TestRecord {
         "futureScore",
         TestValue::Single(f32::from_bits(0x7fc0_1086)),
     );
-    let components = vec![
-        TestValue::Struct(TestInstance::new(UNRELATED)),
-        provider(TestValue::Struct(career)),
-        provider(TestValue::Struct(TestInstance::new(NOTICE))),
+    let board_types = [
+        TestValue::Struct(career),
+        TestValue::Struct(TestInstance::new(NOTICE)),
+        TestValue::Struct(future),
         TestValue::Null,
-        provider(TestValue::Struct(future)),
-        provider(TestValue::Null),
-        provider(TestValue::Struct(TestInstance::new(BOARD_BASE))),
+        TestValue::Struct(TestInstance::new(BOARD_BASE)),
     ];
+    let capacities = capacities
+        .map(|values| values.map(Some))
+        .unwrap_or_default();
+    let unrelated = TestInstance::new(UNRELATED).value(CAPACITY, TestValue::Int32(999));
+    let mut components = vec![TestValue::Struct(unrelated)];
+    components.extend(
+        board_types
+            .into_iter()
+            .zip(capacities)
+            .map(|(board_type, capacity)| provider(board_type, capacity)),
+    );
+    components.insert(3, TestValue::Null);
     TestRecord::new(
         OWNER,
         "EntityClassDefinition",
@@ -103,6 +128,12 @@ fn owner(path: &str) -> TestRecord {
     .value("Components", TestValue::Array(components))
 }
 
-fn provider(board_type: TestValue) -> TestValue {
-    TestValue::Struct(TestInstance::new(COMPONENT).value("boardType", board_type))
+fn provider(board_type: TestValue, capacity: Option<i32>) -> TestValue {
+    let provider = TestInstance::new(COMPONENT).value("boardType", board_type);
+    let provider = if let Some(capacity) = capacity {
+        provider.value(CAPACITY, TestValue::Int32(capacity))
+    } else {
+        provider
+    };
+    TestValue::Struct(provider)
 }

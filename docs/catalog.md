@@ -324,7 +324,7 @@ the shared provenance tables and references into them.
 | `definitions.locationResourceSlots` | Physical `LocationResourceSlot` Records with independently sourced counts, consumption flags and Tag links. [Resource slot definitions](catalog-location-configuration.md#resource-slot-definitions) |
 | `definitions.locationEntityDeclarations` | Physical `LocationEntityDeclaration` Records with ordered entity tags, resource-slot links and delivery types. [Location entity declarations](catalog-location-configuration.md#location-entity-declarations) |
 | `definitions.missionScenarios` | Physical `MissionScenario` Records with authored variables, cycles, schedule and flags. [Mission scenario definitions](catalog-contract-generators.md#physical-mission-scenario-definitions) |
-| `configurations.missionBoards` | Authored mission-board components with physical Entity and component identity, declared board type, and ordered faction reputation links. [Mission location vocabulary](catalog-location-vocabulary.md) |
+| `configurations.missionBoards` | Authored mission-board components with physical Entity and component identity, board type, display limit and ordered faction reputation links. [Mission location vocabulary](catalog-location-vocabulary.md) |
 | `configurations.localContractGenerators` | Ordered authored Handler scope and mission-board availability. [Contract generator sources](catalog-contract-generators.md#local-generator-configuration) |
 | `declarations.contractScenarioRequirements` | Ordered authored scenario references at their original Generator, Handler and Contract slots. [Contract generator sources](catalog-contract-generators.md#authored-scenario-requirements) |
 | `mineableElements` | Mineable elements with their original tuning values and sourced `resourceType` links, ordered by GUID and physical Record index |
@@ -381,7 +381,7 @@ the shared provenance tables and references into them.
 | `definitions.medicalItemTierConfigs` | Medical item tier settings |
 | `definitions.radarSystemSharedParams`, `definitions.securityNetworkManifests` | Shared radar settings and security network manifests |
 | `definitions.shopInventories` | Physical inventory declarations for shop resolution |
-| `definitions.starmapAmenities`, `definitions.starmapPresets`, `definitions.starmapTypes` | Map amenities, presets and object types |
+| `definitions.starmapAmenities`, `definitions.starmapPresets`, `definitions.starmapTypes`, `definitions.arMarkerConfigurations` | Map amenities, presets, object types and augmented-reality marker settings. [Starmap definitions](catalog-starmap-definitions.md) |
 | `definitions.actorProceduralRecoilConfigs`, `definitions.actorProceduralRecoilModifiers`, `definitions.explosionDefinitions`, `definitions.weaponActionRecoilDefinitions`, `definitions.weaponProceduralAnimations`, `definitions.weaponProceduralClips` | Additional physical effect and animation definitions |
 | `declarations.itemRoomAssociations`, `declarations.roomAssociations` | Authored room association declarations |
 | `declarations.lootEntityContainerDocuments` | Loot container source documents |
@@ -1110,7 +1110,7 @@ matches the record path and marks selected-kind scope partial independently of s
 | `definitions.gameplayProperties` | `propertyName` and `unitFormat` are sourced public-name references with source/display TextForms; `displayTransformation` preserves original operation occurrences through local links, and `nameOverrides` retains every ordered name/condition declaration. Scale numbers retain exact original width/bits. These definitions remain the targets of modifiers' nominal `propertyGuid` values; no transformation or condition is evaluated ([contract](catalog-gameplay-properties.md)) |
 | `definitions.qualityDistributions` | Shared sourced header, independent `qualityDistribution`/`locationOverride` declarations and ordered nullable override positions; exact numeric storage and inline/recordRef/emptyBase forms |
 | `definitions.qualityQuantizations`, `projections.qualityQuantizationResources` | Complete raw band definitions and a separate genuine inverse, described below |
-| `definitions.blueprintPools` | Physical `BlueprintPoolRecord` owners with the shared sourced header and ordered `blueprintRewards`. Each slot keeps its concrete type, original `blueprintRecord` Reference and exact `weight`. Local `additionalFields` arenas preserve remaining owner and slot declarations. References can resolve to Blueprint owners outside the current selection. |
+| `definitions.blueprintPools` | Physical `BlueprintPoolRecord` owners with the shared sourced header, protected `blueprintPoolDisplayName` text reference, authored `useFirstElementAsDisplayName` flag and ordered `blueprintRewards`. Each slot keeps its concrete type, original `blueprintRecord` Reference and exact `weight`. Local `additionalFields` arenas preserve remaining owner and slot declarations. References can resolve to Blueprint owners outside the current selection. |
 | `projections.blueprintPoolWeights` | `pool` identifies the physical owner by input, original `recordIndex` and nominal `guid`. `totalWeight` is the sourced f32 sum of positive finite decoded weights in slot order. It carries raw bits even when accumulation overflows. |
 | `declarations.blueprintRewardSources` | One row per observed direct scalar Record link to a selected pool. `poolStorage` distinguishes `reference` from a foreign Record root `weakPointer`. Local and self weak pointers are excluded. The sourced header identifies the enclosing Record and `sourceOrdinal` identifies the occurrence within it. `pool` preserves the authored link and `chance` keeps its original numeric storage and source state. |
 | `definitions.dismantleProcesses` | `blueprint.value.processSpecificData.value` carries the authored `efficiency` and the four original `dismantleTime` components with numeric storage and origins. Derived `timeSeconds` cites the converted inputs and is a signed decimal string |
@@ -3272,6 +3272,7 @@ The mining selectors `refiningProcesses` and `miningGlobalParams` emit
 | `starmapTypes` | Any path | `StarMapObjectType` |
 | `starmapPresets` | Any path | `StarMapPreset` |
 | `starmapAmenities` | Any path | `StarMapAmenityTypeEntry` |
+| `arMarkerConfigurations` | Any path | `Marker_Configuration` |
 | `reputationContexts` | `libs/foundry/records/reputation/contexts/` | `SReputationContextUI` |
 | `missionTypes` | `libs/foundry/records/missiontype/` | `MissionType` |
 | `missionLocalities` | `libs/foundry/records/missiondata/pu_missionlocality/` | `MissionLocality` |

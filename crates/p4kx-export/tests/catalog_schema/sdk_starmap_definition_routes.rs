@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+#[path = "sdk_ar_marker_configurations.rs"]
+mod ar_marker_configurations;
 #[path = "sdk_starmap_navigation.rs"]
 mod navigation;
 
@@ -36,7 +38,7 @@ const LANGUAGES: &[Language] = &[Language::English];
 #[path = "sdk_starmap_object_scope.rs"]
 mod objects;
 
-pub(super) fn read() -> TestResult<[Route; 4]> {
+pub(super) fn read() -> TestResult<[Route; 5]> {
     let (_directory, archive) = open_readable_fixture()?;
     let entry = DataForgeEntry::read(&archive)?;
     let catalog = FixtureCatalogs::build(&archive, &entry, CatalogOptions::new(UNIX_EPOCH))?;
@@ -52,6 +54,11 @@ pub(super) fn read() -> TestResult<[Route; 4]> {
         verify_route(&parsed, &catalog, StarmapDefinitionFamily::Types)?,
         verify_route(&parsed, &catalog, StarmapDefinitionFamily::Presets)?,
         verify_route(&parsed, &catalog, StarmapDefinitionFamily::Amenities)?,
+        verify_route(
+            &parsed,
+            &catalog,
+            StarmapDefinitionFamily::ArMarkerConfigurations,
+        )?,
     ])
 }
 
@@ -122,6 +129,9 @@ fn verify_family(
                 "the authored location entity remains a typed reference"
             );
             verify_table(catalog, AMENITIES, availability, rows)
+        }
+        StarmapDefinitionRows::ArMarkerConfigurations(rows) => {
+            ar_marker_configurations::verify(catalog, snapshot, rows)
         }
         _ => Err("unexpected definition dataset".into()),
     }
@@ -307,16 +317,17 @@ fn open_readable_fixture() -> TestResult<(tempfile::TempDir, Archive)> {
 }
 
 fn open_fixture(german: TestEntry) -> TestResult<(tempfile::TempDir, Archive)> {
+    open_dataforge_fixture(german, objects::extend(fixture::database()).build())
+}
+
+fn open_dataforge_fixture(
+    german: TestEntry,
+    dataforge: Vec<u8>,
+) -> TestResult<(tempfile::TempDir, Archive)> {
     let folder = tempfile::tempdir()?;
     let path = folder.path().join("starmap-definitions.p4k");
     ArchiveBuilder::new()
-        .entry(
-            TestEntry::stored(
-                "Data/Game2.dcb",
-                objects::extend(fixture::database()).build(),
-            )
-            .encrypted(),
-        )
+        .entry(TestEntry::stored("Data/Game2.dcb", dataforge).encrypted())
         .entry(TestEntry::stored(
             Language::English.global_ini_path(),
             b"shared=Synthetic description\n",

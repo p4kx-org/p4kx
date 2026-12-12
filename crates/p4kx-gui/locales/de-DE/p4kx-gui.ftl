@@ -555,6 +555,7 @@ catalog-summary-kind = { $kind ->
     [starmapTypes] Sternkartentypen
     [starmapPresets] Sternkartenvorlagen
     [starmapAmenities] Sternkarteneinrichtungen
+    [arMarkerConfigurations] AR-Markerkonfigurationen
     [paints] Lackierungen
     [loadoutAssortments] Ausrüstungsvarianten
     [loadouts] Loadouts

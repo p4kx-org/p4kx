@@ -24,6 +24,9 @@ use crate::crafting_detail_fixture as detail;
 use crate::health_origin_assertions as proof;
 use crate::sdk_fixture_catalogs::assert_marker_inventory;
 
+#[path = "catalog_crafting_pool_display_name.rs"]
+mod display_name;
+
 const DANGLING: u128 = 0x6800_0000_0000_4000_8000_0000_0000_0001;
 const NAN_BITS: u32 = 0x7fc0_0042;
 
@@ -155,6 +158,16 @@ fn verify_selection(
         "physical pool identity stays separate"
     );
     for (row, weight) in [(primary, primary_weight), (alias, alias_weight)] {
+        assert_eq!(
+            row.blueprint_pool_display_name().state(),
+            SourceValueState::Absent,
+            "a build without the original name field has no declaration"
+        );
+        assert_eq!(
+            row.use_first_element_as_display_name().state(),
+            SourceValueState::Absent,
+            "a build without the original flag supplies no default"
+        );
         let physical = row.source().record_index().value().ok_or("physical pool")?;
         assert_eq!(
             weight.pool().record_index().value(),
@@ -276,6 +289,10 @@ fn verify_alias(
 
 fn visit_definition(row: &BlueprintPoolDefinition<'_>, wire: Wire<'_>) -> TestResult {
     resource_consumer_walk::visit_header(row.source(), wire)?;
+    wire.field("blueprintPoolDisplayName")?
+        .leaf(row.blueprint_pool_display_name())?;
+    wire.field("useFirstElementAsDisplayName")?
+        .leaf(row.use_first_element_as_display_name())?;
     wire.field("blueprintRewards")?
         .cell(row.blueprint_rewards(), |slots, wire| {
             wire.array(slots, |slot, wire| {

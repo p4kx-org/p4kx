@@ -107,7 +107,8 @@ fn expected_path_kind(kind: Kind) -> Kind {
         | Kind::ShopCommodityGlobals
         | Kind::StarmapTypes
         | Kind::StarmapPresets
-        | Kind::StarmapAmenities => Kind::Tags,
+        | Kind::StarmapAmenities
+        | Kind::ArMarkerConfigurations => Kind::Tags,
         _ if LootDefinitionKind::of(kind).is_some_and(LootDefinitionKind::is_type_wide) => {
             Kind::Tags
         }

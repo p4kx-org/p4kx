@@ -434,11 +434,13 @@ localized labels. Use `with_spawn_loadout_presets_from` with an already decoded
 DataForge Entry, or call the query on a shared `CatalogQuerySession` or
 `ParsedCatalogQueries` for repeated lookups.
 
-The marker response includes the original loadout selection, label and icon
-reference when the Archive declares them. Earlier Archives can omit these fields.
-Use the mode's forced-loadout reference to find its layer. Layers retain the
-order of shared and team presets, item slots and attachments. Saved player
-selection and the game's resolved player loadout are runtime state.
+The marker response includes the authored custom selection policy. A mode can
+supply the name and icon directly or declare a custom preset under
+`spawning.value.playerSpawnProperties.value.loadoutSetup.value.customLoadout`.
+The inline preset has its own localized label reference, icon and ordered default
+items. Fields absent in the source retain their `absent` state. Use the mode's
+forced-loadout reference to find the layer and its ordered shared and team presets.
+Saved player selection and the game's resolved player loadout are runtime state.
 [CLI response](cli-json.md#spawn-loadout-presets)
 
 ## Weather configurations
@@ -2360,7 +2362,9 @@ The query selects the original provider component even when its Entity is outsid
 the items and ships datasets.
 
 Each row retains its physical owner and original component ordinal. The sourced
-board type exposes Base, Career, Notice, and other authored variants. Career rows
+`visibleContracts` is the provider's authored display limit. The current offers
+on a board are game state. The sourced board type exposes Base, Career, Notice,
+and other authored variants. Career rows
 retain the guild reference and the entire ordered faction list, including null,
 duplicated, and dangling slots. The snapshot supplies immediate encryption
 markers for original values and resolved target headers. The query reads the selected owners
@@ -2384,7 +2388,10 @@ Call `snapshot.local_generator(row)` for the original local conditions of a
 summary. The lookup uses its physical Record and handler slot. Use
 `snapshot.location_override(row, variable)` for the nearest declared
 location value and `snapshot.location_set(guid)` to inspect an entire set.
-The [CLI response](cli-json.md#board-candidates) serializes the same snapshot.
+Call `snapshot.item_reward(row, link)` for the item rewards referenced by that
+summary. The shared table resolves the reward's entity reference, amount, outcome
+flags and delivery settings. The [CLI response](cli-json.md#board-candidates)
+serializes the same snapshot.
 
 ### Installed mission board and contract scope queries
 
@@ -2826,8 +2833,14 @@ See [ADR-0411](adr/0411-crafting-globals-retain-physical-original-configuration-
 Use `catalog_queries::crafting::with_pools` or `with_pools_from` with an Archive or a decoded Entry.
 The session and parsed-view methods are `with_blueprint_pools`. The borrowed snapshot returns
 the original pool rows, weight projections in the same order, the Build, availability, encryption
-markers and coverage. The query reads the selected pool family; it needs neither Blueprint
-bodies nor localization.
+markers and coverage. The query reads the selected pool family. It also exposes
+`blueprintPoolDisplayName` as a protected text reference and
+`useFirstElementAsDisplayName` as the original flag. The fast query reads no Blueprint
+bodies or localization payloads. Use `snapshot.game_text(reference)` to get the
+original locale key. Call `with_localized_blueprint_pools` on the session or parsed
+view for the same rows and translations in the session's configured languages.
+The complete Catalog resolves these references through `texts.gameTexts`. Use the
+authored flag when presenting pool names.
 
 `All`, `Guid` and `RecordIndex` select physical pool owners. A GUID can select multiple original
 Records, in textual-GUID and then physical-index order. Join each weight using the input and
@@ -3830,9 +3843,12 @@ for reusable language lookups, the configured capacity join and transfer limits.
 
 Use `starmap::with_starmap_definitions` or the corresponding session methods to select
 one physical definition family. `StarmapDefinitionFamily::Objects`, `Types`,
-`Presets`, and `Amenities` return the same typed rows as
-`definitions.starmapObjects`, `definitions.starmapTypes`,
-`definitions.starmapPresets`, and `definitions.starmapAmenities`. The object family uses
+`Presets`, `Amenities`, and `ArMarkerConfigurations` return the same typed rows as
+`definitions.starmapObjects`, `definitions.starmapTypes`, `definitions.starmapPresets`,
+`definitions.starmapAmenities`, and `definitions.arMarkerConfigurations`.
+The marker configuration family reads `Marker_Configuration` Records directly,
+including the authored `allowScreenSpaceGrouping` value. An undeclared field has
+state `absent`. This family reads no localization payloads. The object family uses
 the Catalog's original PU path and retains its authored links, presentation,
 and navigation. Placement queries have their own inputs. Use
 `CatalogRecordSelection` to choose all admitted Records, all physical Records with a

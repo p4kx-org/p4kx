@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use std::collections::BTreeSet;
+use std::env;
 use std::error::Error;
 
 use p4kx_export::catalog_queries::starmap::{
@@ -15,6 +16,10 @@ use p4kx_export::{Kind, is_kind_leftover};
 use p4kx_extraction::{Archive, DataForge, DataForgeEntry, Record, TreeBuilder};
 use serde::Serialize;
 
+use crate::real_archive_catalog_table_parity::{
+    DefinitionOwner, StreamedDefinitionDigests, require_marker_inventory,
+    with_bound_measurement_from_producer,
+};
 use crate::real_archive_scoped_equipment_sdk::equipment_input;
 use crate::real_archive_verification;
 
@@ -29,6 +34,14 @@ struct Family {
     source_type: &'static str,
     selection: StarmapDefinitionFamily,
 }
+
+const AR_MARKER_DATASET: &str = "/definitions/arMarkerConfigurations";
+const WORLD_PRODUCER: &str = "P4KX_WORLD_DEFINITION_CATALOG_PRODUCER_REVISION";
+const AR_MARKER_CONFIGURATIONS: Family = Family {
+    kind: Kind::ArMarkerConfigurations,
+    source_type: "Marker_Configuration",
+    selection: StarmapDefinitionFamily::ArMarkerConfigurations,
+};
 
 const FAMILIES: [Family; 4] = [
     Family {
@@ -67,10 +80,56 @@ struct Counts {
 #[test]
 #[ignore = "real Archive: set P4KX_DATA_P4K and pass --ignored"]
 fn original_starmap_types_presets_and_amenities_match_the_catalog() -> TestResult {
-    equipment_input::with_archive(verify_archive)
+    equipment_input::with_archive(|archive| verify_archive(archive, &FAMILIES))
 }
 
-fn verify_archive(archive: &Archive) -> TestResult {
+#[test]
+#[ignore = "real Archive: set P4KX_DATA_P4K and pass --ignored"]
+fn installed_ar_marker_configurations_match_original_records() -> TestResult {
+    equipment_input::with_archive(|archive| verify_archive(archive, &[AR_MARKER_CONFIGURATIONS]))
+}
+
+#[test]
+#[ignore = "same Build: configure the installed Archive and exact completed Normal producer"]
+fn installed_ar_marker_configurations_match_complete_catalog() -> TestResult {
+    let producer = env::var(WORLD_PRODUCER)?;
+    with_bound_measurement_from_producer(&producer, |archive, measurement| {
+        let scratch = tempfile::tempdir()?;
+        let mut proof = StreamedDefinitionDigests::new(scratch.path(), [DefinitionOwner::Record]);
+        let session =
+            CatalogQuerySession::open(archive, CatalogLanguageSelection::Selected(&[]), None)?;
+        let selection = StarmapDefinitionSelection::new(
+            AR_MARKER_CONFIGURATIONS.selection,
+            CatalogRecordSelection::All,
+        );
+        session.with_starmap_definitions(selection, None, |snapshot| -> TestResult {
+            compare::require(
+                snapshot.build.as_ref() == archive.build(),
+                "AR marker SDK and installed Build differ",
+            )?;
+            require_marker_inventory(&snapshot.source_inventory)?;
+            compare::require(
+                snapshot.coverage.unreadable_headers.is_empty()
+                    && snapshot.coverage.unreadable_bodies.is_empty()
+                    && snapshot.coverage.incomplete_fields.is_empty()
+                    && snapshot.coverage.skipped_leftovers == 0,
+                "AR marker SDK coverage is incomplete",
+            )?;
+            let StarmapDefinitionRows::ArMarkerConfigurations(rows) = &snapshot.rows else {
+                return Err("expected the AR marker configuration family".into());
+            };
+            proof.retain(0, snapshot.availability, rows, &snapshot.source_inventory)
+        })??;
+        let counts = proof.compare_with_retained_origins(measurement, AR_MARKER_DATASET)?;
+        real_archive_verification::print_line(&format!(
+            "AR marker SDK parity: rows={} sourceUses={} physicalSources={}",
+            counts.rows[0], counts.source_uses, counts.physical_sources,
+        ));
+        Ok(())
+    })
+}
+
+fn verify_archive(archive: &Archive, families: &[Family]) -> TestResult {
     let entry = DataForgeEntry::read(archive).map_err(|_| "read original DataForge")?;
     let forge = entry.open().map_err(|_| "open original DataForge")?;
     let session = CatalogQuerySession::from_entry(
@@ -80,7 +139,7 @@ fn verify_archive(archive: &Archive) -> TestResult {
         None,
     )?;
     let parsed = session.parsed(None)?;
-    for family in FAMILIES {
+    for &family in families {
         let census = source_census(&forge, family)?;
         let counts = read_family(archive, &parsed, &forge, family, &census)?;
         real_archive_verification::print_line(&format!(
@@ -127,6 +186,10 @@ fn read_family(
             (StarmapDefinitionFamily::Amenities, StarmapDefinitionRows::Amenities(rows)) => {
                 verify_rows(forge, family, census, rows)
             }
+            (
+                StarmapDefinitionFamily::ArMarkerConfigurations,
+                StarmapDefinitionRows::ArMarkerConfigurations(rows),
+            ) => verify_rows(forge, family, census, rows),
             _ => Err("unexpected starmap definition row family".into()),
         }
     })?

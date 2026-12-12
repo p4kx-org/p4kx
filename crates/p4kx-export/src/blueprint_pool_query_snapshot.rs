@@ -5,6 +5,7 @@ use p4kx_extraction::{Build, SourceInventory};
 
 use super::{BlueprintPoolDefinition, BlueprintPoolWeights};
 use crate::catalog_queries::{CatalogRecordCoverage, DatasetAvailability};
+use crate::catalog_text_contract::{CanonicalText, GameTextRef};
 
 /// Original physical Blueprint-pool rows with their own source and coverage context.
 #[derive(Debug)]
@@ -14,6 +15,7 @@ pub struct BlueprintPoolSnapshot<'source> {
     pub(super) availability: DatasetAvailability,
     pub(super) rows: Vec<BlueprintPoolDefinition<'source>>,
     pub(super) weights: Vec<BlueprintPoolWeights>,
+    pub(super) game_texts: Vec<CanonicalText<'source, GameTextRef>>,
     pub(super) source_inventory: SourceInventory,
     pub(super) coverage: CatalogRecordCoverage,
 }
@@ -41,6 +43,23 @@ impl<'source> BlueprintPoolSnapshot<'source> {
     #[must_use]
     pub fn weights(&self) -> &[BlueprintPoolWeights] {
         &self.weights
+    }
+
+    /// Borrows protected name keys and any explicitly requested translations.
+    #[must_use]
+    pub fn game_texts(&self) -> &[CanonicalText<'source, GameTextRef>] {
+        &self.game_texts
+    }
+
+    /// Resolves a protected reference to its original key in this query.
+    #[must_use]
+    pub fn game_text(
+        &self,
+        reference: &GameTextRef,
+    ) -> Option<&CanonicalText<'source, GameTextRef>> {
+        self.game_texts
+            .iter()
+            .find(|row| row.id.value() == Some(reference))
     }
 
     /// Borrows the empty source inventory of this marker-only result.

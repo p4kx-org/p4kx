@@ -1,8 +1,9 @@
 # Authored starmap definitions
 
 The catalog retains each physical `StarMapObjectType`, `StarMapPreset` and
-`StarMapAmenityTypeEntry` in `definitions.starmapTypes`, `definitions.starmapPresets` and
-`definitions.starmapAmenities`, respectively. Selection uses the exact Record type at any
+`StarMapAmenityTypeEntry` and `Marker_Configuration` in `definitions.starmapTypes`,
+`definitions.starmapPresets`, `definitions.starmapAmenities` and
+`definitions.arMarkerConfigurations`, respectively. Selection uses the exact Record type at any
 path and the ordinary filter. Rows are ordered by GUID and physical Record index. Table
 availability follows the original declaration, independently of the filtered row count.
 
@@ -11,6 +12,11 @@ availability follows the original declaration, independently of the filtered row
 | `StarMapObjectType` | String name, Locale classification, `WorldDisplayObjectFacingMode` option, display size and rotation settings, selectable and other routing/display flags, marker and sub-nav-point References, owned geometry and material paths. |
 | `StarMapPreset` | One type Reference, owned visibility, display, location and radar classes, and the separately stateful `quantumTravelData` StrongPointer. |
 | `StarMapAmenityTypeEntry` | String name and icon path, short Locale display name, and one `LocationEntityDeclaration` Reference. |
+| `Marker_Configuration` | Original AR marker configuration with sourced `allowScreenSpaceGrouping` and the remaining authored declarations. |
+
+`allowScreenSpaceGrouping` preserves an explicit `false` separately from an
+undeclared field. It records the permission to group markers in screen space.
+The game's current groups and distance checks are runtime behavior.
 
 A preset's `visibilitySettings` retains `hideInStarmap`, `hideInWorld`,
 `hideWhenInAdoptionRadius`, `blockTravel` and `onlyShowWhenParentSelected`. The type's own

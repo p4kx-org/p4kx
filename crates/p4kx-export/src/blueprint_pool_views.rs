@@ -5,6 +5,7 @@ use p4kx_extraction::{PhysicalSourceRef, SourcedValue};
 
 use super::{BlueprintPoolDefinition, BlueprintPoolEntry, BlueprintPoolRef, BlueprintPoolWeights};
 use crate::canonical_record_header::CanonicalRecordHeader;
+use crate::catalog_text_contract::GameTextRef;
 use crate::guid_text::CatalogGuid;
 use crate::resource_float::ResourceFloat32;
 use crate::resource_number::ResourceNumber;
@@ -16,6 +17,18 @@ impl<'source> BlueprintPoolDefinition<'source> {
     pub const fn source(&self) -> &CanonicalRecordHeader<'source> {
         &self.source
     }
+    /// Borrows the authored protected display-name reference.
+    #[must_use]
+    pub const fn blueprint_pool_display_name(&self) -> &SourcedValue<GameTextRef> {
+        &self.blueprint_pool_display_name
+    }
+
+    /// Borrows the authored switch for using the first entry as the display name.
+    #[must_use]
+    pub const fn use_first_element_as_display_name(&self) -> &SourcedValue<bool> {
+        &self.use_first_element_as_display_name
+    }
+
     /// Borrows all original ordered reward slots and their retained states.
     #[must_use]
     pub const fn blueprint_rewards(
@@ -23,7 +36,7 @@ impl<'source> BlueprintPoolDefinition<'source> {
     ) -> &SourcedValue<Vec<SourcedValue<BlueprintPoolEntry<'source>>>> {
         &self.blueprint_rewards
     }
-    /// Borrows unprojected and rejected original pool members.
+    /// Borrows original pool members outside the retained reward array.
     #[must_use]
     pub const fn additional_fields(&self) -> &SourceArenaOutput<'source> {
         &self.additional_fields

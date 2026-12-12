@@ -285,7 +285,7 @@ fn candidate(
                 valid_quantum_travel_destination: row.valid_quantum_travel_destination().clone(),
             }))
         }),
-        StarmapDefinitionRows::Amenities(_) => {
+        StarmapDefinitionRows::Amenities(_) | StarmapDefinitionRows::ArMarkerConfigurations(_) => {
             return Err(ExportAccountingError::ConflictingSourceDatum.into());
         }
     };

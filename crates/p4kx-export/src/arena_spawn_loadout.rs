@@ -6,6 +6,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use super::LAYER;
+use super::layer::{ArenaLoadoutPreset, LOADOUT_SET};
 use crate::CatalogError;
 use crate::canonical_record_header::CanonicalRecordHeader;
 use crate::catalog_projection::CatalogProjection;
@@ -131,6 +132,7 @@ pub struct ArenaLoadoutSetup<'source> {
     custom_loadout_display_name: SourcedValue<GameTextRef>,
     #[schemars(extend("x-gameMedia" = true))]
     custom_loadout_icon: SourcedValue<&'source str>,
+    custom_loadout: SourcedValue<ArenaLoadoutPreset<'source>>,
     forced_loadout: SourcedValue<Box<SourceRecordReference<'source>>>,
 }
 
@@ -146,6 +148,8 @@ impl<'source> ArenaLoadoutSetup<'source> {
         custom_loadout_display_name: SourcedValue<GameTextRef>,
         /// Borrows the authored custom loadout icon path.
         custom_loadout_icon: SourcedValue<&'source str>,
+        /// Borrows the inline custom preset and its default equipment.
+        custom_loadout: SourcedValue<ArenaLoadoutPreset<'source>>,
         /// Borrows the original forced layer link with its target identity.
         forced_loadout: SourcedValue<Box<SourceRecordReference<'source>>>,
     }
@@ -169,6 +173,12 @@ impl<'source> ArenaLoadoutSetup<'source> {
                 notes,
             )?,
             custom_loadout_icon: fields.borrowed_string("customLoadoutIcon", notes)?,
+            custom_loadout: fields.declared_class_to(
+                "customLoadout",
+                LOADOUT_SET,
+                notes,
+                |fields, notes| ArenaLoadoutPreset::read(fields, projection, notes),
+            )?,
             forced_loadout: fields.record_link_to("forcedLoadout", LAYER, notes)?,
         })
     }

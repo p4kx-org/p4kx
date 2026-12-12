@@ -11,6 +11,8 @@ pub(super) const AMENITY: u128 = 0x0010_6704;
 pub(super) const REQUIRED_ENTITY: u128 = 0x0010_6705;
 pub(super) const RADAR_CONTACT: u128 = 0x0010_6706;
 pub(super) const MISSING: u128 = 0x0010_6707;
+pub(super) const MARKER: u128 = 0x0010_6708;
+pub(super) const MARKER_DECL: &str = "Marker_Configuration";
 pub(super) const FUTURE_ICON: &str = "FixtureFutureNavIcon";
 
 const TYPE_DECL: &str = "StarMapObjectType";
@@ -61,7 +63,11 @@ pub(super) fn database() -> DataForgeBuilder {
                 .field("icon", TestType::String)
                 .field("requiredEntity", reference(ENTITY)),
         )
-        .structure(TestStruct::new("Marker_Configuration"))
+        .structure(
+            TestStruct::new(MARKER_DECL)
+                .field("allowScreenSpaceGrouping", TestType::Bool)
+                .field("fixtureDisplaySize", TestType::Single),
+        )
         .structure(TestStruct::new("EntityClassDefinition"))
         .structure(TestStruct::new("GlobalResourceGeometry").field("path", TestType::String))
         .structure(TestStruct::new("GlobalResourceMaterial").field("path", TestType::String))
@@ -79,6 +85,15 @@ pub(super) fn database() -> DataForgeBuilder {
         )
         .record(record(REQUIRED_ENTITY, ENTITY, "outside/entity.xml"))
         .record(record(RADAR_CONTACT, RADAR_TYPE, "outside/contact.xml"))
+        .record(
+            record(MARKER, MARKER_DECL, "outside/marker/one.xml")
+                .value("allowScreenSpaceGrouping", TestValue::Bool(true))
+                .value("fixtureDisplaySize", TestValue::Single(2.5)),
+        )
+        .record(
+            record(MARKER, MARKER_DECL, "outside/marker/two.xml")
+                .value("allowScreenSpaceGrouping", TestValue::Bool(false)),
+        )
 }
 
 fn type_declaration() -> TestStruct {
@@ -97,7 +112,7 @@ fn type_declaration() -> TestStruct {
         .field("showAsNeighbor", TestType::Bool)
         .field("innerCulling", TestType::Bool)
         .field("showInMapSelectList", TestType::Bool)
-        .field("markerConfig", reference("Marker_Configuration"))
+        .field("markerConfig", reference(MARKER_DECL))
         .field("subNavPointClass", reference("EntityClassDefinition"))
         .field("validQuantumTravelDestination", TestType::Bool)
         .field("geometry", class("GlobalResourceGeometry"))

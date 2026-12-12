@@ -25,7 +25,8 @@ const ITEM_GUID: u128 = 3;
 #[derive(Clone, Copy)]
 pub(super) enum Layout {
     Historical,
-    Current,
+    FlatCustomLoadout,
+    InlineCustomLoadout,
 }
 
 pub(super) fn database(layout: Layout) -> DataForgeBuilder {
@@ -103,13 +104,19 @@ fn setup_schema(layout: Layout) -> TestStruct {
         .field("forcedLoadout", TestType::ReferenceTo(LAYER.to_owned()));
     match layout {
         Layout::Historical => setup,
-        Layout::Current => setup
+        Layout::FlatCustomLoadout => setup
             .field(
                 "customLoadoutInPresetSelection",
                 TestType::Enum(CUSTOM_POLICY.to_owned()),
             )
             .field("customLoadoutDisplayName", TestType::Locale)
             .field("customLoadoutIcon", TestType::String),
+        Layout::InlineCustomLoadout => setup
+            .field(
+                "customLoadoutInPresetSelection",
+                TestType::Enum(CUSTOM_POLICY.to_owned()),
+            )
+            .field("customLoadout", class(PRESET)),
     }
 }
 
@@ -119,13 +126,22 @@ fn mode(layout: Layout) -> TestRecord {
         .value("forcedLoadout", TestValue::Reference(LAYER_GUID));
     let setup = match layout {
         Layout::Historical => setup,
-        Layout::Current => setup
+        Layout::FlatCustomLoadout => setup
             .value(
                 "customLoadoutInPresetSelection",
                 TestValue::text("Included"),
             )
             .value("customLoadoutDisplayName", TestValue::text("@shared"))
             .value("customLoadoutIcon", TestValue::text("ui/fixture.tif")),
+        Layout::InlineCustomLoadout => setup
+            .value(
+                "customLoadoutInPresetSelection",
+                TestValue::text("IncludedAsDefault"),
+            )
+            .value(
+                "customLoadout",
+                TestValue::Struct(preset("@shared", "ui/custom.tif")),
+            ),
     };
     let player = TestInstance::new(PLAYER).value("loadoutSetup", TestValue::Struct(setup));
     let spawn = TestInstance::new(SPAWN).value("playerSpawnProperties", TestValue::Struct(player));
@@ -135,7 +151,7 @@ fn mode(layout: Layout) -> TestRecord {
         .value("spawning", TestValue::Struct(spawn))
 }
 
-fn layer() -> TestRecord {
+fn preset(display_name: &str, icon: &str) -> TestInstance {
     let attachment = TestInstance::new(ATTACHMENT)
         .value("attachmentSlot", TestValue::text("FixtureAttachment"))
         .value("attachementClass", TestValue::Reference(ITEM_GUID));
@@ -156,17 +172,23 @@ fn layer() -> TestRecord {
     let second = TestInstance::new(SLOT)
         .value("itemSlot", TestValue::text("FixtureUndersuit"))
         .value("itemClass", TestValue::Null);
-    let preset = TestInstance::new(PRESET)
-        .value("displayName", TestValue::text("@resource_name"))
-        .value("icon", TestValue::text("ui/pilot.tif"))
+    TestInstance::new(PRESET)
+        .value("displayName", TestValue::text(display_name))
+        .value("icon", TestValue::text(icon))
         .value(
             "itemSlots",
             TestValue::Array(vec![TestValue::Struct(first), TestValue::Struct(second)]),
-        );
+        )
+}
+
+fn layer() -> TestRecord {
     TestRecord::new(LAYER_GUID, LAYER, "FixtureLayer", "fixtures/layer.xml")
         .value(
             "sharedLoadouts",
-            TestValue::Array(vec![TestValue::Struct(preset)]),
+            TestValue::Array(vec![TestValue::Struct(preset(
+                "@resource_name",
+                "ui/pilot.tif",
+            ))]),
         )
         .value("teamLoadouts", TestValue::Array(Vec::new()))
 }

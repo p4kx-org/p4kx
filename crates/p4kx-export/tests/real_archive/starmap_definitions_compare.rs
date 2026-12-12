@@ -63,6 +63,10 @@ pub(super) fn body(kind: Kind, tree: &RecordTree<'_>, row: &Value) -> TestResult
             verify_reference(tree.field("requiredEntity"), field(row, "requiredEntity")?)?;
             Ok(0)
         }
+        Kind::ArMarkerConfigurations => verify_scalar(
+            tree.field("allowScreenSpaceGrouping"),
+            field(row, "allowScreenSpaceGrouping")?,
+        ),
         _ => Err("unhandled starmap definition family".into()),
     }
 }

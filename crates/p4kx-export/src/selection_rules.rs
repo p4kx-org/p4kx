@@ -39,6 +39,10 @@ impl Kind {
                 prefixes: &[""],
                 type_name: crate::catalog_v3::starmap_amenity_definition::SOURCE_TYPE,
             },
+            Self::ArMarkerConfigurations => KindRule {
+                prefixes: &[""],
+                type_name: crate::catalog_v3::starmap_definition_kinds::ar_marker_configuration::SOURCE_TYPE,
+            },
             Self::Infractions => KindRule {
                 prefixes: &[""],
                 type_name: crate::catalog_v3::infraction_definition::DEFINITION_TYPE,

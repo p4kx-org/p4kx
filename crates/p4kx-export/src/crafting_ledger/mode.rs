@@ -206,11 +206,14 @@ impl<'context, 'source> ReadMode<'context, 'source> {
         if selected.action != Action::Pool || selected.policy == ReadPolicy::SkipAfter {
             return Ok(None);
         }
-        let Some(input) = self.input() else {
+        let Some(projection) = self.projection() else {
             return Ok(None);
         };
         let found = crate::catalog_v3::industry_modules::blueprint_pool_definition::read(
-            tree, input, admission, cancel,
+            tree,
+            &projection.for_kind(crate::Kind::BlueprintPools),
+            admission,
+            cancel,
         )?;
         crate::source_projection_notes::record(
             crate::Kind::BlueprintPools,

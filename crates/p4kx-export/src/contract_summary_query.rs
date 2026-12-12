@@ -21,6 +21,9 @@ use crate::catalog_query_session::{CatalogQuerySession, ParsedCatalogQueries};
 use crate::catalog_table::DatasetAvailability;
 use crate::catalog_text_contract::{CanonicalText, GameTextRef, PublicNameRef};
 use crate::guid_text::CatalogGuid;
+use crate::mission_generator::item_reward_results::{
+    ContractItemRewardResult, ContractSummaryItemReward,
+};
 use crate::source_value_catalog::SourceValueRef;
 
 /// Canonical contract identity, offer, run terms, texts and rewards.
@@ -67,6 +70,9 @@ pub struct ContractSummary<'source> {
     pub work_in_progress: Option<bool>,
     /// Blueprint pool links and their stated chances.
     pub blueprint_rewards: Vec<BlueprintReward>,
+    /// Ordered item reward links in the selected result block of this source Record.
+    /// Resolve each link with [`ContractSummaries::item_reward`].
+    pub item_reward_results: Vec<SourcedValue<SourceValueRef>>,
     /// The ordered successful fixed payouts of the parent contract.
     pub fixed_rewards: SourcedValue<Vec<FixedReward<'source>>>,
     /// The explicit handler faction used for career board matching.
@@ -140,6 +146,7 @@ impl<'source> ContractSummary<'source> {
             not_for_release: base.not_for_release,
             work_in_progress: base.work_in_progress,
             blueprint_rewards: base.blueprint_rewards,
+            item_reward_results: base.item_reward_results,
             fixed_rewards: base.fixed_rewards,
             faction: base.faction,
             giver_faction: base.giver_faction,
@@ -178,6 +185,8 @@ pub struct ContractSummaries<'source> {
     pub availability: DatasetAvailability,
     /// Selected globally canonical contracts in ordinary catalog order.
     pub rows: Vec<ContractSummary<'source>>,
+    /// Typed item rewards referenced by the selected summaries, ordered by physical source.
+    pub item_rewards: Vec<ContractSummaryItemReward<'source>>,
     /// Authored location queries projected from admitted source dependencies.
     pub location_queries: Vec<LocationQuery>,
     /// Shared override slots and scoped filters in canonical property set GUID order.
@@ -205,6 +214,7 @@ impl<'source> ContractSummaries<'source> {
             availability: query.availability,
             local_generators: query.projected.local_generators,
             rows: query.projected.summaries,
+            item_rewards: query.projected.item_rewards,
             location_queries: query.projected.locations,
             location_sets: query.projected.location_sets,
             public_names: query.public_names,
@@ -216,6 +226,29 @@ impl<'source> ContractSummaries<'source> {
             coverage: query.projected.coverage,
         }
     }
+
+    /// Resolves an item reward link in a summary from this snapshot.
+    #[must_use]
+    pub fn item_reward(
+        &self,
+        row: &ContractSummary<'_>,
+        link: SourceValueRef,
+    ) -> Option<&ContractItemRewardResult<'source>> {
+        find_item_reward(&self.item_rewards, row, link)
+    }
+}
+
+pub(super) fn find_item_reward<'read, 'source>(
+    rewards: &'read [ContractSummaryItemReward<'source>],
+    row: &ContractSummary<'_>,
+    link: SourceValueRef,
+) -> Option<&'read ContractItemRewardResult<'source>> {
+    let index = rewards
+        .binary_search_by_key(&(row.source_record_index, link.value_index()), |reward| {
+            reward.key()
+        })
+        .ok()?;
+    rewards.get(index).map(|reward| &reward.result)
 }
 
 /// Supplies canonical summaries owned by selected physical Generator Records.

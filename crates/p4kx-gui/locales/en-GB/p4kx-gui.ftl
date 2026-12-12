@@ -555,6 +555,7 @@ catalog-summary-kind = { $kind ->
     [starmapTypes] Starmap types
     [starmapPresets] Starmap presets
     [starmapAmenities] Starmap amenities
+    [arMarkerConfigurations] AR marker configurations
     [paints] Paints
     [loadoutAssortments] Loadout assortments
     [loadouts] Loadouts

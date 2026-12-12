@@ -11,6 +11,7 @@ use crate::contract_missions::ContractEntry;
 use crate::entity_spawn_model::EntitySpawnPool;
 use crate::export_ledger::ExportLedger;
 use crate::mission_generator::GeneratorDefinition;
+use crate::mission_generator::item_reward_results::ContractSummaryItemReward;
 use crate::mission_intros::{Grants, PendingContract};
 use crate::mission_property_set::{MissionPropertySet, MissionPropertySets};
 use crate::mission_titles::MissionTitles;
@@ -30,6 +31,7 @@ pub(super) struct Projected<'source> {
     pub(super) local_generators:
         Vec<crate::catalog_queries::LocalContractGeneratorConfiguration<'source>>,
     pub(super) summaries: Vec<ContractSummary<'source>>,
+    pub(super) item_rewards: Vec<ContractSummaryItemReward<'source>>,
     pub(super) location_sets: Vec<super::ContractLocationSet<'source>>,
     pub(super) rows: Vec<ContractEntry<'source>>,
     pub(super) titles: Vec<MissionTitles<'source>>,
@@ -129,7 +131,8 @@ pub(super) fn take_observed<'source>(
         }
     }
     match observed.piece {
-        Piece::Contracts(piece) => {
+        Piece::Contracts(mut piece) => {
+            output.item_rewards.append(&mut piece.item_rewards);
             transaction.take(*piece)?;
             if selected {
                 output.local_generators.extend(observed.local_generators);

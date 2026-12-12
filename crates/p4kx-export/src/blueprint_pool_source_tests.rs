@@ -72,13 +72,62 @@ fn original_pool_slots_and_exact_numbers_survive_the_unchanged_f32_weight_projec
         f32::INFINITY,
         3.0,
     ];
-    test_support::with_same_forge_reports(&database(&source), |forge, input, _| {
+    test_support::with_projection(&database(&source), |forge, projection| {
         let record = forge.record(0).ok_or("original physical pool")?;
         let tree = record.tree()?;
-        let admission = RecordObservation::capture(input, &record)?;
-        let read = super::read(&tree, input, &admission, None)?;
+        let admission = RecordObservation::capture(projection.original(), &record)?;
+        let read = super::read(&tree, projection, &admission, None)?;
         verify_slots(&tree, &read, &source)?;
         verify_weight_summary(&read)
+    })
+}
+
+#[test]
+fn unreadable_typed_naming_does_not_change_reward_dependency_admission() -> TestResult {
+    let source = DataForgeBuilder::new()
+        .structure(
+            TestStruct::new("BlueprintPoolRecord")
+                .field("blueprintPoolDisplayName", TestType::String),
+        )
+        .record(
+            TestRecord::new(
+                1,
+                "BlueprintPoolRecord",
+                "BlueprintPoolRecord.WrongNameType",
+                "libs/foundry/records/crafting/blueprintrewards/wrongname.xml",
+            )
+            .value("blueprintPoolDisplayName", TestValue::text("untyped")),
+        )
+        .build();
+    test_support::with_projection(&source, |forge, projection| {
+        let record = forge
+            .record(0)
+            .ok_or("pool with an unexpected name declaration")?;
+        let tree = record.tree()?;
+        let input = projection.original();
+        let admission = RecordObservation::capture(input, &record)?;
+        assert!(
+            super::reward_fields_complete(&tree, input, &admission, None)?,
+            "a readable unrelated naming value has no bearing on reward slots"
+        );
+        let value = super::read(&tree, projection, &admission, None)?;
+        assert_eq!(
+            value
+                .prepared
+                .definition
+                .blueprint_pool_display_name()
+                .state(),
+            SourceValueState::Invalid,
+            "the named pool definition still diagnoses the unsupported declaration"
+        );
+        assert!(
+            value
+                .notes
+                .iter()
+                .any(|note| note.description().issue.blocks_projection()),
+            "the naming projection retains the type mismatch"
+        );
+        Ok(())
     })
 }
 
@@ -177,11 +226,11 @@ fn verify_weight_summary(read: &BlueprintPoolRead<'_>) -> TestResult {
 
 #[test]
 fn positive_f32_sum_overflow_is_retained_as_bits_instead_of_a_json_number() -> TestResult {
-    test_support::with_same_forge_reports(&database(&[f32::MAX, f32::MAX]), |forge, input, _| {
+    test_support::with_projection(&database(&[f32::MAX, f32::MAX]), |forge, projection| {
         let record = forge.record(0).ok_or("original pool")?;
         let tree = record.tree()?;
-        let admission = RecordObservation::capture(input, &record)?;
-        let read = super::read(&tree, input, &admission, None)?;
+        let admission = RecordObservation::capture(projection.original(), &record)?;
+        let read = super::read(&tree, projection, &admission, None)?;
         let value = read
             .prepared
             .weights
@@ -207,12 +256,12 @@ fn positive_f32_sum_overflow_is_retained_as_bits_instead_of_a_json_number() -> T
 
 #[test]
 fn named_weight_fields_contribute_their_actual_original_selectors() -> TestResult {
-    test_support::with_same_forge_reports(&database(&[1.0, -2.0]), |forge, input, _| {
+    test_support::with_projection(&database(&[1.0, -2.0]), |forge, projection| {
         let record = forge.record(0).ok_or("original physical pool")?;
         let tree = record.tree()?;
-        let admission = RecordObservation::capture(input, &record)?;
-        let read = super::read(&tree, input, &admission, None)?;
-        let scope = input.record_scope(&record, &tree)?;
+        let admission = RecordObservation::capture(projection.original(), &record)?;
+        let read = super::read(&tree, projection, &admission, None)?;
+        let scope = projection.original().record_scope(&record, &tree)?;
         let fields = OriginalFlowFields::read(&scope, None)?;
         let rewards = fields
             .field(None, "blueprintRewards")?

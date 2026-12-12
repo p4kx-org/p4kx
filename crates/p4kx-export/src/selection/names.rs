@@ -123,6 +123,7 @@ impl Kind {
             Self::StarmapTypes => "starmapTypes",
             Self::StarmapPresets => "starmapPresets",
             Self::StarmapAmenities => "starmapAmenities",
+            Self::ArMarkerConfigurations => "arMarkerConfigurations",
         }
     }
 }

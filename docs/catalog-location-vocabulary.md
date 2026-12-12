@@ -61,6 +61,8 @@ not prevent the query from returning the other authored values.
 The Record filter applies to the original owner path. The table remains available when
 the source declares the component type and the filter selects no matching owners.
 Each row carries the owner GUID, physical Record index and original component ordinal.
+`visibleContracts` is the provider's authored signed 32-bit display limit. A stored
+zero is preserved. A Build without the declaration reports the field as `absent`.
 
 `boardType` is an original StrongPointer to `MissionBoardType_Base`. The `career`
 variant holds `guildFactionReputation` and the ordered `factions` Reference array.
@@ -82,6 +84,7 @@ catalogs for independently selected physical Records rather than a full catalog.
 
 The location test compares physical dictionaries and registries, ordered arrays and classification
 links with per-datum provenance. The board test selects one original Entity owner per observed
-board alternative and compares every original board component on each selected owner.
+board alternative and compares every original board component on each selected owner,
+including display-limit values, states and physical source occurrences.
 Set `P4KX_EXPECT_LOCATION_VOCABULARY=1` or `P4KX_EXPECT_MISSION_BOARD_PROVIDERS=1` for positive
 source requirements. Optional categories without an original owner report source absence.

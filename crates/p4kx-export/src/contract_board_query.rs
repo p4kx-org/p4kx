@@ -5,6 +5,7 @@ use p4kx_extraction::{Archive, CancelToken, DataForgeEntry, Language, Localizati
 use serde::Serialize;
 
 use super::board_index::{BoardSelection, CareerCandidates, Groups};
+use super::summary::find_item_reward;
 use super::{ContractLocationSet, ContractSummaries, ContractSummary, LocationQuery};
 use crate::catalog_queries::equipment::mission_boards::{MissionBoard, MissionBoardSnapshot};
 use crate::catalog_queries::{
@@ -13,6 +14,10 @@ use crate::catalog_queries::{
 };
 use crate::catalog_query_session::checkpoint;
 use crate::catalog_text_contract::{CanonicalText, GameTextRef, PublicNameRef};
+use crate::mission_generator::item_reward_results::{
+    ContractItemRewardResult, ContractSummaryItemReward,
+};
+use crate::source_value_catalog::SourceValueRef;
 use crate::{CatalogError, CatalogReadFailure};
 
 #[path = "contract_board_coverage.rs"]
@@ -65,6 +70,8 @@ pub struct BoardCandidateSnapshot<'read, 'source> {
     pub boards: Vec<CandidateBoard<'read, 'source>>,
     /// Canonical contract rows in catalog order, including rows outside both board families.
     pub summaries: &'read [ContractSummary<'source>],
+    /// Typed item rewards referenced by the summaries, ordered by physical source.
+    pub item_rewards: &'read [ContractSummaryItemReward<'source>],
     /// Summary indices for every Notice board.
     pub notice: Vec<usize>,
     /// Shared Career groups in order of first encounter across summaries and selected boards.
@@ -92,6 +99,18 @@ pub struct BoardCandidateSnapshot<'read, 'source> {
     pub coverage: CandidateCoverage<'read>,
 }
 
+impl<'source> BoardCandidateSnapshot<'_, 'source> {
+    /// Resolves an item reward link in a summary from this snapshot.
+    #[must_use]
+    pub fn item_reward(
+        &self,
+        row: &ContractSummary<'_>,
+        link: SourceValueRef,
+    ) -> Option<&ContractItemRewardResult<'source>> {
+        find_item_reward(self.item_rewards, row, link)
+    }
+}
+
 fn snapshot<'read, 'source>(
     boards: &'read MissionBoardSnapshot<'source>,
     summaries: &'read ContractSummaries<'source>,
@@ -115,6 +134,7 @@ fn snapshot<'read, 'source>(
         build: summaries.build.as_ref().map(Into::into),
         boards: selected,
         summaries: &summaries.rows,
+        item_rewards: &summaries.item_rewards,
         career: groups.ordered_career(),
         notice: groups.notice,
         unassigned_career: groups.unassigned,

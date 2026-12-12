@@ -15,6 +15,8 @@ use crate::schema_fields::every_field_required;
 use crate::source_fields::FieldError;
 use crate::source_value_catalog::SourceRecordReference;
 
+pub(super) const LOADOUT_SET: &str = "SEALoadoutSet";
+
 type OrderedSlots<T> = SourcedValue<Vec<SourcedValue<T>>>;
 type RecordLink<'source> = SourcedValue<Box<SourceRecordReference<'source>>>;
 
@@ -48,7 +50,7 @@ impl<'source> ArenaLoadoutLayer<'source> {
             source,
             shared_loadouts: fields.class_array_to(
                 "sharedLoadouts",
-                "SEALoadoutSet",
+                LOADOUT_SET,
                 notes,
                 |fields, notes| ArenaLoadoutPreset::read(fields, projection, notes),
             )?,
@@ -84,7 +86,7 @@ impl<'source> ArenaLoadoutTeam<'source> {
         Ok(Self {
             available_loadouts: fields.class_array_to(
                 "availableLoadouts",
-                "SEALoadoutSet",
+                LOADOUT_SET,
                 notes,
                 |fields, notes| ArenaLoadoutPreset::read(fields, projection, notes),
             )?,
@@ -113,7 +115,7 @@ impl<'source> ArenaLoadoutPreset<'source> {
         item_slots: OrderedSlots<ArenaLoadoutItemSlot<'source>>,
     }
 
-    fn read(
+    pub(super) fn read(
         fields: Observed<'_, '_, '_, 'source>,
         projection: &CatalogProjection<'_, 'source>,
         notes: &mut Vec<FieldError>,

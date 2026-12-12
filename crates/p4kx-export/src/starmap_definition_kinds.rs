@@ -5,6 +5,7 @@ use p4kx_extraction::{CancelToken, DataForge, Guid, RecordTree};
 use schemars::JsonSchema;
 use serde::Serialize;
 
+use self::ar_marker_configuration::ArMarkerConfiguration;
 use super::prepared_definition::PreparedDefinition;
 use super::starmap_amenity_definition::{self, StarmapAmenityDefinition};
 use super::starmap_object_definition::{self, PreparedStarmapObject, StarmapObjectDefinition};
@@ -19,12 +20,16 @@ use crate::schema_fields::every_field_required;
 use crate::source_fields::FieldError;
 use crate::{CatalogError, ExportAccountingError, Kind};
 
+#[path = "ar_marker_configuration.rs"]
+pub(crate) mod ar_marker_configuration;
+
 /// The canonical dataset of a concrete standalone starmap Record type.
 pub(crate) fn kind_for_type(source_type: &str) -> Option<Kind> {
     match source_type {
         starmap_type_definition::SOURCE_TYPE => Some(Kind::StarmapTypes),
         starmap_preset_definition::SOURCE_TYPE => Some(Kind::StarmapPresets),
         starmap_amenity_definition::SOURCE_TYPE => Some(Kind::StarmapAmenities),
+        ar_marker_configuration::SOURCE_TYPE => Some(Kind::ArMarkerConfigurations),
         _ => None,
     }
 }
@@ -34,6 +39,7 @@ pub(crate) enum StarmapDefinitionPick<'source> {
     Type(Box<PreparedDefinition<'source, StarmapTypeDefinition<'source>>>),
     Preset(Box<PreparedDefinition<'source, StarmapPresetDefinition<'source>>>),
     Amenity(Box<PreparedDefinition<'source, StarmapAmenityDefinition<'source>>>),
+    ArMarkerConfiguration(Box<PreparedDefinition<'source, ArMarkerConfiguration<'source>>>),
 }
 
 impl<'source> StarmapDefinitionPick<'source> {
@@ -76,6 +82,14 @@ impl<'source> StarmapDefinitionPick<'source> {
                 StarmapAmenityDefinition::read,
             )
             .map(|(row, notes)| (Self::Amenity(Box::new(row)), notes)),
+            Kind::ArMarkerConfigurations => PreparedDefinition::read_original(
+                tree,
+                projection.original(),
+                admission,
+                cancel,
+                ArMarkerConfiguration::read,
+            )
+            .map(|(row, notes)| (Self::ArMarkerConfiguration(Box::new(row)), notes)),
             _ => Err(ExportAccountingError::ConflictingSourceDatum.into()),
         }
     }
@@ -87,6 +101,7 @@ pub(crate) struct StarmapDefinitions<'source> {
     types: Vec<PreparedDefinition<'source, StarmapTypeDefinition<'source>>>,
     presets: Vec<PreparedDefinition<'source, StarmapPresetDefinition<'source>>>,
     amenities: Vec<PreparedDefinition<'source, StarmapAmenityDefinition<'source>>>,
+    ar_marker_configurations: Vec<PreparedDefinition<'source, ArMarkerConfiguration<'source>>>,
 }
 
 /// Canonical starmap definition tables.
@@ -102,6 +117,7 @@ pub(crate) struct StarmapDefinitionTables<'source> {
     pub(crate) presets: CatalogTable<StarmapPresetDefinition<'source>>,
     #[serde(rename = "starmapAmenities")]
     pub(crate) amenities: CatalogTable<StarmapAmenityDefinition<'source>>,
+    pub(crate) ar_marker_configurations: CatalogTable<ArMarkerConfiguration<'source>>,
 }
 
 impl<'source> StarmapDefinitions<'source> {
@@ -118,6 +134,9 @@ impl<'source> StarmapDefinitions<'source> {
             StarmapDefinitionPick::Type(row) => self.types.push(*row),
             StarmapDefinitionPick::Preset(row) => self.presets.push(*row),
             StarmapDefinitionPick::Amenity(row) => self.amenities.push(*row),
+            StarmapDefinitionPick::ArMarkerConfiguration(row) => {
+                self.ar_marker_configurations.push(*row);
+            }
         }
     }
 
@@ -126,6 +145,7 @@ impl<'source> StarmapDefinitions<'source> {
         PreparedDefinition::order(&mut self.types);
         PreparedDefinition::order(&mut self.presets);
         PreparedDefinition::order(&mut self.amenities);
+        PreparedDefinition::order(&mut self.ar_marker_configurations);
     }
 
     pub(crate) const fn count(&self, kind: Kind) -> usize {
@@ -133,6 +153,7 @@ impl<'source> StarmapDefinitions<'source> {
             Kind::StarmapTypes => self.types.len(),
             Kind::StarmapPresets => self.presets.len(),
             Kind::StarmapAmenities => self.amenities.len(),
+            Kind::ArMarkerConfigurations => self.ar_marker_configurations.len(),
             _ => 0,
         }
     }
@@ -151,6 +172,10 @@ impl<'source> StarmapDefinitions<'source> {
                 &self.amenities,
                 Kind::StarmapAmenities,
             ))
+            .chain(PreparedDefinition::catalog_rows(
+                &self.ar_marker_configurations,
+                Kind::ArMarkerConfigurations,
+            ))
     }
 
     fn sources(&self) -> impl Iterator<Item = (Kind, Guid, &'source str, &[CapturedNumber])> {
@@ -163,6 +188,10 @@ impl<'source> StarmapDefinitions<'source> {
             .chain(PreparedDefinition::sources(
                 Kind::StarmapAmenities,
                 &self.amenities,
+            ))
+            .chain(PreparedDefinition::sources(
+                Kind::ArMarkerConfigurations,
+                &self.ar_marker_configurations,
             ))
     }
 
@@ -191,6 +220,11 @@ impl<'source> StarmapDefinitions<'source> {
                 forge,
                 starmap_amenity_definition::SOURCE_TYPE,
                 self.amenities,
+            ),
+            ar_marker_configurations: PreparedDefinition::table(
+                forge,
+                ar_marker_configuration::SOURCE_TYPE,
+                self.ar_marker_configurations,
             ),
         }
     }
