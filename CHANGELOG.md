@@ -10,7 +10,7 @@ the entries under `## [Unreleased]`.
 
 ## [Unreleased]
 
-## [0.5.0] - 2026-12-08
+## [0.5.0] - 2026-12-12
 
 ### Added
 

@@ -127,6 +127,9 @@ and publishes the same add-on artifact used for the smoke and attestation.
 
 ### Hosted package evidence
 
+The [five-target verification record](release-0.5.0-verification.md#native-packages-and-physical-desktop)
+includes the macOS 26.7.3 and 27.0.1 results for `c3b62dab4`.
+
 For PR #1117 head `ac572e896` at merge revision
 `27da392284eed8c67cf58c15ea473089d6c0a20c`, both hosted Apple Silicon guests
 mounted the DMG read-only, ran the relocated bundle and verified the exact release

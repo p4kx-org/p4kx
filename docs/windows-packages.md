@@ -60,6 +60,9 @@ falls back to the Release page. It never downloads, installs or switches CPU aut
 
 ## Native verification and supported Windows evidence
 
+The [five-target verification record](release-0.5.0-verification.md#native-packages-and-physical-desktop)
+links the portable and MSI results for `c3b62dab4` to the verified release files.
+
 [Package rehearsal 47449352261](https://github.com/p4kx-org/p4kx/actions/runs/47449352261)
 passed on both hosted systems in attempt 1. The runtime records identify the tested merge
 as `c9d6106c4faa5badfcef69a5e6b41b357f844f2d`.

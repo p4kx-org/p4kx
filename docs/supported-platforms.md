@@ -70,7 +70,7 @@ the release audit.
 ### Five-target verification for v0.5.0
 
 The [package verification record](release-0.5.0-verification.md#native-packages-and-physical-desktop)
-covers all five targets at `bb287d9d3`, including independent assembly and checksum
+covers all five targets at `c3b62dab4`, including independent assembly and checksum
 verification. The following runs document individual platform checks.
 
 [CI on PR head `4da76c4ee`](https://github.com/p4kx-org/p4kx/actions/runs/47099511941)

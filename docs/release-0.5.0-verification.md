@@ -7,7 +7,7 @@ outcome, revision and inputs before counting it as evidence.
 
 ## Plan coverage
 
-The 8 December 2026 [milestone inventory](https://github.com/p4kx-org/p4kx/milestone/17)
+The 12 December 2026 [milestone inventory](https://github.com/p4kx-org/p4kx/milestone/17)
 contains 175 issues and 19 pull requests. The plan names all 174 other issues. Of the 175
 issues, 170 are closed. The plan, the release gate, the three
 prerequisites below and the [draft integration PR](https://github.com/p4kx-org/p4kx/pull/1117)
@@ -38,7 +38,7 @@ The [field verification report](catalog-field-verification.md) records reader an
 
 | Prerequisite | Remaining evidence to reconcile |
 | --- | --- |
-| [#1114](https://github.com/p4kx-org/p4kx/issues/1114) | Both Windows architectures passed the [package rehearsal](#native-packages-and-physical-desktop) at `2e8301f5d`. Repeat the native checks for the final candidate and bind the tagged packages to their checksums, scans and attestations. |
+| [#1114](https://github.com/p4kx-org/p4kx/issues/1114) | Both Windows architectures passed the [package rehearsal](#native-packages-and-physical-desktop) at `c3b62dab4`. Verify the tagged packages against their checksums, scans and attestations, then complete the physical desktop check. |
 | [#1166](https://github.com/p4kx-org/p4kx/issues/1166) | Run the [selective comparisons](catalog-sdk-comparisons.md) and memory checks against the same candidate as the complete export. Reconcile stable lookups and joins. Both schemas intentionally omit the [v2 crafting station issue codes](catalog-v2-migration.md#crafting-station-issue-codes). Check the per-field diagnostics. |
 | [#1177](https://github.com/p4kx-org/p4kx/issues/1177) | Check every [selected collection](catalog-basetool-scope.md), dependency and diagnosis against the complete export and the SDK. The consumer verifies its importer after release. |
 
@@ -244,6 +244,35 @@ when reporting agreement between GLB and Blender.
 
 ### Native packages and physical desktop
 
+[Workspace CI](https://github.com/p4kx-org/p4kx/actions/runs/48961824923)
+passed 36 jobs at `c3b62dab4`, including all five native Blender add-on checks.
+The [Apple Silicon build](https://github.com/p4kx-org/p4kx/actions/runs/48961824923/job/150593046961)
+ran the full test suite, so the separate test partition was skipped.
+
+The [five-target rehearsal](https://github.com/p4kx-org/p4kx/actions/runs/48961825101)
+passed on the first attempt at signed PR head `c3b62dab4` and merge `9b78efe35`.
+The two revisions have the same source tree. Independent verification matched all 48
+[assembled files](https://github.com/p4kx-org/p4kx/actions/runs/48961825101/artifacts/16614170410)
+to six producer artifacts and both checksum lists. The set includes 13 native packages,
+15 binary SBOMs and five native runtime records.
+
+Both Windows targets passed the portable and installed checks. The four MSI journals
+contain 1,744 events. The Product checks confirmed all six
+[AMD64 transitions](https://github.com/p4kx-org/p4kx/actions/runs/48961825101/job/150605803155)
+and seven [ARM64 transitions](https://github.com/p4kx-org/p4kx/actions/runs/48961825101/job/150605329846).
+Both [AMD64 PATH](https://github.com/p4kx-org/p4kx/actions/runs/48961825101/job/150605323843)
+and [ARM64 PATH](https://github.com/p4kx-org/p4kx/actions/runs/48961825101/job/150604917040)
+checks passed with the matching installers.
+
+[macOS 26.7.3 (25G342)](https://github.com/p4kx-org/p4kx/actions/runs/48961825101/job/150608972336)
+and [macOS 27.0.1 (26A434)](https://github.com/p4kx-org/p4kx/actions/runs/48961825101/job/150608972383)
+mounted the same ad hoc signed DMG read-only and ran the relocated bundle.
+Both imported the packaged add-on in native Blender 5.2.4.
+Verify the tag's signing mode, scans and attestations separately. The physical
+Windows AMD64 desktop check requires the actual tag package.
+
+#### Earlier rehearsals
+
 Workspace CI and the five-target package rehearsal passed at signed PR head
 `2e8301f5d` and package merge `5d0e392e`. The Apple Silicon job ran the native test
 suite, doctests and schema tests.
@@ -261,11 +290,6 @@ The minimum guest ran macOS 26.7.2 (25G332), and the current guest ran macOS 27.
 Blender 5.2.4.
 [macOS 26 guest](https://github.com/p4kx-org/p4kx/actions/runs/48014950862/job/147332682801) ·
 [macOS 27 guest](https://github.com/p4kx-org/p4kx/actions/runs/48014950862/job/147332682785)
-
-The final candidate needs its own native rehearsal, and the tagged packages need
-their own scans, attestations and physical Windows AMD64 acceptance.
-
-#### Earlier rehearsals
 
 [Workspace CI](https://github.com/p4kx-org/p4kx/actions/runs/47901477883) passed 36 jobs
 at signed head `a40a214fb`. The [package rehearsal](https://github.com/p4kx-org/p4kx/actions/runs/47901478606)
