@@ -12,6 +12,8 @@ use crate::health_origin_fixture::{self, Fixture, Input, TestResult};
 
 #[path = "contract_item_reward_fixture.rs"]
 mod fixture;
+#[path = "contract_item_reward_sdk_assertions.rs"]
+mod sdk_assertions;
 
 #[test]
 fn item_rewards_keep_occurrences_layers_and_independent_blueprint_results() -> TestResult {
@@ -85,44 +87,8 @@ fn summary_item_reward_links_resolve_canonical_items_in_the_same_snapshot() -> T
     let parsed = session.parsed(None)?;
     let all = CatalogRecordSelection::All;
     let full = fixture.diagnostic_markers()?;
-    parsed.with_contract_summaries(all, None, |summary| -> TestResult {
-        assert_eq!(summary.rows.len(), 3);
-        let rewards = summary
-            .item_rewards
-            .iter()
-            .map(|reward| serde_json::to_value(&reward.result))
-            .collect::<Result<Vec<_>, _>>()?;
-        assert_eq!(
-            rewards.as_slice(),
-            origin::rows(definition(&full)?, "/itemRewardResults")?
-        );
-        for row in &summary.rows {
-            let sub = row
-                .sub_contract_guid
-                .value()
-                .map(|guid| guid.get().to_string());
-            let expected = catalog_contracts::entry(
-                &full,
-                &health_origin_fixture::guid(fixture::PARENT),
-                sub.as_deref(),
-            )?;
-            assert_eq!(
-                serde_json::to_value(&row.item_reward_results)?,
-                *origin::at(expected, "/itemRewardResults")?,
-            );
-            for link in &row.item_reward_results {
-                assert_eq!(link.origin().contains_encrypted_source(), Some(true));
-                let resolved = summary
-                    .item_reward(row, *link.value().ok_or("present item reward link")?)
-                    .ok_or("compact item reward")?;
-                let entity = resolved.entity_class().value().ok_or("rewarded entity")?;
-                assert_eq!(
-                    entity.guid().value().map(ToString::to_string),
-                    Some(health_origin_fixture::guid(fixture::ENTITY_ID)),
-                );
-            }
-        }
-        Ok(())
+    parsed.with_contract_summaries(all, None, |summary| {
+        sdk_assertions::verify_summary_item_rewards(&summary, &full)
     })??;
     let child = ContractKey::new(
         health_origin_fixture::guid(fixture::PARENT).parse()?,
@@ -132,34 +98,19 @@ fn summary_item_reward_links_resolve_canonical_items_in_the_same_snapshot() -> T
         let ([row], [reward]) = (summary.rows.as_slice(), summary.item_rewards.as_slice()) else {
             return Err("one selected child and its one authored reward".into());
         };
-        assert_eq!(reward.source_record_index, row.source_record_index);
+        assert_eq!(
+            reward.source_record_index, row.source_record_index,
+            "the child and its reward share the generator record"
+        );
         assert_eq!(
             entry_links(entry(&full, Some(fixture::SUB))?)?,
             vec![item_index(&serde_json::to_value(&reward.result)?)?],
+            "the child reward link selects the same authored result as the catalog"
         );
         Ok(())
     })??;
-    parsed.with_board_candidates(all, None, |snapshot| -> TestResult {
-        let row = snapshot
-            .summaries
-            .first()
-            .ok_or("board candidate summary")?;
-        let link = row.item_reward_results.first().ok_or("item reward link")?;
-        let reward = snapshot
-            .item_reward(row, *link.value().ok_or("present item reward link")?)
-            .ok_or("board candidate item reward")?;
-        let result = serde_json::to_value(reward)?;
-        let snapshot = serde_json::to_value(&snapshot)?;
-        let record = json!(row.source_record_index);
-        assert!(
-            origin::rows(&snapshot, "/itemRewards")?
-                .iter()
-                .any(|entry| {
-                    entry.get("sourceRecordIndex") == Some(&record)
-                        && entry.get("result") == Some(&result)
-                })
-        );
-        Ok(())
+    parsed.with_board_candidates(all, None, |snapshot| {
+        sdk_assertions::verify_board_item_reward(&snapshot)
     })??;
     Ok(())
 }

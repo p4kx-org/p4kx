@@ -53,7 +53,8 @@ fn installed_ptu_noticeboards_and_compact_item_reward_match_original_records() -
     with_archive(|archive| {
         assert_eq!(
             archive.build().ok_or("Archive build")?.change_number(),
-            witnesses.build.as_str()
+            witnesses.build.as_str(),
+            "The archive build must match the nominated contract witnesses"
         );
         let entry = DataForgeEntry::read(archive)?;
         let forge = entry.open()?;
@@ -81,12 +82,16 @@ fn verify_noticeboards(
         let provider = structure(slot_at(tree.root(), "Components", witness.provider_slot)?)?;
         assert_eq!(
             provider.type_name(),
-            "EntityComponentMissionBoardUIProvider"
+            "EntityComponentMissionBoardUIProvider",
+            "The nominated component must be an original mission board provider"
         );
-        assert!(matches!(
-            provider.field("visibleContracts"),
-            Some(Value::Int32(value)) if *value == witness.visible_contracts
-        ));
+        assert!(
+            matches!(
+                provider.field("visibleContracts"),
+                Some(Value::Int32(value)) if *value == witness.visible_contracts
+            ),
+            "The original provider's visibleContracts must match the witness"
+        );
         let selection = CatalogRecordSelection::RecordIndex(owner.index());
         parsed.with_mission_boards(selection, None, |snapshot| -> TestResult {
             let board = snapshot
@@ -94,14 +99,20 @@ fn verify_noticeboards(
                 .iter()
                 .find(|row| row.owner().component_ordinal().value() == Some(&slot))
                 .ok_or("published Notice board provider")?;
-            assert_eq!(board.owner().record_index().value(), Some(&owner.index()));
+            assert_eq!(
+                board.owner().record_index().value(),
+                Some(&owner.index()),
+                "The mission board row must retain the physical owner index"
+            );
             assert_eq!(
                 board.owner().guid().value().map(|guid| guid.get()),
-                Some(owner.guid())
+                Some(owner.guid()),
+                "The mission board row must retain the original owner GUID"
             );
             assert_eq!(
                 board.visible_contracts().value(),
-                Some(&witness.visible_contracts)
+                Some(&witness.visible_contracts),
+                "The mission board row must preserve the authored visibleContracts"
             );
             Ok(())
         })??;
@@ -127,35 +138,8 @@ fn verify_item_reward(
         "EntityClassDefinition",
     )?;
     let (parent, ordinal) = original_reward(owner, item.guid(), witness)?;
+    let detailed = detailed_item_reward(parsed, owner, parent, ordinal)?;
     let selection = CatalogRecordSelection::RecordIndex(owner.index());
-    let (detailed_links, detailed_reward) =
-        parsed.with_contracts(selection, None, |detailed| -> TestResult<_> {
-            let row = detailed
-                .rows
-                .iter()
-                .find(|row| {
-                    row.base.guid.value().map(|guid| guid.get()) == Some(parent)
-                        && row.base.sub_contract_guid.value().is_none()
-                })
-                .ok_or("canonical parent contract")?;
-            assert_eq!(row.base.source.record_index(), owner.index());
-            let definition = detailed
-                .generators
-                .iter()
-                .find(|definition| {
-                    definition.header().record_index().value() == Some(&owner.index())
-                })
-                .ok_or("physical Generator definition")?;
-            let reward = definition
-                .item_reward_results()
-                .iter()
-                .find(|reward| reward.source().value_index() == ordinal)
-                .ok_or("the exact authored item result")?;
-            Ok((
-                serde_json::to_value(&row.base.item_reward_results)?,
-                serde_json::to_value(reward)?,
-            ))
-        })??;
     parsed.with_contract_summaries(selection, None, |summaries| -> TestResult {
         let row = summaries
             .rows
@@ -165,10 +149,15 @@ fn verify_item_reward(
                     && row.sub_contract_guid.value().is_none()
             })
             .ok_or("compact parent contract")?;
-        assert_eq!(row.source_record_index, owner.index());
+        assert_eq!(
+            row.source_record_index,
+            owner.index(),
+            "The compact parent contract must retain its physical generator index"
+        );
         assert_eq!(
             serde_json::to_value(&row.item_reward_results)?,
-            detailed_links
+            detailed.links,
+            "The compact and detailed parent contracts must retain the same item reward links"
         );
         let link = row
             .item_reward_results
@@ -180,10 +169,60 @@ fn verify_item_reward(
             .item_reward(row, link)
             .ok_or("the compact typed reward")?;
         let entity = reward.entity_class().value().ok_or("reward Entity link")?;
-        assert_eq!(entity.guid().value(), Some(&item.guid()));
-        assert_eq!(entity.resolved_index(), Some(item.index()));
-        assert_eq!(serde_json::to_value(reward)?, detailed_reward);
+        assert_eq!(
+            (entity.guid().value(), entity.resolved_index()),
+            (Some(&item.guid()), Some(item.index())),
+            "The compact reward must retain the authored GUID and resolve to the physical item"
+        );
+        assert_eq!(
+            serde_json::to_value(reward)?,
+            detailed.row,
+            "The compact item reward must match the detailed typed reward"
+        );
         Ok(())
+    })?
+}
+
+struct DetailedItemReward {
+    links: serde_json::Value,
+    row: serde_json::Value,
+}
+
+fn detailed_item_reward(
+    parsed: &ParsedCatalogQueries<'_>,
+    owner: Record<'_>,
+    parent: Guid,
+    ordinal: u64,
+) -> TestResult<DetailedItemReward> {
+    let selection = CatalogRecordSelection::RecordIndex(owner.index());
+    parsed.with_contracts(selection, None, |detailed| {
+        let row = detailed
+            .rows
+            .iter()
+            .find(|row| {
+                row.base.guid.value().map(|guid| guid.get()) == Some(parent)
+                    && row.base.sub_contract_guid.value().is_none()
+            })
+            .ok_or("canonical parent contract")?;
+        assert_eq!(
+            row.base.source.record_index(),
+            owner.index(),
+            "The detailed parent contract must retain its physical generator index"
+        );
+        let definition = detailed
+            .generators
+            .iter()
+            .find(|definition| definition.header().record_index().value() == Some(&owner.index()))
+            .ok_or("physical Generator definition")?;
+        let reward = definition
+            .item_reward_results()
+            .iter()
+            .find(|reward| reward.source().value_index() == ordinal)
+            .ok_or("the exact authored item result")?;
+        Ok(DetailedItemReward {
+            links: serde_json::to_value(&row.base.item_reward_results)?,
+            row: serde_json::to_value(reward)?,
+        })
     })?
 }
 
@@ -201,7 +240,11 @@ fn original_reward(
     let Some(Value::Reference(template)) = contract.field("template") else {
         return Err("the original template link is absent".into());
     };
-    assert_eq!(template.guid(), witness.template_guid.parse::<Guid>()?);
+    assert_eq!(
+        template.guid(),
+        witness.template_guid.parse::<Guid>()?,
+        "The original contract must link to the nominated template"
+    );
     let results = structure(
         contract
             .field("contractResults")
@@ -209,11 +252,19 @@ fn original_reward(
     )?;
     let slot = slot_at(results, "contractResults", witness.result_slot)?;
     let result = structure(slot)?;
-    assert_eq!(result.type_name(), "ContractResult_Item");
+    assert_eq!(
+        result.type_name(),
+        "ContractResult_Item",
+        "The nominated original contract result must be an item reward"
+    );
     let Some(Value::Reference(rewarded_item)) = result.field("entityClass") else {
         return Err("the authored item reward link is absent".into());
     };
-    assert_eq!(rewarded_item.guid(), item);
+    assert_eq!(
+        rewarded_item.guid(),
+        item,
+        "The original item reward must link to the nominated item"
+    );
     let ordinal = Locations::read(tree.root()).ordinal(slot)?;
     Ok((*parent, u64::try_from(ordinal)?))
 }

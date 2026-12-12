@@ -150,32 +150,38 @@ fn compare_owner(
             "$value",
         )?;
         verify_board(forge, original, row)?;
-        if let Some(capacity @ Original::Int32(_)) = original.field("visibleContracts") {
-            origins.occurrence(
-                field(row, "visibleContracts")?,
-                tree.record_index(),
-                locations.ordinal(capacity)?,
-                "$value",
-            )?;
-        }
-        if let Some(source @ Original::Struct(_)) = original.field("boardType") {
-            for cell in [
-                field(row, "boardType")?,
-                field(consumer::present(field(row, "boardType")?)?, "sourceType")?,
-            ] {
-                origins.occurrence(
-                    cell,
-                    tree.record_index(),
-                    locations.ordinal(source)?,
-                    "$type",
-                )?;
-            }
-        }
+        verify_board_origins(&origins, &locations, tree.record_index(), original, row)?;
     }
     assert!(
         rows.next().is_none(),
         "no extra board provider slots for this owner"
     );
+    Ok(())
+}
+
+fn verify_board_origins(
+    origins: &Origins<'_>,
+    locations: &Locations<'_>,
+    owner_index: u32,
+    original: &StructValue<'_>,
+    row: &Value,
+) -> TestResult {
+    if let Some(capacity @ Original::Int32(_)) = original.field("visibleContracts") {
+        origins.occurrence(
+            field(row, "visibleContracts")?,
+            owner_index,
+            locations.ordinal(capacity)?,
+            "$value",
+        )?;
+    }
+    if let Some(source @ Original::Struct(_)) = original.field("boardType") {
+        for cell in [
+            field(row, "boardType")?,
+            field(consumer::present(field(row, "boardType")?)?, "sourceType")?,
+        ] {
+            origins.occurrence(cell, owner_index, locations.ordinal(source)?, "$type")?;
+        }
+    }
     Ok(())
 }
 

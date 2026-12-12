@@ -129,7 +129,7 @@ fn exactly_the_game_text_fields_carry_the_game_text_annotation() {
         marked += usize::from(carries);
     }
     assert_eq!(
-        marked, 113,
+        marked, 114,
         "every protected field in the canonical schema is accounted for"
     );
 }
@@ -158,6 +158,7 @@ fn expected_annotation(owner: &str, name: &str, field: &Value, schema: &Value) -
             | "SubsumptionEvent",
             "name",
         )
+        | ("BlueprintPoolDefinition", "blueprintPoolDisplayName")
         | ("GroundLayer", "surfaceTypeName" | "surfaceGroupName")
         | ("MissionStringVariant", "string")
         | ("ProfileText", "value" | "lexeme")

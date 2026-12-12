@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
 use p4kx_export::catalog_queries::crafting::{
-    self, BlueprintPoolDefinition, BlueprintPoolEntry, BlueprintPoolSnapshot,
+    self, BlueprintPoolDefinition, BlueprintPoolEntry, BlueprintPoolSnapshot, BlueprintPoolWeights,
 };
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
@@ -10,7 +10,7 @@ use p4kx_export::catalog_queries::{
 };
 use p4kx_export::{CatalogError, CatalogOptions, CatalogPublicationMode, build_catalog};
 use p4kx_extraction::{
-    Archive, CancelToken, DataForgeEntry, Language, SourceValueState, SourcedValue,
+    Archive, CancelToken, DataForgeEntry, Language, SourceInventory, SourceValueState, SourcedValue,
 };
 use p4kx_testkit::{
     ArchiveBuilder, DataForgeBuilder, TestEntry, TestInstance, TestRecord, TestValue,
@@ -158,48 +158,7 @@ fn verify_selection(
         "physical pool identity stays separate"
     );
     for (row, weight) in [(primary, primary_weight), (alias, alias_weight)] {
-        assert_eq!(
-            row.blueprint_pool_display_name().state(),
-            SourceValueState::Absent,
-            "a build without the original name field has no declaration"
-        );
-        assert_eq!(
-            row.use_first_element_as_display_name().state(),
-            SourceValueState::Absent,
-            "a build without the original flag supplies no default"
-        );
-        let physical = row.source().record_index().value().ok_or("physical pool")?;
-        assert_eq!(
-            weight.pool().record_index().value(),
-            Some(physical),
-            "each weight retains its physical owner"
-        );
-        let pool_row = wire_row(
-            catalog,
-            "/definitions/blueprintPools/rows",
-            "/recordIndex/value",
-            *physical,
-        )?;
-        let weight_row = wire_row(
-            catalog,
-            "/projections/blueprintPoolWeights/rows",
-            "/pool/recordIndex/value",
-            *physical,
-        )?;
-        let wire = Wire::new(weight_row, snapshot.source_inventory());
-        let pool = wire.field("pool")?;
-        pool.field("inputRef")?.raw(weight.pool().input_ref())?;
-        pool.field("recordIndex")?
-            .leaf(weight.pool().record_index())?;
-        pool.field("guid")?.leaf(weight.pool().guid())?;
-        wire.field("totalWeight")?
-            .cell(weight.total_weight(), |value, wire| wire.float32(value))?;
-        assert_eq!(
-            weight.total_weight().origin().contains_encrypted_source(),
-            marker,
-            "the derived sum carries the actual DCB marker"
-        );
-        visit_definition(row, Wire::new(pool_row, snapshot.source_inventory()))?;
+        verify_pool_projection(row, weight, catalog, snapshot.source_inventory(), marker)?;
     }
     assert_eq!(
         primary_weight
@@ -210,6 +169,57 @@ fn verify_selection(
         "the ordinary owner retains its sum"
     );
     verify_alias(alias, alias_weight.total_weight().value())
+}
+
+fn verify_pool_projection(
+    row: &BlueprintPoolDefinition<'_>,
+    weight: &BlueprintPoolWeights,
+    catalog: &Value,
+    inventory: &SourceInventory,
+    marker: Option<bool>,
+) -> TestResult {
+    assert_eq!(
+        row.blueprint_pool_display_name().state(),
+        SourceValueState::Absent,
+        "a build without the original name field has no declaration"
+    );
+    assert_eq!(
+        row.use_first_element_as_display_name().state(),
+        SourceValueState::Absent,
+        "a build without the original flag supplies no default"
+    );
+    let physical = row.source().record_index().value().ok_or("physical pool")?;
+    assert_eq!(
+        weight.pool().record_index().value(),
+        Some(physical),
+        "each weight retains its physical owner"
+    );
+    let pool_row = wire_row(
+        catalog,
+        "/definitions/blueprintPools/rows",
+        "/recordIndex/value",
+        *physical,
+    )?;
+    let weight_row = wire_row(
+        catalog,
+        "/projections/blueprintPoolWeights/rows",
+        "/pool/recordIndex/value",
+        *physical,
+    )?;
+    let wire = Wire::new(weight_row, inventory);
+    let pool = wire.field("pool")?;
+    pool.field("inputRef")?.raw(weight.pool().input_ref())?;
+    pool.field("recordIndex")?
+        .leaf(weight.pool().record_index())?;
+    pool.field("guid")?.leaf(weight.pool().guid())?;
+    wire.field("totalWeight")?
+        .cell(weight.total_weight(), |value, wire| wire.float32(value))?;
+    assert_eq!(
+        weight.total_weight().origin().contains_encrypted_source(),
+        marker,
+        "the derived sum carries the actual DCB marker"
+    );
+    visit_definition(row, Wire::new(pool_row, inventory))
 }
 
 fn verify_scope(snapshot: &BlueprintPoolSnapshot<'_>) {

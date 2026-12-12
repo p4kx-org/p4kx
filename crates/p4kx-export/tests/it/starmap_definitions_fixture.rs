@@ -31,7 +31,7 @@ const RADAR_TYPE: &str = "RadarContactTypeEntry";
 const ENTITY: &str = "LocationEntityDeclaration";
 
 pub(super) fn database() -> DataForgeBuilder {
-    DataForgeBuilder::new()
+    let schema = DataForgeBuilder::new()
         .version(8)
         .enumeration(ICON, [FUTURE_ICON])
         .enumeration(FACING, ["FixtureFacing"])
@@ -72,7 +72,12 @@ pub(super) fn database() -> DataForgeBuilder {
         .structure(TestStruct::new("GlobalResourceGeometry").field("path", TestType::String))
         .structure(TestStruct::new("GlobalResourceMaterial").field("path", TestType::String))
         .structure(TestStruct::new(ENTITY))
-        .structure(TestStruct::new(RADAR_TYPE))
+        .structure(TestStruct::new(RADAR_TYPE));
+    add_definition_records(schema)
+}
+
+fn add_definition_records(schema: DataForgeBuilder) -> DataForgeBuilder {
+    schema
         .record(object_type())
         .record(preset())
         .record(second_preset())

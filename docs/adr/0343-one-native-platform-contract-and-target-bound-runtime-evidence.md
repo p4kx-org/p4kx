@@ -38,9 +38,11 @@ the document. Licence generation reads the five target triples from the same con
 
 ## Native tool audit
 
-The pinned Rust action accepts full host toolchain specifications. The pinned nextest installer
-passes `RUNNER_ARCH` to its installer and handles Windows ARM64 runner startup. The pinned mold
-action selects the native `uname -m` download. Windows uses target-specific rust-lld variables
+The pinned Rust action accepts full host toolchain specifications. On Windows, the composite
+setup downloads the exact native nextest ZIP, checks its SHA-256 and executable architecture,
+and installs it into the effective Cargo home. PowerShell expands the archive. Linux and macOS
+use the pinned nextest install action. Setup verifies the nextest version and host on all targets.
+The pinned mold action selects the native `uname -m` download. Windows uses target-specific rust-lld variables
 and the existing ReFS build optimization. Native setup/build/tests remain required on every
 row; a helper incompatibility is a failed check, not permission to drop ARM64.
 
@@ -52,6 +54,6 @@ locally traced real-Archive export verification have separate evidence.
 
 - [GitHub native hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
 - [Pinned Rust toolchain action](https://github.com/dtolnay/rust-toolchain/blob/df2a88e9fe4098bad09cb42c3dec7187f15861fc/action.yml)
-- [Pinned native installer action](https://github.com/taiki-e/install-action/blob/5488ac5a951645ce95062214902ac4b6bc1a1037/action.yml)
+- [Native Rust and Nextest installer](../../.github/actions/install-rust/action.yml)
 - [Pinned mold action](https://github.com/rui314/setup-mold/blob/339e96b4ff1f3bd865856ba4cbbe8818a7acb038/action.yml)
 - [cargo-about 0.9.2 multiple-target CLI](https://github.com/EmbarkStudios/cargo-about/blob/0.9.2/src/cargo-about/generate.rs)

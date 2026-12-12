@@ -80,7 +80,7 @@ pub(crate) fn row_location(kind: Kind) -> Cow<'static, str> {
     if uses_named_definition_table(kind) {
         return Cow::Owned(format!("/definitions/{}", kind.name()));
     }
-    let path = match kind {
+    Cow::Borrowed(match kind {
         Kind::GameplayProperties => "/definitions/gameplayProperties",
         Kind::RefiningProcesses => "/definitions/refiningProcesses",
         Kind::MiningGlobalParams => "/configurations/miningGlobal",
@@ -136,8 +136,7 @@ pub(crate) fn row_location(kind: Kind) -> Cow<'static, str> {
         Kind::CargoLoadingGlobals => "/configurations/cargoLoadingGlobals",
         Kind::ShopCommodityGlobals => "/configurations/shopCommodityGlobals",
         _ => kind.name(),
-    };
-    Cow::Borrowed(path)
+    })
 }
 
 fn checked_table<'catalog>(

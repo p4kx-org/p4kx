@@ -6,6 +6,7 @@ use std::env;
 use p4kx_export::catalog_queries::crafting::BlueprintPoolSnapshot;
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection, DatasetAvailability,
+    TextForms,
 };
 use p4kx_export::{Kind, is_kind_leftover};
 use p4kx_extraction::{
@@ -60,7 +61,10 @@ fn installed_blueprint_pool_localized_names_match_original_records() -> TestResu
             None,
         )?;
         session.with_localized_blueprint_pools(CatalogRecordSelection::All, None, |snapshot| {
-            assert_eq!(snapshot.build(), Some(build));
+            assert!(
+                snapshot.build() == Some(build),
+                "The Blueprint pool snapshot must match the installed Archive build"
+            );
             compare(&snapshot, &original)?;
             real_archive_verification::print_line(&format!(
                 "Blueprint pool localized SDK: build={} records={} skippedLeftovers={} keys={}",
@@ -165,15 +169,33 @@ fn read_flag(value: Option<&Value<'_>>) -> TestResult<OriginalFlag> {
 
 fn compare(snapshot: &BlueprintPoolSnapshot<'_>, original: &OriginalPool) -> TestResult {
     require_marker_inventory(snapshot.source_inventory())?;
-    assert!(matches!(
-        snapshot.availability(),
-        DatasetAvailability::Available
-    ));
+    compare_coverage_and_owners(snapshot, original)?;
+    compare_nominated_pool(snapshot, original)
+}
+
+fn compare_coverage_and_owners(
+    snapshot: &BlueprintPoolSnapshot<'_>,
+    original: &OriginalPool,
+) -> TestResult {
+    assert!(
+        matches!(snapshot.availability(), DatasetAvailability::Available),
+        "The Blueprint pool dataset must be available"
+    );
     let coverage = snapshot.coverage();
-    assert!(coverage.unreadable_headers.is_empty());
-    assert!(coverage.unreadable_bodies.is_empty());
-    assert!(coverage.incomplete_fields.is_empty());
-    assert_eq!(coverage.skipped_leftovers, original.skipped_leftovers);
+    let incomplete_counts = (
+        coverage.unreadable_headers.len(),
+        coverage.unreadable_bodies.len(),
+        coverage.incomplete_fields.len(),
+    );
+    assert_eq!(
+        incomplete_counts,
+        (0, 0, 0),
+        "Blueprint pool coverage must have no unreadable headers or bodies and no incomplete fields"
+    );
+    assert_eq!(
+        coverage.skipped_leftovers, original.skipped_leftovers,
+        "Blueprint pool skipped-leftover count must match the DataForge census"
+    );
     let mut indices = snapshot
         .rows()
         .iter()
@@ -186,20 +208,41 @@ fn compare(snapshot: &BlueprintPoolSnapshot<'_>, original: &OriginalPool) -> Tes
         })
         .collect::<Result<Vec<_>, _>>()?;
     indices.sort_unstable();
-    assert_eq!(
-        indices, original.owner_indices,
-        "Blueprint pool physical owner census"
+    assert!(
+        indices == original.owner_indices,
+        "Blueprint pool physical owner indices must match the DataForge census"
     );
+    Ok(())
+}
+
+fn compare_nominated_pool(
+    snapshot: &BlueprintPoolSnapshot<'_>,
+    original: &OriginalPool,
+) -> TestResult {
     let pool = snapshot
         .rows()
         .iter()
         .find(|pool| pool.source().record_index().value() == Some(&original.index))
         .ok_or("Missing nominated Blueprint pool")?;
-    assert_eq!(pool.source().record_index().value(), Some(&original.index));
-    assert_eq!(pool.source().guid().value().copied(), Some(original.guid));
+    assert!(
+        pool.source().record_index().value() == Some(&original.index),
+        "The nominated Blueprint pool must retain its physical record index"
+    );
+    assert!(
+        pool.source().guid().value().copied() == Some(original.guid),
+        "The nominated Blueprint pool must retain its physical GUID"
+    );
     let use_first = pool.use_first_element_as_display_name();
-    assert_eq!(use_first.state(), original.use_first_element.state);
-    assert_eq!(use_first.value(), original.use_first_element.value.as_ref());
+    assert_eq!(
+        use_first.state(),
+        original.use_first_element.state,
+        "The first-element name switch must retain its authored state"
+    );
+    assert_eq!(
+        use_first.value(),
+        original.use_first_element.value.as_ref(),
+        "The first-element name switch must retain its authored value"
+    );
     let name = pool.blueprint_pool_display_name();
     let reference = name
         .value()
@@ -207,9 +250,9 @@ fn compare(snapshot: &BlueprintPoolSnapshot<'_>, original: &OriginalPool) -> Tes
     let text = snapshot
         .game_text(reference)
         .ok_or("Missing Blueprint pool text row")?;
-    assert_eq!(
-        text.key().value().copied(),
-        Some(original.name_key.as_str())
+    assert!(
+        text.key().value().copied() == Some(original.name_key.as_str()),
+        "The protected Blueprint pool name must resolve to its authored key"
     );
     let forms = text
         .translations()
@@ -218,14 +261,28 @@ fn compare(snapshot: &BlueprintPoolSnapshot<'_>, original: &OriginalPool) -> Tes
     let english = forms
         .get(ENGLISH.code())
         .ok_or("Missing English translation state")?;
-    let source = original.english_source.as_str();
-    let display = display_text(source);
-    assert_eq!(english.source_text.value().map(AsRef::as_ref), Some(source));
-    assert_eq!(english.source_text.state(), SourceValueState::Present);
-    assert_eq!(
-        english.display_text.value().map(AsRef::as_ref),
-        Some(display.as_ref())
-    );
-    assert_eq!(english.display_text.state(), SourceValueState::Present);
+    compare_english_name(english, &original.english_source);
     Ok(())
+}
+
+fn compare_english_name(english: &TextForms<'_>, source: &str) {
+    assert_eq!(
+        english.source_text.state(),
+        SourceValueState::Present,
+        "The English Blueprint pool source text must be present"
+    );
+    assert!(
+        english.source_text.value().map(AsRef::as_ref) == Some(source),
+        "The English Blueprint pool source text must match the archive translation"
+    );
+    assert_eq!(
+        english.display_text.state(),
+        SourceValueState::Present,
+        "The English Blueprint pool display text must be present"
+    );
+    let display = display_text(source);
+    assert!(
+        english.display_text.value().map(AsRef::as_ref) == Some(display.as_ref()),
+        "The English Blueprint pool display text must match the formatted source translation"
+    );
 }

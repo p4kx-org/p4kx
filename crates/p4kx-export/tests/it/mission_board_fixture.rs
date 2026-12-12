@@ -107,9 +107,7 @@ fn owner(path: &str, capacities: Option<[i32; 5]>) -> TestRecord {
         TestValue::Null,
         TestValue::Struct(TestInstance::new(BOARD_BASE)),
     ];
-    let capacities = capacities
-        .map(|values| values.map(Some))
-        .unwrap_or_default();
+    let capacities = capacities.map_or_default(|values| values.map(Some));
     let unrelated = TestInstance::new(UNRELATED).value(CAPACITY, TestValue::Int32(999));
     let mut components = vec![TestValue::Struct(unrelated)];
     components.extend(

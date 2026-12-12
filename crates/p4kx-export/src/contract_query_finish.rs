@@ -11,6 +11,7 @@ use super::{
 };
 use crate::catalog_projection::CatalogProjection;
 use crate::contract_missions::ContractWithTitles;
+use crate::mission_generator::item_reward_results::ContractSummaryItemReward;
 use crate::mission_intros::PendingContract;
 use crate::{CatalogError, Kind};
 
@@ -138,7 +139,7 @@ fn retain_linked_item_rewards(output: &mut Projected<'_>) -> Result<(), CatalogE
     }
     output
         .item_rewards
-        .sort_unstable_by_key(|reward| reward.key());
+        .sort_unstable_by_key(ContractSummaryItemReward::key);
     Ok(())
 }
 

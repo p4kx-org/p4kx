@@ -38,6 +38,7 @@ the producer measurement, which can be a CI merge.
 | Game texts and public names | `installed_sdk_texts_match_the_complete_catalog` | `P4KX_TEXT_CATALOG_PRODUCER_REVISION` | Measure the owning queries separately. |
 | Locations and grids | `installed_all_location_placements_match_complete_catalog` | `P4KX_PLACEMENT_CATALOG_PRODUCER_REVISION` | `installed_all_location_placements_cold_query` |
 | Starmap objects | `installed_all_starmap_placements_match_complete_catalog` | `P4KX_PLACEMENT_CATALOG_PRODUCER_REVISION` | `installed_all_starmap_placements_cold_query` |
+| AR marker configurations | `installed_ar_marker_configurations_match_complete_catalog` | `P4KX_WORLD_DEFINITION_CATALOG_PRODUCER_REVISION` | Measure the SDK query below in a fresh process. |
 | Resource topology | `installed_all_topology_placements_match_complete_catalog` | `P4KX_PLACEMENT_CATALOG_PRODUCER_REVISION` | `installed_all_topology_placements_cold_query` |
 | Facilities | `installed_facilities_match_retained_complete_catalog` | `P4KX_FACILITY_CATALOG_PRODUCER_REVISION` | `installed_facility_marker_cold_query` |
 | Loadout assortments | `installed_loadout_assortments_match_one_complete_catalog` | `P4KX_LOADOUT_ASSORTMENT_CATALOG_PRODUCER_REVISION` | `installed_loadout_assortment_marker_cold_query` |
@@ -46,6 +47,15 @@ the producer measurement, which can be a CI merge.
 | XML definitions | `installed_archive_xml_definitions_match_one_complete_catalog` | `P4KX_XML_DEFINITION_CATALOG_PRODUCER_REVISION` | `installed_xml_marker_cold_query` for `/definitions/particleLibraries` and `/definitions/subsumptionEvents` |
 | Cargo globals | `installed_cargo_sdk_matches_the_same_complete_catalog` | `P4KX_CARGO_CATALOG_PRODUCER_REVISION` | `installed_cargo_global_cold_query` |
 | Resource supply | `installed_resource_supply_sdk_matches_one_complete_catalog` | `P4KX_RESOURCE_SUPPLY_PRODUCER_REVISION` | `installed_resource_supply_cold_query` |
+
+For AR markers, measure a fresh process that opens a query session on the same
+Archive with `CatalogLanguageSelection::Selected(&[])` and calls
+`with_starmap_definitions` with `StarmapDefinitionFamily::ArMarkerConfigurations`
+and `CatalogRecordSelection::All`. Record its availability, row count and peak
+memory. The Full comparison checks the ordered rows and markers under
+`/definitions/arMarkerConfigurations`. The independent
+`installed_ar_marker_configurations_match_original_records` check also reads
+original DataForge records. Report its peak separately from the SDK query.
 
 For crafting hosts, both processes normally require mounted stations and at least
 one verified route. If the same Build explicitly declares an available, empty

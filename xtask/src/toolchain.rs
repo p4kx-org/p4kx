@@ -22,6 +22,7 @@ pub(crate) fn check(root: &Path) -> Result<Vec<String>> {
     for required in [
         "toolchain: ${{ steps.pins.outputs.rust-toolchain }}",
         "tool: nextest@${{ steps.pins.outputs.nextest-version }}",
+        "install-windows-nextest.ps1 -Target $env:NATIVE_TARGET -Version $env:NEXTEST_VERSION",
         "check-build-tools.ps1 -Verify",
     ] {
         if !installer.contains(required) {

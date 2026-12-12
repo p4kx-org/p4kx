@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_export::catalog_queries::crafting;
+use std::collections::BTreeMap;
+
+use p4kx_export::catalog_queries::crafting::{self, BlueprintPoolDefinition};
 use p4kx_export::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
 };
@@ -78,19 +80,7 @@ fn blueprint_pool_name_keeps_the_raw_key_and_supports_explicit_localization() ->
                 index,
             )?;
             visit_definition(pool, Wire::new(produced, snapshot.source_inventory()))?;
-            assert_eq!(
-                pool.use_first_element_as_display_name().value(),
-                Some(&true)
-            );
-            let original_names: Vec<_> = pool
-                .additional_fields()
-                .roots()
-                .iter()
-                .filter_map(|field| field.name().value().copied())
-                .collect();
-            assert!(original_names.contains(&"blueprintPoolDisplayName"));
-            assert!(original_names.contains(&"useFirstElementAsDisplayName"));
-
+            verify_original_display_fields(pool);
             let reference = pool
                 .blueprint_pool_display_name()
                 .value()
@@ -101,39 +91,69 @@ fn blueprint_pool_name_keeps_the_raw_key_and_supports_explicit_localization() ->
                 .value()
                 .copied()
                 .ok_or("authored locale key")?;
-            assert_eq!(key, DISPLAY_KEY);
+            assert_eq!(key, DISPLAY_KEY, "the SDK retains the authored locale key");
             assert!(
                 key_row
                     .translations()
                     .value()
-                    .is_some_and(|rows| rows.is_empty())
+                    .is_some_and(BTreeMap::is_empty),
+                "the key-only route leaves translations empty"
             );
-            let canonical_text = text_row(
-                &catalog,
-                "gameTexts",
-                produced
-                    .pointer("/blueprintPoolDisplayName/value")
-                    .ok_or("full name reference")?,
-            )?;
-            assert_eq!(
-                canonical_text
-                    .pointer("/translations/value/en/displayText/value")
-                    .and_then(Value::as_str),
-                Some(DISPLAY),
-                "the full table resolves the same reference"
-            );
-
-            let languages = LocalizationSet::read(&archive, &[Language::English])?;
-            let index = languages.lookup_index()?;
-            let lookup = index.lookup(key, Language::English, None)?;
-            assert_eq!(
-                lookup.lookup.text(),
-                Some(DISPLAY),
-                "explicit localization of the authored key"
-            );
-            Ok(())
+            verify_display_translation(&archive, &catalog, produced, key)
         },
     )??;
+    Ok(())
+}
+
+fn verify_original_display_fields(pool: &BlueprintPoolDefinition<'_>) {
+    assert_eq!(
+        pool.use_first_element_as_display_name().value(),
+        Some(&true),
+        "the typed flag retains the authored value"
+    );
+    let original_names: Vec<_> = pool
+        .additional_fields()
+        .roots()
+        .iter()
+        .filter_map(|field| field.name().value().copied())
+        .collect();
+    assert!(
+        original_names.contains(&"blueprintPoolDisplayName"),
+        "the original pool name field is retained"
+    );
+    assert!(
+        original_names.contains(&"useFirstElementAsDisplayName"),
+        "the original display-name flag is retained"
+    );
+}
+
+fn verify_display_translation(
+    archive: &Archive,
+    catalog: &Value,
+    pool: &Value,
+    key: &str,
+) -> TestResult {
+    let canonical_text = text_row(
+        catalog,
+        "gameTexts",
+        pool.pointer("/blueprintPoolDisplayName/value")
+            .ok_or("full name reference")?,
+    )?;
+    assert_eq!(
+        canonical_text
+            .pointer("/translations/value/en/displayText/value")
+            .and_then(Value::as_str),
+        Some(DISPLAY),
+        "the full table resolves the same reference"
+    );
+    let languages = LocalizationSet::read(archive, &[Language::English])?;
+    let index = languages.lookup_index()?;
+    let lookup = index.lookup(key, Language::English, None)?;
+    assert_eq!(
+        lookup.lookup.text(),
+        Some(DISPLAY),
+        "explicit localization of the authored key"
+    );
     Ok(())
 }
 
@@ -162,12 +182,17 @@ fn localized_pool_snapshot_matches_the_marker_text_table() -> TestResult {
             let localized = snapshot.game_text(reference).ok_or("localized name")?;
             let canonical_text =
                 text_row(&catalog, "gameTexts", &serde_json::to_value(reference)?)?;
-            assert_eq!(&serde_json::to_value(localized)?, canonical_text);
+            assert_eq!(
+                &serde_json::to_value(localized)?,
+                canonical_text,
+                "the localized SDK row matches the catalog text row"
+            );
             assert_eq!(
                 canonical_text
                     .pointer("/translations/value/en/displayText/value")
                     .and_then(Value::as_str),
-                Some(DISPLAY)
+                Some(DISPLAY),
+                "the catalog row contains the original English display text"
             );
             Ok(())
         },
