@@ -122,7 +122,7 @@ fn material_file(path: &str, materials: &[TestMtlMaterial]) -> TestEntry {
     TestEntry::stored(windows(path), TestMtl::multi(materials).cryxml())
 }
 
-/// Returns the Entries of a synthetic Archive that holds the head of [`head_entries`] with its
+/// Returns the Entries of a synthetic Archive that holds the head of [`crate::head_entries`] with its
 /// teeth, and what a character wears on it:
 ///
 /// - the eyes skin (a cube, with the rig `rig` beside it), the male hair skin and their material

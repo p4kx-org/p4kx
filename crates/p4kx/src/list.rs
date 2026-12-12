@@ -1,16 +1,15 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use std::io::{self, BufWriter, Write};
-use std::path::Path;
-
 use anyhow::Result;
-use p4kx_extraction::{Archive, Entry, TextureGroup, TextureGroups};
+use p4kx_extraction::{Archive, Entry, ProvenanceMode, TextureGroup, TextureGroups};
 use serde::Serialize;
+use std::io::{self, BufWriter, Write};
 
 use crate::cli::{ListArgs, SearchArgs};
+use crate::entry_listing_json::EntryRows;
 use crate::filter_pair;
-use crate::json::{self, EntryJson};
+use crate::json;
 
 #[derive(Serialize)]
 struct EntriesJson<'a> {
@@ -19,19 +18,26 @@ struct EntriesJson<'a> {
     filter: Option<&'a str>,
     #[serde(skip_serializing_if = "<[String]>::is_empty")]
     exclude: &'a [String],
-    entries: Vec<EntryJson<'a>>,
+    entries: EntryRows<'a>,
 }
 
 /// Prints every Entry of the Archive; the parts of a split texture are folded into the row of
 /// its `.dds` header unless `--parts` is given.
-pub(crate) fn run(args: &ListArgs, as_json: bool) -> Result<()> {
+pub(crate) fn run(args: &ListArgs, as_json: bool, mode: ProvenanceMode) -> Result<()> {
     let archive = crate::key::open(&args.archive)?;
     crate::issues::warn(&archive)?;
     if args.parts {
         let entries: Vec<&Entry> = archive.entries().iter().collect();
-        return print(archive.path(), None, &entries, as_json);
+        return print(&archive, None, &entries, as_json, mode);
     }
     let groups = TextureGroups::build(&archive);
+    if as_json {
+        json::print(&GroupedJson {
+            archive: json::path(archive.path()),
+            entries: EntryRows::grouped(&archive, &groups, mode),
+        })?;
+        return Ok(());
+    }
     let rows: Vec<Row<'_>> = archive
         .entries()
         .iter()
@@ -44,34 +50,13 @@ pub(crate) fn run(args: &ListArgs, as_json: bool) -> Result<()> {
                 .map(|group| (group, group_paths(&archive, group))),
         })
         .collect();
-    if as_json {
-        json::print(&GroupedJson {
-            archive: json::path(archive.path()),
-            entries: rows.iter().map(Row::json).collect(),
-        })?;
-    } else {
-        print_rows(&rows)?;
-    }
+    print_rows(&rows)?;
     Ok(())
 }
 
 struct Row<'a> {
     entry: &'a Entry,
     group: Option<(&'a TextureGroup, Vec<&'a str>)>,
-}
-
-impl<'a> Row<'a> {
-    fn json(&'a self) -> EntryJson<'a> {
-        let json = EntryJson::from(self.entry);
-        match &self.group {
-            Some((group, parts)) => json.grouped(
-                group.compressed_size(),
-                group.uncompressed_size(),
-                parts.clone(),
-            ),
-            None => json,
-        }
-    }
 }
 
 fn group_paths<'a>(archive: &'a Archive, group: &TextureGroup) -> Vec<&'a str> {
@@ -84,7 +69,7 @@ fn group_paths<'a>(archive: &'a Archive, group: &TextureGroup) -> Vec<&'a str> {
 #[derive(Serialize)]
 struct GroupedJson<'a> {
     archive: String,
-    entries: Vec<EntryJson<'a>>,
+    entries: EntryRows<'a>,
 }
 
 fn print_rows(rows: &[Row<'_>]) -> io::Result<()> {
@@ -122,29 +107,31 @@ fn print_rows(rows: &[Row<'_>]) -> io::Result<()> {
 }
 
 /// Prints the Entries of the Archive that match the Filter and no exclusion Filter.
-pub(crate) fn search(args: &SearchArgs, as_json: bool) -> Result<()> {
+pub(crate) fn search(args: &SearchArgs, as_json: bool, mode: ProvenanceMode) -> Result<()> {
     let archive = crate::key::open(&args.archive)?;
     let selected = filter_pair::search(&archive, &args.filter, &args.exclude)?;
     print(
-        archive.path(),
+        &archive,
         Some((&args.filter, &args.exclude)),
         &selected.entries,
         as_json,
+        mode,
     )
 }
 
 fn print(
-    archive: &Path,
+    archive: &Archive,
     filters: Option<(&str, &[String])>,
     entries: &[&Entry],
     as_json: bool,
+    mode: ProvenanceMode,
 ) -> Result<()> {
     if as_json {
         json::print(&EntriesJson {
-            archive: json::path(archive),
+            archive: json::path(archive.path()),
             filter: filters.map(|(include, _)| include),
             exclude: filters.map_or(&[][..], |(_, exclude)| exclude),
-            entries: entries.iter().copied().map(EntryJson::from).collect(),
+            entries: EntryRows::physical(archive, entries, mode),
         })?;
     } else {
         print_table(entries)?;

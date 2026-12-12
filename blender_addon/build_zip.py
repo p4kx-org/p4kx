@@ -4,7 +4,7 @@
 """Packs the add-on into the zip Blender installs as an extension.
 
 Usage: ``python build_zip.py <output folder>``. The zip holds the files of ``p4kx_importer`` at
-its root, in a fixed order with fixed timestamps, so equal sources give an equal zip.
+its root with fixed member order, timestamps and permissions.
 """
 
 from __future__ import annotations
@@ -16,15 +16,17 @@ from pathlib import Path
 
 SOURCE = Path(__file__).resolve().parent / "p4kx_importer"
 FIXED_TIME = (2026, 1, 1, 0, 0, 0)
+UNIX_CREATOR = 3  # ZIP APPNOTE 4.4.2, matching the Unix mode in external_attr.
 
 
 def addon_files(source: Path = SOURCE) -> list[Path]:
     """Returns the files that belong in the zip, sorted, without caches."""
-    return sorted(
+    files = (
         path
         for path in source.rglob("*")
         if path.is_file() and "__pycache__" not in path.parts and path.suffix != ".pyc"
     )
+    return sorted(files, key=Path.as_posix)
 
 
 def build_zip(output_folder: Path, source: Path = SOURCE) -> Path:
@@ -35,6 +37,7 @@ def build_zip(output_folder: Path, source: Path = SOURCE) -> Path:
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
         for path in addon_files(source):
             info = zipfile.ZipInfo(path.relative_to(source).as_posix(), FIXED_TIME)
+            info.create_system = UNIX_CREATOR
             info.compress_type = zipfile.ZIP_DEFLATED
             info.external_attr = 0o644 << 16
             archive.writestr(info, path.read_bytes())

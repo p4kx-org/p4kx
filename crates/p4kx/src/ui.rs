@@ -5,7 +5,7 @@ use std::io::{self, BufWriter, Write};
 use std::process::ExitCode;
 
 use anyhow::Result;
-use p4kx_extraction::{Language, LocalizationEntry, UiMovie};
+use p4kx_extraction::{Language, LocalizationEntry, ProvenanceMode, UiMovie};
 
 use crate::cli::{UiAction, UiArgs};
 use crate::cli_ui::UiSource;
@@ -13,18 +13,29 @@ use crate::ui_extract::extract;
 use crate::ui_hologram;
 use crate::ui_json::{AssetsJson, describe};
 use crate::ui_render::render;
-use crate::{exit, json, ui_screen_render, ui_screens};
+use crate::{exit, ui_asset_origins, ui_screen_render, ui_screens};
+
+#[path = "ui_bindings.rs"]
+mod bindings;
 
 const NONE: &str = "-";
 
-/// Runs `p4kx ui assets`, `p4kx ui extract`, `p4kx ui render` or `p4kx ui screens`.
-pub(crate) fn run(args: &UiArgs, as_json: bool) -> Result<ExitCode> {
+/// Runs the selected UI action.
+pub(crate) fn run(args: &UiArgs, as_json: bool, mode: ProvenanceMode) -> Result<ExitCode> {
     match &args.action {
-        UiAction::Screens(screens) => ui_screens::run(screens, as_json),
+        UiAction::Screens(screens) => ui_screens::run(screens, as_json, mode),
+        UiAction::Bindings { archive, canvas } => {
+            bindings::run(archive, bindings::Selection::Canvas(canvas), as_json, mode)
+        }
+        UiAction::Style { archive, style } => {
+            bindings::run(archive, bindings::Selection::Style(style), as_json, mode)
+        }
         UiAction::Hologram(hologram) => ui_hologram::run(hologram, as_json),
-        UiAction::Assets(source) => with_movie(source, None, |movie| assets(movie, as_json)),
+        UiAction::Assets(source) => {
+            with_movie(source, None, as_json, |movie| assets(movie, as_json, mode))
+        }
         UiAction::Extract { source, out } => {
-            with_movie(source, None, |movie| extract(movie, out, as_json))
+            with_movie(source, None, true, |movie| extract(movie, out, as_json))
         }
         UiAction::Render {
             source,
@@ -57,7 +68,7 @@ pub(crate) fn run(args: &UiArgs, as_json: bool) -> Result<ExitCode> {
             svg,
             lang,
             ..
-        } => with_movie(source, *lang, |movie| {
+        } => with_movie(source, *lang, false, |movie| {
             render(movie, out, *size, *background, *svg, as_json)
         }),
     }
@@ -66,6 +77,7 @@ pub(crate) fn run(args: &UiArgs, as_json: bool) -> Result<ExitCode> {
 fn with_movie(
     source: &UiSource,
     lang: Option<Language>,
+    observe_file: bool,
     run: impl FnOnce(&UiMovie<'_>) -> Result<ExitCode>,
 ) -> Result<ExitCode> {
     match &source.entry {
@@ -78,19 +90,20 @@ fn with_movie(
             };
             run(&movie)
         }
+        None if observe_file => run(&UiMovie::from_file_observed(&source.path)?),
         None => run(&UiMovie::from_file(&source.path)?),
     }
 }
 
-fn assets(movie: &UiMovie<'_>, as_json: bool) -> Result<ExitCode> {
-    let assets = movie.movie().assets();
-    let described = describe(movie, &assets);
-    if as_json {
-        json::print(&described)?;
+fn assets(movie: &UiMovie<'_>, as_json: bool, mode: ProvenanceMode) -> Result<ExitCode> {
+    let complete = if as_json {
+        ui_asset_origins::print(movie, mode)?
     } else {
-        print_assets(&described)?;
-    }
-    Ok(ExitCode::from(if assets.failures.is_empty() {
+        let assets = movie.movie().assets();
+        print_assets(&describe(movie, &assets))?;
+        assets.failures.is_empty()
+    };
+    Ok(ExitCode::from(if complete {
         exit::SUCCESS
     } else {
         exit::PARTIAL_FAILURE

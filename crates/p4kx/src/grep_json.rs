@@ -1,14 +1,18 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use std::io;
 use std::path::Path;
 use std::time::Duration;
 
-use p4kx_search::{Excerpt, SearchReport, SearchStats, Source};
+use anyhow::Result;
+use p4kx_extraction::ProvenanceMode;
+use p4kx_search::{Excerpt, ObservedSearch, SearchStats, Source};
 use serde::Serialize;
 
-use crate::json;
+use crate::json::{self, QueryOrigins};
+
+#[path = "grep_origins.rs"]
+mod origins;
 
 #[derive(Serialize)]
 struct GrepJson<'a> {
@@ -21,6 +25,8 @@ struct GrepJson<'a> {
     more: Vec<&'static str>,
     unavailable: Vec<UnavailableJson<'a>>,
     stats: StatsJson,
+    #[serde(flatten)]
+    origins: QueryOrigins,
 }
 
 #[derive(Serialize)]
@@ -101,9 +107,12 @@ fn span(excerpt: &Excerpt) -> [usize; 2] {
 pub(crate) fn print(
     archive: &Path,
     text: &str,
-    report: &SearchReport,
+    observed: &ObservedSearch<'_>,
     elapsed: Duration,
-) -> io::Result<()> {
+    mode: ProvenanceMode,
+) -> Result<()> {
+    let (field_origins, provenance) = origins::capture(observed, mode)?;
+    let report = observed.report();
     json::print(&GrepJson {
         archive: json::path(archive),
         text,
@@ -152,5 +161,7 @@ pub(crate) fn print(
             })
             .collect(),
         stats: report.stats.into(),
-    })
+        origins: QueryOrigins::from_inventory(field_origins, provenance),
+    })?;
+    Ok(())
 }

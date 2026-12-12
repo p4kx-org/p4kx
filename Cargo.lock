@@ -4,18 +4,18 @@ version = 4
 
 [[package]]
 name = "accesskit"
-version = "0.25.1"
+version = "0.25.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ad442f58ee04714aaa0ba0a2768c1ea1935b29507bb22ddece8cbbc76db02932"
+checksum = "4e883d1d28c5fd5568c79ed2d2bd48d9f2fd3945c8974ed0f53690ceddb051be"
 dependencies = [
  "uuid",
 ]
 
 [[package]]
 name = "accesskit_atspi_common"
-version = "0.21.0"
+version = "0.21.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "52c182f9c282ac9c5638d876d551d15e5f7d397ec263349a0c6a2b61595dd5e4"
+checksum = "24f5baf62e34a4a6c30e3d697e4782f821a7337049c44c3b40576a27dfbb580d"
 dependencies = [
  "accesskit",
  "accesskit_consumer",
@@ -27,9 +27,9 @@ dependencies = [
 
 [[package]]
 name = "accesskit_consumer"
-version = "0.39.1"
+version = "0.39.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8a45e2bb300bea6d5f33a82c3e051c3ddc6f41c209750f68a0acbe991a284344"
+checksum = "f3da8f27636015191b2264ee1df681503170a632cafd832fdc1edfdd4e3a2fd3"
 dependencies = [
  "accesskit",
  "hashbrown 0.17.1",
@@ -37,9 +37,9 @@ dependencies = [
 
 [[package]]
 name = "accesskit_ios"
-version = "0.2.1"
+version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "28e539d64b27fd4c14de8f78ada8f7c944c092f52f7e49fb63316507a57f6937"
+checksum = "a5280724673bbfa8b30a838c013500b719392989be3b97c5a9964062c252c232"
 dependencies = [
  "accesskit",
  "accesskit_consumer",
@@ -51,9 +51,9 @@ dependencies = [
 
 [[package]]
 name = "accesskit_macos"
-version = "0.27.1"
+version = "0.27.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5701624bf6a11efb6d4c8e922bf44126ed96250e5faa9a7a0468c979635839a4"
+checksum = "123828ceeec755b05255e3976cb0852993202de98a0626c97dd8d34246991f84"
 dependencies = [
  "accesskit",
  "accesskit_consumer",
@@ -65,9 +65,9 @@ dependencies = [
 
 [[package]]
 name = "accesskit_unix"
-version = "0.24.0"
+version = "0.24.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "202f24df034a7476d07b7f74284de84f6d62aabd858dbe7ee9cad3b7ad6f8f9d"
+checksum = "30d5192871228c54f1b0fb4a85cef000e11a3804f25d2165f14afa0daa67f3f6"
 dependencies = [
  "accesskit",
  "accesskit_atspi_common",
@@ -83,9 +83,9 @@ dependencies = [
 
 [[package]]
 name = "accesskit_windows"
-version = "0.35.1"
+version = "0.35.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ce63f35d6bdcf59f26b76b3379063f738e6412cef46999cc772d46aa3de35adb"
+checksum = "498668b90da9995302a0055aaecad4756932333da2ddef6baee1c00844c430fc"
 dependencies = [
  "accesskit",
  "accesskit_consumer",
@@ -97,9 +97,9 @@ dependencies = [
 
 [[package]]
 name = "accesskit_winit"
-version = "0.34.1"
+version = "0.34.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ee96dd150375c05912d8a473f98c2fb155fb3234fac88292d396548a2460fa77"
+checksum = "cd4ab4437b520ff03088fbe48676a11e7d44a929535e64b31432c1073e48dbcc"
 dependencies = [
  "accesskit",
  "accesskit_ios",
@@ -1312,9 +1312,9 @@ checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
 
 [[package]]
 name = "ecolor"
-version = "0.37.0"
+version = "0.38.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "31bcbef0d4263a63eb32c4834e5d711613035ce1333468e107d928923e21e6e2"
+checksum = "aa37fe156f296ffe69bb2a132b513cbe06075b3f8f8157179c06f9ea7b274c05"
 dependencies = [
  "bytemuck",
  "emath",
@@ -1322,9 +1322,9 @@ dependencies = [
 
 [[package]]
 name = "eframe"
-version = "0.37.0"
+version = "0.38.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9c5642501a65ca657d05f00c643a5c14ff2346cb3818032bfe23d58e1f8e5f84"
+checksum = "3b97e2e4b2c3b6322927d71869d13046eccaf0e7c8dd6f41da503a4d5aca5278"
 dependencies = [
  "ahash",
  "bytemuck",
@@ -1358,9 +1358,9 @@ dependencies = [
 
 [[package]]
 name = "egui"
-version = "0.37.0"
+version = "0.38.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bec9144f49b7a28b5f395d3147e325b4fe3e77ba686eac11d1bdf0a7da3f375f"
+checksum = "e31ec8afef9124ff0d878187fc02023e61af8823e328bbefd4a4c2b112ca438b"
 dependencies = [
  "accesskit",
  "ahash",
@@ -1378,9 +1378,9 @@ dependencies = [
 
 [[package]]
 name = "egui-wgpu"
-version = "0.37.0"
+version = "0.38.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0309cbe1febed48af5b974e4bcc424b35e9664863a4d402697147b57a488c864"
+checksum = "aa5855839e41b3c9728fe509daa35e0c4f765216d60f93eef9c5b48290eaf63e"
 dependencies = [
  "ahash",
  "bytemuck",
@@ -1398,9 +1398,9 @@ dependencies = [
 
 [[package]]
 name = "egui-winit"
-version = "0.37.0"
+version = "0.38.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e4e449f4c4a2a60c7ccb4ba7fa4078417bfe1f9ddc03b5e05ce75748e33a70de"
+checksum = "716ad746afba4b2d6ce5983692f33289f0b2d262fcf9a6ba08f10a420c0aa8bf"
 dependencies = [
  "accesskit_winit",
  "arboard",
@@ -1423,9 +1423,9 @@ dependencies = [
 
 [[package]]
 name = "egui_extras"
-version = "0.37.0"
+version = "0.38.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "def286cf47194f3fe45b8e37c503ada7a20a64b59a903b4bc704baec943b1827"
+checksum = "415c7371df0c92b5ec5212afc03cf24fafc9bf1ff018cd8f6313ebef1cc6259d"
 dependencies = [
  "ahash",
  "egui",
@@ -1438,9 +1438,9 @@ dependencies = [
 
 [[package]]
 name = "egui_glow"
-version = "0.37.0"
+version = "0.38.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9275ca5cc35a6b7c94e0e8cedf22542f66cb0cf45ed8ab2657c78ff49fec7268"
+checksum = "b9a5431dcfd4e6df7a1fe48c2f00ecb7b82c330eb13ce38f0acc1f00bf53b696"
 dependencies = [
  "bytemuck",
  "egui",
@@ -1452,9 +1452,9 @@ dependencies = [
 
 [[package]]
 name = "egui_kittest"
-version = "0.37.0"
+version = "0.38.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0979c2e37860fcf13a2bea77508607f067a9a6a84ba9bd47b5e298582fb59b86"
+checksum = "e17972e71994772bd2be825ab57b6578b3d8d133878d703034fb0e7fc3b4f354"
 dependencies = [
  "eframe",
  "egui",
@@ -1485,9 +1485,9 @@ dependencies = [
 
 [[package]]
 name = "emath"
-version = "0.37.0"
+version = "0.38.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e73ce90f54750be8672c02be0743fe47530e6f251e066f0ee2869b59eb297af5"
+checksum = "38818ee44b05cd130535c99758d0c991286c052ffaccf4104d2a096698c7c906"
 dependencies = [
  "bytemuck",
 ]
@@ -1547,9 +1547,9 @@ dependencies = [
 
 [[package]]
 name = "epaint"
-version = "0.37.0"
+version = "0.38.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "97bac86ae3dde93fc3951e790951caea739ff39a6c89d909cdaf1d9278dbb1bd"
+checksum = "21e2d10b3623c6d8f717d1aade61137eda2a4c40d99d4ddb06395712d3a560ac"
 dependencies = [
  "ahash",
  "bytemuck",
@@ -1573,9 +1573,9 @@ dependencies = [
 
 [[package]]
 name = "epaint_default_fonts"
-version = "0.37.0"
+version = "0.38.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cfc1cc505827f4c23eedc297975a0fd038268d41293f389dd8ff3b574aefab19"
+checksum = "d0ae6efb3ef44405ea764cb736c6886414b9b9dc4cc0ffb6fb0fb68dbc42da64"
 
 [[package]]
 name = "equivalent"
@@ -1679,9 +1679,20 @@ dependencies = [
 
 [[package]]
 name = "fearless_simd"
-version = "0.4.1"
+version = "1.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b97b65636e5b9ef369943878ac74335ba1c55c1cb6adbf1e2c293c624248d693"
+checksum = "6a7107516a8be9a4ffe92495f3dbfe04348be0ad18f17c67a1d846511f99e599"
+
+[[package]]
+name = "fearless_simd_macros"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3e91d94c6885390b81782d7ee60fd6583b33907333a8b340de25ccf468353315"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.9",
+]
 
 [[package]]
 name = "find-msvc-tools"
@@ -1995,9 +2006,9 @@ dependencies = [
 
 [[package]]
 name = "glifo"
-version = "0.3.0"
+version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "282a26c1e23de04bdab3e34a21b6f877a479b96737792516b9b8b8f69b6661be"
+checksum = "9ae2e3b09ea1cc45c994a405e4d4154901d4caa867d3e1be3a02be641f62fefa"
 dependencies = [
  "bytemuck",
  "foldhash 0.2.0",
@@ -2160,14 +2171,15 @@ dependencies = [
 
 [[package]]
 name = "harfrust"
-version = "0.12.0"
+version = "0.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c03d949a14aa089bbb282f7dd76a498a7f684428e4257202efc119ec010376f9"
+checksum = "865dcc4105d51c323d8fedbb2d75b5e9c8ecddf5613f74c82f851d0afbc97114"
 dependencies = [
  "bitflags 2.13.2",
  "bytemuck",
  "read-fonts",
  "smallvec",
+ "yoke",
 ]
 
 [[package]]
@@ -2917,6 +2929,7 @@ dependencies = [
  "cfg-if",
  "cfg_aliases",
  "libc",
+ "memoffset",
 ]
 
 [[package]]
@@ -3496,10 +3509,11 @@ checksum = "1a80800c0488c3a21695ea981a54918fbb37abf04f4d0720c453632255e2ff0e"
 
 [[package]]
 name = "p4kx"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "assert_cmd",
+ "base64",
  "clap",
  "crc32fast",
  "ctrlc",
@@ -3514,11 +3528,13 @@ dependencies = [
  "p4kx-comparison",
  "p4kx-export",
  "p4kx-extraction",
+ "p4kx-media",
  "p4kx-render",
  "p4kx-screens",
  "p4kx-search",
  "p4kx-settings",
  "p4kx-testkit",
+ "p4kx-update",
  "png",
  "predicates",
  "roxmltree",
@@ -3535,7 +3551,7 @@ dependencies = [
 
 [[package]]
 name = "p4kx-archive"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "aes",
  "cbc",
@@ -3554,7 +3570,7 @@ dependencies = [
 
 [[package]]
 name = "p4kx-assembly"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "crc32fast",
  "p4kx-archive",
@@ -3571,6 +3587,9 @@ dependencies = [
  "p4kx-testkit",
  "rayon",
  "roxmltree",
+ "schemars",
+ "serde",
+ "serde_json",
  "sha2",
  "tempfile",
  "thiserror 2.0.21",
@@ -3578,11 +3597,10 @@ dependencies = [
 
 [[package]]
 name = "p4kx-audio"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "lewton",
  "opus-pure",
- "p4kx-foundation",
  "p4kx-testkit",
  "rayon",
  "thiserror 2.0.21",
@@ -3590,9 +3608,12 @@ dependencies = [
 
 [[package]]
 name = "p4kx-blender"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
+ "base64",
+ "crc32c",
  "crc32fast",
+ "flate2",
  "jsonschema",
  "p4kx-assembly",
  "p4kx-chunks",
@@ -3613,19 +3634,20 @@ dependencies = [
 
 [[package]]
 name = "p4kx-channels"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "dirs",
  "p4kx-archive",
  "p4kx-settings",
  "p4kx-testkit",
+ "same-file",
  "serde_json",
  "tempfile",
 ]
 
 [[package]]
 name = "p4kx-character"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "crc32c",
  "crc32fast",
@@ -3640,7 +3662,7 @@ dependencies = [
 
 [[package]]
 name = "p4kx-chunks"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "p4kx-foundation",
  "p4kx-testkit",
@@ -3650,7 +3672,7 @@ dependencies = [
 
 [[package]]
 name = "p4kx-comparison"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "jsonschema",
  "p4kx-archive",
@@ -3669,7 +3691,7 @@ dependencies = [
 
 [[package]]
 name = "p4kx-cryxml"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "p4kx-foundation",
  "p4kx-testkit",
@@ -3679,7 +3701,7 @@ dependencies = [
 
 [[package]]
 name = "p4kx-dataforge"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "p4kx-foundation",
  "p4kx-testkit",
@@ -3692,10 +3714,13 @@ dependencies = [
 
 [[package]]
 name = "p4kx-export"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "crc32c",
+ "hashbrown 0.17.1",
  "jsonschema",
+ "num-bigint",
+ "num-traits",
  "p4kx-assembly",
  "p4kx-channels",
  "p4kx-extraction",
@@ -3713,11 +3738,12 @@ dependencies = [
 
 [[package]]
 name = "p4kx-extraction"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "crc32c",
  "crc32fast",
  "exr",
+ "jsonschema",
  "lewton",
  "p4kx-archive",
  "p4kx-audio",
@@ -3735,23 +3761,26 @@ dependencies = [
  "png",
  "rayon",
  "roxmltree",
+ "same-file",
  "schemars",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "p4kx-foundation"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
+ "dirs",
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "p4kx-gfx"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "base64",
  "flate2",
@@ -3770,7 +3799,7 @@ dependencies = [
 
 [[package]]
 name = "p4kx-gltf"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "gltf-json",
  "p4kx-chunks",
@@ -3779,22 +3808,28 @@ dependencies = [
  "p4kx-texture",
  "rayon",
  "serde_json",
+ "sha2",
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "p4kx-guard"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
+ "nix",
  "p4kx-channels",
+ "rustix 1.1.5",
  "same-file",
+ "serde",
  "tempfile",
  "thiserror 2.0.21",
+ "uds_windows",
+ "zbus",
 ]
 
 [[package]]
 name = "p4kx-gui"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -3838,7 +3873,7 @@ dependencies = [
 
 [[package]]
 name = "p4kx-localization"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "p4kx-testkit",
  "thiserror 2.0.21",
@@ -3846,16 +3881,19 @@ dependencies = [
 
 [[package]]
 name = "p4kx-mcp"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "base64",
  "clap",
+ "jsonschema",
  "p4kx-assembly",
  "p4kx-channels",
+ "p4kx-export",
  "p4kx-extraction",
  "p4kx-settings",
  "p4kx-testkit",
+ "p4kx-update",
  "rayon",
  "rmcp",
  "schemars",
@@ -3867,8 +3905,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "p4kx-media"
+version = "0.5.0"
+dependencies = [
+ "crc32fast",
+ "jsonschema",
+ "p4kx-assembly",
+ "p4kx-extraction",
+ "p4kx-gltf",
+ "p4kx-shader",
+ "p4kx-testkit",
+ "schemars",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+]
+
+[[package]]
 name = "p4kx-model"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "half",
  "p4kx-chunks",
@@ -3882,8 +3939,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "p4kx-msi-path"
+version = "0.5.0"
+dependencies = [
+ "getrandom 0.4.3",
+ "serde",
+ "serde_json",
+ "windows-sys 0.61.2",
+ "winreg",
+]
+
+[[package]]
 name = "p4kx-render"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "bytemuck",
  "p4kx-assembly",
@@ -3899,7 +3967,7 @@ dependencies = [
 
 [[package]]
 name = "p4kx-screens"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "p4kx-assembly",
  "p4kx-dataforge",
@@ -3916,7 +3984,7 @@ dependencies = [
 
 [[package]]
 name = "p4kx-search"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "p4kx-extraction",
  "p4kx-testkit",
@@ -3928,7 +3996,7 @@ dependencies = [
 
 [[package]]
 name = "p4kx-settings"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "dirs",
  "p4kx-foundation",
@@ -3939,15 +4007,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "p4kx-shader"
+version = "0.5.0"
+dependencies = [
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "p4kx-testkit"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "aes",
  "assert_cmd",
  "cbc",
  "crc32c",
  "crc32fast",
- "dirs",
  "flate2",
  "gltf",
  "half",
@@ -3956,13 +4030,15 @@ dependencies = [
  "p4kx-foundation",
  "png",
  "ruzstd",
+ "same-file",
+ "serde_json",
  "sha2",
  "tempfile",
 ]
 
 [[package]]
 name = "p4kx-texture"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "bcdec_rs",
  "exr",
@@ -3972,16 +4048,19 @@ dependencies = [
  "p4kx-testkit",
  "png",
  "rayon",
+ "schemars",
+ "serde",
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "p4kx-update"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "semver",
  "serde",
  "serde_json",
+ "tempfile",
  "thiserror 2.0.21",
  "ureq",
 ]
@@ -4517,13 +4596,16 @@ dependencies = [
 
 [[package]]
 name = "read-fonts"
-version = "0.41.0"
+version = "0.46.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "046a7d674daf459825b32f5062056d6882db0d2f5a479fbd76ccfc870ac18709"
+checksum = "bdaa4fffe9ff3ca2c353fa9729792805b9b3e324695ff5a081f860612e81b330"
 dependencies = [
  "bytemuck",
+ "foldhash 0.2.0",
  "font-types",
  "once_cell",
+ "smallvec",
+ "yoke",
 ]
 
 [[package]]
@@ -5000,9 +5082,9 @@ dependencies = [
 
 [[package]]
 name = "serde_spanned"
-version = "1.1.2"
+version = "1.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4e7523beb55eece201a2356bee0bbca0d1ab466c14c07703b2e0ee6d42cb0c2c"
+checksum = "9c187e0a369471c550af028cba56d4f4fa2a489ad28151ae95a4d340a2a8b782"
 dependencies = [
  "serde_core",
 ]
@@ -5070,12 +5152,15 @@ checksum = "33f4fe9184a62d842c9ef383018f3306d8ba224fd9d836f56d7288308847c256"
 
 [[package]]
 name = "skrifa"
-version = "0.44.0"
+version = "0.49.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "819ab7d62b1d3e72d9d9dea5650bac30424f9111364bb94928dbf5ecad1baa68"
+checksum = "a7459fb60888ad9a5f367dd293fa2fb9df142cb451aa6bfd6cd66a7d6a9b739d"
 dependencies = [
  "bytemuck",
+ "once_cell",
  "read-fonts",
+ "smallvec",
+ "yoke",
 ]
 
 [[package]]
@@ -5441,9 +5526,9 @@ dependencies = [
 
 [[package]]
 name = "toml"
-version = "1.1.8+spec-1.1.0"
+version = "1.2.3+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "20489e00e4d8741d6be680764cc12e270655e375a20d1011e844a9c3379e678d"
+checksum = "26b1f26e9485c1fa43ee89fe76e9f3fb9e2e52bb227f8594b4d687496b83d073"
 dependencies = [
  "indexmap",
  "serde_core",
@@ -5456,9 +5541,9 @@ dependencies = [
 
 [[package]]
 name = "toml_datetime"
-version = "1.1.2+spec-1.1.0"
+version = "1.1.3+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2b86d767906c6c42421dcba507eb9d203e779497710a47782a224bb871653053"
+checksum = "173f25c883cd2176a2d8212155638c0a60d484a9d84546d270866f40f56b6e49"
 dependencies = [
  "serde_core",
 ]
@@ -5477,18 +5562,18 @@ dependencies = [
 
 [[package]]
 name = "toml_parser"
-version = "1.1.5+spec-1.1.0"
+version = "1.1.7+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "baa693a8032d7e1cada7d0041e96126df243179ff061456783ac7f12bda4744c"
+checksum = "0bb28d6e049a9766c3bd91a8326e6179f5b132dec87906bb97018ef7a2f3431a"
 dependencies = [
  "winnow",
 ]
 
 [[package]]
 name = "toml_writer"
-version = "1.1.3+spec-1.1.0"
+version = "1.2.0+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "06bdbd8cfc056b8d2e2e85f29b56a3bdbecb527cef81eb39e3e7b98af4652770"
+checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
 
 [[package]]
 name = "tracing"
@@ -5609,9 +5694,9 @@ checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 
 [[package]]
 name = "unicode-properties"
-version = "0.1.4"
+version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7df058c713841ad818f1dc5d3fd88063241cc61f49f5fbea4b951e8cf5a8d71d"
+checksum = "993ad287eb20e8ba755312801cfe1413e0f25d604075863acaddca10b04c1833"
 
 [[package]]
 name = "unicode-segmentation"
@@ -5713,12 +5798,13 @@ dependencies = [
 
 [[package]]
 name = "vello_common"
-version = "0.2.0"
+version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bbb2141a2bca6e6d598e471fd4d1d7eed8e020aad6a28187edda07f091a325dd"
+checksum = "6d9447018538224861c1bd825471dcc67ffa973c97de666bf6296b72dbb2f166"
 dependencies = [
  "bytemuck",
  "fearless_simd",
+ "fearless_simd_macros",
  "guillotiere",
  "log",
  "peniko",
@@ -5728,11 +5814,13 @@ dependencies = [
 
 [[package]]
 name = "vello_cpu"
-version = "0.2.0"
+version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ace506ca414548966fcf3c283be94eb1cad8254de488791ee698bf438b0890a9"
+checksum = "5d6b3db720c5d3aa8783cb1c042d8a77142df70bd0f742dc9005f6d6efe33ebf"
 dependencies = [
  "bytemuck",
+ "fearless_simd",
+ "fearless_simd_macros",
  "glifo",
  "hashbrown 0.17.1",
  "vello_common",
@@ -6480,6 +6568,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "winreg"
+version = "0.56.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7d6f32a0ff4a9f6f01231eb2059cc85479330739333e0e58cadf03b6af2cca10"
+dependencies = [
+ "cfg-if",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "winresource"
 version = "0.1.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6584,10 +6682,11 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "xtask"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "serde_json",
+ "tempfile",
  "toml",
 ]
 

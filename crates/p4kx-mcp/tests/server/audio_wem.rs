@@ -89,7 +89,7 @@ fn a_wem_is_described_from_the_first_place_that_holds_all_of_it() -> TestResult 
     Ok(())
 }
 
-fn excerpt(server: &mut Server, arguments: &Value) -> TestResult<(Value, Vec<u8>)> {
+pub(super) fn excerpt(server: &mut Server, arguments: &Value) -> TestResult<(Value, Vec<u8>)> {
     let result = server.call("get_audio_excerpt", arguments)?;
     assert_ne!(result.get("isError"), Some(&Value::Bool(true)), "{result}");
     let audio = result

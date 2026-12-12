@@ -5,7 +5,10 @@ use std::io::{self, Write};
 use std::process::ExitCode;
 
 use anyhow::Result;
-use p4kx_extraction::{Archive, ArchiveWatch, Entry, VerificationReport, VerifyOptions, verify};
+use p4kx_extraction::{
+    Archive, ArchiveWatch, Entry, ProvenanceMode, VerificationReport, VerifyOptions, verify,
+    verify_observed,
+};
 use serde::Serialize;
 
 use crate::cli::VerifyArgs;
@@ -13,6 +16,9 @@ use crate::extract;
 use crate::failure_report::{FailureJson, MismatchJson, reason, unreadable, write_mismatch};
 use crate::progress::ProgressLine;
 use crate::{exit, filter_pair, json};
+
+#[path = "verify_origins.rs"]
+mod origins;
 
 #[derive(Serialize)]
 struct ReportJson<'a> {
@@ -22,19 +28,26 @@ struct ReportJson<'a> {
     failed: Vec<FailureJson<'a>>,
     cancelled: &'a [String],
     archive_changed: bool,
+    #[serde(flatten)]
+    origins: json::QueryOrigins,
 }
 
 /// Checks the Entries of the Archive, or those the Filter matches, against their checksums and
 /// prints every mismatch; exits with 1 when an Entry mismatches or cannot be read.
-pub(crate) fn run(args: &VerifyArgs, as_json: bool) -> Result<ExitCode> {
+pub(crate) fn run(args: &VerifyArgs, as_json: bool, mode: ProvenanceMode) -> Result<ExitCode> {
     let archive = crate::key::open(&args.archive)?;
     crate::issues::warn(&archive)?;
     let entries = filter_pair::verification(&archive, args.filter.as_deref(), &args.exclude)?;
-    execute(&archive, &entries, as_json)
+    execute(&archive, &entries, as_json, mode)
 }
 
 /// Verifies `entries` of `archive`, which may be a container, and prints the report.
-pub(crate) fn execute(archive: &Archive, entries: &[&Entry], as_json: bool) -> Result<ExitCode> {
+pub(crate) fn execute(
+    archive: &Archive,
+    entries: &[&Entry],
+    as_json: bool,
+    mode: ProvenanceMode,
+) -> Result<ExitCode> {
     crate::key::require(archive, entries)?;
     let watch = ArchiveWatch::new(archive);
     let cancel = extract::cancel_on_interrupt()?;
@@ -45,24 +58,31 @@ pub(crate) fn execute(archive: &Archive, entries: &[&Entry], as_json: bool) -> R
         progress: Some(&on_progress),
         watch: Some(&watch),
     };
-    let report = verify(archive, entries, &options);
-    line.finish();
-    let printed = if as_json {
-        json::print(&report_json(archive, &report))
+    let (status, printed) = if as_json {
+        let observed = verify_observed(archive, entries, &options);
+        line.finish();
+        let report = observed.report();
+        let origins = origins::capture(archive, &observed, mode)?;
+        (
+            exit_code(report),
+            json::print(&report_json(archive, report, origins)),
+        )
     } else {
-        print_report(archive, &report)
+        let report = verify(archive, entries, &options);
+        line.finish();
+        (exit_code(&report), print_report(archive, &report))
     };
     if let Err(error) = printed
         && error.kind() != io::ErrorKind::BrokenPipe
     {
         return Err(error.into());
     }
-    if report.archive_changed()
+    if status == exit::ARCHIVE_CHANGED
         && let Err(changed) = watch.check()
     {
         let _ignored = writeln!(io::stderr().lock(), "error: {changed}");
     }
-    Ok(ExitCode::from(exit_code(&report)))
+    Ok(ExitCode::from(status))
 }
 
 const fn exit_code(report: &VerificationReport) -> u8 {
@@ -75,7 +95,11 @@ const fn exit_code(report: &VerificationReport) -> u8 {
     }
 }
 
-fn report_json<'a>(archive: &Archive, report: &'a VerificationReport) -> ReportJson<'a> {
+fn report_json<'a>(
+    archive: &Archive,
+    report: &'a VerificationReport,
+    origins: json::QueryOrigins,
+) -> ReportJson<'a> {
     ReportJson {
         archive: json::path(archive.location()),
         verified: report.verified(),
@@ -87,6 +111,7 @@ fn report_json<'a>(archive: &Archive, report: &'a VerificationReport) -> ReportJ
         failed: unreadable(report.failures()).map(FailureJson::of).collect(),
         cancelled: report.cancelled(),
         archive_changed: report.archive_changed(),
+        origins,
     }
 }
 

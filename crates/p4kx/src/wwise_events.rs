@@ -9,7 +9,7 @@ use anyhow::Result;
 use p4kx_assembly::audio::{
     ArchiveAudio, AudioIndex, EventMatch, SearchPage, TriggerHit, TriggerUsers, Unmatched,
 };
-use p4kx_extraction::{DataForge, DataForgeEntry, Record};
+use p4kx_extraction::{DataForge, DataForgeEntry, ProvenanceMode, Record};
 use serde::Serialize;
 
 use crate::cli::WwiseEventsArgs;
@@ -17,6 +17,9 @@ use crate::entity_audio::{IssueJson, issues_json, warn_open};
 use crate::exit::PARTIAL_FAILURE;
 use crate::json;
 use crate::query_table::one_line;
+
+#[path = "wwise_events_origins.rs"]
+mod origins;
 
 const CLASS_PREFIX: &str = "EntityClassDefinition.";
 
@@ -32,6 +35,8 @@ struct EventsJson<'a> {
     unreadable_records: usize,
     triggers: Vec<HitJson<'a>>,
     issues: Vec<IssueJson<'a>>,
+    #[serde(flatten)]
+    origins: json::QueryOrigins,
 }
 
 #[derive(Serialize)]
@@ -88,7 +93,7 @@ struct Finder<'f> {
 /// Prints the audio triggers whose names or whose events' names match a search, a page at a time.
 ///
 /// Exits with 1 when the Entities were asked for and could not be looked up.
-pub(crate) fn run(args: &WwiseEventsArgs, as_json: bool) -> Result<ExitCode> {
+pub(crate) fn run(args: &WwiseEventsArgs, as_json: bool, mode: ProvenanceMode) -> Result<ExitCode> {
     let archive = crate::key::open(&args.archive)?;
     let audio = ArchiveAudio::new(&archive);
     let index = audio.index();
@@ -135,6 +140,7 @@ pub(crate) fn run(args: &WwiseEventsArgs, as_json: bool) -> Result<ExitCode> {
                 .map(|hit| hit_json(hit, finder.as_ref()))
                 .collect(),
             issues: issues_json(index),
+            origins: origins::capture(&archive, index, page.hits(), mode)?,
         })?;
         return Ok(code);
     }

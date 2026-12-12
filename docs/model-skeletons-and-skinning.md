@@ -44,9 +44,11 @@ every name after one.)
 
 ### `CompiledBones` (`0x901`)
 
-A header of 48 bytes (`u32` bone count, `u32` size of the name table, then 40 bytes of which the
-reader uses none), one record of 16 bytes per bone, the name table, then the relative poses of all
-bones and then the world poses of all bones, 28 bytes each as above. A record:
+The first two `u32` words give the bone count and the name table size. The first record
+starts at byte 16 or 48. The [layout check](media-export.md#ivo-table-offsets) uses
+the declared sizes and name slots. Each bone has one 16-byte record. The name table
+follows the records, then all relative poses and all world poses, 28 bytes per pose.
+The record offsets are relative to the selected start plus 16 times the bone ordinal.
 
 | Offset | Size | Field |
 |---|---|---|

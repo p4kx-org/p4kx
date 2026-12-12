@@ -18,6 +18,33 @@ animation holds 425,242 keys, the largest database 6,751,431. 1,475 `.caf` files
 animations of databases are additive (see below). The five channels of the Archive hold the same
 numbers within a few hundred files.
 
+## Entity rig input discovery
+
+Assembly's `discover_entity_rigs` visits a resolved Loadout's root, attached entities and landing
+gear in declaration order. It retains original geometry selectors, CDF model references, the
+selected physical skeleton and its primary chunk, and ordered animation parameter rows with
+original positions. Repeated placements remain distinct even when they share one Archive Entry.
+Each requested input distinguishes missing, ambiguous, key-required, wrong-key and other read
+failure. Encryption is unknown for a request whose bytes could not be read, and follows the
+observed input and its Archive ancestry after a successful read. Unread or invalid root inputs
+leave child and gear discovery available.
+
+The Rust `discover_entity_clips` API inventories CAF and DBA header declarations under the
+resolved rig positions. Tracks-database links preserve the actual source read or why it could
+not be selected. A folder directive links the physical CAF and DBA candidates in its subtree.
+Candidates shared by different placements refer to the same inventoried Entry. A concrete CAF
+alias resolves by its rooted path or its preceding folder in the same AnimationList. A relative
+alias records the folder as a separate selector. Wildcards remain in the authored parameters.
+Each folder orders candidates by their physical Archive Entry position. All requested folders
+share a single directory scan.
+
+The header inventory preserves the physical clip ordinal, original metadata bytes and DBA name,
+independent timing, and each observed controller descriptor and encoding word. A malformed block
+does not discard a separately readable metadata record. The inventory reads one Archive Entry at
+a time without decoding animation key samples or generating a pose. The
+`discover_entity_clips_with` variant polls a caller checkpoint during discovery, file streaming
+and header interpretation. An interrupted inventory returns the checkpoint failure.
+
 ## Where the keys are
 
 | Chunk | ID | Version | In |
@@ -25,43 +52,51 @@ numbers within a few hundred files.
 | `AnimInfo` | `0x4733C6ED` | `0x901` | every `.caf` |
 | `CafData` | `0xA9496CB5` | `0x900` | every `.caf` |
 | `DbaData` | `0x194FBC50` | `0x900` | every `.dba` |
-| `DbaMetadata` | `0xF7351608` | `0x902` | every `.dba` |
+| `DbaMetadata` | `0xF7351608` | `0x901`, `0x902` | every `.dba` |
 
-The reader refuses other versions of these chunks (`AnimationError::UnsupportedVersion`); no file
-of the Archives has one. Animations in the older `CrCh` container (controller chunk 905 with
-in-place streaming and negative offsets) are not read (`UnsupportedContainer`).
+The reader reports `AnimationError::UnsupportedVersion` for other versions of these chunks.
+Animations in the older `CrCh` container remain unsupported.
 
-### The 48-byte record
+### Clip metadata
 
-`AnimInfo` is one record; `DbaMetadata` holds one per animation after its header (a `u32` count and
-a `u32` that is 0, then `count` records, then the animations' names).
+Select the layout by **chunk type and version**. A loose CAF has a single record.
+A DBA starts with a little-endian `u32` count. The following offsets are relative to
+the chunk payload. Each NUL-terminated name belongs to the record at the same ordinal.
 
-| Offset | Size | Field |
-|---|---|---|
-| 0 | 4 | flags: bit 0 set for an additive animation, bit 1 set in most files (meaning unknown) |
-| 4 | 2 | frames per second |
-| 6 | 2 | number of controllers |
-| 8 | 2 | 0 |
-| 10 | 2 | 9 |
-| 12 | 4 | 0 |
-| 16 | 4 | end frame |
-| 20 | 16 | rotation `x, y, z, w` (`f32`) of the start pose |
-| 36 | 12 | translation (`f32`) of the start pose |
+| Chunk | First record | Bytes per record | First name |
+|---|---:|---:|---|
+| CAF `AnimInfo` 0x901 | 0 | 48 | Use the file path |
+| DBA `DbaMetadata` 0x901 | 4 | 44 | `4 + 44 × count` |
+| DBA `DbaMetadata` 0x902 | 8 | 48 | `8 + 48 × count` |
 
-The end frame equals the frame of the last key in all 592 animations of the first sample and the
-number of controllers equals that of the block header; the reader takes the end frame and the frame
-rate from the record and ignores the start pose. A frame rate of zero is corrupt. The names of a
-database are NUL-terminated paths like `animations/characters/human/male_v7/weapons/no_weapon/getup/nw_neutral_stand_getupback.caf`
-in database order, directly behind the records (8 plus 48 times the count is a multiple of 8, so
-the alignment Cryengine-Converter describes is automatic). An animation's name is the stem of its
-path (or of the `.caf` file).
+The short layout has no alignment gap before the names. The following offsets are
+relative to each record. The reader rejects a zero frame rate. It retains the pose bytes
+without applying a start pose to the keys.
+
+| Field | Bytes | DBA 0x901 | CAF 0x901 or DBA 0x902 |
+|---|---:|---:|---:|
+| Flags, bit 0 additive | 4 | 0 | 0 |
+| Frames per second | 2 | 4 | 4 |
+| Controller count | 2 | 6 | 6 |
+| Retained intermediate words | variable | 8–11 | 8–15 |
+| End frame | 4 | 12 | 16 |
+| Start rotation, XYZW | 16 | 16 | 20 |
+| Start translation, XYZ | 12 | 32 | 36 |
+
+`AnimationMetadata::bytes()` borrows the exact record as `&[u8]`.
+`AnimationSourceHeader::metadata_bytes` owns a `Box<[u8]>`. Callers that require a fixed
+array must check the length. Use `AnimationSourceHeader::timing_coordinates` for the
+original flags, frame rate and end frame intervals in the decoded Entry. The short
+layout has synthetic coverage. The measurements below refer to the longer layout. In the first sample all 592 end frames matched the
+last key and controller counts matched the block headers. Clip names use the path stem.
 
 The flag bit 0 marks the additive animations: the 18 of the 11 databases of `male_v7\weapons\no_weapon` in the first sample
 (`..._add.caf`, `..._additive.caf`) have first rotations that lie a median 0.00 to 0.21 rad from the identity and 0.4 to 3.1 rad
 from the bind pose, while the 489 others lie 0.2 to 0.3 rad from the bind pose and 0.4 to 1.2 rad from the identity. The keys are
-offsets to be added to another animation; glTF cannot say that, and written as local poses they collapse the skeleton in a
-viewer. The export therefore skips them unless they are named and lists them as skipped with the reason "additive animation
-— needs a base animation"; a named one is written as it is with a note that its pose needs a base (ADR-0046).
+additive deltas. The engine's runtime base and composition remain unresolved. Treating the keys as local poses
+distorts the skeleton in a viewer. The export skips these clips unless they are named and reports the reason
+"additive animation — needs a base animation". A named clip exports its stored keys with the diagnostic
+that playback requires a base. [ADR-0157](adr/0157-model-info-lists-animations-from-their-headers-and-additive-ones-stay-uncomposed.md)
 
 ### Blocks and controllers
 
@@ -177,13 +212,17 @@ same database, props).
 ## Beyond the chunk span (#273)
 
 The `#ivo` chunk table has no sizes, so `ChunkFile::chunk_data` stops at the next chunk's offset.
-StarBreaker found `.dba` key data behind that span. In the 548 databases of LIVE (the same on the
+A shared `.dba` key pool can follow that span. In the 548 databases of LIVE (the same on the
 other four channels) **no** controller's time or key offset lies behind the end of the span of
 `DbaData` (the keys are in the chunk, `DbaData` before `DbaMetadata`), and none lies behind the end of the file.
-The reader nevertheless reads from the start of the chunk to the end of the file
-(`ChunkFile::chunk_data_to_end`), as the layout allows the pool anywhere after the blocks and the
-testkit's `TestDba::pool_after_metadata` writes it behind the metadata chunk, and bounds every
-offset against that slice.
+
+Metadata and controller tables must fit inside their own chunks. Even a database with
+zero clips requires the four-byte `DbaData` prefix when reading controller data. The
+metadata-only iterator can still read `DbaMetadata` independently.
+
+Only key and time offsets can reach beyond the data chunk. The reader bounds these
+offsets against the remaining file bytes (`ChunkFile::chunk_data_to_end`).
+The test fixture `TestDba::pool_after_metadata` places the pool after the metadata chunk.
 
 ## What the reader refuses
 

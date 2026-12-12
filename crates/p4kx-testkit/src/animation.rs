@@ -189,18 +189,19 @@ impl TestAnimation {
             .unwrap_or(0)
     }
 
-    /// Returns the 48-byte record both the `AnimInfo` chunk and the entries of a database's
-    /// metadata hold.
-    pub(crate) fn record(&self) -> Vec<u8> {
+    pub(crate) fn record(&self, compact_dba: bool) -> Vec<u8> {
         let mut out = Vec::with_capacity(ENTRY_LEN);
         put_u32(&mut out, STORED | if self.additive { ADDITIVE } else { 0 });
         put_u16(&mut out, self.frames_per_second);
         put_u16(&mut out, u16::try_from(self.tracks.len()).unwrap_or(0));
-        put_u16(&mut out, 0);
-        put_u16(&mut out, 9);
+        if !compact_dba {
+            put_u16(&mut out, 0);
+            put_u16(&mut out, 9);
+        }
         put_u32(&mut out, 0);
         put_u32(&mut out, u32::from(self.end_frame()));
-        for value in [0.0_f32, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0] {
+        let z = if compact_dba { 3.25 } else { 0.0 };
+        for value in [0.0_f32, 0.0, 0.0, 1.0, 0.0, 0.0, z] {
             out.extend_from_slice(&value.to_le_bytes());
         }
         out
@@ -242,7 +243,7 @@ impl TestAnimation {
     /// Returns the data of the `AnimInfo` chunk.
     #[must_use]
     pub fn anim_info(&self) -> Vec<u8> {
-        self.record()
+        self.record(false)
     }
 
     /// Returns the data of the `CafData` chunk.

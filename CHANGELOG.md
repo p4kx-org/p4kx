@@ -10,6 +10,2232 @@ the entries under `## [Unreleased]`.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-12
+
+### Added
+
+- [Migrating a catalog importer from v2](docs/catalog-v2-migration.md) covers the v3 field
+  paths and intentional removals. In the default marker document, start each catalog path
+  below at `catalog`. For detailed source references, export with `--provenance full` and
+  start at the document root. Regenerate caches against the [matching schema](docs/catalog.md).
+- Add a verification-only, source-owned standalone facial rotation comparison with per-controller
+  CAF byte evidence for modeled neutral defaults. Preserve strict comparison and normal character
+  animation behavior; runtime initialization and convention selection remain separate checks.
+- Character packages with `--body-zones` map garment primitives to clothing zones when the original skin table and item Record agree.
+- Export resolved Starchitect container occurrences with distinct instance keys, original local transforms, composed world transforms and per-field source evidence.
+- Export field-level XML provenance for selected starmap world placements and their ancestor transforms.
+- Retain authored Child labels and entity names on physical Starmap container instances with independent source markers.
+- Catalog: export authored location Child instances with local and world transforms, tags and original component declarations.
+- Catalog: resolve uniquely declared location context companions within their physical container and retain their authored Context Preset references.
+- Catalog: export original EntXML harvestable configurations and separate area entity declarations for typed locations.
+- Export authored loot constraints, ordered themes and secondary choices from every selected physical Entity loot component in catalog schema v3.
+- Export physical Loot V3 secondary choice layers and loot themes as canonical catalog v3 definitions with field-level source provenance and independent health.
+- Export complete physical loot-generation parameters, contextual presets and single- and multi-harvestable configurations in catalog v3.
+- Catalog v3 exports planet resource definitions, authored tint palette paths and observed target states with field-level provenance.
+- Export schema v3 climate and geology asset definitions with ordered source values, declared Entity and harvestable links, and original mineable geometry and material paths.
+- Catalog v3 exports original PlanetTech fauna definitions and declared Entity GUID links with per-value source provenance.
+- Identify Screen containers where layout requires an unverified rule for fixed-item stretch, single-line alignment, reverse wrapping or automatic stack children.
+- Blender packages preserve each tint palette's authored decal texture reference and its
+  field-level source evidence, including explicit empty references.
+- Render the default state of Secondary screen buttons from the authored proxy and ordered template
+  parts. The instance supplies its label, visibility and positioning. Shared brand styles can supply
+  the frame SVG and its scaling and nine-slice settings.
+- Render the default frame and label of General screen buttons through their standard template, preserving authored label visibility.
+- Render GeneralLarge buttons from their original scene root and ordered frame, icon and label
+  parts. Empty automatic leaves take zero space before margins during flex measurement, so
+  their containers leave room for neighbouring buttons.
+- Apply fixed minimum and maximum child sizes when measuring an automatic container so
+  adjacent widgets get the intended space.
+- Identify missing runtime Screen content by its original widget and source field. Report supplied text and numeric input separately from unavailable game data.
+- The GUI shows each content omission with its source Record and widget slot. Scroll through the
+  original rows and hover to read long details.
+- `entity loadout --json` includes the authored rotation constraint, its source evidence and the
+  unresolved animation semantics.
+- Linux: the settings and the stored Archive key live in `$XDG_CONFIG_HOME/P4KX` (`~/.config/P4KX` by
+  default); caches and data use `$XDG_CACHE_HOME/P4KX` and `$XDG_DATA_HOME/P4KX`. The key file is
+  readable by its owner alone. The Windows location is unchanged.
+- Linux: the channels are found inside a Wine or Proton prefix, in `~/Games/star-citizen` and in the
+  prefix `WINEPREFIX` names, together with the RSI Launcher log of that prefix. A Channel folder or
+  Archive can still be added by hand. Windows detection is unchanged.
+- Linux: the running-game warning now finds `StarCitizen.exe` under Wine and Proton from the
+  process name and the Windows image path, and shows the warning when the process list cannot be
+  read.
+- Linux: the window runs on X11 and Wayland with Vulkan and a GL fallback, takes its file dialogs
+  from the desktop portal and copies to the system clipboard. The repository carries a desktop
+  file and an icon set in `packaging/linux`. `P4KX_SMOKE_FRAMES=<n>` makes `p4kx-gui` draw `n`
+  frames and exit, to check an installation without a user.
+- Audio preview: on Linux the sound is expected to play through ALSA, which PipeWire and
+  PulseAudio serve. A system without a sound device shows the reason in the Audio tab instead of
+  playing.
+- Native AMD64 and ARM64 Linux tar.gz, AppImage, deb and Flatpak packaging for the GUI, CLI and
+  MCP server, with Ubuntu 24.04 / glibc 2.39 host baseline and Freedesktop Platform 25.08 Flatpak.
+- Source-bound package/ELF evidence, actual installed-launcher and Documents-portal CI checks,
+  target SBOM enrichment and complete AppImage runtime/library source, licences and relink files.
+- Exercise Linux Wine-prefix discovery and X11 and HiDPI Wayland software
+  rendering on native AMD64 and ARM64 CI.
+- Find Proton prefixes across Steam/external libraries, Bottles and immediate Games folders, with bounded case-aware discovery, explicit partial diagnostics and manual Channel fallback.
+- P4KX catalog: `resourceTypes` exports resource definitions independently of commodities,
+  including resources with no commodity. Commodity GUIDs remain the primary identity;
+  `subtypeGuid` is a nullable many-to-one resource link. Resource groups preserve descriptions,
+  thumbnail paths and all authored membership links. Filtered diagnostic reads cannot change
+  the selected groups used by legacy `typeGuid` and `parentGuid`.
+- Catalog schema 3: export authored blueprint category lists with their own filtered Kind,
+  physical headers, ordered stateful references and per-value source origins. Category links
+  remain independent of unrelated failed sources sharing a GUID.
+- The catalog and SDK retain electrical behaviour, lightning effects and authored target-mode
+  parameters with their original typed values, ranges, order and source information.
+- Catalog v3: preserve all gameplay-property source fields, ordered name overrides and exact
+  transformation parameters in one canonical definition table. Owner-local flat transformation
+  trees retain the full supported source depth, explicit source states and direct per-datum
+  encryption origins; public UI format texts keep both original and display forms without
+  executing transformations or format templates.
+- Added physically keyed Item definitions with exact authored attachment grade, manufacturer, presentation and mass, and links by source slot to existing attachment constraints.
+- Authored item ports retain their original detach-direction vector in Catalog v3 and
+  the Catalog SDK, with exact IEEE coordinate bits, per-coordinate source markers and
+  explicit unavailable states.
+- Catalog and SDK interaction rows retain the authored kiosk walk-to-align VR flag with its physical component origin.
+- Catalog v3 and its selective SDK retain original loadout assortments with ordered groups,
+  every alternative and requirement, complete nested source values and per-datum origins.
+- Export physical mining lasers, ordered attachable effects, and linked mining laser global parameters in schema v3 with per-value provenance.
+- Include authored entity-link groups and their original XML or CryXml source coordinates in the Prefab JSON dump.
+- Expose authored Carryable grips, hand helpers, local hand offsets and carry dimensions through Catalog interactions and the SDK.
+- Export exact tractor beam action inputs with per-value provenance in the Catalog v3 weapon action tree.
+- Export worn armor, clothing, item radar configurations, and linked shared damage resistance macros in schema v3 with exact source values and per-value provenance.
+- Development field inventories distinguish declared, populated and exported catalog facts,
+  detect silent nested omissions and typed variant failures, and compare opt-in offline
+  scunpacked raw fields only against an established matching publication Build.
+
+- Independent field audits preserve mapped-kind health gates and physical alias failures while
+  retaining unrelated diagnostic data; a separate opt-in resource schema survey emits declarations
+  without Record values or identities.
+
+- The offline comparison reads canonical v3 shield components and authored fire-action slots.
+
+- A focused installed-archive check reconciles both Quantum drive profiles and tracks
+  reviewed declaration absences against the exact Build.
+- Export physical ammunition definitions with typed projectile, physics, damage falloff and
+  conversion inputs and per-value source origin in catalog schema v3.
+- Catalog v3 exports physical ammo containers and their distinct primary and secondary slots.
+- Catalog v3 exports ammunition geometry and material resources with ordered local node
+  indices, authored paths, palette and tag links, and original simulation values.
+- Catalog v3 exports ammunition display names, geometry transforms and pooled-light settings
+  with original field and translation origins.
+- Catalog v3 exports the original ammunition radar configuration, with ordered References,
+  signature parameters and typed scan values carrying per-value provenance.
+- Catalog v3 exports the primary and ordered secondary weapon magazine slots, their unevaluated
+  conditions and the original ignore-primary flag with per-value provenance.
+- Catalog v3 reports the primary magazine path consulted by the legacy weapon view, including
+  original physical target indices and distinct target-read outcomes.
+- Catalog v3 resolves direct projectile ammunition through a uniquely established original primary magazine, with physical links and distinct unresolved outcomes.
+- Catalog v3 links eligible projectile actions to their original primary or secondary ammunition
+  on an unambiguous physical container and reports competing, missing or unreadable sources.
+- Weapon actions expose authored beam hit types, full-damage and zero-damage ranges, and sourced damage inputs from the original DamageBase pointer.
+- Catalog v3 exports ordered weapon action trees and launcher selectors with physical owner
+  identities and original field provenance. It retains sequence timing, charge settings,
+  unevaluated conditions, separate heat inputs and remaining authored members.
+- Catalog v3 exports weapon recoil and animation references, aim and degradation modifiers,
+  and the authored power and temperature modifier blocks with per-value source provenance.
+  Action nodes link to shared original recoil definitions with hand, aim, body and head settings.
+  Physical Entity animation-controller components retain their authored Mannequin file locators.
+
+- Catalog v3 exports the original Player Mannequin branch and option evidence,
+  including scoped fragment selectors, authoring attributes and candidate links
+  back to physical personal weapon attachments.
+- Schema v3 exports physical shield generator configurations, including reserve ratios, stun parameters and all authored resistance and absorption slots.
+- Export original missile guidance phases, targeting and shake with independent source provenance, joining inherited ordnance settings by physical component slot.
+- Export authored Interactable and StateMachine configuration, physical interaction links, and
+  original polymorphic conditions and action parameters with per-value provenance.
+- Export original inventory storage definitions, physical item and vehicle selectors, and authored
+  occupancy and bounds values with per-datum provenance.
+- Export item Health, damage resistance, repair, salvage, Distortion and ordered Degradation configurations in schema v3 with per-value source provenance.
+- Preserve initial damage, hit handling, health states, destruction explosions, gas, interaction locks, Maelstrom events and sequencer tasks with original Record links and array order.
+- Export independently selected ExplosionRecord definitions through the shared typed explosion reader.
+- Export each resource component with its network settings, ordered states, paired conversions,
+  original unit amounts, composition and per-value source origin. Power plants, coolers and
+  resource-only items use the shared configuration table.
+
+- Export distinct power and heat connection settings, including the protected original misfire
+  keys and authored external resource-port declarations.
+- Export each game mode's authored resource-network, repair, misfire, armour and ship-destruction
+  settings with its physical owner, exact raw numbers and per-value source origin.
+- Export authored flight controllers, IFCS and thruster configurations with exact provenance and their resolved vehicle Loadout placements.
+- Export fuel tank and intake parameters, resource restrictions and typed stored capacities with
+  their physical owner and per-field source evidence. Link Commodity authoring and resolved
+  loadouts to their canonical configuration records.
+- Export physical vehicle armour configurations with stored signature, damage, penetration and
+  deflection data, inline health curves, and per-field source origin.
+- Catalog v3 exports the original cargo grid configuration and groups co-located facility
+  and inventory links in component order on each resolved Loadout placement.
+- Catalog v3 links ship Loadout placements to their original facility and inventory configurations.
+  Repeated attachments retain their separate port paths and source evidence.
+- Catalog v3 links authored facility and storage definitions to original entity
+  positions in direct ship room SOC streams and reports incomplete room coverage.
+- Export item room declarations and the facilities inside their resolved ship attachments.
+- Export authored logout and outfit-hanger facilities with their original interactions and
+  storage restrictions in Catalog v3.
+- Catalog v3 exports authored MedBed components, their shared tier and resource consumption
+  Records, and their physical Loadout placement links.
+- Retain nested ship-room occurrences, their original Child declarations, and facility transforms in root-room coordinates.
+- Resolve direct ship interior placement through uniquely selected model helpers and record the
+  original model and node inputs in Catalog v3.
+- Export original seat and ejection configurations with physical component identities,
+  exact authored values, interaction references and per-value source origin.
+- Export sourced ship-frame facility matrices for direct rooms with complete authored offsets and no named helper.
+- Export the two original resource-network link families and vehicle room association
+  declarations with physical ownership, stored order and per-field source origin.
+- Bind declared resource-network links and room associations to contextual ship loadout
+  positions, retaining original port restrictions and stored relay evidence.
+- Catalog v3: global Tag definitions, original TagDatabase roots and Entity GUID-tag declarations,
+  separate from AttachDef word tags. Original order, repeated/multiple-parent/cycle/dangling edges,
+  physical duplicate identities and raw legacy IDs remain available alongside separately named
+  convenience paths, exact per-value encryption origins and shared export-health diagnostics.
+  Entity filters leave the global taxonomy complete; CLI and desktop summaries include the kind.
+- Export authored Faction behaviour, policing, relationships and reputation links in the schema-v3 catalog with per-value source provenance.
+- Export physical starmap types, presets and amenities with their original navigation, display and radar settings and sourced references.
+- Export authored starmap objects and their original jurisdiction, affiliation, tag and amenity links. Put their selected world positions in a separate placement table.
+- Export original global jump-point and tunnel-host settings as independent Catalog v3 Records with their field provenance and references.
+- The P4KX catalog links jump endpoints to their original operating Entity components where the archive provides a unique match. Ambiguous physical candidates and unresolved partner links stay visible.
+- Export original jump-point component settings and distinct physical endpoint occurrences with their SOCPAK gate evidence in Catalog v3.
+- P4KX catalog: resources retain density in its original unit, molar mass, thumbnail and RTT
+  links, the validation flag, every named cargo slot, ordered volatility properties and inline or
+  linked crafting-quality sources. Shared quality curves preserve original numeric storage and
+  IEEE bits, with declared field violations reported separately. Reference health checks actual
+  physical targets against emitted rows and reports filtered, failed, omitted and ambiguous
+  targets without silently substituting aliases.
+- Export all physical offline shop inventory files in catalog v3, including orphan and placeholder
+  files, with ordered authored lines, exact number tokens, rental data and per-value source markers.
+- Export each shop's offline inventory resolution with the original candidate declarations,
+  physical target identities and independent source markers.
+- Export original consumable composition, volume, flags and ordered effects in the P4KX catalog, with shared source-typed subtype definitions and per-value origins.
+- Export sourced infraction definitions, ordered infraction sets and jurisdiction law configuration in catalog schema v3.
+- Catalog v3 exports physical faction reputation owners with their original presentation, relationship markers, blackboard values and perk-list references.
+- Export authored reputation contexts, ordered scope references and dynamic display properties in
+  schema v3 with per-value source provenance.
+- Catalog schema v3 exports physical reputation perk lists, ordered standing and scope bindings, typed reward and category fields, and original per-value source evidence.
+- The v3 catalog exports authored reputation scope definitions with protected descriptions,
+  icon paths, exact standing-map limits, ordered references and per-value source origins.
+- Export ordered faction sandbox triggers, reusable trigger definitions and signed reputation
+  reward amounts with their original References and per-value source provenance.
+- Catalog v3: retain location-owned NPC auto-spawn settings, ordered tags, inventory, faction
+  overrides and exact authored delay values.
+- Catalog v3: mission location templates retain authored mission limits and the default
+  security-manifest Reference with per-value source provenance.
+- Catalog v3: retain location mission modules, their typed initialization inputs and original
+  module property payloads with per-value provenance.
+- Catalog v3: export security network manifests with room protocols, clearance token
+  references, hostility rules, variables and effects. Each sourced datum retains its origin.
+- Catalog schema v3 exports physical mission item definitions with exact entity and tag links,
+  authored weights, ordered localization variants and per-value source provenance.
+
+- Mission titles and descriptions expose source-traced item token outcomes and render a static preview when the authored item and localization variant are unambiguous.
+- Export authored EMP configuration, state and effect links per physical item component in catalog schema v3.
+- Export stored jump-drive item configuration, travel effects, and separately sourced flight-tuning and tunnel-force Records in catalog v3 (#1077).
+- Catalog v3 exports item-side quantum interdiction generators with jammer, pulse, visual graph and interaction links. Each authored value retains its source origin, and unrecognized transition variants retain their original fields.
+- Export source-backed countermeasure emitter routes to the canonical ammunition and capacity records in P4KX Catalog Schema V3.
+- Export original sensor mine triggers and ordnance configurations with shared typed damage, explosion parameters and field-level source provenance.
+- Export original hackable-device timing, error checks, audio settings and interaction state links in Catalog v3 with per-value source provenance.
+- Export original hacking chip charge counts and ordered removable-chip modifier values with
+  per-value source origin in catalog schema v3.
+- Export authored triggerable devices and priming components in P4KX catalog schema v3.
+- Item-port definitions now reference canonical public display names in every available language.
+- Catalog diagnostics: report canonical translation outcomes by owning dataset and language.
+- Catalog: report the available-language policy and each supported language's source, encoding,
+  lossy decoding and skipped malformed lines independently of the exported text rows.
+- Export the original geology sets, soil sets, texture sets, shading classes and ecosystem definitions with authored links and per-value origins.
+- Catalog v3: export physical AutoSpawn, spawn set and encounter index definitions with
+  exact class selectors, ordered References, assignment tags, inventory and source values.
+- Catalog v3: independent NPC archetype and class-pool definitions retain ordered identity
+  branches, repeated pool links, exact source weights and per-value provenance.
+- Catalog v3: physical faction identities retain protected text, faction, Tag and security
+  References, and exact ordered encounter weights.
+- The catalog retains authored mission-scenario Reference arrays at their original
+  Generator, Handler and Contract positions with per-value source evidence.
+- Export authored global contract scope labels and icons as physical definitions in catalog schema v3.
+- Export authored local contract-generator settings and the mission-board availability enum with their original Handler identities and field provenance.
+- Mission location templates link to their authored class, function and size with per-value
+  source evidence.
+- Export authored mission location classes, functions, sizes and their registries in catalog v3, with ordered scopes, physical target identities and per-value source evidence.
+- Mission board providers retain their original Entity component slots, concrete board types
+  and ordered faction reputation links with per-value source evidence.
+- The catalog exports physical MissionScenario Records with their original variables,
+  cycles, schedules, flags and per-value source evidence.
+- Export original item-port and attached-item alignment declarations in catalog schema v3,
+  including their independent origins and the physical definitions selected by each loadout.
+- `p4kx character package --body-zones` records addresses for body primitives and worn meshes
+  with definite and conditional clothing coverage, so separately exported pieces can share a base.
+- Character packages can select the Archive's default head for an explicit body with `--default-chf`.
+  Clothing and armour still follow the explicit piece and loadout selections.
+- Media: the Audio Control export reads CIG audio graphs and preserves authored objects,
+  parameters, links, unknown declarations, and the physical origin of each value.
+- Authored SOC scenes expose fog-volume parameters and sizes with their source positions and
+  the selectors that identify the original component.
+- Prefab JSON dumps and the Assembly SDK expose authored GUID remapping blocks for each nested
+  instance, preserving their order and original values. The dump includes field-level origins.
+- Add version 1.0 streaming media export with physical source identities, bounded exact payload
+  retention, provider capabilities and separate accounting, finite/raw-bit float handling, typed
+  chunks and protected atomic generation publication.
+- Blender packages identify each texture rendition so consumers can distinguish files produced from the same Archive path.
+- Character packages can include per-mesh source vertex maps with the physical model and geometry used for each rigged part.
+- The entity package vertex-map option also records source vertices for skinned creature meshes and their rigid parts.
+- GLB export writers can report the source model chunk, selected level of detail and original
+  stream vertex ordinals for each written mesh's POSITION accessor.
+- Media Model exports retain original IVO node and helper data, including packed parent and geometry identifiers, transform words, names, property lines and material index words with byte-specific source provenance.
+- Model chunk inventories include the level-specific model files actually read for skin skeletons.
+  The model API distinguishes absent, empty, equivalent and distinct level skeleton sources
+  without changing the effective skeleton or geometry.
+- Resolve original CDF attachment Material declarations against the bound model folder and retain per-field source evidence for selected and unselected targets.
+- Preserve original positioned model LodDistances words and their finite binary32 interpretations in Media export.
+- Media model exports preserve IVO Skin and Skin2 mesh bounds, original stream coordinates,
+  submesh declarations, and source vertex index ranges with field-level source provenance.
+- Export model geometry and LOD sibling references with original path spelling, physical candidates and selection coverage.
+- Export original model and geometry chunk directories with retained byte ranges and field-level source origins.
+- Export original model material-library declarations, byte ranges and exact same-Archive identities for selected and unselected material targets.
+- Model Media chunk rows link to the exact typed layout disposition where available.
+- Blender package: the opt-in mesh map includes each emitted primitive, its glTF
+  accessor and material, and the original submesh row, node, and material ID with
+  per-value source ranges and encryption markers when available.
+- Blender Entity and Interior packages can include per-vertex source identities and index-word
+  locations for the actual selected GLB geometry with --vertex-maps.
+- Preserve parsed model chunk-table versions, IDs, byte order and byte spans, with a separate versioned source DTO that distinguishes declared CrCh lengths from inferred Ivo spans.
+- Optional Media Animation skeleton binding through an explicit Entry in each owning Archive.
+  Supplementary rows retain original controller and bone choices without changing decoded samples.
+- Export original CAF, DBA and AIM animation sources through the shared media contract, with physical clip and controller identities, typed decoded samples and field origins.
+- Add an optional root Entity clip catalogue to media animation exports. Retain ordered rig
+  contributors, explicit file selection outcomes, exact physical clip references and source
+  origins for each observed value.
+- Link Entity CAF aliases to every exact full-path clip in databases declared by the same
+  `AnimationList`. Retain bank and clip ordinals, byte ranges, metadata coverage and per-value
+  origins alongside the independent loose CAF lookup.
+- Media animation definitions can follow the character parameters and authored event databases of
+  a selected Entity or exact model Entry. Scoped exports also report exact CAF candidates in their
+  authored tracks databases.
+- Export original animation definition XML, ordered source syntax and file links through Media.
+- Media export preserves ordered animation-event timelines, original event attributes and exact CAF references.
+- Scoped Media animation definitions report each resolved rig occurrence and its physical parameter
+  Entry, excluded input or companion availability.
+- Animation definition scope receipts include resolved Entity attachment routes and original
+  landing-gear positions, with field origins that identify gaps in source evidence.
+- Scoped Entity animation definitions follow verified external XML Loadouts and authored
+  Includes, with exact field origins for observed port names and the DataForge field that
+  supplies the active XML Loadout path.
+- Media animation definitions pair concrete CAF selectors with exact authored timelines in their
+  selected event database and preserve repeated declarations and timelines as separate bindings.
+- Media animation definitions link concrete named CAF declarations to exact Archive paths and retain the authored `#filepath` scope and per-field source evidence.
+- Animation Media export matches concrete character animation paths against selected tracks database metadata and retains original database and clip ordinals with exact source evidence.
+- Media animation definitions export unexpanded character wildcard selectors with their exact
+  declarations and preceding folder scope.
+- Scoped animation definitions link positioned clip references to physically observed CAF,
+  DBA and blend-space candidates for their rig placement, with per-value source provenance.
+- Animation definitions retain positioned clip references from Mannequin fragments and
+  blend-space examples, including repeated names, their owners and unresolved target status.
+- Media export identifies original Mannequin fragment, transition and blend-space declarations with ordered source attributes.
+- Animation definitions report physical Archive matches for documented CAF, BSPACE and COMB
+  wildcard aliases. Scoped exports follow authored character parameter includes and combined
+  blend-space definitions.
+- CLI creature animation reports retain original Entity and skeleton selectors, scoped ADB names
+  and the physical CAF or DBA clip contributors, with per-value source encryption evidence.
+- Entity-scoped animation definition exports retain authored Mannequin database bindings and
+  their transitive SubADB graph with original placement and field provenance.
+- Media exports local blend-space face and pseudo point candidates, including distinct numeric and authored alias interpretations.
+- Media export resolves Mannequin tag and fragment definition paths to physical Archive Entries.
+- Authored SOC streams expose exact root-archive CGA controller candidates with positioned DataForge geometry and controller fields, ambiguity and per-value source evidence.
+- Media exports physical Mannequin SubADB edges, reports observed cycles and describes unresolved source projection boundaries.
+- Media exports positioned Mannequin SubADB tags and FragmentID names, retaining all candidate declarations from the owning ADB's definition scope and their per-field origins.
+- Bulk texture conversion reports the byte binding and original P4K encryption of each written
+  PNG or OpenEXR image, including its exact colour and alpha DDS byte spans.
+- Extraction exposes a shared image plan with selected mip, array layer, cube face,
+  volume slice, output format, dimensions and existing filename suffixes.
+- `p4kx model info --json` includes field origins for retained authored material XML, including ordered
+  declarations, mixed content, child positions and submaterial slots.
+- Blender package material libraries include field origins for their retained authored XML.
+- `p4kx model info --json` records encryption origin per material value and raw layer attribute, with
+  references to the selected library and the model chunk that named it.
+- Include per-channel tint palette origins and node-specific palette selections in Blender packages.
+- Media: export standalone material libraries, original material-set roots, ordered source syntax,
+  namespaces/text, shader parameters, layers and texture modifiers through `--kind material`.
+  Exact decoded input retention remains independent of structured projection; truncation and actual
+  encoding repairs are explicit. Model-info and Blender package 1.9 share source descriptions while
+  preserving existing interpreted surface and rendering fields.
+- Material layer/texture references preserve physical targets, duplicates, filtered/missing states
+  and cyclic declaration edges; palette and runtime bindings remain explicitly unavailable.
+- Media export can convert a chosen DDS mip to PNG or OpenEXR with exact per-image source spans, layer, cube face, volume slice and artifact digests.
+- Export the original DDS split-family graph, including physical duplicates, filtered members and the disposition of each expected mip part.
+- Export original DDS headers, normalized topology and split-count observations through the Media texture provider, with exact field-level source origins.
+- Texture info JSON includes separate alpha DDS metadata and per-field receipts for the actual Archive Entry or standalone file.
+- Blender packages can carry the DDS source header, actual selected mip and original field and PNG source receipts alongside each archive-backed texture.
+- The Extraction SDK exposes complete DDS-family candidates with original physical identities,
+  duplicates, orphan parts and explicit raw-path uncertainty. Media callers can stream that local
+  directory inventory through the shared lookup work and selection checks without reading targets.
+- Media providers can read uniquely proved required inputs through a shared bounded callback, with
+  explicit evidence for excluded texture parts and independent selected-source raw retention.
+- Media providers can stream unknown-length encoded artifacts through one protected, budgeted writer with verified content-addressed placement and preserved typed failures.
+- Texture metadata consumers can obtain a captured DDS header's projection and normalized
+  layout together, and use the shared typed source-face JSON and JSON Schema representation.
+- Texture info JSON includes versioned authored DDS header metadata: legacy flags, pitch, masks,
+  caps and reserved words, plus all DX10 fields including `miscFlags2`. Raw source values remain
+  separate from reader-normalized topology and header-source lengths use lossless decimal text.
+- Media records physical local Wwise Play and PlayEvent candidates with original Action selectors, duplicate targets and explicit foreign lookup availability.
+- Media Audio exports the original language folder of Wwise banks and loose WEMs, with
+  directory source evidence and an explicit neutral value for recognized neutral placements.
+- Export original HIRC Action and PlayBank fields with per-value source ranges and layout diagnostics.
+- Media Audio exports authored HIRC container parents, modes, child counts and ordered child IDs with their original byte ranges.
+- Media Audio exports original HIRC Sound source and node-parent fields, including unknown storage codes and exact raw byte ranges.
+- Media Audio exports physical soundbank sections, original DIDX and HIRC occurrences, and verified embedded media ranges with per-field origins.
+  Repeated media IDs carry a diagnostic with source receipts for both declarations.
+- Media Audio exports original MusicPlaylist item fields, children and stingers with source
+  ranges. The retained bank supplies the checked original transition-rule bytes.
+- Media Audio exports original MusicSegment meters, track references, stingers and markers with exact byte ranges.
+- Media Audio exports original MusicTrack type, sources, clips and switch members with physical
+  identities, ordered occurrences and field-level source ranges.
+- Media Audio exports original STID name occurrences, exact bytes, UTF-8 results and source ranges.
+- Media exports physical foreign Play and PlayEvent candidates within the owning archive, preserving duplicate targets and reporting incomplete searches.
+- The Media Audio provider exports every physical candidate and the bank-local resolution status for Wwise Event-to-Action references, including duplicate IDs and same-ID objects of other types.
+- The Media Audio provider exports Wwise HIRC Event count fields, ordered Action references and exact remaining body ranges from the original soundbank.
+- The Media Audio provider exports numeric loose WEM candidates in physical order for each opened Archive directory, with duplicate identities, language placement, selection and inventory completeness.
+- The Media Audio provider resolves embedded and prefetched Wwise Sound references against the original bank-local DIDX triplets and retains every duplicate physical candidate.
+- Media Audio retains original BNK sections, DIDX media and HIRC objects, with typed Action,
+  Event, Sound, container and music fields, ordered occurrences, and per-value source evidence.
+- Media Audio includes the nesting depth of each MusicPlaylist item and its original child
+  count provenance.
+- Media Audio exports standalone WEM metadata, ordered RIFF chunk ranges and per-field source origins alongside verified original bytes.
+- Media links streamed and prefetch-streamed Wwise Sound sources to exact loose WEM candidates in the owning Archive, preserving duplicate IDs and per-field source evidence.
+- Media Audio writes 16-bit PCM WAV from IMA ADPCM and PTADPCM WEMs, including complete
+  WEMs inside soundbanks, with the exact coded byte range and verified artifact origin.
+- Media Audio exports original RIFF cue points, LIST entries, label and note text observations, and declared region code pages with exact source ranges.
+- Complete embedded WEMs use the same projection and preserve bank-relative byte ranges.
+- Media Audio streams Wwise, Switch and embedded Ogg Opus WEMs to Ogg Opus with checked source
+  framing, emitted packet ranges and verified artifact origins. Source uses distinguish
+  inferred Switch pre-skip and the original embedded identification and comment pages.
+- Media Audio can decode Opus WEMs to PCM WAV, preserving the original checked and consumed
+  packet ranges alongside the verified WAV artifact.
+- Media Audio can write WAV artifacts from complete 16-bit PCM WEMs, including WEMs inside
+  soundbanks. Conversion records identify the original frames and derived artifact.
+- The Assembly audio API exposes the WEM selection rule, the language policy and the physical
+  ATL and soundbank Entry positions used to resolve a trigger.
+- Media Audio can stream Wwise Vorbis WEMs to deterministic Ogg Vorbis and record verified
+  artifacts with original configuration, setup and audio packet ranges.
+- Media exports Wwise Vorbis WEMs as 16-bit PCM WAV, with separate checked and decoded original packet ranges and per-value origin evidence.
+- Export original Wwise ActorMixer node and child metadata, including ordered State and RTPC observations with exact byte spans and per-field provenance.
+- Read version-154 Wwise ActorMixer parent and child fields, with original ranges and checked State and RTPC prefixes.
+- Export shared Wwise-v154 node fields and exact provenance for Random/Sequence, Switch and Blend containers.
+- Media exports authored standalone and inline Wwise State properties and groups with raw values, original byte ranges and per-field source receipts.
+- Export original shared Wwise node properties, effects, routing, positioning, State and RTPC fields for music segments, playlists, switches and tracks.
+- Export version-154 Sound and ActorMixer effect slots, metadata slots and auxiliary bus declarations with exact source ranges, including readable fields in truncated nodes.
+- Export version-154 Sound and ActorMixer positioning, automation paths and advanced playback settings with per-field source evidence.
+- Export version-154 Wwise Sound and ActorMixer properties, ranged modifier words, routing IDs and original priority flags with exact source spans and provenance.
+- Read original version-154 Wwise node properties, ranged modifier words and override bus IDs with exact source spans.
+- Export version-154 Play action flags, planar properties and ranged modifiers with original values and exact field provenance.
+- Expose original version-154 shared Wwise node fields with per-value encryption and byte-range receipts in soundbank JSON and MCP, including routing, positioning, inline State and RTPC curves.
+- Media exports version 154 Sound RTPC bindings and curve points in source order with original words, byte ranges, and per-field origin. A truncated curve preserves the checked prefix and independent State rows.
+- The shared audio reader exposes version 154 Sound RTPC bindings and curves with original flag and point words, exact ranges and explicit incomplete-prefix status.
+- Soundbank inspection exposes the original standalone State properties in Wwise versions 128–145, with exact value bits and byte ranges.
+- Include original standalone State and Play Action properties with per-value source receipts in soundbank JSON and MCP.
+- Include qualified volume, pitch and filter values in Wwise shared-node exports while preserving every original property word and its provenance.
+- Export version-154 Wwise Blend layers, per-layer RTPC data, child associations and ordered crossfade points with exact per-field source provenance.
+- Expose original Wwise Blend children, Layers, initial RTPC curves and crossfade words with per-value receipts in CLI and MCP object views.
+- Expose version-154 DialogueEvent child windows, possible targets and default-key candidates with precise source receipts in Media, CLI JSON and MCP.
+- Export version-154 Wwise DialogueEvent argument groups, physical decision node words and property bundles with exact source ranges and independent coverage.
+- Expose checked Wwise DialogueEvent source fields and exact per-value origin in the shared CLI and MCP soundbank object view.
+- Export version-154 Wwise stinger sync, cue, signed repeat-time and segment look-ahead fields with exact per-field source provenance.
+- CLI and MCP soundbank object listings expose original Wwise MusicSegment, MusicSwitch and MusicPlaylist stinger schedules with per-value provenance.
+- BNK JSON inspection and MCP expose original MusicSwitch groups, physical decision nodes and target routes with per-field source evidence.
+- Export version-154 Wwise MusicTrack clip automation, switch fade and sync words, flags, subtrack counts and look-ahead with exact field provenance.
+- Expose original Wwise MusicTrack controls, clips, automation and Switch transitions with per-value receipts in CLI and MCP object views.
+- Export version-154 Wwise music transition rules, ordered source and destination IDs, signed fades and allocated transition objects with exact field provenance.
+- BNK JSON inspection and MCP expose original MusicSwitch and MusicPlaylist transition rules with ordered IDs and per-field source evidence.
+- Export version-154 Wwise Random/Sequence timing, mode and flag words and ordered playlist IDs with signed weights and exact per-field source provenance.
+- Expose original Wwise Random/Sequence controls and playlist weights with per-value receipts in the shared CLI and MCP soundbank object view.
+- Export version-154 Wwise Switch group defaults, ordered memberships and per-child flags and signed fades with exact per-field source provenance.
+- Expose original Wwise Switch memberships, defaults and signed fade words with exact per-value receipts in the shared CLI and MCP object view.
+- Report omitted authored MusicTrack clip timing, posted Events and nonfinite timing in TXTP headers and JSON.
+- TXTP reports omitted container loops, authored switch conditions, and MusicTrack automation in JSON and file headers.
+- Report the generated first-alternative TXTP selection in the file header and Wwise JSON output.
+- TXTP reports omitted Random/Sequence transitions, Blend curves, and Switch MusicTrack fades in the header and JSON report.
+- Report omitted authored MusicPlaylist and MusicSwitch transition fades and segments in TXTP headers and JSON.
+- The Assembly library offers an ATL definitions index for trigger and localisation lookups without opening soundbanks.
+- Media exports original ATL XML and CryXml controls, typed declaration fields, physical reference candidates and per-field source origins.
+- Preserve typed Wwise RTPC limits and defaults, authored external audio language and localisation, duration fields and filename links.
+- The Archive reader retains exact directory DOS date/time words for v1, v2 and ZIP
+  Entries, including zero and invalid encodings, with a separate validated calendar
+  view that implies no timezone or payload-integrity result.
+- Archive media records include the shared physical-owner and raw DOS timestamp
+  metadata object, with explicit calendar validity and a precise built-in schema.
+- The Archive reader exposes the original directory position, raw compression
+  method, ZIP version/flag/disk/attribute words and v2 encryption word. Positions
+  survive folder admission; recovery-scanned records keep an unknown position.
+- CLI/MCP Entry listings and Archive media records share these fixed source facts,
+  with exact decimal-string ordinals, explicit format absence and physical base
+  ownership for grouped textures. Their schema rejects narrowed or mismatched fields.
+- The Archive reader provides bounded, source-owned access to ZIP/ZIP64 and v2 layout
+  declarations, ordered directory extras, raw signature slots and installation/free
+  records, preserving malformed declarations and explicitly unknown recovered layouts.
+- Media exports retain these root and nested declarations with ordered raw metadata
+  sidecars, independent structural health, source identities and shared byte/work budgets.
+  CLI and MCP Archive summaries expose the same cached header facts and their per-field
+  source evidence without extra reads.
+- Retained Entry payloads use a validated portable output leaf while preserving original
+  source names and identities, including directory-like and invalid UTF-8 names.
+- Media: export nested shader extension declarations and ordered Property fields with exact raw
+  source ranges, lossless mask words and explicit unsupported-expression states through `--kind shader`.
+  Compiled `.cfib`, `.cfxb` and `.shcb` caches have separate inventories with unsupported decoding;
+  shader execution is not inferred. The record schema validates built-in payloads
+  within their own namespaces while preserving custom-provider contracts.
+- Media: retain original material shader/flag tokens with bounded physical definition/Property
+  links, ambiguity and selection states, and actual verified input receipts. Source inventory uses
+  the existing nested traversal; rendering and shader execution remain unchanged.
+- Export version-154 Wwise AudioBus and AuxiliaryBus routing, settings, ducking and shared declarations with original field provenance and byte ranges.
+- Media export and soundbank object inspection include original Wwise v154 attenuation flags, cones, conversion curves and initial RTPCs with byte-level provenance.
+- Export original v154 Wwise effect, modulator and audio-device metadata with per-field provenance. Opaque plug-in parameters retain exact byte ranges in the verified source bank.
+- Saved Wine prefixes and CrossOver bottle roots in the P4KX profile feed Channel discovery,
+  launcher patch lookup and installation protection.
+- Windows release packaging builds native AMD64 and ARM64 MSI and portable ZIP files with
+  explicit target identities, per-target SBOMs and runtime dependency inventories. Native package
+  checks exercise the shipped CLI, MCP server and window, transactional installer rollback and
+  deliberate CPU replacement while preserving settings and the stored Archive key.
+  The [Windows package rehearsal](docs/windows-packages.md#native-verification-and-supported-windows-evidence)
+  passed on Windows Server 2025 build 26100 (AMD64) and Windows 11 build 26200 (ARM64).
+  The hosted GUI checks use software rendering. Physical desktop checks are separate.
+- CryXML element views expose their original node position and actual borrowed document identity
+  so source attribution can distinguish equal-looking nodes from separate parses.
+- Loadout SDK: class-name targets retain their original Record or XML getter and the actual
+  selected Record through cached resolution and typed target failures, independently of
+  authored Record References and copied text or GUID values.
+- DataForge library callers can set an explicit per-read allowance for canonical Value
+  materialization. Exhaustion refuses the read before output reservation, while ordinary
+  tree builds remain without a fixed Value-count quota.
+- Catalog and SDK turret rows expose `allowVehiclePilot` from the authored remote turret
+  component. Earlier Builds without the Bool report absence and stored `false` stays present.
+- Strict CSV export validates the RFC 4180 field grammar before writing each field. Select
+  `--format csv-strict` in the CLI or the RFC 4180 choice in the desktop export dialogs.
+- Archive key: a command that asked for encrypted Entries it could not read, because no key was
+  given or the key does not fit, prints one note on stderr that says how many and how to give the
+  key. The `source` block of the catalog and of the ship base states `archiveKey` (`given`,
+  `missing` or `wrong`) and `encryptedEntriesUnread`, and `p4kx catalog --json` reports both.
+  `Archive::key_demand` counts the Entries for library callers.
+- Archive key: an MCP tool result whose call left encrypted Entries unread, because the server
+  has no key or one that does not fit, carries a text block that says how many and how to give
+  the key, and `_meta.archive_key` and `_meta.encrypted_entries_unread`; with a key the `_meta`
+  says `given`. `p4kx ships --json` reports `archive_key` and `encrypted_entries_unread`.
+- `p4kx actionmap export` writes per-field profile and language source evidence in a digest-bound companion for JSON and CSV file or stdout exports.
+- MCP Archive summaries retain per-field origin for listed Issue paths and cached directory
+  diagnostics.
+- Archive summaries in CLI JSON and MCP expose per-field origins for admitted Entry totals and
+  Build manifest values.
+- Armour GLB exports include the source of emitted geometry in their origin receipt.
+- Report the selected Loadout Record, observed rig and worn-model selectors in `p4kx armour glb --json`.
+- Character packages retain exact source evidence for written animation names, authored key-track durations and additive flags. Computed duration and channel counts identify known conversion inputs where available.
+- Creature, static Entity and standalone Interior packages retain source evidence for original index counts that contributed to the triangle count in the written GLB.
+- Blender package version 1.25 includes field-addressed source evidence for the rendered transforms of directly owned baked Interior lights. The scene manifest records the use references, encryption marks and contributor completeness.
+- `p4kx bnk list --json` reports field origins for the selected soundbank, the WEM list
+  and embedded media details. Standalone files retain their observed byte positions and
+  unknown original Archive encryption.
+- Media exports retain field origins for launcher Build declarations in Archive-root records
+  and the Index, with original manifest byte counts and verified projection receipts.
+  Missing or unreadable manifests remain unknown; malformed completed reads retain their
+  actual source without inventing a stored-null value.
+- Archive extraction and loose folder conversion publish byte-bound origin companions for
+  merged colour and alpha DDS outputs. Loose inputs without verified P4K lineage carry an
+  unknown encryption marker.
+- Catalog v3 and its compact schema identify explicit game-media references with
+  `x-gameMedia`. The annotation classifies those schema fields independently of each
+  value's encryption marker.
+- Trace CHF JSON comparison fields to the actual before and after file values and selected Archive names.
+- Provide an optional byte-addressed source-origin companion for the CHF text comparison.
+- Publish per-field source origins for CHF JSON and a digest-bound companion for converted CHF files.
+- Chunk dumps include a SHA-256-bound source origin companion. Converted CryXml fields retain
+  their original chunk and field locations.
+- Entity audio JSON includes the original DataForge trigger occurrences, matching physical
+  soundbank entries and evidence for resolved sounds in a shared provenance inventory.
+- Entity loadout JSON traces attachments to the selected original Reference or class and reports
+  the actual port selectors matched by exclude and replace options.
+- Entity loadout JSON reports original Record identities and selected port names, with field-level
+  encryption markers for DataForge, text XML and CryXml sources.
+- Entity loadout JSON traces port definitions and DataForge visibility to the original selected
+  declarations, including nested types, attachment helpers and transform coordinates.
+- Loadout JSON traces selected vehicle base and patch paths, modification requests and reused
+  vehicle selections to the original DataForge, XML and archive directory inputs.
+- Loadout visibility JSON traces effective vehicle flags to their original base, patch or applied
+  Elem XML attribute, including the original element scope for defaults.
+- Include original primary skeleton field origins in CLI Model JSON and reuse the evidence writer in MCP bone pages.
+- Include original model node field origins in CLI JSON and share the evidence writer with the MCP node pages.
+- Include the original DataForge definitions behind the `exported` count reported by `p4kx dcb export --json`.
+- CLI Tag JSON now includes immediate field origins and a shared physical source inventory for row values, selected relationships and counts, including unknown standalone lineage.
+- CLI Wwise resolution JSON: include original field evidence for ATL declarations, HIRC routes,
+  failed targets and selected WEM metadata.
+- Include provenance for the reported Entry path, the change decision, and each available comparison side's size and checksum. Report origins for Entry counts and directory groups.
+- Record comparison JSON includes source and encryption evidence for changed field paths, types and values. Exact original positions distinguish duplicate field names and nested array elements.
+- Retain the exact stored GUID or weak pointer and the selected target metadata separately for each resolved reference member.
+- Report per-value origin for Record GUIDs, header fields, change decisions, counts, and read diagnostics in archive comparisons.
+- Bulk extraction and folder conversion report the original DataForge definitions of the Records they committed in CLI JSON and the GUI summary.
+- Add per-field source origins to CryXml conversion, with a digest-bound companion for file or stdout output.
+- Reference JSON includes field origins and a shared source inventory for links, file edges and counts. File edges retain every supporting reference occurrence.
+- CLI Channel and key JSON and MCP Channel discovery report when Archive payload origin does not apply.
+- Archive metadata keeps CIG/v2 encryption declarations in source order, including malformed
+  and short fields. Decoder policy and bounded issue samples remain separate.
+- Retain original Entity trigger fields, ATL declarations and HIRC Event coordinates in the Assembly audio API.
+- CLI entity GLB exports without a paint receipt publish the observed geometry origins.
+- Report the original DataForge Record and encryption marker for the entity identity in `p4kx entity glb --json`.
+- Report the selected DataForge Record and its encryption marker in `p4kx entity package --json`.
+- Field-statistics JSON links each displayed metric and summary counter to its observed original
+  sources, with per-value encryption markers and separate failed-read evidence.
+- The JSON report for standalone GLB exports identifies the original name, additive flag and duration of each selected animation, with observed evidence for unread clips.
+- Add field-level source origin to JSON grep results for Record, localization and text Entry matches.
+- GUI Entity and Interior GLB exports publish source receipts that bind the committed
+  bytes to observed container and geometry inputs. The finished export shows
+  the original-source encryption marker from that receipt.
+- Character-window GLB exports write a digest-bound geometry and worn attachment origin companion.
+- The DataForge summary shows original encryption provenance for its header facts and Record cells.
+- GUI comparisons can resolve the original inputs of the displayed Entry counts, directory spellings, and incomparable pairs on demand.
+- GUI Entity and Interior GLB receipts retain the original IVO index count
+  and selected material slot words for emitted mesh primitives.
+- The Image tab exposes the encryption origin of its texture facts and rendered mip. The
+  preview model retains the exact DDS header words and selected color and alpha mip spans
+  after the pixels are uploaded.
+- Show source encryption for animations counted in the model Info tab.
+- Show whether the model Info tab's node count, bone count, total chunk count and visible chunk fields use encrypted source data.
+- Show separate source markers for read, skipped known and unknown chunk counts in model Info.
+- Export as GLB in the GUI model window writes a digest-bound geometry origin companion.
+- Show whether the model Info tab's material library name, read status and displayed material detail use encrypted source data.
+- Show source markers for listed material IDs and LOD vertex and triangle counts in the model Info tab.
+- Show source encryption for the model Info tab's geometry, LOD count and mesh counts.
+- The Record export summary shows the encryption provenance of the Records it actually wrote.
+- The Sounds tab shows original encryption provenance for the selected sound and broken links.
+- Sound playback uses the exact physical Archive Entry selected during resolution, including when
+  different soundbanks share one path.
+- The UI tab writes the same source-origin companions as the CLI when exporting
+  a screen as PNG or SVG.
+- The Soundbank preview shows original encryption provenance for the bank summary, embedded WEM
+  rows and the metadata of the selected WEM.
+- The UI tab shows the origin companion path and encryption marker for exported Movie and Screen images. Its export result provides the original dimension and artifact evidence.
+- Movie and Screen previews show the encryption marker of the rendered image in its tooltip and accessibility label.
+- The Audio preview shows original encryption provenance for each WEM header fact.
+- Hologram receipts identify the original main or LOD skeleton fields used by parent model bone placement.
+- `ui hologram --json` reports the source of each camera setting and the selected Entity identity.
+- Hologram receipts bind consumed CDF bone attachment fields to their original text or CryXml positions.
+- Hologram receipts identify the CDF attributes that selected the main model and its effective material override.
+- Hologram receipts identify the deployed landing gear keys and authored clip selectors that contribute to the rendered output.
+- Hologram receipts retain the original DataForge selectors for landing gear geometry and placement.
+- Hologram PNGs retain the original DataForge selectors for the chosen model and material library,
+  including sub-geometry and inherited material choices.
+- Hologram PNG origins retain the original material slots that suppress visible ranges or
+  leave an entire piece out of the scene.
+- Hologram source receipts retain model node transforms used by mesh bounds and visible draw ranges.
+- Hologram PNG source receipts identify the original model nodes used for part placement.
+- `ui hologram` publishes a byte-bound PNG origin companion with the selected model, material,
+  placement and camera inputs. JSON reports the same artifact origin and the companion name.
+- Hologram receipts identify the character-root skeleton when it positions equipment on skin ports.
+- Interior GLB exports publish a digest-bound source receipt for the written geometry and
+  admitted child containers. Their JSON reports identify the
+  original paths of the opened containers and mark unproved derived values as unknown.
+- Report the original container directory paths and their encryption markers in `p4kx interior package --json`.
+- CLI and MCP Archive summaries explicitly mark the diagnostic total's source origin as unknown
+  when the complete directory-validation receipt is unavailable.
+- Report field and line origins in Entry text comparison JSON, including original raw and UTF-16 byte ranges.
+- Cite the original CryXml byte ranges that supply emitted comparison lines, including separate ranges for each line of node text.
+- Cite the original CryXml parent words used for indentation, including at the display cap.
+- Cite the compact original node-directory and parent-word evidence for CryXml leaf rendering.
+- Catalog and SDK loadouts mark encryption for each docking flag. Paint rows carry markers for
+  the item GUID and each compatible Ship link in the Catalog, SDK and reduced Basetool export.
+  The SDK can borrow these markers. Full Catalogs also retain the contributors.
+- Catalog v3 Loadout ports carry source markers for attached item identifiers, visibility, and accepted types and subtypes. The SDK exposes these markers alongside its existing value getters.
+- `p4kx loc languages --json` and `p4kx loc get --json` expose per-field source encryption and source references. A fallback translation distinguishes the winning language value from the selectors that chose it.
+- Localisation JSON and CSV exports publish digest-bound per-value origins with exact translation lookup and source evidence.
+- Media Material fields retain actual MTL defaults and selected palette branches, metadata-only
+  reference candidates and original shader-cache inputs in per-value encryption origins.
+  Optional coordinate cuts preserve known encrypted contributors without changing payload
+  bytes, projection status or export budgets.
+- Material origin capture observes cancellation between parsed fields and preserves the last
+  complete export generation when cancelled.
+- MCP animation listings include per-field source and encryption markers for CAF and DBA names, timing, tracks, skeleton binding and pagination.
+- Report the origin of MCP audio excerpt fields and of the returned WAV, including the actual Archive Entry and selected WEM within a soundbank.
+- MCP audio resolution: retain original field origins for authored routes, broken links and selected WEM metadata.
+- MCP audio search: report exact original ATL, soundbank and optional Entity-match field origins.
+  The response budget includes provenance.
+- MCP bone listings include per-field source and encryption markers for the selected primary skeleton.
+- MCP chunk listings include per-field source and encryption markers with physical table coordinates.
+- MCP Struct and Enum listings report per-field origin and encryption markers for declarations, targets and options.
+- MCP Entity audio: report original field sources and encryption markers, and account for the evidence
+  when sizing responses.
+- MCP `search_entries` reports the original directory record behind each value, including
+  inherited encryption for nested container searches and separate evidence for navigation.
+- MCP get_record reports per-field origin and encryption markers for canonical Record JSON.
+- MCP image previews report per-field encryption origin for their metadata and PNG. References
+  locate the exact DDS header words and selected color and alpha mip spans, including split
+  siblings and encrypted containing Entries.
+- MCP `list_entries` reports the original folder spelling, directory paths behind counts
+  and cursors, and physical Entry origins for each returned file.
+- MCP Entity Loadout pages expose the original DataForge identity of the root and each attached Entity.
+- The MCP Entity Loadout reports each port name's original Record field or XML attribute,
+  including the winning override, on the page that contains the port.
+- MCP material summaries include per-field source and encryption markers with original XML positions.
+- MCP material pages report field-level source and encryption evidence for the selected model's
+  material library, retaining original material positions across pages.
+- MCP mesh pages report the original sources used by each vertex count at its page-local path.
+- MCP node listings include per-field source and encryption markers for transforms, hierarchy and properties.
+- MCP run_query reports per-field origins for Query cells, selected routes and evaluated selection inputs.
+- Report the exact source of each MCP `read_entry_bytes` field and the decoded byte range.
+- Report the original Archive inputs of each field returned by read_entry_text, including the selected UTF-8 bytes and CryXml field coordinates.
+- MCP Record search reports source and encryption markers for each Record field and the search pagination.
+- MCP referencing queries report original selected target Records and indexed incoming Reference occurrences.
+- MCP: report original soundbank header, HIRC object and Event action origins in paged object listings.
+- MCP soundbank WEM listings report per-field encryption and original BKHD, DIDX and WEM
+  coordinates. Paging accounts for the complete provenance response.
+- MCP WEM descriptions report per-field encryption origins for the selected audio metadata and
+  the individual indexed locations. The location page budget includes the provenance response.
+- Media exports commit shared source/use inventories and occurrence-scoped field origins as
+  separate hashed streams, preserving existing payload bytes and budgets. Archive and Shader
+  fields retain their actual metadata, payload and containing-Entry encryption domains;
+  unmigrated profiles and historical missing origins remain explicit.
+  Generation reuse validates the original byte domains and every addressed payload occurrence,
+  keeping absent, malformed and unreadable source facts distinct.
+- The Media Index binds `source.installation_flags` to the original Archive trailer byte
+  independently of provider selection. Detached inputs keep unknown origin.
+- Model JSON and MCP chunk pages trace the derived type name and file-local ordinal to the original chunk table and header.
+- Report physical file-role inputs and the observed reader-use selectors for model chunks in CLI JSON and MCP.
+- Model information in CLI JSON and MCP chunk pages includes the original table word and Archive
+  Entry for each numeric chunk type ID. Unbound files have unknown source and encryption markers.
+- `p4kx model glb` writes a byte-bound origin companion. For supported IVO geometry, it
+  traces emitted index counts and observed sub-material selectors to their original words in
+  the selected model file.
+
+- `p4kx model info --json` identifies the original words for supported submesh material and index counts.
+- The Model material reader can report original field sites and the inputs actually used for
+  defaults, palette and stencil decisions during its existing parse. Borrowed observations retain
+  original child positions without changing material values, limits or interruption behaviour;
+  they carry no Archive or encryption authority.
+- Automatic OpenEXR export from `p4kx texture png` writes a byte-bound source-origin companion
+  for each image. JSON reports include the original DDS evidence for dimensions and output layout.
+- Retain actual Archive and standalone-file input origins through nested Containers, DataForge reads
+  and shared workers/caches. Source evidence survives Archive lifetime and cannot be rebound by equal
+  paths or Entry indices; external file P4K history stays unknown. This supplies the context for the
+  required per-data-value markers, whose complete output propagation remains in progress.
+- Painted entity GLBs publish geometry and paint origins in the same receipt.
+- Include per-field archive and XML provenance in Prefab JSON dumps, including instance selectors and composed transformations.
+- Report original directory and per-field XML payload provenance in both JSON prefab lists.
+- Raw BNK extraction writes a source-origin companion for each copied WEM or MIDI file,
+  including prefetched media. JSON reports the digest of each published companion.
+- Extraction and folder conversion publish digest-bound source companions for unchanged files,
+  including original soundbanks, embedded media and audio fallbacks. Reports identify copied
+  files and the companions published for them.
+- Record exports can retain field-level source evidence for written JSON, NDJSON, XML and flat values. The evidence follows the original record, reference, localization and tag reads where available.
+- DataForge queries can write a field-origin receipt for their published rows with `--origin-receipt` or send the evidence to a separate output for stdout queries.
+- The Record preview and XML tab retain exact translation ranges and report incomplete evidence for missing keys in partially read language files.
+- Screen listings trace each default loadout port name and target back to its original Entity Record.
+- Screen listings trace direct nested canvas selection to the actual widget Reference.
+- Export API: share exact field-addressed origin descriptions, explicit bounded metadata readers,
+  original containing-source scopes and observed path-index inputs. Whole-Archive-file observations
+  retain their own identity without tainting independently proved Entry origins.
+
+- JSON output: preserve the full unsigned 64-bit range of source-subresource ordinals as
+  canonical decimal strings without changing runtime coordinates or logical source-use identities.
+- Shop kind and brand retain their original path and entity selectors, including per-value encryption evidence and explicit absence, conflict, and unreadable states.
+- Export exact source evidence and encryption markers for the selected shop inventory and each
+  item GUID, including repeated original JSON alternatives and verified empty lists.
+- Shop Starmap GUID links carry the matching original Record, name, registry location and per-value encryption provenance.
+- The standalone model GLB JSON report identifies original model and material library fields and records failed library attempts.
+- The standalone model GLB JSON report includes the original source evidence for its unknown chunk fields.
+- `texture merge` records the actual source and encryption state of the emitted DDS header and
+  each mip surface in a digest-bound companion.
+- TXTP selection provenance includes original child-list links on the rendered paths, including collapsed choices, sequences, blends, music segments and playlists.
+- TXTP publishes byte-bound origin companions and reports per-code encryption provenance for original container transition modes and Blend curve counts.
+- TXTP selection provenance records the original Event and Action fields on the rendered variants, with exact physical action positions and cross-bank sources.
+- TXTP origin companions identify the original BNK fields for omitted loops, switch conditions, clip events and timing, automation, and music transitions.
+- TXTP records the original choice type and each rendered child word for `select-first-alternative`, retaining distinct occurrences of duplicate IDs.
+- TXTP reports separate byte-bound origins for WEM loop start and end, including the physical bank positions for embedded WEMs.
+- The JSON output of `p4kx ui assets` reports per-field encryption origin from the original
+  movie, with physical tag occurrences, winning declarations and actual decompression input.
+- `p4kx ui extract` writes per-field source origins for its summary, PNGs, and shape JSON in
+  a companion that binds the actual committed files and records the movie and used DDS inputs.
+- Movie PNG and SVG renders publish a byte-bound origin companion and immediate source
+  markers in their JSON summary.
+- `ui screens --json` reports original DataForge sources for screen references,
+  dimensions, authored asset paths and widget counts.
+- Screen PNG and SVG renders include an origin companion for the actual inputs used.
+  Their JSON summaries identify the separate sources of canvas dimensions and other fields.
+- Shared source-use inventories retain the original byte-domain encryption classification as
+  required `effectiveEncryption`, alongside each value's direct origin marker. Runtime handles
+  and descriptions share that immutable fact; the `encryption` handle getter is an ordinary method.
+- Standalone PCM and ADPCM WAV writes include a digest-bound companion with
+  header, loop and sample origins.
+- Wwise resolver JSON reports direct encryption markers and original bank byte ranges for resolved HIRC path steps.
+- Add optional Blender collision helper meshes with physical NMC and CDF placement provenance.
+- Export source-backed CDF bone attachment placements in rig space, with physical rig and bone identifiers and explicit unresolved states.
+- Export original CDF skeleton and attachment declarations with physical target references, bone-relative offsets and exact field origins.
+- Export physical NMC node words and model collision placement frames with exact parent chains, explicit unresolved frames and per-field origins.
+- Export ordered model collision slots and source-frame geometry with exact original ranges, field origins and raw-byte retention.
+- Export the original IVO skeleton chunks and bind poses with physical bone indices and per-field provenance.
+- Media vehicle physics-grid paths link a uniquely selected model to its original collision
+  tables, slots and model-space affine frames, with field-level source origins.
+- Export original DataForge vehicle physics-grid references with physical Record and Components positions, target outcomes and per-field source provenance.
+- Interior source export: retain authored SOC room geometry, scoped door and sensor links,
+  class defaults, and positioned Mannequin fragment and loadout selectors. Blender packages
+  can include the authored scene as an optional companion.
+- Export original SOC light class defaults, `offState` and field-level inheritance with archive provenance.
+- Player source reports preserve the selected ADB's ordered root options and link them to
+  controller fragments and scopes when both authored inputs share one physical definition.
+- Player source bundle: link positioned ADB animation declarations to candidate CAF and DBA
+  clips through shared alias groups, with exact source origins and all physical alternatives.
+- Export original Player animation flags and blend declarations with their timing values
+  and same-layer XML order.
+- Export Player rig clip candidates with original CAF image and DBA positions,
+  including repeated matches and per-value archive provenance.
+- Player source: `character source --bundle` writes one schema-backed source bundle
+  for explicitly selected bodies, with shared motion, field origins and verified XML originals.
+- Publish physical player weapon AttachDef records, ordered Loadout candidate links and exact tag occurrences in the owning ADB TagDef scopes.
+- Character source export: inspect original default CHF ports, ordered player loadouts, and
+  the Player actor's controller and third-person animation database declarations.
+- Player source reports follow explicit nested animation databases and retain physical branch
+  links, repeated tag selectors, and unresolved or cyclic edges.
+- Apply original DDS transfer evidence to bulk texture PNGs and record per-value transfer origins beside image receipts.
+- Record and apply exact source and output transfer for Media texture conversion while preserving linear alpha and data channels.
+- Preserve known source transfer in standalone PNGs and previews, including exact origin receipts for CLI PNG files.
+- Retain source DDS transfer declarations and their exact header origins in texture info, Media and Blender package metadata.
+- Blender entity packages retain original material-effect declarations with their DataForge field
+  origins even when there are no recognised Glow links. Recognised links expose the owner-bound
+  model subsets and separate source evidence for model node names and material controls.
+- Export authored emission and alpha coverage controls and render an explicit static emittance texture in supported Blender materials.
+- Add opt-in Blender package DDS textures with verified original mip bytes, output digests and explicit PNG fallback reasons.
+- Resolve a verified physical fallback for archive-backed model, Entity, Interior and Character GLB exports and their Blender packages, and report its original source separately from the authored library.
+- Report authored DDS alpha association with exact source provenance in texture info, Media and Blender package metadata.
+- Write a deterministic SHA-256 receipt with every Blender package and use it when validating a package without Blender.
+- Blender Assembly packages retain authored Entity item types and subtypes with per-value DataForge provenance.
+- Blender packages optionally retain verified BC3 DDNA normals and their separate BC4 smoothness as paired DDS assets with individual source and output evidence.
+- Animation Media export retains both global animation images and projects the original CAF index records and loose Entry references with per-field origins.
+- Animation Media export exposes the original CAF and DBA path CRC32 words in each global animation header.
+- Animation Media export includes reconciled directional AIM path fields with their original positions and loose Entry lookups.
+- Address the original directional orientation and polar-grid data from each proved pose index.
+- Export positioned DirectionalBlends pose counts and exact packed array spans, including
+  the original bytes of opaque trailing units.
+- Export verified `DirectionalBlends.img` record lengths, physical path fields, stored path
+  CRCs and exact ranges for opaque pose payloads through Animation Media.
+- Global CAF index exports resolve the original DBA hash to physical archive candidates and corroborate exact clip references with actual metadata.
+- Include the original binary SOC placement tables and per-field source provenance
+  in the interior source export and the optional authored Blender companion.
+- Publish the versioned Crafting quality formula and parity fixtures for catalog consumers.
+- Export original Blueprint tier and recipe slot positions and per-mode weapon factory alpha, theoretical DPS and nominal projectile flight distance in catalog schema v3.
+- Export authored global resource-network definitions, including power distribution defaults and
+  ordered modifiers, with original field provenance in catalog schema v3.
+- The catalog exports each turret's original health modifier reference and the linked or standalone damage movement curves.
+- Catalog v3 and the typed location vocabulary query expose the authored resource-slot consumption flag with its original source and an explicit absent state for older layouts.
+- Catalog definitions for mission location resource slots, including authored slot counts and Tag
+  references with individual source markers.
+- Export sourced GameMode radar options in Catalog v3, including the PTU field `allowFPSPingWave`.
+- Catalog: expose the authored party-split flag on each original contract completion-tag result.
+- Catalog: expose original procedural planet audio records, their individual RTPC controls and authored audio collections.
+- Catalog v3 exports original particle libraries with field provenance and typed RainOcclusion states.
+- Catalog progress separates DataForge validation, language reads and indexing, and provenance
+  input initialization.
+- Catalog exports can report preparation and writing phases on stderr with `--progress-phases`, including during redirected runs.
+- Report the simultaneous logical size of catalog staging files and temporary publication after a successful export.
+- On refusal, report technical field examples and group failed Entry operations on stderr.
+- Catalog CLI: `--zstd-level` selects compression levels 1 to 22 for `.zst` output. The default
+  remains 19.
+- Catalog v3 exports the original manufacturer logos, references, short names and display features with per-value provenance.
+- Stage complete interaction configuration rows as each Record is processed to reduce catalog export memory use.
+- Catalog v3 retains each reached unresolved external container link with its original descriptor, Child position, ordered attributes, local and world pose, physical instance identity and source-backed target-candidate state.
+- Query authored cargo loading times and commodity loading fees through the selective SDK with per-value encryption markers.
+- Query jump drives, their flight-tuning Records, and quantum interdiction generators through the SDK with the same authored values and encryption markers as the Catalog.
+- Catalog: export global cargo loading and unloading timings, cargo deck timing per SCU and
+  automatic loading fees, including individual box-size values and source provenance.
+- Catalog v3: expose sourced SCU capacity and its resolution status per Cargo Grid alongside
+  its mining-only and visibility flags.
+- CLI and Catalog: report authored general and VR client profile attributes with per-value
+  source origins. ActionMap JSON also retains the authored UI description.
+- Catalog: contract item rewards retain authored outcome flags, quantities, item and location
+  references, and source evidence. Contract rows link to their original reward occurrences.
+- Authored SOC scenes include physical RoomMapping and room connector sources, with ordered raw
+  declarations, connector transforms and exact same-container entity links.
+- Item definitions now export each authored purchase name with its own original source and available language forms.
+- Export authored AutoSpawn override companions from SOCPAKs in the standalone SOC scene and optional package sidecar, with exact XML positions and per-value origins.
+- Export authored Starmap parents alongside physical placement ancestry in the mining SDK.
+- Include referenced ore and refined ResourceType names with the selective mining-location snapshot.
+- The mining-location Rust SDK reads linked mining data from an Archive without building the
+  complete Catalog. Mining elements and compositions retain their stored numeric representations
+  and encryption markers in the SDK and Catalog v3. Full Catalogs include source references.
+- Read canonical harvestable provider presets and their source-backed mining dependency
+  selectors independently through the Catalog SDK.
+- The SDK can return canonical contract summaries with blueprint and reputation rewards, giver,
+  offer locations, sharing, authored location-query links and localized titles without building
+  the original Generator arenas or publishing the property and NPC spawn text tables.
+- Contract summaries also carry the canonical debug name, fixed payouts, cooldowns, buy-in,
+  reacceptance, standing bounds, authored scoped reputation requirements and protected descriptions.
+  The `notForRelease` and `workInProgress` flags use the same parent values as full contracts.
+- Both summary queries have direct SDK entry points for an Archive or its decoded DataForge Entry.
+- Visit authored Ship and Item ports and attachment constraints in one SDK traversal with their physical Record identities.
+- The resolved loadout visitor accepts Ship roots and explicit batches of physical Record indices.
+  Ship roots still include their mounted default equipment and nested ports.
+- A selective mining SDK example measures cold and changed-build refreshes, warm cache
+  reuse and retention after cancellation or a failed read.
+- Add a synthetic selective-SDK consumer example covering Build and locale cache invalidation,
+  joined mining references, and last-good state across cancellation or refused publication.
+- Query original actor recoil configurations and modifiers through the Rust SDK by physical
+  Record index, GUID or family, including their ordered setups, fields and encryption markers.
+- The Equipment SDK can read canonical ammunition definitions by physical Record or GUID with
+  localized names and field encryption markers.
+- SDK: read local contract-generator settings and authored scenario requirements by physical Generator.
+- Read canonical blueprint categories by GUID or physical Record index directly from the Rust SDK.
+- Read canonical Blueprint reward occurrences through a separate typed SDK survey with explicit
+  source-owner or physical-target selection, per-value encryption markers, exact chance storage and separate
+  source/dependency coverage. Preserve physical aliases and occurrence order without preparing
+  a complete Catalog or retaining every source tree.
+- Query complete physical Blueprint definitions, tiers and presentation through the typed SDK, including original arenas, stable recipe positions, modifiers, research, texts and per-value encryption markers.
+- Preserve physical GUID duplicates and report owner/global/category/demanded-dismantle coverage separately, without a complete Catalog or crafting scan.
+- Stream original item bounds, attachment constraints, and item ports through owner-scoped SDK callbacks.
+- The SDK retrieves canonical Mission Broker Entry definitions by physical Record
+  with their authored source arena, encryption markers and flow and property links.
+- The Equipment SDK can query one physical owner's Cargo Grid, item storage and reached inventory
+  configuration with canonical capacity and encryption markers.
+- Query canonical cargo manifest definitions and encryption markers through the SDK by physical
+  Record index, GUID or the full manifest family.
+- The SDK provides the Catalog's language selection and translation fallback policy without
+  opening an Archive.
+- Read canonical blueprint category lists through the Rust SDK by GUID, physical Record index
+  or the complete category-list dataset. The result includes per-field encryption markers.
+- Query typed client-profile defaults by profile role with original XML positions and encryption markers.
+- Query original climate assets and their declared dependencies through the SDK.
+- Added selective Commodity definitions and presentations to the Catalog SDK, with physical Record selection and per-value encryption markers.
+- The Rust SDK can visit all Shop rows in canonical key order. The visitor
+  shares registry, inventory and location reads and reports scoped coverage.
+- Selectively query damage resistance macros, global mining-laser parameters, turret health
+  modifiers and consumable types and subtypes from the Rust SDK, with typed original fields and
+  per-value encryption markers.
+- Query selected canonical Contract Generator source definitions through the SDK and traverse their complete typed source arenas with per-value encryption markers and explicit projection coverage.
+- Look up authored contract location queries by physical mission owner and canonical content GUID, with original occurrence positions, source markers and scoped diagnostics.
+- Query physical contract scenario progressions through the SDK with original reward slots,
+  faction reputation links, completion settings and per-value encryption markers.
+- Query authored contract scope labels and icon locators through the SDK with per-value
+  encryption markers and read coverage.
+- Query canonical Contract Template context and its encryption markers by physical Record, with reached Tag ancestry, protected text links, and read coverage.
+- The SDK returns canonical Contract Template definitions by physical Record
+  with their original source arena and links to mission flows and properties.
+- SDK: query canonical contracts by Generator GUID or physical Record without building a complete
+  Catalog. Queries retain outside-root intro, reward, property-set and duplicate-selection
+  dependencies, per-value encryption markers, explicit coverage gaps and all nested dependency values.
+- SDK: query one logical parent or sub-contract by its exact identity, preserving global duplicate and
+  whole-owner failure rules without building the complete Catalog.
+- The selective projectile ammunition SDK query includes the original countermeasure emitter
+  rows, their physical container and ammunition links, and per-value encryption markers.
+- Query individual generic dismantle processes with their original efficiency, duration parts, conversion evidence and authored members through the catalog SDK.
+- The Catalog SDK can query authored Entity animation controllers and Mannequin database locators by physical owner, including per-value encryption markers.
+- Query original Entity tag declarations through the Catalog SDK by GUID or
+  physical Record index, with encryption markers.
+- SDK: query complete canonical Item definitions, attachment constraints and bounds by family,
+  GUID or physical Record without building a Catalog or resolving loadouts. Typed original values,
+  exact numbers, repeated component positions, text domains and per-value encryption markers remain available.
+- Query all authored facilities on a physical Entity Record through the SDK, including Cargo Grid capacities with their original storage, inventory links and encryption markers.
+- Read canonical room coverage for one physical Ship through the SDK, including original attached paths, class dependencies and encryption markers.
+- Select original Faction rules, legal flags and ordered relationship slots through the SDK,
+  including their public names, protected descriptions and per-value encryption markers.
+- SDK: query original sandbox triggers by their physical faction reputation record.
+- Query flight controller, IFCS and thruster configuration from the Rust SDK by physical
+  Record or GUID. Preserve repeated original slots, typed values and per-value encryption markers.
+- Catalog SDK: query original fuel tanks, fuel intakes and resource containers by physical
+  owner, with original units, links and encryption markers.
+- Read canonical gameplay properties through the Rust SDK by GUID or physical Record index,
+  with selectable localization and encryption markers.
+- Query original geology assets and creatures with their declared source references through the SDK.
+- Query original geology sets and texture-set definitions through the SDK.
+- SDK: query authored hacking chips and hackable-device configurations by physical Record.
+  The typed results preserve ordered chip modifiers, device audio settings and per-value encryption markers.
+- The SDK can query installed Flight Controller, IFCS and Thruster configurations for one physical vehicle loadout, with physical attachment and Record identities and encryption markers.
+- Visit installed flight configurations for every physical Ship through the Rust SDK.
+  Each callback retains ordered placements, encryption markers and Loadout coverage.
+- Visit authored interaction components in physical Record order with one owner and its encryption markers per SDK callback.
+- The SDK reads canonical interaction components by physical Entity Record,
+  including authored Tag references and localized display names.
+- Query interior Facility placements for one physical Ship through the SDK,
+  with original SOC positions, configuration links and model transforms.
+- Visit interior Facility placements and room coverage for all Ships with one
+  borrowed Ship snapshot per callback.
+- Interior room coverage retains the original sourced filename and physical room occurrence even when no readable Archive locator was declared.
+- Read canonical Item and Vehicle inventory configurations by physical owner through the SDK, with original container References and their encryption markers.
+- Catalog SDK: Query original inventory containers by GUID or physical Record index, with
+  authored dimensions, compatible item filters, storage policies and encryption markers.
+- The Catalog SDK can now query original item Health, degradation and distortion components with their physical positions and per-value encryption markers.
+- Query authored item ports through the Catalog SDK with physical positions and encryption markers.
+- Query item recovery economy, overrides and policies through the SDK.
+- Query the canonical Item header, first physical component positions, class
+  and playability through the Equipment SDK with per-value encryption markers and scoped coverage.
+- The Catalog SDK can now query original jump-point components, global jump configurations and jump-drive tunnel-force definitions with physical identities and encryption markers.
+- Catalog SDK: Query original infractions, infraction sets, jurisdictions and security network
+  manifests by GUID or physical Record index, with referenced text and per-value encryption markers.
+- The Catalog SDK can visit resolved Loadouts one physical owner at a time with physical owner identity, encryption markers and dependency diagnostics.
+- Catalog and Equipment SDK Loadouts carry the original physical Record index with its immediate
+  source and encryption marker.
+- Query resolved Ship and Item Loadouts through the Equipment SDK, with physical root selection,
+  ordered port occurrences, original configuration links and explicit dependency coverage.
+- The Catalog SDK reads localization Entry metadata and field origins directly from the Archive.
+- Catalog SDK: read typed location occurrences by physical system root or exact Child route, including
+  authored class names and same-container context and entity references.
+- Add selective SDK reads for canonical location classes, functions, sizes, resource slots and their authored registries.
+- Read one canonical Loot container row by its original system Entry and row key, with its physical EntXML author and encryption markers.
+- Query original Loot entity-container documents by physical Archive and nested Entry indices, with scoped reachability and encryption markers.
+- Query authored loot-generation components by physical owner from the SDK, with original values and per-value encryption markers.
+- SDK: query the canonical ammunition container and binding reached through a weapon's primary magazine.
+- The Catalog SDK can visit primary weapon magazine resolutions by admitted physical Item,
+  GUID or Record index. Each callback retains the canonical route, encryption markers
+  and scoped coverage, with cancellation and caller-error propagation.
+- Query canonical manufacturer definitions and their public names and protected game texts from the SDK by GUID or physical Record.
+- Query original medical item tier definitions through the Catalog SDK by GUID or
+  physical Record index, with encryption markers.
+- Query original mining lasers, attachable modifiers and consumables from the Catalog SDK by physical owner or GUID.
+- Select mineable elements, mineable compositions and full resource definitions by All, GUID or
+  physical Record. The SDK returns result-local text tables and per-value encryption markers.
+- Immutable views of all existing resource density, cargo, property and crafting-quality values; demanded ResourceTypeGroup membership coverage remains separate from selected-owner coverage.
+- The Catalog SDK can query authored mission board providers individually, including career faction slots and encryption markers.
+- Query canonical mission Broker context and original source values, including the exact physical reputation Reward and its encryption marker, without preparing a full Catalog.
+- Catalog SDK: query authored mission scenarios, module declarations and mission items by physical
+  Record identity, with original fields, references and item text variants.
+- The SDK returns canonical mission flows and their trigger and field links with
+  each selected Contract Template or Mission Broker Entry.
+- Query individual mission locality definitions and their original location slots through the catalog SDK.
+- Query mission location templates, tag terms and their protected names through the SDK.
+- Expose complete immutable typed access to the existing Catalog v3 mission-location configuration,
+  classification, module inputs, spawn inventories and encryption markers through the selective SDK.
+- The Catalog SDK visits typed contract templates and mission broker definitions one original
+  Record at a time, with physical identity, encryption markers, selection coverage and cancellation.
+- Add SDK queries for original mission property declarations and their owning source arenas.
+- The Catalog SDK can now query authored NPC archetypes, class pools, automatic spawns, spawn sets and encounter indices with per-value encryption markers and physical Record selection.
+- The Catalog SDK can now query original EMP, explosive and missile components and standalone explosion definitions with per-value encryption markers.
+- Query the catalog's ship compatibility for one Paint directly from the Archive. Select an exact physical Record or request a GUID with explicit ambiguity and source coverage. Fitting Ship Record indices preserve the order of the catalog Ship GUIDs.
+- Query original particle libraries through the Rust SDK by physical Archive Entry, with typed
+  rain occlusion, ordered XML fields, encryption markers and scoped read coverage.
+- Select original procedural planet audio settings and authored real-time controls through
+  the SDK with per-value encryption markers.
+- The Equipment SDK can resolve the canonical projectile ammunition routes of one physical
+  Item and read the exact Ammo definitions selected by those routes.
+- Added a selective quality quantization resource membership query with canonical alias selection, physical Record selection and per-value encryption markers.
+- SDK: query complete canonical quality distribution, location-override and quantization
+  definitions by family, GUID or physical Record index without creating a Catalog or reading
+  inverse ResourceType dependencies. Immutable values retain original numeric precision,
+  nullable slots, reference states and per-value encryption markers.
+- Reuse one decoded and parsed DataForge across independent Catalog SDK queries with a stable
+  Build, selected language policy and per-value encryption markers.
+- SDK: query authored GameMode radar options by physical Record, with typed flags, original
+  states, and per-value encryption markers.
+- Export original shared device radar parameters and provide a scoped SDK query for their physical definitions.
+- SDK: look up authored reputation contexts, perk lists and standalone triggers individually.
+- Query original reputation reward amounts by GUID or physical Record index using the SDK.
+- Query faction reputation, reputation scopes and standings with original links and protected text through the SDK.
+- Read complete original reputation presentation, relations, standing maps, progression,
+  Blackboard values and retained field arenas through immutable typed Catalog SDK views.
+- Query canonical physical resource group definitions and every original membership slot through the typed SDK without building a Catalog.
+- Query parent projections separately through the shared canonical first-parent interpreter, preserving physical aliases, source knowledge and explicit group-family dependency coverage without resource, world or locale payload reads.
+- SDK: query original global power and resource-network definitions by physical Record, with
+  ordered modifiers, distribution defaults and per-value encryption markers.
+- Query authored game-mode resource-network flags and ship destruction parameters through the SDK
+  with per-value encryption markers and scoped read coverage.
+- Catalog SDK: query original resource components and power and heat connections by physical
+  owner, with encryption markers for individual values.
+- The SDK can query original resource-network links, vehicle room declarations, and item room
+  declarations with per-value encryption markers.
+- The Equipment SDK reads three canonical resource topology placement tables for a physical Ship
+  Record, with its resolved Loadout, typed dependency coverage and encryption markers.
+- Query canonical Ship source fields and resolved mass, mass basis and hull health directly
+  through the Equipment SDK, with physical selection, encryption markers, text resolvers
+  and separate dependency coverage.
+- SDK: query curated ship store mappings and the facility placements in one
+  physical ship loadout, with selection coverage and encryption markers
+  for each placement.
+- Query original shield generator and quantum drive configurations by physical Item through the selective SDK.
+- Query physical shop registry nodes through the SDK with catalog fields, classification,
+  inventory and Starmap location evidence. A batch shares one location survey.
+  Each row retains its encryption markers.
+- The SDK retrieves offline shop inventory resolution by shop key or for all
+  admitted shops, with physical candidates, ambiguity and per-value encryption markers.
+- Read offline shop inventory definitions and their encryption markers through the Catalog SDK.
+- The Catalog SDK can now select original soil and soil texture-set definitions with encryption markers and separate owner and target coverage.
+- Inspect original physical-source kinds, ancestry, encryption declarations and retained file
+  facts directly through immutable Rust SDK views without a JSON conversion.
+- The Starmap SDK reads container instances and unresolved container links for a selected system
+  root or exact occurrence, with encryption markers and scoped coverage.
+- The Catalog SDK can now query authored Starmap types, presets, and amenities individually with encryption markers and selected localization.
+- The Catalog SDK can now query original PU starmap object definitions, including per-field encryption markers, protected name references and authored settings.
+- Query one physical Starmap Record for its canonical placement and encryption markers.
+- Visit canonical Item rows in GUID and physical Record order with scoped coverage, variant choices and per-value encryption markers. The reader releases projected Items as they are consumed.
+- Full Catalog source inventories support visiting each original use while keeping packed
+  observations compact in memory.
+- Visit matching Player weapon-animation candidates in canonical order across a selected group of physical Items without retaining the resulting table.
+- The SDK retrieves the canonical slot-preset view of selected
+  sub-harvestable configurations and reports unavailable dependencies.
+- SDK: query original Tag definitions and TagDatabase root arrays by physical Record identity.
+- SDK: query selected canonical Tag paths with graph coverage and encryption markers.
+- Expose canonical ship, NPC and entity spawn pools and location queries through the selective contract-template and mission-broker SDK queries, including their result-local texts and encryption markers.
+- The Catalog SDK can now query original ecosystems and terrain shading classes with per-field encryption markers and texture directory links.
+- SDK: query original turret health References by physical Entity and Components ordinal.
+  The original Reference states and physical definition targets retain per-value encryption markers.
+- Assembly API: opted-in vehicle reads retain original XML membership and selection evidence for
+  aggregate calculations, with separate coordinate availability and read or application status.
+- Query original vehicle armor by physical owner through the Catalog SDK.
+- Query one physical Item's original Player weapon animation candidates with typed option evidence,
+  encryption markers and explicit weapon and Player graph coverage.
+- Query the original Player Mannequin graph through the Rust SDK, including physical controller,
+  database, tag, branch and fragment references with per-value encryption markers.
+- The Equipment SDK can project the canonical combat modes of one physical Item with their
+  nominal values, encryption markers and reached Ammo dependencies.
+- The Equipment SDK can read the Catalog's primary weapon magazine resolution for one physical Item,
+  with physical container and linked target identities and encryption markers.
+- The Rust Catalog SDK streams authored weapon and ammunition sources by all owners,
+  GUID or physical Record index with encryption markers and aggregate coverage.
+- The SDK reads original weapon procedural animation setups and clip definitions
+  by physical Record or GUID, with canonical source fields and encryption markers.
+- The Catalog SDK can visit projectile ammunition, countermeasure emitters and weapon combat
+  bases incrementally by admitted physical Item, GUID or Record index. Each callback
+  retains the canonical projected values, dependency coverage and selected source detail.
+- The Equipment SDK exposes original weapon recoil links and reads their canonical definitions by
+  physical Record or GUID with exact fields and encryption markers.
+- The Equipment SDK can read the authored weapon actions, ammunition containers and magazine slot
+  bindings of one physical Item with their encryption markers.
+- Query suit armor, clothing and item radar from the Catalog SDK with original physical positions and per-value encryption markers.
+- Catalog SDK: query original planet resource definitions by physical Entry, Archive path
+  or authored GUID with tint palette links and per-value encryption markers.
+- Catalog v3 and the Rust SDK expose location entity declarations with ordered tags,
+  resource-slot links, delivery descriptions, and source bindings for hauling targets.
+- Catalog v3 and the Rust SDK expose authored lens flare libraries with finite typed
+  parameters, retained original markup, and source-bound texture directory links.
+- Audio-control export: typed radar zoom, category and sound-event declarations
+  with original syntax, physical order and field-level source evidence.
+- Export radar audio configuration and sound-event slot encryption markers in Catalog v3 and the selective SDK. Full Catalogs retain source references.
+- Character packages record the per-field source uses for rigid worn mounts and bind those uses
+  to the exact GLB. The importer validates the attachment and transform addresses.
+- Armour GLB exports record the authored port fields and observed model inputs for rigid worn
+  mounts in a digest-bound provenance companion.
+- Added `p4kx catalog basetool <archive> --out <file.json.zst>` and the Rust SDK's
+  `write_basetool_catalog_file` for the fixed Basetool selection. Format v1 keeps
+  canonical v3 record identities, English and German text and per-value encryption
+  markers. Publication verifies the selected dependencies and enforces separate
+  compressed and decoded size limits. Affected Ship cells and Loadout port lists
+  identify verified absent vehicle implementation and modification files. Ship
+  cells retain their canonical state, value and encryption marker. Loadout
+  ports retain verified unknown-class, dangling-reference and cycle diagnostics
+  with the original target data. Verified empty Shop inventory files retain
+  their original absent document state. A complete Shop survey retains
+  canonical unscanned resolutions with a diagnostic when it observes no
+  matching inventory declaration. Jump tables retain unavailable coverage and
+  verified rows when the only gap is a proven missing container target. Both
+  tables report the number of those missing target occurrences.
+  Blueprint presentation rows retain a verified missing product target as a
+  diagnostic with the original GUID and encryption marker.
+  Contract and mission title rows retain a verified missing Template target
+  with its original GUID and encryption marker when it is the only failed
+  title selector. Unreadable sharing and legality choices retain the same
+  diagnostic when that original Template target is their sole failed selector.
+- Retain original Loot Table and Archetype weights, duplicate limits, and source positions in Catalog v3 and scoped SDK queries.
+- Add source-backed Subsumption event declarations to Catalog v3 and a direct SDK query by archive path, physical entry index, or authored event ID.
+- Catalog v3 and the scoped Starmap SDK expose authored location physics grids,
+  their original descriptor coordinates and voxel archive references.
+- Include ATLS, ATLS GEO, ATLS IKTI, ATLS IKTI GEO, ATLS IKTI Akuma, ATLS IKTI Rad and
+  the three ATLS GEO Collector owners in the vehicle Catalog, CLI and Rust SDK with
+  original Actor and driver-seat evidence.
+- Retain the exosuits' original attachment names and manufacturer references in the Catalog
+  and Rust SDK.
+- Include the dated, reviewed RSI Store pledges in Catalog v3 and the Rust SDK with
+  their public production status and source scope.
+- The SDK visits canonical Item definitions one physical Record at a time and can
+  limit one visit to the Item Records selected by resolved Loadouts.
+- The item catalogue and SDK expose a localized short name alongside the full name.
+  Both v3 exports use the public-name registry for the key and available translations.
+- Both v3 item exports report default mount editability, including missing flags,
+  swap-only conditions and counts for each physical vehicle.
+- Read required and excluded completion tags together in detailed and compact
+  contracts. Follow hauling alternatives and their localized display names.
+- Inspect ordered power pools, navigation volumes, harvest placements,
+  material surfaces and particle textures through selective readers.
+- Read shared screen rules with `ui style` and see which broken brand
+  references affect a rendered screen.
+- Rust callers can reuse a localization index across keys and inspect the requested
+  language, fallback and source markers with the same lookup rules as `loc get`.
+- Query potential contracts for each mission board. Inspect the handler's release flags,
+  rank and sharing conditions, template preview, calculated rewards and location overrides.
+- Follow placed locations to navigation points. Read item mass, capacity, storage
+  constraints and tag ancestry together. Find installed and room-mounted ship facilities.
+- Inspect vehicle suspension, damping and gears by variant. Read screen bindings and
+  styles without applying display thresholds to the underlying values.
+- Read ordered mineable break overrides and replacement references with
+  `with_mineable_breakables`. Inspect carryable state and interaction links,
+  headwear hair tags and facial hair masks through the existing equipment rows.
+- Read SOC radius, attachment type and target, and local parent offsets on
+  `SocEntity`. These attributes preserve the source placement.
+- Catalog queries expose Arena Commander spawn loadout rules and ordered presets through the SDK
+  and `p4kx catalog spawn-loadout-presets`, including localized labels and icon references.
+- The VerseKit integration guide in `docs/versekit-integration.md` maps companion features to
+  selective SDK queries, explains shared storage evidence and lists cache migration checks.
+- The Starmap SDK reads location inventory registrations, their flags, container settings
+  references and explicit inventory redirects without building a catalog. Ordered slots retain
+  duplicate places, reference resolution and encryption markers.
+- The SDK exposes `LoadoutPort::mount_flags()` for per-slot editability and the separate
+  swap-only condition. It uses the catalog counting rules and preserves the original flag
+  state and encryption marker. Use `visit_items_with_default_mounts` to include counts,
+  vehicle breakdowns and individual placements from a fleet survey. The ordinary
+  `visit_items` query keeps its narrower scope.
+- The SDK can visit all physical mission location queries or a sequence of
+  selected owners, sharing tag ancestry while retaining each owner's original
+  occurrences, markers, coverage and failures.
+- Use `read_loot_containers` on an Archive, Catalog session or parsed view to
+  list the complete Loot container scope in one traversal. Check
+  `coverage.is_complete()` before treating a missing key as absent. The
+  existing single-container lookup remains available.
+- Read placements for several Starmap objects in one traversal with
+  `read_starmap_object_placements`. Use `visit_location_placements` to process
+  repeated location occurrences in order and collect their distinct physics
+  grids. Both queries expose coverage and preserve physical identities.
+- Single-root location and container queries count verified missing targets.
+  The `traversal` status distinguishes complete coverage, proven absences
+  and uncertain outcomes. Use `is_complete()` for the strict absence check.
+- The Rust SDK reports `LoadoutVisitSummary::owners_with_incomplete_dependencies`
+  after serial and parallel visits. It counts each affected physical owner once,
+  including owners without a Loadout row.
+- The Rust SDK can match contract prerequisites against one reusable reputation index.
+  The lookup preserves every selected physical match and the original layer and exclusion.
+- The Rust SDK can prepare Loadouts in parallel with `visit_loadout_owners_parallel`.
+  Callers bound the number of owners in flight and receive ordered callbacks on their own thread.
+- Catalog and SDK expose authored augmented-reality marker grouping and the mission
+  board display limit. Compact contract summaries resolve authored item rewards
+  in their own snapshot.
+- Blueprint pools expose authored name keys and the name-selection flag. SDK callers
+  can request translations in the session's configured languages.
+
+### Changed
+
+- P4KX catalog: a contract location query with a condition of a struct the catalog does not
+  know now fails its Record, as the organisation and mission item values already did. The condition
+  `other` stays in the schema as deprecated and is never written (ADR-0326).
+- Flatpak: require host Documents-portal API 5 with authenticated host-path lookup before normal
+  CLI, GUI or MCP startup. Help and version remain available when the prerequisite is missing.
+- Explain Wine, Proton and other Linux channel discovery in the CLI help and installation guide.
+- Link the Linux package, upgrade and profile guides directly from the installation help.
+- Builds, test archive producers and consumers, packages and SBOM jobs use the repository's exact
+  Rust and cargo-nextest pins and verify their reported versions.
+- Read magazine and ammunition declarations directly during Catalog generation without building legacy item stat blocks.
+- Catalog v3 Item and Ship variant decisions identify the exact original base Record and keep
+  their comparison sources. Output filtering preserves the full Build's grouping. The canonical
+  Item and Ship SDK queries return the same variant decisions and encryption markers.
+- Publish item equipment facts through the canonical catalog v3 tables. The compact private inputs for variant grouping retain their original meaning.
+- The catalog uses schema version 3 and its generated schema describes serialized nullable fields
+  consistently, including tagged payloads. Consumers must support version 3 before importing it.
+- Catalog schema v3 exports each physical quantum drive with separate standard, spline, thermal
+  and boost configurations, exact source values and field-level provenance.
+- Export complete Blueprint Records in schema v3 with separate tier and first-tier ingredient links,
+  per-datum provenance, and explicit Research states and declared bases. Deep recipes retain their
+  full selection chains. The Rust crafting reader exposes flat per-tier cost indexes.
+- Contract faction and giver names use protected references with the original faction display-name
+  evidence. A missing name retains the selected faction link.
+- Contract pickup and offered locations use the protected name and provenance of their canonical
+  starmap object. An unresolved offered location retains its original reference.
+- Contract mission types reuse the protected reference and original field evidence of the selected
+  MissionType Record, including when that definition is outside the Filter.
+- Contract giver labels use protected text references and carry the original Contractor parameter
+  and the selection evidence from the contract layers.
+- Generator `aiName` mission properties expose authored names as protected text references with original field provenance.
+- Investigation clue objectives and cause-of-death text use protected references with their exact
+  original Locale tokens and source field provenance.
+- Investigation suspect and corpse names include protected game-text references with field provenance and retain the original name tokens and target reference.
+- Catalog v3 Item projections join their physical definitions by sourced Record index. Item names,
+  descriptions and display types use canonical text references with the original slot, available
+  languages and per-value source evidence.
+- Read and index complete localisation files by default. Library callers can set per-file
+  source-byte, decoded-byte and distinct-key budgets.
+- Mission location template names use protected text references for each original string variant, including all available source and display forms.
+- Catalog v3 mining composition and refining process labels reference protected canonical text.
+  The references retain the authored key, available language forms and per-value source evidence.
+- Generator mission-property options use protected display text references for every available catalog
+  language. They retain their original `textId` tokens and exact display-reference source evidence.
+
+- Several ambiguous mission-property sets from the same Generator are reported as distinct failed
+  projections. A diagnostic export retains its unambiguous sets.
+- Mission type names use protected text references with independent source and display forms in all available languages.
+- Publish embedded NPC spawn name slots as protected Catalog v3 text references with exact field provenance and all installed translations.
+- Reuse the prepared language forms when an authored text key recurs while counting and sourcing each use.
+- Ship and ground-vehicle names, roles and careers use sourced public text references. Their descriptions use protected game-text references. Each shared text row carries the source and display forms in all available languages.
+- Model export verification checks one synthetic model across Media and native Blender 5.3,
+  including its distinct level-of-detail skeletons, bind poses, material assignments,
+  source vertex order and fallback to base geometry.
+- TXTP reports omitted music transition scheduling flags in JSON and file headers with exact original field evidence.
+- Resolve Wwise triggers iteratively without fixed path, action-chain, child or visit quotas. CLI and MCP offer an explicit per-trigger visit budget, and cancelled resolution stops before audio publication.
+- Media export reuses each ATL target declaration's origin across repeated matches.
+- Media export batches provenance JSONL writes per line, using bounded blocks
+  for longer lines.
+- Media export releases mutable source indexes before writing the final provenance inventories.
+- Media source locations reuse text already stored in their full source-use references.
+- Media exports store repeated ATL directory source evidence once and retain each field’s encryption and completeness markers.
+- Native Windows/Linux AMD64/ARM64 builds, tests and package names share one target contract;
+  test archives carry validated source, tool and binary identities, and release assembly requires
+  the complete package, SBOM and native runtime matrix.
+- Optional update hints select a compatible package for the running binary and distribution
+  format, retaining the Release page when identity or asset metadata cannot establish a match.
+- Third-party licence notices include dependencies for every native release target.
+- An explicit absolute `P4KX_FOLDERS_ROOT` isolates profile, cache and data folders on every
+  platform; native window and package verification uses it to protect the user's real profile.
+- The native platform contract includes Apple Silicon on macOS 26 and later. The ARM64 DMG
+  contains the CLI, GUI and MCP, with native bundle, Metal and signed-package checks.
+- The CLI and MCP offer an explicit update check alongside the GUI setting.
+- The Archive menu and Query editor show Command shortcuts on macOS.
+- Preserve native MSI preparation and parent-control evidence before installer work, and add a separate native dynamic parent/Portal cancellation experiment with independently verified partial feedback. Diagnostic probes do not replace MSI lifecycle acceptance.
+- Native Windows MSI release checks retain bounded, streamed phase diagnostics and preserve
+  original errors and required cleanup when diagnostic persistence fails. An unconfirmed
+  worker completion remains a failed release check.
+
+- Windows release runs retain separate Cargo build diagnostics and installer client
+  process samples. The release summary links observations by native target and attempt.
+- Windows package verification: bound the installer step by the existing job deadline and
+  retain its prepared allowance separately from worker diagnostics. Check native AMD64/ARM64
+  timeout feedback with downloaded, source-bound artifacts and strict UTF-8 validation.
+- Wwise event and trigger resolution queries and BNK WEM and object listings use encryption
+  markers by default. Use `--provenance full` to include detailed source evidence.
+- Catalog: mission brokers retain all original fields in one physical source arena. Flow,
+  property and contextual rows use typed links, and diagnostic output keeps readable Broker
+  facts when a required interpretation fails.
+- Catalog v3 separates component facts, preserves exact numbers and records encryption
+  markers per value. Public names and protected texts have separate translation tables.
+- Catalog v3 uses one shared typed original-value contract and dataforgeValue coordinates for
+  physical owned occurrences. Field names retain their own payload provenance.
+- Catalog exports default to the versioned marker document. Public Catalog SDK queries return
+  source states, values and `containsEncryptedSource` with an empty source inventory. Protected
+  game text and schema-marked game media keep their classifications. A Full Catalog export
+  supplies `sourceUsesRefs`, `sourceSetComplete` and detailed v3 source evidence.
+- Comparison JSON and saved comparison reports use encryption markers by default. Use
+  `--provenance full` for detailed contributors. The version 1 comparison and schema drift
+  report schemas accept both profiles. The comparison schema also accepts Records without an
+  authored tag.
+- DataForge info, field statistics, reference and tag queries show encryption markers by
+  default. Use `--provenance full` for exact sources and field references. Raw DataForge
+  Query results still publish a detailed companion when explicitly requested.
+- The desktop theme gives panels, tiles and controls distinct surfaces and corner radii. Table hover, selection and keyboard focus use dedicated visual states.
+- Update the desktop UI to egui 0.38.0 and preserve the compact spacing of its tables.
+- Resolve every admitted Loadout port in authored order. The Rust API removes
+  `MAX_LOADOUT_PORTS` and `LoadoutError::TooManyPorts`, and Loadout results no longer emit
+  `too_many_ports`.
+- Catalog schema v3 stores Contract Template source occurrences once in a flat physical owner
+  inventory, with direct per-datum provenance and separate typed Flow, property and context
+  links. Readable unsupported Flow data remains available in diagnostic exports while
+  required interpretation failures still refuse normal publication.
+- Linux release verification checks in-place deb and Flatpak upgrades, removal, and profile preservation on native AMD64 and ARM64.
+- Tagged releases require completed VirusTotal reports for the exact bytes of all twelve native packages.
+- Catalog schema v3 moves ResourceGroups into canonical definition, authored membership and
+  first-parent projection tables. Every direct, nested, localized and derived value carries its
+  exact source origin; duplicate physical definitions and original ordered graph occurrences
+  remain available without a parallel flat group payload.
+- Replace the legacy mining-global and refining root arrays with canonical v3 tables under
+  `configurations.miningGlobal` and `definitions.refiningProcesses`, preserving complete original
+  owner arenas, every existing numeric field, exact numeric widths/bits, text domains and per-datum
+  provenance. Missing, null and unsupported values keep distinct states. For example, check
+  `state` before reading `value` in `configurations.miningGlobal.rows[].compositionMassMultiplier`.
+- Add direct typed SDK queries for selected mining globals and refining processes, including GUID
+  aliases and physical Record selection, without building a Catalog or reading Resource/world
+  bodies. Refining retains requested protected text translations and per-value encryption markers.
+- Audio Info JSON exposes individual origin evidence for WEM values and for the sound name.
+- Ogg summary JSON exposes original source evidence for the sound name, channels and sample rate.
+- WAV summary JSON exposes original source evidence for the sound name, channels and sample rate.
+- Catalog schema 3 exports blueprint categories as physical definitions with all eight sourced
+  Record header fields in definitions.blueprintCategories. It preserves equal-GUID Records,
+  replaces the flat list, removes the fabricated category name, and reports unexpected authored
+  body fields as incomplete source coverage.
+- Media verifies buffered provenance rows without allocating a separate line. Larger rows retain streaming verification.
+- Catalog v3 exposes cargo manifests in `definitions.cargoManifests` with physical Record
+  identities, exact stored values and per-value source origins.
+- The `p4kx ships` JSON and NDJSON exports include source evidence for Record identity, vehicle kind, playability, size, mass, hull health, part counts, individual damage thresholds and cargo totals.
+- Commodity data now uses canonical schema-3 definitions and explicitly derived presentation rows,
+  with direct origin on identities, text references, links, choices and authored list members. The
+  old root Commodity wire view is removed. Existing GUID identity, first-resource/group selection,
+  text precedence, finite density units and resource-only fallback semantics are preserved.
+- Catalog v3 retains each physical ContractGenerator Record and joins logical contract and
+  sub-contract rows to their original occurrences. Title and description projections carry
+  exact field and language origins through layered selection and nested token expansion.
+- Catalog v3 carries per-value source state and Archive encryption provenance for contract run
+  time and buy-in. Sub contracts retain the original parent results evidence.
+- Catalog v3 carries source state and per-value Archive encryption provenance for contract
+  cooldowns, their individual layers and the nearest layer summary.
+- Coverage JSON includes original source evidence for sample Record paths and failed Entry paths.
+- DataForge info JSON reports the origins of its header fields and the selected input name.
+  Archive Entry names use directory metadata and header values use the payload.
+- Export physical dismantle processes under `definitions.dismantleProcesses` with exact numeric source values and provenance for the derived whole-second duration.
+- Catalog v3 records source evidence for each stored contract payout and its selection.
+  Reward amounts and maxima use exact signed decimal strings.
+- Catalog schema 3 retains immediate original-source cells on failed Record identities and diagnostic Record subjects, with shared immutable text storage and context-bound borrowed Health views.
+- Catalog v3 records source evidence for authored intro prerequisites and their grant lists.
+  Grant IDs retain the original intro occurrences and successful results that supply them.
+- Catalog v3 records the origin of each selected contract fact and its layer, including the
+  actual Template fields used when a contract falls back to Template defaults.
+- The resolved Loadout SDK and Catalog v3 preserve authored port display name keys, including empty
+  and placeholder values. Full Catalog documents identify the source of each key.
+- Catalog v3 and the resolved Loadout SDK carry encryption markers for the original owning GUID and
+  the Ship or Item selection. Catalog consumers read their join keys from `entityGuid.value` and
+  `entityKind.value`.
+- The resolved Loadout SDK reports separate encryption markers for port flags, offered tags and
+  required tags. Full Catalog documents retain the original evidence for each.
+- Catalog v3 and the Rust SDK retain encryption markers and interpretation states for minimum and
+  maximum Loadout item-port sizes.
+- Preserve the authored tag slots and per-path encryption markers of mission location templates in the Catalog and SDK. Full Catalogs identify the source of each path.
+- Source loot container entity counts from verified SOC files and directory
+  membership. Preserve known zero, verified absence and unreadable input as
+  distinct states.
+- Catalog v3 Loot placements expose separate source fields for the selected configuration GUID and
+  container path, including encryption origin and verified path lookup evidence.
+- Catalog v3 Loot placements include per-field origin for the system folder from the selected
+  physical Archive directory entry.
+- Catalog v3 Loot placements include the per-field source of the selected Starmap parent and
+  mining-claim marker decisions along its actual ancestor chain.
+- Loot tag GUIDs retain the first original TagId attribute. Counts cite the verified SOC survey and distinguish verified empty, missing and unreadable results.
+- Catalog v3 emits canonical Manufacturer definitions with directly sourced headers, Code and
+  Localization states, public-name/protected-description references and per-field encryption
+  origin. Authored empty Locale keys are retained; item/ship joins use actual emitted definitions.
+- Media Archive-root installation flags cite their original v2 directory byte.
+- Media Archive-root sizes cite the completed original file read.
+- Media exports stream their origin inventories from the existing rows, avoiding two full
+  inventory copies during publication.
+- Export `definitions.missionLocalities` with original location slots, target resolution and per-value source evidence.
+- Catalog schema 3 Mission Locations use the shared directly sourced Record header, individual Bool cells, original entity-cluster references and sourced name collections with physical slot states. The SDK exposes the same source cells.
+
+- Mission Location exports preserve unresolved cluster GUIDs and selection evidence for flags and name occurrences, including unreadable earlier owners, empty collections and repeated or nullable name slots.
+- Move mission types into `definitions.missionTypes` with per-field source evidence on the physical Record header and the protected name.
+- Shared source origins can retain original Entry identity, container ancestry and encryption
+  without copying optional paths or declarations. Full details upgrade the same source proof;
+  explicitly omitted contribution coordinates retain their source and known encryption witness.
+- Catalog v3 origin schemas reject impossible encryption/completeness combinations, repeated
+  contribution references and empty reference identifiers, matching the shared metadata reader.
+- Rust API: source-use handles share their original registered descriptions; `reference` and `role`
+  borrow that row through ordinary methods and no longer support const evaluation. Existing source
+  and use wire identities remain unchanged.
+- Catalog schema v3 stores authored Quality distributions and quantizations in canonical
+  definition tables with per-value source origins and exact numeric storage. A separate
+  inverse projection retains first-eligible ResourceType relationships and explicit
+  eligibility while preserving filtered dependencies and incomplete source evidence.
+- Tagged catalog numbers enforce exact Int32 and UInt32 bounds; quantization eligibility
+  statuses and reasons remain closed.
+- Catalog v3 preserves the origin of successful reputation gains, including the selected Reward Record.
+  Reputation amounts use exact signed decimal strings.
+- Move ResourceType catalog data to schema-v3 `definitions.resourceTypes.rows`, with explicit value
+  states and per-value encryption origin through shared physical sources and actual source uses.
+  Preserve exact numeric widths and IEEE bits, and resolve all available supported languages through
+  separate public-name and protected-description tables.
+- Generated v3 schema references name the payload, dataset row or text-reference domain so
+  unrelated data families do not renumber existing definitions; exported values stay unchanged.
+- Include the ship playability encryption marker in Catalog v3 and the selective SDK. Full Catalogs include its original source uses.
+- Ship vehicle kind markers account for the original Record path and effective rolling parts in Catalog v3 and the SDK. Full Catalogs identify the contributors.
+- Catalog v3 shop registry values now retain the exact selected XML attributes and their encryption markers, including every container name in the placement chain.
+- Catalog schema 3: canonical language values retain the exact decoded `sourceText` and the
+  existing normalized `displayText`, each with direct source states and encryption origins.
+  Public format templates stay inert; text domains, IDs and display-based summary counts stay intact.
+- Wwise Events JSON exposes original ATL trigger names, definition paths, event names and localisation origins.
+- Require Rust 1.100.1 and use that exact version for development, CI and release builds.
+- Name the game-data export P4KX catalog in the desktop interface, command help and schema v3.
+  The desktop suggests `p4kx-catalog.markers.json.zst` by default, `p4kx-catalog.json.zst` for
+  full provenance and `p4kx-catalog.diagnostic.json.zst` for a diagnostic marker export.
+- Shorten opaque Catalog provenance references for common XML fields in text XML and CryXml.
+  Every reference still resolves to the exact source location and contributor role.
+- Retain compact original reference proofs for catalog health until their targets are reconciled.
+- Catalog v3 writes shorter document-local source-use IDs to reduce repeated provenance bytes.
+- Reduce catalog memory used by original DataForge declaration surveys without changing their provenance.
+- DataForge ingestion grows its input buffer from received bytes and accepts complete databases within platform capacity. Library callers can choose a decoded-byte budget for a read.
+- Merge mission definition results in source order after each parallel window and report the active definition phase.
+- Merge the original whole-Record inspections shared by mission dependencies and definitions as the definition reader folds its results.
+- Catalog preparation stores unheld DataForge source-use rows in compact memory after each
+  record window and at selected projection boundaries while preserving their identities,
+  coordinates and per-value encryption. The publisher reuses the sorted packed index when
+  sealing its provenance inventory. The packed map entry uses 40 bytes on 64-bit targets.
+- Retain shared container path and system text storage and keep one immutable location declaration across repeated physical instances in the Catalog.
+- Reuse identical field-origin bundles, store jump-specific evidence only for authored Starmap Record references, and keep one copy of the placement ledger.
+- Release parsed world placement data after its last use and reuse the first linked row buffers while preparing the catalog.
+- Stage container and location instance rows during the world walk so subsequent projections do not retain either full table in memory.
+- Reduce catalog projection memory by sharing Archive Entry receipts and materializing only selected Loot rows.
+- Include projection boundaries and blocking diagnostic counts in opt-in catalog phase reporting.
+- Share the canonical Tag tree and original field inspections across catalog tag paths, mission dependencies and paint matching.
+- Reuse the Archive file index during loadout resolution and release its worker and proof caches after collection.
+- Release paint-specific vehicle facts before loadout resolution.
+- Release catalog projection state before sealing provenance for a refused export.
+- Release localization lookup indexes after the last projection and share equal text origins.
+- Retain checked field examples with shared path operands until export health needs the full receipt.
+- Merge mission dependency results in original order after each read window and reuse the pending result buffers.
+- Fold contract generator results in original order per read window and report the active mission projection phase.
+- Reuse original Struct and array positions for mission source lookups instead of storing a second index of every occurrence.
+- Coalesce repeated whole-Record inspections during loadout resolution while retaining their source evidence.
+- Release duplicate field inspections as Record scan batches finish and index source uses with their existing IDs.
+- Collect selected Record rows directly into their catalog tables as each read window finishes.
+- Share common Commodity fallback source evidence across ResourceType rows.
+- Track mission template source membership by original Record ranges.
+- Allocate Record failure details only for observations with a diagnosis.
+- Share empty origin markers and store literal DataForge field paths in their compact source identifiers.
+- Stage contract generator, contract template and broker definitions as their Record windows complete.
+- Stage particle libraries and weapon animation candidates as they are projected.
+- Catalog preparation merges parallel Record results in bounded,
+  source-ordered windows to reduce intermediate storage.
+- Share repeated original coordinates between catalog Reference receipts and allocate raw-pointer diagnostic payloads only where present.
+- Construct full Reference receipts when the export reports a reference that could not be resolved.
+- Store original Record and value coordinates without separate namespace, index and field allocations for each retained Reference operand.
+- Share original path operands between sibling references during catalog preparation.
+- Keep compact localization lookup outcomes while preparing the Catalog and rebuild the text forms from the loaded index.
+- Accumulate Blueprint reward-source reads in ordered Record batches to reduce temporary export
+  allocations.
+- Source inventories share physical source ID storage across provenance uses.
+- Serialize frozen source inventories directly from shared evidence rows in catalog and origin
+  companion exports.
+- Catalog shop resolution moves accepted prefab inventory declarations into the merged container
+  data and retains each original candidate and its source evidence.
+- The Catalog's Shop preparation merges Archive and Prefab scans in worker-sized groups in
+  archive order. Shops that resolve to the same inventory share its item list in memory.
+- Catalog preparation retains common DataForge source coordinates in compact form. It preserves
+  the source-use IDs, coordinate spelling and JSON Schema. The Rust
+  `SourceUseDescription::location()` getter still returns a borrowed `SourceLocation` and is now
+  evaluated at runtime.
+- Share each registered provenance identifier across its catalog fields while keeping the same source-use strings on the wire.
+- Stage Catalog weapon animation fragment selectors as the graph is projected.
+- Release each retained Ship Loadout tree after its final resource topology join.
+- Release complete blueprint source definitions from memory before scanning the rest of the catalog.
+- Release complete item Health components from memory as the catalog scans their Records.
+- Stream Facility placements into the bounded Catalog row spool during projection.
+- Resolve loadouts in parallel windows and stage Item rows in one compressed temporary file.
+  Ship loadouts keep their ordered placement and configuration links.
+- Stream each indexed Catalog row into its private checksum-protected frame with bounded buffers.
+- Share original selection evidence across the six Record-port attributes of each occurrence.
+- Catalog v3 emits the literal Player weapon animation playback status
+  without repeating the complete source evidence already held in each candidate.
+- Catalog v3 and the scoped Ship SDK expose the same sourced cargo quantities and physical mounts.
+  The Catalog cargo totals now live in `projections.shipBaseFacts`.
+- Reuse admitted Item trees from Loadout selection in the bounded SDK resolver cache.
+- Resolved Loadout visits reuse bounded canonical Entity and decoded XML reads across owners while keeping original provenance and dependency coverage per owner.
+- Export Blueprint pool definitions, original ordered reward slots, and exact authored weights
+  with per-value origins. Separate weight projections and incoming reward references into their
+  own tables while retaining physical pool identity.
+- Read selected pool definitions and weight projections through the Archive, decoded-Entry,
+  session and parsed SDK without building a complete Catalog.
+- The schema-v3 catalog includes physical crafting stations and their resolved ship mounts.
+  The SDK can read one station or one ship's mounts with original queue order, exact values
+  and per-value source information.
+- Export original physical crafting-global configuration rows under `configurations.craftingGlobal`
+  with per-datum origins, default Blueprint selections, ordered nullable exclusion references and
+  additional original fields; replace the merged root view.
+- Query the same crafting globals directly through the Archive, decoded-Entry, session and parsed
+  SDK without building a Catalog or reading Blueprint, resource or localization payloads.
+- Reuse DataForge component lookups across owners in installed Flight configuration queries.
+- The SDK serializes harvestable locations with the same row contract
+  as the Catalog and retains the physical occurrences separately.
+- SDK: the complete Item definition query projects original Record trees in bounded groups.
+- Catalog v3 Items use immediately sourced Record headers, first physical component selections,
+  English classification and playability. Original Attachment fields remain available through
+  physical definition joins, including valid foreign targets, without duplicate raw root fields.
+  Variant target provenance remains a separately scoped projection.
+- Older loot tables and archetypes carry exact per-value sources and typed states. SDK clients
+  can retrieve the same physical rows without producing a Catalog.
+- Catalog schema v3 addresses Loadout placements by their original DataForge Record index.
+  Join `loadoutRecordIndex` to `loadouts[].sourceRecordIndex.value` and follow the ordered port path.
+- Catalog v3: Ship mass, mass basis and hull health carry immediate per-value source origins from
+  their actual physical caller, Vehicle XML, Modification and metric fields. Physics fallback uses
+  the same calculation as ShipBase. Known absence, unreadable inputs and unavailable original
+  coordinates stay distinct. Each caller retains its own source evidence on a cache hit.
+- Catalog v3 Ships retain sourced physical Record headers, exact original crew/size numbers,
+  authored vehicle selectors and static insurance declarations with independent parameter
+  states. Original crew-manifest links and physical positions are available separately from
+  playability. XML/Cargo totals and variant interpretation keep their established behavior.
+- Preserve the independent vehicle and attachment manufacturer links of each ship in Catalog v3, with original component positions and source evidence.
+- Catalog v3: move mineable entities to `definitions.mineableEntities` and retain their physical
+  component order, exact signature values and scanner-selection evidence. The same rows are
+  available through the selective SDK.
+- Assembly and worn armour report an unresolved tagged port helper with its original port, helper
+  and attached Record when the selector cannot be evaluated. Placement uses the root helper
+  when available. A default worn rigid piece with no usable root helper retains the warning
+  and stays at the scene origin. A rejected mount on a replacement holder retains the exact
+  helper warning from the replacement port.
+- Resolve more RSI pledge identities to verified player Ships in the Catalog and Rust SDK,
+  including the Galaxy, Liberator, Hammerhead and three ATLS models.
+- Retain separate RSI identities for pledges that map to the same Ship.
+- Reuse the selected attachment when reading Loadout port values and their source links.
+  Ship source queries skip allocating the standalone placement list.
+- Selective contracts reuse a completed Generator transaction and publish its validated text
+  registrations once. An all-owner query omits the additional-owner search index.
+- Marker-mode Catalog field binding avoids encoding contributor identifiers for single-source
+  observations that only require an immediate encryption marker.
+- Full Catalog production packs idle DataForge contributor records in batches during Loadout
+  resolution. The XML reader normalizes only candidate XML paths.
+- Catalog production stages Ship and Item Loadout rows in one ordered spool. The sequential writer
+  streams each row into compression with bounded buffering. Compact typed Ship facts support the
+  placement and resource joins and release duplicate port names and evidence after staging.
+- The SDK uses a smaller original-field index for Item definitions and one shared physical
+  Record selector for equipment batches.
+- All-Ship queries decode original Record bodies in bounded groups and retain the same
+  ordered result and coverage.
+- All-Ship SDK queries release a parsed vehicle result after its sole possible use when the
+  original root and cache key establish that lifetime. Reusable keys keep the original reads,
+  parse outcomes and source positions.
+- JSON CLI queries report game-data markers by default. Use `--provenance full` to include
+  detailed source evidence for queries that can supply it. The selective SDK uses markers.
+- Reuse complete original Port coordinates during all-owner Loadout visits in `MarkersOnly`.
+  Each owner retains its exact conversion markers and dependency states. Port and Attachment
+  coordinates use separate bounded retention, with complete owner-local reads for incomplete
+  sources and reads beyond the retention budget.
+- Vehicle XML readers release temporary selector deduplication tables before caching the
+  parsed result. Cached results retain the original selector order and file evidence.
+- Windows package verification runs PATH and product scenarios on separate native runners.
+  Progress reports identify the last observed installer action. Release assembly requires
+  completed evidence for both scenarios on each architecture.
+- The Rust field statistics shortcuts return markers by default, matching the CLI.
+  Request full provenance explicitly for detailed source references. Both profiles
+  preserve the statistics, encryption markers and selection diagnostics.
+- Catalog generation releases Item comparison data as each variant group is resolved.
+  Full exports retain only the distinct entries in each completed source reference list.
+  The exported fields, markers and source order stay the same.
+- The SDK checks component types before decoding facility owners. It skips unrelated bodies
+  when their pointer slots are readable and retains the ordinary checks for uncertain owners.
+  The reader releases decoded trees between groups of owners while preserving physical
+  row order and reporting unreadable records.
+- Contract summaries and detailed queries reuse inspected generator fields and authored
+  property sets while resolving dependencies. Loadout XML selectors combine compact markers
+  directly. The serial visitor keeps its single-owner read behavior.
+- Contract and mission location queries skip building unused Tag tables. Tag path queries
+  create rows only for the selected paths while checking the entire graph.
+- The standalone Rust `read_crafting` query skips Catalog field accounting during reward
+  discovery. It still searches all Records for selected pools and reports unreadable inputs.
+- Speed up complete Catalog field indexing by reusing the number of values in each DataForge
+  Record tree. Rust callers can read this count with `RecordTree::materialized_value_count()`.
+- Ship queries in marker mode reuse the selected vehicle XML file's source information
+  across fields. Each field keeps its own role and encryption marker.
+
+### Removed
+
+- Catalog v3 retires `crafters[].issues` in both profiles. Read the state of the
+  affected station field or array slot. Keep v2 results if exact warning codes matter.
+
+### Fixed
+
+- Read every direct Starmap child-container list in XML document order and preserve the legacy wrapped-list fallback.
+- Follow declared external Starchitect Children using the same Archive path forms as interior assembly.
+- Keep HCD companion XML out of the Starmap main-container selection and report a missing placement body when no eligible XML remains.
+- GLB exports and the Blender add-on draw the red decal colour above blue when the green mask is clear, as on the Respite Ursa Medivac rear marking.
+- Screens: a text field whose style sets no font size takes the size, and the font where its style
+  sets none, of its text preset (`Heading1`, `Body`, ...) from the standard text field of the game,
+  per brand, instead of a size taken from the box.
+- Screens: a canvas without a brand style of the requested manufacturer (`--brand aegs` on the
+  shields page) now uses its default entries instead of the first brand style it has, so the
+  Aegis shields page no longer takes the RSI canvas with its pale-blue label chip. The chips on
+  the RSI power page stay, as its Records enable them.
+- Armour: the teeth and eyes of a male generic NPC head are drawn from the male head folder
+  instead of the female one. A flag of the head's ports that names only part of a sub-geometry's
+  tags no longer selects it; the body of the NPC decides, as in the Entity tree.
+- Linux: converting an extracted folder finds a model's companion files and a GFx movie's external
+  images when the name in the game file differs in case from the name on the case-sensitive file
+  system, as it does on Windows.
+- The Blender add-on reports the expected and actual spelling of an incorrectly cased asset path on any filesystem.
+- Flatpak accepts opaque Documents API 5 grant IDs containing letters and underscores,
+  preserves their exact case, and retains the existing identity and path bounds.
+- Documents-portal failures expose their original concrete local error through the
+  standard error chain, including shared and cloned failures.
+- Linux window, desktop, icon and Flatpak application identities use one reverse-DNS ID.
+- A negative process scan inside Flatpak retains unknown status rather than claiming host
+  process visibility.
+- The Linux AppImage source bundle stages the pinned musl tarball from Alpine's official mirror
+  and verifies it against the original recipe's checksum.
+- Flatpak: Documents-portal startup and path mapping accept an authenticated runtime
+  alias to the visible portal mount while retaining grant symlink, mount-change and
+  source-overwrite checks.
+- Flatpak file and Blender-package exports select a parent folder and an explicit output name,
+  keeping the full destination visible and preserving existing write protection. Cancelled or
+  outdated choices cannot dispatch to another source or Character build. The dialog scrolls
+  at the minimum window size while keeping its actions visible.
+- Flatpak session authentication accepts a valid same-user peer whose PID is outside the
+  application's PID namespace, while retaining the kernel UID check and bounded D-Bus handshake.
+- System chooser startup failures and unexpected disconnections show their reason in the
+  window. Cancelling a chooser remains a normal cancellation and starts no output job.
+- Flatpak prerequisite checks distinguish unsupported Documents interface versions from session
+  transport failures and retain the measured version in their package verification results.
+- Flatpak package checks use each native session's actual output folder so the host
+  can verify extracted files under the correct temporary filesystem grant.
+- Use the configured platform profile when the local Archive test suite resolves its stored key.
+- Archive-derived writes retain source protection through temporary files, final publication and
+  cleanup. Descriptor-bound ownership permits fresh outputs without treating unverified existing
+  portal targets as safe. Cancellation preserves independent cleanup and retained-output failures.
+- Directory namespaces authenticate their own root directly and recheck it during cleanup,
+  without treating virtual Documents-portal parents as writable output directories.
+- Catalog and single-file Record exports explicitly clean failed unpublished output and keep
+  prior output intact; unpublished Record rows are not reported as written.
+- Blender package placement, backup and restoration preserve occupied foreign targets and retain
+  both errors if recovery fails. Media generations reuse the persistent empty lock without
+  changing its contents or deleting its inode while other exporters may be waiting.
+- CLI and GUI: keep the conservative game warning when a background process check fails,
+  disconnects or cannot start, instead of treating the missing result as confirmed game absence.
+- Running-game detection uses the same conservative warning policy on Windows and Linux.
+  Failed Windows probes and unreadable Linux process entries stay distinct from a known
+  absence; reading and the independent installation write guard continue to work.
+- Disk model and UI-image link lookups preserve filesystem failures instead of reporting them
+  as missing files; failed directory listings retain their I/O cause when reused.
+- Split textures on Linux find uniquely named colour parts, alpha headers and alpha parts when
+  their ASCII case differs from the header. Each conversion run shares folder listings and keeps
+  the chosen physical paths consistent for metadata, reads and input-overwrite protection.
+- Share native and Wine launcher snapshots across patches, MCP and installation protection; invalidate current-source caches on file/context changes and retain monotone protection after partial failures.
+- Windows text copy and paste use the system clipboard, so copied text reaches other programs
+  and text copied in another application can be pasted into existing P4KX fields.
+- Real-Archive localisation verification compares each exported text with independently parsed
+  source lines and preserves per-kind baselines, so missing game translations cannot break a
+  stale global resolved-text ratio or hide an actual resolver mismatch.
+- Preserve every original Quality and Commodity backfill selector in schema v3. Each fallback
+  keeps its matching physical relationship evidence when other resources use the same quantizer.
+  Remove the quota-only Commodity selection diagnostics.
+- Catalog schema 3 retains scoped mission-location properties in templates, objectives and
+  broker entries and Generator overrides, including all six filter families, raw enum names
+  and ordered references. Canonical mission property sets retain authored values once per
+  source position, with ordered links from contracts and stable identities across value edits.
+  Authored sets remain available even when no contract row references them.
+  Weak property links preserve source identities and resolve only within their original
+  owning Record; unsupported or unreadable filter payloads remain explicit failures.
+- Keep the exact primary ammunition and magazine component needed by a filtered weapon in the canonical Catalog v3 tables, with each dependency distinguished from ordinary selection.
+- Preserve distinct ResourceType cargo references when original slot declarations share a name.
+  Address each slot's field origins by its original local position, while keeping resolved
+  target-header origins separate.
+- Follow every reachable loot container in the catalog, keeping real source read failures attributable to their inputs.
+- Count each tag once per entity in placed loot containers. Report count overflow
+  or allocation failure explicitly when the catalog cannot represent the result.
+- Report own properties of added and removed DataForge structs and distinguish mapped instances from Records in schema comparisons.
+- Catalog v3: reject invalid display-transformation Sequence storage in normal publication while
+  retaining every readable original occurrence in diagnostic output.
+- Catalog v3: read deeply nested display transformations with an explicit stack while preserving
+  original Sequence slots and source values.
+- Catalog file export checks the Archive again before publication and preserves the previous
+  file if the input changes. Catalog input decoding observes cancellation.
+- The CLI reports recognized ship and DataForge input changes with exit code 4. Schema commands
+  run without Archive setup and honor compact JSON output.
+- Catalog: shared ship loadout files retain their original read and parse evidence across
+  successive cached ship reads without replaying file-operation rows or diagnostics.
+  Concurrent read and parse callbacks retain their exact original document-operation identity.
+- Catalog diagnostic examples identify the original field behind unsupported mission vocabulary
+  and preserve its exact source receipt.
+- Catalog warnings count unsupported mission vocabulary by category. Authored values remain in
+  the sourced catalog, and CLI JSON identifies the warning as `unknown_template_values`.
+- Catalog exports include measured source-read and projection health, exact affected identities
+  and bounded diagnostics separately from Filter completeness. Normal export refuses incomplete
+  data before creating the destination; explicit diagnostic export retains its incomplete status.
+- The flattened weapon action list handles deeply nested sequences and parallel actions while
+  preserving their authored order and the established field precedence.
+- ShipBase cargo capacity uses the finite original dimensions and unit values.
+  Cell counts that exceed their integer range are reported as unavailable.
+- Scope scenario Faction dependencies to the authored reputation link and preserve its unresolved-reference evidence.
+- Show failed source Entry operations in normal and diagnostic catalog export outcomes.
+- Catalog export reads selected shop inventories to completion without a fixed 16 MiB cutoff.
+- Preserve original fractional reputation drift intervals and stored Single bits in the schema-v3
+  standing definitions. Export authored rank descriptions, perk texts and icon paths with
+  field-level source evidence.
+- Classify research pointers consistently in the standalone crafting reader and catalog.
+  A null pointer to an unexpected declared base keeps its original value and reports an
+  unsupported declaration.
+- P4KX catalog: v3 retains the independently authored cooldown, delivery and repair
+  parameter blocks of item recovery, along with older direct fields and ordered overrides.
+  The configuration rows retain exact numeric storage and per-value source evidence. The same
+  policy also retains its ordered recovery conditions and protected notification text references.
+- Catalog v3 verifies the original declared target of each mission action wrapper field,
+  including empty arrays. Diagnostics retain the incompatible declaration and original values.
+- P4KX catalog: mission flows retain the authored MultipleActions and PickRandomAction
+  wrappers, including nested action order, exact probabilities and owner-local objective links.
+- Catalog schema 3 retains AutoSpawns mission properties and concrete closet-search options,
+  investigation suspects and all clue variants, complete option dependencies and tag identities,
+  exact integer values, fractional weights and race splits. Faction conditions, fractional
+  exclusion distances and ship crew-faction flags retain their authored values. Weak targets
+  resolve only inside their original physical Record; unsupported or malformed payloads remain
+  explicit source failures.
+- AutoSpawns interpretation checks the original reference, pointer and tag-list declarations.
+  Incompatible and unreadable declarations have distinct diagnostic reasons.
+- Reject package GLBs with missing or empty mesh primitive arrays before handing them to Blender.
+- Assembly exports the drawable `Model File` of a character definition without a bound skin and keeps the authored bone attachments on that model's skeleton. Weapons keep their body meshes and attachment transforms.
+- Place CDF bone attachments that use model-space position or rotation at the authored frame.
+  Mixed model-space and bone-relative poses retain the original contributing coordinates.
+- Place rigid CDF attachments on the declared rig when it has no drawable body and the first bound
+  mesh is a rigid attachment.
+- Audio metadata retains loose WEM candidates for an authored embedded sound when the complete bank index has no matching media ID, with the original storage and separate source evidence.
+- Use the material declared by a distinct fitted finish CDF when the tagged variant names no material, and retain the original material selection evidence.
+- Use the material named by a model shared with a fitted palette-only SubGeometry when that model
+  supplies a library name. Keep the inherited material for models without an embedded name and
+  preserve diagnostics for missing or invalid named libraries.
+- Textured GLB export and native preview now use selected HardSurface layer specular maps when projecting reflectance.
+- Use the Entity's authored Material node for its main geometry and preserve the winning
+  field in source provenance. An empty Material node uses the geometry's material path.
+- Resolve a Material node's tint palette before the same component's geometry palette.
+  Keep the winning field and report unreadable references before falling back.
+- Keep distinct physical WEMs that share a short ID when exporting an audio trigger, and use the correct file and loop for each TXTP command.
+- Preserve original Archive-key diagnoses through boxed Extraction errors so frontends retain the
+  correct missing-key and wrong-key result across nested source operations.
+- Media JSON writers preserve independent serialization and source-check failures together while retaining typed cancellation and Archive-change results.
+- Media export checks cancellation and the source Archive before returning an unchanged generation.
+- Select representative model, texture, Interior and audio verification fixtures by documented
+  capabilities when preferred fixtures are absent. Preserve exact physical source identities,
+  conversion failures and existing acceptance thresholds, and report unavailable coverage per case.
+- Resolve documented virtual-root and authoring material references through the Archive index,
+  retaining original names and mapped targets in diagnostics and model JSON. Keep disk companions
+  local, reject unsafe or ambiguous paths, and preserve material assignments during GLB export.
+  Keep rooted and sibling libraries distinct in Assembly caches and Blender packages, including
+  when a rejected reference shares their bare name.
+- Model source metadata retains every chunk of visibility-only LOD geometry companions,
+  including known skipped and unknown chunks, without adding nonexistent meshes or skeletons.
+- Media export uses the byte budgets to bound artifact manifests, including for records with
+  multiple converted outputs.
+- Diagnostic Media exports retain the original DBA names and clip metadata that remain readable after a malformed controller block, with the unavailable controller data identified separately.
+- Animation definition scopes with only wildcard declarations retain their tracks-database
+  links without opening unrelated DBA payloads.
+- Honour cancellation while preparing, projecting and compressing authored material data in
+  Blender packages, preserving the previous package on interruption.
+- Keep Blender package manifests small by writing authored material data and exact per-field
+  provenance into lossless compressed companions recorded in the package receipt.
+- Stream complete material source trees, surfaces and dependency lookups in budgeted JSONL batches,
+  preserving original field origins and compatibility with earlier material records.
+- Keep shader links bound to the original selected submaterial list when authored XML is only partially retained.
+- Reuse the validated source context for material fields inside a batch.
+- Media export errors preserve their original typed causes through the standard error chain,
+  including nested source, checksum, limit and cleanup failures.
+- Audio exports stop before touching the destination when the trigger resolver hits a traversal limit. CLI and MCP inspection identify capped results.
+- TXTP builds, renders and drops groups iteratively while retaining existing command order and formatting.
+- Preserve truncated DialogueEvent link fragments without interpreting their bytes as weights.
+- MusicSwitch treats shared decision nodes consistently. Large route expansions are represented by the original graph with an explicit compact marker in CLI JSON, MCP and Media.
+- Retain each Wwise MusicTrack clip's original track ID with its exact field receipt in the Media export.
+- TXTP: report omitted stinger synchronization from the original declaration
+  followed by a rendered Trigger route.
+- TXTP: report omitted music transition scheduling for recognised source sync,
+  destination entry and playlist jump selectors, including Switch MusicTrack sync.
+- Keep TXTP choices separate for physical Event holders and repeated authored action occurrences.
+- Report when a music TXTP omits authored Random or Sequence subtrack selection, with the original bank fields in the origin receipt.
+- The ATL observed-match count now cites only the query selector and the actually matched source declarations.
+- Reuse the encoded source-use list for repeated Media field origins within an occurrence, preserving the same provenance bytes and cancellation checks.
+- Independent reference checks require source-bound pre-conversion manifests and complete logical
+  output coverage, reject empty/partial or colliding runs, and verify producer errors independently
+  of exit code. XML outputs retain their original source extension; Record coverage distinguishes
+  declared standalone and embedded locations.
+- Differential byte verification accepts unp4k's encrypted zero trimming only for evidenced direct
+  decoding and the producer's exact retained-prefix boundary; compressed logical-byte loss and
+  unknown producer/source contexts remain differences.
+- v2 Archives include extension Entries and names, reject inconsistent section declarations and
+  enforce nested limits against the combined directory before allocation.
+- v2 Archives explicitly marked as incompletely installed fail to open with an actionable error.
+  Raw flags and bounded per-Entry installed-byte counters remain available through the Archive API;
+  missing v1 installation status is reported as unavailable.
+- Preserve apostrophes inside unquoted shader description words and retain diagnostics for unmatched delimiters.
+- The macOS Guard uses volume-specific path identity to protect installations and opened Archives.
+  It warns when the process list shows Star Citizen under Wine or CrossOver, or cannot establish
+  that the game is stopped.
+- Media Export accepts the verified macOS system paths for temporary directories and checks
+  Archive and installation protection at their resolved locations.
+- Extraction reports an Archive case collision when an earlier Entry occupies a required folder
+  name on a case-insensitive volume.
+- Linux release packaging retries temporary gateway, connection and request-timeout failures for pinned tools and sources without relaxing digest verification or retrying permanent failures.
+- Manual Windows MSI diagnostics report checkpoint capture and upload in separate runner
+  steps. Progress records cover request validation, process observation and file storage.
+- The optional Finish supervisor records request binding, process creation and receipt storage.
+- The optional Finish probes track source checks, waits and receipt writes. A synthetic
+  check exercises the fourth probe while its worker is active.
+- The Finish diagnostic logs watchdog activity, cleanup, the first receipt lookup, helper actions
+  and errors. It retries a failed phase upload once.
+- Preserve original timestamp strings when reading native MSI diagnostic feedback so strict deadline admission keeps their precision and timezone offsets on every culture.
+- The manual Windows MSI diagnostic records waiter readiness before the Finish wait and
+  captures the exit result under the original deadline.
+- MSI environment notifications exclude proven windows of their own short-lived helper process,
+  avoiding a same-thread installation failure while retaining strict handling of other failures.
+- Windows package checks record progress from the MSI worker journal. A release requires
+  the foreground worker to return successfully, close every phase and verify cleanup.
+- Windows MSI: order PATH ownership checks around directory resolution and preserve the
+  invocation binding through install, repair and rollback. Maintenance noops and disabled
+  rollback refusals preserve the existing PATH.
+- Native Windows MSI phase snapshots supervise their complete reader process and preserve unproven stage files even when a synchronous observation stalls. Snapshot expiry cannot attest installation or cleanup; original lifecycle acceptance and its existing deadlines remain required.
+- Windows MSI: preserve the user's PATH existence, Registry string type and exact bytes
+  across installation, repair, replacement, rollback and removal using a private Rust
+  helper. Keep foreign PATH edits and require native raw-value checks on both CPUs.
+- Workflow lint uses the shared bounded download retries and pinned digest verification when installing actionlint.
+- Retain every authored Wwise event in admitted ATL triggers so late events remain searchable.
+- Distinguish selected soundbank owners when detecting audio graph cycles, retaining equal object IDs in different banks and genuine returns to the same bank object.
+- Preserve rigged materials' authored base colour in Blender 5.3 when its glTF importer links COLOR_0 through a geometry attribute.
+- Test the package importer against Blender 5.2 LTS and 5.3 on Windows and Linux.
+- Catalog v3 retains complete mission broker Flow source values in one physical owner arena, with
+  flat shared conditions/actions and typed links. Deep readable flows no longer fail at a fixed
+  condition depth; unknown required meanings still refuse normal publication and retain diagnostic
+  source facts.
+- DataForge owned values retain readable deep structures and large scalar pools beyond fixed
+  depth and mixed work-count cutoffs. Iterative tree operations and XML/JSON/flat writers share
+  source positions, while actual inline Class cycles keep precise error cells.
+- The catalogue summary displays the names of all exported datasets and game languages
+  in the selected interface language.
+- Share repeated character bone-attachment model data within one character read while retaining each attachment’s exact material variant, transform and vertex charge.
+- Retain all admitted character-definition bone attachments and every undrawn attachment occurrence in source order.
+- A failed resource read preserves the readable commodity and the original resource reference in
+  the export diagnostic, including its encryption origin.
+- Archive comparison reports equal-size entries with different checksum algorithms as incomparable.
+  The CLI and comparison window show them separately from confirmed changes.
+- Follow every eligible indexed soundbank reference in an audio event walk, share active decoded
+  bank owners and retain each event's first source-read failure without keeping all completed banks.
+- Inspect every materialized catalog reference and later field without separate count, metadata-byte,
+  depth or value-count cutoffs; share repeated descriptive reference metadata during inspection.
+- Retain all admitted material texture slots and layer declarations in source order, including empty and repeated layers, and keep raw-fragment and companion limits separate from typed lists and MCP response admission.
+- Catalog: retain every readable objective phase in source order with its parent instead of rejecting a template after32 phase edges. Canonical read failures remain explicit.
+- Search: inspect complete admitted text lines, including matches and invalid UTF-8 after the
+  first mebibyte, while retaining bounded literal and excerpt state. Preserve original line
+  offsets, Unicode matching and explicit size/result limits; keep a cancellation request
+  authoritative even when a later callback returns false.
+- Resolve shop inventories from valid authored paths longer than 256 bytes using the same
+  file-stem comparison and source evidence.
+- Retain valid DataForge inheritance chains beyond 64 Structs in Record layouts, Queries,
+  completion, schema drift counts and coverage; report actual repeated Struct indices as cycles.
+  Remove the obsolete public `MAX_INHERITANCE_DEPTH` constant and unreachable
+  `DataForgeError::InheritanceTooDeep` variant. Owned value nesting remains a separate policy.
+- DDS arrays and volumes retain readable source topology beyond fixed device count limits.
+  Aggregate image counts and image-plan indices remain exact without 32-bit saturation, and
+  direct image-plan tail access avoids constructing preceding images.
+- Archive comparison preserves unchanged occurrences under duplicate paths and marks ambiguous pairs.
+- Catalog flow conditions, token actions and random mission phases select weak-reference target fields by their original typed positions, including distinct fields with the same name.
+- Keep complete readable Tag hierarchies and paths in the SDK, CLI, GUI and v3 Catalog. The Rust Tag observer now exposes a borrowed path view and UInt32 depth. The released limit constants and counters are deprecated compatibility APIs. The counters return zero.
+- Preserve original source metadata for failed Generator property declarations, nested property variants and context calculations.
+- GLB exports bind textures only to primitives with the required texture coordinates.
+  Primitives without those coordinates keep their material factors.
+- Keep harvestable starmap locations through every finite mining-marker parent chain;
+  report actual marker cycles and missing parents without a sixty-four-marker cutoff.
+- CLI help: mark file-pattern examples as code, and resolve model and GLB API documentation links.
+- Catalog: item-stat lookups retain readable nested fields and types beyond the former
+  16/32-level cutoffs, preserving root precedence and stored depth-first order with an
+  iterative walk over all materialized owned values.
+- Loadout diagnostic target GUIDs retain the original Record or XML class-name selector and the
+  selected Entity header, with separate encryption markers and repeated cache observations.
+- Loadout read observers retain original XML Include dependencies as direct operation links,
+  including failed child reads and explicit refusals before a read. Cached XML results preserve
+  those original dependencies and the current caller without repeatedly replaying a shared graph.
+- Loadouts resolve the complete reachable Include graph by default. An optional SDK read budget
+  reports the exact first Include it cannot admit.
+- Missing loadout diagnostics retain the original failed path and the selectors of the actual
+  caller, including when the resolver reuses a cached result.
+- Evaluate complete decoded loadout Requirements without treating deep decidable NOT/OR chains as spawn-dependent; retain exact group selection and genuine uncertainty notes.
+- Retain repeated Loot Reference target paths and types as original borrowed text,
+  avoiding one string allocation per occurrence while preserving their complete data and origins.
+- Catalog v3 retains every original Loot-filter field and ordered value in
+  `definitions.lootPoolFilters`, including deep children, additional properties, equal occurrences,
+  null/error slots, exact numeric storage and complete original error facts with per-datum origins.
+- Retain complete authored material element lists by default; explicit finite element limits continue to report their original source boundary.
+- Material choices retain readable descendants and siblings beyond fixed projection depth and
+  node-count cutoffs. Selection, copying, comparison, diagnostics and cleanup traverse complete
+  owned trees without recursive thread-stack growth.
+- MCP audio: inspect every indexed WEM candidate until metadata or decoding succeeds, so a
+  readable sound after eight prefetched or malformed locations is found. Preserve candidate
+  order, explicit-path selection and the existing error and excerpt limits.
+  Prefetch-only errors describe the searched index scope.
+- MCP audio responses retain complete names, paths and Entity reference coordinates within
+  the existing response budget. Paging retains full items and retries an oversized item at its
+  continuation cursor; response rendering errors stay distinct from Entity lookup failures.
+- Return complete admitted MCP audio event lists and Loadout notes within the existing response budget, preserving actual match decisions and explicit oversized-result refusal.
+- Preserve every admitted MCP material shader parameter and explicitly refuse an oversized complete item instead of hiding values beyond a fixed prefix.
+- MCP Loadout responses retain complete identities, paths, definition values and unresolved
+  reasons within the existing response budget. Oversized items are explicitly refused;
+  continuation cursors retain the exact unreturned port.
+- MCP material summaries retain complete names, paths and parameter values within the existing
+  response budget. Paging stops before an oversized material and retries that exact item through
+  its continuation cursor; a material that cannot fit by itself is explicitly refused.
+- Catalog v3 exports every eligible contract pickup place instead of stopping after five, preserving
+  location ranking, duplicate removal, non-star selection and broker fallback.
+- Unchanged extraction and origin receipts can be published through writable Linux Documents grants using an exclusive directory lease shared with native destinations.
+- Query: evaluate wildcard conditions over complete source arrays without losing matches at a
+  projected-value limit. Required value-reading failures now report the original Record and
+  comparison instead of a successful empty selection; cancellation drops partial selections.
+  CLI, GUI and MCP preserve prior exports and cache only completed selections.
+- The Reference index keeps the physical target of each link and indexes all readable occurrences
+  by default. An explicit occurrence budget reports truncation if it omits a link.
+- Catalog ResourceGroup diagnostics retain the original record fields and membership positions
+  when a definition or reference cannot be interpreted.
+- Blueprint reward-source collection visits every readable owned descendant without a depth
+  cutoff, preserving source order, duplicate references, enclosing identities and original chances.
+- Still render reports identify required game arrays even when a list widget is active.
+- Catalog schema v3: reject unknown publication, health, accounting and positive-reference result
+  states while retaining extensible source vocabularies, kind identifiers and diagnostic reasons.
+- Catalog documentation consistently targets schema version 3 for all catalog kinds and shared
+  CLI/GUI exports, while retaining the released version 2 compatibility contract.
+- SCMDB development comparisons reject malformed reference containers and conflicting contract
+  projections, compare integer buy-ins and reputation thresholds exactly, and report empty or
+  unproven reward coverage explicitly instead of treating it as agreement.
+- BuildingBlocks screens preserve clipping beyond 24 logical masks, including nested boundaries
+  and SVG output. Rasterization continues to admit actual live mask bytes and drawing work.
+- Read complete inherited DataForge layouts without a fixed field-count quota. Preserve original
+  field positions and specific source errors while sharing validated segments across Queries,
+  Completion, statistics and pointer inspection. Report layout allocation failures explicitly.
+- Resolve each indexed music stinger in its declaring soundbank when another soundbank contains the same segment or track IDs.
+- Retain all non-null stingers from admitted soundbanks and across the audio index, preserving late trigger resolution and per-bank deduplication.
+- Assembly reads every materialized SubGeometry level in original breadth-first order, preserving
+  inherited tags and descendants of nodes without their own model.
+- Tag trees report unreadable family selectors as unclassified Records instead of a clean empty
+  result. CLI JSON and warnings expose that count, and the Tags tab keeps incomplete empty
+  results in its existing warning view. Raw catalog counts and source events remain distinct.
+- Tag relationship diagnostics retain their original array occurrences and per-datum source evidence; the SDK's `TagBuildEvent::RelationSkipped` reports the actual `TagPathIncoming`.
+- Repeated Weak References share the decoder's immutable instance-location text while preserving
+  exported values, per-datum encryption markers and original-source contributions.
+- CryXml conversion emits well-formed XML 1.0 names and repairs forbidden default namespace
+  bindings while retaining their raw source locations.
+- Extraction through a writable Linux Documents grant verifies the committed file with its owned descriptor before writing its origin receipt.
+- CI: use the ordinary Cargo target directory on Windows ARM64, where the optional ReFS
+  optimization's Hyper-V cleanup commands are unavailable. Native builds and package checks remain strict.
+- Tagged release assembly verifies the complete asset inventory and every provenance and CycloneDX bundle. Checksum files consistently exclude both checksum outputs.
+- Archive-key demand counts identify physical Entries across complete nested container chains,
+  including duplicate paths. An Entry encountered without a key and with a wrong key contributes
+  once to the distinct unread total while retaining both failure causes.
+- MCP: a result the server keeps across calls (the audio index, the Loadout trees) built without
+  the Archive key now keeps saying so: every call that reuses it carries the same note and `_meta`
+  as the call that built it. Once a key is stored, such a result is built again on next use, so
+  the note goes away.
+- Trace each audio extraction JSON file to its original trigger and WEM selection, and its measured length to the media actually written.
+- Trace audio export failures and skipped TXTP events to the original trigger and terminal source, distinguishing missing evidence from confirmed authored reasons.
+- Catalog v3: blueprint category and category-list field diagnostics retain exact original
+  field and array-element locations with independent per-datum source markers.
+- Include original source evidence for the soundbank name, BKHD words and selected HIRC object
+  IDs and types in `p4kx bnk objects --json`.
+- Publish byte-bound source-origin companions for PNG and OpenEXR files written by bulk texture conversion.
+- Ship cargo origins include the original component and Record fields used
+  to admit or exclude a reached cargo grid.
+- Ship cargo origins retain the original XML port names and Include attributes
+  used when one loadout port replaces another.
+- List Screen references, widget assets and nested canvases at their full source depth and count.
+- Nested Archive summaries exclude every removed empty-folder diagnostic from the total, including
+  folder issues beyond the listed sample, while retaining the complete count for admitted Entries.
+- Source origins: distinguish unavailable original coordinates from capture limits in the
+  shared producer, schema and Media reader, retaining the actual source and encrypted
+  witnesses while marking contributing opaque evidence incomplete.
+- Archive extraction and folder conversion publish field-level origin
+  companions for XML written from binary CryXml.
+- Catalog v3: gameplay-property diagnostics retain their original field and nested array
+  locations, including unsupported transformations and readable sequences with wrong storage.
+- Read deeply nested GFx and SWF sprite definitions in source order.
+- Extraction and folder conversion summaries show the origin receipts of written Record XML
+  files and any companion publication failures.
+- The extraction and folder-conversion summaries list the origin receipts
+  published for unchanged files, converted CryXml and converted audio.
+- Report a stop during GLB target identity checks before publication as cancellation.
+- Catalog v3: retain each unresolved Reference datum and pointer parameter with its original
+  source contributions and shared report text, using private paired readonly Rust accessors.
+- DataForge: original weak-instance target receipts retain exact field and array positions,
+  including duplicate field names, without changing canonical Reference or Location values.
+- Mark encryption on each resolved Loadout port name in Catalog v3 and the direct SDK. Full Catalogs retain the source of each name.
+- Catalog and SDK encryption markers account for the vehicle lookup, selected Part and XML
+  attributes for port sizes, flags, tags and display-name keys. Full Catalogs identify the
+  contributors, including the current Record on cache hits.
+- Bind bulk PNG and OpenEXR conversion from loose folders to the actual opened headers and selected image parts, including replayed merge data and alpha inputs, while retaining unknown original P4K encryption.
+- Catalog v3: manufacturer field diagnostics retain their actual original field paths, nested
+  source types and per-datum source markers while preserving readable values and references.
+- Replacing a file invalidates its old source origin companion even when the bytes match.
+  Unrelated companions are preserved.
+- Retire outdated source receipts when ordinary extraction or folder conversion replaces a file, including replacements with identical bytes.
+- Create new ordinary files atomically without a lock when the destination and its receipts are absent.
+- Loadouts reject a supplied canonical tree from another DataForge even when its GUID and
+  Record position match. Original field declarations and resolved target bindings remain
+  available without changing value equality or canonical Record JSON/XML.
+- Observed loadout reads retain original admission and actual cached read/parse failures;
+  reuse does not invent additional operations, and source-evidence failure remains fatal.
+- Follow the physical mission locality selected by each contract Reference when the same GUID occurs in multiple Records.
+- Catalog v3: quality and resource field diagnostics retain their actual original paths, concrete
+  types and per-datum source markers, including required fields absent from the declaration list.
+  Diagnostic exports keep readable raw values and authored slots while normal publication still
+  refuses incomplete required data.
+- Catalog schema 3: canonical Record families retain exact filenames and separate metadata-tag
+  declaration states through one shared header. Header and body provenance coordinates remain
+  distinct even for equal field names; normalized paths and class names retain their actual
+  source inputs. Standalone Record output, catalog identities, selection and ordering stay unchanged.
+- Report archive paths using the reserved origin lock name as invalid output names.
+- Bind schema comparison JSON fields to the physical DataForge inputs from each Archive.
+- Compiled shader-cache inventory reports directory provenance for cache family and count.
+  Raw cache digests report the payload provenance.
+- Socpak list, extract and verify refuse ambiguous container paths and report every matching Entry
+  index in the owning Archive layer.
+- Record the original directory name and selection route for each container in Socpak JSON listings.
+- The ShipBase JSON and NDJSON exports preserve the authored CargoGrid mount,
+  capacity and geometry inputs. Full provenance includes the vehicle implementation
+  route and the source reads attempted for each applicable field.
+- Distinguish DataForge subtree selection from field payloads. Inline classes retain their
+  layout and array selectors, and Strong Pointer words retain their own selector coordinate.
+- Include the actual container selection path for descendant fields in complete observed Records.
+- Use the original Reference GUID, pointer selection and resolved target facts for each emitted member in Record JSON and comparison.
+- `p4kx texture info --json` reports the origin of the complete alpha-tail metadata.
+  An unreadable alpha header retains an incomplete origin and unknown encryption.
+- Include the exact WEM sources of newly written audio files in TXTP selection provenance, including non-loop audio and embedded media placement.
+- UI rendering finds an imported font when the matching export occurs after the first two
+  ranked movies, within the existing import resource budgets.
+- Vehicle-grid media exports bind original DataForge layout selectors and values through the
+  shared query reader.
+- Report field origins for verification JSON, including the original Entry, checksum domain and checked byte extent.
+- A short Vorbis metadata chunk cannot take a frame count from the following chunk.
+- Write digest-bound source receipts for resolved sound files from the CLI and Sounds window.
+- Publish the original trigger, language, broken-link count and index issue origins in the Wwise extract JSON report.
+- Report original per-value source evidence for Wwise JSON variant media IDs and source kinds, including physical MusicTrack source ordinals.
+- The MCP Query tool now sends the required failed array on every successful page, including when it is empty.
+- Preserve baked light offsets when anchoring a direct vehicle container group to its declared tile item port.
+- Read vehicle MultiLight attachment points and preserve SOC group helpers and port indices.
+- Keep proven linear-colour PNGs distinct from Non-Color shader data in Blender packages, including when one DDS serves multiple texture roles.
+- Encode proven linear diffuse inputs as sRGB in glTF, preserving alpha and data channels and reporting exact transfer origins for embedded images.
+- GLB exports preserve bright static materials' emissive strength with the optional Khronos glTF extension.
+- Blender applies an authored zero material-layer gloss multiplier when calculating roughness.
+- Validate Blender package GLBs before scene creation and report invalid meshes by ID while importing the remaining assets.
+- Blender package preflight rejects explicit material slot tags that point to the wrong GLB
+  material. Legacy packages can still match materials by name.
+- Preserve selected DDS alpha coverage in Blender packages and convert premultiplied opacity to straight PNG without altering packed data.
+- Replace an existing Blender package containing declared DDS textures.
+- Validate a declared authored SOC scene and include it in Blender package checksum verification.
+- Stop static Blender package exports during GLB writing when cancelled and preserve
+  the previous complete package.
+- Diagnose global animation images with an unsupported container or a missing expected index chunk while retaining the original bytes and chunk table.
+- Apply the same padded GLB JSON budget when exporting and importing Blender packages. An
+  oversized mesh reports the actual size and budget before it can replace an earlier package.
+- Catalog v3 retains rigid ammunition physics controllers and their original fields with per-value provenance.
+- Catalog Starmap and Loot retain all physical candidates for ambiguous container paths and
+  refuse normal publication before choosing a payload.
+- Interior commands report duplicate matches for an explicit container path. Geometry assembly
+  skips ambiguous child containers and reports their physical Entry indexes.
+- Normal Catalog publication retains present offline Shop Inventory Entries with zero decoded
+  bytes as empty sources and keeps the existing warning.
+- Loadout assortments preserve a selected empty XML path as a choice that adds no layer.
+- The catalog follows supported Loot authoring path aliases when their full virtual key identifies
+  one physical Archive Entry. The original selector and sourced lookup repair remain visible.
+- Catalog v3 retains original container-link occurrences, Entity attributes and configuration references from the EntXML documents reached by the Loot walk, including links without a configuration. Exact directory candidates and per-value provenance remain available in diagnostic exports without weakening normal publication checks.
+- Catalog: recognize the declared NotStarted mission phase and preserve its original enum cell
+  and per-value source evidence.
+- Loadout picks use the stored alternative index when earlier assortment pointers are null or malformed.
+- Resolve a structured Shop inventory path ending in .jsonn when the Archive contains one unambiguous same-stem JSON target.
+- Bind shop inventory file declarations in decoded SOC chunks to their original XML slots and container entity metadata.
+- Read every selected Starmap Child declaration and placement without a fixed count quota.
+  The Catalog and local mining SDK accept separate optional caller allowances for physical
+  declarations and instantiated visits; exhausted allowances retain incomplete coverage and
+  cannot replace a complete Catalog generation.
+- Follow deeply nested Starmap Child lists in binary XML and retain the original placement route.
+- Follow reachable Starmap container chains beyond 32 links while preserving each authored placement and reporting cycles.
+- Place deeply nested Starmap Children from text XML and preserve their original source routes.
+- Preserve original Starmap Child declarations when their uniquely resolved target body cannot be read or parsed, while keeping required export failures explicit.
+- Catalog v3 keeps original Starmap and Loot container references with `notFound`, provenance, and
+  a warning when the archive directory proves that the selected target is absent. Harvestable
+  locations retain the warning when they depend on the same Starmap lookup. Incomplete lookups
+  and read failures block publication.
+- Report incomplete jump endpoint and connection coverage when Starmap traversal skips an authored route.
+- GLB: unlayered HardSurface materials use the first readable authored gloss map for roughness
+  when the normal map supplies no smoothness alpha.
+- Model export and the Blender add-on apply explicitly selected HardSurface palette finish to
+  sampled smoothness together with the authored layer multiplier. Layered GLB roughness retains
+  the contributing material, palette and texture origins; alpha minification preserves the
+  scalar smoothness channel without changing RGB or normal processing.
+- Selected HardSurface finishes read explicit Gloss from red independently of DDNA alpha;
+  the generic unselected RGB-Gloss convention stays unchanged.
+- Catalog v3 and the SDK distinguish container occurrences that share Child ordinals across
+  inline and external descriptor routes. The SDK exposes exact occurrence selection.
+- Read harvestable location presets to the first match or end of the SOC stream, including
+  matches beyond 256 MiB. A cancelled Catalog stops long scans between chunks.
+- Distinguish proved absent container links from incomplete placement coverage in the selective mining SDK.
+- Report missing and rejected Archive keys separately in shop inventory queries and Normal catalog refusals.
+- Catalog ship and loadout provenance follows stable source read order across worker counts.
+- Blueprint presentation retains authored category GUIDs with incomplete source knowledge when
+  matching physical candidates cannot be classified. The Catalog and selective SDK share this
+  decision and exclude proven unrelated candidates. Full Catalogs retain the original header evidence.
+- Contract scenarios use the original physical Faction for reputation links and preserve the authored GUID for incompatible targets.
+- Catalog and SDK: retain explicitly nested installations below empty loadout
+  ports, including the original port position and selector.
+- Retain an explicitly empty vehicle modification field as original selection evidence
+  for the base vehicle implementation. Paint compatibility and vehicle-port origins
+  keep that selector alongside their original vehicle XML inputs.
+- Accept a verified missing explicit vehicle patch in Paint compatibility. Keep
+  incomplete directory and unreadable patch outcomes distinct.
+- The catalog reports duplicate GUID owners for indexed location, NPC spawn and Starmap definitions while keeping physical references resolved.
+- SDK: expose the authored item-port alignment-axis enumeration status and its
+  encryption marker through a typed public accessor.
+- Preserve unavailable Item playability inputs when their values could change the decision.
+- Propagate a read observer's stop through scoped Record queries.
+- Catalog and SDK Loadouts retain ordered subtype restrictions and display keys from vehicle XML
+  ports.
+- Mission SDK Template and Broker family and GUID queries now apply the Normal
+  Catalog's admission policy. Exact RecordIndex queries can inspect excluded
+  original records.
+- Proved weapon projectile routes retain their exact readable Ammo definitions, including
+  secondary ammunition outside the Catalog filter.
+- Preserve the exact Modification name in the vehicle cache when both spellings are authored.
+- Archive opening preserves the outer directory when binary ZIP comments contain end-record
+  signatures, refuses conflicting physical frames, and reports missing outer end records instead
+  of certifying a nested empty ZIP as a complete empty Archive.
+- Keep Ship variant comparisons usable when the complete original Archive proves that an explicitly authored vehicle patch is absent. Preserve the affected owner's sourced absence and the healthy peers' comparison.
+- Keep each physical ship Record's own implementation key when grouping variants. Equal GUIDs
+  with different implementations no longer make another ship's base link depend on source order.
+- Characters: use the same item's main tint palette when its worn geometry declares none. This
+  preserves authored colours in Outfit and character Entity exports.
+- Vehicle GLB exports and Blender packages apply the fitted hull paint from either authored
+  variant list and preserve the observed sources of the selected model, material and palette.
+  Ambiguous selections produce an appearance diagnostic. The Blender add-on applies a slot's
+  paint to every material that Blender creates from that glTF slot.
+- Report when an attached model lacks an authored item offset helper or its transform cannot be used, while keeping its port placement.
+- Align rigid worn parts directly with a valid authored item locator so backpacks such as Palatino Deadlock and DOOM stand upright.
+- Report unresolved tagged helpers when a rigid attachment uses the root helper of a skin port.
+- Explicit armour overlays use the current compatible authored port for rigid attachments. Newly added
+  pieces use a unique free port. Ambiguous, incompatible and unavailable mounts leave out the affected
+  rigid piece and report the reason.
+- The reduced Basetool catalog and SDK paint queries include compatible
+  ATLS exosuits and preserve distinct physical Ships that share a GUID.
+- Textured GLB export approximates the standard Hammerhead bow material's Blender package
+  reflectance through an optional specular texture.
+- All-owner SDK Loadout snapshots resolve small groups in canonical order and release each
+  group's resolver evidence while preserving field markers and dependency coverage.
+- Windows installer verification can finish when a descendant keeps its output
+  open or the runner stops reading the console. The package summary shows the
+  last available phase and any separate shell return for interrupted jobs.
+  Release checks still require the original verifier result and complete evidence.
+- Windows package verification rejects malformed MSI phase events, ambiguous
+  worker results and array-wrapped receipts. Repeated JSON properties and
+  failed CLI or MCP commands in the journal invalidate a success report.
+- Windows package uploads omit the temporary copy of the runtime receipt.
+  Release assembly rejects unexpected files and writes checksums and release
+  notes with consistent line endings on every platform.
+- Limit the number of Records and field contributions held together when
+  writing NDJSON with a source companion.
+- Preserve encryption markers when deriving storage measurements.
+- Respect nearer property overrides when resolving hauling orders and retain
+  multiple declarations at the same level.
+- Building the Blender extension on Windows now preserves the same ZIP
+  member order and permission metadata as the release builder. Identical
+  inputs and compression produce matching checksums across platforms.
+- Reject empty primitive attributes and skin references without a mesh during Blender preflight.
+  Transform-only parents can still carry visible children.
+- Read DBA 0x901 clip timing and names. Metadata byte slices can contain 44 or 48 bytes.
+  The owned animation header uses a boxed slice.
+- Reject truncated CAF and DBA headers and controller tables at the chunk boundary.
+  Animation keys can still use a shared pool beyond the chunk.
+- Device intake rejects repeated JSON properties before signing and preserves
+  timestamp-shaped text through release validation. Maintainers can prepare
+  an unchecked Windows desktop receipt from the package and GUI hashes.
+- Read finite fractional SCU amounts and container limits in catalog and SDK hauling orders.
+  Preserve integer amounts and the stored values for unlimited quantities.
+- Both macOS test hosts verify the signed disk image on fresh runners. Release
+  assembly requires their checksums to match the distributed image. Standalone
+  builds still verify locally. Temporary access failures report visible open
+  handles for the affected file.
+- Media exports on Windows can publish artifacts whose staging paths exceed the legacy
+  Windows path length limit.
+- Read shorter IVO node and bone tables when the declared sizes and names identify their offsets.
+  Preserve physical ranges for both layouts.
+- Release verification checks the exact structure of package scan reports and
+  device submissions. It rejects duplicate scan fields and arrays in place of
+  individual records while preserving lists of desktop observations.
+- Release scans share a deadline across packages and retain progress when a
+  report is delayed. Tag assembly checks every package against the report
+  from the selected scan attempt before writing the release notes.
+- Contract rows, compact SDK summaries and mission board candidates expose
+  `fieldOrigins` for handler settings, template previews, calculated success
+  rewards and standing requirements. Existing values keep their original
+  types. The SDK includes encryption markers. Full catalogs also identify
+  the inputs used for each decision. Local generator sources expose the
+  origin of their handler slot as `handlerIndexOrigin`. Reduced contracts
+  retain the selected markers. Regenerate cached preview exports before
+  validating them against the release schemas.
+- Expose encryption markers for individual harvest placement matches and configuration references, including empty matches and unresolved inputs.
+- Catalog and contract summaries expose individual encryption markers for
+  mission string options' linked properties and values. Full catalogs retain
+  the inputs used for each target field and unresolved pointer diagnostic.
+  Mission links follow stored positions even when distinct fields share the
+  same display path or a field name contains dots or brackets.
+- Report encryption separately for each wheel and movement setting in Ship exports and SDK queries. An encrypted adjustment to one setting can leave adjacent values unchanged.
+- The marker catalog schema rejects a plain-source claim for an unreadable Item or Ship
+  variant decision. Its encryption marker can be true or unknown.
+- Facility queries on an SDK session honor its language selection for Medical Bed
+  injury labels. Standalone queries keep the same keys without loading translations.
+- When the Archive directory is incomplete and no system root is visible,
+  the Catalog and SDK report the affected placement tables as unavailable.
+  A complete search with no roots still establishes absence.
+- The reduced Basetool schema rejects invented jump connections, inconsistent jump
+  availability, contradictory Shop encryption markers and diagnostics that
+  disagree with the inventory resolution.
+  Valid version 1 exports keep the same format.
+- Contract exports, SDK summaries and board candidates resolve reputation amounts
+  by reward type across folders. Refresh cached contracts to pick up missing gains.
+- JSON output from `dcb fields` and the SDK field statistics report skip per-value
+  source tracking in marker mode. This reduces memory and lock contention on large inputs
+  while preserving encryption markers and incomplete-read diagnostics.
+- Contract bounds and reputation prerequisites retain a referenced GUID when the target
+  Record is missing. Consumers can distinguish that case from an unset requirement.
+- Read Arena Commander custom spawn presets from the inline loadout declaration,
+  including the title, icon and ordered default item slots.
+
 ## [0.4.2] - 2026-11-01
 
 A 3D, character, audio and catalog update.

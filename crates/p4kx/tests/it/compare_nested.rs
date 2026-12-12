@@ -128,7 +128,16 @@ fn report(old: Side, new: Side) -> Result<String, Box<dyn Error>> {
     write(dir.path(), NEW, database(new))?;
     let output = p4kx_testkit::p4kx()?
         .current_dir(dir.path())
-        .args(["compare", OLD, NEW, "--records", "--report", "report.json"])
+        .args([
+            "compare",
+            OLD,
+            NEW,
+            "--records",
+            "--report",
+            "report.json",
+            "--provenance",
+            "full",
+        ])
         .output()?;
     assert_eq!(output.status.code(), Some(1), "exit code: {output:?}");
     Ok(std::fs::read_to_string(dir.path().join("report.json"))?)

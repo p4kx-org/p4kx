@@ -76,11 +76,9 @@ mod tests {
 
     #[test]
     fn real_licences_match() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .expect("xtask lives in the workspace");
+        let root = crate::workspace_root().expect("xtask lives in the workspace");
         assert_eq!(
-            check(root).expect("licence files exist"),
+            check(&root).expect("licence files exist"),
             Vec::<String>::new()
         );
     }

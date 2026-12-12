@@ -1,0 +1,129 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-FileCopyrightText: 2026 the P4KX contributors
+
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::error::Error;
+use std::fs;
+use std::io::{self, Read};
+use std::path::PathBuf;
+
+use p4kx_texture::SiblingReader;
+
+use super::{CapturedPart, Capturing, Replay};
+use crate::texture_parts::Parts;
+use crate::{Exclusion, FolderSource};
+
+type TestResult = Result<(), Box<dyn Error>>;
+
+struct Fixture {
+    _folder: tempfile::TempDir,
+    path: PathBuf,
+    source: FolderSource,
+}
+
+impl Fixture {
+    fn new() -> Result<Self, Box<dyn Error>> {
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join("part.bin");
+        fs::write(&path, b"first")?;
+        let source = FolderSource::scan(folder.path(), None)?;
+        Ok(Self {
+            _folder: folder,
+            path,
+            source,
+        })
+    }
+
+    fn parts(&self) -> Result<Parts<'_>, Box<dyn Error>> {
+        let selection = self.source.select(None, &Exclusion::default());
+        let entry = *selection.entries.first().ok_or("source part")?;
+        Ok(Parts::Source {
+            header: entry,
+            parts: BTreeMap::from([(1, entry)]),
+            verify: false,
+        })
+    }
+}
+
+#[test]
+fn replay_keeps_the_capture_read_when_the_named_part_changes() -> TestResult {
+    let fixture = Fixture::new()?;
+    let parts = fixture.parts()?;
+    let siblings = Capturing {
+        parts: &parts,
+        capture: Some(RefCell::new(CapturedPart::new(1, Vec::new()))),
+        file_reads: None,
+    };
+    io::copy(&mut siblings.open_part(1)?, &mut io::sink())?;
+    let captured = siblings.capture.ok_or("captured part")?.into_inner();
+    let original = captured.origin.as_ref().ok_or("actual capture read")?;
+    fs::write(&fixture.path, b"a differently sized replacement")?;
+    let observed = RefCell::new(None);
+    let replay = Replay {
+        parts: &parts,
+        captured: Some(&captured),
+        file_read: Some(&observed),
+    };
+    let mut bytes = Vec::new();
+    replay.open_part(1)?.read_to_end(&mut bytes)?;
+    assert_eq!(bytes, b"first", "the captured bytes are replayed");
+    let observed = observed.into_inner().ok_or("replayed observation")?;
+    assert!(
+        original.is_same_input(&observed),
+        "the original read is preserved"
+    );
+    Ok(())
+}
+
+#[test]
+fn an_uncaptured_open_cannot_replace_the_capture_observation() -> TestResult {
+    let fixture = Fixture::new()?;
+    let parts = fixture.parts()?;
+    let siblings = Capturing {
+        parts: &parts,
+        capture: Some(RefCell::new(CapturedPart::new(1, Vec::new()))),
+        file_reads: None,
+    };
+    io::copy(&mut siblings.open_part(1)?, &mut io::sink())?;
+    let cell = siblings.capture.as_ref().ok_or("capture state")?;
+    let state = cell.borrow_mut();
+    let original = state
+        .origin
+        .as_ref()
+        .ok_or("first capture observation")?
+        .clone();
+    io::copy(&mut siblings.open_part(1)?, &mut io::sink())?;
+    drop(state);
+    let state = cell.borrow();
+    assert!(
+        state
+            .origin
+            .as_ref()
+            .is_some_and(|origin| original.is_same_input(origin)),
+        "only the reader owning the sink can publish its observation"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_changed_part_keeps_its_capture_observation_unbound() -> TestResult {
+    let fixture = Fixture::new()?;
+    let parts = fixture.parts()?;
+    let siblings = Capturing {
+        parts: &parts,
+        capture: Some(RefCell::new(CapturedPart::new(1, Vec::new()))),
+        file_reads: None,
+    };
+    let mut reader = siblings.open_part(1)?;
+    io::copy(&mut reader, &mut io::sink())?;
+    fs::write(&fixture.path, b"changed length")?;
+    drop(reader);
+    let captured = siblings.capture.ok_or("captured bytes")?.into_inner();
+    assert_eq!(captured.data(), b"first", "the consumed bytes remain");
+    assert!(
+        captured.origin.is_none(),
+        "the failed stability check cannot bind a read"
+    );
+    Ok(())
+}

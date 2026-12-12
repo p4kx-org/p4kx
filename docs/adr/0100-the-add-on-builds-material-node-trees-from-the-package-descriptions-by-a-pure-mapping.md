@@ -1,5 +1,8 @@
 # The add-on builds material node trees from the package descriptions by a pure mapping
 
+Amended by ADR-0400: explicitly selected HardSurface palette finish multiplies sampled
+smoothness before its linear inverse; GLB layer roughness uses the same finish controls.
+
 Decided for issue #160 (M13.4); it reads the descriptions of ADR-0092 in the add-on of ADR-0093.
 
 Amended by ADR-0207: a layer that takes a palette entry or a tint other than white takes its metal
@@ -25,11 +28,11 @@ A texture whose file does not load (`BuildContext.loadable`, asked only for the 
 material names) counts as an unwritten slot, in the material and in its layer files, so the graph
 uses its factors.
 
-Amended by ADR-0298: a stencil decal (`MeshDecal` with `STENCIL_MAP`) is stated by the package
-(`stencil`, format 1.6), takes its alpha from the red channel of its `stencil` texture, its colour
-from `stencil.colour` (else `diffuse`) and its opacity times `stencil.opacity`; a palette entry still
-wins, and `StencilTintOverride` is the primary entry in the package's `palette`. A stencil decal
-with neither a stencil nor a diffuse map is a Transparent BSDF.
+The package's stencil and palette descriptions drive the decal graph.
+[ADR-0298](./0298-stencil-decals-are-cut-out-by-their-stencil-map-and-never-drawn-as-solid-quads.md) defines motif selection and the single-colour mask rule.
+[ADR-0310](./0310-a-stencil-decal-with-a-tint-override-of-2-paints-its-three-masks-with-the-decal-colours-of-the-livery.md) defines decal palette colours and their RGB mask coverage.
+A stencil decal with neither a stencil map nor a diffuse map uses a transparent
+BSDF.
 
 ## Decision
 

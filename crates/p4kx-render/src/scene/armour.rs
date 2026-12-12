@@ -154,7 +154,7 @@ impl Scene {
     /// # Errors
     ///
     /// Returns [`SceneError::Empty`] without triangles, [`SceneError::TooLarge`] above
-    /// [`MAX_SCENE_VERTICES`] or [`MAX_SCENE_TRIANGLES`], and [`SceneError::NotFinite`] when no
+    /// [`crate::MAX_SCENE_VERTICES`] or [`crate::MAX_SCENE_TRIANGLES`], and [`SceneError::NotFinite`] when no
     /// vertex has finite coordinates.
     pub fn from_armour(armour: &Armour) -> Result<(Self, Vec<Option<MorphSpan>>), SceneError> {
         let bones = &armour.skeleton().bones;

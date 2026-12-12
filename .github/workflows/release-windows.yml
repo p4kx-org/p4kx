@@ -1,0 +1,240 @@
+name: Windows release packages
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+      msi-version:
+        required: true
+        type: string
+      next-msi-version:
+        required: true
+        type: string
+      matrix:
+        required: true
+        type: string
+
+      windows-msi-comparison: {type: boolean, required: false, default: false}
+      windows-msi-source-run: {type: string, required: false, default: ''}
+      windows-msi-deferred-finish:
+        required: false
+        type: boolean
+        default: false
+
+permissions: {}
+
+jobs:
+  build:
+    if: inputs.windows-msi-source-run == ''
+    name: Build native Windows (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(inputs.matrix) }}
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      P4KX_TARGET: ${{ matrix.target }}
+      VERSION: ${{ inputs.version }}
+      MSI_VERSION: ${{ inputs.msi-version }}
+      NEXT_MSI_VERSION: ${{ inputs.next-msi-version }}
+    steps:
+      - name: Reserve native producer diagnostics time
+        id: producer-budget
+        run: '"deadline=$([DateTimeOffset]::UtcNow.AddMinutes(88).ToString(''o''))" >> $env:GITHUB_OUTPUT'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Create a fresh package task outside the Cargo cache
+        run: |
+          . .github/scripts/native-package-task.ps1
+          $task = New-P4kxNativePackageTask -Directory $env:RUNNER_TEMP -RunId $env:GITHUB_RUN_ID -Attempt $env:GITHUB_RUN_ATTEMPT -Target $env:P4KX_TARGET -Role producer
+          "P4KX_PACKAGE_TASK=$task" >> $env:GITHUB_ENV
+          .github/scripts/test-native-package-task.ps1 -Directory (Join-Path $task 'contracts/task-paths')
+      - name: Verify GUI diagnostic process and timeout handling before compiling
+        timeout-minutes: 2
+        run: .github/scripts/test-windows-gui-repeat.ps1 -Directory (Join-Path $env:P4KX_PACKAGE_TASK 'contracts/gui-repeat')
+      - name: Verify MSI invocation without installing
+        run: .github/scripts/test-msi-invocation.ps1 -Directory (Join-Path $env:P4KX_PACKAGE_TASK 'contracts/msi-invocation')
+      - name: Verify CRT resolution and copy contracts with synthetic PE fixtures
+        run: .github/scripts/test-windows-runtime.ps1 -Directory (Join-Path $env:P4KX_PACKAGE_TASK 'contracts/windows-runtime')
+      - name: Verify the native release build watchdog without compiling
+        timeout-minutes: 1
+        run: .github/scripts/test-windows-release-build.ps1 -Directory (Join-Path $env:P4KX_PACKAGE_TASK 'contracts/windows-release-build')
+      - uses: ./.github/actions/setup-rust
+        with:
+          target: ${{ matrix.target }}
+          cache-key: release
+          cache-on-failure: "true"
+          nextest: "true"
+      - name: Prepare native application build evidence
+        run: |
+          . .github/scripts/package-source-revision.ps1
+          . .github/scripts/windows-release-build.ps1
+          $directory = Join-Path $env:P4KX_PACKAGE_TASK 'application-build'
+          New-Item -ItemType Directory -Path $directory | Out-Null
+          $deadline = [DateTimeOffset]::Parse($env:BUILD_DEADLINE_UTC, [Globalization.CultureInfo]::InvariantCulture)
+          $evidence = New-P4kxWindowsReleaseBuildEvidence $env:P4KX_TARGET (Get-P4kxPackageSourceRevision) $env:GITHUB_RUN_ID $env:GITHUB_RUN_ATTEMPT $deadline
+          Write-P4kxWindowsReleaseBuildEvent $evidence (Join-Path $directory 'admission.jsonl') admitted 0 $null $null
+        env:
+          BUILD_DEADLINE_UTC: ${{ steps.producer-budget.outputs.deadline }}
+      - name: Publish native application build admission
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-build-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}-${{ env.P4KX_TARGET }}-admission
+          path: ${{ env.P4KX_PACKAGE_TASK }}/application-build/admission.jsonl
+          if-no-files-found: error
+          retention-days: 30
+      - name: Build all shipped native release applications
+        env:
+          BUILD_DEADLINE_UTC: ${{ steps.producer-budget.outputs.deadline }}
+        run: |
+          . .github/scripts/package-source-revision.ps1
+          . .github/scripts/windows-release-build.ps1
+          $env:P4KX_SOURCE_REVISION = Get-P4kxPackageSourceRevision
+          $deadline = [DateTimeOffset]::Parse($env:BUILD_DEADLINE_UTC, [Globalization.CultureInfo]::InvariantCulture)
+          $evidence = New-P4kxWindowsReleaseBuildEvidence $env:P4KX_TARGET $env:P4KX_SOURCE_REVISION $env:GITHUB_RUN_ID $env:GITHUB_RUN_ATTEMPT $deadline
+          $cargo = (Get-Command cargo -CommandType Application -ErrorAction Stop).Source
+          $arguments = @('build','--release','--locked','--target',$env:P4KX_TARGET,'-p','p4kx','-p','p4kx-gui','-p','p4kx-mcp')
+          Invoke-P4kxWindowsReleaseBuild -Executable $cargo -Arguments $arguments -WorkingDirectory $env:GITHUB_WORKSPACE -EvidenceDirectory (Join-Path $env:P4KX_PACKAGE_TASK 'application-build') -Evidence $evidence
+      - name: Publish native application build progress
+        if: ${{ always() && !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-build-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}-${{ env.P4KX_TARGET }}-progress
+          path: ${{ env.P4KX_PACKAGE_TASK }}/application-build/progress.jsonl
+          if-no-files-found: ignore
+          retention-days: 30
+      - name: Write unencrypted synthetic runtime fixture
+        run: |
+          $inputs = New-Item -ItemType Directory -Path (Join-Path $env:P4KX_PACKAGE_TASK 'native-inputs')
+          $fixture = Join-Path $inputs.FullName 'fixture'
+          cargo run --release --locked --target $env:P4KX_TARGET -p p4kx-testkit --example native_fixture -- $fixture
+          if ($LASTEXITCODE -ne 0) { throw 'Synthetic fixture generation failed.' }
+      - name: Verify native software render execution
+        id: adapter
+        env:
+          P4KX_REQUIRE_SOFTWARE_ADAPTER: "1"
+        run: cargo nextest run --release --locked --target $env:P4KX_TARGET -p p4kx-render --lib --no-capture --no-tests fail -E 'test(the_software_adapter_is_named)'
+      - name: Install pinned host packaging and target-analysis tools
+        run: .github/scripts/install-windows-package-tools.ps1 -Directory (Join-Path $env:P4KX_PACKAGE_TASK 'tools')
+      - name: Validate MSI transport contracts without native adapter calls
+        run: .github/scripts/test-msi-transport-contract.ps1 -Repository $env:GITHUB_WORKSPACE
+      - name: Reject unexpected installer validation errors
+        run: .github/scripts/test-msi-ice-validation.ps1 -Directory (Join-Path $env:P4KX_PACKAGE_TASK 'contracts/ice')
+      - name: Build the independent embedded helper with a static CRT
+        run: .github/scripts/build-msi-helper.ps1 -Target $env:P4KX_TARGET -Version $env:VERSION -Revision $env:GITHUB_SHA -Directory (Join-Path $env:P4KX_PACKAGE_TASK 'msi-helper')
+      - name: Verify both installer schemas and malformed runtime inventories without installation
+        if: matrix.arch == 'amd64'
+        run: .github/scripts/test-windows-package-contract.ps1 -Directory (Join-Path $env:P4KX_PACKAGE_TASK 'contracts/windows-package') -Wix $env:WIX_EXE
+      - name: Architecture-specific portable ZIP and MSI payloads
+        run: |
+          . .github/scripts/platform-contract.ps1
+          $packages = Join-Path $env:P4KX_PACKAGE_TASK 'native-inputs/package'
+          $validation = Join-Path $env:P4KX_PACKAGE_TASK 'native-inputs/validation'
+          New-Item -ItemType Directory -Force $packages, $validation | Out-Null
+          $binary = "target/$env:P4KX_TARGET/release"
+          $zipName = Get-P4kxAssetName -Target $env:P4KX_TARGET -Version $env:VERSION -Package portable-zip
+          $rootName = $zipName -replace '-portable\.zip$', ''
+          $portable = Join-Path $env:P4KX_PACKAGE_TASK "portable/$rootName"
+          $installed = Join-Path $env:P4KX_PACKAGE_TASK 'msi-payload'
+          .github/scripts/build-windows-payload.ps1 -Target $env:P4KX_TARGET -BinaryDirectory $binary -OutputDirectory $portable -Package portable-zip
+          Compress-Archive -Path $portable -DestinationPath (Join-Path $packages $zipName)
+          .github/scripts/build-windows-payload.ps1 -Target $env:P4KX_TARGET -BinaryDirectory $binary -OutputDirectory $installed -Package msi
+          $msiName = Get-P4kxAssetName -Target $env:P4KX_TARGET -Version $env:VERSION -Package msi
+          .github/scripts/build-msi.ps1 -Wix $env:WIX_EXE -Target $env:P4KX_TARGET -Version $env:MSI_VERSION -BinaryFolder $installed -Output (Join-Path $packages $msiName) -ApplicationVersion $env:VERSION -Revision $env:GITHUB_SHA -HelperDirectory (Join-Path $env:P4KX_PACKAGE_TASK 'msi-helper/payload')
+          .github/scripts/build-msi.ps1 -Wix $env:WIX_EXE -Target $env:P4KX_TARGET -Version $env:NEXT_MSI_VERSION -BinaryFolder $installed -Output (Join-Path $validation 'next.msi') -ApplicationVersion $env:VERSION -Revision $env:GITHUB_SHA -HelperDirectory (Join-Path $env:P4KX_PACKAGE_TASK 'msi-helper/payload')
+
+
+          .github/scripts/check-native-platform.ps1 -Target $env:P4KX_TARGET -ArchivePath (Join-Path $packages $zipName) -BinaryDirectory $binary -MetadataPath (Join-Path $validation 'build.json')
+      - name: Per-target and per-binary SBOM including app-local runtime files
+        run: .github/scripts/build-target-sbom.ps1 -Target $env:P4KX_TARGET -Version $env:VERSION -OutputDirectory (Join-Path $env:P4KX_PACKAGE_TASK 'native-inputs/package') -RuntimeInventory (Join-Path $env:P4KX_PACKAGE_TASK 'msi-payload/windows-runtime.json')
+      - name: Record actual adapter outcome and host-tool roles
+        env:
+          ADAPTER_OUTCOME: ${{ steps.adapter.outcome }}
+        run: |
+          if ($env:ADAPTER_OUTCOME -cne 'success') { throw 'Native software adapter did not execute successfully.' }
+          @{target=$env:P4KX_TARGET; revision=$env:GITHUB_SHA; outcome=$env:ADAPTER_OUTCOME} | ConvertTo-Json | Set-Content (Join-Path $env:P4KX_PACKAGE_TASK 'native-inputs/validation/adapter.json') -Encoding utf8NoBOM
+          Copy-Item (Join-Path $env:P4KX_PACKAGE_TASK 'tools/package-tools.json') (Join-Path $env:P4KX_PACKAGE_TASK 'native-inputs/validation/package-tools.json')
+      - name: Check native input staging and retry admission
+        run: .github/scripts/test-windows-package-inputs.ps1 -Directory (Join-Path $env:P4KX_PACKAGE_TASK 'contracts/package-inputs')
+      - name: Build source-bound Registry fixture once per native bundle
+        env:
+          P4KX_FIXTURE_SOURCE_REVISION: ${{ github.sha }}
+        run: |
+          cargo build --release --locked --target $env:P4KX_TARGET -p p4kx-msi-path --example p4kx-msi-registry-fixture --features native-fixtures
+          if ($LASTEXITCODE -ne 0) { throw 'Registry fixture compilation failed.' }
+          $extra = New-Item -ItemType Directory -Path (Join-Path $env:P4KX_PACKAGE_TASK 'native-inputs/comparison')
+          Copy-Item -LiteralPath "target/$env:P4KX_TARGET/release/examples/p4kx-msi-registry-fixture.exe" -Destination $extra.FullName
+      - name: Stage the exact historical AMD64 predecessor
+        if: matrix.arch == 'amd64'
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.2.0 --repo p4kx-org/p4kx --pattern P4K-Extractor-0.2.0-x86_64.msi --dir "$env:P4KX_PACKAGE_TASK/native-inputs/comparison"
+          if ($LASTEXITCODE -ne 0) { throw 'Exact historical AMD64 MSI download failed.' }
+      - name: Seal all native package inputs for reuse across runner attempts
+        run: |
+          . .github/scripts/windows-package-inputs.ps1
+          New-P4kxWindowsPackageBundle -Task $env:P4KX_PACKAGE_TASK -Target $env:P4KX_TARGET -Version $env:VERSION
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.windows-msi-comparison && format('msi-comparison-source-{0}', matrix.target) || format('windows-build-{0}', matrix.target) }}
+          path: ${{ env.P4KX_PACKAGE_TASK }}/native-inputs/
+          if-no-files-found: error
+
+
+  verify:
+    name: Verify Windows (${{ matrix.target }})
+    needs: build
+    if: ${{ needs.build.result == 'success' && !inputs.windows-msi-comparison && !inputs.windows-msi-deferred-finish }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(inputs.matrix) }}
+    uses: ./.github/workflows/release-windows-native.yml
+    with:
+      version: ${{ inputs.version }}
+      msi-version: ${{ inputs.msi-version }}
+      next-msi-version: ${{ inputs.next-msi-version }}
+      target: ${{ matrix.target }}
+      runner: ${{ matrix.runner }}
+
+  deferred:
+    name: Execute Windows packages
+    needs: build
+    if: ${{ needs.build.result == 'success' && inputs.windows-msi-deferred-finish && !inputs.windows-msi-comparison }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/release-windows-execute.yml
+    with:
+      version: ${{ inputs.version }}
+      next-msi-version: ${{ inputs.next-msi-version }}
+      matrix: ${{ inputs.matrix }}
+      windows-msi-deferred-finish: ${{ inputs.windows-msi-deferred-finish }}
+
+  compare:
+    name: Manual Windows MSI comparison
+    needs: build
+    if: ${{ always() && !cancelled() && inputs.windows-msi-comparison && ((inputs.windows-msi-source-run == '' && needs.build.result == 'success') || (inputs.windows-msi-source-run != '' && needs.build.result == 'skipped')) }}
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/windows-msi-comparison.yml
+    with:
+      version: ${{ inputs.version }}
+      next-msi-version: ${{ inputs.next-msi-version }}
+      matrix: ${{ inputs.matrix }}
+      source-run: ${{ inputs.windows-msi-source-run }}

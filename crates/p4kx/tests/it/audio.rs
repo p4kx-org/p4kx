@@ -82,12 +82,13 @@ fn info_of_a_file_prints_json() -> TestResult {
     fs::write(&file, pcm_wem().bytes())?;
 
     let output = p4kx()?
-        .args(["--json", "audio", "info"])
+        .args(["--provenance", "full", "--json", "audio", "info"])
         .arg(&file)
         .output()?;
 
     assert_eq!(output.status.code(), Some(0), "success");
-    let json: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+    let mut json: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+    super::json_audio::remove_summary_metadata(&mut json)?;
     assert_eq!(
         json,
         serde_json::json!({

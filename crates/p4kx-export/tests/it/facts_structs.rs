@@ -3,7 +3,7 @@
 
 //! The struct definitions of the synthetic Archive of the contract facts.
 
-use p4kx_testkit::{TestStruct, TestType};
+use p4kx_testkit::{DataForgeBuilder, TestStruct, TestType};
 
 fn pointer(name: &str) -> TestType {
     TestType::StrongPointer(name.to_owned())
@@ -13,8 +13,14 @@ fn class(name: &str) -> TestType {
     TestType::Class(name.to_owned())
 }
 
-/// Returns every struct of the fixture.
-pub(crate) fn all() -> Vec<TestStruct> {
+pub(crate) fn add_to(builder: DataForgeBuilder) -> DataForgeBuilder {
+    let builder = builder
+        .enumeration("MissionBoardAvailability", ["Career", "Notice"])
+        .enumeration("ContractScope", ["Sector"]);
+    all().into_iter().fold(builder, DataForgeBuilder::structure)
+}
+
+fn all() -> Vec<TestStruct> {
     [
         handler_structs(),
         contract_structs(),
@@ -40,12 +46,25 @@ fn handler_structs() -> Vec<TestStruct> {
             .field("debugName", TestType::String),
         TestStruct::new("ContractHandler_Career")
             .parent("ContractHandler")
+            .field("notForRelease", TestType::Bool)
+            .field("workInProgress", TestType::Bool)
             .field("debugName", TestType::String)
+            .field("factionReputation", TestType::Reference)
+            .field(
+                "localGeneratorParams",
+                pointer("LocalContractGeneratorParams"),
+            )
             .field("defaultAvailability", class("ContractAvailability"))
             .field("contractParams", class("ContractParamOverrides"))
             .array("contracts", class("CareerContract"))
             .array("introContracts", class("CareerContract")),
+        TestStruct::new("LocalContractGeneratorParams")
+            .field("scope", TestType::Enum("ContractScope".to_owned())),
         TestStruct::new("ContractAvailability")
+            .field(
+                "missionBoardAvailability",
+                TestType::Enum("MissionBoardAvailability".to_owned()),
+            )
             .field("onceOnly", TestType::Bool)
             .field("maxPlayersPerInstance", TestType::Int32)
             .field("availableInPrison", TestType::Bool)
@@ -64,7 +83,11 @@ fn prerequisite_structs() -> Vec<TestStruct> {
         TestStruct::new("ContractPrerequisite"),
         TestStruct::new("ContractPrerequisite_CompletedContractTags")
             .parent("ContractPrerequisite")
-            .field("requiredCompletedContractTags", class("TagList")),
+            .field("requiredCompletedContractTags", class("TagList"))
+            .field("excludedCompletedContractTags", class("TagList"))
+            .field("requiredCountValue", TestType::Int32)
+            .field("excludedCountValue", TestType::Int32)
+            .field("includePrerequisiteWhenSharing", TestType::Bool),
         TestStruct::new("TagList").array("tags", TestType::Reference),
     ]
 }
@@ -80,6 +103,8 @@ fn contract_structs() -> Vec<TestStruct> {
     let mut sub = TestStruct::new("SubContract")
         .field("id", TestType::Guid)
         .field("debugName", TestType::String)
+        .field("notForRelease", TestType::Bool)
+        .field("workInProgress", TestType::Bool)
         .array("additionalPrerequisites", pointer("ContractPrerequisite"));
     for (field, kind) in params() {
         overrides = overrides.array(field, class(kind));
@@ -96,6 +121,8 @@ fn contract_structs() -> Vec<TestStruct> {
         TestStruct::new("CareerContract")
             .field("id", TestType::Guid)
             .field("debugName", TestType::String)
+            .field("notForRelease", TestType::Bool)
+            .field("workInProgress", TestType::Bool)
             .field("template", TestType::Reference)
             .field("paramOverrides", class("ContractParamOverrides"))
             .array("subContracts", class("SubContract"))
@@ -112,6 +139,9 @@ fn result_structs() -> Vec<TestStruct> {
             .field("contractBuyInAmount", TestType::Int32)
             .array("contractResults", pointer("ContractResult")),
         TestStruct::new("ContractResult"),
+        TestStruct::new("ContractResult_CalculatedReward")
+            .parent("ContractResult")
+            .array("missionResults", TestType::Bool),
         TestStruct::new("ContractResult_CompletionTags")
             .parent("ContractResult")
             .array("missionResults", class("Bool"))
@@ -128,7 +158,9 @@ fn template_structs() -> Vec<TestStruct> {
         TestStruct::new("ContractTemplate")
             .field("contractDisplayInfo", class("ContractDisplayInfo"))
             .field("contractClass", pointer("ContractClass")),
-        TestStruct::new("ContractDisplayInfo").field("illegal", TestType::Bool),
+        TestStruct::new("ContractDisplayInfo")
+            .field("illegal", TestType::Bool)
+            .field("preShowObjectives", TestType::Bool),
         TestStruct::new("ContractClass"),
         TestStruct::new("ContractClass_Contract")
             .parent("ContractClass")

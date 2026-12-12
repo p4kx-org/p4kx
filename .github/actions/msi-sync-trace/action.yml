@@ -1,0 +1,5 @@
+name: Start the synchronous MSI checkpoint publisher
+description: Confirm selected native operation markers against the artifact service
+runs:
+  using: node24
+  main: publisher.mjs

@@ -140,7 +140,9 @@ impl Install {
 
     /// Returns the command starting the server with `args` in this install.
     pub(crate) fn command(&self, args: &[&str]) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_p4kx-mcp"));
+        let binary = std::env::var_os("CARGO_BIN_EXE_p4kx-mcp")
+            .unwrap_or_else(|| env!("CARGO_BIN_EXE_p4kx-mcp").into());
+        let mut command = Command::new(binary);
         command
             .args(args)
             .env("P4KX_CONFIG_DIR", self.config())

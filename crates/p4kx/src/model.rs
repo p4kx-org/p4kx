@@ -7,7 +7,7 @@ use anyhow::Result;
 use p4kx_extraction::model::{LodSelection, MaterialReading, ModelError, PositionBox};
 use p4kx_extraction::{
     AnimationChoice, AnimationListing, AnimationSet, ConversionError, GltfError, ModelSource,
-    PathIndex, TextureVerdicts,
+    PathIndex, ProvenanceMode, TextureVerdicts,
 };
 
 use crate::cli_model::{ModelAction, ModelArgs, ModelFileSource};
@@ -15,9 +15,9 @@ use crate::model_glb;
 use crate::model_info::info;
 
 /// Runs `p4kx model info` or `p4kx model glb`.
-pub(crate) fn run(args: &ModelArgs, as_json: bool) -> Result<()> {
+pub(crate) fn run(args: &ModelArgs, as_json: bool, mode: ProvenanceMode) -> Result<()> {
     match &args.action {
-        ModelAction::Info(source) => info(&open_listing(source)?, as_json),
+        ModelAction::Info(source) => info(&open_listing(source, as_json, mode)?, as_json, mode),
         action @ ModelAction::Glb { .. } => model_glb::run(action, as_json),
     }
 }
@@ -50,23 +50,39 @@ pub(crate) fn disk_animations(
 }
 
 /// Opens the model `source` names and lists its animations from their headers.
-fn open_listing(source: &ModelFileSource) -> Result<(ModelSource, AnimationListing)> {
+fn open_listing(
+    source: &ModelFileSource,
+    with_origins: bool,
+    mode: ProvenanceMode,
+) -> Result<(ModelSource, AnimationListing)> {
     if let Some(entry) = &source.entry {
         let archive = crate::key::open(&source.path)?;
         let index = PathIndex::new(&archive);
-        let model = ModelSource::from_index_reading(
-            &index,
-            entry,
-            LodSelection::All,
-            PositionBox::default(),
-            MaterialReading::Plain,
-            &TextureVerdicts::new(),
-        )?;
-        let listing = AnimationListing::from_archive(&index, entry, &source.animation_sources)?;
+        let verdicts = TextureVerdicts::new();
+        let model = if with_origins {
+            ModelSource::from_index_with_listing_provenance(&index, entry, &verdicts, mode)?
+        } else {
+            ModelSource::from_index_reading(
+                &index,
+                entry,
+                LodSelection::All,
+                PositionBox::default(),
+                MaterialReading::Plain,
+                &verdicts,
+            )?
+        };
+        let listing = if with_origins {
+            AnimationListing::from_archive_with_origins(&index, entry, &source.animation_sources)?
+        } else {
+            AnimationListing::from_archive(&index, entry, &source.animation_sources)?
+        };
         return Ok((model, listing));
     }
-    let model =
-        ModelSource::from_file_reading(&source.path, LodSelection::All, MaterialReading::Plain)?;
+    let model = if with_origins {
+        ModelSource::from_file_with_material_provenance(&source.path, mode)?
+    } else {
+        ModelSource::from_file_reading(&source.path, LodSelection::All, MaterialReading::Plain)?
+    };
     let extra: Vec<PathBuf> = source.animation_sources.iter().map(PathBuf::from).collect();
     let listing = AnimationListing::from_disk(&source.path, &extra)?;
     Ok((model, listing))

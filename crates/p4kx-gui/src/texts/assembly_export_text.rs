@@ -116,6 +116,8 @@ pub enum AssemblyExportText {
     SummaryCancelled,
     /// The file that was written; takes `path`.
     SummaryFile,
+    /// The label of the GLB payload source marker.
+    SummaryGlbOrigin,
     /// A replacement written although its Entity does not fit the port; takes `entity`, `port`
     /// and `reason`.
     SummaryMismatch,
@@ -143,7 +145,7 @@ pub enum AssemblyExportText {
 
 impl AssemblyExportText {
     /// Every text, for checks of the Fluent files.
-    pub(crate) const ALL: [Self; 64] = [
+    pub(crate) const ALL: [Self; 65] = [
         Self::FormHeading,
         Self::FormGlb,
         Self::FormPackage,
@@ -198,6 +200,7 @@ impl AssemblyExportText {
         Self::SummaryCancelledTitle,
         Self::SummaryCancelled,
         Self::SummaryFile,
+        Self::SummaryGlbOrigin,
         Self::SummaryMismatch,
         Self::SummaryCounts,
         Self::SummaryImages,
@@ -269,6 +272,7 @@ impl AssemblyExportText {
             Self::SummaryCancelledTitle => "assembly-export-summary-cancelled-title",
             Self::SummaryCancelled => "assembly-export-summary-cancelled",
             Self::SummaryFile => "assembly-export-summary-file",
+            Self::SummaryGlbOrigin => "assembly-export-summary-glb-origin",
             Self::SummaryMismatch => "assembly-export-summary-mismatch",
             Self::SummaryCounts => "assembly-export-summary-counts",
             Self::SummaryImages => "assembly-export-summary-images",
