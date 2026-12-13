@@ -37,6 +37,38 @@ function Assert-P4kxTargetSbom {
 
 <#
 .SYNOPSIS
+Checks each application SBOM before signing and during release assembly.
+#>
+function Assert-P4kxReleaseSboms {
+    param([string]$AssetDirectory, [string]$Target, [string]$Version)
+
+    $maxPredicateBytes = 16MB
+    foreach ($binary in 'p4kx', 'p4kx-gui', 'p4kx-mcp') {
+        $name = "P4KX-$Version-$Target-$binary.cdx.json"
+        $file = Get-Item -LiteralPath (Join-Path $AssetDirectory $name)
+        if ($file.Length -gt $maxPredicateBytes) { throw "SBOM '$name' exceeds the attestation size limit." }
+        $sbom = ConvertFrom-P4kxEvidenceJson (Get-Content -LiteralPath $file.FullName -Raw) -PreserveDates
+        Assert-P4kxTargetSbom $sbom $binary $Target $Version 'application'
+        foreach ($field in 'bomFormat', 'specVersion', 'version') {
+            if (![object]::Equals($sbom.PSObject.Properties[$field].Name, $field)) {
+                throw "SBOM '$name' requires the exact field '$field'."
+            }
+        }
+        if (![object]::Equals($sbom.specVersion, '1.5') -or
+            !(Test-P4kxEvidenceInteger $sbom.version) -or $sbom.version -lt 1) {
+            throw "SBOM '$name' requires CycloneDX 1.5 and a positive document version."
+        }
+        # Reproducible CycloneDX documents can omit the serial number.
+        $serial = $sbom.PSObject.Properties['serialNumber']
+        if ($serial -and (![object]::Equals($serial.Name, 'serialNumber') -or $serial.Value -isnot [string] -or
+            $serial.Value -cnotmatch '\Aurn:uuid:[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\z')) {
+            throw "SBOM '$name' has an invalid serial number."
+        }
+    }
+}
+
+<#
+.SYNOPSIS
 Reads one generated binary SBOM and binds it to its actual target and distribution role.
 #>
 function Get-P4kxTargetSbomDocument {

@@ -15,10 +15,12 @@ Decided for issue #822.
   project's own Windows release binary, checked against a pinned SHA-256, instead of compiling it:
   the build is faster, and the tool's own lock file pins a yanked `xml-rs` that `cargo install
   --locked` warns about. The Blender add-on ZIP has no SBOM: it bundles no third-party packages.
-- `actions/attest` attests the ZIPs, the MSI and the SBOMs in one statement; `actions/attest-sbom`
-  attests each SBOM against the portable ZIP and the MSI. The Sigstore bundles are Release assets,
-  named `P4KX-<version>-provenance.sigstore.json` and `<sbom>.cdx.json.sigstore.json`, so a
-  download verifies offline with `gh attestation verify <file> --bundle <bundle>`.
+- Each target has one provenance statement for its packages and metadata. The workflow
+  also signs three CycloneDX 1.5 predicates, one per shipped application, against all
+  packages for that target. The build supplies the published JSON as an explicit predicate.
+  This keeps reproducible documents without a random serial number intact. The verifier
+  checks the signed statement against the published document and package digests.
+  The release includes the corresponding Sigstore bundles for offline verification.
 - `SHA256SUMS.txt` and `SHA3-512SUMS.txt` list every other asset, bundles and SBOMs included. The
   `.txt` extension lets users open them with a double click. SHA3-512 is
   computed with .NET on an Ubuntu runner, whose OpenSSL supports it.

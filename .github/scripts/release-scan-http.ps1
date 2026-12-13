@@ -19,6 +19,26 @@ function Get-P4kxScanRequestLimit([bool]$Upload) {
     return 120.0
 }
 
+function Get-P4kxScanErrorCode([Net.Http.HttpContent]$Content) {
+    $maxDiagnosticBytes = 16KB
+    if ($Content.Headers.ContentLength -gt $maxDiagnosticBytes) { return }
+    try { $document = [Text.Json.JsonDocument]::Parse($Content.ReadAsStream()) }
+    catch [Text.Json.JsonException] { return }
+    try {
+        $errorObject = $code = [Text.Json.JsonElement]::new()
+        if ($document.RootElement.ValueKind -ne 'Object' -or
+            !$document.RootElement.TryGetProperty('error', [ref]$errorObject) -or $errorObject.ValueKind -ne 'Object' -or
+            !$errorObject.TryGetProperty('code', [ref]$code) -or $code.ValueKind -ne 'String') { return }
+        $known = [string[]]@(
+            'BadRequestError', 'InvalidArgumentError', 'NotAvailableYet', 'AuthenticationRequiredError',
+            'UserNotActiveError', 'WrongCredentialsError', 'ForbiddenError', 'NotFoundError', 'AlreadyExistsError',
+            'FailedDependencyError', 'QuotaExceededError', 'TooManyRequestsError', 'TransientError', 'DeadlineExceededError'
+        )
+        $index = [Array]::IndexOf($known, $code.GetString())
+        if ($index -ge 0) { return $known[$index] }
+    } finally { $document.Dispose() }
+}
+
 function Invoke-P4kxScanRequest {
     param(
         [Net.Http.HttpClient]$Client, [uri]$Uri, [IO.FileInfo]$Upload, [double]$Remaining
@@ -32,10 +52,16 @@ function Invoke-P4kxScanRequest {
     $request = [Net.Http.HttpRequestMessage]::new($method, $Uri)
     $response = $null
     try {
+        $request.Headers.Accept.ParseAdd('application/json')
         if ($Upload) {
-            $request.Content = [Net.Http.MultipartFormDataContent]::new()
+            $boundary = [Guid]::NewGuid().ToString('N')
+            $request.Content = [Net.Http.MultipartFormDataContent]::new($boundary)
+            $request.Content.Headers.ContentType = [Net.Http.Headers.MediaTypeHeaderValue]::Parse("multipart/form-data; boundary=$boundary")
             $content = [Net.Http.StreamContent]::new($Upload.OpenRead())
-            $request.Content.Add($content, 'file', $Upload.Name)
+            # RFC 7578 section 4.2 forbids the filename* parameter emitted by the filename overload.
+            $request.Content.Add($content)
+            $content.Headers.ContentDisposition.Name = '"file"'
+            $content.Headers.ContentDisposition.FileName = '"{0}"' -f $Upload.Name
             $content.Headers.ContentType = [Net.Http.Headers.MediaTypeHeaderValue]::new('application/octet-stream')
         }
         try {
@@ -49,6 +75,8 @@ function Invoke-P4kxScanRequest {
             $envelope = ConvertFrom-P4kxEvidenceJson $text -AsHashtable -PreserveDates
             if (!(Test-P4kxEvidenceObject $envelope)) { throw 'Invalid scan response envelope.' }
             $result.Data = $envelope.data
+        } else {
+            $result.ErrorCode = Get-P4kxScanErrorCode $response.Content
         }
         return $result
     } finally {

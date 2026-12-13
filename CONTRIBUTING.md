@@ -399,8 +399,10 @@ working directory. Relative output paths use the working directory in both cases
 
 Pull requests matching the release paths build the complete matrix in a dry run. Scans,
 attestations and publication run at their respective release gates. A full manual branch
-run can record VirusTotal availability. Operating-system-specific dry runs skip scanning
-and combined release assembly.
+run can submit unknown package digests and their files to VirusTotal. Check the scan
+step and the attempt's report before tagging. A successful manual branch run can
+still have incomplete scans. Operating-system-specific dry runs skip scanning and
+combined release assembly.
 
 The [release preflight](docs/supported-platforms.md#release-preflight-and-evidence) checks the
 complete native package, SBOM and runtime evidence inventory. Each proof binds the executed
