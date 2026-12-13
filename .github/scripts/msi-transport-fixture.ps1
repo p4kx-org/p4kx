@@ -11,7 +11,7 @@ function Get-P4kxMsiTransportFixture {
     $package = '{11111111-2222-4333-8444-555555555555}'
     $properties = @{}
     $hidden = @()
-    foreach ($property in $xml.Include.Property) {
+    foreach ($property in @($xml.Include.Property) + @($mainXml.Wix.Package.Property)) {
         $properties[$property.Id] = [string]$property.Value
         if ($property.Hidden -ceq 'yes') { $hidden += [string]$property.Id }
     }

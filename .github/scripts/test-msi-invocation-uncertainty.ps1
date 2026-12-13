@@ -78,7 +78,7 @@ function Get-P4kxUserPathState {return @{exists=$false}}
 function Write-P4kxPathTransition {
     if($script:faultPhase -ceq 'post-capture'){throw $script:original}
 }
-function New-P4kxMsiexecStartInfo {param($Arguments,$Log) return @{arguments=$Arguments;log=$Log}}
+function New-P4kxMsiexecStartInfo {param($Arguments,$Log,[switch]$PackageUI) return @{arguments=$Arguments;log=$Log}}
 function Get-P4kxPathFixtureCases {return @(@{name='first';state=@{exists=$false}},@{name='second';state=@{exists=$false}},@{name='third';state=@{exists=$false}})}
 function New-Object {throw 'NATIVE SENTINEL: COM construction is forbidden.'}
 function Set-TestInstalled {

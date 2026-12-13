@@ -9,6 +9,10 @@ $baseline = Get-P4kxMsiTransportFixture $include $main
 Assert-P4kxMsiTransport $baseline
 $json = $baseline | ConvertTo-Json -Depth 12
 $mutations = @(
+    {param($m) $m.properties.PSObject.Properties.Remove('LIMITUI')},
+    {param($m) $m.properties.LIMITUI='0'},
+    {param($m) $m.properties.PSObject.Properties.Remove('ARPNOMODIFY')},
+    {param($m) $m.properties.ARPNOMODIFY='0'},
     {param($m) $m.package='{99999999-2222-4333-8444-555555555555}'},
     {param($m) $m.properties.P4kxPathPackageCode='UNSTAMPED'},
     {param($m) $value=$m.properties.P4kxPathPackageCode; $m.properties.PSObject.Properties.Remove('P4kxPathPackageCode'); $m.properties | Add-Member -NotePropertyName P4KXPATHPACKAGECODE -NotePropertyValue $value},

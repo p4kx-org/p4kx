@@ -21,11 +21,11 @@ function Start-P4kxMsiInvocationPhase {
 }
 
 function Invoke-P4kxMsiexec {
-    param([string[]]$Arguments, [string]$Log, [int]$ExpectedCode = 0, $RawFixture = $null, [hashtable]$Diagnostics, [string]$ProductBoundary)
+    param([string[]]$Arguments, [string]$Log, [int]$ExpectedCode = 0, $RawFixture = $null, [hashtable]$Diagnostics, [string]$ProductBoundary, [switch]$PackageUI)
     $phase = Start-P4kxMsiInvocationPhase $Diagnostics 'pre-capture'
     try {
         if ($null -ne $RawFixture) { Assert-P4kxMsiMutationReady $RawFixture }
-        $start = New-P4kxMsiexecStartInfo -Arguments $Arguments -Log $Log
+        $start = New-P4kxMsiexecStartInfo -Arguments $Arguments -Log $Log -PackageUI:$PackageUI
         $pathBefore = Get-P4kxUserPathState
         $rawBefore = if ($null -ne $RawFixture) { Get-P4kxRawMsiImage $RawFixture } else { $null }
     } catch {
@@ -108,7 +108,10 @@ function Invoke-P4kxMsiexec {
         Stop-P4kxMsiPhase $Diagnostics $phase -RequiredCleanup
         $phase = $null
         if ($process.ExitCode -ne $ExpectedCode) {
-            if (Test-Path -LiteralPath $Log) { Get-Content -LiteralPath $Log -Tail 50 | Write-Host }
+            if (Test-Path -LiteralPath $Log) {
+                $trace = (Get-P4kxMsiBindingTrace $Log) -join ','
+                Write-Host "MSI PATH actions [$trace]"
+            }
             throw "MSI exited $($process.ExitCode), expected $ExpectedCode ($Log)"
         }
     } catch {
