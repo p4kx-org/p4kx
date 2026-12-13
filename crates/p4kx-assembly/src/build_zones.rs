@@ -11,7 +11,7 @@ use crate::build::issue;
 use crate::build_models::Loaded;
 use crate::flatten::Draft;
 use crate::node_body::{BODY_TYPE, is_body_type};
-use crate::{BodyVariant, EntityNode, Issue, IssueKind};
+use crate::{BodyVariant, CoveredBodyZones, EntityNode, Issue, IssueKind};
 
 /// Returns whether the part is the body of a character: an Entity of the type `Char_Body`.
 pub(crate) fn is_body(draft: &Draft<'_>) -> bool {
@@ -36,8 +36,8 @@ pub(crate) struct BodyCut<'t> {
 
 impl<'t> BodyCut<'t> {
     /// Returns the cut for the body `tree` wears ([`EntityNode::body_variant`]), from the Entities
-    /// among `drafts` that have a model; `None` when the tree has no body or the Entities cover no
-    /// zone.
+    /// among `drafts` that have a model. Returns `None` when keeping the intact body, the tree
+    /// has no body or the Entities cover no zone.
     ///
     /// The body is the one `Char_Body` part with a model whose skin lies in the folder of the
     /// variant's body. A cut that finds none, several, or one of another variant is reported
@@ -46,8 +46,12 @@ impl<'t> BodyCut<'t> {
         tree: &EntityNode,
         drafts: &[Draft<'t>],
         chosen: &[Option<&Loaded>],
+        policy: CoveredBodyZones,
         issues: &mut Vec<Issue>,
     ) -> Option<Self> {
+        if policy == CoveredBodyZones::Keep {
+            return None;
+        }
         let variant = tree.body_variant()?;
         let covered = covered(
             drafts

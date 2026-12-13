@@ -93,7 +93,8 @@ impl Assembly {
         let mut reported = HashSet::new();
         let mut characters = HashSet::new();
         let mut palettes = Palettes::new(palettes).with_geometry_origin(tree.forge_origin.as_ref());
-        let cut = BodyCut::of(tree, &drafts, &chosen, &mut issues);
+        let policy = options.covered_body_zones;
+        let cut = BodyCut::of(tree, &drafts, &chosen, policy, &mut issues);
         let mut parts: Vec<Part> = Vec::with_capacity(drafts.len());
         for (index, (draft, model)) in drafts.iter().zip(&chosen).enumerate() {
             let library = materials_of(draft, *model, shared, &mut reported, &mut issues);

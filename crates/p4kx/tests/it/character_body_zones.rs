@@ -12,6 +12,7 @@ use p4kx_testkit::{
 };
 use serde_json::{Value, json};
 
+mod intact;
 mod package;
 use package::Package;
 
@@ -52,20 +53,23 @@ fn unrecognized_body_layout_keeps_the_geometry_and_reports_unavailable() -> Test
     let dir = tempfile::tempdir()?;
     let archive = crate::chf_glb::archive(dir.path(), armour_entries())?;
     let ordinary = dir.path().join("ordinary");
-    let modular = dir.path().join("modular");
-    export(&archive, &ordinary, BodyVariant::Male, &[], false, 0)?;
-    export(&archive, &modular, BodyVariant::Male, &[], true, 0)?;
-    assert_eq!(
-        fs::read(ordinary.join(GLB))?,
-        fs::read(modular.join(GLB))?,
-        "observing zones leaves the ordinary geometry byte-identical"
-    );
-    let manifest = read_manifest(&modular)?;
-    assert_eq!(
-        body_map(&manifest)?.pointer("/body/state"),
-        Some(&json!("unavailable")),
-        "the generic cube fixture has no authoritative human body zones"
-    );
+    export(&archive, &ordinary, BodyVariant::Male, &[], &[], 0)?;
+    let geometry = fs::read(ordinary.join(GLB))?;
+    for mode in ["--body-zones", "--body-zones=masked", "--body-zones=intact"] {
+        let modular = dir.path().join(mode);
+        export(&archive, &modular, BodyVariant::Male, &[], &[mode], 0)?;
+        assert_eq!(
+            geometry,
+            fs::read(modular.join(GLB))?,
+            "{mode} leaves the ordinary geometry byte-identical"
+        );
+        let manifest = read_manifest(&modular)?;
+        assert_eq!(
+            body_map(&manifest)?.pointer("/body/state"),
+            Some(&json!("unavailable")),
+            "the generic cube fixture has no authoritative human body zones"
+        );
+    }
     assert!(
         read_manifest(&ordinary)?.pointer(MAP).is_none(),
         "the standard package keeps its existing manifest shape"
@@ -133,7 +137,7 @@ fn compare_outfit(archive: &Path, destination: &Path, variant: BodyVariant) -> T
         "same skeleton and bind data"
     );
     assert_zone_evidence(shirt_map)?;
-    Ok(())
+    intact::check_outfit(archive, destination, variant, &base, &outfit)
 }
 
 fn assert_mask_states(shirt_map: &Value, outfit_map: &Value) {
@@ -251,7 +255,7 @@ fn the_body_map_uses_the_geometry_lod_that_the_glb_emits() -> TestResult {
         jacketed_entries([&male, &female], (&[], &[]), &[], &[]),
     )?;
     let out = dir.path().join("fallback");
-    export(&archive, &out, BodyVariant::Male, &[], true, 1)?;
+    export(&archive, &out, BodyVariant::Male, &[], &["--body-zones"], 1)?;
     let manifest = read_manifest(&out)?;
     let body = body_map(&manifest)?.get("body").ok_or("body map")?;
     assert_eq!(
@@ -295,7 +299,7 @@ fn export(
     target: &Path,
     variant: BodyVariant,
     pieces: &[&str],
-    modular: bool,
+    flags: &[&str],
     lod: u32,
 ) -> TestResult {
     let mut command = p4kx_testkit::p4kx()?;
@@ -305,10 +309,8 @@ fn export(
         .args(["--body", variant.code(), "--materials", "colours", "--out"])
         .arg(target)
         .arg("--lod")
-        .arg(lod.to_string());
-    if modular {
-        command.arg("--body-zones");
-    }
+        .arg(lod.to_string())
+        .args(flags);
     for piece in pieces {
         command.args(["--piece", piece]);
     }
@@ -326,7 +328,7 @@ fn build_package(
     variant: BodyVariant,
     pieces: &[&str],
 ) -> TestResult<Package> {
-    export(archive, target, variant, pieces, true, 0)?;
+    export(archive, target, variant, pieces, &["--body-zones"], 0)?;
     Package::read(target)
 }
 

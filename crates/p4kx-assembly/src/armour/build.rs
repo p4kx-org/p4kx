@@ -15,7 +15,6 @@ use super::materials::{Library, drawn_with, read_libraries};
 use super::own_face::own_head;
 use super::read_models::{Loaded, choose, read_models};
 use super::shape::shaped;
-use super::zones::without_covered;
 use super::{
     Armour, ArmourPart, BodyVariant, ClothingZoneCoverage, ClothingZones, Piece,
     ShapeArchiveSources,
@@ -95,6 +94,7 @@ impl Armour {
         let libraries = read_libraries(&jobs, &chosen, models);
         let unnamed = Library::from(ArchiveMaterialRead::unobserved(MaterialStatus::Unnamed));
         let covering = covering(&jobs, &chosen, variant);
+        let policy = options.covered_body_zones;
         let (mut reported, mut tints) = (HashSet::new(), Palettes::new(palettes));
         let mut parts = Vec::with_capacity(chosen.len());
         let (mut head, mut heads, mut part_jobs) = (None::<HeadMove>, Vec::new(), Vec::new());
@@ -103,7 +103,7 @@ impl Armour {
             let Some(mut dressed) = worn(job, found, models, &mut head, &mut issues) else {
                 continue;
             };
-            let model = without_covered(job, dressed.model, variant, &covering, &mut issues);
+            let model = covering.apply(job, dressed.model, variant, policy, &mut issues);
             let face = dressed.face.take();
             if job.bespoke {
                 heads.push(Found::bespoke(parts.len(), face));

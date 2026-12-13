@@ -322,7 +322,8 @@ for the detailed evidence, including source-use references, when the report supp
   `--anim-folder`), listed in `scene.json`; `--materials` and `--texture-mip` pick plain colours or
   textures. The optional `--vertex-maps` records the GLB's source-stream vertex ordinals.
   Add `--body-zones` to record body and identifiable garment primitive addresses and authored clothing coverage
-  for each emitted part. See [modular Character outfits](blender-package.md#modular-character-outfits).
+  for each emitted part. Use `--body-zones=intact` to keep the body under the outfit for later changes.
+  See [modular Character outfits](blender-package.md#modular-character-outfits).
   A `--loadout` of a story character such as Miles Eckhart exports his outfit and his
   own head, hair and eyes. An explicit CHF head takes precedence over the Loadout head.
   `--default-chf` requires a body and uses its original default CHF Entry, including the head's
