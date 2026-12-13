@@ -75,7 +75,8 @@ function Format-P4kxMsiSummaryEngine {
 function Format-P4kxMsiSummaryEvents {
     param([array]$Events, [switch]$InOrder)
 
-    $helpers = @(
+    $notifications = @('P4kxPathNotifyCommit', 'P4kxPathNotifyRollback')
+    $helpers = $notifications + @(
         'P4kxPathReserve', 'P4kxPathSealEnsure', 'P4kxPathSealRemove', 'P4kxPathCancelNoop', 'P4kxPathErrorCleanup',
         'P4kxPathCancelCleanup', 'P4kxPathPrepare', 'P4kxPathApply', 'P4kxPathRollback', 'P4kxPathCommit', 'P4kxRollbackProbe'
     )
@@ -92,6 +93,7 @@ function Format-P4kxMsiSummaryEvents {
     $scriptAction = $null
     $helperAction = $null
     $failure = $null
+    $notificationWarning = $null
     $engineExit = $null
     foreach ($event in $Events) {
         if ($event -isnot [Collections.IDictionary] -or $event.event -isnot [string] -or
@@ -110,11 +112,20 @@ function Format-P4kxMsiSummaryEvents {
         } else {
             $description = Format-P4kxMsiSummaryAction $event $actions $helpers
             if ($description) {
+                $isError = $event.event -cin @('custom_action_reported_error', 'custom_action_error_note')
+                if ($isError -and $event.action -cin $notifications) {
+                    $warning = "$description (non-blocking)"
+                    if ($InOrder) { $warning }
+                    elseif (!$notificationWarning -or $event.event -ceq 'custom_action_reported_error') {
+                        $notificationWarning = $warning
+                    }
+                    continue
+                }
                 if ($InOrder) { $description; continue }
                 if ($event.event -ceq 'script_action_start') { $scriptAction = $description }
                 elseif ($event.action -cin $helpers) { $helperAction = $description }
                 else { $action = $description }
-                if ($event.event -cin @('custom_action_reported_error', 'custom_action_error_note')) { $failure = $description }
+                if ($isError) { $failure = $description }
             }
         }
     }
@@ -123,6 +134,7 @@ function Format-P4kxMsiSummaryEvents {
     if ($scriptAction) { $scriptAction }
     if ($helperAction) { $helperAction }
     if ($failure -and $failure -cne $helperAction) { $failure }
+    if ($notificationWarning) { $notificationWarning }
     if ($engineExit) { $engineExit }
 }
 

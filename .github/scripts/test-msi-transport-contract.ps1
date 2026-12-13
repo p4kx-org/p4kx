@@ -8,6 +8,12 @@ $main = Join-Path $Repository 'crates/p4kx-gui/wix/main.wxs'
 $baseline = Get-P4kxMsiTransportFixture $include $main
 Assert-P4kxMsiTransport $baseline
 $json = $baseline | ConvertTo-Json -Depth 12
+$probe = $json | ConvertFrom-Json
+$probe.execute += ,@('InstallExecute','','6500')
+$probe.execute += ,@('P4kxRollbackProbe','1','6550')
+$probe.custom_actions += ,@('P4kxRollbackProbe','19','','P4KX rollback verification failure')
+Assert-P4kxMsiTransport $probe
+
 $mutations = @(
     {param($m) $m.properties.PSObject.Properties.Remove('LIMITUI')},
     {param($m) $m.properties.LIMITUI='0'},
@@ -45,6 +51,11 @@ $mutations = @(
     {param($m) ($m.execute | Where-Object { $_[0] -ceq 'FindRelatedProducts' })[1]='0'},
     {param($m) $m.execute+=,@('AppSearch','','1440')},
     {param($m) $m.execute+=,@('InstallExecute','','6400')},
+    {param($m) $m.execute+=,@('InstallExecute','','6440')},
+    {param($m) $m.execute+=,@('InstallExecuteAgain','','6440')},
+    {param($m) ($m.execute | Where-Object { $_[0] -ceq 'RemoveExistingProducts' })[2]='1529'},
+    {param($m) ($m.execute | Where-Object { $_[0] -ceq 'InstallFinalize' })[2]='6440'},
+    {param($m) ($m.custom_actions | Where-Object { $_[0] -ceq 'P4kxPathNotifyCommit' })[3]='apply "[P4kxPathCapturedBinding]"'},
     {param($m) ($m.execute | Where-Object { $_[0] -ceq 'CostInitialize' })[2]='419'},
     {param($m) ($m.execute | Where-Object { $_[0] -ceq 'CostFinalize' })[2]='1450'},
     {param($m) ($m.execute | Where-Object { $_[0] -ceq 'P4kxPathReserve' })[1]='NOT UPGRADINGPRODUCTCODE AND $Application = 3'},
@@ -79,14 +90,16 @@ foreach ($action in Get-P4kxMsiTransportActions) {
         $count++
     }
 }
-foreach ($name in @('P4kxPathPrepare','P4kxPathApply','P4kxPathCommit','P4kxPathRollback')) {
-    foreach ($bits in @(64,128,2048)) {
+foreach ($action in Get-P4kxMsiTransportActions) {
+    if ($action.source -cne 'P4kxPathHelper') { continue }
+    $name = $action.name
+    foreach ($bits in @(64,128,2048,8192)) {
         $changed = $json | ConvertFrom-Json
         $row = @($changed.custom_actions | Where-Object { $_[0] -ceq $name })[0]
-        $row[1] = [string]([int]$row[1] -bor $bits)
+        $row[1] = [string]([int]$row[1] -bxor $bits)
         $rejected = $false
         try { Assert-P4kxMsiTransport $changed } catch { $rejected = $true }
-        if (-not $rejected) { throw 'Unchecked, asynchronous or elevated helper action was accepted.' }
+        if (-not $rejected) { throw "Transport flag mutation $bits was accepted for $name." }
         $count++
     }
 }

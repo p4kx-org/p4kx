@@ -40,10 +40,13 @@ $engine = 'MSI (s) (44:D8) [00:00:01:725]: Executing op: '
 $lines = @(
     'Action ended 00:00:00: InstallExecute. Return value 1.',
     'Action ended 00:00:01: P4kxRollbackProbe. Return value 3.',
-    ($engine + 'CustomActionRollback(Action=P4kxPathRollback,ActionType=1282)'),
+    ($engine + 'CustomActionRollback(Action=P4kxPathRollback,ActionType=9474)'),
+    ($engine + 'CustomActionRollback(Action=P4kxPathNotifyRollback,ActionType=9538)'),
     'Action ended 00:00:02: INSTALL. Return value 3.'
 )
-@($lines[0], 'Unrelated record', $lines[1], $lines[2], $lines[3]) | Set-Content -LiteralPath $log
+@($lines[0], 'Unrelated record', $lines[1], $lines[2], $lines[3],
+    'CustomAction P4kxPathNotifyRollback returned actual error code 1610612993 but will be translated to success due to continue marking',
+    $lines[4]) | Set-Content -LiteralPath $log
 Assert-P4kxPostExecuteRollback $log
 
 function Assert-RejectedRollback([string[]]$Records) {
@@ -66,7 +69,14 @@ foreach ($misleading in @(
     $lines[2].Replace('P4kxPathRollback', 'AnotherRollback'),
     ('Property(S): CopiedText = ' + $lines[2])
 )) {
-    Assert-RejectedRollback @($lines[0], $lines[1], $misleading, $lines[3])
+    Assert-RejectedRollback @($lines[0], $lines[1], $misleading, $lines[3], $lines[4])
+}
+foreach ($misleading in @(
+    $lines[3].Replace('CustomActionRollback', 'CustomActionSchedule'),
+    $lines[3].Replace('P4kxPathNotifyRollback', 'P4kxPathNotifyCommit'),
+    ('Property(S): CopiedText = ' + $lines[3])
+)) {
+    Assert-RejectedRollback @($lines[0], $lines[1], $lines[2], $misleading, $lines[4])
 }
 
 function Invoke-P4kxMsiexec {

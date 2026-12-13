@@ -49,6 +49,20 @@ If the v0.5.0 installer reports `P4KX PATH invocation binding was not captured.`
 extract the matching portable ZIP to a separate folder and open `p4kx-gui.exe`
 from there. Leave the PATH and Installer registry state intact.
 
+An interrupted installation can leave a reservation. Error 1722 at
+`P4kxPathReserve` with helper status `0x50000001` in v0.5.2 identifies that case.
+Keep the reservation for a checked recovery and use the portable ZIP meanwhile.
+Keep the full installer log private. In the support request include the package
+version, CPU, action name and status. Wait for a check of the product, package and exact
+reservation before recovery. Never delete ownership entries by hand.
+
+In v0.5.1 a failed desktop notification during `P4kxPathApply` can undo a
+successful PATH write. In v0.5.2 the helper runs without a console and reports
+notification problems separately after commit or rollback. The installer still
+checks PATH ownership and all transaction results. If a new terminal cannot
+find `p4kx` after a successful installation, close the terminal application
+completely and reopen it. If necessary, sign out of Windows and sign in again.
+
 A private Rust helper preserves that entry's ownership and the original PATH existence,
 Registry string type and bytes. A unique pre-existing matching entry is borrowed rather
 than removed on uninstall; ambiguous duplicates refuse the change. Foreign PATH edits

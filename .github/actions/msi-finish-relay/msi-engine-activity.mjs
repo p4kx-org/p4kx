@@ -22,6 +22,7 @@ const IMMEDIATE_HELPER_TYPE = 8194;
 const DEFERRED_HELPER_TYPE = 9218;
 const ROLLBACK_HELPER_TYPE = 9474;
 const COMMIT_HELPER_TYPE = 9730;
+const CONTINUE_ON_ERROR = 64;
 const MAX_NATIVE_CODE = 0xffffffff;
 const PATH_HELPER_TYPES = new Map([
   ['P4kxPathReserve', IMMEDIATE_HELPER_TYPE], ['P4kxPathSealEnsure', IMMEDIATE_HELPER_TYPE],
@@ -29,6 +30,8 @@ const PATH_HELPER_TYPES = new Map([
   ['P4kxPathErrorCleanup', IMMEDIATE_HELPER_TYPE], ['P4kxPathCancelCleanup', IMMEDIATE_HELPER_TYPE],
   ['P4kxPathPrepare', DEFERRED_HELPER_TYPE], ['P4kxPathApply', DEFERRED_HELPER_TYPE],
   ['P4kxPathRollback', ROLLBACK_HELPER_TYPE], ['P4kxPathCommit', COMMIT_HELPER_TYPE],
+  ['P4kxPathNotifyRollback', ROLLBACK_HELPER_TYPE | CONTINUE_ON_ERROR],
+  ['P4kxPathNotifyCommit', COMMIT_HELPER_TYPE | CONTINUE_ON_ERROR],
   ['P4kxRollbackProbe', COMMIT_HELPER_TYPE],
 ]);
 const ACTIONS = new Set([
@@ -48,6 +51,7 @@ const ENGINE_EXIT = /^MainEngineThread is returning ([0-9]{1,10})$/u;
 const SCRIPT_ACTION_START = /^Executing op: ActionStart\(Name=([A-Za-z_][A-Za-z0-9_.]{0,71})(?:,.*)?\)$/u;
 const SCRIPT_ACTION = /^Executing op: (CustomActionSchedule|CustomActionRollback)\(Action=([A-Za-z_][A-Za-z0-9_.]{0,71}),ActionType=([0-9]{1,5}),.*\)$/u;
 const ACTION_ERROR = /^CustomAction ([A-Za-z_][A-Za-z0-9_.]{0,71}) returned actual error code ([0-9]{1,10})(?: \(note this may not be 100% accurate if translation happened inside sandbox\))?$/u;
+const CONTINUE_SUFFIX = ' but will be translated to success due to continue marking';
 const ACTION_ERROR_NOTE = /^Note: 1: (1721|1722) 2: ([A-Za-z_][A-Za-z0-9_.]{0,71}) 3: /u;
 const ROLLBACK_ERROR = /^Error in rollback skipped\.\s+Return: ([0-9]{1,10})$/u;
 const TAIL_BYTES = 64 * 1024;
@@ -60,10 +64,11 @@ function scriptAction(body) {
   const actionType = PATH_HELPER_TYPES.get(action);
   if (actionType === undefined || String(actionType) !== rawType) return null;
 
+  const executionType = actionType & ~CONTINUE_ON_ERROR;
   if (operation === 'CustomActionRollback') {
-    return actionType === ROLLBACK_HELPER_TYPE ? { event: 'rollback_action_reached', action, action_type: actionType } : null;
+    return executionType === ROLLBACK_HELPER_TYPE ? { event: 'rollback_action_reached', action, action_type: actionType } : null;
   }
-  if (actionType === ROLLBACK_HELPER_TYPE || actionType === COMMIT_HELPER_TYPE) {
+  if (executionType === ROLLBACK_HELPER_TYPE || executionType === COMMIT_HELPER_TYPE) {
     // Rollback and commit entries can be registered when execution reaches the script entry.
     return { event: 'script_action_registered', action, action_type: actionType };
   }
@@ -71,8 +76,10 @@ function scriptAction(body) {
 }
 
 function actionError(body) {
-  const error = ACTION_ERROR.exec(body);
+  const continued = body.endsWith(CONTINUE_SUFFIX);
+  const error = ACTION_ERROR.exec(continued ? body.slice(0, -CONTINUE_SUFFIX.length) : body);
   if (!error || !PATH_HELPER_TYPES.has(error[1]) || Number(error[2]) > MAX_NATIVE_CODE) return null;
+  if (continued && !(PATH_HELPER_TYPES.get(error[1]) & CONTINUE_ON_ERROR)) return null;
   return { event: 'custom_action_reported_error', action: error[1], reported_error_code: Number(error[2]) };
 }
 

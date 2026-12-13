@@ -95,6 +95,13 @@ function Invoke-P4kxMsiPathHelper {
     $Context.helper_calls++
     try{$result=Invoke-P4kxPortalProcess $Context.helper $Arguments $Context.logs ('path-helper-'+$Context.helper_calls)}
     catch{$Fixture.interrupted=$true;throw}
+    if ($Arguments.Count -eq 1 -and $Arguments[0] -ceq 'notify') {
+        Assert-P4kxMsiNotificationStatus $result.exit_code
+        if ($result.exit_code -ne 0) {
+            Write-Host ('MSI PATH notification delivery warning 0x{0:X8} (non-blocking)' -f $result.exit_code)
+        }
+        return $result.exit_code
+    }
     if($result.exit_code -ne 0){$errorValue=[InvalidOperationException]::new('Native PATH helper probe failed.');$errorValue.Data['result']=$result;throw $errorValue}
 }
 
@@ -130,6 +137,8 @@ function Invoke-P4kxMsiForeignEditProbe {
         if($null -ne $result){$result.fixture_reset=$reset}
     }catch{if($null -ne $failure){throw [AggregateException]::new('Native adapter probe and cleanup failed.',[Exception[]]@($failure,$_.Exception))};throw}
     if($null -ne $failure){throw $failure}
+    # Broadcast only after the disposable runner's original PATH has been restored.
+    $result.notification_exit_code = Invoke-P4kxMsiPathHelper $Context @('notify') $Fixture
     return $result
 }
 

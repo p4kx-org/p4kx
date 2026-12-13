@@ -33,9 +33,15 @@ Registry fixture commands and do not establish native transaction or installer b
 
 ## Private helper process status
 
-The Windows helper preserves the operation's success, failure and error output. Success returns 0.
+The Windows helper reports the result of each operation through its exit status. Success returns 0.
 A failure without an encodable Registry or notification diagnostic returns 1. Notification
 diagnostics use the existing callback result without sending another notification.
+
+`0x50000001` identifies a pending reservation. The installer must stop and preserve
+the existing binding. Only the standalone `P4kxPathNotifyCommit` and
+`P4kxPathNotifyRollback` actions have nonblocking results. Each runs the private
+`notify` command with no additional arguments. The helper is a Windows GUI subsystem
+executable. Wait for its exit and read the process status even when it opens no window.
 
 | Status | Observed notification result |
 | --- | --- |
@@ -56,7 +62,7 @@ WriteState, WriteBinding and Commit in that order. For example, `0x4a001a30` rep
 with Win32 error 6704. Other Registry failures retain the generic failure status.
 
 Decode only the helper's actual process status in the MSI log, such as
-`CustomAction P4kxPathApply returned actual error code ...`. MSI's translated
+`CustomAction P4kxPathNotifyCommit returned actual error code ...`. MSI's translated
 `Action ended ... Return value 3` is a separate value. Native package evidence must establish
 that the log retains the full status. A native error does not identify its originating window
 or native call. The status does not encode delivery counts or out-of-range native values;
@@ -113,7 +119,13 @@ The native Windows producer compiles this example with its source revision and i
 it in the sealed input bundle. The [installer job](windows-packages.md#normal-windows-verification)
 checks the inventory, PE machine and executable hash before use. Each actual MSI operation captures raw
 before/after images. Eight install/uninstall cases prove seeded, actively installed and restored
-PATH values; a separate helper probe verifies foreign-edit retention across a bound rollback.
+PATH values. A separate helper probe verifies foreign-edit retention across a bound rollback.
+After restoring the runner baseline, it calls the same helper with `notify` and records
+`adapter.notification_exit_code`. Zero or a delivery status from the table above proves the
+command returned a recognised result. A different status fails the probe. The rollback trace
+must show the notification action executing after PATH compensation. The compiled action
+tables establish commit ordering. The direct probe alone cannot establish that the installer
+invoked the command during commit.
 `installer.json` retains these observations as the mandatory source/MSI-bound `path_contract`.
 Unconfirmed process completion latches the fixture against further helper, seed or restore
 mutations. Read-only capture cannot clear that latch or authorize recovery.

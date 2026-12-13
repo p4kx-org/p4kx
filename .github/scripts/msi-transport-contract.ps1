@@ -10,6 +10,7 @@ function Get-P4kxMsiCleanupActions {
 
 function Get-P4kxMsiTransportActions {
     Get-P4kxMsiCleanupActions
+    $affected = 'NOT UPGRADINGPRODUCTCODE AND NOT WIX_DOWNGRADE_DETECTED AND P4kxPathCapturedBinding AND P4kxPathCapturedBinding <> "unbound" AND ($Application = 2 OR $Application = 3)'
     return @(
         @{name='P4kxClearCapturedBinding';type=51;source='P4kxPathCapturedBinding';target='unbound';sequence=1;condition='NOT UPGRADINGPRODUCTCODE'},
         @{name='P4kxClearUpgradeDetected';type=51;source='WIX_UPGRADE_DETECTED';target='';sequence=20;condition='NOT UPGRADINGPRODUCTCODE'},
@@ -23,10 +24,12 @@ function Get-P4kxMsiTransportActions {
         @{name='P4kxPathSealEnsure';type=8194;source='P4kxPathHelper';target='seal ensure "[ProductCode]" "[P4kxPathPackageCode]" "[P4kxPathCapturedBinding]" "[WIX_UPGRADE_DETECTED]" "[APPLICATIONFOLDER]."';sequence=1420;condition='NOT UPGRADINGPRODUCTCODE AND NOT WIX_DOWNGRADE_DETECTED AND P4kxPathCapturedBinding AND P4kxPathCapturedBinding <> "unbound" AND $Application = 3'},
         @{name='P4kxPathSealRemove';type=8194;source='P4kxPathHelper';target='seal remove "[ProductCode]" "[P4kxPathPackageCode]" "[P4kxPathCapturedBinding]"';sequence=1421;condition='NOT UPGRADINGPRODUCTCODE AND NOT WIX_DOWNGRADE_DETECTED AND P4kxPathCapturedBinding AND P4kxPathCapturedBinding <> "unbound" AND $Application = 2'},
         @{name='P4kxPathCancelNoop';type=8194;source='P4kxPathHelper';target='cancel-reserved "[ProductCode]" "[P4kxPathPackageCode]" "[P4kxPathCapturedBinding]"';sequence=1430;condition='NOT UPGRADINGPRODUCTCODE AND NOT WIX_DOWNGRADE_DETECTED AND P4kxPathCapturedBinding AND P4kxPathCapturedBinding <> "unbound" AND NOT ($Application = 2 OR $Application = 3)'},
-        @{name='P4kxPathRollback';type=9474;source='P4kxPathHelper';target='rollback "[ProductCode]" "[P4kxPathPackageCode]" "[P4kxPathCapturedBinding]"';sequence=1530;condition='NOT UPGRADINGPRODUCTCODE AND NOT WIX_DOWNGRADE_DETECTED AND P4kxPathCapturedBinding AND P4kxPathCapturedBinding <> "unbound" AND ($Application = 2 OR $Application = 3)'},
-        @{name='P4kxPathPrepare';type=9218;source='P4kxPathHelper';target='prepare "[ProductCode]" "[P4kxPathPackageCode]" "[P4kxPathCapturedBinding]"';sequence=6410;condition='NOT UPGRADINGPRODUCTCODE AND NOT WIX_DOWNGRADE_DETECTED AND P4kxPathCapturedBinding AND P4kxPathCapturedBinding <> "unbound" AND ($Application = 2 OR $Application = 3)'},
-        @{name='P4kxPathApply';type=9218;source='P4kxPathHelper';target='apply "[ProductCode]" "[P4kxPathPackageCode]" "[P4kxPathCapturedBinding]"';sequence=6420;condition='NOT UPGRADINGPRODUCTCODE AND NOT WIX_DOWNGRADE_DETECTED AND P4kxPathCapturedBinding AND P4kxPathCapturedBinding <> "unbound" AND ($Application = 2 OR $Application = 3)'},
-        @{name='P4kxPathCommit';type=9730;source='P4kxPathHelper';target='commit "[ProductCode]" "[P4kxPathPackageCode]" "[P4kxPathCapturedBinding]"';sequence=6430;condition='NOT UPGRADINGPRODUCTCODE AND NOT WIX_DOWNGRADE_DETECTED AND P4kxPathCapturedBinding AND P4kxPathCapturedBinding <> "unbound" AND ($Application = 2 OR $Application = 3)'},
+        @{name='P4kxPathNotifyRollback';type=9538;source='P4kxPathHelper';target='notify';sequence=1529;condition=$affected},
+        @{name='P4kxPathRollback';type=9474;source='P4kxPathHelper';target='rollback "[ProductCode]" "[P4kxPathPackageCode]" "[P4kxPathCapturedBinding]"';sequence=1530;condition=$affected},
+        @{name='P4kxPathPrepare';type=9218;source='P4kxPathHelper';target='prepare "[ProductCode]" "[P4kxPathPackageCode]" "[P4kxPathCapturedBinding]"';sequence=6410;condition=$affected},
+        @{name='P4kxPathApply';type=9218;source='P4kxPathHelper';target='apply "[ProductCode]" "[P4kxPathPackageCode]" "[P4kxPathCapturedBinding]"';sequence=6420;condition=$affected},
+        @{name='P4kxPathCommit';type=9730;source='P4kxPathHelper';target='commit "[ProductCode]" "[P4kxPathPackageCode]" "[P4kxPathCapturedBinding]"';sequence=6430;condition=$affected},
+        @{name='P4kxPathNotifyCommit';type=9794;source='P4kxPathHelper';target='notify';sequence=6440;condition=$affected},
         @{name='P4kxPathErrorCleanup';type=8194;source='P4kxPathHelper';target='rollback "[ProductCode]" "[P4kxPathPackageCode]" "[P4kxPathCapturedBinding]"';sequence=-3;condition='NOT UPGRADINGPRODUCTCODE AND P4kxPathCapturedBinding AND P4kxPathCapturedBinding <> "unbound"'},
         @{name='P4kxPathCancelCleanup';type=8194;source='P4kxPathHelper';target='rollback "[ProductCode]" "[P4kxPathPackageCode]" "[P4kxPathCapturedBinding]"';sequence=-2;condition='NOT UPGRADINGPRODUCTCODE AND P4kxPathCapturedBinding AND P4kxPathCapturedBinding <> "unbound"'}
     )
@@ -134,8 +137,11 @@ function Assert-P4kxMsiTransport {
         $sequence.FileCost -ge $sequence.CostFinalize -or $sequence.CostFinalize -ge $sequence.InstallValidate -or
         $sequence.InstallValidate -ge $sequence.P4kxRequireRollback -or $sequence.P4kxPathCancelNoop -ge $sequence.InstallInitialize -or
         $sequence.InstallInitialize -ge $sequence.RemoveExistingProducts -or
-        $sequence.RemoveExistingProducts -ge 1530 -or 1530 -ge $sequence.ProcessComponents -or
-        6430 -ge $sequence.InstallFinalize -or ($sequence.ContainsKey('InstallExecute') -and 6430 -ge $sequence.InstallExecute)) {
+        $sequence.RemoveExistingProducts -ge $sequence.P4kxPathNotifyRollback -or
+        $sequence.P4kxPathRollback -ge $sequence.ProcessComponents -or
+        $sequence.P4kxPathNotifyCommit -ge $sequence.InstallFinalize -or
+        ($sequence.ContainsKey('InstallExecute') -and $sequence.P4kxPathNotifyCommit -ge $sequence.InstallExecute) -or
+        ($sequence.ContainsKey('InstallExecuteAgain') -and $sequence.P4kxPathNotifyCommit -ge $sequence.InstallExecuteAgain)) {
         throw 'MSI neutral search, post-cost seal, transactional removal or deferred phase order differs.'
     }
     foreach ($row in $Metadata.execute) {

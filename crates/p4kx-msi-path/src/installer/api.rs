@@ -24,15 +24,22 @@ enum ErrorKind {
 }
 
 impl Error {
-    /// Returns the private process status for a Registry stage and exact native error code.
+    /// Returns the private status of an outstanding reservation or a native Registry failure.
     #[cfg(windows)]
     #[must_use]
     pub fn registry_process_status(&self) -> Option<i32> {
-        let ErrorKind::Operation(DriverError::Store(AdapterFault::Registry(error))) = &self.kind
-        else {
-            return None;
-        };
-        error.process_status()
+        use crate::installer::fault::Fault;
+
+        const PENDING_RESERVATION: i32 = 0x5000_0001;
+        match &self.kind {
+            ErrorKind::Operation(DriverError::Store(AdapterFault::Registry(error))) => {
+                error.process_status()
+            }
+            ErrorKind::Operation(DriverError::Store(AdapterFault::Core(
+                Fault::PendingReservation,
+            ))) => Some(PENDING_RESERVATION),
+            _ => None,
+        }
     }
 
     /// Returns an error for a platform without the Windows MSI adapter.
@@ -116,4 +123,24 @@ pub fn execute(
     _notify: impl FnMut() -> Result<Report, Failure>,
 ) -> Result<(), Error> {
     Err(Error::unsupported_platform())
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::{AdapterFault, DriverError, Error, ErrorKind};
+    use crate::installer::fault::Fault;
+
+    #[test]
+    fn pending_reservations_have_a_distinct_process_status() {
+        for (fault, status) in [
+            (Fault::PendingReservation, Some(0x5000_0001)),
+            (Fault::PendingTransaction, None),
+            (Fault::WrongTransaction, None),
+        ] {
+            let error = Error {
+                kind: ErrorKind::Operation(DriverError::Store(AdapterFault::Core(fault))),
+            };
+            assert_eq!(error.registry_process_status(), status, "{fault:?}");
+        }
+    }
 }

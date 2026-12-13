@@ -2,6 +2,19 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'windows-runtime.ps1')
 . (Join-Path $PSScriptRoot 'target-sbom-document.ps1')
 
+function Get-P4kxMsiHelperSubsystem {
+    param([Parameter(Mandatory)][string]$Path)
+    $stream = [IO.File]::OpenRead($Path)
+    try {
+        $reader = [System.Reflection.PortableExecutable.PEReader]::new($stream)
+        try {
+            return $reader.PEHeaders.PEHeader.Subsystem
+        }
+        finally { $reader.Dispose() }
+    }
+    finally { $stream.Dispose() }
+}
+
 function Assert-P4kxMsiHelperImports {
     param([string[]]$Imports, $Platform, [string]$SystemDirectory)
     if ($Imports.Count -eq 0 -or @($Imports | Sort-Object -Unique).Count -ne $Imports.Count) { throw 'Embedded helper imports are missing or duplicated.' }
@@ -33,6 +46,9 @@ function Assert-P4kxMsiHelperPayload {
         throw 'Embedded helper Cargo.lock binding differs.'
     }
     $binary = Join-Path $Directory 'p4kx-msi-path.exe'
+    if ((Get-P4kxMsiHelperSubsystem -Path $binary) -ne [System.Reflection.PortableExecutable.Subsystem]::WindowsGui) {
+        throw 'The embedded MSI helper must use the Windows GUI subsystem.'
+    }
     $sbomPath = Join-Path $Directory 'p4kx-msi-helper.cdx.json'
     $sbom = Get-Content -LiteralPath $sbomPath -Raw | ConvertFrom-Json -NoEnumerate
     if (!(Test-P4kxEvidenceInteger $inventory.schema_version) -or $inventory.schema_version -ne 1 -or

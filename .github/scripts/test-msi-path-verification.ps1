@@ -103,6 +103,29 @@ try{Restore-P4kxMsiVerificationBaseline $context $fixture $original | Out-Null}c
 Assert-Test $blocked 'An interrupted MSI transaction allowed a fixture reset.'
 $fixture.interrupted=$false
 $script:state=Copy-TestValue $original
+& {
+    $probe = $context.Clone()
+    $probe.helper_sha256 = 'a' * 64
+    function Get-FileHash { return @{Hash=$probe.helper_sha256} }
+    function Invoke-P4kxPortalProcess { return @{exit_code=$status} }
+    foreach ($status in 0, 0x20000000, 0x3fffffff, 0x60000001, 0x60000004, 0x60000101, 0x60000107) {
+        $observed = Invoke-P4kxMsiPathHelper $probe @('notify') $fixture 6>$null
+        Assert-Test ($observed -ceq $status) 'A notification result was discarded.'
+    }
+    foreach ($status in $null, '0', $true, -1, 1, 0x40000001, 0x50000001, 0x60000005, 0x60000100, 0x60000108) {
+        $rejected = $false
+        try { Invoke-P4kxMsiPathHelper $probe @('notify') $fixture | Out-Null }
+        catch { $rejected = $_.Exception.Message -cmatch 'MSI notification status' }
+        Assert-Test $rejected 'An unknown notification status was accepted.'
+    }
+    $status = 0x60000101
+    foreach ($command in 'apply', 'commit', 'rollback', 'reserve') {
+        $rejected = $false
+        try { Invoke-P4kxMsiPathHelper $probe @($command) $fixture | Out-Null }
+        catch { $rejected = $_.Exception.Message -ceq 'Native PATH helper probe failed.' }
+        Assert-Test $rejected 'A checked PATH command accepted a delivery failure.'
+    }
+}
 function Invoke-P4kxMsiPathHelper($Context,$Arguments){
     switch($Arguments[0]){
         reserve {
@@ -120,11 +143,15 @@ function Invoke-P4kxMsiPathHelper($Context,$Arguments){
             $script:state.image.path=@{registry_type=2;bytes_hex=[Convert]::ToHexString([Text.Encoding]::Unicode.GetBytes('C:\P4kxSynthetic\external;C:\P4kxSynthetic\base'+[char]0)).ToLowerInvariant()}
             $script:state.core.owner=$null;$script:state.core.phase='rolledBack'
         }
+        notify {
+            Assert-Test ($Arguments.Count -eq 1 -and (Test-P4kxRawMsiValueEqual $original.image.path $script:state.image.path)) 'Notify must run without arguments after fixture reset.'
+            return 0x60000101
+        }
         default {throw 'Unexpected native-helper operation in pure mock.'}
     }
 }
 $adapter=Invoke-P4kxMsiForeignEditProbe $context $fixture $original
-Assert-Test ($adapter.outcome -ceq 'success') 'The narrow external-edit/rollback mock failed.'
+Assert-Test ($adapter.outcome -ceq 'success' -and $adapter.notification_exit_code -eq 0x60000101) 'The narrow external-edit/rollback mock failed.'
 $report=@{schema=1;scope='native-synthetic';target='x86_64-pc-windows-msvc';revision=$revision;run=$FixtureRunId;attempt=$FixtureAttempt;raw_root='C:\runner\raw';
     msi_sha256=$msiHash;helper_sha256=('b'*64);fixture_sha256=('c'*64);folder=$context.folder;msi_identity=$metadata;raw_cases=$results;adapter=$adapter;legacy=@{calibration='success';upgrade='success'}}
 $report.lifecycle_steps=@(foreach($pair in @{install=0;'feature-noop'=0;'rollback-disabled'=1603;repair=0;rollback=1603;upgrade=0;'downgrade-blocked'=1603;uninstall=0;'wrong-cpu-rejected'=1633}.GetEnumerator()){
@@ -227,6 +254,9 @@ foreach($combined in @($report,$arm)){
         {$bad.path.final_reset.after.image.path.bytes_hex='0000'},
         {$bad.path.raw_cases[0].fixture_reset.after.image.path=$null},
         {$bad.path.adapter.fixture_reset.after.image.state=@{registry_type=1;bytes_hex='0000'}},
+        {$bad.path.adapter.Remove('notification_exit_code')},
+        {$bad.path.adapter.notification_exit_code=1},
+        {$bad.path.adapter.notification_exit_code='0'},
         {$bad.path.helper_sha256=('e'*64)},
         {$bad.product.fixture_sha256=('f'*64)},
         {$bad.run='99'},

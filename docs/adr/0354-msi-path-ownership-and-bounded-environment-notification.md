@@ -120,6 +120,22 @@ timeouts and incomplete enumeration remain distinct. A partial notification is a
 success claim. The synchronous enumeration callback borrows only a live exclusive bounded
 collection for the duration of `EnumWindows`.
 
+## Separate delivery from the PATH transaction
+
+The owner approves a separate, synchronous `notify` operation. It takes no binding or path,
+accesses no store and reports incomplete delivery as a nonzero process status. The MSI log
+retains that status. Only `P4kxPathNotifyCommit` and `P4kxPathNotifyRollback` use
+`Return="ignore"`. Their process results, including launch or delivery failures, cannot
+reverse a successful write or mask the transaction result. Commit runs the notifier after
+the checked commit. The rollback script executes in reverse order, so the notifier is
+scheduled before the checked rollback. The two notifications follow the mutation condition
+and can also run when the resulting PATH bytes are unchanged.
+
+All ownership, binding, Registry and transaction actions retain checked returns. Package
+verification checks the action types and ordering in the compiled tables. The embedded
+helper uses the Windows GUI subsystem to avoid creating a console for each action. The
+ordinary command-line programs retain their console subsystem.
+
 ## Integration evidence
 
 The default-off `native-fixtures` feature exposes a fixed-scope raw Registry test seam and the
@@ -138,7 +154,7 @@ after that native package evidence and session-to-receipt transport have been re
 These checks do not establish delivery to individual windows or hung-recipient behavior. A separate
 message receiver is optional diagnostic infrastructure, not a release requirement.
 
-The private commands are `reserve Product Package`,
+The private commands are `notify`, `reserve Product Package`,
 `seal ensure Product Package captured predecessor resolvedFolder`,
 `seal remove Product Package captured` and the existing bound phase/recovery forms.
 Only Reserve and explicit recovery request random data. Seal accepts at most seven arguments;
