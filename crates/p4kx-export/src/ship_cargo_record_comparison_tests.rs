@@ -38,15 +38,19 @@ const SUPPRESS: &str = "synthetic/cargo-suppress.xml";
 #[test]
 fn inherited_xml_sibling_shifts_only_later_grid_positions() -> TestResult {
     let extra = r#"<Loadout><Items><Item portName="shift" itemName="Inert"/></Items></Loadout>"#;
-    let host = TestEntry::stored(format!("Data/{EXTRA}"), extra.as_bytes()).encrypted();
-    for (files, ordinal, known) in [(vec![host], 2, Some(false)), (Vec::new(), 1, None)] {
+    let host = || TestEntry::stored(format!("Data/{EXTRA}"), extra.as_bytes());
+    for (files, ordinal, known, later) in [
+        (vec![host().encrypted()], 2, Some(false), Some(true)),
+        (vec![host()], 2, Some(false), None),
+        (Vec::new(), 1, None, None),
+    ] {
         ship_pool_test_input::with_input(&database(), files, |_, files, forge, input| {
             let pool = ShipPool::new(Arc::new(Entities::new(forge)), files);
             let cargo = read(&pool, input, SHIFTED_HOST)?.cargo;
             let [first, shifted] = cargo.mounts() else {
                 return Err("one direct grid and one shifted default".into());
             };
-            for (mount, ordinal, marker) in [(first, 0, known), (shifted, ordinal, None)] {
+            for (mount, ordinal, marker) in [(first, 0, known), (shifted, ordinal, later)] {
                 let position = mount.position().value().ok_or("nested position")?;
                 assert_eq!(position.port_ordinals(), &[0, ordinal]);
                 let encryption = mount.position().origin().contains_encrypted_source();

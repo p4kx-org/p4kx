@@ -265,23 +265,26 @@ fn position_port<'a>(
     let port = prefix
         .last()
         .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
-    let (selectors, complete) = match capture.port_name_proof(port.name(), port.name_proof())? {
-        Some(proof) => proof.selector_inputs()?,
-        None => (Vec::new(), false),
-    };
-    // Inherited XML entries can shift later Record defaults even when the selected port is plain.
-    let record_order = !prefix.iter().any(|slot| {
-        slot.origin()
-            .is_some_and(p4kx_assembly::LoadoutOrigin::is_file)
-    });
+    let mut selectors = Vec::new();
+    let mut complete = true;
+    for (index, slot) in prefix.iter().enumerate() {
+        let from_file = slot
+            .origin()
+            .is_some_and(p4kx_assembly::LoadoutOrigin::is_file);
+        if index != ordinal && !from_file {
+            continue;
+        }
+        // XML names prove contributions even when the full inherited order is unknown.
+        let Some(proof) = capture.port_name_proof(slot.name(), slot.name_proof())? else {
+            complete = false;
+            continue;
+        };
+        let (inputs, known) = proof.selector_inputs()?;
+        complete &= known && !from_file;
+        selectors.extend(inputs);
+    }
     let (input, _) = capture.cargo_context()?;
-    Ok((
-        port,
-        input
-            .origins()
-            .uses
-            .origin(&selectors, complete && record_order),
-    ))
+    Ok((port, input.origins().uses.origin(&selectors, complete)))
 }
 
 fn mount_position(

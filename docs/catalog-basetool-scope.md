@@ -106,7 +106,9 @@ positions, systems and entity names and the 1,186 present parent GUIDs have
 route and Record. Keep the markers on `definitions.starmapObjects` separate.
 
 The cargo position includes the ordinal within its parent. Inherited XML
-siblings can shift this ordinal even for a mount from a Record. When that
+siblings can shift this ordinal even for a mount from a Record. A proven
+encrypted XML port name in the effective prefix marks the position as
+having an encrypted contributor. Later siblings have no effect. When that
 order cannot be attributed, the position retains an unknown marker unless
 an input proves encryption. The totals depend on grid membership, storage
 selection and capacity inputs. An explicit empty Record target can prove
