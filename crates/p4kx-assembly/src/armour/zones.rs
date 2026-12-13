@@ -13,7 +13,7 @@ use super::uncover::uncover;
 use super::jobs::{Job, issue};
 use super::{BodyVariant, PartOrigin};
 use crate::read::{has_items, struct_items, text, unsigned, unsigned_list};
-use crate::{Issue, IssueKind};
+use crate::{CoveredBodyZones, Issue, IssueKind};
 
 const CLOTHING: &str = "SCItemClothingParams";
 const MAX_CHUNKS: usize = 256;
@@ -283,28 +283,34 @@ impl<'chunks> ClothingZoneCoverage<'chunks> {
         let undecided = undecided(chunks, variant, &covered);
         Self { covered, undecided }
     }
-}
 
-/// Returns the model of `job` as it is worn: the body without the zones that clothing covers,
-/// reported in `issues` with the zones whose cover is undecided; any other model as it is.
-pub(super) fn without_covered(
-    job: &Job,
-    model: Arc<Model>,
-    variant: BodyVariant,
-    coverage: &ClothingZoneCoverage<'_>,
-    issues: &mut Vec<Issue>,
-) -> Arc<Model> {
-    if job.origin != PartOrigin::Body {
-        return model;
+    /// Applies the body mask policy and reports unresolved clothing conditions in either mode.
+    pub(super) fn apply(
+        &self,
+        job: &Job,
+        model: Arc<Model>,
+        variant: BodyVariant,
+        policy: CoveredBodyZones,
+        issues: &mut Vec<Issue>,
+    ) -> Arc<Model> {
+        if job.origin != PartOrigin::Body {
+            return model;
+        }
+        let model = match policy {
+            CoveredBodyZones::Hide => {
+                let (model, kind) = uncovered(model, variant, &self.covered);
+                issues.extend(kind.map(|kind| issue(job, kind)));
+                model
+            }
+            CoveredBodyZones::Keep => model,
+        };
+        if !self.undecided.is_empty() {
+            let zones = self.undecided.iter().map(|zone| (*zone).to_owned());
+            let kind = IssueKind::ClothingConditionsUndecided(zones.collect());
+            issues.push(issue(job, kind));
+        }
+        model
     }
-    let (model, kind) = uncovered(model, variant, &coverage.covered);
-    issues.extend(kind.map(|kind| issue(job, kind)));
-    if !coverage.undecided.is_empty() {
-        let zones = coverage.undecided.iter().map(|zone| (*zone).to_owned());
-        let kind = IssueKind::ClothingConditionsUndecided(zones.collect());
-        issues.push(issue(job, kind));
-    }
-    model
 }
 
 /// Returns the body `model` without the zones in `covered`, with the issue that says which were

@@ -197,7 +197,24 @@ fn verify_contracts(
         titles.len(),
         "each contract has one title occurrence"
     );
-    for (contract, title) in contracts.iter().zip(titles) {
+    for ((contract, title), input_row) in contracts.iter().zip(titles).zip(&input.rows) {
+        let header = input
+            .generators
+            .iter()
+            .find(|generator| {
+                generator.header().record_index().value()
+                    == Some(&input_row.base.source.record_index())
+            })
+            .ok_or("physical contract generator")?
+            .header();
+        assert_eq!(
+            contract.get("generatorGuid"),
+            Some(&json!(header.guid.value()))
+        );
+        assert_eq!(
+            contract.get("generatorRecordPath"),
+            Some(&json!(header.record_path().value()))
+        );
         check_release_flags(contract);
         assert_eq!(
             contract.get("source"),
@@ -209,21 +226,7 @@ fn verify_contracts(
             title.pointer("/title/key/value"),
             "the contract refers to the same protected title key"
         );
-        assert_eq!(
-            contract.pointer("/canBeShared/value/value"),
-            Some(&json!(true)),
-            "sub contracts preserve the parent's chosen sharing value"
-        );
-        assert_eq!(
-            contract.pointer("/canBeShared/layer/value"),
-            Some(&json!("contract")),
-            "the selected layer remains explicit"
-        );
-        assert_eq!(
-            contract.pointer("/canBeShared/value/containsEncryptedSource"),
-            Some(&json!(true)),
-            "the original selected value retains its marker"
-        );
+        verify_sharing(contract);
     }
     let wire = serde_json::to_string(&contract_table)?;
     assert!(
@@ -235,6 +238,24 @@ fn verify_contracts(
         "the immediate marker carries the selected classification"
     );
     Ok(())
+}
+
+fn verify_sharing(contract: &Value) {
+    assert_eq!(
+        contract.pointer("/canBeShared/value/value"),
+        Some(&json!(true)),
+        "sub contracts preserve the parent's chosen sharing value"
+    );
+    assert_eq!(
+        contract.pointer("/canBeShared/layer/value"),
+        Some(&json!("contract")),
+        "the selected layer remains explicit"
+    );
+    assert_eq!(
+        contract.pointer("/canBeShared/value/containsEncryptedSource"),
+        Some(&json!(true)),
+        "the original selected value retains its marker"
+    );
 }
 
 #[test]

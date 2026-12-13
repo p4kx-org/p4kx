@@ -105,6 +105,11 @@ function Assert-P4kxMsiTransport {
     param($Metadata)
     Assert-P4kxMsiTransportActions $Metadata
     Assert-P4kxMsiTransportSearch $Metadata
+    foreach ($name in 'LIMITUI','ARPNOMODIFY') {
+        if ((Get-P4kxMsiTransportProperty $Metadata $name) -cne '1') {
+            throw "MSI requires $name=1 for the basic user interface and per-user maintenance."
+        }
+    }
     if (@($Metadata.environment).Count -ne 0) { throw 'MSI must not author a PATH or dummy Environment row.' }
     if (@($Metadata.binary_names | Where-Object { $_ -ceq 'P4kxPathHelper' }).Count -ne 1 -or
         'p4kx-msi-path.exe' -cin $Metadata.files) { throw 'MSI helper must be embedded once and independent of installed files.' }

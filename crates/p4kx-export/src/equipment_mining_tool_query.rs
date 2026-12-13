@@ -14,9 +14,9 @@ use crate::catalog_v3::catalog_independent_configurations::mining_configurations
 };
 
 pub use crate::catalog_v3::catalog_independent_configurations::mining_configurations::{
-    AttachableEffect, AttachableModifier, FilterEffect, FloatModifier, MiningEffect, MiningFilter,
-    MiningLaser, MiningModifiers, ModifierLifetime, SalvageModifier, TractorModifier, WeaponEffect,
-    WeaponModifier, WeaponModifierStats,
+    AttachableEffect, AttachableModifier, FilterEffect, FloatModifier, ItemPortTraversal,
+    MiningEffect, MiningFilter, MiningLaser, MiningModifiers, ModifierLifetime, SalvageModifier,
+    TractorModifier, WeaponEffect, WeaponModifier, WeaponModifierStats,
 };
 
 equipment_component_query!(

@@ -7,7 +7,8 @@ use super::projectile_ammo_read::{self, ProjectileAmmoOwner, ProjectileInputs};
 use crate::CatalogError;
 use crate::catalog_projection::CatalogProjection;
 use crate::catalog_read::scoped_source_read::ScopedSourceRead;
-use crate::catalog_v3::catalog_weapon_actions::WeaponActions;
+use crate::catalog_v3::catalog_weapon_actions::{ActionScope, WeaponActions};
+use crate::catalog_v3::catalog_weapon_projectile_ammo::OwnerDeclaration;
 use crate::catalog_v3::weapon_combat_base::{self, WeaponCombatBase};
 use crate::record_observation::RecordObservation;
 
@@ -28,14 +29,20 @@ pub(super) fn read<'source>(
     admission: &RecordObservation<'_, 'source>,
     cancel: Option<&CancelToken>,
 ) -> Result<ScopedSourceRead<Vec<WeaponCombatOwner<'source>>>, CatalogError> {
-    Ok(
-        prepare(forge, tree, projection, admission, cancel)?.map(|read| {
-            (!read.bases.is_empty())
-                .then(|| read.into_owner(forge))
-                .into_iter()
-                .collect()
-        }),
-    )
+    Ok(prepare(
+        forge,
+        tree,
+        projection,
+        admission,
+        cancel,
+        ActionScope::FireSlots,
+    )?
+    .map(|read| {
+        (!read.bases.is_empty())
+            .then(|| read.into_owner(forge))
+            .into_iter()
+            .collect()
+    }))
 }
 
 struct PreparedCombat<'source> {
@@ -58,14 +65,17 @@ fn prepare<'source>(
     projection: &CatalogProjection<'_, 'source>,
     admission: &RecordObservation<'_, 'source>,
     cancel: Option<&CancelToken>,
+    scope: ActionScope,
 ) -> Result<ScopedSourceRead<PreparedCombat<'source>>, CatalogError> {
-    let read = projectile_ammo_read::read_inputs(forge, tree, projection, admission, cancel)?;
+    let read =
+        projectile_ammo_read::read_inputs(forge, tree, projection, admission, cancel, scope)?;
     let combat_bases = weapon_combat_base::rows(
         &projection.origins().uses,
         &read.value.actions,
         &read.value.selections,
         &read.value.ammunition,
         cancel,
+        scope,
     )?;
     Ok(read.map(|inputs| PreparedCombat {
         bases: combat_bases,
@@ -75,6 +85,7 @@ fn prepare<'source>(
 
 pub(crate) struct CombinedWeaponOwner<'source> {
     pub(crate) actions: Vec<WeaponActions<'source>>,
+    pub(crate) declarations: Vec<OwnerDeclaration>,
     pub(crate) combat: WeaponCombatOwner<'source>,
 }
 
@@ -85,15 +96,22 @@ pub(super) fn read_combined<'source>(
     admission: &RecordObservation<'_, 'source>,
     cancel: Option<&CancelToken>,
 ) -> Result<ScopedSourceRead<Vec<CombinedWeaponOwner<'source>>>, CatalogError> {
-    Ok(
-        prepare(forge, tree, projection, admission, cancel)?.map(|mut read| {
-            (!(read.inputs.actions.is_empty() && read.inputs.selections.is_empty()))
-                .then(|| CombinedWeaponOwner {
-                    actions: std::mem::take(&mut read.inputs.actions),
-                    combat: read.into_owner(forge),
-                })
-                .into_iter()
-                .collect()
-        }),
-    )
+    Ok(prepare(
+        forge,
+        tree,
+        projection,
+        admission,
+        cancel,
+        ActionScope::WithChildren,
+    )?
+    .map(|mut read| {
+        (!(read.inputs.actions.is_empty() && read.inputs.selections.is_empty()))
+            .then(|| CombinedWeaponOwner {
+                actions: std::mem::take(&mut read.inputs.actions),
+                declarations: std::mem::take(&mut read.inputs.declarations),
+                combat: read.into_owner(forge),
+            })
+            .into_iter()
+            .collect()
+    }))
 }

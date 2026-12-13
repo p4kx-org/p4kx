@@ -35,7 +35,7 @@ pub(super) fn collect(
 struct Attachment<'read> {
     #[serde(flatten)]
     owner: Component<'read>,
-    modifiers: Cell<Vec<Cell<Effect>>>,
+    modifiers: Cell<Vec<Cell<Effect<'read>>>>,
 }
 
 impl<'read> Attachment<'read> {
@@ -49,23 +49,34 @@ impl<'read> Attachment<'read> {
 }
 
 #[derive(Serialize)]
-#[serde(tag = "type", content = "value", rename_all = "camelCase")]
-enum Effect {
+#[serde(
+    tag = "type",
+    content = "value",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+enum Effect<'read> {
     MiningLaser,
     MineableRock,
     MiningFilter,
     Weapon(Weapon),
-    Authored,
+    ItemPortTraversal { modifiers: Cell<Vec<Cell<Self>>> },
+    Authored { source_type: Cell<&'read str> },
 }
 
-impl Effect {
-    fn read(source: &AttachableEffect<'_>) -> Result<Self, ReducedError> {
+impl<'read> Effect<'read> {
+    fn read(source: &'read AttachableEffect<'_>) -> Result<Self, ReducedError> {
         Ok(match source {
             AttachableEffect::MiningLaser(_) => Self::MiningLaser,
             AttachableEffect::MineableRock(_) => Self::MineableRock,
             AttachableEffect::MiningFilter(_) => Self::MiningFilter,
             AttachableEffect::Weapon(weapon) => Self::Weapon(Weapon::read(weapon)?),
-            AttachableEffect::Authored(_) => Self::Authored,
+            AttachableEffect::ItemPortTraversal(ports) => Self::ItemPortTraversal {
+                modifiers: completeness::list(PATH, ports.modifiers(), Self::read)?,
+            },
+            AttachableEffect::Authored(source) => Self::Authored {
+                source_type: completeness::cell(PATH, source.source_type())?.map(|name| *name),
+            },
         })
     }
 }

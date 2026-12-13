@@ -35,13 +35,28 @@ fn ship_cargo_uses_the_first_physical_duplicate_for_each_mount() -> TestResult {
         let entry = DataForgeEntry::read(&archive)?;
         assert_inventory_order(&entry)?;
         assert_cargo(&archive, &entry, Some(expected), 0)?;
-        let scoped_has_facility =
+        let ambiguous =
             equipment::with_cargo_grids_from(&archive, &entry, GRID_RECORD, None, |snapshot| {
-                !snapshot.rows().is_empty()
+                let [owner] = snapshot.rows() else {
+                    return false;
+                };
+                let [facility] = owner.facilities.as_slice() else {
+                    return false;
+                };
+                let Some(grid) = facility.cargo_grid_fields() else {
+                    return false;
+                };
+                grid.mining_only().value().is_none()
+                    && grid.capacity().is_some_and(|capacity| {
+                        matches!(
+                            capacity.status(),
+                            equipment::CapacityStatus::AmbiguousContainerReference
+                        ) && capacity.scu().value().is_none()
+                    })
             })?;
         assert!(
-            !scoped_has_facility,
-            "the attachable grid needs no independent facility component for ship aggregation"
+            ambiguous,
+            "duplicate inventory references preserve the measured sum but cannot establish freight"
         );
     }
     Ok(())
@@ -145,6 +160,12 @@ fn assert_cargo(
     assert_sdk_cargo(archive, entry, row, expected_scu, expected_issues)
 }
 
+fn projected_marker(row: &Value, pointer: &str) -> Result<Value, Box<dyn std::error::Error>> {
+    let mut value = proof::at(row, pointer)?.clone();
+    project_full_value(&mut value)?;
+    Ok(value)
+}
+
 fn assert_sdk_cargo(
     archive: &Archive,
     entry: &DataForgeEntry,
@@ -152,10 +173,8 @@ fn assert_sdk_cargo(
     expected_scu: Option<f64>,
     expected_issues: usize,
 ) -> TestResult {
-    let mut cargo_markers = proof::at(row, "/cargo")?.clone();
-    project_full_value(&mut cargo_markers)?;
-    let mut owner_markers = proof::at(row, "/shipRecordIndex")?.clone();
-    project_full_value(&mut owner_markers)?;
+    let cargo_markers = projected_marker(row, "/cargo")?;
+    let owner_markers = projected_marker(row, "/shipRecordIndex")?;
     CatalogQuerySession::from_entry(
         archive,
         entry,
@@ -179,6 +198,10 @@ fn assert_sdk_cargo(
             "the canonical row and SDK identify the same physical ship"
         );
         assert_eq!(cargo.scu().value().copied(), expected_scu, "SDK quantity");
+        assert!(
+            !cargo.scu_complete(),
+            "ambiguous inventory cannot certify cargo"
+        );
         assert_eq!(
             cargo.grids_with_issue().value().copied(),
             Some(u64::try_from(expected_issues)?),

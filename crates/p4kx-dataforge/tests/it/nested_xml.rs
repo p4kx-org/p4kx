@@ -12,6 +12,9 @@ use p4kx_dataforge::{
 };
 use p4kx_testkit::{DataForgeBuilder, TestInstance, TestRecord, TestStruct, TestType, TestValue};
 
+#[path = "nested_xml_record_name.rs"]
+mod record_name;
+
 type TestResult = Result<(), Box<dyn Error>>;
 
 const SAMPLE: u128 = 0xcbee_34fd_6441_4000_b99f_924f_7f26_e19f;

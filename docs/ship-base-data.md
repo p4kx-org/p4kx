@@ -199,7 +199,7 @@ path ending in `_cargogrid_template`, both matched ignoring case). Its capacity
 is read from the `InventoryContainer` Record its `SCItemInventoryContainerComponentParams` name in
 `containerParams`:
 
-- an open container (`InventoryOpenContainerType`) from its `interiorDimensions` in metres:
+- an open container (`InventoryOpenContainerType` or `InventoryOpenAlwaysContainerType`) from its `interiorDimensions` in metres:
   `scu` is x · y · z / 1.953125 (1.25 m cubed), `cells` the product of `floor(side / 1.25 + 0.0001)` per
   side;
 - a closed container (`InventoryClosedContainerType`) from its `capacity`:
@@ -223,6 +223,15 @@ without an inventory container component. Both are listed with their reason and 
 sum. About half of the ships have no grid in their Loadout and so `scu` 0.
 
 Cargo that the Loadout does not reach (other containers, interior storage) is not counted.
+
+In the catalog and SDK, `cargo.scuComplete` checks the reached grid capacities,
+the uniqueness of their inventory Records and
+resolution of occupied ports that declare `CargoGrid` or `Cargo`. An unreadable owner
+also prevents a complete total. `cargo.unresolvedLoadout` reports the broader Loadout
+state, including unresolved attachments on unrelated or untyped ports. The archive
+cannot establish the contents of a missing untyped attachment. A complete SCU
+measurement can still have unknown freight eligibility when a grid lacks a
+mining classification.
 
 ### Loadout
 

@@ -21,7 +21,7 @@ const FIELD: &str = "largestShipSize";
 
 #[test]
 fn jump_point_configuration_keeps_size_links_and_physical_component_slots() -> TestResult {
-    with_rows(true, |rows| {
+    with_rows(&database(true, size(6, "xlarge")), |rows| {
         let [resolved, null] = rows else {
             return Err("two physical configuration components".into());
         };
@@ -70,13 +70,14 @@ fn jump_point_configuration_keeps_size_links_and_physical_component_slots() -> T
                 "{field} is outside the selection"
             );
         }
+        assert_eq!(null.get("largestShipSizeCode"), null.get("largestShipSize"));
         Ok(())
     })
 }
 
 #[test]
 fn jump_point_configuration_keeps_an_undeclared_size_distinct_from_null() -> TestResult {
-    with_rows(false, |rows| {
+    with_rows(&database(false, size(1, "tiny")), |rows| {
         let [row] = rows else {
             return Err("one original configuration with no size declaration".into());
         };
@@ -89,15 +90,67 @@ fn jump_point_configuration_keeps_an_undeclared_size_distinct_from_null() -> Tes
             })),
             "the original component proves the field is absent"
         );
+        assert_eq!(row.get("largestShipSizeCode"), row.get("largestShipSize"));
         Ok(())
     })
 }
 
-fn with_rows(declared: bool, inspect: impl FnOnce(&[Value]) -> TestResult) -> TestResult {
+#[test]
+fn ship_size_codes_require_consistent_typed_ids_and_paths() -> TestResult {
+    for (id, suffix, code) in [
+        (1, "tiny", "TINY"),
+        (2, "xsmall", "XS"),
+        (3, "small", "S"),
+        (4, "medium", "M"),
+        (5, "large", "L"),
+        (6, "xlarge", "XL"),
+    ] {
+        with_rows(&database(true, size(id, suffix)), |rows| {
+            let row = rows.first().ok_or("missing configuration")?;
+            assert_eq!(
+                row.get("largestShipSizeCode"),
+                Some(&json!({
+                    "state": "present", "value": code, "containsEncryptedSource": true
+                })),
+                "typed size {suffix}"
+            );
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
+
+#[test]
+fn conflicting_unknown_and_ambiguous_sizes_do_not_produce_codes() -> TestResult {
+    for fixture in [
+        database(true, size(2, "small")),
+        database(true, size(7, "future")),
+        database(true, size(6, "xlarge")).record(size(5, "large")),
+    ] {
+        with_rows(&fixture, |rows| {
+            let row = rows.first().ok_or("missing configuration")?;
+            assert_eq!(
+                row.get("largestShipSizeCode"),
+                Some(&json!({
+                    "state": "unsupported", "value": null, "containsEncryptedSource": true
+                })),
+                "a size needs a unique known target"
+            );
+            assert!(row.pointer("/largestShipSize/value/guid/value").is_some());
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
+
+fn with_rows(
+    builder: &DataForgeBuilder,
+    inspect: impl FnOnce(&[Value]) -> TestResult,
+) -> TestResult {
     let scratch = tempfile::tempdir()?;
     let path = scratch.path().join("Data.p4k");
     ArchiveBuilder::new()
-        .entry(TestEntry::stored("Data/Game2.dcb", database(declared).build()).encrypted())
+        .entry(TestEntry::stored("Data/Game2.dcb", builder.build()).encrypted())
         .write_to(&path)?;
     let archive = Archive::open_with_key(path, Some(test_key()))?;
     let session =
@@ -111,7 +164,17 @@ fn with_rows(declared: bool, inspect: impl FnOnce(&[Value]) -> TestResult) -> Te
     inspect(rows)
 }
 
-fn database(declared: bool) -> DataForgeBuilder {
+fn size(id: i32, suffix: &str) -> TestRecord {
+    TestRecord::new(
+        SIZE_GUID,
+        SIZE,
+        "FixtureSize",
+        format!("libs/foundry/records/landingpadsize/landingpadsize.{suffix}.xml"),
+    )
+    .value("id", TestValue::Int32(id))
+}
+
+fn database(declared: bool, size: TestRecord) -> DataForgeBuilder {
     let mut configuration = TestStruct::new(COMPONENT)
         .parent(BASE)
         .field("requiredFuel", TestType::Single);
@@ -129,16 +192,13 @@ fn database(declared: bool) -> DataForgeBuilder {
     }
     DataForgeBuilder::new()
         .version(8)
-        .structure(TestStruct::new(SIZE).field("fixture", TestType::Bool))
+        .structure(TestStruct::new(SIZE).field("id", TestType::Int32))
         .structure(
             TestStruct::new(OWNER).array("Components", TestType::StrongPointer(BASE.to_owned())),
         )
         .structure(TestStruct::new(BASE))
         .structure(configuration)
-        .record(
-            TestRecord::new(SIZE_GUID, SIZE, "FixtureSize", "fixture/landing-pad.xml")
-                .value("fixture", TestValue::Bool(true)),
-        )
+        .record(size)
         .record(
             TestRecord::new(
                 0x1177_0001,

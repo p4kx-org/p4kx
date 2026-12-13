@@ -5,6 +5,7 @@ use p4kx_extraction::{FieldOrigin, SourceUse, SourceUseRole, Value};
 
 use crate::catalog_read::original::{OriginalFlowFields, OriginalValuePart};
 use crate::catalog_v3::catalog_facility::FacilityKind;
+use crate::catalog_v3::catalog_item_alignment::ATTACHABLE;
 use crate::catalog_v3::inventory_owner_storage;
 use crate::{CatalogError, ExportAccountingError};
 
@@ -51,6 +52,7 @@ impl OwnerComponents {
         selectors: &mut Vec<SourceUse>,
     ) -> Result<StorageSelection, CatalogError> {
         let mut grid = false;
+        let mut attachment_type = None;
         let mut storage = None;
         let mut unreadable = false;
         for (ordinal, slot) in slots.iter().enumerate() {
@@ -66,6 +68,10 @@ impl OwnerComponents {
                         if storage.replace(ordinal).is_some() {
                             return Ok(StorageSelection::Ambiguous);
                         }
+                    } else if source_type == ATTACHABLE
+                        && let Some(Value::Struct(item)) = component.field("AttachDef")
+                    {
+                        attachment_type = item.field("Type");
                     } else if matches!(FacilityKind::of(source_type), Some(FacilityKind::CargoGrid))
                     {
                         if grid {
@@ -87,6 +93,14 @@ impl OwnerComponents {
         }
         if unreadable {
             return Ok(StorageSelection::Unreadable);
+        }
+        if !grid {
+            let item_type = attachment_type.ok_or(ExportAccountingError::ConflictingSourceDatum)?;
+            selectors.push(
+                originals
+                    .fact(item_type)?
+                    .observe(OriginalValuePart::Value, SourceUseRole::Selector)?,
+            );
         }
         Ok(storage.map_or(StorageSelection::Missing, StorageSelection::Unique))
     }

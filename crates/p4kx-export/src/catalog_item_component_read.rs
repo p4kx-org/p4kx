@@ -15,7 +15,7 @@ use crate::catalog_read::scoped_source_read::ScopedSourceRead;
 use crate::catalog_v3::authored_fields::Observed;
 use crate::catalog_v3::catalog_ammo_bindings::AmmoBinding;
 use crate::catalog_v3::catalog_ammo_containers::AmmoContainer;
-use crate::catalog_v3::catalog_weapon_actions::WeaponActions;
+use crate::catalog_v3::catalog_weapon_actions::{ActionScope, WeaponActions};
 use crate::catalog_v3::catalog_weapon_projectile_ammo::{
     self, LinkedAmmunitionReader, WeaponProjectileAmmoSelection,
 };
@@ -175,6 +175,7 @@ pub(crate) fn read_magazine_resolution<'source>(
 pub(crate) struct WeaponProjectileSources<'source> {
     pub(crate) actions: Vec<WeaponActions<'source>>,
     pub(crate) selections: Vec<WeaponProjectileAmmoSelection>,
+    pub(crate) declarations: Vec<catalog_weapon_projectile_ammo::OwnerDeclaration>,
 }
 
 pub(crate) fn read_projectile_ammo<'source>(
@@ -184,6 +185,7 @@ pub(crate) fn read_projectile_ammo<'source>(
     admission: &RecordObservation<'_, 'source>,
     cancel: Option<&CancelToken>,
     ledger: &mut ExportLedger,
+    scope: ActionScope,
 ) -> Result<ScopedSourceRead<WeaponProjectileSources<'source>>, CatalogError> {
     projection.original().check_forge(forge)?;
     let selection_complete = component_selection_complete(tree);
@@ -206,11 +208,13 @@ pub(crate) fn read_projectile_ammo<'source>(
                 &result.rows.ammo_bindings,
                 None,
                 ledger,
+                scope,
             )?;
             Ok(ScopedSourceRead::new(
                 WeaponProjectileSources {
                     actions: result.rows.weapon_actions,
-                    selections: rows,
+                    selections: rows.selections,
+                    declarations: rows.declarations,
                 },
                 result.notes,
                 selection_complete,

@@ -13,6 +13,7 @@ use crate::real_archive_auto_spawns::{original::Locations, provenance::Origins};
 use crate::real_archive_catalog_table_parity::TestResult;
 use crate::real_archive_law_definitions::{verify_class, verify_scalar};
 
+#[derive(Default)]
 pub(super) struct Counts {
     pub(super) checked_cells: usize,
     pub(super) tier_slots: usize,

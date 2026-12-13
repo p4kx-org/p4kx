@@ -3,7 +3,10 @@
 
 use std::sync::Arc;
 
-use p4kx_extraction::{FieldOrigin, SourceUse, SourceUseRef, SourceUseRole, SourcedValue};
+use p4kx_assembly::{EntityNode, LoadoutEntry};
+use p4kx_extraction::{
+    FieldOrigin, SourceUse, SourceUseRef, SourceUseRole, SourceUses, SourceValue, SourcedValue,
+};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -12,7 +15,9 @@ use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_v3::resource_network_placements::LoadoutPosition;
 use crate::guid_text::CatalogGuid;
 use crate::loadout::alignment::AttachmentIdentity;
+use crate::loadout::ledger::Capture;
 use crate::schema_fields::every_field_required;
+use crate::ship_base::CargoGrid;
 use crate::ship_base::cargo::cargo_geometry_origin::DimensionsOrigin;
 use crate::{CatalogError, ExportAccountingError};
 
@@ -178,4 +183,87 @@ impl ShipCargoMountSource {
     pub const fn capacity_scu(&self) -> &SourcedValue<f64> {
         &self.capacity_scu
     }
+}
+
+pub(super) fn capture(
+    capture: &Capture<'_>,
+    root: &SourcedValue<u32>,
+    entry: &LoadoutEntry<'_>,
+    node: &EntityNode,
+    grid: &CargoGrid,
+    capacity: Option<&CapacitySource>,
+) -> Result<ShipCargoMountSource, CatalogError> {
+    let record_index = node
+        .record_index()
+        .ok_or(ExportAccountingError::UnobservedFailure)?;
+    let (attachment, _) =
+        capture.attachment_identity(node.guid(), record_index, node.attachment_target())?;
+    let storage = capture.cargo_storage(node, record_index, root.origin())?;
+    let (input, _) = capture.cargo_context()?;
+    let uses = &input.origins().uses;
+    let position = mount_position(uses, root, entry, attachment.target_record_index().origin())?;
+    let state = grid
+        .scu
+        .map_or(SourceValue::Unreadable, SourceValue::Present);
+    let capacity_scu = if let Some(capacity) = capacity {
+        uses.value_with_origins(state, &[&capacity.origin])?
+    } else {
+        if grid.scu.is_some() {
+            return Err(ExportAccountingError::UnobservedFailure.into());
+        }
+        uses.value(state, &[], false)
+    };
+    let standalone = if let Some(storage_proof) = storage.standalone {
+        let unavailable = match storage_proof.reference {
+            Some(reference) => UnavailableCargoOrigins::observe(
+                input,
+                capacity,
+                &reference.guid,
+                reference.missing_target.as_ref(),
+            )?,
+            None => None,
+        };
+        Some(Box::new(StandaloneCargoMount {
+            container: storage_proof.container,
+            capacity: capacity.and_then(|source| source.standalone.clone()),
+            unavailable,
+            storage_attempts: storage.attempts,
+            admission_attempts: capture.cargo_type_attempts(record_index)?,
+        }))
+    } else {
+        None
+    };
+    Ok(ShipCargoMountSource {
+        port_path: entry.path().to_owned(),
+        position,
+        attachment,
+        storage: storage.lookup,
+        standalone,
+        inventory_record_index: capacity.map_or_else(
+            || uses.value(SourceValue::Absent, &[], false),
+            |source| source.record_index.clone(),
+        ),
+        capacity_scu,
+    })
+}
+
+fn mount_position(
+    uses: &SourceUses,
+    root: &SourcedValue<u32>,
+    entry: &LoadoutEntry<'_>,
+    target: &FieldOrigin,
+) -> Result<SourcedValue<LoadoutPosition>, CatalogError> {
+    let root_index = root
+        .value()
+        .copied()
+        .ok_or(ExportAccountingError::UnobservedFailure)?;
+    let ordinals = entry
+        .port_ordinals()
+        .ok_or(ExportAccountingError::UnobservedFailure)?;
+    let position = LoadoutPosition::from_port_ordinals(root_index, ordinals)?;
+    let incomplete_ancestors = uses.origin(&[], false);
+    Ok(uses.value_with_origins(
+        SourceValue::Present(position),
+        &[root.origin(), target, &incomplete_ancestors],
+    )?)
 }

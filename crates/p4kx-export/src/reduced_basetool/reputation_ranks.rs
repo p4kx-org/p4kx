@@ -98,6 +98,7 @@ struct Scope<'read> {
     #[serde(rename = "scopeName")]
     name: Cell<&'read str>,
     display_name: Cell<&'read GameTextRef>,
+    description: Cell<&'read GameTextRef>,
     standing_map: Cell<StandingMap<'read>>,
 }
 
@@ -113,8 +114,11 @@ impl<'read> Scope<'read> {
         completeness::value(SCOPES, header.class_name())?;
         completeness::value(SCOPES, header.record_path())?;
         let display_name = completeness::cell(SCOPES, source.display_name())?;
+        let description = completeness::cell(SCOPES, source.description())?;
         references.game_text(display_name.value);
+        references.game_text(description.value);
         Ok(Self {
+            description,
             identity: header.into(),
             name: completeness::cell(SCOPES, source.scope_name())?.map(|name| *name),
             display_name,
@@ -154,6 +158,7 @@ struct Standing<'read> {
     identity: RecordIdentity<'read>,
     name: Cell<&'read str>,
     display_name: Cell<&'read GameTextRef>,
+    description: Cell<&'read str>,
     perk_description: Cell<&'read GameTextRef>,
     min_reputation: Cell<Number<'read>>,
     gated: Cell<&'read bool>,
@@ -179,6 +184,8 @@ impl<'read> Standing<'read> {
             identity: header.into(),
             name: completeness::cell(STANDINGS, presentation.name())?.map(|name| *name),
             display_name,
+            description: completeness::cell(STANDINGS, presentation.description())?
+                .map(|text| *text),
             perk_description,
             min_reputation: number(STANDINGS, progression.min_reputation())?,
             gated: completeness::cell(STANDINGS, progression.gated())?,

@@ -1,0 +1,194 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-FileCopyrightText: 2026 the P4KX contributors
+
+use p4kx_testkit::{DataForgeBuilder, TestInstance, TestRecord, TestStruct, TestType, TestValue};
+
+const ENTITY: &str = "EntityClassDefinition";
+const COMPONENT: &str = "DataForgeComponentParams";
+const WEAPON: &str = "SCItemWeaponComponentParams";
+const ACTION: &str = "SWeaponActionParams";
+const RAPID: &str = "SWeaponActionFireRapidParams";
+const BURST: &str = "SWeaponActionFireBurstParams";
+const BEAM: &str = "SWeaponActionFireBeamParams";
+const TRACTOR: &str = "SWeaponActionFireTractorBeamParams";
+const MINING: &str = "SWeaponActionMiningParams";
+const GATHERING: &str = "SWeaponActionGatheringBeamParams";
+const HEALING: &str = "SWeaponActionFireHealingBeamParams";
+const REPAIR: &str = "SWeaponActionFireSalvageRepairParams";
+const TOGGLE: &str = "SWeaponActionToggleParams";
+const PARALLEL: &str = "SWeaponActionParallelParams";
+const AIM: &str = "SWeaponActionAimSimpleParams";
+const DAMAGE: &str = "DamageBase";
+const INFO: &str = "DamageInfo";
+
+pub(super) fn database() -> Vec<u8> {
+    with_tools(
+        DataForgeBuilder::new()
+            .version(8)
+            .structure(TestStruct::new(ENTITY).array("Components", pointer(COMPONENT)))
+            .structure(TestStruct::new(COMPONENT))
+            .structure(
+                TestStruct::new(WEAPON)
+                    .parent(COMPONENT)
+                    .array("fireActions", pointer(ACTION))
+                    .field("aimAction", pointer(ACTION)),
+            )
+            .structure(TestStruct::new(ACTION))
+            .structure(
+                TestStruct::new(RAPID)
+                    .parent(ACTION)
+                    .field("fireRate", TestType::Int32),
+            )
+            .structure(
+                TestStruct::new(BURST)
+                    .parent(ACTION)
+                    .field("fireRate", TestType::Int32),
+            )
+            .structure(TestStruct::new(AIM).parent(ACTION))
+            .structure(
+                TestStruct::new(TOGGLE)
+                    .parent(ACTION)
+                    .field("weaponAction", pointer(ACTION)),
+            )
+            .structure(
+                TestStruct::new(PARALLEL)
+                    .parent(ACTION)
+                    .array("weaponActions", pointer(ACTION)),
+            )
+            .structure(
+                TestStruct::new(BEAM)
+                    .parent(ACTION)
+                    .field("hitType", TestType::String)
+                    .field("damagePerSecond", pointer(DAMAGE)),
+            )
+            .structure(TestStruct::new(DAMAGE))
+            .structure(
+                TestStruct::new(INFO)
+                    .parent(DAMAGE)
+                    .field("DamageEnergy", TestType::Single),
+            )
+            .structure(tractor_schema()),
+    )
+    .record(
+        TestRecord::new(
+            0x1177,
+            ENTITY,
+            "EntityClassDefinition.FixtureWeapon",
+            "libs/foundry/records/entities/scitem/fixture/weapon.xml",
+        )
+        .value("Components", TestValue::Array(vec![primary(), secondary()])),
+    )
+    .build()
+}
+
+fn with_tools(builder: DataForgeBuilder) -> DataForgeBuilder {
+    builder
+        .structure(
+            TestStruct::new(MINING)
+                .parent(ACTION)
+                .field("scanningAlwaysActive", TestType::Bool),
+        )
+        .structure(
+            TestStruct::new(GATHERING)
+                .parent(ACTION)
+                .field("collectionRate", TestType::Single),
+        )
+        .structure(
+            TestStruct::new(HEALING)
+                .parent(ACTION)
+                .field("hitType", TestType::String)
+                .field("mSCUPerSec", TestType::Single),
+        )
+        .structure(
+            TestStruct::new(REPAIR)
+                .parent(ACTION)
+                .field("maxHealthRepairRate", TestType::Single),
+        )
+}
+
+fn secondary() -> TestValue {
+    weapon(vec![
+        rate(BURST, 60),
+        TestValue::Struct(
+            TestInstance::new(MINING).value("scanningAlwaysActive", TestValue::Bool(false)),
+        ),
+        TestValue::Struct(
+            TestInstance::new(GATHERING).value("collectionRate", TestValue::Single(2.5)),
+        ),
+        TestValue::Struct(
+            TestInstance::new(HEALING)
+                .value("hitType", TestValue::text("Heal"))
+                .value("mSCUPerSec", TestValue::Single(0.5)),
+        ),
+        TestValue::Struct(
+            TestInstance::new(REPAIR).value("maxHealthRepairRate", TestValue::Single(0.0)),
+        ),
+    ])
+}
+
+fn primary() -> TestValue {
+    let beam = TestValue::Struct(
+        TestInstance::new(BEAM)
+            .value("hitType", TestValue::text("Laser"))
+            .value(
+                "damagePerSecond",
+                TestValue::Struct(
+                    TestInstance::new(INFO).value("DamageEnergy", TestValue::Single(12.5)),
+                ),
+            ),
+    );
+    let parallel = TestValue::Struct(TestInstance::new(PARALLEL).value(
+        "weaponActions",
+        TestValue::Array(vec![beam, TestValue::Null]),
+    ));
+    let toggle = TestValue::Struct(TestInstance::new(TOGGLE).value("weaponAction", tractor()));
+    TestValue::Struct(
+        TestInstance::new(WEAPON)
+            .value(
+                "fireActions",
+                TestValue::Array(vec![rate(RAPID, 540), toggle, parallel]),
+            )
+            .value("aimAction", TestValue::Struct(TestInstance::new(AIM))),
+    )
+}
+
+fn tractor_schema() -> TestStruct {
+    tractor_values().iter().fold(
+        TestStruct::new(TRACTOR).parent(ACTION),
+        |schema, (key, _)| schema.field(*key, TestType::Single),
+    )
+}
+
+fn tractor() -> TestValue {
+    TestValue::Struct(
+        tractor_values()
+            .iter()
+            .fold(TestInstance::new(TRACTOR), |value, (key, number)| {
+                value.value(*key, TestValue::Single(*number))
+            }),
+    )
+}
+
+fn tractor_values() -> [(&'static str, f32); 7] {
+    [
+        ("minForce", 100.0),
+        ("maxForce", 5000.0),
+        ("minDistance", 1.0),
+        ("maxDistance", 100.0),
+        ("fullStrengthDistance", 33.0),
+        ("maxVolume", 12.0),
+        ("maxAngle", 5.0),
+    ]
+}
+
+fn rate(kind: &str, rate: i32) -> TestValue {
+    TestValue::Struct(TestInstance::new(kind).value("fireRate", TestValue::Int32(rate)))
+}
+
+fn weapon(actions: Vec<TestValue>) -> TestValue {
+    TestValue::Struct(TestInstance::new(WEAPON).value("fireActions", TestValue::Array(actions)))
+}
+
+fn pointer(name: &str) -> TestType {
+    TestType::StrongPointer(name.to_owned())
+}

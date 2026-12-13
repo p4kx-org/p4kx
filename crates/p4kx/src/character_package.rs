@@ -8,7 +8,7 @@ use anyhow::{Context, Result};
 use p4kx_assembly::character::{CHF_SIZE, Chf};
 use p4kx_assembly::{
     AnimationFolders, ArchiveFiles, ArchiveModels, Armour, AssemblyOptions, BodyVariant,
-    Expressions, ForgeItems, ForgePalettes, Head, LoadoutResolver, Piece,
+    CoveredBodyZones, Expressions, ForgeItems, ForgePalettes, Head, LoadoutResolver, Piece,
     character_animations_with_clip_evidence,
 };
 use p4kx_blender::{
@@ -25,7 +25,7 @@ use crate::chf::{InvalidChf, read_capped};
 use crate::chf_glb::{expressions_choice, failure};
 use crate::cli_armour::BodyArg;
 use crate::cli_character::{
-    CharacterAction, CharacterArgs, CharacterOutputArgs, CharacterPackageArgs,
+    BodyZonesArg, CharacterAction, CharacterArgs, CharacterOutputArgs, CharacterPackageArgs,
 };
 use crate::cli_chf::ChfMaterialsArg;
 use crate::entity_glb::GlbOutputIsArchive;
@@ -64,6 +64,16 @@ fn glb_options(args: &CharacterOutputArgs) -> GlbOptions {
     }
 }
 
+fn assembly_options(args: &CharacterOutputArgs) -> AssemblyOptions {
+    let policy = match args.body_zones {
+        None | Some(BodyZonesArg::Masked) => CoveredBodyZones::Hide,
+        Some(BodyZonesArg::Intact) => CoveredBodyZones::Keep,
+    };
+    AssemblyOptions::default()
+        .with_lod(args.lod)
+        .with_covered_body_zones(policy)
+}
+
 fn package(args: &CharacterPackageArgs, as_json: bool) -> Result<()> {
     if is_same_file(&args.out, &args.archive) {
         return Err(GlbOutputIsArchive(args.out.clone()).into());
@@ -88,13 +98,12 @@ fn package(args: &CharacterPackageArgs, as_json: bool) -> Result<()> {
     }
     let (variant, pieces) = worn(args, &mut selection, head.as_ref());
     let models = character_models(&archive, &pieces);
-    let options = AssemblyOptions::default().with_lod(args.output.lod);
     let armour = Armour::build_with_palettes(
         variant,
         &pieces,
         &models,
         &ForgePalettes::new(&forge),
-        &options,
+        &assembly_options(&args.output),
     )?;
     let folders = animation_folders(args, &selection, &models, variant);
     let found = character_animations_with_clip_evidence(
@@ -237,7 +246,7 @@ fn store(
     } else {
         *context
     };
-    let scene = if args.output.body_zones {
+    let scene = if args.output.body_zones.is_some() {
         scene.with_body_zones()
     } else {
         scene

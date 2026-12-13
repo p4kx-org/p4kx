@@ -1,14 +1,18 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::io::{self, Write as _};
 use std::path::Path;
 
+use p4kx_extraction::Archive;
 use serde_json::{Value, json};
 
 use super::ReducedError;
 use super::jump_inventory::{self, JumpInventory};
+use super::jump_point_configuration;
 use crate::StarmapTraversalBudget;
 use crate::catalog_queries::starmap::{self, JumpInventorySnapshot};
+use crate::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession};
 
 #[path = "../../tests/catalog_schema/sdk_jump_inventory_fixture.rs"]
 mod fixture;
@@ -71,6 +75,10 @@ fn assert_matches_endpoint(reduced: &Value, original: &Value) -> TestResult {
         "/worldPosition",
         "/targetPath",
         "/declaredPartner",
+        "/gate/value/marker",
+        "/gate/value/entities/0/cryGuid",
+        "/gate/value/entities/0/operatingEntity",
+        "/gate/value/entities/0/operatingConfigurations",
     ] {
         let picked = reduced.pointer(pointer).ok_or("selected endpoint cell")?;
         let source = original.pointer(pointer).ok_or("original endpoint cell")?;
@@ -88,7 +96,18 @@ fn assert_matches_endpoint(reduced: &Value, original: &Value) -> TestResult {
         reduced_candidates.get("value"),
         original_candidates.get("value"),
     )?;
-    for field in ["gate", "container", "localPosition", "worldRotation"] {
+    let operator = reduced
+        .pointer("/gate/value/entities/0")
+        .ok_or("gate entity")?;
+    let owner = operator
+        .pointer("/operatingEntity/value/ownerRecordIndex")
+        .ok_or("operating owner")?;
+    assert_eq!(
+        operator.pointer("/operatingConfigurations/value"),
+        Some(&json!([{"ownerRecordIndex":owner, "componentOrdinal":0}])),
+        "the physical configuration can be joined from every occurrence"
+    );
+    for field in ["container", "localPosition", "worldRotation"] {
         assert!(
             reduced.get(field).is_none(),
             "{field} is outside the selection"
@@ -154,7 +173,7 @@ fn jump_inventory_distinguishes_empty_and_incomplete_source_scopes() -> TestResu
     let original = starmap::read_jump_inventory(&archive, StarmapTraversalBudget::new(), None)?;
     let reduced = stage(&original, scratch.path())?;
     let value = serde_json::to_value(reduced.endpoints)?;
-    for field in ["targetPath", "targetCandidates", "declaredPartner"] {
+    for field in ["targetPath", "targetCandidates", "declaredPartner", "gate"] {
         assert_eq!(
             value.pointer(&format!("/rows/2/{field}/state")),
             Some(&json!("absent")),
@@ -177,7 +196,7 @@ fn jump_inventory_distinguishes_empty_and_incomplete_source_scopes() -> TestResu
     assert_unavailable(&archive, scratch.path())
 }
 
-fn assert_unavailable(archive: &p4kx_extraction::Archive, scratch: &Path) -> TestResult {
+fn assert_unavailable(archive: &Archive, scratch: &Path) -> TestResult {
     let original = starmap::read_jump_inventory(archive, StarmapTraversalBudget::new(), None)?;
     assert!(
         matches!(
@@ -193,4 +212,79 @@ fn assert_unavailable(archive: &p4kx_extraction::Archive, scratch: &Path) -> Tes
 
 fn stage(snapshot: &JumpInventorySnapshot, scratch: &Path) -> Result<JumpInventory, ReducedError> {
     jump_inventory::stage(snapshot, None, scratch, None)
+}
+
+#[test]
+#[ignore = "real Archive: set P4KX_DATA_P4K and pass --ignored"]
+fn installed_jump_operator_links_resolve_to_reduced_configuration_rows() -> TestResult {
+    let archive = Archive::open(p4kx_testkit::real_archive_path()?)?;
+    let scratch = tempfile::tempdir()?;
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    let parsed = session.parsed(None)?;
+    let sizes = serde_json::to_value(jump_point_configuration::collect(
+        &parsed,
+        scratch.path(),
+        None,
+    )?)?;
+    let configurations = sizes
+        .get("rows")
+        .and_then(Value::as_array)
+        .ok_or("configurations")?;
+    let inventory =
+        parsed.read_starmap_placement_inventory(&[], StarmapTraversalBudget::new(), None)?;
+    let missing = inventory.verified_missing_jump_targets;
+    let staged = jump_inventory::stage(&inventory.jumps, missing, scratch.path(), None)?;
+    let table = serde_json::to_value(staged.endpoints)?;
+    let endpoints = table
+        .get("rows")
+        .and_then(Value::as_array)
+        .ok_or("endpoints")?;
+    let mut verified = 0;
+    for endpoint in endpoints {
+        let Some(entities) = endpoint
+            .pointer("/gate/value/entities")
+            .and_then(Value::as_array)
+        else {
+            continue;
+        };
+        for entity in entities {
+            verified += check_operator(entity, configurations)?;
+        }
+    }
+    assert!(verified > 0, "expected a size-bearing jump operator");
+    writeln!(
+        io::stdout().lock(),
+        "systems={} endpoints={} missing={missing:?} sizedLinks={verified} connections={} incompletePartners={}",
+        inventory.jumps.coverage.systems,
+        endpoints.len(),
+        inventory.jumps.connections.rows().len(),
+        inventory.jumps.coverage.incomplete_partner_occurrences
+    )?;
+    Ok(())
+}
+
+fn check_operator(entity: &Value, configurations: &[Value]) -> TestResult<usize> {
+    let guid = entity
+        .pointer("/operatingEntity/value/ownerGuid")
+        .ok_or("owner GUID")?;
+    let targets = entity
+        .pointer("/operatingConfigurations/value")
+        .and_then(Value::as_array)
+        .ok_or("operator bindings")?;
+    let mut sized = 0;
+    for target in targets {
+        let mut matches = configurations.iter().filter(|row| {
+            row.pointer("/ownerGuid/value") == Some(guid)
+                && row.pointer("/ownerRecordIndex/value") == target.get("ownerRecordIndex")
+                && row.pointer("/componentOrdinal/value") == target.get("componentOrdinal")
+        });
+        let row = matches.next().ok_or("operator configuration missing")?;
+        assert!(matches.next().is_none(), "operator configuration is unique");
+        sized += usize::from(
+            row.pointer("/largestShipSizeCode/value")
+                .is_some_and(Value::is_string),
+        );
+    }
+    Ok(sized)
 }

@@ -14,8 +14,8 @@ use super::record_link::RecordLink;
 use super::record_targets::RecordTargets;
 use super::selected_texts::TextRefs;
 use crate::catalog_queries::{
-    FactionReputationDefinition, FactionText, GameTextRef, RelationMarker, ReputationRelation,
-    ReputationRows,
+    BlackboardPropertyBody, BlackboardValue, FactionReputationDefinition, FactionText, GameTextRef,
+    RelationMarker, ReputationRelation, ReputationRows,
 };
 use crate::catalog_rows::staged::{StagedCatalogRows, StagedCatalogTable};
 use crate::source_value_catalog::SourceRecordReference;
@@ -76,6 +76,10 @@ struct FactionReputation<'read> {
     identity: RecordIdentity<'read>,
     name: Cell<&'read str>,
     display_name: Cell<&'read GameTextRef>,
+    description: Cell<&'read FactionText<'read, GameTextRef>>,
+    background: Cell<&'read str>,
+    lawful: Option<Cell<&'read bool>>,
+    entity_description: Option<Cell<&'read GameTextRef>>,
     is_npc: Cell<&'read bool>,
     reputation_context_properties_ui: LinkCell<'read>,
     allies: LinkList<'read>,
@@ -95,10 +99,28 @@ impl<'read> FactionReputation<'read> {
         let display_name = completeness::cell(PATH, source.display_name())?;
         references.game_text(display_name.value);
         let relation = source.relations();
+        let lawful = match property(source, "entityLawful")? {
+            Some(BlackboardValue::Boolean { value }) => Some(completeness::cell(PATH, value)?),
+            _ => None,
+        };
+        let entity_description = match property(source, "entityDescription")? {
+            Some(BlackboardValue::Localized { value }) => {
+                let text = completeness::cell(PATH, value)?;
+                references.game_text(text.value);
+                Some(text)
+            }
+            _ => None,
+        };
         Ok(Self {
             identity: source.source().into(),
             name: completeness::cell(PATH, source.name())?.map(|name| *name),
             display_name,
+            description: references
+                .faction_description(PATH, source.presentation().description())?,
+            background: completeness::cell(PATH, source.presentation().background())?
+                .map(|text| *text),
+            lawful,
+            entity_description,
             is_npc: completeness::cell(PATH, source.presentation().is_npc())?,
             reputation_context_properties_ui: link(
                 relation.reputation_context_properties_ui(),
@@ -156,16 +178,37 @@ impl<'read> Marker<'read> {
         source: &'read RelationMarker<'_>,
         references: &mut TextRefs<'read>,
     ) -> Result<Self, ReducedError> {
-        let description = completeness::cell(PATH, source.description())?;
-        if let Some(FactionText::Localized { reference }) = description.value {
-            references.game_text(Some(reference));
-        }
+        let description = references.faction_description(PATH, source.description())?;
         Ok(Self {
             source_type: completeness::cell(PATH, source.source_type())?.map(|source| *source),
             description,
             icon: completeness::cell(PATH, source.icon())?.map(|icon| *icon),
         })
     }
+}
+
+fn property<'a>(
+    source: &'a FactionReputationDefinition<'_>,
+    name: &str,
+) -> Result<Option<&'a BlackboardValue<'a>>, ReducedError> {
+    let mut matched = None;
+    let properties = completeness::cell(PATH, source.properties_bb())?;
+    for entry in properties.value.into_iter().flatten() {
+        let Some(property) = completeness::cell(PATH, entry)?.value else {
+            continue;
+        };
+        if completeness::cell(PATH, property.name())?.value.copied() == Some(name)
+            && matched.replace(property).is_some()
+        {
+            return Ok(None);
+        }
+    }
+    let Some(property) = matched else {
+        return Ok(None);
+    };
+    Ok(completeness::cell(PATH, property.dynamic_property())?
+        .value
+        .map(BlackboardPropertyBody::value))
 }
 
 type SourceLink<'source> = SourcedValue<Box<SourceRecordReference<'source>>>;

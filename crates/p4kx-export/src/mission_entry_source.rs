@@ -221,6 +221,7 @@ impl<'t, 'f> MissionEntrySource<'t, 'f> {
             guid: selection.guid,
             sub_contract_guid: selection.sub_contract_guid,
             record_guid: CatalogGuid(self.tree.guid()),
+            record_path: self.tree.record_path(),
             debug_name: self.name,
             handler: text(Some(self.handler), "debugName"),
             handler_index: self.handler_index,

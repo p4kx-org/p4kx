@@ -12,9 +12,10 @@ use super::blueprints::PRESENTATIONS;
 use super::contracts;
 use super::entities::{ITEMS, SHIPS};
 use super::jump_inventory::{CONNECTIONS, ENDPOINTS};
+use super::location_inventories;
 use super::mission_titles;
 use super::plan;
-use super::selected_tables::{Selection, is_staged_dataset};
+use super::selected_tables::is_staged_dataset;
 use super::ship_equipment::LOADOUTS;
 use crate::contract::{SCHEMA_VERSION, Source};
 use crate::default_mount_editability::{MountCounts, VehicleMountCounts};
@@ -24,6 +25,8 @@ use crate::ship_store_pledge::ShipStorePledges;
 
 #[path = "schema_jumps.rs"]
 mod jumps;
+#[path = "schema_scope.rs"]
+mod scope;
 #[path = "schema_shops.rs"]
 mod shop_diagnostics;
 #[path = "schema_mission_titles.rs"]
@@ -89,8 +92,8 @@ pub fn basetool_catalog_schema() -> Value {
                 json!({"allOf": [pledges], "unevaluatedProperties": false}),
             ),
             ("texts", texts::schema(&state)),
-            ("exportHealth", health()),
-            ("completeness", completeness()),
+            ("exportHealth", scope::health()),
+            ("completeness", scope::completeness()),
         ],
     );
     json!({
@@ -141,45 +144,22 @@ fn catalog(
             properties.insert(path, rows());
         }
     }
+    let inventory = location_inventories::PATH.split_once('.');
     for (section, datasets) in sections {
-        properties.insert(section, closed_object(datasets));
+        let optional = inventory
+            .filter(|(name, _)| *name == section)
+            .map(|(_, key)| key);
+        properties.insert(section, closed_object_except(datasets, optional));
     }
     let mut catalog = closed_object(properties);
+    if let (Some((section, dataset)), Value::Object(fields)) = (inventory, &mut catalog) {
+        fields.insert(
+            "allOf".to_owned(),
+            json!([scope::for_inventories(section, dataset)]),
+        );
+    }
     jumps::require_paired_diagnostics(&mut catalog);
     catalog
-}
-
-fn health() -> Value {
-    closed_object([
-        ("status", json!({"const": "complete"})),
-        ("scope", json!({"const": plan::SELECTION.as_slice()})),
-    ])
-}
-
-fn completeness() -> Value {
-    let entries = plan::SELECTION
-        .into_iter()
-        .filter(|path| is_staged_dataset(path));
-    let coverage: Vec<_> = entries
-        .map(|path| {
-            let count = if path == CONNECTIONS {
-                json!({"const": 0})
-            } else {
-                json!({"type": "integer", "minimum": 0})
-            };
-            closed_object([
-                ("path", json!({"const": path})),
-                ("rows", count),
-                ("selection", json!({"const": Selection::for_path(path)})),
-            ])
-        })
-        .collect();
-    json!({
-        "type": "array",
-        "minItems": coverage.len(),
-        "prefixItems": coverage,
-        "items": false
-    })
 }
 
 fn table_for(path: &str) -> Value {
@@ -316,11 +296,21 @@ fn rows() -> Value {
 }
 
 fn closed_object(properties: impl IntoIterator<Item = (&'static str, Value)>) -> Value {
+    closed_object_except(properties, None)
+}
+
+fn closed_object_except(
+    properties: impl IntoIterator<Item = (&'static str, Value)>,
+    optional: Option<&str>,
+) -> Value {
     let properties: Map<_, _> = properties
         .into_iter()
         .map(|(name, property)| (name.to_owned(), property))
         .collect();
-    let required: Vec<_> = properties.keys().collect();
+    let required: Vec<_> = properties
+        .keys()
+        .filter(|name| Some(name.as_str()) != optional)
+        .collect();
     json!({
         "type": "object",
         "properties": properties,

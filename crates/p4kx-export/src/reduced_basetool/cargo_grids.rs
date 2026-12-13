@@ -11,10 +11,14 @@ use super::ReducedError;
 use super::cell::Cell;
 use super::completeness;
 use super::component::{Component, ComponentKey};
-use crate::catalog_queries::equipment::{CapacityStatus, ComponentOwner, Facility};
+use super::number::Number;
+use crate::catalog_queries::equipment::{
+    CapacityStatus, ComponentOwner, Facility, InventoryContainerDefinition, InventoryContainerType,
+};
 use crate::catalog_queries::{DatasetAvailability, ParsedCatalogQueries};
 use crate::catalog_rows::staged::{StagedCatalogRows, StagedCatalogTable};
 use crate::catalog_v3::facility_instance::FacilityConfiguration;
+use crate::catalog_v3::inventory_dimensions::InventoryVector3;
 
 pub(super) const PATH: &str = "configurations.facilities";
 
@@ -66,7 +70,11 @@ impl CargoGrids {
                     &owner.dependency_coverage,
                 )?;
                 for facility in &owner.facilities {
-                    grids.add(facility, &mut definitions)?;
+                    grids.add(
+                        facility,
+                        owner.inventory_container.as_ref(),
+                        &mut definitions,
+                    )?;
                 }
             }
             Ok::<_, ReducedError>(())
@@ -82,6 +90,7 @@ impl CargoGrids {
     fn add(
         &mut self,
         facility: &Facility<'_>,
+        container: Option<&InventoryContainerDefinition<'_>>,
         definitions: &mut StagedCatalogRows<'_>,
     ) -> Result<(), ReducedError> {
         let owner = facility.owner();
@@ -97,19 +106,32 @@ impl CargoGrids {
         {
             return Err(ReducedError::IncompleteScope(PATH));
         }
+        let open = container.and_then(|definition| match definition.inventory_type().value() {
+            Some(InventoryContainerType::Open { source }) => Some(source.as_ref()),
+            _ => None,
+        });
         definitions.append(&Row {
             kind: GridKind::CargoGrid,
             owner: Component::from(owner),
+            source_type: Cell::from(facility.source_type()).map(|name| *name),
             capacity: capacity.map(|capacity| GridCapacity {
                 scu: capacity.scu().into(),
+                status: capacity.status(),
             }),
+            dimensions: Cell::from(grid.dimensions()).map(Dimensions::from),
+            interior_dimensions: container.map(|definition| {
+                Cell::from(definition.interior_dimensions()).map(Dimensions::from)
+            }),
+            min_permitted_item_size: open
+                .map(|policy| Cell::from(policy.min_permitted_item_size()).map(Dimensions::from)),
+            max_permitted_item_size: open
+                .map(|policy| Cell::from(policy.max_permitted_item_size()).map(Dimensions::from)),
             mining_only: grid.mining_only().into(),
             invisible: grid.invisible().into(),
         })?;
         owners.push(Grid {
             facts: GridFacts {
                 key,
-
                 capacity: capacity.map(|capacity| Capacity {
                     scu: Cell::from(capacity.scu()).map(|value| *value),
                     status: capacity.status(),
@@ -157,7 +179,12 @@ struct Row<'source> {
     kind: GridKind,
     #[serde(flatten)]
     owner: Component<'source>,
+    source_type: Cell<&'source str>,
     capacity: Option<GridCapacity<'source>>,
+    dimensions: Cell<Dimensions>,
+    interior_dimensions: Option<Cell<Dimensions>>,
+    min_permitted_item_size: Option<Cell<Dimensions>>,
+    max_permitted_item_size: Option<Cell<Dimensions>>,
     mining_only: Cell<&'source bool>,
     invisible: Cell<&'source bool>,
 }
@@ -165,4 +192,22 @@ struct Row<'source> {
 #[derive(Serialize)]
 struct GridCapacity<'source> {
     scu: Cell<&'source f64>,
+    status: CapacityStatus,
+}
+
+#[derive(Serialize)]
+struct Dimensions {
+    x: Cell<Number<'static>>,
+    y: Cell<Number<'static>>,
+    z: Cell<Number<'static>>,
+}
+
+impl From<&InventoryVector3<'_>> for Dimensions {
+    fn from(vector: &InventoryVector3<'_>) -> Self {
+        Self {
+            x: Cell::from(vector.x()).map(Number::from),
+            y: Cell::from(vector.y()).map(Number::from),
+            z: Cell::from(vector.z()).map(Number::from),
+        }
+    }
 }

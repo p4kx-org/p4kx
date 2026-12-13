@@ -11,7 +11,7 @@ use super::cell::Cell;
 use super::completeness;
 use super::component::{self, Component, ComponentKey};
 use super::number::Number;
-use crate::catalog_queries::equipment::ship_systems::{ShieldGenerator, ShieldRange};
+use crate::catalog_queries::equipment::ship_systems::{ShieldGenerator, ShieldRange, ShieldStun};
 use crate::catalog_queries::{CatalogRecordSelection, ParsedCatalogQueries};
 use crate::catalog_rows::staged::StagedCatalogTable;
 use crate::resource_number::ResourceNumber;
@@ -38,7 +38,14 @@ struct Generator<'read> {
     downed_regen_delay: Cell<Number<'read>>,
     damaged_regen_delay: Cell<Number<'read>>,
     electrical_charge_damage_resistance: Cell<Number<'read>>,
-    shield_resistance: Cell<Vec<Cell<Resistance<'read>>>>,
+    shield_resistance: Cell<Vec<Cell<Range<'read>>>>,
+    shield_absorption: Cell<Vec<Cell<Range<'read>>>>,
+    stun_params: Cell<Stun<'read>>,
+    decay_ratio: Cell<Number<'read>>,
+    reserve_pool_initial_health_ratio: Cell<Number<'read>>,
+    reserve_pool_max_health_ratio: Cell<Number<'read>>,
+    reserve_pool_regen_rate_ratio: Cell<Number<'read>>,
+    reserve_pool_drain_rate_ratio: Cell<Number<'read>>,
 }
 
 impl<'read> Generator<'read> {
@@ -53,26 +60,51 @@ impl<'read> Generator<'read> {
             electrical_charge_damage_resistance: quantity(
                 source.electrical_charge_damage_resistance(),
             )?,
-            shield_resistance: completeness::list(
-                PATH,
-                source.shield_resistance(),
-                Resistance::read,
+            shield_absorption: completeness::list(PATH, source.shield_absorption(), Range::read)?,
+            stun_params: completeness::cell(PATH, source.stun_params())?.try_map(Stun::read)?,
+            decay_ratio: quantity(source.decay_ratio())?,
+            reserve_pool_initial_health_ratio: quantity(
+                source.reserve_pool_initial_health_ratio(),
             )?,
+            reserve_pool_max_health_ratio: quantity(source.reserve_pool_max_health_ratio())?,
+            reserve_pool_regen_rate_ratio: quantity(source.reserve_pool_regen_rate_ratio())?,
+            reserve_pool_drain_rate_ratio: quantity(source.reserve_pool_drain_rate_ratio())?,
+            shield_resistance: completeness::list(PATH, source.shield_resistance(), Range::read)?,
         })
     }
 }
 
 #[derive(Serialize)]
-struct Resistance<'read> {
+struct Range<'read> {
     min: Cell<Number<'read>>,
     max: Cell<Number<'read>>,
 }
 
-impl<'read> Resistance<'read> {
+impl<'read> Range<'read> {
     fn read(source: &'read ShieldRange<'_>) -> Result<Self, ReducedError> {
         Ok(Self {
             min: quantity(source.min())?,
             max: quantity(source.max())?,
+        })
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Stun<'read> {
+    min_alpha_damage_ratio: Cell<Number<'read>>,
+    max_alpha_damage_ratio: Cell<Number<'read>>,
+    min_stun_time: Cell<Number<'read>>,
+    max_stun_time: Cell<Number<'read>>,
+}
+
+impl<'read> Stun<'read> {
+    fn read(source: &'read ShieldStun<'_>) -> Result<Self, ReducedError> {
+        Ok(Self {
+            min_alpha_damage_ratio: quantity(source.min_alpha_damage_ratio())?,
+            max_alpha_damage_ratio: quantity(source.max_alpha_damage_ratio())?,
+            min_stun_time: quantity(source.min_stun_time())?,
+            max_stun_time: quantity(source.max_stun_time())?,
         })
     }
 }

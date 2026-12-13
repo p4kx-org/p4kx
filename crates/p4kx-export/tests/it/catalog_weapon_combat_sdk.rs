@@ -69,6 +69,15 @@ fn verify_primary(primary: &WeaponCombatBase<'_>, encrypted: bool) -> TestResult
         .damage()
         .value()
         .ok_or("per-channel damage metrics")?;
+    let physical = damage.per_projectile().physical();
+    assert_eq!(
+        (
+            physical.value().copied().map(f64::to_bits),
+            physical.origin().contains_encrypted_source(),
+        ),
+        (Some(1.0_f64.to_bits()), Some(encrypted)),
+        "the individual value and encryption marker are independent of the authored count"
+    );
     assert_eq!(
         (
             primary.formula_version(),

@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use clap::{Args, Subcommand};
+use clap::{Args, Subcommand, ValueEnum};
 
 use crate::cli_armour::BodyArg;
 use crate::cli_chf::ChfMaterialsArg;
@@ -118,6 +118,15 @@ pub(crate) struct CharacterPackageArgs {
     pub(crate) animation_folders: Vec<String>,
 }
 
+/// Geometry to include with the Character body-zone map.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum BodyZonesArg {
+    /// Omit the body zones definitely covered by the outfit.
+    Masked,
+    /// Keep all body zones for interchangeable outfits.
+    Intact,
+}
+
 /// Mesh and metadata options of a Character package.
 #[derive(Debug, Args)]
 pub(crate) struct CharacterOutputArgs {
@@ -139,7 +148,15 @@ pub(crate) struct CharacterOutputArgs {
     /// Writes a source vertex map for the rigged GLB.
     #[arg(long)]
     pub(crate) vertex_maps: bool,
-    /// Writes authored body-zone coverage and identifiable body and garment primitives.
-    #[arg(long)]
-    pub(crate) body_zones: bool,
+    /// Writes authored coverage and identifiable body and garment primitives. The default
+    /// masked mode omits covered body zones. Use --body-zones=intact to keep them all.
+    #[arg(
+        long,
+        value_enum,
+        value_name = "MODE",
+        num_args = 0..=1,
+        require_equals = true,
+        default_missing_value = "masked"
+    )]
+    pub(crate) body_zones: Option<BodyZonesArg>,
 }

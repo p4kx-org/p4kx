@@ -38,14 +38,19 @@ fn shield_generators_keep_physical_slots_and_ordered_resistance_numbers() -> Tes
             )?;
             verify_negative_zero(row, "/damagedRegenDelay")?;
             verify_resistances(row)?;
-            for field in [
-                "decayRatio",
-                "shieldAbsorption",
-                "stunParams",
-                "additionalFields",
+            for (field, finite) in [
+                ("/decayRatio", 0.125),
+                ("/shieldAbsorption/value/0/value/min", 0.25),
+                ("/stunParams/value/minStunTime", 1.5),
+                ("/reservePoolDrainRateRatio", 0.75),
             ] {
-                assert!(row.get(field).is_none(), "excluded shield field {field}");
+                verify_value(row, field, &json!({"type":"f32","finite":finite}))?;
             }
+            assert_eq!(
+                row.pointer("/reservePoolMaxHealthRatio/state"),
+                Some(&json!("absent"))
+            );
+            assert!(row.get("additionalFields").is_none());
         }
         Ok(())
     })
@@ -94,21 +99,35 @@ fn attachable_modifiers_keep_salvage_cells_at_original_effect_slots() -> TestRes
             row.get("charges").is_none(),
             "activation data is outside the selected scope"
         );
-        let [other, null, weapon] = row
+        let [other, null_slot, weapon, traversal] = row
             .pointer("/modifiers/value")
             .and_then(Value::as_array)
             .ok_or("authored effect slots")?
             .as_slice()
         else {
-            return Err("original nonweapon, null and weapon slots".into());
+            return Err("original nonweapon, null, weapon and item port slots".into());
         };
         assert_eq!(
-            other.get("value"),
-            Some(&json!({"type":"authored"})),
+            other.pointer("/value/type"),
+            Some(&json!("authored")),
             "nonweapon effect preserves its slot and type"
         );
+        verify_value(
+            other,
+            "/value/value/sourceType",
+            &json!("FixtureUnselectedEffect"),
+        )?;
         assert_eq!(
-            null.get("state"),
+            traversal.pointer("/value/type"),
+            Some(&json!("itemPortTraversal"))
+        );
+        assert_eq!(
+            traversal.pointer("/value/value/modifiers/value"),
+            Some(&json!([null_slot, weapon, other])),
+            "item port children preserve all slots and share the direct effect contract"
+        );
+        assert_eq!(
+            null_slot.get("state"),
             Some(&json!("null")),
             "original null effect remains explicit"
         );
@@ -118,28 +137,32 @@ fn attachable_modifiers_keep_salvage_cells_at_original_effect_slots() -> TestRes
             "exact typed weapon branch"
         );
 
-        let salvage = weapon
-            .pointer("/value/value/weaponModifier/value/weaponStats/value/salvageModifier/value")
-            .ok_or("selected canonical salvage branch")?;
-        verify_value(
-            salvage,
-            "/radiusMultiplier",
-            &json!({"type":"f32","finite":3.5}),
-        )?;
-        verify_negative_zero(salvage, "/salvageSpeedMultiplier")?;
-        verify_value(
-            salvage,
-            "/extractionEfficiency",
-            &json!({"type":"f32","finite":null,"nonFinite":"naN"}),
-        )?;
-        assert!(
-            weapon
-                .pointer("/value/value/weaponModifier/value/weaponStats/value/damageMultiplier")
-                .is_none(),
-            "excluded weapon stats stay outside the selected path"
-        );
-        Ok(())
+        verify_salvage(weapon)
     })
+}
+
+fn verify_salvage(weapon: &Value) -> TestResult {
+    let salvage = weapon
+        .pointer("/value/value/weaponModifier/value/weaponStats/value/salvageModifier/value")
+        .ok_or("selected canonical salvage branch")?;
+    verify_value(
+        salvage,
+        "/radiusMultiplier",
+        &json!({"type":"f32","finite":3.5}),
+    )?;
+    verify_negative_zero(salvage, "/salvageSpeedMultiplier")?;
+    verify_value(
+        salvage,
+        "/extractionEfficiency",
+        &json!({"type":"f32","finite":null,"nonFinite":"naN"}),
+    )?;
+    assert!(
+        weapon
+            .pointer("/value/value/weaponModifier/value/weaponStats/value/damageMultiplier")
+            .is_none(),
+        "excluded weapon stats stay outside the selected path"
+    );
+    Ok(())
 }
 
 fn verify_resistances(row: &Value) -> TestResult {

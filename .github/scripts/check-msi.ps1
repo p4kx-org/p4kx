@@ -154,11 +154,11 @@ function Test-InstalledPayload([string]$Name) {
         return $receipt
     } catch { Stop-P4kxMsiPhase $diagnostics $payloadPhase -Failure $_.Exception; throw }
 }
-function Invoke-LifecycleMsi([string[]]$Arguments,[string]$Name,[int]$Code=0) {
+function Invoke-LifecycleMsi([string[]]$Arguments,[string]$Name,[int]$Code=0,[switch]$PackageUI) {
     $lifecyclePhase=Start-P4kxMsiPhase $diagnostics ('lifecycle/'+$Name)
     try {
     $boundary = if ($Scenario -ceq 'Product' -and $env:P4KX_MSI_BOUNDARIES -cin '0','1') { $Name }
-    $result=Invoke-P4kxMsiexec $Arguments (Join-Path $logs ($Name+'.log')) $Code -RawFixture $fixture -Diagnostics $diagnostics -ProductBoundary $boundary
+    $result=Invoke-P4kxMsiexec $Arguments (Join-Path $logs ($Name+'.log')) $Code -RawFixture $fixture -Diagnostics $diagnostics -ProductBoundary $boundary -PackageUI:$PackageUI
     $steps.Add(@{name=$Name;exit_code=$result.exit_code;before=$result.raw_before;after=$result.raw_after})
     Stop-P4kxMsiPhase $diagnostics $lifecyclePhase
     return $result
@@ -210,7 +210,10 @@ function Invoke-ProductChecks {
         Stop-P4kxMsiPhase $diagnostics $restorePhase -RequiredCleanup
     }
     try{
-        Invoke-TrackedLifecycleCheck 'initial-install' { Invoke-LifecycleMsi @('/i',$Msi) 'install' | Out-Null }
+        Invoke-TrackedLifecycleCheck 'initial-install' {
+            Invoke-LifecycleMsi @('/i',$Msi) 'install' -PackageUI | Out-Null
+            Assert-P4kxInitialMsiBinding (Join-Path $logs 'install.log')
+        }
         Invoke-TrackedLifecycleCheck 'installed-state' { Assert-InstalledRaw $current }
         Invoke-TrackedLifecycleCheck 'installed-runtime' { Add-P4kxMsiTransition $diagnostics $records 'installed' $native $exercise }
         $installed=Invoke-TrackedLifecycleCheck 'installed-registry' { Get-P4kxRawMsiImage $fixture }

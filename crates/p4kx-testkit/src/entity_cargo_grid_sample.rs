@@ -18,6 +18,9 @@ const PORTS: [&str; 2] = ["grid_left", "grid_right"];
 const GRID_TYPE: &str = "SCItemCargoGridParams";
 const DAMAGE_TYPE: &str = "CommodityDamageConfiguration";
 const INVENTORY_TYPE: &str = "InventoryContainerTypeBase";
+const OPEN: &str = "InventoryOpenContainerType";
+const OPEN_ALWAYS: &str = "InventoryOpenAlwaysContainerType";
+const FILTER: &str = "InventoryContainerItemTypeFilter";
 const CAPACITY_TYPE: &str = "SBaseCargoUnit";
 const CELL_METRES: f32 = 1.25;
 
@@ -29,6 +32,13 @@ pub enum TestCargoGridLayout {
     Invisible,
     /// A visible mining-only grid with a unique open container.
     MiningOnly,
+    /// A `CargoGrid` attachment declared through its inventory component alone.
+    InventoryOnly {
+        /// Select the always-open storage policy.
+        always_open: bool,
+        /// Exclude cargo in the inventory policy.
+        exclude_cargo: bool,
+    },
     /// A grid without a co-owned storage component.
     MissingStorage,
     /// A grid with two storage components pointing to distinct containers.
@@ -62,32 +72,10 @@ pub fn cargo_grid_facility_database_for(layout: TestCargoGridLayout) -> DataForg
             definition.parent = Some(CAPACITY_TYPE.to_owned());
         }
     }
-    let database = database
-        .structure(grid_definition())
-        .structure(TestStruct::new(DAMAGE_TYPE).field("minimumSpeed", TestType::Single))
-        .structure(TestStruct::new(INVENTORY_TYPE))
-        .structure(TestStruct::new(CAPACITY_TYPE))
-        .structure(
-            TestStruct::new("InventoryClosedContainerType")
-                .parent(INVENTORY_TYPE)
-                .field(
-                    "capacity",
-                    TestType::StrongPointer(CAPACITY_TYPE.to_owned()),
-                ),
-        )
-        .structure(
-            TestStruct::new("InventoryOpenContainerType")
-                .parent(INVENTORY_TYPE)
-                .field("isExternalContainer", TestType::Bool),
-        )
-        .structure(
-            TestStruct::new("InventoryContainer")
-                .field("interiorDimensions", TestType::Class("Vec3".to_owned()))
-                .field(
-                    "inventoryType",
-                    TestType::StrongPointer(INVENTORY_TYPE.to_owned()),
-                ),
-        )
+    if !matches!(layout, TestCargoGridLayout::InventoryOnly { .. }) {
+        database = database.structure(grid_definition());
+    }
+    let database = storage_schema(database)
         .record(ship())
         .record(grid(layout))
         .record(storage(layout))
@@ -107,6 +95,49 @@ pub fn cargo_grid_facility_database_for(layout: TestCargoGridLayout) -> DataForg
     database
 }
 
+fn storage_schema(database: DataForgeBuilder) -> DataForgeBuilder {
+    database
+        .enumeration("EItemType", ["Cargo", "Cooler"])
+        .enumeration("EItemSubType", ["Small"])
+        .structure(
+            TestStruct::new(FILTER)
+                .field("itemType", TestType::Enum("EItemType".to_owned()))
+                .array("itemSubTypes", TestType::Enum("EItemSubType".to_owned())),
+        )
+        .structure(TestStruct::new(DAMAGE_TYPE).field("minimumSpeed", TestType::Single))
+        .structure(TestStruct::new(INVENTORY_TYPE))
+        .structure(TestStruct::new(CAPACITY_TYPE))
+        .structure(
+            TestStruct::new("InventoryClosedContainerType")
+                .parent(INVENTORY_TYPE)
+                .field(
+                    "capacity",
+                    TestType::StrongPointer(CAPACITY_TYPE.to_owned()),
+                ),
+        )
+        .structure(
+            TestStruct::new(OPEN)
+                .parent(INVENTORY_TYPE)
+                .field("minPermittedItemSize", TestType::Class("Vec3".to_owned()))
+                .field("maxPermittedItemSize", TestType::Class("Vec3".to_owned()))
+                .array(
+                    "overrideStorableItemTypes",
+                    TestType::Class(FILTER.to_owned()),
+                )
+                .field("isExternalContainer", TestType::Bool),
+        )
+        .structure(TestStruct::new(OPEN_ALWAYS).parent(OPEN))
+        .structure(
+            TestStruct::new("InventoryContainer")
+                .array("excludedItemSubTypes", TestType::Class(FILTER.to_owned()))
+                .field("interiorDimensions", TestType::Class("Vec3".to_owned()))
+                .field(
+                    "inventoryType",
+                    TestType::StrongPointer(INVENTORY_TYPE.to_owned()),
+                ),
+        )
+}
+
 fn grid(layout: TestCargoGridLayout) -> TestRecord {
     let mut grid = TestEntity::new(
         GRID,
@@ -117,7 +148,9 @@ fn grid(layout: TestCargoGridLayout) -> TestRecord {
     if layout != TestCargoGridLayout::MissingStorage {
         grid = grid.container(STORAGE);
     }
-    grid = grid.component(grid_component(layout));
+    if !matches!(layout, TestCargoGridLayout::InventoryOnly { .. }) {
+        grid = grid.component(grid_component(layout));
+    }
     if layout == TestCargoGridLayout::DuplicateStorage {
         grid = grid.component(entity_cargo::container_component(SECOND_STORAGE));
     }
@@ -133,6 +166,24 @@ fn storage(layout: TestCargoGridLayout) -> TestRecord {
         "FixtureCargoStorage",
         [CELL_METRES, CELL_METRES, CELL_METRES * 2.0],
     );
+    if let TestCargoGridLayout::InventoryOnly {
+        always_open,
+        exclude_cargo,
+    } = layout
+    {
+        let excluded = if exclude_cargo { "Cargo" } else { "Cooler" };
+        let restriction = TestInstance::new(FILTER).value("itemType", TestValue::text(excluded));
+        record.values.retain(|(field, _)| field != "inventoryType");
+        let policy = TestInstance::new(if always_open { OPEN_ALWAYS } else { OPEN })
+            .value("minPermittedItemSize", dimensions(CELL_METRES))
+            .value("maxPermittedItemSize", dimensions(CELL_METRES * 2.0));
+        return record
+            .value(
+                "excludedItemSubTypes",
+                TestValue::Array(vec![TestValue::Struct(restriction)]),
+            )
+            .value("inventoryType", TestValue::Struct(policy));
+    }
     if layout == TestCargoGridLayout::UnsupportedStorage {
         record.values.retain(|(name, _)| name != "inventoryType");
         return record.value(
@@ -144,6 +195,15 @@ fn storage(layout: TestCargoGridLayout) -> TestRecord {
         return record.with_instance_index(u16::MAX);
     }
     record
+}
+
+fn dimensions(length: f32) -> TestValue {
+    TestValue::Struct(
+        TestInstance::new("Vec3")
+            .value("x", TestValue::Single(length))
+            .value("y", TestValue::Single(length))
+            .value("z", TestValue::Single(length)),
+    )
 }
 
 fn grid_definition() -> TestStruct {

@@ -68,6 +68,8 @@ pub(super) fn stage(
 #[serde(rename_all = "camelCase")]
 struct Contract<'read, 'source> {
     source: ContractPosition,
+    generator_guid: CatalogGuid,
+    generator_record_path: &'source str,
     field_origins: BTreeMap<FieldPath, ContractMarker>,
     guid: Cell<&'read CatalogGuid>,
     sub_contract_guid: Cell<&'read CatalogGuid>,
@@ -143,6 +145,8 @@ impl<'read, 'source> Contract<'read, 'source> {
         let (title, title_diagnostic) = mission_titles::read_title(PATH, titles, references)?;
         Ok(Self {
             source: ContractPosition::from(&row.source),
+            generator_guid: row.record_guid,
+            generator_record_path: row.record_path,
             field_origins: contract_markers(row)?,
             guid: completeness::cell(PATH, &row.guid)?,
             sub_contract_guid: completeness::cell(PATH, &row.sub_contract_guid)?,

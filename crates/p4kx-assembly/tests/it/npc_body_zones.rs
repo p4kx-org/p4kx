@@ -7,11 +7,11 @@
 use std::collections::BTreeSet;
 use std::error::Error;
 
-use p4kx_assembly::{Assembly, BodyVariant, IssueKind};
+use p4kx_assembly::{Assembly, AssemblyOptions, BodyVariant, CoveredBodyZones, IssueKind};
 use p4kx_extraction::Archive;
 use p4kx_testkit::{NPC_ZONE_CLASS, NpcZoneOptions, TestZoneChunk, npc_zone_entries};
 
-use crate::assembly_support::{TestResult, assemble, fixture};
+use crate::assembly_support::{TestResult, assemble, assemble_with, fixture};
 
 const BODY_PORT: &str = "Body_ItemPort";
 
@@ -110,6 +110,27 @@ fn the_zones_a_worn_garment_covers_are_left_out_of_the_body() -> TestResult {
         assert!(!drawn.contains(&node_of(variant, "torso03_zone")?));
         assert!(drawn.contains(&node_of(variant, "torso02_zone")?));
         assert_eq!(hidden_zones(&assembly), [["torso03_zone", "torso01_zone"]]);
+    }
+    Ok(())
+}
+
+#[test]
+fn keeping_the_body_draws_even_the_definitely_covered_npc_zones() -> TestResult {
+    let [male, female] = BodyVariant::ALL.map(places);
+    let chunks = [TestZoneChunk::new("torso01_zone", 1)];
+    let options = AssemblyOptions::default().with_covered_body_zones(CoveredBodyZones::Keep);
+    for variant in BodyVariant::ALL {
+        let npc = NpcZoneOptions {
+            female: variant == BodyVariant::Female,
+            ..NpcZoneOptions::default()
+        };
+        let fixture = fixture(npc_zone_entries([&male, &female], &chunks, npc))?;
+        let archive = Archive::open(&fixture.path)?;
+        let assembly = assemble_with(&archive, NPC_ZONE_CLASS, &options)?;
+        let drawn = drawn_nodes(&assembly)?;
+        assert_eq!(drawn.len(), variant.zone_names().len());
+        assert!(drawn.contains(&node_of(variant, "torso01_zone")?));
+        assert!(!has_zone_issue(&assembly));
     }
     Ok(())
 }

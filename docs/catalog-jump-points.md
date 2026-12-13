@@ -54,7 +54,61 @@ grammar. Unresolved source coverage makes it unavailable. Both states currently 
 empty rows. The inspected grammar establishes endpoint facts, while route pairing needs
 an authored target relation and direction.
 
+## Reduced endpoint joins
+
+The reduced Basetool export keeps the gate's marker and each metadata
+entity's `cryGuid`, `operatingEntity` and `operatingConfigurations` cells.
+For each entry in `gate.value.entities[].operatingConfigurations.value`,
+join `ownerRecordIndex` and `componentOrdinal` to the corresponding cell
+values in `configurations.jumpPointConfigurations.rows`. Check the owner
+GUID against `operatingEntity.value.ownerGuid`. This joins a physical gate to
+its local settings. Several endpoints may use one configuration. Neither
+that shared configuration nor a matching display name establishes a route.
+
+The reduced configuration retains `largestShipSize` and adds the
+`largestShipSizeCode` cell. A present code requires a compatible, uniquely
+resolved `LandingPadSize` GUID at the linked Record index. Its original
+`Int32` field `id` and the suffix of its exact Record path under
+`libs/foundry/records/landingpadsize/landingpadsize.` must agree.
+
+| Record suffix | ID | Code |
+|---|---:|---|
+| `tiny` | 1 | `TINY` |
+| `xsmall` | 2 | `XS` |
+| `small` | 3 | `S` |
+| `medium` | 4 | `M` |
+| `large` | 5 | `L` |
+| `xlarge` | 6 | `XL` |
+
+An absent or null reference yields the same state on the code. A retained
+link with an unknown, conflicting or ambiguous definition yields
+`unsupported` with a null code. Required read failures still stop export.
+The code carries the source encryption marker. The missing-container
+diagnostic counts missing references across the traversal, so it can occur
+even when the individual endpoint has a unique local target.
+
 ## Installed LIVE survey
+
+On LIVE build 13220821, the six `LandingPadSize` Records had the IDs and
+paths above. In `libs/foundry/records/entities/jumppoints/jumppoint_permanent`,
+`Components[0].largestShipSize` referenced `LandingPadSize.XLarge` with ID 6,
+and `jumpGateSuperGuid` was an empty string.
+
+The reduced reader retained seven endpoints across three systems. Six gate
+links joined to a unique configuration with a size code. It inspected the
+partner declarations of all seven occurrences and found no route. Three
+missing container targets still left overall traversal coverage incomplete.
+The installed-Archive test
+`installed_jump_operator_links_resolve_to_reduced_configuration_rows`
+checks these joins against the staged rows.
+
+A targeted reference check covered four Records under
+`libs/foundry/records/starmap/pu/`. The Records `jumppoint_stanton_pyro`,
+`system/pyro/jumppoint_pyro_stanton`, `jumppoint_pyro_nyx` and
+`system/nyx/jumppoint_nyx_pyro` referenced only their local parent,
+jurisdiction, type and, on the Nyx side, a hierarchy tag. The incoming
+references came from the security dock, wreck site and global mission
+settings. None identified a travel partner or direction.
 
 The survey of LIVE build 13165946 read 5,060 original container descriptors reachable from
 the three system roots. A second traversal covered 216 additional physical descriptors,

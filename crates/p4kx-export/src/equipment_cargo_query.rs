@@ -87,11 +87,11 @@ impl ParsedCatalogQueries<'_> {
         cancel: Option<&CancelToken>,
         visit: impl FnMut(u32, CargoGridSnapshot<'_>) -> Result<(), E>,
     ) -> Result<EquipmentVisitSummary, E> {
-        use crate::catalog_v3::catalog_facility::CARGO_GRID_SOURCE_TYPE;
+        use crate::catalog_v3::catalog_facility::CARGO_GRID_CANDIDATES;
 
         self.visit_equipment_owners::<rows::CargoGrids, E>(
             CatalogRecordSelection::All,
-            EntityScope::Components(&[CARGO_GRID_SOURCE_TYPE]),
+            EntityScope::Components(CARGO_GRID_CANDIDATES),
             cancel,
             visit,
         )

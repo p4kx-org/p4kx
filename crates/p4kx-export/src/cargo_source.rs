@@ -6,8 +6,13 @@ pub(crate) const STANDARD: &str = "SStandardCargoUnit";
 pub(crate) const CENTI: &str = "SCentiCargoUnit";
 pub(crate) const MICRO: &str = "SMicroCargoUnit";
 pub(crate) const OPEN: &str = "InventoryOpenContainerType";
+pub(crate) const OPEN_ALWAYS: &str = "InventoryOpenAlwaysContainerType";
 pub(crate) const CLOSED: &str = "InventoryClosedContainerType";
 const CUBIC_METRES_PER_SCU: f64 = 1.953_125;
+
+pub(crate) const fn is_grid(item_type: &str) -> bool {
+    item_type.eq_ignore_ascii_case("CargoGrid")
+}
 
 /// A concrete authored cargo amount unit.
 #[derive(Clone, Copy, Debug)]

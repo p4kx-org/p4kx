@@ -6,12 +6,73 @@ use std::error::Error;
 use p4kx_gltf::{GlbOptions, Scene, SceneNode, ScenePart};
 use p4kx_model::{MaterialStatus, Transform};
 use p4kx_testkit::gltf::scene::Node;
-use p4kx_testkit::{CheckedGlb, TestModel, TestMtl, TestMtlMaterial, TestNode, TestSubmesh};
+use p4kx_testkit::{
+    CUBE_MESH_OFFSET, CheckedGlb, TestModel, TestMtl, TestMtlMaterial, TestNode, TestSubmesh,
+};
 
 use super::{LIBRARY, TestResult, companions, node_named, read, translation, write};
 use crate::{rig, scene_support};
 
 const NO_DRAW: u32 = 0x0400;
+
+#[test]
+fn a_reused_mesh_does_not_shift_the_next_mesh_or_fill_a_hidden_node() -> TestResult {
+    let panel = |material_id, index_count| {
+        read(&TestModel::cube().with_submeshes(vec![TestSubmesh {
+            material_id,
+            node: 1,
+            first_index: 0,
+            index_count,
+            first_vertex: 0,
+            vertex_count: 4,
+        }]))
+    };
+    let triangle = panel(1, 3)?;
+    let square = panel(2, 6)?;
+    let filtered = panel(3, 3)?;
+    let surfaces = materials();
+    let placements = [
+        ("first", 1.0, &triangle, Some((0, 3))),
+        ("copy", 2.0, &triangle, Some((0, 3))),
+        ("distinct", 3.0, &square, Some((1, 6))),
+        ("filtered", 4.0, &filtered, None),
+    ];
+    let mut scene = Scene::new();
+    for (name, y, model, _) in placements {
+        scene.push(
+            SceneNode::new(name, None, translation(0.0, y, 0.0))
+                .with_part(ScenePart::new(model, &surfaces)),
+        )?;
+    }
+
+    let (glb, summary) = write(&scene, GlbOptions::default())?;
+    assert_eq!(glb.document.meshes().len(), 2, "two distinct panels");
+    assert_eq!(summary.shared_meshes, 1, "one reused triangle");
+    assert_eq!(summary.hidden_primitives, 1, "one filtered panel");
+    for (name, y, _, expected) in placements {
+        let mount = node_named(&glb, name)?;
+        assert_eq!(mount.transform().decomposed().0, [0.0, 0.0, -y], "{name}");
+        let node = mount
+            .children()
+            .flat_map(|root| root.children())
+            .find(|child| child.name() == Some("cube_mesh"))
+            .ok_or("missing geometry node")?;
+        assert_eq!(node.transform().decomposed().0, CUBE_MESH_OFFSET, "{name}");
+        let actual = if let Some(mesh) = node.mesh() {
+            let mut primitives = mesh.primitives();
+            assert_eq!(primitives.len(), 1, "one surface on {name}");
+            let indices = primitives
+                .next()
+                .and_then(|primitive| primitive.indices())
+                .ok_or("missing panel indices")?;
+            Some((mesh.index(), indices.count()))
+        } else {
+            None
+        };
+        assert_eq!(actual, expected, "mesh index and index count for {name}");
+    }
+    Ok(())
+}
 
 #[test]
 fn hidden_skinned_parent_keeps_its_placement_and_drawable_child() -> TestResult {

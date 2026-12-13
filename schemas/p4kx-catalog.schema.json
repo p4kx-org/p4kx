@@ -1955,6 +1955,23 @@
           "type": "object"
         },
         {
+          "description": "Ordered effects applied through item ports.",
+          "properties": {
+            "type": {
+              "const": "itemPortTraversal",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/ItemPortTraversal"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
           "description": "A retained concrete effect outside the typed families.",
           "properties": {
             "type": {
@@ -20543,6 +20560,25 @@
       ],
       "type": "object"
     },
+    "GatheringBeamAction": {
+      "properties": {
+        "authored": {
+          "$ref": "#/$defs/SourceArenaOutput"
+        },
+        "collectionRate": {
+          "$ref": "#/$defs/SourcedValueOfResourceFloat32"
+        },
+        "energyDraw": {
+          "$ref": "#/$defs/SourcedValueOfResourceFloat32"
+        }
+      },
+      "required": [
+        "authored",
+        "collectionRate",
+        "energyDraw"
+      ],
+      "type": "object"
+    },
     "GearRatio": {
       "description": "A named gear attribute without inferred defaults.",
       "properties": {
@@ -22827,6 +22863,33 @@
         }
       ],
       "x-p4kx-vocabularyClass": "control"
+    },
+    "HealingBeamAction": {
+      "properties": {
+        "authored": {
+          "$ref": "#/$defs/SourceArenaOutput"
+        },
+        "batteryDrainPerSec": {
+          "$ref": "#/$defs/SourcedValueOfResourceFloat32"
+        },
+        "healingMode": {
+          "$ref": "#/$defs/SourcedValueOfstring"
+        },
+        "hitType": {
+          "$ref": "#/$defs/SourcedValueOfstring"
+        },
+        "mSCUPerSec": {
+          "$ref": "#/$defs/SourcedValueOfResourceFloat32"
+        }
+      },
+      "required": [
+        "authored",
+        "batteryDrainPerSec",
+        "healingMode",
+        "hitType",
+        "mSCUPerSec"
+      ],
+      "type": "object"
     },
     "HealthDamageState": {
       "description": "One authored `HealthLevelStates` occurrence and its original links.",
@@ -27163,6 +27226,26 @@
         "ownerGuid",
         "ownerRecordIndex",
         "ports"
+      ],
+      "type": "object"
+    },
+    "ItemPortTraversal": {
+      "description": "Effects applied through item ports, retaining deeper traversals as authored data.",
+      "properties": {
+        "additionalFields": {
+          "$ref": "#/$defs/SourceArenaOutput"
+        },
+        "modifiers": {
+          "$ref": "#/$defs/SourcedValueOfArray_of_SourcedValueOfAttachableEffect"
+        },
+        "sourceType": {
+          "$ref": "#/$defs/SourcedValueOfstring"
+        }
+      },
+      "required": [
+        "additionalFields",
+        "modifiers",
+        "sourceType"
       ],
       "type": "object"
     },
@@ -33090,6 +33173,21 @@
       ],
       "type": "object"
     },
+    "MiningAction": {
+      "properties": {
+        "authored": {
+          "$ref": "#/$defs/SourceArenaOutput"
+        },
+        "scanningAlwaysActive": {
+          "$ref": "#/$defs/SourcedValueOfboolean"
+        }
+      },
+      "required": [
+        "authored",
+        "scanningAlwaysActive"
+      ],
+      "type": "object"
+    },
     "MiningEffect": {
       "description": "An authored mining-laser or mineable-rock effect.",
       "properties": {
@@ -35939,11 +36037,15 @@
         },
         "nominalDps": {
           "$ref": "#/$defs/DamageChannels"
+        },
+        "perProjectile": {
+          "$ref": "#/$defs/DamageChannels"
         }
       },
       "required": [
         "alpha",
-        "nominalDps"
+        "nominalDps",
+        "perProjectile"
       ],
       "type": "object"
     },
@@ -46117,6 +46219,37 @@
       ],
       "type": "object"
     },
+    "SalvageRepairAction": {
+      "properties": {
+        "authored": {
+          "$ref": "#/$defs/SourceArenaOutput"
+        },
+        "hitType": {
+          "$ref": "#/$defs/SourcedValueOfstring"
+        },
+        "materialEfficiency": {
+          "$ref": "#/$defs/SourcedValueOfResourceFloat32"
+        },
+        "maxDamageMapRepairRate": {
+          "$ref": "#/$defs/SourcedValueOfResourceFloat32"
+        },
+        "maxHealthRepairRate": {
+          "$ref": "#/$defs/SourcedValueOfResourceFloat32"
+        },
+        "salvageRepairMode": {
+          "$ref": "#/$defs/SourcedValueOfstring"
+        }
+      },
+      "required": [
+        "authored",
+        "hitType",
+        "materialEfficiency",
+        "maxDamageMapRepairRate",
+        "maxHealthRepairRate",
+        "salvageRepairMode"
+      ],
+      "type": "object"
+    },
     "SandboxTrigger": {
       "description": "An authored sandbox trigger occurrence.",
       "oneOf": [
@@ -48441,6 +48574,9 @@
         "scu": {
           "$ref": "#/$defs/SourcedValueOfdouble"
         },
+        "scuComplete": {
+          "type": "boolean"
+        },
         "unresolvedLoadout": {
           "type": "boolean"
         }
@@ -48449,6 +48585,7 @@
         "gridsWithIssue",
         "mounts",
         "scu",
+        "scuComplete",
         "unresolvedLoadout"
       ],
       "type": "object"
@@ -150190,6 +150327,70 @@
             },
             "value": {
               "$ref": "#/$defs/TractorBeamAction"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "mining",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/MiningAction"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "gatheringBeam",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/GatheringBeamAction"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "healingBeam",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/HealingBeamAction"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "salvageRepair",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/SalvageRepairAction"
             }
           },
           "required": [

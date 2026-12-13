@@ -13,6 +13,7 @@ use super::{TestResult, common, proof};
 fn attachment_candidates_need_a_panel_value_or_a_dedicated_declaration() -> TestResult {
     for (kind, gateway, availability, count) in [
         ("Misc", false, "absent", 0),
+        ("CargoGrid", false, "absent", 0),
         ("ControlPanel", false, "available", 1),
         ("Misc", true, "available", 0),
     ] {

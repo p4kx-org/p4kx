@@ -39,6 +39,16 @@ native runtime execution; the packaged application checks below remain required.
 
 The MSI installs for the current user without administrator rights in
 `%LOCALAPPDATA%\Programs\P4KX`, with one Start menu shortcut and one user PATH entry.
+The package uses the basic Windows Installer interface. The initial native
+package check leaves the UI level to the MSI and checks the order and return
+codes of reservation, search, capture and sealing. Diagnostics report only
+those action names and return codes from the trace. Maintenance and failure cases
+run silently so that an expected error cannot block on a dialog.
+
+If the v0.5.0 installer reports `P4KX PATH invocation binding was not captured.`,
+extract the matching portable ZIP to a separate folder and open `p4kx-gui.exe`
+from there. Leave the PATH and Installer registry state intact.
+
 A private Rust helper preserves that entry's ownership and the original PATH existence,
 Registry string type and bytes. A unique pre-existing matching entry is borrowed rather
 than removed on uninstall; ambiguous duplicates refuse the change. Foreign PATH edits

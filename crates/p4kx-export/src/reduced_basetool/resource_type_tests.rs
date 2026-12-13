@@ -66,10 +66,37 @@ fn verify(target: OverrideEntryTarget) -> TestResult {
     assert!(!wire.contains("sourceUsesRefs"));
     assert!(!wire.contains("sourceSetComplete"));
     assert!(!wire.contains("rawBits"));
-    assert!(!wire.contains("defaultThumbnailPath"));
+    verify_thumbnail_and_cargo(alpha);
     assert!(!wire.contains("description"));
     assert_selected_names(&serde_json::to_value(texts)?);
     Ok(())
+}
+
+fn verify_thumbnail_and_cargo(alpha: &Value) {
+    assert_eq!(
+        alpha
+            .pointer("/defaultThumbnailPath/value")
+            .and_then(Value::as_str),
+        Some("textures/fixture/resource.dds")
+    );
+    assert_eq!(
+        alpha
+            .pointer("/defaultThumbnailPathSVG/value")
+            .and_then(Value::as_str),
+        Some("")
+    );
+    assert_eq!(
+        alpha
+            .pointer("/rttThumbnailEntityClass/value/status")
+            .and_then(Value::as_str),
+        Some("present")
+    );
+    assert_eq!(
+        alpha
+            .pointer("/validateDefaultCargoBox/value")
+            .and_then(Value::as_bool),
+        Some(false)
+    );
 }
 
 fn assert_density_cells(alpha: &Value, beta: &Value, unused: &Value) -> TestResult {

@@ -30,9 +30,43 @@ try {
     for ($index = 0; $index -lt $expected.Count; $index++) {
         if ($start.ArgumentList[$index] -cne $expected[$index]) { throw 'MSI invocation changed an argument boundary.' }
     }
+    $ordinary = New-P4kxMsiexecStartInfo -Arguments @('/i', $resolved) -Log $log -PackageUI
+    $expectedOrdinary = @('/i', $resolved, '/norestart', '/l*v!', $log)
+    if ($ordinary.ArgumentList.Count -ne $expectedOrdinary.Count) { throw 'The ordinary installation must use the package UI level.' }
+    for ($index = 0; $index -lt $expectedOrdinary.Count; $index++) {
+        if ($ordinary.ArgumentList[$index] -cne $expectedOrdinary[$index]) { throw 'Ordinary MSI arguments differ from the expected package launch.' }
+    }
+    $bindingLog = Join-Path $root 'binding.log'
+    $completed = @('P4kxPathReserve','P4kxResetBindingSearch','AppSearch','P4kxCaptureBinding','P4kxClearBindingSearch','P4kxPathSealEnsure') |
+        ForEach-Object { "Action ended 14:29:00: $_. Return value 1." }
+    $property = 'Property(S): P4kxPathCapturedBinding = private-test-value'
+    [IO.File]::WriteAllLines($bindingLog, [string[]]($completed + $property))
+    Assert-P4kxInitialMsiBinding $bindingLog
+    foreach ($bad in @(
+        @{lines=$completed[0,1,2,4,5]},
+        @{lines=$completed[0,1,3,2,4,5]},
+        @{lines=$completed[0..4] + 'Action ended 14:29:00: P4kxPathRequireBinding. Return value 3.'},
+        @{lines=$completed + $completed}
+    )) {
+        [IO.File]::WriteAllLines($bindingLog, [string[]]($bad.lines + $property))
+        $rejected = $false
+        try { Assert-P4kxInitialMsiBinding $bindingLog }
+        catch {
+            if ($_.Exception.Message -cnotlike 'Initial MSI PATH sequence*' -or $_.Exception.Message.Contains('private-test-value')) { throw }
+            $rejected = $true
+        }
+        if (-not $rejected) { throw 'MSI first install accepted an incomplete, reordered, failed or repeated binding.' }
+    }
     $tokens = $null; $errors = $null
     $source = [Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'check-msi.ps1'), [ref]$tokens, [ref]$errors)
     if ($errors.Count -ne 0) { throw 'The actual MSI lifecycle source does not parse.' }
+    $ordinaryCalls = @($source.FindAll({param($node)
+        $node -is [Management.Automation.Language.CommandAst] -and $node.GetCommandName() -ceq 'Invoke-LifecycleMsi' -and
+        @($node.CommandElements | Where-Object { $_ -is [Management.Automation.Language.CommandParameterAst] -and $_.ParameterName -ceq 'PackageUI' }).Count -eq 1
+    }, $true))
+    if ($ordinaryCalls.Count -ne 1 -or $ordinaryCalls[0].CommandElements[2].Value -cne 'install') {
+        throw 'Only the initial lifecycle installation should use the package UI.'
+    }
     $calls = @($source.FindAll({param($node)
         $node -is [Management.Automation.Language.CommandAst] -and $node.GetCommandName() -ceq 'Invoke-LifecycleMsi' -and
         @($node.CommandElements | Where-Object { $_ -is [Management.Automation.Language.StringConstantExpressionAst] -and $_.Value -ceq 'rollback-disabled' }).Count -eq 1
@@ -112,4 +146,4 @@ if ($keys.Count -ne 1 -or $keys[0] -cne 'Software\KRT\P4K-Extractor') { throw 'P
 $rejected = $false
 try { Get-P4kxPredecessorRegistryKeys ([pscustomobject]@{registry=@(@('1', 'Software\P4K-Extractor', 'WrongNamespace'))}) | Out-Null } catch { $rejected = $true }
 if (-not $rejected) { throw 'An unsupported predecessor registry namespace was accepted.' }
-'PASS: native MSI paths, spaces/Unicode, distinct PowerShell/process directories, quiet argv, missing-input refusal and zero/one/many product enumeration; no installer executed.'
+'PASS: native MSI paths, spaces/Unicode, distinct PowerShell/process directories, ordinary and quiet argv, missing-input refusal and zero/one/many product enumeration; no installer executed.'

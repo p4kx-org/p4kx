@@ -4,10 +4,7 @@
 use std::error::Error;
 
 use p4kx_extraction::Archive;
-use p4kx_testkit::{
-    ArchiveBuilder, DataForgeBuilder, TestEntry, TestInstance, TestRecord, TestStruct, TestType,
-    TestValue, test_key,
-};
+use p4kx_testkit::{ArchiveBuilder, TestEntry, test_key};
 use serde_json::Value;
 
 use super::collect;
@@ -15,19 +12,8 @@ use crate::catalog_queries::{CatalogLanguageSelection, CatalogQuerySession};
 
 type TestResult<T = ()> = Result<T, Box<dyn Error>>;
 
-const ENTITY: &str = "EntityClassDefinition";
-const COMPONENT: &str = "DataForgeComponentParams";
-const WEAPON: &str = "SCItemWeaponComponentParams";
-const ACTION: &str = "SWeaponActionParams";
-const RAPID: &str = "SWeaponActionFireRapidParams";
-const BURST: &str = "SWeaponActionFireBurstParams";
-const BEAM: &str = "SWeaponActionFireBeamParams";
-const TRACTOR: &str = "SWeaponActionFireTractorBeamParams";
-const TOGGLE: &str = "SWeaponActionToggleParams";
-const PARALLEL: &str = "SWeaponActionParallelParams";
-const AIM: &str = "SWeaponActionAimSimpleParams";
-const DAMAGE: &str = "DamageBase";
-const INFO: &str = "DamageInfo";
+#[path = "weapon_actions_fixture.rs"]
+mod fixture;
 
 #[test]
 fn weapon_actions_keep_authored_rates_beams_and_tractor_ranges_at_their_physical_slots()
@@ -35,7 +21,7 @@ fn weapon_actions_keep_authored_rates_beams_and_tractor_ranges_at_their_physical
     let scratch = tempfile::tempdir()?;
     let path = scratch.path().join("Data.p4k");
     ArchiveBuilder::new()
-        .entry(TestEntry::stored("Data/Game2.dcb", database()).encrypted())
+        .entry(TestEntry::stored("Data/Game2.dcb", fixture::database()).encrypted())
         .write_to(&path)?;
     let archive = Archive::open_with_key(path, Some(test_key()))?;
     let session =
@@ -63,8 +49,69 @@ fn weapon_actions_keep_authored_rates_beams_and_tractor_ranges_at_their_physical
         );
     }
     verify_fire_rates(primary, secondary)?;
+    verify_tool_actions(secondary)?;
     verify_tractor(primary)?;
     verify_beam_and_aim(primary)
+}
+
+fn verify_tool_actions(row: &Value) -> TestResult {
+    for (index, kind, field, expected) in [
+        (
+            1,
+            "mining",
+            "scanningAlwaysActive/value",
+            Value::Bool(false),
+        ),
+        (
+            2,
+            "gatheringBeam",
+            "collectionRate/value/finite",
+            Value::from(2.5),
+        ),
+        (
+            3,
+            "healingBeam",
+            "mSCUPerSec/value/finite",
+            Value::from(0.5),
+        ),
+        (
+            4,
+            "salvageRepair",
+            "maxHealthRepairRate/value/finite",
+            Value::from(0.0),
+        ),
+    ] {
+        let node = action(row, row, &format!("/fireActions/value/{index}/value"))?;
+        assert_eq!(
+            node.pointer("/kind/type").and_then(Value::as_str),
+            Some(kind)
+        );
+        assert_eq!(
+            node.pointer(&format!("/kind/value/{field}")),
+            Some(&expected)
+        );
+        assert!(node.pointer("/kind/value/fireRate").is_none());
+        assert!(node.pointer("/kind/value/damagePerSecond").is_none());
+        assert!(node.pointer("/kind/value/authored").is_none());
+    }
+    let healing = action(row, row, "/fireActions/value/3/value")?;
+    assert_eq!(
+        healing
+            .pointer("/kind/value/hitType/value")
+            .and_then(Value::as_str),
+        Some("Heal")
+    );
+    assert_eq!(
+        healing
+            .pointer("/kind/value/healingMode/state")
+            .and_then(Value::as_str),
+        Some("absent")
+    );
+    assert_eq!(
+        healing.pointer("/kind/value/mSCUPerSec/containsEncryptedSource"),
+        Some(&Value::Bool(true))
+    );
+    Ok(())
 }
 
 fn verify_fire_rates(primary: &Value, secondary: &Value) -> TestResult {
@@ -180,132 +227,4 @@ fn action<'a>(row: &'a Value, parent: &Value, slot: &str) -> TestResult<&'a Valu
                 .and_then(|index| nodes.get(index))
         })
         .ok_or_else(|| "the local node must resolve within its component".into())
-}
-
-fn database() -> Vec<u8> {
-    DataForgeBuilder::new()
-        .version(8)
-        .structure(TestStruct::new(ENTITY).array("Components", pointer(COMPONENT)))
-        .structure(TestStruct::new(COMPONENT))
-        .structure(
-            TestStruct::new(WEAPON)
-                .parent(COMPONENT)
-                .array("fireActions", pointer(ACTION))
-                .field("aimAction", pointer(ACTION)),
-        )
-        .structure(TestStruct::new(ACTION))
-        .structure(
-            TestStruct::new(RAPID)
-                .parent(ACTION)
-                .field("fireRate", TestType::Int32),
-        )
-        .structure(
-            TestStruct::new(BURST)
-                .parent(ACTION)
-                .field("fireRate", TestType::Int32),
-        )
-        .structure(TestStruct::new(AIM).parent(ACTION))
-        .structure(
-            TestStruct::new(TOGGLE)
-                .parent(ACTION)
-                .field("weaponAction", pointer(ACTION)),
-        )
-        .structure(
-            TestStruct::new(PARALLEL)
-                .parent(ACTION)
-                .array("weaponActions", pointer(ACTION)),
-        )
-        .structure(
-            TestStruct::new(BEAM)
-                .parent(ACTION)
-                .field("hitType", TestType::String)
-                .field("damagePerSecond", pointer(DAMAGE)),
-        )
-        .structure(TestStruct::new(DAMAGE))
-        .structure(
-            TestStruct::new(INFO)
-                .parent(DAMAGE)
-                .field("DamageEnergy", TestType::Single),
-        )
-        .structure(tractor_schema())
-        .record(
-            TestRecord::new(
-                0x1177,
-                ENTITY,
-                "EntityClassDefinition.FixtureWeapon",
-                "libs/foundry/records/entities/scitem/fixture/weapon.xml",
-            )
-            .value(
-                "Components",
-                TestValue::Array(vec![primary(), weapon(vec![rate(BURST, 60)])]),
-            ),
-        )
-        .build()
-}
-
-fn primary() -> TestValue {
-    let beam = TestValue::Struct(
-        TestInstance::new(BEAM)
-            .value("hitType", TestValue::text("Laser"))
-            .value(
-                "damagePerSecond",
-                TestValue::Struct(
-                    TestInstance::new(INFO).value("DamageEnergy", TestValue::Single(12.5)),
-                ),
-            ),
-    );
-    let parallel = TestValue::Struct(TestInstance::new(PARALLEL).value(
-        "weaponActions",
-        TestValue::Array(vec![beam, TestValue::Null]),
-    ));
-    let toggle = TestValue::Struct(TestInstance::new(TOGGLE).value("weaponAction", tractor()));
-    TestValue::Struct(
-        TestInstance::new(WEAPON)
-            .value(
-                "fireActions",
-                TestValue::Array(vec![rate(RAPID, 540), toggle, parallel]),
-            )
-            .value("aimAction", TestValue::Struct(TestInstance::new(AIM))),
-    )
-}
-
-fn tractor_schema() -> TestStruct {
-    tractor_values().iter().fold(
-        TestStruct::new(TRACTOR).parent(ACTION),
-        |schema, (key, _)| schema.field(*key, TestType::Single),
-    )
-}
-
-fn tractor() -> TestValue {
-    TestValue::Struct(
-        tractor_values()
-            .iter()
-            .fold(TestInstance::new(TRACTOR), |value, (key, number)| {
-                value.value(*key, TestValue::Single(*number))
-            }),
-    )
-}
-
-fn tractor_values() -> [(&'static str, f32); 7] {
-    [
-        ("minForce", 100.0),
-        ("maxForce", 5000.0),
-        ("minDistance", 1.0),
-        ("maxDistance", 100.0),
-        ("fullStrengthDistance", 33.0),
-        ("maxVolume", 12.0),
-        ("maxAngle", 5.0),
-    ]
-}
-
-fn rate(kind: &str, rate: i32) -> TestValue {
-    TestValue::Struct(TestInstance::new(kind).value("fireRate", TestValue::Int32(rate)))
-}
-
-fn weapon(actions: Vec<TestValue>) -> TestValue {
-    TestValue::Struct(TestInstance::new(WEAPON).value("fireActions", TestValue::Array(actions)))
-}
-
-fn pointer(name: &str) -> TestType {
-    TestType::StrongPointer(name.to_owned())
 }

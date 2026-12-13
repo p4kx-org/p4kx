@@ -7,7 +7,7 @@ pub(super) const LOCALES: [Language; 2] = [Language::English, Language::German];
 
 pub(super) const FORMAT: &str = "p4kx-basetool-catalog";
 pub(super) const FORMAT_VERSION: u32 = 1;
-pub(super) const SELECTION: [&str; 76] = [
+pub(super) const SELECTION: [&str; 77] = [
     "completeness",
     "configurations",
     "configurations.attachableModifiers",
@@ -65,6 +65,7 @@ pub(super) const SELECTION: [&str; 76] = [
     "placements",
     "placements.facilityInstances",
     "placements.jumpEndpoints",
+    "placements.locationInventories",
     "placements.starmapPlacements",
     "projections",
     "projections.blueprintPoolWeights",

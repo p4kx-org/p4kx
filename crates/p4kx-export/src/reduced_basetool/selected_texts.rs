@@ -8,7 +8,7 @@ use serde::Serialize;
 
 use super::ReducedError;
 use super::cell::{self, Cell};
-use crate::catalog_queries::CatalogPublicName;
+use crate::catalog_queries::{CatalogPublicName, FactionText};
 use crate::catalog_query_session::checkpoint;
 use crate::catalog_text_contract::{CanonicalText, GameTextRef, PublicNameRef, TextForms};
 
@@ -23,6 +23,18 @@ impl<'source> TextRefs<'source> {
         if let Some(key) = key {
             self.names.insert(key.as_str());
         }
+    }
+
+    pub(super) fn faction_description<'data: 'source>(
+        &mut self,
+        path: &'static str,
+        source: &'source SourcedValue<FactionText<'data, GameTextRef>>,
+    ) -> Result<Cell<&'source FactionText<'data, GameTextRef>>, ReducedError> {
+        let description = super::completeness::cell(path, source)?;
+        if let Some(FactionText::Localized { reference }) = description.value {
+            self.game_text(Some(reference));
+        }
+        Ok(description)
     }
 
     pub(super) fn game_text(&mut self, key: Option<&'source GameTextRef>) {

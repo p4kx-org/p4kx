@@ -17,6 +17,16 @@ pub struct WeaponProjectileAmmoSelection {
     owner: ComponentOwner,
     action_source_value_ordinal: SourcedValue<DecimalU64>,
     selection: SourcedValue<Selection>,
+    #[serde(skip)]
+    pub(crate) candidates: Option<Box<CandidateLinks>>,
+}
+
+/// Independent physical references when both a local and a linked container are present.
+#[derive(Debug)]
+pub(crate) struct CandidateLinks {
+    pub(crate) direct: SourcedValue<u32>,
+    pub(crate) linked: SourcedValue<u32>,
+    pub(crate) magazine: SourcedValue<u32>,
 }
 
 /// The selected physical container and its authored ammunition role.
@@ -32,11 +42,13 @@ impl WeaponProjectileAmmoSelection {
         owner: ComponentOwner,
         action_source_value_ordinal: SourcedValue<DecimalU64>,
         selection: SourcedValue<Selection>,
+        candidates: Option<Box<CandidateLinks>>,
     ) -> Self {
         Self {
             owner,
             action_source_value_ordinal,
             selection,
+            candidates,
         }
     }
 
@@ -186,6 +198,14 @@ pub enum ProjectileAmmoRole {
 }
 
 impl ProjectileAmmoRole {
+    pub(super) fn from_label(label: &str) -> Option<Self> {
+        match label {
+            "Primary" => Some(Self::Primary),
+            "Secondary" => Some(Self::Secondary),
+            _ => None,
+        }
+    }
+
     pub(super) const fn field_name(self) -> &'static str {
         match self {
             Self::Primary => "ammoParamsRecord",

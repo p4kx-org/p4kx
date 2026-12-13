@@ -33,6 +33,17 @@ pub const MAX_ASSEMBLY_VERTICES: usize = 1 << 25;
 /// The deepest chain of parts below the root that is built.
 pub const MAX_ASSEMBLY_DEPTH: usize = 2 * crate::MAX_LOADOUT_DEPTH + 2;
 
+/// Treatment of body geometry under worn clothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub enum CoveredBodyZones {
+    /// Omit the body zones definitely covered by the outfit.
+    #[default]
+    Hide,
+    /// Retain the intact body for interchangeable outfits.
+    Keep,
+}
+
 /// The choices of building an Assembly.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -44,6 +55,8 @@ pub struct AssemblyOptions {
     pub max_parts: usize,
     /// The most vertices the models of the parts hold, at most [`MAX_ASSEMBLY_VERTICES`].
     pub max_vertices: usize,
+    /// How to handle body zones covered by clothing in Armour and NPC assemblies.
+    pub covered_body_zones: CoveredBodyZones,
 }
 
 impl Default for AssemblyOptions {
@@ -52,6 +65,7 @@ impl Default for AssemblyOptions {
             lod: 0,
             max_parts: MAX_ASSEMBLY_PARTS,
             max_vertices: MAX_ASSEMBLY_VERTICES,
+            covered_body_zones: CoveredBodyZones::default(),
         }
     }
 }
@@ -61,6 +75,13 @@ impl AssemblyOptions {
     #[must_use]
     pub const fn with_lod(mut self, lod: u32) -> Self {
         self.lod = lod;
+        self
+    }
+
+    /// Returns the options with the selected treatment of covered body zones.
+    #[must_use]
+    pub const fn with_covered_body_zones(mut self, policy: CoveredBodyZones) -> Self {
+        self.covered_body_zones = policy;
         self
     }
 

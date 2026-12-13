@@ -22,10 +22,15 @@ use crate::catalog_query_session::checkpoint;
 use crate::catalog_rows::staged::StagedCatalogRows;
 #[cfg(test)]
 use crate::catalog_rows::staged::StagedCatalogTable;
-use crate::catalog_v3::catalog_weapon_actions::{BeamDamageInputs, WeaponActionKind};
+use crate::catalog_v3::catalog_weapon_actions::{ConditionalAction, WeaponActionKind};
 #[cfg(test)]
 use crate::item_stats::WEAPON_COMPONENT;
 use crate::resource_float::ResourceFloat32;
+
+#[path = "weapon_beams.rs"]
+mod beams;
+
+use beams::{Beam, Tractor};
 
 #[cfg(test)]
 #[path = "weapon_actions_tests.rs"]
@@ -134,6 +139,27 @@ enum Kind<'read> {
     Burst(Rate<'read>),
     Beam(Beam<'read>),
     TractorBeam(Box<Tractor>),
+    Mining {
+        scanning_always_active: Cell<&'read bool>,
+    },
+    GatheringBeam {
+        collection_rate: Quantity,
+        energy_draw: Quantity,
+    },
+    HealingBeam {
+        hit_type: Cell<&'read str>,
+        healing_mode: Cell<&'read str>,
+        #[serde(rename = "mSCUPerSec")]
+        m_scu_per_sec: Quantity,
+        battery_drain_per_sec: Quantity,
+    },
+    SalvageRepair {
+        hit_type: Cell<&'read str>,
+        salvage_repair_mode: Cell<&'read str>,
+        max_health_repair_rate: Quantity,
+        max_damage_map_repair_rate: Quantity,
+        material_efficiency: Quantity,
+    },
     Aim,
     Sequence {
         mode: Cell<&'read str>,
@@ -158,27 +184,31 @@ impl<'read> Kind<'read> {
             WeaponActionKind::Single(_) => Self::Single(Rate::read(kind)?),
             WeaponActionKind::Rapid(_) => Self::Rapid(Rate::read(kind)?),
             WeaponActionKind::Burst(_) => Self::Burst(Rate::read(kind)?),
-            WeaponActionKind::Beam(beam) => Self::Beam(Beam {
-                hit_type: text(beam.hit_type())?,
-                damage_per_second: completeness::cell(PATH, beam.damage_per_second())?.try_map(
-                    |damage| -> Result<_, ReducedError> {
-                        Ok(BeamDamage {
-                            source_type: text(damage.source_type())?,
-                            inputs: DamageInputs::read(damage.inputs())?,
-                        })
-                    },
-                )?,
-                damage_per_second_unit: DpsUnit::DamagePointsPerSecond,
-            }),
-            WeaponActionKind::TractorBeam(beam) => Self::TractorBeam(Box::new(Tractor {
-                min_force: quantity(beam.min_force())?,
-                max_force: quantity(beam.max_force())?,
-                min_distance: quantity(beam.min_distance())?,
-                max_distance: quantity(beam.max_distance())?,
-                full_strength_distance: quantity(beam.full_strength_distance())?,
-                max_volume: quantity(beam.max_volume())?,
-            })),
+            WeaponActionKind::Beam(beam) => Self::Beam(Beam::read(beam)?),
+            WeaponActionKind::TractorBeam(beam) => {
+                Self::TractorBeam(Box::new(Tractor::read(beam)?))
+            }
             WeaponActionKind::Aim(_) => Self::Aim,
+            WeaponActionKind::Mining(action) => Self::Mining {
+                scanning_always_active: completeness::cell(PATH, &action.scanning_always_active)?,
+            },
+            WeaponActionKind::GatheringBeam(action) => Self::GatheringBeam {
+                collection_rate: quantity(&action.collection_rate)?,
+                energy_draw: quantity(&action.energy_draw)?,
+            },
+            WeaponActionKind::HealingBeam(action) => Self::HealingBeam {
+                hit_type: text(&action.hit_type)?,
+                healing_mode: text(&action.healing_mode)?,
+                m_scu_per_sec: quantity(&action.m_scu_per_sec)?,
+                battery_drain_per_sec: quantity(&action.battery_drain_per_sec)?,
+            },
+            WeaponActionKind::SalvageRepair(action) => Self::SalvageRepair {
+                hit_type: text(&action.hit_type)?,
+                salvage_repair_mode: text(&action.salvage_repair_mode)?,
+                max_health_repair_rate: quantity(&action.max_health_repair_rate)?,
+                max_damage_map_repair_rate: quantity(&action.max_damage_map_repair_rate)?,
+                material_efficiency: quantity(&action.material_efficiency)?,
+            },
             WeaponActionKind::Sequence(sequence) => Self::Sequence {
                 mode: text(sequence.mode())?,
                 sequence_entries: completeness::list(PATH, sequence.sequence_entries(), |entry| {
@@ -188,21 +218,11 @@ impl<'read> Kind<'read> {
             WeaponActionKind::Parallel(parallel) => Self::Parallel {
                 weapon_actions: links(weapon, parallel.weapon_actions())?,
             },
-            WeaponActionKind::Conditional(condition)
-            | WeaponActionKind::DynamicConditional(condition) => {
-                let condition = Condition {
-                    conditional_weapon_actions: completeness::list(
-                        PATH,
-                        condition.conditional_weapon_actions(),
-                        |entry| Child::read(weapon, entry.weapon_action()),
-                    )?,
-                    default_weapon_action: link(weapon, condition.default_weapon_action())?,
-                };
-                if matches!(kind, WeaponActionKind::Conditional(_)) {
-                    Self::Conditional(condition)
-                } else {
-                    Self::DynamicConditional(condition)
-                }
+            WeaponActionKind::Conditional(condition) => {
+                Self::Conditional(Condition::read(weapon, condition)?)
+            }
+            WeaponActionKind::DynamicConditional(condition) => {
+                Self::DynamicConditional(Condition::read(weapon, condition)?)
             }
             WeaponActionKind::Toggle(toggle) => {
                 Self::Toggle(Child::read(weapon, toggle.weapon_action())?)
@@ -252,81 +272,22 @@ struct Condition {
     default_weapon_action: Cell<u32>,
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct Beam<'read> {
-    hit_type: Cell<&'read str>,
-    damage_per_second: Cell<BeamDamage<'read>>,
-    damage_per_second_unit: DpsUnit,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct BeamDamage<'read> {
-    source_type: Cell<&'read str>,
-    #[serde(flatten)]
-    inputs: DamageInputs,
-}
-
-#[derive(Serialize)]
-#[serde(
-    tag = "type",
-    content = "value",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase"
-)]
-enum DamageInputs {
-    Base,
-    Channels(Box<Channels>),
-    Parameters { damage_total: Quantity },
-    Authored,
-}
-
-impl DamageInputs {
-    fn read(source: &BeamDamageInputs<'_>) -> Result<Self, ReducedError> {
-        Ok(match source {
-            BeamDamageInputs::Base => Self::Base,
-            BeamDamageInputs::Channels(channels) => {
-                let channels = channels.channels();
-                Self::Channels(Box::new(Channels {
-                    physical: quantity(channels.physical())?,
-                    energy: quantity(channels.energy())?,
-                    distortion: quantity(channels.distortion())?,
-                    thermal: quantity(channels.thermal())?,
-                    biochemical: quantity(channels.biochemical())?,
-                    stun: quantity(channels.stun())?,
-                }))
-            }
-            BeamDamageInputs::Parameters(parameters) => Self::Parameters {
-                damage_total: quantity(parameters.damage_total())?,
-            },
-            BeamDamageInputs::Authored => Self::Authored,
+impl Condition {
+    fn read(
+        weapon: &WeaponActions<'_>,
+        condition: &ConditionalAction<'_>,
+    ) -> Result<Self, ReducedError> {
+        Ok(Self {
+            conditional_weapon_actions: completeness::list(
+                PATH,
+                condition.conditional_weapon_actions(),
+                |entry| Child::read(weapon, entry.weapon_action()),
+            )?,
+            default_weapon_action: link(weapon, condition.default_weapon_action())?,
         })
     }
 }
-
 type Quantity = Cell<Number<'static>>;
-
-#[derive(Serialize)]
-struct Channels {
-    physical: Quantity,
-    energy: Quantity,
-    distortion: Quantity,
-    thermal: Quantity,
-    biochemical: Quantity,
-    stun: Quantity,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct Tractor {
-    min_force: Quantity,
-    max_force: Quantity,
-    min_distance: Quantity,
-    max_distance: Quantity,
-    full_strength_distance: Quantity,
-    max_volume: Quantity,
-}
 
 fn text<'read>(value: &'read SourcedValue<&str>) -> Result<Cell<&'read str>, ReducedError> {
     Ok(completeness::cell(PATH, value)?.map(|value| *value))

@@ -51,6 +51,10 @@ impl<'source> PreparedInventoryContainer<'source> {
         self.definition
     }
 
+    pub(super) const fn definition(&self) -> &InventoryContainerDefinition<'source> {
+        &self.definition
+    }
+
     pub(super) const fn inventory_type(&self) -> &SourcedValue<InventoryContainerType<'source>> {
         self.definition.inventory_type()
     }

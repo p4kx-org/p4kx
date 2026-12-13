@@ -216,8 +216,8 @@ pub use armour::{
 #[cfg(feature = "verification")]
 pub use armour::{FaceRotationComparison, StandaloneFaceRotationComparison};
 pub use assembly::{
-    Assembly, AssemblyOptions, MAX_ASSEMBLY_DEPTH, MAX_ASSEMBLY_PARTS, MAX_ASSEMBLY_VERTICES, Part,
-    Placement,
+    Assembly, AssemblyOptions, CoveredBodyZones, MAX_ASSEMBLY_DEPTH, MAX_ASSEMBLY_PARTS,
+    MAX_ASSEMBLY_VERTICES, Part, Placement,
 };
 pub use attached::AttachedModel;
 pub use bone_placement_source::BonePlacementSource;

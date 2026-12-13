@@ -6,9 +6,14 @@ rows inherit the dataset choice. The dataset notes narrow the retained fields
 below. Omission applies to the delivered payload. Canonical readers still use
 the inputs that selected projections require.
 The workbook uses Catalog v3 at `6f3cda47`. For the version 1 export, use the
-published paths below and the scope recorded in each document. The 76 scope
-paths include containers and metadata, so they do not correspond one to one
-to the 65 entries in `catalog.completeness`.
+published paths below and the scope recorded in each document. Including the
+location inventory table, the scope covers 77 paths and 66 completeness entries.
+The remaining paths describe metadata and containers. Version 1 readers can
+detect additions by path or field presence. A missing path in an earlier export
+does not establish an empty dataset. The schema also accepts the complete
+76-path, 65-entry profile without location inventories. The table, scope and
+coverage must agree. Update pinned strict validators before importing the
+extended profile.
 
 ## Export and import
 
@@ -43,8 +48,8 @@ checks LIVE eligibility and selected completeness before applying the upload.
   export. A Normal export requires complete selected data, and the importer
   requires a healthy export before applying it.
 - `catalog.exportHealth.status` is `complete` for the selected profile.
-  `catalog.exportHealth.scope` lists all 76 accepted dataset and container
-  paths. `catalog.completeness` lists the 65 staged data leaves in scope order
+  `catalog.exportHealth.scope` lists all 77 accepted dataset and container
+  paths. `catalog.completeness` lists the 66 staged data leaves in scope order
   with `path`, emitted `rows` and `selection`. The selection is `all`,
   `shipAndVehicleRoots` for Loadouts or `boundStarmapObjects` for Starmap
   Placements. The text and pledge snapshots, source metadata and section
@@ -114,7 +119,7 @@ to report its canonical coverage for these Loadouts.
 
 | Dataset | Retained scope |
 | --- | --- |
-| `attachableModifiers` | Salvage radius and speed multipliers and extraction efficiency. |
+| `attachableModifiers` | Salvage multipliers and extraction efficiency, including ordered modifiers under item-port traversal, and source types for untyped entries. |
 | `blueprintTiers` | Every tier, craft time, required and optional material costs, quantity distinctions, resource and item links, count, quality, options, slot debug name, quantity context, modifier property GUIDs and ranges. Research and unlock data are optional. |
 | `cargoLoadingGlobals` | Base loading and unloading times, box-size times by SCU and cargo-deck loading time per SCU. |
 | `clothing` | Minimum and maximum temperature protection and radiation capacity and dissipation. G-force resistance is optional. |
@@ -124,15 +129,15 @@ to report its canonical coverage for these Loadouts.
 | `itemAttachmentConstraints` | Authored rules used for fitting parts, including restrictions on types, sizes and tags. |
 | `itemPorts` | Ship and Item port names, labels, size, types and subtypes, flags, port tags and required tags. Use resolved Loadouts for the default Quantum Drive and installed occupants. |
 | `itemRadars` | Aim-assist minimum and maximum assignment distances. |
-| `jumpPointConfigurations` | Largest admitted ship size link. |
+| `jumpPointConfigurations` | Original largest admitted ship size link and the verified `largestShipSizeCode` when available. |
 | `missionBoards` | Board type and faction links. |
-| `quantumDrives` | Fuel requirement, standard drive speed, both acceleration stages, engage speed, spool and cooldown time with their units. Jump range and calibration are optional. |
+| `quantumDrives` | Fuel requirement, jump range, standard and spline profiles including calibration, heat and boost parameters. |
 | `resourceComponents` | Resource state names, deltas and power ranges. |
-| `shieldGenerators` | Maximum health, regeneration, delays and resistances. |
+| `shieldGenerators` | Maximum health, regeneration, delays, decay, four reserve ratios, stun parameters and ordered absorption and resistance ranges. |
 | `shopCommodityGlobals` | Automated loading base and box-size prices by SCU. |
 | `suitArmor` | Damage-resistance macro link. |
 | `vehicleArmor` | Authored vehicle armor fields used by the Items and Ships views. |
-| `weaponActions` | Per-mode fire rate, beam damage per damage type and hit type, and tractor force, range, full-strength range and volume. |
+| `weaponActions` | Mining, gathering, healing and salvage settings, per-mode fire rate, beam damage per damage type and hit type, and tractor force, range, full-strength range and volume. |
 
 ## Declarations
 
@@ -159,17 +164,17 @@ selected data.
 | `contractScopes` | Scope labels. |
 | `damageResistanceMacros` | Resistance channels including the physical multiplier. |
 | `dismantleProcesses` | Efficiency and time in seconds. |
-| `factionReputations` | Name, display name, NPC status, allies, enemies, alliance and hostility rules, reputation UI context and perk reward links. |
-| `factions` | Name, type, default reaction, policing and arrest rights, relationships and faction-reputation link. |
+| `factionReputations` | Name, display name, description, background, unique Boolean entityLawful as lawful, NPC status, allies, enemies, alliance and hostility rules, reputation UI context and perk reward links. |
+| `factions` | Name, description, type, default reaction, policing and arrest rights, relationships and faction-reputation link. |
 | `gameplayProperties` | Property name, unit formatting and display transformation. |
 | `items` | Item type, subtype, size, grade, mass, manufacturer, the authored full and short names, description references and fit tags. |
 | `manufacturers` | Code, names and description. |
 | `reputationContexts` | Primary and other scopes and scope sort order. |
 | `reputationPerks` | Perks by scope and standing. |
-| `reputationScopes` | Names, initial reputation, ceiling and ordered standings. |
-| `reputationStandings` | Names, thresholds, gating, drift value and interval, perk description. |
+| `reputationScopes` | Names, description, initial reputation, ceiling and ordered standings. |
+| `reputationStandings` | Names, description, thresholds, gating, drift value and interval, perk description. |
 | `resourceGroups` | Name. |
-| `resourceTypes` | Name, density, refined version, groups, default cargo containers and resource properties. |
+| `resourceTypes` | Name, density, refined version, groups, default cargo containers, packaging validation, thumbnail paths and entity, and resource properties. |
 | `shopInventories` | Shop ID and ordered inventory IDs, buy and sell prices, current and maximum stock. These values describe design data. |
 | `starmapAmenities` | Name. |
 | `starmapObjects` | Names, description, type, parent, size, visibility, obstruction/arrival/adoption radii, travel block, amenities, jurisdiction and affiliation. |
@@ -180,16 +185,17 @@ selected data.
 | Dataset | Retained scope |
 | --- | --- |
 | `placements.facilityInstances` | Ship GUID, CargoGrid configuration kind and physical owner, and resolved Loadout port path. No transforms. |
-| `placements.jumpEndpoints` | System, starmap Record GUID and type, world position, target path, candidates and declared partner. |
+| `placements.locationInventories` | Physical inventory owner, ordered location slots with starmap links and the visibleToPlayer, lawful and impoundLocation flags, plus explicit locationRedirects. Repeated slots retain separate flags. Registration alone does not establish a working freight elevator or a shared inventory. |
+| `placements.jumpEndpoints` | System, starmap Record GUID and type, world position, target path, candidates, local [gate and configuration joins](catalog-jump-points.md#reduced-endpoint-joins) and declared partner. |
 | `placements.starmapPlacements` | Object and placed-under GUIDs, entity name, system and position in system-frame metres. Cover container sources supported by the canonical reader. |
 | `projections.blueprintPoolWeights` | Total weight by pool. |
 | `projections.blueprintPresentation` | Blueprint identity, name, category, product, default availability, dismantle process and tier, first tier, ingredients and the class name used as the v2 Wiki key. Resolve tier and ingredient links without publishing raw arenas. |
 | `projections.commodityPresentation` | Commodity GUID, name, description, display type, density, type, subtype and refined-subtype GUIDs. |
-| `projections.contracts` | Parent and sub-contract GUIDs, debug name, handler, independent handler and parent release flags, per-prerequisite sharing flags, title/giver/type references, faction and giver faction, standing and reputation data, cooldowns, fixed and Blueprint rewards, layered values, offer locations and pickup points. Keep additional domain pointers as opaque GUIDs only when their target tables are outside the published scope. |
+| `projections.contracts` | Physical generatorGuid and generatorRecordPath, parent and sub-contract GUIDs, debug name, handler, independent handler and parent release flags, per-prerequisite sharing flags, title/giver/type references, faction and giver faction, standing and reputation data, cooldowns, fixed and Blueprint rewards, layered values, offer locations and pickup points. Keep additional domain pointers as opaque GUIDs only when their target tables are outside the published scope. |
 | `projections.jumpConnections` | Empty in format version 1. A completed survey reports `absent`. An incomplete survey can report `unavailable` with the same diagnostic as the endpoints. |
 | `projections.missionTitles` | Title and description per contract, with English and German text closure. |
 | `projections.resourceGroupParents` | Parent per group. |
-| `projections.shipBaseFacts` | Ship GUID, cargo SCU, counts of grids with issues, unresolved Loadout state and capacity per mount. Preserve the inputs needed for freight capacity excluding mining grids. |
+| `projections.shipBaseFacts` | Ship GUID, cargo SCU, `scuComplete`, counts of grids with issues, unresolved Loadout state, capacity per mount and separate freight totals. |
 | `projections.weaponCombatBases` | Owner and mode, formula version, damage, fire rate, projectiles, nominal flight distance and alpha/fire-rate/nominal-DPS units. |
 | `projections.weaponProjectileAmmoSelections` | Record indexes for ammo and magazine, selector role and the originating weapon occurrence. |
 
@@ -208,6 +214,62 @@ bindings. Unbound container instances are outside the selected table.
 Unselected fields and datasets can contribute to a retained projection. Close
 the Blueprint tiers, physical ammo and port/facility, reputation and text joins
 over the available canonical results before checking reduced size.
+
+## Reading the additional fields
+
+Use `placements.locationInventories.rows[].locations.value[]` in original order.
+Each slot's `value.location.value.guid.value` addresses a Starmap object.
+Keep the slot flags even when another slot uses the same GUID. A redirect
+links `location` to `inventoryLocation`. Registration, visibility on the map,
+trade terminals and player access are separate facts. Keep conflicting links,
+cycles and unobserved shared storage unresolved.
+
+Faction and faction-reputation descriptions distinguish localized references
+from literal strings. Resolve a localized `reference` and a reputation scope's
+description through `texts.gameTexts` using the selected English and German
+forms. Also resolve `entityDescription.value` from the reputation blackboard
+in that domain. This is the description source on LIVE 13220821, which omits
+the direct `description` and `background` fields. A reputation background or
+standing description declared as a String
+retains its literal value, even with a leading `@`. Treat these strings as game
+text. A unique Boolean `entityLawful` declaration yields the `lawful` cell.
+No matching declaration, a different type or multiple matches produce null.
+
+On each contract, `generatorGuid` and `generatorRecordPath` identify the physical
+Record behind `source.recordIndex`. A parent and its children can share this
+identity. Use the contract IDs and occurrence positions for individual rows.
+
+For attachment modifiers, descend through `itemPortTraversal.value.modifiers`
+and keep slot order. Unknown `authored` modifiers carry `value.sourceType`.
+An `authored` action retains its sibling `sourceType`. The reduced payload omits
+raw fields for both, so a missing value remains unknown. Typed mining,
+gathering, healing and salvage actions keep the declared switches, rates and
+modes. Resource consumption does not establish a health change.
+
+For each `configurations.weaponActions` component, join the `ownerRecordIndex`,
+`ownerGuid` and `componentOrdinal` cells to the selection rows. Each owner has
+at least one outcome. An absent `actionSourceValueOrdinal` marks a declaration
+without an action binding. In `selection.value.type`, `declaredPrimary` carries
+the declared target and `noAmmunition` records confirmed absence. An unresolved
+outcome stays distinct from both. For `otherMagazineRoute`, read the available
+`directAmmoRecordIndex`, `linkedAmmoRecordIndex` and `magazineRecordIndex`.
+Only agreeing alternatives supply a common `ammoRecordIndex`. Join the latter
+to the physical definition index. Do not select an arbitrary alternative.
+
+`projections.weaponCombatBases` keeps each root mode and the projectable
+children under its `modeIndex`. Join the component and the
+`actionSourceValueOrdinal` to the corresponding action occurrence. Read
+`ammunitionRecordIndex` only when present. For `model.value.type` equal to
+`nominalBullet`, `model.value.values.damage.value.perProjectile` contains
+the individual channels alongside `alpha` and `nominalDps`. Do not add a
+parent and its children together or assume every alternative can be combined.
+
+The typed action nodes use `kind.type` and `kind.value`. Mining preserves
+`scanningAlwaysActive`. Gathering retains `collectionRate` and `energyDraw`.
+Healing retains `healingMode`, `hitType`, `mSCUPerSec` and `batteryDrainPerSec`.
+Salvage and repair retain `salvageRepairMode`, `hitType`, `maxHealthRepairRate`,
+`maxDamageMapRepairRate` and `materialEfficiency`. These fields describe
+the configured action. Do not infer an unstated cadence or healing rate.
 
 ## Canonical readers and reduced references
 
@@ -309,10 +371,18 @@ physical configuration owner. Repeated mounts of one grid definition remain
 separate occurrences.
 
 Canonical Ship base facts supply the original cargo total and capacities per
-mount. A separate `cargo.freight` result excludes grids whose observed
+mount. `cargo.scuComplete` checks the reached cargo grids, explicitly typed
+cargo ports and root resolution. An unrelated Loadout warning can set
+`unresolvedLoadout` while the cargo total remains complete. Unresolved
+untyped attachments still require attention when checking the entire loadout.
+The grid's `dimensions` come from the grid configuration. Its
+`interiorDimensions`, `minPermittedItemSize` and `maxPermittedItemSize` come
+from the inventory container where known.
+
+A separate `cargo.freight` result excludes grids whose observed
 `miningOnly` flag is true. It reports an incomplete value when an occurrence
 lacks a unique physical configuration, matching capacity or known mining flag.
-The original cargo total and its marker describe all canonical mounts. Facility
+`freight.complete` must be true before using `freight.scu`. An incomplete result carries a null amount. The original cargo total and its marker describe all canonical mounts. Facility
 placements can also describe typed configurations outside canonical Cargo mount
 admission. Consumers should use the canonical mount's port ordinals to join its
 placement and configuration for freight.
@@ -354,8 +424,10 @@ references feed the same English and German closure as the group names.
 
 The refinement links and ordered group memberships validate physical
 targets against the staged ResourceType rows. The writer preserves both an
-absent declaration and an explicitly null slot. Raw float bits, thumbnails,
-validation flags and description references are outside this selection.
+absent declaration and an explicitly null slot. `defaultThumbnailPath`,
+`defaultThumbnailPathSVG` and `rttThumbnailEntityClass` identify game media.
+`validateDefaultCargoBox` preserves explicit false separately from an absent
+flag. Raw float bits and description references remain outside this selection.
 
 ## Internal Commodity producer slice
 
@@ -416,7 +488,9 @@ engage speed, cooldown, spool and calibration fields. The original
 numeric types, signed zero and source states survive the reduction. Speeds,
 distances and times keep the units in the [canonical Quantum Drive
 contract](catalog-quantum-drives.md). An absent standard profile stays
-absent. Spline, heat, boost and effects are outside the selection.
+absent. The independent `spline` profile has the same selected quantities.
+`heat` records energy draw by phase. `boost` retains speed, timing, distance
+and handover quantities. Effects stay outside this selection.
 
 ## Internal Blueprint category and pool producer slice
 

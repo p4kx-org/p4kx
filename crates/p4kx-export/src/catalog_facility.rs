@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::SourcedValue;
+use p4kx_extraction::{SourceUses, SourcedValue};
 use schemars::JsonSchema;
 use serde::Serialize;
 
 use super::authored_fields::{AuthoredRestriction, Observed};
 use super::catalog_item_alignment::{ATTACHABLE, DEFINITION};
 use super::catalog_seat::{self, Seat};
+use super::inventory_container_definition::InventoryContainerDefinition;
+use super::inventory_owner_storage::ITEM_COMPONENT;
 use super::item_component_owner::ComponentOwner;
 use super::medical::med_bed::{self, MedBed};
 use super::medical::med_bed_surgery_names::MedBedSurgeryNames;
@@ -32,6 +34,7 @@ mod logout;
 mod outfit_hanger;
 
 pub(crate) const CARGO_GRID_SOURCE_TYPE: &str = cargo_grid::COMPONENT;
+pub(crate) const CARGO_GRID_CANDIDATES: &[&str] = &[CARGO_GRID_SOURCE_TYPE, ITEM_COMPONENT];
 
 pub(crate) const TRANSPORT_PANEL: &str = "TransportGatewayControlPanelParams";
 
@@ -54,7 +57,7 @@ impl<'source> GatewayProbe<'source> {
     }
 }
 
-// Attachment components need a value check before they establish a control panel.
+// Storage and attachment components need value checks before they establish facilities.
 pub(crate) fn declares_facility(name: &str) -> bool {
     FacilityKind::of(name).is_some()
 }
@@ -194,10 +197,17 @@ impl<'source> Facility<'source> {
     pub(super) fn set_cargo_capacity(
         &mut self,
         capacity: CargoGridCapacity,
+        definition: Option<&InventoryContainerDefinition<'_>>,
+        sources: &SourceUses,
     ) -> Result<(), CatalogError> {
         let FacilityFields::CargoGrid(grid) = &mut self.fields else {
             return Err(crate::ExportAccountingError::ConflictingSourceDatum.into());
         };
+        if self.source_type.value() == Some(&ITEM_COMPONENT)
+            && let Some(definition) = definition
+        {
+            grid.classify_open_storage(definition, &capacity, sources)?;
+        }
         grid.capacity = Some(capacity);
         Ok(())
     }

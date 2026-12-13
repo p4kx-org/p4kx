@@ -749,10 +749,18 @@ FNV-1a-32 over the uppercase ASCII name and the terminating zero byte.
 Unmapped primitives remain in the GLB. The field origins retain the observed
 descriptor, table word and clothing Record locations.
 
-Select the clothing meshes from each package and apply the union of their
-definite masks to the intact base primitives. Check the shared joint names and
-inverse bind matrices when combining files. The assembled package already
-applies the definite mask during export and imports as an ordinary Character.
+For a complete outfit with an intact body in one GLB, use
+`--body-zones=intact`. This retains covered body primitives, so a verified
+body has an empty `omitted` list. Garment geometry and authored coverage
+stay the same. In the assembly SDK, select
+`AssemblyOptions::with_covered_body_zones(CoveredBodyZones::Keep)`.
+
+To prevent skin from showing through clothing, hide the union of the selected
+parts' definite `covers` zones. Keep any remaining conditional zones visible.
+Check the shared joint names and inverse bind matrices when
+combining files. For direct viewing, `--body-zones` and `--body-zones=masked`
+apply the definite mask during export. Without the option, the same mask
+applies and the package omits the zone map.
 
 ### What a Character package holds
 

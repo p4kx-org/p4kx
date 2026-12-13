@@ -15,7 +15,7 @@ use super::record_targets::RecordTargets;
 use super::selected_texts::{SelectedTexts, TextRefs};
 use crate::catalog_queries::factions::{FactionDefinition, FactionSnapshot, FriendlyFireOverride};
 use crate::catalog_queries::{
-    CatalogRecordSelection, FactionText, ParsedCatalogQueries, PublicNameRef,
+    CatalogRecordSelection, FactionText, GameTextRef, ParsedCatalogQueries, PublicNameRef,
 };
 use crate::catalog_query_session::checkpoint;
 use crate::catalog_rows::staged::{StagedCatalogRows, StagedCatalogTable};
@@ -89,6 +89,7 @@ struct Faction<'read, 'source> {
     #[serde(flatten)]
     identity: RecordIdentity<'read>,
     name: Cell<&'read FactionText<'source, PublicNameRef>>,
+    description: Cell<&'read FactionText<'source, GameTextRef>>,
     #[serde(rename = "factionType")]
     kind: Cell<&'read str>,
     default_reaction: Cell<&'read str>,
@@ -119,6 +120,7 @@ impl<'read, 'source> Faction<'read, 'source> {
         Ok(Self {
             identity: definition.source().into(),
             name,
+            description: references.faction_description(PATH, definition.description())?,
             kind: completeness::cell(PATH, definition.faction_type())?.map(|label| *label),
             default_reaction: completeness::cell(PATH, definition.default_reaction())?
                 .map(|label| *label),

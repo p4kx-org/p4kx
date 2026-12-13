@@ -198,16 +198,17 @@ fn selected_components<'scope, 'source>(
     let authored @ Value::Array(components) = tree.field("Components")? else {
         return None;
     };
-    let requested = requested.for_owner(components)?;
+    let (requested, storage_grid) = requested.for_owner(components, input)?;
     let selected = components
         .iter()
-        .filter_map(move |component| {
+        .enumerate()
+        .filter_map(move |(ordinal, component)| {
             let Value::Struct(value) = component else {
                 return None;
             };
             Some(
                 requested
-                    .configurations(value, input)
+                    .configurations(value, input, storage_grid == Some(ordinal))
                     .map(move |kind| (component, kind)),
             )
         })

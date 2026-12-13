@@ -28,7 +28,7 @@ mod weapon_modifier;
 
 pub use attachable::AttachableModifier;
 pub use attachable_effect::{
-    AttachableEffect, FilterEffect, MiningEffect, ModifierLifetime, WeaponEffect,
+    AttachableEffect, FilterEffect, ItemPortTraversal, MiningEffect, ModifierLifetime, WeaponEffect,
 };
 pub use global::MiningLaserGlobalDefinition;
 pub(crate) use laser::GLOBAL;
