@@ -11,8 +11,9 @@ Container admission. Both signatures must be standard, both flag words zero,
 and the member name, compression method, CRC-32 and both sizes must agree.
 The data must fit before the central directory and pass the Container extent
 and overlap checks. Only Stored or Deflate members on disk zero are eligible.
-Neither header may have extra fields. A central
-comment, a ZIP64 directory, a descriptor, missing declarations in the P4K
+The end record must place both the Archive and its directory on disk zero
+and declare all entries on that disk. Neither header may have extra fields.
+A central comment, a ZIP64 directory, a descriptor, missing declarations in the P4K
 format or an unsupported layout cannot acquire this evidence.
 
 Compare names byte for byte. One additional representation is supported

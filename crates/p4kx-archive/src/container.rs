@@ -97,7 +97,14 @@ pub(crate) fn admit(directory: Directory, source: &Source) -> Result<Directory, 
     kept.count = log.count - log.empty_folder_issues;
     let ordinary_zip = metadata
         .zip_directory()
-        .filter(|zip| zip.zip64().is_none() && zip.installation().is_none())
+        .filter(|zip| {
+            let end = zip.end();
+            zip.zip64().is_none()
+                && zip.installation().is_none()
+                && end.disk() == 0
+                && end.directory_disk() == 0
+                && end.entries_on_disk() == end.entries()
+        })
         .map(|zip| zip.records().offset());
     check_disjoint(&mut admitted, source, ordinary_zip)?;
     Ok(Directory {

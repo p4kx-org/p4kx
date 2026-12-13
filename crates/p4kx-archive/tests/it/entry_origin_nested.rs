@@ -37,7 +37,7 @@ fn child(
 }
 
 fn change(data: &mut [u8], at: usize, value: u8) -> TestResult {
-    *data.get_mut(at).ok_or("local member header")? = value;
+    *data.get_mut(at).ok_or("ZIP header field")? = value;
     Ok(())
 }
 
@@ -154,6 +154,22 @@ fn assert_unknown(bytes: Vec<u8>) -> TestResult {
         SourceEncryption::Unknown,
         "a clear parent cannot settle an unproven member"
     );
+    Ok(())
+}
+
+#[test]
+fn split_or_inconsistent_end_records_cannot_prove_a_clear_member() -> TestResult {
+    const END_LEN: usize = 22;
+    const DISK: usize = 4;
+    const DIRECTORY_DISK: usize = 6;
+    const ENTRIES_ON_DISK: usize = 8;
+    let fixture = TestContainer::new().entry(TestEntry::stored("member", CONTENT));
+    for (field, value) in [(DISK, 1), (DIRECTORY_DISK, 1), (ENTRIES_ON_DISK, 0)] {
+        let mut bytes = fixture.build();
+        let start = bytes.len().checked_sub(END_LEN).ok_or("end record")?;
+        change(&mut bytes, start + field, value)?;
+        assert_unknown(bytes)?;
+    }
     Ok(())
 }
 
