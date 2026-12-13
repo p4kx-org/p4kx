@@ -125,14 +125,20 @@ function Test-P4kxIntakeSigner($Certificate, [string]$RunId, [string]$Event, [st
     $repo = "https://github.com/$env:GITHUB_REPOSITORY"
     $invocation = [regex]::Escape("$repo/actions/runs/$RunId")
     $signer = "$repo/$Workflow"
+    $identity = $Certificate.subjectAlternativeName
+    if (Test-P4kxEvidenceObject $identity) {
+        if ($identity.type -isnot [string] -or !$identity.type.Equals('URI', [StringComparison]::Ordinal)) { return $false }
+        $identity = $identity.value
+    }
     return $Certificate.buildTrigger -ceq $Event -and
         $Certificate.runInvocationURI -cmatch "^$invocation(?:/attempts/[1-9][0-9]*)?$" -and
         [string]$Certificate.sourceRepositoryIdentifier -ceq $env:GITHUB_REPOSITORY_ID -and
         $Certificate.sourceRepositoryURI -ceq $repo -and
         $Certificate.sourceRepositoryRef -ceq $env:GITHUB_REF -and
         $Certificate.sourceRepositoryDigest -ceq $env:GITHUB_SHA -and
-        $Certificate.subjectAlternativeName.type -ceq 'URI' -and
-        $Certificate.subjectAlternativeName.value -cin @("$signer@$env:GITHUB_REF", "$signer@$env:GITHUB_SHA")
+        $identity -is [string] -and
+        ($identity.Equals("$signer@$env:GITHUB_REF", [StringComparison]::Ordinal) -or
+         $identity.Equals("$signer@$env:GITHUB_SHA", [StringComparison]::Ordinal))
 }
 
 function Assert-P4kxIntakeAttestation(

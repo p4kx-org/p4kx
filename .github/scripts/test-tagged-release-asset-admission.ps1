@@ -34,7 +34,7 @@ function New-TestBundle($Entry, [string]$Directory) {
                 sourceRepositoryURI = $repo
                 sourceRepositoryRef = $env:GITHUB_REF
                 sourceRepositoryDigest = $env:GITHUB_SHA
-                subjectAlternativeName = @{ type = 'URI'; value = "$repo/$($Entry.workflow)@$env:GITHUB_REF" }
+                subjectAlternativeName = "$repo/$($Entry.workflow)@$env:GITHUB_REF"
             } }
             statement = @{ subject = $subjects; predicateType = $Entry.predicate; predicate = $predicate }
         }
@@ -166,6 +166,35 @@ try {
     }
     & $assembler @Assembly @Desktop
 
+    . (Join-Path $PSScriptRoot 'release-device-evidence-github.ps1')
+    $certificate = (New-TestBundle $plan[0] $assets).verificationResult.signature.certificate
+    $workflow = $plan[0].workflow
+    $uri = $certificate.subjectAlternativeName
+    $commitUri = "https://github.com/$env:GITHUB_REPOSITORY/$workflow@$env:GITHUB_SHA"
+    foreach ($valid in $commitUri, @{ type = 'URI'; value = $uri }, @{ type = 'URI'; value = $commitUri }) {
+        $certificate.subjectAlternativeName = $valid
+        if (-not (Test-P4kxIntakeSigner $certificate $Desktop.ReleaseRunId 'push' $workflow)) {
+            throw 'Rejected a signer bound to the exact workflow and ref or commit.'
+        }
+    }
+    foreach ($invalid in @(
+        $null
+        "$uri-extra"
+        $uri.Replace($env:GITHUB_REF, 'refs/heads/main')
+        $uri.Replace('/workflows/', '/Workflows/')
+        $uri.Insert(5, "`u{00ad}")
+        ,@($uri)
+        ,@(@{ type = 'URI'; value = $uri })
+        @{ type = 'DNS'; value = $uri }
+        @{ type = "U`u{00ad}RI"; value = $uri }
+        @{ type = 'URI'; value = @($uri) }
+    )) {
+        $certificate.subjectAlternativeName = $invalid
+        if (Test-P4kxIntakeSigner $certificate $Desktop.ReleaseRunId 'push' $workflow) {
+            throw 'Accepted an invalid workflow signer identity.'
+        }
+    }
+
     & (Join-Path $PSScriptRoot 'test-release-inputs.ps1') -Directory $FixtureDirectory -Version $Assembly.Version -Assets $assets
 
     $receipt = $Desktop.WindowsDesktopEvidencePath
@@ -222,6 +251,9 @@ try {
     Assert-BundleRejection $plan[1].name {
         param($result) $result.statement.predicate.metadata.component.name = 'other'
     } 'describes a different CycloneDX SBOM'
+    Assert-BundleRejection $plan[0].name {
+        param($result) $result.signature.certificate.subjectAlternativeName = $uri.Replace($workflow, 'another.yml')
+    } 'wrong workflow run identity'
     Assert-BundleRejection $plan[-1].name {
         param($result) $result.signature.certificate.runInvocationURI = "https://github.com/$env:GITHUB_REPOSITORY/actions/runs/9000"
     } 'wrong workflow run identity'
