@@ -35,12 +35,14 @@ foreach ($row in $contract.targets) {
         $sbom = [ordered]@{
             bomFormat = 'CycloneDX'
             specVersion = '1.5'
+            version = 1
             components = @(@{ type = 'library'; name = 'synthetic'; version = '1' })
             metadata = @{
                 component = @{ type = 'application'; name = $binary; version = $version }
                 properties = @(@{ name = 'p4kx:target'; value = $row.target }, @{ name = 'p4kx:binary'; value = $binary }, @{ name = 'p4kx:role'; value = 'application' })
             }
         }
+        if ($row.os -cne 'linux') { $sbom.serialNumber = "urn:uuid:$([guid]::NewGuid())" }
         $name = "P4KX-$version-$($row.target)-$binary.cdx.json"
         $sbom | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $Directory $name) -Encoding utf8NoBOM
     }

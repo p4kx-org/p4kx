@@ -66,6 +66,24 @@ foreach ($uploadMode in @('uploaded', 'wrong-analysis')) {
     if ($state.uploads -ne 1 -or $state.polls -ne 1) { throw 'The offline upload must complete the actual analysis request path.' }
 }
 
+$state.mode = 'upload-rejected'
+foreach ($rejection in @(
+    @{ name='request'; code='BadRequestError'; expected='HTTP 400 BadRequestError' }
+    @{ name='argument'; code='InvalidArgumentError'; expected='HTTP 400 InvalidArgumentError' }
+    @{ name='private'; code='private-upload-token'; expected='HTTP 400' }
+    @{ name='invisible'; code="BadRequest`u{00ad}Error"; expected='HTTP 400' }
+    @{ name='array'; code=@('BadRequestError'); expected='HTTP 400' }
+)) {
+    $state.errorCode = $rejection.code
+    $case = "rejected-$($rejection.name)"
+    Assert-Rejected { Invoke-Scan $case 'offline-fixture' $true } 'Required VirusTotal reports are missing or pending*'
+    $note = Get-Content -LiteralPath (Join-Path $Directory "$case.md") -Raw
+    if ($state.uploads -ne 1 -or $state.polls -or !$note.Contains("not scanned ($($rejection.expected), failed)") -or
+        $note -match 'private-|offline-fixture' -or (Test-Path -LiteralPath (Join-Path $Directory "$case.json"))) {
+        throw 'Retain only known error codes without retrying rejected uploads or issuing evidence.'
+    }
+}
+
 foreach ($mode in @('pending', 'transport', 'wrong-hash', 'invalid', 'wrapped-attributes', 'partial-stats')) {
     $state.mode = $mode
     Assert-Rejected { Invoke-Scan $mode 'offline-fixture' $true } 'Required VirusTotal reports are missing or pending*'

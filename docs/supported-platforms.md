@@ -266,8 +266,10 @@ workflow evidence and the release notes link the reports. Pending, missing or fa
 prevent publication. Tagged assembly also requires the exact native and add-on asset inventory.
 It verifies each build provenance and SBOM bundle against the expected signing workflow
 and run. The verified subject names and SHA-256 values must match the assembled files.
-Each CycloneDX predicate must match its published SBOM. Both checksum files cover the
-assembled assets and are excluded from their own input lists.
+Each CycloneDX 1.5 predicate must match its published SBOM. The package rehearsal
+and signing job check the format, target, binary, version and distribution role.
+Reproducible Linux builds can omit the optional serial number. Both checksum files
+cover the assembled assets and are excluded from their own input lists.
 Pull requests and operating-system-specific dry runs do not contact VirusTotal.
 A full manual branch run records scan availability in its notes.
 
@@ -285,6 +287,9 @@ reads up to three times and leaves an uncertain upload for the next run.
 
 For an incomplete run, inspect the attempt's `virustotal-note-<attempt>`
 artifact and the scan log for the affected package, phase and remaining time.
+A rejected upload leaves the package unscanned. Check the HTTP status and
+any recognised service error code before retrying. Keep raw error responses
+and one-time upload URLs out of logs and release notes.
 Resolve credential or quota errors before retrying failed jobs. Assembly uses
 the producing job's exact artifact ID. On a tag it regenerates the public table
 from validated evidence. A partial note can explain a failure but cannot

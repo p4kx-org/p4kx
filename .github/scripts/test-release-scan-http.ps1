@@ -18,10 +18,40 @@ class OfflineScanHandler : HttpMessageHandler {
         if ($result.Retry) {
             $response.Headers.RetryAfter = [System.Net.Http.Headers.RetryConditionHeaderValue]::new([TimeSpan]::FromSeconds($result.Retry))
         }
-        $json = @{data = $result.Data} | ConvertTo-Json -Depth 10 -Compress
+        $envelope = if ($result.Error) { @{ error = $result.Error } } else { @{ data = $result.Data } }
+        $json = $envelope | ConvertTo-Json -Depth 10 -Compress
         $response.Content = [StringContent]::new($json)
         return [Task]::FromResult($response)
     }
+}
+
+function Assert-OfflineUpload([HttpRequestMessage]$Request) {
+    $body = $Request.Content
+    if ($body -isnot [MultipartFormDataContent] -or
+        $body.Headers.ContentType.ToString() -cnotmatch '\Amultipart/form-data; boundary=([A-Za-z0-9-]+)\z' -or
+        $Request.Headers.Accept.ToString() -cne 'application/json') {
+        throw 'Expected an interoperable multipart upload requesting a JSON response.'
+    }
+    $boundary = $Matches[1]
+    $parts = @($body)
+    if ($parts.Count -ne 1) { throw 'Expected one upload part.' }
+    $name = $parts[0].Headers.ContentDisposition.FileName.Trim('"')
+    $file = @($files | Where-Object { [IO.Path]::GetFileName($_) -ceq $name })
+    if ($file.Count -ne 1) { throw 'Expected an exact release package basename.' }
+
+    $header = "--$boundary`r`nContent-Disposition: form-data; name=`"file`"; filename=`"$name`"`r`nContent-Type: application/octet-stream`r`n`r`n"
+    $footer = "`r`n--$boundary--`r`n"
+    $length = (Get-Item -LiteralPath $file[0]).Length
+    $wire = $body.ReadAsByteArrayAsync().GetAwaiter().GetResult()
+    if ($body.Headers.ContentLength -ne $wire.Length -or $wire.Length -ne $header.Length + $length + $footer.Length -or
+        [Text.Encoding]::ASCII.GetString($wire, 0, $header.Length) -cne $header -or
+        [Text.Encoding]::ASCII.GetString($wire, $wire.Length - $footer.Length, $footer.Length) -cne $footer) {
+        throw 'Malformed multipart headers, file length or closing delimiter.'
+    }
+    $payload = [IO.MemoryStream]::new($wire, $header.Length, $length, $false)
+    try { $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($payload)) }
+    finally { $payload.Dispose() }
+    if ($hash -cne (Get-FileHash -LiteralPath $file[0] -Algorithm SHA256).Hash) { throw 'Upload bytes changed.' }
 }
 
 function New-OfflineScanReply([HttpRequestMessage]$Request) {
@@ -31,7 +61,10 @@ function New-OfflineScanReply([HttpRequestMessage]$Request) {
     $stats = @{ malicious = 1; suspicious = 0; undetected = 12; harmless = 1 }
     if ($Request.Method -eq [HttpMethod]::Post) {
         $state.uploads++
-        if ($Request.Content -isnot [MultipartFormDataContent]) { throw 'Expected a multipart body.' }
+        Assert-OfflineUpload $Request
+        if ($state.mode -eq 'upload-rejected') {
+            return @{Status=400; Error=@{code=$state.errorCode; message='private-upload-token'}}
+        }
         if ($state.mode -eq 'ambiguous') { return [HttpRequestException]::new('private-upload-token') }
         if ($state.mode -eq 'clock-upload') { $state.now += 100 }
         if ($state.mode -in 'slow-uploads','queued-slow') { $state.now += 250 }
@@ -66,7 +99,7 @@ function New-OfflineScanReply([HttpRequestMessage]$Request) {
     $digest = $uri.Segments[-1]
     if ($digest -cnotin $digests) { throw 'Unexpected digest query.' }
     $visits = ++$state.lookups[$digest]
-    $cold = $state.mode -in 'uploaded','queued','wrong-analysis','late-report','ambiguous','clock-upload','foreign-url','all-cold','slow-uploads','queued-slow'
+    $cold = $state.mode -in 'uploaded','upload-rejected','queued','wrong-analysis','late-report','ambiguous','clock-upload','foreign-url','all-cold','slow-uploads','queued-slow'
     if ($cold -and ($state.mode -in 'all-cold','slow-uploads','queued-slow' -or $digest -ceq $digests[-1])) {
         if ($visits -eq 1 -or ($state.mode -eq 'late-report' -and $visits -eq 2)) { return @{Status=404} }
         $state.confirmed++

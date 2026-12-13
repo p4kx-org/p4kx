@@ -34,12 +34,15 @@ jobs:
         with:
           name: release-${{ inputs.target }}
           path: assets
+          digest-mismatch: error
       - name: Select exact target package subjects
         id: subjects
         run: |
           . .github/scripts/platform-contract.ps1
+          . .github/scripts/target-sbom-document.ps1
           . .github/scripts/windows-desktop-device-evidence.ps1
           $row = Get-P4kxPlatform -Target $env:P4KX_TARGET
+          Assert-P4kxReleaseSboms 'assets' $row.target $env:VERSION
           $windowsDesktop = (Test-P4kxWindowsDesktopTarget $row).ToString().ToLowerInvariant()
           "windows-desktop=$windowsDesktop" >> $env:GITHUB_OUTPUT
           $paths = @(foreach ($package in $row.packages) {
@@ -56,22 +59,25 @@ jobs:
           subject-path: assets/*
       - name: GUI target SBOM attestation
         id: sbom-gui
-        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: ${{ steps.subjects.outputs.paths }}
-          sbom-path: assets/P4KX-${{ env.VERSION }}-${{ inputs.target }}-p4kx-gui.cdx.json
+          predicate-type: https://cyclonedx.org/bom
+          predicate-path: assets/P4KX-${{ env.VERSION }}-${{ inputs.target }}-p4kx-gui.cdx.json
       - name: CLI target SBOM attestation
         id: sbom-cli
-        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: ${{ steps.subjects.outputs.paths }}
-          sbom-path: assets/P4KX-${{ env.VERSION }}-${{ inputs.target }}-p4kx.cdx.json
+          predicate-type: https://cyclonedx.org/bom
+          predicate-path: assets/P4KX-${{ env.VERSION }}-${{ inputs.target }}-p4kx.cdx.json
       - name: MCP target SBOM attestation
         id: sbom-mcp
-        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: ${{ steps.subjects.outputs.paths }}
-          sbom-path: assets/P4KX-${{ env.VERSION }}-${{ inputs.target }}-p4kx-mcp.cdx.json
+          predicate-type: https://cyclonedx.org/bom
+          predicate-path: assets/P4KX-${{ env.VERSION }}-${{ inputs.target }}-p4kx-mcp.cdx.json
       - name: Name target-specific attestation bundles
         env:
           PROVENANCE: ${{ steps.provenance.outputs.bundle-path }}

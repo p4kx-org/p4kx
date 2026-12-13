@@ -51,6 +51,21 @@ foreach ($stage in 'scan', 'rehearsal', 'tag') {
     }
 }
 
+$attest = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../workflows/release-attest.yml') -Raw
+$steps = [regex]::Split($attest, '(?m)^      - ')
+$checks = @{ 'sbom-gui'='p4kx-gui'; 'sbom-cli'='p4kx'; 'sbom-mcp'='p4kx-mcp' }
+foreach ($id in $checks.Keys) {
+    $step = @($steps | Where-Object { $_ -cmatch "(?m)^ +id: $id\s*$" })
+    $lines = @($step -split '\r?\n' | ForEach-Object { $_.Trim() })
+    $path = 'predicate-path: assets/P4KX-${{ env.VERSION }}-${{ inputs.target }}-' + $checks[$id] + '.cdx.json'
+    if ($step.Count -ne 1 -or $step[0] -cnotmatch '(?m)^ +uses: actions/attest@[a-f0-9]{40}\b' -or
+        $lines -cnotcontains 'subject-path: ${{ steps.subjects.outputs.paths }}' -or
+        $lines -cnotcontains 'predicate-type: https://cyclonedx.org/bom' -or
+        $lines -cnotcontains $path -or $step[0].Contains('sbom-path:')) {
+        throw "$id must attest the published CycloneDX predicate with or without a serial number."
+    }
+}
+
 $workflow = (Get-Content -LiteralPath (Join-Path $PSScriptRoot '../workflows/release.yml') -Raw).Replace("`r`n", "`n")
 $stages = [regex]::Match($workflow, '(?ms)^  scan:.*?(?=^  publish:)').Value
 if ($stages.Contains('merge-multiple: true') -or

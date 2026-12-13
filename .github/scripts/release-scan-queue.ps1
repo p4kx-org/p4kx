@@ -61,6 +61,7 @@ function Set-P4kxScanResponse {
     }
     if ($Response.Status -lt 200 -or $Response.Status -ge 300) {
         $Item.Reason = if ($Response.Status) { "HTTP $($Response.Status)" } else { 'transport failure' }
+        if ($Response.ErrorCode) { $Item.Reason += " $($Response.ErrorCode)" }
         $Item.Phase = 'failed'
         return
     }
@@ -179,6 +180,7 @@ function Invoke-P4kxScanQueue {
             $cooldown = $now + $spacing
             $status = $response.Status
             Write-Host ("Scan {0} HTTP={1} remaining_seconds={2}" -f $item.File.Name,$status,[Math]::Floor($Deadline - $now))
+            if ($response.ErrorCode) { Write-Host "Scan $($item.File.Name) error_code=$($response.ErrorCode)" }
             if ($status -in 401,403) {
                 Stop-P4kxPendingScans $active "access denied (HTTP $status)"
                 continue

@@ -40,11 +40,7 @@ foreach ($row in $contract.targets) {
         if (-not $file.PSIsContainer -and $file.Length -gt 0) { continue }
         throw "Missing or empty required package '$name'."
     }
-    foreach ($binary in @('p4kx', 'p4kx-gui', 'p4kx-mcp')) {
-        $name = "P4KX-$Version-$($row.target)-$binary.cdx.json"
-        $sbom = ConvertFrom-P4kxEvidenceJson (Get-Content -LiteralPath (Join-Path $AssetDirectory $name) -Raw)
-        Assert-P4kxTargetSbom $sbom $binary $row.target $Version 'application'
-    }
+    Assert-P4kxReleaseSboms $AssetDirectory $row.target $Version
     $name = "P4KX-$Version-$($row.target)-runtime.json"
     # The portable receipt digest covers the exact spelling of timestamp-shaped strings.
     $runtime = ConvertFrom-P4kxEvidenceJson (Get-Content -LiteralPath (Join-Path $AssetDirectory $name) -Raw) -PreserveDates
