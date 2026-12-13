@@ -123,7 +123,7 @@ from pin consistency.
 The [native platform contract](docs/supported-platforms.md) drives the target matrix, target-bound
 test archives and release preflight. Run the PowerShell platform/evidence regression scripts when
 changing their contracts, and preserve the recorded distinction between native synthetic checks
-and physical verification on the owner's Windows AMD64 desktop.
+and optional physical verification on the owner's Windows AMD64 desktop.
 Linux packaging uses Ubuntu 24.04 / glibc 2.39, a native AppImage runtime source build and
 fresh native package consumers. Run the following checks from the repository root when changing
 the package or runtime source contract. [Linux package guide](docs/linux-packages.md)
@@ -361,11 +361,10 @@ working directory. Relative output paths use the working directory in both cases
    workspace entries in `Cargo.lock` and `blender_addon/p4kx_importer/blender_manifest.toml`.
    [Prepare the changelog](#preparing-the-changelog), including any late fragments.
    Once the checks pass and the maintainer approves the merge, merge these changes together.
-2. Before tagging, open the [Windows desktop receipt workflow](.github/workflows/windows-desktop-device-evidence.yml)
-   in Actions. Check that it is active on the default branch `main` and offers **Run workflow**.
-   Leave it ready for the receipt from the tag run.
-   Confirm approval to push the production tag. The tag starts release checks and can upload
-   packages with unknown digests to VirusTotal. Push `v<version>` on the approved merge commit.
+2. Obtain approval to **publish** before pushing the production tag. The first successful
+   tag run publishes automatically, without a draft or a separate confirmation. The tag
+   starts release checks and can upload packages with unknown digests to VirusTotal.
+   Push `v<version>` on the approved merge commit.
    The tag must match the version shared by all three shipped applications.
 3. The workflow builds and tests packages for the [five native targets](docs/supported-platforms.md).
    Windows AMD64 and ARM64 ship MSI and portable ZIP packages. Native consumers exercise the
@@ -377,12 +376,6 @@ working directory. Relative output paths use the working directory in both cases
    [platform contract](docs/supported-platforms.md#release-preflight-and-evidence).
    CycloneDX SBOMs identify each target and shipped binary (`p4kx-gui`, `p4kx`, `p4kx-mcp`).
    The architecture-neutral Python add-on has its own provenance bundle.
-   On the [owner's Windows AMD64 desktop](docs/supported-platforms.md#windows-amd64-desktop-verification),
-   test the package from the original tag run. After that run finishes,
-   [submit the desktop receipt](docs/supported-platforms.md#submit-the-windows-desktop-receipt)
-   on the same tag. Once validation succeeds, confirm approval to publish this release
-   before rerunning the failed jobs of the original run. Successful assembly triggers
-   public release creation automatically, with no draft or further confirmation.
 4. Tag publication requires a completed VirusTotal report for every native package digest.
    The release gate verifies the package bytes, source revision, version and workflow run against
    the report receipt. Pending, missing or failed reports stop publication. The release notes link
@@ -396,6 +389,11 @@ working directory. Relative output paths use the working directory in both cases
    GitHub release body in the `release-notes` workflow artifact. If the complete notes exceed
    the body limit, the published text links to `CHANGELOG.md` at the release revision.
    It keeps the legal notice, scan results, macOS distribution details and verification commands.
+
+The [Windows AMD64 desktop test](docs/supported-platforms.md#windows-amd64-desktop-verification)
+is optional. After the original tag run finishes, maintainers can test its packaged GUI and
+[submit a receipt](docs/supported-platforms.md#submit-the-windows-desktop-receipt) on that tag.
+Publication does not wait for this test. There is no need to rerun the release to submit observations.
 
 Pull requests matching the release paths build the complete matrix in a dry run. Scans,
 attestations and publication run at their respective release gates. A full manual branch
