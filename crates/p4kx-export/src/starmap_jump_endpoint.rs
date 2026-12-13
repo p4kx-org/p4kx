@@ -115,6 +115,10 @@ impl JumpEndpoint {
         &self.route.target_path
     }
 
+    pub(crate) const fn gate(&self) -> &SourcedValue<JumpGate> {
+        &self.gate
+    }
+
     pub(crate) const fn target_candidates(
         &self,
     ) -> &SourcedValue<Vec<SourcedValue<PhysicalEntryRef>>> {

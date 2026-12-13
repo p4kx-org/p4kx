@@ -5,8 +5,7 @@ use std::sync::Arc;
 
 use p4kx_assembly::{EntityNode, LoadoutEntry};
 use p4kx_extraction::{
-    FieldOrigin, Record, RecordTree, SourceUseRef, SourceUseRole, SourceUses, SourceValue,
-    SourcedValue,
+    FieldOrigin, Record, RecordTree, SourceUseRef, SourceUseRole, SourceValue, SourcedValue,
 };
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -19,14 +18,13 @@ use super::cargo_geometry_origin::GeometryOrigin;
 #[path = "cargo_mount_source.rs"]
 mod cargo_mount_source;
 use crate::build::original_input;
-use crate::catalog_v3::resource_network_placements::LoadoutPosition;
+use crate::catalog_v3::cargo_source;
 use crate::loadout::ledger::Capture;
 use crate::record_header_field::RecordHeaderField;
 use crate::schema_fields::every_field_required;
 use crate::ship_base::{Cargo, CargoGrid};
 use crate::{CatalogError, ExportAccountingError};
 pub use cargo_mount_source::ShipCargoMountSource;
-use cargo_mount_source::{StandaloneCargoMount, UnavailableCargoOrigins};
 
 /// Cargo values and the actually reached mounts in the canonical Ship calculation.
 #[derive(Debug, Serialize, JsonSchema)]
@@ -34,6 +32,7 @@ use cargo_mount_source::{StandaloneCargoMount, UnavailableCargoOrigins};
 #[schemars(transform = every_field_required)]
 pub struct ShipCargoSource {
     scu: SourcedValue<f64>,
+    scu_complete: bool,
     grids_with_issue: SourcedValue<u64>,
     unresolved_loadout: bool,
     mounts: Vec<ShipCargoMountSource>,
@@ -58,6 +57,13 @@ impl ShipCargoSource {
     #[must_use]
     pub const fn scu(&self) -> &SourcedValue<f64> {
         &self.scu
+    }
+
+    /// Returns whether each reached grid has a unique measured inventory and each cargo port resolved.
+    /// An unresolved untyped port remains a Loadout diagnostic.
+    #[must_use]
+    pub const fn scu_complete(&self) -> bool {
+        self.scu_complete
     }
 
     /// Borrows the number of reached grids whose capacity could not be calculated.
@@ -88,6 +94,7 @@ pub(crate) struct Observation<'read, 'source> {
     error: Option<CatalogError>,
     root: Option<SourcedValue<u32>>,
     unresolved_loadout: bool,
+    unresolved_cargo: bool,
 }
 
 impl<'read, 'source> Observation<'read, 'source> {
@@ -101,6 +108,7 @@ impl<'read, 'source> Observation<'read, 'source> {
             error: None,
             root: None,
             unresolved_loadout: false,
+            unresolved_cargo: false,
         }
     }
 
@@ -114,11 +122,14 @@ impl<'read, 'source> Observation<'read, 'source> {
             Ok(index) => self.root = Some(index),
             Err(error) => self.error = Some(error),
         }
-        let unresolved = |node: &EntityNode| !node.issues().is_empty() || !node.notes().is_empty();
-        self.unresolved_loadout = unresolved(root)
-            || entries
-                .iter()
-                .any(|entry| entry.entity().is_none_or(unresolved));
+        self.unresolved_loadout = unresolved(root);
+        self.unresolved_cargo = self.unresolved_loadout;
+        for entry in entries {
+            if entry.entity().is_none_or(unresolved) {
+                self.unresolved_loadout = true;
+                self.unresolved_cargo |= entry.entity().is_some() || declared_cargo_port(entry);
+            }
+        }
     }
 
     fn root_index(
@@ -158,6 +169,12 @@ impl<'read, 'source> Observation<'read, 'source> {
         admission: CargoAdmission,
     ) -> Result<(), CatalogError> {
         admission.observe(self.capture, node, &mut self.admissions)?;
+        if matches!(admission, CargoAdmission::Grid)
+            && let Some(inventory) = node.inventory_container()
+        {
+            let (input, _) = self.capture.cargo_context()?;
+            self.unresolved_cargo |= input.forge().records_by_guid(inventory).nth(1).is_some();
+        }
         if self.capture.observes_standalone_loadout() && !matches!(admission, CargoAdmission::Grid)
         {
             let index = node
@@ -184,7 +201,9 @@ impl<'read, 'source> Observation<'read, 'source> {
             .as_ref()
             .ok_or(ExportAccountingError::UnobservedFailure)
             .map_err(CatalogError::from)
-            .and_then(|root| capture_mount(self.capture, root, entry, node, grid, capacity));
+            .and_then(|root| {
+                cargo_mount_source::capture(self.capture, root, entry, node, grid, capacity)
+            });
         match mount {
             Ok(mount) => self.mounts.push(mount),
             Err(error) => self.error = Some(error),
@@ -243,6 +262,7 @@ impl<'read, 'source> Observation<'read, 'source> {
         let grids_with_issue =
             uses.value_with_origins(SourceValue::Present(issue_count), &origins)?;
         Ok(ShipCargoSource {
+            scu_complete: cargo.scu.is_some() && issue_count == 0 && !self.unresolved_cargo,
             scu,
             grids_with_issue,
             mounts: self.mounts,
@@ -252,87 +272,16 @@ impl<'read, 'source> Observation<'read, 'source> {
     }
 }
 
-fn capture_mount(
-    capture: &Capture<'_>,
-    root: &SourcedValue<u32>,
-    entry: &LoadoutEntry<'_>,
-    node: &EntityNode,
-    grid: &CargoGrid,
-    capacity: Option<&CapacitySource>,
-) -> Result<ShipCargoMountSource, CatalogError> {
-    let record_index = node
-        .record_index()
-        .ok_or(ExportAccountingError::UnobservedFailure)?;
-    let (attachment, _) =
-        capture.attachment_identity(node.guid(), record_index, node.attachment_target())?;
-    let storage = capture.cargo_storage(node, record_index, root.origin())?;
-    let (input, _) = capture.cargo_context()?;
-    let uses = &input.origins().uses;
-    let position = mount_position(uses, root, entry, attachment.target_record_index().origin())?;
-    let state = grid
-        .scu
-        .map_or(SourceValue::Unreadable, SourceValue::Present);
-    let capacity_scu = if let Some(capacity) = capacity {
-        uses.value_with_origins(state, &[&capacity.origin])?
-    } else {
-        if grid.scu.is_some() {
-            return Err(ExportAccountingError::UnobservedFailure.into());
-        }
-        uses.value(state, &[], false)
-    };
-    let standalone = if let Some(storage_proof) = storage.standalone {
-        let unavailable = match storage_proof.reference {
-            Some(reference) => UnavailableCargoOrigins::observe(
-                input,
-                capacity,
-                &reference.guid,
-                reference.missing_target.as_ref(),
-            )?,
-            None => None,
-        };
-        Some(Box::new(StandaloneCargoMount {
-            container: storage_proof.container,
-            capacity: capacity.and_then(|source| source.standalone.clone()),
-            unavailable,
-            storage_attempts: storage.attempts,
-            admission_attempts: capture.cargo_type_attempts(record_index)?,
-        }))
-    } else {
-        None
-    };
-    Ok(ShipCargoMountSource {
-        port_path: entry.path().to_owned(),
-        position,
-        attachment,
-        storage: storage.lookup,
-        standalone,
-        inventory_record_index: capacity.map_or_else(
-            || uses.value(SourceValue::Absent, &[], false),
-            |source| source.record_index.clone(),
-        ),
-        capacity_scu,
-    })
+fn unresolved(node: &EntityNode) -> bool {
+    !node.issues().is_empty() || !node.notes().is_empty()
 }
 
-fn mount_position(
-    uses: &SourceUses,
-    root: &SourcedValue<u32>,
-    entry: &LoadoutEntry<'_>,
-    target: &FieldOrigin,
-) -> Result<SourcedValue<LoadoutPosition>, CatalogError> {
-    let root_index = root
-        .value()
-        .copied()
-        .ok_or(ExportAccountingError::UnobservedFailure)?;
-    let ordinals = entry
-        .port_ordinals()
-        .ok_or(ExportAccountingError::UnobservedFailure)?;
-    let position = LoadoutPosition::from_port_ordinals(root_index, ordinals)?;
-    let incomplete_ancestors = uses.origin(&[], false);
-    Ok(uses.value_with_origins(
-        SourceValue::Present(position),
-        &[root.origin(), target, &incomplete_ancestors],
-    )?)
+fn declared_cargo_port(entry: &LoadoutEntry<'_>) -> bool {
+    entry.port().constraints().is_some_and(|constraints| {
+        constraints.types().iter().any(|kind| {
+            cargo_source::is_grid(kind.name()) || kind.name().eq_ignore_ascii_case("Cargo")
+        })
+    })
 }
 
 pub(super) fn capacity<'source>(

@@ -30,6 +30,7 @@ impl From<&ShipBaseFacts> for ShipCargo {
             ship_record_index: Cell::from(facts.ship_record_index()).map(|value| *value),
             canonical: CanonicalCargo {
                 scu: Cell::from(cargo.scu()).map(|value| *value),
+                scu_complete: cargo.scu_complete(),
                 grids_with_issue: Cell::from(cargo.grids_with_issue()).map(|value| *value),
                 unresolved_loadout: cargo.has_unresolved_loadout(),
                 mounts: cargo.mounts().iter().map(Mount::from).collect(),
@@ -42,6 +43,7 @@ impl From<&ShipBaseFacts> for ShipCargo {
 #[serde(rename_all = "camelCase")]
 struct CanonicalCargo {
     scu: Cell<f64>,
+    scu_complete: bool,
     grids_with_issue: Cell<u64>,
     unresolved_loadout: bool,
     mounts: Vec<Mount>,
@@ -122,9 +124,7 @@ impl Freight {
         original: &CanonicalCargo,
         installed: &BTreeMap<&[u32], Option<InstalledGrid<'_>>>,
     ) -> Result<Self, ReducedError> {
-        let mut complete = !original.unresolved_loadout
-            && original.grids_with_issue.value == Some(0)
-            && original.scu.value.is_some();
+        let mut complete = original.scu_complete;
         let mut encrypted = original.scu.contains_encrypted_source;
         let mut total = 0.0;
         let mut positions = BTreeSet::new();

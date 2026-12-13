@@ -21,6 +21,7 @@ fn missing_flag_and_same_guid_at_wrong_physical_owner_do_not_certify_freight() -
     let attachment_guid = CatalogGuid("00000000-0000-4000-8000-000000000001".parse()?);
     let cargo = CanonicalCargo {
         scu: cell(Some(4.0)),
+        scu_complete: true,
         grids_with_issue: cell(Some(0)),
         unresolved_loadout: false,
         mounts: vec![Mount {

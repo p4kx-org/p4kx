@@ -11,7 +11,9 @@ use super::cell::Cell;
 use super::completeness;
 use super::component::{Component, ComponentKey};
 use super::number::Number;
-use crate::catalog_queries::equipment::ship_systems::{QuantumDrive, QuantumProfile};
+use crate::catalog_queries::equipment::ship_systems::{
+    QuantumBoost, QuantumDrive, QuantumHeat, QuantumProfile,
+};
 use crate::catalog_queries::{CatalogRecordSelection, ParsedCatalogQueries};
 use crate::catalog_rows::staged::{StagedCatalogRows, StagedCatalogTable};
 use crate::resource_number::ResourceNumber;
@@ -42,12 +44,15 @@ struct Drive<'read> {
     owner: Component<'read>,
     fuel_requirement: Cell<Number<'read>>,
     jump_range: Cell<Number<'read>>,
-    standard: Cell<StandardProfile<'read>>,
+    standard: Cell<Profile<'read>>,
+    spline: Cell<Profile<'read>>,
+    heat: Cell<Heat<'read>>,
+    boost: Cell<BoostProfile<'read>>,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct StandardProfile<'read> {
+struct Profile<'read> {
     drive_speed: Cell<Number<'read>>,
     cooldown_time: Cell<Number<'read>>,
     spool_up_time: Cell<Number<'read>>,
@@ -69,13 +74,15 @@ impl<'read> Drive<'read> {
             owner: source.owner().into(),
             fuel_requirement: quantity(source.fuel_requirement())?,
             jump_range: quantity(source.jump_range())?,
-            standard: completeness::cell(PATH, source.standard())?
-                .try_map(StandardProfile::read)?,
+            standard: completeness::cell(PATH, source.standard())?.try_map(Profile::read)?,
+            spline: completeness::cell(PATH, source.spline())?.try_map(Profile::read)?,
+            heat: completeness::cell(PATH, source.heat())?.try_map(Heat::read)?,
+            boost: completeness::cell(PATH, source.boost())?.try_map(BoostProfile::read)?,
         })
     }
 }
 
-impl<'read> StandardProfile<'read> {
+impl<'read> Profile<'read> {
     fn read(source: &'read QuantumProfile<'_>) -> Result<Self, ReducedError> {
         Ok(Self {
             drive_speed: quantity(source.drive_speed())?,
@@ -90,6 +97,61 @@ impl<'read> StandardProfile<'read> {
             calibration_process_angle_limit: quantity(source.calibration_process_angle_limit())?,
             calibration_warning_angle_limit: quantity(source.calibration_warning_angle_limit())?,
             calibration_delay_in_seconds: quantity(source.calibration_delay_in_seconds())?,
+        })
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Heat<'read> {
+    #[serde(rename = "preRampUpThermalEnergyDraw")]
+    pre_ramp_up: Cell<Number<'read>>,
+    #[serde(rename = "rampUpThermalEnergyDraw")]
+    ramp_up: Cell<Number<'read>>,
+    #[serde(rename = "inFlightThermalEnergyDraw")]
+    in_flight: Cell<Number<'read>>,
+    #[serde(rename = "rampDownThermalEnergyDraw")]
+    ramp_down: Cell<Number<'read>>,
+    #[serde(rename = "postRampDownThermalEnergyDraw")]
+    post_ramp_down: Cell<Number<'read>>,
+}
+
+impl<'read> Heat<'read> {
+    fn read(source: &'read QuantumHeat<'_>) -> Result<Self, ReducedError> {
+        Ok(Self {
+            pre_ramp_up: quantity(source.pre_ramp_up_thermal_energy_draw())?,
+            ramp_up: quantity(source.ramp_up_thermal_energy_draw())?,
+            in_flight: quantity(source.in_flight_thermal_energy_draw())?,
+            ramp_down: quantity(source.ramp_down_thermal_energy_draw())?,
+            post_ramp_down: quantity(source.post_ramp_down_thermal_energy_draw())?,
+        })
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BoostProfile<'read> {
+    max_boost_speed: Cell<Number<'read>>,
+    time_to_max_boost_speed: Cell<Number<'read>>,
+    boost_use_time: Cell<Number<'read>>,
+    boost_recharge_time: Cell<Number<'read>>,
+    stop_time: Cell<Number<'read>>,
+    min_jump_distance: Cell<Number<'read>>,
+    ifcs_handover_down_time: Cell<Number<'read>>,
+    ifcs_handover_respool_time: Cell<Number<'read>>,
+}
+
+impl<'read> BoostProfile<'read> {
+    fn read(source: &'read QuantumBoost<'_>) -> Result<Self, ReducedError> {
+        Ok(Self {
+            max_boost_speed: quantity(source.max_boost_speed())?,
+            time_to_max_boost_speed: quantity(source.time_to_max_boost_speed())?,
+            boost_use_time: quantity(source.boost_use_time())?,
+            boost_recharge_time: quantity(source.boost_recharge_time())?,
+            stop_time: quantity(source.stop_time())?,
+            min_jump_distance: quantity(source.min_jump_distance())?,
+            ifcs_handover_down_time: quantity(source.ifcs_handover_down_time())?,
+            ifcs_handover_respool_time: quantity(source.ifcs_handover_respool_time())?,
         })
     }
 }

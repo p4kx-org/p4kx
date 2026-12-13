@@ -44,12 +44,26 @@ fn quantum_drives_keep_both_physical_components_and_selected_standard_values() -
                 fuel.is_sign_negative() && fuel == 0.0,
                 "signed zero remains present"
             );
-            for field in ["spline", "heat", "boost", "additionalFields"] {
-                assert!(
-                    row.get(field).is_none(),
-                    "{field} is outside the selected profile"
+            for (field, offset) in [
+                ("/spline/value/driveSpeed", 127.0),
+                ("/heat/value/preRampUpThermalEnergyDraw", 255.0),
+                ("/heat/value/postRampDownThermalEnergyDraw", 259.0),
+                ("/boost/value/maxBoostSpeed", 511.0),
+                ("/boost/value/ifcsHandoverRespoolTime", 518.0),
+            ] {
+                let quantity = row.pointer(field).ok_or("auxiliary drive quantity")?;
+                assert_eq!(
+                    quantity.pointer("/value/finite").and_then(Value::as_f64),
+                    Some(speed + offset)
+                );
+                assert_eq!(
+                    quantity
+                        .get("containsEncryptedSource")
+                        .and_then(Value::as_bool),
+                    Some(true)
                 );
             }
+            assert!(row.get("additionalFields").is_none());
         }
         Ok(())
     })
@@ -88,11 +102,24 @@ fn assert_standard_profile(row: &Value, speed: f64) -> TestResult {
 }
 
 #[test]
-fn missing_standard_remains_absent_and_excluded_spline_issues_stay_outside_scope() -> TestResult {
+fn malformed_spline_is_distinct_from_missing_profile() {
+    let result = with_rows(Layout::InvalidSpline, |_| Ok(()));
+    assert!(matches!(
+        result
+            .as_ref()
+            .err()
+            .and_then(|error| error.downcast_ref::<super::ReducedError>()),
+        Some(super::ReducedError::IncompleteScope(
+            "configurations.quantumDrives"
+        ))
+    ));
+}
+
+#[test]
+fn missing_profile_retains_the_other_profile() -> TestResult {
     for (layout, expected) in [
         (Layout::WithoutStandard, "absent"),
         (Layout::WithoutSpline, "present"),
-        (Layout::InvalidSpline, "present"),
     ] {
         with_rows(layout, |rows| {
             let [row] = rows else {
@@ -102,6 +129,15 @@ fn missing_standard_remains_absent_and_excluded_spline_issues_stay_outside_scope
                 row.pointer("/standard/state").and_then(Value::as_str),
                 Some(expected),
                 "the standard declaration alone decides its output state"
+            );
+            let spline = if expected == "absent" {
+                "present"
+            } else {
+                "absent"
+            };
+            assert_eq!(
+                row.pointer("/spline/state").and_then(Value::as_str),
+                Some(spline)
             );
             if expected == "absent" {
                 assert!(row.pointer("/standard/value").is_some_and(Value::is_null));

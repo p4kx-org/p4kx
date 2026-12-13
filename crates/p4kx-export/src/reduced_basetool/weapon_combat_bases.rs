@@ -144,6 +144,7 @@ impl<'read> Bullet<'read> {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Damage {
+    per_projectile: DamageChannels<Cell<Float<f64>>>,
     alpha: DamageChannels<Cell<Float<f64>>>,
     nominal_dps: DamageChannels<Cell<Float<f64>>>,
 }
@@ -151,6 +152,7 @@ struct Damage {
 impl Damage {
     fn read(source: &NominalBulletDamage) -> Result<Self, ReducedError> {
         Ok(Self {
+            per_projectile: source.per_projectile().as_ref().try_map(number)?,
             alpha: source.alpha().as_ref().try_map(number)?,
             nominal_dps: source.nominal_dps().as_ref().try_map(number)?,
         })

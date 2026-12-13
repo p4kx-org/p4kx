@@ -13,7 +13,7 @@ use crate::catalog_v3::ammo_definition::{
     self, AmmoDefinition, AmmoSelection, PreparedAmmoDefinition,
 };
 use crate::catalog_v3::catalog_item_components;
-use crate::catalog_v3::catalog_weapon_actions::WeaponActions;
+use crate::catalog_v3::catalog_weapon_actions::{ActionScope, WeaponActions};
 use crate::catalog_v3::catalog_weapon_projectile_ammo::{self, WeaponProjectileAmmoSelection};
 use crate::catalog_v3::weapon_combat_base::countermeasure_emitter::{self, CountermeasureEmitter};
 use crate::export_diagnostic::ExportDiagnosticSeverity;
@@ -37,6 +37,7 @@ pub struct ProjectileAmmoOwner<'source> {
 
 pub(super) struct ProjectileInputs<'source> {
     pub(super) actions: Vec<WeaponActions<'source>>,
+    pub(super) declarations: Vec<catalog_weapon_projectile_ammo::OwnerDeclaration>,
     pub(super) selections: Vec<WeaponProjectileAmmoSelection>,
     pub(super) ammunition: Vec<PreparedAmmoDefinition<'source>>,
     countermeasure_emitters: Vec<CountermeasureEmitter>,
@@ -65,7 +66,14 @@ pub(super) fn read<'source>(
     admission: &RecordObservation<'_, 'source>,
     cancel: Option<&CancelToken>,
 ) -> Result<ScopedSourceRead<Vec<ProjectileAmmoOwner<'source>>>, CatalogError> {
-    let read = read_inputs(forge, tree, projection, admission, cancel)?;
+    let read = read_inputs(
+        forge,
+        tree,
+        projection,
+        admission,
+        cancel,
+        ActionScope::FireSlots,
+    )?;
     Ok(read.map(|inputs| {
         (!inputs.selections.is_empty())
             .then(|| inputs.into_owner(forge))
@@ -80,6 +88,7 @@ pub(super) fn read_inputs<'source>(
     projection: &CatalogProjection<'_, 'source>,
     admission: &RecordObservation<'_, 'source>,
     cancel: Option<&CancelToken>,
+    scope: ActionScope,
 ) -> Result<ScopedSourceRead<ProjectileInputs<'source>>, CatalogError> {
     let mut dependencies = ExportLedger::default();
     let mut routes = catalog_item_components::read_projectile_ammo(
@@ -89,6 +98,7 @@ pub(super) fn read_inputs<'source>(
         admission,
         cancel,
         &mut dependencies,
+        scope,
     )?;
     routes.selection_complete &= routes
         .value
@@ -115,6 +125,7 @@ pub(super) fn read_inputs<'source>(
     coverage.incomplete_fields.dedup();
     Ok(routes.map(|routes| ProjectileInputs {
         actions: routes.actions,
+        declarations: routes.declarations,
         selections: routes.selections,
         ammunition,
         countermeasure_emitters,

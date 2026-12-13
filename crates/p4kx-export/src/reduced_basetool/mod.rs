@@ -52,6 +52,7 @@ mod item;
 mod item_definitions;
 mod jump_inventory;
 mod jump_point_configuration;
+mod location_inventories;
 mod manufacturer;
 mod manufacturer_definitions;
 mod mission_boards;
@@ -133,6 +134,8 @@ mod faction_reputations_tests;
 mod factions_tests;
 #[cfg(test)]
 mod gameplay_properties_tests;
+#[cfg(test)]
+mod installed_selection_tests;
 #[cfg(test)]
 mod item_definitions_tests;
 #[cfg(test)]

@@ -92,13 +92,27 @@ The ranges and timing fields retain the original scalar values.
 
 ## Cargo grid facilities
 
-The `cargoGrid` kind carries the physical `SCItemCargoGridParams` component.
+The `cargoGrid` kind uses the physical `SCItemCargoGridParams` component when present.
 `dimensions` retains the original `Vec3` Single coordinates and their IEEE bits.
 `crateGenPercentageOnDestroy`, `crateMaxOnDestroy`, `invisible`, `miningOnly`,
 `transformDependant` and `minVolatilePowerToExplode` retain their source values.
 `damageConfiguration` carries the original `CommodityDamageConfiguration`
 Reference with target identity and resolution status. The component's
 `additionalFields` arena retains other authored members.
+
+An Entity without that component can declare a grid with one `SAttachableComponentParams`
+whose `AttachDef.Type` is `CargoGrid` and one `SCItemInventoryContainerComponentParams`.
+The facility uses the storage component's ordinal and `sourceType`. An explicit grid
+takes precedence. A storage component on a backpack or a resource container on a mining
+pod does not establish a grid.
+
+For inventory-backed grids, a measured open container with an empty
+`overrideStorableItemTypes` list and known exclusions that allow `Cargo` and `Container`
+supports a derived `miningOnly.value` of `false`. A restriction or missing operand
+leaves this classification unknown. Only an explicit flag can establish `true`.
+Container geometry comes from `interiorDimensions`. The open policy also carries the
+independent `minPermittedItemSize` and `maxPermittedItemSize` vectors.
+Missing component-only fields such as `invisible` retain their absence.
 
 `capacity` links the grid to the sole item-storage component on the same physical Entity.
 `storageComponentOrdinal` gives that component's original slot, and
@@ -116,6 +130,12 @@ The other status values identify unreadable or ambiguous owner components, missi
 a missing, unresolved or ambiguous container Reference, a container outside the selected
 Records or otherwise unavailable, or missing, unreadable, unsupported or invalid capacity.
 The sourced `scu` follows the corresponding absence or failure state.
+
+The reduced catalog carries the capacity status, `sourceType` and both sources
+of geometry. Read `interiorDimensions` for the physical inventory size in metres.
+`dimensions` retains only the original grid component's coordinates. The two
+permitted size vectors on the reduced row describe the container policy. A
+missing reference or a closed policy leaves those open-storage limits null.
 
 For a Loadout, join each occupied port's facility configuration to its Cargo Grid and count
 each physical port occurrence. A readable `miningOnly.value` of `false` identifies capacity

@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
+use std::path::Path;
+
 use p4kx_extraction::Archive;
 use p4kx_testkit::{
-    ArchiveBuilder, TestEntity, TestEntry, TestInstance, TestLoadout, TestLoadoutEntry, TestPort,
-    TestValue, cargo_grid_facility_database, test_key,
+    ArchiveBuilder, TestCargoGridLayout, TestEntity, TestEntry, TestInstance, TestLoadout,
+    TestLoadoutEntry, TestPort, TestValue, cargo_grid_facility_database,
+    cargo_grid_facility_database_for, test_key,
 };
 use serde_json::Value;
 
@@ -14,7 +17,74 @@ use crate::catalog_queries::{
     CatalogLanguageSelection, CatalogQuerySession, CatalogRecordSelection,
 };
 
-type TestResult = Result<(), Box<dyn std::error::Error>>;
+type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
+#[test]
+#[ignore = "real Archive: set P4KX_DATA_P4K and pass --ignored"]
+fn installed_cargo_definitions_publish_capacity_and_restriction_evidence() -> TestResult {
+    use std::io::{self, Write};
+
+    use p4kx_extraction::ArchiveWatch;
+    use p4kx_testkit::{real_archive_path, watchdog};
+
+    use super::cargo_grids::CargoGrids;
+
+    watchdog::start();
+    let path = real_archive_path().map_err(|_| "configured Archive")?;
+    let archive = Archive::open(path).map_err(|_| "open installed Archive")?;
+    let watch = ArchiveWatch::new(&archive);
+    let session =
+        CatalogQuerySession::open(&archive, CatalogLanguageSelection::Selected(&[]), None)?;
+    let parsed = session.parsed(None)?;
+    let scratch = tempfile::tempdir()?;
+    let (_, rows) = CargoGrids::collect(&parsed, scratch.path(), None)?;
+    let output = serde_json::to_value(rows)?;
+    let grids = output["rows"].as_array().ok_or("physical grids")?;
+    let mut classified = 0;
+    let mut available = 0;
+    let mut bounds = 0;
+    for grid in grids {
+        assert_eq!(grid["kind"], "cargoGrid");
+        let capacity = &grid["capacity"];
+        if capacity["status"] == "available" {
+            available += 1;
+            assert!(
+                capacity["scu"]["value"].is_number(),
+                "available grid capacity"
+            );
+        } else {
+            assert!(
+                capacity["scu"]["value"].is_null(),
+                "unmeasured grid capacity"
+            );
+        }
+        if grid["miningOnly"]["value"].is_boolean() {
+            classified += 1;
+        }
+        if grid["minPermittedItemSize"]["value"].is_object()
+            && grid["maxPermittedItemSize"]["value"].is_object()
+        {
+            bounds += 1;
+            assert!(
+                grid["interiorDimensions"]["value"].is_object(),
+                "open storage dimensions"
+            );
+        }
+    }
+    watch
+        .check()
+        .map_err(|_| "Archive changed during cargo survey")?;
+    writeln!(
+        io::stdout().lock(),
+        "grids={} available={available} classified={classified} bounds={bounds}",
+        grids.len()
+    )?;
+    assert!(
+        available > 0 && classified > 0 && bounds > 0,
+        "archive covers open freight"
+    );
+    Ok(())
+}
 
 const STANDARD: u128 = 0x1063_0401;
 const STORAGE: u128 = 0x1063_0402;
@@ -28,13 +98,10 @@ const PORTS: [(&str, u128); 3] = [
     ("mining_grid", MINING),
 ];
 
-#[test]
-fn mixed_ship_keeps_physical_mounts_and_unmounted_definitions_and_separates_freight() -> TestResult
-{
-    let scratch = tempfile::tempdir()?;
-    let path = scratch.path().join("Data.p4k");
+fn stage(scratch: &Path, database: Vec<u8>) -> TestResult<ship_equipment::ShipEquipment> {
+    let path = scratch.join("Data.p4k");
     ArchiveBuilder::new()
-        .entry(TestEntry::stored("Data/Game2.dcb", database()).encrypted())
+        .entry(TestEntry::stored("Data/Game2.dcb", database).encrypted())
         .write_to(&path)?;
     let archive = Archive::open_with_key(path, Some(test_key()))?;
     let session =
@@ -54,7 +121,103 @@ fn mixed_ship_keeps_physical_mounts_and_unmounted_definitions_and_separates_frei
             })
             .collect()
     })?;
-    let (staged, _) = ship_equipment::collect(&parsed, scratch.path(), None, cargo)?;
+    let (staged, _) = ship_equipment::collect(&parsed, scratch, None, cargo)?;
+    Ok(staged)
+}
+
+#[test]
+fn inventory_only_grid_keeps_bounds_and_counts_each_mount_without_guessing_restrictions()
+-> TestResult {
+    for (always_open, exclude_cargo) in [(false, false), (true, false), (false, true)] {
+        let scratch = tempfile::tempdir()?;
+        let database = cargo_grid_facility_database_for(TestCargoGridLayout::InventoryOnly {
+            always_open,
+            exclude_cargo,
+        })
+        .record(
+            TestEntity::new(
+                SPARE,
+                "OtherStorage",
+                "libs/foundry/records/entities/scitem/fixture/other.xml",
+            )
+            .attach_type("Backpack")
+            .container(STORAGE)
+            .record(),
+        );
+        let staged = stage(scratch.path(), database.build())?;
+        let grids = serde_json::to_value(&staged.cargo_grids)?;
+        assert_eq!(staged.cargo_grids.len(), 1);
+        assert_eq!(staged.cargo_placements.len(), 2);
+        let grid = grids.pointer("/rows/0").ok_or("inventory grid")?;
+        assert_eq!(
+            grid["sourceType"]["value"],
+            "SCItemInventoryContainerComponentParams"
+        );
+        assert_eq!(grid["capacity"]["status"], "available");
+        assert_eq!(grid["capacity"]["scu"]["value"], 2.0);
+        assert_eq!(
+            grid["interiorDimensions"]["value"]["z"]["value"]["finite"],
+            2.5
+        );
+        assert_eq!(
+            grid["minPermittedItemSize"]["value"]["x"]["value"]["finite"],
+            1.25
+        );
+        assert_eq!(
+            grid["maxPermittedItemSize"]["value"]["x"]["value"]["finite"],
+            2.5
+        );
+        let facts = serde_json::to_value(&staged.ship_base_facts)?;
+        let cargo = facts.pointer("/rows/0/cargo").ok_or("inventory cargo")?;
+        assert_eq!(cargo["scuComplete"], true);
+        assert_eq!(cargo["scu"]["value"], 4.0);
+        assert_eq!(cargo["freight"]["complete"], !exclude_cargo);
+        if exclude_cargo {
+            assert_eq!(grid["miningOnly"]["state"], "absent");
+            assert!(cargo["freight"]["scu"].is_null(), "unclassified grid");
+        } else {
+            assert_eq!(grid["miningOnly"]["value"], false);
+            assert_eq!(grid["miningOnly"]["containsEncryptedSource"], true);
+            assert_eq!(cargo["freight"]["scu"], 4.0);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn cargo_completeness_distinguishes_unresolved_grid_ports_from_unrelated_ports() -> TestResult {
+    for (kind, complete) in [("CargoGrid", false), ("Cargo", false), ("Paints", true)] {
+        let scratch = tempfile::tempdir()?;
+        let ship = TestEntity::new(
+            MIXED,
+            "FixtureHost",
+            "libs/foundry/records/entities/spaceships/fixture_host.xml",
+        )
+        .vehicle("", "")
+        .port(TestPort::new("one"))
+        .port(TestPort::new("two").item_type::<&str>(kind, []))
+        .loadout(TestLoadout::Manual(vec![
+            TestLoadoutEntry::reference("one", STANDARD),
+            TestLoadoutEntry::class("two", "MissingEntity"),
+        ]));
+        let database = cargo_grid_facility_database().record(ship.record());
+        let staged = stage(scratch.path(), database.build())?;
+        let facts = serde_json::to_value(&staged.ship_base_facts)?;
+        let row = mixed_ship(&facts)?;
+        let cargo = &row["cargo"];
+        assert_eq!(cargo["unresolvedLoadout"], true);
+        assert_eq!(cargo["scu"]["value"], 2.0);
+        assert_eq!(cargo["scuComplete"], complete, "{kind}");
+        assert_eq!(cargo["freight"]["complete"], complete, "{kind}");
+    }
+    Ok(())
+}
+
+#[test]
+fn mixed_ship_keeps_physical_mounts_and_unmounted_definitions_and_separates_freight() -> TestResult
+{
+    let scratch = tempfile::tempdir()?;
+    let staged = stage(scratch.path(), database())?;
     assert_eq!(staged.loadouts.len(), 2, "only admitted physical Ships");
     assert_eq!(
         staged.cargo_grids.len(),
@@ -71,15 +234,18 @@ fn mixed_ship_keeps_physical_mounts_and_unmounted_definitions_and_separates_frei
     Ok(())
 }
 
-fn verify_ship(facts: &Value) -> TestResult {
+fn mixed_ship(facts: &Value) -> TestResult<&Value> {
     let rows = facts
         .pointer("/rows")
         .and_then(Value::as_array)
         .ok_or("ShipBaseFacts rows")?;
-    let mixed = rows
-        .iter()
+    rows.iter()
         .find(|row| row.pointer("/shipGuid/value").and_then(Value::as_str) == Some(MIXED_GUID))
-        .ok_or("mixed ship base facts")?;
+        .ok_or_else(|| "mixed ship base facts".into())
+}
+
+fn verify_ship(facts: &Value) -> TestResult {
+    let mixed = mixed_ship(facts)?;
     assert_eq!(
         mixed.pointer("/cargo/scu/value").and_then(Value::as_f64),
         Some(6.0)

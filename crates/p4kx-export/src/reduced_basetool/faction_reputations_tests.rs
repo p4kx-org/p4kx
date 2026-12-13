@@ -173,9 +173,22 @@ fn verify_links(row: &Value) {
         row.get("authoredFields").is_none(),
         "no raw source arena for the row"
     );
-    assert!(
-        row.get("description").is_none(),
-        "only the selected rule description is exported"
+    verify_faction_properties(row);
+}
+
+fn verify_faction_properties(row: &Value) {
+    assert_eq!(row.pointer("/lawful/value"), Some(&json!(false)));
+    assert_eq!(
+        row.pointer("/lawful/containsEncryptedSource"),
+        Some(&json!(true))
+    );
+    assert_eq!(
+        row.pointer("/background/value"),
+        Some(&json!(fixture::BACKGROUND))
+    );
+    assert_eq!(
+        row.pointer("/description/value/type"),
+        Some(&json!("localized"))
     );
     assert_eq!(
         row.pointer("/hostilityParams/value/markerParams/value/icon/value"),
@@ -188,6 +201,7 @@ fn verify_texts(row: &Value, texts: &Value) -> TestResult {
     let label = row
         .pointer("/displayName/value")
         .ok_or("protected faction label")?;
+    assert_eq!(row.pointer("/entityDescription/value"), Some(label));
     let marker = row
         .pointer("/hostilityParams/value/markerParams/value/description/value")
         .ok_or("typed marker description")?;

@@ -10,8 +10,8 @@ use super::selected_tables::SelectedTables;
 use super::selected_texts::SelectedTexts;
 use super::starmap_objects::Dependencies;
 use super::{
-    jump_point_configuration, quantum_drives, starmap_definitions, starmap_objects,
-    starmap_placements,
+    jump_point_configuration, location_inventories, quantum_drives, starmap_definitions,
+    starmap_objects, starmap_placements,
 };
 use crate::StarmapTraversalBudget;
 use crate::catalog_queries::ParsedCatalogQueries;
@@ -44,6 +44,10 @@ pub(super) fn stage(
     tables.table(starmap_objects::PATH, objects.table)?;
     tables.table(starmap_placements::PATH, navigation.placements)?;
     tables.jumps(navigation.jumps)?;
+    tables.table(
+        location_inventories::PATH,
+        location_inventories::collect(parsed, &objects.targets, scratch, cancel)?,
+    )?;
     tables.table(
         "configurations.quantumDrives",
         quantum_drives::collect(parsed, scratch, cancel)?,

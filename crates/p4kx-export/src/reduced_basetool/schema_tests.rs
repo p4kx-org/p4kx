@@ -13,6 +13,8 @@ use crate::ship_store_pledge::ship_store_pledges;
 
 #[path = "schema_jump_tests.rs"]
 mod jump_tests;
+#[path = "schema_scope_tests.rs"]
+mod scope_tests;
 #[path = "schema_shop_tests.rs"]
 mod shop_tests;
 

@@ -22,6 +22,8 @@ use crate::catalog_rows::staged::StagedCatalogRows;
 
 #[path = "weapon_projectile_ammo_fixture.rs"]
 mod fixture;
+#[path = "weapon_route_witness.rs"]
+mod witness;
 
 type TestResult<T = ()> = Result<T, Box<dyn Error>>;
 
@@ -168,6 +170,148 @@ fn rows(table: &Value) -> TestResult<&[Value]> {
         .get("rows")
         .and_then(Value::as_array)
         .ok_or("staged rows")?)
+}
+
+#[test]
+fn competing_routes_only_publish_a_common_index_when_both_physical_targets_agree() -> TestResult {
+    with_queries(|parsed, forge, scratch| {
+        let mut staged = StagedCatalogRows::new(scratch, None);
+        let targets = Selected::read(parsed, None, None)?;
+        for id in [fixture::SAME, fixture::CONFLICT] {
+            let _ = parsed.visit_combined_weapons(
+                CatalogRecordSelection::RecordIndex(record_index(forge, id)?),
+                None,
+                |_, snapshot| -> Result<(), ReducedError> {
+                    for owner in snapshot.rows() {
+                        selections::append(
+                            &mut staged,
+                            &owner.combat.projectile_ammo.selections,
+                            &targets.borrow(),
+                        )?;
+                    }
+                    Ok(())
+                },
+            )?;
+        }
+        let primary = record_index(forge, fixture::PRIMARY)?;
+        let secondary = record_index(forge, fixture::SECONDARY)?;
+        let output = serde_json::to_value(staged.finish(DatasetAvailability::Available)?)?;
+        let [same, conflict] = rows(&output)? else {
+            return Err("both competing declarations".into());
+        };
+        for (row, linked) in [(same, primary), (conflict, secondary)] {
+            let value = row.pointer("/selection/value").ok_or("competing route")?;
+            assert_eq!(value.get("type"), Some(&json!("otherMagazineRoute")));
+            assert_eq!(
+                value.pointer("/directAmmoRecordIndex/value"),
+                Some(&json!(primary))
+            );
+            assert_eq!(
+                value.pointer("/linkedAmmoRecordIndex/value"),
+                Some(&json!(linked))
+            );
+        }
+        assert_eq!(
+            same.pointer("/selection/value/ammoRecordIndex/value"),
+            Some(&json!(primary))
+        );
+        assert!(
+            conflict
+                .pointer("/selection/value/ammoRecordIndex")
+                .is_none()
+        );
+        Ok(())
+    })
+}
+
+#[test]
+fn reduced_routes_follow_nested_slots_without_guessing_from_aim_or_empty_slots() -> TestResult {
+    with_queries(|parsed, forge, scratch| {
+        let mut staged = StagedCatalogRows::new(scratch, None);
+        let targets = Selected::read(parsed, None, None)?;
+        let mut modes = Vec::new();
+        for id in [fixture::NESTED, fixture::DEFAULT, fixture::EMPTY] {
+            let summary = parsed.visit_combined_weapons(
+                CatalogRecordSelection::RecordIndex(record_index(forge, id)?),
+                None,
+                |_, snapshot| -> Result<(), ReducedError> {
+                    for owner in snapshot.rows() {
+                        selections::append(
+                            &mut staged,
+                            &owner.combat.projectile_ammo.selections,
+                            &targets.borrow(),
+                        )?;
+                        selections::append_declarations(
+                            &mut staged,
+                            &owner.declarations,
+                            &targets.borrow(),
+                        )?;
+                        for row in &owner.combat.combat_bases {
+                            if let Some(ammo) = row.ammunition_record_index() {
+                                modes.push((
+                                    row.mode_index().value().copied(),
+                                    ammo.value().copied(),
+                                ));
+                            }
+                        }
+                    }
+                    Ok(())
+                },
+            )?;
+            assert!(matches!(
+                summary.availability(),
+                DatasetAvailability::Available
+            ));
+        }
+        let primary = record_index(forge, fixture::PRIMARY)?;
+        let secondary = record_index(forge, fixture::SECONDARY)?;
+        assert_eq!(
+            modes,
+            [(Some(1), Some(secondary)), (Some(1), Some(primary))]
+        );
+        let output = serde_json::to_value(staged.finish(DatasetAvailability::Available)?)?;
+        verify_nested(&output, forge, primary)
+    })
+}
+
+fn verify_nested(output: &Value, forge: &DataForge<'_>, primary: u32) -> TestResult {
+    let [first, second, default, empty] = rows(output)? else {
+        return Err("two child occurrences and one outcome per remaining component".into());
+    };
+    verify_linked(first, forge)?;
+    assert_eq!(
+        second.pointer("/selection/value/ammoRecordIndex/value"),
+        Some(&json!(primary))
+    );
+    assert_ne!(
+        first.pointer("/actionSourceValueOrdinal/value"),
+        second.pointer("/actionSourceValueOrdinal/value")
+    );
+    assert_eq!(
+        default.pointer("/actionSourceValueOrdinal/state"),
+        Some(&json!("absent"))
+    );
+    assert_eq!(
+        default.pointer("/selection/value/type"),
+        Some(&json!("declaredPrimary"))
+    );
+    assert_eq!(
+        default.pointer("/selection/value/ammoRecordIndex/value"),
+        Some(&json!(primary))
+    );
+    assert_eq!(
+        default.pointer("/selection/value/magazineRecordIndex/value"),
+        Some(&json!(record_index(forge, fixture::MAGAZINE)?))
+    );
+    assert_eq!(
+        empty.pointer("/selection/value"),
+        Some(&json!({"type":"noAmmunition"}))
+    );
+    assert_eq!(
+        empty.pointer("/selection/containsEncryptedSource"),
+        Some(&json!(true))
+    );
+    Ok(())
 }
 
 fn record_index(forge: &DataForge<'_>, value: u128) -> TestResult<u32> {

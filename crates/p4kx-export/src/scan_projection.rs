@@ -8,6 +8,7 @@ use crate::catalog_projection::CatalogProjection;
 use crate::catalog_v3::catalog_harvest_modules::harvest_provider;
 use crate::catalog_v3::catalog_item_components::item_definition::ItemDefinition;
 use crate::catalog_v3::catalog_item_components::{self, ItemComponentsRead, resolution};
+use crate::catalog_v3::catalog_weapon_actions::ActionScope;
 use crate::catalog_v3::catalog_weapon_projectile_ammo::{
     self, LinkedAmmunitionReader, WeaponProjectileAmmoSelection,
 };
@@ -284,7 +285,9 @@ impl<'f> SelectedProjection<'_, '_, '_, 'f> {
                     &read.rows.ammo_bindings,
                     magazine,
                     &mut projectile_ledger,
-                )?;
+                    ActionScope::FireSlots,
+                )?
+                .selections;
                 if let Some(target) =
                     magazine.and_then(|observed| observed.ammunition_target(self.scan.forge))
                 {

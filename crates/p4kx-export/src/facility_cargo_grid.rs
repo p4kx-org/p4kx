@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::SourcedValue;
+use p4kx_extraction::{SourceUses, SourceValue, SourceValueState, SourcedValue};
 use schemars::JsonSchema;
 use serde::Serialize;
 
 use super::super::authored_fields::Observed;
 use super::super::interaction_source::RecordLink;
+use super::super::inventory_container_definition::InventoryContainerDefinition;
+use super::super::inventory_container_type::InventoryContainerType;
 use super::super::inventory_dimensions::InventoryVector3;
 use super::CargoGridCapacity;
 use crate::CatalogError;
@@ -70,10 +72,53 @@ impl<'source> CargoGrid<'source> {
         &self.invisible
     }
 
-    /// Borrows the original mining-only flag.
+    /// Borrows the explicit flag or the supported non-mining classification of open item storage.
     #[must_use]
     pub const fn mining_only(&self) -> &SourcedValue<bool> {
         &self.mining_only
+    }
+
+    pub(super) fn classify_open_storage(
+        &mut self,
+        definition: &InventoryContainerDefinition<'_>,
+        capacity: &CargoGridCapacity,
+        sources: &SourceUses,
+    ) -> Result<(), CatalogError> {
+        if self.mining_only.state() != SourceValueState::Absent || capacity.scu().value().is_none()
+        {
+            return Ok(());
+        }
+        let policy = definition.inventory_type();
+        let Some(InventoryContainerType::Open { source }) = policy.value() else {
+            return Ok(());
+        };
+        let overrides = source.override_storable_item_types();
+        let exclusions = definition.excluded_item_sub_types();
+        let (Some([]), Some(filters)) = (overrides.value().map(Vec::as_slice), exclusions.value())
+        else {
+            return Ok(());
+        };
+        let mut origins = vec![
+            capacity.scu().origin(),
+            policy.origin(),
+            overrides.origin(),
+            exclusions.origin(),
+        ];
+        for filter in filters {
+            let Some(restriction) = filter.value() else {
+                return Ok(());
+            };
+            let item_type = restriction.item_type();
+            if matches!(
+                item_type.value().copied(),
+                None | Some("" | "UNDEFINED" | "Cargo" | "Container")
+            ) {
+                return Ok(());
+            }
+            origins.extend([filter.origin(), item_type.origin()]);
+        }
+        self.mining_only = sources.value_with_origins(SourceValue::Present(false), &origins)?;
+        Ok(())
     }
 
     /// Borrows the original transform-dependent flag.

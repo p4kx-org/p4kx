@@ -94,6 +94,11 @@ struct Definition<'source> {
     group_guids: Cell<Vec<Cell<&'source CatalogGuid>>>,
     refined_version: Cell<RecordLink<'source>>,
     density: Cell<Density<'source>>,
+    default_thumbnail_path: Cell<&'source str>,
+    #[serde(rename = "defaultThumbnailPathSVG")]
+    default_thumbnail_path_svg: Cell<&'source str>,
+    rtt_thumbnail_entity_class: Cell<RecordLink<'source>>,
+    validate_default_cargo_box: Cell<&'source bool>,
     default_cargo_containers: Cell<Vec<Cell<CargoSlot<'source>>>>,
     properties: Cell<Vec<Cell<Property<'source>>>>,
 }
@@ -126,6 +131,22 @@ impl<'source> Definition<'source> {
             group_guids: groups(source.group_guids())?,
             refined_version,
             density: resource_density::read(PATH, source.density())?,
+            default_thumbnail_path: completeness::cell(PATH, source.default_thumbnail_path())?
+                .map(|path| *path),
+            default_thumbnail_path_svg: completeness::cell(
+                PATH,
+                source.default_thumbnail_path_svg(),
+            )?
+            .map(|path| *path),
+            rtt_thumbnail_entity_class: completeness::cell(
+                PATH,
+                source.rtt_thumbnail_entity_class(),
+            )?
+            .map(RecordLink::from),
+            validate_default_cargo_box: completeness::cell(
+                PATH,
+                source.validate_default_cargo_box(),
+            )?,
             default_cargo_containers,
             properties: resource_properties::read(PATH, source.properties())?,
         })

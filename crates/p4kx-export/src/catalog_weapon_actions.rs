@@ -20,12 +20,18 @@ mod action;
 mod operating;
 #[path = "weapon_action_recoil.rs"]
 mod recoil;
+#[path = "weapon_action_slots.rs"]
+mod slots;
 
-pub(crate) use action::{BeamDamageInputs, WeaponActionKind};
+pub(crate) use action::{
+    BeamAction, BeamDamageInputs, ConditionalAction, TractorBeamAction, WeaponActionKind,
+};
 pub(super) use action::{ProjectileAction, ProjectileSelector};
 pub use action::{ProjectileCombatInputs, WeaponAction, WeaponModeKind};
 use operating::WeaponOperatingConfiguration;
 pub use recoil::WeaponActionRecoil;
+pub(crate) use slots::ActionScope;
+pub(super) use slots::FireSlot;
 
 const ACTION_BASE: &str = "SWeaponActionParams";
 

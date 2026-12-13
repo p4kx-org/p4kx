@@ -176,7 +176,12 @@ pub(in crate::catalog_v3) fn project<'rows, 'source: 'rows>(
             .get(&index)
             .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
         let capacity = inputs.capacity(grid, owner)?;
-        grid.set_cargo_capacity(capacity)?;
+        let definition = capacity
+            .container_record_index()
+            .and_then(SourcedValue::value)
+            .and_then(|index| inputs.containers.get(index))
+            .map(|container| container.definition());
+        grid.set_cargo_capacity(capacity, definition, sources)?;
     }
     Ok(())
 }

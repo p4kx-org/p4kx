@@ -10,6 +10,12 @@ pub(super) const LINKED: u128 = 0x0117_7c04;
 pub(super) const DANGLING: u128 = 0x0117_7c05;
 pub(super) const MAGAZINE: u128 = 0x0117_7c06;
 const MISSING: u128 = 0x0117_7c07;
+pub(super) const NESTED: u128 = 0x0117_7c08;
+pub(super) const DEFAULT: u128 = 0x0117_7c09;
+pub(super) const EMPTY: u128 = 0x0117_7c0a;
+pub(super) const SAME: u128 = 0x0117_7c0b;
+pub(super) const CONFLICT: u128 = 0x0117_7c0c;
+const ALTERNATE: u128 = 0x0117_7c0d;
 const ENTITY: &str = "EntityClassDefinition";
 const COMPONENT: &str = "DataForgeComponentParams";
 const WEAPON: &str = "SCItemWeaponComponentParams";
@@ -20,6 +26,9 @@ const ATTACHMENT: &str = "SItemDefinition";
 const AMMO: &str = "AmmoParams";
 const ACTION: &str = "SWeaponActionParams";
 const RAPID: &str = "SWeaponActionFireRapidParams";
+const PARALLEL: &str = "SWeaponActionParallelParams";
+const SEQUENCE: &str = "SWeaponActionSequenceParams";
+const ENTRY: &str = "SWeaponSequenceEntryParams";
 const LAUNCHER: &str = "SLauncherBase";
 const PROJECTILE: &str = "SProjectileLauncher";
 
@@ -31,10 +40,28 @@ pub(super) fn database() -> Vec<u8> {
         .record(weapon(DIRECT, "direct", "Primary", None))
         .record(weapon(LINKED, "linked", "Secondary", Some(MAGAZINE)))
         .record(weapon(DANGLING, "dangling", "Primary", Some(MISSING)))
+        .record(nested())
+        .record(owner(DEFAULT, "default", Vec::new(), Some(MAGAZINE), false))
+        .record(owner(EMPTY, "empty", Vec::new(), None, false))
+        .record(owner(
+            SAME,
+            "same",
+            vec![action("Primary")],
+            Some(MAGAZINE),
+            true,
+        ))
+        .record(owner(
+            CONFLICT,
+            "conflict",
+            vec![action("Primary")],
+            Some(ALTERNATE),
+            true,
+        ))
+        .record(entity(ALTERNATE, "alternate", vec![container(SECONDARY)]))
         .record(entity(
             MAGAZINE,
             "magazine",
-            vec![TestValue::Null, container()],
+            vec![TestValue::Null, container(PRIMARY)],
         ))
         .build()
 }
@@ -48,6 +75,7 @@ fn component_types(builder: DataForgeBuilder) -> DataForgeBuilder {
             TestStruct::new(WEAPON)
                 .parent(COMPONENT)
                 .array("fireActions", pointer(ACTION))
+                .field("aimAction", pointer(ACTION))
                 .field("ammoContainerRecord", reference(ENTITY))
                 .array(
                     "secondaryAmmoContainers",
@@ -78,6 +106,17 @@ fn action_types(builder: DataForgeBuilder) -> DataForgeBuilder {
     builder
         .enumeration("EProjectileType", ["Primary", "Secondary"])
         .structure(TestStruct::new(ACTION))
+        .structure(
+            TestStruct::new(PARALLEL)
+                .parent(ACTION)
+                .array("weaponActions", pointer(ACTION)),
+        )
+        .structure(
+            TestStruct::new(SEQUENCE)
+                .parent(ACTION)
+                .array("sequenceEntries", TestType::Class(ENTRY.to_owned())),
+        )
+        .structure(TestStruct::new(ENTRY).field("weaponAction", pointer(ACTION)))
         .structure(TestStruct::new(LAUNCHER))
         .structure(
             TestStruct::new(RAPID)
@@ -119,15 +158,48 @@ fn entity(guid: u128, name: &str, components: Vec<TestValue>) -> TestRecord {
 }
 
 fn weapon(guid: u128, name: &str, role: &str, linked: Option<u128>) -> TestRecord {
+    owner(guid, name, vec![action(role)], linked, linked.is_none())
+}
+
+fn action(role: &str) -> TestValue {
+    let launch = TestInstance::new(PROJECTILE).value("projectileType", TestValue::text(role));
+    TestValue::Struct(TestInstance::new(RAPID).value("launchParams", TestValue::Struct(launch)))
+}
+
+fn nested() -> TestRecord {
+    let parallel = TestValue::Struct(TestInstance::new(PARALLEL).value(
+        "weaponActions",
+        TestValue::Array(vec![
+            action("Secondary"),
+            TestValue::Null,
+            action("Primary"),
+        ]),
+    ));
+    let entry = TestValue::Struct(TestInstance::new(ENTRY).value("weaponAction", parallel));
+    let sequence = TestValue::Struct(
+        TestInstance::new(SEQUENCE).value("sequenceEntries", TestValue::Array(vec![entry])),
+    );
+    owner(
+        NESTED,
+        "nested",
+        vec![TestValue::Null, sequence],
+        Some(MAGAZINE),
+        false,
+    )
+}
+
+fn owner(
+    guid: u128,
+    name: &str,
+    actions: Vec<TestValue>,
+    linked: Option<u128>,
+    own: bool,
+) -> TestRecord {
     let attached = TestInstance::new(ATTACHMENT).value("Type", TestValue::text("WeaponGun"));
     let attachable = TestInstance::new(ATTACHABLE).value("AttachDef", TestValue::Struct(attached));
-    let launch = TestInstance::new(PROJECTILE).value("projectileType", TestValue::text(role));
-    let action = TestInstance::new(RAPID).value("launchParams", TestValue::Struct(launch));
     let weapon = TestInstance::new(WEAPON)
-        .value(
-            "fireActions",
-            TestValue::Array(vec![TestValue::Struct(action)]),
-        )
+        .value("fireActions", TestValue::Array(actions))
+        .value("aimAction", action("Primary"))
         .value(
             "ammoContainerRecord",
             linked.map_or(TestValue::Null, TestValue::Reference),
@@ -135,16 +207,16 @@ fn weapon(guid: u128, name: &str, role: &str, linked: Option<u128>) -> TestRecor
         .value("secondaryAmmoContainers", TestValue::Array(Vec::new()))
         .value("ShouldIgnorePrimaryAmmoContainer", TestValue::Bool(false));
     let mut components = vec![TestValue::Struct(attachable), TestValue::Struct(weapon)];
-    if linked.is_none() {
-        components.push(container());
+    if own {
+        components.push(container(PRIMARY));
     }
     entity(guid, name, components)
 }
 
-fn container() -> TestValue {
+fn container(primary: u128) -> TestValue {
     TestValue::Struct(
         TestInstance::new(CONTAINER)
-            .value("ammoParamsRecord", TestValue::Reference(PRIMARY))
+            .value("ammoParamsRecord", TestValue::Reference(primary))
             .value("secondaryAmmoParamsRecord", TestValue::Reference(SECONDARY)),
     )
 }

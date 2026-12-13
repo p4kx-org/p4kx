@@ -10,6 +10,7 @@ const SHIELD: &str = "SCItemShieldGeneratorParams";
 const RANGE: &str = "FixtureShieldRange";
 const ATTACHABLE: &str = "EntityComponentAttachableModifierParams";
 const EFFECT: &str = "ItemModifiersParams";
+const PORT_TRAVERSAL: &str = "ItemportTraversingModifiersParams";
 const UNSELECTED_EFFECT: &str = "FixtureUnselectedEffect";
 const WEAPON_EFFECT: &str = "ItemWeaponModifiersParams";
 const WEAPON_MODIFIER: &str = "SWeaponModifierParams";
@@ -27,6 +28,7 @@ pub(super) enum Resistance {
 pub(super) fn database(resistance: Resistance) -> DataForgeBuilder {
     let builder = entity_schema(DataForgeBuilder::new().version(8))
         .structure(shield_schema(resistance))
+        .structure(TestStruct::new("FixtureStun").field("minStunTime", TestType::Single))
         .structure(
             TestStruct::new(RANGE)
                 .field("Min", TestType::Single)
@@ -58,6 +60,9 @@ fn shield_schema(resistance: Resistance) -> TestStruct {
         .field("DownedRegenDelay", TestType::Single)
         .field("DamagedRegenDelay", TestType::Single)
         .field("ElectricalChargeDamageResistance", TestType::Single)
+        .array("ShieldAbsorption", class(RANGE))
+        .field("ReservePoolDrainRateRatio", TestType::Single)
+        .field("stunParams", class("FixtureStun"))
         .field("DecayRatio", TestType::Single);
     match resistance {
         Resistance::Present => shield.array("ShieldResistance", class(RANGE)),
@@ -73,6 +78,14 @@ fn shield(max_health: u64, resistance: Resistance) -> TestValue {
         .value("DownedRegenDelay", TestValue::Single(4.0))
         .value("DamagedRegenDelay", TestValue::Single(-0.0))
         .value("ElectricalChargeDamageResistance", TestValue::Single(0.25))
+        .value("ShieldAbsorption", TestValue::Array(vec![range(0.25, 0.5)]))
+        .value("ReservePoolDrainRateRatio", TestValue::Single(0.75))
+        .value(
+            "stunParams",
+            TestValue::Struct(
+                TestInstance::new("FixtureStun").value("minStunTime", TestValue::Single(1.5)),
+            ),
+        )
         .value("DecayRatio", TestValue::Single(0.125));
     let ranges = [
         range(0.125, 0.75),
@@ -103,6 +116,11 @@ fn salvage_schema(builder: DataForgeBuilder) -> DataForgeBuilder {
                 .field("charges", TestType::Int32),
         )
         .structure(TestStruct::new(EFFECT))
+        .structure(
+            TestStruct::new(PORT_TRAVERSAL)
+                .parent(EFFECT)
+                .array("modifiers", TestType::StrongPointer(EFFECT.to_owned())),
+        )
         .structure(
             TestStruct::new(UNSELECTED_EFFECT)
                 .parent(EFFECT)
@@ -139,6 +157,14 @@ fn attachment() -> TestValue {
     let weapon = TestInstance::new(WEAPON_MODIFIER).value("weaponStats", TestValue::Struct(stats));
     let effect =
         TestInstance::new(WEAPON_EFFECT).value("weaponModifier", TestValue::Struct(weapon));
+    let traversal = TestInstance::new(PORT_TRAVERSAL).value(
+        "modifiers",
+        TestValue::Array(vec![
+            TestValue::Null,
+            TestValue::Struct(effect.clone()),
+            TestValue::Struct(unused.clone()),
+        ]),
+    );
     TestValue::Struct(
         TestInstance::new(ATTACHABLE)
             .value("charges", TestValue::Int32(3))
@@ -148,6 +174,7 @@ fn attachment() -> TestValue {
                     TestValue::Struct(unused),
                     TestValue::Null,
                     TestValue::Struct(effect),
+                    TestValue::Struct(traversal),
                 ]),
             ),
     )

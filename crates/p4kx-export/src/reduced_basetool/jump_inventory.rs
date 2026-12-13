@@ -14,6 +14,8 @@ use crate::catalog_queries::starmap::{ContainerInstanceKey, JumpEndpoint, JumpIn
 use crate::catalog_rows::staged::{StagedCatalogRows, StagedCatalogTable};
 use crate::catalog_table::DatasetAvailability;
 use crate::guid_text::CatalogGuid;
+use crate::starmap_containers::jump_gate::JumpGate;
+use crate::starmap_containers::jump_operating::{OperatingConfiguration, OperatingEntity};
 
 pub(super) const ENDPOINTS: &str = "placements.jumpEndpoints";
 pub(super) const CONNECTIONS: &str = "projections.jumpConnections";
@@ -98,6 +100,7 @@ struct Endpoint<'read> {
     world_position: Cell<&'read [f64; 3]>,
     target_path: Cell<&'read str>,
     target_candidates: Cell<Vec<Cell<Entry>>>,
+    gate: Cell<Gate<'read>>,
     declared_partner: Cell<&'read CatalogGuid>,
 }
 
@@ -116,9 +119,45 @@ impl<'read> Endpoint<'read> {
                     entry_index: entry.entry_index(),
                 })
             })?,
+            gate: completeness::cell(ENDPOINTS, value.gate())?.try_map(Gate::read)?,
             declared_partner: completeness::cell(ENDPOINTS, value.declared_partner())?,
         })
     }
+}
+
+#[derive(Serialize)]
+struct Gate<'read> {
+    marker: Cell<&'read bool>,
+    entities: Vec<GateEntity<'read>>,
+}
+
+impl<'read> Gate<'read> {
+    fn read(value: &'read JumpGate) -> Result<Self, ReducedError> {
+        let mut entities = Vec::with_capacity(value.entities().len());
+        for entity in value.entities() {
+            entities.push(GateEntity {
+                cry_guid: completeness::cell(ENDPOINTS, &entity.cry_guid)?,
+                operating_entity: completeness::cell(ENDPOINTS, &entity.operating_entity)?,
+                operating_configurations: completeness::cell(
+                    ENDPOINTS,
+                    &entity.operating_configurations,
+                )?
+                .map(Vec::as_slice),
+            });
+        }
+        Ok(Self {
+            marker: completeness::cell(ENDPOINTS, value.marker())?,
+            entities,
+        })
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GateEntity<'read> {
+    cry_guid: Cell<&'read CatalogGuid>,
+    operating_entity: Cell<&'read OperatingEntity>,
+    operating_configurations: Cell<&'read [OperatingConfiguration]>,
 }
 
 #[derive(Serialize)]

@@ -10,25 +10,30 @@ use crate::catalog_read::original::OriginalFlowFields;
 use crate::catalog_table::CatalogTable;
 use crate::catalog_v3::ammo_definition;
 use crate::definition_reference::DefinitionStatus;
-use crate::export_ledger::ExportLedger;
-use crate::item_stats::{MagazineRead, WEAPON_COMPONENT};
+use crate::item_stats::WEAPON_COMPONENT;
 use crate::{CatalogError, ExportAccountingError};
 
 #[path = "weapon_projectile_action_slots.rs"]
 mod action_slots;
+#[path = "weapon_route_candidates.rs"]
+mod candidates;
 #[path = "weapon_linked_magazine.rs"]
 mod linked_reader;
 #[path = "weapon_magazine_choice.rs"]
 mod linked_selection;
+#[path = "weapon_route_reader.rs"]
+mod reader;
 #[path = "weapon_projectile_ammo_route.rs"]
 mod route;
 #[path = "weapon_projectile_ammo_selection.rs"]
 mod selection;
 
 use action_slots::ActionSlots;
+pub(crate) use candidates::OwnerDeclaration;
 pub(crate) use linked_reader::LinkedAmmunitionReader;
 use linked_reader::LinkedMagazineRead;
 use linked_selection::MagazineChoice;
+pub(crate) use reader::read;
 use route::OwnRoute;
 
 use selection::Selection;
@@ -36,109 +41,10 @@ pub use selection::{
     ProjectileAmmoRole, Selection as ProjectileAmmoChoice, WeaponProjectileAmmoSelection,
 };
 
-pub(crate) fn read<'source>(
-    fields: &OriginalFlowFields<'_, '_, 'source>,
-    reader: &LinkedAmmunitionReader<'_, 'source>,
-    weapons: &[WeaponActions<'source>],
-    bindings: &[AmmoBinding<'source>],
-    observed: Option<MagazineRead<'_, 'source>>,
-    ledger: &mut ExportLedger,
-) -> Result<Vec<WeaponProjectileAmmoSelection>, CatalogError> {
-    if weapons.is_empty() {
-        return Ok(Vec::new());
-    }
-    let route = OwnRoute::read(fields, reader.projection.original(), weapons, bindings)?;
-    let linked = observed.and_then(|observed| LinkedMagazineRead::capture(observed.into_parts().1));
-    let mut rows = Vec::new();
-    for weapon in weapons {
-        let Some(slots) = weapon.fire_actions().value() else {
-            continue;
-        };
-        let magazine = magazine_for(weapon, bindings)?;
-        let actions = ActionSlots::read(fields, weapon, slots)?;
-        let mut choice = None;
-        for slot in slots {
-            fields.check_cancel()?;
-            let Some(&index) = slot.value() else {
-                continue;
-            };
-            let original = weapon
-                .action(index)
-                .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
-            let Some(ref projectile) = original.selector else {
-                continue;
-            };
-            let mut origins = projectile_origins(&actions, weapon, slot, &original, projectile);
-            let selection = match &actions {
-                ActionSlots::Repeated(_) => Selection::AmbiguousAction,
-                ActionSlots::Incomplete(_) => Selection::IncompleteActions,
-                ActionSlots::Complete(_) => {
-                    let choice = magazine_choice(
-                        &mut choice,
-                        reader,
-                        fields,
-                        &route,
-                        magazine,
-                        linked,
-                        ledger,
-                    )?;
-                    select(
-                        fields,
-                        &route,
-                        magazine,
-                        choice,
-                        &original,
-                        projectile.label,
-                        &mut origins,
-                    )?
-                }
-            };
-            rows.push(WeaponProjectileAmmoSelection::new(
-                weapon.owner().clone(),
-                original.source_ordinal.clone(),
-                fields
-                    .sources()
-                    .value_with_origins(SourceValue::Present(selection), &origins)?,
-            ));
-        }
-    }
-    Ok(rows)
-}
-
-fn projectile_origins<'origin>(
-    actions: &'origin ActionSlots,
-    weapon: &'origin WeaponActions<'_>,
-    slot: &'origin SourcedValue<u32>,
-    action: &ProjectileAction<'origin, '_>,
-    projectile: &ProjectileSelector<'origin, '_>,
-) -> Vec<&'origin FieldOrigin> {
-    vec![
-        actions.origin(),
-        weapon.fire_actions().origin(),
-        slot.origin(),
-        action.source_ordinal.origin(),
-        projectile.launcher_origin,
-        projectile.label.origin(),
-    ]
-}
-
-fn magazine_choice<'choice, 'source>(
-    choice: &'choice mut Option<MagazineChoice<'source>>,
-    reader: &LinkedAmmunitionReader<'_, 'source>,
-    fields: &OriginalFlowFields<'_, '_, 'source>,
-    route: &OwnRoute<'_, 'source>,
-    magazine: &WeaponMagazineSlots<'source>,
-    linked: Option<LinkedMagazineRead<'_, 'source>>,
-    ledger: &mut ExportLedger,
-) -> Result<&'choice MagazineChoice<'source>, CatalogError> {
-    if choice.is_none() {
-        *choice = Some(MagazineChoice::read(
-            reader, fields, route, magazine, linked, ledger,
-        )?);
-    }
-    choice
-        .as_ref()
-        .ok_or_else(|| ExportAccountingError::ConflictingSourceDatum.into())
+#[derive(Default)]
+pub(crate) struct ProjectionRoutes {
+    pub(crate) selections: Vec<WeaponProjectileAmmoSelection>,
+    pub(crate) declarations: Vec<OwnerDeclaration>,
 }
 
 fn magazine_for<'rows, 'source>(
@@ -180,9 +86,12 @@ fn select<'origin, 'source>(
         return Ok(Selection::IndeterminateProjectileType);
     }
     let role = match selector.value().copied() {
-        Some("Primary") => ProjectileAmmoRole::Primary,
-        Some("Secondary") => ProjectileAmmoRole::Secondary,
-        Some(_) => return Ok(Selection::UnsupportedProjectileType),
+        Some(label) => {
+            let Some(role) = ProjectileAmmoRole::from_label(label) else {
+                return Ok(Selection::UnsupportedProjectileType);
+            };
+            role
+        }
         None if matches!(
             selector.state(),
             SourceValueState::Absent | SourceValueState::Null
@@ -192,6 +101,26 @@ fn select<'origin, 'source>(
         }
         None => return Ok(Selection::IndeterminateProjectileType),
     };
+    select_role(
+        fields,
+        route,
+        magazine,
+        choice,
+        role,
+        selector.origin(),
+        origins,
+    )
+}
+
+fn select_role<'origin, 'source>(
+    fields: &OriginalFlowFields<'_, '_, 'source>,
+    route: &'origin OwnRoute<'_, 'source>,
+    magazine: &'origin WeaponMagazineSlots<'source>,
+    choice: &'origin MagazineChoice<'source>,
+    role: ProjectileAmmoRole,
+    role_origin: &FieldOrigin,
+    origins: &mut Vec<&'origin FieldOrigin>,
+) -> Result<Selection, CatalogError> {
     origins.push(route.origin());
     match route {
         OwnRoute::Incomplete(_) => return Ok(Selection::IncompleteComponents),
@@ -208,9 +137,7 @@ fn select<'origin, 'source>(
     }
     match choice.selected(role, origins) {
         Err(status) => Ok(status),
-        Ok(Some(container)) => {
-            select_ammo(fields, role, container, selector.origin(), true, origins)
-        }
+        Ok(Some(container)) => select_ammo(fields, role, container, role_origin, true, origins),
         Ok(None) => {
             let OwnRoute::Unique { container, .. } = route else {
                 return Err(ExportAccountingError::ConflictingSourceDatum.into());
@@ -218,7 +145,7 @@ fn select<'origin, 'source>(
             if !route::ammo_slot_is_unique(fields, container, role)? {
                 return Ok(Selection::IndeterminateAmmo);
             }
-            select_ammo(fields, role, container, selector.origin(), false, origins)
+            select_ammo(fields, role, container, role_origin, false, origins)
         }
     }
 }

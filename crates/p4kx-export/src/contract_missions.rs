@@ -64,6 +64,9 @@ pub struct ContractBase<'a> {
     /// The record guid of this projection.
     #[serde(skip)]
     pub record_guid: CatalogGuid,
+    /// The physical generator Record path shared by this contract and its children.
+    #[serde(skip)]
+    pub record_path: &'a str,
     /// The `debugName` of the contract, `null` when it has none.
     pub debug_name: Option<&'a str>,
     /// The `debugName` of the handler that holds the contract, `null` when it has none.

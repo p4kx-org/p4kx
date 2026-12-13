@@ -129,6 +129,7 @@ fn mass_hull_cargo_size_and_kind_come_from_the_ship_base_data() -> TestResult {
         "the docked snub craft's grid is not counted"
     );
     assert_eq!(cargo(&built, alpha)?["gridsWithIssue"]["value"], 0);
+    assert_eq!(cargo(&built, alpha)?["scuComplete"], true);
     assert_eq!(alpha["size"]["state"], "present");
     assert_eq!(
         alpha["size"]["value"],
@@ -209,6 +210,7 @@ fn unavailable_aggregate_payloads_remain_null() -> TestResult {
         "grids without a readable capacity: unknown, not 0"
     );
     assert_eq!(cargo(&built, unknown)?["gridsWithIssue"]["value"], 2);
+    assert_eq!(cargo(&built, unknown)?["scuComplete"], false);
     assert!(unknown["hullHealth"]["value"].is_null());
     assert!(unknown["mass"]["value"].is_number());
     Ok(())
@@ -239,6 +241,7 @@ fn a_lower_bound_is_flagged_by_the_grids_with_an_issue() -> TestResult {
     let mixed = ship(&built, MIXED)?;
     assert_eq!(cargo(&built, mixed)?["scu"]["value"], 16.0);
     assert_eq!(cargo(&built, mixed)?["gridsWithIssue"]["value"], 2);
+    assert_eq!(cargo(&built, mixed)?["scuComplete"], false);
     Ok(())
 }
 

@@ -25,6 +25,8 @@ mod condition;
 mod launcher;
 #[path = "weapon_action_sequence.rs"]
 mod sequence;
+#[path = "weapon_action_tools.rs"]
+mod tools;
 #[path = "weapon_action_tractor.rs"]
 mod tractor;
 #[path = "weapon_action_view.rs"]
@@ -33,13 +35,14 @@ mod view;
 use super::recoil::WeaponActionRecoil;
 
 use aim::AimAction;
-use beam::BeamAction;
-pub(crate) use beam::BeamDamageInputs;
+pub(crate) use beam::{BeamAction, BeamDamageInputs};
 use charge::ChargedAction;
-use condition::{ConditionalAction, ToggleAction};
+pub(crate) use condition::ConditionalAction;
+use condition::ToggleAction;
 use launcher::WeaponLauncher;
 use sequence::{ParallelAction, SequenceAction};
-use tractor::TractorBeamAction;
+use tools::{GatheringBeamAction, HealingBeamAction, MiningAction, SalvageRepairAction};
+pub(crate) use tractor::TractorBeamAction;
 
 /// An action node and its stable original occurrence within the physical Record.
 #[derive(Debug, Serialize, JsonSchema)]
@@ -147,6 +150,10 @@ pub(crate) enum WeaponActionKind<'source> {
     Burst(Box<BurstAction<'source>>),
     Beam(Box<BeamAction<'source>>),
     TractorBeam(Box<TractorBeamAction<'source>>),
+    Mining(Box<MiningAction<'source>>),
+    GatheringBeam(Box<GatheringBeamAction<'source>>),
+    HealingBeam(Box<HealingBeamAction<'source>>),
+    SalvageRepair(Box<SalvageRepairAction<'source>>),
     Aim(Box<AimAction<'source>>),
     Sequence(Box<SequenceAction<'source>>),
     Parallel(Box<ParallelAction<'source>>),
@@ -179,6 +186,18 @@ impl<'source> WeaponActionKind<'source> {
             }
             "SWeaponActionFireTractorBeamParams" => {
                 Self::TractorBeam(Box::new(TractorBeamAction::read(source, notes, recoil)?))
+            }
+            "SWeaponActionMiningParams" => {
+                Self::Mining(Box::new(MiningAction::read(source, notes, recoil)?))
+            }
+            "SWeaponActionGatheringBeamParams" => {
+                Self::GatheringBeam(Box::new(GatheringBeamAction::read(source, notes, recoil)?))
+            }
+            "SWeaponActionFireHealingBeamParams" => {
+                Self::HealingBeam(Box::new(HealingBeamAction::read(source, notes, recoil)?))
+            }
+            "SWeaponActionFireSalvageRepairParams" => {
+                Self::SalvageRepair(Box::new(SalvageRepairAction::read(source, notes, recoil)?))
             }
             "SWeaponActionAimSimpleParams" => {
                 Self::Aim(Box::new(AimAction::read(source, notes, recoil)?))

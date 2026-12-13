@@ -211,7 +211,7 @@ fn properties() -> Vec<TestValue> {
         ),
         ("fixtureInt", INTEGER, TestValue::Int32(-8)),
         ("fixtureLiteral", STRING, TestValue::text(LITERAL)),
-        ("fixtureLocalized", LOCALE, TestValue::text("@shared")),
+        ("entityDescription", LOCALE, TestValue::text("@shared")),
         (
             "fixtureUnknown",
             UNKNOWN,

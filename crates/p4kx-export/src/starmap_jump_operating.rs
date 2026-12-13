@@ -23,7 +23,7 @@ const COMPONENT: &str = "SJumpPointParams";
 #[derive(Clone, Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[schemars(transform = every_field_required)]
-pub(super) struct OperatingEntity {
+pub(crate) struct OperatingEntity {
     owner_guid: CatalogGuid,
     owner_record_index: u32,
 }
@@ -31,7 +31,7 @@ pub(super) struct OperatingEntity {
 #[derive(Clone, Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[schemars(transform = every_field_required)]
-pub(super) struct OperatingConfiguration {
+pub(crate) struct OperatingConfiguration {
     owner_record_index: u32,
     component_ordinal: u32,
 }

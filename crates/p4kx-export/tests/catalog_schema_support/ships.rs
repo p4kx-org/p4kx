@@ -75,6 +75,7 @@ pub(super) fn base_facts() -> Value {
         "shipRecordIndex": present(json!(2)),
         "cargo": {
             "scu": present(json!(18.5)),
+            "scuComplete": true,
             "gridsWithIssue": present(json!(0)),
             "unresolvedLoadout": false,
             "mounts": []

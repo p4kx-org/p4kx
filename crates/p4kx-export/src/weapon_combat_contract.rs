@@ -247,11 +247,18 @@ impl NominalBullet {
 #[serde(rename_all = "camelCase")]
 #[schemars(transform = every_field_required)]
 pub struct NominalBulletDamage {
+    pub(super) per_projectile: DamageChannels<SourcedValue<f64>>,
     pub(super) alpha: DamageChannels<SourcedValue<f64>>,
     pub(super) nominal_dps: DamageChannels<SourcedValue<f64>>,
 }
 
 impl NominalBulletDamage {
+    /// Borrows the scaled game damage channels for one projectile.
+    #[must_use]
+    pub const fn per_projectile(&self) -> &DamageChannels<SourcedValue<f64>> {
+        &self.per_projectile
+    }
+
     /// Borrows the damage per discharge by channel.
     #[must_use]
     pub const fn alpha(&self) -> &DamageChannels<SourcedValue<f64>> {

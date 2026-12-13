@@ -625,6 +625,17 @@ then the matching container declaration and the exact linked Ammo Record. Capaci
 `configurations.ammoContainers.rows[].maxAmmoCount`. The definition stores baseline projectile
 speed and lifetime, bullet damage, and projectile detonation damage and radii.
 
+##### Interpreting authored entries
+
+In `configurations.attachableModifiers` and `configurations.weaponActions`,
+`{"type":"authored"}` identifies an original entry without a typed interpretation.
+The canonical record retains source fields. The reduced Basetool profile omits
+the raw subtree. Read `value.sourceType` on an authored modifier or
+`actionNodes[].sourceType` next to the action kind to identify its declaration.
+Older reduced modifier rows can lack the source type. Keep such slots in order
+and leave any values they would supply unknown. Do not treat them as zero, a
+neutral multiplier or an instruction to clear a stored value.
+
 ##### From a gameplay property to a stat field
 
 A `CraftingGameplayPropertyDef` describes a property without referencing an Item component field.
@@ -2968,8 +2979,10 @@ names an empty file. 57 of the 119 inventory files are named by a container or p
 in the Archive and by no Record, and the `ShopID` they carry is a stale design-time value, so those
 shops have no item list. 2,395 of the 2,422 item GUIDs of the exported files (distinct per file) are
 the `guid` of an entry of `items`, `ships`, `commodities`, `paints` or `loadouts`; the other 27 (all
-21 of `inv_commex_tdd_area18`, 6 of `inv_astroarmada_area18`) are no Record of the DataForge. Prices,
-stock and demand are never exported.
+21 of `inv_commex_tdd_area18`, 6 of `inv_astroarmada_area18`) are no Record of the DataForge.
+The `shops` rows identify shops and item lists. Read authored buy and sell prices
+and current and maximum stock from `definitions.shopInventories`. These values
+describe the game files. Live market prices, stock and demand require a separate source.
 
 **Filter.** Shops are selected by no record path. With a Filter no shop is read and `shops` is empty
 with the status `partial`.
@@ -3112,8 +3125,10 @@ cohort from the dated capture. Every Catalog includes all bundled rows. That pop
 independent of the Archive, Build and Filter and may omit pledges outside the reviewed cohort.
 
 Each row has `rsiId`, `slug`, `storeName`, `manufacturerCode` and `productionStatus`.
-The current published status vocabulary includes `in-concept`. The dated Matrix review
-supplies that production status, while an original Ship Record supplies its own physical
+The only value the bundled snapshot can emit is `in-concept` (In Concept).
+It has no code for In Production or Flight Ready. The schema deliberately accepts
+future strings. Preserve unknown values and treat a missing row as unknown.
+A dated Matrix review supplies the status. An original Ship Record supplies its own physical
 identity and `playability`. For example, Javelin (63) has a reviewed `in-concept` row and a
 `special` Archive Ship. A retired mapping is identified by `shipStoreSlugs[].retired`.
 A pledge absent from both tables has no reviewed status or validated mapping in this output.

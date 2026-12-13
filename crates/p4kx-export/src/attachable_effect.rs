@@ -27,12 +27,26 @@ pub enum AttachableEffect<'source> {
     MiningFilter(Box<FilterEffect<'source>>),
     /// An authored weapon effect.
     Weapon(Box<WeaponEffect<'source>>),
+    /// Ordered effects applied through item ports.
+    ItemPortTraversal(Box<ItemPortTraversal<'source>>),
     /// A retained concrete effect outside the typed families.
     Authored(UnitSource<'source>),
 }
 
 impl<'source> AttachableEffect<'source> {
     pub(super) fn read(
+        source: Observed<'_, '_, '_, 'source>,
+        notes: &mut Vec<FieldError>,
+    ) -> Result<Self, CatalogError> {
+        if source.source_type()? == "ItemportTraversingModifiersParams" {
+            return Ok(Self::ItemPortTraversal(Box::new(ItemPortTraversal::read(
+                source, notes,
+            )?)));
+        }
+        Self::read_leaf(source, notes)
+    }
+
+    fn read_leaf(
         source: Observed<'_, '_, '_, 'source>,
         notes: &mut Vec<FieldError>,
     ) -> Result<Self, CatalogError> {
@@ -50,6 +64,43 @@ impl<'source> AttachableEffect<'source> {
                 Self::Weapon(Box::new(WeaponEffect::read(source, notes)?))
             }
             _ => Self::Authored(UnitSource::read(source, [])?),
+        })
+    }
+}
+
+/// Effects applied through item ports, retaining deeper traversals as authored data.
+#[derive(Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+#[schemars(transform = every_field_required)]
+pub struct ItemPortTraversal<'source> {
+    modifiers: SourcedValue<Vec<SourcedValue<AttachableEffect<'source>>>>,
+    #[serde(flatten)]
+    original: UnitSource<'source>,
+}
+
+impl<'source> ItemPortTraversal<'source> {
+    /// Borrows child effects in their original slots.
+    #[must_use]
+    pub const fn modifiers(&self) -> &SourcedValue<Vec<SourcedValue<AttachableEffect<'source>>>> {
+        &self.modifiers
+    }
+
+    /// Borrows the original type and remaining fields.
+    #[must_use]
+    pub const fn source(&self) -> &UnitSource<'source> {
+        &self.original
+    }
+
+    fn read(
+        source: Observed<'_, '_, '_, 'source>,
+        notes: &mut Vec<FieldError>,
+    ) -> Result<Self, CatalogError> {
+        let modifiers =
+            source.declared_family_array("modifiers", notes, AttachableEffect::read_leaf)?;
+        let original = UnitSource::read(source, [("modifiers", modifiers.state())])?;
+        Ok(Self {
+            modifiers,
+            original,
         })
     }
 }

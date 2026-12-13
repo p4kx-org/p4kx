@@ -10,7 +10,7 @@ use crate::catalog_v3::authored_ammo_inputs::AuthoredAmmoInputs;
 use crate::catalog_v3::authored_damage::DamageInfo;
 use crate::catalog_v3::catalog_item_components::ItemComponentTables;
 use crate::catalog_v3::catalog_weapon_actions::{
-    ProjectileCombatInputs, WeaponAction, WeaponActions, WeaponModeKind,
+    ActionScope, ProjectileCombatInputs, WeaponAction, WeaponActions, WeaponModeKind,
 };
 use crate::catalog_v3::catalog_weapon_projectile_ammo::WeaponProjectileAmmoSelection;
 use crate::item_stats::WEAPON_COMPONENT;
@@ -55,6 +55,7 @@ impl<'source> CatalogWeaponTables<'source> {
             &components.projectile_ammo_selections.rows,
             &ammunition,
             cancel,
+            ActionScope::FireSlots,
         )?;
         let emitters = countermeasure_emitter::table(
             forge,
@@ -77,6 +78,7 @@ pub(crate) fn rows<'source>(
     selections: &[WeaponProjectileAmmoSelection],
     ammunition: &[PreparedAmmoDefinition<'source>],
     cancel: Option<&CancelToken>,
+    scope: ActionScope,
 ) -> Result<Vec<WeaponCombatBase<'source>>, CatalogError> {
     let selections: BTreeMap<_, _> = selections
         .iter()
@@ -103,16 +105,21 @@ pub(crate) fn rows<'source>(
     };
     let mut rows = Vec::new();
     for weapon in actions {
-        let Some(slots) = weapon.fire_actions().value() else {
-            continue;
-        };
-        for (index, slot) in slots.iter().enumerate() {
+        weapon.visit_fire_slots(scope, |slot| {
             if cancel.is_some_and(CancelToken::is_cancelled) {
                 return Err(CatalogError::Cancelled);
             }
-            let index = u32::try_from(index).map_err(|_| ExportAccountingError::CounterOverflow)?;
-            rows.push(inputs.mode(weapon, index, slot)?);
-        }
+            if slot.root.value() == slot.target.value()
+                || slot
+                    .target
+                    .value()
+                    .and_then(|index| weapon.action(*index))
+                    .is_some_and(|action| action.selector.is_some())
+            {
+                rows.push(inputs.mode(weapon, slot.mode, slot.root, slot.target)?);
+            }
+            Ok(())
+        })?;
     }
     Ok(rows)
 }
@@ -130,6 +137,7 @@ impl<'source> CombatInputs<'_, 'source> {
         &self,
         weapon: &WeaponActions<'source>,
         index: u32,
+        root: &SourcedValue<u32>,
         slot: &SourcedValue<u32>,
     ) -> Result<WeaponCombatBase<'source>, CatalogError> {
         let action = slot
@@ -153,7 +161,7 @@ impl<'source> CombatInputs<'_, 'source> {
         let ammo_index = selection.and_then(WeaponProjectileAmmoSelection::selected_ammo_index);
         let mode_origins = [
             weapon.fire_actions().origin(),
-            slot.origin(),
+            root.origin(),
             action.map_or_else(|| slot.origin(), |node| node.source_type().origin()),
         ];
         let model = match action.map(WeaponAction::mode_kind) {

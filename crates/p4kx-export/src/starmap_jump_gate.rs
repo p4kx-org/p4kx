@@ -47,6 +47,14 @@ pub(crate) struct JumpGate {
 }
 
 impl JumpGate {
+    pub(crate) const fn marker(&self) -> &SourcedValue<bool> {
+        &self.marker
+    }
+
+    pub(crate) fn entities(&self) -> &[JumpGateEntity] {
+        &self.entities
+    }
+
     pub(super) fn with_operating(
         mut self,
         resolver: &mut OperatingResolver<'_, '_, '_>,
@@ -96,15 +104,15 @@ impl JumpGate {
 #[derive(Clone, Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[schemars(transform = every_field_required)]
-struct JumpGateEntity {
+pub(crate) struct JumpGateEntity {
     node_index: SourcedValue<u32>,
-    cry_guid: SourcedValue<CatalogGuid>,
+    pub(crate) cry_guid: SourcedValue<CatalogGuid>,
     cry_guid_text: SourcedValue<String>,
     offset_from_pivot: SourcedValue<String>,
     matches: SourcedValue<Vec<JumpGateObject>>,
     object: SourcedValue<u32>,
-    operating_entity: SourcedValue<OperatingEntity>,
-    operating_configurations: SourcedValue<Vec<OperatingConfiguration>>,
+    pub(crate) operating_entity: SourcedValue<OperatingEntity>,
+    pub(crate) operating_configurations: SourcedValue<Vec<OperatingConfiguration>>,
     #[serde(skip)]
     #[schemars(skip)]
     object_uses: Vec<SourceUse>,

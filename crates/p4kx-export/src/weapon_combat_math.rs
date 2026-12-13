@@ -19,6 +19,23 @@ pub(super) fn bullet_damage(
     selection: &[&FieldOrigin; 7],
 ) -> Result<NominalBulletDamage, CatalogError> {
     let [modes, slot, kind, route, index, projectile, payload] = *selection;
+    let per_projectile = channels.channels().try_map(|damage| {
+        let value = multiply(float(damage), float(action.damage_multiplier));
+        sources.value_with_origins(
+            value,
+            &[
+                modes,
+                slot,
+                kind,
+                route,
+                index,
+                projectile,
+                payload,
+                action.damage_multiplier.origin(),
+                damage.origin(),
+            ],
+        )
+    })?;
     let alpha = channels.channels().try_map(|damage| {
         let number = multiply(
             multiply(float(damage), positive_integer(action.pellet_count)),
@@ -47,7 +64,11 @@ pub(super) fn bullet_damage(
         };
         sources.value_with_origins(number, &[alpha.origin(), action.fire_rate.origin()])
     })?;
-    Ok(NominalBulletDamage { alpha, nominal_dps })
+    Ok(NominalBulletDamage {
+        per_projectile,
+        alpha,
+        nominal_dps,
+    })
 }
 
 pub(super) fn flight_distance(

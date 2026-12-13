@@ -95,6 +95,11 @@ impl Weapons<'_> {
             &mut self.routes,
             &source.combat.projectile_ammo.selections,
             targets,
+        )?;
+        weapon_projectile_ammo_selections::append_declarations(
+            &mut self.routes,
+            &source.declarations,
+            targets,
         )
     }
 }

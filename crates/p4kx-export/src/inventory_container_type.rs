@@ -56,7 +56,7 @@ impl<'source> InventoryContainerType<'source> {
         notes: &mut Vec<FieldError>,
     ) -> Result<Self, CatalogError> {
         Ok(match source.source_type()? {
-            cargo_source::OPEN => Self::Open {
+            cargo_source::OPEN | cargo_source::OPEN_ALWAYS => Self::Open {
                 source: Box::new(InventoryOpenContainer::read(source, notes)?),
             },
             cargo_source::CLOSED => {

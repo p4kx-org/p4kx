@@ -21,7 +21,7 @@ fn factions_keep_physical_relationships_and_selected_public_names() -> TestResul
     let path = scratch.path().join("Data.p4k");
     let text = GlobalIniBuilder::new()
         .text("agency", "Security")
-        .text("omitted", "Unselected description")
+        .text("agency_description", "Agency description")
         .build();
     ArchiveBuilder::new()
         .entry(TestEntry::stored("Data/Game2.dcb", database().build()).encrypted())
@@ -92,10 +92,10 @@ fn verify_relationships(agency: &Value) -> TestResult {
 }
 
 fn verify_text(agency: &Value, texts: &Value) -> TestResult {
-    assert!(
-        agency.get("description").is_none(),
-        "description is outside the selected Faction fields"
-    );
+    let description = agency
+        .pointer("/description/value/reference")
+        .ok_or("protected description")?;
+    assert_eq!(texts.pointer("/gameTexts/0/id/value"), Some(description));
     let name = agency
         .pointer("/name/value/reference")
         .ok_or("public name reference")?;
@@ -110,9 +110,9 @@ fn verify_text(agency: &Value, texts: &Value) -> TestResult {
         "selected translation is preserved"
     );
     assert_eq!(
-        texts.get("gameTexts"),
-        Some(&json!([])),
-        "unselected text is excluded"
+        texts.pointer("/gameTexts/0/translations/value/en/displayText/value"),
+        Some(&json!("Agency description")),
+        "description resolves in the protected text domain"
     );
     Ok(())
 }
@@ -139,7 +139,7 @@ fn database() -> DataForgeBuilder {
                 "libs/foundry/records/factions/authority.xml",
             )
             .value("name", TestValue::text("@agency"))
-            .value("description", TestValue::text("@omitted"))
+            .value("description", TestValue::text("@agency_description"))
             .value("ableToArrest", TestValue::Bool(true))
             .value(
                 "alliedFactions",

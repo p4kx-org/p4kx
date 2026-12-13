@@ -4,6 +4,7 @@
 use p4kx_assembly::EntityNode;
 use p4kx_extraction::{FieldOrigin, SourceUseRole};
 
+use crate::catalog_v3::cargo_source;
 use crate::loadout::ledger::Capture;
 use crate::record_header_field::{RecordHeaderField, RecordHeaderInput};
 use crate::{CatalogError, ExportAccountingError};
@@ -19,7 +20,7 @@ pub(super) enum CargoAdmission {
 
 impl CargoAdmission {
     pub(super) fn of(node: &EntityNode) -> Self {
-        if !node.attach_type().eq_ignore_ascii_case("CargoGrid") {
+        if !cargo_source::is_grid(node.attach_type()) {
             Self::OtherType
         } else if node
             .class_name()

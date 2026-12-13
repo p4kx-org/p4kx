@@ -68,7 +68,7 @@ impl<'read, 'source> ContainerInput<'read, 'source> {
             return Self::Unavailable(CapacityFailure::MissingInventoryType);
         };
         match inventory.type_name() {
-            cargo_source::OPEN => {
+            cargo_source::OPEN | cargo_source::OPEN_ALWAYS => {
                 let dimensions = structure(operand(
                     root,
                     "interiorDimensions",
