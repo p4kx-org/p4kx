@@ -10,6 +10,31 @@ the entries under `## [Unreleased]`.
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-13
+
+### Added
+
+- Character packages can retain covered body geometry with `--body-zones=intact`.
+  The coverage map still records which zones each garment covers.
+- The reduced catalog includes location inventory registrations and directed redirects.
+  Repeated locations retain their separate flags.
+- The reduced catalog includes contract generator GUIDs and paths, faction lawfulness
+  and available descriptions for factions and reputation records.
+- The reduced catalog includes a landing pad size code for verified jump gate links.
+  Missing containers and unresolved connections keep their diagnostics.
+- The reduced catalog includes shield reserve, absorption and stun parameters,
+  quantum drive profiles, heat and boost data, and resource packaging metadata.
+
+### Fixed
+
+- The reduced catalog reports a selection outcome for each action component, keeps
+  nested mode links and exposes salvage modifiers inside item-port traversal.
+- Ship cargo distinguishes complete SCU totals from unrelated loadout issues. The
+  reduced catalog identifies freight grids, mining-only grids and item size limits.
+- The Windows MSI uses the basic installer interface so opening it directly
+  runs the same PATH setup as a silent install. This addresses the error
+  `P4KX PATH invocation binding was not captured.` in v0.5.0.
+
 ## [0.5.0] - 2026-12-13
 
 ### Added
