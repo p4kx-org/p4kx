@@ -134,6 +134,7 @@ fn check_disjoint(
 ) -> Result<(), FormatError> {
     let mut ranges = Vec::with_capacity(entries.len());
     for entry in entries {
+        // Header pairing needs the original central name before separator conversion.
         let data_offset = entry_extent::admit(source, entry, directory)?;
         if entry.path.contains('/') {
             entry.path = entry.path.replace('/', "\\");

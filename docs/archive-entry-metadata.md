@@ -153,8 +153,9 @@ Keys and failed payload reads do not change the retained declarations.
 
 For an admitted ordinary ZIP member, `EntryMetadata::zip_local_flags_offset()`
 can also point to a clear local flag word paired with the central flag word.
-The offset is relative to that Container. The two words are independent of
-the CIG/v2 list, which stays empty for this case. See
+The offset is relative to that Container. The reader compares the original
+member names before converting Container path separators. The two flag
+words are independent of the CIG/v2 list, which stays empty in this case. See
 [paired ZIP flags](adr/0418-paired-zip-flags-in-containers.md).
 
 The shared frontend DTO described above does not yet include these newly captured declarations.

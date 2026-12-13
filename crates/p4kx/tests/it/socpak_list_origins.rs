@@ -63,7 +63,11 @@ pub(super) fn assert_container_origins(report: &Value, encrypted_parent: bool) -
         inner["storedEncryption"], "unencrypted",
         "the inner ZIP headers agree independently of the outer payload"
     );
-    assert_eq!(inner["declarations"]["value"], json!([]));
+    assert_eq!(
+        inner.pointer("/declarations/value"),
+        Some(&json!([])),
+        "paired ZIP flags do not create a CIG declaration"
+    );
     assert!(
         inner
             .pointer("/zipLocalFlagsOffset/value")

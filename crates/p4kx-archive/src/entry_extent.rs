@@ -100,7 +100,7 @@ fn local_header(
         && u64::from(uncompressed) == entry.uncompressed_size()
         && extra_len == 0
         && usize::from(name_len) == entry.path().len()
-        && reader.read_bytes(usize::from(name_len))? == entry.path().as_bytes();
+        && matching_name(entry.path(), reader.read_bytes(usize::from(name_len))?);
     let proof = if matched {
         u32::try_from(offset + LOCAL_FLAGS_OFFSET)
             .ok()
@@ -109,6 +109,22 @@ fn local_header(
         None
     };
     Ok((start, proof))
+}
+
+// Some Container writers use ZIP separators centrally and Archive separators locally.
+fn matching_name(central: &str, local: &[u8]) -> bool {
+    if central.as_bytes() == local {
+        return true;
+    }
+    !central.contains(['\\', ':'])
+        && !central.chars().any(char::is_control)
+        && central
+            .split('/')
+            .all(|part| !matches!(part, "" | "." | ".."))
+        && central
+            .as_bytes()
+            .split(|&byte| byte == b'/')
+            .eq(local.split(|&byte| byte == b'\\'))
 }
 
 // Both ZIP header words are required. No optional fields, descriptors or ZIP64 markers.

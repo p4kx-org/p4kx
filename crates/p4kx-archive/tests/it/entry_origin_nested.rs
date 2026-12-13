@@ -82,16 +82,77 @@ fn paired_headers_identify_the_stored_member_independently_of_the_parent() -> Te
     Ok(())
 }
 
+fn member_names(central: &str, local: &str) -> TestResult<Vec<u8>> {
+    let mut bytes = TestContainer::new()
+        .entry(TestEntry::deflated(central, CONTENT))
+        .build();
+    change(&mut bytes, VERSION, LOCAL_VERSION_10)?;
+    bytes
+        .get_mut(NAME..NAME + central.len())
+        .ok_or("local member name")?
+        .copy_from_slice(local.as_bytes());
+    Ok(bytes)
+}
+
+#[test]
+fn matching_components_can_use_local_archive_separators() -> TestResult {
+    let data = member_names("shop/metadata/entry.xml", r"shop\metadata\entry.xml")?;
+    for encrypted in [false, true] {
+        let (_dir, archive) = child(data.clone(), encrypted)?;
+        let member = first(&archive)?;
+        assert_eq!(member.metadata().zip_local_flags_offset(), Some(FLAGS));
+        assert_eq!(member.path(), r"shop\metadata\entry.xml");
+        assert_eq!(read_verified(&archive, member)?, CONTENT);
+        let expected = if encrypted {
+            SourceEncryption::Encrypted
+        } else {
+            SourceEncryption::Unencrypted
+        };
+        assert_eq!(
+            archive
+                .entry_origin(member)
+                .ok_or("member origin")?
+                .encryption(),
+            expected
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn separators_cannot_hide_other_disagreements_or_ambiguous_components() -> TestResult {
+    for (central, local) in [
+        ("shop/a/b", r"Shop\a\b"),
+        ("shop/a/b", r"shop\a/c"),
+        ("shop/a/b", r"shop\a/b"),
+        (r"shop\a/b", r"shop\a\b"),
+        (r"shop\a\b", "shop/a/b"),
+        ("shop/../b", r"shop\..\b"),
+        ("shop/./b", r"shop\.\b"),
+        ("shop//b", r"shop\\b"),
+        ("/shop/b", r"\shop\b"),
+        ("C:/shop/b", r"C:\shop\b"),
+    ] {
+        assert_unknown(member_names(central, local)?)?;
+    }
+    Ok(())
+}
+
 fn assert_unknown(bytes: Vec<u8>) -> TestResult {
     let (_dir, archive) = child(bytes, false)?;
     let entry = first(&archive)?;
-    assert_eq!(entry.metadata().zip_local_flags_offset(), None);
+    assert_eq!(
+        entry.metadata().zip_local_flags_offset(),
+        None,
+        "an unsupported or mismatched flag pair provides no proof"
+    );
     assert_eq!(
         archive
             .entry_origin(entry)
             .ok_or("member origin")?
             .encryption(),
-        SourceEncryption::Unknown
+        SourceEncryption::Unknown,
+        "a clear parent cannot settle an unproven member"
     );
     Ok(())
 }

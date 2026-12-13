@@ -59,8 +59,8 @@ fn census_includes_checked_empty_links_and_cannot_close_over_failed_documents() 
                 );
                 assert_eq!(
                     census.contains_encrypted_source(),
-                    encrypted.then_some(true),
-                    "encrypted input dominates an otherwise unknown marker"
+                    complete.then_some(encrypted),
+                    "only a complete clear census can exclude encrypted input"
                 );
                 let inventory = capture
                     .source_uses()

@@ -261,9 +261,16 @@ impl DeclarationEvidence<'_> {
             source["storedEncryption"], "unencrypted",
             "the descriptor is a plain ZIP member in either parent",
         );
-        assert_eq!(source["declarations"]["value"], serde_json::json!([]));
         assert_eq!(
-            source["zipLocalFlagsOffset"]["value"], "6",
+            source.pointer("/declarations/value"),
+            Some(&serde_json::json!([])),
+            "the plain ZIP member carries no CIG declaration"
+        );
+        assert_eq!(
+            source
+                .pointer("/zipLocalFlagsOffset/value")
+                .and_then(Value::as_str),
+            Some("6"),
             "the first local header's flag word"
         );
         let ancestors = source["ancestors"]

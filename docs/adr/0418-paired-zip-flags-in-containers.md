@@ -8,12 +8,20 @@ contribute their own encryption state.
 An ordinary ZIP uses its own general-purpose flag words. The reader pairs
 the central record with the local header at its declared offset during
 Container admission. Both signatures must be standard, both flag words zero,
-and the unmodified name bytes, compression method, CRC-32 and both sizes
-must agree. The data must fit before the central directory and pass the
-Container extent and overlap checks. Only Stored or Deflate members on
-disk zero are eligible. Neither header may have extra fields. A central
+and the member name, compression method, CRC-32 and both sizes must agree.
+The data must fit before the central directory and pass the Container extent
+and overlap checks. Only Stored or Deflate members on disk zero are eligible.
+Neither header may have extra fields. A central
 comment, a ZIP64 directory, a descriptor, missing declarations in the P4K
 format or an unsupported layout cannot acquire this evidence.
+
+Compare names byte for byte. One additional representation is supported
+for relative member names. All central separators must be `/` and all local
+separators must be `\`, with exactly the same nonempty components and case.
+This exception excludes dot components, colons, control characters, mixed
+separators and absolute paths. On LIVE Build 13220821 all 165 classified
+shop metadata members use this representation. All passed keyless length
+and CRC-32 checks with zero flags on both headers.
 
 The supported extraction-version words are 10 and 20. They describe the
 required extractor independently of the flag words. LIVE Build 13220821

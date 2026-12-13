@@ -21,6 +21,7 @@ use crate::shops_fixture::{self, EXCHANGE, REGISTRY};
 use crate::starmap_fixture;
 
 const CONTAINER: &str = "Data\\ObjectContainers\\PU\\Shops\\commex\\tdd\\tdd_test.socpak";
+const ZIP_UTF8_NAMES: u16 = 1 << 11;
 const SOC: &str = "tdd_test.soc";
 const PROPERTY: &str = "offlineInventoryJSON";
 const DECLARED_PATH: &str = "Scripts/ShopInventories/Inv_CommEx.xml";
@@ -38,7 +39,6 @@ fn archive() -> TestResult<(tempfile::TempDir, Archive)> {
     let soc = format!(
         "CrChF\0{EXCHANGE}\0EntityComponentShop\0SShopComponentParams\0{PROPERTY}\0{DECLARED_PATH}\0ShopRackGUIDs\0"
     );
-    const ZIP_UTF8_NAMES: u16 = 1 << 11;
     let container = TestContainer::new()
         .with_local_flags(ZIP_UTF8_NAMES)
         .entry(TestEntry::stored(
