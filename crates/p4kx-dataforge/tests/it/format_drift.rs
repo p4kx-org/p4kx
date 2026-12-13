@@ -8,7 +8,7 @@ use std::error::Error;
 use p4kx_dataforge::{
     DataForge, DataForgeIssue, Field, MAX_DATAFORGE_ISSUES, RecordTree, Value, ValueError,
 };
-use p4kx_testkit::{DataForgeBuilder, TestRecord, TestStruct, TestType, TestValue};
+use p4kx_testkit::{DataForgeBuilder, TestInstance, TestRecord, TestStruct, TestType, TestValue};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -206,6 +206,107 @@ fn pointer_indices_are_read_as_32_bits() -> TestResult {
 
 fn raw(words: [u32; 2]) -> TestValue {
     TestValue::Raw(words.iter().flat_map(|word| word.to_le_bytes()).collect())
+}
+
+const FIRST_WIDE: u32 = 1 << 16;
+const MISSING_NODE: u32 = FIRST_WIDE + 2;
+
+fn wide_pointers() -> DataForgeBuilder {
+    let mut nodes = vec![TestValue::Null; usize::from(u16::MAX)];
+    nodes.extend((FIRST_WIDE - 1..MISSING_NODE).map(|index| {
+        TestValue::Struct(TestInstance::new("Node").value("index", TestValue::UInt32(index)))
+    }));
+    let array = || {
+        TestValue::Array(vec![
+            raw([0, 0]),
+            raw([0, FIRST_WIDE - 1]),
+            raw([0, FIRST_WIDE + 1]),
+            raw([0, MISSING_NODE]),
+            TestValue::Null,
+        ])
+    };
+    let strong = TestType::StrongPointer("Node".to_owned());
+    let weak = TestType::WeakPointer("Node".to_owned());
+    DataForgeBuilder::new()
+        .structure(TestStruct::new("Node").field("index", TestType::UInt32))
+        .structure(TestStruct::new("Pool").array("nodes", TestType::Class("Node".to_owned())))
+        .structure(
+            TestStruct::new("Holder")
+                .field("owned", strong.clone())
+                .field("linked", weak.clone())
+                .field("bad_owned", strong.clone())
+                .field("bad_link", weak.clone())
+                .array("children", strong)
+                .array("links", weak),
+        )
+        .instance(
+            "pool",
+            TestInstance::new("Pool").value("nodes", TestValue::Array(nodes)),
+        )
+        .record(
+            TestRecord::new(SAMPLE, "Holder", "Holder.One", "holder.xml")
+                .value("owned", raw([0, FIRST_WIDE]))
+                .value("linked", raw([0, FIRST_WIDE]))
+                .value("bad_owned", raw([0, MISSING_NODE]))
+                .value("bad_link", raw([0, MISSING_NODE]))
+                .value("children", array())
+                .value("links", array()),
+        )
+}
+
+#[test]
+fn scalar_and_array_pointers_select_the_exact_instance_across_the_u16_boundary() -> TestResult {
+    crate::versions::in_both_versions(&wide_pointers(), |tree| {
+        let Value::Array(children) = value(tree, "children")? else {
+            return Err("missing children".into());
+        };
+        let Value::Array(links) = value(tree, "links")? else {
+            return Err("missing links".into());
+        };
+        let [zero, last, high, bad_owned, empty_owned] = children.as_ref() else {
+            return Err("wrong child count".into());
+        };
+        let [first, second, third, bad_link, empty_link] = links.as_ref() else {
+            return Err("wrong link count".into());
+        };
+        for (owned, linked, index, path) in [
+            (
+                value(tree, "owned")?,
+                value(tree, "linked")?,
+                FIRST_WIDE,
+                "owned",
+            ),
+            (zero, first, 0, "children[0]"),
+            (last, second, FIRST_WIDE - 1, "children[1]"),
+            (high, third, FIRST_WIDE + 1, "children[2]"),
+        ] {
+            let (Value::Struct(node), Value::Reference(link)) = (owned, linked) else {
+                return Err(format!("invalid pointers at {path}: {owned:?}, {linked:?}").into());
+            };
+            assert_eq!(node.field("index"), Some(&Value::UInt32(index)));
+            assert_eq!(
+                link.location().ok_or("missing link location")?.as_str(),
+                path
+            );
+        }
+        for bad in [
+            bad_owned,
+            bad_link,
+            value(tree, "bad_owned")?,
+            value(tree, "bad_link")?,
+        ] {
+            assert_eq!(
+                bad,
+                &Value::Error(ValueError::InvalidPointer {
+                    struct_index: 0,
+                    instance_index: MISSING_NODE,
+                })
+            );
+        }
+        assert_eq!(empty_owned, &Value::Null);
+        assert_eq!(empty_link, &Value::Null);
+        Ok(())
+    })
 }
 
 #[test]
