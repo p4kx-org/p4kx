@@ -217,7 +217,13 @@ fn check_ancestry(
                     .is_some_and(Vec::is_empty),
                 "the inner ZIP declares no encryption state"
             );
-            assert_eq!(physical["storedEncryption"], "unknown", "{physical}");
+            assert_eq!(physical["storedEncryption"], "unencrypted", "{physical}");
+            assert!(
+                physical
+                    .pointer("/zipLocalFlagsOffset/value")
+                    .is_some_and(Value::is_string),
+                "{physical}"
+            );
             let enclosing = inventory_row(sources, ancestor)?;
             check_entry(enclosing, container, path)?;
             assert_eq!(enclosing["storedEncryption"], "encrypted", "{enclosing}");

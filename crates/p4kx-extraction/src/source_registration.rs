@@ -35,6 +35,14 @@ pub(crate) fn archive(
             SourceValue::Present(header.general_purpose_flags())
         });
     let zip_flags = registry.metadata_value(&id, "generalPurposeFlags".to_owned(), flags, metadata);
+    let zip_local_flags_offset = step.metadata().zip_local_flags_offset().map(|offset| {
+        Box::new(registry.metadata_value(
+            &id,
+            "zipLocalFlagsOffset".to_owned(),
+            SourceValue::Present(DecimalU64::new(offset)),
+            metadata,
+        ))
+    });
     let declarations = declarations(registry, &id, step, metadata);
     let declarations = registry.metadata_value(
         &id,
@@ -58,6 +66,7 @@ pub(crate) fn archive(
             record_format,
             record_range: ArchiveByteRange::of(step.metadata().record_range()),
             zip_flags,
+            zip_local_flags_offset,
             declarations,
         }),
     }

@@ -135,8 +135,8 @@ fn archive(root: &Path, bytes: &[u8]) -> TestResult<Archive> {
     );
     assert_eq!(
         observed.stored_encryption(),
-        SourceEncryption::Unknown,
-        "an inner standard header without an authoritative CIG declaration remains unknown",
+        SourceEncryption::Unencrypted,
+        "the nested WEM has matching plain ZIP headers",
     );
     Ok(archive)
 }
@@ -195,7 +195,7 @@ const OWNERS: [Owner; 3] = [
         path: CHILD,
         entry: 0,
         parent: Some(3),
-        stored: "unknown",
+        stored: "unencrypted",
         metadata: true,
         payload: true,
     },

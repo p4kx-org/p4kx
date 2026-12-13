@@ -278,8 +278,8 @@ fn nested_payloads_inherit_container_encryption_and_use_original_stored_names() 
     assert_eq!(
         binding,
         [
-            (&json!("icon.dds"), &json!("unknown"), Some(2)),
-            (&json!("inner.socpak"), &json!("unknown"), Some(1)),
+            (&json!("icon.dds"), &json!("unencrypted"), Some(2)),
+            (&json!("inner.socpak"), &json!("unencrypted"), Some(1)),
             (&json!("outer.socpak"), &json!("encrypted"), Some(0)),
         ]
     );

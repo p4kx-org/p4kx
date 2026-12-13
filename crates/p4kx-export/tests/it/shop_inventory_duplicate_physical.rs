@@ -38,7 +38,9 @@ fn archive() -> TestResult<(tempfile::TempDir, Archive)> {
     let soc = format!(
         "CrChF\0{EXCHANGE}\0EntityComponentShop\0SShopComponentParams\0{PROPERTY}\0{DECLARED_PATH}\0ShopRackGUIDs\0"
     );
+    const ZIP_UTF8_NAMES: u16 = 1 << 11;
     let container = TestContainer::new()
+        .with_local_flags(ZIP_UTF8_NAMES)
         .entry(TestEntry::stored(
             "tdd_test\\metadata\\entitycomponentshop.xml",
             metadata,
@@ -83,7 +85,7 @@ fn assert_original(archive: &Archive) -> TestResult<[(usize, &str); 2]> {
     assert_eq!(
         source.stored_encryption(),
         SourceEncryption::Unknown,
-        "the nested fixture has no authoritative encryption declaration",
+        "the local and central flag words differ",
     );
     let soc = original(&container, SOC)?;
     let tokens: Vec<_> = soc.split('\0').collect();

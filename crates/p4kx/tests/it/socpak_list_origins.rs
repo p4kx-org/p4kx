@@ -60,8 +60,15 @@ pub(super) fn assert_container_origins(report: &Value, encrypted_parent: bool) -
     };
     assert_eq!(outer["storedEncryption"], encryption, "outer payload state");
     assert_eq!(
-        inner["storedEncryption"], "unknown",
-        "the standard ZIP declaration does not prove payload encryption"
+        inner["storedEncryption"], "unencrypted",
+        "the inner ZIP headers agree independently of the outer payload"
+    );
+    assert_eq!(inner["declarations"]["value"], json!([]));
+    assert!(
+        inner
+            .pointer("/zipLocalFlagsOffset/value")
+            .is_some_and(Value::is_string),
+        "the local flag position witnesses the central directory flags"
     );
     assert_eq!(
         inner["ancestors"],

@@ -245,8 +245,8 @@ impl Origins {
             (None, []) => assert_eq!(owner["storedEncryption"], "encrypted", "{owner}"),
             (Some(index), [parent_id]) => {
                 assert_eq!(
-                    owner["storedEncryption"], "unknown",
-                    "the inner directory declares no independent encryption state"
+                    owner["storedEncryption"], "unencrypted",
+                    "the shader member has matching plain ZIP headers"
                 );
                 let parent = Self::find(&self.sources, parent_id)?;
                 assert_eq!(parent["entryIndex"], index, "{parent}");

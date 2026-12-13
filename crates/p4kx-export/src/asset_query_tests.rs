@@ -149,7 +149,18 @@ fn fixture(container: &TestContainer, database: &DataForgeBuilder) -> ArchiveBui
 
 #[test]
 fn harvest_join_uses_physical_owner_and_target_without_a_location_type() -> TestResult {
-    let container = container().entry(TestEntry::stored(
+    const UTF8_NAMES: u16 = 1 << 11;
+    for (flags, encryption) in [
+        (0, SourceEncryption::Unencrypted),
+        (UTF8_NAMES, SourceEncryption::Unknown),
+    ] {
+        check_harvest_origin(flags, encryption)?;
+    }
+    Ok(())
+}
+
+fn check_harvest_origin(flags: u16, encryption: SourceEncryption) -> TestResult {
+    let container = container().with_local_flags(flags).entry(TestEntry::stored(
         "cave/entdata/a.entxml",
         entity(r"OBJECTCONTAINERS\Child.socpak", CONFIG),
     ));
@@ -169,23 +180,20 @@ fn harvest_join_uses_physical_owner_and_target_without_a_location_type() -> Test
     );
     assert_eq!(resolved.entity_indices, [1], "same-container owner only");
     assert_eq!(
-        resolved.entity_indices_encryption,
-        SourceEncryption::Unknown,
-        "plain ZIP lacks encryption declarations"
+        resolved.entity_indices_encryption, encryption,
+        "the entity selection uses the nested member"
     );
     assert_eq!(
-        resolved.link_encryption,
-        SourceEncryption::Unknown,
-        "a clear directory cannot resolve unknown ZIP evidence"
+        resolved.link_encryption, encryption,
+        "the link retains the entity evidence"
     );
     let candidate = result.entities.get(&1).ok_or("entity")?;
     let [config] = candidate.configs.as_slice() else {
         return Err("expected one config".into());
     };
     assert_eq!(
-        config.records_encryption,
-        SourceEncryption::Unknown,
-        "the selector carries unknown entity evidence"
+        config.records_encryption, encryption,
+        "the selector carries the same entity evidence"
     );
     assert_eq!(resolved.positions, ["0,0,0"], "descriptor frame");
     assert_eq!(candidate.positions, ["3,4,5"], "entity frame");

@@ -24,6 +24,14 @@ fn entry(left: &ArchiveEntrySource, right: &ArchiveEntrySource) -> bool {
         && cell(left.path(), right.path())
         && cell(left.zip_flags(), right.zip_flags())
         && declarations(left, right)
+        && match (
+            left.zip_local_flags_offset(),
+            right.zip_local_flags_offset(),
+        ) {
+            (Some(left), Some(right)) => cell(left, right),
+            (None, None) => true,
+            _ => false,
+        }
 }
 
 fn cell<T: PartialEq>(left: &SourcedValue<T>, right: &SourcedValue<T>) -> bool {

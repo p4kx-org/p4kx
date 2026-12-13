@@ -143,8 +143,8 @@ fn fog_fields_keep_original_cryxml_coordinates_and_repeated_values() -> TestResu
 fn verify_text_density_origin(scene: &Value, fields: &Value) -> TestResult {
     assert_eq!(
         fields.pointer("/globalDensity/containsEncryptedSource"),
-        Some(&Value::Null),
-        "unknown archive encryption remains explicit"
+        Some(&Value::Bool(false)),
+        "both the SOC member and its containing payload are plain"
     );
     let refs = fields
         .pointer("/globalDensity/sourceUsesRefs")

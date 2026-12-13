@@ -18,6 +18,7 @@ const VERSION: u16 = 20;
 #[derive(Debug, Clone, Default)]
 pub struct TestContainer {
     entries: Vec<TestEntry>,
+    local_flags: u16,
 }
 
 impl TestContainer {
@@ -25,6 +26,13 @@ impl TestContainer {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Sets the local flags of each member while keeping the central flags clear.
+    #[must_use]
+    pub const fn with_local_flags(mut self, flags: u16) -> Self {
+        self.local_flags = flags;
+        self
     }
 
     /// Adds an Entry.
@@ -47,7 +55,7 @@ impl TestContainer {
         let offsets: Vec<u32> = self
             .entries
             .iter()
-            .map(|entry| write_local_entry(&mut out, entry))
+            .map(|entry| write_local_entry(&mut out, entry, self.local_flags))
             .collect();
         let directory_offset = len_u32(&out);
         for (entry, offset) in self.entries.iter().zip(offsets) {
@@ -66,11 +74,11 @@ impl TestContainer {
     }
 }
 
-fn write_local_entry(out: &mut Vec<u8>, entry: &TestEntry) -> u32 {
+fn write_local_entry(out: &mut Vec<u8>, entry: &TestEntry, flags: u16) -> u32 {
     let offset = len_u32(out);
     put_u32(out, LOCAL_HEADER);
     put_u16(out, VERSION);
-    put_u16(out, 0);
+    put_u16(out, flags);
     put_u16(out, entry.method);
     put_u32(out, 0);
     put_u32(out, entry.crc32);

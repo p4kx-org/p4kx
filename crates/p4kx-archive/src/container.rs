@@ -5,11 +5,11 @@ use std::io::Read;
 
 use p4kx_foundation::ArchiveKey;
 
-use crate::entry_reader;
 use crate::format_error::FormatError;
 use crate::issue::{Directory, IssueLog};
 use crate::source::Source;
 use crate::{Compression, Entry};
+use crate::{entry_extent, entry_reader};
 
 /// How many containers deep [`Archive::open_container`](crate::Archive::open_container) opens.
 pub const MAX_CONTAINER_DEPTH: usize = 8;
@@ -91,14 +91,15 @@ pub(crate) fn admit(directory: Directory, source: &Source) -> Result<Directory, 
             continue;
         }
         check_sizes(&entry)?;
-        if entry.path.contains('/') {
-            entry.path = entry.path.replace('/', "\\");
-        }
         entry.index = u32::try_from(index).unwrap_or(u32::MAX);
         admitted.push(entry);
     }
     kept.count = log.count - log.empty_folder_issues;
-    check_disjoint(&admitted, source)?;
+    let ordinary_zip = metadata
+        .zip_directory()
+        .filter(|zip| zip.zip64().is_none() && zip.installation().is_none())
+        .map(|zip| zip.records().offset());
+    check_disjoint(&mut admitted, source, ordinary_zip)?;
     Ok(Directory {
         entries: admitted,
         log: kept,
@@ -126,10 +127,17 @@ fn check_sizes(entry: &Entry) -> Result<(), FormatError> {
 
 /// Refuses Entries whose local header and data, from the header to the real end of the data,
 /// overlap those of another Entry.
-fn check_disjoint(entries: &[Entry], source: &Source) -> Result<(), FormatError> {
+fn check_disjoint(
+    entries: &mut [Entry],
+    source: &Source,
+    directory: Option<u64>,
+) -> Result<(), FormatError> {
     let mut ranges = Vec::with_capacity(entries.len());
     for entry in entries {
-        let data_offset = entry_reader::data_offset(source, entry)?;
+        let data_offset = entry_extent::admit(source, entry, directory)?;
+        if entry.path.contains('/') {
+            entry.path = entry.path.replace('/', "\\");
+        }
         ranges.push((entry.data_offset, data_offset + entry.compressed_size));
     }
     ranges.sort_unstable();

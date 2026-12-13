@@ -151,6 +151,12 @@ source facts. `Entry::is_encrypted()` retains its established decoder policy, in
 fallback and last-declaration precedence; it is not replaced by the new provenance observation.
 Keys and failed payload reads do not change the retained declarations.
 
+For an admitted ordinary ZIP member, `EntryMetadata::zip_local_flags_offset()`
+can also point to a clear local flag word paired with the central flag word.
+The offset is relative to that Container. The two words are independent of
+the CIG/v2 list, which stays empty for this case. See
+[paired ZIP flags](adr/0418-paired-zip-flags-in-containers.md).
+
 The shared frontend DTO described above does not yet include these newly captured declarations.
 Per-data-value origin marking and complete source propagation are the separate implementation
 contract in [ADR-0357](adr/0357-source-encryption-provenance-is-explicit-per-data-value.md).

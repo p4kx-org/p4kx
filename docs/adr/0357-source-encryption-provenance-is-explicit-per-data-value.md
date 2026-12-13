@@ -3,6 +3,9 @@
 The marker describes stored original input origin, not encryption of the exported output bytes. Implementation owner: #1125, coordinated by #1115.
 It does not change key policy, decryption policy, filtering, file contents or public game-text rules.
 
+[ADR 0418](0418-paired-zip-flags-in-containers.md) defines the separate positive
+header evidence for ordinary ZIP members inside Containers.
+
 ## Physical observations and actual contributions
 
 Each physical source retains identity, ordered container ancestry and storedEncryption with closed

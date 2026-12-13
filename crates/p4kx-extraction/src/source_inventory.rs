@@ -185,7 +185,7 @@ pub struct SourceEncryptionDeclaration {
 /// Physical Archive Entry facts, retaining all stored declaration occurrences.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
-#[schemars(transform = projection_schema::require_properties)]
+#[schemars(transform = archive_entry_schema)]
 pub struct ArchiveEntrySource {
     pub(crate) entry_index: usize,
     pub(crate) path: SourcedValue<String>,
@@ -193,6 +193,9 @@ pub struct ArchiveEntrySource {
     #[schemars(schema_with = "record_range_schema")]
     pub(crate) record_range: ArchiveByteRange,
     pub(crate) zip_flags: SourcedValue<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "SourcedValue<DecimalU64>")]
+    pub(crate) zip_local_flags_offset: Option<Box<SourcedValue<DecimalU64>>>,
     pub(crate) declarations: SourcedValue<Vec<SourcedValue<SourceEncryptionDeclaration>>>,
 }
 
@@ -377,4 +380,14 @@ fn record_range_schema(generator: &mut SchemaGenerator) -> Schema {
     let mut schema = ArchiveByteRange::json_schema(generator);
     schema.remove("additionalProperties");
     schema
+}
+
+fn archive_entry_schema(schema: &mut Schema) {
+    projection_schema::require_properties(schema);
+    if let Some(required) = schema
+        .get_mut("required")
+        .and_then(serde_json::Value::as_array_mut)
+    {
+        required.retain(|name| name != "zipLocalFlagsOffset");
+    }
 }

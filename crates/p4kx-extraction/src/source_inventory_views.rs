@@ -61,6 +61,12 @@ impl ArchiveEntrySource {
         &self.zip_flags
     }
 
+    /// Borrows the local flags offset of a verified nested ZIP header pair.
+    #[must_use]
+    pub fn zip_local_flags_offset(&self) -> Option<&SourcedValue<DecimalU64>> {
+        self.zip_local_flags_offset.as_deref()
+    }
+
     /// Borrows every original encryption declaration in stored order.
     #[must_use]
     pub const fn declarations(
