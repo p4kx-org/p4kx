@@ -16,6 +16,9 @@ use tempfile::TempDir;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
+#[path = "preview_origin_tests.rs"]
+mod origins;
+
 const CONFIG: &str = "<config>\n  <ship name=\"Aurora\"/>\n</config>\n";
 const BLOB: &[u8] = b"Hello\x00\x01\xff world, binary data!";
 
@@ -289,10 +292,10 @@ fn the_hex_tab_copies_the_dump() -> TestResult {
 
 #[test]
 fn the_user_help_states_both_size_limits() -> TestResult {
-    let help = std::fs::read_to_string(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../docs/user-help.md"
-    ))?;
+    let help = std::fs::read_to_string(
+        p4kx_testkit::cargo_manifest_dir(env!("CARGO_MANIFEST_DIR"))
+            .join("../../docs/user-help.md"),
+    )?;
     let mib = |bytes: u64| format!("| {} MiB |", bytes / (1024 * 1024));
 
     assert!(

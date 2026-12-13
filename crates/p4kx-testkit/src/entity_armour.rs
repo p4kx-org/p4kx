@@ -114,7 +114,7 @@ fn database() -> DataForgeBuilder {
 ///   a male skin; `TEST_Pistol` (`WeaponPersonal`) names a skin that is never worn;
 /// - `TEST_Soldier` holds the torso, the pistol, the helmet, `TEST_Gone`, which no Entity has,
 ///   and the pants in the nested Loadout of an empty port;
-/// - `TEST_Grunt` names the XML Loadout [`ARMOUR_XML_LOADOUT`], which holds the torso and the
+/// - `TEST_Grunt` names the XML Loadout [`crate::ARMOUR_XML_LOADOUT`], which holds the torso and the
 ///   helmet;
 /// - `TEST_Ranger` holds a rifle (`WeaponPersonal`) whose optic no Entity has, a backpack
 ///   `TEST_Pack` (`Char_Armor_Backpack`) that carries `TEST_Pouch` (`Char_Clothing_Hands`) and a

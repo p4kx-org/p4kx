@@ -7,7 +7,14 @@ use std::error::Error;
 use std::path::Path;
 
 use assert_cmd::Command;
-use p4kx_testkit::{ArchiveBuilder, DataForgeBuilder, TestEntry, write_build_manifest};
+use p4kx_testkit::{
+    ArchiveBuilder, DataForgeBuilder, TestContainer, TestEntry, TestRecord, TestStruct, TestType,
+    write_build_manifest,
+};
+use serde_json::{Value, json};
+
+#[path = "compare_marker_modes.rs"]
+mod marker_modes;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -88,6 +95,40 @@ fn differing_archives_print_a_summary_and_exit_with_code_1() -> TestResult {
 }
 
 #[test]
+fn differing_checksum_algorithms_report_an_incomparable_entry_and_exit_with_code_1() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let path = "Data/same.txt";
+    let body = b"123456789";
+    std::fs::write(
+        dir.path().join("before.zip"),
+        TestContainer::new()
+            .entry(TestEntry::stored(path, body))
+            .build(),
+    )?;
+    write(
+        dir.path(),
+        NEW,
+        &ArchiveBuilder::new().entry(TestEntry::stored(path, body)),
+    )?;
+    let stdout = stdout(
+        p4kx(dir.path())?.args(["before.zip", NEW, "--entries", "--json"]),
+        1,
+    )?;
+    let report: Value = serde_json::from_str(&stdout)?;
+    assert_eq!(
+        report.pointer("/entries/counts/changed"),
+        Some(&json!(0)),
+        "confirmed changes"
+    );
+    assert_eq!(
+        report.pointer("/entries/incomparable/0/reason"),
+        Some(&json!("checksum_algorithms_differ")),
+        "incomplete comparison result"
+    );
+    Ok(())
+}
+
+#[test]
 fn identical_archives_exit_with_code_0() -> TestResult {
     let dir = pair()?;
 
@@ -113,12 +154,62 @@ fn the_report_holds_both_sides_the_levels_the_filter_and_the_entry_changes() -> 
             "data/*",
             "--report",
             "report.json",
+            "--provenance",
+            "full",
         ]),
         1,
     )?;
 
     let report = std::fs::read_to_string(dir.path().join("report.json"))?;
     insta::assert_snapshot!(report);
+    Ok(())
+}
+
+#[test]
+fn the_record_report_keeps_bound_input_proof_in_json_and_saved_report() -> TestResult {
+    let directory = tempfile::tempdir()?;
+    for (path, name) in [(OLD, "Original"), (NEW, "Updated")] {
+        let forge = DataForgeBuilder::new()
+            .structure(TestStruct::new("Ship").field("speed", TestType::Int32))
+            .record(TestRecord::new(1, "Ship", name, "ship.xml"))
+            .build();
+        let archive = ArchiveBuilder::new().entry(TestEntry::stored("Data\\Game2.dcb", forge));
+        write(directory.path(), path, &archive)?;
+    }
+
+    let output = stdout(
+        p4kx(directory.path())?.args([
+            OLD,
+            NEW,
+            "--records",
+            "--report",
+            "report.json",
+            "--json",
+            "--provenance",
+            "full",
+        ]),
+        1,
+    )?;
+    let printed: Value = serde_json::from_str(&output)?;
+    let saved: Value =
+        serde_json::from_reader(std::fs::File::open(directory.path().join("report.json"))?)?;
+    assert_eq!(
+        printed, saved,
+        "record reports share the same physical-sources carrier"
+    );
+    let origins = printed
+        .pointer("/records/fieldOrigins")
+        .ok_or("record header origins")?;
+    for side in ["old", "new"] {
+        let header = origins
+            .get(format!("/records/changes/0/{side}/name"))
+            .ok_or("present name field source")?;
+        assert_eq!(
+            header.get("containsEncryptedSource"),
+            Some(&json!(false)),
+            "the {side} header carries clear DataForge input proof",
+        );
+    }
     Ok(())
 }
 
@@ -148,7 +239,7 @@ fn json_prints_the_report_as_one_line() -> TestResult {
     let line = stdout(p4kx(dir.path())?.args(["--json", OLD, NEW]), 1)?;
 
     assert_eq!(line.lines().count(), 1, "one line: {line}");
-    let report: serde_json::Value = serde_json::from_str(&line)?;
+    let report: Value = serde_json::from_str(&line)?;
     assert_eq!(
         report.pointer("/entries/counts"),
         Some(&serde_json::json!({"added": 2, "removed": 1, "changed": 2})),

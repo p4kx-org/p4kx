@@ -5,7 +5,6 @@
 //! checked-in schema.
 
 use std::error::Error;
-use std::path::PathBuf;
 
 use p4kx_comparison::{Archive, Comparison};
 use p4kx_testkit::{real_archive_key, real_archive_pair};
@@ -29,7 +28,7 @@ pub(crate) fn open_pair() -> Result<Option<(Archive, Archive)>, Box<dyn Error>> 
 pub(crate) fn schema_violations(
     comparison: &Comparison<'_>,
 ) -> Result<Vec<String>, Box<dyn Error>> {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+    let path = p4kx_testkit::cargo_manifest_dir(env!("CARGO_MANIFEST_DIR"))
         .join("../../schemas/comparison-report.schema.json");
     let schema: serde_json::Value = serde_json::from_slice(&std::fs::read(path)?)?;
     let validator = jsonschema::draft202012::new(&schema)?;

@@ -56,5 +56,5 @@ On the LIVE Archive, `real_hair_joints.rs`, over the shipped CHF files:
 The beard turns with the jaw and the lashes follow the eyelids in a facial animation. The
 following pieces are no longer skinned to their own bones alone; a viewer that ignores the
 facial joints shows them where the head's own skin puts them, as before. The Euler order and
-multiplication side of the facial joints stay open (#627) and apply to these vertices as to the
-head.
+multiplication side of the facial joints affect these vertices as they do the
+head. Both conventions remain unverified in the game. [ADR-0098](0098-a-face-animation-is-the-values-of-the-rigs-controls-evaluated-into-facial-joint-poses-and-morph-weights.md)

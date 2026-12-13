@@ -5,7 +5,6 @@
 //! `P4KX_DATA_P4K_B` name them, and skips without the second.
 
 use std::error::Error;
-use std::path::PathBuf;
 
 use p4kx_comparison::{DataForgeEntry, compare_schema, schema_report};
 
@@ -52,7 +51,7 @@ fn schema_drift_of_two_real_archives_is_deterministic_and_matches_the_schema() -
         );
     }
     assert_eq!(first, second, "two runs give the same diff");
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+    let path = p4kx_testkit::cargo_manifest_dir(env!("CARGO_MANIFEST_DIR"))
         .join("../../schemas/schema-drift-report.schema.json");
     let schema: serde_json::Value = serde_json::from_slice(&std::fs::read(path)?)?;
     let validator = jsonschema::draft202012::new(&schema)?;

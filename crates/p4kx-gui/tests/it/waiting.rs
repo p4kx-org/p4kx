@@ -7,6 +7,7 @@
 use std::error::Error;
 use std::time::{Duration, Instant};
 
+use egui::accesskit::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use p4kx_gui::Model;
@@ -166,16 +167,19 @@ pub(crate) fn act_until(
     Err(format!("{what} did not happen after {ATTEMPTS} attempts").into())
 }
 
-/// Clicks the one node whose label contains `label`, once only one such node is shown: a menu
-/// that is still opening shows its entry twice for a frame.
+/// Clicks the exact menu button once its opening animation shows a single match.
 pub(crate) fn click_shown_once<S>(
     harness: &mut Harness<'_, S>,
     label: &str,
 ) -> Result<(), Box<dyn Error>> {
-    wait_for(harness, &format!("`{label}` to be shown once"), |harness| {
-        harness.query_all_by_label_contains(label).count() == 1
-    })?;
-    harness.get_by_label_contains(label).click();
+    let matches = |ui: &Harness<'_, S>| ui.query_all_by_role_and_label(Role::Button, label).count();
+    wait_for_described(
+        harness,
+        &format!("the `{label}` button to be shown once"),
+        |ui| matches(ui) == 1,
+        |ui| format!("{} matching buttons", matches(ui)),
+    )?;
+    harness.get_by_role_and_label(Role::Button, label).click();
     Ok(())
 }
 

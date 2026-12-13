@@ -49,11 +49,25 @@ fn write_archive(dir: &Path, entries: Vec<TestEntry>) -> Result<PathBuf, Box<dyn
 }
 
 fn run(archive: &Path, json: bool, code: i32) -> Result<(String, String), Box<dyn Error>> {
+    run_info(archive, json, &[], code)
+}
+
+fn run_info(
+    archive: &Path,
+    json: bool,
+    extra: &[&str],
+    code: i32,
+) -> Result<(String, String), Box<dyn Error>> {
     let mut command = p4kx_testkit::p4kx()?;
     if json {
         command.arg("--json");
     }
-    let output = command.arg("dcb").arg("info").arg(archive).output()?;
+    let output = command
+        .arg("dcb")
+        .arg("info")
+        .arg(archive)
+        .args(extra)
+        .output()?;
     assert_eq!(output.status.code(), Some(code), "exit code: {output:?}");
     let dir = archive
         .parent()
@@ -96,7 +110,10 @@ fn dcb_info_prints_one_line_of_json() -> TestResult {
     let (stdout, _) = run(&archive, true, 0)?;
 
     assert_eq!(stdout.lines().count(), 1, "one line: {stdout}");
-    let value: serde_json::Value = serde_json::from_str(&stdout)?;
+    let mut value: serde_json::Value = serde_json::from_str(&stdout)?;
+    let fields = value.as_object_mut().ok_or("DataForge summary object")?;
+    fields.remove("fieldOrigins");
+    fields.remove("provenance");
     insta::assert_snapshot!(serde_json::to_string_pretty(&value)?);
     Ok(())
 }
@@ -258,3 +275,6 @@ fn dcb_info_reads_the_dataforge_of_a_real_archive() -> TestResult {
     }
     Ok(())
 }
+
+#[path = "dcb_info_origins.rs"]
+mod origins;

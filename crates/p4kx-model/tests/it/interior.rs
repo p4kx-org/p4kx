@@ -9,6 +9,8 @@ use p4kx_model::{
 };
 use p4kx_testkit::{SOC_IDENTITY, TestChunkFile, TestObjectContainer, TestSoc};
 
+#[path = "interior_child_sources.rs"]
+mod child_sources;
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 fn close(actual: [f32; 4], expected: [f32; 4]) -> bool {

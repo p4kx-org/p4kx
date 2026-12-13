@@ -6,10 +6,10 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use p4kx_extraction::{Exclusion, Filter};
+use p4kx_extraction::{Exclusion, Filter, ProvenanceMode};
 use p4kx_search::{
     EmptyNeedle, Needle, SearchError, SearchOptions, SearchReport, SearchStats, Source, Sources,
-    search,
+    search, search_observed,
 };
 use thiserror::Error;
 
@@ -23,7 +23,7 @@ use crate::{exit, grep_json, grep_table};
 pub(crate) struct EmptySearchText(#[from] EmptyNeedle);
 
 /// Searches the Archive for the text and writes the hits to stdout and the notes to stderr.
-pub(crate) fn run(args: &GrepArgs, as_json: bool) -> Result<ExitCode> {
+pub(crate) fn run(args: &GrepArgs, as_json: bool, mode: ProvenanceMode) -> Result<ExitCode> {
     let json = match (as_json, args.format) {
         (true, Some(GrepFormat::Table)) => return Err(JsonWithTable.into()),
         (as_json, format) => as_json || format == Some(GrepFormat::Json),
@@ -32,14 +32,21 @@ pub(crate) fn run(args: &GrepArgs, as_json: bool) -> Result<ExitCode> {
     let options = options(args)?;
     let archive = crate::key::open(&args.archive)?;
     let started = Instant::now();
-    let report = search(&archive, &needle, &options, &|| false).map_err(failure)?;
-    let elapsed = started.elapsed();
-    let report = report.unwrap_or_default();
-    if json {
-        grep_json::print(&args.archive, &args.text, &report, elapsed)?;
+    let (report, elapsed) = if json {
+        let observed = search_observed(&archive, &needle, &options, &|| false)
+            .map_err(failure)?
+            .unwrap_or_default();
+        let elapsed = started.elapsed();
+        grep_json::print(&args.archive, &args.text, &observed, elapsed, mode)?;
+        (observed.into_report(), elapsed)
     } else {
+        let report = search(&archive, &needle, &options, &|| false)
+            .map_err(failure)?
+            .unwrap_or_default();
+        let elapsed = started.elapsed();
         grep_table::print(&report)?;
-    }
+        (report, elapsed)
+    };
     notes(&report, elapsed, &options)?;
     Ok(ExitCode::from(exit::SUCCESS))
 }

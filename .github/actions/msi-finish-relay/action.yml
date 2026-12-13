@@ -1,0 +1,5 @@
+name: Start the native MSI diagnostic relay
+description: Publish bounded original MSI diagnostic snapshots independently of the installer step
+runs:
+  using: node24
+  main: launch.mjs

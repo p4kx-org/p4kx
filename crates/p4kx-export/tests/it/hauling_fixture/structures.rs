@@ -58,14 +58,14 @@ fn contract_structs() -> Vec<TestStruct> {
     ]
 }
 
-fn content_structs() -> Vec<TestStruct> {
+fn content_structs(volume_type: TestType) -> Vec<TestStruct> {
     vec![
         TestStruct::new("HaulingOrderContent"),
         content("HaulingOrderContent_Resource")
             .field("resource", TestType::Reference)
-            .field("minSCU", TestType::Int32)
-            .field("maxSCU", TestType::Int32)
-            .field("maxContainerSize", TestType::Int32),
+            .field("minSCU", volume_type.clone())
+            .field("maxSCU", volume_type.clone())
+            .field("maxContainerSize", volume_type),
         content("HaulingOrderContent_EntityClass")
             .field("entityClass", TestType::Reference)
             .field("minAmount", TestType::Int32)
@@ -121,10 +121,17 @@ fn manifest_structs() -> Vec<TestStruct> {
     vec![
         TestStruct::new("CargoManifest")
             .field("lockCargoGridsOnSpawn", TestType::Bool)
+            .array("tags", TestType::String)
+            .array("descriptionTags", TestType::Locale)
             .field("cargoFillCapacity", pointer("CargoFillCapacityValue"))
             .array("cargoSpawnRules", pointer("CargoSpawnRule")),
         TestStruct::new("CargoFillCapacityValue"),
         TestStruct::new("CargoFillCapacityValue_Even")
+            .parent("CargoFillCapacityValue")
+            .field("minCapacityRange", TestType::Single)
+            .field("maxCapacityRange", TestType::Single)
+            .array("resources", class("CargoResource")),
+        TestStruct::new("CargoFillCapacityValue_Random")
             .parent("CargoFillCapacityValue")
             .field("minCapacityRange", TestType::Single)
             .field("maxCapacityRange", TestType::Single)
@@ -148,6 +155,9 @@ fn manifest_structs() -> Vec<TestStruct> {
         TestStruct::new("CargoSpawnResourceDef")
             .parent("CargoSpawnRule")
             .array("resources", TestType::Reference),
+        TestStruct::new("CargoSpawnFutureDef")
+            .parent("CargoSpawnRule")
+            .field("futureQuota", TestType::UInt64),
         TestStruct::new("CargoManifestQuantityDef"),
         TestStruct::new("CargoManifestFixedQuantityDef")
             .parent("CargoManifestQuantityDef")
@@ -159,10 +169,10 @@ fn manifest_structs() -> Vec<TestStruct> {
 }
 
 /// Adds the structs of the fixture to `builder`.
-pub(super) fn structures(builder: DataForgeBuilder) -> DataForgeBuilder {
+pub(super) fn structures(builder: DataForgeBuilder, volume_type: TestType) -> DataForgeBuilder {
     [
         contract_structs(),
-        content_structs(),
+        content_structs(volume_type),
         objective_structs(),
         manifest_structs(),
     ]

@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_chunks::{ChunkFile, ivo};
+use p4kx_chunks::ChunkFile;
 
 use crate::animation::bind_controllers;
 use crate::animation_read::{
-    ANIM_INFO_VERSION, CAF_DATA_VERSION, CAF_SIGNATURE, MAX_ANIMATION_KEYS, RECORD_LEN, Record,
-    check_budget, chunk_bytes, corrupt, declared_keys, listed_tracks, read_block, read_record,
-    stem,
+    AnimationChunk, MAX_ANIMATION_KEYS, TrackPositions, check_budget, corrupt, declared_keys,
+    listed_tracks, stem,
 };
-use crate::{Animation, AnimationError, Bone};
+use crate::{
+    Animation, AnimationClipCoordinates, AnimationError, AnimationSource, AnimationTiming, Bone,
+    PositionedAnimation, UnreadClipCoordinates,
+};
 
 /// What the headers of an animation file say about one animation, read without decoding a key.
 ///
@@ -35,7 +37,7 @@ pub struct AnimationHeader {
 }
 
 impl AnimationHeader {
-    pub(crate) const fn of(name: String, path: String, record: Record) -> Self {
+    pub(crate) const fn of(name: String, path: String, record: AnimationTiming) -> Self {
         Self {
             name,
             path,
@@ -96,25 +98,95 @@ impl AnimationHeader {
         file_name: &str,
         file: &ChunkFile<B>,
     ) -> Result<Self, AnimationError> {
-        let info = chunk_bytes(
-            file_name,
-            file,
-            ivo::ANIM_INFO,
-            ANIM_INFO_VERSION,
-            "AnimInfo",
-        )?;
-        let record = read_record(info.get(..RECORD_LEN).unwrap_or(info))
-            .map_err(|source| corrupt(file_name, "AnimInfo", source))?;
-        let data = chunk_bytes(file_name, file, ivo::CAF_DATA, CAF_DATA_VERSION, "CafData")?;
-        let (ids, keys) = read_block(data, 0, CAF_SIGNATURE)
-            .and_then(|block| {
-                check_budget(declared_keys(data, &block)?, MAX_ANIMATION_KEYS)?;
-                listed_tracks(data, &block)
+        Self::read_caf_projected(file_name, file, false).map(|row| row.header)
+    }
+
+    /// Reads the CAF header and its original chunk coordinates without decoding keys.
+    ///
+    /// # Errors
+    /// As [`Self::read_caf`].
+    pub fn read_caf_with_positions<B: AsRef<[u8]>>(
+        file_name: &str,
+        file: &ChunkFile<B>,
+    ) -> Result<PositionedAnimationHeader, AnimationError> {
+        Self::read_caf_projected(file_name, file, true)
+    }
+
+    fn read_caf_projected<B: AsRef<[u8]>>(
+        file_name: &str,
+        file: &ChunkFile<B>,
+        positions: bool,
+    ) -> Result<PositionedAnimationHeader, AnimationError> {
+        let (source, record) = AnimationSource::timed_caf(file_name, file)?;
+        let info = source.metadata();
+        let data = source.key_pool();
+        let block = source.block;
+        let (ids, keys) = declared_keys(data.bytes, &block)
+            .and_then(|count| {
+                check_budget(count, MAX_ANIMATION_KEYS)?;
+                listed_tracks(data.bytes, &block)
             })
             .map_err(|source| corrupt(file_name, "CafData", source))?;
         let mut header = Self::of(stem(file_name).to_owned(), file_name.to_owned(), record);
         header.controller_ids = ids;
         header.keys = keys;
-        Ok(header)
+        let coordinates = positions.then(|| {
+            TrackPositions::default()
+                .project(
+                    AnimationChunk::observe(file, info.chunk_index(), data),
+                    info.timing_coordinates(),
+                    None,
+                    data,
+                    &block,
+                )
+                .1
+        });
+        Ok(PositionedAnimationHeader {
+            header,
+            ordinal: 0,
+            coordinates,
+        })
+    }
+}
+
+/// A listed animation and its original clip position.
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub struct PositionedAnimationHeader {
+    pub(crate) header: AnimationHeader,
+    pub(crate) ordinal: usize,
+    pub(crate) coordinates: Option<AnimationClipCoordinates>,
+}
+
+impl PositionedAnimationHeader {
+    /// Describes a decoded clip while retaining its position.
+    #[must_use]
+    pub fn of_animation(animation: &PositionedAnimation) -> Self {
+        Self {
+            header: AnimationHeader::of_animation(animation.animation()),
+            ordinal: animation.clip_ordinal(),
+            coordinates: animation.coordinates().cloned(),
+        }
+    }
+
+    /// Returns the listed header.
+    #[must_use]
+    pub const fn header(&self) -> &AnimationHeader {
+        &self.header
+    }
+
+    /// Returns the listed header and its selected clip coordinates.
+    #[must_use]
+    pub fn into_parts(self) -> (AnimationHeader, usize, Option<AnimationClipCoordinates>) {
+        (self.header, self.ordinal, self.coordinates)
+    }
+
+    /// Returns the flag coordinates when the clip has additive keys.
+    #[must_use]
+    pub fn additive_rejection(&self) -> Option<UnreadClipCoordinates> {
+        self.coordinates
+            .as_ref()
+            .filter(|_| self.header.additive)
+            .map(|clip| UnreadClipCoordinates::additive(self.ordinal, clip))
     }
 }

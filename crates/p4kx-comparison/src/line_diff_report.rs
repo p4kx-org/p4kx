@@ -1,30 +1,60 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use serde::ser::{SerializeSeq, SerializeStruct};
+use p4kx_extraction::ProvenanceMode;
+use serde::ser::{Error as _, SerializeSeq, SerializeStruct};
 use serde::{Serialize, Serializer};
 
+use crate::line_diff_origins;
+use crate::report_origins::is_marker_inventory;
 use crate::{DiffBody, DiffLine, Encoding, Entry, Hunk, LineDiff, NotText};
+
+impl LineDiff<'_> {
+    /// Returns the JSON view with the requested source evidence profile.
+    #[must_use]
+    pub fn report_with_provenance_mode(&self, mode: ProvenanceMode) -> impl Serialize + '_ {
+        LineDiffReport { diff: self, mode }
+    }
+}
+
+struct LineDiffReport<'a, 'archive> {
+    diff: &'a LineDiff<'archive>,
+    mode: ProvenanceMode,
+}
 
 impl Serialize for LineDiff<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut out = serializer.serialize_struct("LineDiff", 7)?;
-        out.serialize_field("path", self.path())?;
-        match self.kind() {
+        self.report_with_provenance_mode(ProvenanceMode::Full)
+            .serialize(serializer)
+    }
+}
+
+impl Serialize for LineDiffReport<'_, '_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let diff = self.diff;
+        let origins = line_diff_origins::capture(diff, self.mode).map_err(S::Error::custom)?;
+        let marker = is_marker_inventory(&origins.provenance);
+        let mut out = serializer.serialize_struct("LineDiff", if marker { 8 } else { 9 })?;
+        out.serialize_field("path", diff.path())?;
+        match diff.kind() {
             Some(kind) => out.serialize_field("change", &kind)?,
             None => out.serialize_field("change", "unchanged")?,
         }
-        out.serialize_field("differs", &self.has_differences())?;
-        out.serialize_field("content", content(self.body()))?;
+        out.serialize_field("differs", &diff.has_differences())?;
+        out.serialize_field("content", content(diff.body()))?;
         out.serialize_field(
             "old",
-            &self.old_entry().map(|e| Side(e, self.old_encoding())),
+            &diff.old_entry().map(|e| Side(e, diff.old_encoding())),
         )?;
         out.serialize_field(
             "new",
-            &self.new_entry().map(|e| Side(e, self.new_encoding())),
+            &diff.new_entry().map(|e| Side(e, diff.new_encoding())),
         )?;
-        out.serialize_field("hunks", &Hunks(self.body()))?;
+        out.serialize_field("hunks", &Hunks(diff.body()))?;
+        out.serialize_field("fieldOrigins", &origins.field_origins)?;
+        if !marker {
+            out.serialize_field("provenance", &origins.provenance)?;
+        }
         out.end()
     }
 }

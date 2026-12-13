@@ -14,10 +14,10 @@ pub enum ScreenError {
         /// The GUID or record path asked for.
         text: String,
     },
-    /// Several canvas Records share the given record path.
-    #[error("{count} canvas Records share the record path `{text}`; use the GUID of one")]
+    /// Several Records match the canvas selector.
+    #[error("{count} canvas Records share `{text}`. Choose a unique canvas.")]
     AmbiguousCanvas {
-        /// The record path asked for.
+        /// The selector asked for.
         text: String,
         /// How many canvas Records have it.
         count: usize,

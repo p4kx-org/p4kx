@@ -9,7 +9,6 @@ const DBA_DATA: u32 = 0x194F_BC50;
 const DBA_METADATA: u32 = 0xF735_1608;
 const POOL_FILLER: u32 = 0xDEAD_BEEF;
 const DBA_DATA_VERSION: u32 = 0x900;
-const DBA_METADATA_VERSION: u32 = 0x902;
 const DBA_MAGIC: u16 = 0xAA55;
 const PREFIX_LEN: usize = 4;
 
@@ -19,6 +18,7 @@ const PREFIX_LEN: usize = 4;
 pub struct TestDba {
     animations: Vec<TestAnimation>,
     pool_after_metadata: bool,
+    compact_metadata: bool,
 }
 
 impl TestDba {
@@ -28,6 +28,7 @@ impl TestDba {
         Self {
             animations: Vec::new(),
             pool_after_metadata: false,
+            compact_metadata: false,
         }
     }
 
@@ -44,6 +45,17 @@ impl TestDba {
     pub const fn pool_after_metadata(mut self) -> Self {
         self.pool_after_metadata = true;
         self
+    }
+
+    /// Writes version 0x901 metadata with 44-byte records and adjacent names.
+    #[must_use]
+    pub const fn compact_metadata(mut self) -> Self {
+        self.compact_metadata = true;
+        self
+    }
+
+    const fn metadata_version(&self) -> u32 {
+        if self.compact_metadata { 0x901 } else { 0x902 }
     }
 
     fn headers(&self, pool_at: usize) -> (Vec<u8>, Vec<u8>) {
@@ -63,9 +75,11 @@ impl TestDba {
     fn metadata(&self) -> Vec<u8> {
         let mut out = Vec::new();
         put_u32(&mut out, u32::try_from(self.animations.len()).unwrap_or(0));
-        put_u32(&mut out, 0);
+        if !self.compact_metadata {
+            put_u32(&mut out, 0);
+        }
         for animation in &self.animations {
-            out.extend_from_slice(&animation.record());
+            out.extend_from_slice(&animation.record(self.compact_metadata));
         }
         for animation in &self.animations {
             out.extend_from_slice(animation.name.as_bytes());
@@ -88,13 +102,13 @@ impl TestDba {
             data.extend_from_slice(&pool);
             return TestChunkFile::ivo()
                 .chunk(DBA_DATA, DBA_DATA_VERSION, data)
-                .chunk(DBA_METADATA, DBA_METADATA_VERSION, self.metadata())
+                .chunk(DBA_METADATA, self.metadata_version(), self.metadata())
                 .bytes();
         }
         let (headers, pool) = self.headers(headers_len);
         let layout = TestChunkFile::ivo()
             .chunk(DBA_DATA, DBA_DATA_VERSION, headers)
-            .chunk(DBA_METADATA, DBA_METADATA_VERSION, self.metadata())
+            .chunk(DBA_METADATA, self.metadata_version(), self.metadata())
             .chunk(POOL_FILLER, 0, pool);
         let offsets = layout.offsets();
         let pool_at = match offsets.as_slice() {
@@ -104,7 +118,7 @@ impl TestDba {
         let (headers, pool) = self.headers(pool_at);
         TestChunkFile::ivo()
             .chunk(DBA_DATA, DBA_DATA_VERSION, headers)
-            .chunk(DBA_METADATA, DBA_METADATA_VERSION, self.metadata())
+            .chunk(DBA_METADATA, self.metadata_version(), self.metadata())
             .chunk(POOL_FILLER, 0, pool)
             .bytes()
     }

@@ -1,0 +1,11 @@
+{
+  "name": "p4kx-msi-finish-relay",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Publishes native MSI lifecycle activity and Finish diagnostic stamps.",
+  "type": "module",
+  "license": "MIT OR Apache-2.0",
+  "dependencies": {
+    "@actions/artifact": "6.3.1"
+  }
+}

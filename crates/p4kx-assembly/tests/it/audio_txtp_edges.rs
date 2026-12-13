@@ -4,7 +4,7 @@
 //! TXTP files of events with broken links, odd names, other formats and long paths.
 
 use p4kx_assembly::audio::{SoundFormat, wwise_id};
-use p4kx_extraction::check_part;
+use p4kx_extraction::{MAX_PART_BYTES, check_part, check_path_length};
 use p4kx_testkit::{TestContainerKind, TestHircObject};
 
 use super::audio_txtp_support::{
@@ -12,7 +12,6 @@ use super::audio_txtp_support::{
 };
 
 const LONG_EVENT_LEN: usize = 118;
-const LONG_FOLDER_LEN: usize = 140;
 
 /// The objects of the events `events`, which all play the sound 10 of the WEM 7001 through the
 /// action 1.
@@ -69,6 +68,8 @@ fn a_switch_container_is_a_selectable_group() -> TestResult {
         assert_eq!(
             read(folder, "Play_X.txtp")?,
             "# P4KX: event Play_X of trigger Play_X\n\
+             # approximation: omit-container-conditions\n\
+             # approximation: select-first-alternative\n\
              \x20 Play_X_7001.wav\n  Play_X_7002.wav\n\
              # switch 20: plays the first of 2, change >1 to pick another\n\
              group = -R2>1\n"
@@ -229,19 +230,37 @@ fn a_kept_sound_file_keeps_its_loop_in_the_txtp() -> TestResult {
 #[test]
 fn a_path_over_the_limit_is_reported_for_its_event_and_the_run_goes_on() -> TestResult {
     let long = "E".repeat(LONG_EVENT_LEN);
+    let filename = format!("{long}.txtp");
+    let out = tempfile::tempdir()?;
+    let base = std::path::absolute(out.path())?;
+    let probe = base.join("F".repeat(MAX_PART_BYTES)).join(&filename);
+    let excess = check_path_length(&probe)
+        .err()
+        .ok_or("the padded TXTP path must exceed the portable limit")?;
+    let padding = (MAX_PART_BYTES + 1).saturating_sub(excess.units - excess.limit);
+    let folder = if padding == 0 {
+        base
+    } else {
+        base.join("F".repeat(padding))
+    };
+    check_path_length(&folder.join("Play_X.wav"))?;
+    check_path_length(&folder.join("Play_X.txtp"))?;
+    let rejection = check_path_length(&folder.join(filename))
+        .err()
+        .ok_or("the long TXTP must exceed the portable limit")?;
     let wem = pcm().bytes();
     Case {
         events: vec![long.clone(), "Play_X".to_owned()],
-        folder: Some("F".repeat(LONG_FOLDER_LEN)),
         objects: one_sound(&[&long, "Play_X"], &wem),
         wems: vec![(7001, wem)],
         ..Case::default()
     }
-    .run(|_, report, _| {
+    .run_at(&folder, |_, report, _| {
         let [skip] = report.skipped.as_slice() else {
             return Err(format!("one event is skipped: {:?}", report.skipped).into());
         };
         assert_eq!(skip.event, long);
+        assert_eq!(skip.reason, rejection.to_string());
         let names: Vec<_> = report
             .files
             .iter()

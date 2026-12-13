@@ -1,0 +1,10 @@
+name: Verify the native MSI with independent progress snapshots
+description: Wait for the original installer and publish bounded diagnostic journal samples
+outputs:
+  proof_sha256:
+    description: Digest written by the PowerShell verifier after successful cleanup and validation
+  progress_observed:
+    description: Whether an artifact containing a validated journal sample was acknowledged
+runs:
+  using: node24
+  main: run.mjs

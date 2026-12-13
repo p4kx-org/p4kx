@@ -5,7 +5,6 @@
 
 use std::error::Error;
 use std::fs;
-use std::path::PathBuf;
 
 use p4kx_export::{
     FLAT_NDJSON_FILE, NDJSON_FILE, RecordExportOptions, RecordForm, write_record_export,
@@ -25,8 +24,8 @@ fn validator() -> Result<jsonschema::Validator, Box<dyn Error>> {
 }
 
 fn schema() -> Result<Value, Box<dyn Error>> {
-    let path =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../schemas/record-json.schema.json");
+    let path = p4kx_testkit::cargo_manifest_dir(env!("CARGO_MANIFEST_DIR"))
+        .join("../../schemas/record-json.schema.json");
     Ok(serde_json::from_str(&fs::read_to_string(path)?)?)
 }
 

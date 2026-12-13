@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-//! Paints and the ships they fit in the Basetool catalog, through the public API.
+//! Paints and the ships they fit in the P4KX catalog, through the public API.
+
+#[path = "catalog_paints_shared_family.rs"]
+mod shared_family;
+
+#[path = "catalog_paints_vehicle_lookup.rs"]
+mod vehicle_lookup;
 
 use crate::paints_fixture;
 
@@ -21,7 +27,7 @@ use paints_fixture::{
 };
 use serde_json::Value;
 
-type TestResult = Result<(), Box<dyn Error>>;
+type TestResult<T = ()> = Result<T, Box<dyn Error>>;
 
 const EXPORTED_AT: Duration = Duration::from_secs(1_792_000_000);
 
@@ -30,8 +36,9 @@ fn build(filter: Option<&Filter>) -> Result<(BuiltCatalog, Value), Box<dyn Error
     let archive =
         Archive::open_with_key(write_archive(dir.path())?, Some(p4kx_testkit::test_key()))?;
     let mut options = CatalogOptions::new(UNIX_EPOCH + EXPORTED_AT);
+    options.publication_mode = p4kx_export::CatalogPublicationMode::DiagnosticPartial;
     options.filter = filter;
-    let built = build_catalog(&archive, &options)?;
+    let built = build_catalog(&archive, options.with_full_provenance())?;
     let json = serde_json::from_slice(built.json())?;
     Ok((built, json))
 }
@@ -66,6 +73,36 @@ fn ships_of(catalog: &Value, paint: u128) -> Result<BTreeSet<String>, Box<dyn Er
 
 fn set(ships: &[u128]) -> BTreeSet<String> {
     ships.iter().copied().map(guid).collect()
+}
+
+#[test]
+fn each_compatible_ship_has_an_ordered_immediate_origin() -> TestResult {
+    let (_, catalog) = build(None)?;
+    for row in catalog["paints"].as_array().ok_or("paint rows")? {
+        let ships = row["shipGuids"].as_array().ok_or("ordered ship GUIDs")?;
+        let origins = row["fieldOrigins"].as_object().ok_or("paint origins")?;
+        assert_eq!(
+            origins.len(),
+            ships.len() + 1,
+            "each ordered ship GUID and the item GUID have one immediate origin for {:?}",
+            row["itemGuid"]
+        );
+        assert!(
+            origins.contains_key("/itemGuid"),
+            "the item origin remains required"
+        );
+        for index in 0..ships.len() {
+            let path = format!("/shipGuids/{index}");
+            let origin = origins.get(&path).ok_or("matching origin path")?;
+            assert!(
+                origin["sourceUsesRefs"]
+                    .as_array()
+                    .is_some_and(|refs| !refs.is_empty()),
+                "{path} retains the chosen link's full original evidence"
+            );
+        }
+    }
+    Ok(())
 }
 
 #[test]
@@ -201,13 +238,7 @@ fn the_summary_counts_the_paints_with_and_without_a_ship() -> TestResult {
         detail.to_ascii_lowercase().contains("acas_broken.xml"),
         "the warning names the file: {details:?}"
     );
-    let missing = guid(SHIP_MISSING);
-    let loadout = catalog["loadouts"]
-        .as_array()
-        .ok_or("loadouts")?
-        .iter()
-        .find(|entry| entry["entityGuid"] == missing.as_str())
-        .ok_or("the loadout of the ship without a vehicle file")?;
+    let loadout = crate::loadouts_support::loadout(&catalog, SHIP_MISSING)?;
     assert!(
         loadout["issues"]
             .as_array()
@@ -246,13 +277,13 @@ fn every_ship_of_an_assignment_is_a_catalog_ship() -> TestResult {
         .as_array()
         .ok_or("ships")?
         .iter()
-        .filter_map(|ship| ship["guid"].as_str())
+        .filter_map(|ship| ship["guid"]["value"].as_str())
         .collect();
     let items: BTreeSet<&str> = catalog["items"]
         .as_array()
         .ok_or("items")?
         .iter()
-        .filter_map(|item| item["guid"].as_str())
+        .filter_map(|item| item.pointer("/guid/value").and_then(Value::as_str))
         .collect();
     for paint in catalog["paints"].as_array().ok_or("paints")? {
         assert!(
@@ -290,7 +321,7 @@ fn paints_are_ordered_by_item_guid_and_reference_the_item_only() -> TestResult {
     fields.sort_unstable();
     assert_eq!(
         fields,
-        ["itemGuid", "shipGuids"],
+        ["fieldOrigins", "itemGuid", "shipGuids"],
         "name and record stay on the item; no description, no media"
     );
     Ok(())

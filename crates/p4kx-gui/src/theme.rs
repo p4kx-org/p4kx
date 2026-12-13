@@ -52,7 +52,10 @@ mod xml_tests;
 
 use std::sync::Arc;
 
-use egui::style::{ScrollStyle, Selection, Spacing, TextCursorStyle, WidgetVisuals, Widgets};
+use egui::style::{
+    CodeVisuals, ScrollStyle, Selection, Spacing, TableStyle, TextCursorStyle, WidgetVisuals,
+    Widgets,
+};
 use egui::{
     Color32, Context, CornerRadius, FontData, FontDefinitions, FontFamily, Margin, Stroke, Style,
     TextStyle, Theme, Visuals, vec2,
@@ -149,7 +152,7 @@ fn spacing() -> Spacing {
     Spacing {
         item_spacing: vec2(SPACE_2, SPACE_1),
         button_padding: vec2(d::MENU_LINK_PADDING_X, SPACE_1),
-        menu_margin: Margin::symmetric(0, 4),
+        menu_margin: Margin::from(SPACE_1),
         interact_size: vec2(d::ROW_HEIGHT, d::ROW_HEIGHT),
         icon_width: d::TOGGLE_SIZE,
         icon_width_inner: d::RADIO_DOT,
@@ -183,16 +186,25 @@ fn visuals() -> Visuals {
         faint_bg_color: d::ZEBRA,
         extreme_bg_color: palette::GRAY_4,
         text_edit_bg_color: Some(palette::CONTROL_BG),
-        code_bg_color: palette::SURFACE_INPUT,
+        code: CodeVisuals {
+            bg_color: palette::SURFACE_INPUT,
+            corner_radius: CornerRadius::ZERO,
+            margin: Margin::ZERO,
+            ..CodeVisuals::dark()
+        },
         warn_fg_color: palette::WARNING,
         error_fg_color: palette::DANGER_TEXT,
-        window_corner_radius: tokens::CORNER_SM,
+        window_corner_radius: tokens::CORNER_BOX,
         window_shadow: tokens::GLOW_PRIMARY_LG,
         window_fill: palette::GRAY_4,
         window_stroke: Stroke::new(1.0, palette::PRIMARY),
-        menu_corner_radius: tokens::CORNER_SM,
+        menu_corner_radius: tokens::CORNER_TILE,
         panel_fill: palette::GRAY_4,
         popup_shadow: tokens::SHADOW_DROPDOWN,
+        table: TableStyle {
+            cell_margin: Margin::ZERO,
+            ..TableStyle::default()
+        },
         text_cursor: TextCursorStyle {
             stroke: Stroke::new(d::FOCUS_WIDTH, palette::PRIMARY),
             ..TextCursorStyle::default()
@@ -204,7 +216,7 @@ fn visuals() -> Visuals {
 /// The egui widget states; `bg_fill` carries the scrollbar thumb, `weak_bg_fill` the control fill.
 ///
 /// The corner stays square because egui rounds the scrollbar with it; the drawn controls and the
-/// text fields set `radius-sm` themselves.
+/// text fields set the control radius themselves.
 fn widgets() -> Widgets {
     let widget = |thumb: Color32, fill: Color32, border: Color32, text: Color32| WidgetVisuals {
         bg_fill: thumb,

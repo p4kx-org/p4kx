@@ -94,8 +94,8 @@ pub const fn check_buffer(bytes: u64, device_limit: u64) -> Result<(), Rejected>
     }
 }
 
-/// Returns the size of the render target for a view of `size` pixels: at least one pixel, grown
-/// to the next multiple of [`TARGET_STEP`] and at most `device_limit` a side.
+/// Rounds each positive view dimension up to a 64-pixel allocation step.
+/// Each side is at least one pixel and is capped at the device limit when that limit is positive.
 #[must_use]
 pub fn target_extent(size: [u32; 2], device_limit: u32) -> [u32; 2] {
     size.map(|side| {

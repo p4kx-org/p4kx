@@ -8,6 +8,13 @@ use p4kx_assembly::audio::{
 use serde::Serialize;
 
 use crate::entity_audio::IssueJson;
+use crate::json::QueryOrigins;
+
+#[path = "wwise_path_origins.rs"]
+mod path_origins;
+pub(crate) use path_origins::{
+    FileTrigger, capture, capture_export, capture_extract, capture_nested,
+};
 
 /// The JSON shape of `p4kx wwise resolve`.
 #[derive(Serialize)]
@@ -15,10 +22,13 @@ pub(crate) struct ResolveJson<'a> {
     pub(crate) archive: String,
     pub(crate) language: LanguageJson<'a>,
     pub(crate) trigger: TriggerJson<'a>,
+    pub(crate) truncated_by_limits: bool,
     pub(crate) variants: Vec<VariantJson<'a>>,
     pub(crate) breaks: Vec<BreakJson<'a>>,
     pub(crate) counts: Counts,
     pub(crate) issues: Vec<IssueJson<'a>>,
+    #[serde(flatten)]
+    pub(crate) origins: QueryOrigins,
 }
 
 /// The JSON shape of a resolved trigger.

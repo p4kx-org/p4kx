@@ -8,6 +8,8 @@ use p4kx_comparison::{
     NotText, TextDiff,
 };
 
+use p4kx_extraction::ProvenanceMode;
+
 use crate::json;
 
 const MIB: u64 = 1024 * 1024;
@@ -19,9 +21,10 @@ pub(crate) fn print(
     old: &Archive,
     new: &Archive,
     as_json: bool,
+    mode: ProvenanceMode,
 ) -> io::Result<()> {
     if as_json {
-        return json::print(diff);
+        return json::print(&diff.report_with_provenance_mode(mode));
     }
     let mut out = BufWriter::new(io::stdout().lock());
     match diff.body() {

@@ -1,48 +1,50 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_assembly::{LoadoutError, LoadoutFileError, VehicleImplementation};
+pub(crate) use p4kx_assembly::PaintPort;
+use p4kx_assembly::{LoadoutError, VehicleImplementation, VehicleItemPort};
+use p4kx_extraction::{FieldOrigin, SourcedValue};
+
+#[path = "paint_record_ports.rs"]
+pub(crate) mod record;
+
+#[cfg(test)]
+mod tests;
 
 use crate::guid_text::CatalogGuid;
-use crate::variants::ShipKey;
 
 const PAINTS: &str = "Paints";
-
-/// An item port of paints, in a ship's Record or its vehicle implementation: the tags an item
-/// needs to carry to fit it and the tags the port offers, as lower-case tag names.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
-pub(crate) struct PaintPort {
-    pub(crate) port_tags: Vec<String>,
-    pub(crate) required_tags: Vec<String>,
-}
-
-impl PaintPort {
-    /// Returns the port with the white-space separated tag lists `port_tags` and `required_tags`.
-    pub(crate) fn new(port_tags: Option<&str>, required_tags: Option<&str>) -> Self {
-        Self {
-            port_tags: tags(port_tags),
-            required_tags: tags(required_tags),
-        }
-    }
-}
-
-fn tags(value: Option<&str>) -> Vec<String> {
-    value
-        .unwrap_or_default()
-        .split_whitespace()
-        .map(str::to_ascii_lowercase)
-        .collect()
-}
 
 /// What the paints of a ship are derived from: the paint ports of its Record and of the vehicle
 /// implementation the ship base data read.
 #[derive(Debug)]
 pub(crate) struct VehicleFacts {
+    pub(crate) source_record_index: Option<u32>,
     pub(crate) ship: CatalogGuid,
-    pub(crate) tags: Vec<String>,
-    pub(crate) paint_ports: Vec<PaintPort>,
+    pub(crate) guid_origin: FieldOrigin,
+    pub(crate) record: RecordPaintInputs,
     pub(crate) implementation: VehiclePorts,
-    pub(crate) variant_key: Option<ShipKey>,
+}
+
+/// Port and fallback tag facts from one physical Ship's DataForge Record.
+#[derive(Debug, Default)]
+pub(crate) struct RecordPaintInputs {
+    pub(crate) ports: Vec<RecordPaintPort>,
+    pub(crate) tags: Option<SourcedValue<Vec<String>>>,
+}
+
+#[derive(Debug)]
+pub(crate) struct RecordPaintPort {
+    pub(crate) ordinal: usize,
+    pub(crate) value: PaintPort,
+    pub(crate) origin: FieldOrigin,
+}
+
+/// One eligible port's coordinate before normalized signatures are deduplicated.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum PaintPortPosition {
+    Record(usize),
+    VehicleXml(usize),
 }
 
 /// The paint ports of a vehicle implementation and why it was not read in full, if it was not. A
@@ -51,13 +53,35 @@ pub(crate) struct VehicleFacts {
 pub(crate) struct VehiclePorts {
     pub(crate) ports: Vec<PaintPort>,
     pub(crate) unreadable: Option<String>,
+    pub(crate) receipts: Vec<XmlPortReceipt>,
+}
+
+/// One effective XML port's position and original source evidence.
+#[derive(Debug, Clone)]
+pub(crate) struct XmlPortReceipt {
+    pub(crate) ordinal: usize,
+    pub(crate) origin: FieldOrigin,
+}
+
+pub(crate) struct SelectedPort<T> {
+    pub(crate) matched: T,
+    pub(crate) origin: FieldOrigin,
+}
+
+pub(crate) fn takes_paints(port: &VehicleItemPort) -> bool {
+    port.types()
+        .iter()
+        .any(|kind| kind.eq_ignore_ascii_case(PAINTS))
+}
+
+pub(crate) fn value(port: &VehicleItemPort) -> PaintPort {
+    PaintPort::new(Some(port.port_tags()), Some(port.required_tags()))
 }
 
 /// Returns whether `issue` only says that the Archive lacks a vehicle implementation file or a
 /// patch file.
-fn is_missing_file(issue: &LoadoutError) -> bool {
-    matches!(issue, LoadoutError::VehicleImplementation { reason, .. }
-        if *reason == LoadoutFileError::NotFound.to_string())
+const fn is_missing_file(issue: &LoadoutError) -> bool {
+    matches!(issue, LoadoutError::MissingVehicleImplementation { .. })
 }
 
 /// Returns the first of `issues` that is more than a file the Archive lacks.
@@ -78,9 +102,13 @@ impl VehiclePorts {
     ) -> Self {
         let Some(implementation) = vehicle else {
             let own = || {
-                read_issues
-                    .iter()
-                    .filter(|issue| matches!(issue, LoadoutError::VehicleImplementation { .. }))
+                read_issues.iter().filter(|issue| {
+                    matches!(
+                        issue,
+                        LoadoutError::VehicleImplementation { .. }
+                            | LoadoutError::MissingVehicleImplementation { .. }
+                    )
+                })
             };
             let lacks_file = own().next().is_some() && own().all(is_missing_file);
             return Self {
@@ -91,20 +119,22 @@ impl VehiclePorts {
                         ToString::to_string,
                     )
                 }),
+                receipts: Vec::new(),
             };
         };
         Self {
             ports: implementation
                 .item_ports()
                 .filter_map(|part| part.item_port())
-                .filter(|port| {
-                    port.types()
-                        .iter()
-                        .any(|kind| kind.eq_ignore_ascii_case(PAINTS))
-                })
-                .map(|port| PaintPort::new(Some(port.port_tags()), Some(port.required_tags())))
+                .filter(|port| takes_paints(port))
+                .map(value)
                 .collect(),
-            unreadable: first_unread(implementation.issues()).map(ToString::to_string),
+            unreadable: Self::unreadable(implementation),
+            receipts: Vec::new(),
         }
+    }
+
+    pub(crate) fn unreadable(vehicle: &VehicleImplementation) -> Option<String> {
+        first_unread(vehicle.issues()).map(ToString::to_string)
     }
 }

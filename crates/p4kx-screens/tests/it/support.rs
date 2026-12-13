@@ -67,7 +67,7 @@ pub(crate) fn matches_reference(
     tolerance: u8,
     most: usize,
 ) -> TestResult {
-    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(reference);
+    let path = p4kx_testkit::cargo_manifest_dir(env!("CARGO_MANIFEST_DIR")).join(reference);
     let mut written = Vec::new();
     image.write_png(&mut written)?;
     if std::env::var_os("P4KX_UPDATE_REFERENCE").is_some() {

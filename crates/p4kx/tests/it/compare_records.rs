@@ -128,7 +128,15 @@ fn the_report_holds_every_record_change_with_its_fields() -> TestResult {
     let dir = differing()?;
 
     stdout(
-        p4kx(dir.path())?.args([OLD, NEW, "--records", "--report", "report.json"]),
+        p4kx(dir.path())?.args([
+            OLD,
+            NEW,
+            "--records",
+            "--report",
+            "report.json",
+            "--provenance",
+            "full",
+        ]),
         1,
     )?;
 

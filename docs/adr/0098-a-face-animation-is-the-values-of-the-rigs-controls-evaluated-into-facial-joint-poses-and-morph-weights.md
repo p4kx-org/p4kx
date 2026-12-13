@@ -63,11 +63,10 @@ expression morphs (ADR-0091); a region without blends has the records of the bas
 The Euler angles `x, y, z` become the quaternion `qx * qy * qz`, the Hamilton product of the
 half-angle quaternions with `qx` leftmost, and the pose of the joint is its bind translation plus
 the translation, and its bind rotation times that quaternion on the right (`bind * delta`: the
-delta turns in the joint's own axes). Order, signs and side are those StarBreaker documents for the
-engine; they are tested for what the code does (two axes, a rotated bind pose).
+delta turns in the joint's own axes). The evaluation tests exercise two
+axes and a rotated bind pose.
 
-Amendment (#565), what the data settles. No in-game reference is available, so the rotations were
-checked on LIVE against motions whose direction is known (`real_head_rotation.rs`, clip
+Amendment (#565). The rotations were checked on LIVE against motions whose direction is known (`real_head_rotation.rs`, clip
 `facerom_t0_face`, forward kinematics over the skeleton, the probe joint a descendant of the
 rotated one). With the convention above, `eyeLookUp` moves the pupil up by 6 mm and `eyeLookDown`
 down by 3.5 mm, `blinkL` and `blinkR` move the upper eyelid down by 7 mm, and `CTL_C_jaw ty` moves
@@ -77,15 +76,136 @@ the **sign of the angles** is settled. The **Euler order** (XYZ against ZYX woul
 up to 14 degrees on this clip, most at the eyeballs and the lower lip) and the **side** of the
 product (`delta * bind` against `bind * delta` by up to 44 degrees, most at the nostrils and the
 lip corners) are not: the motions with a known direction do not depend on them at all (eyes, jaw)
-or by under 1 mm (eyelids). They rest on StarBreaker's reading of the engine
-(`euler_xyz_to_quat` as `qx * qy * qz`, the sin/cos chain at `0x1466e4dbf`, and
-`bind.rotation * euler_xyz_to_quat(delta)`), and stay open (#627) until an in-game or engine
-reference of one expression with a rotated bind pose, such as a nostril or a lip corner, can be
-compared.
+or by under 1 mm (eyelids). The P4KX playback convention follows the earlier
+analysis of `euler_xyz_to_quat` as `qx * qy * qz`, the sin/cos chain at
+`0x1466e4dbf` and `bind.rotation * euler_xyz_to_quat(delta)`. Identifying
+the game convention requires an engine reference for an expression around
+a rotated bind joint, such as a nostril or lip corner.
+
+The Assembly verification feature evaluates all four combinations of XYZ or ZYX and bind-first or
+delta-first composition at explicit clip frames on one rig. The resulting GLB actions share the
+original frame times, translations and morph weights. The private verification records bind each
+row of original Euler radians to its CAF frame and mapped RigLogic joint. A candidate remains
+unselected until comparison with an independent reference resolves the difference.
+
+On PTU 13284307 the audio of Gilly's captured MFD mission dialogue identifies one authored
+voice take from 66 examined takes. The matched event binds its associated face CAF. The
+fitted voice offsets are 551.307 and 551.334 seconds in the two recorded channels. The face
+CAF retains 1,213 frame times at 30 fps in each of four exported actions. The archived DNA
+rig binds all 179 joints. In the capture, two held-out MFD
+markers align within one rectified pixel across eight sampled frames. Isolated Blender 5.2.5 LTS
+imports preserved all 5,584 original head vertex positions and their index order. At 16 landmarks
+and 11 source frames, the differences between the four actions reached 0.47 to 1.24 mm in the
+frontal model projection for the six candidate pairs. Fits of the same archived head to two
+near-neutral video frames projected the tested expression differences to at most 2.37 pixels
+at the best common focal length. The best held-out anatomical-group RMS residuals across the
+focal sweep were 9.73 and 9.40 pixels.
+
+A phase-only cross-correlation against the matched voice used two fitting windows
+from retained seek extracts. In all five disjoint validation windows, the largest
+forward peak fell on one of the two predicted onsets at the exact 12 kHz sample.
+Each peak exceeded the largest time-reversed control within 50 ms of either
+onset by more than four times. The onsets were 26.92 ms apart, as in the
+sequential stereo decode. Both seek estimates were 8.75 ms earlier than the
+sequential decode, which supplies the recording timeline. This measures voice
+timing. The face CAF still requires an independent clock.
+
+An independent mouth-aperture timing check gated the clock fit on stable head
+registration across two windows. In [554, 560) and [573, 580) seconds, the
+focused head registration admitted 44 of 180 and 33 of 210 frames. A wider head
+mask admitted 28 of 180 and 6 of 210. The best coverage was 24.4%, below the
+predeclared 70% required to fit and validate the clock. The source supplies
+identical central-lip translation curves for all four candidates. The video
+registration leaves their CAF-to-video clock and rotation selection unresolved.
+
+A native 4K check used four original frames around 581 seconds and withheld
+each of six head-feature groups from registration. The retained anchor and
+the fresh decode agreed within 0.162 native pixels at the 90th percentile
+of held-out casing points. The held-out head residuals ranged from 0.533
+to 1.797 native pixels at that percentile. The nearest candidate pair at
+the planned source probe separated by 0.360 to 0.425 native pixels under
+the two retained camera fits. Unique selection would require registration
+uncertainty below half the separation and an independently bound CAF clock.
+
+Across all 1,213 Gilly source frames, frame 648 (21.6 s) gave the clearest
+separation of the four actions. For each of the six pairs, the comparison
+used the largest distance at eight nose, mouth and eyelid landmarks. The
+closest pair at frame 648 differed by 0.73–1.03 original video pixels across
+16 camera fits to two recorded frames. No frame exceeded 0.75 pixels in
+every fit. An independent Blender 5.2.5 skin evaluation at frame 648
+reproduced all 32 landmark positions within 0.55 micrometres.
+
+Seven original video frames around 572.9 s cover the time suggested by the
+voice onsets. At three possible centre frames, 12 comparisons against
+neighbours withheld one anatomical region at a time from the head fit.
+Their 90th-percentile residuals ranged from 0.10 to 2.21 original pixels.
+Three fell below half the smallest predicted separation. Two of those
+measured the same pair of frames in opposite directions. The in-game
+facial rig, animation clock and rotation convention remain unresolved.
+
+The same PTU capture shows Walton Foxwell in two other MFD windows. The
+populated animation database has 143 face fragments and two idle fragments.
+Each face fragment joined through the authored audio events and the installed
+Wwise bank to one distinct English voice payload. The second mission-comms
+database has an empty fragment list. Three retained Patrol-accept voices share
+the current event and payload identifiers. Their greatest absolute waveform
+correlation was 0.073 across the two capture windows. The matched dialogue
+from the preceding example reached 0.543 with the same sequential OBS decode,
+and 0.030 after reversing the voice waveform.
+
+An exact read of nine nominated PTU voice payloads matched the second
+Walton window to its authored mission-abandonment take. The forward waveform
+correlations were 0.562 and 0.557 in the two recorded channels. The reversed
+control reached absolute correlations of 0.078 and 0.081. The waveform offsets
+place the take near 422.54 seconds in the capture. Its authored event binds the
+associated face CAF.
+All 143 bound PTU voice payloads were compared across the two Walton
+windows. This was the only whole-take match. For the first window, a
+diagnostic split trained on the leading half of a 1.76-second prefix and
+kept the interchannel delay fixed from the independently matched take.
+The leading candidate reached mean correlation 0.410 on the held-out half, versus
+0.107 for the next forward candidate and 0.111 for the strongest
+reversed control. It remains a plausible partial match. It fell below
+the required whole-take bounds.
+
+The sound offset establishes the voice clock. The CAF frame clock
+requires its own check.
+
+The physical MFD camera can be registered independently in these windows.
+Across four held-out comparisons the casing's 90th-percentile error was
+0.553 to 0.893 pixels, and two display markers moved at most one rectified
+pixel. Tracking fixed groups on the head gave 2.59 to 4.20 pixels of
+90th-percentile held-out error in the better usable comparison. The panel
+registration does not calibrate the virtual head camera. Rotation selection
+requires an exact voice and CAF binding and independently calibrated head
+projection and timing.
+
+The matched Walton clip has 210 authored frames at 30 fps. Both the native
+package and Blender 5.2.5 LTS replay retained all four candidate actions
+and all 5,584 original head vertex positions and their order. Across the
+candidate pairs, sampled visible-landmark differences reached 0.274 to
+1.020 mm in source space.
+
+In the two sampled Walton video windows, the display controls passed.
+The independently held-out head controls passed on 9 of 51 and 29 of 50
+frames, below the 70% admission threshold. Blind anatomical-group fits at
+426 and 427 seconds gave best errors of 8.39 and 7.33 rectified pixels,
+while the largest candidate projection across all 210 frames was 2.20
+pixels. Walton's face timing and head projection therefore leave the
+rotation convention unresolved.
 
 The 495 activations are also the weights of the morph targets: the targets of the head are the
 blendshapes that move a vertex, in the order of their numbers, and the build keeps the number of
 each, so target `k` takes the activation of blendshape `numbers[k]`.
+
+## v0.5.0 acceptance
+
+The accepted scope for #627 retains the source facial animation and the measured
+rotation sign. The normal P4KX pose evaluation uses XYZ and `bind * delta`.
+The verification feature preserves the authored frame timing and mapped
+joint-angle samples and can export all four candidate poses for comparison.
+The Gilly and Walton observations above leave the game’s Euler order and
+multiplication side unresolved.
 
 ## Sampling
 

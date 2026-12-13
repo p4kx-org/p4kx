@@ -5,9 +5,9 @@ use std::collections::BTreeSet;
 
 use fluent_bundle::FluentValue;
 use fluent_syntax::ast;
-use p4kx_export::CraftingWarning;
+use p4kx_export::{CraftingWarning, Kind};
 
-use super::{BRITISH_ENGLISH, GERMAN, Text, Texts};
+use super::{BRITISH_ENGLISH, CatalogText, GERMAN, Text, Texts};
 use crate::Language;
 
 fn message_ids(source: &str) -> BTreeSet<String> {
@@ -36,6 +36,8 @@ fn sample_args() -> Vec<(&'static str, FluentValue<'static>)> {
         ("role", "diffuse".into()),
         ("method", "1".into()),
         ("path", "Data.p4k".into()),
+        ("target", "Data/Objects/Test/paint.mtl".into()),
+        ("parent", "ordinary-copy-source".into()),
         ("reason", "no Archive".into()),
         ("settings", "bad, =2".into()),
         ("count", 3.into()),
@@ -80,6 +82,11 @@ fn sample_args() -> Vec<(&'static str, FluentValue<'static>)> {
         ("new", "libs/ships/new".into()),
         ("type", "Hull".into()),
         ("at", "nodes[0]".into()),
+        ("widget", "Synthetic button".into()),
+        ("element", "DisplayWidget".into()),
+        ("record", "4".into()),
+        ("section", "scene".into()),
+        ("slot", "1".into()),
         ("field", "hull.armor".into()),
         ("level", "2".into()),
         ("width", "512".into()),
@@ -92,6 +99,7 @@ fn sample_args() -> Vec<(&'static str, FluentValue<'static>)> {
         ("id", "1234".into()),
         ("bank", "Data\\Sounds\\ship.bnk".into()),
         ("column", "13".into()),
+        ("shortcut", "Ctrl+Enter".into()),
         ("page", "1".into()),
         ("pages", "3".into()),
         ("max", "120".into()),
@@ -105,6 +113,7 @@ fn sample_args() -> Vec<(&'static str, FluentValue<'static>)> {
         ("removed", "2".into()),
         ("changed", "3".into()),
         ("complete", "yes".into()),
+        ("singular", "no".into()),
         ("language", "de".into()),
         ("resolved", "4".into()),
         ("missing", "1".into()),
@@ -179,6 +188,33 @@ fn both_files_define_exactly_the_texts_of_the_interface() {
 
     assert_eq!(message_ids(GERMAN), expected, "de-DE");
     assert_eq!(message_ids(BRITISH_ENGLISH), expected, "en-GB");
+}
+
+#[test]
+fn every_catalog_kind_has_a_localized_summary_label() {
+    for language in Language::ALL {
+        let texts = Texts::new(language);
+        for kind in Kind::ALL {
+            let line = texts.format(
+                CatalogText::SummaryKind,
+                &[
+                    ("kind", kind.name().into()),
+                    ("written", 1.into()),
+                    ("skipped", 0.into()),
+                    ("complete", "yes".into()),
+                ],
+            );
+            let (label, _) = line
+                .split_once(": ")
+                .expect("a catalogue summary with a label");
+            assert!(!label.is_empty(), "missing {language:?} label for {kind:?}");
+            assert_ne!(
+                label,
+                kind.name(),
+                "untranslated {language:?} label for {kind:?}"
+            );
+        }
+    }
 }
 
 #[test]

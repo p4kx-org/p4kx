@@ -3,6 +3,11 @@
 Decided for issue #898. Evidence: LIVE 4.10 (2026-10-30), the `ContractGenerator` and
 `ContractTemplate` Records.
 
+**Catalog v3 amendment.** The [contract projection](../catalog.md) preserves both lists in
+`completionRequirements` because an exclusion can be the only condition in a group.
+The `requiredIntros` lookup still uses resolved positive tags only. The omission of
+excluded tags below describes v2.
+
 ## Decision
 
 - Each contract entry of the catalog carries `timeToComplete`, `buyInAmount`, `canBeShared`,

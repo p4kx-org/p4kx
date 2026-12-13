@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_cryxml::{CryXmlError, Xml};
+use std::borrow::Cow;
+
+use p4kx_cryxml::{CryXmlError, SourceAttributePosition, SourceElementPosition, Xml};
 use thiserror::Error;
 
 use crate::Transform;
@@ -78,6 +80,51 @@ impl ChildContainer {
     }
 }
 
+/// The consumed locations of one authored child container declaration.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ChildContainerSource {
+    /// The original `ChildObjectContainers` membership section.
+    pub section: SourceElementPosition,
+    /// The original `Child` element, including the scope for omitted attributes.
+    pub element: SourceElementPosition,
+    /// The exact case-sensitive `name` attribute selected by the container parser.
+    pub name: Option<SourceAttributePosition>,
+    /// The original `pos` attribute when present.
+    pub position: Option<SourceAttributePosition>,
+    /// The original `rot` attribute when present.
+    pub rotation: Option<SourceAttributePosition>,
+}
+
+impl ChildContainerSource {
+    fn capture<'xml>(section: impl XmlElement<'xml>, child: impl XmlElement<'xml>) -> Self {
+        Self {
+            section: section.position(),
+            element: child.position(),
+            name: child.attribute_position("name"),
+            position: child.attribute_position("pos"),
+            rotation: child.attribute_position("rot"),
+        }
+    }
+}
+
+/// A container descriptor and the child coordinates from its own value read.
+#[derive(Debug)]
+#[non_exhaustive]
+pub struct PositionedObjectContainer {
+    /// The standard decoded descriptor.
+    pub container: ObjectContainer,
+    /// Original declarations in the same order as `container.children`.
+    /// Repaired text or CryXml has no original child coordinates.
+    pub child_sources: Option<Vec<ChildContainerSource>>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ChildCapture {
+    Values,
+    Positioned,
+}
+
 /// The box that an object container declares around its entities: its `minBounds` and
 /// `maxBounds`, in metres in the container's space.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -131,19 +178,44 @@ impl ObjectContainer {
     /// Returns [`ObjectContainerError`] when the file is neither, its root is no
     /// `ObjectContainer` or it lists more containers or `.soc` files than are read.
     pub fn parse(bytes: &[u8]) -> Result<Self, ObjectContainerError> {
-        match p4kx_cryxml::read(bytes)? {
-            Xml::CryXml(document) => container(document.root()),
-            Xml::Text(text) => {
-                let text = String::from_utf8_lossy(text);
-                p4kx_cryxml::check_text_depth(&text)?;
-                let document = roxmltree::Document::parse(&text)?;
-                container(document.root_element())
-            }
+        read_container(bytes, ChildCapture::Values).map(|result| result.container)
+    }
+
+    /// Reads the description and original positions for the admitted child declarations.
+    ///
+    /// # Errors
+    /// Returns the same errors as [`Self::parse`].
+    pub fn parse_with_child_sources(
+        bytes: &[u8],
+    ) -> Result<PositionedObjectContainer, ObjectContainerError> {
+        read_container(bytes, ChildCapture::Positioned)
+    }
+}
+
+fn read_container(
+    bytes: &[u8],
+    capture: ChildCapture,
+) -> Result<PositionedObjectContainer, ObjectContainerError> {
+    let capture_sources = capture == ChildCapture::Positioned;
+    match p4kx_cryxml::read(bytes)? {
+        Xml::CryXml(document) => container(
+            document.root(),
+            (capture_sources && !document.is_lossy()).then(Vec::new),
+        ),
+        Xml::Text(text) => {
+            let text = String::from_utf8_lossy(text);
+            p4kx_cryxml::check_text_depth(&text)?;
+            let document = roxmltree::Document::parse(&text)?;
+            let originals = capture_sources && matches!(&text, Cow::Borrowed(_));
+            container(document.root_element(), originals.then(Vec::new))
         }
     }
 }
 
-fn container<'a>(root: impl XmlElement<'a>) -> Result<ObjectContainer, ObjectContainerError> {
+fn container<'a>(
+    root: impl XmlElement<'a>,
+    mut child_sources: Option<Vec<ChildContainerSource>>,
+) -> Result<PositionedObjectContainer, ObjectContainerError> {
     if !root.name().eq_ignore_ascii_case("ObjectContainer") {
         return Err(ObjectContainerError::NotContainer {
             found: root.name().to_owned(),
@@ -167,12 +239,18 @@ fn container<'a>(root: impl XmlElement<'a>) -> Result<ObjectContainer, ObjectCon
                     });
                 }
                 result.children.push(child_container(child));
+                if let Some(sources) = child_sources.as_mut() {
+                    sources.push(ChildContainerSource::capture(section, child));
+                }
             }
         } else if section.name().eq_ignore_ascii_case("StreamingOCs") {
             streams(section, 0, &mut result.streams)?;
         }
     }
-    Ok(result)
+    Ok(PositionedObjectContainer {
+        container: result,
+        child_sources,
+    })
 }
 
 fn streams<'a>(
@@ -208,6 +286,12 @@ fn streams<'a>(
     Ok(())
 }
 
+/// Returns whether an authored Child value declares a separately stored container.
+#[must_use]
+pub fn is_external_child_value(value: &str) -> bool {
+    value == "1" || value.eq_ignore_ascii_case("true")
+}
+
 fn child_container<'a>(child: impl XmlElement<'a>) -> ChildContainer {
     let (pos, rot) = (child.attribute("pos"), child.attribute("rot"));
     let position = numbers::<3>(pos);
@@ -221,7 +305,7 @@ fn child_container<'a>(child: impl XmlElement<'a>) -> ChildContainer {
         rotation: rotation.unwrap_or([1.0, 0.0, 0.0, 0.0]),
         external: child
             .attribute("external")
-            .is_some_and(|value| value == "1" || value.eq_ignore_ascii_case("true")),
+            .is_some_and(is_external_child_value),
     }
 }
 

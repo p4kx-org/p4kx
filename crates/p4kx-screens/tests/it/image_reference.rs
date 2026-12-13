@@ -16,7 +16,7 @@ const TOLERANCE: u8 = 3;
 const MAX_DIFFERING_PIXELS: usize = 12;
 
 fn path() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(REFERENCE)
+    p4kx_testkit::cargo_manifest_dir(env!("CARGO_MANIFEST_DIR")).join(REFERENCE)
 }
 
 fn decode(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), Box<dyn std::error::Error>> {

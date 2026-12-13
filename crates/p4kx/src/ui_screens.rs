@@ -6,12 +6,15 @@ use std::process::ExitCode;
 
 use anyhow::Result;
 use p4kx_assembly::{ArchiveFiles, LoadoutResolver};
-use p4kx_extraction::DataForgeEntry;
+use p4kx_extraction::{DataForgeEntry, ProvenanceMode};
 use p4kx_screens::{EntityScreens, Screen, ScreenComposer};
 use serde::Serialize;
 
 use crate::cli::UiScreensArgs;
 use crate::{exit, json};
+
+#[path = "ui_screens_origins.rs"]
+mod origins;
 
 #[derive(Serialize)]
 struct ScreensJson<'a> {
@@ -19,10 +22,12 @@ struct ScreensJson<'a> {
     entry: &'a str,
     #[serde(flatten)]
     listing: &'a EntityScreens,
+    #[serde(flatten)]
+    evidence: json::QueryOrigins,
 }
 
 /// Runs `p4kx ui screens`.
-pub(crate) fn run(args: &UiScreensArgs, as_json: bool) -> Result<ExitCode> {
+pub(crate) fn run(args: &UiScreensArgs, as_json: bool, mode: ProvenanceMode) -> Result<ExitCode> {
     let archive = crate::key::open(&args.archive)?;
     let entry = DataForgeEntry::read(&archive)?;
     let forge = entry.open()?;
@@ -30,15 +35,17 @@ pub(crate) fn run(args: &UiScreensArgs, as_json: bool) -> Result<ExitCode> {
     let mut resolver = LoadoutResolver::new(&forge).with_files(&files);
     let record = resolver.entities().find(&args.entity)?;
     let tree = resolver.resolve(&record)?;
-    let listing = ScreenComposer::new(&forge).screens_of(&tree);
+    let mut composer = ScreenComposer::new(&forge);
     if as_json {
+        let observed = composer.screens_of_observed(&tree);
         json::print(&ScreensJson {
             archive: json::path(archive.path()),
             entry: entry.path(),
-            listing: &listing,
+            listing: observed.listing(),
+            evidence: origins::capture(&entry, &observed, mode)?,
         })?;
     } else {
-        match print(&listing) {
+        match print(&composer.screens_of(&tree)) {
             Err(error) if error.kind() != io::ErrorKind::BrokenPipe => return Err(error.into()),
             _ => {}
         }

@@ -3,93 +3,142 @@
 
 use p4kx_extraction::StructValue;
 
-use crate::contract_hauling::{HaulingItem, HaulingItemKind, HaulingRequirement};
-use crate::record_fields::{integer, reference, structs, structure, text};
+use crate::CatalogError;
+use crate::contract_hauling::HaulingRequirement;
+use crate::record_fields::{structs, structure, text};
+
+#[path = "mission_hauling_origin.rs"]
+pub(crate) mod origin;
+#[path = "mission_hauling_requirements.rs"]
+mod requirements;
+
+use origin::{Capture, Evidence, Inputs};
 
 const ORDERS_PROPERTY: &str = "MissionPropertyValue_HaulingOrders";
-const OR_CONTENT: &str = "HaulingOrderContent_Or";
 const HAULING_HANDLER: &str = "ObjectiveHandler_Hauling";
 
-/// A hauling orders property of one level: the variable it fills and what it asks for.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+/// A property or objective order with its own original inputs.
+#[derive(Debug, Default)]
 pub(crate) struct HaulingProperty<'f> {
     pub(crate) name: Option<&'f str>,
     pub(crate) requirements: Vec<HaulingRequirement>,
+    pub(crate) evidence: Evidence,
+    pub(crate) membership: Inputs,
 }
 
-/// Reads the hauling orders properties the array field `name` of `parent` holds (the
-/// `propertyOverrides` of a contract, the `contractProperties` of a template).
+/// The hauling declarations and other named overrides of a single property array.
+#[derive(Debug, Default)]
+pub(crate) struct HaulingLayer<'f> {
+    pub(crate) orders: Vec<HaulingProperty<'f>>,
+    pub(crate) declarations: Inputs,
+    other_names: Vec<&'f str>,
+}
+
+impl HaulingLayer<'_> {
+    pub(crate) fn declares(&self, name: &str) -> bool {
+        self.other_names.contains(&name) || self.orders.iter().any(|order| order.name == Some(name))
+    }
+}
+
+/// Retains each hauling slot and names that shadow orders of an outer level.
 pub(crate) fn property_orders<'f>(
     parent: Option<&StructValue<'f>>,
     name: &str,
-) -> Vec<HaulingProperty<'f>> {
-    structs(parent, name)
-        .filter_map(|property| {
-            let value = structure(Some(property), "value")?;
-            (value.type_name() == ORDERS_PROPERTY).then(|| HaulingProperty {
-                name: text(Some(property), "missionVariableName"),
-                requirements: value_requirements(value),
-            })
-        })
-        .collect()
+    capture: Capture<'_, '_, '_, 'f>,
+    mut selected: Inputs,
+) -> Result<HaulingLayer<'f>, CatalogError> {
+    if let Some(parent) = parent {
+        selected.include(&capture.selector(parent, name)?);
+    }
+    let mut layer = HaulingLayer {
+        declarations: selected.clone(),
+        ..HaulingLayer::default()
+    };
+    for property in structs(parent, name) {
+        let variable = text(Some(property), "missionVariableName");
+        let selector = capture.selector(property, "missionVariableName")?;
+        layer.declarations.include(&selector);
+        if let Some(value) = structure(Some(property), "value")
+            && value.type_name() == ORDERS_PROPERTY
+        {
+            let mut order = property_contents(value, capture)?;
+            order.name = variable;
+            order.evidence.selection = selected.clone();
+            order.evidence.selection.include(&capture.kind(property)?);
+            order
+                .evidence
+                .selection
+                .include(&capture.selector(property, "value")?);
+            order.evidence.selection.include(&capture.kind(value)?);
+            order.evidence.selection.include(&selector);
+            order.evidence.add("/source", Inputs::default())?;
+            order.evidence.add(
+                "/variableName",
+                capture.payload(property, "missionVariableName")?,
+            )?;
+            layer.orders.push(order);
+        } else if let Some(variable) = variable {
+            layer.other_names.push(variable);
+        }
+    }
+    Ok(layer)
 }
 
 /// Reads the requirements a `MissionPropertyValue_HaulingOrders` value states.
-pub(crate) fn value_requirements(value: &StructValue<'_>) -> Vec<HaulingRequirement> {
-    structs(Some(value), "haulingOrderContent")
-        .filter_map(|content| requirement(content, false))
-        .collect()
+pub(crate) fn value_requirements(
+    value: &StructValue<'_>,
+) -> Result<Vec<HaulingRequirement>, CatalogError> {
+    Ok(property_contents(value, Capture(None))?.requirements)
 }
 
-/// Reads the orders of the hauling objectives in the `objectiveTokens` of the Record `root`:
-/// the orders that state a commodity or an entity themselves. Orders that only name a drop-off
-/// or point at a property are left out; their content is the property's.
-pub(crate) fn objective_orders(root: Option<&StructValue<'_>>) -> Vec<HaulingRequirement> {
-    structs(root, "objectiveTokens")
-        .filter_map(|token| structure(Some(token), "objectiveHandler"))
-        .filter(|handler| handler.type_name() == HAULING_HANDLER)
-        .flat_map(|handler| structs(Some(handler), "haulingOrders"))
-        .filter_map(|order| requirement(order, true))
-        .collect()
-}
-
-fn requirement(content: &StructValue<'_>, objective: bool) -> Option<HaulingRequirement> {
-    if content.type_name() == OR_CONTENT {
-        let options = structs(Some(content), "options")
-            .map(|option| {
-                structs(Some(option), "orders")
-                    .filter_map(|order| item(order, objective))
-                    .collect()
-            })
-            .collect();
-        return Some(HaulingRequirement { options });
+fn property_contents<'f>(
+    value: &StructValue<'f>,
+    capture: Capture<'_, '_, '_, 'f>,
+) -> Result<HaulingProperty<'f>, CatalogError> {
+    let branch = capture.selector(value, "haulingOrderContent")?;
+    let mut order = HaulingProperty::default();
+    let mut membership = branch.clone();
+    for content in structs(Some(value), "haulingOrderContent") {
+        requirements::append(
+            &mut order,
+            content,
+            false,
+            capture,
+            &branch,
+            &mut membership,
+        )?;
     }
-    item(content, objective).map(|item| HaulingRequirement {
-        options: vec![vec![item]],
-    })
+    order.membership = membership;
+    Ok(order)
 }
 
-/// Reads one order. A mission item of an objective is a property reference, not a fact.
-fn item(order: &StructValue<'_>, objective: bool) -> Option<HaulingItem> {
-    let (_, suffix) = order.type_name().split_once('_')?;
-    let kind = match suffix {
-        "Resource" | "ResourceUnlimitedDropOff" => HaulingItemKind::Resource,
-        "EntityClass" => HaulingItemKind::EntityClass,
-        "EntityClasses" => HaulingItemKind::EntityClasses,
-        "MissionItem" if !objective => HaulingItemKind::MissionItem,
-        _ => return None,
-    };
-    let order = Some(order);
-    let pieces = !matches!(kind, HaulingItemKind::Resource);
-    Some(HaulingItem {
-        kind,
-        resource_guid: reference(order, "resource"),
-        entity_class_guid: reference(order, "entityClass"),
-        entity_classes_guid: reference(order, "haulingEntityClasses"),
-        min_scu: integer(order, "minSCU"),
-        max_scu: integer(order, "maxSCU"),
-        max_container_size: integer(order, "maxContainerSize"),
-        min_amount: integer(order, "minAmount").filter(|_| pieces),
-        max_amount: integer(order, "maxAmount").filter(|_| pieces),
-    })
+/// Reads explicit objective orders and the selection used for broker fallback.
+pub(crate) fn objective_orders<'f>(
+    root: &StructValue<'f>,
+    capture: Capture<'_, '_, '_, 'f>,
+) -> Result<HaulingProperty<'f>, CatalogError> {
+    let mut order = HaulingProperty::default();
+    order.evidence.selection = capture.selector(root, "objectiveTokens")?;
+    let mut membership = Inputs::default();
+    for token in structs(Some(root), "objectiveTokens") {
+        let mut branch = capture.selector(token, "objectiveHandler")?;
+        let Some(handler) = structure(Some(token), "objectiveHandler") else {
+            membership.include(&branch);
+            continue;
+        };
+        branch.include(&capture.kind(handler)?);
+        if handler.type_name() == HAULING_HANDLER {
+            branch.include(&capture.selector(handler, "haulingOrders")?);
+            for content in structs(Some(handler), "haulingOrders") {
+                requirements::append(&mut order, content, true, capture, &branch, &mut membership)?;
+            }
+        }
+        membership.include(&branch);
+    }
+    order.membership = membership;
+    order.evidence.add("/source", order.membership.clone())?;
+    order
+        .evidence
+        .add("/variableName", order.membership.clone())?;
+    Ok(order)
 }

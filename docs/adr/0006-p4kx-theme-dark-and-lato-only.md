@@ -37,11 +37,11 @@ in colour, form or type. The desktop metrics for this mouse and keyboard tool ar
   `clippy::undocumented_unsafe_blocks` with a reason. On Linux the module is not compiled and the
   window keeps the default frame.
 
-## Forced deviations
+## Desktop differences
 
-Each is forced by egui 0.37 or Windows; colour, form and type stay as the theme sets them.
+The desktop implementation follows the theme's colours, shapes and typography.
 
-| Web design | Window | Forced by |
+| Web design | Window | Reason |
 | :-- | :-- | :-- |
 | `text-transform: uppercase` | Upper case is set when the text is drawn; the accessible name keeps the Fluent text | egui has no text transform |
 | `font-variant-numeric: tabular-nums` | Hex bytes sit in fixed cells; other numbers use Lato's default figures | egui cannot switch OpenType features |
@@ -50,7 +50,7 @@ Each is forced by egui 0.37 or Windows; colour, form and type stay as the theme 
 | Resize grip: 6 point canvas strip with a Grau 2 grip, accent-light on hover | A hairline separator that turns orange on hover and while dragging | egui draws the panel resize line itself |
 | Menu link open: selected tint plus 3 point orange underline | Selected tint and white text, no underline | egui's menu bar draws its own buttons |
 | Dropdown entry hover: Grau 3 and orange text; keyboard-active entry filled orange | Grau 3 and orange text on hover; keyboard focus outlined | egui's menu entries share the button visuals |
-| `:focus-visible` only for keyboard focus | The focus ring shows while a control has focus, also after a click | egui does not tell keyboard focus from pointer focus |
+| `:focus-visible` only for keyboard focus | The focus ring shows while a control has focus, also after a click | P4KX widgets draw the ring from `Response::has_focus()` |
 | Native `input[type="range"]` | Drawn: progress track, round thumb as the native one | egui has no range input of this look |
 
 ## Decisions of the desktop spec

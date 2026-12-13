@@ -10,10 +10,10 @@ use crate::buffers::Buffers;
 use crate::extract::Ended;
 use crate::source::SourceEntry;
 use crate::texture_job::TextureJob;
-use crate::texture_outputs::Counted;
+use crate::texture_outputs::{Counted, MergedOutput};
 use crate::texture_parts::Parts;
 use crate::write::{EntryWriter, Outcome};
-use crate::{ConversionError, EntryFailure, ExtractionError, Texture};
+use crate::{ConversionError, EntryFailure, ExtractionError, Texture, TextureArtifacts};
 
 /// How one output of a texture ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,24 +29,26 @@ pub(crate) enum Step {
 /// What converting a texture got done before it ended or failed.
 #[derive(Debug, Default)]
 struct Done {
-    merged: Option<Step>,
-    merged_tail: Option<Step>,
+    merged: MergedOutput,
+    merged_tail: MergedOutput,
     png: Option<Step>,
+    interrupted: bool,
     counted: Counted,
+    artifacts: Option<TextureArtifacts>,
 }
 
 impl Done {
     const fn steps(&self) -> [Option<Step>; 3] {
-        [self.merged, self.merged_tail, self.png]
+        [self.merged.step, self.merged_tail.step, self.png]
     }
 
     fn cancelled(&self) -> bool {
-        self.steps().contains(&Some(Step::Cancelled))
+        self.interrupted || self.steps().contains(&Some(Step::Cancelled))
     }
 
     fn outcome(&self) -> Outcome {
         if self.steps().contains(&Some(Step::Written)) {
-            Outcome::Converted
+            Outcome::Converted(None)
         } else {
             Outcome::Kept
         }
@@ -55,12 +57,21 @@ impl Done {
     /// Returns whether a merged file holds the path of `entry`, so its raw data is not written.
     fn holds_path_of(&self, job: &TextureJob<'_>, entry: &SourceEntry<'_>) -> bool {
         let in_place = |step: Option<Step>| matches!(step, Some(Step::Written | Step::Kept));
-        (job.header.1.index() == entry.index() && in_place(self.merged))
+        (job.header.1.index() == entry.index() && in_place(self.merged.step))
             || (job
                 .alpha_header
                 .as_ref()
                 .is_some_and(|tail| tail.index() == entry.index())
-                && in_place(self.merged_tail))
+                && in_place(self.merged_tail.step))
+    }
+
+    fn take_image_report(
+        &mut self,
+        job: &TextureJob<'_>,
+    ) -> Option<(usize, usize, TextureArtifacts)> {
+        self.artifacts
+            .take()
+            .map(|report| (job.header.0, job.header.1.index(), report))
     }
 
     /// Takes up to `size` bytes of the merge progress already reported for one Entry.
@@ -112,9 +123,11 @@ impl EntryWriter<'_> {
         };
         let failure = match self.convert_texture(job, buffers, &mut done) {
             Ok(()) => None,
-            Err(_) if self.tracker.archive_file_changed() => {
-                done.merged = Some(Step::Cancelled);
-                None
+            Err(error) if self.tracker.archive_file_changed() => {
+                done.interrupted = true;
+                (done.steps().contains(&Some(Step::Written))
+                    || crate::guard_cancellation::retained_output(&error))
+                .then_some(error)
             }
             Err(error) => Some(error),
         };
@@ -137,9 +150,9 @@ impl EntryWriter<'_> {
         }
         self.tracker.retract(done.counted.reported);
         for (index, entry) in raw_entries {
-            let outcome = match self.write_raw(entry, buffers) {
-                Outcome::Written if failure.is_none() => Outcome::Converted,
-                outcome => outcome,
+            let outcome = match (failure.is_none(), self.write_raw(entry, buffers)) {
+                (true, Outcome::Written | Outcome::RawWritten(None)) => Outcome::Converted(None),
+                (_, outcome) => outcome,
             };
             entries.push((index, entry.path().to_owned(), outcome));
         }
@@ -152,6 +165,11 @@ impl EntryWriter<'_> {
         Ended::Texture {
             entries,
             unconverted,
+            artifacts: done.take_image_report(job),
+            merged_artifacts: [done.merged.artifact, done.merged_tail.artifact]
+                .into_iter()
+                .flatten()
+                .collect(),
         }
     }
 
@@ -162,7 +180,7 @@ impl EntryWriter<'_> {
         done: &mut Done,
     ) -> Result<(), ExtractionError> {
         if self.tracker.should_stop() {
-            done.merged = Some(Step::Cancelled);
+            done.merged.step = Some(Step::Cancelled);
             return Ok(());
         }
         let (_, header) = job.header;
@@ -180,19 +198,41 @@ impl EntryWriter<'_> {
             })
             .map(|level| source.part_count - level);
         buffers.data.clear();
-        if self.textures.merge {
-            let step =
-                self.write_merged((&source, &destination), capture, &mut done.counted, buffers)?;
-            done.merged = Some(step);
-            if step == Step::Cancelled {
+        let captured = if self.textures.merge {
+            let captured = self.write_merged(
+                (&source, &destination),
+                capture,
+                &mut done.counted,
+                buffers,
+                &mut done.merged,
+            )?;
+            if done.merged.step == Some(Step::Cancelled) {
                 return Ok(());
             }
-        }
+            captured
+        } else {
+            None
+        };
         let Some(level) = level else {
             return self.write_merged_tail(job, &source, buffers, done);
         };
-        done.png = Some(self.write_images(&source, &destination, level, buffers)?);
-        Ok(())
+        let result = self.write_images(
+            &source,
+            &destination,
+            level,
+            captured.as_ref(),
+            buffers,
+            &mut done.artifacts,
+        );
+        if let Some(captured) = captured {
+            buffers.data = captured.into_data();
+        }
+        done.png = result
+            .as_ref()
+            .ok()
+            .copied()
+            .or_else(|| done.artifacts.as_ref().map(|_| Step::Written));
+        result.map(drop)
     }
 
     /// Writes the alpha tail merged like any split texture under the tail header's path, so the
@@ -212,9 +252,14 @@ impl EntryWriter<'_> {
         };
         let tail = Source::new(tail.map_err(ExtractionError::Texture)?, tail_header)?;
         let destination = self.destination(tail_header)?;
-        done.merged_tail =
-            Some(self.write_merged((&tail, &destination), None, &mut done.counted, buffers)?);
-        Ok(())
+        self.write_merged(
+            (&tail, &destination),
+            None,
+            &mut done.counted,
+            buffers,
+            &mut done.merged_tail,
+        )
+        .map(drop)
     }
 
     fn open_source<'j>(&'j self, job: &'j TextureJob<'_>) -> Result<Source<'j>, ExtractionError> {

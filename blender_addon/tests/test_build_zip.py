@@ -8,6 +8,7 @@ from __future__ import annotations
 import tomllib
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
 import build_zip
 
@@ -15,15 +16,33 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_zip_holds_the_addon_at_its_root_and_is_reproducible(tmp_path: Path) -> None:
+    class WindowsEntry(zipfile.ZipInfo):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.create_system = 0
+
     first = build_zip.build_zip(tmp_path / "a")
-    second = build_zip.build_zip(tmp_path / "b")
+    with patch.object(zipfile, "ZipInfo", WindowsEntry):
+        second = build_zip.build_zip(tmp_path / "b")
     assert first.read_bytes() == second.read_bytes()
     with zipfile.ZipFile(first) as archive:
         names = archive.namelist()
+        assert all(entry.create_system == 3 for entry in archive.infolist())
+        assert all(entry.external_attr == 0o644 << 16 for entry in archive.infolist())
     assert "blender_manifest.toml" in names
     assert "__init__.py" in names
+    assert "glb-json-budget.bytes" in names
     assert names == sorted(names)
     assert not any("__pycache__" in name for name in names)
+
+
+def test_members_sort_by_archive_name_on_every_host(tmp_path: Path) -> None:
+    names = ["Z.py", "a.py", "module.py", "module/item.py"]
+    for name in reversed(names):
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+    assert [path.relative_to(tmp_path).as_posix() for path in build_zip.addon_files(tmp_path)] == names
 
 
 def test_the_manifest_states_the_supported_blender_version() -> None:

@@ -4,8 +4,11 @@
 //! Canvases that cannot be found or drawn, and canvases that refer to themselves.
 
 use p4kx_dataforge::DataForge;
-use p4kx_screens::{ScreenComposer, ScreenError};
-use p4kx_testkit::{TestCanvas, TestDim, TestValue, TestWidget, tag_record};
+use p4kx_screens::{ScreenComposer, ScreenError, canvas_record_index};
+use p4kx_testkit::{
+    DataForgeBuilder, TestCanvas, TestDim, TestRecord, TestStruct, TestValue, TestWidget,
+    entity_schema, screens_schema, tag_record,
+};
 
 use crate::support::{TestResult, database, guid_text};
 
@@ -55,6 +58,64 @@ fn canvases_sharing_a_record_path_are_ambiguous() -> TestResult {
         matches!(error, Err(ScreenError::AmbiguousCanvas { count: 2, .. })),
         "{error:?}"
     );
+    Ok(())
+}
+
+#[test]
+fn unreadable_path_candidates_cannot_prove_absence_or_uniqueness() -> TestResult {
+    const SHARED: &str = "libs/foundry/records/ui/buildingblocks/test/shared.xml";
+    const OTHER: &str = "libs/foundry/records/ui/buildingblocks/test/other.xml";
+    const TYPE: &str = "SyntheticCanvasCandidate";
+    let mut bytes = screens_schema(entity_schema(DataForgeBuilder::new()))
+        .structure(TestStruct::new(TYPE))
+        .record(TestCanvas::new(FIRST, "shared", 10.0, 10.0).record())
+        .record(TestRecord::new(SECOND, TYPE, "SharedCandidate", SHARED))
+        .record(TestRecord::new(TAG, TYPE, "OtherCandidate", OTHER))
+        .build();
+    let position = bytes
+        .windows(TYPE.len())
+        .position(|window| window == TYPE.as_bytes())
+        .ok_or("missing candidate type")?;
+    let forge = DataForge::open(&bytes)?;
+    assert_eq!(canvas_record_index(&forge, SHARED)?, 0);
+    assert!(matches!(
+        canvas_record_index(&forge, OTHER),
+        Err(ScreenError::UnknownCanvas { .. })
+    ));
+
+    *bytes.get_mut(position).ok_or("missing type byte")? = 0xff;
+    let forge = DataForge::open(&bytes)?;
+    for path in [SHARED, OTHER] {
+        assert!(matches!(
+            canvas_record_index(&forge, path),
+            Err(ScreenError::DataForge(_))
+        ));
+        assert!(matches!(
+            ScreenComposer::new(&forge).compose(path, None),
+            Err(ScreenError::DataForge(_))
+        ));
+    }
+    assert_eq!(canvas_record_index(&forge, &guid_text(FIRST))?, 0);
+    Ok(())
+}
+
+#[test]
+fn a_unique_path_disambiguates_a_physical_canvas_but_cannot_key_the_composer() -> TestResult {
+    let bytes = database([
+        TestCanvas::new(FIRST, "first", 10.0, 10.0).record(),
+        TestCanvas::new(FIRST, "second", 10.0, 10.0).record(),
+    ]);
+    let forge = DataForge::open(&bytes)?;
+    let path = "libs/foundry/records/ui/buildingblocks/test/second";
+    assert_eq!(canvas_record_index(&forge, path)?, 1);
+    assert!(matches!(
+        canvas_record_index(&forge, &guid_text(FIRST)),
+        Err(ScreenError::AmbiguousCanvas { count: 2, .. })
+    ));
+    assert!(matches!(
+        ScreenComposer::new(&forge).compose(path, None),
+        Err(ScreenError::AmbiguousCanvas { count: 2, .. })
+    ));
     Ok(())
 }
 

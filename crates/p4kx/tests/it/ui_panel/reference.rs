@@ -19,7 +19,7 @@ pub(crate) fn png_pixels(path: &Path) -> Result<(u32, u32, Vec<u8>), Box<dyn Err
 }
 
 fn reference(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
+    p4kx_testkit::cargo_manifest_dir(env!("CARGO_MANIFEST_DIR"))
         .join("tests")
         .join("references")
         .join(name)
