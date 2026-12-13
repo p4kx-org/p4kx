@@ -175,10 +175,8 @@ impl ContainerOccurrence<'_> {
         let shared = sources.shared_origin(&inputs, complete);
         let local_pos = self.local.and_then(|pose| pose.position);
         let local_rot = self.local.and_then(|pose| pose.rotation);
-        let declared_path = match self.declared {
-            Some(path) => path.retain_in(capture)?.into_cell(sources),
-            None => sources.value(SourceValue::Absent, &inputs, complete),
-        };
+        let declared_complete = self.declaration_complete();
+        let declared_path = self.declared_path(capture, &inputs, complete)?;
         let parent = self
             .declared
             .map(|_| ContainerInstanceKey::from_route(self.root_entry, self.parent_route));
@@ -207,8 +205,16 @@ impl ContainerOccurrence<'_> {
             declared_path,
             declared_label: names.label,
             declared_entity_name: names.entity_name,
-            local_position: sources.value(state(local_pos), &[transform.local_position], true),
-            local_rotation: sources.value(state(local_rot), &[transform.local_rotation], true),
+            local_position: sources.value(
+                state(local_pos),
+                &[transform.local_position],
+                declared_complete,
+            ),
+            local_rotation: sources.value(
+                state(local_rot),
+                &[transform.local_rotation],
+                declared_complete,
+            ),
             world_position: sources.value_with_shared_origin(
                 SourceValue::Present(self.world.position.map(millimetres)),
                 &shared,
@@ -222,6 +228,24 @@ impl ContainerOccurrence<'_> {
                 true,
             )?,
         })
+    }
+
+    fn declaration_complete(&self) -> bool {
+        self.route.is_none_or(PlacementStep::original_complete)
+    }
+
+    fn declared_path(
+        &self,
+        capture: &EntryCapture<'_>,
+        inputs: &[SourceUse],
+        route_complete: bool,
+    ) -> Result<SourcedValue<HealthText>, CatalogError> {
+        let sources = capture.source_uses();
+        let Some(path) = self.declared else {
+            return Ok(sources.value(SourceValue::Absent, inputs, route_complete));
+        };
+        let (value, uses, known) = path.retain_in(capture)?.into_parts();
+        Ok(sources.value(value, &uses, known && self.declaration_complete()))
     }
 
     fn transform_inputs(&self, root: &SourceUse) -> Result<TransformInputs, CatalogError> {

@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{DataForge, SharedFieldOrigin, SourceUses, SourceValue, SourcedValue};
+use p4kx_extraction::{
+    DataForge, SharedFieldOrigin, SourceUseRole, SourceUses, SourceValue, SourcedValue,
+};
 use schemars::JsonSchema;
 use serde::Serialize;
 
 use super::starmap_object_definition::SOURCE_TYPE;
 use crate::CatalogError;
 use crate::catalog_origins::CatalogOrigins;
+use crate::catalog_read::CatalogRecordContext;
 use crate::catalog_table::CatalogTable;
 use crate::contract_starmap::StarmapObject;
 use crate::guid_text::CatalogGuid;
@@ -55,7 +58,8 @@ impl StarmapPlacement {
         origins: &CatalogOrigins,
     ) -> Result<Self, CatalogError> {
         let context = origins.record(record_index);
-        let proof = PlacementBinding::new(&origins.uses, placement.proof.as_ref())?;
+        let proof =
+            PlacementBinding::with_owner(&origins.uses, placement.proof.as_ref(), Some(context))?;
         Ok(Self {
             object_guid: context
                 .header_value(RecordHeaderField::Guid, SourceValue::Present(guid))?,
@@ -129,9 +133,24 @@ impl<'catalog> PlacementBinding<'catalog> {
         sources: &'catalog SourceUses,
         proof: Option<&'catalog PlacementEvidence>,
     ) -> Result<Self, CatalogError> {
-        let placed = proof
-            .map(|proof| proof.shared(sources).map(|common| (proof, common)))
-            .transpose()?;
+        Self::with_owner(sources, proof, None)
+    }
+
+    fn with_owner(
+        sources: &'catalog SourceUses,
+        proof: Option<&'catalog PlacementEvidence>,
+        owner: Option<CatalogRecordContext<'_>>,
+    ) -> Result<Self, CatalogError> {
+        let placed = if let Some(proof) = proof {
+            let selector = owner
+                .map(|record| {
+                    record.observe_header(RecordHeaderField::Guid, SourceUseRole::Selector)
+                })
+                .transpose()?;
+            Some((proof, proof.shared(sources, selector)?))
+        } else {
+            None
+        };
         Ok(Self { sources, placed })
     }
 

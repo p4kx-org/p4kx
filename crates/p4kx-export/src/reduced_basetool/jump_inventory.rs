@@ -3,6 +3,7 @@
 
 use std::num::NonZeroUsize;
 use std::path::Path;
+use std::sync::Arc;
 
 use p4kx_extraction::CancelToken;
 use serde::Serialize;
@@ -10,7 +11,9 @@ use serde::Serialize;
 use super::ReducedError;
 use super::cell::Cell;
 use super::completeness;
+use crate::HealthText;
 use crate::catalog_queries::starmap::{ContainerInstanceKey, JumpEndpoint, JumpInventorySnapshot};
+use crate::catalog_read::loose_archive_path;
 use crate::catalog_rows::staged::{StagedCatalogRows, StagedCatalogTable};
 use crate::catalog_table::DatasetAvailability;
 use crate::guid_text::CatalogGuid;
@@ -26,10 +29,31 @@ pub(super) struct JumpInventory {
     pub(super) diagnostic: Option<JumpScopeDiagnostic>,
 }
 
-#[derive(Clone, Copy, Serialize)]
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct JumpScopeDiagnostic {
     kind: JumpScopeIssue,
     occurrences: NonZeroUsize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    missing_container_paths: Option<Arc<[HealthText]>>,
+}
+
+impl JumpScopeDiagnostic {
+    fn verified_missing(mut paths: Vec<HealthText>) -> Option<Self> {
+        let occurrences = NonZeroUsize::new(paths.len())?;
+        let missing_container_paths = paths
+            .iter()
+            .all(|path| loose_archive_path::valid(path))
+            .then(|| {
+                paths.sort_unstable();
+                Arc::from(paths)
+            });
+        Some(Self {
+            kind: JumpScopeIssue::VerifiedMissingContainerTargets,
+            occurrences,
+            missing_container_paths,
+        })
+    }
 }
 
 #[derive(Clone, Copy, Serialize)]
@@ -40,7 +64,7 @@ enum JumpScopeIssue {
 
 pub(super) fn stage(
     source: &JumpInventorySnapshot,
-    verified_missing_targets: Option<NonZeroUsize>,
+    verified_missing_targets: Option<Vec<HealthText>>,
     scratch: &Path,
     cancel: Option<&CancelToken>,
 ) -> Result<JumpInventory, ReducedError> {
@@ -51,10 +75,7 @@ pub(super) fn stage(
             matches!(endpoint_availability, DatasetAvailability::Unavailable)
                 && matches!(connection_availability, DatasetAvailability::Unavailable)
         })
-        .map(|occurrences| JumpScopeDiagnostic {
-            kind: JumpScopeIssue::VerifiedMissingContainerTargets,
-            occurrences,
-        });
+        .and_then(JumpScopeDiagnostic::verified_missing);
     if diagnostic.is_none() {
         require_available_scope(ENDPOINTS, endpoint_availability)?;
         require_available_scope(CONNECTIONS, connection_availability)?;

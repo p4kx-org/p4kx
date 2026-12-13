@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 
 use p4kx_assembly::{LoadoutFileObservation, LoadoutPath, LoadoutRequest, LoadoutSelection};
+use p4kx_extraction::FieldOrigin;
 
 use crate::ExportAccountingError;
 use crate::catalog_read::original::AuthoredEntryPath;
@@ -12,6 +13,7 @@ use crate::catalog_read::original::AuthoredEntryPath;
 #[derive(Default)]
 pub(super) struct PathProofs {
     selections: HashMap<LoadoutSelection, AuthoredEntryPath>,
+    empty_targets: HashMap<LoadoutSelection, FieldOrigin>,
 }
 
 impl PathProofs {
@@ -25,6 +27,22 @@ impl PathProofs {
         }
         self.selections.insert(selection.clone(), path);
         Ok(())
+    }
+
+    pub(super) fn bind_empty_target(
+        &mut self,
+        selection: &LoadoutSelection,
+        origin: FieldOrigin,
+    ) -> Result<(), ExportAccountingError> {
+        if !self.selections.contains_key(selection) || self.empty_targets.contains_key(selection) {
+            return Err(ExportAccountingError::ConflictingSourceDatum);
+        }
+        self.empty_targets.insert(selection.clone(), origin);
+        Ok(())
+    }
+
+    pub(super) fn empty_target(&self, port: &LoadoutPath) -> Option<&FieldOrigin> {
+        self.empty_targets.get(port.selection()?)
     }
 
     pub(super) fn get(

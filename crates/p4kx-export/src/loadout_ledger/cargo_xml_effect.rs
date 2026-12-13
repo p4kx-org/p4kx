@@ -31,13 +31,17 @@ impl Capture<'_> {
         replacements: &[XmlPortReplacement],
     ) -> Result<(), CatalogError> {
         checkpoint(self.cancel.as_ref())?;
+        // XML replacements describe selected pairs, not all included and empty declarations.
+        let mut state = self.lock()?;
+        if let Some(pending) = state.vehicles.pending.as_mut() {
+            pending.cargo_choices_incomplete = true;
+        }
         if replacements.is_empty() {
             return Ok(());
         }
         let request = caller
             .selection()
             .ok_or(ExportAccountingError::UnboundHealthSubject)?;
-        let mut state = self.lock()?;
         if !state.files.contains(root) {
             return Err(ExportAccountingError::UnobservedFailure.into());
         }

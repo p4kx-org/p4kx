@@ -38,6 +38,44 @@ fn accepts_surveyed_and_diagnosed_jump_inventories() -> TestResult {
 }
 
 #[test]
+fn missing_jump_paths_preserve_repeats_and_require_relative_archive_paths() -> TestResult {
+    let validator = jsonschema::validator_for(&super::basetool_catalog_schema())?;
+    let mut document = super::fixture()?;
+    let mut table = unavailable(json!([]));
+    let path = r"Data\ObjectContainers\A.socpak";
+    table["diagnostic"]["missingContainerPaths"] = json!([path, path]);
+    document["catalog"]["placements"]["jumpEndpoints"] = table.clone();
+    document["catalog"]["projections"]["jumpConnections"] = unavailable(json!([]));
+    assert!(!validator.is_valid(&document), "only endpoints name paths");
+    document["catalog"]["projections"]["jumpConnections"] = table;
+    assert!(validator.is_valid(&document), "one path per occurrence");
+    for invalid in [
+        Value::Null,
+        json!([]),
+        json!([""]),
+        json!([42]),
+        json!(["/root.socpak"]),
+        json!([r"\\server\share\x"]),
+        json!([r"D:\local.socpak"]),
+        json!(["a/./b"]),
+        json!([r"a\..\b"]),
+        json!(["a//b"]),
+        json!(["a/*"]),
+        json!(["a\nb"]),
+    ] {
+        document["catalog"]["placements"]["jumpEndpoints"]["diagnostic"]["missingContainerPaths"] =
+            invalid;
+        assert!(!validator.is_valid(&document), "invalid missing paths");
+    }
+    document["catalog"]["placements"]["jumpEndpoints"] = unavailable(json!([]));
+    assert!(
+        !validator.is_valid(&document),
+        "only connections name paths"
+    );
+    Ok(())
+}
+
+#[test]
 fn rejects_invented_connections_and_nonzero_connection_coverage() -> TestResult {
     let validator = jsonschema::validator_for(&super::basetool_catalog_schema())?;
     let mut document = super::fixture()?;

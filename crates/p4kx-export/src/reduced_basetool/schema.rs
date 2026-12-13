@@ -33,6 +33,8 @@ mod shop_diagnostics;
 mod template_diagnostics;
 #[path = "schema_texts.rs"]
 mod texts;
+#[path = "schema_weapon_fields.rs"]
+mod weapon_fields;
 
 #[cfg(test)]
 #[path = "schema_tests.rs"]
@@ -41,6 +43,10 @@ mod tests;
 #[cfg(test)]
 #[path = "schema_mission_title_tests.rs"]
 mod mission_title_tests;
+
+#[cfg(test)]
+#[path = "schema_weapon_field_tests.rs"]
+mod weapon_field_tests;
 
 const DRAFT: &str = "https://json-schema.org/draft/2020-12/schema";
 const TABLE: &str = "#/$defs/BasetoolDatasetTable";
@@ -62,7 +68,9 @@ pub fn basetool_catalog_schema() -> Value {
     let guid = generator.subschema_for::<CatalogGuid>();
     let counts = generator.subschema_for::<MountCounts>();
     let vehicle = generator.subschema_for::<VehicleMountCounts>();
+    let projections = weapon_fields::definitions(&mut generator, &state, &guid);
     let mut definitions = generator.definitions().clone();
+    definitions.extend(projections);
     definitions.insert(
         MOUNT_EDITABILITY.to_owned(),
         mount_editability(&counts, &vehicle),
@@ -100,7 +108,7 @@ pub fn basetool_catalog_schema() -> Value {
         "$schema": DRAFT,
         "$defs": definitions,
         "title": "P4KX reduced Basetool Catalog structure",
-        "description": "Validates the versioned envelope, source metadata, required selected datasets, coverage shape, selected text containers, observed default mount counts and specified source diagnostics for Ships, Loadouts, Jump tables, Shop resolutions, Blueprint presentations, mission titles and their template-dependent contract fields. Other dataset row interiors follow the selected-field contract.",
+        "description": "Validates the versioned envelope, source metadata, required selected datasets, coverage shape, selected text containers, observed default mount counts, optional mode and declaration inputs and specified source diagnostics for Ships, Loadouts, Jump tables, Shop resolutions, Blueprint presentations, mission titles and their template-dependent contract fields. Other dataset row interiors follow the selected-field contract.",
         "type": "object",
         "additionalProperties": false,
         "required": ["format", "formatVersion", "catalog"],
@@ -170,6 +178,8 @@ fn table_for(path: &str) -> Value {
         super::shops::RESOLUTIONS => shop_diagnostics::resolutions(),
         mission_titles::PATH => template_diagnostics::projected_titles(),
         contracts::PATH => template_diagnostics::contracts(),
+        super::weapon_combat_bases::PATH => weapon_fields::modes(),
+        super::weapon_projectile_ammo_selections::PATH => weapon_fields::selections(),
         _ => json!({"$ref": TABLE}),
     }
 }

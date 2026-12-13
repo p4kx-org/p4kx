@@ -15,7 +15,17 @@ pub(super) const DEFAULT: u128 = 0x0117_7c09;
 pub(super) const EMPTY: u128 = 0x0117_7c0a;
 pub(super) const SAME: u128 = 0x0117_7c0b;
 pub(super) const CONFLICT: u128 = 0x0117_7c0c;
-const ALTERNATE: u128 = 0x0117_7c0d;
+pub(super) const ALTERNATE: u128 = 0x0117_7c0d;
+pub(super) const TOOL: u128 = 0x0117_7c0e;
+pub(super) const CONDITIONAL_TOOL: u128 = 0x0117_7c0f;
+pub(super) const MISSING_TARGET: u128 = 0x0117_7c10;
+pub(super) const AMBIGUOUS_TARGET: u128 = 0x0117_7c11;
+pub(super) const MULTIPLE_CONTAINERS: u128 = 0x0117_7c12;
+pub(super) const COMPETING_TOOL: u128 = 0x0117_7c13;
+const PORTS: &str = "SItemPortContainerComponentParams";
+const PORT: &str = "SItemPortDef";
+const DEFAULT_ITEM: &str = "SItemPortDefaultItemDef";
+const CONDITION: &str = "SWeaponConditionBase";
 const ENTITY: &str = "EntityClassDefinition";
 const COMPONENT: &str = "DataForgeComponentParams";
 const WEAPON: &str = "SCItemWeaponComponentParams";
@@ -33,37 +43,64 @@ const LAUNCHER: &str = "SLauncherBase";
 const PROJECTILE: &str = "SProjectileLauncher";
 
 pub(super) fn database() -> Vec<u8> {
-    action_types(component_types(DataForgeBuilder::new().version(8)))
-        .structure(TestStruct::new(AMMO))
-        .record(ammo(PRIMARY, "fixture_primary"))
-        .record(ammo(SECONDARY, "fixture_secondary"))
-        .record(weapon(DIRECT, "direct", "Primary", None))
-        .record(weapon(LINKED, "linked", "Secondary", Some(MAGAZINE)))
-        .record(weapon(DANGLING, "dangling", "Primary", Some(MISSING)))
-        .record(nested())
-        .record(owner(DEFAULT, "default", Vec::new(), Some(MAGAZINE), false))
-        .record(owner(EMPTY, "empty", Vec::new(), None, false))
-        .record(owner(
-            SAME,
-            "same",
-            vec![action("Primary")],
-            Some(MAGAZINE),
-            true,
-        ))
-        .record(owner(
-            CONFLICT,
-            "conflict",
-            vec![action("Primary")],
-            Some(ALTERNATE),
-            true,
-        ))
-        .record(entity(ALTERNATE, "alternate", vec![container(SECONDARY)]))
-        .record(entity(
-            MAGAZINE,
-            "magazine",
-            vec![TestValue::Null, container(PRIMARY)],
-        ))
-        .build()
+    tool_types(action_types(component_types(
+        DataForgeBuilder::new().version(8),
+    )))
+    .structure(TestStruct::new(AMMO))
+    .record(ammo(PRIMARY, "fixture_primary"))
+    .record(ammo(SECONDARY, "fixture_secondary"))
+    .record(weapon(DIRECT, "direct", "Primary", None))
+    .record(weapon(LINKED, "linked", "Secondary", Some(MAGAZINE)))
+    .record(weapon(DANGLING, "dangling", "Primary", Some(MISSING)))
+    .record(nested())
+    .record(owner(DEFAULT, "default", Vec::new(), Some(MAGAZINE), false))
+    .record(owner(EMPTY, "empty", Vec::new(), None, false))
+    .record(owner(
+        SAME,
+        "same",
+        vec![action("Primary")],
+        Some(MAGAZINE),
+        true,
+    ))
+    .record(owner(
+        CONFLICT,
+        "conflict",
+        vec![action("Primary")],
+        Some(ALTERNATE),
+        true,
+    ))
+    .record(tool(TOOL, "tool", MAGAZINE, ALTERNATE))
+    .record(tool(MISSING_TARGET, "missing", MISSING, MISSING))
+    .record(tool(
+        AMBIGUOUS_TARGET,
+        "ambiguous",
+        MULTIPLE_CONTAINERS,
+        MULTIPLE_CONTAINERS,
+    ))
+    .record(conditional_tool())
+    .record(owner(
+        COMPETING_TOOL,
+        "competing",
+        Vec::new(),
+        Some(ALTERNATE),
+        true,
+    ))
+    .record(entity(
+        MULTIPLE_CONTAINERS,
+        "multiple",
+        vec![attachable(), container(PRIMARY), container(SECONDARY)],
+    ))
+    .record(entity(
+        ALTERNATE,
+        "alternate",
+        vec![attachable(), container(SECONDARY)],
+    ))
+    .record(entity(
+        MAGAZINE,
+        "magazine",
+        vec![TestValue::Null, container(PRIMARY)],
+    ))
+    .build()
 }
 
 fn component_types(builder: DataForgeBuilder) -> DataForgeBuilder {
@@ -84,7 +121,9 @@ fn component_types(builder: DataForgeBuilder) -> DataForgeBuilder {
                 .field("ShouldIgnorePrimaryAmmoContainer", TestType::Bool),
         )
         .structure(
-            TestStruct::new(SECONDARY_CONTAINER).field("ammoContainerRecord", reference(ENTITY)),
+            TestStruct::new(SECONDARY_CONTAINER)
+                .field("ammoContainerRecord", reference(ENTITY))
+                .field("condition", pointer(CONDITION)),
         )
         .structure(
             TestStruct::new(CONTAINER)
@@ -100,6 +139,22 @@ fn component_types(builder: DataForgeBuilder) -> DataForgeBuilder {
         .structure(
             TestStruct::new(ATTACHMENT).field("Type", TestType::Enum("FixtureItemType".into())),
         )
+}
+
+fn tool_types(builder: DataForgeBuilder) -> DataForgeBuilder {
+    builder
+        .structure(TestStruct::new(CONDITION).field("enabled", TestType::Bool))
+        .structure(
+            TestStruct::new(PORTS)
+                .parent(COMPONENT)
+                .array("Ports", TestType::Class(PORT.into())),
+        )
+        .structure(
+            TestStruct::new(PORT)
+                .field("Name", TestType::String)
+                .field("defaultItem", TestType::Class(DEFAULT_ITEM.into())),
+        )
+        .structure(TestStruct::new(DEFAULT_ITEM).field("entityClass", reference(ENTITY)))
 }
 
 fn action_types(builder: DataForgeBuilder) -> DataForgeBuilder {
@@ -195,22 +250,87 @@ fn owner(
     linked: Option<u128>,
     own: bool,
 ) -> TestRecord {
-    let attached = TestInstance::new(ATTACHMENT).value("Type", TestValue::text("WeaponGun"));
-    let attachable = TestInstance::new(ATTACHABLE).value("AttachDef", TestValue::Struct(attached));
-    let weapon = TestInstance::new(WEAPON)
-        .value("fireActions", TestValue::Array(actions))
-        .value("aimAction", action("Primary"))
-        .value(
-            "ammoContainerRecord",
-            linked.map_or(TestValue::Null, TestValue::Reference),
-        )
-        .value("secondaryAmmoContainers", TestValue::Array(Vec::new()))
-        .value("ShouldIgnorePrimaryAmmoContainer", TestValue::Bool(false));
-    let mut components = vec![TestValue::Struct(attachable), TestValue::Struct(weapon)];
+    let mut components = vec![
+        attachable(),
+        declaration(actions, linked, Vec::new(), false),
+    ];
     if own {
         components.push(container(PRIMARY));
     }
     entity(guid, name, components)
+}
+
+fn attachable() -> TestValue {
+    let attached = TestInstance::new(ATTACHMENT).value("Type", TestValue::text("WeaponGun"));
+    TestValue::Struct(TestInstance::new(ATTACHABLE).value("AttachDef", TestValue::Struct(attached)))
+}
+
+fn declaration(
+    actions: Vec<TestValue>,
+    linked: Option<u128>,
+    secondary: Vec<TestValue>,
+    ignore_primary: bool,
+) -> TestValue {
+    TestValue::Struct(
+        TestInstance::new(WEAPON)
+            .value("fireActions", TestValue::Array(actions))
+            .value("aimAction", action("Primary"))
+            .value(
+                "ammoContainerRecord",
+                linked.map_or(TestValue::Null, TestValue::Reference),
+            )
+            .value("secondaryAmmoContainers", TestValue::Array(secondary))
+            .value(
+                "ShouldIgnorePrimaryAmmoContainer",
+                TestValue::Bool(ignore_primary),
+            ),
+    )
+}
+
+fn tool(guid: u128, name: &str, ignored: u128, mounted: u128) -> TestRecord {
+    let empty = TestInstance::new(PORT).value("Name", TestValue::text("unused"));
+    let default =
+        TestInstance::new(DEFAULT_ITEM).value("entityClass", TestValue::Reference(mounted));
+    let occupied = TestInstance::new(PORT)
+        .value("Name", TestValue::text("module"))
+        .value("defaultItem", TestValue::Struct(default));
+    let ports = TestInstance::new(PORTS).value(
+        "Ports",
+        TestValue::Array(vec![TestValue::Struct(empty), TestValue::Struct(occupied)]),
+    );
+    entity(
+        guid,
+        name,
+        vec![
+            attachable(),
+            declaration(Vec::new(), Some(ignored), Vec::new(), true),
+            TestValue::Struct(ports),
+        ],
+    )
+}
+
+fn conditional_tool() -> TestRecord {
+    let slot = |magazine, condition| {
+        TestValue::Struct(
+            TestInstance::new(SECONDARY_CONTAINER)
+                .value("ammoContainerRecord", TestValue::Reference(magazine))
+                .value("condition", condition),
+        )
+    };
+    let condition = TestInstance::new(CONDITION).value("enabled", TestValue::Bool(false));
+    let secondary = vec![
+        slot(ALTERNATE, TestValue::Struct(condition)),
+        slot(MAGAZINE, TestValue::Null),
+        slot(ALTERNATE, TestValue::Null),
+    ];
+    entity(
+        CONDITIONAL_TOOL,
+        "conditional",
+        vec![
+            attachable(),
+            declaration(Vec::new(), None, secondary, false),
+        ],
+    )
 }
 
 fn container(primary: u128) -> TestValue {

@@ -68,6 +68,49 @@ impl<'scope, 'read, 'source> RecordPaths<'_, '_, 'scope, 'read, 'source> {
         self.capture.retain_class(selection, name)
     }
 
+    fn empty_target(
+        &self,
+        selection: &LoadoutSelection,
+        entry: &StructValue<'_>,
+    ) -> Result<(), CatalogError> {
+        let name = entry
+            .field("itemPortName")
+            .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
+        let name = self.fact(entry, name)?;
+        let owner = self
+            .fields
+            .ancestors(name)?
+            .pop()
+            .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
+        if !matches!(owner.value(), Value::Struct(original) if std::ptr::addr_eq(original, entry)) {
+            return Err(ExportAccountingError::ConflictingSourceDatum.into());
+        }
+        let mut uses = Vec::new();
+        let mut retain = |used| {
+            uses.push(used);
+            Ok(())
+        };
+        let reference =
+            self.fields
+                .observe_field_selection(owner, "entityClassReference", &mut retain)?;
+        let class = self
+            .fields
+            .observe_field_selection(owner, "entityClassName", &mut retain)?;
+        let complete = matches!(
+            reference.map(OriginalValueFact::value),
+            None | Some(Value::Null)
+        ) && matches!(
+            class.map(OriginalValueFact::value),
+            None | Some(Value::Null | Value::String("") | Value::Locale("") | Value::Enum(""))
+        );
+        let origin = self.fields.sources().origin(&uses, complete);
+        self.capture
+            .lock()?
+            .paths
+            .bind_empty_target(selection, origin)?;
+        Ok(())
+    }
+
     fn path(
         &self,
         selection: &LoadoutSelection,
@@ -159,6 +202,20 @@ impl LoadoutPathObserver for RecordPaths<'_, '_, '_, '_, '_> {
             return self.capture.fail(CatalogError::Cancelled);
         }
         match self.class(selection, parent, value) {
+            Ok(()) => ControlFlow::Continue(()),
+            Err(error) => self.capture.fail(error),
+        }
+    }
+
+    fn record_empty_loadout_entry(
+        &self,
+        selection: &LoadoutSelection,
+        entry: &StructValue<'_>,
+    ) -> ControlFlow<()> {
+        if self.capture.stopped() {
+            return self.capture.fail(CatalogError::Cancelled);
+        }
+        match self.empty_target(selection, entry) {
             Ok(()) => ControlFlow::Continue(()),
             Err(error) => self.capture.fail(error),
         }

@@ -4,10 +4,10 @@
 use std::error::Error;
 
 use p4kx_extraction::Archive;
-use p4kx_testkit::TestElement;
+use p4kx_testkit::{CryXmlByteOrder, CryXmlSignature, TestContainer, TestElement, TestEntry};
 use serde_json::{Value, json};
 
-use super::super::{Limits, external_at, open, root, system};
+use super::super::{FOLDER, Limits, external_at, open, root, socpak, system};
 use crate::StarmapTraversalBudget;
 use crate::catalog_queries::starmap::{
     ContainerInstance, ContainerPlacementSelection, read_container_placements,
@@ -16,6 +16,82 @@ use crate::catalog_read::original::with_entry_capture;
 use crate::catalog_rows::staged::StagedCatalogTable;
 use crate::starmap_containers::jump_class::JumpEndpointRecords;
 use crate::starmap_containers::{PlacementScope, Placements};
+
+fn lossy_system() -> Result<TestEntry, Box<dyn Error>> {
+    let child = external_at("branch", "1,0,0")
+        .attribute("label", "branch-label")
+        .attribute("entityName", "branch-name")
+        .attribute("rot", "1,0,0,0");
+    let mut xml = TestElement::new("ObjectContainer")
+        .child(TestElement::new("ChildObjectContainers").child(child))
+        .to_cryxml(CryXmlSignature::CryXmlB, CryXmlByteOrder::Little);
+    let text = b"branch-name";
+    let start = xml
+        .windows(text.len())
+        .position(|bytes| bytes == text)
+        .ok_or("Child name in the string table")?;
+    *xml.get_mut(start).ok_or("first name byte")? = u8::MAX;
+    let descriptor = TestContainer::new().entry(TestEntry::stored("tsystem.xml", xml));
+    Ok(TestEntry::deflated(
+        format!("{FOLDER}tsystem.socpak"),
+        descriptor.build(),
+    ))
+}
+
+#[test]
+fn lossy_container_declarations_preserve_only_independent_child_evidence()
+-> Result<(), Box<dyn Error>> {
+    let system = lossy_system()?;
+    for (system, marker) in [(system.clone(), None), (system.encrypted(), Some(true))] {
+        let directory = tempfile::tempdir()?;
+        let archive = open(
+            directory.path(),
+            vec![
+                system,
+                socpak("branch", &root(vec![external_at("leaf", "3,0,0")])),
+                socpak("leaf", &root(Vec::new())),
+            ],
+        );
+        let rows = read_container_placements(
+            &archive,
+            ContainerPlacementSelection::SystemRoot(0),
+            StarmapTraversalBudget::new(),
+            None,
+        )?;
+        let [_, branch, leaf] = rows.container_instances.as_slice() else {
+            return Err("system, branch and leaf expected".into());
+        };
+        assert!(branch.declared_entity_name.value().is_some());
+        assert!(branch.local_rotation.value().is_some());
+        for origin in [
+            branch.instance_id.origin(),
+            branch.parent_instance_id.origin(),
+            branch.declared_path.origin(),
+            branch.declared_label.origin(),
+            branch.declared_entity_name.origin(),
+            branch.local_position.origin(),
+            branch.local_rotation.origin(),
+            branch.world_position.origin(),
+            branch.world_rotation.origin(),
+            leaf.world_position.origin(),
+            leaf.world_rotation.origin(),
+        ] {
+            assert!(!origin.source_set_complete());
+            assert_eq!(origin.contains_encrypted_source(), marker);
+        }
+        for origin in [
+            leaf.declared_path.origin(),
+            leaf.local_position.origin(),
+            leaf.local_rotation.origin(),
+            branch.container.origin(),
+            branch.source_path.origin(),
+        ] {
+            assert!(origin.source_set_complete());
+            assert_eq!(origin.contains_encrypted_source(), Some(false));
+        }
+    }
+    Ok(())
+}
 
 #[test]
 fn same_document_local_ordinals_keep_distinct_inline_and_external_routes()

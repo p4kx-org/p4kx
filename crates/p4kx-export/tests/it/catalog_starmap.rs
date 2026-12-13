@@ -222,9 +222,10 @@ fn verify_placement_evidence(catalog: &Value, placed: &Value) -> TestResult {
     );
     assert_eq!(
         at(placed, "/position/containsEncryptedSource")?,
-        &Value::Null,
-        "the inner ZIP has no supported encryption declaration"
+        true,
+        "the encrypted owner GUID selects the clear ZIP placement"
     );
+    placement_origins::assert_owner_selector(catalog, placed, true)?;
     assert_eq!(
         at(placed, "/position/sourceSetComplete")?,
         true,

@@ -259,7 +259,7 @@ pub(super) fn prepare(
     inventory: ShopInventoryCells,
     sources: &SourceUses,
 ) -> Result<PreparedShop, CatalogError> {
-    let class = containers.class_cells(&placement.entity_guid, raw.id.authored(), sources)?;
+    let class = containers.class_cells(&placement.entity_guid, &raw.id_origin, sources)?;
     let ShopInventoryCells {
         inventory,
         item_guids,

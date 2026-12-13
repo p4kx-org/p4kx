@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_extraction::{DecimalU64, SourceValueState, SourcedValue};
+use p4kx_extraction::{CancelToken, DecimalU64, SourceValueState, SourcedValue};
 use serde::Serialize;
 
 use super::ReducedError;
@@ -11,11 +11,16 @@ use super::completeness;
 use super::component::{Component, ComponentKey};
 use super::item_definitions;
 use super::record_targets::RecordTargets;
+use crate::catalog_queries::ParsedCatalogQueries;
 use crate::catalog_queries::equipment::{
-    ProjectileAmmoChoice, ProjectileAmmoRole, WeaponProjectileAmmoSelection,
+    CombinedWeaponOwner, ProjectileAmmoChoice, ProjectileAmmoRole, WeaponProjectileAmmoSelection,
 };
 use crate::catalog_rows::staged::StagedCatalogRows;
-use crate::catalog_v3::catalog_weapon_projectile_ammo::OwnerDeclaration;
+
+#[path = "weapon_default_attachments.rs"]
+mod defaults;
+
+use defaults::{Alternatives, Declaration, Reason};
 
 pub(super) const PATH: &str = "projections.weaponProjectileAmmoSelections";
 
@@ -37,16 +42,25 @@ pub(super) fn append(
 
 pub(super) fn append_declarations(
     output: &mut StagedCatalogRows<'_>,
-    declarations: &[OwnerDeclaration],
+    source: &CombinedWeaponOwner<'_>,
     targets: &Targets<'_>,
+    parsed: &ParsedCatalogQueries<'_>,
+    cancel: Option<&CancelToken>,
 ) -> Result<(), ReducedError> {
-    for declaration in declarations {
+    for declaration in &source.declarations {
         let key = ComponentKey::read(&declaration.owner, PATH)?;
         targets
             .items
             .verify(item_definitions::PATH, key.record, key.guid.get())?;
-        let selection = required(&declaration.selection)?
-            .try_map(|choice| Outcome::declaration(choice, targets))?;
+        let selection = required(&declaration.selection)?.try_map(|choice| {
+            if matches!(choice, ProjectileAmmoChoice::OtherMagazineRoute) {
+                let detail = Declaration::read(parsed, key, &source.bindings, targets, cancel)?;
+                return Ok(Outcome::Resolved(Selection::OtherMagazineRoute {
+                    detail: Box::new(Alternatives::Declaration(detail)),
+                }));
+            }
+            Outcome::declaration(choice, targets)
+        })?;
         output.append(&Row {
             owner: (&declaration.owner).into(),
             action_source_value_ordinal: Cell {
@@ -89,7 +103,12 @@ impl<'read> Row<'read> {
                     let common = (direct.value == linked.value)
                         .then(|| required(&links.direct))
                         .transpose()?;
-                    return Ok(Outcome::Resolved(Route::Competing {
+                    let detail = Alternatives::Competing {
+                        reason: if common.is_some() {
+                            Reason::AgreeingAlternatives
+                        } else {
+                            Reason::ConflictingAlternatives
+                        },
                         direct_ammo_record_index: direct,
                         linked_ammo_record_index: linked,
                         magazine_record_index: index(
@@ -98,6 +117,9 @@ impl<'read> Row<'read> {
                             &links.magazine,
                         )?,
                         ammo_record_index: common,
+                    };
+                    return Ok(Outcome::Resolved(Selection::OtherMagazineRoute {
+                        detail: Box::new(detail),
                     }));
                 }
                 Outcome::read(choice, targets)
@@ -109,7 +131,7 @@ impl<'read> Row<'read> {
 #[derive(Serialize)]
 #[serde(untagged)]
 enum Outcome<'read> {
-    Resolved(Route<'read>),
+    Resolved(Selection<'read>),
     Rejected(&'read ProjectileAmmoChoice),
 }
 
@@ -119,15 +141,11 @@ enum Outcome<'read> {
     rename_all = "camelCase",
     rename_all_fields = "camelCase"
 )]
-enum Route<'read> {
+enum Selection<'read> {
     NoAmmunition,
-    #[serde(rename = "otherMagazineRoute")]
-    Competing {
-        direct_ammo_record_index: Cell<&'read u32>,
-        linked_ammo_record_index: Cell<&'read u32>,
-        magazine_record_index: Cell<&'read u32>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        ammo_record_index: Option<Cell<&'read u32>>,
+    OtherMagazineRoute {
+        #[serde(flatten)]
+        detail: Box<Alternatives<'read>>,
     },
     DeclaredPrimary {
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -154,27 +172,27 @@ impl<'read> Outcome<'read> {
         targets: &Targets<'_>,
     ) -> Result<Self, ReducedError> {
         Ok(match Self::read(original, targets)? {
-            Self::Resolved(Route::Selected {
+            Self::Resolved(Selection::Selected {
                 container_component_ordinal,
                 ammo_record_index,
                 ..
-            }) => Self::Resolved(Route::DeclaredPrimary {
+            }) => Self::Resolved(Selection::DeclaredPrimary {
                 magazine_record_index: None,
                 container_component_ordinal,
                 ammo_record_index,
             }),
-            Self::Resolved(Route::SelectedLinkedMagazine {
+            Self::Resolved(Selection::SelectedLinkedMagazine {
                 magazine_record_index,
                 container_component_ordinal,
                 ammo_record_index,
                 ..
-            }) => Self::Resolved(Route::DeclaredPrimary {
+            }) => Self::Resolved(Selection::DeclaredPrimary {
                 magazine_record_index: Some(magazine_record_index),
                 container_component_ordinal,
                 ammo_record_index,
             }),
             Self::Rejected(ProjectileAmmoChoice::NoAdmittedOwnContainer) => {
-                Self::Resolved(Route::NoAmmunition)
+                Self::Resolved(Selection::NoAmmunition)
             }
             outcome => outcome,
         })
@@ -191,7 +209,7 @@ impl<'read> Outcome<'read> {
                 role,
                 container_component_ordinal,
                 ammo_record_index,
-            } => Ok(Self::Resolved(Route::Selected {
+            } => Ok(Self::Resolved(Selection::Selected {
                 role: required(role)?,
                 container_component_ordinal: required(container_component_ordinal)?,
                 ammo_record_index: index(
@@ -205,7 +223,7 @@ impl<'read> Outcome<'read> {
                 magazine_record_index,
                 container_component_ordinal,
                 ammo_record_index,
-            } => Ok(Self::Resolved(Route::SelectedLinkedMagazine {
+            } => Ok(Self::Resolved(Selection::SelectedLinkedMagazine {
                 role: required(role)?,
                 magazine_record_index: index(
                     item_definitions::PATH,

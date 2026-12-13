@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use p4kx_testkit::{
-    ArchiveBuilder, CryXmlByteOrder, CryXmlSignature, TestContainer, TestElement, TestEntry,
-};
+use p4kx_testkit::{ArchiveBuilder, CryXmlByteOrder, CryXmlSignature, TestElement, TestEntry};
 use serde_json::Value;
 
 use super::{EXCHANGE, LOOSE, TestResult, build};
@@ -19,7 +17,7 @@ fn container() -> Vec<u8> {
     let metadata = TestElement::new("EntityComponentShop")
         .child(TestElement::new("Entity").attribute("CryGUID", EXCHANGE))
         .to_cryxml(CryXmlSignature::CryXmlB, CryXmlByteOrder::Little);
-    TestContainer::new()
+    ArchiveBuilder::new()
         .entry(
             TestEntry::stored("metadata\\entitycomponentshop.xml", metadata)
                 .with_encryption_field(0),
@@ -58,7 +56,7 @@ fn entity<'a>(catalog: &'a Value, guid: &str) -> Result<&'a Value, Box<dyn std::
         .ok_or_else(|| "the fixture Shop is missing".into())
 }
 
-fn contributors(catalog: &Value, cell: &Value, count: usize) -> TestResult {
+fn contributors(catalog: &Value, row: &Value, cell: &Value, count: usize) -> TestResult {
     let uses = health::uses(catalog, cell)?;
     let exact = uses
         .iter()
@@ -84,10 +82,40 @@ fn contributors(catalog: &Value, cell: &Value, count: usize) -> TestResult {
         physical_paths, count,
         "each matching outer directory path contributes"
     );
+    assert_registry_selector(catalog, row, &uses)
+}
+
+fn assert_registry_selector(catalog: &Value, row: &Value, uses: &[&Value]) -> TestResult {
+    let mut keys = uses
+        .iter()
+        .filter(|source| source.pointer("/location/field").and_then(Value::as_str) == Some("@ID"));
+    let key = keys.next().ok_or("missing shop registry selector")?;
     assert!(
-        uses.iter()
-            .any(|source| source.pointer("/location/field").and_then(Value::as_str) == Some("@ID")),
-        "the classification is joined by the selected registry ID"
+        keys.next().is_none(),
+        "one registry ID selects the classified container"
+    );
+    assert_eq!(
+        key.get("role").and_then(Value::as_str),
+        Some("selector"),
+        "the registry ID selects an observation"
+    );
+    let registry = health::uses(catalog, &row["entityGuid"])?;
+    let [id] = registry.as_slice() else {
+        return Err("one original registry ID per Shop".into());
+    };
+    assert_eq!(
+        key["location"], id["location"],
+        "exact registry ID position"
+    );
+    assert_eq!(
+        health::source(catalog, key)?,
+        health::source(catalog, id)?,
+        "the selector and ID share the registry entry"
+    );
+    assert_eq!(
+        key.pointer("/location/indices/1").and_then(Value::as_str),
+        Some("0"),
+        "ID is the first attribute"
     );
     Ok(())
 }
@@ -100,16 +128,12 @@ fn agreeing_classifications_retain_every_physical_selector_and_the_encrypted_anc
         let catalog = catalog(extra)?;
         let row = entity(&catalog, EXCHANGE)?;
         for (field, expected) in [("kind", "commex"), ("brand", "tdd")] {
-            let cell = health::present(
-                row,
-                field,
-                &Value::from(expected),
-                encrypted.then_some(true),
-            )?;
-            contributors(&catalog, cell, if encrypted { 2 } else { 1 })?;
+            let cell = health::present(row, field, &Value::from(expected), Some(encrypted))?;
+            contributors(&catalog, row, cell, if encrypted { 2 } else { 1 })?;
         }
         for field in ["kind", "brand"] {
-            let cell = health::cell(entity(&catalog, LOOSE)?, field, "absent")?;
+            let loose = entity(&catalog, LOOSE)?;
+            let cell = health::cell(loose, field, "absent")?;
             assert_eq!(
                 cell["sourceSetComplete"], false,
                 "the nested negative survey is not fully represented in the field's origin"
@@ -119,7 +143,7 @@ fn agreeing_classifications_retain_every_physical_selector_and_the_encrypted_anc
                 Value::Null,
                 "a partial negative-survey source set cannot certify unencrypted absence"
             );
-            contributors(&catalog, cell, 0)?;
+            contributors(&catalog, loose, cell, 0)?;
         }
         health::closure(&catalog)?;
     }
@@ -137,13 +161,14 @@ fn different_brands_conflict_for_the_pair_and_failed_reads_leave_the_survey_inco
             cell["containsEncryptedSource"], true,
             "the conflicting nested declaration is encrypted"
         );
-        contributors(&mixed, cell, 2)?;
+        contributors(&mixed, row, cell, 2)?;
     }
     let incomplete = catalog(Some(
         TestEntry::stored(DISAGREES, b"broken".to_vec()).encrypted(),
     ))?;
     for (field, value) in [("kind", "commex"), ("brand", "tdd")] {
-        let cell = health::cell(entity(&incomplete, EXCHANGE)?, field, "present")?;
+        let row = entity(&incomplete, EXCHANGE)?;
+        let cell = health::cell(row, field, "present")?;
         assert_eq!(cell["value"], value, "the observed class remains available");
         assert_eq!(
             cell["containsEncryptedSource"],
@@ -154,14 +179,15 @@ fn different_brands_conflict_for_the_pair_and_failed_reads_leave_the_survey_inco
             cell["sourceSetComplete"], false,
             "a failed container cannot finish the survey"
         );
-        contributors(&incomplete, cell, 1)?;
-        let unresolved = health::cell(entity(&incomplete, LOOSE)?, field, "unreadable")?;
+        contributors(&incomplete, row, cell, 1)?;
+        let loose = entity(&incomplete, LOOSE)?;
+        let unresolved = health::cell(loose, field, "unreadable")?;
         assert_eq!(
             unresolved["containsEncryptedSource"],
             Value::Null,
             "the failed encrypted archive does not contribute a declaration"
         );
-        contributors(&incomplete, unresolved, 0)?;
+        contributors(&incomplete, loose, unresolved, 0)?;
     }
     health::closure(&mixed)?;
     health::closure(&incomplete)

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // SPDX-FileCopyrightText: 2026 the P4KX contributors
 
-use std::num::NonZeroUsize;
+use std::mem;
 
 use p4kx_extraction::{Archive, CancelToken, DataForge, Guid};
 
@@ -15,12 +15,12 @@ use crate::catalog_v3::starmap_placement::StarmapPlacement;
 use crate::guid_text::CatalogGuid;
 use crate::starmap::ObjectPlacement;
 use crate::starmap_containers::Placements;
-use crate::{CatalogError, ExportAccountingError, Kind, StarmapTraversalBudget};
+use crate::{CatalogError, ExportAccountingError, HealthText, Kind, StarmapTraversalBudget};
 
 pub(crate) struct StarmapPlacementInventory {
     pub(crate) objects: CatalogTable<StarmapPlacement>,
     pub(crate) jumps: JumpInventorySnapshot,
-    pub(crate) verified_missing_jump_targets: Option<NonZeroUsize>,
+    pub(crate) verified_missing_jump_targets: Option<Vec<HealthText>>,
 }
 
 impl ParsedCatalogQueries<'_> {
@@ -56,6 +56,10 @@ fn compose(
     } else {
         CatalogTable::empty(DatasetAvailability::Unavailable)
     };
+    let missing = mem::take(&mut placements.verified_missing_jump_targets);
+    if missing.len() != coverage.verified_missing_containers {
+        return Err(ExportAccountingError::ConflictingSourceDatum.into());
+    }
     let jumps = finish_jumps(
         archive,
         placements,
@@ -64,13 +68,12 @@ fn compose(
         origins,
         cancel,
     )?;
-    let verified_missing_jump_targets = NonZeroUsize::new(coverage.verified_missing_containers)
-        .filter(|_| {
-            coverage.is_complete()
-                && jumps.coverage.record_classifications_complete
-                && !jumps.coverage.endpoint_inventory_complete
-                && jumps.coverage.incomplete_partner_occurrences == 0
-        });
+    let verified_missing_jump_targets = (!missing.is_empty()
+        && coverage.is_complete()
+        && jumps.coverage.record_classifications_complete
+        && !jumps.coverage.endpoint_inventory_complete
+        && jumps.coverage.incomplete_partner_occurrences == 0)
+        .then_some(missing);
     Ok(StarmapPlacementInventory {
         objects,
         jumps,

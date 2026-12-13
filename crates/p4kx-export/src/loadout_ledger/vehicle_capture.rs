@@ -125,6 +125,8 @@ impl Capture<'_> {
             kind_path_origin,
             files: Vec::new(),
             cargo_port_selectors: Vec::new(),
+            cargo_empty_targets: Vec::new(),
+            cargo_choices_incomplete: false,
             selected: None,
             mass: MetricContributions::default(),
             hull: MetricContributions::default(),

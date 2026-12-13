@@ -169,6 +169,13 @@ impl<'read, 'source> Observation<'read, 'source> {
         admission: CargoAdmission,
     ) -> Result<(), CatalogError> {
         admission.observe(self.capture, node, &mut self.admissions)?;
+        if node.is_expanded() {
+            let index = node
+                .record_index()
+                .ok_or(ExportAccountingError::UnobservedFailure)?;
+            self.admissions
+                .push(self.capture.cargo_port_inventory(index)?);
+        }
         if matches!(admission, CargoAdmission::Grid)
             && let Some(inventory) = node.inventory_container()
         {
@@ -188,6 +195,7 @@ impl<'read, 'source> Observation<'read, 'source> {
 
     pub(super) fn mount(
         &mut self,
+        owner: &EntityNode,
         entry: &LoadoutEntry<'_>,
         node: &EntityNode,
         grid: &CargoGrid,
@@ -202,12 +210,29 @@ impl<'read, 'source> Observation<'read, 'source> {
             .ok_or(ExportAccountingError::UnobservedFailure)
             .map_err(CatalogError::from)
             .and_then(|root| {
-                cargo_mount_source::capture(self.capture, root, entry, node, grid, capacity)
+                cargo_mount_source::capture(self.capture, root, owner, entry, node, grid, capacity)
             });
         match mount {
             Ok(mount) => self.mounts.push(mount),
             Err(error) => self.error = Some(error),
         }
+    }
+
+    fn root_membership(&self, comparisons: &FieldOrigin) -> Result<FieldOrigin, CatalogError> {
+        let (input, _) = self.capture.cargo_context()?;
+        let root = self
+            .root
+            .as_ref()
+            .ok_or(ExportAccountingError::UnobservedFailure)?;
+        let root_index = root
+            .value()
+            .copied()
+            .ok_or(ExportAccountingError::UnobservedFailure)?;
+        let inventory = self.capture.cargo_port_inventory(root_index)?;
+        Ok(input.origins().uses.origin_with_origins(
+            [comparisons, root.origin(), &inventory],
+            !self.unresolved_loadout && !self.unresolved_cargo,
+        )?)
     }
 
     pub(crate) fn finish(
@@ -223,17 +248,10 @@ impl<'read, 'source> Observation<'read, 'source> {
         }
         let (input, _) = self.capture.cargo_context()?;
         let uses = &input.origins().uses;
+        let membership = self.root_membership(membership)?;
         let cells = if self.capture.observes_standalone_loadout() {
-            let root = self
-                .root
-                .as_ref()
-                .ok_or(ExportAccountingError::UnobservedFailure)?;
-            let membership = uses.origin_with_origins(
-                [membership, root.origin()]
-                    .into_iter()
-                    .chain(self.admissions.iter()),
-                true,
-            )?;
+            let membership = uses
+                .origin_with_origins(std::iter::once(&membership).chain(&self.admissions), true)?;
             Some(Box::new(CargoCellInputs {
                 membership,
                 visited: self.cells_visited,
@@ -242,12 +260,13 @@ impl<'read, 'source> Observation<'read, 'source> {
         } else {
             None
         };
-        let mut origins = vec![membership];
+        let mut origins = vec![&membership];
         origins.extend(&self.admissions);
         for mount in &self.mounts {
             origins.extend([
                 mount.attachment.target_record_index().origin(),
                 mount.storage.origin(),
+                mount.inventory_record_index.origin(),
                 mount.capacity_scu.origin(),
             ]);
         }

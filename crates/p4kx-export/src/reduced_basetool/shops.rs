@@ -274,3 +274,7 @@ fn read_resolutions(
     }
     Ok(staged.finish(snapshot.availability)?)
 }
+
+#[cfg(test)]
+#[path = "shop_marker_tests.rs"]
+mod marker_tests;

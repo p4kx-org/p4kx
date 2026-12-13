@@ -3,12 +3,13 @@
 
 use std::ops::ControlFlow;
 
-use p4kx_assembly::{LoadoutPathOperation, RecordLoadoutEffect, RecordPortSelection};
+use p4kx_assembly::{
+    LoadoutPathOperation, RecordLoadoutEffect, RecordPortSelection, RecordPortTarget,
+};
 use p4kx_extraction::{CancelToken, FieldOrigin};
 
-use super::Capture;
-use super::path_proofs::PathProofs;
 use super::vehicle_stage::PendingVehicle;
+use super::{Capture, State};
 use crate::build::original_input::OriginalCatalogInput;
 use crate::catalog_query_session::checkpoint;
 use crate::catalog_read::original::AuthoredEntryPath;
@@ -53,8 +54,21 @@ impl Capture<'_> {
         if !state.proofs.contains(&owner) {
             return Err(ExportAccountingError::MissingFieldInspection.into());
         }
-        let previous = selected_port(&state.paths, previous)?;
-        let winner = selected_port(&state.paths, winner)?;
+        let empty_target = match winner.target() {
+            RecordPortTarget::Empty if winner.xml_use().is_none() => winner
+                .name_proof()
+                .and_then(|path| state.paths.empty_target(path))
+                .cloned(),
+            _ => None,
+        };
+        let bound_target = empty_target.is_some()
+            || matches!(
+                winner.target(),
+                RecordPortTarget::Reference(_) | RecordPortTarget::Class(_)
+            );
+        let mut includes = Vec::new();
+        let previous = selected_port(&state, previous, &mut includes)?;
+        let winner = selected_port(&state, winner, &mut includes)?;
         if declared
             && let Some(previous) = &previous
             && previous.record_owner()? != owner
@@ -66,6 +80,9 @@ impl Capture<'_> {
             .pending
             .as_mut()
             .ok_or(ExportAccountingError::UnobservedFailure)?;
+        pending.cargo_empty_targets.extend(empty_target);
+        pending.cargo_choices_incomplete |= !bound_target || previous.is_none() || winner.is_none();
+        pending.cargo_port_selectors.extend(includes);
         pending
             .cargo_port_selectors
             .extend([previous, winner].into_iter().flatten());
@@ -75,8 +92,9 @@ impl Capture<'_> {
 }
 
 fn selected_port(
-    paths: &PathProofs,
+    state: &State,
     operand: &RecordPortSelection<'_>,
+    includes: &mut Vec<AuthoredEntryPath>,
 ) -> Result<Option<AuthoredEntryPath>, CatalogError> {
     let Some(path) = operand.name_proof() else {
         return Ok(None);
@@ -89,7 +107,15 @@ fn selected_port(
     {
         return Err(ExportAccountingError::ConflictingSourceDatum.into());
     }
-    Ok(Some(paths.get(path)?))
+    let selected = state.paths.get(path)?;
+    if let Some(usage) = operand.xml_use() {
+        let operation = selected
+            .xml_operation()
+            .ok_or(ExportAccountingError::ConflictingSourceDatum)?;
+        let route = state.graph.selected_xml_use(usage, operation)?;
+        includes.extend_from_slice(route.paths());
+    }
+    Ok(Some(selected))
 }
 
 impl PendingVehicle {
@@ -99,13 +125,22 @@ impl PendingVehicle {
         cancel: Option<&CancelToken>,
     ) -> Result<FieldOrigin, CatalogError> {
         let mut selectors = Vec::new();
+        let mut complete = !self.cargo_choices_incomplete;
         for proof in &self.cargo_port_selectors {
             checkpoint(cancel)?;
             proof.check_input(input)?;
-            let (observed, _) = proof.selector_inputs()?;
+            let (observed, bound) = proof.selector_inputs()?;
+            complete &= bound;
             selectors.extend(observed);
         }
-        // Port-name comparisons alone leave other cargo membership decisions unproven.
-        Ok(input.origins().uses.origin(&selectors, false))
+        let uses = &input.origins().uses;
+        let selection = uses.origin(&selectors, complete);
+        if self.cargo_empty_targets.is_empty() {
+            return Ok(selection);
+        }
+        Ok(uses.origin_with_origins(
+            std::iter::once(&selection).chain(&self.cargo_empty_targets),
+            true,
+        )?)
     }
 }

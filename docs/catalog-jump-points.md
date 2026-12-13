@@ -54,6 +54,11 @@ grammar. Unresolved source coverage makes it unavailable. Both states currently 
 empty rows. The inspected grammar establishes endpoint facts, while route pairing needs
 an authored target relation and direction.
 
+Building an inferred system graph is outside the P4KX catalog's scope. Consumers that
+need routes must maintain a separate graph. Reciprocal endpoint names alone establish
+neither a connection nor its direction. An empty connection list with unavailable
+coverage cannot establish that no routes exist.
+
 ## Reduced endpoint joins
 
 The reduced Basetool export keeps the gate's marker and each metadata
@@ -85,7 +90,13 @@ link with an unknown, conflicting or ambiguous definition yields
 `unsupported` with a null code. Required read failures still stop export.
 The code carries the source encryption marker. The missing-container
 diagnostic counts missing references across the traversal, so it can occur
-even when the individual endpoint has a unique local target.
+even when the individual endpoint has a unique local target. When every missing child
+name is a safe relative Archive path, `diagnostic.missingContainerPaths` identifies the
+targets on both reduced tables. The entries preserve the original spelling, separators
+and any omitted extension from `Child/@name`. Byte order determines the list order.
+Repeated occurrences keep separate entries. If any name is unsafe, both tables omit
+the list and retain the count. Consumers should compare both diagnostics and check
+that a supplied list has exactly `occurrences` entries.
 
 ## Installed LIVE survey
 
@@ -97,10 +108,12 @@ and `jumpGateSuperGuid` was an empty string.
 The reduced reader retained seven endpoints across three systems. Six gate
 links joined to a unique configuration with a size code. It inspected the
 partner declarations of all seven occurrences and found no route. Three
-missing container targets still left overall traversal coverage incomplete.
+missing container targets left overall traversal coverage incomplete. Both reduced
+tables reported `unavailable` and listed all three missing paths identically.
 The installed-Archive test
 `installed_jump_operator_links_resolve_to_reduced_configuration_rows`
-checks these joins against the staged rows.
+checks these joins, compares the diagnostics on both staged tables and verifies the
+paths against the original declarations.
 
 A targeted reference check covered four Records under
 `libs/foundry/records/starmap/pu/`. The Records `jumppoint_stanton_pyro`,

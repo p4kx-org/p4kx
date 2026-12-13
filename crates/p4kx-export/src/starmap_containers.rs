@@ -15,7 +15,7 @@ use crate::starmap_index::{Index, unreferenced};
 use crate::starmap_parse::PlacementSurvey;
 use crate::starmap_report::{ContainerCounts, Placement, StarmapReport, apart, clip};
 use crate::starmap_walk::{Opened, SystemRead};
-use crate::{CatalogError, ExportAccountingError, Filter, Kind};
+use crate::{CatalogError, ExportAccountingError, Filter, HealthText, Kind};
 
 use jump_endpoint::JumpEndpoint;
 use jump_operating::OperatingResolver;
@@ -140,6 +140,7 @@ pub(crate) struct Placements {
     unresolved: Vec<unresolved::UnresolvedContainerLink>,
     pub(crate) harvest_occurrences: Vec<HarvestOccurrence>,
     jump_endpoints: Vec<JumpEndpoint>,
+    pub(crate) verified_missing_jump_targets: Vec<HealthText>,
     endpoint_inventory_complete: bool,
     instance_availability: Option<DatasetAvailability>,
     /// Every container below the system folder: those the walk opened, each with the record it
@@ -295,6 +296,10 @@ impl Placements {
             append_owned(&mut self.unresolved, system.unresolved);
             append_owned(&mut self.harvest_occurrences, system.harvest_occurrences);
             append_owned(&mut self.jump_endpoints, system.jump_endpoints);
+            append_owned(
+                &mut self.verified_missing_jump_targets,
+                system.verified_missing_jump_targets,
+            );
             for (record, placement) in system.placed {
                 self.add(record, placement);
             }

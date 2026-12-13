@@ -4,8 +4,8 @@
 use p4kx_extraction::{DecimalU64, SourcedValue};
 
 use super::{
-    ProjectileCombatInputs, WeaponAction, WeaponActionKind, WeaponActionRecoil, WeaponLauncher,
-    WeaponModeKind,
+    ProjectileCombatInputs, ShotInputs, WeaponAction, WeaponActionKind, WeaponActionRecoil,
+    WeaponLauncher, WeaponModeKind,
 };
 
 impl<'source> WeaponAction<'source> {
@@ -45,11 +45,14 @@ impl<'source> WeaponAction<'source> {
     /// Borrows the sourced operands when a single or rapid action declares a projectile launcher.
     #[must_use]
     pub fn combat_inputs(&self) -> Option<ProjectileCombatInputs<'_>> {
-        let shot = match &self.kind {
-            WeaponActionKind::Single(shot) => shot.as_ref(),
-            WeaponActionKind::Rapid(rapid) => &rapid.shot,
-            _ => return None,
-        };
+        if self.mode_kind() != WeaponModeKind::SimpleShot {
+            return None;
+        }
+        self.projectile_inputs()
+    }
+
+    pub(crate) fn projectile_inputs(&self) -> Option<ProjectileCombatInputs<'_>> {
+        let shot = self.kind.shot()?;
         let WeaponLauncher::Projectile { settings } = shot.launch_params.value()? else {
             return None;
         };
@@ -67,13 +70,17 @@ impl<'source> WeaponAction<'source> {
     }
 }
 
-impl WeaponActionKind<'_> {
-    pub(crate) fn fire_rate(&self) -> Option<&SourcedValue<i32>> {
+impl<'source> WeaponActionKind<'source> {
+    pub(super) fn shot(&self) -> Option<&ShotInputs<'source>> {
         match self {
-            Self::Single(shot) => Some(&shot.fire_rate),
-            Self::Rapid(rapid) => Some(&rapid.shot.fire_rate),
-            Self::Burst(burst) => Some(&burst.shot.fire_rate),
+            Self::Single(shot) => Some(shot),
+            Self::Rapid(rapid) => Some(&rapid.shot),
+            Self::Burst(burst) => Some(&burst.shot),
             _ => None,
         }
+    }
+
+    pub(crate) fn fire_rate(&self) -> Option<&SourcedValue<i32>> {
+        self.shot().map(|shot| &shot.fire_rate)
     }
 }

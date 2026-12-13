@@ -102,6 +102,7 @@ pub(crate) fn rows<'source>(
         sources,
         selections,
         ammunition,
+        scope,
     };
     let mut rows = Vec::new();
     for weapon in actions {
@@ -113,8 +114,15 @@ pub(crate) fn rows<'source>(
                 || slot
                     .target
                     .value()
-                    .and_then(|index| weapon.action(*index))
-                    .is_some_and(|action| action.selector.is_some())
+                    .and_then(|index| weapon.mode(*index))
+                    .is_some_and(|node| {
+                        matches!(
+                            node.mode_kind(),
+                            WeaponModeKind::Burst
+                                | WeaponModeKind::Charge
+                                | WeaponModeKind::Conditional
+                        ) || node.projectile_inputs().is_some()
+                    })
             {
                 rows.push(inputs.mode(weapon, slot.mode, slot.root, slot.target)?);
             }
@@ -130,6 +138,7 @@ struct CombatInputs<'rows, 'source> {
     sources: &'rows SourceUses,
     selections: BTreeMap<ModeKey, &'rows WeaponProjectileAmmoSelection>,
     ammunition: BTreeMap<u32, &'rows AuthoredAmmoInputs<'source>>,
+    scope: ActionScope,
 }
 
 impl<'source> CombatInputs<'_, 'source> {
@@ -164,9 +173,10 @@ impl<'source> CombatInputs<'_, 'source> {
             root.origin(),
             action.map_or_else(|| slot.origin(), |node| node.source_type().origin()),
         ];
-        let model = match action.map(WeaponAction::mode_kind) {
-            Some(WeaponModeKind::SimpleShot) => {
-                match action.and_then(WeaponAction::combat_inputs) {
+        let model = match (self.scope, action.map(WeaponAction::mode_kind)) {
+            (_, Some(WeaponModeKind::SimpleShot))
+            | (ActionScope::WithChildren, Some(WeaponModeKind::Burst)) => {
+                match action.and_then(WeaponAction::projectile_inputs) {
                     Some(inputs) => calculate(
                         self.sources,
                         &inputs,
@@ -178,7 +188,7 @@ impl<'source> CombatInputs<'_, 'source> {
                     None => model(self.sources, CombatModel::UnsupportedAction, &mode_origins)?,
                 }
             }
-            other => model(self.sources, unavailable_mode(other), &mode_origins)?,
+            (_, other) => model(self.sources, unavailable_mode(other), &mode_origins)?,
         };
         Ok(WeaponCombatBase {
             owner: weapon.owner().clone(),

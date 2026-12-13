@@ -6,10 +6,10 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use p4kx_extraction::{SourceUse, SourceUses};
 
 use crate::CatalogError;
-use crate::catalog_read::original::AuthoredEntryPath;
 use crate::export_ledger::ExportLedger;
 use crate::shop_inventory_observations::InventoryObservations;
 use crate::shop_inventory_path::InventoryStem;
+use crate::shop_registry::RegistryAttributeOrigin;
 
 #[path = "shop_classification.rs"]
 mod classification;
@@ -161,7 +161,7 @@ impl Containers {
     pub(crate) fn class_cells(
         &self,
         entity: &str,
-        selector: Option<&AuthoredEntryPath>,
+        selector: &RegistryAttributeOrigin,
         sources: &SourceUses,
     ) -> Result<ShopClassCells, CatalogError> {
         let empty = ClassEvidence::default();

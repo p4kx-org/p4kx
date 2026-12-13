@@ -126,6 +126,7 @@ are maintained by the consumer.
 
 ## Decision
 
-A catalog kind `shops` is added additively (ADR-0054, #462, ADR-0069): shop key (chain), names,
-kind and brand from the container path, starmap link by location container, body and system. The
-item list per shop follows once the inventory link is settled (#468); prices are never exported.
+The `shops` rows identify chains, names, locations, brands and linked inventory items.
+Read the authored buy and sell prices and the current and maximum stock from
+[`definitions.shopInventories`](catalog.md#physical-offline-shop-inventories). The `offlineDesignTime` marker describes
+values stored in the Archive. Live prices, stock and demand require a separate source.

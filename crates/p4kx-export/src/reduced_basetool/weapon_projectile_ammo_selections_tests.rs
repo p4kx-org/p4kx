@@ -20,8 +20,12 @@ use crate::catalog_queries::{
 };
 use crate::catalog_rows::staged::StagedCatalogRows;
 
+#[path = "weapon_default_attachment_tests.rs"]
+mod default_attachments;
 #[path = "weapon_projectile_ammo_fixture.rs"]
 mod fixture;
+#[path = "tool_declaration_witness.rs"]
+mod tools;
 #[path = "weapon_route_witness.rs"]
 mod witness;
 
@@ -243,8 +247,10 @@ fn reduced_routes_follow_nested_slots_without_guessing_from_aim_or_empty_slots()
                         )?;
                         selections::append_declarations(
                             &mut staged,
-                            &owner.declarations,
+                            owner,
                             &targets.borrow(),
+                            parsed,
+                            None,
                         )?;
                         for row in &owner.combat.combat_bases {
                             if let Some(ammo) = row.ammunition_record_index() {

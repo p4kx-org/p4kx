@@ -5,7 +5,7 @@ use std::slice::Iter;
 
 use p4kx_extraction::CancelToken;
 
-use super::{System, WalkPath};
+use super::{PlacementRows, System, WalkPath};
 use crate::starmap_containers::instance::ContainerFile;
 use crate::starmap_parse::{Body, Child, Level, Pose};
 use crate::starmap_report::clip;
@@ -234,6 +234,16 @@ impl<'a> System<'a> {
                 self.read.missing += 1;
                 let verified = child.proves_external_absence(self.archive, path, candidates);
                 self.read.verified_missing += usize::from(verified);
+                if verified
+                    && self.endpoints.is_some()
+                    && matches!(self.rows, PlacementRows::Object(_))
+                    && let Some(target) = child
+                        .unresolved_external
+                        .as_ref()
+                        .and_then(|declaration| declaration.declared_path.value())
+                {
+                    self.read.verified_missing_jump_targets.push(target.clone());
+                }
                 self.read.routes_incomplete |= !verified;
                 self.issue(&format!(
                     "{label}: the Archive holds no container {}",
